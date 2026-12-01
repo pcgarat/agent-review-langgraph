@@ -1,8 +1,10 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-29
+Última modificación: 2026-12-01 | Creado: 2026-10-29
 
 # La transcripción del CLI se lee como en Claude Code
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-10-29.
 >
 > **Entrega objetivo:** la tarjeta «Actividad del CLI» deja de ser un volcado de
 > texto y pasa a ser una transcripción: la prosa del asistente se lee como
@@ -47,17 +49,17 @@ Se quiere:
 ## 2. No-objetivos
 
 - **No se cambia el fichero ni el SSE.** Siguen siendo JSONL crudo
-  ([028](../archivo/028-claude-revisa-con-la-skill/spec.md) §8). La descarga
+  ([028](../../archivo/028-claude-revisa-con-la-skill/spec.md) §8). La descarga
   sigue siendo ese fichero: es la evidencia si la vista se equivoca.
 - **No se renderiza en el servidor.** El `web` no sabe cómo se pinta una review
-  ([029](../archivo/029-panel-en-react/spec.md), P13).
+  ([029](../../archivo/029-panel-en-react/spec.md), P13).
 - **No se pide `--include-partial-messages`.** Cada línea ya es un mensaje
   cerrado. No hay parser de markdown en streaming.
 - **No se resaltan tokens** (ni Shiki, ni highlight.js). El canal y el diff son
   el parecido; los colores de keyword no cambian si se entiende la pasada, y un
   WASM hincha el bundle.
 - **No se interpreta la transcripción para el diagrama de pasos.** Eso queda
-  fuera, como ya dice [031](../031-progreso-en-vivo-del-panel/spec.md).
+  fuera, como ya dice [031](../../031-progreso-en-vivo-del-panel/spec.md).
 - **No se implementa el maximizado.** Es de 031. Esta iniciativa no cambia la
   tarjeta ni su scroll: la clase de 031 sigue aplicando al mismo nodo.
 - **No hay visor de ediciones.** `Edit` y `Write` están en `--disallowedTools`

@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-29
+Última modificación: 2026-12-01 | Creado: 2026-10-29
 
 # Cada paso dice cuántos hallazgos entraron, salieron y por qué
 
@@ -46,7 +46,7 @@ hallazgo era y por qué cayó.
 - **No se cambia ningún filtro.** Qué se descarta lo deciden el contrato y L0.
   Aquí solo se cuenta.
 - **No se interpreta la transcripción del CLI.** Las cifras salen del adaptador
-  y del grafo, no del JSONL ([033](../033-transcripcion-legible-del-cli/spec.md)).
+  y del grafo, no del JSONL ([033](../archivo/033-transcripcion-legible-del-cli/spec.md)).
 
 ## 3. Decisiones
 

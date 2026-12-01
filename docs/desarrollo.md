@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-11
+Última modificación: 2026-12-01 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -446,7 +446,7 @@ sobre el armazón de CoreUI) y es la **única**: el HTML servido en el servidor
 6. **Nada de `dangerouslySetInnerHTML`.** Los logs y las transcripciones son datos
    de terceros y se pintan como texto. La única excepción es la prosa del CLI de
    Claude, que pasa por `react-markdown` sin `rehype-raw` y sin imágenes
-   ([033](iniciativas/033-transcripcion-legible-del-cli/spec.md), TC6).
+   ([033](iniciativas/archivo/033-transcripcion-legible-del-cli/spec.md), TC6).
 7. **Las rutas del navegador son contrato** (`/`, `/review/*`, `/bandeja`,
    `/history`, `/config`, `/claude` y `/login`): hay enlaces publicados. El test de
    `tests/test_web_spa.py` comprueba que cada una sirve el armazón y que el
