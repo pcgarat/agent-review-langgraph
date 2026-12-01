@@ -25,7 +25,8 @@ reposo. Lo único fuera del repo es la llave que descifra.
    fichero versionado **es** la plantilla: no hay un `.env.example` paralelo
    (se retira).
 2. **La llave privada de age no se versiona.** Vive en
-   `~/.config/sops/age/reviews.key`, `0600`, apuntada por `SOPS_AGE_KEY_FILE`. Las
+   `~/.config/sops/age/keys.txt`, `0600`, la ruta por defecto de sops
+   (`SOPS_AGE_KEY_FILE` solo si está en otra ruta; matiz del 2026-12-01). Las
    públicas van en `.sops.yaml`; añadir una persona es añadir su pública y
    `sops updatekeys`.
 3. **El defecto es cerrado y lo sostiene un test, no el regex.** `encrypted_regex`
@@ -33,7 +34,8 @@ reposo. Lo único fuera del repo es la llave que descifra.
    impide que un secreto nuevo se cuele es
    `tests/test_env_secrets.py`: deriva de `Settings.model_fields` el conjunto de
    campos con `Secret`, le suma las excepciones nombradas (`POSTGRES_PASSWORD`,
-   `ENVIRONMENT`, `VCS_PROVIDER`, `NAN_API_KEY`) y exige una **partición completa**
+   `ENVIRONMENT`, `VCS_PROVIDER`, `NAN_API_KEY` y, desde el 2026-12-01,
+   `DATABASE_URL`, que lleva la contraseña de Postgres en la URL) y exige una **partición completa**
    de las claves del fichero: toda clave clasificada, toda secreta cifrada o vacía,
    ninguna legible cifrada. No necesita la llave: sops cifra valores, no nombres, y
    por eso corre en `make ci`.
@@ -54,6 +56,11 @@ reposo. Lo único fuera del repo es la llave que descifra.
 - **El CI no descifra.** No levanta el stack, así que la llave no tiene consumidor
   ahí. Si algún día se hace un smoke desde CI, va a un job aparte con la llave en un
   secret de GitHub Actions, nunca al repo.
+- **Ampliar `encrypted_regex` exige recifrar** (`make env-reencrypt`): `sops edit`
+  usa el regex guardado en cada fichero, no el de `.sops.yaml`. `make env-check`
+  falla mientras no coincidan (matiz del 2026-12-01).
+- **Todo `secrets/*.env` está en `config/envs.yaml`**: un fichero sin registrar no
+  lo miraría nadie, así que `make env-check` lo rechaza (matiz del 2026-12-01).
 - **`sops` y `age` son dependencias nuevas del host** ([operacion.md §3](../operacion.md)):
   binarios estáticos, sin runtime.
 - **Si el repo se hiciera público**, los secretos ya estarían en la historia. No es

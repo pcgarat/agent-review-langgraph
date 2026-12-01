@@ -12,8 +12,7 @@ readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
 readonly TWG_IN_BIN="${REPO_ROOT}/bin/twg"
-readonly KEY_DEFAULT="${HOME}/.config/sops/age/keys.txt"
-readonly KEY_FILE="${SOPS_AGE_KEY_FILE:-${KEY_DEFAULT}}"
+readonly KEY_DEFAULT="${XDG_CONFIG_HOME:-${HOME}/.config}/sops/age/keys.txt"
 
 MISSING=0
 
@@ -46,15 +45,19 @@ fi
 if has_cmd age; then ok "age ($(age --version 2>/dev/null))"; else
   miss "age"; MISSING=$((MISSING + 1))
 fi
-if [ -f "$KEY_FILE" ]; then
-  ok "llave de age en ${KEY_FILE}"
-  if [ -z "${SOPS_AGE_KEY_FILE:-}" ] && [ "$KEY_FILE" = "$KEY_DEFAULT" ]; then
-    ok "ruta por defecto de sops: no hace falta exportar nada"
-  fi
+# Mismas rutas y mismo orden que `_rutas_de_llave` de scripts/env.py: sops cae a
+# la ruta por defecto aunque SOPS_AGE_KEY_FILE apunte a un fichero que no existe.
+if [ -n "${SOPS_AGE_KEY:-}" ] || [ -n "${SOPS_AGE_KEY_CMD:-}" ]; then
+  ok "llave de age por variable (SOPS_AGE_KEY / SOPS_AGE_KEY_CMD)"
+elif [ -n "${SOPS_AGE_KEY_FILE:-}" ] && [ -f "$SOPS_AGE_KEY_FILE" ]; then
+  ok "llave de age en ${SOPS_AGE_KEY_FILE} (SOPS_AGE_KEY_FILE)"
+elif [ -f "$KEY_DEFAULT" ]; then
+  ok "llave de age en ${KEY_DEFAULT} (ruta por defecto de sops: no hace falta exportar nada)"
 else
-  miss "llave de age (se busca en ${KEY_FILE})"
+  miss "llave de age (se busca en ${SOPS_AGE_KEY_FILE:+${SOPS_AGE_KEY_FILE} y }${KEY_DEFAULT})"
   printf '              la ruta por defecto es %s\n' "$KEY_DEFAULT"
   printf '              copiala ahi, o exporta: export SOPS_AGE_KEY_FILE=<ruta>\n'
+  MISSING=$((MISSING + 1))
 fi
 
 printf -- '\n-- adaptador de Bitbucket --\n'

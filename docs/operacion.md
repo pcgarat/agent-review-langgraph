@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-11
+Última modificación: 2026-12-01 | Creado: 2026-10-11
 
 # Operación
 
@@ -71,12 +71,13 @@ make panel-claude                       # lo anterior y el panel
 docker compose --profile claude up -d   # lo mismo que `make claude`, sin rebuild
 ```
 
-`make up`, `make panel`, `make claude` y `make panel-claude` rellenan antes
-`.env` si siguen vacíos o en `change-me`: `CLAUDE_RUNNER_URL` (el DNS interno
-`http://claude-runner:8098`), `CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET`.
-Un valor ya puesto no se rota. La primera vez que crea el secreto del panel lo
-imprime: ese es el token que se pega en `/login` (no la cookie; la cookie la pone
-el servidor). `CLAUDE_GIT_TOKEN` se deja vacío: el checkout
+`make up`, `make panel`, `make claude` y `make panel-claude` ejecutan antes
+`make env`, que materializa `.env` desde `secrets/dev.env` (§3). De ahí salen
+`CLAUDE_RUNNER_URL` (el DNS interno `http://claude-runner:8098`),
+`CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET`, los mismos en todas las máquinas;
+nada se genera por host. El token que se pega en `/login` es `PANEL_SESSION_SECRET`
+(no la cookie; la cookie la pone el servidor): se lee en el `.env` materializado o
+con `make env-edit`. `CLAUDE_GIT_TOKEN` se deja vacío: el checkout
 reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
 ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)).
 
@@ -319,6 +320,7 @@ repo es la llave privada de age.
 make env            # descifra secrets/dev.env -> .env (0600, atomico)
 make env-edit       # edita el cifrado: descifra en memoria, $EDITOR, recifra y valida
 make env-check      # invariantes; NO necesita la llave (corre en make ci)
+make env-reencrypt  # recifra con el encrypted_regex de .sops.yaml (tras ampliarlo)
 ```
 
 - **No se edita `.env`**: es efímero y `make env` lo pisa. Se edita el fichero
@@ -326,13 +328,26 @@ make env-check      # invariantes; NO necesita la llave (corre en make ci)
 - **`make env-edit` valida después de editar** porque `sops edit` deja en claro una
   clave nueva que no esté en el `encrypted_regex` de `.sops.yaml`; el `check` frena
   el commit en la máquina, no en el PR.
-- **Añadir un secreto** es: declararlo en `Settings` con `Secret`, añadirlo a
-  `encrypted_regex` de `.sops.yaml` y recifrar. Si falta el paso del regex, el CI lo
-  nombra (`scripts/env.py check`).
+- **Añadir un secreto** es, en este orden: declararlo en `Settings` con `Secret`,
+  añadirlo a `encrypted_regex` de `.sops.yaml`, `make env-reencrypt` y después
+  `make env-edit` para darle valor. El recifrado no es opcional: `sops edit` cifra
+  con el regex guardado **en el fichero**, no con el de `.sops.yaml`, y sin él la
+  clave nueva se escribiría en claro. `make env-check` falla si el regex del fichero
+  y el de `.sops.yaml` no coinciden, y `make env-edit` se niega a abrir el editor.
+  Si falta el paso del regex, el CI lo nombra (`scripts/env.py check`).
+- **Todo `secrets/*.env` tiene entrada en `config/envs.yaml`**: `make env-check`
+  rechaza un fichero sin registrar, que de otro modo nadie comprobaría.
+- **`DATABASE_URL` va cifrada** aunque no sea `Secret`: lleva la contraseña de
+  Postgres. Dentro de los contenedores la construye `docker-compose.yml` desde
+  `POSTGRES_PASSWORD`.
+- **Los comentarios no se cifran**: `make env-check` rechaza un secreto con valor
+  en una línea comentada (`# CLAVE=valor`); vacío (`# CLAVE=`) se admite.
 - **Rotar** un valor es `make env-edit`. Un valor, un momento: todas las máquinas
   descifran el mismo fichero, ya no hay secretos generados por host.
 - **La llave** vive en `~/.config/sops/age/keys.txt` (ruta por defecto de sops:
-  no hay que exportar nada) o donde diga `SOPS_AGE_KEY_FILE`. Se pide o se genera
+  no hay que exportar nada; `$XDG_CONFIG_HOME/sops/age/keys.txt` si esa variable
+  está definida) o donde diga `SOPS_AGE_KEY_FILE`. En CI, sin fichero:
+  `SOPS_AGE_KEY` con la llave o `SOPS_AGE_KEY_CMD` con el comando que la imprime. Se pide o se genera
   la tuya (ver [`secrets/README.md`](../secrets/README.md)); sin copia offline,
   perderla obliga a rotar todos los secretos.
 

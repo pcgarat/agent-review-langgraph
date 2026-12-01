@@ -9,6 +9,7 @@ __pycache__
 .mypy_cache
 *.egg-info
 .env
+.*.tmp.*
 # Ficheros de entorno versionados (035): el cifrado no hace falta dentro de la
 # imagen, y el `.env` materializado se inyecta por entorno, no por contexto.
 secrets

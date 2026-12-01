@@ -48,11 +48,17 @@ if [ -z "${TWG_BBC_TOKEN:-}" ]; then
   exit 1
 fi
 
+# Una clave sin valor en twg no se escribe: vaciaria la que ya esta versionada
+# para todo el equipo. Los `if` (y no `[ ] && printf`) dejan el grupo en 0 bajo
+# `set -e` + `pipefail` aunque falte la ultima clave.
+if [ -z "${TWG_USER:-}" ]; then warn "twg no tiene TWG_USER; se conserva el versionado"; fi
+if [ -z "$site" ]; then warn "auth.conf no tiene site=; se conserva TWG_SITE"; fi
+
 cd "$REPO_ROOT"
 {
-  printf 'TWG_BBC_TOKEN=%s\n' "${TWG_BBC_TOKEN:-}"
-  printf 'TWG_USER=%s\n' "${TWG_USER:-}"
-  [ -n "$site" ] && printf 'TWG_SITE=%s\n' "$site"
+  printf 'TWG_BBC_TOKEN=%s\n' "$TWG_BBC_TOKEN"
+  if [ -n "${TWG_USER:-}" ]; then printf 'TWG_USER=%s\n' "$TWG_USER"; fi
+  if [ -n "$site" ]; then printf 'TWG_SITE=%s\n' "$site"; fi
 } | uv run --extra dev python scripts/env.py set --env "$ENV_NAME"
 
 printf '\nListo. Materializa y recrea los contenedores:\n'

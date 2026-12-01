@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format format-check typecheck fix test test-live docs-check ci \
-	frontend-ci eval eval-live eval-record bootstrap twg-credentials env env-edit env-check \
+	frontend-ci eval eval-live eval-record bootstrap twg-credentials env env-edit env-check env-reencrypt \
 	frontend-install frontend-check frontend-build panel-dev \
 	up panel claude panel-claude down logs ps status smoke clean
 
@@ -123,6 +123,9 @@ env-edit: ## Edita el fichero cifrado del entorno (ENV=dev por defecto)
 
 env-check: ## Invariantes de los ficheros de entorno (no necesita la llave)
 	$(UV) run --extra $(EXTRAS) python scripts/env.py check --all
+
+env-reencrypt: ## Recifra secrets/$(ENV).env con el encrypted_regex de .sops.yaml
+	$(UV) run --extra $(EXTRAS) python scripts/env.py reencrypt --env $(ENV)
 
 bootstrap: ## Comprueba las dependencias del arranque y tu llave de age
 	scripts/bootstrap-env.sh

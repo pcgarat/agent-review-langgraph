@@ -67,6 +67,32 @@ valores; `make twg-credentials` no deja el token en `.env`.
 
 Checkpoint: `make ci` en verde y documentos vivos al día.
 
+## Bloque 5 — Revisión de código (2026-12-01)
+
+- [x] **SV21** `sync-twg-credentials.sh`: una clave sin valor en twg no se escribe
+      (no vacía `TWG_USER` versionado) y el script sale con 0 aunque falte `site=`
+- [x] **SV22** `bootstrap-env.sh`: la llave que falta cuenta como dependencia
+      obligatoria y se buscan las mismas rutas que en `scripts/env.py`
+- [x] **SV23** `make env-check` compara el `encrypted_regex` guardado en cada
+      fichero con el de `.sops.yaml`; `make env-reencrypt` recifra y `make env-edit`
+      no abre el editor si difieren. Procedimiento de añadir un secreto corregido
+      (spec §4.6, `operacion.md` §3, `secrets/README.md`, ADR-0039)
+- [x] **SV24** Invariante 5 sobre el registro: dos entornos no comparten compose;
+      enmienda fechada en spec §4.5
+- [x] **SV25** Tests de `materialize` (0600, sin restos si sops falla), de `_aplicar`
+      y de la rama de fallo de `check`
+- [x] **SV26** Ruta de la llave unificada en `keys.txt` (`.sops.yaml`, ADR-0039) y
+      `operacion.md` sin el autorrelleno retirado de `.env`
+
+- [x] **SV27** `make env-check` rechaza un secreto con valor en una línea comentada
+      (sops no cifra comentarios), también en el modo `set`
+- [x] **SV28** Riesgos residuales de la revisión: `DATABASE_URL` cifrada (recifrado
+      con `make env-reencrypt`, plano idéntico); `check` rechaza `secrets/*.env` sin
+      registrar; la llave vale por `SOPS_AGE_KEY`/`SOPS_AGE_KEY_CMD` y
+      `$XDG_CONFIG_HOME`; el temporal de `.env` (`.*.tmp.*`) ignorado por git y docker
+
+Checkpoint: `make ci` en verde.
+
 ## Notas de implementación
 
 - **El invariante 2 cambió de forma** al verificar con sops (§5 de la spec): sops no

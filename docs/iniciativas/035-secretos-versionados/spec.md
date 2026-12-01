@@ -78,6 +78,14 @@ que queda fuera es la llave que descifra, una por persona.
 | D14 | **La lista de cifrado es «los `Secret` de `Settings` más excepciones nombradas»**: `POSTGRES_PASSWORD` (no es campo de la app, la usa `compose`), y `ENVIRONMENT` y `VCS_PROVIDER` (sí son campos, pero no `Secret`, y D11 los quiere cifrados igual). Viven en una constante de `scripts/env.py` con su motivo escrito al lado, no como `if` suelto en el test | El invariante 2 exige que cifrado y clasificación coincidan exactamente; las excepciones hacen que sigan coincidiendo sin relajar la comprobación. Medido hoy: 123 claves en `.env.example`, de las que 121 son campos y 2 no (`POSTGRES_PASSWORD`, `REVIEWS_URL`). `REVIEWS_URL` **no** se cifra: es una URL, no un secreto |
 | D15 | **`NAN_API_KEY` se clasifica como secreta pero no se versiona**: su valor actual es la key quemada de P7, y cifrarla no la desexpone | `docker-compose.yml` la lee para `nan-gateway` y no es campo de `Settings`, así que el inventario derivado se quedaba corto: si alguien la añadiera al fichero, la partición de §4.3 la marcaría desconocida. Clasificarla como secreta hace segura su presencia futura sin versionar la quemada. Si está vacía, el gateway cae a `LLM_API_KEY`, que ya se versiona cifrado |
 
+*Enmienda del 2026-12-01 (revisión de código), a D14:* `DATABASE_URL` pasa a la
+lista de excepciones cifradas. Es un campo no `Secret`, pero la URL lleva dentro la
+contraseña de Postgres: si `POSTGRES_PASSWORD` cambiara y la URL se actualizara a
+juego, la contraseña quedaría en claro con `make env-check` en verde. Además, `make
+env-check` rechaza cualquier `secrets/*.env` que no esté en `config/envs.yaml`, y
+`scripts/env.py` acepta la llave por `SOPS_AGE_KEY`/`SOPS_AGE_KEY_CMD` y respeta
+`$XDG_CONFIG_HOME`, igual que sops.
+
 ## 4. Contrato
 
 ### 4.1 Estructura
@@ -165,6 +173,13 @@ entornos:
 ```
 
 - **`compose` es el invariante de D11** y lo comprueba `make env-check`.
+
+  *Enmienda del 2026-12-01 (revisión de código):* lo que `make env-check` comprueba
+  es el registro: cada compose pertenece a un solo entorno, y dos entradas con el
+  mismo compose ponen el CI en rojo (`compose_compartidos`). `make up` sigue usando el
+  compose por defecto: que el Makefile elija el compose del registro según `ENV` llega
+  con `prod` y su `docker-compose.prod.yml` (D12), que es cuando hay un segundo
+  compose que elegir. Con un solo entorno, la garantía del registro es la que existe.
 - El entorno `prod` se añade aquí y en `secrets/prod.env` en la iniciativa del
   compose de producción. `make up` sin `ENV` usa `dev`; cualquier otro entorno es
   siempre explícito y nunca el defecto.
@@ -184,8 +199,15 @@ El procedimiento al añadir un campo `Secret` a `Settings`:
 1. El test de §4.3 se pone en rojo: el nombre está en `Settings` y no está clasificado.
 2. La persona lo añade a `encrypted_regex` de `.sops.yaml` (`make env-check` es el
    que nombra el campo que falta, no hay que adivinar).
-3. `sops encrypt -i secrets/dev.env` recifra con la lista nueva. La edición normal
-   sigue siendo `make env-edit`.
+3. `make env-reencrypt` recifra con la lista nueva. La edición normal sigue siendo
+   `make env-edit`.
+
+   *Enmienda del 2026-12-01 (revisión de código):* el borrador decía
+   `sops encrypt -i`, que se niega sobre un fichero ya cifrado (§5.4). Además, `sops
+   edit` cifra con el `encrypted_regex` **guardado en el fichero**, no con el de
+   `.sops.yaml`: sin recifrar, la clave nueva se escribiría en claro. Por eso
+   `make env-check` compara los dos regex y `make env-edit` no abre el editor si
+   difieren.
 
 Ninguna de esas tres cosas necesita la llave para el paso 1 y 2, y por eso están en
 `make ci`.

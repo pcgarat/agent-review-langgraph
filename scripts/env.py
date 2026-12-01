@@ -8,6 +8,7 @@ Uso:
   python scripts/env.py materialize [--env dev] [--output .env]
   python scripts/env.py edit        [--env dev]
   python scripts/env.py check       [--env dev | --all]
+  python scripts/env.py reencrypt   [--env dev]   # tras ampliar `encrypted_regex`
 
 `check` **no necesita la llave**: sops cifra valores, no nombres, asi que el
 inventario se lee sin descifrar. Es el invariante 2 de la spec y corre en `make ci`.
@@ -39,6 +40,7 @@ SECRETOS_EXTRA: dict[str, str] = {
     "ENVIRONMENT": "campo no secreto, pero cifrado para que un entorno no se cuele (D11)",
     "VCS_PROVIDER": "campo no secreto, pero cifrado para que un entorno no se cuele (D11)",
     "NAN_API_KEY": "lo lee `nan-gateway`; no se versiona: su valor es la key quemada de P7",
+    "DATABASE_URL": "campo no secreto, pero la URL lleva dentro la contrasena de Postgres",
 }
 
 # Claves legibles que no son campos de `Settings` (las lee compose o el panel).
@@ -47,6 +49,8 @@ LEGIBLES_EXTRA: dict[str, str] = {
 }
 
 CIFRADO = "ENC["
+SUFIJO_TEMPORAL = ".tmp."
+DIR_SECRETOS = ROOT / "secrets"
 
 
 def entornos() -> dict[str, dict[str, str]]:
@@ -127,6 +131,31 @@ def problemas(texto: str, *, cifrado: bool = True) -> list[str]:
                 f"{clave}: sin clasificar; anadela a `Settings` (con `Secret` o sin el) "
                 "o a `SECRETOS_EXTRA`/`LEGIBLES_EXTRA` de scripts/env.py"
             )
+    fallos.extend(secretos_comentados(texto, secretos))
+    return fallos
+
+
+# `# CLAVE=valor`: sops no cifra comentarios, asi que un valor ahi viaja en claro.
+_ASIGNACION_COMENTADA = re.compile(r"^\s*#\s*([A-Z][A-Z0-9_]*)\s*=(.*)$")
+
+
+def secretos_comentados(texto: str, secretos: frozenset[str]) -> list[str]:
+    """Secretos con valor dentro de un comentario, que sops deja legible.
+
+    Vale en los dos modos: en `set` (plano) el comentario tambien saldria en claro
+    al recifrar. Un `# CLAVE=` vacio es documentacion y se admite.
+    """
+    fallos: list[str] = []
+    for linea in texto.splitlines():
+        encontrada = _ASIGNACION_COMENTADA.match(linea)
+        if not encontrada or encontrada.group(1) not in secretos:
+            continue
+        valor = encontrada.group(2).strip().strip('"').strip("'")
+        if valor:
+            fallos.append(
+                f"{encontrada.group(1)}: es secreta y tiene valor en un comentario, "
+                "que sops no cifra; descomentala o deja `# CLAVE=` vacia"
+            )
     return fallos
 
 
@@ -150,7 +179,68 @@ def comprobar_entorno(nombre: str, registro: dict[str, dict[str, str]]) -> list[
     if not fichero.is_file():
         return [*fallos, f"{nombre}: no existe `{entrada['fichero']}`"]
     contenido = fichero.read_text(encoding="utf-8")
-    return [*fallos, *[f"{entrada['fichero']}: {p}" for p in problemas(contenido)]]
+    fallos.extend(f"{entrada['fichero']}: {p}" for p in problemas(contenido))
+    fallos.extend(f"{entrada['fichero']}: {p}" for p in deriva_de_regex(contenido))
+    return fallos
+
+
+def ficheros_sin_registrar(registro: dict[str, dict[str, str]]) -> list[str]:
+    """Todo `secrets/*.env` versionado tiene entrada en el registro.
+
+    Sin ella, `check --all` no lo miraria y un secreto en claro pasaria el CI.
+    """
+    registrados = {(ROOT / e["fichero"]).resolve() for e in registro.values()}
+    return [
+        f"{fichero.relative_to(ROOT)}: no esta en {REGISTRO.name}; registralo o borralo"
+        for fichero in sorted(DIR_SECRETOS.glob("*.env"))
+        if fichero.resolve() not in registrados
+    ]
+
+
+def compose_compartidos(registro: dict[str, dict[str, str]]) -> list[str]:
+    """Invariante 5: cada compose pertenece a un solo entorno del registro.
+
+    Dos entornos con el mismo compose harian que el `.env` de uno gobernara el
+    compose del otro (D11). El cableado Makefile -> compose del registro llega con
+    `prod` (D12); hasta entonces la garantia es esta, sobre el registro.
+    """
+    duenos: dict[str, list[str]] = {}
+    for nombre, entrada in registro.items():
+        duenos.setdefault(entrada["compose"], []).append(nombre)
+    return [
+        f"{REGISTRO.name}: `{compose}` lo comparten {sorted(nombres)}; cada entorno "
+        "necesita su compose (invariante 5)"
+        for compose, nombres in sorted(duenos.items())
+        if len(nombres) > 1
+    ]
+
+
+def deriva_de_regex(texto: str) -> list[str]:
+    """El `encrypted_regex` que lleva el fichero debe ser el de `.sops.yaml`.
+
+    `sops edit` cifra con el regex **guardado en el fichero** al crearlo, no con el de
+    `.sops.yaml`: ampliar el regex sin recifrar deja la clave nueva en claro.
+    """
+    embebidos = [v for c, v in _pares_crudos(texto) if c == "sops_encrypted_regex"]
+    if not embebidos:
+        return []  # sin metadatos de sops no hay nada que comparar
+    if embebidos[-1] != regex_cifrado().pattern:
+        return [
+            "su `encrypted_regex` no es el de `.sops.yaml`; recifra con "
+            "`make env-reencrypt` antes de editar"
+        ]
+    return []
+
+
+def _pares_crudos(texto: str) -> list[tuple[str, str]]:
+    """Pares (clave, valor) sin filtrar los metadatos de sops ni tocar el valor."""
+    pares: list[tuple[str, str]] = []
+    for linea in texto.splitlines():
+        limpia = linea.strip()
+        if limpia and not limpia.startswith("#") and "=" in limpia:
+            clave, valor = limpia.split("=", 1)
+            pares.append((clave.strip(), valor.strip()))
+    return pares
 
 
 def check(nombres: list[str]) -> int:
@@ -161,6 +251,8 @@ def check(nombres: list[str]) -> int:
     secretos, _ = clasificacion()
     for clave in sorted(secretos - {c for c in secretos if patron.fullmatch(c)}):
         fallos.append(f".sops.yaml: `{clave}` es secreta y no esta en `encrypted_regex`")
+    fallos.extend(compose_compartidos(registro))
+    fallos.extend(ficheros_sin_registrar(registro))
     for nombre in nombres:
         if nombre not in registro:
             raise SystemExit(f"entorno desconocido: `{nombre}`; declarados: {sorted(registro)}")
@@ -173,57 +265,31 @@ def check(nombres: list[str]) -> int:
     return 0
 
 
-def materialize(nombre: str, destino: Path) -> int:
-    """Descifra `secrets/<entorno>.env` a `destino` con `0600`, de forma atomica."""
+def _entrada(nombre: str) -> dict[str, str]:
+    """Entrada del registro para `nombre`, o el error que nombra los validos."""
     registro = entornos()
     if nombre not in registro:
         raise SystemExit(f"entorno desconocido: `{nombre}`; declarados: {sorted(registro)}")
-    entrada = registro[nombre]
-    if not (ROOT / entrada["compose"]).is_file():
-        raise SystemExit(f"{nombre}: el compose `{entrada['compose']}` no existe; no materializo")
-    _exigir_llave()
-    fichero = ROOT / entrada["fichero"]
-    if not fichero.is_file():
-        raise SystemExit(f"{nombre}: no existe `{entrada['fichero']}`")
+    return registro[nombre]
+
+
+def _descifrar(relativo: str) -> str:
+    """Texto plano de `relativo`, solo en memoria."""
+    if not (ROOT / relativo).is_file():
+        raise SystemExit(f"no existe `{relativo}`")
     proceso = subprocess.run(
-        ["sops", "decrypt", str(fichero)], cwd=ROOT, capture_output=True, text=True
+        ["sops", "decrypt", relativo], cwd=ROOT, capture_output=True, text=True
     )
     if proceso.returncode != 0:
-        raise SystemExit(f"sops no pudo descifrar {entrada['fichero']}:\n{proceso.stderr.strip()}")
-    # Fichero temporal en el mismo directorio: `os.replace` es atomico y no deja
-    # un `.env` a medias si el descifrado falla.
-    _escribir_atomico(destino, proceso.stdout, 0o600)
-    print(f"materializado {destino} desde {entrada['fichero']} (0600)")
-    print("  es efimero: lo reescribe `make env`; no lo edites, usa `make env-edit`")
-    return 0
+        raise SystemExit(f"sops no pudo descifrar {relativo}:\n{proceso.stderr.strip()}")
+    return proceso.stdout
 
 
-def set_values(nombre: str, asignaciones: dict[str, str]) -> int:
-    """Actualiza claves de un fichero cifrado sin escribir el plano en disco.
+def _recifrar(relativo: str, texto: str) -> None:
+    """Cifra `texto` con la `creation_rule` **actual** de `.sops.yaml` y lo escribe.
 
-    El texto descifrado vive solo en memoria: se recifra pasandolo por stdin de
-    `sops` con `--filename-override`, para que la `creation_rule` del repo siga
-    aplicando. Lo usa `make twg-credentials`, que no puede pedirte editar a mano.
+    El plano entra por stdin con `--filename-override`: nunca toca el disco.
     """
-    registro = entornos()
-    if nombre not in registro:
-        raise SystemExit(f"entorno desconocido: `{nombre}`; declarados: {sorted(registro)}")
-    _exigir_llave()
-    relativo = registro[nombre]["fichero"]
-    fichero = ROOT / relativo
-    if not fichero.is_file():
-        raise SystemExit(f"{nombre}: no existe `{relativo}`")
-    plano = subprocess.run(
-        ["sops", "decrypt", str(fichero)], cwd=ROOT, capture_output=True, text=True
-    )
-    if plano.returncode != 0:
-        raise SystemExit(f"sops no pudo descifrar {relativo}:\n{plano.stderr.strip()}")
-    texto = _aplicar(plano.stdout, asignaciones)
-    fallos = problemas(texto, cifrado=False)
-    if fallos:
-        for fallo in fallos:
-            print(f"[fallo] {fallo}", file=sys.stderr)
-        return 1
     cifrado = subprocess.run(
         ["sops", "encrypt", "--filename-override", relativo],
         cwd=ROOT,
@@ -233,8 +299,53 @@ def set_values(nombre: str, asignaciones: dict[str, str]) -> int:
     )
     if cifrado.returncode != 0:
         raise SystemExit(f"sops no pudo cifrar {relativo}:\n{cifrado.stderr.strip()}")
-    _escribir_atomico(fichero, cifrado.stdout, 0o644)
+    _escribir_atomico(ROOT / relativo, cifrado.stdout, 0o644)
+
+
+def materialize(nombre: str, destino: Path) -> int:
+    """Descifra `secrets/<entorno>.env` a `destino` con `0600`, de forma atomica."""
+    entrada = _entrada(nombre)
+    if not (ROOT / entrada["compose"]).is_file():
+        raise SystemExit(f"{nombre}: el compose `{entrada['compose']}` no existe; no materializo")
+    _exigir_llave()
+    plano = _descifrar(entrada["fichero"])
+    # Fichero temporal en el mismo directorio: `os.replace` es atomico y no deja
+    # un `.env` a medias si el descifrado falla.
+    _escribir_atomico(destino, plano, 0o600)
+    print(f"materializado {destino} desde {entrada['fichero']} (0600)")
+    print("  es efimero: lo reescribe `make env`; no lo edites, usa `make env-edit`")
+    return 0
+
+
+def set_values(nombre: str, asignaciones: dict[str, str]) -> int:
+    """Actualiza claves de un fichero cifrado sin escribir el plano en disco.
+
+    El texto descifrado vive solo en memoria y se recifra con la `creation_rule`
+    del repo. Lo usa `make twg-credentials`, que no puede pedirte editar a mano.
+    """
+    relativo = _entrada(nombre)["fichero"]
+    _exigir_llave()
+    texto = _aplicar(_descifrar(relativo), asignaciones)
+    fallos = problemas(texto, cifrado=False)
+    if fallos:
+        for fallo in fallos:
+            print(f"[fallo] {fallo}", file=sys.stderr)
+        return 1
+    _recifrar(relativo, texto)
     print(f"{relativo}: actualizadas {len(asignaciones)} clave(s)")
+    return check([nombre])
+
+
+def reencrypt(nombre: str) -> int:
+    """Recifra con el `encrypted_regex` actual de `.sops.yaml` (spec §4.6, paso 3).
+
+    Hace falta tras ampliar el regex: `sops edit` sigue usando el que quedo guardado
+    en el fichero, y una clave secreta nueva se escribiria en claro.
+    """
+    relativo = _entrada(nombre)["fichero"]
+    _exigir_llave()
+    _recifrar(relativo, _descifrar(relativo))
+    print(f"{relativo}: recifrado con el `encrypted_regex` de .sops.yaml")
     return check([nombre])
 
 
@@ -256,7 +367,11 @@ def _aplicar(texto: str, asignaciones: dict[str, str]) -> str:
 
 
 def _escribir_atomico(destino: Path, contenido: str, modo: int) -> None:
-    descriptor, temporal = tempfile.mkstemp(dir=destino.parent, prefix=f".{destino.name}.")
+    # Prefijo `.<nombre>.tmp.`: `.gitignore` y `.dockerignore` lo cubren por si un
+    # SIGKILL deja el temporal (en claro, si es el `.env`) antes del `os.replace`.
+    descriptor, temporal = tempfile.mkstemp(
+        dir=destino.parent, prefix=f".{destino.name}{SUFIJO_TEMPORAL}"
+    )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as salida:
             salida.write(contenido)
@@ -269,12 +384,16 @@ def _escribir_atomico(destino: Path, contenido: str, modo: int) -> None:
 
 def edit(nombre: str) -> int:
     """`sops edit` sobre el fichero cifrado y despues el `check` (spec §4.6)."""
-    registro = entornos()
-    if nombre not in registro:
-        raise SystemExit(f"entorno desconocido: `{nombre}`; declarados: {sorted(registro)}")
+    relativo = _entrada(nombre)["fichero"]
     _exigir_llave()
-    fichero = registro[nombre]["fichero"]
-    proceso = subprocess.run(["sops", "edit", fichero], cwd=ROOT)
+    # Con el regex desfasado, `sops edit` escribiria en claro la clave nueva: se
+    # frena antes de abrir el editor, no despues.
+    deriva = deriva_de_regex((ROOT / relativo).read_text(encoding="utf-8"))
+    if deriva:
+        for fallo in deriva:
+            print(f"[fallo] {relativo}: {fallo}", file=sys.stderr)
+        return 1
+    proceso = subprocess.run(["sops", "edit", relativo], cwd=ROOT)
     if proceso.returncode != 0:
         return proceso.returncode
     # `sops edit` anade en claro una clave que no este en `encrypted_regex`: el
@@ -282,25 +401,33 @@ def edit(nombre: str) -> int:
     return check([nombre])
 
 
-def _rutas_de_llave() -> list[Path]:
-    """Dónde busca sops la llave de age, en su orden.
+# Llave sin fichero: el valor en la variable (CI con la llave en un secret) o un
+# comando que la imprime. sops las acepta y este script no puede ser mas estricto.
+VARIABLES_DE_LLAVE = ("SOPS_AGE_KEY", "SOPS_AGE_KEY_CMD")
 
-    `SOPS_AGE_KEY_FILE` si esta definida, y siempre `~/.config/sops/age/keys.txt`,
-    que es la ruta por defecto de sops. Se comprueban las dos porque sops cae a la
-    segunda aunque la variable apunte a un fichero que no existe: ser mas estricto
-    que la herramienta obligaria a exportar una variable sin necesidad.
+
+def _rutas_de_llave() -> list[Path]:
+    """Donde busca sops la llave de age en fichero, en su orden.
+
+    `SOPS_AGE_KEY_FILE` si esta definida, y siempre `<config>/sops/age/keys.txt`,
+    la ruta por defecto de sops, con `<config>` = `$XDG_CONFIG_HOME` o `~/.config`
+    (sops usa `os.UserConfigDir`). Se comprueban las dos porque sops cae a la segunda
+    aunque la variable apunte a un fichero que no existe.
     """
     rutas: list[Path] = []
     variable = os.environ.get("SOPS_AGE_KEY_FILE")
     if variable:
         rutas.append(Path(variable).expanduser())
-    rutas.append(Path.home() / ".config" / "sops" / "age" / "keys.txt")
+    config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    rutas.append(Path(config) / "sops" / "age" / "keys.txt")
     return rutas
 
 
 def _exigir_llave() -> None:
     if shutil.which("sops") is None:
         raise SystemExit("falta `sops` en el PATH (ver docs/operacion.md §3)")
+    if any(os.environ.get(nombre) for nombre in VARIABLES_DE_LLAVE):
+        return
     if any(ruta.is_file() for ruta in _rutas_de_llave()):
         return
     buscadas = "\n".join(f"  {ruta}" for ruta in _rutas_de_llave())
@@ -308,13 +435,14 @@ def _exigir_llave() -> None:
         "no encuentro tu llave privada de age. Se pide a quien mantiene el repo y\n"
         "se copia a una de estas rutas (sin exportar nada mas):\n"
         f"{buscadas}\n"
-        "La ruta por defecto de sops es `~/.config/sops/age/keys.txt`."
+        "La ruta por defecto de sops es `~/.config/sops/age/keys.txt`. En CI vale\n"
+        "tambien `SOPS_AGE_KEY` (la llave en la variable) o `SOPS_AGE_KEY_CMD`."
     )
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("comando", choices=("materialize", "edit", "check", "set"))
+    parser.add_argument("comando", choices=("materialize", "edit", "check", "set", "reencrypt"))
     parser.add_argument("--env", default="dev", help="entorno (por defecto: dev)")
     parser.add_argument("--output", default=".env", help="destino de materialize")
     parser.add_argument("--all", action="store_true", help="check de todos los entornos")
@@ -323,6 +451,8 @@ def main(argv: list[str] | None = None) -> int:
         return materialize(args.env, ROOT / args.output)
     if args.comando == "edit":
         return edit(args.env)
+    if args.comando == "reencrypt":
+        return reencrypt(args.env)
     if args.comando == "set":
         # `CLAVE=valor` por stdin: un secreto en argv acaba en `ps` y en el historial.
         asignaciones = dict(valores(sys.stdin.read()))

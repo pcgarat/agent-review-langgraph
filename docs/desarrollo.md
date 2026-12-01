@@ -30,6 +30,7 @@ make bootstrap                    # comprueba docker, uv, sops, age y la llave d
 make env                          # materializa .env desde secrets/dev.env (0600, atomico)
 make env-edit                     # edita el fichero cifrado (descifra, $EDITOR, recifra)
 make env-check                    # invariantes de los ficheros de entorno (sin llave)
+make env-reencrypt                # recifra tras ampliar `encrypted_regex` de .sops.yaml
 make up                           # levanta el stack (docker compose up --build -d)
 make panel                        # ídem con el perfil `panel` (panel de operación)
 make claude                       # ídem con el perfil `claude` (claude-runner)
