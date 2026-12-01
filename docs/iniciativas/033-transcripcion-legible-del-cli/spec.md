@@ -2,7 +2,7 @@
 
 # La transcripción del CLI se lee como en Claude Code
 
-> **Estado:** borrador
+> **Estado:** implementada
 >
 > **Entrega objetivo:** la tarjeta «Actividad del CLI» deja de ser un volcado de
 > texto y pasa a ser una transcripción: la prosa del asistente se lee como
@@ -138,7 +138,7 @@ Tres recortes de esas corridas están en
   vez.
 - **`end` no siempre es el final del proceso.** Se emite al ver `finished_at`,
   pero también sin transcripción y tras `IDLE_S` (180 s) sin líneas nuevas,
-  aunque el runner siga vivo (Q3).
+  aunque el runner siga vivo. La vista no lo distingue (Q3).
 
 ## 4. Decisiones
 
@@ -152,7 +152,7 @@ Tres recortes de esas corridas están en
 | TC6 | **Prosa por `react-markdown` con `remark-gfm`, sin HTML crudo ni imágenes.** Sin `rehype-raw` y sin `dangerouslySetInnerHTML`. `img` está en `disallowedElements`: una imagen no se carga. Los enlaces pasan por el `urlTransform` por defecto. El cuerpo de una herramienta, el pensamiento y el stderr no pasan por el markdown | P13: la transcripción es texto de terceros, y una imagen remota es una petición que ese texto decide. GFM, porque los informes de la skill usan tablas. Un parser propio se equivoca en listas anidadas y en vallas; la librería, empaquetada, no. El cuerpo es código: una valla dentro de un fichero no es markdown |
 | TC7 | **Código a mano, en dos vistas.** `Read` y las vallas: mono con canal. Diff unificado: fondo por línea `+`/`-`/`@@`, sin canal extra. `Grep` y `Glob`: lista mono. `Bash` que no es diff: bloque de terminal | Cubre lo que el CLI puede devolver. Un editor de diff de `Edit` no tiene datos |
 | TC8 | **El canal de `Read` sale del prefijo de línea**, que se quita del texto. Se acepta `^\s*\d+(\t\|→\|\|)`; hoy llega el tabulador. Si no encaja al menos la mitad de las líneas no vacías, se numera desde 1. `offset` y `limit` del `input` solo completan el titular | Pintar el prefijo y además un canal duplica los números. El formato del prefijo no es contrato del CLI |
-| TC9 | **Al evento `end` del SSE, toda herramienta sin resultado pasa a «sin resultado»**, en tono neutro, no de fallo. Cómo distinguir un proceso muerto de un stream cerrado por inactividad es Q3 | Si no, el titular se queda en curso para siempre. «Interrumpido» mentiría cuando `end` llega por los 180 s de inactividad con el runner vivo |
+| TC9 | **Al evento `end` del SSE, toda herramienta sin resultado pasa a «sin resultado»**, en tono neutro, no de fallo. No se distingue un proceso muerto de un stream cerrado por inactividad (Q3) | Si no, el titular se queda en curso para siempre. «Interrumpido» mentiría cuando `end` llega por los 180 s de inactividad con el runner vivo |
 | TC10 | **El autoscroll cuenta bloques de la raíz, no caracteres.** Abrir un `<details>`, completar una herramienta o añadir un hijo dentro de un `Agent` no cuenta | `useAutoScroll` salta cuando cambia la dependencia. Lo que pasa dentro de un titular cerrado no se ve, y no debe arrancar la lectura. Un bloque nuevo al fondo, sí |
 | TC11 | **El pie no enseña dinero.** `total_cost_usd` se descarta | Q1, cerrada el 2026-10-29: no se quiere el coste en la ficha. El presupuesto del cuadro de mando sigue siendo el del motor `llm` |
 | TC12 | **Los tests del reducer corren sobre recortes reales.** `frontend/src/pages/review/fixtures/` guarda tres, sacados el 2026-10-29 de corridas sobre este mismo repo: `claude-primer-plano.jsonl` (subagente en primer plano, `Read`, diff, `Bash` y `Write` con error, sin `result`), `claude-segundo-plano.jsonl` (subagente en segundo plano con `task_notification`, prosa final en JSON y tres `result`) y `claude-limite-de-sesion.jsonl` (límite de sesión). Cada string está recortado a 12 líneas o 700 caracteres. Si una versión nueva del CLI contradice §3, se añade un recorte y se enmienda la spec con fecha | Las formas de §3 salen de ahí, no de memoria. Son de este repo: no entra código ajeno |
@@ -330,10 +330,9 @@ entran en `frontend/package.json`. Ningún fichero Python cambia.
 - **Q2** — cerrada el 2026-10-29: los subagentes corren con el argv actual
   (§3.1). `Agent` no está en `--allowedTools`, pero el CLI lo acepta en
   `dontAsk`; `Write` sí se rechaza. Esto es de 028, no de esta vista.
-- **Q3 — ¿Cómo se distingue un `end` por inactividad de un proceso muerto?**
-  Mientras corre un `Agent` llegan latidos (`tool_progress`), así que los 180 s
-  sin líneas solo se alcanzan con un `Bash` largo del orquestador. Se propone
-  dejar «sin resultado» (TC9) y no tocar el servidor. Alternativa: que la vista
-  consulte `running` de la ficha al recibir `end` y, si sigue en marcha, deje
-  las herramientas «en curso» y ofrezca reconectar. Eso añade estado a la
-  tarjeta.
+- **Q3** — cerrada el 2026-10-29: al `end`, toda herramienta sin resultado pasa
+  a «sin resultado» (TC9) y el servidor no cambia. Mientras corre un `Agent`
+  llegan latidos (`tool_progress`), así que los 180 s sin líneas solo se alcanzan
+  con un `Bash` largo del orquestador. Se descartó que la vista consultara
+  `running` de la ficha al recibir `end` para ofrecer reconectar: añadía estado a
+  la tarjeta por un caso raro.
