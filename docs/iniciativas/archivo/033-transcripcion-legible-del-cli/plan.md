@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-29
+Última modificación: 2026-12-01 | Creado: 2026-10-29
 
 # Plan: la transcripción del CLI se lee como en Claude Code
 
