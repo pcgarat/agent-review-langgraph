@@ -12,7 +12,8 @@ readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
 readonly TWG_IN_BIN="${REPO_ROOT}/bin/twg"
-readonly KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/reviews.key}"
+readonly KEY_DEFAULT="${HOME}/.config/sops/age/keys.txt"
+readonly KEY_FILE="${SOPS_AGE_KEY_FILE:-${KEY_DEFAULT}}"
 
 MISSING=0
 
@@ -47,14 +48,13 @@ if has_cmd age; then ok "age ($(age --version 2>/dev/null))"; else
 fi
 if [ -f "$KEY_FILE" ]; then
   ok "llave de age en ${KEY_FILE}"
-  case "$KEY_FILE" in
-    "${SOPS_AGE_KEY_FILE:-}") [ -n "${SOPS_AGE_KEY_FILE:-}" ] && ok "SOPS_AGE_KEY_FILE exportado" ;;
-    *) warn "SOPS_AGE_KEY_FILE no exportado; sops usara ${KEY_FILE} por defecto" ;;
-  esac
+  if [ -z "${SOPS_AGE_KEY_FILE:-}" ] && [ "$KEY_FILE" = "$KEY_DEFAULT" ]; then
+    ok "ruta por defecto de sops: no hace falta exportar nada"
+  fi
 else
-  miss "llave de age en ${KEY_FILE}"
-  printf '              generala con: age-keygen -o %s && chmod 600 %s\n' "$KEY_FILE" "$KEY_FILE"
-  printf '              y exporta:    export SOPS_AGE_KEY_FILE=%s\n' "$KEY_FILE"
+  miss "llave de age (se busca en ${KEY_FILE})"
+  printf '              la ruta por defecto es %s\n' "$KEY_DEFAULT"
+  printf '              copiala ahi, o exporta: export SOPS_AGE_KEY_FILE=<ruta>\n'
 fi
 
 printf -- '\n-- adaptador de Bitbucket --\n'

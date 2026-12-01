@@ -10,12 +10,11 @@ comentarios y los valores no secretos se leen; los secretos van como
 ## La llave: lo único que no está en el repo
 
 ```
-~/.config/sops/age/reviews.key      # privada, 0600, NUNCA se versiona
+~/.config/sops/age/keys.txt      # privada, 0600, NUNCA se versiona
 ```
 
-```bash
-export SOPS_AGE_KEY_FILE=~/.config/sops/age/reviews.key
-```
+Esa es la ruta por defecto de sops: **basta con dejarla ahí, sin exportar nada**.
+Si ya tienes una llave en otra ruta, `export SOPS_AGE_KEY_FILE=...` y se usa esa.
 
 Sin ella no se puede descifrar ni editar. **Haz una copia offline**: perderla no
 pierde los secretos si tienes copia, pero sin copia hay que rotarlos todos, porque el
@@ -25,8 +24,8 @@ Si eres nuevo y necesitas la llave, pídesela a quien mantiene el repo. Cada per
 tiene la suya:
 
 ```bash
-age-keygen -o ~/.config/sops/age/reviews.key   # imprime la pública (age1...)
-chmod 600 ~/.config/sops/age/reviews.key
+age-keygen -o ~/.config/sops/age/keys.txt   # imprime la pública (age1...)
+chmod 600 ~/.config/sops/age/keys.txt
 ```
 
 Su pública va en `.sops.yaml` y el fichero se recifra con `sops updatekeys

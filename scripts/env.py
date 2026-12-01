@@ -282,17 +282,34 @@ def edit(nombre: str) -> int:
     return check([nombre])
 
 
+def _rutas_de_llave() -> list[Path]:
+    """Dónde busca sops la llave de age, en su orden.
+
+    `SOPS_AGE_KEY_FILE` si esta definida, y siempre `~/.config/sops/age/keys.txt`,
+    que es la ruta por defecto de sops. Se comprueban las dos porque sops cae a la
+    segunda aunque la variable apunte a un fichero que no existe: ser mas estricto
+    que la herramienta obligaria a exportar una variable sin necesidad.
+    """
+    rutas: list[Path] = []
+    variable = os.environ.get("SOPS_AGE_KEY_FILE")
+    if variable:
+        rutas.append(Path(variable).expanduser())
+    rutas.append(Path.home() / ".config" / "sops" / "age" / "keys.txt")
+    return rutas
+
+
 def _exigir_llave() -> None:
     if shutil.which("sops") is None:
-        raise SystemExit("falta `sops` en el PATH (ver docs/operacion.md §1)")
-    ruta = os.environ.get("SOPS_AGE_KEY_FILE")
-    if not ruta:
-        raise SystemExit(
-            "falta SOPS_AGE_KEY_FILE. Exporta la ruta de tu llave de age:\n"
-            "  export SOPS_AGE_KEY_FILE=~/.config/sops/age/reviews.key"
-        )
-    if not Path(ruta).expanduser().is_file():
-        raise SystemExit(f"la llave de age no existe: {ruta}")
+        raise SystemExit("falta `sops` en el PATH (ver docs/operacion.md §3)")
+    if any(ruta.is_file() for ruta in _rutas_de_llave()):
+        return
+    buscadas = "\n".join(f"  {ruta}" for ruta in _rutas_de_llave())
+    raise SystemExit(
+        "no encuentro tu llave privada de age. Se pide a quien mantiene el repo y\n"
+        "se copia a una de estas rutas (sin exportar nada mas):\n"
+        f"{buscadas}\n"
+        "La ruta por defecto de sops es `~/.config/sops/age/keys.txt`."
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

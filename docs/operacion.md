@@ -316,7 +316,6 @@ cifra **en sitio** con SOPS + age: los valores secretos van en `ENC[...]` y el r
 repo es la llave privada de age.
 
 ```bash
-export SOPS_AGE_KEY_FILE=~/.config/sops/age/reviews.key
 make env            # descifra secrets/dev.env -> .env (0600, atomico)
 make env-edit       # edita el cifrado: descifra en memoria, $EDITOR, recifra y valida
 make env-check      # invariantes; NO necesita la llave (corre en make ci)
@@ -332,8 +331,10 @@ make env-check      # invariantes; NO necesita la llave (corre en make ci)
   nombra (`scripts/env.py check`).
 - **Rotar** un valor es `make env-edit`. Un valor, un momento: todas las máquinas
   descifran el mismo fichero, ya no hay secretos generados por host.
-- **La llave** se pide o se genera la tuya (ver [`secrets/README.md`](../secrets/README.md));
-  sin copia offline, perderla obliga a rotar todos los secretos.
+- **La llave** vive en `~/.config/sops/age/keys.txt` (ruta por defecto de sops:
+  no hay que exportar nada) o donde diga `SOPS_AGE_KEY_FILE`. Se pide o se genera
+  la tuya (ver [`secrets/README.md`](../secrets/README.md)); sin copia offline,
+  perderla obliga a rotar todos los secretos.
 
 Dependencias: `sops` y `age`, binarios estáticos. Sin privilegios, en `~/.local/bin`:
 

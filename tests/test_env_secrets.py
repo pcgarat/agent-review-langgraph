@@ -81,6 +81,31 @@ def test_clave_repetida_falla() -> None:
     assert any("mas de una vez" in f for f in fallos)
 
 
+def test_la_llave_por_defecto_de_sops_basta(monkeypatch, tmp_path) -> None:
+    """El PC nuevo no debe exportar nada: `~/.config/sops/age/keys.txt` sirve.
+
+    sops busca ahí por defecto, y el script no puede ser más estricto que la
+    herramienta: exigir `SOPS_AGE_KEY_FILE` obligaba a exportar una variable que
+    sops no necesita.
+    """
+    monkeypatch.delenv("SOPS_AGE_KEY_FILE", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(env_secrets.shutil, "which", lambda _: "/usr/bin/sops")
+    llave = tmp_path / ".config" / "sops" / "age" / "keys.txt"
+    llave.parent.mkdir(parents=True)
+    llave.write_text("# creada: prueba\n", encoding="utf-8")
+    env_secrets._exigir_llave()  # no lanza
+
+
+def test_sin_ninguna_llave_el_error_dice_donde_ponerla(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv("SOPS_AGE_KEY_FILE", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(env_secrets.shutil, "which", lambda _: "/usr/bin/sops")
+    with pytest.raises(SystemExit) as fallo:
+        env_secrets._exigir_llave()
+    assert "keys.txt" in str(fallo.value)
+
+
 def test_entorno_desconocido_nombra_los_validos() -> None:
     with pytest.raises(SystemExit) as fallo:
         env_secrets.materialize("prod", Path("/tmp/no-deberia-existir.env"))

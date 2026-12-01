@@ -104,12 +104,12 @@ defecto hace falta también el binario [`twg`](bin/README.md). `uv` solo hace
 falta si vas a lanzar los tests en local (`make ci`); el agente corre dentro de
 los contenedores. El entorno se materializa con `sops` y `age` (§1 de
 [`operacion.md`](docs/operacion.md)), así que hacen falta esos dos binarios y tu
-llave privada de age.
+llave privada de age, en `~/.config/sops/age/keys.txt` (la ruta por defecto de
+sops; no hay que exportar nada).
 
 ### 1. Materializar `.env`
 
 ```bash
-export SOPS_AGE_KEY_FILE=~/.config/sops/age/reviews.key
 make env
 ```
 
