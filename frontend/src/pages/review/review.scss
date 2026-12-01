@@ -300,6 +300,195 @@
   max-height: 16rem;
 }
 
+// --- Transcripción del CLI (033) -----------------------------------------------
+
+// El contenedor deja de ser un `<pre>`: la prosa va en la fuente de la ficha y
+// solo el código es mono.
+.claude-transcript {
+  font-family: var(--cui-body-font-family);
+  font-size: 0.85rem;
+  white-space: normal;
+
+  > * + * {
+    margin-top: 0.4rem;
+  }
+}
+
+.claude-prose {
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  p,
+  ul,
+  ol,
+  table {
+    margin-bottom: 0.4rem;
+  }
+
+  table {
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    border: 1px solid var(--panel-border-color);
+    padding: 0.15rem 0.4rem;
+  }
+
+  code {
+    background: var(--panel-code-bg);
+    border-radius: 0.2rem;
+    color: var(--panel-code-color);
+    padding: 0 0.2rem;
+  }
+}
+
+// Un titular por herramienta, subagente o pensamiento. Cerrado hasta el clic.
+.claude-fold {
+  > summary {
+    color: var(--cui-secondary-color);
+    cursor: pointer;
+    font-family: var(--cui-font-monospace);
+    font-size: 0.8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &[open] > summary {
+    white-space: normal;
+    word-break: break-all;
+  }
+}
+
+.claude-fold-body {
+  border-left: 2px solid var(--panel-border-color);
+  margin: 0.3rem 0 0.4rem 0.35rem;
+  padding-left: 0.6rem;
+
+  > * + * {
+    margin-top: 0.4rem;
+  }
+}
+
+.claude-verb {
+  color: var(--cui-body-color);
+  font-weight: 600;
+}
+
+// El argumento cede espacio: el recuento y el fallo se leen sin abrir (TC3).
+.claude-fold:not([open]) > summary .claude-arg {
+  display: inline-block;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.claude-tone-running > summary .claude-note:last-child {
+  color: var(--cui-primary);
+}
+
+.claude-tone-error > summary,
+.claude-tone-error > summary .claude-verb {
+  color: var(--cui-danger);
+}
+
+.claude-thinking > summary {
+  font-style: italic;
+}
+
+.claude-notice {
+  color: var(--cui-warning-text-emphasis, var(--cui-warning));
+  font-family: var(--cui-font-monospace);
+  font-size: 0.75rem;
+  margin: 0;
+}
+
+.claude-footer {
+  border-top: 1px solid var(--panel-border-color);
+  color: var(--cui-secondary-color);
+  font-size: 0.8rem;
+  margin: 0.6rem 0 0;
+  padding-top: 0.4rem;
+
+  &--stopped {
+    color: var(--cui-danger);
+  }
+}
+
+// Código: mono, sin resaltado por token. El canal y el diff son el parecido.
+.claude-code {
+  background: var(--panel-code-bg);
+  border: 1px solid var(--panel-code-border);
+  border-radius: 0.3rem;
+  color: var(--cui-body-color);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  margin: 0;
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.4rem 0.6rem;
+  white-space: pre;
+}
+
+.claude-terminal,
+.claude-report {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.claude-line {
+  display: block;
+  min-height: 1lh;
+}
+
+.claude-line-number {
+  color: var(--cui-secondary-color);
+  display: inline-block;
+  margin-right: 1ch;
+  padding-right: 1ch;
+  text-align: right;
+  border-right: 1px solid var(--panel-code-border);
+  user-select: none;
+  width: calc(var(--gutter, 3ch) + 1ch);
+}
+
+.claude-lang {
+  color: var(--cui-secondary-color);
+  display: block;
+  font-size: 0.7rem;
+  margin-bottom: 0.2rem;
+}
+
+.claude-diff {
+  padding-left: 0;
+  padding-right: 0;
+
+  .claude-line {
+    padding: 0 0.6rem;
+  }
+}
+
+.claude-diff-add {
+  background: color-mix(in srgb, var(--cui-success) 16%, transparent);
+}
+
+.claude-diff-del {
+  background: color-mix(in srgb, var(--cui-danger) 16%, transparent);
+}
+
+.claude-diff-hunk {
+  background: color-mix(in srgb, var(--cui-info) 14%, transparent);
+  color: var(--cui-info-text-emphasis, var(--cui-info));
+}
+
+.claude-diff-meta {
+  color: var(--cui-secondary-color);
+}
+
 // El razonamiento crece por lotes, así que su scroll es el del contenedor y no el
 // de cada `<pre>`: dos barras anidadas son dos sitios donde mirar y el autoscroll
 // solo puede seguir a una. El `<pre>` de dentro no scrollea.
