@@ -277,7 +277,7 @@ def test_arranque_en_produccion_sin_credencial_de_twg_falla(monkeypatch) -> None
 def test_el_placeholder_de_env_example_cuenta_como_sin_rellenar(
     monkeypatch, overrides: dict[str, object], secret: str
 ) -> None:
-    """Copiar `.env.example` tal cual no puede pasar el contrato de produccion."""
+    """Un valor sin rellenar no puede pasar el contrato de produccion."""
     from agent_review.settings import require_production_secrets
 
     settings = main._settings()
@@ -291,32 +291,26 @@ def test_el_placeholder_de_env_example_cuenta_como_sin_rellenar(
         require_production_secrets(settings)
 
 
-def test_env_example_declara_todas_las_variables_y_ningun_secreto_vacio() -> None:
+def test_el_fichero_versionado_declara_todas_las_variables() -> None:
+    """El inventario de `Settings` esta entero en `secrets/dev.env` (035).
+
+    Los nombres no van cifrados, asi que esto se comprueba sin la llave. El valor
+    de cada secreto no se mira aqui: `tests/test_env_secrets.py` ya exige que los
+    secretos esten cifrados o vacios, y vacio es un estado legitimo en `dev`.
+    """
     import re
     from pathlib import Path
 
     from agent_review.settings import Settings
 
-    text = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
+    text = (Path(__file__).resolve().parents[1] / "secrets" / "dev.env").read_text(encoding="utf-8")
     declared = re.findall(r"^([A-Z][A-Z0-9_]+)=(.*)$", text, flags=re.M)
-    missing = [name.upper() for name in Settings.model_fields if name.upper() not in dict(declared)]
-    assert missing == [], f"faltan en .env.example: {missing}"
-    # Vacio a proposito solo donde el vacio significa algo (desactivado/por defecto);
-    # vacio en un secreto se colaria como «sin rellenar» solo por la via `is_missing`.
-    intentionally_empty = {
-        "SCOPE_IGNORE",
-        "MAX_AUTONOMY_OVERRIDE",
-        "LLM_MODEL",
-        "LLM_BASE_URL",
-        "REVIEW_TOOLS_ROLES",  # 014: vacio = opt-in desactivado (una llamada por lote)
-        "PANEL_CONFIG_LOCK",  # 027: vacio = sin candado, el operador publica el catalogo
-        "CLAUDE_GIT_TOKEN",  # ADR-0032: vacio = el runner clona con el token de VCS
-        "CLAUDE_GATEWAY_TOKEN",  # 032: vacio = el master key del volumen
-        "CLAUDE_GATEWAY_TOKEN_FILE",  # 032: Compose lo fija; fuera, sin fichero
-    }
-    empty = sorted(name for name, value in declared if not value.strip())
-    assert empty, "el filtro de vacios no deberia ser vacuo: `.env.example` deja variables vacias"
-    assert set(empty) <= intentionally_empty, f"sin placeholder: {empty}"
+    faltan = [n.upper() for n in Settings.model_fields if n.upper() not in dict(declared)]
+    assert faltan == [], f"faltan en secrets/dev.env: {faltan}"
+    # Un placeholder copiado de la plantilla vieja se cifraria y pareceria
+    # configurado; el vacio es la unica forma honesta de decir «sin rellenar».
+    con_placeholder = [n for n, v in declared if "change-me" in v]
+    assert con_placeholder == [], f"placeholder sin rellenar: {con_placeholder}"
 
 
 @pytest.mark.parametrize(

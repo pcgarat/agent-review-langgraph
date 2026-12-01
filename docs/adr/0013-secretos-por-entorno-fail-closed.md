@@ -39,6 +39,10 @@ Hay dos problemas que se mezclaban: **cómo llegan** los secretos al proceso
   `SANDBOX_RUNNER_TOKEN` entre worker y runner) se rotan a la vez en los dos lados.
 - Con varios entornos u operadores, llegará un gestor de secretos (Infisical, Doppler
   o Vault) sin cambiar la aplicación.
+  *Matiz (2026-12-01):* lo sustituye el [ADR-0039](0039-secretos-versionados-con-sops.md),
+  que versiona los valores cifrados en el repo con SOPS + age en lugar de esperar a un
+  gestor en red. Lo esencial de este ADR sigue vigente: solo variables de entorno y
+  arranque fail-closed.
 
 ## Alternativas descartadas
 

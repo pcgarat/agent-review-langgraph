@@ -40,6 +40,8 @@ docs/
 **Excepciones permitidas fuera de `docs/`:**
 
 - `README.md` de una carpeta de código (`bin/`, `contracts/`) que explica esa carpeta.
+- `secrets/README.md`: la llave de age es lo único que no está en el repo y hay que
+  explicarlo justo donde se echa de menos (cuando existe la carpeta `secrets/`).
 - Contratos versionados (`contracts/*.md`).
 - Skills de agentes (`.agents/skills/**`).
 - Copia de la skill del runner (`image/claude/skills/**`). No se edita: la imagen

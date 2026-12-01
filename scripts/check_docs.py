@@ -35,6 +35,9 @@ ALLOWED = [
     re.compile(rf"^\.cursor/rules/{SLUG}\.mdc$"),
     re.compile(rf"^\.claude/rules/{SLUG}\.md$"),
     re.compile(rf"^contracts/(README|{SLUG})\.md$"),
+    # La llave de age es lo único que no vive en el repo (ADR-0039): se explica
+    # junto a los ficheros cifrados.
+    re.compile(r"^secrets/README\.md$"),
     re.compile(r"^bin/README\.md$"),
 ]
 FORBIDDEN_DIRS = ("tasks/", "trash/", "notas/", "old/", "tmp/")

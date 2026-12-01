@@ -253,7 +253,7 @@ class Settings(BaseSettings):
     # Bearer del **ingress interno** del bot (T7): protege `/healthz` y la
     # observabilidad. El egress no lo usa (va por la outbox). El `change-me` es un
     # valor por defecto del campo (no duplica la lista `PLACEHOLDER_VALUES`): su
-    # forma documenta que es un secreto y `.env.example` trae un valor.
+    # forma documenta que es un secreto y el fichero versionado trae un valor.
     teams_bot_shared_secret: Annotated[
         str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")
     ] = "change-me"
@@ -454,7 +454,7 @@ class Settings(BaseSettings):
     # Un fichero declarado que no existe es un error de arranque (fail-fast). Vacio
     # por defecto: un despliegue que solo tiene `LLM_*` sigue usando la via de
     # compatibilidad sin tocar su `.env` (D7 de la iniciativa 005); el registro se
-    # activa declarando `MODELS_CONFIG`, como hace `.env.example`.
+    # activa declarando `MODELS_CONFIG`, como hace `secrets/dev.env`.
     models_config: str = ""
     llm_model: str = ""
     llm_base_url: str = ""
@@ -746,15 +746,16 @@ PLACEHOLDER_VALUES = frozenset({"change-me", "changeme"})
 
 
 def _is_placeholder(value: str) -> bool:
-    """¿Sigue en uno de los valores de ejemplo de `.env.example`?"""
+    """¿Sigue en uno de los placeholders historicos de la plantilla?"""
     return value.strip() in PLACEHOLDER_VALUES
 
 
 def is_missing(value: str) -> bool:
-    """¿Vacío o en el placeholder de `.env.example` (`change-me`)? Igual de ausente.
+    """¿Vacío o en el placeholder (`change-me`)? Igual de ausente.
 
-    `.env.example` rellena cada secreto e identidad con `change-me`: copiarlo tal
-    cual no puede contar como «configurado», ni en el contrato de producción ni en
+    El fichero versionado (`secrets/dev.env`, iniciativa 035) ya no usa
+    placeholders, pero un `.env` viejo o una plantilla de fuera sí pueden traer
+    `change-me`: no puede contar como «configurado», ni en el contrato ni en
     los puntos donde el vacío desactiva algo (p. ej. el login del registro). Vacío
     es el caso más probable (una variable sin asignar, `VAR=`), así que también
     cuenta. Usar siempre este predicado, nunca `_is_placeholder` a secas: si no,

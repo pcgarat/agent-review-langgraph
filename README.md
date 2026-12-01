@@ -87,7 +87,8 @@ Lo que más se toca, sin cambiar código:
 | [`config/autonomy.yaml`](config/autonomy.yaml) | Política, techo `max_autonomy` y topes |
 | [`config/models.yaml`](config/models.yaml) | Qué modelo usa cada rol |
 | [`config/repo_profile.emotivoo-v2.yaml`](config/repo_profile.emotivoo-v2.yaml) | El repo revisado: imagen del CI, checks y herramientas esperadas |
-| `.env` | Secretos, conexiones y qué capacidades están encendidas |
+| [`secrets/dev.env`](secrets/README.md) | Secretos (cifrados), conexiones y qué capacidades están encendidas |
+| `.env` | Lo mismo, materializado y efímero: no se versiona ni se edita |
 
 ---
 
@@ -95,33 +96,42 @@ Lo que más se toca, sin cambiar código:
 
 El primer arranque deja el agente en modo **solo informe**: comenta el PR a
 partir de PHPStan y no llama a ningún modelo, no escribe en Teams y no verifica
-arreglos. Es el comportamiento de `.env.example` y de `max_autonomy: report`.
+arreglos. Es el comportamiento de `secrets/dev.env` y de `max_autonomy: report`.
 Encender el resto va después, cuando este camino ya publica en un PR real.
 
 Hace falta Docker con el plugin Compose. Para el repo de Bitbucket que viene por
 defecto hace falta también el binario [`twg`](bin/README.md). `uv` solo hace
 falta si vas a lanzar los tests en local (`make ci`); el agente corre dentro de
-los contenedores.
+los contenedores. El entorno se materializa con `sops` y `age` (§1 de
+[`operacion.md`](docs/operacion.md)), así que hacen falta esos dos binarios y tu
+llave privada de age.
 
-### 1. Crear `.env`
+### 1. Materializar `.env`
 
 ```bash
-scripts/bootstrap-env.sh
+export SOPS_AGE_KEY_FILE=~/.config/sops/age/reviews.key
+make env
 ```
 
-Copia `.env.example` a `.env` si no existe, le pone permisos `600` y lista lo
-que sigue en `change-me`. No imprime valores y no pisa un `.env` que ya esté.
-`make bootstrap` es el mismo script.
+Descifra `secrets/dev.env` (versionado y cifrado en sitio) a `.env` con permisos
+`600`. No hay plantilla que rellenar ni valores que copiar a mano: el repo es la
+fuente de verdad del entorno. `make bootstrap` solo comprueba que están
+`docker`, `uv`, `sops`, `age` y tu llave.
 
-### 2. Rellenar lo mínimo
+### 2. ¿Te falta algún valor?
 
-Abre `.env`. Para un primer arranque local deja `ENVIRONMENT=development`: con
-`change-me`, la firma del webhook y el token de decisión no se exigen. En
-`production` el proceso no arranca si un secreto obligatorio sigue así.
+```bash
+make env-edit      # descifra, abre $EDITOR, recifra y valida
+```
+
+Nunca edites `.env`: es efímero y `make env` lo reescribe. Lo que se versiona es
+`secrets/dev.env`; sus valores secretos viajan cifrados y el resto se lee en el
+diff del PR. La llave privada no está en el repo: pídela (o genera la tuya, ver
+[`secrets/README.md`](secrets/README.md)) y guárdala fuera.
 
 **Bitbucket** (`VCS_PROVIDER=twg`, el valor por defecto). El worker lee el diff
 y publica con un API token *scoped* de un actor de servicio, no con la sesión
-personal:
+personal. Cambia los valores con `make env-edit`, nunca en `.env`:
 
 | Variable | Qué poner |
 |---|---|

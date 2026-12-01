@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# sync-twg-credentials.sh - Atajo de DESARROLLO: copia al `.env` la credencial de
-# Bitbucket que `twg` ya tiene en el host (sesion OAuth + `bbc-token` de la persona).
+# sync-twg-credentials.sh - Atajo de DESARROLLO: copia al fichero cifrado del
+# entorno la credencial de Bitbucket que `twg` ya tiene en el host (sesion OAuth +
+# `bbc-token` de la persona).
 #
-# NO es el actor de servicio que describe docs/operacion.md (§3): en
-# un despliegue real `TWG_BBC_TOKEN` debe ser un API token scoped de un actor de
-# servicio. Aqui se reutiliza la sesion de twg porque no hay produccion y la cuenta
-# es de pruebas.
+# NO es el actor de servicio que describe docs/operacion.md (§3): en un despliegue
+# real `TWG_BBC_TOKEN` debe ser un API token scoped de un actor de servicio.
 #
-# Idempotente y silencioso: nunca imprime el valor de un secreto, solo las claves
-# de `.env` que ha actualizado. Reutiliza TWG_SITE del `auth.conf` de twg.
+# Desde la iniciativa 035 el objetivo no es `.env` (efimero: lo reescribe
+# `make env`) sino `secrets/<entorno>.env`, que se recifra al terminar. Los valores
+# viajan por stdin y nunca por argv ni por stdout.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
-readonly ENV_FILE="${REPO_ROOT}/.env"
 readonly TWG_CONF="${HOME}/.config/twg/auth.conf"
+readonly ENV_NAME="${ENV:-dev}"
 
 ok()   { printf '  [ok]    %s\n' "$1"; }
 warn() { printf '  [aviso] %s\n' "$1"; }
@@ -24,33 +24,10 @@ miss() { printf '  [falta] %s\n' "$1"; }
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 
-# Escribe KEY=VALUE en `.env` sin pasar el valor por argv ni por stdout (podria
-# acabar en `ps` / en el historial). Reescribe sobre el mismo inodo para no perder
-# los permisos 600.
-set_env_var() {
-  local key="$1" value="$2" tmp
-  if [ -z "$value" ]; then
-    warn "$key sin valor en twg; no toco .env"
-    return 0
-  fi
-  tmp="$(mktemp)"
-  chmod 600 "$tmp"
-  { grep -vE "^[[:space:]]*${key}[[:space:]]*=" "$ENV_FILE" 2>/dev/null || true; } > "$tmp"
-  printf '%s=%s\n' "$key" "$value" >> "$tmp"
-  cat "$tmp" > "$ENV_FILE"
-  chmod 600 "$ENV_FILE"
-  rm -f "$tmp"
-  ok "$key actualizado en .env"
-}
-
-printf '\n== sync-twg-credentials: credencial de Bitbucket de twg -> .env ==\n\n'
+printf '\n== sync-twg-credentials: credencial de Bitbucket de twg -> secrets/%s.env ==\n\n' "$ENV_NAME"
 
 if ! has_cmd twg; then
   miss "twg no esta en el PATH"
-  exit 1
-fi
-if [ ! -f "$ENV_FILE" ]; then
-  miss ".env no existe; ejecuta antes scripts/bootstrap-env.sh"
   exit 1
 fi
 
@@ -63,12 +40,20 @@ twg env auth --export --no-snapshot > "$TMP_EXPORT"
 # shellcheck disable=SC1090
 . "$TMP_EXPORT"
 
-set_env_var TWG_BBC_TOKEN "${TWG_BBC_TOKEN:-}"
-set_env_var TWG_USER "${TWG_USER:-}"
-
 # TWG_SITE no lo emite el export; se toma del auth.conf de twg.
 site="$(grep -E '^site=' "$TWG_CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
-set_env_var TWG_SITE "$site"
 
-printf '\nListo. Recrea los contenedores para inyectar la credencial:\n'
-printf '  docker compose up -d --force-recreate api worker\n\n'
+if [ -z "${TWG_BBC_TOKEN:-}" ]; then
+  warn "twg no tiene TWG_BBC_TOKEN; no toco el fichero cifrado"
+  exit 1
+fi
+
+cd "$REPO_ROOT"
+{
+  printf 'TWG_BBC_TOKEN=%s\n' "${TWG_BBC_TOKEN:-}"
+  printf 'TWG_USER=%s\n' "${TWG_USER:-}"
+  [ -n "$site" ] && printf 'TWG_SITE=%s\n' "$site"
+} | uv run --extra dev python scripts/env.py set --env "$ENV_NAME"
+
+printf '\nListo. Materializa y recrea los contenedores:\n'
+printf '  make env && docker compose up -d --force-recreate api worker\n\n'

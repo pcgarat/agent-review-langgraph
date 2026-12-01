@@ -24,7 +24,8 @@ from agent_review.teams_bot.sdk_client import SDKChannelClient, _to_activity
 
 _ROOT = Path(__file__).resolve().parents[1]
 _COMPOSE = _ROOT / "docker-compose.yml"
-_ENV_EXAMPLE = _ROOT / ".env.example"
+# Fichero versionado de desarrollo (035); los NOMBRES no van cifrados.
+_ENV_VERSIONADO = _ROOT / "secrets" / "dev.env"
 
 
 # --- Secretos del bot (fail-closed en produccion) -----------------------------
@@ -226,7 +227,7 @@ async def test_serve_bot_propaga_el_fallo_del_consumidor() -> None:
         await asyncio.wait_for(serve_bot(_Service(), _App(), port=0), timeout=2)  # type: ignore[arg-type]
 
 
-# --- Compose y .env.example ---------------------------------------------------
+# --- Compose y secrets/dev.env ---------------------------------------------------
 
 
 def _compose() -> dict:
@@ -267,8 +268,8 @@ def test_el_bot_no_tiene_credenciales_de_vcs_ni_del_llm() -> None:
         assert expected in env, f"el bot necesita {expected}"
 
 
-def test_las_variables_del_bot_estan_en_env_example() -> None:
-    text = _ENV_EXAMPLE.read_text(encoding="utf-8")
+def test_las_variables_del_bot_estan_en_el_fichero_versionado() -> None:
+    text = _ENV_VERSIONADO.read_text(encoding="utf-8")
     for key in (
         "TEAMS_BOT_ID=",
         "TEAMS_BOT_TENANT_ID=",
@@ -277,4 +278,4 @@ def test_las_variables_del_bot_estan_en_env_example() -> None:
         "TEAMS_BOT_SHARED_SECRET=",
         "TEAMS_BOT_POLL_S=",
     ):
-        assert key in text, f"falta {key} en .env.example"
+        assert key in text, f"falta {key} en secrets/dev.env"

@@ -8,14 +8,16 @@ import pytest
 from agent_review.settings import Settings, get_settings
 
 _ROOT = Path(__file__).resolve().parents[1]
-_ENV_FILES = (_ROOT / ".env", _ROOT / ".env.example")
+# `.env` es el materializado y `secrets/dev.env` el versionado (035): los nombres
+# no estan cifrados, asi que basta leer el fichero como texto.
+_ENV_FILES = (_ROOT / ".env", _ROOT / "secrets" / "dev.env")
 
 
 def _claves_del_entorno() -> set[str]:
     """Variables del proceso que `Settings` podria leer.
 
     Cubre los campos del modelo (pydantic-settings los busca en mayusculas) y las
-    claves declaradas en `.env`/`.env.example`, que incluyen extras que no son
+    claves declaradas en `.env`/`secrets/dev.env`, que incluyen extras que no son
     campos del modelo (p. ej. `REVIEWS_URL`).
     """
     claves = {nombre.upper() for nombre in Settings.model_fields}

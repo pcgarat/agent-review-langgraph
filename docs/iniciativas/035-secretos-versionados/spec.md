@@ -2,8 +2,8 @@
 
 # Los secretos viven en el repo, cifrados
 
-> **Estado:** aprobada (2026-12-01). Plan y checklist en [plan.md](plan.md) y
-> [todo.md](todo.md); la implementación empieza por SV1.
+> **Estado:** implementada (2026-12-01). Plan y checklist en [plan.md](plan.md) y
+> [todo.md](todo.md); SV1–SV20 cerradas.
 >
 > **Entrega objetivo:** un clon limpio del repo, con la llave de age de la persona,
 > arranca con `make up` sin pedir un solo valor a mano. Todas las variables de
@@ -17,6 +17,12 @@
 > materializa ya (§D2). Q4 y Q7 quedaron cerradas el 2026-12-01: el CI no descifra y
 > `.sops.yaml` se verifica, no se genera. Las enmiendas se marcan con el número de la
 > decisión revisada.
+>
+> **Enmienda del 2026-12-01 (tras verificar con sops 3.11.0 y age 1.2.1):** el
+> invariante 2 pasa a ser una partición completa de las claves del fichero, admite
+> valor vacío y se ejecuta también al final de `make env-edit`; `NAN_API_KEY` se
+> clasifica (D15); y §5 deja de ser una verificación pendiente y pasa a ser el
+> resultado real, que corrige tres afirmaciones del borrador.
 
 ---
 
@@ -69,7 +75,8 @@ que queda fuera es la llave que descifra, una por persona.
 | D11 | **Lo que se diferencia entre entornos son los valores, no los nombres**: `ENVIRONMENT` y `VCS_PROVIDER` quedan **cifrados** en cada fichero | Un `secrets/prod.env` materializado en `dev` es el fallo más caro del diseño: publicaría reviews reales y escribiría en Postgres de producción creyendo que es local. Cifrar `ENVIRONMENT=production` convierte un accidente silencioso en un fail-closed del arranque, que el código ya sabe dar |
 | D12 | **El compose de producción sale de esta iniciativa** | Es la pregunta Q5 del borrador y la que decidía «cuántas tareas tiene» esto: entre 2 y 10. No es infraestructura de secretos, es despliegue. Mezclarlas obliga a resolver dos problemas a la vez y retrasa lo que sí desbloquea el repo |
 | D13 | **`secrets/` entra en `.dockerignore`** y el `materialize` escribe `.env` en la raíz, que ya está ignorado | El `Dockerfile` copia el contexto: sin esto, el ciphertext viaja dentro de la imagen sin que nada lo necesite. No es una fuga, es ruido que confunde («¿por qué hay un `secrets/` en el contenedor?») |
-| D14 | **La lista de cifrado es «los `Secret` de `Settings` más tres excepciones nombradas»**: `POSTGRES_PASSWORD` (no es campo de la app, la usa `compose`), y `ENVIRONMENT` y `VCS_PROVIDER` (sí son campos, pero no `Secret`, y D11 los quiere cifrados igual). Viven en una constante de `scripts/env.py` con su motivo escrito al lado, no como `if` suelto en el test | El invariante 2 exige que cifrado y clasificación coincidan exactamente; las tres excepciones hacen que sigan coincidiendo sin relajar la comprobación. Medido hoy: 123 claves en `.env.example`, de las que 121 son campos y 2 no (`POSTGRES_PASSWORD`, `REVIEWS_URL`). `REVIEWS_URL` **no** se cifra: es una URL, no un secreto |
+| D14 | **La lista de cifrado es «los `Secret` de `Settings` más excepciones nombradas»**: `POSTGRES_PASSWORD` (no es campo de la app, la usa `compose`), y `ENVIRONMENT` y `VCS_PROVIDER` (sí son campos, pero no `Secret`, y D11 los quiere cifrados igual). Viven en una constante de `scripts/env.py` con su motivo escrito al lado, no como `if` suelto en el test | El invariante 2 exige que cifrado y clasificación coincidan exactamente; las excepciones hacen que sigan coincidiendo sin relajar la comprobación. Medido hoy: 123 claves en `.env.example`, de las que 121 son campos y 2 no (`POSTGRES_PASSWORD`, `REVIEWS_URL`). `REVIEWS_URL` **no** se cifra: es una URL, no un secreto |
+| D15 | **`NAN_API_KEY` se clasifica como secreta pero no se versiona**: su valor actual es la key quemada de P7, y cifrarla no la desexpone | `docker-compose.yml` la lee para `nan-gateway` y no es campo de `Settings`, así que el inventario derivado se quedaba corto: si alguien la añadiera al fichero, la partición de §4.3 la marcaría desconocida. Clasificarla como secreta hace segura su presencia futura sin versionar la quemada. Si está vacía, el gateway cae a `LLM_API_KEY`, que ya se versiona cifrado |
 
 ## 4. Contrato
 
@@ -107,20 +114,29 @@ de `ensure-dev-secrets`.
 1. **Ningún valor de una variable declarada `Secret` aparece en claro** en el árbol
    versionado, en **ningún** `secrets/<entorno>.env`. El ciphertext empieza por
    `ENC[AES256_GCM,`.
-2. **El conjunto cifrado es exactamente el derivado de `Settings` más las
-   excepciones de D14.** El test deriva de `Settings.model_fields` el conjunto de
-   campos con `Secret` (21 hoy), le suma `POSTGRES_PASSWORD`, `ENVIRONMENT` y
-   `VCS_PROVIDER`, y comprueba tres cosas contra **cada** fichero versionado: que ese
-   nombre está en `encrypted_regex` de `.sops.yaml`, que aparece cifrado (`ENC[`), y
-   que no hay ningún `ENC[` en un nombre fuera del conjunto (cifrado innecesario, que
-   también es ruido en el diff). Añadir un campo `Secret` sin clasificarlo pone el CI
-   en rojo: es lo que hace que D8 sea defecto cerrado. **No requiere la llave**: los
-   nombres no están cifrados.
+2. **Partición completa de las claves del fichero, verificada sin la llave.** El
+   test (`tests/test_env_secrets.py`) lee `secrets/<entorno>.env` como texto —los
+   nombres no están cifrados— y exige tres cosas:
+   1. **Toda** clave del fichero está clasificada: o es un campo no `Secret` de
+      `Settings`, o es una de las excepciones legibles, o es secreta. Una clave
+      desconocida pone el CI en rojo y obliga a clasificarla. Esto es lo que hace que
+      D8 sea defecto cerrado: no se puede colar un secreto sin que algo lo note.
+   2. Toda clave **secreta** tiene valor `ENC[` **o está vacía**. Vacío es un estado
+      legítimo: sops no cifra valores vacíos (verificado, §5) y `is_missing` ya trata
+      el vacío como «sin configurar», que es justo lo que un arranque fail-closed
+      necesita.
+   3. No hay `ENC[` en una clave clasificada como legible (cifrado innecesario, que es
+      ruido en el diff).
+
+   El conjunto secreto se deriva de `Settings.model_fields` (21 campos con `Secret`)
+   más las excepciones de D14 y D15. Añadir un campo `Secret` sin clasificarlo pone el
+   CI en rojo.
 3. **Los comentarios y los valores no secretos se leen en el PR.** Si un diff de un
-   `secrets/<entorno>.env` trae texto legible donde el regex no lo autoriza, es
-   un secreto que se está escribiendo en claro.
+   `secrets/<entorno>.env` trae texto legible donde el nombre es secreto, es un
+   secreto que se está escribiendo en claro.
 4. **`.env` materializado es siempre `0600` y está ignorado.** Escribirlo pasa por
-   fichero temporal + `mv`, para no dejar un `.env` a medias si falla el descifrado.
+   fichero temporal + `os.replace`, para no dejar un `.env` a medias si falla el
+   descifrado.
 5. **Ningún `.env` de un entorno gobierna el compose de otro.** Lo dice
    `config/envs.yaml` y lo comprueba `make env-check` (§4.5); mientras solo exista
    `dev`, es una comprobación de una fila que deja el contrato escrito.
@@ -157,9 +173,15 @@ entornos:
 
 Lo que sops ofrece es una lista de nombres que se cifran (`encrypted_regex`). Lo que
 no ofrece es «cifra todo menos estos», así que el defecto cerrado vive en el test,
-no en el regex. El procedimiento al añadir un campo `Secret` a `Settings`:
+no en el regex. Peor: **`sops edit` añade una clave nueva en claro si no está en el
+regex** (verificado, §5), así que el camino sancionado de edición también puede
+escribir un secreto legible. Por eso `make env-edit` ejecuta el `check` **después**
+de editar y falla nombrando la clave que quedó sin clasificar; el commit se impide en
+la máquina, no en el PR.
 
-1. El test de §4.3 se pone en rojo: el nombre está en `Settings` y no en el regex.
+El procedimiento al añadir un campo `Secret` a `Settings`:
+
+1. El test de §4.3 se pone en rojo: el nombre está en `Settings` y no está clasificado.
 2. La persona lo añade a `encrypted_regex` de `.sops.yaml` (`make env-check` es el
    que nombra el campo que falta, no hay que adivinar).
 3. `sops encrypt -i secrets/dev.env` recifra con la lista nueva. La edición normal
@@ -168,15 +190,30 @@ no en el regex. El procedimiento al añadir un campo `Secret` a `Settings`:
 Ninguna de esas tres cosas necesita la llave para el paso 1 y 2, y por eso están en
 `make ci`.
 
-## 5. Verificación pendiente
+## 5. Verificación hecha (2026-12-01)
 
-El borrador de noviembre anotaba una verificación hecha con sops 3.11 y age 1.2.1
-(cifrado selectivo, round-trip byte a byte, comentarios y espacios preservados,
-`sops edit` reescribiendo solo lo cambiado). **El 2026-12-01 no hay `sops` ni `age`
-instalados en la máquina de desarrollo**, así que ese resultado no es reproducible
-aquí y no se da por bueno. La primera tarea del plan vuelve a hacerlo, incluido el
-caso nuevo que abre D8: qué hace `sops` con un fichero cuyo regex no cubre una clave
-y cómo se comporta `check` en las tres ramas de §4.6.
+Reproducida en esta máquina con `sops 3.11.0` y `age 1.2.1` (binarios estáticos en
+`~/.local/bin`, sin privilegios), sobre una copia de `.env.example` en un directorio
+temporal con una llave de usar y tirar. **Cuatro cosas contradicen el borrador de
+noviembre:**
+
+1. **sops no cifra valores vacíos.** De los 24 nombres del regex, dos
+   (`CLAUDE_GIT_TOKEN`, `CLAUDE_GATEWAY_TOKEN`) llegaron vacíos y se quedaron vacíos y
+   legibles. No es una fuga, pero el invariante 2 no puede exigir `ENC[` sin más: hay
+   que admitir el vacío (§4.3.2.2).
+2. **`sops edit` añade en claro una clave que no está en el regex.** Es el escenario
+   que D8 quiere cerrar, y ocurre por el camino sancionado. De ahí el `check` dentro de
+   `make env-edit` (§4.6).
+3. **El *round-trip* no es byte a byte: sops elimina las líneas en blanco.** Los
+   comentarios (206 de 206), el orden, los espacios (`SPACES=hola mundo`) y el `#`
+   dentro del valor (`HASH=a#b`) sí sobreviven. La afirmación del borrador era falsa.
+4. **Editar un fichero cifrado a mano no da el error que decía el borrador**, sino
+   `MAC mismatch`, y es un fallo cerrado (exit 51). `sops encrypt -i` sobre un fichero
+   ya cifrado se niega con un mensaje explícito.
+
+Además, la auditoría del inventario destapó un hueco que la spec no contemplaba:
+**`NAN_API_KEY` no es campo de `Settings` y lo lee `docker-compose.yml`** para el
+servicio `nan-gateway`. El inventario no se deriva solo de `Settings`; ver D15.
 
 ## 6. Riesgos
 
@@ -194,19 +231,19 @@ y cómo se comporta `check` en las tres ramas de §4.6.
 
 ## 7. Criterios de hecho
 
-- [ ] `git clone` en un directorio limpio + llave + `make up` levanta el stack sin
+- [x] `git clone` en un directorio limpio + llave + `make up` levanta el stack sin
       pedir ningún valor.
-- [ ] Los invariantes 1, 2, 4 y 6 están en `make ci` en verde y sin la llave.
-- [ ] `.env.example` ya no existe y ninguna referencia apunta a él (`make docs-check`).
-- [ ] `scripts/ensure_dev_secrets.py` y su test ya no existen; `make
+- [x] Los invariantes 1, 2, 4 y 6 están en `make ci` en verde y sin la llave.
+- [x] `.env.example` ya no existe y ninguna referencia apunta a él (`make docs-check`).
+- [x] `scripts/ensure_dev_secrets.py` y su test ya no existen; `make
       ensure-dev-secrets` tampoco.
-- [ ] `config/envs.yaml` existe con `dev`, y `make env-check` rechaza materializar un
+- [x] `config/envs.yaml` existe con `dev`, y `make env-check` rechaza materializar un
       entorno con el compose de otro.
-- [ ] `secrets/` está en `.dockerignore` y el `secrets/dev.env` versionado **no**
+- [x] `secrets/` está en `.dockerignore` y el `secrets/dev.env` versionado **no**
       contiene en claro ninguna de las claves declaradas `Secret`.
-- [ ] `operacion.md` §3 describe el flujo nuevo (materializar, editar, rotar) y §1 las
+- [x] `operacion.md` §3 describe el flujo nuevo (materializar, editar, rotar) y §1 las
       dependencias; `desarrollo.md` §2 dice qué zona de tests cubre los invariantes.
-- [ ] Un ADR nuevo registra la decisión (SOPS + age, regex derivado de `Settings` y
+- [x] Un ADR nuevo registra la decisión (SOPS + age, regex derivado de `Settings` y
       verificado en CI, llave fuera) y el `Sustituido por` que toque en ADR-0013
       §Consecuencias, que daba por hecho un gestor de secretos «cuando haya varios
       entornos u operadores».
