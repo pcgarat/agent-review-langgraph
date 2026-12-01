@@ -26,12 +26,15 @@ El `Makefile` es el índice de tareas del repo, no solo de calidad. Además de `
 ```bash
 make test T=tests/test_web.py     # acota la suite a una ruta o a -k
 make fix                          # arregla lint y formato
-make bootstrap                    # crea .env desde .env.example (idempotente, permisos 600)
+make bootstrap                    # comprueba docker, uv, sops, age y la llave de age
+make env                          # materializa .env desde secrets/dev.env (0600, atomico)
+make env-edit                     # edita el fichero cifrado (descifra, $EDITOR, recifra)
+make env-check                    # invariantes de los ficheros de entorno (sin llave)
+make env-reencrypt                # recifra tras ampliar `encrypted_regex` de .sops.yaml
 make up                           # levanta el stack (docker compose up --build -d)
 make panel                        # ídem con el perfil `panel` (panel de operación)
 make claude                       # ídem con el perfil `claude` (claude-runner)
 make panel-claude                 # perfiles `panel` y `claude` a la vez
-make ensure-dev-secrets           # rellena URL y secretos locales vacíos; no toca `CLAUDE_GIT_TOKEN`
 make logs S=api                   # sigue los logs de un servicio (por defecto worker)
 make smoke PR=417                 # smoke Nivel 2 real contra un PR (docs/operacion.md §6)
 make status                       # contenedores, URLs y prueba de credenciales
@@ -130,7 +133,7 @@ omitido hasta que exista su baseline.
 | Modelos | `test_models_config` (contrato del YAML), `test_models_registry` (bindings y `probe`) |
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
-| Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_ensure_dev_secrets` (rellena una vez los secretos locales y no inventa `CLAUDE_GIT_TOKEN`) |
+| Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
 | Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_pr_3` (regresión del caso PR #3, *replay* sin herramientas y, cuando exista su baseline, con herramientas), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real comparativa) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
@@ -274,7 +277,8 @@ completo del hunk.
 1. Declara el proveedor y sus modelos en `config/models.yaml`: `protocol`,
    `base_url`, `api_key` (referencia `${VAR}`) y, por modelo, sus capacidades
    (`json_mode`, `context_window`).
-2. Añade el campo del secreto a `Settings` y a `.env.example`. El YAML solo
+2. Añade el campo del secreto a `Settings` y a `secrets/dev.env` (§3 de
+   `operacion.md`: `make env-edit`). El YAML solo
    resuelve referencias contra campos de `Settings`; no lee el entorno crudo.
 3. Bindealo a los roles que corresponda. El código no conoce nombres de modelo.
    Para usar el **mismo modelo con otros parámetros** en un rol (p. ej. el revisor

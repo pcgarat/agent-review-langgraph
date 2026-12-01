@@ -9,7 +9,8 @@ import yaml
 
 _ROOT = Path(__file__).resolve().parents[1]
 _COMPOSE = _ROOT / "docker-compose.yml"
-_ENV_EXAMPLE = _ROOT / ".env.example"
+# Fichero versionado de desarrollo (035); los NOMBRES no van cifrados.
+_ENV_VERSIONADO = _ROOT / "secrets" / "dev.env"
 
 
 def _compose() -> dict:
@@ -76,10 +77,10 @@ def test_el_runner_monta_config_en_solo_lectura() -> None:
     assert all(str(volume).endswith(":ro") for volume in config)
 
 
-def test_los_secretos_del_sandbox_estan_declarados_en_env_example() -> None:
-    text = _ENV_EXAMPLE.read_text(encoding="utf-8")
+def test_los_secretos_del_sandbox_estan_en_el_fichero_versionado() -> None:
+    text = _ENV_VERSIONADO.read_text(encoding="utf-8")
     for key in ("SANDBOX_GIT_TOKEN", "SANDBOX_REGISTRY_TOKEN", "SANDBOX_RUNNER_TOKEN"):
-        assert f"{key}=" in text, f"falta {key} en .env.example"
+        assert f"{key}=" in text, f"falta {key} en secrets/dev.env"
 
 
 def test_el_servicio_web_solo_arranca_con_el_perfil_panel() -> None:
@@ -132,8 +133,8 @@ def test_el_web_recibe_la_url_y_el_token_de_solo_lectura_de_la_consola() -> None
     assert "SANDBOX_CONSOLE_TOKEN" in env
 
 
-def test_las_variables_del_panel_estan_en_env_example() -> None:
-    text = _ENV_EXAMPLE.read_text(encoding="utf-8")
+def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:
+    text = _ENV_VERSIONADO.read_text(encoding="utf-8")
     for key in (
         "PANEL_ENABLED",
         "PANEL_PORT",
@@ -142,7 +143,7 @@ def test_las_variables_del_panel_estan_en_env_example() -> None:
         "SANDBOX_CONSOLE_TOKEN",
         "CANCEL_TTL_S",
     ):
-        assert f"{key}=" in text, f"falta {key} en .env.example"
+        assert f"{key}=" in text, f"falta {key} en secrets/dev.env"
 
 
 # --- La imagen y el panel (029, R6) ------------------------------------------------

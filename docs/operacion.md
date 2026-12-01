@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-11
+Última modificación: 2026-12-01 | Creado: 2026-10-11
 
 # Operación
 
@@ -15,16 +15,18 @@ La primera vez, con el mínimo para publicar una review, está en el
 comandos, más los perfiles y el mapa de servicios.
 
 ```bash
-scripts/bootstrap-env.sh          # crea .env desde .env.example (idempotente, permisos 600)
-$EDITOR .env                      # rellena los secretos (§3)
+scripts/bootstrap-env.sh          # comprueba docker, uv, sops, age y tu llave de age
+make env                          # materializa .env desde secrets/dev.env (0600)
 cp ~/.local/bin/twg bin/twg       # solo con VCS_PROVIDER=twg; la imagen lo enlaza
 docker compose up --build -d
 docker compose logs -f worker
 make status                       # contenedores, URLs y prueba de credenciales
 ```
 
-- `bootstrap-env.sh` no sobrescribe un `.env` existente y resume qué secretos faltan
-  sin imprimir valores. Solo comprueba `twg` si el proveedor es `twg`.
+- `bootstrap-env.sh` no toca ningún valor: solo dice qué falta (dependencias y
+  llave). Los valores viven cifrados en `secrets/dev.env` (§3).
+- `make env` descifra el fichero del entorno y escribe `.env` de forma atómica con
+  `0600`. Lo reescribe cada vez: `.env` es efímero.
 - `REQUIRE_TWG=true` como `build-arg` hace que la imagen falle al construirse si
   falta el binario.
 - El build de la SPA del panel entra en la **misma** imagen, en una etapa `panel`
@@ -69,12 +71,13 @@ make panel-claude                       # lo anterior y el panel
 docker compose --profile claude up -d   # lo mismo que `make claude`, sin rebuild
 ```
 
-`make up`, `make panel`, `make claude` y `make panel-claude` rellenan antes
-`.env` si siguen vacíos o en `change-me`: `CLAUDE_RUNNER_URL` (el DNS interno
-`http://claude-runner:8098`), `CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET`.
-Un valor ya puesto no se rota. La primera vez que crea el secreto del panel lo
-imprime: ese es el token que se pega en `/login` (no la cookie; la cookie la pone
-el servidor). `CLAUDE_GIT_TOKEN` se deja vacío: el checkout
+`make up`, `make panel`, `make claude` y `make panel-claude` ejecutan antes
+`make env`, que materializa `.env` desde `secrets/dev.env` (§3). De ahí salen
+`CLAUDE_RUNNER_URL` (el DNS interno `http://claude-runner:8098`),
+`CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET`, los mismos en todas las máquinas;
+nada se genera por host. El token que se pega en `/login` es `PANEL_SESSION_SECRET`
+(no la cookie; la cookie la pone el servidor): se lee en el `.env` materializado o
+con `make env-edit`. `CLAUDE_GIT_TOKEN` se deja vacío: el checkout
 reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
 ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)).
 
@@ -110,12 +113,13 @@ panel; el worker no lo monta.
 
 ## 2. Configuración
 
-Toda la configuración entra por entorno (`settings.py`); `.env.example` es la
-plantilla comentada y declara **todas** las variables. Cada secreto o identidad lleva
-el placeholder `change-me`, que cuenta como «sin rellenar» en todas partes:
-`make bootstrap` lo lista como pendiente y en producción el arranque falla (§3). Solo
-quedan vacías a propósito las variables en las que el vacío significa algo
-(`SCOPE_IGNORE`, `MAX_AUTONOMY_OVERRIDE`, `LLM_MODEL`, `LLM_BASE_URL`). Además hay tres
+Toda la configuración entra por entorno (`settings.py`); **`secrets/dev.env` es la
+fuente de verdad, versionada y cifrada en sitio** (iniciativa 035): declara todas las
+variables, con los valores secretos en `ENC[...]` y el resto legible en el PR. Una
+variable vacía es «sin configurar» y el arranque fail-closed ya la trata así; el
+placeholder histórico `change-me` cuenta igual (`settings.is_missing`).
+`make env-check` (en `make ci`, sin llave) comprueba que ninguna clave quedó sin
+clasificar y que ningún secreto viaja en claro. Además hay tres
 ficheros versionados:
 
 - **[`config/autonomy.yaml`](../config/autonomy.yaml)**: la política
@@ -158,7 +162,7 @@ ficheros versionados:
   Sin registro declarativo (`MODELS_CONFIG` sin declarar o vacío, que es el valor
   por defecto), se sintetiza uno implícito desde `LLM_MODEL`/`LLM_BASE_URL`/
   `LLM_API_KEY`: un solo modelo para todos los roles. Es la vía de compatibilidad y
-  no tiene fecha de retirada. `.env.example` declara `MODELS_CONFIG`, así que un
+  no tiene fecha de retirada. `secrets/dev.env` declara `MODELS_CONFIG`, así que un
   `.env` nuevo usa el registro y uno existente con solo `LLM_*` no cambia.
 
   Al arrancar, el worker contrasta cada modelo bindeado con `GET /models` del
@@ -183,7 +187,7 @@ ficheros versionados:
 | Progreso y panel (019) | `PROGRESS_ENABLED` (`false`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar `DECISION_TTL_S`) |
 | Panel (019) | `PANEL_ENABLED` (`false`: declara el panel y exige su sesión en producción), `PANEL_PORT` (8090), `PANEL_SESSION_SECRET` (token opaco de `X-Panel-Session`; **no** es `REVIEWS_DECISION_TOKEN` ni el nombre publicado; fail-closed en producción), `PANEL_SESSION_USER` (actor que se publica; vacío = `panel`), `PANEL_SESSION_ROLE` (`lector` \| `operador`; vacío y secreto legado `<usuario>:<rol>` = ese rol, sin publicar el usuario), `SANDBOX_CONSOLE_BUFFER_LINES` (2000: líneas del buffer de la consola del sandbox, bloque 4), `SANDBOX_RUNNER_URL` y `SANDBOX_CONSOLE_TOKEN` (proxy de la consola en vivo; sin ellos la consola da `404`) |
 | Razonamiento (021) | `REASONING_STREAM_ENABLED` (`false`: el worker escribe en Redis lo que razonan los revisores en cada lote y el panel lo muestra en vivo en el detalle de la review), `REASONING_TTL_S` (864000: 10 días), `REASONING_MAX_BYTES` (10485760: tope aproximado por review) |
-| LLM | `LLM_REVIEWER_ENABLED` (`false`; sin él no se construye ninguna persona LLM ni el fixer), `MODELS_CONFIG` (vacío = vía `LLM_*`; `config/models.yaml` en `.env.example`: registro de modelos por rol), `LLM_MODEL` (vía de compatibilidad sin registro), `LLM_BASE_URL` (vacío = OpenAI), `LLM_API_KEY` (la referencia del YAML y la credencial de la vía implícita), `LLM_MAX_FINDINGS` (10), `LLM_BUDGET_TOKENS_PER_PR` (2000000: tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` en vez de gastar de más, §2), `LLM_BATCH_MAX_CHARS` (20000: tamaño de un lote de la persona LLM en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large`), `LLM_BATCH_RETRIES` (2: reintentos de un lote ante un corte del proveedor, un cierre **sin contenido** —un razonador que devuelve solo espacios— o un cierre **sin JSON** de hallazgos; cada reintento repite el lote con un aviso añadido al final del *prompt*, porque con razonamiento una repetición idéntica puede devolver el mismo vacío; agotados, el lote sale `failed` y la review sigue), `LLM_CONTEXT_MAX_CHARS` (40000: tope del bloque L1 —fichero completo + `context_docs` del perfil— por lote; el diff no se recorta; lo que no cabe se omite) |
+| LLM | `LLM_REVIEWER_ENABLED` (`false`; sin él no se construye ninguna persona LLM ni el fixer), `MODELS_CONFIG` (vacío = vía `LLM_*`; `config/models.yaml` en `secrets/dev.env`: registro de modelos por rol), `LLM_MODEL` (vía de compatibilidad sin registro), `LLM_BASE_URL` (vacío = OpenAI), `LLM_API_KEY` (la referencia del YAML y la credencial de la vía implícita), `LLM_MAX_FINDINGS` (10), `LLM_BUDGET_TOKENS_PER_PR` (2000000: tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` en vez de gastar de más, §2), `LLM_BATCH_MAX_CHARS` (20000: tamaño de un lote de la persona LLM en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large`), `LLM_BATCH_RETRIES` (2: reintentos de un lote ante un corte del proveedor, un cierre **sin contenido** —un razonador que devuelve solo espacios— o un cierre **sin JSON** de hallazgos; cada reintento repite el lote con un aviso añadido al final del *prompt*, porque con razonamiento una repetición idéntica puede devolver el mismo vacío; agotados, el lote sale `failed` y la review sigue), `LLM_CONTEXT_MAX_CHARS` (40000: tope del bloque L1 —fichero completo + `context_docs` del perfil— por lote; el diff no se recorta; lo que no cabe se omite) |
 | Verificador L2 (009) | `VERIFIER_MAX_FINDINGS` (5: tope de hallazgos por review, los más graves primero; el resto queda `unverified` sin llamada), `VERIFIER_MAX_TOOL_CALLS` (8) y `VERIFIER_MAX_CONTEXT_BYTES` (60000: topes del bucle *ReAct* por hallazgo), `VERIFIER_REQUIRE_VERIFIED_FOR` (`P0,P1`: respaldo si `autonomy.yaml` no declara `severity_gate.require_verified_for`; hoy el umbral vive en `severity_gate` —011/VF15— y L2 lo lee de ahí) |
 | Revisor con herramientas (014/023) | `REVIEW_TOOLS_ROLES` (vacío: roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008). Topes y palancas del bucle: tabla siguiente |
 | Fix y sandbox | `SANDBOX_ENABLED`, `SANDBOX_RUNNER_URL` (p. ej. `http://sandbox-runner:8099`), `SANDBOX_RUNNER_TOKEN`, `SANDBOX_GIT_TOKEN`, `SANDBOX_REGISTRY_USER`/`_TOKEN`, `SANDBOX_DOCKER_BIN`, `SANDBOX_TIMEOUT_S` (1200; manda el perfil), `SANDBOX_WORKSPACE_TTL_S` (1800: TTL de un workspace de lectura), `SANDBOX_MAX_WORKSPACES` (4: tope de clones abiertos a la vez), `FIX_DELIVERY` (`diff` \| `suggestion`), `FIX_RECIPES` (solo si no hay perfil), `MAX_FIX_LINES` (30) |
@@ -301,8 +305,60 @@ Si falta cualquiera, el fix queda `NOT_VERIFIABLE`.
 
 Principio: la aplicación solo lee variables de entorno, y en producción no arranca
 si falta un secreto obligatorio ([ADR-0013](adr/0013-secretos-por-entorno-fail-closed.md)).
-Vacío y `change-me` (el placeholder de `.env.example`) son igual de «falta»
+Vacío y `change-me` (el placeholder histórico de la plantilla) son igual de «falta»
 (`settings.is_missing`).
+
+### 3.1 Dónde viven: `secrets/dev.env`, cifrado
+
+Desde la iniciativa 035 ([ADR-0039](adr/0039-secretos-versionados-con-sops.md)) el
+repo es la fuente de verdad del entorno. `secrets/<entorno>.env` se versiona y se
+cifra **en sitio** con SOPS + age: los valores secretos van en `ENC[...]` y el resto
+(nombres, comentarios, URLs) se lee en el diff del PR. Lo único que queda fuera del
+repo es la llave privada de age.
+
+```bash
+make env            # descifra secrets/dev.env -> .env (0600, atomico)
+make env-edit       # edita el cifrado: descifra en memoria, $EDITOR, recifra y valida
+make env-check      # invariantes; NO necesita la llave (corre en make ci)
+make env-reencrypt  # recifra con el encrypted_regex de .sops.yaml (tras ampliarlo)
+```
+
+- **No se edita `.env`**: es efímero y `make env` lo pisa. Se edita el fichero
+  cifrado con `make env-edit`.
+- **`make env-edit` valida después de editar** porque `sops edit` deja en claro una
+  clave nueva que no esté en el `encrypted_regex` de `.sops.yaml`; el `check` frena
+  el commit en la máquina, no en el PR.
+- **Añadir un secreto** es, en este orden: declararlo en `Settings` con `Secret`,
+  añadirlo a `encrypted_regex` de `.sops.yaml`, `make env-reencrypt` y después
+  `make env-edit` para darle valor. El recifrado no es opcional: `sops edit` cifra
+  con el regex guardado **en el fichero**, no con el de `.sops.yaml`, y sin él la
+  clave nueva se escribiría en claro. `make env-check` falla si el regex del fichero
+  y el de `.sops.yaml` no coinciden, y `make env-edit` se niega a abrir el editor.
+  Si falta el paso del regex, el CI lo nombra (`scripts/env.py check`).
+- **Todo `secrets/*.env` tiene entrada en `config/envs.yaml`**: `make env-check`
+  rechaza un fichero sin registrar, que de otro modo nadie comprobaría.
+- **`DATABASE_URL` va cifrada** aunque no sea `Secret`: lleva la contraseña de
+  Postgres. Dentro de los contenedores la construye `docker-compose.yml` desde
+  `POSTGRES_PASSWORD`.
+- **Los comentarios no se cifran**: `make env-check` rechaza un secreto con valor
+  en una línea comentada (`# CLAVE=valor`); vacío (`# CLAVE=`) se admite.
+- **Rotar** un valor es `make env-edit`. Un valor, un momento: todas las máquinas
+  descifran el mismo fichero, ya no hay secretos generados por host.
+- **La llave** vive en `~/.config/sops/age/keys.txt` (ruta por defecto de sops:
+  no hay que exportar nada; `$XDG_CONFIG_HOME/sops/age/keys.txt` si esa variable
+  está definida) o donde diga `SOPS_AGE_KEY_FILE`. En CI, sin fichero:
+  `SOPS_AGE_KEY` con la llave o `SOPS_AGE_KEY_CMD` con el comando que la imprime. Se pide o se genera
+  la tuya (ver [`secrets/README.md`](../secrets/README.md)); sin copia offline,
+  perderla obliga a rotar todos los secretos.
+
+Dependencias: `sops` y `age`, binarios estáticos. Sin privilegios, en `~/.local/bin`:
+
+```bash
+curl -sSL -o ~/.local/bin/sops https://github.com/getsops/sops/releases/download/v3.11.0/sops-v3.11.0.linux.amd64
+curl -sSL https://github.com/FiloSottile/age/releases/download/v1.2.1/age-v1.2.1-linux-amd64.tar.gz | tar xz -C /tmp
+cp /tmp/age/age /tmp/age/age-keygen ~/.local/bin/
+chmod +x ~/.local/bin/sops ~/.local/bin/age ~/.local/bin/age-keygen
+```
 
 **El contrato se declara en el modelo, no en una lista**
 ([ADR-0022](adr/0022-contrato-de-secretos-declarado.md), iniciativa 020): cada campo
@@ -530,8 +586,8 @@ es `404`, no el `index.html`. Sin build, esas rutas responden `503` con el motiv
 **Entrar** es `POST /api/session` con el token del despliegue
 (`PANEL_SESSION_SECRET`); el servidor deja la cookie `HttpOnly` y la pantalla pasa
 al cuadro de mando. Ya no hace falta pegar la cookie en la consola del navegador:
-`scripts/ensure_dev_secrets.py` sigue imprimiendo el valor la primera vez, pero es
-solo para saber cuál es. **Salir** es `DELETE /api/session`. Sin secreto
+El valor vive cifrado en `secrets/dev.env`; para verlo, `make env-edit` o
+`grep PANEL_SESSION_SECRET .env` tras `make env`. **Salir** es `DELETE /api/session`. Sin secreto
 configurado (dev/test) la sesión se relaja como antes.
 
 Los comandos **encolan** y no tocan el grafo (spec §5.4/§5.5): cancelar marca la review

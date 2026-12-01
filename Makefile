@@ -1,11 +1,13 @@
 UV ?= uv
 EXTRAS ?= dev
+# Entorno de los ficheros versionados en `secrets/` (iniciativa 035).
+ENV ?= dev
 # Plugin (`docker compose`) o binario (`docker-compose`); igual que scripts/smoke-nivel2.sh.
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format format-check typecheck fix test test-live docs-check ci \
-	frontend-ci eval eval-live eval-record bootstrap twg-credentials ensure-dev-secrets \
+	frontend-ci eval eval-live eval-record bootstrap twg-credentials env env-edit env-check env-reencrypt \
 	frontend-install frontend-check frontend-build panel-dev \
 	up panel claude panel-claude down logs ps status smoke clean
 
@@ -56,7 +58,7 @@ docs-check: ## Comprueba estructura, cabeceras y enlaces de la documentacion
 FRONTEND ?= frontend
 FRONTEND_READY := $(wildcard $(FRONTEND)/package.json)
 
-ci: lint format-check typecheck test docs-check $(if $(FRONTEND_READY),frontend-ci) ## Lint + formato + tipos + tests + docs + panel (igual que el CI)
+ci: lint format-check typecheck test docs-check env-check $(if $(FRONTEND_READY),frontend-ci) ## Lint + formato + tipos + tests + docs + entorno + panel (igual que el CI)
 
 frontend-ci: ## Instala si falta y comprueba el panel (tipos, lint, tests y build)
 	@test -d $(FRONTEND)/node_modules || (cd $(FRONTEND) && npm ci)
@@ -113,25 +115,34 @@ eval-record-tools: ## Regraba el gold set con el rol de herramientas activado (r
 
 ##@ Entorno local (docker compose)
 
-bootstrap: ## Crea .env desde .env.example y resume lo que falta
+env: ## Materializa .env desde secrets/$(ENV).env (ENV=dev por defecto)
+	$(UV) run --extra $(EXTRAS) python scripts/env.py materialize --env $(ENV)
+
+env-edit: ## Edita el fichero cifrado del entorno (ENV=dev por defecto)
+	$(UV) run --extra $(EXTRAS) python scripts/env.py edit --env $(ENV)
+
+env-check: ## Invariantes de los ficheros de entorno (no necesita la llave)
+	$(UV) run --extra $(EXTRAS) python scripts/env.py check --all
+
+env-reencrypt: ## Recifra secrets/$(ENV).env con el encrypted_regex de .sops.yaml
+	$(UV) run --extra $(EXTRAS) python scripts/env.py reencrypt --env $(ENV)
+
+bootstrap: ## Comprueba las dependencias del arranque y tu llave de age
 	scripts/bootstrap-env.sh
 
-twg-credentials: ## Copia tu sesion twg al .env (solo desarrollo)
+twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
 	scripts/sync-twg-credentials.sh
 
-ensure-dev-secrets: ## Rellena URL y secretos locales si siguen en blanco
-	$(UV) run --extra $(EXTRAS) python scripts/ensure_dev_secrets.py
-
-up: ensure-dev-secrets ## Levanta el stack (build incluido)
+up: env ## Levanta el stack (build incluido)
 	$(COMPOSE) up --build -d
 
-panel: ensure-dev-secrets ## Levanta el stack con el panel de operacion (perfil `panel`)
+panel: env ## Levanta el stack con el panel de operacion (perfil `panel`)
 	$(COMPOSE) --profile panel up --build -d
 
-claude: ensure-dev-secrets ## Levanta el stack con el runner de Claude (perfil `claude`)
+claude: env ## Levanta el stack con el runner de Claude (perfil `claude`)
 	$(COMPOSE) --profile claude up --build -d
 
-panel-claude: ensure-dev-secrets ## Panel y runner de Claude (perfiles `panel` y `claude`)
+panel-claude: env ## Panel y runner de Claude (perfiles `panel` y `claude`)
 	$(COMPOSE) --profile panel --profile claude up --build -d
 
 down: ## Para el stack entero, perfiles incluidos (`panel`, `claude`)

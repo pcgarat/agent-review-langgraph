@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-11
+Última modificación: 2026-12-01 | Creado: 2026-10-11
 
 # Contexto y lenguaje del dominio
 
@@ -227,10 +227,13 @@ Teams. **Nunca escribe en el repositorio revisado.**
 
 | Término | Definición |
 |---|---|
-| **Secreto** | Variable que en producción el proceso **no puede arrancar** sin rellenar ([ADR-0013](docs/adr/0013-secretos-por-entorno-fail-closed.md)). Vacío y el placeholder de `.env.example` cuentan igual: «sin configurar» (`settings.is_missing`). |
+| **Secreto** | Variable que en producción el proceso **no puede arrancar** sin rellenar ([ADR-0013](docs/adr/0013-secretos-por-entorno-fail-closed.md)). Vacío y el placeholder histórico (`change-me`) cuentan igual: «sin configurar» (`settings.is_missing`). |
 | **Descriptor de secreto** (`Secret`) | La declaración de un campo de `Settings` en su `metadata` (iniciativa 020, [ADR-0022](docs/adr/0022-contrato-de-secretos-declarado.md)): en qué procesos aplica (`required_in`), qué condición lo activa (`feature`), qué se espera del valor (`expect`: `secret` o `plain`) y, si solo entra en el inventario, el motivo (`inventory_only`). Vive junto al campo, así que el inventario del modelo y el contrato de seguridad no pueden desincronizarse. |
 | **Contrato derivado** (`secrets_for`) | La lista de secretos sin configurar que un proceso exige, derivada del recorrido de `Settings.model_fields`. Es la **única** vía de lectura del descriptor; las funciones de arranque (`require_*_secrets`) delegan en ella. Un `process` fuera de `PROCESSES` es un error, no un contrato vacío. |
-| **Placeholder** (`PLACEHOLDER_VALUES`) | Valor de ejemplo de `.env.example` (`change-me`, `changeme`). Es una sola definición en `settings.py`; API, web y el `sandbox-runner` comparten el predicado `is_missing`, que la encapsula: con él el proceso se relaja a propósito en desarrollo. |
+| **Placeholder** (`PLACEHOLDER_VALUES`) | `change-me` y `changeme`. Ya no los usa el repo (035), pero un `.env` viejo o una plantilla de fuera pueden traerlos. Es una sola definición en `settings.py`; API, web y el `sandbox-runner` comparten el predicado `is_missing`, que la encapsula: con él el proceso se relaja a propósito en desarrollo. |
+| **Fichero de entorno versionado** (`secrets/<entorno>.env`) | El inventario y los valores del entorno, en el repo y cifrado en sitio con SOPS + age (035, [ADR-0039](docs/adr/0039-secretos-versionados-con-sops.md)). Los nombres y lo no secreto se leen; los secretos van en `ENC[...]`. Es la fuente de verdad: no hay plantilla aparte. |
+| **Materializar** (`make env`) | Descifrar `secrets/<entorno>.env` a `.env` con `0600` y de forma atómica. `.env` es un artefacto efímero e ignorado: se reescribe en cada arranque y no se edita. |
+| **Clasificar una clave** | Decidir si la clave de un fichero de entorno es secreta (cifrada) o legible. Toda clave debe estar en una de las dos listas; `scripts/env.py check` falla ante una desconocida. La lista secreta se deriva de los `Secret` de `Settings` más las excepciones nombradas. |
 | **Dial** | Campo de `Settings` que el panel puede publicar entre reviews (027, [ADR-0031](docs/adr/0031-configuracion-desde-el-panel.md)): presupuesto, lotes, bucle de lectura, techo de autonomía, patrones de alcance y los techos del CLI de Claude. Declara sección y ayuda en su `metadata`. El valor inicial es el que `Settings` ya resolvió. Un secreto no es un dial. |
 
 ---

@@ -1,0 +1,13 @@
+# Registro de entornos con fichero versionado (iniciativa 035).
+#
+# `sops` no sabe de entornos: el nombre del fichero es todo. Este registro ata
+# cada entorno a su compose para que un `.env` materializado de un entorno no
+# gobierne el compose de otro (spec D11, invariante 5).
+#
+# Un entorno nuevo es una entrada aqui y un fichero en `secrets/`. `prod` se anade
+# junto con `docker-compose.prod.yml`, en la iniciativa del compose de produccion.
+entornos:
+  dev:
+    fichero: secrets/dev.env
+    compose: docker-compose.yml
+    proposito: desarrollo local en el host
