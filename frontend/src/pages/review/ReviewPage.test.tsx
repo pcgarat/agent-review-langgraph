@@ -371,7 +371,9 @@ describe('ficha de review', () => {
       message: { content: [{ type: 'text', text: 'leyendo el diff' }] },
     })
     events?.emit('line', JSON.stringify(cliLine))
-    expect(await screen.findByTestId('claude-events')).toHaveTextContent('leyendo el diff')
+    // Las líneas se aplican en el siguiente frame.
+    const panel = await screen.findByTestId('claude-events')
+    await waitFor(() => expect(panel).toHaveTextContent('leyendo el diff'))
   })
 
   it('una línea suelta del CLI se pinta tal cual', async () => {
@@ -381,7 +383,101 @@ describe('ficha de review', () => {
     await screen.findByRole('heading', { name: 'Actividad del CLI' })
     const events = stream('/claude/events')
     events?.emit('line', 'texto suelto sin JSON')
-    expect(await screen.findByTestId('claude-events')).toHaveTextContent('texto suelto sin JSON')
+    // Las líneas se aplican en el siguiente frame.
+    const panel = await screen.findByTestId('claude-events')
+    await waitFor(() => expect(panel).toHaveTextContent('texto suelto sin JSON'))
+  })
+
+  /** Una línea del CLI tal como la manda el SSE: el evento, como JSON *string*. */
+  function cli(event: Record<string, unknown>): string {
+    return JSON.stringify(JSON.stringify(event))
+  }
+
+  it('cada herramienta es un titular cerrado que gana el recuento con su resultado', async () => {
+    stubFetch(CLAUDE_REVIEW)
+    renderReview()
+
+    await screen.findByRole('heading', { name: 'Actividad del CLI' })
+    const events = stream('/claude/events')
+    events?.emit(
+      'line',
+      cli({ type: 'system', subtype: 'init', cwd: '/repo', uuid: 'i' }),
+    )
+    events?.emit(
+      'line',
+      cli({
+        type: 'assistant',
+        uuid: 'a',
+        message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/repo/src/a.py' } }] },
+      }),
+    )
+    events?.emit(
+      'line',
+      cli({
+        type: 'user',
+        uuid: 'b',
+        message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: '1\timport os\n2\tprint(os)\n' }] },
+      }),
+    )
+
+    const panel = await screen.findByTestId('claude-events')
+    const summary = await within(panel).findByText('src/a.py', { exact: false })
+    const details = summary.closest('details')
+    expect(details).not.toHaveAttribute('open')
+    expect(details).toHaveTextContent('Read src/a.py · 2 líneas')
+    // Un solo titular: el resultado no añade fila.
+    expect(panel.querySelectorAll('details')).toHaveLength(1)
+
+    await userEvent.click(within(details as HTMLElement).getByText('Read'))
+    expect(details).toHaveTextContent('import os')
+    expect(details).not.toHaveTextContent('1\timport os')
+  })
+
+  it('la prosa no interpreta HTML, no carga imágenes y no deja enlaces javascript:', async () => {
+    stubFetch(CLAUDE_REVIEW)
+    renderReview()
+
+    await screen.findByRole('heading', { name: 'Actividad del CLI' })
+    const text = [
+      'Hay <b>negrita</b> y <script>alert(1)</script>.',
+      '',
+      '![remota](https://example.com/x.png)',
+      '',
+      '[pulsa](javascript:alert(1)) y **de verdad**',
+    ].join('\n')
+    stream('/claude/events')?.emit(
+      'line',
+      cli({ type: 'assistant', uuid: 'p', message: { content: [{ type: 'text', text }] } }),
+    )
+
+    const panel = await screen.findByTestId('claude-events')
+    await within(panel).findByText('de verdad')
+    expect(panel.querySelector('b, script, img')).toBeNull()
+    expect(panel.querySelector('strong')).toHaveTextContent('de verdad')
+    expect(panel).toHaveTextContent('<b>negrita</b>')
+    expect(within(panel).getByText('pulsa').getAttribute('href') ?? '').not.toMatch(/^javascript:/)
+  })
+
+  it('al cerrar el stream, lo que sigue en curso dice «sin resultado»', async () => {
+    stubFetch(CLAUDE_REVIEW)
+    renderReview()
+
+    await screen.findByRole('heading', { name: 'Actividad del CLI' })
+    const events = stream('/claude/events')
+    events?.emit(
+      'line',
+      cli({
+        type: 'assistant',
+        uuid: 'a',
+        message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'sleep 999' } }] },
+      }),
+    )
+    const panel = await screen.findByTestId('claude-events')
+    expect(await within(panel).findByText(/en curso/)).toBeInTheDocument()
+
+    events?.emit('end', {})
+    expect(await within(panel).findByText(/sin resultado/)).toBeInTheDocument()
+    expect(panel).toHaveTextContent('El CLI no cerró la sesión')
   })
 
   it('un lector no ve el botón de decidir', async () => {

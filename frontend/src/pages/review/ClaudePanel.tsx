@@ -1,12 +1,18 @@
 import { CCard, CCardBody, CCardHeader } from '@coreui/react'
-import { useCallback, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ClaudeAvailability } from '@/api/types/review'
 
-import { formatClaudeLine } from './claude'
+import { EMPTY_TRANSCRIPT, applyLines, rootCount } from './claudeTranscript'
 import { FollowToggle } from './FollowToggle'
 import { CLAUDE_SUBJECT, streamStatusText, useServerStream } from './streams'
 import { useAutoScroll } from './useAutoScroll'
+
+// La vista arrastra `react-markdown` y `unified`: solo la descarga la ficha de una
+// review con el motor `claude`.
+const ClaudeTranscript = lazy(() =>
+  import('./ClaudeTranscript').then((module) => ({ default: module.ClaudeTranscript })),
+)
 
 interface ClaudePanelProps {
   availability: ClaudeAvailability
@@ -21,16 +27,39 @@ interface ClaudePanelProps {
  * Cada parte se ofrece solo si el servidor dice que existe: un `EventSource` contra
  * un endpoint que responde `404` reintenta para siempre, y un enlace de descarga a
  * un fichero que no está es un `404` a la vista. La transcripción es texto de
- * terceros y se pinta como texto (P13).
+ * terceros y se pinta como texto (P13), reducida a bloques (033).
  */
 export function ClaudePanel({ availability, eventsEndpoint, downloadEndpoint }: ClaudePanelProps) {
-  const [lines, setLines] = useState<string[]>([])
+  const [transcript, setTranscript] = useState(EMPTY_TRANSCRIPT)
+  // Las líneas se aplican por frame y no una a una: una ficha vieja manda miles
+  // al abrirse y cada `setState` sería un render.
+  const pending = useRef<string[]>([])
+  const frame = useRef<number | null>(null)
 
   const onEvent = useCallback((_name: string, data: string) => {
-    setLines((previous) => [...previous, formatClaudeLine(data)])
+    pending.current.push(data)
+    if (frame.current !== null) return
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null
+      const batch = pending.current
+      pending.current = []
+      setTranscript((previous) => applyLines(previous, batch))
+    })
   }, [])
 
-  const onReset = useCallback(() => setLines([]), [])
+  const onReset = useCallback(() => {
+    pending.current = []
+    if (frame.current !== null) cancelAnimationFrame(frame.current)
+    frame.current = null
+    setTranscript(EMPTY_TRANSCRIPT)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current)
+    },
+    [],
+  )
 
   const status = useServerStream(availability.events_available ? eventsEndpoint : null, {
     events: ['line'],
@@ -41,7 +70,10 @@ export function ClaudePanel({ availability, eventsEndpoint, downloadEndpoint }: 
     resetOnOpen: 'clean',
     onReset,
   })
-  const autoScroll = useAutoScroll<HTMLPreElement>(lines.length)
+  const ended = status === 'done'
+  // Cuenta bloques de la raíz: lo que pasa dentro de un titular cerrado no se ve
+  // y no debe mover la lectura (TC10).
+  const autoScroll = useAutoScroll<HTMLDivElement>(rootCount(transcript, ended))
   const { scrollRef, onScroll } = autoScroll
 
   return (
@@ -60,14 +92,16 @@ export function ClaudePanel({ availability, eventsEndpoint, downloadEndpoint }: 
         )}
       </CCardHeader>
       <CCardBody>
-        <pre
-          className="review-console mb-2"
+        <div
+          className="review-console claude-transcript mb-2"
           data-testid="claude-events"
           ref={scrollRef}
           onScroll={onScroll}
         >
-          {lines.join('\n')}
-        </pre>
+          <Suspense fallback={null}>
+            <ClaudeTranscript transcript={transcript} ended={ended} />
+          </Suspense>
+        </div>
         {availability.download_available ? (
           <a href={downloadEndpoint} download>
             Descargar la conversación
