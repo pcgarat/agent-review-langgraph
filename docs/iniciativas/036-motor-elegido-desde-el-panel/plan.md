@@ -66,8 +66,7 @@ que no toque el dial. Spec: [spec.md](spec.md).
   esto cambia con el worker. Pinta la opción deshabilitada, o con su aviso, y el
   texto debajo. `ClaudePage` avisa si el motor
   publicado es `llm`. `ReviewPage` usa `engine` en vez de deducirlo de `claude`.
-- **ADR.** `0041` si nadie lo toma antes: `0040` entró en `main` con #35. Si 037
-  escribe primero el suyo, el siguiente libre. ADR-0028 pasa a «Aceptado (punto 4 sustituido por …)».
+- **ADR.** `0042`: 037 tomó el `0041` ([ADR-0041](../../adr/0041-el-sistema-arranca-entero.md)). ADR-0028 pasa a «Aceptado (punto 4 sustituido por …)».
 
 ## Orden y dependencias
 

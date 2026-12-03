@@ -1,7 +1,8 @@
 # ADR-0020 — El panel es un servicio aparte: *read model* + comandos encolados
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (el *opt-in* por perfil, sustituido por [ADR-0041](0041-el-sistema-arranca-entero.md))
 - **Fecha:** 2026-10-16
+- **Corrección:** 2026-12-03 — el servicio `web` ya no tiene perfil: `docker compose up` lo levanta siempre ([ADR-0041](0041-el-sistema-arranca-entero.md)). Lo demás sigue vigente.
 
 ## Contexto
 

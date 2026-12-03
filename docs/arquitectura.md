@@ -26,7 +26,7 @@ flowchart LR
         FIXW["fix-worker<br/>verifica · nunca publica"]
         BOT["teams-bot<br/>outbox · POST /api/messages"]
         RUNNER["sandbox-runner :8099<br/>(sin puertos publicados)"]
-        WEB["web :8090 · perfil panel<br/>SPA + API JSON"]
+        WEB["web :8090 · panel<br/>SPA + API JSON"]
         REDIS[("redis<br/>cola · DLQ · idempotencia<br/>ingesta · inbox · fixes · outbox")]
         PG[("postgres<br/>checkpoints")]
         VAR[/"./var · artefactos"/]
@@ -524,13 +524,17 @@ fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 `/claude` elige `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
-`claude-runner` lo aplica en cada `POST /run`. El gateway del perfil
-`claude` traduce los dos modelos del clúster; su egress solo llega a
+`claude-runner` lo aplica en cada `POST /run`. El gateway (`nan-gateway`)
+traduce los dos modelos del clúster; su egress solo llega a
 `api.nan.builders` y un 429, agotados tres reintentos, espera como
 `cluster-wait` en vez de parquearse como cupo
 ([ADR-0038](adr/0038-el-cluster-se-espera.md))
 ([ADR-0037](adr/0037-la-skill-con-un-backend-ajeno.md)). El *gold
 set* no entra: sigue midiendo solo el motor `llm`.
+[037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada: Compose no
+tiene perfiles, `make up` levanta el sistema entero con las credenciales probadas, y
+la sesión de Claude vale hasta que su token falla
+([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 
 ---
 

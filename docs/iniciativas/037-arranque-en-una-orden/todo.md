@@ -52,9 +52,9 @@ Checkpoint: `make help` enseña seis órdenes; `make up` sin `.env` deja todo sa
 
 ## Bloque G — docs y cierre
 
-- [ ] **AR19** ADR nuevo «el sistema arranca entero»; ADR-0020, 0028 y 0037 marcados; corrección en ADR-0022 (`origin`); índice de ADR
-- [ ] **AR20** `README.md`, `docs/operacion.md` §1–3 y §5, `docs/desarrollo.md` §1, `docs/arquitectura.md` §5
-- [ ] **AR21** Spec a `implementada`; índice de iniciativas y `docs/arquitectura.md` §6; 015 P7 si se renovó `NAN_API_KEY`
+- [x] **AR19** ADR nuevo «el sistema arranca entero»; ADR-0020, 0028 y 0037 marcados; corrección en ADR-0022 (`origin`); índice de ADR
+- [x] **AR20** `README.md`, `docs/operacion.md` §1–3 y §5, `docs/desarrollo.md` §1, `docs/arquitectura.md` §5
+- [x] **AR21** Spec a `implementada`; índice de iniciativas y `docs/arquitectura.md` §6; 015 P7 si se renovó `NAN_API_KEY`
 - [ ] **AR22** *(humana)* En una máquina limpia con la llave de age: `make up`, renovar un token caducado, `make reset` y comprobar que se conserva la configuración
 
 Checkpoint: `make ci` en verde.

@@ -2,7 +2,7 @@
 
 # Arranque en una orden, con credenciales comprobadas y estado que sobrevive
 
-> **Estado:** aprobada
+> **Estado:** implementada
 >
 > **Entrega objetivo:** quien no conoce el proyecto lo arranca con `make up`. Esa
 > orden comprueba las credenciales, pide las que no funcionan y levanta todo, con
