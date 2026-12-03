@@ -152,8 +152,8 @@ services:
       - reviews
     # Sin `ports`: solo alcanzable por el worker dentro de la red de compose.
 
-  # Motor claude (025, ADR-0028). Opt-in: sin el perfil, `docker compose up`
-  # sigue siendo el motor llm. Checkout en un volumen propio, no el clon bare
+  # Motor claude (025, ADR-0028). Arranca siempre (037 D2): que el worker lo use
+  # lo decide `REVIEW_ENGINE`, no Compose. Checkout en un volumen propio, no el clon bare
   # del sandbox-runner. Sin `env_file`: no hereda el token con el que el
   # worker publica. El subproceso `claude` tampoco recibe la credencial de
   # clonado (el proceso la usa para el fetch y luego quita el remoto).
@@ -162,7 +162,6 @@ services:
       context: .
       target: claude-runner
     restart: unless-stopped
-    profiles: ["claude"]
     command: python -m agent_review.claude_runner.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -220,7 +219,6 @@ services:
   # Una sola vez por volumen. Reiniciar el stack no rota la clave.
   nan-gateway-token:
     image: alpine:3.20
-    profiles: ["claude"]
     restart: "no"
     command: ["sh", "/ensure-gateway-token.sh"]
     volumes:
@@ -236,7 +234,6 @@ services:
   nan-gateway:
     image: ghcr.io/berriai/litellm:v1.106.6
     restart: unless-stopped
-    profiles: ["claude"]
     entrypoint: ["/bin/sh", "/opt/nan-gateway-entrypoint.sh"]
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
@@ -268,7 +265,6 @@ services:
       context: .
       target: nan-egress
     restart: unless-stopped
-    profiles: ["claude"]
     network_mode: "service:nan-gateway"
     cap_drop:
       - ALL
@@ -315,9 +311,8 @@ services:
       - reviews
     # Sin `ports`: el ingress/TLS de operacion es quien lo publica (T10).
 
-  # Panel de operacion (iniciativa 019, W1). Servicio de lectura y comandos, opt-in
-  # por el perfil `panel`: sin el perfil, `docker compose up` arranca lo de siempre
-  # (R7). Como el `fix-worker` y el `teams-bot`, NO hereda el `.env` entero (nada de
+  # Panel de operacion (iniciativa 019, W1). Servicio de lectura y comandos; arranca
+  # siempre (037 D2). Como el `fix-worker` y el `teams-bot`, NO hereda el `.env` entero (nada de
   # `env_file`): el panel lee estado y encola comandos, asi que no recibe credencial
   # de VCS ni clave del LLM (§5.8). Si recibe el nombre del repo (sin token) para
   # rechazar la URL de otro repositorio al lanzar una review (ADR-0029). Solo Redis,
@@ -325,7 +320,6 @@ services:
   web:
     build: .
     restart: unless-stopped
-    profiles: ["panel"]
     command: python -m agent_review.web.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -399,7 +393,6 @@ services:
       # panel no los edita (ADR-0031).
       - ./config:/app/config:ro
     ports:
-      # Solo se publica cuando el perfil `panel` esta activo.
       - "${PANEL_PORT:-8090}:${PANEL_PORT:-8090}"
     depends_on:
       postgres:

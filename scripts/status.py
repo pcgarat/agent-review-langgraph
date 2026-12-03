@@ -1126,7 +1126,7 @@ def _read_dotenv(path: Path) -> dict[str, str]:
 
 def _load_stack(compose: list[str]) -> list[ServiceInfo]:
     config = subprocess.run(
-        [*compose, "--profile", "panel", "--profile", "claude", "config", "--format", "json"],
+        [*compose, "config", "--format", "json"],
         capture_output=True,
         text=True,
         check=False,

@@ -144,21 +144,17 @@ twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
 preparar: env
 	$(UV) run --extra $(EXTRAS) python scripts/up.py preparar
 
-up: preparar ## Levanta el stack (build incluido)
+# Sin perfiles (037 D2): el panel y el runner de Claude arrancan siempre. El runner
+# necesita su perfil AppArmor cargado, de ahi `apparmor`.
+up: apparmor preparar ## Levanta el sistema entero: panel y runner de Claude incluidos
 	$(COMPOSE) up --build -d
 
-panel: preparar ## Levanta el stack con el panel de operacion (perfil `panel`)
-	$(COMPOSE) --profile panel up --build -d
-
-claude: apparmor preparar ## Levanta el stack con el runner de Claude (perfil `claude`)
-	$(COMPOSE) --profile claude up --build -d
-
-panel-claude: apparmor preparar ## Panel y runner de Claude (perfiles `panel` y `claude`)
-	$(COMPOSE) --profile panel --profile claude up --build -d
+# Alias de `up` hasta que el bloque F de 037 los quite.
+panel claude panel-claude: up
 
 # Nunca `-v`: los volumenes guardan los diales, la sesion de Claude y las reviews.
-down: ## Para el stack entero, perfiles incluidos (`panel`, `claude`). No borra datos
-	$(COMPOSE) --profile '*' down
+down: ## Para el stack entero. No borra datos
+	$(COMPOSE) down
 
 reset: env ## Borra las reviews y conserva la configuracion (pide confirmacion)
 	$(UV) run --extra $(EXTRAS) python scripts/up.py reset

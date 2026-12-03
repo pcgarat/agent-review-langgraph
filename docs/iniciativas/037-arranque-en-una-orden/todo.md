@@ -20,7 +20,7 @@ Checkpoint: dial y pausa sobreviven a `down` + `up`; el reset conserva dial, ses
 
 ## Bloque C — Compose sin perfiles
 
-- [ ] **AR7** Quitar `profiles` de `web`, `claude-runner` y los tres servicios del gateway; `tests/test_compose.py` lo afirma
+- [x] **AR7** Quitar `profiles` de `web`, `claude-runner` y los tres servicios del gateway; `tests/test_compose.py` lo afirma
 
 Checkpoint: `docker compose up -d` levanta `web` y `claude-runner`.
 

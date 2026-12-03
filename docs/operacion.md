@@ -12,7 +12,7 @@ arquitectura está en [`arquitectura.md`](arquitectura.md) y el vocabulario, en
 
 La primera vez, con el mínimo para publicar una review, está en el
 [README](../README.md). Lo de aquí es el arranque de operación: los mismos
-comandos, más los perfiles y el mapa de servicios.
+comandos, más el mapa de servicios.
 
 ```bash
 scripts/bootstrap-env.sh          # comprueba docker, uv, sops, age y tu llave de age
@@ -41,7 +41,7 @@ make status                       # contenedores, URLs y prueba de credenciales
 - `api` y `worker` llevan `restart: unless-stopped` y healthcheck. El del worker es
   el latido `/tmp/reviews-worker-heartbeat`: si tiene más de 60 s, el contenedor se
   considera enfermo.
-- `make status` lista cada servicio (también los de un perfil que no está levantado),
+- `make status` lista cada servicio,
   la URL si publica puerto y, si no, la dirección de la red interna. Después recorre
   las variables con las que el agente habla con otros sistemas y marca cuáles están
   configuradas. Un secreto configurado se prueba con una lectura (`GET`, `SELECT 1`,
@@ -54,33 +54,21 @@ make status                       # contenedores, URLs y prueba de credenciales
   usuario. Es un atajo de desarrollo y **no** sirve para producción
   ([ADR-0012](adr/0012-vcs-tras-un-puerto.md)).
 
-El panel de operación (019) es un servicio aparte, opt-in por **perfil**:
+Compose no tiene perfiles ([037](iniciativas/037-arranque-en-una-orden/spec.md)
+D2): `make up` y `docker compose up` levantan el sistema entero, con el panel
+(`web`), `claude-runner` y el gateway del clúster. Qué motor usa el worker lo decide
+`REVIEW_ENGINE`, no qué contenedores hay. `make panel`, `make claude` y
+`make panel-claude` son, de momento, alias de `make up`.
 
-```bash
-docker compose --profile panel up -d      # añade `web` (panel) a lo de siempre
-```
-
-Sin el perfil, `docker compose up` arranca exactamente lo de siempre.
-
-El servicio del CLI de Claude es otro perfil
-([ADR-0028](adr/0028-cli-claude-fuera-del-worker.md)):
-
-```bash
-make claude                             # stack + claude-runner
-make panel-claude                       # lo anterior y el panel
-docker compose --profile claude up -d   # lo mismo que `make claude`, sin rebuild
-```
-
-`make claude` y `make panel-claude` ejecutan antes `make apparmor`: en un host con
-AppArmor, `claude-runner` arranca con el perfil `agent-review-claude-runner`
-(versionado en `config/apparmor/`) y Docker no levanta el contenedor si no está
-cargado. El objetivo lo instala en `/etc/apparmor.d/` y lo carga, y pide `sudo`
-solo si falta o cambió; sin AppArmor no hace nada
+`make up` ejecuta antes `make apparmor`: en un host con AppArmor, `claude-runner`
+arranca con el perfil `agent-review-claude-runner` (versionado en
+`config/apparmor/`) y Docker no levanta el contenedor si no está cargado. El
+objetivo lo instala en `/etc/apparmor.d/` y lo carga, y pide `sudo` solo si falta o
+cambió; sin AppArmor no hace nada
 ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Un despliegue sin el Makefile
-ejecuta `scripts/apparmor-claude-runner.sh` antes de levantar el perfil `claude`.
+ejecuta `scripts/apparmor-claude-runner.sh` antes de `docker compose up`.
 
-`make up`, `make panel`, `make claude` y `make panel-claude` ejecutan antes
-`make env`, que materializa `.env` desde `secrets/dev.env` (§3). De ahí salen
+`make up` ejecuta también `make env`, que materializa `.env` desde `secrets/dev.env` (§3). De ahí salen
 `CLAUDE_RUNNER_URL` (el DNS interno `http://claude-runner:8098`),
 `CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET`, los mismos en todas las máquinas;
 nada se genera por host. El token que se pega en `/login` es `PANEL_SESSION_SECRET`
@@ -89,7 +77,7 @@ con `make env-edit`. `CLAUDE_GIT_TOKEN` se deja vacío: el checkout
 reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
 ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)).
 
-Antes de levantar, esos mismos objetivos ejecutan `scripts/up.py preparar`
+Antes de levantar, `make up` ejecuta `scripts/up.py preparar`
 ([037](iniciativas/037-arranque-en-una-orden/spec.md)):
 
 - **Redis.** Si aún no existe el volumen `redis_data`, copia el `dump.rdb` del
@@ -109,11 +97,8 @@ volumen `claude_session` (token y destino de Claude) y `gateway_token`. Después
 vuelve a levantar. `docker compose down -v` sí lo borra todo: diales, sesión de
 Claude, canal de Teams y reviews.
 
-`REVIEW_ENGINE=claude` no crea el servicio: sin el perfil, Compose ni lo
-construye. `make panel` tampoco lo incluye. Con el panel hace falta
-`make panel-claude`, porque la sesión la escribe el panel y la lee el runner.
-Sin ese perfil el arranque sigue siendo el motor `llm`. El servicio no hereda
-el `.env`: no recibe el token con el que el worker publica. Su volumen de
+`claude-runner` está levantado con cualquier motor; con `REVIEW_ENGINE=llm` el
+worker no lo llama. El servicio no hereda el `.env`: no recibe el token con el que el worker publica. Su volumen de
 checkout no es el clon *bare* del `sandbox-runner`. La sesión de Claude es un
 fichero en el volumen `claude_session`, montado por este servicio y por el
 panel; el worker no lo monta.
@@ -125,12 +110,12 @@ panel; el worker no lo monta.
 | `api` | `8000` publicado | `./var` (lectura y escritura), `./config` (solo lectura) | Deposita los artefactos |
 | `worker` | — | `./var` y `./config` (solo lectura); volumen `claude_artifacts` en `/var/claude-artifacts` | Necesita `twg` en la imagen si el proveedor es `twg`. `CLAUDE_GIT_TOKEN` llega vacío. No monta `claude_session`. `CLAUDE_ARTIFACT_ROOT` apunta al volumen: `./var` es `:ro` y no admite un montaje anidado |
 | `fix-worker` | — | `./config` (solo lectura) | Consume la wave y verifica. **Sin** `env_file`: solo recibe las variables que lee (Redis, runner, timeouts, perfil). **Sin** `docker.sock`, credenciales de VCS, Postgres, clave del LLM ni `REVIEWS_DECISION_TOKEN` |
-| `web` (perfil `panel`) | `PANEL_PORT` publicado | `./config` (solo lectura) y volumen `claude_session` en `/var/claude-session` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Monta `config/` para validar `MAX_AUTONOMY_OVERRIDE` contra `autonomy.yaml`; no lo edita. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600). Recibe `CLAUDE_UPSTREAM` y `CLAUDE_GATEWAY_MODEL` con los mismos defectos que `claude-runner`, para que `/claude` enseñe el modelo que corre cuando nadie ha elegido. Solo arranca con `--profile panel` |
+| `web` | `PANEL_PORT` publicado | `./config` (solo lectura) y volumen `claude_session` en `/var/claude-session` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Monta `config/` para validar `MAX_AUTONOMY_OVERRIDE` contra `autonomy.yaml`; no lo edita. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600). Recibe `CLAUDE_UPSTREAM` y `CLAUDE_GATEWAY_MODEL` con los mismos defectos que `claude-runner`, para que `/claude` enseñe el modelo que corre cuando nadie ha elegido |
 | `teams-bot` | `3978` solo interno | — | Consume la outbox y sirve `POST /api/messages`. **Sin** `ports` (el ingress/TLS lo publica) ni `env_file`: solo recibe Redis e identidad del bot. **Sin** credenciales de VCS, LLM ni Postgres |
 | `sandbox-runner` | `8099` solo interno | `./config` (solo lectura), `/run/user/1000/docker.sock` (demonio **rootless** propio) | Se construye con `SANDBOX_RUNNER=true`; recibe `TWG_BBC_TOKEN` vacío |
-| `claude-runner` (perfil `claude`) | `8098` solo interno | `claude_checkout` en `/var/claude-checkout`; `claude_session` en `/var/claude-session`; `gateway_token` en `/run/gateway` (solo lectura) | Imagen de la etapa `claude-runner`: instala siempre el paquete apt `claude-code` y el comando del PATH es `claude` (`CLAUDE_BIN`). Si falta, el proceso no arranca. El resto de servicios usa la etapa `app`, sin el CLI. Checkout de solo lectura y subproceso `claude`, con `DISABLE_UPDATES=1` para no sustituir ese binario. **Sin** `env_file`. Recibe el token de VCS solo para el `fetch` y lo retira del entorno antes de servir; el subproceso `claude` no lo hereda. `CLAUDE_GIT_TOKEN` es un override de solo lectura; vacío, usa `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. El worker recibe `CLAUDE_GIT_TOKEN` vacío. `GET /session` responde `{"active", "reason"}`: con Anthropic, si el fichero sigue vigente (lo retira si caducó; `reason` `session`); con el clúster, si el gateway da health (`reason` `gateway`). Instala también `bubblewrap` y `socat`; si faltan, el proceso no arranca. La config del CLI exige el sandbox, con `enableWeakerNestedSandbox` porque Docker no deja montar un `/proc` nuevo, y la imagen trae la skill `ce-code-review`. El servicio lleva `seccomp=unconfined` y el perfil AppArmor propio `agent-review-claude-runner`: el perfil por defecto de Docker impide el user namespace de `bwrap`, `unconfined` deja que el perfil `bwrap` de Ubuntu le quite las capacidades, y la jaula de `Bash` es ese sandbox ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md), [ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Espera a `nan-gateway-token`, no a `nan-gateway`: con Anthropic el gateway no hace falta, y con el clúster `GET /session` mira su health antes de cada review |
-| `nan-gateway` (perfil `claude`) | `4000` solo interno | `config/nan-gateway.yaml` y el entrypoint, solo lectura; `gateway_token` en `/run/gateway`; `gateway_egress` en `/run/egress` | LiteLLM `v1.106.6` (ni `latest` ni 1.82.7/1.82.8). Traduce `/v1/messages` a `api.nan.builders`. **Sin** `ports` y **sin** `env_file`. Solo recibe `NAN_API_KEY` (si está vacía, usa `LLM_API_KEY`) y el `master_key` del volumen. No tiene `NET_ADMIN`. `LITELLM_LOCAL_MODEL_COST_MAP=True`: el mapa de precios va en la imagen y no sale a GitHub. Un 429 del clúster se reintenta tres veces dentro de la llamada. Sin `NAN_API_KEY` ni `LLM_API_KEY` no arranca: así no da health y las reviews esperan paradas en vez de fallar contra el clúster |
-| `nan-gateway-egress` (perfil `claude`) | — | `gateway_egress` | Comparte el netns de `nan-gateway` y es el único con `NET_ADMIN`. Cierra `OUTPUT` salvo loopback, el DNS de su `/etc/resolv.conf` (en Compose, `127.0.0.11`), el 53 de los servidores a los que ese resolver reenvía (la línea `# ExtServers:` que escribe Docker, sin los `host(...)`) y el 443 de `api.nan.builders` (IPv4 e IPv6). El reenvío sale desde este netns: con `dns` fijado en `/etc/docker/daemon.json`, sin ese 53 nada externo resuelve. Al arrancar borra `/run/egress/ready`; cuando las reglas están puestas escribe en ella el id de su netns (`readlink /proc/self/ns/net`). El entrypoint del gateway solo arranca LiteLLM si la marca nombra su propio netns: una marca de un arranque anterior, que sigue en el volumen, no vale. Si `api.nan.builders` no resuelve, reintenta cada 5 s sin escribir la marca; si entretanto el gateway se reinicia y su netns se queda sin interfaces, sale. Cada 60 s vuelve a resolver: llena la cadena en reserva (`NAN_EGRESS_A` o `_B`) y cambia el salto de la regla 1 de `OUTPUT` de una vez, sin un instante sin reglas. Si el gateway se reinicia, este proceso se queda en un netns sin interfaces, sale, y `restart` lo une al nuevo |
+| `claude-runner` | `8098` solo interno | `claude_checkout` en `/var/claude-checkout`; `claude_session` en `/var/claude-session`; `gateway_token` en `/run/gateway` (solo lectura) | Imagen de la etapa `claude-runner`: instala siempre el paquete apt `claude-code` y el comando del PATH es `claude` (`CLAUDE_BIN`). Si falta, el proceso no arranca. El resto de servicios usa la etapa `app`, sin el CLI. Checkout de solo lectura y subproceso `claude`, con `DISABLE_UPDATES=1` para no sustituir ese binario. **Sin** `env_file`. Recibe el token de VCS solo para el `fetch` y lo retira del entorno antes de servir; el subproceso `claude` no lo hereda. `CLAUDE_GIT_TOKEN` es un override de solo lectura; vacío, usa `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. El worker recibe `CLAUDE_GIT_TOKEN` vacío. `GET /session` responde `{"active", "reason"}`: con Anthropic, si el fichero sigue vigente (lo retira si caducó; `reason` `session`); con el clúster, si el gateway da health (`reason` `gateway`). Instala también `bubblewrap` y `socat`; si faltan, el proceso no arranca. La config del CLI exige el sandbox, con `enableWeakerNestedSandbox` porque Docker no deja montar un `/proc` nuevo, y la imagen trae la skill `ce-code-review`. El servicio lleva `seccomp=unconfined` y el perfil AppArmor propio `agent-review-claude-runner`: el perfil por defecto de Docker impide el user namespace de `bwrap`, `unconfined` deja que el perfil `bwrap` de Ubuntu le quite las capacidades, y la jaula de `Bash` es ese sandbox ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md), [ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Espera a `nan-gateway-token`, no a `nan-gateway`: con Anthropic el gateway no hace falta, y con el clúster `GET /session` mira su health antes de cada review |
+| `nan-gateway` | `4000` solo interno | `config/nan-gateway.yaml` y el entrypoint, solo lectura; `gateway_token` en `/run/gateway`; `gateway_egress` en `/run/egress` | LiteLLM `v1.106.6` (ni `latest` ni 1.82.7/1.82.8). Traduce `/v1/messages` a `api.nan.builders`. **Sin** `ports` y **sin** `env_file`. Solo recibe `NAN_API_KEY` (si está vacía, usa `LLM_API_KEY`) y el `master_key` del volumen. No tiene `NET_ADMIN`. `LITELLM_LOCAL_MODEL_COST_MAP=True`: el mapa de precios va en la imagen y no sale a GitHub. Un 429 del clúster se reintenta tres veces dentro de la llamada. Sin `NAN_API_KEY` ni `LLM_API_KEY` no arranca: así no da health y las reviews esperan paradas en vez de fallar contra el clúster |
+| `nan-gateway-egress` | — | `gateway_egress` | Comparte el netns de `nan-gateway` y es el único con `NET_ADMIN`. Cierra `OUTPUT` salvo loopback, el DNS de su `/etc/resolv.conf` (en Compose, `127.0.0.11`), el 53 de los servidores a los que ese resolver reenvía (la línea `# ExtServers:` que escribe Docker, sin los `host(...)`) y el 443 de `api.nan.builders` (IPv4 e IPv6). El reenvío sale desde este netns: con `dns` fijado en `/etc/docker/daemon.json`, sin ese 53 nada externo resuelve. Al arrancar borra `/run/egress/ready`; cuando las reglas están puestas escribe en ella el id de su netns (`readlink /proc/self/ns/net`). El entrypoint del gateway solo arranca LiteLLM si la marca nombra su propio netns: una marca de un arranque anterior, que sigue en el volumen, no vale. Si `api.nan.builders` no resuelve, reintenta cada 5 s sin escribir la marca; si entretanto el gateway se reinicia y su netns se queda sin interfaces, sale. Cada 60 s vuelve a resolver: llena la cadena en reserva (`NAN_EGRESS_A` o `_B`) y cambia el salto de la regla 1 de `OUTPUT` de una vez, sin un instante sin reglas. Si el gateway se reinicia, este proceso se queda en un netns sin interfaces, sale, y `restart` lo une al nuevo |
 | `postgres` | — | volumen `pg_data` | Checkpoints y diales publicados del panel |
 | `redis` | — | volumen `redis_data` en `/data` | Sin auth; solo red interna. `--appendonly yes`: colas, pausas, DLQ, historial y el canal de Teams sobreviven a recrear el contenedor |
 
@@ -463,13 +448,13 @@ Reglas de higiene:
 | `TWG_BBC_TOKEN` | 90 días o ante sospecha | Nuevo token del actor de servicio → `.env` → `docker compose up -d worker` |
 | `TOOLING_WEBHOOK_SECRET` | 90 días | **A la vez** en el agente y en la variable *secured* del CI |
 | `SANDBOX_RUNNER_TOKEN` | 90 días | Nuevo valor en `.env` → `docker compose up -d fix-worker sandbox-runner` (**a la vez**) |
-| `SANDBOX_CONSOLE_TOKEN` | 90 días o ante sospecha | Nuevo valor en `.env` → `docker compose --profile panel up -d web sandbox-runner` (**a la vez**) |
+| `SANDBOX_CONSOLE_TOKEN` | 90 días o ante sospecha | Nuevo valor en `.env` → `docker compose up -d web sandbox-runner` (**a la vez**) |
 | `SANDBOX_GIT_TOKEN` | 90 días o ante sospecha | Nuevo token de solo lectura → runner |
 | `REVIEWS_DECISION_TOKEN` | 90 días o al salir alguien con acceso | Nuevo valor → `api` → avisar a quien decide |
 | `TEAMS_NOTICES_KEY` | — (no es un secreto: es una clave de cola) | Cambiarla requiere reiniciar worker y bot a la vez |
 | `TEAMS_BOT_TOKEN` / `_SHARED_SECRET` | 90 días o ante sospecha | Nuevo valor en `.env` → `docker compose up -d teams-bot` |
 | `LLM_API_KEY` | Según el proveedor | Rotar en el proveedor |
-| `NAN_API_KEY` | Según el clúster | Nuevo valor en `.env` → `docker compose --profile claude up -d nan-gateway`. `api`, `worker` y `sandbox-runner` la pisan a vacío: cargan el `.env` entero y, si no, verían la clave |
+| `NAN_API_KEY` | Según el clúster | Nuevo valor en `.env` → `docker compose up -d nan-gateway`. `api`, `worker` y `sandbox-runner` la pisan a vacío: cargan el `.env` entero y, si no, verían la clave |
 | `POSTGRES_PASSWORD` | 180 días | `ALTER ROLE` + secreto + recrear los contenedores |
 
 ---
@@ -542,10 +527,10 @@ La `review_key` lleva `/` y `:` (`cqm/emotivoo-v2:430:<sha>:<pipeline>`): ponla 
 comillas. Exit `1` = no está pausada; exit `2` = decisión rechazada (falta algún
 pendiente, un id es ajeno, se usó `expired` o el resultado no vale en esa pausa).
 
-### Panel de operación (`web`, perfil `panel`)
+### Panel de operación (`web`)
 
-El panel es un proceso aparte (`python -m agent_review.web.main`), opt-in por el
-perfil de compose `panel`. Lee el estado operativo de Redis y el recorrido del
+El panel es un proceso aparte (`python -m agent_review.web.main`), el servicio
+`web` de Compose. Lee el estado operativo de Redis y el recorrido del
 checkpointer con un pool de **solo lectura**; no recibe credencial de VCS ni clave
 del LLM (solo lee estado y encola comandos). La ficha de cada review tiene un
 apartado **Log**: el motivo que quedó en el estado (una fuente estática ausente,
@@ -772,10 +757,10 @@ firma inválida o ausente da `401`.
 | Worker «sano» pero sin avanzar | `twg` lento o una review larga (LLM) | El latido solo mide que el proceso vive; mirar el último `Procesando review`. El sandbox ya no bloquea al worker (E7) |
 | «¿En qué nodo está ahora?» | El progreso del worker (019) | Con `PROGRESS_ENABLED=true`: `redis-cli HGETALL reviews:active:<review_key>` da el nodo en curso, su `started_at` y cuántas ramas del fan-out siguen. En «En vuelo» el panel enseña el tiempo de ejecución derivado de ese `started_at`, no la fecha. Sin marca y con el latido fresco, el worker vive pero no está ejecutando ningún nodo (entre reviews). Un `started_at` muy antiguo con la marca viva delata un nodo colgado, no un worker muerto |
 | «¿Qué está pensando el revisor?» | El razonamiento de los revisores (021) | Con `REASONING_STREAM_ENABLED=true`: pestaña «Razonamiento» del detalle en el panel, o `redis-cli XRANGE reviews:reasoning:<review_key> - +`. Un lote con `fallo` lleva el motivo (sin presupuesto, error del modelo) |
-| El panel no arranca o da `401` en todo | Falta el perfil `panel`, o `PANEL_SESSION_SECRET` es real y no hay sesión | Levantar con `--profile panel`; en producción se entra por `/login` con ese token, o se manda `X-Panel-Session` a mano. En dev/test sin secreto, la sesión se relaja |
-| El panel responde `503` con «no está construido» | La imagen se construyó sin la etapa `panel` o el checkout no tiene `frontend/dist` | Reconstruir la imagen (`make panel`); en local, `make frontend-build` antes de arrancar el `web` |
+| El panel no arranca o da `401` en todo | El servicio `web` está parado, o `PANEL_SESSION_SECRET` es real y no hay sesión | `make up`, y `make logs S=web` si no arranca; en producción se entra por `/login` con ese token, o se manda `X-Panel-Session` a mano. En dev/test sin secreto, la sesión se relaja |
+| El panel responde `503` con «no está construido» | La imagen se construyó sin la etapa `panel` o el checkout no tiene `frontend/dist` | Reconstruir la imagen (`make up`); en local, `make frontend-build` antes de arrancar el `web` |
 | Lancé una review y no aparece en ninguna sección | El job está aparcado en `reviews:claude:parked`: sin sesión de Claude, el worker no ejecuta el CLI | Sección **Aparcados** del cuadro de mando: dice el motivo y qué lo desatasca. `session` se resuelve en `/claude`; `quota` y `ceiling` no vuelven solos. A mano, `redis-cli LRANGE reviews:claude:parked 0 -1` |
-| Cambié la SPA y el panel sigue igual | El `web` sirve el build de la imagen, no el fuente | `make panel` (reconstruye) o `make frontend-build` en local. Para iterar, `make panel-dev` (Vite en `:5173`) |
+| Cambié la SPA y el panel sigue igual | El `web` sirve el build de la imagen, no el fuente | `make up` (reconstruye) o `make frontend-build` en local. Para iterar, `make panel-dev` (Vite en `:5173`) |
 | El panel ve la cola pero no el recorrido | El pool de lectura de Postgres no abrió (`DATABASE_URL`) | El estado de Redis es independiente: `/api/state` funciona y `/api/trace/{key}` da `404` con el fallo en el log del `web` |
 | Cancelar no surte efecto | La marca no llegó, o la review no pasa por una frontera | `redis-cli EXISTS reviews:cancel:<review_key>`; si está, la review corre: la cancelación se aplica al empezar el **siguiente nodo** (un nodo entero de latencia). Si estaba pausada, el comando encola el `request` marcado y el worker lo aborta al desencolar |
 | Un reintento termina cancelado, o un job de la review se descarta solo | Queda la marca de cancelación (*tombstone*, `CANCEL_TTL_S`) | Es esperado: aborta los rezagados de una review cancelada. «Reintentar» desde el panel la retira; a mano, `redis-cli DEL reviews:cancel:<review_key>` |
@@ -785,7 +770,7 @@ firma inválida o ausente da `401`.
 | La consola no muestra nada | El runner no responde, o `SANDBOX_RUNNER_URL`/`SANDBOX_CONSOLE_TOKEN` vacíos en el `web` (o el token no coincide con el del runner: el runner da `401`) | El proxy degrada a `404` sin tumbar el panel; revisar `docker compose logs -f sandbox-runner` |
 | La review de Claude acaba en la DLQ con «Stdout de Claude invalido» y el log del CLI dice `bwrap: No permissions to create a new namespace` | El contenedor no puede crear el user namespace. Cada `Bash` falla, Claude devuelve `status: failed` y eso no es una lista de hallazgos | `claude-runner` tiene que llevar `seccomp=unconfined` y el perfil `apparmor=agent-review-claude-runner` a la vez ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). Recrear el servicio. Reintentar el job no lo arregla |
 | Igual, pero el CLI dice `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted…): Permission denied` | El contenedor corre `unconfined` en un host Ubuntu: el perfil `bwrap` del host se engancha a `/usr/bin/bwrap` y pasa al sandbox a `unpriv_bwrap`, sin capacidades. En `journalctl -k` aparece `profile="unpriv_bwrap" capname="sys_admin"` | `make apparmor` y recrear `claude-runner` con el perfil propio ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). `docker inspect --format '{{.AppArmorProfile}}'` del contenedor tiene que decir `agent-review-claude-runner`. Después, reintentar desde la DLQ |
-| `claude-runner` no arranca: `apparmor failed to apply profile` / `profile not found` | El host tiene AppArmor y el perfil `agent-review-claude-runner` no está cargado | `make apparmor` (o `scripts/apparmor-claude-runner.sh`) y volver a levantar el perfil `claude` |
+| `claude-runner` no arranca: `apparmor failed to apply profile` / `profile not found` | El host tiene AppArmor y el perfil `agent-review-claude-runner` no está cargado | `make apparmor` (o `scripts/apparmor-claude-runner.sh`) y `make up` |
 | La review de Claude acaba en la DLQ con «Stdout de Claude invalido» y el log del CLI dice `bwrap: Can't mount proc` | El user namespace existe y `bwrap` no puede montar un `/proc` nuevo. Cada `Bash` falla antes del diff | El `settings.json` tiene que traer `enableWeakerNestedSandbox` ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). Reconstruir y recrear `claude-runner`. Reintentar el job antes de eso vuelve a gastar una llamada igual |
 | No llegan avisos a Teams | `teams-bot` caído, sin canal capturado (C14) o `TEAMS_ENABLED=false` | `docker compose logs -f teams-bot`; `LLEN reviews:notices` (la outbox acumula); instalar el bot en el canal dedicado (T10) |
 | La tarjeta no reanuda y el CLI sí | Acción no llegó al ingress o JWT inválido | Mirar `401` en `/api/messages`; el CLI/HTTP es el respaldo (C9) |
