@@ -27,8 +27,10 @@ class Problem:
     """Un problema detectado en el registro. No es una excepcion: se acumulan.
 
     `fatal` lo decide quien lo detecta, no quien lo lee: un modelo que el proveedor
-    no lista o una credencial rechazada (401/403) son configuracion rota; un
-    proveedor que no responde es la red, y no debe impedir el arranque.
+    no lista es configuracion rota; un proveedor que no responde es la red, y no
+    debe impedir el arranque. Una credencial rechazada (401/403) tampoco lo impide
+    desde 037: el worker sirve tambien al motor `claude`, y una clave del LLM que
+    el operador salto en `make up` no debe tumbarlo entero.
     """
 
     where: str
@@ -118,7 +120,9 @@ class ModelRegistry:
                     problems.append(
                         Problem(
                             provider_name,
-                            f"{provider.base_url}/models rechazo la credencial (HTTP {status})",
+                            f"{provider.base_url}/models rechazo la credencial (HTTP {status}); "
+                            "el motor llm no esta disponible hasta renovarla (`make up`)",
+                            fatal=False,
                         )
                     )
                 else:

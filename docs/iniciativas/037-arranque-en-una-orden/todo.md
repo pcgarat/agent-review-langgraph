@@ -26,10 +26,10 @@ Checkpoint: `docker compose up -d` levanta `web` y `claude-runner`.
 
 ## Bloque D — credenciales
 
-- [ ] **AR8** `scripts/credenciales.py`: pruebas de terceros sin stack, extraídas de `status.py`, más `NAN_API_KEY`
-- [ ] **AR9** `scripts/up.py`: genera secretos internos que faltan y los guarda cifrados
-- [ ] **AR10** `scripts/up.py`: prueba los de terceros; con TTY pide, prueba y guarda; sin TTY sale con 1 y lista; «saltar» se apunta en el resumen
-- [ ] **AR11** Comprobar que el worker arranca con una clave LLM rechazada; si no, el sondeo pasa a aviso
+- [x] **AR8** `scripts/credenciales.py`: pruebas de terceros sin stack, extraídas de `status.py`, más `NAN_API_KEY`
+- [x] **AR9** `scripts/up.py`: genera secretos internos que faltan y los guarda cifrados
+- [x] **AR10** `scripts/up.py`: prueba los de terceros; con TTY pide, prueba y guarda; sin TTY sale con 1 y lista; «saltar» se apunta en el resumen
+- [x] **AR11** Comprobar que el worker arranca con una clave LLM rechazada; si no, el sondeo pasa a aviso. *No arrancaba (`validate_models`); el 401/403 pasa a aviso. Anunciar el motor `llm` como no disponible es de 036 (D4)*
 
 Checkpoint: `GITHUB_TOKEN` inválido → se pide, se guarda cifrado y se avisa del diff; sin TTY → error con la lista.
 

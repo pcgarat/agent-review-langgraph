@@ -49,7 +49,18 @@ make status                       # contenedores, URLs y prueba de credenciales
   secreto compartido (webhook, decisión, sesión, bearer interno) vale cuando el
   servicio responde 401 sin él y deja pasar con él. Sale con código 1 si falta una
   credencial de un módulo activo o si la prueba la rechaza. Un módulo apagado
-  (`LLM`, Teams, Claude, panel, clon del sandbox) no cuenta como fallo.
+  (`LLM`, Teams, Claude, panel, clon del sandbox) no cuenta como fallo. Las pruebas
+  de terceros (VCS, LLM, `NAN_API_KEY` contra `GET /v1/models` del clúster, Teams,
+  registro y clones) viven en `scripts/credenciales.py` y son las mismas que usa
+  `scripts/up.py credenciales`.
+- `uv run python scripts/up.py credenciales` (037 D4–D6) descifra `secrets/dev.env`
+  en memoria, genera los secretos internos que faltan (bearers, sesión del panel,
+  contraseña de Postgres; no los `plain` ni `CLAUDE_GATEWAY_TOKEN`) y prueba los de
+  terceros que aplican a los módulos activos. Con terminal pide sin eco el que
+  falla, lo prueba y, si funciona, lo guarda cifrado; vacío es saltarlo (el VCS no
+  se puede saltar, y un token opcional de clonado o del registro se vacía). Sin
+  terminal no pregunta: lista lo que falla y sale con 1. Si cambia el fichero,
+  recuerda hacer commit.
 - `scripts/sync-twg-credentials.sh` copia al `.env` la sesión `twg` de **tu**
   usuario. Es un atajo de desarrollo y **no** sirve para producción
   ([ADR-0012](adr/0012-vcs-tras-un-puerto.md)).
@@ -179,8 +190,11 @@ ficheros versionados:
   `.env` nuevo usa el registro y uno existente con solo `LLM_*` no cambia.
 
   Al arrancar, el worker contrasta cada modelo bindeado con `GET /models` del
-  proveedor. Un modelo que el proveedor no lista o una credencial rechazada
-  (401/403) fallan el arranque; un proveedor que no responde solo deja un aviso.
+  proveedor. Un modelo que el proveedor no lista falla el arranque. Una credencial
+  rechazada (401/403) o un proveedor que no responde solo dejan un aviso en el log:
+  el worker sirve también al motor `claude`, y una clave del LLM caducada no debe
+  pararlo entero ([037](iniciativas/037-arranque-en-una-orden/spec.md)). Con esa
+  clave, el motor `llm` no tiene servicio hasta renovarla con `make up`.
 
 ### Variables por tema
 
@@ -467,7 +481,7 @@ Reglas de higiene:
 | `TEAMS_NOTICES_KEY` | — (no es un secreto: es una clave de cola) | Cambiarla requiere reiniciar worker y bot a la vez |
 | `TEAMS_BOT_TOKEN` / `_SHARED_SECRET` | 90 días o ante sospecha | Nuevo valor en `.env` → `docker compose up -d teams-bot` |
 | `LLM_API_KEY` | Según el proveedor | Rotar en el proveedor |
-| `NAN_API_KEY` | Según el clúster | Nuevo valor en `.env` → `docker compose up -d nan-gateway`. `api`, `worker` y `sandbox-runner` la pisan a vacío: cargan el `.env` entero y, si no, verían la clave |
+| `NAN_API_KEY` | Según el clúster | `scripts/up.py credenciales` la pide si el clúster la rechaza (o `make env-edit`) → `docker compose up -d nan-gateway`. `api`, `worker` y `sandbox-runner` la pisan a vacío: cargan el `.env` entero y, si no, verían la clave |
 | `POSTGRES_PASSWORD` | 180 días | `ALTER ROLE` + secreto + recrear los contenedores |
 
 ---

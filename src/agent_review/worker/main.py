@@ -188,8 +188,9 @@ def validate_models(registry: ModelRegistry) -> None:
     """Contrasta los modelos bindeados contra el catalogo del proveedor.
 
     Un `LLM_MODEL` con typo o retirado hoy se descubre en la primera review, con la
-    persona degradando a 0 hallazgos. Un binding que no resuelve, o una credencial
-    que el proveedor rechaza (401/403), falla el arranque aqui.
+    persona degradando a 0 hallazgos. Un binding que no resuelve falla el arranque
+    aqui. Una credencial rechazada (401/403) solo avisa (037 AR11): el mismo worker
+    sirve al motor `claude`, y saltar la clave del LLM en `make up` no debe tumbarlo.
     Un proveedor inalcanzable **no** bloquea el arranque: un modelo es un binding
     declarado, no una dependencia dura (el worker debe poder arrancar en un
     despliegue sin salida a internet).

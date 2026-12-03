@@ -7,6 +7,9 @@ Subcomandos:
   estado. Migra Redis de su volumen anónimo a ``redis_data`` con AOF (D9) y alinea
   la contraseña de Postgres con ``secrets/dev.env`` sin borrar ``pg_data`` (D10).
 - ``reset``: borra las reviews y conserva la configuración (D11, spec §4.5).
+- ``credenciales``: genera los secretos internos que faltan (D5) y prueba los de
+  terceros (D4). Con terminal pide los que fallan, los prueba y los guarda cifrados
+  en ``secrets/dev.env``; sin terminal los lista y sale con 1 (D6).
 
 Toda orden de Docker pasa por :class:`Docker`, para probar la lógica con un doble.
 Ningún secreto viaja como argumento: la contraseña de Postgres va por stdin.
@@ -15,13 +18,22 @@ Ningún secreto viaja como argumento: la contraseña de Postgres va por stdin.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import secrets
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from agent_review.settings import is_missing, secret_declarations
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import credenciales  # noqa: E402
+import env as entorno  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -373,6 +385,158 @@ def reset(io: Docker, nombre_proyecto: str) -> list[str]:
     return hecho
 
 
+# --- credenciales (D4–D6) ------------------------------------------------------------
+
+
+def internos_a_generar(valores: Mapping[str, str]) -> list[str]:
+    """Secretos `interno` que faltan y se pueden inventar (D5).
+
+    No entran los `plain` (una URL o el nombre de una cola no se inventan) ni los
+    `inventory_only`: `CLAUDE_GATEWAY_TOKEN` vacío significa «usa el fichero del
+    volumen», y rellenarlo lo cambiaría.
+    """
+    declaraciones = secret_declarations()
+    nombres: list[str] = []
+    for nombre, origen in entorno.origenes().items():
+        if origen != "interno":
+            continue
+        declaracion = declaraciones.get(nombre)
+        if declaracion is not None and (
+            declaracion.inventory_only or declaracion.expect == "plain"
+        ):
+            continue
+        if is_missing(valores.get(nombre, "")):
+            nombres.append(nombre)
+    return sorted(nombres)
+
+
+def generar_internos(
+    valores: Mapping[str, str], *, generar: Callable[[], str] | None = None
+) -> dict[str, str]:
+    """Valores nuevos para los internos que faltan. `DATABASE_URL` sigue a Postgres."""
+    nuevo = generar or (lambda: secrets.token_urlsafe(32))
+    cambios = {nombre: nuevo() for nombre in internos_a_generar(valores)}
+    if "POSTGRES_PASSWORD" in cambios and valores.get("DATABASE_URL"):
+        cambios["DATABASE_URL"] = _con_password(
+            valores["DATABASE_URL"], cambios["POSTGRES_PASSWORD"]
+        )
+    return cambios
+
+
+def _con_password(url: str, password: str) -> str:
+    partes = urlsplit(url)
+    if not partes.username or not partes.hostname:
+        return url
+    host = partes.hostname + (f":{partes.port}" if partes.port else "")
+    return urlunsplit(partes._replace(netloc=f"{partes.username}:{password}@{host}"))
+
+
+@dataclass
+class Revision:
+    """Lo que salió de probar las credenciales de terceros."""
+
+    cambios: dict[str, str] = field(default_factory=dict)
+    saltadas: list[credenciales.Prueba] = field(default_factory=list)
+    avisos: list[credenciales.Prueba] = field(default_factory=list)
+    bloqueantes: list[credenciales.Prueba] = field(default_factory=list)
+
+
+def revisar_terceros(
+    valores: Mapping[str, str],
+    io: credenciales.IO,
+    *,
+    interactivo: bool,
+    pedir: Callable[[str], str],
+    decir: Callable[[str], None],
+) -> Revision:
+    """Prueba cada credencial de tercero; con terminal pide la que falla (D4).
+
+    Un valor nuevo se prueba antes de aceptarlo; si tampoco vale, se vuelve a
+    pedir. Vacío es saltar: lo apunta el resumen y, si la prueba lo dice, deja la
+    variable vacía. Una obligatoria (el VCS) no se puede saltar. Sin terminal no se
+    pregunta nada: lo que falla queda en `bloqueantes` (D6).
+    """
+    revision = Revision()
+    for prueba in credenciales.probar(valores, io):
+        if prueba.estado == "ok":
+            continue
+        if prueba.estado == "sin_probar":
+            revision.avisos.append(prueba)
+            continue
+        if not interactivo:
+            revision.bloqueantes.append(prueba)
+            continue
+        decir(f"\n{prueba.nombre}: {prueba.detalle}.")
+        if prueba.si_se_salta:
+            decir(f"  Si la saltas: {prueba.si_se_salta}.")
+        while True:
+            nuevo = pedir(f"  Nuevo valor de {prueba.nombre} (vacío para saltar): ").strip()
+            if not nuevo:
+                if prueba.obligatoria:
+                    decir("  No se puede saltar.")
+                    revision.bloqueantes.append(prueba)
+                else:
+                    revision.saltadas.append(prueba)
+                    if prueba.vaciar_al_saltar:
+                        revision.cambios[prueba.nombre] = ""
+                break
+            contexto = {**valores, **revision.cambios}
+            otra = credenciales.probar_valor(prueba.nombre, nuevo, contexto, io)
+            if otra is None or otra.estado == "ok":
+                revision.cambios[prueba.nombre] = nuevo
+                decir(f"  {prueba.nombre}: funciona.")
+                break
+            if otra.estado == "sin_probar":
+                revision.cambios[prueba.nombre] = nuevo
+                revision.avisos.append(otra)
+                decir(f"  {prueba.nombre}: guardada sin poder probarla ({otra.detalle}).")
+                break
+            decir(f"  Tampoco vale: {otra.detalle}.")
+    return revision
+
+
+def _credenciales(
+    *,
+    nombre_entorno: str = "dev",
+    io: credenciales.IO | None = None,
+    interactivo: bool | None = None,
+    pedir: Callable[[str], str] = getpass.getpass,
+    decir: Callable[[str], None] = print,
+) -> int:
+    """Genera internos, prueba terceros y guarda los cambios cifrados."""
+    relativo = entorno._entrada(nombre_entorno)["fichero"]
+    entorno._exigir_llave()
+    valores = dict(entorno.valores(entorno._descifrar(relativo)))
+    generados = generar_internos(valores)
+    for nombre in generados:
+        decir(f"{nombre}: no estaba; se genera uno nuevo.")
+    valores.update(generados)
+    revision = revisar_terceros(
+        valores,
+        io or credenciales.LiveIO(["docker", "compose"]),
+        interactivo=sys.stdin.isatty() if interactivo is None else interactivo,
+        pedir=pedir,
+        decir=decir,
+    )
+    cambios = {**generados, **revision.cambios}
+    if cambios:
+        if entorno.set_values(nombre_entorno, cambios) != 0:
+            raise ErrorDeArranque(f"no se pudo guardar {relativo}")
+        decir(f"\n{relativo} ha cambiado ({', '.join(sorted(cambios))}).")
+        decir("  Haz commit para que el resto del equipo tenga los mismos valores.")
+    for prueba in revision.avisos:
+        decir(f"aviso: {prueba.nombre}: {prueba.detalle}")
+    for prueba in revision.saltadas:
+        decir(f"saltada: {prueba.nombre}: {prueba.si_se_salta}")
+    if revision.bloqueantes:
+        decir("\nCredenciales que no funcionan:")
+        for prueba in revision.bloqueantes:
+            decir(f"  {prueba.nombre}: {prueba.detalle}")
+        decir("Ejecuta `make up` en una terminal para renovarlas, o `make env-edit`.")
+        return 1
+    return 0
+
+
 # --- CLI --------------------------------------------------------------------------
 
 
@@ -399,12 +563,14 @@ def _reset(io: Docker, entrada: Callable[[str], str] = input) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("comando", choices=("preparar", "reset"))
+    parser.add_argument("comando", choices=("preparar", "reset", "credenciales"))
     args = parser.parse_args(argv)
     io = Docker()
     try:
         if args.comando == "preparar":
             return _preparar(io)
+        if args.comando == "credenciales":
+            return _credenciales()
         return _reset(io)
     except ErrorDeArranque as exc:
         print(f"error: {exc}", file=sys.stderr)
