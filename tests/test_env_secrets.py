@@ -314,3 +314,12 @@ def test_el_temporal_esta_ignorado_por_git_y_docker(monkeypatch, tmp_path) -> No
         lineas = (env_secrets.ROOT / ignore).read_text(encoding="utf-8").splitlines()
         assert patron in lineas, f"{ignore} no ignora los temporales"
     assert fnmatch.fnmatch(vistos[0], patron)
+
+
+def test_las_claves_extra_declaran_su_origen() -> None:
+    """037 D3: `POSTGRES_PASSWORD` se genera, `NAN_API_KEY` se prueba y se pide."""
+    origenes = env_secrets.origenes()
+    assert origenes["POSTGRES_PASSWORD"] == "interno"
+    assert origenes["NAN_API_KEY"] == "tercero"
+    assert "ENVIRONMENT" not in origenes and "DATABASE_URL" not in origenes
+    assert origenes["GITHUB_TOKEN"] == "tercero"

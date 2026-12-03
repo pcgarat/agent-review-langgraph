@@ -25,6 +25,7 @@ from agent_review.settings import (
     Settings,
     _secret_of,
     is_missing,
+    secret_declarations,
     secrets_for,
 )
 
@@ -225,13 +226,41 @@ def test_el_default_placeholder_obligue_a_declarar_el_campo() -> None:
 def test_procesos_y_features_son_cerrados() -> None:
     """I3: un nombre desconocido es un error al construir, no un secreto ignorado."""
     with pytest.raises(ValueError, match="procesos desconocidos"):
-        Secret(required_in=frozenset({"api", "api2"}))
+        Secret(origin="interno", required_in=frozenset({"api", "api2"}))
     with pytest.raises(ValueError, match="feature"):
-        Secret(feature="inexistente")
+        Secret(origin="interno", feature="inexistente")
     with pytest.raises(ValueError, match="expect"):
-        Secret(expect="token")
+        Secret(origin="interno", expect="token")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="inventory_only"):
-        Secret(feature="teams", inventory_only="motivo")
+        Secret(origin="interno", feature="teams", inventory_only="motivo")
+
+
+def test_un_secreto_sin_origen_no_se_puede_declarar() -> None:
+    """037 D3: qué se prueba y qué se genera sale de `origin`; no tiene default."""
+    with pytest.raises(TypeError, match="origin"):
+        Secret(required_in=frozenset({"api"}))  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="origin"):
+        Secret(origin="externo")  # type: ignore[arg-type]
+
+
+def test_los_origenes_declarados_son_los_esperados() -> None:
+    """Las credenciales que emite otro sistema son `tercero`; los bearers, `interno`."""
+    origenes = {n: s.origin for n, s in secret_declarations().items()}
+    terceros = {n for n, o in origenes.items() if o == "tercero"}
+    assert terceros == {
+        "CLAUDE_GIT_TOKEN",
+        "TWG_BBC_TOKEN",
+        "TWG_TOKEN",
+        "GITHUB_TOKEN",
+        "TEAMS_BOT_ID",
+        "TEAMS_BOT_TENANT_ID",
+        "TEAMS_BOT_TOKEN",
+        "SANDBOX_REGISTRY_TOKEN",
+        "SANDBOX_GIT_TOKEN",
+        "LLM_API_KEY",
+    }
+    assert origenes["PANEL_SESSION_SECRET"] == "interno"
+    assert origenes["CLAUDE_RUNNER_TOKEN"] == "interno"
 
 
 def test_secrets_for_rechaza_un_proceso_desconocido() -> None:

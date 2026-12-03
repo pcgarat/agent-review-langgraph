@@ -356,7 +356,7 @@ make env-reencrypt  # recifra con el encrypted_regex de .sops.yaml (tras ampliar
 - **`make env-edit` valida después de editar** porque `sops edit` deja en claro una
   clave nueva que no esté en el `encrypted_regex` de `.sops.yaml`; el `check` frena
   el commit en la máquina, no en el PR.
-- **Añadir un secreto** es, en este orden: declararlo en `Settings` con `Secret`,
+- **Añadir un secreto** es, en este orden: declararlo en `Settings` con `Secret` y su `origin`,
   añadirlo a `encrypted_regex` de `.sops.yaml`, `make env-reencrypt` y después
   `make env-edit` para darle valor. El recifrado no es opcional: `sops edit` cifra
   con el regex guardado **en el fichero**, no con el de `.sops.yaml`, y sin él la
@@ -390,9 +390,13 @@ chmod +x ~/.local/bin/sops ~/.local/bin/age ~/.local/bin/age-keygen
 
 **El contrato se declara en el modelo, no en una lista**
 ([ADR-0022](adr/0022-contrato-de-secretos-declarado.md), iniciativa 020): cada campo
-secreto de `Settings` lleva un descriptor `Secret` en su `metadata` que dice en qué
-procesos aplica, qué condición lo activa y qué se espera del valor; el contrato se
-deriva con `settings.secrets_for(settings, proceso)`. Añadir un campo secreto y
+secreto de `Settings` lleva un descriptor `Secret` en su `metadata` que dice de
+dónde viene el valor (`origin`, obligatorio: `tercero` si lo emite otro sistema, como
+el VCS, el LLM, Teams o el registro; `interno` si lo comparten nuestros servicios),
+en qué procesos aplica, qué condición lo activa y qué se espera del valor; el
+contrato se deriva con `settings.secrets_for(settings, proceso)`. Las claves cifradas
+que no son campos (`SECRETOS_EXTRA` de `scripts/env.py`) declaran el mismo origen:
+`POSTGRES_PASSWORD` es interna y `NAN_API_KEY`, de tercero. Añadir un campo secreto y
 olvidar su comprobación deja de ser posible, y el valor de ejemplo se declara una sola
 vez: API, web y el `sandbox-runner` comparten el predicado `settings.is_missing`, que
 encapsula la lista `settings.PLACEHOLDER_VALUES`.

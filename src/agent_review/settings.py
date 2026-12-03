@@ -55,7 +55,7 @@ _EXTRA_BY_PROCESS: Mapping[str, tuple[str, ...]] = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Secret:
     """Declaracion de un campo del contrato de secretos (020 D1, ADR-0022).
 
@@ -65,6 +65,11 @@ class Secret:
     `model_fields[...].metadata` a mano se salta esta declaracion (R5).
     """
 
+    # Quien emite el valor (037 D3). `tercero`: otro sistema (VCS, LLM, Teams,
+    # registro, clúster); `make up` lo prueba y, si falla, lo pide. `interno`: lo
+    # comparten nuestros servicios (bearers, webhook, sesión del panel); `make up` lo
+    # genera si falta. Sin valor por defecto: un secreto nuevo obliga a decidirlo.
+    origin: Literal["tercero", "interno"]
     # Procesos que pueden preguntar por este campo. Vacio = todos. No es una lista
     # de «quien lo exige»: quien decide es `feature`; esto solo acota donde aplica.
     required_in: frozenset[str] = frozenset()
@@ -82,6 +87,8 @@ class Secret:
     inventory_only: str = ""
 
     def __post_init__(self) -> None:
+        if self.origin not in {"tercero", "interno"}:
+            raise ValueError(f"`origin` desconocido: {self.origin!r}")
         unknown = self.required_in - PROCESSES
         if unknown:
             raise ValueError(f"procesos desconocidos en `required_in`: {sorted(unknown)}")
@@ -160,18 +167,30 @@ class Settings(BaseSettings):
     # El worker llama a este URL antes del grafo. Vacio en el motor llm.
     claude_runner_url: Annotated[
         str,
-        Secret(required_in=frozenset({"worker"}), feature="claude_engine", expect="plain"),
+        Secret(
+            origin="interno",
+            required_in=frozenset({"worker"}),
+            feature="claude_engine",
+            expect="plain",
+        ),
     ] = ""
     # Bearer worker → claude-runner. La credencial de clonado es otra.
     claude_runner_token: Annotated[
         str,
-        Secret(required_in=frozenset({"worker", "claude-runner"}), feature="claude_engine"),
+        Secret(
+            origin="interno",
+            required_in=frozenset({"worker", "claude-runner"}),
+            feature="claude_engine",
+        ),
     ] = ""
     # Solo el servicio que clona. Vacio: reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
     # (ADR-0032). Un valor propio sigue siendo el override de solo lectura.
     claude_git_token: Annotated[
         str,
-        Secret(inventory_only="vacio: el runner clona con el token de VCS ya configurado"),
+        Secret(
+            origin="tercero",
+            inventory_only="vacio: el runner clona con el token de VCS ya configurado",
+        ),
     ] = ""
     # Si nadie ha elegido en el panel. `anthropic` deja el hijo como hoy.
     claude_upstream: str = "anthropic"
@@ -181,7 +200,10 @@ class Settings(BaseSettings):
     # `claude` crea al arrancar. No es la clave del clúster.
     claude_gateway_token: Annotated[
         str,
-        Secret(inventory_only="override del master key; el stack lo genera si está vacío"),
+        Secret(
+            origin="interno",
+            inventory_only="override del master key; el stack lo genera si está vacío",
+        ),
     ] = ""
     claude_gateway_token_file: str = ""
     # Modelo del clúster cuando el destino de entorno es `gateway` y el panel
@@ -202,7 +224,7 @@ class Settings(BaseSettings):
     # hora y se revoca sin tocar a nadie. twg lo lee de `TWG_BBC_TOKEN`
     # (verificado: no necesita auth.conf si esta la variable).
     twg_bbc_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="vcs_twg")
+        str, Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_twg")
     ] = ""
     # Site y usuario del actor de servicio; los consume twg directamente.
     twg_site: str = ""
@@ -211,7 +233,8 @@ class Settings(BaseSettings):
     # `twg jira` (escalado a workitem); twg lo lee de `TWG_TOKEN`. Fase 4: entra en
     # el inventario de secretos, no en el contrato de arranque de hoy.
     twg_token: Annotated[
-        str, Secret(inventory_only="TWG_TOKEN es de Fase 4 (`twg jira`), no de hoy")
+        str,
+        Secret(origin="tercero", inventory_only="TWG_TOKEN es de Fase 4 (`twg jira`), no de hoy"),
     ] = ""
 
     # GitHub (VCS_PROVIDER=github). `github_owner`/`github_repo` son la identidad
@@ -220,7 +243,8 @@ class Settings(BaseSettings):
     github_owner: str = ""
     github_repo: str = ""
     github_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="vcs_github")
+        str,
+        Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_github"),
     ] = ""
     # Base de la API. Se cambia para GitHub Enterprise Server.
     github_api_url: str = "https://api.github.com"
@@ -233,7 +257,12 @@ class Settings(BaseSettings):
     # defecto) es legitimo. El placeholder no debe contar aqui.
     teams_notices_key: Annotated[
         str,
-        Secret(required_in=frozenset({"api", "worker"}), feature="teams", expect="plain"),
+        Secret(
+            origin="interno",
+            required_in=frozenset({"api", "worker"}),
+            feature="teams",
+            expect="plain",
+        ),
     ] = "reviews:notices"
     # Espera de la lectura bloqueante de la outbox por parte del bot. Vencida, el
     # bucle vuelve a intentarlo (no distingue "sin avisos" de un Redis caido).
@@ -241,12 +270,14 @@ class Settings(BaseSettings):
     # Identidad y secreto del bot (T6). El SDK elige el metodo de auth: con
     # `client_secret` usa *client secret*; sin el, identidad gestionada. Los lee
     # SOLO el proceso `teams-bot`.
-    teams_bot_id: Annotated[str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")] = ""
+    teams_bot_id: Annotated[
+        str, Secret(origin="tercero", required_in=frozenset({"teams-bot"}), feature="teams")
+    ] = ""
     teams_bot_tenant_id: Annotated[
-        str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")
+        str, Secret(origin="tercero", required_in=frozenset({"teams-bot"}), feature="teams")
     ] = ""
     teams_bot_token: Annotated[
-        str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")
+        str, Secret(origin="tercero", required_in=frozenset({"teams-bot"}), feature="teams")
     ] = ""
     # Puerto del *messaging endpoint* (`POST /api/messages`) dentro del contenedor.
     teams_bot_port: int = 3978
@@ -255,7 +286,7 @@ class Settings(BaseSettings):
     # valor por defecto del campo (no duplica la lista `PLACEHOLDER_VALUES`): su
     # forma documenta que es un secreto y el fichero versionado trae un valor.
     teams_bot_shared_secret: Annotated[
-        str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")
+        str, Secret(origin="interno", required_in=frozenset({"teams-bot"}), feature="teams")
     ] = "change-me"
 
     redis_url: str = "redis://localhost:6379/0"
@@ -304,7 +335,8 @@ class Settings(BaseSettings):
     # Un `lector` puede mirar pero no ejecutar comandos. Lo exige el `web` siempre
     # (`panel_always`) y el `api`/`worker` con el panel desplegado.
     panel_session_secret: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker", "web"}), feature="panel")
+        str,
+        Secret(origin="interno", required_in=frozenset({"api", "worker", "web"}), feature="panel"),
     ] = ""
     panel_session_user: str = ""
     panel_session_role: str = ""
@@ -316,12 +348,16 @@ class Settings(BaseSettings):
     # Credencial del registro de la imagen del CI. La usa el runner para el `pull`;
     # entra en el inventario, no en el contrato de arranque de hoy.
     sandbox_registry_token: Annotated[
-        str, Secret(inventory_only="lo usa el runner para el `pull`, no lo exige el arranque")
+        str,
+        Secret(
+            origin="tercero",
+            inventory_only="lo usa el runner para el `pull`, no lo exige el arranque",
+        ),
     ] = ""
     # Token de Bitbucket de SOLO LECTURA que usa el runner para clonar. Distinto
     # del de `twg` del worker: aunque un PR malicioso lo viera, no da push (Q3).
     sandbox_git_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="sandbox")
+        str, Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="sandbox")
     ] = ""
     # Binario de Docker del runner (rootless en el host del runner).
     sandbox_docker_bin: str = "docker"
@@ -330,10 +366,15 @@ class Settings(BaseSettings):
     # No es un secreto: es una URL que el fix-worker necesita SIEMPRE para arrancar.
     # Solo su contrato la exige (el worker de reviews la usa, pero no la exige).
     sandbox_runner_url: Annotated[
-        str, Secret(required_in=frozenset({"fix-worker"}), expect="plain")
+        str, Secret(origin="interno", required_in=frozenset({"fix-worker"}), expect="plain")
     ] = ""
     sandbox_runner_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker", "fix-worker"}), feature="sandbox")
+        str,
+        Secret(
+            origin="interno",
+            required_in=frozenset({"api", "worker", "fix-worker"}),
+            feature="sandbox",
+        ),
     ] = ""
     # Bearer de **solo lectura** de la consola en vivo del runner (019 OP24): lo
     # recibe el panel para reenviar el SSE. Solo abre `GET /verify/{run_key}/console`;
@@ -341,7 +382,11 @@ class Settings(BaseSettings):
     # lanzar verificaciones. Vacio: la consola solo acepta `SANDBOX_RUNNER_TOKEN`.
     # Es una guarda de **peticion**: entra en el inventario, no en el arranque.
     sandbox_console_token: Annotated[
-        str, Secret(inventory_only="guarda de peticion de la consola del runner (019 OP24)")
+        str,
+        Secret(
+            origin="interno",
+            inventory_only="guarda de peticion de la consola del runner (019 OP24)",
+        ),
     ] = ""
     # Techo de una verificacion en el sandbox, si el perfil no lo declara. Vive en
     # el perfil (`sandbox.timeout_s`); esto es el fallback sin perfil.
@@ -379,14 +424,14 @@ class Settings(BaseSettings):
     tooling_output_root: str = "."
     # Secreto para firmar el POST del CI que deposita el artefacto (HMAC-SHA256).
     # El `change-me` es el valor por defecto del campo, no una copia de la lista.
-    tooling_webhook_secret: Annotated[str, Secret(required_in=frozenset({"api", "worker"}))] = (
-        "change-me"
-    )
+    tooling_webhook_secret: Annotated[
+        str, Secret(origin="interno", required_in=frozenset({"api", "worker"}))
+    ] = "change-me"
     # Bearer del canal de decision (CLI/API). En `development` se relaja como el
     # secreto de tooling: con el valor de ejemplo, el endpoint no exige token.
-    reviews_decision_token: Annotated[str, Secret(required_in=frozenset({"api", "worker"}))] = (
-        "change-me"
-    )
+    reviews_decision_token: Annotated[
+        str, Secret(origin="interno", required_in=frozenset({"api", "worker"}))
+    ] = "change-me"
     # Entorno de despliegue. En `production` se exige que los secretos no sean el
     # valor de ejemplo (fallo ruidoso al arrancar, no un agujero silencioso).
     environment: str = "development"
@@ -459,7 +504,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_base_url: str = ""
     llm_api_key: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="llm_legacy")
+        str,
+        Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="llm_legacy"),
     ] = ""
     llm_max_findings: Annotated[
         int,
@@ -779,6 +825,21 @@ def _is_unset(value: str, secret: Secret) -> bool:
     if secret.expect == "secret":
         return is_missing(value)
     return not value.strip()
+
+
+def secret_declarations() -> dict[str, Secret]:
+    """Declaración de cada secreto de `Settings`, por nombre de variable de entorno.
+
+    La leen los scripts de arranque (037): qué se prueba (`tercero`) y qué se genera
+    (`interno`) sale de aquí, no de una lista aparte. El contrato de arranque de los
+    procesos sigue siendo `secrets_for`.
+    """
+    declaraciones: dict[str, Secret] = {}
+    for name, field_info in Settings.model_fields.items():
+        secret = _secret_of(field_info)
+        if secret is not None:
+            declaraciones[name.upper()] = secret
+    return declaraciones
 
 
 def secrets_for(settings: Settings, process: str) -> list[str]:

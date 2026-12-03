@@ -24,23 +24,46 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Literal, NamedTuple
 
 import yaml
 
-from agent_review.settings import Secret, Settings
+from agent_review.settings import Secret, Settings, secret_declarations
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRO = ROOT / "config" / "envs.yaml"
 SOPS_CONFIG = ROOT / ".sops.yaml"
 
+
+class Extra(NamedTuple):
+    """Clave cifrada que no es un campo `Secret` de `Settings`.
+
+    `origin` es el mismo eje que `Secret.origin` (037 D3): `tercero` se prueba y se
+    pide, `interno` se genera. `None`: es configuración que se cifra por otro motivo
+    y `make up` no la toca.
+    """
+
+    motivo: str
+    origin: Literal["tercero", "interno"] | None
+
+
 # Claves que se cifran y no son campos `Secret` de `Settings`, cada una con su
 # motivo (spec D14 y D15). Anadir aqui es la unica forma de que `check` las acepte.
-SECRETOS_EXTRA: dict[str, str] = {
-    "POSTGRES_PASSWORD": "no es campo de la app; lo lee `docker-compose.yml`",
-    "ENVIRONMENT": "campo no secreto, pero cifrado para que un entorno no se cuele (D11)",
-    "VCS_PROVIDER": "campo no secreto, pero cifrado para que un entorno no se cuele (D11)",
-    "NAN_API_KEY": "lo lee `nan-gateway`; no se versiona: su valor es la key quemada de P7",
-    "DATABASE_URL": "campo no secreto, pero la URL lleva dentro la contrasena de Postgres",
+SECRETOS_EXTRA: dict[str, Extra] = {
+    "POSTGRES_PASSWORD": Extra("no es campo de la app; lo lee `docker-compose.yml`", "interno"),
+    "ENVIRONMENT": Extra(
+        "campo no secreto, pero cifrado para que un entorno no se cuele (D11)", None
+    ),
+    "VCS_PROVIDER": Extra(
+        "campo no secreto, pero cifrado para que un entorno no se cuele (D11)", None
+    ),
+    "NAN_API_KEY": Extra(
+        "lo lee `nan-gateway`, no la app; la del clúster se renueva con `make up` (037 D4)",
+        "tercero",
+    ),
+    "DATABASE_URL": Extra(
+        "campo no secreto, pero la URL lleva dentro la contrasena de Postgres", None
+    ),
 }
 
 # Claves legibles que no son campos de `Settings` (las lee compose o el panel).
@@ -80,6 +103,19 @@ def clasificacion() -> tuple[frozenset[str], frozenset[str]]:
         frozenset(secretos | set(SECRETOS_EXTRA)),
         frozenset((legibles - set(SECRETOS_EXTRA)) | set(LEGIBLES_EXTRA)),
     )
+
+
+def origenes() -> dict[str, Literal["tercero", "interno"]]:
+    """Origen de cada credencial del entorno (037 D3): `tercero` o `interno`.
+
+    Sale de la declaración de `Settings` y de `SECRETOS_EXTRA`; la configuración
+    cifrada sin origen (`ENVIRONMENT`, `DATABASE_URL`…) no aparece.
+    """
+    resultado = {nombre: s.origin for nombre, s in secret_declarations().items()}
+    for nombre, extra in SECRETOS_EXTRA.items():
+        if extra.origin is not None:
+            resultado[nombre] = extra.origin
+    return resultado
 
 
 def _es_secreto(campo: object) -> bool:

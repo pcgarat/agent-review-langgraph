@@ -1,4 +1,4 @@
-Última modificación: 2026-12-01 | Creado: 2026-10-11
+Última modificación: 2026-12-03 | Creado: 2026-10-11
 
 # Contexto y lenguaje del dominio
 
@@ -228,7 +228,7 @@ Teams. **Nunca escribe en el repositorio revisado.**
 | Término | Definición |
 |---|---|
 | **Secreto** | Variable que en producción el proceso **no puede arrancar** sin rellenar ([ADR-0013](docs/adr/0013-secretos-por-entorno-fail-closed.md)). Vacío y el placeholder histórico (`change-me`) cuentan igual: «sin configurar» (`settings.is_missing`). |
-| **Descriptor de secreto** (`Secret`) | La declaración de un campo de `Settings` en su `metadata` (iniciativa 020, [ADR-0022](docs/adr/0022-contrato-de-secretos-declarado.md)): en qué procesos aplica (`required_in`), qué condición lo activa (`feature`), qué se espera del valor (`expect`: `secret` o `plain`) y, si solo entra en el inventario, el motivo (`inventory_only`). Vive junto al campo, así que el inventario del modelo y el contrato de seguridad no pueden desincronizarse. |
+| **Descriptor de secreto** (`Secret`) | La declaración de un campo de `Settings` en su `metadata` (iniciativa 020, [ADR-0022](docs/adr/0022-contrato-de-secretos-declarado.md)): de dónde viene el valor (`origin`: `tercero` si lo emite otro sistema, `interno` si lo comparten nuestros servicios; iniciativa 037), en qué procesos aplica (`required_in`), qué condición lo activa (`feature`), qué se espera del valor (`expect`: `secret` o `plain`) y, si solo entra en el inventario, el motivo (`inventory_only`). Vive junto al campo, así que el inventario del modelo y el contrato de seguridad no pueden desincronizarse. |
 | **Contrato derivado** (`secrets_for`) | La lista de secretos sin configurar que un proceso exige, derivada del recorrido de `Settings.model_fields`. Es la **única** vía de lectura del descriptor; las funciones de arranque (`require_*_secrets`) delegan en ella. Un `process` fuera de `PROCESSES` es un error, no un contrato vacío. |
 | **Placeholder** (`PLACEHOLDER_VALUES`) | `change-me` y `changeme`. Ya no los usa el repo (035), pero un `.env` viejo o una plantilla de fuera pueden traerlos. Es una sola definición en `settings.py`; API, web y el `sandbox-runner` comparten el predicado `is_missing`, que la encapsula: con él el proceso se relaja a propósito en desarrollo. |
 | **Fichero de entorno versionado** (`secrets/<entorno>.env`) | El inventario y los valores del entorno, en el repo y cifrado en sitio con SOPS + age (035, [ADR-0039](docs/adr/0039-secretos-versionados-con-sops.md)). Los nombres y lo no secreto se leen; los secretos van en `ENC[...]`. Es la fuente de verdad: no hay plantilla aparte. |

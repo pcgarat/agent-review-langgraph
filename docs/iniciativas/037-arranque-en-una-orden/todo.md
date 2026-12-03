@@ -4,8 +4,8 @@
 
 ## Bloque A — origen de cada secreto
 
-- [ ] **AR1** `Secret.origin` (`tercero` | `interno`), obligatorio; todos los campos de `Settings` declarados
-- [ ] **AR2** Origen en `SECRETOS_EXTRA` de `scripts/env.py`; motivo de `NAN_API_KEY` reescrito
+- [x] **AR1** `Secret.origin` (`tercero` | `interno`), obligatorio; todos los campos de `Settings` declarados
+- [x] **AR2** Origen en `SECRETOS_EXTRA` de `scripts/env.py`; motivo de `NAN_API_KEY` reescrito
 
 Checkpoint: un `Secret` sin `origin` no importa; `make env-check` en verde.
 
