@@ -327,18 +327,36 @@ def test_el_secreto_del_panel_entra_en_el_contrato_si_el_panel_esta_desplegado()
 
 
 def test_panel_insecure_secrets() -> None:
-    assert panel_insecure_secrets(Settings(panel_session_secret="")) == ["PANEL_SESSION_SECRET"]
-    assert panel_insecure_secrets(Settings(panel_session_secret="change-me")) == [
+    check = "token-de-comprobacion"
+    assert panel_insecure_secrets(Settings(panel_session_secret="", claude_check_token=check)) == [
         "PANEL_SESSION_SECRET"
     ]
-    assert panel_insecure_secrets(Settings(panel_session_secret="ana:operador")) == []
+    assert panel_insecure_secrets(
+        Settings(panel_session_secret="change-me", claude_check_token=check)
+    ) == ["PANEL_SESSION_SECRET"]
+    assert (
+        panel_insecure_secrets(
+            Settings(panel_session_secret="ana:operador", claude_check_token=check)
+        )
+        == []
+    )
+    # 037 D7: sin el bearer de comprobación el panel no puede probar un token.
+    assert panel_insecure_secrets(Settings(panel_session_secret="ana:operador")) == [
+        "CLAUDE_CHECK_TOKEN"
+    ]
 
 
 def test_require_panel_secrets_falla_en_produccion_sin_sesion() -> None:
     with pytest.raises(RuntimeError, match="PANEL_SESSION_SECRET"):
         require_panel_secrets(Settings(environment="production", panel_session_secret="change-me"))
     # Con una sesion real pasa, aunque el resto del contrato del worker no este.
-    require_panel_secrets(Settings(environment="production", panel_session_secret="ana:operador"))
+    require_panel_secrets(
+        Settings(
+            environment="production",
+            panel_session_secret="ana:operador",
+            claude_check_token="token-de-comprobacion",
+        )
+    )
     # En desarrollo se relaja.
     require_panel_secrets(Settings(environment="development", panel_session_secret=""))
 

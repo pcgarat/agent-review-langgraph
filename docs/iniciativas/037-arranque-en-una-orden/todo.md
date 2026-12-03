@@ -35,11 +35,11 @@ Checkpoint: `GITHUB_TOKEN` inválido → se pide, se guarda cifrado y se avisa d
 
 ## Bloque E — sesión de Claude
 
-- [ ] **AR12** `CLAUDE_SESSION_TTL_S` a `0` (sin caducidad); `write_session` y `session_active` lo aceptan
-- [ ] **AR13** `POST /session/check` en `claude-runner` (un turno, prompt trivial, `{valid, detail}`)
-- [ ] **AR14** `python -m agent_review.claude_session write` (token por stdin)
-- [ ] **AR15** `POST /run` sin motivo clasificado repite la comprobación; si falla, borra la sesión y responde `session`
-- [ ] **AR16** El panel comprueba el token al guardarlo y rechaza uno que no pase
+- [x] **AR12** `CLAUDE_SESSION_TTL_S` a `0` (sin caducidad); `write_session` y `session_active` lo aceptan
+- [x] **AR13** `POST /session/check` en `claude-runner` (un turno, prompt trivial, `{valid, detail}`)
+- [x] **AR14** `python -m agent_review.claude_session write` (token por stdin)
+- [x] **AR15** `POST /run` sin motivo clasificado repite la comprobación; si falla, borra la sesión y responde `session`
+- [x] **AR16** El panel comprueba el token al guardarlo y rechaza uno que no pase
 
 Checkpoint: sesión sin caducidad activa; token inválido → `valid: false` y `session`.
 

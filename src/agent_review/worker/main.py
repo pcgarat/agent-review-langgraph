@@ -80,6 +80,7 @@ from agent_review.ports.claude import (
     ClaudeInvalidOutput,
     ClaudeQuotaExceeded,
     ClaudeRunner,
+    ClaudeSessionRejected,
 )
 from agent_review.ports.context import ContextLimits, ContextReaderPort
 from agent_review.ports.fixer import FixerPort
@@ -1943,6 +1944,14 @@ def _consume(
             park_claude_job(queue, request, reason="cluster-wait", chat=chat, link=park_link)
         except Exception:
             logger.exception("No se pudo parquear la espera del cluster de %s", request.review_key)
+    except ClaudeSessionRejected:
+        # El runner comprobó el token tras un fallo sin motivo y no vale; ya retiró
+        # la sesión (037 D7). Se espera a que alguien pegue otro, sin gastar intento.
+        logger.error("El token de Claude no vale en %s; se parkea", request.review_key)
+        try:
+            park_claude_job(queue, request, reason="session", chat=chat, link=park_link)
+        except Exception:
+            logger.exception("No se pudo parquear la sesion de %s", request.review_key)
     except ClaudeCeiling:
         logger.error("Claude llego al techo en %s; se parkea", request.review_key)
         try:

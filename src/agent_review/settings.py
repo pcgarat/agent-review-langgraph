@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Proveedores de VCS soportados. Un valor distinto es un error de configuracion:
@@ -183,6 +183,13 @@ class Settings(BaseSettings):
             feature="claude_engine",
         ),
     ] = ""
+    # Bearer de solo comprobación (`POST /session/check`, 037 D7): lo tiene el panel
+    # para probar un token antes de guardarlo. No abre `POST /run`, igual que
+    # `SANDBOX_CONSOLE_TOKEN` no abre `POST /verify`.
+    claude_check_token: Annotated[
+        str,
+        Secret(origin="interno", required_in=frozenset({"web", "claude-runner"})),
+    ] = ""
     # Solo el servicio que clona. Vacio: reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
     # (ADR-0032). Un valor propio sigue siendo el override de solo lectura.
     claude_git_token: Annotated[
@@ -196,8 +203,8 @@ class Settings(BaseSettings):
     claude_upstream: str = "anthropic"
     # URL interna del gateway (`http://nan-gateway:4000`). Vacía con Anthropic.
     claude_gateway_url: str = ""
-    # Override del master key. Vacío: el runner lee el fichero que el perfil
-    # `claude` crea al arrancar. No es la clave del clúster.
+    # Override del master key. Vacío: el runner lee el fichero que
+    # `nan-gateway-token` crea al arrancar. No es la clave del clúster.
     claude_gateway_token: Annotated[
         str,
         Secret(
@@ -212,8 +219,10 @@ class Settings(BaseSettings):
     # Fichero 0600 de la sesión. Lo escriben el panel y lo lee el runner.
     # El worker no lo abre: pregunta GET /session.
     claude_session_path: str = "var/claude-session/session.json"
-    # Caducidad que pone el panel al guardar. El runner retira el fichero vencido.
-    claude_session_ttl_s: float = 43200.0
+    # Techo de la sesión en segundos. 0: sin caducidad local; el token vale
+    # mientras una llamada real funcione (037 D7). Positivo, el runner retira el
+    # fichero vencido.
+    claude_session_ttl_s: float = Field(default=0.0, ge=0)
     # Enlace del aviso de Teams. Vacío: el aviso sale sin URL.
     panel_public_url: str = "http://localhost:8090"
 

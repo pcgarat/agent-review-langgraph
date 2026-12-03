@@ -79,6 +79,14 @@ def _old_panel_insecure_secrets(settings: Settings) -> list[str]:
     return []
 
 
+def _old_web_insecure_secrets(settings: Settings) -> list[str]:
+    insecure = _old_panel_insecure_secrets(settings)
+    # 037 D7: el panel prueba el token de Claude antes de guardarlo.
+    if is_missing(settings.claude_check_token):
+        insecure.append("CLAUDE_CHECK_TOKEN")
+    return insecure
+
+
 def _old_fix_worker_insecure_secrets(settings: Settings) -> list[str]:
     insecure: list[str] = []
     if not settings.sandbox_runner_url.strip():
@@ -93,6 +101,8 @@ def _old_claude_runner_insecure_secrets(settings: Settings) -> list[str]:
     insecure: list[str] = []
     if is_missing(settings.claude_runner_token):
         insecure.append("CLAUDE_RUNNER_TOKEN")
+    if is_missing(settings.claude_check_token):
+        insecure.append("CLAUDE_CHECK_TOKEN")
     if settings.vcs_provider == "github":
         provider = settings.github_token
     else:
@@ -122,7 +132,7 @@ _OLD = {
     "api": _old_insecure_secrets,
     "worker": _old_insecure_secrets,
     "fix-worker": _old_fix_worker_insecure_secrets,
-    "web": _old_panel_insecure_secrets,
+    "web": _old_web_insecure_secrets,
     "teams-bot": _old_teams_bot_insecure_secrets,
     "claude-runner": _old_claude_runner_insecure_secrets,
 }

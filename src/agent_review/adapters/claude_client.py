@@ -13,6 +13,7 @@ from agent_review.ports.claude import (
     ClaudeClusterLimited,
     ClaudeProcessCrashed,
     ClaudeQuotaExceeded,
+    ClaudeSessionRejected,
     ClaudeTimeout,
 )
 from agent_review.settings import is_missing
@@ -79,6 +80,8 @@ class HttpClaudeRunner:
                 raise ClaudeClusterLimited(_with_detail("el cluster limito la llamada", response))
             if response.status_code == 504:
                 raise ClaudeCeiling(_with_detail("claude llego al techo", response))
+            if response.status_code == 409:
+                raise ClaudeSessionRejected(_with_detail("el token de Claude no vale", response))
             if response.status_code == 408:
                 raise ClaudeTimeout(_with_detail("claude excedio el tiempo de pared", response))
             if response.status_code != 200:

@@ -173,6 +173,8 @@ services:
       CLAUDE_WORKSPACE_ROOT: /var/claude-checkout
       CLAUDE_RUNNER_PORT: ${CLAUDE_RUNNER_PORT:-8098}
       CLAUDE_RUNNER_TOKEN: ${CLAUDE_RUNNER_TOKEN:-}
+      # Bearer de solo `POST /session/check`: el del panel (037 D7).
+      CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
       # Vacio: el fetch reutiliza el token de VCS (ADR-0032). Un valor propio
       # es el override de solo lectura y es lo unico que ve este proceso con
       # ese nombre. El worker lo recibe vacio.
@@ -181,6 +183,8 @@ services:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       TWG_BBC_TOKEN: ${TWG_BBC_TOKEN:-}
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
+      # `make up` escribe aquí el token (`python -m agent_review.claude_session write`).
+      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
       # Sin elección en el panel, manda esto. anthropic deja el hijo como hoy.
       CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}
       CLAUDE_GATEWAY_URL: ${CLAUDE_GATEWAY_URL:-http://nan-gateway:4000}
@@ -380,7 +384,11 @@ services:
       GITHUB_REPO: ${GITHUB_REPO:-}
       # Misma ruta que claude-runner. El token no es una variable de entorno.
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
-      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-43200}
+      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
+      # El panel prueba un token antes de guardarlo (037 D7) con un bearer que solo
+      # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
+      CLAUDE_RUNNER_URL: http://claude-runner:8098
+      CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
       # Mismo destino por defecto que claude-runner: sin elección guardada, el
       # panel enseña el modelo que de verdad corre.
       CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}

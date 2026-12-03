@@ -116,7 +116,10 @@ Un valor nuevo **nunca** se imprime ni se escribe en `.env` sin pasar por
 ### 4.3 Sesión de Claude Code
 
 - `claude-runner` gana `POST /session/check`: lanza el CLI con el token del fichero,
-  un turno y un prompt trivial, y responde `{valid, reason}`. Lo usan `make up` y el
+  un turno y un prompt trivial, y responde `{valid, detail}` (enmienda
+  2026-12-03: `detail`, porque `reason` ya es el motivo clasificado de
+  `GET /session`). Abre con el bearer del runner o con `CLAUDE_CHECK_TOKEN`, que
+  solo abre esta ruta y es el que tiene el panel. Lo usan `make up` y el
   panel al guardar un token. No se llama en cada review.
 - «Funciona» es que esa llamada termine con un `result` sin error. Cualquier otro
   desenlace es «no funciona», con el texto del error como pista para el operador.

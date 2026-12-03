@@ -37,6 +37,14 @@ class ClaudeClusterLimited(PermanentError):
     """
 
 
+class ClaudeSessionRejected(PermanentError):
+    """El CLI falló sin motivo clasificado y el token no pasó la comprobación.
+
+    El runner ya retiró el fichero de sesión (037 D7). El worker aparca el job
+    como `session`, sin gastar intento: vuelve cuando alguien pegue un token.
+    """
+
+
 class ClaudeInvalidOutput(TransientError):
     """El stdout no es una lista de hallazgos. Lo decide el caller, no el CLI."""
 

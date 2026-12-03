@@ -242,7 +242,11 @@ sesión (`GET /session` responde no), el job sale a `reviews:claude:parked` y
 el bucle sigue con el resto de la cola; el primer caso encola un aviso con
 enlace al panel y el segundo no. Una reanudación que ya trae `decision` o
 `fix_resolution` no se parkea: no necesita el CLI. El token vive en un fichero
-`0600` que el worker no abre. El job que agota el cupo parkea con `reason`
+`0600` que el worker no abre y no caduca por tiempo: si el CLI cae sin motivo
+clasificado, el runner prueba el token con una llamada real y, si no vale, retira
+la sesión y responde `409` (`ClaudeSessionRejected`); el job se aparca como
+`session` sin gastar intento ([037](iniciativas/037-arranque-en-una-orden/spec.md)
+D7). El job que agota el cupo parkea con `reason`
 `quota`, no entra al grafo y no se reintenta. Mientras dura el aviso (900 s),
 los jobs siguientes salen a la misma lista con `reason` `quota-wait` y vuelven
 a la cola cuando el aviso caduca; un artefacto ya válido de ese `head_sha` no

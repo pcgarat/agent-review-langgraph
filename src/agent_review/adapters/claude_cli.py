@@ -322,3 +322,94 @@ def _hit_turn_ceiling(text: str) -> bool:
 def _is_quota(text: str) -> bool:
     lowered = text.lower()
     return any(marker in lowered for marker in _QUOTA_MARKERS)
+
+
+# Comprobación de un token (037 §4.3): un turno, sin herramientas, prompt trivial.
+_CHECK_PROMPT = "Responde solo con la palabra: ok"
+_ALL_TOOLS = f"{_READ_TOOLS},{_DENIED_TOOLS}"
+
+
+def check_argv(prefix: Sequence[str]) -> list[str]:
+    """Argv de la comprobación: `json` da un único evento `result` al final."""
+    return [
+        *prefix,
+        "-p",
+        "--max-turns",
+        "1",
+        "--disallowedTools",
+        _ALL_TOOLS,
+        "--permission-mode",
+        "dontAsk",
+        "--output-format",
+        "json",
+        _CHECK_PROMPT,
+    ]
+
+
+def check_token(
+    *,
+    argv_prefix: Sequence[str],
+    extra_env: Mapping[str, str],
+    timeout_s: float = 120.0,
+    environ: Mapping[str, str] | None = None,
+    cwd: str | Path | None = None,
+    user: str | None = None,
+    redact: Sequence[str] = (),
+) -> tuple[bool, str]:
+    """¿Funciona una llamada real con este entorno? Devuelve `(vale, pista)`.
+
+    Vale si el CLI sale con 0 y su `result` no es un error. No se reconoce el
+    formato del rechazo de autenticación: cualquier otro desenlace es «no vale», y
+    la pista es lo que dijo el CLI (con el 401 dentro, si fue eso). Ojo: con un
+    token rechazado el CLI 2.1 devuelve `subtype: success` con `is_error: true`.
+    """
+    env = child_env(os.environ if environ is None else environ)
+    env.update(extra_env)
+    try:
+        completed = subprocess.run(
+            check_argv(argv_prefix),
+            cwd=None if cwd is None else str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            preexec_fn=_demote() if user else None,
+            check=False,
+        )
+    except FileNotFoundError:
+        return False, "no se encontro el ejecutable de claude"
+    except subprocess.TimeoutExpired:
+        return False, f"claude no respondio en {timeout_s:.0f}s"
+    stdout = redact_text(completed.stdout, redact)
+    stderr = redact_text(completed.stderr, redact)
+    event = _last_result(stdout)
+    if event is None:
+        detail = (stderr or stdout).strip() or f"claude salio con {completed.returncode}"
+        return False, detail[-300:]
+    message = event.get("result")
+    text = message.strip() if isinstance(message, str) else ""
+    ok = (
+        completed.returncode == 0
+        and event.get("is_error") is False
+        and event.get("subtype") == "success"
+    )
+    if ok:
+        return True, "el token funciona"
+    return False, (text or stderr.strip() or f"claude salio con {completed.returncode}")[-300:]
+
+
+def _last_result(text: str) -> dict[str, object] | None:
+    """Último objeto JSON con `type: result`, venga en una línea o en varias."""
+    found: dict[str, object] | None = None
+    candidates = [text.strip(), *text.splitlines()]
+    for raw in candidates:
+        stripped = raw.strip()
+        if not stripped.startswith("{"):
+            continue
+        try:
+            event = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            found = event
+    return found
