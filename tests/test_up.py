@@ -1,0 +1,245 @@
+"""`scripts/up.py` (037): migración de Redis, contraseña de Postgres y reset.
+
+Sin Docker: un doble responde por orden y apunta lo que se ejecutó.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+import yaml
+
+_ROOT = Path(__file__).resolve().parents[1]
+_PATH = _ROOT / "scripts" / "up.py"
+_SPEC = importlib.util.spec_from_file_location("stack_up", _PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+up = importlib.util.module_from_spec(_SPEC)
+sys.modules["stack_up"] = up
+_SPEC.loader.exec_module(up)
+
+Regla = Callable[[tuple[str, ...], "str | None"], "up.Resultado | None"]
+
+
+class FakeDocker(up.Docker):
+    """Cada llamada se apunta como `("compose"|"docker", *args)` con su stdin."""
+
+    def __init__(self, reglas: list[tuple[str, object]]) -> None:
+        super().__init__()
+        self.reglas = reglas
+        self.llamadas: list[tuple[str, ...]] = []
+        self.stdins: list[str | None] = []
+
+    def _responder(self, argv: tuple[str, ...], stdin: str | None) -> up.Resultado:
+        self.llamadas.append(argv)
+        self.stdins.append(stdin)
+        texto = " ".join(argv)
+        for patron, respuesta in self.reglas:
+            if re.search(patron, texto):
+                return respuesta(argv, stdin) if callable(respuesta) else respuesta  # type: ignore[return-value]
+        return up.Resultado(0)
+
+    def compose(self, *args: str, stdin: str | None = None) -> up.Resultado:
+        return self._responder(("compose", *args), stdin)
+
+    def docker(self, *args: str, stdin: str | None = None) -> up.Resultado:
+        return self._responder(("docker", *args), stdin)
+
+    def ejecutado(self, patron: str) -> bool:
+        return any(re.search(patron, " ".join(c)) for c in self.llamadas)
+
+
+def _sin_pausa() -> None:
+    return None
+
+
+def _mounts(nombre: str) -> up.Resultado:
+    return up.Resultado(0, json.dumps([{"Type": "volume", "Name": nombre, "Destination": "/data"}]))
+
+
+_AOF_LISTO = up.Resultado(
+    0, "aof_enabled:1\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\n"
+)
+
+
+# --- Redis -------------------------------------------------------------------------
+
+
+def test_la_imagen_de_la_migracion_es_la_del_servicio_redis() -> None:
+    compose = yaml.safe_load((_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert compose["services"]["redis"]["image"] == up.IMAGEN_REDIS
+
+
+def test_redis_tiene_volumen_con_nombre_y_aof() -> None:
+    compose = yaml.safe_load((_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    redis = compose["services"]["redis"]
+    assert f"{up.VOLUMEN_REDIS}:/data" in redis["volumes"]
+    assert redis["command"] == ["redis-server", "--appendonly", "yes"]
+    assert up.VOLUMEN_REDIS in compose["volumes"]
+
+
+def test_si_el_volumen_persistente_existe_no_se_toca_nada() -> None:
+    io = FakeDocker([(r"volume inspect p_redis_data", up.Resultado(0))])
+    assert "ya usa" in up.migrar_redis(io, "p", pausa=_sin_pausa)
+    assert not io.ejecutado(r"volume create|compose stop|run ")
+
+
+def test_sin_contenedor_previo_solo_se_crea_el_volumen() -> None:
+    io = FakeDocker(
+        [(r"volume inspect", up.Resultado(1)), (r"ps -a -q redis", up.Resultado(0, ""))]
+    )
+    assert "no había datos" in up.migrar_redis(io, "p", pausa=_sin_pausa)
+    assert io.ejecutado(r"volume create .*com.docker.compose.project=p.* p_redis_data")
+    assert not io.ejecutado(r"compose stop redis")
+
+
+def test_la_migracion_copia_carga_sin_aof_y_activa_aof_en_caliente() -> None:
+    io = FakeDocker(
+        [
+            (r"volume inspect", up.Resultado(1)),
+            (r"ps -a -q redis", up.Resultado(0, "abc123\n")),
+            (r"inspect abc123", _mounts("anonimo0123456789")),
+            (r"redis-cli PING", up.Resultado(0, "PONG\n")),
+            (r"INFO persistence", _AOF_LISTO),
+        ]
+    )
+    mensaje = up.migrar_redis(io, "p", pausa=_sin_pausa)
+    assert "copiado" in mensaje
+    orden = [" ".join(c) for c in io.llamadas]
+
+    def indice(patron: str) -> int:
+        return next(i for i, c in enumerate(orden) if re.search(patron, c))
+
+    # SAVE antes de parar, parar antes de copiar, copiar antes de cargar.
+    assert indice(r"redis-cli SAVE") < indice(r"compose stop redis") < indice(r"/from:ro")
+    # La carga es un Redis **sin** `--appendonly`: con él ignoraría el dump.rdb.
+    carga = orden[indice(r"run -d --name p-redis-migracion")]
+    assert "appendonly" not in carga
+    assert indice(r"CONFIG SET appendonly yes") < indice(r"redis-cli SHUTDOWN")
+    assert io.ejecutado(r"rm -f p-redis-migracion")
+
+
+def test_sin_dump_no_se_arranca_la_carga() -> None:
+    io = FakeDocker(
+        [
+            (r"volume inspect", up.Resultado(1)),
+            (r"ps -a -q redis", up.Resultado(0, "abc123\n")),
+            (r"inspect abc123", _mounts("anonimo")),
+            (r"/from:ro", up.Resultado(1)),
+        ]
+    )
+    assert "se arranca vacío" in up.migrar_redis(io, "p", pausa=_sin_pausa)
+    assert not io.ejecutado(r"CONFIG SET")
+
+
+def test_si_el_aof_no_termina_se_aborta_y_se_limpia() -> None:
+    io = FakeDocker(
+        [
+            (r"volume inspect", up.Resultado(1)),
+            (r"ps -a -q redis", up.Resultado(0, "abc123\n")),
+            (r"inspect abc123", _mounts("anonimo")),
+            (r"redis-cli PING", up.Resultado(0, "PONG\n")),
+            (r"INFO persistence", up.Resultado(0, "aof_enabled:1\naof_rewrite_in_progress:1\n")),
+        ]
+    )
+    with pytest.raises(up.ErrorDeArranque, match="AOF"):
+        up.migrar_redis(io, "p", pausa=_sin_pausa)
+    assert " ".join(io.llamadas[-1]).endswith("rm -f p-redis-migracion")
+
+
+# --- Postgres ----------------------------------------------------------------------
+
+
+def test_contrasena_que_coincide_no_cambia_nada() -> None:
+    io = FakeDocker([])
+    assert "coincide" in up.alinear_postgres(io, "s3cr'et", pausa=_sin_pausa)
+    assert not io.ejecutado(r"-f -")
+
+
+def test_contrasena_rechazada_se_alinea_por_stdin_sin_argumentos() -> None:
+    io = FakeDocker(
+        [
+            (
+                r"psql -h 127.0.0.1",
+                up.Resultado(2, "", 'FATAL:  password authentication failed for user "reviews"'),
+            )
+        ]
+    )
+    assert "alineada" in up.alinear_postgres(io, "s3cr'et", pausa=_sin_pausa)
+    # El secreto nunca está en la línea de órdenes: solo en stdin, con la comilla escapada.
+    assert all("s3cr" not in " ".join(c) for c in io.llamadas)
+    assert "ALTER ROLE reviews PASSWORD 's3cr''et';\n" in io.stdins
+
+
+def test_otro_error_de_postgres_no_se_disfraza_de_contrasena() -> None:
+    io = FakeDocker([(r"psql -h 127.0.0.1", up.Resultado(2, "", "could not connect"))])
+    with pytest.raises(up.ErrorDeArranque, match="rechaza"):
+        up.alinear_postgres(io, "x", pausa=_sin_pausa)
+    assert not io.ejecutado(r"-f -")
+
+
+def test_postgres_que_no_arranca_falla_con_pista() -> None:
+    io = FakeDocker([(r"pg_isready", up.Resultado(1))])
+    with pytest.raises(up.ErrorDeArranque, match="logs postgres"):
+        up.alinear_postgres(io, "x", pausa=_sin_pausa)
+
+
+# --- reset -------------------------------------------------------------------------
+
+
+def test_reset_conserva_la_configuracion_y_vacia_lo_demas() -> None:
+    tablas = "\n".join(
+        [
+            "checkpoints",
+            "checkpoint_blobs",
+            "checkpoint_writes",
+            "checkpoint_migrations",
+            "panel_config",
+            "panel_config_history",
+        ]
+    )
+    io = FakeDocker(
+        [
+            (r"config --services", up.Resultado(0, "api\nworker\nweb\npostgres\nredis\n")),
+            (r"pg_tables", up.Resultado(0, tablas)),
+            (r"EVAL", up.Resultado(0, "42\n")),
+        ]
+    )
+    hecho = up.reset(io, "p")
+    assert io.ejecutado(r"compose stop api worker web$")
+    assert "TRUNCATE checkpoint_blobs, checkpoint_writes, checkpoints;\n" in io.stdins
+    evaluar = next(c for c in io.llamadas if "EVAL" in c)
+    assert set(evaluar[-2:]) == {"reviews:teams:channel", "reviews:teams:threads"}
+    assert io.ejecutado(r"p_claude_artifacts:/v .* find /v -mindepth 1 -delete")
+    assert io.ejecutado(r"p_claude_checkout:/v")
+    assert not io.ejecutado(r"claude_session|gateway_token|volume rm|down")
+    assert " ".join(io.llamadas[-1]) == "compose up -d"
+    assert "Redis: 42 claves borradas" in hecho
+
+
+def test_una_tabla_nueva_cae_en_el_reset_salvo_que_se_conserve() -> None:
+    assert up.tablas_a_vaciar(["panel_config", "tabla_nueva"]) == ["tabla_nueva"]
+
+
+def test_lo_que_conserva_el_reset_es_la_configuracion() -> None:
+    assert {"panel_config", "panel_config_history"} <= up.CONSERVAR_POSTGRES
+    assert {"reviews:teams:channel", "reviews:teams:threads"} == up.CONSERVAR_REDIS
+    assert "claude_session" not in up.VACIAR_VOLUMENES
+
+
+def test_reset_sin_confirmacion_no_borra_nada(capsys: pytest.CaptureFixture[str]) -> None:
+    io = FakeDocker([(r"config --format json", up.Resultado(0, json.dumps({"name": "p"})))])
+    assert up._reset(io, entrada=lambda _prompt: "otra-cosa") == 1
+    assert not io.ejecutado(r"stop|EVAL|TRUNCATE|find")
+    assert "no se ha borrado nada" in capsys.readouterr().out
+
+
+def test_make_down_nunca_borra_volumenes() -> None:
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    receta = makefile.split("\ndown:", 1)[1].split("\n\n", 1)[0]
+    assert " -v" not in receta and "--volumes" not in receta

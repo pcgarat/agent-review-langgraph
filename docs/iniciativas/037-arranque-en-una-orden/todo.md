@@ -11,10 +11,10 @@ Checkpoint: un `Secret` sin `origin` no importa; `make env-check` en verde.
 
 ## Bloque B — persistencia y reset
 
-- [ ] **AR3** Redis con volumen `redis_data` y `appendonly yes`; copia única del volumen anónimo
-- [ ] **AR4** Alinear `POSTGRES_PASSWORD` con `ALTER ROLE` cuando `pg_data` ya existe y la rechaza
-- [ ] **AR5** `make reset`: confirmación, `TRUNCATE` de checkpoints, Redis salvo `CONSERVAR_REDIS`, vaciar `claude_artifacts` y `claude_checkout`; test de lo que se conserva
-- [ ] **AR6** `make down` sin `-v` comprobado por test
+- [x] **AR3** Redis con volumen `redis_data` y `appendonly yes`; copia única del volumen anónimo
+- [x] **AR4** Alinear `POSTGRES_PASSWORD` con `ALTER ROLE` cuando `pg_data` ya existe y la rechaza
+- [x] **AR5** `make reset`: confirmación, `TRUNCATE` de checkpoints, Redis salvo `CONSERVAR_REDIS`, vaciar `claude_artifacts` y `claude_checkout`; test de lo que se conserva
+- [x] **AR6** `make down` sin `-v` comprobado por test
 
 Checkpoint: dial y pausa sobreviven a `down` + `up`; el reset conserva dial, sesión y canal de Teams.
 

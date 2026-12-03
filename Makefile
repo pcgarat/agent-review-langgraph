@@ -6,7 +6,7 @@ ENV ?= dev
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint format format-check typecheck fix test test-live docs-check ci \
+.PHONY: preparar reset help install lint format format-check typecheck fix test test-live docs-check ci \
 	frontend-ci eval eval-live eval-record bootstrap apparmor twg-credentials env env-edit env-check env-reencrypt \
 	frontend-install frontend-check frontend-build panel-dev \
 	up panel claude panel-claude down logs ps status smoke clean
@@ -139,20 +139,29 @@ apparmor: ## Instala y carga el perfil AppArmor de claude-runner (pide sudo si f
 twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
 	scripts/sync-twg-credentials.sh
 
-up: env ## Levanta el stack (build incluido)
+# Antes de cada `up`: Redis a su volumen persistente y la contrasena de Postgres
+# alineada con secrets/dev.env, sin borrar `pg_data` (037 D9 y D10).
+preparar: env
+	$(UV) run --extra $(EXTRAS) python scripts/up.py preparar
+
+up: preparar ## Levanta el stack (build incluido)
 	$(COMPOSE) up --build -d
 
-panel: env ## Levanta el stack con el panel de operacion (perfil `panel`)
+panel: preparar ## Levanta el stack con el panel de operacion (perfil `panel`)
 	$(COMPOSE) --profile panel up --build -d
 
-claude: apparmor env ## Levanta el stack con el runner de Claude (perfil `claude`)
+claude: apparmor preparar ## Levanta el stack con el runner de Claude (perfil `claude`)
 	$(COMPOSE) --profile claude up --build -d
 
-panel-claude: apparmor env ## Panel y runner de Claude (perfiles `panel` y `claude`)
+panel-claude: apparmor preparar ## Panel y runner de Claude (perfiles `panel` y `claude`)
 	$(COMPOSE) --profile panel --profile claude up --build -d
 
-down: ## Para el stack entero, perfiles incluidos (`panel`, `claude`)
+# Nunca `-v`: los volumenes guardan los diales, la sesion de Claude y las reviews.
+down: ## Para el stack entero, perfiles incluidos (`panel`, `claude`). No borra datos
 	$(COMPOSE) --profile '*' down
+
+reset: env ## Borra las reviews y conserva la configuracion (pide confirmacion)
+	$(UV) run --extra $(EXTRAS) python scripts/up.py reset
 
 # `S=` elige el servicio: `make logs S=api`.
 logs: ## Sigue los logs (S=<servicio>, por defecto worker)

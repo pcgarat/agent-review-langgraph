@@ -1,4 +1,4 @@
-Última modificación: 2026-12-02 | Creado: 2026-10-11
+Última modificación: 2026-12-03 | Creado: 2026-10-11
 
 # Operación
 
@@ -89,6 +89,26 @@ con `make env-edit`. `CLAUDE_GIT_TOKEN` se deja vacío: el checkout
 reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
 ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)).
 
+Antes de levantar, esos mismos objetivos ejecutan `scripts/up.py preparar`
+([037](iniciativas/037-arranque-en-una-orden/spec.md)):
+
+- **Redis.** Si aún no existe el volumen `redis_data`, copia el `dump.rdb` del
+  volumen anónimo del contenedor anterior, lo carga sin AOF y activa AOF en
+  caliente. Arrancar directamente con `--appendonly yes` sobre ese `dump.rdb` lo
+  ignoraría y Redis empezaría vacío. El volumen anónimo no se borra.
+- **Postgres.** Prueba la contraseña de `.env` por TCP. Si `pg_data` ya existe y la
+  rechaza, la cambia con `ALTER ROLE` por el socket local, en el que la imagen
+  confía. No hace falta borrar el volumen para cambiar `POSTGRES_PASSWORD`.
+
+`make down` para el stack y **no borra volúmenes**. `make reset` borra las reviews
+y conserva la configuración. Pide escribir el nombre del proyecto, para los
+servicios de la aplicación y vacía las tablas de checkpoints, todas las claves de
+Redis salvo `reviews:teams:channel` y `reviews:teams:threads`, y los volúmenes
+`claude_artifacts` y `claude_checkout`. Conserva `panel_config` y su historial, el
+volumen `claude_session` (token y destino de Claude) y `gateway_token`. Después
+vuelve a levantar. `docker compose down -v` sí lo borra todo: diales, sesión de
+Claude, canal de Teams y reviews.
+
 `REVIEW_ENGINE=claude` no crea el servicio: sin el perfil, Compose ni lo
 construye. `make panel` tampoco lo incluye. Con el panel hace falta
 `make panel-claude`, porque la sesión la escribe el panel y la lee el runner.
@@ -111,8 +131,8 @@ panel; el worker no lo monta.
 | `claude-runner` (perfil `claude`) | `8098` solo interno | `claude_checkout` en `/var/claude-checkout`; `claude_session` en `/var/claude-session`; `gateway_token` en `/run/gateway` (solo lectura) | Imagen de la etapa `claude-runner`: instala siempre el paquete apt `claude-code` y el comando del PATH es `claude` (`CLAUDE_BIN`). Si falta, el proceso no arranca. El resto de servicios usa la etapa `app`, sin el CLI. Checkout de solo lectura y subproceso `claude`, con `DISABLE_UPDATES=1` para no sustituir ese binario. **Sin** `env_file`. Recibe el token de VCS solo para el `fetch` y lo retira del entorno antes de servir; el subproceso `claude` no lo hereda. `CLAUDE_GIT_TOKEN` es un override de solo lectura; vacío, usa `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. El worker recibe `CLAUDE_GIT_TOKEN` vacío. `GET /session` responde `{"active", "reason"}`: con Anthropic, si el fichero sigue vigente (lo retira si caducó; `reason` `session`); con el clúster, si el gateway da health (`reason` `gateway`). Instala también `bubblewrap` y `socat`; si faltan, el proceso no arranca. La config del CLI exige el sandbox, con `enableWeakerNestedSandbox` porque Docker no deja montar un `/proc` nuevo, y la imagen trae la skill `ce-code-review`. El servicio lleva `seccomp=unconfined` y el perfil AppArmor propio `agent-review-claude-runner`: el perfil por defecto de Docker impide el user namespace de `bwrap`, `unconfined` deja que el perfil `bwrap` de Ubuntu le quite las capacidades, y la jaula de `Bash` es ese sandbox ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md), [ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Espera a `nan-gateway-token`, no a `nan-gateway`: con Anthropic el gateway no hace falta, y con el clúster `GET /session` mira su health antes de cada review |
 | `nan-gateway` (perfil `claude`) | `4000` solo interno | `config/nan-gateway.yaml` y el entrypoint, solo lectura; `gateway_token` en `/run/gateway`; `gateway_egress` en `/run/egress` | LiteLLM `v1.106.6` (ni `latest` ni 1.82.7/1.82.8). Traduce `/v1/messages` a `api.nan.builders`. **Sin** `ports` y **sin** `env_file`. Solo recibe `NAN_API_KEY` (si está vacía, usa `LLM_API_KEY`) y el `master_key` del volumen. No tiene `NET_ADMIN`. `LITELLM_LOCAL_MODEL_COST_MAP=True`: el mapa de precios va en la imagen y no sale a GitHub. Un 429 del clúster se reintenta tres veces dentro de la llamada. Sin `NAN_API_KEY` ni `LLM_API_KEY` no arranca: así no da health y las reviews esperan paradas en vez de fallar contra el clúster |
 | `nan-gateway-egress` (perfil `claude`) | — | `gateway_egress` | Comparte el netns de `nan-gateway` y es el único con `NET_ADMIN`. Cierra `OUTPUT` salvo loopback, el DNS de su `/etc/resolv.conf` (en Compose, `127.0.0.11`), el 53 de los servidores a los que ese resolver reenvía (la línea `# ExtServers:` que escribe Docker, sin los `host(...)`) y el 443 de `api.nan.builders` (IPv4 e IPv6). El reenvío sale desde este netns: con `dns` fijado en `/etc/docker/daemon.json`, sin ese 53 nada externo resuelve. Al arrancar borra `/run/egress/ready`; cuando las reglas están puestas escribe en ella el id de su netns (`readlink /proc/self/ns/net`). El entrypoint del gateway solo arranca LiteLLM si la marca nombra su propio netns: una marca de un arranque anterior, que sigue en el volumen, no vale. Si `api.nan.builders` no resuelve, reintenta cada 5 s sin escribir la marca; si entretanto el gateway se reinicia y su netns se queda sin interfaces, sale. Cada 60 s vuelve a resolver: llena la cadena en reserva (`NAN_EGRESS_A` o `_B`) y cambia el salto de la regla 1 de `OUTPUT` de una vez, sin un instante sin reglas. Si el gateway se reinicia, este proceso se queda en un netns sin interfaces, sale, y `restart` lo une al nuevo |
-| `postgres` | — | volumen `pg_data` | Checkpoints |
-| `redis` | — | — | Sin auth; solo red interna |
+| `postgres` | — | volumen `pg_data` | Checkpoints y diales publicados del panel |
+| `redis` | — | volumen `redis_data` en `/data` | Sin auth; solo red interna. `--appendonly yes`: colas, pausas, DLQ, historial y el canal de Teams sobreviven a recrear el contenedor |
 
 > El socket del runner es el del demonio rootless del **UID 1000** del host. Si el
 > runner corre con otro usuario, hay que ajustar la ruta en `docker-compose.yml`.

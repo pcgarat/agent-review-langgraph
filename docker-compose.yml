@@ -437,6 +437,12 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # Colas, pausas, DLQ, historial y el canal de Teams son estado, no caché (037
+    # D9): volumen con nombre y AOF. `make up` migra una vez el volumen anónimo de
+    # antes (`scripts/up.py`): arrancar con AOF sobre un `dump.rdb` lo ignoraría.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -447,6 +453,7 @@ services:
 
 volumes:
   pg_data:
+  redis_data:
   claude_artifacts:
   claude_checkout:
   claude_session:

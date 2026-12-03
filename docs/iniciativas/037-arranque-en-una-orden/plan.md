@@ -38,7 +38,12 @@ cierra la documentación. Spec: [spec.md](spec.md).
 - **Redis (D9).** `command: ["redis-server", "--appendonly", "yes"]` y volumen
   `redis_data:/data`. La primera vez (volumen recién creado y vacío), `up.py` busca el
   volumen anónimo del contenedor anterior con `docker inspect` y copia su `dump.rdb`
-  con un contenedor efímero antes de arrancar Redis.
+  con un contenedor efímero antes de arrancar Redis. **Enmienda 2026-12-03:** Redis
+  7 arrancado con `appendonly yes` sobre un volumen que solo tiene `dump.rdb` crea
+  un AOF vacío e ignora el RDB (comprobado con un volumen temporal). La copia se
+  carga primero en un Redis efímero **sin** AOF, se activa con `CONFIG SET
+  appendonly yes` (que escribe el AOF desde lo cargado) y se apaga. El orden es
+  `SAVE` en el Redis viejo, `stop`, copia, carga, AOF y apagado.
 - **Reset (D11, §4.5).** `up.py reset` pide el nombre del proyecto, para los
   servicios de la aplicación, hace `TRUNCATE` de las tres tablas de checkpoints,
   borra en Redis todas las claves salvo `CONSERVAR_REDIS`, vacía `claude_artifacts` y

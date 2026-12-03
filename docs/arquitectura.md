@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-11
+Última modificación: 2026-12-03 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -420,6 +420,10 @@ vencimiento vive en `sweep_fix_expired`
 ---
 
 ## 5. Claves y almacenes
+
+Redis guarda en el volumen `redis_data` con AOF, y Postgres en `pg_data`: los dos
+sobreviven a recrear y a parar los contenedores. `make reset` vacía las reviews y
+conserva lo marcado como configuración ([operación §1](operacion.md#1-arranque)).
 
 | Dónde | Clave | Contenido | TTL |
 |---|---|---|---|
