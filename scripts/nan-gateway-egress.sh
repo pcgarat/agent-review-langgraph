@@ -10,6 +10,7 @@ HOST=api.nan.builders
 DIR=${NAN_EGRESS_DIR:-/run/egress}
 READY=$DIR/ready
 RESOLV=${NAN_EGRESS_RESOLV:-/etc/resolv.conf}
+NETDEV=${NAN_EGRESS_NETDEV:-/proc/net/dev}
 INTERVAL=60
 
 if ! command -v iptables >/dev/null 2>&1; then
@@ -30,7 +31,16 @@ allow_dns() {
     echo "resolv.conf no trae nameserver" >&2
     return 1
   fi
-  for ip in $ns; do
+  # El resolver de Docker reenvía lo externo a los servidores de su línea
+  # `# ExtServers: [...]`, y lo hace desde el netns del contenedor: con `dns`
+  # fijado en daemon.json (8.8.8.8, por ejemplo) ese reenvío pasa por estas
+  # reglas. `host(...)` es un resolver en loopback del host que Docker consulta
+  # desde el netns del host: no se abre aquí.
+  ext=$(awk '/^# ExtServers:/ {
+    sub(/^# ExtServers:[ \t]*\[/, ""); sub(/\].*$/, "")
+    for (i = 1; i <= NF; i++) if ($i !~ /^host\(/) print $i
+  }' "$RESOLV")
+  for ip in $ns $ext; do
     case $ip in
       *:*)
         if [ -e /proc/net/if_inet6 ]; then
@@ -106,13 +116,19 @@ netns_alive() {
   # Si el gateway se reinicia, su netns nuevo no tiene estas reglas y este
   # proceso se queda en el viejo, ya sin interfaces. Salir deja que
   # `restart` lo vuelva a unir al netns vivo.
-  awk 'NR > 2 { sub(":", "", $1); if ($1 != "lo") n++ } END { exit n == 0 }' /proc/net/dev
+  awk 'NR > 2 { sub(":", "", $1); if ($1 != "lo") n++ } END { exit n == 0 }' "$NETDEV"
 }
 
 lock_base
 # Sin DNS al arrancar no se abre nada: se reintenta y el gateway sigue
-# esperando la marca.
+# esperando la marca. Si el gateway se reinicia mientras tanto (se cansa de
+# esperar), este netns se queda sin interfaces y no resolvería nunca: salir
+# deja que `restart` lo una al nuevo.
 until allow_host; do
+  if ! netns_alive; then
+    echo "el netns del gateway ya no existe" >&2
+    exit 1
+  fi
   sleep 5
 done
 # La marca nombra este netns. El gateway solo arranca si es también el suyo.
