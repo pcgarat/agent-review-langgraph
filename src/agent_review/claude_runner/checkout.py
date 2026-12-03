@@ -10,11 +10,11 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
-from urllib.parse import quote
 
 from agent_review.adapters.tooling_source import safe_segment
 from agent_review.errors import TransientError
 from agent_review.git_merge_base import DEEPEN_STEPS, DeepenFailed, deepen_to_merge_base
+from agent_review.git_remote import clone_url
 from agent_review.sandbox_runner.read_workspace import BARE_CLONE_PREFIX
 
 
@@ -243,14 +243,7 @@ def _segment(value: str) -> str:
 
 
 def _auth_url(repo: str, token: str, *, provider: str = "twg") -> str:
-    token = quote(token.strip(), safe="")
-    if provider == "github":
-        if not token:
-            return f"https://github.com/{repo}.git"
-        return f"https://x-access-token:{token}@github.com/{repo}.git"
-    if not token:
-        return f"https://bitbucket.org/{repo}.git"
-    return f"https://x-token-auth:{token}@bitbucket.org/{repo}.git"
+    return clone_url(repo, token, provider=provider)
 
 
 _GIT_ENV_ALLOW = (

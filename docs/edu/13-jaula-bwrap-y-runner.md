@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-24
+Última modificación: 2026-12-02 | Creado: 2026-10-24
 
 # 13 — La jaula: bwrap, el sandbox del CLI y el runner
 
@@ -158,18 +158,34 @@ la vez:
 
 Con uno solo de los dos todavía activo, `bwrap` arranca y muere con
 `bwrap: No permissions to create a new namespace`. Por eso el servicio
-Compose lleva los dos a la vez:
+Compose quita los dos a la vez:
 
 ```yaml
 security_opt:
-  - apparmor=unconfined
+  - apparmor=agent-review-claude-runner
   - seccomp=unconfined
 ```
 
+El seccomp va `unconfined`. AppArmor no, y la razón es una trampa de Ubuntu.
+Los perfiles de AppArmor se pueden **enganchar por ruta**: Ubuntu trae uno,
+`bwrap`, que se aplica a cualquier proceso que ejecute `/usr/bin/bwrap`. Ese
+perfil pasa a todo lo que `bwrap` lance a otro, `unpriv_bwrap`, que no deja
+usar ninguna capacidad. Dentro del contenedor la ruta es la misma, así que
+con `apparmor=unconfined` el perfil del host se engancha igual. El sandbox de
+Claude Code crea, dentro de `bwrap`, otra habitación más (la del filtro de
+seccomp, `apply-seccomp`) y sin capacidades no puede: muere con
+`write /proc/self/setgroups: Permission denied`.
+
+`agent-review-claude-runner` (en `config/apparmor/`, lo carga `make apparmor`)
+concede lo mismo que `unconfined`, pero con una regla `ix`: lo que se ejecuta
+dentro **hereda** este perfil, y el de Ubuntu ya no tiene hueco para
+engancharse ([ADR-0040](../adr/0040-perfil-apparmor-del-runner.md)).
+
 Eso no refuerza el contenedor. Lo debilita, a propósito, para que la jaula
 interior pueda construirse. Si una orden consiguiera salir de `bwrap`,
-caería en un contenedor sin esos dos perfiles, con los volúmenes del runner
-y sin puertos publicados. El cierre de `Bash` sigue siendo `bwrap`.
+caería en un contenedor sin el seccomp de Docker y con un AppArmor que lo
+permite casi todo, con los volúmenes del runner y sin puertos publicados. El
+cierre de `Bash` sigue siendo `bwrap`.
 
 ---
 
@@ -445,6 +461,11 @@ hermética de lo que es.
   `denyWrite` no cambian. Si el log vuelve a decir `Can't mount proc`, el
   `settings.json` de esa imagen no trae el flag. Recrear `claude-runner`
   desde un build que sí lo escriba. Reintentar el job no lo arregla.
+- **`apply-seccomp: write /proc/self/setgroups … Permission denied`.** El
+  contenedor corre con `apparmor=unconfined` en un Ubuntu y el perfil `bwrap`
+  del host se ha enganchado (sección 5). `cat /proc/1/attr/current` dentro de
+  `claude-runner` tiene que decir `agent-review-claude-runner (enforce)`. Si
+  no, `make apparmor` y recrear el servicio.
 
 ---
 
@@ -479,7 +500,8 @@ imagen `sha256:…`, estás en el segundo.
 | Checkout, token solo durante el fetch, remoto quitado | `src/agent_review/claude_runner/checkout.py` |
 | Argv, lista blanca de entorno, `Bash` permitido | `src/agent_review/adapters/claude_cli.py` |
 | Paquetes de la imagen | `Dockerfile`, etapa `claude-runner` |
-| `apparmor=unconfined` y `seccomp=unconfined` | `docker-compose.yml`, servicio `claude-runner` |
+| `apparmor=agent-review-claude-runner` y `seccomp=unconfined` | `docker-compose.yml`, servicio `claude-runner` |
+| El perfil AppArmor y quién lo carga | `config/apparmor/agent-review-claude-runner`, `scripts/apparmor-claude-runner.sh`, [ADR-0040](../adr/0040-perfil-apparmor-del-runner.md) |
 | Por qué el contenedor no es la jaula | [ADR-0033](../adr/0033-skill-fuera-del-nucleo.md) |
 | Cómo operarlo y el síntoma del namespace | [operación](../operacion.md), servicio `claude-runner` y la fila de la DLQ «Stdout de Claude invalido» |
 | Cómo está montado el subproceso | [desarrollo](../desarrollo.md), sección «El CLI de Claude» |

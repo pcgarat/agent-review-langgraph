@@ -207,6 +207,7 @@ def build_workspaces(settings: Settings) -> ReadWorkspaceManager:
             max_workspaces=settings.sandbox_max_workspaces,
             denylist=context_denylist(profile),
             timeout_s=settings.twg_timeout_s,
+            provider=settings.vcs_provider,
         )
     return _workspaces
 
@@ -378,7 +379,9 @@ def build_verifier(settings: Settings) -> Verifier:
     if _verifier is None:
         _verifier = Verifier(
             profile_source=_FileProfileSource(settings.repo_profile_config),
-            workspace=GitWorkspace(git_token=settings.sandbox_git_token),
+            workspace=GitWorkspace(
+                git_token=settings.sandbox_git_token, provider=settings.vcs_provider
+            ),
             runtime=DockerCliRuntime(docker_bin=settings.sandbox_docker_bin),
             # El placeholder de `.env.example` cuenta como vacio (020 D5): sin
             # usuario no se hace `docker login` (imagen publica o ya autenticada).

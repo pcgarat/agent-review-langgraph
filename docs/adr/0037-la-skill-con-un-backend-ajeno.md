@@ -70,6 +70,11 @@ No es el sitio donde se juzga si la skill aguanta otro modelo.
   en loopback), que reenvía cualquier nombre. Un LiteLLM comprometido podría
   sacar `NAN_API_KEY` codificada en consultas DNS. No se cierra: el stack corre
   en un entorno privado y controlado, y la defensa es la imagen pineada.
+  *Matiz del 2026-12-02:* ese resolver reenvía lo externo **desde el netns del
+  gateway** a los servidores de su línea `# ExtServers:` (los de `dns` en
+  `daemon.json`, si el host los fija). El egress abre también el 53 hacia
+  ellos; sin eso, `api.nan.builders` no resolvía y el gateway no arrancaba. El
+  riesgo es el mismo: la vía de salida por DNS ya estaba aceptada.
 - **`master_key` en el hijo.** Con el clúster, el hijo del CLI recibe el
   `master_key` de LiteLLM, no una clave virtual con alcance. Las claves
   virtuales exigen darle a LiteLLM una base de datos. Sin ella, ese key solo

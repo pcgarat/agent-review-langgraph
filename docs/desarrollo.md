@@ -1,4 +1,4 @@
-Última modificación: 2026-12-01 | Creado: 2026-10-11
+Última modificación: 2026-12-02 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -190,8 +190,13 @@ sin override, el runner usa su entorno. El `settings.json` del config
 dir exige el sandbox: lista estricta `api.anthropic.com`, sin salir de él,
 checkout no escribible, `/tmp` sí y `enableWeakerNestedSandbox`
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). En Compose ese servicio
-lleva `apparmor=unconfined` y `seccomp=unconfined`: sin los dos, `bwrap` no
-crea el user namespace y el sandbox no arranca. El flag débil evita el
+lleva `seccomp=unconfined` y el perfil AppArmor `agent-review-claude-runner`
+(`config/apparmor/`, cargado por `make apparmor`): sin los dos, `bwrap` no
+crea el user namespace y el sandbox no arranca. `apparmor=unconfined` no
+sirve en Ubuntu: el perfil `bwrap` del host se engancha a `/usr/bin/bwrap` y
+deja al sandbox sin capacidades ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)).
+El test `test_el_perfil_apparmor_del_runner_esta_versionado_y_no_cede_bwrap`
+fija que el perfil exista, permita `userns` y ejecute con `ix`. El flag débil evita el
 `Can't mount proc` de un `/proc` nuevo dentro de Docker; la jaula ve los
 procesos del contenedor.
 El entorno del hijo es la lista `CHILD_ENV_ALLOW`: no se construye tachando
@@ -308,8 +313,12 @@ Antes de invertir aquí, recuerda que la ingesta es un puente desechable
 
 ### Un tipo nuevo en el estado del grafo
 
-Añádelo a `checkpointer._STATE_TYPES`. Si no, la reanudación de un hilo pausado
-depende del msgpack permisivo. Ejemplo: `ReviewCoverage`, `SkipReason` y `FileClass`
+Añádelo a `checkpointer._STATE_TYPES`, y también cualquier tipo del dominio que
+lleve dentro (un enum en un campo, por ejemplo). Si no, langgraph-checkpoint 4
+bloquea su deserialización y el valor vuelve como `str` o `dict` al reanudar un
+hilo; el log dice `Blocked deserialization`. `test_la_allowlist_cubre_los_tipos_anidados`
+recorre `ReviewState` y los campos de cada tipo registrado, y falla si falta uno.
+Ejemplo: `ReviewCoverage`, `SkipReason` y `FileClass`
 (012), o `Verdict` / `VerificationResult` (009), con un test de pausa y reanudación
 en `test_checkpointer`. Los **read models** derivados (como el recorrido de
 019, `domain/trace.py`) no van aquí: no viajan por el estado.

@@ -1024,9 +1024,30 @@ def test_el_compose_no_pasa_el_token_de_publicacion_al_runner() -> None:
     assert not any("claude-checkout" in item or "read-ws" in item for item in sandbox)
     assert not any("claude-checkout" in item for item in volumenes if "docker.sock" in item)
     assert services["worker"]["environment"]["CLAUDE_GIT_TOKEN"] == ""
-    assert set(service["security_opt"]) == {"apparmor=unconfined", "seccomp=unconfined"}
+    assert set(service["security_opt"]) == {
+        "apparmor=agent-review-claude-runner",
+        "seccomp=unconfined",
+    }
     sin_perfil = [name for name, item in services.items() if not item.get("profiles")]
     assert "claude-runner" not in sin_perfil
+
+
+def test_el_perfil_apparmor_del_runner_esta_versionado_y_no_cede_bwrap() -> None:
+    """ADR-0040: el compose nombra un perfil que vive en el repo y que hereda al ejecutar.
+
+    Con `unconfined`, o con un perfil que deje transitar al ejecutar, el perfil
+    `bwrap` de Ubuntu se engancha a /usr/bin/bwrap y el sandbox pierde las
+    capacidades dentro de su user namespace.
+    """
+    services = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))["services"]
+    opciones = services["claude-runner"]["security_opt"]
+    nombre = next(o.split("=", 1)[1] for o in opciones if o.startswith("apparmor="))
+    perfil = (_ROOT / "config" / "apparmor" / nombre).read_text(encoding="utf-8")
+    reglas = [linea.strip() for linea in perfil.splitlines() if not linea.lstrip().startswith("#")]
+    assert any(linea.startswith(f"profile {nombre} ") for linea in reglas)
+    assert "allow userns," in reglas
+    assert "allow ix /**," in reglas
+    assert not any("unconfined" in linea for linea in reglas)
 
 
 def test_el_worker_no_exige_la_credencial_de_clonado() -> None:

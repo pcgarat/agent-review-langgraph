@@ -1,0 +1,30 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# Perfil AppArmor del servicio `claude-runner` (ADR-0040). Lo instala y lo carga en
+# el host `make apparmor` (scripts/apparmor-claude-runner.sh), del que dependen
+# `make claude` y `make panel-claude`.
+#
+# Da lo mismo que tenía el servicio con `apparmor=unconfined`, salvo en una cosa:
+# ejecuta con `ix` (hereda este perfil). Con `unconfined`, el perfil `bwrap` de
+# Ubuntu (/etc/apparmor.d/bwrap-userns-restrict) se engancha por ruta a
+# /usr/bin/bwrap también dentro del contenedor y pasa a sus hijos a
+# `unpriv_bwrap`, que deniega toda capacidad. El apply-seccomp del sandbox de
+# Claude Code no puede entonces crear su user namespace anidado
+# (`write /proc/self/setgroups: Permission denied`) y cada Bash falla.
+profile agent-review-claude-runner flags=(attach_disconnected,mediate_deleted) {
+  allow capability,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow dbus,
+  allow ix /**,
+}
