@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format format-check typecheck fix test test-live docs-check ci \
-	frontend-ci eval eval-live eval-record bootstrap twg-credentials env env-edit env-check env-reencrypt \
+	frontend-ci eval eval-live eval-record bootstrap apparmor twg-credentials env env-edit env-check env-reencrypt \
 	frontend-install frontend-check frontend-build panel-dev \
 	up panel claude panel-claude down logs ps status smoke clean
 
@@ -130,6 +130,12 @@ env-reencrypt: ## Recifra secrets/$(ENV).env con el encrypted_regex de .sops.yam
 bootstrap: ## Comprueba las dependencias del arranque y tu llave de age
 	scripts/bootstrap-env.sh
 
+# `claude-runner` arranca con el perfil `agent-review-claude-runner` (ADR-0040). En
+# un host con AppArmor, Docker no arranca el contenedor si no esta cargado. Sin
+# AppArmor no hace nada.
+apparmor: ## Instala y carga el perfil AppArmor de claude-runner (pide sudo si falta)
+	scripts/apparmor-claude-runner.sh
+
 twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
 	scripts/sync-twg-credentials.sh
 
@@ -139,10 +145,10 @@ up: env ## Levanta el stack (build incluido)
 panel: env ## Levanta el stack con el panel de operacion (perfil `panel`)
 	$(COMPOSE) --profile panel up --build -d
 
-claude: env ## Levanta el stack con el runner de Claude (perfil `claude`)
+claude: apparmor env ## Levanta el stack con el runner de Claude (perfil `claude`)
 	$(COMPOSE) --profile claude up --build -d
 
-panel-claude: env ## Panel y runner de Claude (perfiles `panel` y `claude`)
+panel-claude: apparmor env ## Panel y runner de Claude (perfiles `panel` y `claude`)
 	$(COMPOSE) --profile panel --profile claude up --build -d
 
 down: ## Para el stack entero, perfiles incluidos (`panel`, `claude`)

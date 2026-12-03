@@ -1,4 +1,4 @@
-Última modificación: 2026-12-01 | Creado: 2026-10-11
+Última modificación: 2026-12-02 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -190,8 +190,13 @@ sin override, el runner usa su entorno. El `settings.json` del config
 dir exige el sandbox: lista estricta `api.anthropic.com`, sin salir de él,
 checkout no escribible, `/tmp` sí y `enableWeakerNestedSandbox`
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). En Compose ese servicio
-lleva `apparmor=unconfined` y `seccomp=unconfined`: sin los dos, `bwrap` no
-crea el user namespace y el sandbox no arranca. El flag débil evita el
+lleva `seccomp=unconfined` y el perfil AppArmor `agent-review-claude-runner`
+(`config/apparmor/`, cargado por `make apparmor`): sin los dos, `bwrap` no
+crea el user namespace y el sandbox no arranca. `apparmor=unconfined` no
+sirve en Ubuntu: el perfil `bwrap` del host se engancha a `/usr/bin/bwrap` y
+deja al sandbox sin capacidades ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)).
+El test `test_el_perfil_apparmor_del_runner_esta_versionado_y_no_cede_bwrap`
+fija que el perfil exista, permita `userns` y ejecute con `ix`. El flag débil evita el
 `Can't mount proc` de un `/proc` nuevo dentro de Docker; la jaula ve los
 procesos del contenedor.
 El entorno del hijo es la lista `CHILD_ENV_ALLOW`: no se construye tachando

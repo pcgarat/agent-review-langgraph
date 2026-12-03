@@ -60,6 +60,15 @@ else
   MISSING=$((MISSING + 1))
 fi
 
+printf -- '\n-- perfil AppArmor de claude-runner (solo con el perfil `claude`) --\n'
+# Aviso y no falta: `make claude` y `make panel-claude` lo instalan solos (ADR-0040).
+if apparmor_msg="$("${SCRIPT_DIR}/apparmor-claude-runner.sh" --check 2>&1)"; then
+  ok "${apparmor_msg#apparmor: }"
+else
+  warn "perfil agent-review-claude-runner sin instalar o desactualizado"
+  printf '              lo instala: make apparmor (pide sudo; make claude lo hace solo)\n'
+fi
+
 printf -- '\n-- adaptador de Bitbucket --\n'
 if has_cmd twg; then
   ok "twg en el PATH ($(command -v twg))"

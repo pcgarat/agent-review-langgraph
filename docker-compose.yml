@@ -200,8 +200,12 @@ services:
     # defecto de Docker lo impiden, y con uno solo sigue fallando. La jaula
     # de Bash es el sandbox del CLI (ADR-0033), no este perfil. Un /proc
     # nuevo sigue prohibido: el settings.json usa enableWeakerNestedSandbox.
+    # AppArmor no va `unconfined`: en Ubuntu el perfil `bwrap` del host se
+    # engancharía a /usr/bin/bwrap y quitaría las capacidades al sandbox. El
+    # perfil propio lo carga `make apparmor` (ADR-0040); sin AppArmor en el
+    # host, Docker ignora la opción.
     security_opt:
-      - apparmor=unconfined
+      - apparmor=agent-review-claude-runner
       - seccomp=unconfined
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; port=os.environ.get('CLAUDE_RUNNER_PORT','8098'); urllib.request.urlopen(f'http://localhost:{port}/healthz').read()"]

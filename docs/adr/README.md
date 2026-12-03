@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-11
+Última modificación: 2026-12-02 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -48,6 +48,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0037](0037-la-skill-con-un-backend-ajeno.md) | La skill puede hablar con un gateway del clúster; la jaula deja de ser de un solo dominio en ese destino | Aceptado (punto 5 sustituido por [ADR-0038](0038-el-cluster-se-espera.md)) |
 | [0038](0038-el-cluster-se-espera.md) | Un 429 persistente del clúster y un gateway caído aparcan con su motivo y vuelven solos; no van a la DLQ | Aceptado |
 | [0039](0039-secretos-versionados-con-sops.md) | Los secretos viven cifrados en el repo (`secrets/<entorno>.env` con SOPS + age); el CI verifica la clasificación sin la llave | Aceptado |
+| [0040](0040-perfil-apparmor-del-runner.md) | `claude-runner` lleva un perfil AppArmor propio (`make apparmor`) en vez de `unconfined`: en Ubuntu, el perfil `bwrap` del host quitaba las capacidades al sandbox | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))
