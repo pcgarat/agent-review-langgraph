@@ -1,4 +1,4 @@
-Última modificación: 2026-12-01 | Creado: 2026-10-11
+Última modificación: 2026-12-03 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -21,12 +21,13 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 | 031 | [Progreso en vivo del panel](031-progreso-en-vivo-del-panel/spec.md) | borrador | 🟠 Panel que se refresca solo, diagrama de pasos en la ficha, panel en vivo maximizable y tiempo en «En vuelo» | 029 · 030 · 3 preguntas abiertas |
 | 034 | [Cada paso dice cuántos hallazgos entraron, salieron y por qué](034-cifras-de-cada-paso/spec.md) | aprobada | 🔵 La tarjeta «Pasos» cuenta lo que devolvió la skill, lo que descartaron el contrato y L0 (con motivo), lo que quedó tras juntar y lo que se publicó · [plan](034-cifras-de-cada-paso/plan.md) · [todo](034-cifras-de-cada-paso/todo.md) | Concreta V6 de 031 · preguntas cerradas |
 | 035 | [Los secretos viven en el repo, cifrados](035-secretos-versionados/spec.md) | implementada | ✅ SOPS + age: `secrets/dev.env` versionado y cifrado en sitio; la lista de secretos se deriva de `Settings` y la comprueba el CI; `.env.example` y `ensure_dev_secrets.py` retirados · [plan](035-secretos-versionados/plan.md) · [todo](035-secretos-versionados/todo.md) | Sin dependencias de código · compose de producción y `prod` fuera de alcance · SV1–SV20 cerradas |
+| 036 | [El motor de la review se elige desde el panel](036-motor-elegido-desde-el-panel/spec.md) | aprobada | 🟠 `review_engine` pasa a dial de `/config`; cada review conserva el motor con el que empezó y el panel la pinta según ese motor · [plan](036-motor-elegido-desde-el-panel/plan.md) · [todo](036-motor-elegido-desde-el-panel/todo.md) | Sin dependencias de código · sustituye ADR-0028 §4 · preguntas cerradas · ME1–ME21 sin empezar |
 
 ## Pendientes humanos o externos
 
 Viven en un solo sitio: [015 §3.1](015-puesta-en-marcha-real/spec.md). El más urgente
 es **P7**: rotar la API key de `nan.builders` que quedó expuesta en el chat de diseño.
 
-Siguiente número libre: **036**. La Fase 4 (autonomía por política, Jira, memoria,
+Siguiente número libre: **037**. La Fase 4 (autonomía por política, Jira, memoria,
 métricas) está esbozada en la [spec de 001 §13](archivo/001-diseno-base/spec.md) y
 aún no tiene iniciativa.
