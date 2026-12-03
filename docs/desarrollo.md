@@ -21,17 +21,18 @@ tests `live` (contra Bitbucket real) quedan excluidos por defecto (`-m 'not live
 SPA entra como `frontend-ci` cuando existe `frontend/`: instala si falta
 `node_modules` y corre tipos, lint, tests y build (029, R7).
 
-El `Makefile` es el índice de tareas del repo, no solo de calidad. Además de `make ci`:
+El `Makefile` es el índice de tareas del repo, no solo de calidad. `make help`
+enseña las seis del día a día (`up`, `down`, `status`, `logs`, `test`, `ci`,
+marcadas con `##!`); `make help-all`, todas. Además de `make ci`:
 
 ```bash
 make test T=tests/test_web.py     # acota la suite a una ruta o a -k
 make fix                          # arregla lint y formato
-make bootstrap                    # comprueba docker, uv, sops, age y la llave de age
 make env                          # materializa .env desde secrets/dev.env (0600, atomico)
 make env-edit                     # edita el fichero cifrado (descifra, $EDITOR, recifra)
 make env-check                    # invariantes de los ficheros de entorno (sin llave)
 make env-reencrypt                # recifra tras ampliar `encrypted_regex` de .sops.yaml
-make up                           # levanta el sistema entero, panel y claude-runner incluidos
+make up                           # el sistema entero; prueba y pide las credenciales (037)
 make down                         # lo para sin borrar datos
 make reset                        # borra las reviews y conserva la configuración
 make logs S=api                   # sigue los logs de un servicio (por defecto worker)
@@ -54,13 +55,17 @@ red). Los comandos son:
 ```bash
 make eval                  # informe replay por consola
 EVAL_COMPARE=tests/eval/pr_3/expected_report.json make eval   # + delta por dominancia
-make eval-tools            # replay con el rol `correctness` con herramientas (014)
-make eval-live             # corrida real (marca live, a mano, fuera de CI)
-make eval-record           # regraba recorded.json contra el modelo real
-make eval-record-tools     # regraba la variante con herramientas (recorded_tools.json)
+make eval TOOLS=1          # replay con el rol `correctness` con herramientas (014)
+make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
+make eval LIVE=1           # corrida real (marca live, a mano, fuera de CI)
+make eval RECORD=1         # regraba recorded.json contra el modelo real
+make eval RECORD=1 TOOLS=1 # regraba la variante con herramientas (recorded_tools.json)
 ```
 
-`make eval-record` es el **único** camino que produce grabaciones. Un cambio que
+Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`… (037
+D12); las iniciativas cerradas los citan con ese nombre.
+
+`make eval RECORD=1` es el **único** camino que produce grabaciones. Un cambio que
 altera lo que recibe el modelo invalida el fingerprint y CI **falla** pidiendo
 regrabar (ver [ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). El
 harness vive en `tests/eval/harness.py` (sin paquete); la CLI, en `scripts/eval.py`.
@@ -81,7 +86,7 @@ con herramientas es **opt-in** por `REVIEW_TOOLS_ROLES`, igual que el worker, y 
 en `recorded_tools.json` para no pisar el baseline de 008.
 
 Grabar necesita el rol `correctness` activo y una credencial real:
-`LLM_REVIEWER_ENABLED=true make eval-record`, con `LLM_API_KEY` (o la clave que pida
+`LLM_REVIEWER_ENABLED=true make eval RECORD=1`, con `LLM_API_KEY` (o la clave que pida
 `config/models.yaml`) en el `.env`. Una grabación nueva produce otros hallazgos: antes
 de congelar `expected_report.json`, cada hallazgo publicado sin etiqueta se juzga
 contra el `head_sha` del caso y se etiqueta en `labels.yaml` (el test exige
@@ -104,7 +109,7 @@ ve en un total de tokens. Hay un baseline por configuración —sin herramientas
 (`expected_report.json`) y con herramientas (`expected_report_tools.json`)— y **no
 se comparan entre sí**: miden escenarios distintos. Hoy solo el primero está
 congelado: `recorded_tools.json` caducó con el *prompt* de capacidades de 023 F1 y
-`make eval-tools` pide regrabar; el test de la variante con herramientas se declara
+`make eval TOOLS=1` pide regrabar; el test de la variante con herramientas se declara
 omitido hasta que exista su baseline.
 
 ## 2. Mapa de tests

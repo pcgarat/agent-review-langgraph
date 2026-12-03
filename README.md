@@ -99,62 +99,16 @@ partir de PHPStan y no llama a ningún modelo, no escribe en Teams y no verifica
 arreglos. Es el comportamiento de `secrets/dev.env` y de `max_autonomy: report`.
 Encender el resto va después, cuando este camino ya publica en un PR real.
 
-Hace falta Docker con el plugin Compose. Para el repo de Bitbucket que viene por
-defecto hace falta también el binario [`twg`](bin/README.md). `uv` solo hace
-falta si vas a lanzar los tests en local (`make ci`); el agente corre dentro de
-los contenedores. El entorno se materializa con `sops` y `age` (§1 de
-[`operacion.md`](docs/operacion.md)), así que hacen falta esos dos binarios y tu
-llave privada de age, en `~/.config/sops/age/keys.txt` (la ruta por defecto de
-sops; no hay que exportar nada).
+Hace falta Docker con el plugin Compose, `uv`, `sops`, `age` y tu llave privada
+de age en `~/.config/sops/age/keys.txt` (la ruta por defecto de sops; no hay que
+exportar nada). La llave no está en el repo: pídela o genera la tuya
+([`secrets/README.md`](secrets/README.md)). Para el repo de Bitbucket que viene
+por defecto hace falta también el binario [`twg`](bin/README.md).
 
-### 1. Materializar `.env`
-
-```bash
-make env
-```
-
-Descifra `secrets/dev.env` (versionado y cifrado en sitio) a `.env` con permisos
-`600`. No hay plantilla que rellenar ni valores que copiar a mano: el repo es la
-fuente de verdad del entorno. `make bootstrap` solo comprueba que están
-`docker`, `uv`, `sops`, `age` y tu llave.
-
-### 2. ¿Te falta algún valor?
-
-```bash
-make env-edit      # descifra, abre $EDITOR, recifra y valida
-```
-
-Nunca edites `.env`: es efímero y `make env` lo reescribe. Lo que se versiona es
-`secrets/dev.env`; sus valores secretos viajan cifrados y el resto se lee en el
-diff del PR. La llave privada no está en el repo: pídela (o genera la tuya, ver
-[`secrets/README.md`](secrets/README.md)) y guárdala fuera.
-
-**Bitbucket** (`VCS_PROVIDER=twg`, el valor por defecto). El worker lee el diff
-y publica con un API token *scoped* de un actor de servicio, no con la sesión
-personal. Cambia los valores con `make env-edit`, nunca en `.env`:
-
-| Variable | Qué poner |
-|---|---|
-| `TWG_BBC_TOKEN` | El token. Sin él el contenedor arranca y falla en la primera review. |
-| `TWG_USER` | El usuario de ese actor. |
-| `BITBUCKET_WORKSPACE` | Workspace del repo. El ejemplo es `cqm`. |
-| `BITBUCKET_REPO` | Repo. El ejemplo es `emotivoo-v2`. Cámbialo si revisas otro. |
-
-**GitHub.** Pon `VCS_PROVIDER=github` y rellena `GITHUB_OWNER`, `GITHUB_REPO` y
-`GITHUB_TOKEN` (PAT *fine-grained*: `pull_requests: write` y `contents: read`).
-Con ese proveedor no hace falta `twg`.
-
-`REDIS_URL` y `DATABASE_URL` apuntan a los nombres de servicio de Compose
-(`redis`, `postgres`). Compose los vuelve a fijar al levantar los contenedores:
-no los cambies a `localhost` para este arranque.
-
-El contrato completo de secretos, qué es obligatorio en producción y cómo se
-rota está en [`docs/operacion.md`](docs/operacion.md) §2 y §3.
-
-### 3. Meter `twg` en la imagen
+### 1. Meter `twg` en la imagen
 
 Solo con `VCS_PROVIDER=twg`. El binario se copia **al construir** la imagen; si
-falta, el fallo aparece en la primera review, no en el `up`.
+falta, el fallo aparece en la primera review, no en el arranque.
 
 ```bash
 cp ~/.local/bin/twg bin/twg
@@ -162,29 +116,50 @@ cp ~/.local/bin/twg bin/twg
 
 `bin/twg` no se versiona. El detalle está en [`bin/README.md`](bin/README.md).
 
-### 4. Levantar el stack
+### 2. Levantar el sistema
 
 ```bash
-docker compose up --build -d
+make up
 ```
 
-`make up` hace lo mismo. Arranca `api`, `worker`, `fix-worker`, `teams-bot`,
-`sandbox-runner`, Postgres y Redis. El bot y el sandbox quedan en marcha pero
-inactivos: no publican ni verifican hasta que se encienden en el `.env`.
+Es la única orden de arranque, sea cual sea el motor. Comprueba las dependencias
+y la llave, genera los secretos internos que falten y **prueba cada credencial de
+terceros** (VCS, LLM, clúster, Teams…). Si una no funciona te la pide sin eco, la
+prueba y la guarda cifrada en `secrets/dev.env`; puedes saltarla, salvo la del
+VCS, y lo que dependa de ella queda sin servicio. Después levanta todos los
+servicios, panel y runner de Claude incluidos, espera a que estén sanos y
+comprueba el token de Claude Code; si no vale, también lo pide. Acaba con la URL
+del panel. Si `secrets/dev.env` ha cambiado, te recuerda hacer commit para que el
+resto del equipo tenga los mismos valores.
 
-### 5. Comprobar que responde
+Sin terminal (un CI, `make up < /dev/null`) no pregunta: lista lo que falla y sale
+con error. El detalle de cada paso está en [`docs/operacion.md`](docs/operacion.md) §1.
+
+`.env` se genera desde `secrets/dev.env` en cada arranque: no lo edites. Para
+cambiar un valor a mano, `make env-edit` (descifra, abre `$EDITOR`, recifra y
+valida). Lo que pide `make up` para el VCS:
+
+| Proveedor | Variables |
+|---|---|
+| **Bitbucket** (`VCS_PROVIDER=twg`, por defecto) | `TWG_BBC_TOKEN`, API token *scoped* del actor de servicio (no la sesión personal), con `TWG_USER`, `BITBUCKET_WORKSPACE` y `BITBUCKET_REPO` |
+| **GitHub** (`VCS_PROVIDER=github`) | `GITHUB_TOKEN`, PAT *fine-grained* con `pull_requests: write` y `contents: read`, con `GITHUB_OWNER` y `GITHUB_REPO`; no hace falta `twg` |
+
+El contrato completo de secretos, qué es obligatorio en producción y cómo se
+rota está en [`docs/operacion.md`](docs/operacion.md) §2 y §3.
+
+### 3. Comprobar que responde
 
 ```bash
-curl -fsS http://localhost:8000/healthz
-docker compose ps
-docker compose logs -f worker
+make status        # contenedores, URLs y prueba de cada credencial
+make logs          # logs del worker (make logs S=api para otro servicio)
 ```
 
-`/healthz` responde `{"status":"ok"}`. En los logs del worker, un fallo de
-arranque nombra el secreto o el binario que falta. `make ps` y `make logs` son
-los mismos comandos (`make logs S=api` sigue otro servicio).
+`make down` lo para sin borrar datos: los diales del panel, la sesión de Claude y
+las reviews sobreviven. `make reset` borra las reviews y conserva la
+configuración. `make help` enseña las órdenes del día a día y `make help-all`,
+todas.
 
-### 6. Lanzar la primera review
+### 4. Lanzar la primera review
 
 Hace falta un PR real del repo configurado y un artefacto de PHPStan. El script
 de smoke levanta el stack si no está arriba, firma el cuerpo y lo entrega como
@@ -231,8 +206,8 @@ lee, en la práctica `docker compose up -d`.
 ```bash
 make install     # uv sync con extras dev; hace falta Python 3.11+
 make ci          # ruff, formato, mypy estricto, pytest y docs-check
-make eval        # gold set de la review, sin red
-make help        # el resto de atajos
+make eval        # gold set de la review, sin red (TOOLS=1, RECORD=1, LIVE=1…)
+make help-all    # el resto de órdenes
 ```
 
 Cómo añadir un revisor, un adaptador o un proveedor, y qué no se puede romper:

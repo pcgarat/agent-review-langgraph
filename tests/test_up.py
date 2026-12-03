@@ -50,6 +50,15 @@ class FakeDocker(up.Docker):
     def docker(self, *args: str, stdin: str | None = None) -> up.Resultado:
         return self._responder(("docker", *args), stdin)
 
+    def visible(self, argv) -> int:  # noqa: ANN001
+        self.llamadas.append(("visible", *[Path(a).name if "/" in a else a for a in argv]))
+        self.stdins.append(None)
+        texto = " ".join(self.llamadas[-1])
+        for patron, respuesta in self.reglas:
+            if re.search(patron, texto):
+                return respuesta.code  # type: ignore[union-attr]
+        return 0
+
     def ejecutado(self, patron: str) -> bool:
         return any(re.search(patron, " ".join(c)) for c in self.llamadas)
 
@@ -243,3 +252,144 @@ def test_make_down_nunca_borra_volumenes() -> None:
     makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
     receta = makefile.split("\ndown:", 1)[1].split("\n\n", 1)[0]
     assert " -v" not in receta and "--volumes" not in receta
+
+
+# --- make up (AR17) ------------------------------------------------------------------
+
+_SANOS = up.Resultado(
+    0,
+    "\n".join(
+        json.dumps({"Service": n, "State": e, "Health": h})
+        for n, e, h in (
+            ("api", "running", "healthy"),
+            ("worker", "running", "healthy"),
+            ("nan-gateway-token", "exited", ""),
+            ("nan-gateway-egress", "running", ""),
+        )
+    ),
+)
+
+
+def _check(valido: bool, detalle: str = "pista") -> up.Resultado:
+    return up.Resultado(0 if valido else 1, json.dumps({"valid": valido, "detail": detalle}))
+
+
+def _up(
+    io: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    credenciales: int = 0,
+    interactivo: bool = False,
+    respuestas: list[str] | None = None,
+) -> tuple[int, list[str], list[str]]:
+    monkeypatch.setattr(up.entorno, "materialize", lambda nombre, destino: 0)
+    monkeypatch.setattr(up, "_preparar", lambda io_: 0)
+    monkeypatch.setattr(up, "esperar_salud", lambda io_: [])
+    monkeypatch.setattr(up, "leer_dotenv", lambda path: {"PANEL_PORT": "8090"})
+    pendientes = list(respuestas or [])
+    preguntas: list[str] = []
+    dicho: list[str] = []
+
+    def pedir(texto: str) -> str:
+        preguntas.append(texto)
+        return pendientes.pop(0)
+
+    codigo = up.up(
+        io,
+        interactivo=interactivo,
+        pedir=pedir,
+        decir=dicho.append,
+        credenciales_fn=lambda **kw: credenciales,
+    )
+    return codigo, preguntas, dicho
+
+
+def test_make_up_sigue_el_orden_de_la_spec(monkeypatch: pytest.MonkeyPatch) -> None:
+    io = FakeDocker(
+        [
+            (r"current_backend", up.Resultado(0, "anthropic\n")),
+            (r"claude_session check", _check(True)),
+        ]
+    )
+    codigo, preguntas, dicho = _up(io, monkeypatch)
+    assert codigo == 0
+    assert preguntas == []
+    orden = [" ".join(c) for c in io.llamadas]
+
+    def indice(patron: str) -> int:
+        return next(i for i, c in enumerate(orden) if re.search(patron, c))
+
+    assert indice("bootstrap-env.sh") < indice("apparmor-claude-runner.sh")
+    assert indice("apparmor-claude-runner.sh") < indice(r"visible compose up --build -d")
+    assert indice(r"visible compose up --build -d") < indice("claude_session check")
+    assert any("el token guardado funciona" in linea for linea in dicho)
+    assert any("http://localhost:8090" in linea for linea in dicho)
+
+
+def test_si_las_credenciales_fallan_no_se_levanta_nada(monkeypatch: pytest.MonkeyPatch) -> None:
+    io = FakeDocker([])
+    codigo, _, _ = _up(io, monkeypatch, credenciales=1)
+    assert codigo == 1
+    assert not io.ejecutado(r"compose up|apparmor")
+
+
+def test_sin_dependencias_se_para(monkeypatch: pytest.MonkeyPatch) -> None:
+    io = FakeDocker([(r"bootstrap-env.sh", up.Resultado(1))])
+    with pytest.raises(up.ErrorDeArranque, match="dependencias"):
+        _up(io, monkeypatch)
+    assert not io.ejecutado(r"compose up")
+
+
+def test_con_el_cluster_no_se_pide_el_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    io = FakeDocker([(r"current_backend", up.Resultado(0, "gateway\n"))])
+    codigo, preguntas, dicho = _up(io, monkeypatch, interactivo=True)
+    assert codigo == 0 and preguntas == []
+    assert not io.ejecutado("claude_session")
+
+
+def test_token_que_no_vale_se_pide_se_prueba_y_se_escribe_por_stdin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def check(argv: tuple[str, ...], stdin: str | None) -> up.Resultado:
+        return _check(stdin == "sk-bueno", "401 OAuth access token is invalid")
+
+    io = FakeDocker(
+        [
+            (r"current_backend", up.Resultado(0, "anthropic\n")),
+            (r"claude_session check", check),
+        ]
+    )
+    codigo, preguntas, dicho = _up(
+        io, monkeypatch, interactivo=True, respuestas=["sk-malo", "sk-bueno"]
+    )
+    assert codigo == 0
+    assert len(preguntas) == 2
+    escrito = [stdin for c, stdin in zip(io.llamadas, io.stdins, strict=True) if "write" in c]
+    assert escrito == ["sk-bueno"]
+    # El token no viaja como argumento ni se imprime.
+    assert all("sk-bueno" not in " ".join(c) for c in io.llamadas)
+    assert not any("sk-bueno" in linea for linea in dicho)
+    assert any("token nuevo guardado" in linea for linea in dicho)
+
+
+def test_sin_terminal_el_token_que_no_vale_solo_se_avisa(monkeypatch: pytest.MonkeyPatch) -> None:
+    io = FakeDocker(
+        [
+            (r"current_backend", up.Resultado(0, "anthropic\n")),
+            (r"claude_session check", _check(False, "no hay token guardado")),
+        ]
+    )
+    codigo, preguntas, dicho = _up(io, monkeypatch, interactivo=False)
+    assert codigo == 0 and preguntas == []
+    assert any("/claude" in linea for linea in dicho)
+    assert not io.ejecutado("claude_session write")
+
+
+def test_esperar_salud_ignora_los_de_una_vez_y_nombra_los_enfermos() -> None:
+    assert up.esperar_salud(FakeDocker([(r"ps -a", _SANOS)]), intentos=1, pausa=_sin_pausa) == []
+    enfermo = up.Resultado(
+        0, json.dumps([{"Service": "web", "State": "running", "Health": "unhealthy"}])
+    )
+    assert up.esperar_salud(FakeDocker([(r"ps -a", enfermo)]), intentos=2, pausa=_sin_pausa) == [
+        "web"
+    ]

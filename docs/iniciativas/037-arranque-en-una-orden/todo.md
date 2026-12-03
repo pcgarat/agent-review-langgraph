@@ -45,8 +45,8 @@ Checkpoint: sesión sin caducidad activa; token inválido → `valid: false` y `
 
 ## Bloque F — `make up` y Makefile
 
-- [ ] **AR17** `up.py up`: dependencias, entorno, credenciales, AppArmor, Postgres, Redis, `compose up --build -d`, espera de salud, sesión de Claude y resumen
-- [ ] **AR18** `Makefile`: `up` y `reset` por `up.py`; `help` (seis) y `help-all`; `eval` con variables; fuera `panel`, `claude`, `panel-claude`, `bootstrap` y `eval-*`
+- [x] **AR17** `up.py up`: dependencias, entorno, credenciales, AppArmor, Postgres, Redis, `compose up --build -d`, espera de salud, sesión de Claude y resumen
+- [x] **AR18** `Makefile`: `up` y `reset` por `up.py`; `help` (seis) y `help-all`; `eval` con variables; fuera `panel`, `claude`, `panel-claude`, `bootstrap` y `eval-*`
 
 Checkpoint: `make help` enseña seis órdenes; `make up` sin `.env` deja todo sano.
 

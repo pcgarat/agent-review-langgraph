@@ -3,6 +3,9 @@
 
 Subcomandos:
 
+- ``up``: lo que hace ``make up`` (spec §4.1). Dependencias, credenciales,
+  ``.env``, AppArmor, Redis y Postgres, ``docker compose up --build -d``, espera de
+  salud, sesión de Claude y resumen. Una sola orden para cualquier motor.
 - ``preparar``: lo que hay que hacer antes de ``docker compose up`` para no perder
   estado. Migra Redis de su volumen anónimo a ``redis_data`` con AOF (D9) y alinea
   la contraseña de Postgres con ``secrets/dev.env`` sin borrar ``pg_data`` (D10).
@@ -92,6 +95,13 @@ class Docker:
 
     def docker(self, *args: str, stdin: str | None = None) -> Resultado:
         return self._run(["docker", *args], stdin)
+
+    def visible(self, argv: Sequence[str]) -> int:
+        """Orden con la salida y la entrada de la terminal (build, `sudo`)."""
+        argv = list(argv)
+        if argv and argv[0] == "compose":
+            argv = [*self._compose, *argv[1:]]
+        return subprocess.run(argv, check=False, cwd=ROOT).returncode
 
     @staticmethod
     def _run(argv: list[str], stdin: str | None) -> Resultado:
@@ -537,6 +547,166 @@ def _credenciales(
     return 0
 
 
+# --- make up (D1, spec §4.1) --------------------------------------------------------
+
+# Servicios que no tienen que quedar en marcha: terminan solos.
+_DE_UNA_VEZ = frozenset({"nan-gateway-token"})
+
+
+def estado_servicios(io: Docker) -> dict[str, tuple[str, str]]:
+    """`servicio → (state, health)` de `docker compose ps -a`."""
+    res = io.compose("ps", "-a", "--format", "json")
+    if res.code != 0:
+        return {}
+    texto = res.stdout.strip()
+    if not texto:
+        return {}
+    filas: list[object]
+    if texto.startswith("["):
+        filas = json.loads(texto)
+    else:
+        filas = [json.loads(linea) for linea in texto.splitlines() if linea.strip()]
+    estado: dict[str, tuple[str, str]] = {}
+    for fila in filas:
+        if isinstance(fila, dict) and isinstance(fila.get("Service"), str):
+            estado[fila["Service"]] = (str(fila.get("State", "")), str(fila.get("Health", "")))
+    return estado
+
+
+def esperar_salud(
+    io: Docker, *, intentos: int = 60, pausa: Callable[[], None] = lambda: time.sleep(3)
+) -> list[str]:
+    """Espera a que todo esté en marcha y sano. Devuelve los que no lo están."""
+    pendientes: list[str] = []
+    for _ in range(intentos):
+        estado = estado_servicios(io)
+        pendientes = sorted(
+            nombre
+            for nombre, (state, health) in estado.items()
+            if nombre not in _DE_UNA_VEZ and (state != "running" or health not in ("", "healthy"))
+        )
+        if estado and not pendientes:
+            return []
+        pausa()
+    return pendientes
+
+
+def _en_runner(io: Docker, *args: str, stdin: str = "") -> Resultado:
+    return io.compose("exec", "-T", "claude-runner", *args, stdin=stdin)
+
+
+def destino_claude(io: Docker) -> str:
+    """`anthropic` o `gateway`, según lo que haya elegido el panel o el entorno."""
+    res = _en_runner(
+        io,
+        "python",
+        "-c",
+        "from agent_review.claude_backend import current_backend;"
+        "from agent_review.settings import get_settings;"
+        "print(current_backend(get_settings()).kind)",
+    )
+    return res.stdout.strip() if res.code == 0 else ""
+
+
+def comprobar_token(io: Docker, token: str = "") -> tuple[bool, str]:
+    """`claude_session check` en el runner: el token de stdin o, vacío, el guardado."""
+    res = _en_runner(io, "python", "-m", "agent_review.claude_session", "check", stdin=token)
+    try:
+        datos = json.loads(res.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return False, (res.stderr.strip() or "el runner no contestó")[-200:]
+    return bool(datos.get("valid")), str(datos.get("detail", ""))
+
+
+def sesion_claude(
+    io: Docker,
+    *,
+    interactivo: bool,
+    pedir: Callable[[str], str],
+    decir: Callable[[str], None],
+) -> str:
+    """D8: prueba el token guardado; si no vale y hay terminal, pide otro.
+
+    Solo con el destino Anthropic: con el clúster el hijo no usa el token. Devuelve
+    una línea para el resumen.
+    """
+    destino = destino_claude(io)
+    if destino == "gateway":
+        return "Claude: destino clúster; no usa el token de Claude Code"
+    if destino != "anthropic":
+        return "Claude: no se pudo preguntar a claude-runner"
+    valido, detalle = comprobar_token(io)
+    if valido:
+        return "Claude: el token guardado funciona"
+    if not interactivo:
+        return f"Claude: sin token que funcione ({detalle}); pégalo en /claude del panel"
+    decir(f"\nToken de Claude Code: {detalle}.")
+    decir("  Se genera con `claude setup-token`. Si lo saltas, el motor claude con")
+    decir("  destino Anthropic queda parado hasta que lo pegues en /claude del panel.")
+    while True:
+        nuevo = pedir("  Token de Claude Code (vacío para saltar): ").strip()
+        if not nuevo:
+            return "Claude: token saltado; pégalo en /claude del panel"
+        valido, detalle = comprobar_token(io, nuevo)
+        if not valido:
+            decir(f"  No funciona: {detalle}.")
+            continue
+        res = _en_runner(io, "python", "-m", "agent_review.claude_session", "write", stdin=nuevo)
+        if res.code != 0:
+            raise ErrorDeArranque("no se pudo guardar la sesión de Claude en el volumen")
+        # Lo que estaba aparcado por falta de sesión lo suelta el worker al verla.
+        return "Claude: token nuevo guardado y comprobado"
+
+
+def _paso(decir: Callable[[str], None], texto: str) -> None:
+    decir(f"\n== {texto}")
+
+
+def up(
+    io: Docker,
+    *,
+    interactivo: bool | None = None,
+    pedir: Callable[[str], str] = getpass.getpass,
+    decir: Callable[[str], None] = print,
+    credenciales_fn: Callable[..., int] | None = None,
+) -> int:
+    """`make up`: el sistema entero, con credenciales comprobadas (spec §4.1)."""
+    tty = sys.stdin.isatty() if interactivo is None else interactivo
+    _paso(decir, "Dependencias")
+    if io.visible([str(ROOT / "scripts" / "bootstrap-env.sh")]) != 0:
+        raise ErrorDeArranque("faltan dependencias; las lista el paso anterior")
+    _paso(decir, "Credenciales")
+    revisar = credenciales_fn or _credenciales
+    if revisar(interactivo=tty, pedir=pedir, decir=decir) != 0:
+        return 1
+    _paso(decir, "Entorno")
+    if entorno.materialize("dev", ROOT / ".env") != 0:
+        raise ErrorDeArranque("no se pudo materializar .env")
+    _paso(decir, "AppArmor")
+    if io.visible([str(ROOT / "scripts" / "apparmor-claude-runner.sh")]) != 0:
+        raise ErrorDeArranque("no se pudo cargar el perfil AppArmor de claude-runner")
+    _paso(decir, "Redis y Postgres")
+    _preparar(io)
+    _paso(decir, "Contenedores")
+    if io.visible(["compose", "up", "--build", "-d"]) != 0:
+        raise ErrorDeArranque("docker compose up falló")
+    _paso(decir, "Salud")
+    enfermos = esperar_salud(io)
+    _paso(decir, "Sesión de Claude")
+    linea_claude = sesion_claude(io, interactivo=tty, pedir=pedir, decir=decir)
+    valores = leer_dotenv(ROOT / ".env")
+    puerto = valores.get("PANEL_PORT") or "8090"
+    _paso(decir, "Listo")
+    decir(f"Panel: http://localhost:{puerto}  (token de entrada: PANEL_SESSION_SECRET de .env)")
+    decir(f"Motor del worker: {valores.get('REVIEW_ENGINE') or 'llm'}")
+    decir(linea_claude)
+    if enfermos:
+        decir(f"Sin salud todavía: {', '.join(enfermos)}  (make logs S=<servicio>)")
+        return 1
+    decir("Todo en marcha. `make status` prueba cada credencial con el stack levantado.")
+    return 0
+
+
 # --- CLI --------------------------------------------------------------------------
 
 
@@ -563,10 +733,16 @@ def _reset(io: Docker, entrada: Callable[[str], str] = input) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("comando", choices=("preparar", "reset", "credenciales"))
+    parser.add_argument("comando", choices=("up", "preparar", "reset", "credenciales"))
     args = parser.parse_args(argv)
+    # Los pasos se intercalan con la salida de docker y de los scripts: sin esto,
+    # con la salida redirigida, los títulos llegarían todos al final.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     io = Docker()
     try:
+        if args.comando == "up":
+            return up(io)
         if args.comando == "preparar":
             return _preparar(io)
         if args.comando == "credenciales":

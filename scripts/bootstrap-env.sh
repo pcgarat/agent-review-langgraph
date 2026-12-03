@@ -3,7 +3,8 @@
 #
 # Desde la iniciativa 035 el entorno NO se rellena a mano: `secrets/dev.env` esta
 # versionado y cifrado, y `make env` lo materializa en `.env`. Este script solo
-# comprueba que estan las piezas: docker, uv, sops, age y tu llave privada.
+# comprueba que estan las piezas: docker, uv, sops, age y tu llave privada. Es el
+# primer paso de `make up` (037).
 # Nunca imprime el valor de un secreto.
 set -euo pipefail
 
@@ -60,13 +61,13 @@ else
   MISSING=$((MISSING + 1))
 fi
 
-printf -- '\n-- perfil AppArmor de claude-runner (solo con el perfil `claude`) --\n'
-# Aviso y no falta: `make claude` y `make panel-claude` lo instalan solos (ADR-0040).
+printf -- '\n-- perfil AppArmor de claude-runner --\n'
+# Aviso y no falta: `make up` lo instala justo después (ADR-0040).
 if apparmor_msg="$("${SCRIPT_DIR}/apparmor-claude-runner.sh" --check 2>&1)"; then
   ok "${apparmor_msg#apparmor: }"
 else
   warn "perfil agent-review-claude-runner sin instalar o desactualizado"
-  printf '              lo instala: make apparmor (pide sudo; make claude lo hace solo)\n'
+  printf '              lo instala make up en el paso siguiente (pide sudo)\n'
 fi
 
 printf -- '\n-- adaptador de Bitbucket --\n'
@@ -89,4 +90,4 @@ if [ "$MISSING" -gt 0 ]; then
   miss "${MISSING} dependencia(s) obligatoria(s) sin resolver"
   exit 1
 fi
-ok "listo: 'make env' materializa .env y 'make up' levanta el stack"
+ok "dependencias listas"

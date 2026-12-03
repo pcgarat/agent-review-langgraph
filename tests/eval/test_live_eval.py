@@ -3,7 +3,7 @@
 Es el paso previo a aprobar un cambio de prompt o de modelo: corre el caso contra
 el modelo real, emite el informe y compara con el baseline. n=1 y a mano, sin
 bloquear CI (el modelo no es determinista, E15): vive fuera de `make test` por la
-marca `live` (`addopts = "-m 'not live'"`). El comando directo es `make eval-live`.
+marca `live` (`addopts = "-m 'not live'"`). El comando directo es `make eval LIVE=1`.
 
 Comprueba que el caso corre de punta a punta contra el puerto real sin romper y que
 el informe se puede comparar con el baseline. No afirma un numero: el modelo no es

@@ -11,22 +11,51 @@ arquitectura está en [`arquitectura.md`](arquitectura.md) y el vocabulario, en
 ## 1. Arranque
 
 La primera vez, con el mínimo para publicar una review, está en el
-[README](../README.md). Lo de aquí es el arranque de operación: los mismos
-comandos, más el mapa de servicios.
+[README](../README.md). Lo de aquí es el arranque de operación: la misma orden,
+qué hace cada paso y el mapa de servicios.
 
 ```bash
-scripts/bootstrap-env.sh          # comprueba docker, uv, sops, age y tu llave de age
-make env                          # materializa .env desde secrets/dev.env (0600)
 cp ~/.local/bin/twg bin/twg       # solo con VCS_PROVIDER=twg; la imagen lo enlaza
-docker compose up --build -d
-docker compose logs -f worker
+make up                           # el sistema entero, con las credenciales probadas
 make status                       # contenedores, URLs y prueba de credenciales
+make logs                         # logs del worker (S=<servicio> para otro)
 ```
 
-- `bootstrap-env.sh` no toca ningún valor: solo dice qué falta (dependencias y
-  llave). Los valores viven cifrados en `secrets/dev.env` (§3).
+`make up` ejecuta `scripts/up.py up`, directamente y sin tuberías, para que vea la
+terminal y pueda preguntar ([037](iniciativas/037-arranque-en-una-orden/spec.md)).
+Es la misma orden para los dos motores. Los pasos, en orden:
+
+1. **Dependencias.** `scripts/bootstrap-env.sh` comprueba `docker`, `uv`, `sops`,
+   `age` y la llave de age, y avisa si falta el perfil AppArmor. No toca ningún
+   valor.
+2. **Credenciales** (D4–D6). Descifra `secrets/dev.env` en memoria y genera los
+   secretos internos que faltan: bearers, sesión del panel y contraseña de
+   Postgres (no los `plain`, ni `CLAUDE_GATEWAY_TOKEN`, que vacío significa «usa el
+   fichero del volumen»). Después prueba las credenciales de terceros de los
+   módulos activos con las pruebas de `scripts/credenciales.py` (las mismas de
+   `make status`). Con terminal pide sin eco la que falla, la prueba y, si
+   funciona, la guarda cifrada. Vacío es saltarla: el VCS no se puede saltar, y
+   un token opcional de clonado o del registro se vacía. Sin terminal no
+   pregunta: lista lo que falla y sale con 1. Si `secrets/dev.env` cambió,
+   recuerda hacer commit. Este paso suelto es `uv run python scripts/up.py
+   credenciales`.
+3. **Entorno.** Materializa `.env` (`make env`).
+4. **AppArmor.** `scripts/apparmor-claude-runner.sh` (`make apparmor`, más abajo).
+5. **Redis y Postgres** (`scripts/up.py preparar`, más abajo).
+6. **Contenedores.** `docker compose up --build -d`.
+7. **Salud.** Espera hasta 3 minutos a que cada servicio esté en marcha y sano
+   (`nan-gateway-token` termina solo y no cuenta).
+8. **Sesión de Claude** (D8). Con el destino Anthropic, prueba el token guardado
+   con una llamada real (`python -m agent_review.claude_session check` dentro de
+   `claude-runner`). Si no vale y hay terminal, pide otro, lo prueba y lo escribe
+   en el volumen por stdin. Sin terminal, o si se salta, lo avisa: se pega en
+   `/claude` del panel. Con el clúster no hace falta.
+9. **Resumen.** URL del panel, motor del worker, estado de la sesión de Claude y
+   los servicios que no llegaron a estar sanos (en ese caso sale con 1).
+
 - `make env` descifra el fichero del entorno y escribe `.env` de forma atómica con
-  `0600`. Lo reescribe cada vez: `.env` es efímero.
+  `0600`. Lo reescribe cada vez: `.env` es efímero; un valor se cambia con
+  `make env-edit`.
 - `REQUIRE_TWG=true` como `build-arg` hace que la imagen falle al construirse si
   falta el binario.
 - El build de la SPA del panel entra en la **misma** imagen, en una etapa `panel`
@@ -52,15 +81,7 @@ make status                       # contenedores, URLs y prueba de credenciales
   (`LLM`, Teams, Claude, panel, clon del sandbox) no cuenta como fallo. Las pruebas
   de terceros (VCS, LLM, `NAN_API_KEY` contra `GET /v1/models` del clúster, Teams,
   registro y clones) viven en `scripts/credenciales.py` y son las mismas que usa
-  `scripts/up.py credenciales`.
-- `uv run python scripts/up.py credenciales` (037 D4–D6) descifra `secrets/dev.env`
-  en memoria, genera los secretos internos que faltan (bearers, sesión del panel,
-  contraseña de Postgres; no los `plain` ni `CLAUDE_GATEWAY_TOKEN`) y prueba los de
-  terceros que aplican a los módulos activos. Con terminal pide sin eco el que
-  falla, lo prueba y, si funciona, lo guarda cifrado; vacío es saltarlo (el VCS no
-  se puede saltar, y un token opcional de clonado o del registro se vacía). Sin
-  terminal no pregunta: lista lo que falla y sale con 1. Si cambia el fichero,
-  recuerda hacer commit.
+  `make up`.
 - `scripts/sync-twg-credentials.sh` copia al `.env` la sesión `twg` de **tu**
   usuario. Es un atajo de desarrollo y **no** sirve para producción
   ([ADR-0012](adr/0012-vcs-tras-un-puerto.md)).
@@ -68,28 +89,25 @@ make status                       # contenedores, URLs y prueba de credenciales
 Compose no tiene perfiles ([037](iniciativas/037-arranque-en-una-orden/spec.md)
 D2): `make up` y `docker compose up` levantan el sistema entero, con el panel
 (`web`), `claude-runner` y el gateway del clúster. Qué motor usa el worker lo decide
-`REVIEW_ENGINE`, no qué contenedores hay. `make panel`, `make claude` y
-`make panel-claude` son, de momento, alias de `make up`.
+`REVIEW_ENGINE`, no qué contenedores hay.
 
-`make up` ejecuta antes `make apparmor`: en un host con AppArmor, `claude-runner`
-arranca con el perfil `agent-review-claude-runner` (versionado en
-`config/apparmor/`) y Docker no levanta el contenedor si no está cargado. El
-objetivo lo instala en `/etc/apparmor.d/` y lo carga, y pide `sudo` solo si falta o
-cambió; sin AppArmor no hace nada
-([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Un despliegue sin el Makefile
-ejecuta `scripts/apparmor-claude-runner.sh` antes de `docker compose up`.
+En un host con AppArmor, `claude-runner` arranca con el perfil
+`agent-review-claude-runner` (versionado en `config/apparmor/`) y Docker no levanta
+el contenedor si no está cargado. `make apparmor` lo instala en
+`/etc/apparmor.d/` y lo carga, y pide `sudo` solo si falta o cambió; sin AppArmor
+no hace nada ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). `make up` lo
+ejecuta en el paso 4. Un despliegue sin el Makefile ejecuta
+`scripts/apparmor-claude-runner.sh` antes de `docker compose up`.
 
-`make up` ejecuta también `make env`, que materializa `.env` desde `secrets/dev.env` (§3). De ahí salen
 `CLAUDE_RUNNER_URL` (el DNS interno `http://claude-runner:8098`),
-`CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET`, los mismos en todas las máquinas;
-nada se genera por host. El token que se pega en `/login` es `PANEL_SESSION_SECRET`
-(no la cookie; la cookie la pone el servidor): se lee en el `.env` materializado o
-con `make env-edit`. `CLAUDE_GIT_TOKEN` se deja vacío: el checkout
-reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
+`CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET` salen de `secrets/dev.env` (§3) y
+son los mismos en todas las máquinas. El token que se pega en `/login` es
+`PANEL_SESSION_SECRET` (no la cookie; la cookie la pone el servidor): se lee en el
+`.env` materializado o con `make env-edit`. `CLAUDE_GIT_TOKEN` se deja vacío: el
+checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
 ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)).
 
-Antes de levantar, `make up` ejecuta `scripts/up.py preparar`
-([037](iniciativas/037-arranque-en-una-orden/spec.md)):
+El paso 5 de `make up` (`scripts/up.py preparar`) evita perder estado:
 
 - **Redis.** Si aún no existe el volumen `redis_data`, copia el `dump.rdb` del
   volumen anónimo del contenedor anterior, lo carga sin AOF y activa AOF en
