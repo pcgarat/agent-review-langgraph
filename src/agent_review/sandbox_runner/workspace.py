@@ -3,8 +3,10 @@ from __future__ import annotations
 import subprocess
 import tempfile
 from typing import Protocol, runtime_checkable
+from urllib.parse import quote
 
 from agent_review.errors import PermanentError, TransientError
+from agent_review.git_remote import clone_url
 
 
 class WorkspaceError(PermanentError):
@@ -31,24 +33,28 @@ class WorkspacePort(Protocol):
 class GitWorkspace:
     """Clona `repo@head_sha` y aplica el parche con `git apply`.
 
-    El clon usa un token de Bitbucket de **solo lectura** (`SANDBOX_GIT_TOKEN`),
-    distinto del de `twg` del worker; sin el, un PR malicioso no podria pedir un
-    push. Se clona por `https` con el token en el remoto efimero, nunca en argv
-    persistente ni en el `.git/config` del workspace (se usa el entorno).
+    El clon usa un token de **solo lectura** del VCS (`SANDBOX_GIT_TOKEN`),
+    distinto del que publica el worker; sin el, un PR malicioso no podria pedir un
+    push. `provider` (`VCS_PROVIDER`) elige el host: GitHub o Bitbucket. Se clona
+    por `https` con el token en el remoto efimero, nunca en argv persistente ni en
+    el `.git/config` del workspace (se usa el entorno).
     """
 
     def __init__(
-        self, *, git_bin: str = "git", git_token: str = "", timeout_s: float = 600.0
+        self,
+        *,
+        git_bin: str = "git",
+        git_token: str = "",
+        timeout_s: float = 600.0,
+        provider: str = "twg",
     ) -> None:
         self._git = git_bin
         self._token = git_token.strip()
         self._timeout = timeout_s
+        self._provider = provider
 
     def _auth_url(self, repo: str) -> str:
-        if not self._token:
-            return f"https://bitbucket.org/{repo}.git"
-        # `x-token-auth` es el usuario que Bitbucket acepta para un access token.
-        return f"https://x-token-auth:{self._token}@bitbucket.org/{repo}.git"
+        return clone_url(repo, self._token, provider=self._provider)
 
     def _git_run(
         self, cwd: str, args: list[str], *, timeout_s: float | None = None
@@ -101,7 +107,9 @@ class GitWorkspace:
     def _redact(self, text: str) -> str:
         cleaned = text.strip()
         if self._token:
-            cleaned = cleaned.replace(self._token, "***")
+            # La URL lleva el token codificado (`clone_url`); se tapan las dos formas.
+            for form in (quote(self._token, safe=""), self._token):
+                cleaned = cleaned.replace(form, "***")
         return cleaned
 
     def cleanup(self, workspace: str) -> None:

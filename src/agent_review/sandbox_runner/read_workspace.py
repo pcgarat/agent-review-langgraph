@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from agent_review.errors import PermanentError, TransientError
 from agent_review.git_merge_base import DeepenFailed, deepen_to_merge_base
+from agent_review.git_remote import clone_url
 from agent_review.globs import path_matches
 from agent_review.outline import outline_text
 from agent_review.ports.context import (
@@ -304,7 +305,8 @@ class ReadWorkspaceManager:
         max_workspaces: int = 4,
         denylist: tuple[str, ...] = (),
         timeout_s: float = 60.0,
-        url_template: str = "https://x-token-auth:{token}@bitbucket.org/{repo}.git",
+        provider: str = "twg",
+        url_template: str = "",
     ) -> None:
         self._git = git_bin
         self._token = git_token.strip()
@@ -312,6 +314,9 @@ class ReadWorkspaceManager:
         self._max = max(1, max_workspaces)
         self._denylist = denylist
         self._timeout = timeout_s
+        # `provider` (`VCS_PROVIDER`) elige el host del clon. `url_template` solo lo
+        # usan los tests, para clonar de un repo local.
+        self._provider = provider
         self._url_template = url_template
         self._open: dict[str, tuple[ReadWorkspace, float]] = {}
         self._by_key: dict[tuple[str, str], str] = {}
@@ -403,7 +408,11 @@ class ReadWorkspaceManager:
 
     def _clone(self, *, repo: str, head_sha: str, base_sha: str) -> ReadWorkspace:
         directory = tempfile.mkdtemp(prefix=BARE_CLONE_PREFIX)
-        url = self._url_template.format(token=self._token, repo=repo)
+        url = (
+            self._url_template.format(token=self._token, repo=repo)
+            if self._url_template
+            else clone_url(repo, self._token, provider=self._provider)
+        )
         self._init_bare(directory, url)
         self._fetch(directory, head_sha, required=True)
         base = ""

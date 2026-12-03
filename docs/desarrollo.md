@@ -313,8 +313,12 @@ Antes de invertir aquí, recuerda que la ingesta es un puente desechable
 
 ### Un tipo nuevo en el estado del grafo
 
-Añádelo a `checkpointer._STATE_TYPES`. Si no, la reanudación de un hilo pausado
-depende del msgpack permisivo. Ejemplo: `ReviewCoverage`, `SkipReason` y `FileClass`
+Añádelo a `checkpointer._STATE_TYPES`, y también cualquier tipo del dominio que
+lleve dentro (un enum en un campo, por ejemplo). Si no, langgraph-checkpoint 4
+bloquea su deserialización y el valor vuelve como `str` o `dict` al reanudar un
+hilo; el log dice `Blocked deserialization`. `test_la_allowlist_cubre_los_tipos_anidados`
+recorre `ReviewState` y los campos de cada tipo registrado, y falla si falta uno.
+Ejemplo: `ReviewCoverage`, `SkipReason` y `FileClass`
 (012), o `Verdict` / `VerificationResult` (009), con un test de pausa y reanudación
 en `test_checkpointer`. Los **read models** derivados (como el recorrido de
 019, `domain/trace.py`) no van aquí: no viajan por el estado.

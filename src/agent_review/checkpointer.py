@@ -30,6 +30,9 @@ from agent_review.domain.models import (
     Owner,
     PendingDecision,
     ProposedPatch,
+    ProtectedSubject,
+    PublicationMode,
+    ReviewContext,
     ReviewCoverage,
     ReviewRequest,
     Severity,
@@ -87,6 +90,14 @@ _STATE_TYPES: tuple[type, ...] = (
     FixWaitRequest,
     FixResolution,
     FixResolutions,
+    # Faltaban y langgraph-checkpoint 4 los bloqueaba: volvian como `str`/`dict`
+    # al reanudar. `ReviewContext` es un campo de `ReviewState`; los dos enums van
+    # anidados (`Decision.publication`, 011 G10, y `Finding.protected_subject`).
+    # `test_la_allowlist_cubre_los_tipos_anidados` recorre el estado y sus campos
+    # y falla si aparece otro tipo del dominio sin registrar.
+    ReviewContext,
+    PublicationMode,
+    ProtectedSubject,
 )
 
 

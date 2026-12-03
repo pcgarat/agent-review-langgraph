@@ -116,6 +116,82 @@ def _graph(vcs: _MemoryVcs):
     )
 
 
+def _serde_warnings(caplog) -> list[str]:
+    """Avisos del serde por un tipo sin registrar.
+
+    langgraph-checkpoint 3 avisaba con «unregistered»; el 4 ya no avisa: bloquea y
+    dice «Blocked deserialization». Se miran los dos para que el test no pase en
+    verde por un cambio de redacción.
+    """
+    return [
+        r.message
+        for r in caplog.records
+        if "unregistered" in r.message or "Blocked deserialization" in r.message
+    ]
+
+
+def _domain_types_reachable(root: object, seen: set[type]) -> None:
+    """Recorre un tipo (o un genérico, `list[X] | None`) y anota los del dominio."""
+    import dataclasses
+    import typing
+
+    from pydantic import BaseModel
+
+    def visit(hint: object) -> None:
+        for arg in typing.get_args(hint):
+            visit(arg)
+        if not isinstance(hint, type) or not hint.__module__.startswith("agent_review"):
+            return
+        if hint in seen:
+            return
+        seen.add(hint)
+        if dataclasses.is_dataclass(hint) or issubclass(hint, BaseModel):
+            for field_hint in typing.get_type_hints(hint).values():
+                visit(field_hint)
+
+    visit(root)
+
+
+def test_la_allowlist_cubre_los_tipos_anidados() -> None:
+    """Todo tipo del dominio que viaja por el estado tiene que estar registrado.
+
+    Se recorren los campos de `ReviewState` y de cada tipo de la allowlist.
+    `ReviewContext` (campo del estado), `Decision.publication` (`PublicationMode`)
+    y `Finding.protected_subject` (`ProtectedSubject`) faltaban:
+    langgraph-checkpoint 4 los bloqueaba y volvían como `dict`/`str` al reanudar.
+    """
+    import typing
+
+    from agent_review.checkpointer import _STATE_TYPES
+    from agent_review.graph.build import ReviewState
+
+    reachable: set[type] = set()
+    for field_hint in typing.get_type_hints(ReviewState).values():
+        _domain_types_reachable(field_hint, reachable)
+    for state_type in _STATE_TYPES:
+        _domain_types_reachable(state_type, reachable)
+    missing = sorted(t.__name__ for t in reachable - set(_STATE_TYPES))
+    assert missing == [], f"tipos anidados sin registrar en el serde: {missing}"
+
+
+def test_los_enums_anidados_vuelven_con_su_tipo(caplog) -> None:
+    import logging
+
+    from agent_review.domain.models import ProtectedSubject, PublicationMode
+
+    serde = build_serde()
+    payload = {
+        "publication": PublicationMode.SUMMARY,
+        "protected": ProtectedSubject.AUTHORIZATION_AUTHENTICATION,
+    }
+    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
+        loaded = serde.loads_typed(serde.dumps_typed(payload))
+
+    assert type(loaded["publication"]) is PublicationMode
+    assert type(loaded["protected"]) is ProtectedSubject
+    assert _serde_warnings(caplog) == []
+
+
 def test_serde_no_depende_del_msgpack_permisivo() -> None:
     # Si el serializer no tuviera allowlist, la deserializacion avisaria. Con la
     # allowlist explicita el roundtrip del estado de dominio es silencioso.
@@ -169,7 +245,7 @@ def test_hilo_pausado_serializa_sin_avisos(caplog) -> None:
         resumed = process_request(graph, request.model_copy(update={"decision": decision}))
 
     assert not resumed.paused
-    avisos = [r.message for r in caplog.records if "unregistered" in r.message]
+    avisos = _serde_warnings(caplog)
     assert avisos == [], f"tipos HITL sin registrar en el serde: {avisos}"
 
 
@@ -268,7 +344,7 @@ def test_verifications_sobrevive_pausa_hitl_y_reanudacion(caplog) -> None:
     assert not resumed.paused
     final_state = graph.get_state(config)
     assert final_state.values["verifications"]["f1"].verdict is Verdict.CONFIRMED
-    avisos = [r.message for r in caplog.records if "unregistered" in r.message]
+    avisos = _serde_warnings(caplog)
     assert avisos == [], f"tipos del verificador sin registrar en el serde: {avisos}"
 
 
@@ -730,5 +806,5 @@ def test_la_cobertura_sobrevive_a_pausa_y_reanudacion(caplog) -> None:
     assert paused.reviewed == ["a.php"]
     assert paused.skipped["docker-compose.yml"] is SkipReason.BUDGET
     assert graph.get_state(config).values["coverage"] == paused
-    avisos = [r.message for r in caplog.records if "unregistered" in r.message]
+    avisos = _serde_warnings(caplog)
     assert avisos == [], f"tipos de cobertura sin registrar en el serde: {avisos}"
