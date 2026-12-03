@@ -20,7 +20,7 @@ COMPOSE ?= docker compose
 # si fallan), `.env`, AppArmor, Redis y Postgres, build, salud y sesión de Claude.
 # Python directo, sin tuberías, para que vea la terminal y pueda preguntar.
 up: ##! Levanta el sistema entero; comprueba y pide las credenciales que fallen
-	$(UV) run --extra $(EXTRAS) python scripts/up.py up
+	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py up
 
 # Nunca `-v`: los volumenes guardan los diales, la sesion de Claude y las reviews.
 down: ##! Para el sistema. No borra datos
@@ -143,7 +143,7 @@ twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
 	scripts/sync-twg-credentials.sh
 
 reset: env ## Borra las reviews y conserva la configuracion (pide confirmacion)
-	$(UV) run --extra $(EXTRAS) python scripts/up.py reset
+	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py reset
 
 ps: ## Estado de los servicios
 	$(COMPOSE) ps

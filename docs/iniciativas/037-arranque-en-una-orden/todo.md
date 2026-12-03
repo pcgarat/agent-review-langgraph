@@ -58,3 +58,18 @@ Checkpoint: `make help` enseña seis órdenes; `make up` sin `.env` deja todo sa
 - [ ] **AR22** *(humana)* En una máquina limpia con la llave de age: `make up`, renovar un token caducado, `make reset` y comprobar que se conserva la configuración
 
 Checkpoint: `make ci` en verde.
+
+## Bloque H — correcciones de la revisión (2026-12-03)
+
+- [x] **AR23** Postgres: la prueba de la contraseña va contra `postgres`, no `127.0.0.1` (que es `trust`); también en `make status`
+- [x] **AR24** Postgres: la espera de arranque va por TCP (`pg_isready -h 127.0.0.1`), no por el socket del servidor de inicialización
+- [x] **AR25** Sesión de Claude: tras una caída, solo un rechazo concluyente borra el token (`TokenCheck.conclusive`)
+- [x] **AR26** Sesión de Claude: `clear_session(only_if=…)` no borra un token guardado después del que se probó
+- [x] **AR27** Redis: la migración se da por hecha con la marca `.migrado-037`; a medias, se borra `redis_data` y se repite
+- [x] **AR28** Redis: `make reset` y el smoke migran antes de levantar Redis
+- [x] **AR29** Credenciales: un fallo de red de `git`/`twg`, un 408, 429 o 5xx quedan «sin probar»
+- [x] **AR30** Reset: las listas que conserva salen de `config_store.TABLES` y de las claves de `teams_bot.threads`
+- [x] **AR31** `make up` y `make reset` usan `COMPOSE` del `Makefile`
+- [x] **AR32** `test_makefile`: la comprobación de órdenes retiradas puede fallar (quita todo ANSI y tiene control)
+
+Checkpoint: `make ci` en verde.

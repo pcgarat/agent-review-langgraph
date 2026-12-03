@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from agent_review.adapters.claude_cli import (
     CHILD_USER,
     SubprocessClaudeRunner,
+    TokenCheck,
     check_token,
     redact_text,
 )
@@ -146,8 +147,8 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         candidate = (body.token or "").strip() or load_token(_session_path(current))
         if not candidate:
             return CheckResponse(valid=False, detail="no hay token guardado")
-        valid, detail = check_session_token(current, candidate)
-        return CheckResponse(valid=valid, detail=detail)
+        result = check_session_token(current, candidate)
+        return CheckResponse(valid=result.valid, detail=result.detail)
 
     @app.post("/run", response_model=RunResponse)
     def run(body: RunBody, authorization: str | None = Header(default=None)) -> RunResponse:
@@ -260,7 +261,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-def check_session_token(settings: Settings, token: str) -> tuple[bool, str]:
+def check_session_token(settings: Settings, token: str) -> TokenCheck:
     """Llamada real de un turno con `token`, en un estado del CLI aparte.
 
     No comparte `CLAUDE_CONFIG_DIR` con las reviews: una comprobación a la vez
@@ -274,7 +275,7 @@ def check_session_token(settings: Settings, token: str) -> tuple[bool, str]:
             path.mkdir(parents=True, exist_ok=True)
         root.chmod(0o700)
         _grant_child(root)
-        valid, detail = check_token(
+        result = check_token(
             argv_prefix=[settings.claude_bin],
             extra_env={
                 CHILD_TOKEN_ENV: token,
@@ -287,29 +288,42 @@ def check_session_token(settings: Settings, token: str) -> tuple[bool, str]:
             user=CHILD_USER,
             redact=[token],
         )
-    logger.info("comprobacion del token de Claude: %s", "vale" if valid else "no vale")
-    return valid, detail
+    logger.info(
+        "comprobacion del token de Claude: %s",
+        "vale" if result.valid else ("no vale" if result.conclusive else "sin respuesta"),
+    )
+    return result
 
 
 def _reject_session_if_invalid(settings: Settings, token: str | None) -> str | None:
     """Tras una caída sin motivo clasificado, ¿era el token? (037 D7)
 
     Solo con el destino Anthropic y un token guardado: con el clúster el hijo no
-    usa el token. Si no vale, retira la sesión y devuelve la pista; si vale, o no
-    se pudo comprobar, `None` y la caída sigue siendo una caída.
+    usa el token. Si la comprobación lo rechaza de forma concluyente, retira la
+    sesión y devuelve la pista. Si vale, o no se pudo comprobar (tiempo agotado,
+    cupo, la API caída), `None` y la caída sigue siendo una caída: un fallo
+    pasajero no borra un token bueno.
+
+    Solo se retira si el fichero sigue guardando **ese** token: el panel puede
+    haber guardado otro mientras esta review corría o esperaba a comprobar.
     """
     if not token or current_backend(settings).kind != "anthropic":
         return None
     try:
-        valid, detail = check_session_token(settings, token)
+        result = check_session_token(settings, token)
     except Exception:  # noqa: BLE001 - la caída original manda
         logger.exception("No se pudo comprobar el token tras la caida")
         return None
-    if valid:
+    if result.valid:
         return None
-    clear_session(_session_path(settings))
+    if not result.conclusive:
+        logger.warning("No se pudo comprobar el token tras la caida: se conserva")
+        return None
+    if not clear_session(_session_path(settings), only_if=token):
+        logger.info("El token rechazado ya no es el guardado; se conserva el nuevo")
+        return None
     logger.warning("El token de Claude no vale; se retira la sesion")
-    return _safe(f"sesion de Claude rechazada: {detail}", [token])
+    return _safe(f"sesion de Claude rechazada: {result.detail}", [token])
 
 
 def resolve_ceilings(

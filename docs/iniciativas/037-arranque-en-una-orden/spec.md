@@ -185,6 +185,29 @@ una clave o tabla nueva se borra salvo que se añada ahí.
   (sin perfiles) con 0020, 0028 y 0037 marcados, y [ADR-0022](../../adr/0022-contrato-de-secretos-declarado.md)
   corregido con el origen del secreto.
 
+### 4.6 Enmiendas tras la revisión (2026-12-03)
+
+- **D7, §4.3.** «Funciona» sigue siendo un `result` sin error, y `make up` y el panel
+  no cambian. Lo que cambia es cuándo se borra la sesión tras una caída: solo con un
+  «no» **concluyente** y si el fichero sigue guardando el token que se probó. Un
+  tiempo agotado, sin binario, sin evento `result`, un `api_error_status` 429 o 5xx,
+  o el texto del cupo no hablan del token: la sesión se queda y la caída es un
+  `502`. No se reconoce el formato del rechazo de autenticación (Q1 sigue en pie):
+  se reconoce lo que no es un rechazo. Antes, una API caída al comprobar borraba un
+  token bueno, que es justo lo que D7 quería evitar.
+- **D9.** La migración está hecha cuando `redis_data` tiene la marca
+  `.migrado-037`, no cuando el volumen existe. Si falla a medias, se borra
+  `redis_data`. `make reset` y el smoke migran antes de levantar Redis.
+- **D10.** La prueba de la contraseña va contra `postgres` (la IP de la red de
+  compose), no contra `127.0.0.1`: el `pg_hba` de la imagen tiene
+  `127.0.0.1/32 trust`, y con esa prueba el `ALTER ROLE` no se ejecutaba nunca. La
+  espera de arranque va por TCP, porque en el primer arranque el servidor de
+  inicialización solo escucha en el socket.
+- **§4.2.** Un fallo de red de `git` o `twg`, un 408, un 429 o un 5xx dejan la
+  credencial «sin probar» (aviso): no se pide ni se vacía al saltarla.
+- **§4.5.** Las listas de lo que conserva el reset salen de `config_store.TABLES` y
+  de `CHANNEL_KEY`/`THREADS_KEY` de `teams_bot.threads`, no de una copia.
+
 ## 7. Preguntas abiertas
 
 Ninguna. Resueltas el 2026-12-03: iniciativa aparte de 036; los tokens renovados se guardan en

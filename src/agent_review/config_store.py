@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 _PUBLISH_LOCK = 0x0260_0001
 
 
+# Tablas de este almacén. `make reset` las conserva (037 §4.5) leyendo esta tupla.
+TABLES: tuple[str, ...] = ("panel_config", "panel_config_history")
+
 # Una sentencia por entrada: con `prepare_threshold=0` psycopg prepara cada
 # `execute`, y una sentencia preparada no puede llevar dos comandos.
 _SCHEMA: tuple[str, ...] = (

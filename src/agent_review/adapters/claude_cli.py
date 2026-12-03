@@ -14,6 +14,7 @@ import subprocess
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 from agent_review.ports.claude import (
     ClaudeCeiling,
@@ -346,6 +347,20 @@ def check_argv(prefix: Sequence[str]) -> list[str]:
     ]
 
 
+class TokenCheck(NamedTuple):
+    """Desenlace de :func:`check_token`.
+
+    `valid` responde a «¿funciona?» (037 §4.3): solo un `result` sin error.
+    `conclusive` dice si el «no» habla del token o de que no se pudo preguntar:
+    tiempo agotado, sin binario, sin evento `result`, cupo, o un 429 o 5xx de la
+    API. Solo un «no» concluyente autoriza a borrar la sesión (D7).
+    """
+
+    valid: bool
+    detail: str
+    conclusive: bool = True
+
+
 def check_token(
     *,
     argv_prefix: Sequence[str],
@@ -355,13 +370,14 @@ def check_token(
     cwd: str | Path | None = None,
     user: str | None = None,
     redact: Sequence[str] = (),
-) -> tuple[bool, str]:
-    """¿Funciona una llamada real con este entorno? Devuelve `(vale, pista)`.
+) -> TokenCheck:
+    """¿Funciona una llamada real con este entorno?
 
     Vale si el CLI sale con 0 y su `result` no es un error. No se reconoce el
     formato del rechazo de autenticación: cualquier otro desenlace es «no vale», y
     la pista es lo que dijo el CLI (con el 401 dentro, si fue eso). Ojo: con un
     token rechazado el CLI 2.1 devuelve `subtype: success` con `is_error: true`.
+    Lo que sí se distingue es el «no» que no habla del token (`conclusive`).
     """
     env = child_env(os.environ if environ is None else environ)
     env.update(extra_env)
@@ -377,15 +393,15 @@ def check_token(
             check=False,
         )
     except FileNotFoundError:
-        return False, "no se encontro el ejecutable de claude"
+        return TokenCheck(False, "no se encontro el ejecutable de claude", conclusive=False)
     except subprocess.TimeoutExpired:
-        return False, f"claude no respondio en {timeout_s:.0f}s"
+        return TokenCheck(False, f"claude no respondio en {timeout_s:.0f}s", conclusive=False)
     stdout = redact_text(completed.stdout, redact)
     stderr = redact_text(completed.stderr, redact)
     event = _last_result(stdout)
     if event is None:
         detail = (stderr or stdout).strip() or f"claude salio con {completed.returncode}"
-        return False, detail[-300:]
+        return TokenCheck(False, detail[-300:], conclusive=False)
     message = event.get("result")
     text = message.strip() if isinstance(message, str) else ""
     ok = (
@@ -394,8 +410,21 @@ def check_token(
         and event.get("subtype") == "success"
     )
     if ok:
-        return True, "el token funciona"
-    return False, (text or stderr.strip() or f"claude salio con {completed.returncode}")[-300:]
+        return TokenCheck(True, "el token funciona")
+    detail = (text or stderr.strip() or f"claude salio con {completed.returncode}")[-300:]
+    return TokenCheck(False, detail, conclusive=not _not_about_token(event, text))
+
+
+def _not_about_token(event: Mapping[str, object], text: str) -> bool:
+    """El error es de la API o del cupo, no del token: 429, 5xx o texto de cupo."""
+    status = event.get("api_error_status")
+    if (
+        isinstance(status, int)
+        and not isinstance(status, bool)
+        and (status == 429 or status >= 500)
+    ):
+        return True
+    return _is_quota(text)
 
 
 def _last_result(text: str) -> dict[str, object] | None:

@@ -81,9 +81,19 @@ def session_active(path: Path, *, now: float | None = None) -> bool:
     return True
 
 
-def clear_session(path: Path) -> None:
-    """Retira la sesión: una comprobación real rechazó el token (037 D7)."""
+def clear_session(path: Path, *, only_if: str | None = None) -> bool:
+    """Retira la sesión: una comprobación real rechazó el token (037 D7).
+
+    Con `only_if`, solo si el fichero sigue guardando ese token: quien comprobó
+    un token viejo no borra el que se acaba de guardar. Devuelve si lo retiró.
+    """
+    if only_if is not None:
+        data = _read(path)
+        guardado = data.get("token") if data is not None else None
+        if not isinstance(guardado, str) or guardado.strip() != only_if.strip():
+            return False
     _unlink(path)
+    return True
 
 
 def load_token(path: Path, *, now: float | None = None) -> str | None:

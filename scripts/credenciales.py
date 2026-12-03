@@ -165,8 +165,10 @@ class LiveIO:
             "PGPASSWORD",
             "postgres",
             "psql",
+            # Por la IP de la red de compose: a `127.0.0.1` y al socket la imagen
+            # los deja entrar sin contraseña (`trust`), y la prueba pasaría siempre.
             "-h",
-            "127.0.0.1",
+            "postgres",
             "-U",
             user,
             "-d",
@@ -261,6 +263,9 @@ def _run(
         return ProbeResult(0, "")
     message = _redact((completed.stderr or completed.stdout or "").strip(), redact or [])
     first = message.splitlines()[0][:180] if message else "fallo"
+    if _es_de_red(message):
+        # Sin respuesta del otro lado: «no se pudo probar», no «rechazada».
+        return ProbeResult(None, first)
     return ProbeResult(completed.returncode, first)
 
 
@@ -314,6 +319,30 @@ class IO(Protocol):
     ) -> ProbeResult: ...
 
 
+# Respuestas que hablan del servicio, no de la credencial: no se piden ni se vacían.
+_HTTP_DE_PASO = frozenset({408, 429})
+
+# Fallos de red de `git`, `twg` o `docker compose exec`. Salen con un código como
+# cualquier rechazo (git, 128), así que :func:`_run` los reconoce por el texto.
+# Solo deciden «no se pudo probar»: nunca dan una credencial por buena.
+_FALLOS_DE_RED = (
+    "could not resolve host",
+    "failed to connect",
+    "connection refused",
+    "connection timed out",
+    "operation timed out",
+    "network is unreachable",
+    "temporary failure in name resolution",
+    "no route to host",
+    "the requested url returned error: 5",
+)
+
+
+def _es_de_red(detalle: str) -> bool:
+    texto = detalle.lower()
+    return any(marca in texto for marca in _FALLOS_DE_RED)
+
+
 def _http(nombre: str, result: ProbeResult, *, ok: frozenset[int] = frozenset({200})) -> Prueba:
     if result.status is None:
         return Prueba(nombre, "sin_probar", f"configurado; no se pudo probar ({result.detail})")
@@ -321,6 +350,10 @@ def _http(nombre: str, result: ProbeResult, *, ok: frozenset[int] = frozenset({2
         return Prueba(nombre, "ok", f"aceptada (HTTP {result.status})")
     if result.status in {401, 403}:
         return Prueba(nombre, "rechazada", f"credencial rechazada (HTTP {result.status})")
+    if result.status in _HTTP_DE_PASO or result.status >= 500:
+        return Prueba(
+            nombre, "sin_probar", f"configurado; el servicio respondió HTTP {result.status}"
+        )
     return Prueba(nombre, "rechazada", f"HTTP {result.status}")
 
 

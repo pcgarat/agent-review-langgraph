@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from agent_review import claude_session
 from agent_review.adapters.claude_artifact import ClaudeArtifactStore
-from agent_review.adapters.claude_cli import check_argv, check_token
+from agent_review.adapters.claude_cli import TokenCheck, check_argv, check_token
 from agent_review.adapters.claude_client import HttpClaudeRunner
 from agent_review.claude_backend import write_choice
 from agent_review.claude_runner import main as runner_main
@@ -94,6 +94,17 @@ def test_clear_session_retira_el_fichero(tmp_path: Path) -> None:
     clear_session(path)
     clear_session(path)  # idempotente
     assert not path.exists()
+
+
+def test_clear_session_con_only_if_no_borra_otro_token(tmp_path: Path) -> None:
+    """Quien comprobó un token viejo no borra el que el panel acaba de guardar."""
+    path = tmp_path / "session.json"
+    write_session(path, "token-nuevo-123", ttl_s=0)
+    assert clear_session(path, only_if=_TOKEN) is False
+    assert load_token(path) == "token-nuevo-123"
+    assert clear_session(path, only_if="token-nuevo-123") is True
+    assert not path.exists()
+    assert clear_session(path, only_if=_TOKEN) is False
 
 
 # --- orden `python -m agent_review.claude_session` --------------------------------
@@ -188,18 +199,19 @@ def test_el_argv_de_la_comprobacion_es_un_turno_sin_herramientas() -> None:
 
 def test_un_token_que_funciona_vale(tmp_path: Path) -> None:
     cli = _cli(tmp_path, salida=_EXITO, codigo=0)
-    valid, detail = check_token(
+    resultado = check_token(
         argv_prefix=[str(cli)], extra_env={"CLAUDE_CODE_OAUTH_TOKEN": _TOKEN}, environ={}
     )
-    assert valid, detail
+    assert resultado.valid, resultado.detail
     assert (tmp_path / "visto").read_text(encoding="utf-8").strip() == _TOKEN
 
 
 def test_el_rechazo_del_cli_no_vale_aunque_diga_success(tmp_path: Path) -> None:
     cli = _cli(tmp_path, salida=_RECHAZO, codigo=1)
-    valid, detail = check_token(argv_prefix=[str(cli)], extra_env={}, environ={})
-    assert not valid
-    assert "401" in detail
+    resultado = check_token(argv_prefix=[str(cli)], extra_env={}, environ={})
+    assert not resultado.valid
+    assert resultado.conclusive
+    assert "401" in resultado.detail
 
 
 def test_is_error_con_salida_cero_tampoco_vale(tmp_path: Path) -> None:
@@ -209,18 +221,42 @@ def test_is_error_con_salida_cero_tampoco_vale(tmp_path: Path) -> None:
 
 def test_una_salida_sin_result_no_vale_y_el_token_no_sale(tmp_path: Path) -> None:
     cli = _cli(tmp_path, salida=f"error raro con {_TOKEN}", codigo=1)
-    valid, detail = check_token(argv_prefix=[str(cli)], extra_env={}, environ={}, redact=[_TOKEN])
-    assert not valid
-    assert _TOKEN not in detail
+    resultado = check_token(argv_prefix=[str(cli)], extra_env={}, environ={}, redact=[_TOKEN])
+    assert not resultado.valid
+    # Sin evento `result` no se sabe si fue el token: no concluye.
+    assert not resultado.conclusive
+    assert _TOKEN not in resultado.detail
 
 
-def test_sin_binario_o_colgado_no_vale(tmp_path: Path) -> None:
-    assert check_token(argv_prefix=[str(tmp_path / "nada")], extra_env={})[0] is False
+def test_sin_binario_o_colgado_no_vale_ni_concluye(tmp_path: Path) -> None:
+    sin_binario = check_token(argv_prefix=[str(tmp_path / "nada")], extra_env={})
+    assert not sin_binario.valid and not sin_binario.conclusive
     lento = tmp_path / "lento"
     lento.write_text("#!/bin/sh\nsleep 5\n", encoding="utf-8")
     lento.chmod(0o755)
-    valid, detail = check_token(argv_prefix=[str(lento)], extra_env={}, timeout_s=0.2)
-    assert not valid and "no respondio" in detail
+    colgado = check_token(argv_prefix=[str(lento)], extra_env={}, timeout_s=0.2)
+    assert not colgado.valid and not colgado.conclusive
+    assert "no respondio" in colgado.detail
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"api_error_status": 529, "result": "API Error: 529 Overloaded"},
+        {"api_error_status": 500, "result": "API Error: 500 Internal server error"},
+        {"api_error_status": 429, "result": "API Error: 429 rate_limit_error"},
+        {"result": "Claude AI usage limit reached"},
+    ],
+)
+def test_un_error_de_la_api_o_del_cupo_no_habla_del_token(
+    tmp_path: Path, error: dict[str, object]
+) -> None:
+    salida = {"type": "result", "subtype": "success", "is_error": True, **error}
+    resultado = check_token(
+        argv_prefix=[str(_cli(tmp_path, salida=salida, codigo=1))], extra_env={}, environ={}
+    )
+    assert not resultado.valid
+    assert not resultado.conclusive
 
 
 # --- runner: POST /session/check --------------------------------------------------
@@ -237,13 +273,15 @@ def _settings(tmp_path: Path, **extra: object) -> Settings:
     return Settings(_env_file=None, **valores)  # type: ignore[arg-type]
 
 
-def _fake_check(monkeypatch: pytest.MonkeyPatch, *, valid: bool) -> list[str]:
+def _fake_check(
+    monkeypatch: pytest.MonkeyPatch, *, valid: bool, conclusive: bool = True
+) -> list[str]:
     vistos: list[str] = []
 
-    def check(settings: Settings, token: str) -> tuple[bool, str]:
+    def check(settings: Settings, token: str) -> TokenCheck:
         del settings
         vistos.append(token)
-        return valid, "pista del cli"
+        return TokenCheck(valid, "pista del cli", conclusive)
 
     monkeypatch.setattr(runner_main, "check_session_token", check)
     return vistos
@@ -343,6 +381,36 @@ def test_caida_con_token_valido_sigue_siendo_una_caida(
     _fake_check(monkeypatch, valid=True)
     assert _post_run_que_cae(settings, monkeypatch).status_code == 502
     assert Path(settings.claude_session_path).exists()
+
+
+def test_caida_con_comprobacion_sin_respuesta_conserva_la_sesion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un tiempo agotado o la API caída al comprobar no borran un token bueno (D7)."""
+    settings = _settings(tmp_path)
+    write_session(Path(settings.claude_session_path), _TOKEN, ttl_s=0)
+    vistos = _fake_check(monkeypatch, valid=False, conclusive=False)
+    assert _post_run_que_cae(settings, monkeypatch).status_code == 502
+    assert vistos == [_TOKEN]
+    assert load_token(Path(settings.claude_session_path)) == _TOKEN
+
+
+def test_caida_con_token_rechazado_no_borra_el_que_se_guardo_despues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mientras se comprobaba el viejo, el panel guardó otro: ese se queda."""
+    settings = _settings(tmp_path)
+    path = Path(settings.claude_session_path)
+    write_session(path, _TOKEN, ttl_s=0)
+
+    def check(settings_: Settings, token: str) -> TokenCheck:
+        del settings_
+        write_session(path, "token-nuevo-del-panel", ttl_s=0)
+        return TokenCheck(False, "pista del cli", True)
+
+    monkeypatch.setattr(runner_main, "check_session_token", check)
+    assert _post_run_que_cae(settings, monkeypatch).status_code == 502
+    assert load_token(path) == "token-nuevo-del-panel"
 
 
 def test_con_el_cluster_una_caida_no_comprueba_el_token(

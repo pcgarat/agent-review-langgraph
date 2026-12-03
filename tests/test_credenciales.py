@@ -130,6 +130,70 @@ def test_la_red_caida_no_es_un_rechazo() -> None:
     assert prueba.estado == "sin_probar"
 
 
+@pytest.mark.parametrize(
+    ("codigo", "estado"),
+    [
+        (200, "ok"),
+        (401, "rechazada"),
+        (403, "rechazada"),
+        (404, "rechazada"),
+        (408, "sin_probar"),
+        (429, "sin_probar"),
+        (500, "sin_probar"),
+        (503, "sin_probar"),
+    ],
+)
+def test_un_429_o_un_5xx_hablan_del_servicio_no_de_la_credencial(codigo: int, estado: str) -> None:
+    """Un proveedor caído no pide la credencial ni la vacía al saltarla."""
+    assert cred._http("X", cred.ProbeResult(codigo, "")).estado == estado
+
+
+def _git_falso(tmp_path: Path, mensaje: str) -> dict[str, str]:
+    script = tmp_path / "git"
+    script.write_text(f"#!/bin/sh\necho '{mensaje}' >&2\nexit 128\n", encoding="utf-8")
+    script.chmod(0o755)
+    return {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+
+
+def test_un_fallo_de_red_de_git_no_es_un_rechazo(tmp_path: Path) -> None:
+    """`git` sale con 128 tanto si no hay red como si rechaza el token."""
+    sin_red = _git_falso(
+        tmp_path,
+        "fatal: unable to access 'https://github.com/acme/app.git/': "
+        "Could not resolve host: github.com",
+    )
+    resultado = cred._run(["git", "ls-remote", "x"], sin_red)
+    assert resultado.status is None
+    settings = cred.settings_de(_valores())
+
+    class SinRed(FakeIO):
+        def git_ls_remote(self, url, token, *, username="x-token-auth"):  # noqa: ANN001, ANN201
+            return resultado
+
+    assert cred.probar_git("SANDBOX_GIT_TOKEN", "tok", settings, SinRed()).estado == "sin_probar"
+
+
+def test_un_rechazo_de_git_sigue_siendo_un_rechazo(tmp_path: Path) -> None:
+    entorno_git = _git_falso(
+        tmp_path, "fatal: Authentication failed for 'https://github.com/acme/app.git/'"
+    )
+    assert cred._run(["git", "ls-remote", "x"], entorno_git).status == 128
+
+
+def test_la_prueba_de_postgres_no_entra_por_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`127.0.0.1` y el socket son `trust` en la imagen: la prueba pasaría siempre."""
+    vistos: list[list[str]] = []
+
+    def run(argv, env, **kwargs):  # noqa: ANN001, ANN202
+        vistos.append(argv)
+        return cred.ProbeResult(0, "")
+
+    monkeypatch.setattr(cred, "_run", run)
+    cred.LiveIO(["docker", "compose"]).postgres(password="x", user="reviews", database="reviews")
+    argv = vistos[0]
+    assert argv[argv.index("-h") + 1] == "postgres"
+
+
 # --- secretos internos (D5) ----------------------------------------------------------
 
 

@@ -169,7 +169,7 @@ lo haría el CI:
 make smoke PR=<id>
 ```
 
-Equivale a `scripts/smoke-nivel2.sh <id>`. Necesita `jq`, `openssl`, `curl` y,
+Equivale a `scripts/smoke-nivel2.sh <id>`. Necesita `uv`, `jq`, `openssl`, `curl` y,
 en Bitbucket, `twg` en el `PATH`. Por defecto manda el fixture
 `tests/fixtures/phpstan/analysis.json`; para que los comentarios caigan en
 líneas de ese PR, pasa la salida real con `PHPSTAN_ARTIFACT=/ruta/al/report.json`.

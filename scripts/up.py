@@ -23,7 +23,9 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import secrets
+import shlex
 import subprocess
 import sys
 import time
@@ -32,7 +34,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from agent_review import config_store
 from agent_review.settings import is_missing, secret_declarations
+from agent_review.teams_bot.threads import CHANNEL_KEY, THREADS_KEY
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import credenciales  # noqa: E402
@@ -43,15 +47,24 @@ ROOT = Path(__file__).resolve().parents[1]
 # Misma imagen que el servicio `redis` de docker-compose.yml (un test lo comprueba).
 IMAGEN_REDIS = "redis:7-alpine"
 VOLUMEN_REDIS = "redis_data"
+# Se escribe en `redis_data` cuando la migración termina. Sin ella, el volumen
+# puede ser el resto de una migración interrumpida (D9).
+MARCA_REDIS = ".migrado-037"
 USUARIO_PG = "reviews"
 BASE_PG = "reviews"
+# Nombre del servicio en la red de compose. Desde dentro del contenedor, `-h
+# postgres` llega por la IP de la red, a la que `pg_hba` pide contraseña;
+# `127.0.0.1` y el socket entran sin ella (`trust`).
+HOST_PG = "postgres"
 # Default de compose (`${POSTGRES_PASSWORD:-reviews}`) cuando `.env` no la trae.
 PASSWORD_PG_POR_DEFECTO = "reviews"
 
 # Lo que `make reset` conserva (spec §4.5). Todo lo demás se borra: una tabla o una
-# clave nueva cae en el reset salvo que se añada aquí.
-CONSERVAR_POSTGRES = frozenset({"panel_config", "panel_config_history", "checkpoint_migrations"})
-CONSERVAR_REDIS = frozenset({"reviews:teams:channel", "reviews:teams:threads"})
+# clave nueva cae en el reset salvo que se añada aquí. Los nombres salen de quien
+# los define; `checkpoint_migrations` es de LangGraph (versión del esquema del
+# checkpointer: sin ella, el arranque volvería a migrar sobre tablas que existen).
+CONSERVAR_POSTGRES = frozenset({*config_store.TABLES, "checkpoint_migrations"})
+CONSERVAR_REDIS = frozenset({CHANNEL_KEY, THREADS_KEY})
 VACIAR_VOLUMENES = ("claude_artifacts", "claude_checkout")
 # Servicios que el reset no para: son los que guardan lo que hay que borrar.
 ALMACENES = frozenset({"postgres", "redis"})
@@ -109,6 +122,11 @@ class Docker:
             argv, input=stdin, capture_output=True, text=True, check=False, cwd=ROOT
         )
         return Resultado(proc.returncode, proc.stdout, proc.stderr)
+
+
+def compose_de_entorno() -> list[str]:
+    """La orden de Compose que pasa el `Makefile` (`COMPOSE`), o `docker compose`."""
+    return shlex.split(os.environ.get("COMPOSE") or "docker compose")
 
 
 class ErrorDeArranque(RuntimeError):
@@ -190,12 +208,28 @@ def migrar_redis(
     `dump.rdb` crea un AOF vacío e **ignora** el RDB (comprobado el 2026-12-03).
     Por eso la copia se carga primero sin AOF y el AOF se activa en caliente con
     `CONFIG SET`, que lo escribe a partir de lo ya cargado.
+
+    La migración está hecha cuando `redis_data` tiene :data:`MARCA_REDIS`, no
+    cuando el volumen existe. Si falla a medias, el volumen se borra para que la
+    siguiente vuelta lo intente de nuevo desde el volumen anónimo, que no se toca.
     """
     nuevo = f"{nombre_proyecto}_{VOLUMEN_REDIS}"
-    if _volumen_existe(io, nuevo):
-        return "Redis: ya usa el volumen persistente"
     contenedor = _contenedor(io, "redis")
     viejo = _volumen_de_datos(io, contenedor) if contenedor else None
+    if _volumen_existe(io, nuevo):
+        if _en_volumen(io, nuevo, "test", "-f", f"/v/{MARCA_REDIS}").code == 0:
+            return "Redis: ya usa el volumen persistente"
+        if viejo is None or viejo == nuevo:
+            # Redis ya arranca sobre él: lo creó compose, o una migración anterior
+            # a la marca. No hay otro sitio del que copiar.
+            _marcar_redis(io, nuevo)
+            return "Redis: ya usa el volumen persistente"
+        # Redis sigue en el anónimo: es el resto de una migración interrumpida.
+        borrado = io.docker("volume", "rm", nuevo)
+        if borrado.code != 0:
+            raise ErrorDeArranque(
+                f"{nuevo} quedó a medias y no se pudo borrar: {borrado.stderr.strip()[:200]}"
+            )
     creado = io.docker(
         "volume",
         "create",
@@ -208,7 +242,35 @@ def migrar_redis(
     if creado.code != 0:
         raise ErrorDeArranque(f"no se pudo crear {nuevo}: {creado.stderr.strip()[:200]}")
     if viejo is None or viejo == nuevo:
+        _marcar_redis(io, nuevo)
         return "Redis: volumen persistente creado (no había datos que copiar)"
+    try:
+        mensaje = _copiar_redis(io, nombre_proyecto, viejo, nuevo, pausa=pausa)
+        _marcar_redis(io, nuevo)
+    except BaseException:
+        io.docker("volume", "rm", "-f", nuevo)
+        raise
+    return mensaje
+
+
+def _en_volumen(io: Docker, volumen: str, *orden: str) -> Resultado:
+    """Una orden en un contenedor de usar y tirar con `volumen` en `/v`."""
+    return io.docker("run", "--rm", "-v", f"{volumen}:/v", IMAGEN_REDIS, *orden)
+
+
+def _marcar_redis(io: Docker, volumen: str) -> None:
+    marca = _en_volumen(io, volumen, "touch", f"/v/{MARCA_REDIS}")
+    if marca.code != 0:
+        raise ErrorDeArranque(f"no se pudo marcar {volumen}: {marca.stderr.strip()[:200]}")
+
+
+# Códigos de la copia: el 3 es «no había dump.rdb», que no es un error.
+_SIN_DUMP = 3
+
+
+def _copiar_redis(
+    io: Docker, nombre_proyecto: str, viejo: str, nuevo: str, *, pausa: Callable[[], None]
+) -> str:
     # Lo último que haya en memoria, al disco antes de copiar.
     io.compose("exec", "-T", "redis", "redis-cli", "SAVE")
     io.compose("stop", "redis")
@@ -222,10 +284,14 @@ def migrar_redis(
         IMAGEN_REDIS,
         "sh",
         "-c",
-        "cp -a /from/. /to/ && test -f /to/dump.rdb",
+        f"cp -a /from/. /to/ || exit 2; test -f /to/dump.rdb || exit {_SIN_DUMP}",
     )
-    if copia.code != 0:
+    if copia.code == _SIN_DUMP:
         return "Redis: no había dump.rdb que copiar; se arranca vacío"
+    if copia.code != 0:
+        raise ErrorDeArranque(
+            f"no se pudo copiar el estado de Redis de {viejo[:12]}…: {copia.stderr.strip()[:200]}"
+        )
     temporal = f"{nombre_proyecto}-redis-migracion"
     io.docker("rm", "-f", temporal)
     arrancado = io.docker("run", "-d", "--name", temporal, "-v", f"{nuevo}:/data", IMAGEN_REDIS)
@@ -271,14 +337,22 @@ def alinear_postgres(
 ) -> str:
     """Si `pg_data` ya existe con otra contraseña, la cambia por la del entorno.
 
-    La prueba va por TCP (`-h 127.0.0.1`), que exige contraseña. El `ALTER ROLE`
-    va por el socket local, en el que la imagen confía. La contraseña llega a
-    `psql` por stdin, nunca como argumento.
+    La espera va por TCP (`-h 127.0.0.1`): en el primer arranque la imagen levanta
+    antes un servidor de inicialización que solo escucha en el socket, y
+    `pg_isready` por el socket lo daría por listo. La prueba de la contraseña va
+    por la IP de la red de compose (:data:`HOST_PG`), la única entrada a la que
+    `pg_hba` pide contraseña. El `ALTER ROLE` va por el socket local, en el que
+    la imagen confía. La contraseña llega a `psql` por stdin, nunca como argumento.
     """
     io.compose("up", "-d", "postgres")
 
     def listo() -> bool:
-        return io.compose("exec", "-T", "postgres", "pg_isready", "-U", USUARIO_PG).code == 0
+        return (
+            io.compose(
+                "exec", "-T", "postgres", "pg_isready", "-h", "127.0.0.1", "-U", USUARIO_PG
+            ).code
+            == 0
+        )
 
     if not _esperar(listo, intentos=60, pausa=pausa):
         raise ErrorDeArranque("Postgres no arranca: mira `docker compose logs postgres`")
@@ -288,7 +362,7 @@ def alinear_postgres(
         "postgres",
         "sh",
         "-c",
-        f"read -r PGPASSWORD; export PGPASSWORD; psql -h 127.0.0.1 -U {USUARIO_PG} "
+        f"read -r PGPASSWORD; export PGPASSWORD; psql -h {HOST_PG} -U {USUARIO_PG} "
         f"-d {BASE_PG} -Atc 'select 1'",
         stdin=password + "\n",
     )
@@ -329,6 +403,9 @@ def reset(io: Docker, nombre_proyecto: str) -> list[str]:
     aplicacion = [s for s in servicios(io) if s not in ALMACENES]
     if aplicacion:
         io.compose("stop", *aplicacion)
+    # Antes de que compose cree `redis_data` vacío: si no, el estado que sigue en
+    # el volumen anónimo (y el canal de Teams que el reset conserva) se pierde.
+    hecho.append(migrar_redis(io, nombre_proyecto))
     io.compose("up", "-d", *sorted(ALMACENES))
 
     res = io.compose(
@@ -523,7 +600,7 @@ def _credenciales(
     valores.update(generados)
     revision = revisar_terceros(
         valores,
-        io or credenciales.LiveIO(["docker", "compose"]),
+        io or credenciales.LiveIO(compose_de_entorno()),
         interactivo=sys.stdin.isatty() if interactivo is None else interactivo,
         pedir=pedir,
         decir=decir,
@@ -739,7 +816,7 @@ def main(argv: list[str] | None = None) -> int:
     # con la salida redirigida, los títulos llegarían todos al final.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
-    io = Docker()
+    io = Docker(compose_de_entorno())
     try:
         if args.comando == "up":
             return up(io)

@@ -52,8 +52,15 @@ def test_make_help_ensena_solo_las_seis_del_dia_a_dia() -> None:
 
 
 def test_las_ordenes_sustituidas_ya_no_existen() -> None:
-    todas = _make("help-all")
+    import re
+
+    todas = re.sub(r"\x1b\[[0-9;]*m", "", _make("help-all"))
+    ordenes = set(re.findall(r"^\s+([a-z][a-z-]*)\s", todas, re.MULTILINE))
+    # Control: si el formato de `help-all` cambia, esto falla en vez de pasar vacío.
+    assert {"up", "reset", "eval", "apparmor"} <= ordenes
     for vieja in (
+        "panel",
+        "claude",
         "panel-claude",
         "bootstrap",
         "eval-live",
@@ -61,7 +68,7 @@ def test_las_ordenes_sustituidas_ya_no_existen() -> None:
         "eval-tools",
         "preparar",
     ):
-        assert f" {vieja} " not in todas.replace("\x1b[0m", " "), vieja
+        assert vieja not in ordenes, vieja
 
 
 def test_eval_conserva_las_combinaciones_de_antes() -> None:

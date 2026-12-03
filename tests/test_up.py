@@ -92,10 +92,47 @@ def test_redis_tiene_volumen_con_nombre_y_aof() -> None:
     assert up.VOLUMEN_REDIS in compose["volumes"]
 
 
-def test_si_el_volumen_persistente_existe_no_se_toca_nada() -> None:
+def test_si_el_volumen_persistente_esta_marcado_no_se_toca_nada() -> None:
     io = FakeDocker([(r"volume inspect p_redis_data", up.Resultado(0))])
     assert "ya usa" in up.migrar_redis(io, "p", pausa=_sin_pausa)
-    assert not io.ejecutado(r"volume create|compose stop|run ")
+    assert io.ejecutado(rf"p_redis_data:/v .* test -f /v/{re.escape(up.MARCA_REDIS)}")
+    assert not io.ejecutado(r"volume create|volume rm|compose stop|/from:ro|touch")
+
+
+def test_un_volumen_sin_marca_que_redis_ya_usa_se_marca_sin_copiar() -> None:
+    """Lo creó compose, o una migración anterior a la marca: no hay de dónde copiar."""
+    io = FakeDocker(
+        [
+            (r"volume inspect p_redis_data", up.Resultado(0)),
+            (r"test -f /v/", up.Resultado(1)),
+            (r"ps -a -q redis", up.Resultado(0, "abc123\n")),
+            (r"inspect abc123", _mounts("p_redis_data")),
+        ]
+    )
+    assert "ya usa" in up.migrar_redis(io, "p", pausa=_sin_pausa)
+    assert io.ejecutado(rf"touch /v/{re.escape(up.MARCA_REDIS)}")
+    assert not io.ejecutado(r"volume rm|compose stop|/from:ro")
+
+
+def test_un_volumen_a_medias_se_borra_y_se_migra_de_nuevo() -> None:
+    """Redis sigue en el anónimo y `redis_data` no tiene marca: migración interrumpida."""
+    io = FakeDocker(
+        [
+            (r"volume inspect p_redis_data", up.Resultado(0)),
+            (r"test -f /v/", up.Resultado(1)),
+            (r"ps -a -q redis", up.Resultado(0, "abc123\n")),
+            (r"inspect abc123", _mounts("anonimo0123456789")),
+            (r"redis-cli PING", up.Resultado(0, "PONG\n")),
+            (r"INFO persistence", _AOF_LISTO),
+        ]
+    )
+    assert "copiado" in up.migrar_redis(io, "p", pausa=_sin_pausa)
+    orden = [" ".join(c) for c in io.llamadas]
+    borrar = next(i for i, c in enumerate(orden) if c == "docker volume rm p_redis_data")
+    crear = next(i for i, c in enumerate(orden) if "volume create" in c)
+    marcar = next(i for i, c in enumerate(orden) if "touch" in c)
+    copiar = next(i for i, c in enumerate(orden) if "/from:ro" in c)
+    assert borrar < crear < copiar < marcar
 
 
 def test_sin_contenedor_previo_solo_se_crea_el_volumen() -> None:
@@ -131,6 +168,8 @@ def test_la_migracion_copia_carga_sin_aof_y_activa_aof_en_caliente() -> None:
     assert "appendonly" not in carga
     assert indice(r"CONFIG SET appendonly yes") < indice(r"redis-cli SHUTDOWN")
     assert io.ejecutado(r"rm -f p-redis-migracion")
+    # La marca va al final: solo una migración completa cuenta como hecha.
+    assert indice(r"redis-cli SHUTDOWN") < indice(r"touch /v/")
 
 
 def test_sin_dump_no_se_arranca_la_carga() -> None:
@@ -139,11 +178,27 @@ def test_sin_dump_no_se_arranca_la_carga() -> None:
             (r"volume inspect", up.Resultado(1)),
             (r"ps -a -q redis", up.Resultado(0, "abc123\n")),
             (r"inspect abc123", _mounts("anonimo")),
-            (r"/from:ro", up.Resultado(1)),
+            (r"/from:ro", up.Resultado(3)),
         ]
     )
     assert "se arranca vacío" in up.migrar_redis(io, "p", pausa=_sin_pausa)
     assert not io.ejecutado(r"CONFIG SET")
+    assert io.ejecutado(r"touch /v/")
+
+
+def test_si_la_copia_falla_se_aborta_y_se_borra_el_volumen_nuevo() -> None:
+    io = FakeDocker(
+        [
+            (r"volume inspect", up.Resultado(1)),
+            (r"ps -a -q redis", up.Resultado(0, "abc123\n")),
+            (r"inspect abc123", _mounts("anonimo")),
+            (r"/from:ro", up.Resultado(2, "", "cp: no space left on device")),
+        ]
+    )
+    with pytest.raises(up.ErrorDeArranque, match="no se pudo copiar"):
+        up.migrar_redis(io, "p", pausa=_sin_pausa)
+    assert " ".join(io.llamadas[-1]) == "docker volume rm -f p_redis_data"
+    assert not io.ejecutado(r"touch")
 
 
 def test_si_el_aof_no_termina_se_aborta_y_se_limpia() -> None:
@@ -158,7 +213,11 @@ def test_si_el_aof_no_termina_se_aborta_y_se_limpia() -> None:
     )
     with pytest.raises(up.ErrorDeArranque, match="AOF"):
         up.migrar_redis(io, "p", pausa=_sin_pausa)
-    assert " ".join(io.llamadas[-1]).endswith("rm -f p-redis-migracion")
+    # Se limpia el temporal y se borra el volumen a medias: la siguiente vuelta
+    # vuelve a copiar del anónimo en vez de dar la migración por hecha.
+    assert " ".join(io.llamadas[-2]).endswith("rm -f p-redis-migracion")
+    assert " ".join(io.llamadas[-1]) == "docker volume rm -f p_redis_data"
+    assert not io.ejecutado(r"touch")
 
 
 # --- Postgres ----------------------------------------------------------------------
@@ -170,11 +229,22 @@ def test_contrasena_que_coincide_no_cambia_nada() -> None:
     assert not io.ejecutado(r"-f -")
 
 
+def test_la_espera_va_por_tcp_y_la_prueba_por_la_red_de_compose() -> None:
+    """El socket responde ya en el servidor de inicialización, y `127.0.0.1` es
+    `trust` en el `pg_hba` de la imagen: ni uno ni otro sirven para la prueba."""
+    io = FakeDocker([])
+    up.alinear_postgres(io, "x", pausa=_sin_pausa)
+    assert io.ejecutado(r"pg_isready -h 127\.0\.0\.1 -U reviews")
+    prueba = next(" ".join(c) for c in io.llamadas if "select 1" in " ".join(c))
+    assert "psql -h postgres " in prueba
+    assert "127.0.0.1" not in prueba
+
+
 def test_contrasena_rechazada_se_alinea_por_stdin_sin_argumentos() -> None:
     io = FakeDocker(
         [
             (
-                r"psql -h 127.0.0.1",
+                r"psql -h postgres",
                 up.Resultado(2, "", 'FATAL:  password authentication failed for user "reviews"'),
             )
         ]
@@ -186,7 +256,7 @@ def test_contrasena_rechazada_se_alinea_por_stdin_sin_argumentos() -> None:
 
 
 def test_otro_error_de_postgres_no_se_disfraza_de_contrasena() -> None:
-    io = FakeDocker([(r"psql -h 127.0.0.1", up.Resultado(2, "", "could not connect"))])
+    io = FakeDocker([(r"psql -h postgres", up.Resultado(2, "", "could not connect"))])
     with pytest.raises(up.ErrorDeArranque, match="rechaza"):
         up.alinear_postgres(io, "x", pausa=_sin_pausa)
     assert not io.ejecutado(r"-f -")
@@ -221,6 +291,10 @@ def test_reset_conserva_la_configuracion_y_vacia_lo_demas() -> None:
     )
     hecho = up.reset(io, "p")
     assert io.ejecutado(r"compose stop api worker web$")
+    orden = [" ".join(c) for c in io.llamadas]
+    # La migración de Redis va antes de que compose cree `redis_data` vacío.
+    migrar = next(i for i, c in enumerate(orden) if "volume inspect p_redis_data" in c)
+    assert migrar < orden.index("compose up -d postgres redis")
     assert "TRUNCATE checkpoint_blobs, checkpoint_writes, checkpoints;\n" in io.stdins
     evaluar = next(c for c in io.llamadas if "EVAL" in c)
     assert set(evaluar[-2:]) == {"reviews:teams:channel", "reviews:teams:threads"}
@@ -236,9 +310,27 @@ def test_una_tabla_nueva_cae_en_el_reset_salvo_que_se_conserve() -> None:
 
 
 def test_lo_que_conserva_el_reset_es_la_configuracion() -> None:
-    assert {"panel_config", "panel_config_history"} <= up.CONSERVAR_POSTGRES
-    assert {"reviews:teams:channel", "reviews:teams:threads"} == up.CONSERVAR_REDIS
+    from agent_review import config_store
+    from agent_review.teams_bot import threads
+
+    # Los nombres salen de quien los define: renombrar una clave o una tabla en
+    # `src/` no la deja fuera del reset sin que este test lo note.
+    assert set(config_store.TABLES) <= up.CONSERVAR_POSTGRES
+    assert {threads.CHANNEL_KEY, threads.THREADS_KEY} == up.CONSERVAR_REDIS
     assert "claude_session" not in up.VACIAR_VOLUMENES
+    for tabla in config_store.TABLES:
+        assert any(f"CREATE TABLE IF NOT EXISTS {tabla} (" in ddl for ddl in config_store._SCHEMA)
+
+
+def test_compose_sale_de_la_variable_del_makefile(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COMPOSE", "docker-compose")
+    assert up.compose_de_entorno() == ["docker-compose"]
+    monkeypatch.delenv("COMPOSE")
+    assert up.compose_de_entorno() == ["docker", "compose"]
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    prefijo = 'COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py'
+    for orden in ("up", "reset"):
+        assert f"{prefijo} {orden}" in makefile
 
 
 def test_reset_sin_confirmacion_no_borra_nada(capsys: pytest.CaptureFixture[str]) -> None:
