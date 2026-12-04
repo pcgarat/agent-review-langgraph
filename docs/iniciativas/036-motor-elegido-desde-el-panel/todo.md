@@ -59,3 +59,13 @@ Checkpoint: `make frontend-check` en verde.
 - [ ] **ME21** *(humana)* Con `make up`: cambiar los diales, lanzar una review con cada motor y con modelos distintos por nodo, y comprobar la ficha de cada una
 
 Checkpoint: `make ci` en verde.
+
+## Bloque G — correcciones de la revisión
+
+- [x] **ME29** Olvidar un hilo `llm` cuyo modelo fijado ya no está en `config/models.yaml` monta con el registro base y no va a la DLQ
+- [x] **ME30** Olvidar no necesita el CLI: con el runner caído o sin `CLAUDE_RUNNER_URL`, el borrado de un hilo `claude` no va a la DLQ ni se aparca
+- [x] **ME31** El artefacto de Claude lleva el modelo del CLI en la clave (`<sha>@<modelo>.json`): otro modelo en el mismo commit vuelve a llamar al CLI; olvidar borra los de todos los modelos
+- [x] **ME32** Test de que el modelo de la review llega a `runner.run`
+- [x] **ME33** Un fallo del VCS al leer el título no borra el título ya guardado en la meta
+
+Checkpoint: `make ci` en verde.

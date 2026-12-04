@@ -224,7 +224,8 @@ flowchart TD
 ```
 
 No hay `verify`, `policy` ni `fix_dispatch`. El cargador lee el artefacto ya
-validado y tira con L0 la cita que no está en el diff. Escribe en `discarded`
+validado del modelo del CLI de la review (`<sha>@<modelo>.json`; sin modelo,
+`<sha>.json`) y tira con L0 la cita que no está en el diff. Escribe en `discarded`
 cada hallazgo tirado, con su filtro y su motivo: los de L0 y los que el worker
 rechazó por contrato al adaptar el objeto `mode:agent`, que deja en
 `<sha>.discarded.json` junto al artefacto. La tarjeta «Pasos» los cuenta

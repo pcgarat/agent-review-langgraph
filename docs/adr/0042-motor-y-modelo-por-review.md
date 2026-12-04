@@ -60,6 +60,11 @@ el modelo de cada rol solo se cambiaba editando `config/models.yaml`.
   anterior vuelve a la cola (antes lo hacía el selector de `/claude`).
 - Con el worker caído no hay anuncio: el panel no deja publicar el motor
   `claude` ni un modelo nuevo, y el resto de diales se guarda igual.
+- *(Matiz, 2026-12-04.)* Olvidar no monta con los modelos fijados ni pasa por
+  el runner: es la salida de un hilo cuyo modelo ya no está en el YAML o cuyo
+  motor no está disponible. El artefacto del CLI es de un modelo
+  (`<sha>@<modelo>.json`): otro modelo en el mismo commit vuelve a llamar al
+  CLI en lugar de reutilizar hallazgos ajenos.
 
 ## Alternativas descartadas
 

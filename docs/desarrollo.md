@@ -433,7 +433,8 @@ El panel (`web/`) es CQRS-lite ([ADR-0020](adr/0020-panel-como-servicio-aparte.m
    ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)).
 6. **Eliminar no borra el hilo en el panel.** `POST /api/reviews/{key}/forget`
    sube `reviews:generation:<key>` y encola `forget=True`. El worker borra hilos,
-   artefacto y estado local ([ADR-0034](adr/0034-olvidar-una-ejecucion.md)). Un
+   artefactos y estado local ([ADR-0034](adr/0034-olvidar-una-ejecucion.md)) sin
+   montar los modelos fijados ni consultar el runner ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)). Un
    job con generación menor no corre. Un lanzamiento nuevo adopta la vigente al
    resolver el SHA. Los comentarios del PR se quedan.
 7. **Un descarte sin recorrido no es un 404.** Si `trace` no existe y la clave

@@ -1,7 +1,8 @@
 """Artefacto validado del motor claude (025 B1).
 
-El worker elige la ruta (`repo + pr_id + head_sha`). El CLI no escribe el
-fichero: quien llama pasa el stdout ya capturado y aqui se decide si vale.
+El worker elige la ruta (`repo + pr_id + head_sha`, y el modelo del CLI si la
+review lo fija). El CLI no escribe el fichero: quien llama pasa el stdout ya
+capturado y aqui se decide si vale.
 """
 
 from __future__ import annotations
@@ -25,34 +26,41 @@ class ClaudeArtifactStore:
     `load` devuelve `None` cuando no hay artefacto valido para esa clave. Una
     lista vacia es un artefacto valido: no es lo mismo que «no se pudo leer».
     Un cuerpo que no cumple el contrato no se escribe y no borra uno anterior.
+
+    `model` es el modelo del CLI con el que corrió (036): dos reviews del mismo
+    commit con modelos distintos no comparten hallazgos. Sin modelo, la ruta de
+    siempre (`<head_sha>.json`).
     """
 
     def __init__(self, *, root: str | Path) -> None:
         self._root = Path(root)
 
-    def path_for(self, *, repo: str, pr_id: int, head_sha: str) -> Path:
-        relative = Path(
-            _segment("repo", repo),
-            _segment("pr_id", pr_id),
-            f"{_segment('head_sha', head_sha)}.json",
-        )
+    def path_for(self, *, repo: str, pr_id: int, head_sha: str, model: str | None = None) -> Path:
+        stem = _segment("head_sha", head_sha)
+        if model:
+            stem = f"{stem}@{_segment('model', model)}"
+        relative = Path(_segment("repo", repo), _segment("pr_id", pr_id), f"{stem}.json")
         root = self._root.resolve()
         resolved = (root / relative).resolve()
         if not resolved.is_relative_to(root):
             raise ValueError(f"la ruta del artefacto escapa de {self._root}")
         return resolved
 
-    def _discarded_path(self, *, repo: str, pr_id: int, head_sha: str) -> Path:
-        return self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha).with_suffix(
+    def _discarded_path(
+        self, *, repo: str, pr_id: int, head_sha: str, model: str | None = None
+    ) -> Path:
+        return self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model).with_suffix(
             ".discarded.json"
         )
 
-    def save(self, body: str, *, repo: str, pr_id: int, head_sha: str) -> bool:
+    def save(
+        self, body: str, *, repo: str, pr_id: int, head_sha: str, model: str | None = None
+    ) -> bool:
         """Guarda el cuerpo si es una lista de hallazgos. `False` no deja marca."""
         findings = parse_findings(body)
         if findings is None:
             return False
-        path = self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha)
+        path = self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(
             [item.model_dump(mode="json") for item in findings],
@@ -63,9 +71,11 @@ class ClaudeArtifactStore:
         os.replace(temporary, path)
         return True
 
-    def load(self, *, repo: str, pr_id: int, head_sha: str) -> list[Finding] | None:
+    def load(
+        self, *, repo: str, pr_id: int, head_sha: str, model: str | None = None
+    ) -> list[Finding] | None:
         """`None` si no hay artefacto valido. `[]` si la lista valida esta vacia."""
-        path = self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha)
+        path = self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model)
         try:
             body = path.read_text(encoding="utf-8")
         except OSError:
@@ -73,23 +83,31 @@ class ClaudeArtifactStore:
         return parse_findings(body)
 
     def save_discarded(
-        self, items: list[DiscardedFinding], *, repo: str, pr_id: int, head_sha: str
+        self,
+        items: list[DiscardedFinding],
+        *,
+        repo: str,
+        pr_id: int,
+        head_sha: str,
+        model: str | None = None,
     ) -> None:
         """Los descartes del contrato, al lado del artefacto (034 CP2).
 
         Se escribe aunque la lista esté vacía: un reintento que reutiliza el
         artefacto no debe leer los descartes de una pasada anterior.
         """
-        path = self._discarded_path(repo=repo, pr_id=pr_id, head_sha=head_sha)
+        path = self._discarded_path(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps([item.model_dump(mode="json") for item in items], ensure_ascii=False)
         temporary = path.with_suffix(".tmp")
         temporary.write_text(payload, encoding="utf-8")
         os.replace(temporary, path)
 
-    def load_discarded(self, *, repo: str, pr_id: int, head_sha: str) -> list[DiscardedFinding]:
+    def load_discarded(
+        self, *, repo: str, pr_id: int, head_sha: str, model: str | None = None
+    ) -> list[DiscardedFinding]:
         """Vacío si no hay fichero o no se puede leer: un artefacto anterior a 034."""
-        path = self._discarded_path(repo=repo, pr_id=pr_id, head_sha=head_sha)
+        path = self._discarded_path(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -102,10 +120,11 @@ class ClaudeArtifactStore:
             return []
 
     def discard(self, *, repo: str, pr_id: int, head_sha: str) -> None:
-        """Borra el artefacto, sus descartes y su candado. No falla si no estaban."""
+        """Borra los artefactos del commit, de cualquier modelo, con sus descartes y
+        candados. No falla si no estaban."""
         path = self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha)
-        discarded = self._discarded_path(repo=repo, pr_id=pr_id, head_sha=head_sha)
-        for item in (path, discarded, path.with_suffix(".lock")):
+        stem = path.name.removesuffix(".json")
+        for item in [*path.parent.glob(f"{stem}.*"), *path.parent.glob(f"{stem}@*")]:
             try:
                 item.unlink()
             except FileNotFoundError:
@@ -156,8 +175,10 @@ class ClaudeArtifactReviewer:
 
     name = "claude"
 
-    def __init__(self, store: ClaudeArtifactStore) -> None:
+    def __init__(self, store: ClaudeArtifactStore, *, model: str | None = None) -> None:
         self._store = store
+        # El modelo del CLI de esta review: lee el artefacto que corrió con él.
+        self._model = model
 
     def review(
         self,
@@ -170,12 +191,14 @@ class ClaudeArtifactReviewer:
         context: ReviewContext | None = None,
     ) -> ReviewerResult:
         del review_key, context
-        loaded = self._store.load(repo=repo, pr_id=pr_id, head_sha=head_sha)
+        loaded = self._store.load(repo=repo, pr_id=pr_id, head_sha=head_sha, model=self._model)
         if loaded is None:
             raise ClaudeArtifactMissing(f"no hay artefacto valido para {repo}#{pr_id}@{head_sha}")
         files = parse_unified_diff(diff)
         kept: list[Finding] = []
-        discarded = self._store.load_discarded(repo=repo, pr_id=pr_id, head_sha=head_sha)
+        discarded = self._store.load_discarded(
+            repo=repo, pr_id=pr_id, head_sha=head_sha, model=self._model
+        )
         for finding in loaded:
             key = file_key(files, finding.file)
             if key is None:

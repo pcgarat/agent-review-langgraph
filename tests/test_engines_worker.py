@@ -161,6 +161,53 @@ def test_con_el_runner_caido_el_job_claude_va_a_la_dlq() -> None:
     assert "motor claude no disponible" in str(dead["reason"])
 
 
+def _pinned_saver(snapshot: dict[str, object]) -> Any:
+    return SimpleNamespace(
+        get_tuple=lambda config: SimpleNamespace(
+            checkpoint={"channel_values": {"dial_snapshot": snapshot}}
+        )
+    )
+
+
+def test_olvidar_un_hilo_con_un_modelo_retirado_no_va_a_la_dlq(
+    captured: list[dict[str, Any]],
+) -> None:
+    """El modelo fijado ya no está en el YAML: olvidar es la salida (ADR-0042)."""
+    snapshot = {
+        "revision": 0,
+        "overrides": {},
+        "engine": "llm",
+        "models": {"correctness": "modelo-retirado", "verifier": "modelo-b"},
+    }
+    saver = _pinned_saver(snapshot)
+    with pytest.raises(worker.ModelsConfigError):
+        _mount(MemoryConfigStore(), _request(), saver=saver)
+
+    mounted = _mount(MemoryConfigStore(), _request(forget=True), saver=saver)
+
+    assert mounted.engine == "llm"
+    assert captured[-1]["registry"].model_for("correctness") == "modelo-a"
+
+
+def test_con_el_runner_caido_olvidar_un_hilo_claude_no_va_a_la_dlq() -> None:
+    queue = InMemoryReviewQueue()
+    request = _request(forget=True)
+    queue.enqueue(_request())
+    graph = SimpleNamespace(invoke=lambda *a, **k: None, checkpointer=None)
+    worker.dispatch_job(
+        queue,
+        graph,  # type: ignore[arg-type]
+        request,
+        max_attempts=3,
+        claude_session=lambda: "session",
+        claude_health=lambda: False,
+        claude_model="claude",
+    )
+    assert queue.dead_letters() == []
+    assert queue.parked() == []
+    assert queue.dequeue(timeout_s=0) is None
+
+
 def test_sin_runner_un_job_claude_va_a_la_dlq() -> None:
     queue = InMemoryReviewQueue()
     worker._engine_unavailable(queue, _request())
@@ -198,6 +245,29 @@ def test_la_meta_guarda_motor_y_modelos_aunque_no_haya_titulo() -> None:
     assert saved is not None
     assert saved.engine == "llm"
     assert saved.models == {"correctness": "modelo-a", "security": None}
+
+
+def test_un_fallo_del_vcs_no_borra_el_titulo_guardado() -> None:
+    meta = InMemoryReviewMetaStore()
+    pr = SimpleNamespace(title="Arreglar el saldo")
+
+    class _Vcs:
+        def __init__(self) -> None:
+            self.fail = False
+
+        def get_pull_request(self, repo: str, pr_id: int) -> Any:
+            if self.fail:
+                raise RuntimeError("VCS caído")
+            return pr
+
+    vcs = _Vcs()
+    worker._save_pr_meta(_request(), vcs, meta, None)  # type: ignore[arg-type]
+    vcs.fail = True
+    worker._save_pr_meta(_request(), vcs, meta, {"engine": "llm", "models": {}})  # type: ignore[arg-type]
+
+    saved = meta.get(_request().review_key)
+    assert saved is not None
+    assert (saved.pr_title, saved.engine) == ("Arreglar el saldo", "llm")
 
 
 def test_el_cliente_manda_el_modelo_al_runner() -> None:
