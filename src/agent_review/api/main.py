@@ -35,7 +35,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # del webhook de tooling se omitiria (D4). La plantilla del artefacto tambien
     # se valida aqui (D2): un cambio en el CI que la rompa falla al arrancar.
     settings = get_settings()
-    require_production_secrets(settings)
+    require_production_secrets(settings, "api")
     validate_tooling_template(
         template=settings.tooling_output_template, root=settings.tooling_output_root
     )

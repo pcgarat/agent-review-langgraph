@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-17
+Última modificación: 2026-12-03 | Creado: 2026-10-17
 
 # Todo: Eficacia del bucle de lectura
 
@@ -8,6 +8,11 @@ D23, sin orden en la grabación, sin matcher y sin la clasificación *replay*/*l
 cada mejora hace salir el eval en verde con recall 0), y **no se empieza el bloque 1
 hasta que K0.5 esté verde** (sin *forwarding* y sin `ReadResult`, los modos no llegan
 al adaptador y el aviso de corte no tiene tamaño real que anunciar).
+
+> **Nota (2026-12-03).** Las variantes del eval son ahora variables de `make eval`
+> ([037](../037-arranque-en-una-orden/spec.md)): `make eval-tools` es
+> `make eval TOOLS=1`, `make eval-live` es `make eval LIVE=1` y `make eval-record`
+> es `make eval RECORD=1`. Las tareas de abajo conservan los nombres antiguos.
 
 ## Bloque 0 — Base de medida (checkpoint K0)
 

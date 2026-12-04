@@ -6,10 +6,32 @@ ENV ?= dev
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint format format-check typecheck fix test test-live docs-check ci \
-	frontend-ci eval eval-live eval-record bootstrap apparmor twg-credentials env env-edit env-check env-reencrypt \
+.PHONY: reset help help-all install lint format format-check typecheck fix test test-live docs-check ci \
+	frontend-ci eval apparmor twg-credentials env env-edit env-check env-reencrypt \
 	frontend-install frontend-check frontend-build panel-dev \
-	up panel claude panel-claude down logs ps status smoke clean
+	up down logs ps status smoke clean
+
+# `make help` enseña solo las órdenes del día a día, marcadas con `##!` (037 D12).
+# `make help-all` enseña todas.
+
+##@ Día a día
+
+# Una sola orden para cualquier motor (037): dependencias, credenciales (las pide
+# si fallan), `.env`, AppArmor, Redis y Postgres, build, salud y sesión de Claude.
+# Python directo, sin tuberías, para que vea la terminal y pueda preguntar.
+up: ##! Levanta el sistema entero; comprueba y pide las credenciales que fallen
+	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py up
+
+# Nunca `-v`: los volumenes guardan los diales, la sesion de Claude y las reviews.
+down: ##! Para el sistema. No borra datos
+	$(COMPOSE) down
+
+status: ##! Contenedores, URLs y prueba de cada credencial
+	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/status.py
+
+# `S=` elige el servicio: `make logs S=api`.
+logs: ##! Sigue los logs (S=<servicio>, por defecto worker)
+	$(COMPOSE) logs -f $(if $(S),$(S),worker)
 
 ##@ Dependencias
 
@@ -35,7 +57,7 @@ fix: ## Arregla lint y formato automaticamente
 	$(UV) run --extra $(EXTRAS) ruff format src tests scripts
 
 # `T=` acota a un fichero o expresion: `make test T=tests/test_web.py`.
-test: ## Tests (T=<ruta o -k expr> para acotar)
+test: ##! Tests (T=<ruta o -k expr> para acotar)
 	$(UV) run --extra $(EXTRAS) pytest $(T)
 
 # El marcador `live` sale a la red y necesita credenciales reales; pytest lo
@@ -58,7 +80,7 @@ docs-check: ## Comprueba estructura, cabeceras y enlaces de la documentacion
 FRONTEND ?= frontend
 FRONTEND_READY := $(wildcard $(FRONTEND)/package.json)
 
-ci: lint format-check typecheck test docs-check env-check $(if $(FRONTEND_READY),frontend-ci) ## Lint + formato + tipos + tests + docs + entorno + panel (igual que el CI)
+ci: lint format-check typecheck test docs-check env-check $(if $(FRONTEND_READY),frontend-ci) ##! Lint, formato, tipos, tests, docs, entorno y panel (igual que el CI)
 
 frontend-ci: ## Instala si falta y comprueba el panel (tipos, lint, tests y build)
 	@test -d $(FRONTEND)/node_modules || (cd $(FRONTEND) && npm ci)
@@ -81,37 +103,21 @@ panel-dev: ## Vite en :5173 con proxy a un `web` ya levantado en :8090
 
 ##@ Evaluacion de la review (iniciativa 006)
 
-# `EVAL_COMPARE` anade el delta contra el baseline congelado. `eval-live` y
-# `eval-record` salen a la red (modelo real).
+# Una orden con variables (037 D12). Sin ninguna: informe del gold set en replay,
+# sin red. `EVAL_COMPARE=<ruta>` anade el delta contra un baseline.
+#   TOOLS=1     el rol `correctness` con herramientas; lee `recorded_tools.json`
+#               para no pisar el baseline sin herramientas (014 RH11)
+#   VERIFIER=1  ademas el verificador L2 (escenario de produccion); implica TOOLS
+#   RECORD=1    regraba contra el modelo real (red); con VERIFIER, enciende el revisor
+#   LIVE=1      mide contra el modelo real sin grabar (red)
 EVAL_COMPARE ?=
+EVAL_MODE = $(if $(LIVE),live,$(if $(RECORD),record,report))
+EVAL_TOOLS = $(if $(LIVE),,$(or $(TOOLS),$(VERIFIER)))
+EVAL_ENV = $(if $(EVAL_TOOLS),REVIEW_TOOLS_ROLES=correctness )$(if $(and $(RECORD),$(VERIFIER)),LLM_REVIEWER_ENABLED=true )
+EVAL_ARGS = $(if $(EVAL_TOOLS),--recording recorded_tools.json )$(if $(and $(VERIFIER),$(EVAL_TOOLS)),--verifier on )$(if $(and $(EVAL_COMPARE),$(filter report,$(EVAL_MODE))),--compare $(EVAL_COMPARE))
 
-eval: ## Informe del gold set (replay, sin red)
-	$(UV) run --extra $(EXTRAS) python scripts/eval.py report $(if $(EVAL_COMPARE),--compare $(EVAL_COMPARE))
-
-# `REVIEW_TOOLS_ROLES=correctness` mide la variante con herramientas; lee la
-# grabacion aparte (`--recording recorded_tools.json`) para no pisar el baseline
-# de 008 (014 RH11).
-eval-tools: ## Informe del gold set con el rol de herramientas activado (replay)
-	REVIEW_TOOLS_ROLES=correctness \
-	  $(UV) run --extra $(EXTRAS) python scripts/eval.py report --recording recorded_tools.json $(if $(EVAL_COMPARE),--compare $(EVAL_COMPARE))
-
-eval-verifier: ## Informe del gold set con verificador L2 (escenario de produccion, replay)
-	REVIEW_TOOLS_ROLES=correctness \
-	  $(UV) run --extra $(EXTRAS) python scripts/eval.py report --recording recorded_tools.json --verifier on
-
-eval-record-verifier: ## Regraba el gold set con el revisor y el verificador (red)
-	LLM_REVIEWER_ENABLED=true REVIEW_TOOLS_ROLES=correctness \
-	  $(UV) run --extra $(EXTRAS) python scripts/eval.py record --recording recorded_tools.json --verifier on
-
-eval-live: ## Mide contra el modelo real (red)
-	$(UV) run --extra $(EXTRAS) python scripts/eval.py live
-
-eval-record: ## Regraba las respuestas del gold set (red)
-	$(UV) run --extra $(EXTRAS) python scripts/eval.py record
-
-eval-record-tools: ## Regraba el gold set con el rol de herramientas activado (red)
-	REVIEW_TOOLS_ROLES=correctness \
-	  $(UV) run --extra $(EXTRAS) python scripts/eval.py record --recording recorded_tools.json
+eval: ## Gold set: replay sin red (TOOLS=1, VERIFIER=1, RECORD=1, LIVE=1, EVAL_COMPARE=)
+	$(EVAL_ENV)$(UV) run --extra $(EXTRAS) python scripts/eval.py $(EVAL_MODE) $(EVAL_ARGS)
 
 ##@ Entorno local (docker compose)
 
@@ -127,9 +133,6 @@ env-check: ## Invariantes de los ficheros de entorno (no necesita la llave)
 env-reencrypt: ## Recifra secrets/$(ENV).env con el encrypted_regex de .sops.yaml
 	$(UV) run --extra $(EXTRAS) python scripts/env.py reencrypt --env $(ENV)
 
-bootstrap: ## Comprueba las dependencias del arranque y tu llave de age
-	scripts/bootstrap-env.sh
-
 # `claude-runner` arranca con el perfil `agent-review-claude-runner` (ADR-0040). En
 # un host con AppArmor, Docker no arranca el contenedor si no esta cargado. Sin
 # AppArmor no hace nada.
@@ -139,30 +142,11 @@ apparmor: ## Instala y carga el perfil AppArmor de claude-runner (pide sudo si f
 twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
 	scripts/sync-twg-credentials.sh
 
-up: env ## Levanta el stack (build incluido)
-	$(COMPOSE) up --build -d
-
-panel: env ## Levanta el stack con el panel de operacion (perfil `panel`)
-	$(COMPOSE) --profile panel up --build -d
-
-claude: apparmor env ## Levanta el stack con el runner de Claude (perfil `claude`)
-	$(COMPOSE) --profile claude up --build -d
-
-panel-claude: apparmor env ## Panel y runner de Claude (perfiles `panel` y `claude`)
-	$(COMPOSE) --profile panel --profile claude up --build -d
-
-down: ## Para el stack entero, perfiles incluidos (`panel`, `claude`)
-	$(COMPOSE) --profile '*' down
-
-# `S=` elige el servicio: `make logs S=api`.
-logs: ## Sigue los logs (S=<servicio>, por defecto worker)
-	$(COMPOSE) logs -f $(if $(S),$(S),worker)
+reset: env ## Borra las reviews y conserva la configuracion (pide confirmacion)
+	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py reset
 
 ps: ## Estado de los servicios
 	$(COMPOSE) ps
-
-status: ## Contenedores, URLs y prueba de las credenciales de integracion
-	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/status.py
 
 # Smoke Nivel 2 real: deposita el artefacto del CI y espera la review en el PR.
 smoke: ## Smoke Nivel 2 contra un PR real (PR=<id> [PIPELINE=<id>])
@@ -170,8 +154,12 @@ smoke: ## Smoke Nivel 2 contra un PR real (PR=<id> [PIPELINE=<id>])
 
 ##@ Utilidades
 
-help: ## Muestra esta ayuda
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2} /^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)}' $(MAKEFILE_LIST)
+help: ## Las órdenes del día a día (`make help-all` para todas)
+	@awk 'BEGIN {FS = ":.*##! "} /^[a-zA-Z_-]+:.*##! / {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@printf "\nPrimera vez o tras cambiar algo: make up. Todas las ordenes: make help-all\n"
+
+help-all: ## Todas las órdenes, por grupos
+	@awk 'BEGIN {FS = ":.*##!? "} /^[a-zA-Z_-]+:.*##!? / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2} /^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)}' $(MAKEFILE_LIST)
 
 clean: ## Borra caches (pytest, ruff, mypy, __pycache__)
 	rm -rf .pytest_cache .ruff_cache .mypy_cache

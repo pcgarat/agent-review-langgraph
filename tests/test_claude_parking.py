@@ -67,8 +67,9 @@ class _Runner:
         base_sha: str,
         max_turns: int | None = None,
         timeout_s: float | None = None,
+        model: str | None = None,
     ) -> str:
-        del repo, pr_id, base_sha, max_turns, timeout_s
+        del repo, pr_id, base_sha, max_turns, timeout_s, model
         self.calls.append(head_sha)
         raise self.error
 
@@ -465,8 +466,9 @@ def test_el_enfriamiento_no_cubre_un_artefacto_ya_valido(tmp_path: Path) -> None
             base_sha: str,
             max_turns: int | None = None,
             timeout_s: float | None = None,
+            model: str | None = None,
         ) -> str:
-            del repo, pr_id, base_sha, max_turns, timeout_s
+            del repo, pr_id, base_sha, max_turns, timeout_s, model
             self.calls.append(head_sha)
             return "[]"
 

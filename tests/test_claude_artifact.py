@@ -8,7 +8,11 @@ from pathlib import Path
 import pytest
 
 from agent_review.adapters.agent_mode import AgentModeRejected, adapt_agent_mode
-from agent_review.adapters.claude_artifact import ClaudeArtifactReviewer, ClaudeArtifactStore
+from agent_review.adapters.claude_artifact import (
+    ClaudeArtifactMissing,
+    ClaudeArtifactReviewer,
+    ClaudeArtifactStore,
+)
 from agent_review.domain.contracts import validate_finding
 from agent_review.domain.models import DiscardedFinding, ReviewRequest
 from agent_review.ports.claude import ClaudeInvalidOutput
@@ -363,8 +367,9 @@ class _StdoutRunner:
         base_sha: str,
         max_turns: int | None = None,
         timeout_s: float | None = None,
+        model: str | None = None,
     ) -> str:
-        del repo, pr_id, head_sha, base_sha, max_turns, timeout_s
+        del repo, pr_id, head_sha, base_sha, max_turns, timeout_s, model
         return self.stdout
 
 
@@ -458,3 +463,80 @@ def test_l0_dice_por_que_tira_cada_hallazgo(tmp_path: Path) -> None:
         ("l0", "otro", "el fichero no está en el diff"),
     ]
     assert result.discarded[1].title == "Saldo negativo no validado antes de retirar"
+
+
+class _RecordingRunner(_StdoutRunner):
+    """Como `_StdoutRunner`, y apunta el modelo de cada llamada."""
+
+    def __init__(self, stdout: str) -> None:
+        super().__init__(stdout)
+        self.models: list[str | None] = []
+
+    def run(
+        self,
+        *,
+        repo: str,
+        pr_id: int,
+        head_sha: str,
+        base_sha: str,
+        max_turns: int | None = None,
+        timeout_s: float | None = None,
+        model: str | None = None,
+    ) -> str:
+        self.models.append(model)
+        return super().run(
+            repo=repo,
+            pr_id=pr_id,
+            head_sha=head_sha,
+            base_sha=base_sha,
+            max_turns=max_turns,
+            timeout_s=timeout_s,
+            model=model,
+        )
+
+
+def test_el_modelo_llega_al_runner_y_cada_modelo_tiene_su_artefacto(tmp_path: Path) -> None:
+    """036: otro modelo en el mismo commit vuelve a llamar al CLI, no reutiliza."""
+    request = ReviewRequest(repo=_REPO, pr_id=_PR, head_sha=_SHA, pipeline_id="7")
+    store = _store(tmp_path)
+    runner = _RecordingRunner(json.dumps(_agente()))
+
+    ensure_claude_artifact(request, runner=runner, store=store, model="glm5.3-flash")
+    ensure_claude_artifact(request, runner=runner, store=store, model="glm5.3-flash")
+    ensure_claude_artifact(request, runner=runner, store=store, model="claude")
+
+    assert runner.models == ["glm5.3-flash", "claude"]
+    for model in ("glm5.3-flash", "claude"):
+        assert store.load(repo=_REPO, pr_id=_PR, head_sha=_SHA, model=model) is not None
+    assert store.load(repo=_REPO, pr_id=_PR, head_sha=_SHA) is None
+
+
+def test_la_persona_lee_el_artefacto_de_su_modelo(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    assert store.save(
+        json.dumps([_hallazgo()]), repo=_REPO, pr_id=_PR, head_sha=_SHA, model="claude"
+    )
+
+    otro = ClaudeArtifactReviewer(store, model="glm5.3-flash")
+    with pytest.raises(ClaudeArtifactMissing):
+        otro.review(repo=_REPO, pr_id=_PR, diff=_DIFF, head_sha=_SHA)
+
+    suyo = ClaudeArtifactReviewer(store, model="claude").review(
+        repo=_REPO, pr_id=_PR, diff=_DIFF, head_sha=_SHA
+    )
+    assert [item.id for item in suyo.findings] == ["claude-1"]
+
+
+def test_olvidar_borra_los_artefactos_de_todos_los_modelos(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    descarte = DiscardedFinding(stage="contract", id="8", reason="sin why_it_matters")
+    for model in (None, "claude", "glm5.3-flash"):
+        assert store.save("[]", repo=_REPO, pr_id=_PR, head_sha=_SHA, model=model)
+        store.save_discarded([descarte], repo=_REPO, pr_id=_PR, head_sha=_SHA, model=model)
+    assert store.save("[]", repo=_REPO, pr_id=_PR, head_sha=_SHA_NUEVA, model="claude")
+
+    store.discard(repo=_REPO, pr_id=_PR, head_sha=_SHA)
+
+    for model in (None, "claude", "glm5.3-flash"):
+        assert store.load(repo=_REPO, pr_id=_PR, head_sha=_SHA, model=model) is None
+    assert store.load(repo=_REPO, pr_id=_PR, head_sha=_SHA_NUEVA, model="claude") == []

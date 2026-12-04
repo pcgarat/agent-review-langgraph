@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { reviewHref } from '@/api/client'
 import type { ParkReason, ParkedItem } from '@/api/types/state'
+import { EngineBadge } from '@/components/EngineBadge'
 import { plural } from '@/pages/dashboard/format'
 import { PanelSection } from '@/pages/dashboard/PanelSection'
 import { EmptyRow } from '@/pages/dashboard/EmptyRow'
@@ -84,6 +85,7 @@ export function ParkedSection({ items }: { items: ParkedItem[] }) {
                     <Link to={reviewHref(item.review_key)} className="text-break">
                       {item.review_key}
                     </Link>
+                    <EngineBadge choice={item} />
                   </CTableDataCell>
                   <CTableDataCell>
                     <CBadge color={item.reason === 'session' ? 'warning' : 'secondary'}>

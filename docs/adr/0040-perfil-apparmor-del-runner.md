@@ -2,6 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-02
+- **Corrección:** 2026-12-03 — `make claude`, `make panel-claude` y `make bootstrap` ya no existen. `make up` ejecuta el mismo script antes de levantar el sistema, y el perfil hace falta siempre porque `claude-runner` arranca siempre ([ADR-0041](0041-el-sistema-arranca-entero.md)). `make apparmor` se conserva.
 
 ## Contexto
 

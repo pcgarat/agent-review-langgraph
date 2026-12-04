@@ -2,6 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-10-17
+- **Corrección:** 2026-12-03 — el descriptor gana un quinto campo, `origin` (`tercero` | `interno`), obligatorio. `secrets_for` no lo lee: dice qué prueba y qué genera `make up`. La revisión que pide el límite de cuatro campos está en [ADR-0041](0041-el-sistema-arranca-entero.md).
 
 ## Contexto
 

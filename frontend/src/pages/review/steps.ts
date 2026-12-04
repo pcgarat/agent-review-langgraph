@@ -1,7 +1,8 @@
 /** Diagrama de los pasos del grafo, en el orden en que una review los recorre. */
 
 import type { DiscardedFinding, ReviewTrace } from '@/api/types/review'
-import type { ActiveNode } from '@/api/types/state'
+import type { ActiveNode, ReviewChoice } from '@/api/types/state'
+import { modelOf } from '@/components/engine'
 
 export type StepPhase = 'running' | 'paused' | 'done' | 'pending' | 'skipped'
 
@@ -90,6 +91,22 @@ const GRAPH_STEPS: readonly StepSpec[] = [
 
 const BY_NAME = new Map(GRAPH_STEPS.map((step) => [step.name, step]))
 
+/** Roles del registro de modelos que trabajan en cada paso (036). */
+const STEP_ROLES: Readonly<Record<string, readonly string[]>> = {
+  persona: ['correctness', 'security', 'arch'],
+  verify: ['verifier'],
+  fix_dispatch: ['fixer'],
+}
+
+/** `correctness: modelo-a · security: sin modelo`, o `''` si el paso no usa modelos. */
+export function stepModels(name: string, choice: ReviewChoice): string {
+  return (STEP_ROLES[name] ?? [])
+    .map((role) => [role, modelOf(choice, role)] as const)
+    .filter(([, model]) => model !== undefined)
+    .map(([role, model]) => `${role}: ${model}`)
+    .join(' · ')
+}
+
 export interface StepView {
   name: string
   title: string
@@ -97,6 +114,8 @@ export interface StepView {
   caption: string
   /** Hallazgos que el paso tiró, con su motivo (034). */
   discarded: DiscardedFinding[]
+  /** Modelo de cada rol que trabaja en el paso; `''` si no usa modelos (036). */
+  models: string
 }
 
 /**
@@ -106,7 +125,11 @@ export interface StepView {
  * aunque el checkpoint lo deje en `next`. Sin marca de progreso, `next` es el
  * nodo vivo de una review que sigue `in_progress`.
  */
-export function graphSteps(trace: ReviewTrace, running: readonly ActiveNode[]): StepView[] {
+export function graphSteps(
+  trace: ReviewTrace,
+  running: readonly ActiveNode[],
+  choice: ReviewChoice = {},
+): StepView[] {
   const names = GRAPH_STEPS.map((step) => step.name)
   for (const node of trace.nodes) {
     if (!names.includes(node.name)) names.push(node.name)
@@ -134,6 +157,7 @@ export function graphSteps(trace: ReviewTrace, running: readonly ActiveNode[]): 
       phase,
       caption: counted ?? caption(spec, name, phase, branches),
       discarded: phase === 'done' ? (node?.discarded ?? []) : [],
+      models: stepModels(name, choice),
     }
   })
 }

@@ -1,28 +1,27 @@
 """Destino del CLI: Anthropic, o un modelo del clúster a través del gateway.
 
-El panel escribe la elección junto a la sesión. El runner la lee en cada
-`POST /run`. Sin fichero manda `CLAUDE_UPSTREAM`. El worker no ve el modelo.
+El modelo lo elige el panel en `/config` (`claude_model`, 036 D15) y el worker lo
+manda en cada `POST /run`. Sin él, el valor inicial de `Settings`.
 """
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
-from agent_review.settings import CLUSTER_MODELS, Settings
+from agent_review.settings import CLAUDE_MODELS, CLUSTER_MODELS, Settings
 
 logger = logging.getLogger(__name__)
 
-# Lo que el panel puede guardar. `claude` es Anthropic; el resto, el clúster.
-PANEL_CHOICES = frozenset({"claude", *CLUSTER_MODELS})
-
 _TRAFFIC = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
+
+# Fichero donde `/claude` guardaba el destino antes de 036. Se borra al arrancar
+# el `web` (D17): el modelo vive ahora en la configuración publicada.
+LEGACY_BACKEND_FILE = "backend.json"
 
 
 @dataclass(frozen=True)
@@ -33,69 +32,28 @@ class ResolvedBackend:
     model: str
 
 
-def backend_path(session_path: Path) -> Path:
-    """Mismo volumen que la sesión, otro fichero. El token no va aquí."""
-    return session_path.with_name("backend.json")
-
-
-def read_choice(path: Path) -> str | None:
-    """Elección del panel, o `None` si nadie ha elegido o el fichero no vale."""
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    except OSError:
-        logger.warning("No se pudo leer el destino de Claude")
-        return None
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        logger.warning("El destino de Claude no es JSON")
-        return None
-    if not isinstance(data, dict):
-        return None
-    choice = data.get("choice")
-    if not isinstance(choice, str) or choice not in PANEL_CHOICES:
-        return None
-    return choice
-
-
-def write_choice(path: Path, choice: str) -> None:
-    """Guarda la elección con modo `0600`. Un valor fuera de la lista no se escribe."""
-    if choice not in PANEL_CHOICES:
-        raise ValueError(f"destino desconocido: {choice}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({"choice": choice})
-    temporary = path.with_name(path.name + ".tmp")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, payload.encode())
-    finally:
-        os.close(fd)
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
-    os.chmod(path, 0o600)
-
-
-def resolve_backend(choice: str | None, settings: Settings) -> ResolvedBackend:
-    """La elección del panel gana. Sin ella, manda el entorno."""
-    if choice == "claude":
-        return ResolvedBackend("anthropic", "")
-    if choice in CLUSTER_MODELS:
-        return ResolvedBackend("gateway", choice)
-    if settings.claude_upstream == "gateway":
-        return ResolvedBackend("gateway", settings.claude_gateway_model)
+def resolve_backend(model: str | None, settings: Settings) -> ResolvedBackend:
+    """`claude` es Anthropic; un modelo del clúster, el gateway. Sin modelo, `Settings`."""
+    chosen = (model or "").strip() or settings.claude_model
+    if chosen not in CLAUDE_MODELS:
+        raise ValueError(f"modelo del CLI desconocido: {chosen!r}")
+    if chosen in CLUSTER_MODELS:
+        return ResolvedBackend("gateway", chosen)
     return ResolvedBackend("anthropic", "")
 
 
-def current_backend(settings: Settings, *, path: Path | None = None) -> ResolvedBackend:
-    """Destino de la siguiente pasada: el fichero junto a la sesión, o el entorno.
-
-    El panel y el runner lo resuelven aquí para no enseñar un destino y usar otro.
-    """
-    if path is None:
-        path = backend_path(Path(settings.claude_session_path))
-    return resolve_backend(read_choice(path), settings)
+def remove_legacy_choice(session_path: Path) -> bool:
+    """Borra el `backend.json` de antes de 036, si queda. `True` si había uno."""
+    path = session_path.with_name(LEGACY_BACKEND_FILE)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        logger.warning("No se pudo borrar %s", path)
+        return False
+    logger.info("Destino de Claude de /claude retirado: el modelo se elige en /config")
+    return True
 
 
 def load_gateway_token(settings: Settings) -> str:

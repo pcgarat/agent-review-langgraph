@@ -9,7 +9,7 @@ import traceback
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -68,6 +68,7 @@ from agent_review.graph.build import (
     outcome_from_state,
 )
 from agent_review.history_store import ReviewHistory
+from agent_review.models_config import ModelsConfigError
 from agent_review.models_registry import ModelRegistry
 from agent_review.paused_store import InMemoryPausedStore, PausedStore, RedisPausedStore
 from agent_review.pending_store import PendingStore, RedisPendingStore
@@ -80,6 +81,7 @@ from agent_review.ports.claude import (
     ClaudeInvalidOutput,
     ClaudeQuotaExceeded,
     ClaudeRunner,
+    ClaudeSessionRejected,
 )
 from agent_review.ports.context import ContextLimits, ContextReaderPort
 from agent_review.ports.fixer import FixerPort
@@ -108,6 +110,7 @@ from agent_review.review_meta_store import (
     ReviewMetaStore,
 )
 from agent_review.settings import (
+    CLUSTER_MODELS,
     Settings,
     get_settings,
     is_missing,
@@ -187,8 +190,9 @@ def validate_models(registry: ModelRegistry) -> None:
     """Contrasta los modelos bindeados contra el catalogo del proveedor.
 
     Un `LLM_MODEL` con typo o retirado hoy se descubre en la primera review, con la
-    persona degradando a 0 hallazgos. Un binding que no resuelve, o una credencial
-    que el proveedor rechaza (401/403), falla el arranque aqui.
+    persona degradando a 0 hallazgos. Un binding que no resuelve falla el arranque
+    aqui. Una credencial rechazada (401/403) solo avisa (037 AR11): el mismo worker
+    sirve al motor `claude`, y saltar la clave del LLM en `make up` no debe tumbarlo.
     Un proveedor inalcanzable **no** bloquea el arranque: un modelo es un binding
     declarado, no una dependencia dura (el worker debe poder arrancar en un
     despliegue sin salida a internet).
@@ -585,6 +589,7 @@ def build_runtime(
     budget_client: Any = None,
     probe_models: bool = True,
     degraded: bool = False,
+    cli_model: str | None = None,
 ) -> Any:
     if settings.review_engine == "claude":
         return _build_claude_runtime(
@@ -593,6 +598,7 @@ def build_runtime(
             chat=chat,
             checkpointer=checkpointer,
             progress=progress,
+            cli_model=cli_model,
         )
     validate_tooling_template(settings)
     vcs = vcs or build_vcs(settings)
@@ -655,6 +661,7 @@ def _build_claude_runtime(
     chat: ChatPort | None,
     checkpointer: BaseCheckpointSaver[Any] | None,
     progress: ProgressPort | None,
+    cli_model: str | None = None,
 ) -> Any:
     """Compila el grafo claude. No construye personas LLM, verificador ni politica.
 
@@ -673,7 +680,10 @@ def _build_claude_runtime(
     cancellation = build_cancellation(settings)
     profile = load_profile(settings)
     reviewers: list[ReviewerPort] = [
-        ClaudeArtifactReviewer(ClaudeArtifactStore(root=settings.claude_artifact_root))
+        # Lee el artefacto del modelo del CLI de esta review (036).
+        ClaudeArtifactReviewer(
+            ClaudeArtifactStore(root=settings.claude_artifact_root), model=cli_model
+        )
     ]
     graph = build_claude_graph(
         vcs=vcs,
@@ -718,24 +728,30 @@ def ensure_claude_artifact(
     progress: ProgressPort | None = None,
     max_turns: int | None = None,
     timeout_s: float | None = None,
+    model: str | None = None,
 ) -> None:
     """Una llamada al CLI por `head_sha`, antes del grafo.
 
     Artefacto ya válido: no se vuelve a llamar. Stdout inválido o proceso
     caído: no se guarda y se relanza para que el job se reintente. El cupo
-    no se reintenta. El grafo no se arranca aquí.
+    no se reintenta. El grafo no se arranca aquí. El artefacto es de `model`:
+    otro modelo en el mismo commit vuelve a llamar al CLI.
     """
-    path = store.path_for(repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha)
+    path = store.path_for(
+        repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha, model=model
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     # Dos workers no lanzan el CLI a la vez por el mismo `head_sha`.
     with path.with_suffix(".lock").open("a") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        loaded = store.load(repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha)
+        loaded = store.load(
+            repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha, model=model
+        )
         short = request.head_sha[:12]
         if loaded is not None:
             _say(note, f"Claude: artefacto ya válido para {short}. No se llama al CLI.")
             return
-        _say(note, f"Claude: empieza el CLI para {short}.")
+        _say(note, f"Claude: empieza el CLI para {short} con {model or 'el modelo del runner'}.")
         # El grafo aún no existe: sin esta marca la review sale de la cola y
         # no entra en «En vuelo» hasta el primer nodo.
         start_progress(progress, request.review_key, "claude")
@@ -748,6 +764,7 @@ def ensure_claude_artifact(
                 base_sha=request.base_sha,
                 max_turns=max_turns,
                 timeout_s=timeout_s,
+                model=model,
             )
         finally:
             finish_progress(progress, request.review_key, "claude")
@@ -769,12 +786,15 @@ def ensure_claude_artifact(
             repo=request.repo,
             pr_id=request.pr_id,
             head_sha=request.head_sha,
+            model=model,
         )
         body = json.dumps(
             [item.model_dump(mode="json") for item in adapted.findings],
             ensure_ascii=False,
         )
-        if not store.save(body, repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha):
+        if not store.save(
+            body, repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha, model=model
+        ):
             raise ClaudeInvalidOutput(
                 f"stdout de claude no es una lista de hallazgos para {request.review_key}"
             )
@@ -803,6 +823,7 @@ def process_request(
     progress: ProgressPort | None = None,
     claude_max_turns: int | None = None,
     claude_timeout_s: float | None = None,
+    claude_model: str | None = None,
 ) -> ReviewOutcome:
     """Ejecuta la review una vez. No reencola: eso es de `run_forever`.
 
@@ -908,6 +929,7 @@ def process_request(
                 progress=progress,
                 max_turns=claude_max_turns,
                 timeout_s=claude_timeout_s,
+                model=claude_model,
             )
         state: ReviewState = {"request": request, "findings": []}
         if dial_snapshot is not None:
@@ -1402,20 +1424,61 @@ def _with_base_sha(request: ReviewRequest, vcs: VcsPort | None) -> ReviewRequest
 
 
 def _save_pr_meta(
-    request: ReviewRequest, vcs: VcsPort | None, meta_store: ReviewMetaStore | None
+    request: ReviewRequest,
+    vcs: VcsPort | None,
+    meta_store: ReviewMetaStore | None,
+    dial_snapshot: Mapping[str, object] | None = None,
 ) -> None:
-    """Guarda el título del PR en el almacén de metadatos (una vez por review).
+    """Guarda título del PR, motor y modelos en los metadatos de la review.
 
-    Best-effort: un fallo no aborta la review. Los metadatos se leen en el panel
-    para mostrar el ID y título en lugar de la review_key técnica.
+    Best-effort: un fallo no aborta la review. El panel los lee para mostrar el ID
+    y el título en lugar de la review_key técnica, y con qué motor y qué modelos
+    corrió (036 D6). Sin título, se guardan igual el motor y los modelos, y se
+    conserva el título que ya hubiera: un fallo del VCS no lo borra.
     """
-    if meta_store is None or vcs is None:
+    if meta_store is None:
         return
+    title = ""
+    if vcs is not None:
+        try:
+            title = vcs.get_pull_request(request.repo, request.pr_id).title
+        except Exception:
+            logger.debug("No se pudo leer el título del PR %s#%s", request.repo, request.pr_id)
+    if not title:
+        try:
+            stored = meta_store.get(request.review_key)
+        except Exception:
+            stored = None
+        if stored is not None:
+            title = stored.pr_title
+    engine, models = _snapshot_choice(dial_snapshot)
     try:
-        info = vcs.get_pull_request(request.repo, request.pr_id)
-        meta_store.save(request.review_key, pr_id=request.pr_id, pr_title=info.title)
+        meta_store.save(
+            request.review_key,
+            pr_id=request.pr_id,
+            pr_title=title,
+            engine=engine,
+            models=models,
+        )
     except Exception:
         logger.debug("No se pudo guardar metadatos del PR %s#%s", request.repo, request.pr_id)
+
+
+def _snapshot_choice(
+    snapshot: Mapping[str, object] | None,
+) -> tuple[str, dict[str, str | None]]:
+    """Motor y modelos de la foto, o vacíos si la foto no los trae."""
+    if not snapshot:
+        return "", {}
+    engine = snapshot.get("engine")
+    models = snapshot.get("models")
+    return (
+        engine if isinstance(engine, str) else "",
+        {
+            str(role): (model if isinstance(model, str) and model else None)
+            for role, model in (models.items() if isinstance(models, dict) else ())
+        },
+    )
 
 
 def _with_code_links(approval: ApprovalRequest, *, vcs: VcsPort | None) -> ApprovalRequest:
@@ -1642,14 +1705,21 @@ def panel_claude_link(settings: Settings) -> str | None:
     return f"{base}/claude"
 
 
-def claude_blocker(queue: ReviewQueue, probe: Callable[[], str | None] | None) -> str | None:
+def claude_blocker(
+    queue: ReviewQueue,
+    probe: Callable[[], str | None] | None,
+    *,
+    releases: tuple[str, ...] = ("session", "gateway"),
+) -> str | None:
     """`None` si este worker puede correr el CLI; si no, el motivo para aparcar.
 
-    La sonda es `GET /session` del runner: `session` (falta el token de
-    Anthropic) o `gateway` (el gateway del clúster no responde). Listo, suelta
-    lo aparcado por cualquiera de los dos y borra el aviso del gateway, para que
-    la siguiente caída avise otra vez. El cupo y el techo se quedan: soltarlos
-    volvería a gastar la misma pasada. Sin sonda (motor `llm`) no mira el parking.
+    La sonda es `GET /session?model=` del runner: `session` (falta el token de
+    Anthropic) o `gateway` (el gateway del clúster no responde). Lista, suelta lo
+    aparcado por los motivos de `releases` (los que esa sonda resuelve: la sesión
+    con Anthropic, el gateway con un modelo del clúster) y borra el aviso del
+    gateway, para que la siguiente caída avise otra vez. El cupo y el techo se
+    quedan: soltarlos volvería a gastar la misma pasada. Sin sonda (motor `llm`)
+    no mira el parking.
     """
     if probe is None:
         return None
@@ -1660,12 +1730,31 @@ def claude_blocker(queue: ReviewQueue, probe: Callable[[], str | None] | None) -
         return "session"
     if blocker is None:
         try:
-            queue.release_parked(reason="session")
-            queue.release_parked(reason="gateway")
-            queue.clear_notice("gateway")
+            for reason in releases:
+                queue.release_parked(reason=reason)
+            if "gateway" in releases:
+                queue.clear_notice("gateway")
         except Exception:
             logger.exception("No se pudo soltar el parking de Claude")
     return blocker
+
+
+def _runner_up(health: Callable[[], bool]) -> bool:
+    try:
+        return bool(health())
+    except Exception:
+        logger.warning("No se pudo comprobar claude-runner", exc_info=True)
+        return False
+
+
+def releases_for(model: str | None) -> tuple[str, ...]:
+    """Qué aparcamientos resuelve una sonda con `model` (036 D15).
+
+    Sin modelo (el del entorno del runner), los dos, como antes de 036.
+    """
+    if not model:
+        return ("session", "gateway")
+    return ("gateway",) if model in CLUSTER_MODELS else ("session",)
 
 
 def release_cluster_wait(queue: ReviewQueue) -> list[ReviewRequest]:
@@ -1742,21 +1831,35 @@ def dispatch_job(
     claude_runner: ClaudeRunner | None = None,
     claude_store: ClaudeArtifactStore | None = None,
     claude_session: Callable[[], str | None] | None = None,
+    claude_health: Callable[[], bool] | None = None,
     park_link: str | None = None,
     expected_repo: str = "",
     dial_snapshot: Mapping[str, object] | None = None,
     claude_max_turns: int | None = None,
     claude_timeout_s: float | None = None,
+    claude_model: str | None = None,
 ) -> None:
     """Una vuelta del bucle. Sin sesión, el job sale de la cola y no hay `invoke`.
 
-    Una reanudación (`decision` o `fix_resolution`) no necesita el CLI: parquearla
-    por la sesión dejaría la decisión detrás de un login que no hace falta.
+    Una reanudación (`decision` o `fix_resolution`) y un borrado (`forget`) no
+    necesitan el CLI: parquearlos por la sesión dejaría la decisión detrás de un
+    login que no hace falta, y mandarlos a la DLQ dejaría sin salida «Olvidar y
+    relanzar». Con el runner caído, un job que lo necesita va a la DLQ con el
+    motivo (036 D5): no cae al motor `llm`.
     """
     release_quota_wait(queue)
     release_cluster_wait(queue)
-    blocker = claude_blocker(queue, claude_session)
-    needs_cli = request.decision is None and request.fix_resolution is None
+    needs_cli = request.decision is None and request.fix_resolution is None and not request.forget
+    if needs_cli and claude_health is not None and not _runner_up(claude_health):
+        logger.error("Review %s: el motor claude no está disponible", request.review_key)
+        try:
+            queue.dead_letter(
+                request, reason="motor claude no disponible: claude-runner no responde"
+            )
+        except Exception:
+            logger.exception("No se pudo mandar %s a la DLQ", request.review_key)
+        return
+    blocker = claude_blocker(queue, claude_session, releases=releases_for(claude_model))
     if needs_cli and blocker is not None:
         try:
             park_claude_job(queue, request, reason=blocker, chat=chat, link=park_link)
@@ -1785,6 +1888,7 @@ def dispatch_job(
         dial_snapshot=dial_snapshot,
         claude_max_turns=claude_max_turns,
         claude_timeout_s=claude_timeout_s,
+        claude_model=claude_model,
     )
 
 
@@ -1811,6 +1915,7 @@ def _consume(
     dial_snapshot: Mapping[str, object] | None = None,
     claude_max_turns: int | None = None,
     claude_timeout_s: float | None = None,
+    claude_model: str | None = None,
 ) -> None:
     """Procesa un job; ante un fallo transitorio reencola, y al agotar intentos descarta.
 
@@ -1867,7 +1972,11 @@ def _consume(
             _on_cancelled(graph, request, paused=paused)
             return
         waiting = _cooldown_wait(
-            queue, request, claude_runner=claude_runner, claude_store=claude_store
+            queue,
+            request,
+            claude_runner=claude_runner,
+            claude_store=claude_store,
+            model=claude_model,
         )
         if waiting is not None:
             try:
@@ -1876,7 +1985,7 @@ def _consume(
                 logger.exception("No se pudo parquear %s (%s)", request.review_key, waiting)
             return
         request = _with_base_sha(request, vcs)
-        _save_pr_meta(request, vcs, meta_store)
+        _save_pr_meta(request, vcs, meta_store, dial_snapshot)
         _journal(queue, request.review_key, f"Intento {request.attempts + 1}")
         outcome = process_request(
             graph,
@@ -1893,13 +2002,19 @@ def _consume(
             progress=progress,
             claude_max_turns=claude_max_turns,
             claude_timeout_s=claude_timeout_s,
+            claude_model=claude_model,
         )
         # Una review que ya no espera a nadie entra en el histórico del panel (021 R9).
         # Una reentrega del mismo job actualiza su entrada, no la duplica.
         if history is not None and not outcome.paused:
+            engine, models = _snapshot_choice(dial_snapshot)
             history.record(
                 ReviewSummary.from_outcome(
-                    outcome, finished_at=datetime.now(UTC), reasoning=reasoning
+                    outcome,
+                    finished_at=datetime.now(UTC),
+                    reasoning=reasoning,
+                    engine=engine,
+                    models=models,
                 )
             )
         _journal(queue, request.review_key, _outcome_line(outcome))
@@ -1943,6 +2058,14 @@ def _consume(
             park_claude_job(queue, request, reason="cluster-wait", chat=chat, link=park_link)
         except Exception:
             logger.exception("No se pudo parquear la espera del cluster de %s", request.review_key)
+    except ClaudeSessionRejected:
+        # El runner comprobó el token tras un fallo sin motivo y no vale; ya retiró
+        # la sesión (037 D7). Se espera a que alguien pegue otro, sin gastar intento.
+        logger.error("El token de Claude no vale en %s; se parkea", request.review_key)
+        try:
+            park_claude_job(queue, request, reason="session", chat=chat, link=park_link)
+        except Exception:
+            logger.exception("No se pudo parquear la sesion de %s", request.review_key)
     except ClaudeCeiling:
         logger.error("Claude llego al techo en %s; se parkea", request.review_key)
         try:
@@ -1986,6 +2109,7 @@ def _cooldown_wait(
     *,
     claude_runner: ClaudeRunner | None,
     claude_store: ClaudeArtifactStore | None,
+    model: str | None = None,
 ) -> str | None:
     """Un cupo o un 429 del clúster recientes no deben relanzar el CLI en el job siguiente.
 
@@ -1997,7 +2121,9 @@ def _cooldown_wait(
         return None
     try:
         if (
-            claude_store.load(repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha)
+            claude_store.load(
+                repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha, model=model
+            )
             is not None
         ):
             return None
@@ -2256,9 +2382,17 @@ def prepare_review(
     store: Any,
     saver: Any,
     request: ReviewRequest,
+    *,
+    registry: ModelRegistry | None = None,
 ) -> tuple[Settings, dict[str, object]]:
-    """Settings con los que montar esta review, y la foto que viaja en el estado."""
+    """Settings con los que montar esta review, y la foto que viaja en el estado.
+
+    La foto lleva también el motor y los modelos (036 D2, D6): los del hilo si ya
+    existe, aunque el reintento relea los diales; si no, los publicados. Los
+    `Settings` devueltos traen ese motor, no el publicado.
+    """
     from agent_review.config_store import ConfigReadError, Publication
+    from agent_review.engines import pinned_choice
     from agent_review.panel_config import apply_document, pinned_snapshot
 
     try:
@@ -2271,15 +2405,28 @@ def prepare_review(
             request.review_key,
         )
         published = Publication(0, {}, "", None)
+    checkpoint = _checkpoint_values(saver, request.thread_id)
     snapshot = pinned_snapshot(
         published_revision=published.revision,
         published=published.overrides,
-        checkpoint=_checkpoint_values(saver, request.thread_id),
+        checkpoint=checkpoint,
         repin=request.repin_dials,
     )
     overrides = snapshot.get("overrides")
     document = overrides if isinstance(overrides, dict) else {}
-    return apply_document(settings, document), snapshot
+    effective = apply_document(settings, document)
+    engine, models = pinned_choice(
+        checkpoint=checkpoint,
+        request_engine=request.engine,
+        effective=effective,
+        yaml_bindings=registry.config.bindings if registry is not None else {},
+        legacy_engine=settings.review_engine,
+    )
+    snapshot["engine"] = engine
+    snapshot["models"] = models
+    if effective.review_engine != engine:
+        effective = effective.model_copy(update={"review_engine": engine})
+    return effective, snapshot
 
 
 def _requeue_quietly(
@@ -2316,7 +2463,19 @@ def _on_mount_failure(
 
     Montar no escribe en el hilo, así que un reintento del panel conserva
     `repin_dials`: el siguiente intento tiene que releer lo publicado.
+
+    Un modelo que el registro no admite (036 D5, D13) no cambia reintentando: va a
+    la DLQ con el motivo, sin gastar intentos, y no cae al modelo del YAML.
     """
+    if isinstance(exc, ModelsConfigError):
+        logger.error("Review %s: modelos no disponibles (%s)", request.review_key, exc)
+        log = _remember_failure(queue, request, exc)
+        try:
+            queue.dead_letter(request, reason=f"modelos no disponibles: {exc}", error=log)
+        except Exception:
+            logger.exception("No se pudo mandar %s a la DLQ", request.review_key)
+        _forget_failure(queue, request.review_key)
+        return
     if is_transient(exc):
         logger.warning(
             "Fallo transitorio montando la review %s (%s); se reencola",
@@ -2350,7 +2509,7 @@ def _mount_or_requeue(
     registry: ModelRegistry | None,
     cancellation: Any,
     budget_client: Any,
-) -> tuple[ReviewGraph, dict[str, object] | None, tuple[int | None, float | None]] | None:
+) -> MountedReview | None:
     """Grafo y foto de esta review, o `None` si no se pudo montar y ya se reencoló.
 
     Montar (leer la foto, releer perfil y YAML, compilar) puede fallar igual que
@@ -2375,6 +2534,17 @@ def _mount_or_requeue(
         return None
 
 
+class MountedReview(NamedTuple):
+    """Lo que el bucle necesita de una review ya montada."""
+
+    graph: ReviewGraph
+    dial_snapshot: dict[str, object]
+    ceilings: tuple[int | None, float | None]
+    engine: str
+    # Modelo del CLI con el motor claude; `None` con llm.
+    cli_model: str | None
+
+
 def _review_runtime(
     settings: Settings,
     store: Any,
@@ -2387,31 +2557,46 @@ def _review_runtime(
     registry: ModelRegistry | None,
     cancellation: Any,
     budget_client: Any,
-) -> tuple[ReviewGraph, dict[str, object] | None, tuple[int | None, float | None]]:
+) -> MountedReview:
     """Grafo de *esta* review, montado con la foto de diales que le toca.
 
     Fuera del bucle para poder probarlo con una cola y un checkpointer falsos: es
-    la costura que decide si lo publicado llega de verdad a una review.
+    la costura que decide si lo publicado llega de verdad a una review. El motor y
+    los modelos salen de la foto (036): con `llm`, el grafo se monta con un
+    registro cuyos `bindings` son los de la review.
+
+    Un borrado (`forget`) solo usa el checkpointer: monta con el registro base,
+    para que un modelo fijado que ya no está en el YAML no lo mande a la DLQ.
     """
-    effective, dial_snapshot = prepare_review(settings, store, saver, request)
+    from agent_review.engines import CLI_ROLE
+
+    effective, dial_snapshot = prepare_review(settings, store, saver, request, registry=registry)
+    _engine, models = _snapshot_choice(dial_snapshot)
+    # Los techos del CLI salen de la foto y el worker los manda en la llamada.
+    cli_model = models.get(CLI_ROLE) if effective.review_engine == "claude" else None
+    review_registry = registry
+    if effective.review_engine == "llm" and registry is not None and not request.forget:
+        review_registry = registry.with_bindings(models)
     graph = build_runtime(
         effective,
         vcs=vcs,
         chat=chat,
         progress=progress,
         checkpointer=saver,
-        registry=registry,
+        registry=review_registry,
         cancellation=cancellation,
         budget_client=budget_client,
         probe_models=False,
         degraded=request.degraded,
+        cli_model=cli_model,
     )
-    # El grafo de claude no fija la foto: no monta personas ni política. Los techos
-    # del CLI sí salen de esa foto y el worker los manda en la llamada.
-    ceilings = _claude_ceilings(dial_snapshot)
-    if effective.review_engine == "claude":
-        return graph, None, ceilings
-    return graph, dial_snapshot, ceilings
+    return MountedReview(
+        graph=graph,
+        dial_snapshot=dial_snapshot,
+        ceilings=_claude_ceilings(dial_snapshot),
+        engine=effective.review_engine,
+        cli_model=cli_model,
+    )
 
 
 def sweep_pending(
@@ -2505,15 +2690,23 @@ def run_forever(
     paused_store = paused if paused is not None else build_paused(settings)
     history = build_history(settings)
     meta_store = build_meta_store(settings)
-    claude_runner: ClaudeRunner | None = None
+    # Los dos motores conviven (036 D3): el runner se construye siempre que el
+    # despliegue lo tenga, y cada job usa el motor de su foto.
+    http_runner: HttpClaudeRunner | None = None
     claude_store: ClaudeArtifactStore | None = None
-    claude_session: Callable[[], str | None] | None = None
-    if settings.review_engine == "claude":
+    if settings.claude_runner_url.strip() or settings.review_engine == "claude":
         claude_store = ClaudeArtifactStore(root=settings.claude_artifact_root)
-        runner = build_claude_runner(settings)
-        claude_runner = runner
-        claude_session = runner.blocker
+        http_runner = build_claude_runner(settings)
     park_link = panel_claude_link(settings)
+    if owns_runtime and budget_client is not None:
+        # Qué motores y qué modelos puede montar este worker (036 D4): el panel solo
+        # ofrece eso. Un hilo aparte, como el latido.
+        from agent_review.engines import engines_snapshot, start_announcer
+
+        announced_registry, announced_runner = registry, http_runner
+        start_announcer(
+            budget_client, lambda: engines_snapshot(announced_registry, announced_runner)
+        )
     saver = saver if saver is not None else getattr(graph, "checkpointer", None)
     logger.info("Worker de reviews arrancado (Fase 2)")
     logger.info("Politica: %s", settings.autonomy_config)
@@ -2529,6 +2722,8 @@ def run_forever(
                 dial_snapshot: Mapping[str, object] | None = None
                 claude_max_turns: int | None = None
                 claude_timeout_s: float | None = None
+                engine: str = settings.review_engine
+                claude_model: str | None = settings.claude_model
                 if owns_runtime:
                     mounted = _mount_or_requeue(
                         settings,
@@ -2545,7 +2740,15 @@ def run_forever(
                     )
                     if mounted is None:
                         continue
-                    active, dial_snapshot, (claude_max_turns, claude_timeout_s) = mounted
+                    active = mounted.graph
+                    dial_snapshot = mounted.dial_snapshot
+                    claude_max_turns, claude_timeout_s = mounted.ceilings
+                    engine = mounted.engine
+                    claude_model = mounted.cli_model
+                job_runner = http_runner if engine == "claude" else None
+                if engine == "claude" and job_runner is None and not request.forget:
+                    _engine_unavailable(queue, request)
+                    continue
                 dispatch_job(
                     queue,
                     active,
@@ -2561,14 +2764,16 @@ def run_forever(
                     history=history,
                     meta_store=meta_store,
                     reasoning=settings.reasoning_stream_enabled,
-                    claude_runner=claude_runner,
-                    claude_store=claude_store,
-                    claude_session=claude_session,
+                    claude_runner=job_runner,
+                    claude_store=claude_store if job_runner is not None else None,
+                    claude_session=_session_probe(job_runner, claude_model),
+                    claude_health=job_runner.healthy if job_runner is not None else None,
                     park_link=park_link,
                     expected_repo=settings.configured_repo(),
                     dial_snapshot=dial_snapshot,
                     claude_max_turns=claude_max_turns,
                     claude_timeout_s=claude_timeout_s,
+                    claude_model=claude_model,
                 )
             finally:
                 queue.ack()
@@ -2576,8 +2781,8 @@ def run_forever(
         # La cola esta vacia: es el momento de aplicar los TTL (ingesta y decision).
         now = time.monotonic()
         if now - last_sweep >= sweep_s:
-            if claude_session is not None:
-                claude_blocker(queue, claude_session)
+            if http_runner is not None:
+                sweep_claude_parking(queue, http_runner, settings.claude_gateway_model)
             release_quota_wait(queue)
             release_cluster_wait(queue)
             sweep_pending(settings, queue, pending=pending_store)
@@ -2620,6 +2825,39 @@ def run_forever(
             if history is not None:
                 history.prune(older_than_days=settings.checkpoint_retention_days)
             last_prune = now
+
+
+def sweep_claude_parking(queue: ReviewQueue, runner: HttpClaudeRunner, gateway_model: str) -> None:
+    """Suelta lo aparcado que ya puede correr (036 D15).
+
+    La sesión de Anthropic y el gateway del clúster se miran por separado: cada
+    sonda suelta solo lo que resuelve.
+    """
+    claude_blocker(queue, lambda: runner.blocker("claude"), releases=("session",))
+    claude_blocker(queue, lambda: runner.blocker(gateway_model), releases=("gateway",))
+
+
+def _session_probe(
+    runner: HttpClaudeRunner | None, model: str | None
+) -> Callable[[], str | None] | None:
+    """Sonda de `GET /session` para el modelo de esta review, o `None` sin CLI."""
+    if runner is None:
+        return None
+    return lambda: runner.blocker(model)
+
+
+def _engine_unavailable(queue: ReviewQueue, request: ReviewRequest) -> None:
+    """Motor claude sin runner en este worker: a la DLQ con el motivo (036 D5)."""
+    logger.error(
+        "Review %s pide el motor claude y este worker no tiene CLAUDE_RUNNER_URL",
+        request.review_key,
+    )
+    try:
+        queue.dead_letter(
+            request, reason="motor claude no disponible: el worker no tiene CLAUDE_RUNNER_URL"
+        )
+    except Exception:
+        logger.exception("No se pudo mandar %s a la DLQ", request.review_key)
 
 
 def start_heartbeat(path: str = HEARTBEAT_PATH, interval_s: float = 10.0) -> None:

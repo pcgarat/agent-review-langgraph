@@ -5,9 +5,9 @@ Tres modos, mapeados a los comandos `make`:
 
 - `report` (`make eval`): corre el caso en *replay* (sin red) e imprime el
   informe. Con `EVAL_COMPARE=expected_report.json` anade el delta por dominancia.
-- `record` (`make eval-record`): corre el caso contra el modelo real y regraba
+- `record` (`make eval RECORD=1`): corre el caso contra el modelo real y regraba
   `recorded.json`. Es el unico camino que produce grabaciones.
-- `live`   (`make eval-live`): corre el caso contra el modelo real y compara con
+- `live`   (`make eval LIVE=1`): corre el caso contra el modelo real y compara con
   el baseline, sin escribir ni bloquear (paso previo a aprobar un prompt).
 
 El harness vive en `tests/eval/harness.py` (sin `__init__.py`); este script anade
@@ -238,7 +238,7 @@ def _live_llm(*, recording: harness.Recording | None, role: str = ROLE, tracker=
     if port is None:
         raise SystemExit(
             f"El rol {role!r} no tiene modelo: declara LLM_* o MODELS_CONFIG con "
-            "LLM_REVIEWER_ENABLED=true, o pasa credenciales para `make eval-record`."
+            "LLM_REVIEWER_ENABLED=true, o pasa credenciales para `make eval RECORD=1`."
         )
     if recording is None:
         return port

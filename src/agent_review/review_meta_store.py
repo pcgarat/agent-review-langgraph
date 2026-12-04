@@ -14,7 +14,7 @@ import logging
 from typing import Protocol, runtime_checkable
 
 import redis
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agent_review.redis_utils import build_redis_client
 
@@ -30,6 +30,9 @@ class ReviewMeta(BaseModel):
     review_key: str
     pr_id: int
     pr_title: str = ""
+    # Motor y modelos con los que corrió (036 D6). Vacíos en una review anterior.
+    engine: str = ""
+    models: dict[str, str | None] = Field(default_factory=dict)
 
     @property
     def display_label(self) -> str:
@@ -43,7 +46,15 @@ class ReviewMeta(BaseModel):
 class ReviewMetaStore(Protocol):
     """Puerto para leer/escribir metadatos de una review."""
 
-    def save(self, review_key: str, *, pr_id: int, pr_title: str) -> None:
+    def save(
+        self,
+        review_key: str,
+        *,
+        pr_id: int,
+        pr_title: str,
+        engine: str = "",
+        models: dict[str, str | None] | None = None,
+    ) -> None:
         """Guarda los metadatos de una review. Idempotente por review_key."""
         ...
 
@@ -80,10 +91,24 @@ class RedisReviewMetaStore:
     def _entry_key(self, review_key: str) -> str:
         return f"{self._key_prefix}:{review_key}"
 
-    def save(self, review_key: str, *, pr_id: int, pr_title: str) -> None:
+    def save(
+        self,
+        review_key: str,
+        *,
+        pr_id: int,
+        pr_title: str,
+        engine: str = "",
+        models: dict[str, str | None] | None = None,
+    ) -> None:
         if not self.available():
             return
-        meta = ReviewMeta(review_key=review_key, pr_id=pr_id, pr_title=pr_title)
+        meta = ReviewMeta(
+            review_key=review_key,
+            pr_id=pr_id,
+            pr_title=pr_title,
+            engine=engine,
+            models=models or {},
+        )
         try:
             self._client.set(
                 self._entry_key(review_key),
@@ -135,8 +160,22 @@ class InMemoryReviewMetaStore:
     def __init__(self) -> None:
         self._items: dict[str, ReviewMeta] = {}
 
-    def save(self, review_key: str, *, pr_id: int, pr_title: str) -> None:
-        self._items[review_key] = ReviewMeta(review_key=review_key, pr_id=pr_id, pr_title=pr_title)
+    def save(
+        self,
+        review_key: str,
+        *,
+        pr_id: int,
+        pr_title: str,
+        engine: str = "",
+        models: dict[str, str | None] | None = None,
+    ) -> None:
+        self._items[review_key] = ReviewMeta(
+            review_key=review_key,
+            pr_id=pr_id,
+            pr_title=pr_title,
+            engine=engine,
+            models=models or {},
+        )
 
     def get(self, review_key: str) -> ReviewMeta | None:
         return self._items.get(review_key)

@@ -5,23 +5,30 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Proveedores de VCS soportados. Un valor distinto es un error de configuracion:
 # falla al construir `Settings` (arranque), no en la primera review.
 _VCS_PROVIDERS = {"twg", "github"}
 
-# Motores de review (025, ADR-0028). Se elige al arrancar el worker. Un valor
-# distinto aborta el proceso: no hay interruptor por PR ni caida silenciosa.
+# Motores de review (025, ADR-0028, 036). El entorno da el valor inicial y el panel
+# lo cambia para las reviews siguientes. Un valor distinto aborta el arranque.
 _REVIEW_ENGINES = {"llm", "claude"}
 
-# Destino del CLI cuando nadie ha elegido en el panel (032). `gateway` habla
-# con el clúster a través de LiteLLM; `anthropic` es el comportamiento de hoy.
+# Valor inicial del modelo del CLI (032, 036 D14). `gateway` habla con el clúster
+# a través de LiteLLM; `anthropic` usa la sesión de Claude.
 _CLAUDE_UPSTREAMS = {"anthropic", "gateway"}
 
-# Modelos del clúster que el panel puede elegir. El id es el alias del gateway.
+# Modelos del clúster que el CLI puede usar. El id es el alias del gateway.
 CLUSTER_MODELS = frozenset({"deepseek-v4-flash", "glm5.3-flash"})
+
+# Lo que vale `claude_model`: `claude` es Anthropic; el resto, el clúster.
+CLAUDE_MODELS = frozenset({"claude", *CLUSTER_MODELS})
+
+# Valor de un dial `llm_model_<rol>` que apaga el rol para esa review (036 D12).
+# Vacío deja el `binding` del YAML.
+LLM_MODEL_OFF = "off"
 
 # Procesos que tienen contrato de secretos propio (I3). Un `required_in` con otro
 # nombre es un error al construir el descriptor: un secreto que nadie exige nunca.
@@ -41,8 +48,9 @@ _FEATURES: Mapping[str, Callable[[Settings, str], bool]] = {
     "vcs_github": lambda s, _process: s.vcs_provider == "github",
     "llm_legacy": lambda s, _process: s.llm_reviewer_enabled and not s.models_config.strip(),
     "llm_registry": lambda s, _process: s.llm_reviewer_enabled and bool(s.models_config.strip()),
-    # El servicio que clona la exige siempre. El worker, solo en el motor claude.
-    "claude_engine": lambda s, process: process == "claude-runner" or s.review_engine == "claude",
+    # El servicio que clona y el worker la exigen siempre: el worker monta los dos
+    # motores y el panel elige por review (036 D3).
+    "claude_engine": lambda _s, process: process in {"claude-runner", "worker"},
 }
 
 # Contrato extra por proceso que no cabe en el descriptor: el registro declarativo de
@@ -55,7 +63,7 @@ _EXTRA_BY_PROCESS: Mapping[str, tuple[str, ...]] = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Secret:
     """Declaracion de un campo del contrato de secretos (020 D1, ADR-0022).
 
@@ -65,6 +73,11 @@ class Secret:
     `model_fields[...].metadata` a mano se salta esta declaracion (R5).
     """
 
+    # Quien emite el valor (037 D3). `tercero`: otro sistema (VCS, LLM, Teams,
+    # registro, clúster); `make up` lo prueba y, si falla, lo pide. `interno`: lo
+    # comparten nuestros servicios (bearers, webhook, sesión del panel); `make up` lo
+    # genera si falta. Sin valor por defecto: un secreto nuevo obliga a decidirlo.
+    origin: Literal["tercero", "interno"]
     # Procesos que pueden preguntar por este campo. Vacio = todos. No es una lista
     # de «quien lo exige»: quien decide es `feature`; esto solo acota donde aplica.
     required_in: frozenset[str] = frozenset()
@@ -82,6 +95,8 @@ class Secret:
     inventory_only: str = ""
 
     def __post_init__(self) -> None:
+        if self.origin not in {"tercero", "interno"}:
+            raise ValueError(f"`origin` desconocido: {self.origin!r}")
         unknown = self.required_in - PROCESSES
         if unknown:
             raise ValueError(f"procesos desconocidos en `required_in`: {sorted(unknown)}")
@@ -124,9 +139,49 @@ class Settings(BaseSettings):
     # y la verificacion de repo de la API leen esta clave.
     vcs_provider: str = "twg"
 
-    # Motor de la review (025, ADR-0028). `llm` compila el grafo de personas.
-    # `claude` no lo reutiliza: su grafo es otro builder. Se lee al arrancar.
-    review_engine: str = "llm"
+    # Motor de la review (025, 036). `llm` compila el grafo de personas. `claude`
+    # no lo reutiliza: su grafo es otro builder. El entorno da el valor inicial;
+    # el panel lo cambia y cada review conserva el suyo.
+    review_engine: Annotated[
+        Literal["llm", "claude"],
+        Dial(
+            "Motor",
+            "Grafo con el que corren las reviews siguientes. llm: las personas del "
+            "grafo, con los modelos de abajo. claude: la skill en claude-runner. Una "
+            "review en curso o en pausa sigue con el suyo.",
+        ),
+    ] = "llm"
+    # Modelo de cada rol del motor llm (036 D11, D12). Vacío: el `binding` de
+    # `config/models.yaml`. `off`: el rol no corre en esa review. Otro valor: un
+    # modelo del registro, que el panel valida contra lo que anuncia el worker.
+    llm_model_correctness: Annotated[
+        str, Dial("Motor", "Modelo de la persona correctness (motor llm).")
+    ] = ""
+    llm_model_security: Annotated[
+        str, Dial("Motor", "Modelo de la persona security (motor llm).")
+    ] = ""
+    llm_model_arch: Annotated[str, Dial("Motor", "Modelo de la persona arch (motor llm).")] = ""
+    llm_model_verifier: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo del verificador (motor llm). No puede ser el de una persona encendida.",
+        ),
+    ] = ""
+    llm_model_fixer: Annotated[
+        str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm).")
+    ] = ""
+    # Modelo del CLI en el motor claude (036 D14). `claude` es Anthropic con la
+    # sesión; el resto, un modelo del clúster a través del gateway. Vacío en el
+    # entorno: lo deciden `CLAUDE_UPSTREAM` y `CLAUDE_GATEWAY_MODEL`.
+    claude_model: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo del CLI (motor claude). claude: Anthropic, con la sesión de /claude. "
+            "El resto: un modelo del clúster a través del gateway.",
+        ),
+    ] = ""
     # Raiz de los artefactos ya validados del motor claude. La ruta relativa
     # (repo + pr + head_sha) la elige el worker; el CLI no escribe el fichero.
     claude_artifact_root: str = "var/claude"
@@ -160,38 +215,63 @@ class Settings(BaseSettings):
     # El worker llama a este URL antes del grafo. Vacio en el motor llm.
     claude_runner_url: Annotated[
         str,
-        Secret(required_in=frozenset({"worker"}), feature="claude_engine", expect="plain"),
+        Secret(
+            origin="interno",
+            required_in=frozenset({"worker"}),
+            feature="claude_engine",
+            expect="plain",
+        ),
     ] = ""
     # Bearer worker → claude-runner. La credencial de clonado es otra.
     claude_runner_token: Annotated[
         str,
-        Secret(required_in=frozenset({"worker", "claude-runner"}), feature="claude_engine"),
+        Secret(
+            origin="interno",
+            required_in=frozenset({"worker", "claude-runner"}),
+            feature="claude_engine",
+        ),
+    ] = ""
+    # Bearer de solo comprobación (`POST /session/check`, 037 D7): lo tiene el panel
+    # para probar un token antes de guardarlo. No abre `POST /run`, igual que
+    # `SANDBOX_CONSOLE_TOKEN` no abre `POST /verify`.
+    claude_check_token: Annotated[
+        str,
+        Secret(origin="interno", required_in=frozenset({"web", "claude-runner"})),
     ] = ""
     # Solo el servicio que clona. Vacio: reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
     # (ADR-0032). Un valor propio sigue siendo el override de solo lectura.
     claude_git_token: Annotated[
         str,
-        Secret(inventory_only="vacio: el runner clona con el token de VCS ya configurado"),
+        Secret(
+            origin="tercero",
+            inventory_only="vacio: el runner clona con el token de VCS ya configurado",
+        ),
     ] = ""
-    # Si nadie ha elegido en el panel. `anthropic` deja el hijo como hoy.
+    # Valor inicial de `claude_model` si el entorno no lo fija. `anthropic` da
+    # `claude`; `gateway`, `claude_gateway_model`.
     claude_upstream: str = "anthropic"
     # URL interna del gateway (`http://nan-gateway:4000`). Vacía con Anthropic.
     claude_gateway_url: str = ""
-    # Override del master key. Vacío: el runner lee el fichero que el perfil
-    # `claude` crea al arrancar. No es la clave del clúster.
+    # Override del master key. Vacío: el runner lee el fichero que
+    # `nan-gateway-token` crea al arrancar. No es la clave del clúster.
     claude_gateway_token: Annotated[
         str,
-        Secret(inventory_only="override del master key; el stack lo genera si está vacío"),
+        Secret(
+            origin="interno",
+            inventory_only="override del master key; el stack lo genera si está vacío",
+        ),
     ] = ""
     claude_gateway_token_file: str = ""
-    # Modelo del clúster cuando el destino de entorno es `gateway` y el panel
-    # no ha elegido. El panel puede sustituirlo por `glm5.3-flash`.
+    # Modelo del clúster cuando `CLAUDE_UPSTREAM=gateway`. Valor inicial de
+    # `claude_model`; el panel lo cambia.
     claude_gateway_model: str = "deepseek-v4-flash"
     # Fichero 0600 de la sesión. Lo escriben el panel y lo lee el runner.
     # El worker no lo abre: pregunta GET /session.
     claude_session_path: str = "var/claude-session/session.json"
-    # Caducidad que pone el panel al guardar. El runner retira el fichero vencido.
-    claude_session_ttl_s: float = 43200.0
+    # Techo de la sesión en segundos. 0: sin caducidad local; el token vale
+    # mientras una llamada real funcione (037 D7). Positivo, el runner retira el
+    # fichero vencido.
+    claude_session_ttl_s: float = Field(default=0.0, ge=0)
     # Enlace del aviso de Teams. Vacío: el aviso sale sin URL.
     panel_public_url: str = "http://localhost:8090"
 
@@ -202,7 +282,7 @@ class Settings(BaseSettings):
     # hora y se revoca sin tocar a nadie. twg lo lee de `TWG_BBC_TOKEN`
     # (verificado: no necesita auth.conf si esta la variable).
     twg_bbc_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="vcs_twg")
+        str, Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_twg")
     ] = ""
     # Site y usuario del actor de servicio; los consume twg directamente.
     twg_site: str = ""
@@ -211,7 +291,8 @@ class Settings(BaseSettings):
     # `twg jira` (escalado a workitem); twg lo lee de `TWG_TOKEN`. Fase 4: entra en
     # el inventario de secretos, no en el contrato de arranque de hoy.
     twg_token: Annotated[
-        str, Secret(inventory_only="TWG_TOKEN es de Fase 4 (`twg jira`), no de hoy")
+        str,
+        Secret(origin="tercero", inventory_only="TWG_TOKEN es de Fase 4 (`twg jira`), no de hoy"),
     ] = ""
 
     # GitHub (VCS_PROVIDER=github). `github_owner`/`github_repo` son la identidad
@@ -220,7 +301,8 @@ class Settings(BaseSettings):
     github_owner: str = ""
     github_repo: str = ""
     github_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="vcs_github")
+        str,
+        Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_github"),
     ] = ""
     # Base de la API. Se cambia para GitHub Enterprise Server.
     github_api_url: str = "https://api.github.com"
@@ -233,7 +315,12 @@ class Settings(BaseSettings):
     # defecto) es legitimo. El placeholder no debe contar aqui.
     teams_notices_key: Annotated[
         str,
-        Secret(required_in=frozenset({"api", "worker"}), feature="teams", expect="plain"),
+        Secret(
+            origin="interno",
+            required_in=frozenset({"api", "worker"}),
+            feature="teams",
+            expect="plain",
+        ),
     ] = "reviews:notices"
     # Espera de la lectura bloqueante de la outbox por parte del bot. Vencida, el
     # bucle vuelve a intentarlo (no distingue "sin avisos" de un Redis caido).
@@ -241,12 +328,14 @@ class Settings(BaseSettings):
     # Identidad y secreto del bot (T6). El SDK elige el metodo de auth: con
     # `client_secret` usa *client secret*; sin el, identidad gestionada. Los lee
     # SOLO el proceso `teams-bot`.
-    teams_bot_id: Annotated[str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")] = ""
+    teams_bot_id: Annotated[
+        str, Secret(origin="tercero", required_in=frozenset({"teams-bot"}), feature="teams")
+    ] = ""
     teams_bot_tenant_id: Annotated[
-        str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")
+        str, Secret(origin="tercero", required_in=frozenset({"teams-bot"}), feature="teams")
     ] = ""
     teams_bot_token: Annotated[
-        str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")
+        str, Secret(origin="tercero", required_in=frozenset({"teams-bot"}), feature="teams")
     ] = ""
     # Puerto del *messaging endpoint* (`POST /api/messages`) dentro del contenedor.
     teams_bot_port: int = 3978
@@ -255,7 +344,7 @@ class Settings(BaseSettings):
     # valor por defecto del campo (no duplica la lista `PLACEHOLDER_VALUES`): su
     # forma documenta que es un secreto y el fichero versionado trae un valor.
     teams_bot_shared_secret: Annotated[
-        str, Secret(required_in=frozenset({"teams-bot"}), feature="teams")
+        str, Secret(origin="interno", required_in=frozenset({"teams-bot"}), feature="teams")
     ] = "change-me"
 
     redis_url: str = "redis://localhost:6379/0"
@@ -304,7 +393,8 @@ class Settings(BaseSettings):
     # Un `lector` puede mirar pero no ejecutar comandos. Lo exige el `web` siempre
     # (`panel_always`) y el `api`/`worker` con el panel desplegado.
     panel_session_secret: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker", "web"}), feature="panel")
+        str,
+        Secret(origin="interno", required_in=frozenset({"api", "worker", "web"}), feature="panel"),
     ] = ""
     panel_session_user: str = ""
     panel_session_role: str = ""
@@ -316,12 +406,16 @@ class Settings(BaseSettings):
     # Credencial del registro de la imagen del CI. La usa el runner para el `pull`;
     # entra en el inventario, no en el contrato de arranque de hoy.
     sandbox_registry_token: Annotated[
-        str, Secret(inventory_only="lo usa el runner para el `pull`, no lo exige el arranque")
+        str,
+        Secret(
+            origin="tercero",
+            inventory_only="lo usa el runner para el `pull`, no lo exige el arranque",
+        ),
     ] = ""
     # Token de Bitbucket de SOLO LECTURA que usa el runner para clonar. Distinto
     # del de `twg` del worker: aunque un PR malicioso lo viera, no da push (Q3).
     sandbox_git_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="sandbox")
+        str, Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="sandbox")
     ] = ""
     # Binario de Docker del runner (rootless en el host del runner).
     sandbox_docker_bin: str = "docker"
@@ -330,10 +424,15 @@ class Settings(BaseSettings):
     # No es un secreto: es una URL que el fix-worker necesita SIEMPRE para arrancar.
     # Solo su contrato la exige (el worker de reviews la usa, pero no la exige).
     sandbox_runner_url: Annotated[
-        str, Secret(required_in=frozenset({"fix-worker"}), expect="plain")
+        str, Secret(origin="interno", required_in=frozenset({"fix-worker"}), expect="plain")
     ] = ""
     sandbox_runner_token: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker", "fix-worker"}), feature="sandbox")
+        str,
+        Secret(
+            origin="interno",
+            required_in=frozenset({"api", "worker", "fix-worker"}),
+            feature="sandbox",
+        ),
     ] = ""
     # Bearer de **solo lectura** de la consola en vivo del runner (019 OP24): lo
     # recibe el panel para reenviar el SSE. Solo abre `GET /verify/{run_key}/console`;
@@ -341,7 +440,11 @@ class Settings(BaseSettings):
     # lanzar verificaciones. Vacio: la consola solo acepta `SANDBOX_RUNNER_TOKEN`.
     # Es una guarda de **peticion**: entra en el inventario, no en el arranque.
     sandbox_console_token: Annotated[
-        str, Secret(inventory_only="guarda de peticion de la consola del runner (019 OP24)")
+        str,
+        Secret(
+            origin="interno",
+            inventory_only="guarda de peticion de la consola del runner (019 OP24)",
+        ),
     ] = ""
     # Techo de una verificacion en el sandbox, si el perfil no lo declara. Vive en
     # el perfil (`sandbox.timeout_s`); esto es el fallback sin perfil.
@@ -379,14 +482,14 @@ class Settings(BaseSettings):
     tooling_output_root: str = "."
     # Secreto para firmar el POST del CI que deposita el artefacto (HMAC-SHA256).
     # El `change-me` es el valor por defecto del campo, no una copia de la lista.
-    tooling_webhook_secret: Annotated[str, Secret(required_in=frozenset({"api", "worker"}))] = (
-        "change-me"
-    )
+    tooling_webhook_secret: Annotated[
+        str, Secret(origin="interno", required_in=frozenset({"api", "worker"}))
+    ] = "change-me"
     # Bearer del canal de decision (CLI/API). En `development` se relaja como el
     # secreto de tooling: con el valor de ejemplo, el endpoint no exige token.
-    reviews_decision_token: Annotated[str, Secret(required_in=frozenset({"api", "worker"}))] = (
-        "change-me"
-    )
+    reviews_decision_token: Annotated[
+        str, Secret(origin="interno", required_in=frozenset({"api", "worker"}))
+    ] = "change-me"
     # Entorno de despliegue. En `production` se exige que los secretos no sean el
     # valor de ejemplo (fallo ruidoso al arrancar, no un agujero silencioso).
     environment: str = "development"
@@ -459,7 +562,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_base_url: str = ""
     llm_api_key: Annotated[
-        str, Secret(required_in=frozenset({"api", "worker"}), feature="llm_legacy")
+        str,
+        Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="llm_legacy"),
     ] = ""
     llm_max_findings: Annotated[
         int,
@@ -688,6 +792,27 @@ class Settings(BaseSettings):
             return normalized or "deepseek-v4-flash"
         return value
 
+    @field_validator("claude_model", mode="before")
+    @classmethod
+    def _normalize_claude_model(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = value.strip()
+            if normalized and normalized not in CLAUDE_MODELS:
+                raise ValueError(
+                    f"CLAUDE_MODEL debe ser uno de {sorted(CLAUDE_MODELS)}, no {value!r}"
+                )
+            return normalized
+        return value
+
+    @model_validator(mode="after")
+    def _initial_claude_model(self) -> Settings:
+        """Sin `CLAUDE_MODEL`, el valor inicial sale del destino de entorno."""
+        if not self.claude_model:
+            self.claude_model = (
+                self.claude_gateway_model if self.claude_upstream == "gateway" else "claude"
+            )
+        return self
+
     @field_validator("review_engine", mode="before")
     @classmethod
     def _normalize_review_engine(cls, value: object) -> object:
@@ -781,6 +906,21 @@ def _is_unset(value: str, secret: Secret) -> bool:
     return not value.strip()
 
 
+def secret_declarations() -> dict[str, Secret]:
+    """Declaración de cada secreto de `Settings`, por nombre de variable de entorno.
+
+    La leen los scripts de arranque (037): qué se prueba (`tercero`) y qué se genera
+    (`interno`) sale de aquí, no de una lista aparte. El contrato de arranque de los
+    procesos sigue siendo `secrets_for`.
+    """
+    declaraciones: dict[str, Secret] = {}
+    for name, field_info in Settings.model_fields.items():
+        secret = _secret_of(field_info)
+        if secret is not None:
+            declaraciones[name.upper()] = secret
+    return declaraciones
+
+
 def secrets_for(settings: Settings, process: str) -> list[str]:
     """Nombres de los secretos sin configurar que este proceso exige al arrancar.
 
@@ -864,15 +1004,16 @@ def _unresolved_registry_secrets(settings: Settings) -> list[str]:
     return unresolved_secrets(config, env_for(settings))
 
 
-def insecure_secrets(settings: Settings) -> list[str]:
+def insecure_secrets(settings: Settings, process: str = "worker") -> list[str]:
     """Nombres de secretos que siguen en su valor de ejemplo o sin rellenar (D4).
 
-    Cubre el contrato completo del proceso `api`/`worker`, no solo la firma del
+    Cubre el contrato completo del proceso `api` o `worker`, no solo la firma del
     webhook: un despliegue en produccion sin credencial de Bitbucket arranca pero
     falla en la primera review, que es exactamente el fallo silencioso que se quiere
     evitar. El contrato se deriva de la declaracion de cada campo (020, ADR-0022).
+    El del worker incluye el runner de Claude (036 D3); el de la API, no.
     """
-    return secrets_for(settings, "worker")
+    return secrets_for(settings, process)
 
 
 def panel_insecure_secrets(settings: Settings) -> list[str]:
@@ -912,7 +1053,7 @@ def is_production(settings: Settings) -> bool:
     return settings.environment.strip().lower() in {"production", "prod"}
 
 
-def require_production_secrets(settings: Settings) -> None:
+def require_production_secrets(settings: Settings, process: str = "worker") -> None:
     """Falla el arranque en produccion si un secreto sigue en el valor de ejemplo.
 
     En local/test se permite (el secreto `change-me` relaja la firma a proposito);
@@ -920,7 +1061,7 @@ def require_production_secrets(settings: Settings) -> None:
     """
     if not is_production(settings):
         return
-    _raise_if_insecure(insecure_secrets(settings))
+    _raise_if_insecure(insecure_secrets(settings, process))
 
 
 def require_fix_worker_secrets(settings: Settings) -> None:

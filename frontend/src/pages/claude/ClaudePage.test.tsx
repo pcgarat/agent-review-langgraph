@@ -40,13 +40,21 @@ function renderPage(session: SessionContextValue = OPERADOR) {
   )
 }
 
-function stubSave(response: () => Promise<Response>) {
+/** Documento de configuración con el motor y el modelo del CLI dados. */
+function configDocument(engine = 'claude', model = 'claude') {
+  return {
+    revision: 1,
+    values: { review_engine: engine, claude_model: model },
+    initial: { review_engine: 'llm', claude_model: 'claude' },
+    locked: [],
+    actor: 'ana',
+    updated_at: null,
+  }
+}
+
+function stubSave(response: () => Promise<Response>, config = configDocument()) {
   const fetchMock = vi.fn((url: string) => {
-    if (String(url).includes('/api/claude/backend')) {
-      return Promise.resolve(
-        jsonResponse({ choice: 'claude', effective: 'claude', needs_session: true }),
-      )
-    }
+    if (String(url) === '/api/config') return Promise.resolve(jsonResponse(config))
     return response()
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -64,7 +72,6 @@ function sessionPost(fetchMock: ReturnType<typeof vi.fn>): [string, RequestInit]
 
 async function saveToken(token = 'sk-ant-oauth') {
   const user = userEvent.setup()
-  // El formulario sale cuando `/api/claude/backend` dice que hace falta sesión.
   await user.type(await screen.findByLabelText('Token'), token)
   await user.click(screen.getByRole('button', { name: 'Guardar' }))
   return user
@@ -169,37 +176,31 @@ describe('sesión de Claude', () => {
     expect(await screen.findByText('No se pudo guardar la sesion')).toBeInTheDocument()
   })
 
-  it('elegir GLM guarda ese modelo y quita el token', async () => {
-    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-      const body = typeof init?.body === 'string' ? init.body : ''
-      if (body.includes('glm5.3-flash')) {
-        return Promise.resolve(
-          jsonResponse({
-            choice: 'glm5.3-flash',
-            effective: 'glm5.3-flash',
-            needs_session: false,
-          }),
-        )
-      }
-      if (String(url).includes('/api/claude/backend')) {
-        return Promise.resolve(
-          jsonResponse({ choice: 'claude', effective: 'claude', needs_session: true }),
-        )
-      }
-      return Promise.resolve(jsonResponse({ released: 0 }))
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const user = userEvent.setup()
+  it('con el motor claude y el modelo claude no avisa de nada', async () => {
     renderPage()
 
-    await user.click(await screen.findByRole('radio', { name: /GLM 5.3 Flash/ }))
+    expect(await screen.findByLabelText('Token')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId('session-unused')).not.toBeInTheDocument())
+  })
 
-    await waitFor(() => expect(screen.queryByLabelText('Token')).not.toBeInTheDocument())
-    const post = fetchMock.mock.calls.find((item) => {
-      const [url, init] = item as [string, RequestInit?]
-      return url === '/api/claude/backend' && init?.method === 'POST'
-    }) as [string, RequestInit] | undefined
-    expect(post?.[1].body).toBe(JSON.stringify({ choice: 'glm5.3-flash' }))
+  it('con un modelo del clúster avisa de que la sesión no se usa y deja guardarla', async () => {
+    vi.unstubAllGlobals()
+    stubSave(
+      () => Promise.resolve(jsonResponse({ released: 0 })),
+      configDocument('claude', 'glm5.3-flash'),
+    )
+    renderPage()
+
+    expect(await screen.findByTestId('session-unused')).toHaveTextContent('glm5.3-flash')
+    expect(screen.getByLabelText('Token')).toBeInTheDocument()
+  })
+
+  it('con el motor llm avisa de que las reviews no usan el CLI', async () => {
+    vi.unstubAllGlobals()
+    stubSave(() => Promise.resolve(jsonResponse({ released: 0 })), configDocument('llm'))
+    renderPage()
+
+    expect(await screen.findByTestId('session-unused')).toHaveTextContent('motor publicado es llm')
   })
 
   it('un lector no ve el formulario', () => {

@@ -152,8 +152,8 @@ services:
       - reviews
     # Sin `ports`: solo alcanzable por el worker dentro de la red de compose.
 
-  # Motor claude (025, ADR-0028). Opt-in: sin el perfil, `docker compose up`
-  # sigue siendo el motor llm. Checkout en un volumen propio, no el clon bare
+  # Motor claude (025, ADR-0028). Arranca siempre (037 D2): que una review lo use
+  # lo decide el dial «Motor» del panel (036), no Compose. Checkout en un volumen propio, no el clon bare
   # del sandbox-runner. Sin `env_file`: no hereda el token con el que el
   # worker publica. El subproceso `claude` tampoco recibe la credencial de
   # clonado (el proceso la usa para el fetch y luego quita el remoto).
@@ -162,7 +162,6 @@ services:
       context: .
       target: claude-runner
     restart: unless-stopped
-    profiles: ["claude"]
     command: python -m agent_review.claude_runner.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -174,6 +173,8 @@ services:
       CLAUDE_WORKSPACE_ROOT: /var/claude-checkout
       CLAUDE_RUNNER_PORT: ${CLAUDE_RUNNER_PORT:-8098}
       CLAUDE_RUNNER_TOKEN: ${CLAUDE_RUNNER_TOKEN:-}
+      # Bearer de solo `POST /session/check`: el del panel (037 D7).
+      CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
       # Vacio: el fetch reutiliza el token de VCS (ADR-0032). Un valor propio
       # es el override de solo lectura y es lo unico que ve este proceso con
       # ese nombre. El worker lo recibe vacio.
@@ -182,7 +183,11 @@ services:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       TWG_BBC_TOKEN: ${TWG_BBC_TOKEN:-}
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
-      # Sin elección en el panel, manda esto. anthropic deja el hijo como hoy.
+      # `make up` escribe aquí el token (`python -m agent_review.claude_session write`).
+      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
+      # El worker manda el modelo en cada `POST /run` (036 D15). Sin él, el de
+      # aquí: CLAUDE_MODEL o, vacío, CLAUDE_UPSTREAM y CLAUDE_GATEWAY_MODEL.
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}
       CLAUDE_GATEWAY_URL: ${CLAUDE_GATEWAY_URL:-http://nan-gateway:4000}
       CLAUDE_GATEWAY_TOKEN_FILE: /run/gateway/token
@@ -220,7 +225,6 @@ services:
   # Una sola vez por volumen. Reiniciar el stack no rota la clave.
   nan-gateway-token:
     image: alpine:3.20
-    profiles: ["claude"]
     restart: "no"
     command: ["sh", "/ensure-gateway-token.sh"]
     volumes:
@@ -236,7 +240,6 @@ services:
   nan-gateway:
     image: ghcr.io/berriai/litellm:v1.106.6
     restart: unless-stopped
-    profiles: ["claude"]
     entrypoint: ["/bin/sh", "/opt/nan-gateway-entrypoint.sh"]
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
@@ -268,7 +271,6 @@ services:
       context: .
       target: nan-egress
     restart: unless-stopped
-    profiles: ["claude"]
     network_mode: "service:nan-gateway"
     cap_drop:
       - ALL
@@ -315,9 +317,8 @@ services:
       - reviews
     # Sin `ports`: el ingress/TLS de operacion es quien lo publica (T10).
 
-  # Panel de operacion (iniciativa 019, W1). Servicio de lectura y comandos, opt-in
-  # por el perfil `panel`: sin el perfil, `docker compose up` arranca lo de siempre
-  # (R7). Como el `fix-worker` y el `teams-bot`, NO hereda el `.env` entero (nada de
+  # Panel de operacion (iniciativa 019, W1). Servicio de lectura y comandos; arranca
+  # siempre (037 D2). Como el `fix-worker` y el `teams-bot`, NO hereda el `.env` entero (nada de
   # `env_file`): el panel lee estado y encola comandos, asi que no recibe credencial
   # de VCS ni clave del LLM (§5.8). Si recibe el nombre del repo (sin token) para
   # rechazar la URL de otro repositorio al lanzar una review (ADR-0029). Solo Redis,
@@ -325,7 +326,6 @@ services:
   web:
     build: .
     restart: unless-stopped
-    profiles: ["panel"]
     command: python -m agent_review.web.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -352,6 +352,12 @@ services:
       # ADR-0031). Ninguno es un secreto.
       PANEL_CONFIG_LOCK: ${PANEL_CONFIG_LOCK:-}
       AUTONOMY_CONFIG: ${AUTONOMY_CONFIG:-config/autonomy.yaml}
+      LLM_MODEL_CORRECTNESS: ${LLM_MODEL_CORRECTNESS:-}
+      LLM_MODEL_SECURITY: ${LLM_MODEL_SECURITY:-}
+      LLM_MODEL_ARCH: ${LLM_MODEL_ARCH:-}
+      LLM_MODEL_VERIFIER: ${LLM_MODEL_VERIFIER:-}
+      LLM_MODEL_FIXER: ${LLM_MODEL_FIXER:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       CLAUDE_TIMEOUT_S: ${CLAUDE_TIMEOUT_S:-3600}
       CLAUDE_MAX_TURNS: ${CLAUDE_MAX_TURNS:-0}
       MAX_AUTONOMY_OVERRIDE: ${MAX_AUTONOMY_OVERRIDE:-}
@@ -386,9 +392,12 @@ services:
       GITHUB_REPO: ${GITHUB_REPO:-}
       # Misma ruta que claude-runner. El token no es una variable de entorno.
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
-      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-43200}
-      # Mismo destino por defecto que claude-runner: sin elección guardada, el
-      # panel enseña el modelo que de verdad corre.
+      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
+      # El panel prueba un token antes de guardarlo (037 D7) con un bearer que solo
+      # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
+      CLAUDE_RUNNER_URL: http://claude-runner:8098
+      CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
+      # Con CLAUDE_MODEL vacío dan su valor inicial: el mismo que en el worker.
       CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}
       CLAUDE_GATEWAY_MODEL: ${CLAUDE_GATEWAY_MODEL:-deepseek-v4-flash}
     volumes:
@@ -399,7 +408,6 @@ services:
       # panel no los edita (ADR-0031).
       - ./config:/app/config:ro
     ports:
-      # Solo se publica cuando el perfil `panel` esta activo.
       - "${PANEL_PORT:-8090}:${PANEL_PORT:-8090}"
     depends_on:
       postgres:
@@ -437,6 +445,12 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # Colas, pausas, DLQ, historial y el canal de Teams son estado, no caché (037
+    # D9): volumen con nombre y AOF. `make up` migra una vez el volumen anónimo de
+    # antes (`scripts/up.py`): arrancar con AOF sobre un `dump.rdb` lo ignoraría.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -447,6 +461,7 @@ services:
 
 volumes:
   pg_data:
+  redis_data:
   claude_artifacts:
   claude_checkout:
   claude_session:

@@ -277,7 +277,7 @@ def test_una_grabacion_caducada_aborta_sin_reintentar_el_lote() -> None:
 
 
 def test_una_grabacion_caducada_aborta_tambien_en_el_bucle(tmp_path: Path) -> None:
-    # El camino de `make eval-tools` es `_call_with_tools`; sin el `except`
+    # El camino de `make eval TOOLS=1` es `_call_with_tools`; sin el `except`
     # explicito, el FingerprintMismatch se degradaba a «0 hallazgos» (D23).
     from agent_review.ports.context import ContextLimits
     from agent_review.ports.llm import FingerprintMismatch

@@ -1,6 +1,8 @@
 /** Histórico de reviews terminadas (`GET /api/history`, iniciativa 021 R9). */
 
-export interface HistoryItem {
+import type { ReviewChoice } from './state'
+
+export interface HistoryItem extends ReviewChoice {
   review_key: string
   repo: string
   pr_id: number

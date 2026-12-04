@@ -18,20 +18,32 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, Header, HTTPException, Query, status
+from pydantic import BaseModel, Field, field_validator
 
-from agent_review.adapters.claude_cli import CHILD_USER, SubprocessClaudeRunner, redact_text
+from agent_review.adapters.claude_cli import (
+    CHILD_USER,
+    SubprocessClaudeRunner,
+    TokenCheck,
+    check_token,
+    redact_text,
+)
 from agent_review.claude_activity import ClaudeActivity
 from agent_review.claude_backend import (
+    ResolvedBackend,
     child_gateway_env,
-    current_backend,
     gateway_domain,
     gateway_healthy,
     load_gateway_token,
+    resolve_backend,
 )
 from agent_review.claude_runner.checkout import CheckoutError, checkout_directory, prepare_checkout
-from agent_review.claude_session import CHILD_TOKEN_ENV, load_token, session_active
+from agent_review.claude_session import (
+    CHILD_TOKEN_ENV,
+    clear_session,
+    load_token,
+    session_active,
+)
 from agent_review.ports.claude import (
     ClaudeCeiling,
     ClaudeClusterLimited,
@@ -39,6 +51,7 @@ from agent_review.ports.claude import (
     ClaudeQuotaExceeded,
 )
 from agent_review.settings import (
+    CLAUDE_MODELS,
     CLAUDE_PANEL_TIMEOUT_MAX_S,
     CLAUDE_PANEL_TIMEOUT_MIN_S,
     CLAUDE_PANEL_TURNS_MAX,
@@ -60,6 +73,7 @@ _SECRET_ENV = (
     "CLAUDE_GIT_TOKEN",
     "CLAUDE_GATEWAY_TOKEN",
     "CLAUDE_RUNNER_TOKEN",
+    "CLAUDE_CHECK_TOKEN",
     "TWG_BBC_TOKEN",
     "GITHUB_TOKEN",
     "TEAMS_BOT_TOKEN",
@@ -69,6 +83,8 @@ _SECRET_ENV = (
 
 _locks_guard = threading.Lock()
 _checkout_locks: dict[str, threading.Lock] = {}
+# Una comprobación del token a la vez: comparten el directorio de estado del CLI.
+_check_lock = threading.Lock()
 
 
 class RunBody(BaseModel):
@@ -83,10 +99,32 @@ class RunBody(BaseModel):
     timeout_s: float | None = Field(
         default=None, ge=CLAUDE_PANEL_TIMEOUT_MIN_S, le=CLAUDE_PANEL_TIMEOUT_MAX_S
     )
+    # Modelo del CLI de esta review (036 D15): `claude` o uno del clúster. Vacío:
+    # el valor inicial de este proceso (`CLAUDE_MODEL`, o el destino de entorno).
+    model: str | None = Field(default=None, max_length=64)
+
+    @field_validator("model")
+    @classmethod
+    def _known_model(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if value.strip() not in CLAUDE_MODELS:
+            raise ValueError(f"modelo desconocido: debe ser uno de {sorted(CLAUDE_MODELS)}")
+        return value.strip()
 
 
 class RunResponse(BaseModel):
     stdout: str
+
+
+class CheckBody(BaseModel):
+    # Vacío: se prueba el token guardado. Con valor: el que el panel va a guardar.
+    token: str | None = Field(default=None, max_length=4096)
+
+
+class CheckResponse(BaseModel):
+    valid: bool
+    detail: str
 
 
 def build_app(settings: Settings | None = None) -> FastAPI:
@@ -98,15 +136,38 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/session")
-    def session(authorization: str | None = Header(default=None)) -> dict[str, object]:
-        """Sí o no, y por qué no. Si el fichero caducó, lo retira. No devuelve el token.
+    def session(
+        authorization: str | None = Header(default=None),
+        model: str | None = Query(default=None, max_length=64),
+    ) -> dict[str, object]:
+        """¿Puede correr el CLI con `model`? Si el fichero caducó, lo retira.
 
         `reason` es `session` (falta el token de Anthropic) o `gateway` (el
-        gateway del clúster no responde). El worker aparca con ese motivo.
+        gateway del clúster no responde). El worker aparca con ese motivo. Sin
+        `model`, el valor inicial de este proceso. No devuelve el token.
         """
         _verify_token(current, authorization)
-        blocker = _session_blocker(current)
+        backend = _backend_or_422(model, current)
+        blocker = _session_blocker(current, backend)
         return {"active": blocker is None, "reason": blocker}
+
+    @app.post("/session/check", response_model=CheckResponse)
+    def session_check(
+        body: CheckBody, authorization: str | None = Header(default=None)
+    ) -> CheckResponse:
+        """¿Funciona el token con una llamada real? (037 §4.3)
+
+        Un turno y un prompt trivial contra Anthropic, sea cual sea el destino
+        elegido. No borra nada: quien pregunta decide. Lo usan `make up` y el panel
+        al guardar; no se llama en cada review. Abre con el bearer del runner o con
+        el de solo comprobación (`CLAUDE_CHECK_TOKEN`), que es el que tiene el panel.
+        """
+        _verify_check_token(current, authorization)
+        candidate = (body.token or "").strip() or load_token(_session_path(current))
+        if not candidate:
+            return CheckResponse(valid=False, detail="no hay token guardado")
+        result = check_session_token(current, candidate)
+        return CheckResponse(valid=result.valid, detail=result.detail)
 
     @app.post("/run", response_model=RunResponse)
     def run(body: RunBody, authorization: str | None = Header(default=None)) -> RunResponse:
@@ -115,8 +176,12 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         token = load_token(_session_path(current))
         credential = clone_token(current)
         secrets = [credential, current.claude_runner_token, token or ""]
+        backend = resolve_backend(body.model, current)
+        logger.info("modelo del CLI: %s", backend.model or "claude")
         try:
-            upstream_env, domains, upstream_secrets, quota_is_cluster = _upstream(current, token)
+            upstream_env, domains, upstream_secrets, quota_is_cluster = _upstream(
+                current, token, backend
+            )
             secrets = [credential, current.claude_runner_token, *upstream_secrets]
             directory = checkout_directory(
                 _workspace_root(current), repo=body.repo, head_sha=body.head_sha
@@ -210,10 +275,80 @@ def build_app(settings: Settings | None = None) -> FastAPI:
                 status.HTTP_503_SERVICE_UNAVAILABLE, _safe(str(exc), secrets)
             ) from exc
         except ClaudeProcessCrashed as exc:
+            rejected = _reject_session_if_invalid(current, token, backend)
+            if rejected is not None:
+                raise HTTPException(status.HTTP_409_CONFLICT, rejected) from exc
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, _safe(str(exc), secrets)) from exc
         return RunResponse(stdout=redact_text(stdout, secrets))
 
     return app
+
+
+def check_session_token(settings: Settings, token: str) -> TokenCheck:
+    """Llamada real de un turno con `token`, en un estado del CLI aparte.
+
+    No comparte `CLAUDE_CONFIG_DIR` con las reviews: una comprobación a la vez
+    y sin pisar el estado de una review en curso.
+    """
+    root = Path(settings.claude_workspace_root).resolve().parent / "claude-check"
+    with _check_lock:
+        home = root / "home"
+        tmp = root / "tmp"
+        for path in (root, home, tmp):
+            path.mkdir(parents=True, exist_ok=True)
+        root.chmod(0o700)
+        _grant_child(root)
+        result = check_token(
+            argv_prefix=[settings.claude_bin],
+            extra_env={
+                CHILD_TOKEN_ENV: token,
+                "CLAUDE_CONFIG_DIR": str(root),
+                "HOME": str(home),
+                "TMPDIR": str(tmp),
+                "DISABLE_UPDATES": "1",
+            },
+            cwd=home,
+            user=CHILD_USER,
+            redact=[token],
+        )
+    logger.info(
+        "comprobacion del token de Claude: %s",
+        "vale" if result.valid else ("no vale" if result.conclusive else "sin respuesta"),
+    )
+    return result
+
+
+def _reject_session_if_invalid(
+    settings: Settings, token: str | None, backend: ResolvedBackend
+) -> str | None:
+    """Tras una caída sin motivo clasificado, ¿era el token? (037 D7)
+
+    Solo con el destino Anthropic y un token guardado: con el clúster el hijo no
+    usa el token. Si la comprobación lo rechaza de forma concluyente, retira la
+    sesión y devuelve la pista. Si vale, o no se pudo comprobar (tiempo agotado,
+    cupo, la API caída), `None` y la caída sigue siendo una caída: un fallo
+    pasajero no borra un token bueno.
+
+    Solo se retira si el fichero sigue guardando **ese** token: el panel puede
+    haber guardado otro mientras esta review corría o esperaba a comprobar.
+    """
+    if not token or backend.kind != "anthropic":
+        return None
+    try:
+        result = check_session_token(settings, token)
+    except Exception:  # noqa: BLE001 - la caída original manda
+        logger.exception("No se pudo comprobar el token tras la caida")
+        return None
+    if result.valid:
+        return None
+    if not result.conclusive:
+        logger.warning("No se pudo comprobar el token tras la caida: se conserva")
+        return None
+    if not clear_session(_session_path(settings), only_if=token):
+        logger.info("El token rechazado ya no es el guardado; se conserva el nuevo")
+        return None
+    logger.warning("El token de Claude no vale; se retira la sesion")
+    return _safe(f"sesion de Claude rechazada: {result.detail}", [token])
 
 
 def resolve_ceilings(
@@ -234,22 +369,28 @@ def _session_path(settings: Settings) -> Path:
     return Path(settings.claude_session_path)
 
 
-def _session_blocker(settings: Settings) -> str | None:
+def _backend_or_422(model: str | None, settings: Settings) -> ResolvedBackend:
+    try:
+        return resolve_backend(model, settings)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+
+def _session_blocker(settings: Settings, backend: ResolvedBackend) -> str | None:
     """Anthropic mira el token. El clúster mira el health del gateway."""
-    if current_backend(settings).kind == "gateway":
+    if backend.kind == "gateway":
         return None if gateway_healthy(settings.claude_gateway_url) else "gateway"
     return None if session_active(_session_path(settings)) else "session"
 
 
 def _upstream(
-    settings: Settings, token: str | None
+    settings: Settings, token: str | None, backend: ResolvedBackend
 ) -> tuple[dict[str, str], list[str], list[str], bool]:
     """Entorno de auth, dominio de la jaula, secretos y si un 429 se reencola.
 
     Con el clúster el hijo no recibe el token OAuth aunque el fichero exista.
     El bool es ese 429: no es el cupo de Anthropic.
     """
-    backend = current_backend(settings)
     gateway_token = load_gateway_token(settings)
     if backend.kind == "anthropic":
         # El master key no entra en el hijo, pero el volumen está montado: se
@@ -274,6 +415,20 @@ def _verify_token(settings: Settings, authorization: str | None) -> None:
     expected = f"Bearer {token}"
     if not authorization or not hmac.compare_digest(expected, authorization):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token del runner invalido")
+
+
+def _verify_check_token(settings: Settings, authorization: str | None) -> None:
+    """El bearer del runner o el de solo comprobación. Sin ninguno, abierto (dev)."""
+    accepted = [
+        f"Bearer {value.strip()}"
+        for value in (settings.claude_runner_token, settings.claude_check_token)
+        if not is_missing(value)
+    ]
+    if not accepted:
+        return
+    if authorization and any(hmac.compare_digest(item, authorization) for item in accepted):
+        return
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token del runner invalido")
 
 
 def _directory_lock(directory: Path) -> threading.Lock:

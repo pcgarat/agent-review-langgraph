@@ -134,6 +134,41 @@ class ModelsConfig(BaseModel):
         return {**self.provider_of(model_name).defaults, **self.models[model_name].params}
 
 
+def resolve_bindings(
+    yaml_bindings: Mapping[str, str], dials: Mapping[str, str]
+) -> dict[str, str | None]:
+    """Modelo de cada rol en una review: el dial del panel encima del YAML (036 D12).
+
+    Un dial vacío deja el `binding` del YAML; `off` apaga el rol (`None`); otro
+    valor lo sustituye. Devuelve todos los `ROLES`, con `None` si no hay modelo.
+    Que el modelo exista y que el verificador sea independiente lo comprueba
+    `ModelsConfig` al construir el registro de la review (`with_bindings`).
+
+    Si el YAML encendía alguna persona y los diales las apagan todas, es un error:
+    una review sin personas no revisa nada.
+    """
+    from agent_review.settings import LLM_MODEL_OFF
+
+    resolved: dict[str, str | None] = {}
+    for role in ROLES:
+        choice = str(dials.get(role, "") or "").strip()
+        if not choice:
+            resolved[role] = yaml_bindings.get(role)
+        elif choice == LLM_MODEL_OFF:
+            resolved[role] = None
+        else:
+            resolved[role] = choice
+    had_reviewer = any(yaml_bindings.get(role) for role in REVIEW_ROLES)
+    if had_reviewer and not any(resolved[role] for role in REVIEW_ROLES):
+        raise ModelsConfigError("todas las personas quedan sin modelo; la review no revisaría nada")
+    return resolved
+
+
+def role_dials(settings: Settings) -> dict[str, str]:
+    """Valores de los diales `llm_model_<rol>` de unos `Settings` ya efectivos."""
+    return {role: str(getattr(settings, f"llm_model_{role}", "") or "") for role in ROLES}
+
+
 def resolve_reference(value: str, env: Mapping[str, str]) -> str:
     """Resuelve una referencia `${VAR}` contra el entorno.
 

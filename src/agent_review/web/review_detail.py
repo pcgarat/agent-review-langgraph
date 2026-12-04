@@ -56,9 +56,14 @@ class ClaudeAvailability(BaseModel):
 class ReviewDetail(BaseModel):
     """Todo lo que la ficha necesita en una petición (spec 029 §5.3).
 
-    `claude` es `None` cuando `REVIEW_ENGINE` no es `claude`: sin ese motor no hay
-    CLI que enseñar y una sección vacía en la SPA fingiría un canal que el
-    despliegue no tiene. Con el motor encendido, el objeto dice qué partes existen.
+    `engine` y `models` son los de **esta** review (036 D2): los que fijó su hilo,
+    los que guardó el worker en la meta al montarla o, sin rastro de ninguno, el
+    motor del entorno del `web` y ningún modelo. `models` va por rol (`cli` con el
+    motor `claude`); `None` es un rol sin modelo.
+
+    `claude` es `None` cuando el motor de la review no es `claude`: sin CLI no hay
+    actividad que enseñar y una sección vacía en la SPA fingiría un canal que la
+    review no tiene. Con ese motor, el objeto dice qué partes existen.
     """
 
     review_key: str
@@ -68,6 +73,8 @@ class ReviewDetail(BaseModel):
     journal: list[str]
     console_available: bool
     reasoning_available: bool
+    engine: str = "llm"
+    models: dict[str, str | None] = Field(default_factory=dict)
     claude: ClaudeAvailability | None = None
     # Nodos que el worker está ejecutando ahora. Vacío en una pausa: el progreso
     # se limpia al interrumpir, y el diagrama no debe pintar un spinner.
@@ -101,6 +108,8 @@ def review_detail(
     journal = model.journal(review_key)
     if trace is None and dead is None and not _log_text(notes, journal):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Sin recorrido para {review_key}")
+    settings = get_settings()
+    engine, models = review_choice(model, review_key, settings)
     return ReviewDetail(
         review_key=review_key,
         trace=trace,
@@ -109,7 +118,9 @@ def review_detail(
         journal=journal,
         console_available=console.available() and _run_key_of(state, review_key) is not None,
         reasoning_available=reasoning is not None and reasoning.exists(review_key),
-        claude=_claude_availability(review_key, get_settings()),
+        engine=engine,
+        models=models,
+        claude=_claude_availability(review_key, settings, engine),
         running=_running(state, review_key),
     )
 
@@ -157,9 +168,23 @@ def _run_key_of(state: PanelState, review_key: str) -> str | None:
     return None
 
 
-def _claude_availability(review_key: str, settings: Settings) -> ClaudeAvailability | None:
-    """Actividad del CLI para este commit, o `None` si el motor no es `claude`."""
-    if settings.review_engine != "claude":
+def review_choice(
+    model: object, review_key: str, settings: Settings
+) -> tuple[str, dict[str, str | None]]:
+    """Motor y modelos de la review; sin rastro, el motor del entorno."""
+    reader = getattr(model, "review_choice", None)
+    found = reader(review_key) if callable(reader) else None
+    if isinstance(found, tuple) and len(found) == 2:
+        engine, models = found
+        return str(engine), dict(models)
+    return settings.review_engine, {}
+
+
+def _claude_availability(
+    review_key: str, settings: Settings, engine: str
+) -> ClaudeAvailability | None:
+    """Actividad del CLI para este commit, o `None` si su motor no es `claude`."""
+    if engine != "claude":
         return None
     target = review_target(review_key)
     if target is None:

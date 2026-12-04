@@ -29,3 +29,59 @@ def test_el_workflow_de_github_repite_la_comprobacion_del_panel() -> None:
     assert "npm run typecheck" in workflow
     assert "npm run lint" in workflow
     assert "npm test" in workflow
+
+
+def _make(*args: str) -> str:
+    import subprocess
+
+    return subprocess.run(
+        ["make", "--no-print-directory", "UV=uv", *args],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=Path(__file__).resolve().parents[1],
+    ).stdout
+
+
+def test_make_help_ensena_solo_las_seis_del_dia_a_dia() -> None:
+    """037 D12: quien no conoce el proyecto ve seis órdenes, y `make up` primero."""
+    import re
+
+    ordenes = re.findall(r"^\s+(?:\x1b\[36m)?([a-z-]+)", _make("help"), re.MULTILINE)
+    assert ordenes == ["up", "down", "status", "logs", "test", "ci"]
+
+
+def test_las_ordenes_sustituidas_ya_no_existen() -> None:
+    import re
+
+    todas = re.sub(r"\x1b\[[0-9;]*m", "", _make("help-all"))
+    ordenes = set(re.findall(r"^\s+([a-z][a-z-]*)\s", todas, re.MULTILINE))
+    # Control: si el formato de `help-all` cambia, esto falla en vez de pasar vacío.
+    assert {"up", "reset", "eval", "apparmor"} <= ordenes
+    for vieja in (
+        "panel",
+        "claude",
+        "panel-claude",
+        "bootstrap",
+        "eval-live",
+        "eval-record",
+        "eval-tools",
+        "preparar",
+    ):
+        assert vieja not in ordenes, vieja
+
+
+def test_eval_conserva_las_combinaciones_de_antes() -> None:
+    """Las seis variantes de `eval-*` son ahora variables de `make eval`."""
+    casos = {
+        (): "scripts/eval.py report",
+        ("TOOLS=1",): "REVIEW_TOOLS_ROLES=correctness uv run --extra dev python "
+        "scripts/eval.py report --recording recorded_tools.json",
+        ("VERIFIER=1",): "scripts/eval.py report --recording recorded_tools.json --verifier on",
+        ("RECORD=1",): "scripts/eval.py record",
+        ("RECORD=1", "VERIFIER=1"): "LLM_REVIEWER_ENABLED=true uv run --extra dev python "
+        "scripts/eval.py record --recording recorded_tools.json --verifier on",
+        ("LIVE=1",): "scripts/eval.py live",
+    }
+    for variables, esperado in casos.items():
+        assert esperado in _make("-n", "eval", *variables), variables

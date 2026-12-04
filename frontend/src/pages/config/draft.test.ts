@@ -54,7 +54,8 @@ describe('catálogo de diales', () => {
       'Bucle de lectura',
       'Política',
     ])
-    expect(SECTIONS[0]).toBe('Claude')
+    // El motor va primero (036): decide qué otros diales cuentan.
+    expect(SECTIONS[0]).toBe('Motor')
     expect(DIALS['claude_max_turns']?.bounds).toEqual({ min: 0, max: 2000, step: 1 })
     expect(DIALS['claude_max_turns']?.canDisable).toBe(true)
     expect(DIALS['claude_timeout_s']?.canDisable).toBeUndefined()

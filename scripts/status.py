@@ -13,32 +13,29 @@ si una prueba la rechaza. Un modulo apagado no cuenta como fallo.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
 import os
 import subprocess
-import tempfile
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
-import httpx
-import yaml
-
-from agent_review.models_config import (
-    ModelsConfigError,
-    env_for,
-    load_models_config,
-    resolved_api_key,
-    unresolved_secrets,
-)
+from agent_review.models_config import ModelsConfigError, load_models_config
 from agent_review.settings import Settings, clone_token, is_missing
 
+# `credenciales.py` vive al lado: las pruebas de terceros son las mismas que usa
+# `make up` (037 D4).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import credenciales  # noqa: E402
+from credenciales import LiveIO, ProbeResult  # noqa: E402
+
+__all__ = ["LiveIO", "ProbeResult"]
+
 ROOT = Path(__file__).resolve().parents[1]
-_TIMEOUT_S = 8.0
 _FAIL = frozenset({"falta", "fallo"})
 # Puertos que compose no publica. Solo orientan: el estado real sale de `ps`.
 _INTERNAL = {
@@ -51,42 +48,6 @@ _INTERNAL = {
     "fix-worker": "sin puerto",
 }
 _JUMPHOSTS = ("api", "worker", "web", "fix-worker", "sandbox-runner", "claude-runner")
-_PROBE_PY = """
-import os, urllib.error, urllib.request
-body = os.environ.get("PROBE_BODY", "")
-req = urllib.request.Request(
-    os.environ["PROBE_URL"],
-    data=body.encode() if body else None,
-    method=os.environ.get("PROBE_METHOD", "GET"),
-)
-for env_name, header in (
-    ("PROBE_AUTHORIZATION", "Authorization"),
-    ("PROBE_SIGNATURE", "X-Reviews-Signature"),
-    ("PROBE_PANEL", "X-Panel-Session"),
-):
-    value = os.environ.get(env_name, "")
-    if value:
-        req.add_header(header, value)
-try:
-    with urllib.request.urlopen(req, timeout=8) as resp:
-        print(resp.status)
-except urllib.error.HTTPError as exc:
-    print(exc.code)
-except Exception as exc:
-    print("ERR", type(exc).__name__)
-"""
-
-
-@dataclass(frozen=True)
-class ProbeResult:
-    """Resultado de una prueba. ``status`` es un HTTP o un codigo de proceso.
-
-    ``None`` significa que no hubo respuesta (red, binario, contenedor). ``detail``
-    ya va redactado: quien lo rellena no mete el secreto.
-    """
-
-    status: int | None
-    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -104,200 +65,6 @@ class Row:
     level: str
     name: str
     detail: str
-
-
-class LiveIO:
-    """Pruebas reales. Los secretos viajan por entorno, no por la linea de comandos."""
-
-    def __init__(self, compose: list[str]) -> None:
-        self._compose = compose
-
-    def http(
-        self,
-        method: str,
-        url: str,
-        *,
-        headers: Mapping[str, str] | None = None,
-        body: bytes | None = None,
-    ) -> ProbeResult:
-        try:
-            response = httpx.request(
-                method,
-                url,
-                headers=dict(headers or {}),
-                content=body,
-                timeout=_TIMEOUT_S,
-                follow_redirects=False,
-            )
-        except httpx.HTTPError as exc:
-            return ProbeResult(None, type(exc).__name__)
-        return ProbeResult(response.status_code, "")
-
-    def container_http(
-        self,
-        service: str,
-        method: str,
-        url: str,
-        *,
-        headers: Mapping[str, str] | None = None,
-        body: bytes | None = None,
-    ) -> ProbeResult:
-        incoming = dict(headers or {})
-        env = os.environ.copy()
-        env.update(
-            {
-                "PROBE_URL": url,
-                "PROBE_METHOD": method,
-                "PROBE_BODY": body.decode() if body else "",
-                "PROBE_AUTHORIZATION": incoming.get("Authorization", ""),
-                "PROBE_SIGNATURE": incoming.get("X-Reviews-Signature", ""),
-                "PROBE_PANEL": incoming.get("X-Panel-Session", ""),
-            }
-        )
-        argv = [
-            *self._compose,
-            "exec",
-            "-T",
-            "-e",
-            "PROBE_URL",
-            "-e",
-            "PROBE_METHOD",
-            "-e",
-            "PROBE_BODY",
-            "-e",
-            "PROBE_AUTHORIZATION",
-            "-e",
-            "PROBE_SIGNATURE",
-            "-e",
-            "PROBE_PANEL",
-            service,
-            "python",
-            "-c",
-            _PROBE_PY,
-        ]
-        result = _run(argv, env)
-        if result.status is not None and result.status >= 100 and not result.detail:
-            return result
-        if result.status is None:
-            return result
-        return ProbeResult(None, result.detail or "sin respuesta")
-
-    def postgres(self, *, password: str, user: str, database: str) -> ProbeResult:
-        env = os.environ.copy()
-        env["PGPASSWORD"] = password
-        argv = [
-            *self._compose,
-            "exec",
-            "-T",
-            "-e",
-            "PGPASSWORD",
-            "postgres",
-            "psql",
-            "-h",
-            "127.0.0.1",
-            "-U",
-            user,
-            "-d",
-            database,
-            "-c",
-            "select 1",
-        ]
-        return _run(argv, env, redact=[password])
-
-    def redis(self, *, password: str) -> ProbeResult:
-        env = os.environ.copy()
-        argv = [*self._compose, "exec", "-T"]
-        if password:
-            env["REDISCLI_AUTH"] = password
-            argv.extend(["-e", "REDISCLI_AUTH"])
-        argv.extend(["redis", "redis-cli", "ping"])
-        return _run(argv, env, redact=[password])
-
-    def twg(self, *, workspace: str, repo: str, token: str, site: str, user: str) -> ProbeResult:
-        env = os.environ.copy()
-        env["TWG_BBC_TOKEN"] = token
-        if site:
-            env["TWG_SITE"] = site
-        if user:
-            env["TWG_USER"] = user
-        argv = [
-            "twg",
-            "bb",
-            "repo",
-            "get",
-            repo,
-            "-w",
-            workspace,
-            "-r",
-            repo,
-            "--output",
-            "json",
-            "--output-summary",
-            "none",
-        ]
-        return _run(argv, env, redact=[token], timeout=20.0)
-
-    def git_ls_remote(self, url: str, token: str, *, username: str = "x-token-auth") -> ProbeResult:
-        # Askpass evita el token en la URL, que git repetiria en el error.
-        with tempfile.TemporaryDirectory() as tmp:
-            askpass = Path(tmp) / "askpass"
-            askpass.write_text(
-                "#!/bin/sh\n"
-                'case "$1" in\n'
-                "  Username*) printf '%s\\n' \"$STATUS_GIT_USER\" ;;\n"
-                "  *) printf '%s\\n' \"$STATUS_GIT_TOKEN\" ;;\n"
-                "esac\n",
-                encoding="utf-8",
-            )
-            askpass.chmod(0o700)
-            env = os.environ.copy()
-            env["STATUS_GIT_TOKEN"] = token
-            env["STATUS_GIT_USER"] = username
-            env["GIT_ASKPASS"] = str(askpass)
-            env["GIT_TERMINAL_PROMPT"] = "0"
-            return _run(["git", "ls-remote", url, "HEAD"], env, redact=[token], timeout=20.0)
-
-
-def _run(
-    argv: list[str],
-    env: Mapping[str, str],
-    *,
-    redact: list[str] | None = None,
-    timeout: float = _TIMEOUT_S,
-) -> ProbeResult:
-    try:
-        completed = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            env=dict(env),
-            timeout=timeout,
-            check=False,
-            cwd=ROOT,
-        )
-    except subprocess.TimeoutExpired:
-        return ProbeResult(None, "tiempo agotado")
-    except FileNotFoundError:
-        return ProbeResult(None, "binario ausente")
-    if completed.returncode == 0:
-        text = (completed.stdout or "").strip()
-        # El salto HTTP dentro del contenedor imprime solo el codigo.
-        if text.isdigit():
-            return ProbeResult(int(text), "")
-        if text.startswith("ERR "):
-            return ProbeResult(None, text.split(maxsplit=1)[1])
-        return ProbeResult(0, "")
-    message = _redact((completed.stderr or completed.stdout or "").strip(), redact or [])
-    first = message.splitlines()[0][:180] if message else "fallo"
-    return ProbeResult(completed.returncode, first)
-
-
-def _redact(text: str, secrets: list[str]) -> str:
-    redacted = text
-    for secret in secrets:
-        if len(secret) >= 4:
-            redacted = redacted.replace(secret, "***")
-    return redacted
 
 
 def redact_url(url: str) -> str:
@@ -478,6 +245,7 @@ def build_rows(
     rows.extend(_webhook_rows(settings, services, io))
     rows.extend(_decision_rows(settings, services, io))
     rows.extend(_llm_rows(settings, io))
+    rows.extend(_nan_rows(settings, io, dotenv))
     rows.extend(_sandbox_rows(settings, services, io))
     rows.extend(_teams_rows(settings, services, io))
     rows.extend(_claude_rows(settings, services, io))
@@ -564,29 +332,7 @@ def _github_rows(settings: Settings, io: LiveIO) -> list[Row]:
         _plain(section, "GITHUB_REPO", settings.github_repo),
         _plain(section, "GITHUB_API_URL", settings.github_api_url),
     ]
-    token = settings.github_token
-    if not _configured_secret(token):
-        rows.append(Row(section, "falta", "GITHUB_TOKEN", "sin configurar"))
-        return rows
-    owner = settings.github_owner.strip()
-    repo = settings.github_repo.strip()
-    if not owner or not repo:
-        rows.append(
-            Row(section, "aviso", "GITHUB_TOKEN", "configurado; falta owner o repo para probarlo")
-        )
-        return rows
-    base = (settings.github_api_url or "https://api.github.com").rstrip("/")
-    result = io.http(
-        "GET",
-        f"{base}/repos/{quote(owner)}/{quote(repo)}",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "agent-review-status",
-        },
-    )
-    rows.append(_http_secret_row(section, "GITHUB_TOKEN", result, ok=frozenset({200})))
+    rows.append(_row(section, credenciales.probar_github(settings, io)))
     return rows
 
 
@@ -598,59 +344,16 @@ def _bitbucket_rows(settings: Settings, io: LiveIO) -> list[Row]:
         _plain(section, "TWG_SITE", settings.twg_site),
         _plain(section, "TWG_USER", settings.twg_user),
     ]
-    token = settings.twg_bbc_token
-    if not _configured_secret(token):
-        rows.append(Row(section, "falta", "TWG_BBC_TOKEN", "sin configurar"))
-        return rows
-    workspace = settings.bitbucket_workspace.strip()
-    repo = settings.bitbucket_repo.strip()
-    if not workspace or not repo:
-        rows.append(
-            Row(
-                section,
-                "aviso",
-                "TWG_BBC_TOKEN",
-                "configurado; falta workspace o repo para probarlo",
-            )
-        )
-        return rows
-    result = io.twg(
-        workspace=workspace,
-        repo=repo,
-        token=token,
-        site=settings.twg_site.strip(),
-        user=settings.twg_user.strip(),
-    )
-    if result.detail == "binario ausente":
-        result = _bitbucket_rest(io, workspace, repo, token, settings.twg_user.strip())
-        rows.append(_http_secret_row(section, "TWG_BBC_TOKEN", result, ok=frozenset({200})))
-        return rows
-    if result.status == 0:
-        rows.append(Row(section, "ok", "TWG_BBC_TOKEN", "twg bb repo get acepto el token"))
-    elif result.status is None:
-        rows.append(Row(section, "aviso", "TWG_BBC_TOKEN", f"configurado; {result.detail}"))
-    else:
-        rows.append(Row(section, "fallo", "TWG_BBC_TOKEN", result.detail or "twg rechazo el token"))
+    rows.append(_row(section, credenciales.probar_bitbucket(settings, io)))
     return rows
 
 
-def _bitbucket_rest(io: LiveIO, workspace: str, repo: str, token: str, user: str) -> ProbeResult:
-    url = f"https://api.bitbucket.org/2.0/repositories/{quote(workspace)}/{quote(repo)}"
-    bearer = io.http("GET", url, headers={"Authorization": f"Bearer {token}"})
-    if bearer.status != 401 or not user:
-        return bearer
-    encoded = base64.b64encode(f"{user}:{token}".encode()).decode()
-    return io.http("GET", url, headers={"Authorization": f"Basic {encoded}"})
+_NIVEL = {"ok": "ok", "falta": "falta", "rechazada": "fallo", "sin_probar": "aviso"}
 
 
-def _http_secret_row(section: str, name: str, result: ProbeResult, *, ok: frozenset[int]) -> Row:
-    if result.status is None:
-        return Row(section, "aviso", name, f"configurado; no se pudo probar ({result.detail})")
-    if result.status in ok:
-        return Row(section, "ok", name, f"aceptada (HTTP {result.status})")
-    if result.status in {401, 403}:
-        return Row(section, "fallo", name, f"credencial rechazada (HTTP {result.status})")
-    return Row(section, "fallo", name, f"HTTP {result.status}")
+def _row(section: str, prueba: credenciales.Prueba, *, name: str | None = None) -> Row:
+    """Fila de `make status` a partir del veredicto de `credenciales`."""
+    return Row(section, _NIVEL[prueba.estado], name or prueba.nombre, prueba.detalle)
 
 
 def _webhook_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> list[Row]:
@@ -738,33 +441,20 @@ def _llm_rows(settings: Settings, io: LiveIO) -> list[Row]:
             _plain(section, "LLM_MODEL", settings.llm_model),
             _plain(section, "LLM_BASE_URL", settings.llm_base_url or "https://api.openai.com/v1"),
         ]
-        if not _configured_secret(settings.llm_api_key):
-            rows.append(Row(section, "falta", "LLM_API_KEY", "sin configurar"))
-            return rows
-        base = (settings.llm_base_url or "https://api.openai.com/v1").rstrip("/")
-        result = io.http(
-            "GET",
-            f"{base}/models",
-            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-        )
-        rows.append(_http_secret_row(section, "LLM_API_KEY", result, ok=frozenset({200})))
-        return rows
-    try:
-        config = load_models_config(settings.models_config)
-    except ModelsConfigError as exc:
-        return [Row(section, "fallo", "MODELS_CONFIG", str(exc).splitlines()[0][:180])]
-    env = env_for(settings)
-    rows = [_plain(section, "MODELS_CONFIG", settings.models_config)]
-    for name in unresolved_secrets(config, env):
-        rows.append(Row(section, "falta", name, "referenciado por el registro y sin configurar"))
-    for provider_name, provider in config.providers.items():
-        key = resolved_api_key(provider, env)
-        if not key or is_missing(key):
-            continue
-        base = provider.base_url.rstrip("/")
-        result = io.http("GET", f"{base}/models", headers={"Authorization": f"Bearer {key}"})
-        rows.append(_http_secret_row(section, f"LLM:{provider_name}", result, ok=frozenset({200})))
+    else:
+        try:
+            load_models_config(settings.models_config)
+        except ModelsConfigError as exc:
+            return [Row(section, "fallo", "MODELS_CONFIG", str(exc).splitlines()[0][:180])]
+        rows = [_plain(section, "MODELS_CONFIG", settings.models_config)]
+    for variable, _base, _valor in credenciales.claves_llm(settings):
+        rows.append(_row(section, credenciales.probar_llm(settings, io, variable)))
     return rows
+
+
+def _nan_rows(settings: Settings, io: LiveIO, dotenv: Mapping[str, str]) -> list[Row]:
+    """`NAN_API_KEY` no es campo de `Settings`: la lee `nan-gateway` del `.env`."""
+    return [_row("Clúster (nan-gateway)", credenciales.probar_nan(settings, io, dotenv))]
 
 
 def _sandbox_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> list[Row]:
@@ -828,91 +518,14 @@ def _host_reachable(url: str) -> bool:
 def _git_token_rows(
     section: str, name: str, token: str, settings: Settings, io: LiveIO
 ) -> list[Row]:
-    if not _configured_secret(token):
-        return [Row(section, "falta", name, "sin configurar")]
-    if settings.vcs_provider == "github":
-        repo = settings.configured_repo()
-        host = "https://github.com"
-        username = "x-access-token"
-    else:
-        repo = ""
-        if settings.bitbucket_workspace.strip() and settings.bitbucket_repo.strip():
-            repo = f"{settings.bitbucket_workspace.strip()}/{settings.bitbucket_repo.strip()}"
-        else:
-            repo = settings.configured_repo()
-        host = "https://bitbucket.org"
-        username = "x-token-auth"
-    if not repo:
-        return [Row(section, "aviso", name, "configurado; falta owner/repo para probar el clon")]
-    result = io.git_ls_remote(f"{host}/{repo}.git", token, username=username)
-    if result.status == 0:
-        return [Row(section, "ok", name, "ls-remote acepto el token")]
-    if result.status is None:
-        return [Row(section, "aviso", name, f"configurado; {result.detail}")]
-    return [Row(section, "fallo", name, result.detail or "git rechazo el token")]
+    return [_row(section, credenciales.probar_git(name, token, settings, io))]
 
 
 def _registry_rows(settings: Settings, io: LiveIO) -> list[Row]:
     section = "Sandbox"
-    user = settings.sandbox_registry_user.strip()
-    token = settings.sandbox_registry_token
-    host = _registry_host(settings)
-    rows = [_plain(section, "SANDBOX_REGISTRY_USER", user)]
-    if not _configured_secret(token):
-        rows.append(Row(section, "falta", "SANDBOX_REGISTRY_TOKEN", "sin configurar"))
-        return rows
-    if not user:
-        rows.append(
-            Row(section, "aviso", "SANDBOX_REGISTRY_TOKEN", "configurado; falta el usuario")
-        )
-        return rows
-    if not host:
-        rows.append(
-            Row(
-                section,
-                "aviso",
-                "SANDBOX_REGISTRY_TOKEN",
-                "configurado; el perfil no declara un registro",
-            )
-        )
-        return rows
-    url = f"https://{host}/v2/"
-    without = io.http("GET", url)
-    encoded = base64.b64encode(f"{user}:{token}".encode()).decode()
-    with_secret = io.http("GET", url, headers={"Authorization": f"Basic {encoded}"})
-    if without.status == 200 and with_secret.status == 200:
-        rows.append(
-            Row(section, "aviso", "SANDBOX_REGISTRY_TOKEN", "el registro no exige credencial")
-        )
-        return rows
-    rows.append(
-        _auth_row(
-            section,
-            "SANDBOX_REGISTRY_TOKEN",
-            without,
-            with_secret,
-            ok_status=frozenset({200}),
-            ok_detail="el registro acepto el usuario",
-        )
-    )
+    rows = [_plain(section, "SANDBOX_REGISTRY_USER", settings.sandbox_registry_user.strip())]
+    rows.append(_row(section, credenciales.probar_registro(settings, io)))
     return rows
-
-
-def _registry_host(settings: Settings) -> str:
-    path = Path(settings.repo_profile_config)
-    if not path.is_file():
-        return ""
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
-        return ""
-    if not isinstance(data, dict):
-        return ""
-    image = str(data.get("ci_image") or "")
-    host = image.split("/")[0]
-    if "." not in host:
-        return ""
-    return host
 
 
 def _teams_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> list[Row]:
@@ -924,28 +537,9 @@ def _teams_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> 
         _plain(section, "TEAMS_BOT_TENANT_ID", settings.teams_bot_tenant_id),
         _plain(section, "TEAMS_NOTICES_KEY", settings.teams_notices_key),
     ]
-    token = settings.teams_bot_token
-    tenant = settings.teams_bot_tenant_id.strip()
-    bot_id = settings.teams_bot_id.strip()
-    if not _configured_secret(token):
-        rows.append(Row(section, "falta", "TEAMS_BOT_TOKEN", "sin configurar"))
-    elif not tenant or not bot_id:
-        rows.append(
-            Row(section, "aviso", "TEAMS_BOT_TOKEN", "configurado; falta id o tenant para probarlo")
-        )
-    else:
-        body = (
-            f"grant_type=client_credentials&client_id={quote(bot_id)}"
-            f"&client_secret={quote(token)}"
-            "&scope=https%3A%2F%2Fapi.botframework.com%2F.default"
-        ).encode()
-        result = io.http(
-            "POST",
-            f"https://login.microsoftonline.com/{quote(tenant)}/oauth2/v2.0/token",
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            body=body,
-        )
-        rows.append(_http_secret_row(section, "TEAMS_BOT_TOKEN", result, ok=frozenset({200})))
+    for prueba in credenciales.probar_teams(settings, io):
+        if prueba.nombre == "TEAMS_BOT_TOKEN":
+            rows.append(_row(section, prueba))
     shared = settings.teams_bot_shared_secret
     if not _configured_secret(shared):
         rows.append(Row(section, "falta", "TEAMS_BOT_SHARED_SECRET", "sin configurar"))
@@ -1126,7 +720,7 @@ def _read_dotenv(path: Path) -> dict[str, str]:
 
 def _load_stack(compose: list[str]) -> list[ServiceInfo]:
     config = subprocess.run(
-        [*compose, "--profile", "panel", "--profile", "claude", "config", "--format", "json"],
+        [*compose, "config", "--format", "json"],
         capture_output=True,
         text=True,
         check=False,

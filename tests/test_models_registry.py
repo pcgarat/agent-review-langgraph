@@ -107,8 +107,9 @@ def test_probe_soporta_un_proveedor_caido(tmp_path: Path) -> None:
     assert not problems[0].fatal, "la red caida no debe impedir el arranque"
 
 
-def test_probe_una_credencial_rechazada_es_fatal(tmp_path: Path) -> None:
-    """Un 401/403 no es la red: la clave no vale y cada review fallaria."""
+def test_probe_una_credencial_rechazada_avisa_sin_tumbar_el_arranque(tmp_path: Path) -> None:
+    """037 AR11: el worker sirve tambien al motor `claude`; una clave del LLM que no
+    vale deja el motor `llm` sin servicio, no el worker entero."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, text="unauthorized")
@@ -117,8 +118,9 @@ def test_probe_una_credencial_rechazada_es_fatal(tmp_path: Path) -> None:
     registry = ModelRegistry.from_settings(_settings(tmp_path))
     problems = registry.probe(client=client)
     assert len(problems) == 1
-    assert problems[0].fatal
+    assert not problems[0].fatal
     assert "401" in str(problems[0])
+    assert "motor llm" in str(problems[0])
 
 
 _ALIAS = """\

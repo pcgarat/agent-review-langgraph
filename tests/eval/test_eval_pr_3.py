@@ -10,7 +10,7 @@ herramientas (`recorded.json` / `expected_report.json`) y con herramientas
 (`recorded_tools.json` / `expected_report_tools.json`). No se comparan entre si:
 miden escenarios distintos y el segundo se compara contra su congelado.
 
-La corrida contra el modelo real *no* vive aqui: es `make eval-live` (marca `live`
+La corrida contra el modelo real *no* vive aqui: es `make eval LIVE=1` (marca `live`
 en `test_live_eval.py`), fuera de CI.
 """
 

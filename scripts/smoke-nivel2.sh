@@ -27,7 +27,7 @@ readonly FIXTURE="${PHPSTAN_ARTIFACT:-${REPO_ROOT}/tests/fixtures/phpstan/analys
 readonly PR_ID="${1:-${PR_ID:-}}"
 readonly PIPELINE_ID="${2:-${PIPELINE_ID:-smoke-$(date +%Y%m%d%H%M%S)}}"
 
-readonly REQUIRED_CMDS=(docker twg jq openssl curl)
+readonly REQUIRED_CMDS=(docker uv twg jq openssl curl)
 
 info() { printf '== %s\n' "$1"; }
 warn() { printf '  [aviso] %s\n' "$1" >&2; }
@@ -89,6 +89,12 @@ for key in TOOLING_WEBHOOK_SECRET BITBUCKET_WORKSPACE BITBUCKET_REPO; do
 done
 
 [ -f "$FIXTURE" ] || die "no existe el fixture PHPStan: $FIXTURE"
+
+# Antes del primer `up`: si compose crea `redis_data` vacio, el estado de Redis
+# que sigue en el volumen anonimo se pierde (037 D9). Tambien alinea Postgres.
+info "preparando Redis y Postgres (scripts/up.py preparar)"
+if docker compose version >/dev/null 2>&1; then compose_env="docker compose"; else compose_env="docker-compose"; fi
+(cd "$REPO_ROOT" && COMPOSE="$compose_env" uv run python scripts/up.py preparar)
 
 info "levantando el stack (docker compose up --build -d)"
 compose_cmd up --build -d

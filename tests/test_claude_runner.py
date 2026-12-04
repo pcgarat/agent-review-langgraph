@@ -108,8 +108,9 @@ class _Runner:
         base_sha: str,
         max_turns: int | None = None,
         timeout_s: float | None = None,
+        model: str | None = None,
     ) -> str:
-        del repo, pr_id, max_turns, timeout_s
+        del repo, pr_id, max_turns, timeout_s, model
         self.calls.append(head_sha)
         self.bases.append(base_sha)
         if self.error is not None:
@@ -378,6 +379,7 @@ def test_mientras_corre_el_cli_la_review_esta_en_vuelo(tmp_path: Path) -> None:
             base_sha: str,
             max_turns: int | None = None,
             timeout_s: float | None = None,
+            model: str | None = None,
         ) -> str:
             assert "claude" in self.progress.open
             return super().run(
@@ -1001,7 +1003,6 @@ def test_si_la_base_no_se_trae_el_token_no_queda(tmp_path: Path) -> None:
 def test_el_compose_no_pasa_el_token_de_publicacion_al_runner() -> None:
     services = yaml.safe_load(_COMPOSE.read_text(encoding="utf-8"))["services"]
     service = services["claude-runner"]
-    assert service.get("profiles") == ["claude"]
     assert "env_file" not in service
     env = service["environment"]
     for secreto in (
@@ -1028,8 +1029,6 @@ def test_el_compose_no_pasa_el_token_de_publicacion_al_runner() -> None:
         "apparmor=agent-review-claude-runner",
         "seccomp=unconfined",
     }
-    sin_perfil = [name for name, item in services.items() if not item.get("profiles")]
-    assert "claude-runner" not in sin_perfil
 
 
 def test_el_perfil_apparmor_del_runner_esta_versionado_y_no_cede_bwrap() -> None:

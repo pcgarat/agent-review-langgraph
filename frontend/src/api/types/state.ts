@@ -1,6 +1,16 @@
 /** Estado operativo: lo que devuelve `GET /api/state` (`PanelState` en `read_model.py`). */
 
-export interface QueueItem {
+/**
+ * Motor y modelos de una review (036). `models` va por rol (`cli` con el motor
+ * `claude`); `null` es un rol sin modelo. Vacíos si la review aún no se montó o
+ * si el servidor es anterior a la 036.
+ */
+export interface ReviewChoice {
+  engine?: string
+  models?: Record<string, string | null>
+}
+
+export interface QueueItem extends ReviewChoice {
   review_key: string
   repo: string
   pr_id: number
@@ -16,7 +26,7 @@ export interface ActiveNode {
   branches: number
 }
 
-export interface ActiveReview {
+export interface ActiveReview extends ReviewChoice {
   review_key: string
   nodes: ActiveNode[]
 }
@@ -33,7 +43,7 @@ export interface PendingDecision {
   code_url?: string | null
 }
 
-export interface PausedItem {
+export interface PausedItem extends ReviewChoice {
   review_key: string
   /** `human` espera una persona; `fix` espera la wave de corrección. */
   kind: 'human' | 'fix'
@@ -45,7 +55,7 @@ export interface PausedItem {
   publication: boolean
 }
 
-export interface DeadLetterItem {
+export interface DeadLetterItem extends ReviewChoice {
   review_key: string
   attempts: number
   reason: string
@@ -76,7 +86,7 @@ export type ParkReason =
   | 'gateway'
   | 'cluster-wait'
 
-export interface ParkedItem {
+export interface ParkedItem extends ReviewChoice {
   review_key: string
   repo: string
   pr_id: number

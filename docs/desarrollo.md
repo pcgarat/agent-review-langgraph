@@ -1,4 +1,4 @@
-Última modificación: 2026-12-02 | Creado: 2026-10-11
+Última modificación: 2026-12-04 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -21,20 +21,20 @@ tests `live` (contra Bitbucket real) quedan excluidos por defecto (`-m 'not live
 SPA entra como `frontend-ci` cuando existe `frontend/`: instala si falta
 `node_modules` y corre tipos, lint, tests y build (029, R7).
 
-El `Makefile` es el índice de tareas del repo, no solo de calidad. Además de `make ci`:
+El `Makefile` es el índice de tareas del repo, no solo de calidad. `make help`
+enseña las seis del día a día (`up`, `down`, `status`, `logs`, `test`, `ci`,
+marcadas con `##!`); `make help-all`, todas. Además de `make ci`:
 
 ```bash
 make test T=tests/test_web.py     # acota la suite a una ruta o a -k
 make fix                          # arregla lint y formato
-make bootstrap                    # comprueba docker, uv, sops, age y la llave de age
 make env                          # materializa .env desde secrets/dev.env (0600, atomico)
 make env-edit                     # edita el fichero cifrado (descifra, $EDITOR, recifra)
 make env-check                    # invariantes de los ficheros de entorno (sin llave)
 make env-reencrypt                # recifra tras ampliar `encrypted_regex` de .sops.yaml
-make up                           # levanta el stack (docker compose up --build -d)
-make panel                        # ídem con el perfil `panel` (panel de operación)
-make claude                       # ídem con el perfil `claude` (claude-runner)
-make panel-claude                 # perfiles `panel` y `claude` a la vez
+make up                           # el sistema entero; prueba y pide las credenciales (037)
+make down                         # lo para sin borrar datos
+make reset                        # borra las reviews y conserva la configuración
 make logs S=api                   # sigue los logs de un servicio (por defecto worker)
 make smoke PR=417                 # smoke Nivel 2 real contra un PR (docs/operacion.md §6)
 make status                       # contenedores, URLs y prueba de credenciales
@@ -55,13 +55,17 @@ red). Los comandos son:
 ```bash
 make eval                  # informe replay por consola
 EVAL_COMPARE=tests/eval/pr_3/expected_report.json make eval   # + delta por dominancia
-make eval-tools            # replay con el rol `correctness` con herramientas (014)
-make eval-live             # corrida real (marca live, a mano, fuera de CI)
-make eval-record           # regraba recorded.json contra el modelo real
-make eval-record-tools     # regraba la variante con herramientas (recorded_tools.json)
+make eval TOOLS=1          # replay con el rol `correctness` con herramientas (014)
+make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
+make eval LIVE=1           # corrida real (marca live, a mano, fuera de CI)
+make eval RECORD=1         # regraba recorded.json contra el modelo real
+make eval RECORD=1 TOOLS=1 # regraba la variante con herramientas (recorded_tools.json)
 ```
 
-`make eval-record` es el **único** camino que produce grabaciones. Un cambio que
+Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`… (037
+D12); las iniciativas cerradas los citan con ese nombre.
+
+`make eval RECORD=1` es el **único** camino que produce grabaciones. Un cambio que
 altera lo que recibe el modelo invalida el fingerprint y CI **falla** pidiendo
 regrabar (ver [ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). El
 harness vive en `tests/eval/harness.py` (sin paquete); la CLI, en `scripts/eval.py`.
@@ -82,7 +86,7 @@ con herramientas es **opt-in** por `REVIEW_TOOLS_ROLES`, igual que el worker, y 
 en `recorded_tools.json` para no pisar el baseline de 008.
 
 Grabar necesita el rol `correctness` activo y una credencial real:
-`LLM_REVIEWER_ENABLED=true make eval-record`, con `LLM_API_KEY` (o la clave que pida
+`LLM_REVIEWER_ENABLED=true make eval RECORD=1`, con `LLM_API_KEY` (o la clave que pida
 `config/models.yaml`) en el `.env`. Una grabación nueva produce otros hallazgos: antes
 de congelar `expected_report.json`, cada hallazgo publicado sin etiqueta se juzga
 contra el `head_sha` del caso y se etiqueta en `labels.yaml` (el test exige
@@ -105,7 +109,7 @@ ve en un total de tokens. Hay un baseline por configuración —sin herramientas
 (`expected_report.json`) y con herramientas (`expected_report_tools.json`)— y **no
 se comparan entre sí**: miden escenarios distintos. Hoy solo el primero está
 congelado: `recorded_tools.json` caducó con el *prompt* de capacidades de 023 F1 y
-`make eval-tools` pide regrabar; el test de la variante con herramientas se declara
+`make eval TOOLS=1` pide regrabar; el test de la variante con herramientas se declara
 omitido hasta que exista su baseline.
 
 ## 2. Mapa de tests
@@ -119,7 +123,7 @@ omitido hasta que exista su baseline.
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
-| Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y fail-closed de `PANEL_SESSION_SECRET`), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (las seis rutas de §3.3 y `/login` sirven el `index.html`; `GET /api/inexistente` sigue siendo `404`), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, candado, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre el perfil `panel` y la etapa de Node del `Dockerfile`, y `test_makefile` el `ci` con el panel |
+| Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y fail-closed de `PANEL_SESSION_SECRET`), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (las seis rutas de §3.3 y `/login` sirven el `index.html`; `GET /api/inexistente` sigue siendo `404`), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, candado, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y la etapa de Node del `Dockerfile`, y `test_makefile` el `ci` con el panel |
 | Fix | `test_fix_selection`, `test_fix_validation`, `test_fix_node`, `test_fix_render`, `test_fix_e2e`, `test_llm_fixer` |
 | Handoff (E7) | `test_fix_worker` (verificación e idempotencia del `fix-worker`), `test_queue` (colas `reviews:fixes`), `test_compose` (aislamiento del servicio) |
 | Sandbox | `test_http_sandbox`, `test_sandbox_runner`, `test_sandbox_console` (consola en vivo: `on_line` no altera el `VerifyReport`, `Popen` separa `stdout`/`stderr` y emite al vuelo, buffer circular y SSE, `404` sin `run_key`), `test_compose` |
@@ -131,9 +135,10 @@ omitido hasta que exista su baseline.
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
 | Modelos | `test_models_config` (contrato del YAML), `test_models_registry` (bindings y `probe`) |
-| Perfil y worker | `test_profile`, `test_worker`, `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
+| Motor y modelos por review (036) | `test_engines` (diales de «Motor», `resolve_bindings`, `with_bindings` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`) |
+| Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
-| Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
+| Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
 | Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_pr_3` (regresión del caso PR #3, *replay* sin herramientas y, cuando exista su baseline, con herramientas), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real comparativa) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
@@ -259,6 +264,12 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
 4. Regístrala en `worker.build_reviewers` y añade su rol a `LLM_REVIEW_ROLES` si es
    LLM. El merge la tratará como una persona distinta para la fusión
    ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)).
+5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en
+   `Settings` (sección «Motor», vacío por defecto) y su variable en
+   `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
+   En la SPA, añádelo a `DIALS` en `frontend/src/pages/config/catalog.ts` y a
+   `STEP_ROLES` en `frontend/src/pages/review/steps.ts` para que su paso diga el
+   modelo ([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)).
 
 ### Documentos de contexto del perfil (`context_docs`)
 
@@ -422,7 +433,8 @@ El panel (`web/`) es CQRS-lite ([ADR-0020](adr/0020-panel-como-servicio-aparte.m
    ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)).
 6. **Eliminar no borra el hilo en el panel.** `POST /api/reviews/{key}/forget`
    sube `reviews:generation:<key>` y encola `forget=True`. El worker borra hilos,
-   artefacto y estado local ([ADR-0034](adr/0034-olvidar-una-ejecucion.md)). Un
+   artefactos y estado local ([ADR-0034](adr/0034-olvidar-una-ejecucion.md)) sin
+   montar los modelos fijados ni consultar el runner ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)). Un
    job con generación menor no corre. Un lanzamiento nuevo adopta la vigente al
    resolver el SHA. Los comentarios del PR se quedan.
 7. **Un descarte sin recorrido no es un 404.** Si `trace` no existe y la clave
@@ -655,6 +667,11 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **El token de la sesión de Claude no entra en Redis ni en el aviso.** El worker
   pregunta `GET /session`. El fichero `0600` lo escriben el panel y lo lee el
   runner.
+- **Una review conserva su motor y sus modelos.** Se fijan en `dial_snapshot`
+  (`engine`, `models`) al montar un hilo nuevo y se leen de ahí al reanudar o
+  reintentar, también con `repin_dials`: cambiar lo publicado solo afecta a las
+  reviews siguientes. El panel enseña los de cada review, no los publicados
+  ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
 - **Un secreto, una declaración.** El contrato de arranque se deriva de `Settings`
   (`secrets_for`), no de una lista a mano: cada campo secreto declara su descriptor
   `Secret` y el valor de ejemplo vive en `PLACEHOLDER_VALUES`

@@ -6,6 +6,7 @@ import { reviewPath } from '@/api/client'
 import type { ReviewDetail } from '@/api/types/review'
 import { useRefetchInterval } from '@/components/AutoRefreshContext'
 import { useSession } from '@/session/session'
+import { engineLabel } from '@/components/engine'
 import { explainError } from '@/pages/dashboard/errors'
 import { formatDateTime } from '@/pages/dashboard/format'
 
@@ -41,6 +42,11 @@ export function ReviewPage({ reviewKey }: { reviewKey: string }) {
   const header = (
     <div className="d-flex flex-wrap align-items-baseline gap-2 mb-3">
       <p className="eyebrow mb-0 text-break">{reviewKey}</p>
+      {data && engineLabel(data) !== '' ? (
+        <span className="small text-body-secondary" data-testid="review-engine">
+          Motor <strong>{engineLabel(data)}</strong>
+        </span>
+      ) : null}
       {data?.trace ? (
         <span className="small text-body-secondary">
           Estado <strong>{data.trace.state}</strong> · actualizado el{' '}
@@ -118,9 +124,9 @@ function ReviewBody({ detail, isOperador }: { detail: ReviewDetail; isOperador: 
       <div className="review-grid">
         <div className="review-main">
           {trace !== null && !claudeSteps ? (
-            <StepsPanel trace={trace} running={detail.running} />
+            <StepsPanel trace={trace} running={detail.running} choice={detail} />
           ) : trace !== null ? (
-            <TracePanel trace={trace} claudeSteps={claudeSteps} />
+            <TracePanel trace={trace} claudeSteps={claudeSteps} cliModel={detail.models?.cli} />
           ) : discard ? (
             <DiscardPanel reviewKey={reviewKey} isOperador={isOperador} />
           ) : (

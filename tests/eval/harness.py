@@ -930,7 +930,7 @@ class ReplayLlm:
         if recording.case_fingerprint != current:
             raise FingerprintMismatch(
                 f"el caso no casa la grabacion: {recording.case_fingerprint} != {current}; "
-                f"regraba con `make eval-record`"
+                f"regraba con `make eval RECORD=1`"
             )
 
     def complete(
@@ -981,23 +981,23 @@ class ReplayLlm:
                 if fingerprint in self._recording.calls:
                     raise FingerprintMismatch(
                         f"el fingerprint {fingerprint} ya se consumio: la grabacion no "
-                        f"cubre estos turnos; regraba con `make eval-record`"
+                        f"cubre estos turnos; regraba con `make eval RECORD=1`"
                     )
                 raise FingerprintMismatch(
                     f"el prompt del rol {self._role!r} no casa la grabacion "
-                    f"(fingerprint {fingerprint}); regraba con `make eval-record`"
+                    f"(fingerprint {fingerprint}); regraba con `make eval RECORD=1`"
                 )
             return queue.popleft().entry()
         entry = self._recording.calls.get(fingerprint)
         if entry is None:
             raise FingerprintMismatch(
                 f"el prompt del rol {self._role!r} no casa la grabacion "
-                f"(fingerprint {fingerprint}); regraba con `make eval-record`"
+                f"(fingerprint {fingerprint}); regraba con `make eval RECORD=1`"
             )
         if fingerprint in self._used:
             raise FingerprintMismatch(
                 f"el fingerprint {fingerprint} ya se consumio: la grabacion no cubre "
-                f"esta llamada; regraba con `make eval-record`"
+                f"esta llamada; regraba con `make eval RECORD=1`"
             )
         self._used.add(fingerprint)
         return entry
@@ -1019,7 +1019,7 @@ def record_call(
 ) -> str:
     """Guarda una llamada real en `recording` con su sitio en la corrida.
 
-    Devuelve la huella del prompt. Lo usa `make eval-record` (E7): graba cada
+    Devuelve la huella del prompt. Lo usa `make eval RECORD=1` (E7): graba cada
     llamada a medida que ocurre, por rol, para que regrabar un rol no invalide
     los demas. `batch_index`/`turn` los aporta el `BatchTracker`; sin el (p. ej.
     el verificador) quedan `None`, que es «no se», no un cero. Una grabacion
@@ -1136,7 +1136,7 @@ class BatchTracker:
 class RecordingLlm:
     """`LlmPort` que envuelve al modelo real y graba cada respuesta (E7).
 
-    Es el puerto de `make eval-record`: delega en el modelo real y guarda la
+    Es el puerto de `make eval RECORD=1`: delega en el modelo real y guarda la
     respuesta bajo el fingerprint del prompt, de modo que la corrida en *replay*
     reproduzca exactamente lo mismo. `total_tokens` acumula el gasto del run.
     """
@@ -1219,7 +1219,7 @@ class RecordingLlm:
 class UsageMeter:
     """Envuelve un `LlmPort` y acumula el gasto real de cada respuesta (023 M1).
 
-    Lo usa `make eval-live`, que no graba nada y aun asi necesita el desglose de
+    Lo usa `make eval LIVE=1`, que no graba nada y aun asi necesita el desglose de
     *prompt*/*completion*/razonamiento: el puerto del proveedor devuelve el `usage`
     por llamada y no acumula. Delega todo lo demas en el puerto envuelto.
     """

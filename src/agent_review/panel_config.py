@@ -29,8 +29,10 @@ from agent_review.settings import (
 Ceiling = str | Callable[[], str]
 
 # Orden de las secciones en la página. Un dial con otra sección no se pinta.
-# Claude va primero: es el techo que parkea el job. El resto es del motor llm.
+# Motor va primero: decide qué secciones cuentan. Claude, después: es el techo que
+# parkea el job. El resto es del motor llm.
 SECTIONS: tuple[str, ...] = (
+    "Motor",
     "Claude",
     "Presupuesto y lotes",
     "Verificador",

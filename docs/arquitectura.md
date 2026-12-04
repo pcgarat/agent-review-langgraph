@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-11
+Última modificación: 2026-12-04 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -26,7 +26,7 @@ flowchart LR
         FIXW["fix-worker<br/>verifica · nunca publica"]
         BOT["teams-bot<br/>outbox · POST /api/messages"]
         RUNNER["sandbox-runner :8099<br/>(sin puertos publicados)"]
-        WEB["web :8090 · perfil panel<br/>SPA + API JSON"]
+        WEB["web :8090 · panel<br/>SPA + API JSON"]
         REDIS[("redis<br/>cola · DLQ · idempotencia<br/>ingesta · inbox · fixes · outbox")]
         PG[("postgres<br/>checkpoints")]
         VAR[/"./var · artefactos"/]
@@ -79,7 +79,7 @@ flowchart LR
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree` ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
-| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Opt-in por el perfil `panel`. |
+| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). |
 | CLI (`cli.py`) | `agent_review list` / `agent_review decide` | Lista las pausas y encola decisiones. No toca el grafo ni el PR. El **panel** ([022](iniciativas/archivo/022-decision-humana-en-el-panel/spec.md)) decide por su propio endpoint, con la misma `build_decision`. La **bandeja** ([026](iniciativas/archivo/026-bandeja-de-decisiones/spec.md)) es la lista de esas preguntas y comparte el sello con Teams y con el detalle. |
 
 ---
@@ -134,6 +134,16 @@ en [`config/models.yaml`](../config/models.yaml) y lo resuelve `ModelRegistry`
 ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md)). El registro se lee **al
 arrancar** y el worker contrasta los modelos bindeados contra `GET /v1/models`
 antes de procesar el primer job.
+
+El panel puede cambiar el modelo de cada rol para las reviews siguientes
+([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)): los diales
+`llm_model_<rol>` de `/config` valen vacío (el `binding` del YAML), `off` (el rol no
+corre) o un modelo del registro. Al montar cada review, `resolve_bindings` aplica los
+diales sobre el YAML y `ModelRegistry.with_bindings` construye el registro de esa
+review: mismos proveedores y modelos, los `bindings` de la review y la misma caché de
+puertos. `ModelsConfig` vuelve a validar, así que un verificador con el modelo de una
+persona o un modelo no declarado fallan igual que al arrancar, y la review va a la
+DLQ con el motivo.
 
 ```mermaid
 flowchart LR
@@ -214,7 +224,8 @@ flowchart TD
 ```
 
 No hay `verify`, `policy` ni `fix_dispatch`. El cargador lee el artefacto ya
-validado y tira con L0 la cita que no está en el diff. Escribe en `discarded`
+validado del modelo del CLI de la review (`<sha>@<modelo>.json`; sin modelo,
+`<sha>.json`) y tira con L0 la cita que no está en el diff. Escribe en `discarded`
 cada hallazgo tirado, con su filtro y su motivo: los de L0 y los que el worker
 rechazó por contrato al adaptar el objeto `mode:agent`, que deja en
 `<sha>.discarded.json` junto al artefacto. La tarjeta «Pasos» los cuenta
@@ -235,14 +246,18 @@ pausa: el worker reconstruye la `ApprovalRequest` desde el estado, no desde el
 bloqueantes, todos, ninguno) y el marcado suelto; el bot los traduce a una
 `HitlDecision` antes de encolar. Sin el campo, la tarjeta sigue siendo Aprobar,
 Rechazar y Anotar. Antes de arrancar el grafo, el worker pide stdout al
-servicio `claude-runner` (perfil `claude`) y lo guarda si es una lista de
-hallazgos. Si ese `head_sha` ya es válido, no vuelve a llamar. Un stdout
+servicio `claude-runner`, con el modelo del CLI de esa review en `POST /run`, y lo
+guarda si es una lista de hallazgos. Si ese `head_sha` ya es válido, no vuelve a llamar. Un stdout
 inválido o un proceso caído no entra al grafo y el job se reintenta. Sin
 sesión (`GET /session` responde no), el job sale a `reviews:claude:parked` y
 el bucle sigue con el resto de la cola; el primer caso encola un aviso con
 enlace al panel y el segundo no. Una reanudación que ya trae `decision` o
 `fix_resolution` no se parkea: no necesita el CLI. El token vive en un fichero
-`0600` que el worker no abre. El job que agota el cupo parkea con `reason`
+`0600` que el worker no abre y no caduca por tiempo: si el CLI cae sin motivo
+clasificado, el runner prueba el token con una llamada real y, si no vale, retira
+la sesión y responde `409` (`ClaudeSessionRejected`); el job se aparca como
+`session` sin gastar intento ([037](iniciativas/037-arranque-en-una-orden/spec.md)
+D7). El job que agota el cupo parkea con `reason`
 `quota`, no entra al grafo y no se reintenta. Mientras dura el aviso (900 s),
 los jobs siguientes salen a la misma lista con `reason` `quota-wait` y vuelven
 a la cola cuando el aviso caduca; un artefacto ya válido de ese `head_sha` no
@@ -251,7 +266,10 @@ barrido de cola vacía vuelve a mirar la sesión y suelta `quota-wait` si el
 aviso ya no está. Con un modelo del clúster
 ([ADR-0038](adr/0038-el-cluster-se-espera.md)), `GET /session` dice también
 el motivo: con el gateway caído el job sale con `reason` `gateway` y vuelve en
-cuanto el gateway responde. Un 429 que el gateway no absorbe llega como `503`
+cuanto el gateway responde. El worker pregunta `GET /session?model=` por el modelo
+de cada review, y el barrido mira la sesión de Anthropic y el gateway por separado:
+cada sonda suelta solo lo que resuelve. Con `claude-runner` caído, un job `claude`
+va a la DLQ con el motivo y no cae al motor `llm`. Un 429 que el gateway no absorbe llega como `503`
 (`ClaudeClusterLimited`): ese job y los siguientes esperan como
 `cluster-wait` 300 s, sin gastar intentos ni ir a la DLQ.
 
@@ -284,6 +302,7 @@ LangGraph lee para inyectar el `Runtime` de `persona` y lo que mantiene la
 | `published`, `inlined_count` | Sustituye | Señal de `publish` a `notify` |
 | `silence_without_choice` | Sustituye | Solo lo escribe el grafo `claude`. Sin él, una review parcial del motor `llm` sigue comentando el PR |
 | `pause_kind` | Sustituye | Solo lo escribe `stamp` del grafo `claude` (`publication`). `build_approval` lo copia a la tarjeta. El grafo `llm` no lo escribe |
+| `dial_snapshot` | Sustituye | Foto de la configuración publicada (027) que monta la review, con `engine` y `models` (rol → modelo; `cli` con `claude`) desde 036. La escriben los dos grafos al empezar; reanudar y **Reintentar** conservan `engine` y `models` aunque relean los diales. Un hilo anterior sin `engine` corre con el `REVIEW_ENGINE` del entorno |
 
 `pending_approvals` no se guarda: se deriva de `decisions`.
 
@@ -330,7 +349,10 @@ loop:
   reclaim de reviews:jobs:processing:*  (un arranque distinto recupera lo suyo ya;
                          otro host, solo si el latido supera 6 h)
   job = BLMOVE reviews:jobs → reviews:jobs:processing:<host> (5 s)
-  si hay job → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
+  si hay job → monta su grafo con la foto de diales: motor y modelos del hilo, o los
+                publicados si el hilo es nuevo (036). Motor claude sin runner, o
+                modelos que el registro no admite → DLQ con el motivo
+              → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
                 (ADR-0029) y luego process_request (según el estado del hilo, ADR-0007)
                 fallo → reencolar con attempts+1, o DLQ al agotar
                 al terminar → LREM (ack). Sin ack, el reclaim devuelve el job
@@ -342,6 +364,7 @@ loop:
                  prune_completed_threads (CHECKPOINT_RETENTION_DAYS)
                  prune_fix_threads (FIX_WAIT_MAX_AGE_S; nunca poda un `human`)
   hilo aparte  → latido /tmp/reviews-worker-heartbeat cada 10 s (healthcheck)
+  hilo aparte  → anuncio reviews:worker:engines cada 60 s (motores y modelos, 036)
 ```
 
 ### 4.3 Pausa y reanudación (HITL)
@@ -421,6 +444,10 @@ vencimiento vive en `sweep_fix_expired`
 
 ## 5. Claves y almacenes
 
+Redis guarda en el volumen `redis_data` con AOF, y Postgres en `pg_data`: los dos
+sobreviven a recrear y a parar los contenedores. `make reset` vacía las reviews y
+conserva lo marcado como configuración ([operación §1](operacion.md#1-arranque)).
+
 | Dónde | Clave | Contenido | TTL |
 |---|---|---|---|
 | Redis | `<repo:pr:sha:tool>` / `<review_key>` | Claim de idempotencia | 7 días |
@@ -430,7 +457,8 @@ vencimiento vive en `sweep_fix_expired`
 | Redis | `reviews:jobs:dead` | DLQ: `review_key`, intentos, motivo, `error` (log de los intentos) y request. Un payload ilegible llega en crudo (`raw`). El enlace del panel abre ese log cuando no hay recorrido | — |
 | Redis | `reviews:failure:<review_key>` | Log de intentos aún no descartados. Al ir a la DLQ se copia en `error` y se borra; si el job termina, también | 7 días |
 | Redis | `reviews:journal:<review_key>` | Log de la ficha: intentos, fallos y cómo terminó. No se borra al cerrar la review. El panel lo muestra en el detalle junto al motivo leído del estado | 10 días |
-| Redis | `reviews:meta:<review_key>` | **Metadatos del PR**: `pr_id` y `pr_title`. El worker los guarda al iniciar cada review; el panel los lee para mostrar `#ID - título` en lugar de la `review_key` técnica | 30 días |
+| Redis | `reviews:meta:<review_key>` | **Metadatos de la review**: `pr_id`, `pr_title`, `engine` y `models` (036). El worker los guarda al iniciar cada review; el panel los lee para mostrar `#ID - título` en lugar de la `review_key` técnica y con qué motor y modelos corrió | 30 días |
+| Redis | `reviews:worker:engines` | **Anuncio del worker** (036 D4): por motor, `available` y `reason`; con `llm`, los modelos `chat` del registro y el `binding` del YAML de cada rol; con `claude`, cada modelo del CLI con `available`, `reason` (gateway caído) y `warning` (sin sesión). Se reescribe cada 60 s; el panel solo ofrece lo anunciado | 180 s |
 | Redis | `reviews:claude:parked` | Jobs del motor `claude` en espera (`reason` `session`, `quota`, `quota-wait`, `ceiling`, `gateway` o `cluster-wait` + `ReviewRequest`). Fuera del `BLPOP`. `quota-wait` y `cluster-wait` vuelven al caducar su aviso; `gateway`, cuando el gateway responde; `quota` y `ceiling` no. El panel lo lee y lo pinta en el cuadro de mando con su motivo ([030](iniciativas/archivo/030-panel-ensena-los-aparcados/spec.md)) | — |
 | Redis | `reviews:claude:notice:session` | Aviso único de falta de sesión. La borra el login; no lleva el token | — |
 | Redis | `reviews:claude:notice:quota` | Aviso único de cupo, y enfriamiento para no relanzar el CLI | 900 s |
@@ -442,7 +470,7 @@ vencimiento vive en `sweep_fix_expired`
 | Redis | `reviews:paused:<review_key>` | `PausedReview` (inbox; `kind` `human`/`fix`) | 8 días |
 | Redis | `reviews:active:<review_key>` | Hash de **progreso del worker** (019 W10): un campo por nodo en curso con `{node, started_at, branches}`. El panel lee de aquí qué corre ahora y pinta el tiempo de ejecución a partir de `started_at` (cierra D16). Sin `PROGRESS_ENABLED` no se escribe | `PROGRESS_TTL_S` (1 h) |
 | Redis | `reviews:reasoning:<review_key>` | *Stream* del **razonamiento de los revisores** (021): un evento por inicio, trozo de texto (agrupado), fin o fallo de cada lote, con persona, lote *i/N*, ficheros y `usage`. Lo escribe el worker con `REASONING_STREAM_ENABLED` y lo lee el panel por SSE. `MAXLEN ~` por `REASONING_MAX_BYTES` | `REASONING_TTL_S` (10 días) |
-| Redis | `reviews:history` / `reviews:history:data` | **Histórico de reviews terminadas** (021): *sorted set* `review_key` → instante de cierre y hash `review_key` → `ReviewSummary` en JSON. Lo escribe el worker al cerrar cada review (una reentrega actualiza la entrada) y lo lee el panel | Poda por fecha con `CHECKPOINT_RETENTION_DAYS` (30 días), al escribir y en el barrido |
+| Redis | `reviews:history` / `reviews:history:data` | **Histórico de reviews terminadas** (021): *sorted set* `review_key` → instante de cierre y hash `review_key` → `ReviewSummary` en JSON, con el motor y los modelos con los que corrió (036). Lo escribe el worker al cerrar cada review (una reentrega actualiza la entrada) y lo lee el panel | Poda por fecha con `CHECKPOINT_RETENTION_DAYS` (30 días), al escribir y en el barrido |
 | Redis | `reviews:cancel:<review_key>` | Marca de **cancelación** (019 §5.4): la escribe el panel y la leen la frontera de nodo y `_consume` al desencolar, que abortan la review. Tras abortar queda como *tombstone* para abortar los jobs rezagados (sin hilo arrancarían desde `START`); solo «Reintentar» la retira. Una pausa de fix no se marca | `CANCEL_TTL_S` (7 días) |
 | Redis | `reviews:notices` | Cola de avisos al canal (`ChatNotice` en JSON): outbox del egress (C10). `kind` `published`, `pause` o `withdraw` (retirar la tarjeta ya respondida) | — |
 | Redis | `reviews:notices:dead` | DLQ de la outbox de avisos (p. ej. pausa ya vencida: C13). Un aviso ilegible llega **en crudo** (`raw`) | — |
@@ -515,14 +543,24 @@ tarjeta de lote, `claude-runner` y sesión en el panel.
 fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
-`/claude` elige `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
-`claude-runner` lo aplica en cada `POST /run`. El gateway del perfil
-`claude` traduce los dos modelos del clúster; su egress solo llega a
+el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
+`claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
+[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
+de `/config`). El gateway (`nan-gateway`)
+traduce los dos modelos del clúster; su egress solo llega a
 `api.nan.builders` y un 429, agotados tres reintentos, espera como
 `cluster-wait` en vez de parquearse como cupo
 ([ADR-0038](adr/0038-el-cluster-se-espera.md))
 ([ADR-0037](adr/0037-la-skill-con-un-backend-ajeno.md)). El *gold
 set* no entra: sigue midiendo solo el motor `llm`.
+[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) está implementada: el
+motor y el modelo de cada rol son diales de `/config`, cada review fija los suyos al
+empezar y el worker anuncia lo que puede montar
+([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
+[037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada: Compose no
+tiene perfiles, `make up` levanta el sistema entero con las credenciales probadas, y
+la sesión de Claude vale hasta que su token falla
+([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 
 ---
 

@@ -1,7 +1,8 @@
 # ADR-0037 — La skill corre contra un backend que no es Anthropic
 
-- **Estado:** Aceptado (punto 5 sustituido por [ADR-0038](0038-el-cluster-se-espera.md))
+- **Estado:** Aceptado (punto 5 sustituido por [ADR-0038](0038-el-cluster-se-espera.md); el perfil `claude` del punto 2, por [ADR-0041](0041-el-sistema-arranca-entero.md); la elección del destino en `/claude`, por [ADR-0042](0042-motor-y-modelo-por-review.md))
 - **Fecha:** 2026-10-29
+- **Corrección:** 2026-12-03 — el gateway ya no tiene perfil: arranca con el resto del sistema ([ADR-0041](0041-el-sistema-arranca-entero.md)). Sigue siendo una capa anticorrupción.
 
 Amplía [ADR-0033](0033-skill-fuera-del-nucleo.md): la jaula deja de ser de un
 solo dominio cuando el destino del CLI es el gateway. El valor por defecto

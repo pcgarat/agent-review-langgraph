@@ -14,10 +14,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from agent_review.config_store import ConfigReadError, ConfigStore
+from agent_review.models_config import ROLES
 from agent_review.panel_config import initial_values, lock_names
-from agent_review.settings import Settings, get_settings
+from agent_review.settings import CLUSTER_MODELS, Settings, get_settings
 from agent_review.web.auth import Session, require_command_session, require_session
-from agent_review.web.deps import get_read_model
+from agent_review.web.deps import get_engines, get_read_model
 from agent_review.web.read_model import PanelReadModel
 
 router = APIRouter()
@@ -32,6 +33,9 @@ def config_document(
     model: Annotated[PanelReadModel, Depends(get_read_model)],
 ) -> dict[str, object]:
     """El documento vigente en JSON, con las revisiones fijadas (027, 029 P9).
+
+    `engines` es el anuncio del worker (036 D4): qué motores y modelos puede
+    montar. `null` si no hay anuncio vigente (worker caído o sin Redis).
 
     La página es para una persona; esta lectura permite a un `curl`, al CLI o a la
     SPA saber qué hay publicado sin parsear el formulario.
@@ -55,6 +59,7 @@ def config_document(
         "locked": sorted(lock_names(settings)),
         "actor": publication.actor,
         "updated_at": publication.updated_at.isoformat() if publication.updated_at else None,
+        "engines": get_engines(request),
     }
     pins = dial_pins(model)
     if pins is not None:
@@ -67,16 +72,24 @@ async def save_config(
     request: Request,
     session: Annotated[Session, Depends(require_command_session)],
 ) -> dict[str, int]:
-    """Publica el formulario entero. Una revisión vieja no escribe."""
+    """Publica el formulario entero. Una revisión vieja no escribe.
+
+    Un motor o un modelo que el worker no puede montar no se publica (036 D4):
+    `400` con el dial en `field`. Si cambia el motor o el modelo del CLI, lo que
+    esperaba aparcado por el destino anterior vuelve a la cola.
+    """
+    from agent_review.engines import ChoiceError, check_choice
     from agent_review.panel_config import (
         ConfigError,
         RevisionConflict,
         StaleForm,
+        apply_document,
         document_for,
     )
 
     revision, values, painted = await config_form(request)
     settings = get_settings()
+    store = config_store(request, settings)
     try:
         document = document_for(
             settings,
@@ -84,9 +97,16 @@ async def save_config(
             autonomy_ceiling=lambda: autonomy_ceiling(settings),
             painted=painted,
         )
-        published = config_store(request, settings).publish(
-            expected=revision, overrides=document, actor=session.user
-        )
+        before = apply_document(settings, store.read().overrides)
+        after = apply_document(settings, document)
+        changed = changed_dials(before, after)
+        if changed & ENGINE_DIALS:
+            check_choice(after, get_engines(request), changed=changed)
+        published = store.publish(expected=revision, overrides=document, actor=session.user)
+    except ChoiceError as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, {"detail": str(exc), "field": exc.field}
+        ) from exc
     except (RevisionConflict, StaleForm) as exc:
         # Las dos se resuelven recargando: la revisión la movió otro y el formulario
         # se pintó con otros valores iniciales. El cuerpo lleva cuál es la vigente.
@@ -107,7 +127,53 @@ async def save_config(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo guardar la configuración"
         ) from exc
+    release_parked_for(request, before, after)
     return {"revision": published.revision}
+
+
+# Diales de la sección «Motor»: solo ellos pasan por `check_choice`.
+ENGINE_DIALS = frozenset(
+    {"review_engine", "claude_model"} | {f"llm_model_{role}" for role in ROLES}
+)
+
+
+def changed_dials(before: Settings, after: Settings) -> set[str]:
+    """Diales cuyo valor efectivo cambia con este guardado."""
+    from agent_review.panel_config import catalog
+
+    return {
+        item.name for item in catalog() if getattr(before, item.name) != getattr(after, item.name)
+    }
+
+
+def release_parked_for(request: Request, before: Settings, after: Settings) -> None:
+    """Suelta lo aparcado por un destino que ya no se usa (antes, el selector de /claude).
+
+    - El CLI pasa a un modelo del clúster: lo que esperaba sesión o cupo de
+      Anthropic.
+    - El CLI vuelve a `claude`: lo que esperaba al gateway o al clúster.
+    - El motor pasa a `llm`: todo eso, porque un job del CI ya no usa el CLI. Uno
+      lanzado desde el panel con `claude` se volverá a aparcar, que es lo correcto.
+
+    Lo que no se puede soltar (sin Redis) no tumba el guardado: ya está publicado.
+    """
+    engine_to_llm = before.review_engine != after.review_engine == "llm"
+    model_changed = before.claude_model != after.claude_model
+    if not (engine_to_llm or model_changed):
+        return
+    login = getattr(request.app.state, "claude_login", None)
+    if login is None:
+        return
+    try:
+        if engine_to_llm:
+            login.release_for_cluster()
+            login.release_for_anthropic()
+        elif after.claude_model in CLUSTER_MODELS:
+            login.release_for_cluster()
+        else:
+            login.release_for_anthropic()
+    except Exception:
+        logger.warning("No se pudo soltar lo aparcado tras cambiar el motor", exc_info=True)
 
 
 async def config_form(
@@ -133,6 +199,13 @@ async def config_form(
     if painted is not None and not isinstance(painted, dict):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "initial debe ser un objeto")
     return revision, values, painted
+
+
+def published_settings(request: Request, settings: Settings) -> Settings:
+    """`Settings` con lo publicado encima. Sube `ConfigReadError` si no se lee."""
+    from agent_review.panel_config import apply_document
+
+    return apply_document(settings, config_store(request, settings).read().overrides)
 
 
 def config_store(request: Request, settings: Settings) -> ConfigStore:

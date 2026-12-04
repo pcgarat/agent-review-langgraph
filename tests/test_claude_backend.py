@@ -1,4 +1,4 @@
-"""El panel elige Claude, DeepSeek o GLM; el runner lo aplica en la siguiente pasada."""
+"""El worker manda el modelo del CLI en cada pasada; el runner lo aplica (032, 036 D15)."""
 
 from __future__ import annotations
 
@@ -20,9 +20,8 @@ from agent_review.claude_backend import (
     gateway_domain,
     gateway_healthy,
     load_gateway_token,
-    read_choice,
+    remove_legacy_choice,
     resolve_backend,
-    write_choice,
 )
 from agent_review.claude_runner import main as runner_main
 from agent_review.claude_runner.main import (
@@ -57,14 +56,12 @@ def test_sin_eleccion_el_entorno_anthropic_no_cambia() -> None:
     assert backend.model == ""
 
 
-def test_el_panel_puede_elegir_glm_aunque_el_entorno_sea_anthropic(tmp_path: Path) -> None:
-    path = tmp_path / "backend.json"
-    write_choice(path, "glm5.3-flash")
-    assert read_choice(path) == "glm5.3-flash"
+def test_el_modelo_de_la_review_manda_aunque_el_entorno_sea_anthropic() -> None:
     settings = Settings(_env_file=None, claude_upstream="anthropic")
-    backend = resolve_backend(read_choice(path), settings)
+    backend = resolve_backend("glm5.3-flash", settings)
     assert backend.kind == "gateway"
     assert backend.model == "glm5.3-flash"
+    assert resolve_backend("claude", settings).kind == "anthropic"
 
 
 def test_deepseek_es_el_modelo_de_entorno_cuando_nadie_elige() -> None:
@@ -123,64 +120,29 @@ def test_el_token_del_gateway_sale_del_fichero_si_el_entorno_esta_vacio(tmp_path
     assert load_gateway_token(override) == "sk-fijo"
 
 
-def test_un_modelo_desconocido_no_se_guarda(tmp_path: Path) -> None:
-    path = tmp_path / "backend.json"
-    try:
-        write_choice(path, "claude-sonnet")
-    except ValueError:
-        assert not path.exists()
-    else:
-        raise AssertionError("aceptó un modelo que no está en la lista")
+def test_un_modelo_desconocido_no_se_resuelve() -> None:
+    with pytest.raises(ValueError, match="desconocido"):
+        resolve_backend("claude-sonnet", Settings(_env_file=None))
 
 
-def test_el_panel_guarda_glm_y_lo_lee(tmp_path: Path) -> None:
-    try:
-        with TestClient(app) as client:
-            app.state.claude_backend_path = tmp_path / "backend.json"
-            app.state.claude_login = _login(tmp_path)
-            denied = client.post(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:lector"},
-                json={"choice": "glm5.3-flash"},
-            )
-            saved = client.post(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador"},
-                json={"choice": "glm5.3-flash"},
-            )
-            read = client.get(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador"},
-            )
-        assert denied.status_code == 403
-        assert saved.status_code == 200
-        assert saved.json()["effective"] == "glm5.3-flash"
-        assert saved.json()["needs_session"] is False
-        assert read.json()["choice"] == "glm5.3-flash"
-    finally:
-        del app.state.claude_backend_path
-        del app.state.claude_login
+def test_el_web_retira_el_destino_que_guardaba_claude(tmp_path: Path) -> None:
+    """036 D17: el modelo vive en /config; el fichero viejo se borra al arrancar."""
+    session = tmp_path / "session.json"
+    legacy = tmp_path / "backend.json"
+    legacy.write_text('{"choice": "deepseek-v4-flash"}', encoding="utf-8")
+    assert remove_legacy_choice(session) is True
+    assert not legacy.exists()
+    assert remove_legacy_choice(session) is False
 
 
-def test_volver_a_claude_pide_sesion(tmp_path: Path) -> None:
-    try:
-        with TestClient(app) as client:
-            app.state.claude_backend_path = tmp_path / "backend.json"
-            app.state.claude_login = _login(tmp_path)
-            client.post(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador"},
-                json={"choice": "claude"},
-            )
-            read = client.get(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador"},
-            )
-        assert read.json()["needs_session"] is True
-        assert read.json()["effective"] == "claude"
-    finally:
-        del app.state.claude_backend_path
-        del app.state.claude_login
+def test_el_panel_ya_no_guarda_destino() -> None:
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/claude/backend",
+            headers={"X-Panel-Session": "ana:operador"},
+            json={"choice": "glm5.3-flash"},
+        )
+    assert response.status_code in {404, 405}
 
 
 class _Captura:
@@ -207,16 +169,22 @@ def _settings_de_pasada(tmp_path: Path, **extra: object) -> Settings:
     )
 
 
-def _post_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+def _body(model: str | None = None) -> dict[str, object]:
+    body: dict[str, object] = {"repo": "acme/app", "pr_id": 1, "head_sha": "abc", "base_sha": "def"}
+    if model is not None:
+        body["model"] = model
+    return body
+
+
+def _post_run(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, *, model: str | None = None
+) -> dict[str, object]:
     monkeypatch.setattr(runner_main, "prepare_checkout", lambda *args, **kwargs: "fork")
     monkeypatch.setattr(runner_main, "ensure_bundled_skill", lambda *args, **kwargs: None)
     monkeypatch.setattr(runner_main, "SubprocessClaudeRunner", _Captura)
     _Captura.kwargs = {}
     with TestClient(build_app(settings)) as client:
-        response = client.post(
-            "/run",
-            json={"repo": "acme/app", "pr_id": 1, "head_sha": "abc", "base_sha": "def"},
-        )
+        response = client.post("/run", json=_body(model))
     assert response.status_code == 200, response.text
     return _Captura.kwargs
 
@@ -256,14 +224,13 @@ def test_el_cluster_pasa_el_gateway_y_un_429_no_es_cupo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_session(tmp_path / "session" / "session.json", "oauth-token-anthropic-1234", ttl_s=3600)
-    write_choice(tmp_path / "session" / "backend.json", "glm5.3-flash")
     settings = _settings_de_pasada(
         tmp_path,
         claude_upstream="anthropic",
         claude_gateway_url="http://nan-gateway:4000",
         claude_gateway_token="sk-gateway-local-1234",
     )
-    visto = _post_run(settings, monkeypatch)
+    visto = _post_run(settings, monkeypatch, model="glm5.3-flash")
     assert visto["argv_prefix"] == ["claude"]
     assert visto["quota_is_cluster"] is True
     extra = visto["extra_env"]
@@ -297,19 +264,7 @@ def test_pasar_al_cluster_suelta_la_espera_de_cupo(tmp_path: Path) -> None:
     queue.park(_request("espera"), reason="quota-wait")
     queue.park(_request("sesion"), reason="session")
     queue.claim_notice("quota", ttl_s=900)
-    try:
-        with TestClient(app) as client:
-            app.state.claude_backend_path = tmp_path / "backend.json"
-            app.state.claude_login = _login(tmp_path, queue)
-            saved = client.post(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador"},
-                json={"choice": "deepseek-v4-flash"},
-            )
-        assert saved.status_code == 200
-    finally:
-        del app.state.claude_backend_path
-        del app.state.claude_login
+    _login(tmp_path, queue).release_for_cluster()
     assert not queue.notice_held("quota")
     assert [request.head_sha for request in queue.parked()] == ["agoto"]
 
@@ -318,48 +273,19 @@ def test_volver_a_claude_no_suelta_el_cupo(tmp_path: Path) -> None:
     queue = InMemoryReviewQueue()
     queue.park(_request("espera"), reason="quota-wait")
     queue.claim_notice("quota", ttl_s=900)
-    try:
-        with TestClient(app) as client:
-            app.state.claude_backend_path = tmp_path / "backend.json"
-            app.state.claude_login = _login(tmp_path, queue)
-            client.post(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador"},
-                json={"choice": "claude"},
-            )
-    finally:
-        del app.state.claude_backend_path
-        del app.state.claude_login
+    _login(tmp_path, queue).release_for_anthropic()
     assert queue.notice_held("quota")
     assert [request.head_sha for request in queue.parked()] == ["espera"]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [b'{"choice": "gpt-5"}', b'["glm5.3-flash"]', b"no es json", b'{"choice": 3}'],
-)
-def test_un_destino_invalido_responde_400(tmp_path: Path, body: bytes) -> None:
-    try:
-        with TestClient(app) as client:
-            app.state.claude_backend_path = tmp_path / "backend.json"
-            app.state.claude_login = _login(tmp_path)
-            response = client.post(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador", "Content-Type": "application/json"},
-                content=body,
-            )
-    finally:
-        del app.state.claude_backend_path
-        del app.state.claude_login
-    assert response.status_code == 400
-    assert not (tmp_path / "backend.json").exists()
-
-
-@pytest.mark.parametrize("raw", ["{", "[]", '{"choice": "x"}', '{"choice": 1}'])
-def test_un_fichero_de_destino_roto_no_elige(tmp_path: Path, raw: str) -> None:
-    path = tmp_path / "backend.json"
-    path.write_text(raw, encoding="utf-8")
-    assert read_choice(path) is None
+@pytest.mark.parametrize("model", ["gpt-5", "claude-sonnet"])
+def test_un_modelo_desconocido_es_422_en_el_runner(tmp_path: Path, model: str) -> None:
+    settings = _settings_de_pasada(tmp_path)
+    with TestClient(build_app(settings)) as client:
+        run = client.post("/run", json=_body(model))
+        session = client.get("/session", params={"model": model})
+    assert run.status_code == 422
+    assert session.status_code == 422
 
 
 class _Health(BaseHTTPRequestHandler):
@@ -406,8 +332,7 @@ def test_gateway_healthy_solo_con_2xx(
 def test_con_el_cluster_la_sesion_es_la_salud_del_gateway(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, healthy: bool
 ) -> None:
-    """Sin token OAuth: con GLM elegido, /session solo mira el gateway."""
-    write_choice(tmp_path / "backend.json", "glm5.3-flash")
+    """Sin token OAuth: con GLM, /session solo mira el gateway."""
     vistos: list[str] = []
 
     def _health(url: str) -> bool:
@@ -421,9 +346,11 @@ def test_con_el_cluster_la_sesion_es_la_salud_del_gateway(
         claude_gateway_url="http://nan-gateway:4000",
     )
     with TestClient(build_app(settings)) as client:
-        response = client.get("/session")
+        response = client.get("/session", params={"model": "glm5.3-flash"})
+        anthropic = client.get("/session", params={"model": "claude"})
     assert response.json() == {"active": healthy, "reason": None if healthy else "gateway"}
     assert vistos == ["http://nan-gateway:4000"]
+    assert anthropic.json() == {"active": False, "reason": "session"}
 
 
 @pytest.mark.parametrize(
@@ -434,7 +361,6 @@ def test_el_cluster_sin_url_o_token_no_lanza_el_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str, token: str
 ) -> None:
     """Fallo de configuración: 502 antes del checkout, nunca un bearer vacío."""
-    write_choice(tmp_path / "session" / "backend.json", "deepseek-v4-flash")
     settings = _settings_de_pasada(
         tmp_path,
         claude_gateway_url=url,
@@ -446,10 +372,7 @@ def test_el_cluster_sin_url_o_token_no_lanza_el_cli(
     monkeypatch.setattr(runner_main, "SubprocessClaudeRunner", _Captura)
     _Captura.kwargs = {}
     with TestClient(build_app(settings)) as client:
-        response = client.post(
-            "/run",
-            json={"repo": "acme/app", "pr_id": 1, "head_sha": "abc", "base_sha": "def"},
-        )
+        response = client.post("/run", json=_body("deepseek-v4-flash"))
     assert response.status_code == 502
     assert lanzado == []
     assert _Captura.kwargs == {}
@@ -485,18 +408,7 @@ def test_volver_a_claude_suelta_lo_que_esperaba_al_cluster(tmp_path: Path) -> No
     queue.park(_request("limitado"), reason="cluster-wait")
     queue.park(_request("agoto"), reason="quota")
     queue.claim_notice("cluster-wait", ttl_s=300)
-    try:
-        with TestClient(app) as client:
-            app.state.claude_backend_path = tmp_path / "backend.json"
-            app.state.claude_login = _login(tmp_path, queue)
-            client.post(
-                "/api/claude/backend",
-                headers={"X-Panel-Session": "ana:operador"},
-                json={"choice": "claude"},
-            )
-    finally:
-        del app.state.claude_backend_path
-        del app.state.claude_login
+    _login(tmp_path, queue).release_for_anthropic()
     assert not queue.notice_held("cluster-wait")
     assert [request.head_sha for request in queue.parked()] == ["agoto"]
 
@@ -511,7 +423,6 @@ def test_el_runner_responde_503_si_el_cluster_limita(
             del kwargs
             raise ClaudeClusterLimited("el cluster limito la llamada")
 
-    write_choice(tmp_path / "session" / "backend.json", "glm5.3-flash")
     settings = _settings_de_pasada(
         tmp_path,
         claude_gateway_url="http://nan-gateway:4000",
@@ -521,10 +432,7 @@ def test_el_runner_responde_503_si_el_cluster_limita(
     monkeypatch.setattr(runner_main, "ensure_bundled_skill", lambda *args, **kwargs: None)
     monkeypatch.setattr(runner_main, "SubprocessClaudeRunner", _Limitado)
     with TestClient(build_app(settings)) as client:
-        response = client.post(
-            "/run",
-            json={"repo": "acme/app", "pr_id": 1, "head_sha": "abc", "base_sha": "def"},
-        )
+        response = client.post("/run", json=_body("glm5.3-flash"))
     assert response.status_code == 503
 
 

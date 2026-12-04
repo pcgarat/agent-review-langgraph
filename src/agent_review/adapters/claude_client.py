@@ -13,6 +13,7 @@ from agent_review.ports.claude import (
     ClaudeClusterLimited,
     ClaudeProcessCrashed,
     ClaudeQuotaExceeded,
+    ClaudeSessionRejected,
     ClaudeTimeout,
 )
 from agent_review.settings import is_missing
@@ -43,6 +44,7 @@ class HttpClaudeRunner:
         base_sha: str,
         max_turns: int | None = None,
         timeout_s: float | None = None,
+        model: str | None = None,
     ) -> str:
         headers: dict[str, str] = {}
         if self._token and not is_missing(self._token):
@@ -60,6 +62,9 @@ class HttpClaudeRunner:
             body["max_turns"] = max_turns
         if timeout_s is not None:
             body["timeout_s"] = timeout_s
+        # El modelo de esta review (036 D15). Sin él, el runner usa su entorno.
+        if model:
+            body["model"] = model
         wait = self._timeout if timeout_s is None else timeout_s
         try:
             try:
@@ -79,6 +84,8 @@ class HttpClaudeRunner:
                 raise ClaudeClusterLimited(_with_detail("el cluster limito la llamada", response))
             if response.status_code == 504:
                 raise ClaudeCeiling(_with_detail("claude llego al techo", response))
+            if response.status_code == 409:
+                raise ClaudeSessionRejected(_with_detail("el token de Claude no vale", response))
             if response.status_code == 408:
                 raise ClaudeTimeout(_with_detail("claude excedio el tiempo de pared", response))
             if response.status_code != 200:
@@ -97,15 +104,30 @@ class HttpClaudeRunner:
             if own:
                 client.close()
 
-    def active(self) -> bool:
+    def active(self, model: str | None = None) -> bool:
         """`GET /session`: sí o no. Un fallo de red cuenta como no."""
-        return self.blocker() is None
+        return self.blocker(model) is None
 
-    def blocker(self) -> str | None:
-        """`GET /session`: `None` si se puede correr, o el motivo para aparcar.
+    def healthy(self) -> bool:
+        """`GET /healthz`: el servicio responde. No mira la sesión ni el gateway."""
+        own = self._client is None
+        client = self._client or httpx.Client()
+        try:
+            response = client.get(f"{self._url}/healthz", timeout=5)
+        except httpx.HTTPError:
+            return False
+        finally:
+            if own:
+                client.close()
+        return response.status_code == 200
 
-        Un fallo de red o una respuesta sin `reason` cuenta como `session`, que
-        es lo que el worker hacía antes de que el runner dijera el motivo.
+    def blocker(self, model: str | None = None) -> str | None:
+        """`GET /session?model=`: `None` si se puede correr, o el motivo para aparcar.
+
+        Con `model`, por el destino de ese modelo (036 D15); sin él, por el del
+        entorno del runner. Un fallo de red o una respuesta sin `reason` cuenta
+        como `session`, que es lo que el worker hacía antes de que el runner dijera
+        el motivo.
         """
         headers: dict[str, str] = {}
         if self._token and not is_missing(self._token):
@@ -114,7 +136,12 @@ class HttpClaudeRunner:
         client = self._client or httpx.Client()
         try:
             try:
-                response = client.get(f"{self._url}/session", headers=headers, timeout=5)
+                response = client.get(
+                    f"{self._url}/session",
+                    headers=headers,
+                    params={"model": model} if model else None,
+                    timeout=5,
+                )
             except httpx.HTTPError:
                 return "session"
             if response.status_code != 200:

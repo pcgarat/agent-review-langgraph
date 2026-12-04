@@ -15,8 +15,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from agent_review.claude_activity import (
@@ -25,26 +27,20 @@ from agent_review.claude_activity import (
     review_target,
     transcript_events,
 )
-from agent_review.claude_backend import (
-    PANEL_CHOICES,
-    backend_path,
-    current_backend,
-    read_choice,
-    write_choice,
-)
+from agent_review.claude_backend import remove_legacy_choice
 from agent_review.claude_session import write_session
+from agent_review.config_store import ConfigReadError
 from agent_review.decision import require_decision_item
 from agent_review.domain.history import ReviewSummary
 from agent_review.domain.models import FindingDecision
 from agent_review.history_store import ReviewHistory
 from agent_review.ports.reasoning import ReasoningReader
 from agent_review.queue import RedisReviewQueue, ReviewQueue
-from agent_review.settings import Settings, get_settings, require_panel_secrets
+from agent_review.settings import Settings, get_settings, is_missing, require_panel_secrets
 from agent_review.web.auth import (
     Session,
     clear_session_cookie,
     require_command_session,
-    require_operador,
     require_session,
     session_payload,
     set_session_cookie,
@@ -58,6 +54,7 @@ from agent_review.web.commands import (
     CommandService,
     build_command_service,
 )
+from agent_review.web.config_api import published_settings
 from agent_review.web.config_api import router as config_router
 from agent_review.web.deps import (
     build_reasoning_reader,
@@ -111,6 +108,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.console = build_runner_client(settings)
     app.state.reasoning = build_reasoning_reader(settings)
     app.state.claude_login = build_claude_login(settings)
+    # El destino que guardaba /claude antes de 036 ya no manda (D17).
+    remove_legacy_choice(Path(settings.claude_session_path))
     try:
         yield
     finally:
@@ -242,15 +241,63 @@ def get_trace(
     return trace.model_dump(mode="json")
 
 
+class ClaudeTokenRejected(Exception):
+    """La llamada real con el token no funcionó. El mensaje es la pista del CLI."""
+
+
+class ClaudeCheckUnavailable(Exception):
+    """No se pudo preguntar a `claude-runner`. El token no se guarda a ciegas."""
+
+
+TokenCheck = Callable[[str], tuple[bool, str]]
+
+
+def runner_token_check(url: str, bearer: str, *, timeout_s: float = 180.0) -> TokenCheck:
+    """`POST {url}/session/check` con el bearer de solo comprobación (037 D7)."""
+
+    def check(token: str) -> tuple[bool, str]:
+        headers = {"Authorization": f"Bearer {bearer}"} if not is_missing(bearer) else {}
+        try:
+            response = httpx.post(
+                f"{url.rstrip('/')}/session/check",
+                json={"token": token},
+                headers=headers,
+                timeout=timeout_s,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ClaudeCheckUnavailable(str(exc)) from exc
+        if not isinstance(payload, dict):
+            raise ClaudeCheckUnavailable("respuesta sin objeto")
+        return bool(payload.get("valid")), str(payload.get("detail") or "")
+
+    return check
+
+
 class ClaudeLogin:
     """Guarda la sesión y suelta solo lo parqueado por falta de ella."""
 
-    def __init__(self, *, path: Path, queue: ReviewQueue, ttl_s: float) -> None:
+    def __init__(
+        self,
+        *,
+        path: Path,
+        queue: ReviewQueue,
+        ttl_s: float,
+        check: TokenCheck | None = None,
+    ) -> None:
         self._path = path
         self._queue = queue
         self._ttl = ttl_s
+        # Sin comprobación (sin runner configurado) se guarda como antes.
+        self._check = check
 
     def save(self, token: str) -> int:
+        """Prueba el token con una llamada real y solo entonces lo guarda."""
+        if self._check is not None:
+            valid, detail = self._check(token)
+            if not valid:
+                raise ClaudeTokenRejected(detail or "el token no funciona")
         write_session(self._path, token, ttl_s=self._ttl)
         return self.release_waiting_session()
 
@@ -290,10 +337,12 @@ class ClaudeLogin:
 
 
 def build_claude_login(settings: Settings) -> ClaudeLogin:
+    url = settings.claude_runner_url.strip()
     return ClaudeLogin(
         path=Path(settings.claude_session_path),
         queue=RedisReviewQueue(url=settings.redis_url),
         ttl_s=settings.claude_session_ttl_s,
+        check=runner_token_check(url, settings.claude_check_token) if url else None,
     )
 
 
@@ -305,83 +354,29 @@ def get_claude_login(request: Request) -> ClaudeLogin:
     return login
 
 
-def _backend_file(request: Request) -> Path:
-    override = getattr(request.app.state, "claude_backend_path", None)
-    if override is not None:
-        return Path(override)
-    return backend_path(Path(_settings().claude_session_path))
-
-
-def _backend_payload(request: Request) -> dict[str, object]:
-    path = _backend_file(request)
-    choice = read_choice(path)
-    backend = current_backend(_settings(), path=path)
-    effective = "claude" if backend.kind == "anthropic" else backend.model
-    return {
-        "choice": choice,
-        "effective": effective,
-        "needs_session": backend.kind == "anthropic",
-    }
-
-
-@app.get("/api/claude/backend")
-def read_claude_backend(
-    request: Request,
-    session: Annotated[Session, Depends(require_operador)],
-) -> dict[str, object]:
-    """La elección vigente. Sin fichero, manda el entorno."""
-    del session
-    return _backend_payload(request)
-
-
-@app.post("/api/claude/backend")
-async def save_claude_backend(
-    request: Request,
-    session: Annotated[Session, Depends(require_command_session)],
-    login: Annotated[ClaudeLogin, Depends(get_claude_login)],
-) -> dict[str, object]:
-    """Guarda Claude, DeepSeek o GLM. Un modelo del clúster no pide token."""
-    del session
-    choice = await _backend_choice(request)
-    try:
-        write_choice(_backend_file(request), choice)
-    except OSError as exc:
-        logger.exception("No se pudo guardar el destino de Claude")
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo guardar el destino"
-        ) from exc
-    payload = _backend_payload(request)
-    if payload["needs_session"] is False:
-        login.release_for_cluster()
-    else:
-        login.release_for_anthropic()
-    return payload
-
-
-async def _backend_choice(request: Request) -> str:
-    try:
-        body = await request.json()
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El cuerpo no es JSON") from exc
-    if not isinstance(body, dict):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El cuerpo no es JSON")
-    choice = body.get("choice")
-    if not isinstance(choice, str) or choice not in PANEL_CHOICES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Destino desconocido")
-    return choice
-
-
 @app.post("/api/claude/session")
 async def save_claude_session(
     request: Request,
     session: Annotated[Session, Depends(require_command_session)],
     login: Annotated[ClaudeLogin, Depends(get_claude_login)],
 ) -> dict[str, int]:
-    """El operador deja el token en el fichero `0600`. La respuesta no lo devuelve."""
+    """El operador deja el token en el fichero `0600`. La respuesta no lo devuelve.
+
+    Antes lo prueba con una llamada real (037 D7): `400` con la pista si no
+    funciona, `503` si el runner no contesta. Ninguno de los dos guarda nada.
+    """
     del session
     token = await _claude_token(request)
     try:
-        released = login.save(token)
+        released = await run_in_threadpool(login.save, token)
+    except ClaudeTokenRejected as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"El token no funciona: {exc}") from exc
+    except ClaudeCheckUnavailable as exc:
+        logger.warning("No se pudo comprobar el token de Claude: %s", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "No se pudo comprobar el token: claude-runner no responde",
+        ) from exc
     except OSError as exc:
         logger.exception("No se pudo guardar la sesion de Claude")
         raise HTTPException(
@@ -416,7 +411,15 @@ async def launch_review(
     """
     url = await _launch_url(request)
     try:
-        launched = launcher.launch(url, actor=session.user)
+        # Motor publicado ahora (036 D9): sin leerlo no se encola, porque una
+        # review con el motor equivocado es peor que un `503`.
+        engine = published_settings(request, _settings()).review_engine
+    except ConfigReadError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo leer el motor publicado"
+        ) from exc
+    try:
+        launched = launcher.launch(url, actor=session.user, engine=engine)
     except LaunchError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except Exception as exc:
@@ -427,6 +430,7 @@ async def launch_review(
         "repo": launched.repo,
         "pr_id": launched.pr_id,
         "pipeline_id": launched.pipeline_id,
+        "engine": launched.engine,
         "actor": session.user,
     }
 

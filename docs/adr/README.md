@@ -1,4 +1,4 @@
-Última modificación: 2026-12-02 | Creado: 2026-10-11
+Última modificación: 2026-12-04 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -28,7 +28,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0017](0017-replay-determinista-con-fingerprint.md) | Un *gold set* versionado se mide en CI con respuestas grabadas y *fingerprint* | Aceptado |
 | [0018](0018-workspace-de-lectura-en-el-runner.md) | El `sandbox-runner` también sirve lecturas del repo desde un clon *bare* | Aceptado |
 | [0019](0019-presupuesto-de-tokens-por-review.md) | El presupuesto de tokens es un contador compartido por review, no un entero por llamada | Aceptado |
-| [0020](0020-panel-como-servicio-aparte.md) | El panel es un servicio aparte: *read model* + comandos encolados | Aceptado |
+| [0020](0020-panel-como-servicio-aparte.md) | El panel es un servicio aparte: *read model* + comandos encolados | Aceptado (el *opt-in* por perfil, sustituido por [ADR-0041](0041-el-sistema-arranca-entero.md)) |
 | [0021](0021-cascada-de-verificacion-del-hallazgo.md) | La verificación del hallazgo es una cascada barata→cara cuyo estado viaja en el contrato | Aceptado |
 | [0022](0022-contrato-de-secretos-declarado.md) | El contrato de secretos se declara en el modelo, no en listas a mano | Aceptado |
 | [0023](0023-razonamiento-por-streaming-y-stream-de-redis.md) | El razonamiento de los revisores se captura por *streaming* y viaja por un *stream* de Redis por review | Aceptado |
@@ -36,7 +36,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0025](0025-matcher-del-gold-set-mide-el-defecto.md) | El matcher del *gold set* mide el defecto (localización + fragmento discriminante), no la redacción | Aceptado |
 | [0026](0026-contrato-de-lectura-con-tamano-real.md) | La lectura devuelve un value object con el tamaño real, no un `str` | Aceptado |
 | [0027](0027-dialecto-portable-de-grep.md) | `grep` habla un dialecto portable y rechaza lo que cada motor lee distinto | Aceptado |
-| [0028](0028-cli-claude-fuera-del-worker.md) | El CLI de Claude corre fuera del worker; el núcleo solo ve hallazgos ya validados | Aceptado |
+| [0028](0028-cli-claude-fuera-del-worker.md) | El CLI de Claude corre fuera del worker; el núcleo solo ve hallazgos ya validados | Aceptado (la consecuencia sobre `docker compose up` sin perfil, sustituida por [ADR-0041](0041-el-sistema-arranca-entero.md); §4, por [ADR-0042](0042-motor-y-modelo-por-review.md)) |
 | [0029](0029-lanzamiento-desde-el-panel.md) | Una review se lanza desde el panel con la URL del pull request; el worker lee el commit | Aceptado |
 | [0030](0030-bandeja-web-de-la-decision.md) | La bandeja del panel es la otra superficie de la misma pregunta; vale la primera respuesta | Aceptado |
 | [0031](0031-configuracion-desde-el-panel.md) | Los diales de una review se publican desde el panel; el hilo fija la foto al empezar | Aceptado |
@@ -45,10 +45,12 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0034](0034-olvidar-una-ejecucion.md) | Olvidar una ejecución borra el estado local; los comentarios del PR se quedan | Aceptado |
 | [0035](0035-el-hijo-del-runner-no-es-root.md) | El subproceso `claude` corre con un uid sin privilegios; `/proc/1/environ` deja de ser un camino a los tokens | Aceptado |
 | [0036](0036-el-stream-de-la-transcripcion-termina.md) | El SSE de la transcripción cierra siempre: `404` sin contenido, `finished_at` o inactividad | Aceptado |
-| [0037](0037-la-skill-con-un-backend-ajeno.md) | La skill puede hablar con un gateway del clúster; la jaula deja de ser de un solo dominio en ese destino | Aceptado (punto 5 sustituido por [ADR-0038](0038-el-cluster-se-espera.md)) |
+| [0037](0037-la-skill-con-un-backend-ajeno.md) | La skill puede hablar con un gateway del clúster; la jaula deja de ser de un solo dominio en ese destino | Aceptado (punto 5 sustituido por [ADR-0038](0038-el-cluster-se-espera.md); el perfil `claude` del punto 2, por [ADR-0041](0041-el-sistema-arranca-entero.md); la elección del destino en `/claude`, por [ADR-0042](0042-motor-y-modelo-por-review.md)) |
 | [0038](0038-el-cluster-se-espera.md) | Un 429 persistente del clúster y un gateway caído aparcan con su motivo y vuelven solos; no van a la DLQ | Aceptado |
 | [0039](0039-secretos-versionados-con-sops.md) | Los secretos viven cifrados en el repo (`secrets/<entorno>.env` con SOPS + age); el CI verifica la clasificación sin la llave | Aceptado |
 | [0040](0040-perfil-apparmor-del-runner.md) | `claude-runner` lleva un perfil AppArmor propio (`make apparmor`) en vez de `unconfined`: en Ubuntu, el perfil `bwrap` del host quitaba las capacidades al sandbox | Aceptado |
+| [0041](0041-el-sistema-arranca-entero.md) | Compose sin perfiles y `make up` como única orden de arranque; cada secreto declara su origen, los internos se generan y los de terceros se prueban y se piden; la sesión de Claude vale hasta que su token falla | Aceptado |
+| [0042](0042-motor-y-modelo-por-review.md) | El motor y el modelo de cada rol son diales del panel; cada review fija los suyos al empezar y el worker anuncia lo que puede montar | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))
