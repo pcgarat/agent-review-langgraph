@@ -1,49 +1,61 @@
-Última modificación: 2026-12-03 | Creado: 2026-12-03
+Última modificación: 2026-12-04 | Creado: 2026-12-03
 
-# Todo: el motor de la review se elige desde el panel
+# Todo: el motor y el modelo de la review se eligen desde el panel
 
-## Bloque A — dial y fijación
+## Bloque A — diales y foto
 
 - [ ] **ME1** `review_engine` como `Dial` de la sección «Motor» (`Literal["llm", "claude"]`); `"Motor"` en `SECTIONS`
-- [ ] **ME2** `ReviewRequest.engine` (vacío por defecto) en `domain/models.py`
-- [ ] **ME3** `pinned_snapshot` fija `engine`: checkpoint (también con `repin`), si no `request.engine`, si no el publicado; checkpoint viejo → entorno
+- [ ] **ME22** Diales `llm_model_<rol>` (uno por `models_config.ROLES`; `""`, `"off"` o modelo) y `claude_model` (valor inicial de `CLAUDE_UPSTREAM`/`CLAUDE_GATEWAY_MODEL`, valores `CLAUDE_MODELS`)
+- [ ] **ME2** `ReviewRequest.engine` y `ReviewRequest.models` (vacíos por defecto) en `domain/models.py`
+- [ ] **ME3** `pinned_snapshot` fija `engine` y `models`: checkpoint (también con `repin`), si no la petición, si no lo publicado; checkpoint viejo → entorno
+- [ ] **ME23** `resolve_bindings` y `ModelRegistry.with_bindings` (revalida 009 V2, al menos una persona, comparte caché de puertos)
 - [ ] **ME4** `prepare_review` devuelve `Settings` con el motor de la foto; test de ida y vuelta por el checkpointer
 
-Checkpoint: la foto conserva el motor del hilo aunque cambie el publicado; `PANEL_CONFIG_LOCK=review_engine` bloquea.
+Checkpoint: la foto conserva motor y modelos del hilo aunque cambie lo publicado; `PANEL_CONFIG_LOCK=review_engine,claude_model` bloquea.
 
-## Bloque B — worker
+## Bloque B — runner
+
+- [ ] **ME24** `RunBody.model` (`422` fuera de `CLAUDE_MODELS`); jaula, entorno del hijo y comprobación tras caída salen de ese modelo
+- [ ] **ME25** `GET /session?model=` responde por ese destino
+- [ ] **ME26** Fuera `backend.json`: `backend_path`, `read_choice`, `write_choice`, `current_backend`, `GET`/`POST /api/claude/backend`; el `web` borra el fichero al arrancar
+
+Checkpoint: `POST /run` con un modelo del clúster monta la jaula del gateway sin fichero; sin `model`, manda el entorno.
+
+## Bloque C — worker
 
 - [ ] **ME5** `run_worker` monta siempre runner y almacén de artefactos; `claude_engine` exige `CLAUDE_RUNNER_URL` y `CLAUDE_RUNNER_TOKEN` en el worker sin mirar `REVIEW_ENGINE`
-- [ ] **ME6** `_mount_or_requeue` devuelve el motor; el grafo `claude` escribe su `dial_snapshot`; el bucle pasa el runner solo a los jobs `claude`
-- [ ] **ME7** Job `claude` con el runner caído → DLQ con motivo «motor claude no disponible», sin reencolar
-- [ ] **ME8** `ReviewMeta.engine`; el worker lo guarda al montar la review
-- [ ] **ME9** `worker/engines.py`: `EngineAnnouncer` (`GET /healthz` y sesión cada 60 s; `warning` sin sesión) escribe `reviews:worker:engines` con TTL; lector para el `web`
+- [ ] **ME6** `_mount_or_requeue` devuelve motor y modelo del CLI; el grafo `claude` escribe su `dial_snapshot`; el bucle pasa el runner solo a los jobs `claude`
+- [ ] **ME27** `_review_runtime` monta el grafo `llm` con el registro de la review (`with_bindings`); un `ModelsConfigError` al montar va a la DLQ sin reintento
+- [ ] **ME28** `HttpClaudeRunner.run` y `blocker` reciben `model`; `dispatch_job` aparca por el blocker de ese modelo; el barrido suelta `session` y `gateway` por separado
+- [ ] **ME7** Job `claude` con el runner caído o un modelo no disponible → DLQ con motivo, sin reencolar
+- [ ] **ME8** `ReviewMeta.engine` y `ReviewMeta.models`; el worker los guarda al montar la review
+- [ ] **ME9** `agent_review/engines.py`: `EngineAnnouncer` (`healthz`, sesión y gateway cada 60 s; modelos y `bindings` de `llm`) escribe `reviews:worker:engines` con TTL; `read_engines` y `check_choice` para el `web`
 
-Checkpoint: dos jobs seguidos con el dial cambiado entre medias usan cada uno su motor sin reiniciar; una reanudación conserva el suyo.
+Checkpoint: dos jobs seguidos con los diales cambiados entre medias usan cada uno su motor y sus modelos sin reiniciar; una reanudación conserva los suyos.
 
-## Bloque C — API del panel
+## Bloque D — API del panel
 
-- [ ] **ME10** `GET /api/config` trae `engines`; `POST /config` rechaza `claude` no disponible con `400`
-- [ ] **ME11** La ficha trae `engine` (checkpoint, luego meta, luego entorno); `_claude_availability` usa ese motor y no `Settings`
-- [ ] **ME12** Cuadro de mando e historial llevan `engine` por fila (de la meta); la bandeja no cambia, ya usa `pause_kind`
-- [ ] **ME13** El lanzamiento lee el motor publicado y encola `pipeline_id` `panel` o `panel-claude` con `engine`; la clave de cancelación en cola lo respeta
+- [ ] **ME10** `GET /api/config` trae `engines`; `POST /config` pasa por `check_choice` y rechaza con `400` y `field`
+- [ ] **ME11** La ficha trae `engine` y `models` (checkpoint, luego meta, luego entorno); `_claude_availability` usa ese motor y no `Settings`
+- [ ] **ME12** Cuadro de mando e historial llevan `engine` y `models` por fila (de la meta); la bandeja no cambia, ya usa `pause_kind`
+- [ ] **ME13** El lanzamiento lee motor y modelos publicados y encola `pipeline_id` `panel` o `panel-claude` con `engine` y `models`; la clave de cancelación en cola lo respeta
 
-Checkpoint: con el `web` en `REVIEW_ENGINE=llm`, la ficha de una review `claude` se pinta como `claude`.
+Checkpoint: con el `web` en `REVIEW_ENGINE=llm`, la ficha de una review `claude` se pinta como `claude` y dice su modelo.
 
-## Bloque D — SPA
+## Bloque E — SPA
 
-- [ ] **ME14** `catalog.ts`: sección «Motor» y dial `review_engine` con `options`; prop `optionStates` en `DialControl` (deshabilitada o con aviso), calculada en `ConfigPage` desde `engines`
-- [ ] **ME15** `ReviewPage` usa `engine`; etiqueta del motor en el cuadro de mando y el historial
-- [ ] **ME16** `ClaudePage` avisa de que el destino solo se usa con el motor `claude` cuando el publicado es `llm`
+- [ ] **ME14** `catalog.ts`: sección «Motor» y sus siete diales; `optionStates` y opciones dinámicas en `DialControl`, calculadas en `ConfigPage` desde `engines`; solo se ven los modelos del motor elegido
+- [ ] **ME15** `ReviewPage` usa `engine` y pinta el modelo de cada paso (o del CLI en el título); etiqueta de motor y modelos en el cuadro de mando y el historial
+- [ ] **ME16** `ClaudePage` sin selector de destino (`ClaudeBackendForm`, `useClaudeBackend` fuera); avisa cuando la sesión no se está usando
 
 Checkpoint: `make frontend-check` en verde.
 
-## Bloque E — docs y cierre
+## Bloque F — docs y cierre
 
-- [ ] **ME17** ADR nuevo «el motor se elige por review» (sustituye ADR-0028 §4); ADR-0028 marcado; índice de ADR
-- [ ] **ME18** `CONTEXT.md` (**Motor**), `docs/operacion.md` §2 (`REVIEW_ENGINE`), §3 (`CLAUDE_RUNNER_*` obligatorios en el worker) y §5 (`engine`, `engines`, `400` de `/config`, `pipeline_id` del lanzamiento)
-- [ ] **ME19** `docs/arquitectura.md` §3–5 (`reviews:worker:engines`, `ReviewMeta.engine`, `dial_snapshot.engine`) y `docs/desarrollo.md` §4 (invariante: una review conserva su motor)
+- [ ] **ME17** ADR-0042 «Motor y modelo se eligen por review» (sustituye ADR-0028 §4 y la consecuencia de ADR-0037 sobre `/claude`); ADR-0028 y ADR-0037 marcados; índice de ADR
+- [ ] **ME18** `CONTEXT.md` (**Motor**, **Modelo**), `docs/operacion.md` §2 (`REVIEW_ENGINE`, `CLAUDE_UPSTREAM`, `CLAUDE_GATEWAY_MODEL`), §3 (`CLAUDE_RUNNER_*` obligatorios en el worker) y §5 (`engine`, `models`, `engines`, `400` de `/config`, `model` en `POST /run`, `/api/claude/backend` retirado, `pipeline_id` del lanzamiento)
+- [ ] **ME19** `docs/arquitectura.md` §3–5 (`reviews:worker:engines`, `ReviewMeta`, `dial_snapshot.engine`/`models`, `backend.json` retirado) y `docs/desarrollo.md` §3 (un rol nuevo aparece en el panel) y §4 (invariante: una review conserva su motor y sus modelos)
 - [ ] **ME20** Spec a `implementada`; índice de iniciativas y `docs/arquitectura.md` §6
-- [ ] **ME21** *(humana)* Con `make up`: cambiar el dial, lanzar una review con cada motor y comprobar la ficha de las dos
+- [ ] **ME21** *(humana)* Con `make up`: cambiar los diales, lanzar una review con cada motor y con modelos distintos por nodo, y comprobar la ficha de cada una
 
 Checkpoint: `make ci` en verde.
