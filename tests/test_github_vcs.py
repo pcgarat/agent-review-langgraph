@@ -247,11 +247,21 @@ def test_merge_base_sale_del_compare_de_tres_puntos() -> None:
         seen.append(request)
         return httpx.Response(200, json={"merge_base_commit": {"sha": "fork123"}})
 
-    sha = _adapter(handler).merge_base("cqm/emotivoo-v2", head_sha="head1", base_sha="tip1")
+    sha = _adapter(handler).merge_base("cqm/emotivoo-v2", head_sha="abcdef1", base_sha="1234567")
     assert sha == "fork123"
-    assert seen[0].url.path == "/repos/cqm/emotivoo-v2/compare/tip1...head1"
+    assert seen[0].url.path == "/repos/cqm/emotivoo-v2/compare/1234567...abcdef1"
+
+
+def test_merge_base_rechaza_un_sha_que_no_es_hex() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(request.url.path)
+
+    with pytest.raises(GithubError, match="hexadecimal"):
+        _adapter(handler).merge_base(
+            "cqm/emotivoo-v2", head_sha="--upload-pack=echo", base_sha="abcdef1"
+        )
 
 
 def test_merge_base_sin_campo_es_none() -> None:
     adapter = _adapter(lambda r: httpx.Response(200, json={}))
-    assert adapter.merge_base("cqm/emotivoo-v2", head_sha="h", base_sha="b") is None
+    assert adapter.merge_base("cqm/emotivoo-v2", head_sha="abcdef1", base_sha="1234567") is None

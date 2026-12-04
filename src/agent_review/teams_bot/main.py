@@ -90,7 +90,13 @@ def run_forever(*, settings: Settings | None = None) -> None:
         ),
         transport=transport,
     )
-    register_handlers(app, ingress=ingress, store=store, tenant_id=settings.teams_bot_tenant_id)
+    register_handlers(
+        app,
+        ingress=ingress,
+        store=store,
+        tenant_id=settings.teams_bot_tenant_id,
+        channel_id=settings.teams_channel_id,
+    )
 
     logger.info("Bot de Teams arrancado (Fase 4, iniciativa 013)")
     asyncio.run(serve_bot(service, app, port=settings.teams_bot_port))

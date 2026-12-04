@@ -13,6 +13,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from agent_review.git_remote import GitRefError
 from agent_review.ports.context import (
     READER_CAPABILITIES,
     GrepMode,
@@ -36,14 +37,19 @@ from agent_review.sandbox_runner.runtime import (
 )
 from agent_review.sandbox_runner.verifier import RunnerBusy, RunnerError, Verifier
 from agent_review.sandbox_runner.workspace import GitWorkspace, WorkspaceError
-from agent_review.settings import Settings, get_settings, is_missing
+from agent_review.settings import (
+    Settings,
+    get_settings,
+    is_missing,
+    require_sandbox_runner_secrets,
+)
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    get_settings()
+    require_sandbox_runner_secrets(get_settings())
     yield
 
 
@@ -98,6 +104,8 @@ def verify(
     _verify_token(settings, authorization)
     try:
         return build_verifier(settings).verify(request)
+    except GitRefError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except RunnerBusy as exc:
         # La reentrega de un `run_key` que aun corre no es un rechazo del parche.
         raise HTTPException(
@@ -232,6 +240,8 @@ def open_workspace(
         info = build_workspaces(settings).open(
             repo=request.repo, head_sha=request.head_sha, base_sha=request.base_sha
         )
+    except GitRefError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except ReadWorkspaceUnavailable as exc:
         # 503: fallo recuperable de clonado; el adaptador reabre o degrada (W8).
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc

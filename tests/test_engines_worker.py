@@ -215,6 +215,16 @@ def test_sin_runner_un_job_claude_va_a_la_dlq() -> None:
     assert "CLAUDE_RUNNER_URL" in str(dead["reason"])
 
 
+def test_sin_runner_si_la_dlq_falla_el_fallo_sube() -> None:
+    class _Dead:
+        def dead_letter(self, request: object, *, reason: str, error: str = "") -> None:
+            del request, reason, error
+            raise RuntimeError("redis")
+
+    with pytest.raises(RuntimeError, match="redis"):
+        worker._engine_unavailable(_Dead(), _request())  # type: ignore[arg-type]
+
+
 def test_cada_sonda_suelta_solo_lo_que_resuelve() -> None:
     queue = InMemoryReviewQueue()
     queue.park(_request("sesion"), reason="session")

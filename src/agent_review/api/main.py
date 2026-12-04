@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -83,13 +84,16 @@ def build_pending(settings: Settings) -> RedisPendingStore | InMemoryPendingStor
     """Registro de artefactos pendientes por review."""
     global _fallback_pending
     tools = expected_tools(settings)
-    store = RedisPendingStore(
-        url=settings.redis_url,
-        expected_tools=tools,
-        ttl_ready_s=settings.ingest_ttl_ready_s,
-        ttl_pending_s=settings.ingest_ttl_pending_s,
-    )
-    if store.available():
+    url = settings.redis_url.strip()
+    if url:
+        store = RedisPendingStore(
+            url=url,
+            expected_tools=tools,
+            ttl_ready_s=settings.ingest_ttl_ready_s,
+            ttl_pending_s=settings.ingest_ttl_pending_s,
+        )
+        if not store.available():
+            logger.warning("Redis no responde; el registro pending sigue en Redis")
         return store
     if _fallback_pending is None:
         logger.warning("Redis no disponible; uso registro pending en memoria")
@@ -173,6 +177,31 @@ def _release_quietly(store: IdempotencyStore, *keys: str) -> None:
             logger.exception("No se pudo liberar la clave %s; queda reclamada", key)
 
 
+async def _read_tooling_body(request: Request, max_bytes: int) -> bytes:
+    """Cuerpo crudo del webhook, acotado antes de guardarlo entero en memoria.
+
+    Si `Content-Length` ya supera el tope, no se lee. Si no viene (p. ej. chunked),
+    se lee por trozos y se corta en el primer trozo que lo pasa.
+    """
+    detail = f"El payload supera el limite de {max_bytes} bytes"
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            length = int(declared)
+        except ValueError:
+            length = None
+        if length is not None and length > max_bytes:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail)
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if total + len(chunk) > max_bytes:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail)
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
 def _persist_artifact(settings: Settings, request: ReviewRequest, tool: str, payload: str) -> Path:
     """Deposita el artefacto en la ruta que resuelve el `ToolingOutputSource`."""
     source = FileToolingOutputSource(
@@ -195,17 +224,11 @@ async def tooling_webhook(
     necesita ya esta dentro, de modo que no compite contra el propio CI.
     """
     settings = _settings()
-    raw = await request.body()
-    max_bytes = settings.max_tooling_payload_bytes
-    if len(raw) > max_bytes:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE,
-            f"El payload supera el limite de {max_bytes} bytes",
-        )
+    raw = await _read_tooling_body(request, settings.max_tooling_payload_bytes)
     _verify_signature(settings.tooling_webhook_secret, raw, x_reviews_signature)
 
     try:
-        body = await request.json()
+        body = json.loads(raw)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payload no es un objeto JSON") from exc
     if not isinstance(body, dict):
@@ -286,13 +309,14 @@ async def tooling_webhook(
 
 
 @app.get("/pending")
-def list_pending() -> dict[str, object]:
+def list_pending(authorization: str | None = Header(default=None)) -> dict[str, object]:
     """Lista la ingesta vencida o ya degradada, sin aplicar el TTL.
 
     Degradar y encolar es del barrido del worker. Si este endpoint lo hiciera,
     `is_expired` dejaria de ver la review y el worker no la encolaria.
     """
     settings = _settings()
+    _verify_decision_token(settings, authorization)
     pending = build_pending(settings)
     due = pending.due()
     return {
@@ -302,9 +326,10 @@ def list_pending() -> dict[str, object]:
 
 
 @app.get("/reviews/paused")
-def list_paused() -> dict[str, object]:
+def list_paused(authorization: str | None = Header(default=None)) -> dict[str, object]:
     """Reviews pausadas: humanas (esperan decision) o de fix (esperan verificacion)."""
     settings = _settings()
+    _verify_decision_token(settings, authorization)
     paused = build_paused(settings).all()
     return {"paused": [_paused_payload(review) for review in paused]}
 
@@ -331,7 +356,10 @@ def _paused_payload(review: PausedReview) -> dict[str, object]:
 
 
 @app.get("/reviews/{review_key:path}")
-def get_review_state(review_key: str) -> dict[str, object]:
+def get_review_state(
+    review_key: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
     """Estado de una review segun el inbox: `PAUSED`, `VERIFYING` o desconocido.
 
     El API no habla con el checkpointer (spec §4.9): la verdad durable vive en
@@ -340,6 +368,7 @@ def get_review_state(review_key: str) -> dict[str, object]:
     puede estar completada o ser ajena). Devuelve 404 si no consta pausada.
     """
     settings = _settings()
+    _verify_decision_token(settings, authorization)
     paused = build_paused(settings).get(review_key)
     if paused is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{review_key} no consta como pausada")

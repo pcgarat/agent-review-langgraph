@@ -65,7 +65,9 @@ flowchart LR
 > los consume, publica/edita en el hilo del PR y traduce las acciones de la
 > tarjeta a una `HitlDecision` encolada en `reviews:jobs` (no reanuda el grafo).
 > Solo acepta acciones del canal capturado y, con `TEAMS_BOT_TENANT_ID`, de ese
-> tenant (C5): sin canal capturado, rechaza todas. La **bandeja** del panel
+> tenant (C5): sin canal capturado, rechaza todas. `TEAMS_CHANNEL_ID` fija cuál
+> es ese canal ([ADR-0043](adr/0043-canal-de-teams-fijado.md)); vacío, gana la
+> primera actividad de tipo `channel`. La **bandeja** del panel
 > ([ADR-0030](adr/0030-bandeja-web-de-la-decision.md)) lista las mismas pausas
 > humanas y responde con el mismo sello: la primera respuesta borra la tarjeta
 > de Teams. Sin Teams, la bandeja es la única superficie. El CLI y
@@ -347,7 +349,8 @@ repo y deja en `reviews:jobs` un `ReviewRequest` con `launch=True`,
 ```
 loop:
   reclaim de reviews:jobs:processing:*  (un arranque distinto recupera lo suyo ya;
-                         otro host, solo si el latido supera 6 h)
+                         otro host, solo si el latido supera 6 h desde la última
+                         renovación; un hilo lo reescribe mientras el job sigue)
   job = BLMOVE reviews:jobs → reviews:jobs:processing:<host> (5 s)
   si hay job → monta su grafo con la foto de diales: motor y modelos del hilo, o los
                 publicados si el hilo es nuevo (036). Motor claude sin runner, o
@@ -363,7 +366,9 @@ loop:
     cada 1 h   → reconcile_paused (repone pausas perdidas del inbox; re-encola la wave)
                  prune_completed_threads (CHECKPOINT_RETENTION_DAYS)
                  prune_fix_threads (FIX_WAIT_MAX_AGE_S; nunca poda un `human`)
+    un fallo de uno de esos pasos se registra y el poll sigue
   hilo aparte  → latido /tmp/reviews-worker-heartbeat cada 10 s (healthcheck)
+  hilo aparte  → latido del job en vuelo cada 60 s (`…:processing:<host>:hb`)
   hilo aparte  → anuncio reviews:worker:engines cada 60 s (motores y modelos, 036)
 ```
 
@@ -453,7 +458,7 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `<repo:pr:sha:tool>` / `<review_key>` | Claim de idempotencia | 7 días |
 | Redis | `reviews:pending:<repo:pr:sha>` | `PendingReview` (incluye los payloads) | 7 días |
 | Redis | `reviews:jobs` | Cola de reviews (`ReviewRequest` en JSON) | — |
-| Redis | `reviews:jobs:processing:<host>` | Job en vuelo de ese worker, hasta el `ack`. Un proceso nuevo con el mismo host lo devuelve a `reviews:jobs`; otro host, si el latido (`…:hb`) supera 6 h | latido 6 h |
+| Redis | `reviews:jobs:processing:<host>` | Job en vuelo de ese worker, hasta el `ack`. Un proceso nuevo con el mismo host lo devuelve a `reviews:jobs`; otro host, si el latido (`…:hb`) supera 6 h desde la última renovación. El worker lo reescribe cada 60 s mientras el job sigue en curso | latido 6 h |
 | Redis | `reviews:jobs:dead` | DLQ: `review_key`, intentos, motivo, `error` (log de los intentos) y request. Un payload ilegible llega en crudo (`raw`). El enlace del panel abre ese log cuando no hay recorrido | — |
 | Redis | `reviews:failure:<review_key>` | Log de intentos aún no descartados. Al ir a la DLQ se copia en `error` y se borra; si el job termina, también | 7 días |
 | Redis | `reviews:journal:<review_key>` | Log de la ficha: intentos, fallos y cómo terminó. No se borra al cerrar la review. El panel lo muestra en el detalle junto al motivo leído del estado | 10 días |
@@ -476,7 +481,7 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:notices:dead` | DLQ de la outbox de avisos (p. ej. pausa ya vencida: C13). Un aviso ilegible llega **en crudo** (`raw`) | — |
 | Redis | `reviews:teams:card:<review_key>` | Hash `user_id\|finding_id → outcome`: estado de la tarjeta, por usuario (C8) | 8 días |
 | Redis | `reviews:teams:card:<review_key>:final:<pause_id>` | Actor de la primera decisión de **esa pausa** (`SETNX`, C11). `pause_id` = `thread_id@created_at`: la pasada degradada y la completa comparten `review_key` y no se cierran entre sí | 8 días |
-| Redis | `reviews:teams:channel` | `conversation_id` (id base, sin `;messageid=`) + `service_url` del canal dedicado (C14). **Gana la primera captura**; mover el canal es borrar la clave | — |
+| Redis | `reviews:teams:channel` | `conversation_id` (id base, sin `;messageid=`) + `service_url` del canal dedicado (C14, [ADR-0043](adr/0043-canal-de-teams-fijado.md)). Sin `TEAMS_CHANNEL_ID`, gana la primera captura de tipo `channel` y mover el canal es borrar la clave. Con el id fijado, solo ese se guarda y una captura distinta se sustituye al llegar una actividad suya | — |
 | Redis | `reviews:teams:threads` | Hash `sha256(repo:pr)[:12] → {conversation_id, root_message_id, service_url}`: hilo por PR (C6) | — |
 | Redis | `reviews:teams:cards` | Hash `sha256(review_key)[:12] → {conversation_id, message_id, service_url, review_key}`: mensaje de la tarjeta (C7). El bot lo borra al sellarse la pausa o al salir del inbox. Una entrada antigua sin `review_key` solo se borra con un `withdraw` que traiga la clave | — |
 | Redis | `budget:<review_key>` / `budget:reserved:<review_key>` | Gasto confirmado y reservado sin confirmar del presupuesto de tokens de la review (017). Contador compartido por el fan-out; el script Lua reserva y confirma de forma atómica | 8 días |
@@ -575,9 +580,9 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D3 | **`importmap:install` con red** | Arranca el kernel (código del PR) con red. Es un riesgo asumido ([ADR-0011](adr/0011-sandbox-runner-aislado.md)). |
 | D4 | **Guardas declarativas sin efecto** | `dedupe_by` y `require_tests_pass` no los lee ningún código. |
 | D5 | **Orden de recetas por defecto** | `FIX_RECIPES` (fallback sin perfil) es `typecheck,arch,lint,targeted,tests`; el perfil dice `targeted` primero. |
-| D6 | **Fallbacks a memoria abiertos** | Si Redis no responde, la API y el CLI encolan en memoria y responden OK (R1 de la revisión de `main`). El worker hace lo mismo. Lo aborda [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S4). |
-| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S5) comprueba que el despliegue real corre en `production`. |
-| D8 | **`observe` no atómico** | `RedisPendingStore.observe` lee, modifica y escribe sin `WATCH`. Además guarda payloads de hasta 5 MB (R4). |
+| D6 | **Fallbacks a memoria abiertos** | Si Redis no responde al arrancar, la cola de reviews, la de fixes y el inbox de pausas siguen en memoria (API, CLI y worker). El registro de ingesta ya no: con `redis_url` puesta, un ping fallido no escribe en el proceso. Lo aborda [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S4). |
+| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). En producción el `sandbox-runner` no arranca con el token de ejemplo, aunque `SANDBOX_ENABLED` no esté en su entorno. [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S5) comprueba que el despliegue real corre en `production`. |
+| D8 | **`observe` atómico** | **Resuelta.** `RedisPendingStore.observe` escribe con `WATCH`/`MULTI` y, tras cinco `WatchError`, el error sube. El tope de 5 MB del payload es el del webhook (`MAX_TOOLING_PAYLOAD_BYTES`). |
 | D9 | **Una sola fuente de tooling** | `ToolingReviewer` solo entiende PHPStan; añadir `deptrac` exige tocarlo (P3 de la revisión). |
 | D10 | **Raíces de composición duplicadas** | `build_queue`/`build_paused`/`build_pending` existen en `api`, `worker` y `cli`, con diferencias (por ejemplo, el TTL del inbox). |
 | D11 | **Worker secuencial** | La verificación de ~20 min ya no bloquea la cola: E7 desacopla por el `fix-worker` y un `interrupt`. Queda secuencial solo el resto del grafo (LLM, publicación). |
@@ -606,7 +611,7 @@ cada uno tiene su test de regresión en `tests/test_revision_main.py` o
 
 | Id | Fallo | Arreglo |
 |---|---|---|
-| B1 | Mandar a la DLQ una reanudación tumbaba el worker (`datetime` no serializable) | `model_dump(mode="json")`; el manejo del error ya no propaga excepciones |
+| B1 | Mandar a la DLQ una reanudación tumbaba el worker (`datetime` no serializable) | `model_dump(mode="json")`. Si la propia DLQ falla, el error sale de `_consume`: el bucle no confirma el job y el proceso sigue |
 | B2 | Un reintento re-ejecutaba el grafo desde `START` (LLM pagado dos veces, `findings` acumulados, hallazgos nuevos sin decidir) | Hilo a medias → `invoke(None)`; `RetryPolicy` por nodo ([ADR-0007](adr/0007-reintento-en-dos-capas.md)) |
 | B3 | Una pausa vencida cuyo resume fallaba esquivaba la DLQ para siempre | `expired_enqueued_at` y tope de 3 encolados; limpieza del inbox también en la rama «completada» |
 | B4 | Un artefacto tardío nunca publicaba la review completa | Hilo `:partial` para la pasada degradada ([ADR-0005](adr/0005-identidad-de-la-ejecucion.md)) |
@@ -618,5 +623,6 @@ cada uno tiene su test de regresión en `tests/test_revision_main.py` o
 | B10 | El aviso de pausa nunca llevaba enlace al PR | El worker pasa el `VcsPort` al aviso |
 
 Las propuestas de esa revisión que siguen abiertas (fallbacks a memoria, firma por
-defecto, `observe` atómico, raíz de composición única, parsers por herramienta,
-configuración tipada, DTOs en la API, separar el render del grafo) están en la §7.
+defecto, raíz de composición única, parsers por herramienta, configuración tipada,
+DTOs en la API, separar el render del grafo) están en la §7. El `observe` atómico
+quedó cerrado (D8).

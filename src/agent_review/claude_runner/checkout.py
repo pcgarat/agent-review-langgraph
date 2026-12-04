@@ -14,7 +14,7 @@ from pathlib import Path
 from agent_review.adapters.tooling_source import safe_segment
 from agent_review.errors import TransientError
 from agent_review.git_merge_base import DEEPEN_STEPS, DeepenFailed, deepen_to_merge_base
-from agent_review.git_remote import clone_url
+from agent_review.git_remote import clone_url, require_repo, require_sha
 from agent_review.sandbox_runner.read_workspace import BARE_CLONE_PREFIX
 
 
@@ -62,6 +62,9 @@ def prepare_checkout(
     """
     if not base_sha.strip():
         raise CheckoutError("sin base_sha el CLI no arranca")
+    repo = require_repo(repo)
+    head_sha = require_sha(head_sha)
+    base_sha = require_sha(base_sha)
     directory.mkdir(parents=True, exist_ok=True)
     if not (directory / ".git").exists():
         init = _git(directory, ["init", "-q"], git_bin, timeout_s=timeout_s)

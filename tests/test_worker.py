@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import time
 from pathlib import Path
 
@@ -23,28 +24,33 @@ from agent_review.domain.models import (
     ReviewRequest,
     Severity,
 )
-from agent_review.domain.pending import InMemoryPendingStore
+from agent_review.domain.pending import InMemoryPendingStore, PendingStatus
 from agent_review.errors import PermanentError
 from agent_review.graph.build import build_approval as graph_build_approval
 from agent_review.graph.build import build_graph, render_pause_notice
+from agent_review.idempotency import InMemoryIdempotencyStore
 from agent_review.models_config import ModelsConfig
 from agent_review.models_registry import Problem
+from agent_review.paused_store import InMemoryPausedStore
+from agent_review.pending_store import RedisPendingStore
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo
 from agent_review.profile import expected_tools
-from agent_review.queue import InMemoryReviewQueue
+from agent_review.queue import InMemoryFixQueue, InMemoryReviewQueue
 from agent_review.settings import Settings
 from agent_review.worker.main import (
     _consume,
     _mount_or_requeue,
     _requeue_or_drop,
     _with_base_sha,
+    build_pending,
     build_registry,
     build_reviewers,
     build_runtime,
     build_verifier,
     process_request,
     resolve_launch,
+    run_forever,
     start_heartbeat,
     sweep_expired,
     sweep_pending,
@@ -737,6 +743,11 @@ def test_sweep_pending_encola_solo_las_degradadas(tmp_path: Path) -> None:
     enqueued = sweep_pending(settings, queue, pending=pending)
 
     assert [r.pipeline_id for r in enqueued] == ["7"]
+    assert len(queue) == 1
+    saved = pending.get(request.idempotency_key)
+    assert saved is not None and saved.status is PendingStatus.DEGRADED
+    assert saved.degraded_enqueued_at is not None
+    assert sweep_pending(settings, queue, pending=pending) == []
     assert len(queue) == 1
 
 
@@ -1970,3 +1981,234 @@ def test_una_review_incompleta_se_vuelve_a_ejecutar() -> None:
     assert second.complete is True
     assert third.complete is True
     assert reviewer.calls == 2
+
+
+class _FlakyQueue:
+    def __init__(self) -> None:
+        self.requests: list[ReviewRequest] = []
+        self.failures_left = 1
+
+    def enqueue(self, request: ReviewRequest) -> None:
+        if self.failures_left:
+            self.failures_left -= 1
+            raise RuntimeError("cola caida")
+        self.requests.append(request)
+
+
+def _expired_pending() -> tuple[InMemoryPendingStore, ReviewRequest]:
+    pending = InMemoryPendingStore(expected_tools=["phpstan", "php-cs-fixer"])
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc", pipeline_id="7")
+    pending.observe(request, "phpstan", "{}", ttl_ready_s=0)
+    return pending, request
+
+
+def test_enqueue_que_falla_no_degrada_y_el_siguiente_barrido_la_ve() -> None:
+    pending, request = _expired_pending()
+    queue = _FlakyQueue()
+    claims = InMemoryIdempotencyStore()
+    settings = Settings(redis_url="")
+
+    with pytest.raises(RuntimeError, match="cola caida"):
+        sweep_pending(settings, queue, pending=pending, claims=claims)
+
+    saved = pending.get(request.idempotency_key)
+    assert saved is not None
+    assert saved.status is PendingStatus.PENDING
+    assert saved.degraded_enqueued_at is None
+    assert queue.requests == []
+    # El claim se libera: el reintento puede volver a tomarlo.
+    claim_key = request.model_copy(update={"degraded": True}).thread_id
+    assert claims.claim(claim_key) is True
+    claims.release(claim_key)
+
+    again = sweep_pending(settings, queue, pending=pending, claims=claims)
+    assert [item.degraded for item in again] == [True]
+    saved = pending.get(request.idempotency_key)
+    assert saved is not None and saved.status is PendingStatus.DEGRADED
+    assert saved.degraded_enqueued_at is not None
+
+
+def test_degradada_antigua_se_encola_una_sola_vez() -> None:
+    pending, request = _expired_pending()
+    saved = pending.get(request.idempotency_key)
+    assert saved is not None
+    saved.status = PendingStatus.DEGRADED
+    queue = InMemoryReviewQueue()
+    settings = Settings(redis_url="")
+
+    first = sweep_pending(settings, queue, pending=pending)
+    second = sweep_pending(settings, queue, pending=pending)
+
+    assert len(first) == 1 and first[0].degraded
+    assert second == []
+    assert len(queue) == 1
+
+
+def test_un_claim_previo_no_duplica_la_review() -> None:
+    pending, request = _expired_pending()
+    claims = InMemoryIdempotencyStore()
+    claim_key = request.model_copy(update={"degraded": True}).thread_id
+    assert claims.claim(claim_key) is True
+    queue = InMemoryReviewQueue()
+
+    enqueued = sweep_pending(Settings(redis_url=""), queue, pending=pending, claims=claims)
+
+    assert enqueued == []
+    assert len(queue) == 0
+    saved = pending.get(request.idempotency_key)
+    assert saved is not None and saved.status is PendingStatus.DEGRADED
+    assert saved.degraded_enqueued_at is not None
+
+
+def test_build_pending_con_redis_no_cae_a_memoria(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(RedisPendingStore, "available", lambda self: False)
+    store = build_pending(Settings(redis_url="redis://localhost:6379/0"))
+    assert isinstance(store, RedisPendingStore)
+
+
+def test_build_pending_sin_redis_es_memoria_nueva() -> None:
+    first = build_pending(Settings(redis_url=""))
+    second = build_pending(Settings(redis_url=""))
+    assert isinstance(first, InMemoryPendingStore)
+    assert isinstance(second, InMemoryPendingStore)
+    assert first is not second
+
+
+class _StopLoop(Exception):
+    pass
+
+
+class _FlightQueue(InMemoryReviewQueue):
+    def __init__(self, request: ReviewRequest, *, fail: str = "") -> None:
+        super().__init__()
+        self._request = request
+        self._served = False
+        self.acks = 0
+        self.fail = fail
+
+    def __bool__(self) -> bool:
+        # `run_forever` hace `queue or build_queue`: una cola vacía es falsy.
+        return True
+
+    def dequeue(self, *, timeout_s: float = 5.0) -> ReviewRequest | None:
+        del timeout_s
+        if not self._served:
+            self._served = True
+            return self._request
+        raise _StopLoop
+
+    def ack(self) -> None:
+        self.acks += 1
+
+    def enqueue(self, request: ReviewRequest) -> None:
+        if self.fail == "enqueue":
+            raise RuntimeError("enqueue")
+        super().enqueue(request)
+
+    def dead_letter(self, request: ReviewRequest, *, reason: str, error: str = "") -> None:
+        if self.fail == "dlq":
+            raise RuntimeError("dlq")
+        super().dead_letter(request, reason=reason, error=error)
+
+    def park(self, request: ReviewRequest, *, reason: str) -> None:
+        if self.fail == "park":
+            raise RuntimeError("park")
+        super().park(request, reason=reason)
+
+
+class _Runner:
+    def __init__(self, *, up: bool, blocker: str | None = None) -> None:
+        self._up = up
+        self._blocker = blocker
+
+    def healthy(self) -> bool:
+        return self._up
+
+    def blocker(self, model: str | None = None) -> str | None:
+        del model
+        return self._blocker
+
+
+def _run_until_stop(
+    monkeypatch: pytest.MonkeyPatch,
+    queue: _FlightQueue,
+    *,
+    runner: _Runner,
+    tmp_path: Path,
+) -> None:
+    worker_main = importlib.import_module("agent_review.worker.main")
+    monkeypatch.setattr(worker_main, "start_heartbeat", lambda *args, **kwargs: None)
+    monkeypatch.setattr(worker_main, "build_claude_runner", lambda settings: runner)
+    settings = Settings(
+        redis_url="",
+        review_engine="claude",
+        claude_artifact_root=str(tmp_path),
+    )
+    with pytest.raises(_StopLoop):
+        run_forever(
+            settings=settings,
+            queue=queue,
+            graph=object(),  # type: ignore[arg-type]
+            pending=InMemoryPendingStore(),
+            paused=InMemoryPausedStore(),
+            fix_queue=InMemoryFixQueue(),
+            poll_s=0.01,
+        )
+
+
+def test_ack_no_corre_si_la_dlq_falla(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc")
+    queue = _FlightQueue(request, fail="dlq")
+    _run_until_stop(monkeypatch, queue, runner=_Runner(up=False), tmp_path=tmp_path)
+    assert queue.acks == 0
+
+
+def test_ack_no_corre_si_park_falla(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc")
+    queue = _FlightQueue(request, fail="park")
+    _run_until_stop(
+        monkeypatch, queue, runner=_Runner(up=True, blocker="session"), tmp_path=tmp_path
+    )
+    assert queue.acks == 0
+
+
+def test_ack_no_corre_si_reencolar_dentro_de_consume_falla(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Un invoke que falla y un reencolado que también falla no confirman el job."""
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc")
+    queue = _FlightQueue(request, fail="enqueue")
+    _run_until_stop(monkeypatch, queue, runner=_Runner(up=True), tmp_path=tmp_path)
+    assert queue.acks == 0
+
+
+def test_ack_no_corre_si_la_dlq_dentro_de_consume_falla(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc", attempts=2)
+    queue = _FlightQueue(request, fail="dlq")
+    _run_until_stop(monkeypatch, queue, runner=_Runner(up=True), tmp_path=tmp_path)
+    assert queue.acks == 0
+
+
+def test_un_barrido_que_falla_no_corta_el_siguiente() -> None:
+    from agent_review.worker.main import _keep_going
+
+    seen: list[str] = []
+
+    def _boom() -> None:
+        raise RuntimeError("redis")
+
+    def _later() -> None:
+        seen.append("later")
+
+    _keep_going("barrido", _boom)
+    _keep_going("poda", _later)
+    assert seen == ["later"]
+
+
+def test_ack_corre_si_dispatch_vuelve(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc", forget=True)
+    queue = _FlightQueue(request)
+    _run_until_stop(monkeypatch, queue, runner=_Runner(up=True), tmp_path=tmp_path)
+    assert queue.acks == 1

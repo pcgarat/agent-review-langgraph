@@ -9,7 +9,7 @@ fail-closed del secreto del panel.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -490,6 +490,38 @@ def test_pg_trace_reader_degrada_si_postgres_no_responde(
     monkeypatch.setattr(read_model, "build_reader_checkpointer", _boom)
     reader = read_model.PgTraceReader(database_url="postgresql://x")
     assert reader.trace("r:1:abc:1") is None
+
+
+def test_pg_trace_reader_reintenta_postgres_pasado_el_plazo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El primer fallo no deja el recorrido ciego hasta reiniciar el proceso."""
+    calls = {"n": 0}
+    saver = object()
+
+    def _build(*args: object, **kwargs: object) -> object:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("postgres caido")
+        return saver
+
+    monkeypatch.setattr(read_model, "build_reader_checkpointer", _build)
+    reader = read_model.PgTraceReader(database_url="postgresql://x")
+
+    assert reader.trace("r:1:abc:1") is None
+    assert reader.reader_unavailable() is True
+    assert calls["n"] == 1
+
+    reader.close()
+    assert calls["n"] == 1
+    assert reader._resolved is False
+
+    reader._failed_at = datetime.now(UTC) - timedelta(seconds=31)
+    assert reader._reader() is saver
+    assert calls["n"] == 2
+    assert reader.reader_unavailable() is False
+    assert reader._resolved is True
+    assert calls["n"] == 2
 
 
 def test_pg_trace_reader_delega_en_read_trace_y_cierra_el_pool(

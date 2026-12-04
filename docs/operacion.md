@@ -237,7 +237,7 @@ ficheros versionados:
 | Ingesta | `TOOLING_WEBHOOK_SECRET`, `TOOLING_OUTPUT_TEMPLATE` (`var/tooling/{pr_id}/{head_sha}/{tool}.json`), `TOOLING_OUTPUT_ROOT` (`.`), `EXPECTED_TOOLS` (`phpstan`; manda el perfil salvo override explícito), `INGEST_TTL_READY_S` (1200), `INGEST_TTL_PENDING_S` (86400), `MAX_TOOLING_PAYLOAD_BYTES` (5 MiB) |
 | Alcance | `SCOPE_IGNORE` (patrones extra, separados por comas) |
 | Política | `AUTONOMY_CONFIG`, `REPO_PROFILE_CONFIG`, `MAX_AUTONOMY_OVERRIDE` (solo puede bajar el techo) |
-| Canal (Teams) | `TEAMS_ENABLED` (declara el canal), `TEAMS_NOTICES_KEY` (`reviews:notices`), `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` (identidad del bot; el tenant también filtra las acciones de tarjeta, §5), `TEAMS_BOT_PORT` (3978), `TEAMS_BOT_SHARED_SECRET` (bearer de `/healthz`), `TEAMS_BOT_POLL_S` (5) |
+| Canal (Teams) | `TEAMS_ENABLED` (declara el canal), `TEAMS_CHANNEL_ID` (vacío: lo captura la primera actividad de tipo `channel`; con valor, solo ese id se recuerda y acepta acciones, [ADR-0043](adr/0043-canal-de-teams-fijado.md)), `TEAMS_NOTICES_KEY` (`reviews:notices`), `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` (identidad del bot; el tenant también filtra las acciones de tarjeta, §5), `TEAMS_BOT_PORT` (3978), `TEAMS_BOT_SHARED_SECRET` (bearer de `/healthz`), `TEAMS_BOT_POLL_S` (5) |
 | HITL | `REVIEWS_DECISION_TOKEN`, `DECISION_TTL_S` (7 días), `CHECKPOINT_RETENTION_DAYS` (30) |
 | Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `MAX_FIX_ATTEMPTS_JOB` (3), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
 | Reintentos | `MAX_REVIEW_ATTEMPTS` (3), `NODE_RETRY_MAX_ATTEMPTS` (3; `1` lo desactiva), `NODE_RETRY_INITIAL_INTERVAL_S` (0.5), `NODE_RETRY_BACKOFF_FACTOR` (2.0), `NODE_RETRY_MAX_INTERVAL_S` (8.0) |
@@ -717,10 +717,13 @@ cuya pausa ya no está en el inbox.
 
 Solo se aceptan acciones que vengan del **canal capturado** (`reviews:teams:channel`)
 y, si `TEAMS_BOT_TENANT_ID` está fijado, de ese tenant. Las demás reciben «Esta
-conversación no es el canal de decisión de las reviews.». El canal es la primera
-conversación (no personal) que ve el bot; si el bot está en otra, se registra y se
-ignora. Para mover el canal: `redis-cli DEL reviews:teams:channel` y una actividad
-del bot en el canal nuevo.
+conversación no es el canal de decisión de las reviews.». Sin `TEAMS_CHANNEL_ID`,
+el canal es la primera conversación de tipo `channel` que ve el bot; un grupo, una
+reunión u otro canal se ignoran, y moverlo es `redis-cli DEL reviews:teams:channel`
+más una actividad en el canal nuevo. Con `TEAMS_CHANNEL_ID`, solo ese id se
+recuerda y solo ese acepta acciones: una captura previa distinta se sustituye
+cuando llega una actividad de ese id, que es la que trae el `service_url`. Hasta
+entonces no hay publicación proactiva.
 
 ### Workspaces del `sandbox-runner`
 

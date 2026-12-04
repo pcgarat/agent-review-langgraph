@@ -32,16 +32,19 @@ LLM_MODEL_OFF = "off"
 
 # Procesos que tienen contrato de secretos propio (I3). Un `required_in` con otro
 # nombre es un error al construir el descriptor: un secreto que nadie exige nunca.
-PROCESSES = frozenset({"api", "worker", "fix-worker", "web", "teams-bot", "claude-runner"})
+PROCESSES = frozenset(
+    {"api", "worker", "fix-worker", "web", "teams-bot", "claude-runner", "sandbox-runner"}
+)
 
 # Condiciones de activacion del contrato (020 §5.3). Lo unico que la declaracion de
 # un campo no puede capturar: el nombre se declara en el `Secret` y aqui vive como se
 # evalua. `sandbox` y `panel` miran el proceso porque su condicion cambia segun quien
-# pregunte: el contrato del `fix-worker` es hablar con el runner (siempre), y el `web`
-# **es** el panel (siempre). Escrito aqui, no escondido en una lista. Todas se usan:
+# pregunte: el `fix-worker` habla con el runner (siempre), el `sandbox-runner` exige
+# su bearer (siempre: `SANDBOX_ENABLED` vive en otros procesos) y el `web` **es** el
+# panel (siempre). Escrito aqui, no escondido en una lista. Todas se usan:
 # un nombre sin campo que lo declare es andamiaje muerto.
 _FEATURES: Mapping[str, Callable[[Settings, str], bool]] = {
-    "sandbox": lambda s, process: s.sandbox_enabled or process == "fix-worker",
+    "sandbox": lambda s, process: s.sandbox_enabled or process in {"fix-worker", "sandbox-runner"},
     "panel": lambda s, process: s.panel_enabled or process == "web",
     "teams": lambda s, _process: s.teams_enabled,
     "vcs_twg": lambda s, _process: s.vcs_provider != "github",
@@ -310,6 +313,11 @@ class Settings(BaseSettings):
     # El canal de Teams es parte del despliegue. Con `true`, el worker encola los
     # avisos en la outbox (`TEAMS_NOTICES_KEY`) y el bot los publica (C10).
     teams_enabled: bool = False
+    # Id base del canal donde el bot publica y acepta decisiones. Vacío: la
+    # primera actividad de tipo `channel` se queda el canal. Con valor, solo ese
+    # id se recuerda y solo ese acepta acciones; una captura distinta se sustituye
+    # cuando llega una actividad de este id (ADR-0043).
+    teams_channel_id: str = ""
     # Outbox de avisos al canal (C10). El worker encola aqui; el bot la consume.
     # No es un secreto: se exige por estar VACIA, y `reviews:notices` (su valor por
     # defecto) es legitimo. El placeholder no debe contar aqui.
@@ -430,7 +438,7 @@ class Settings(BaseSettings):
         str,
         Secret(
             origin="interno",
-            required_in=frozenset({"api", "worker", "fix-worker"}),
+            required_in=frozenset({"api", "worker", "fix-worker", "sandbox-runner"}),
             feature="sandbox",
         ),
     ] = ""
@@ -1100,6 +1108,18 @@ def require_claude_runner_secrets(settings: Settings) -> None:
     if not is_production(settings):
         return
     _raise_if_insecure(secrets_for(settings, "claude-runner"))
+
+
+def require_sandbox_runner_secrets(settings: Settings) -> None:
+    """Contrato del proceso que ejecuta Docker (el sandbox-runner).
+
+    Exige su bearer en produccion aunque `SANDBOX_ENABLED` no este en su entorno:
+    el flag vive en api y worker, y sin el token `/verify` no pide credencial.
+    No exige el token de clonado: vacio, el clon es anonimo.
+    """
+    if not is_production(settings):
+        return
+    _raise_if_insecure(secrets_for(settings, "sandbox-runner"))
 
 
 def _raise_if_insecure(insecure: list[str]) -> None:

@@ -51,6 +51,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0040](0040-perfil-apparmor-del-runner.md) | `claude-runner` lleva un perfil AppArmor propio (`make apparmor`) en vez de `unconfined`: en Ubuntu, el perfil `bwrap` del host quitaba las capacidades al sandbox | Aceptado |
 | [0041](0041-el-sistema-arranca-entero.md) | Compose sin perfiles y `make up` como única orden de arranque; cada secreto declara su origen, los internos se generan y los de terceros se prueban y se piden; la sesión de Claude vale hasta que su token falla | Aceptado |
 | [0042](0042-motor-y-modelo-por-review.md) | El motor y el modelo de cada rol son diales del panel; cada review fija los suyos al empezar y el worker anuncia lo que puede montar | Aceptado |
+| [0043](0043-canal-de-teams-fijado.md) | `TEAMS_CHANNEL_ID` fija el canal de decisión; vacío, sigue ganando la primera captura de un canal de equipo | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

@@ -1,7 +1,7 @@
 # ADR-0003 — La autonomía es una política por hallazgo con un techo global
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-10-10
+- **Fecha:** 2026-10-10. Matiz el 2026-12-04: `.cursor/**` no lo añade el motor.
 
 ## Contexto
 
@@ -16,10 +16,12 @@ auth nunca, aunque sea una línea con confianza 100. La autonomía adecuada depe
   asigna una acción a cada hallazgo (`report`, `escalate`, `fix_with_approval`,
   `fix_auto`). Las reglas se evalúan en orden y gana la primera que casa.
 - **Las guardas frenan el arreglo, no el escalado.** Primero se evalúan las reglas.
-  Si el fichero está en `never_auto_paths` (más `.cursor/**`, que siempre se añade),
-  la acción pasa a `fix_with_approval`, **salvo que la regla ya diera `escalate`**: un
-  `P0` o un tema protegido en una ruta nunca-auto sigue escalando
+  Si el fichero está en `never_auto_paths`, la acción pasa a `fix_with_approval`,
+  **salvo que la regla ya diera `escalate`**: un `P0` o un tema protegido en una
+  ruta nunca-auto sigue escalando
   ([ADR-0009](0009-la-proteccion-manda-sobre-la-aprobacion.md)).
+- El motor no añade patrones propios. `.cursor/**` de este repo está en el YAML,
+  como el resto de rutas protegidas. Otro repo lo quita editando el fichero.
 - Un **techo global** (`max_autonomy`) recorta la acción:
   - Con `report`, todo se degrada a `report`, **también** `escalate`. Se conserva la
     razón original.

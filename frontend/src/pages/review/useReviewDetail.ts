@@ -23,15 +23,15 @@ export function useReviewDetail(reviewKey: string, options?: ReviewDetailOptions
     queryFn: () => api.get<ReviewDetail>(reviewPath(reviewKey)),
     refetchOnWindowFocus: true,
     refetchInterval: (query) => {
+      // `false` es «Desactivado» y corta el refetch también en curso o en pausa.
+      // `undefined` deja el ritmo de la ficha: 2 s mientras corre o espera.
+      if (globalInterval === false) return false
+
       const state = query.state.data?.trace?.state
       const inProgressInterval = state === 'in_progress' || state === 'paused' ? 2000 : false
 
-      if (globalInterval === false || globalInterval === undefined) {
-        return inProgressInterval
-      }
-      if (inProgressInterval === false) {
-        return globalInterval
-      }
+      if (globalInterval === undefined) return inProgressInterval
+      if (inProgressInterval === false) return globalInterval
       return Math.min(globalInterval, inProgressInterval)
     },
   })

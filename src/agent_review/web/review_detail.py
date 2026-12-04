@@ -27,9 +27,7 @@ from agent_review.web.auth import Session, require_session
 from agent_review.web.deps import get_console, get_read_model, get_reasoning
 from agent_review.web.read_model import (
     ActiveNode,
-    DeadLetterItem,
     PanelReadModel,
-    PanelState,
     PausedItem,
 )
 from agent_review.web.runner_client import RunnerConsoleClient
@@ -96,32 +94,32 @@ def review_detail(
     """Traza, pausa, log y canales disponibles de una review.
 
     `404` solo cuando no queda rastro por ningún lado: sin recorrido en el
-    checkpointer, sin `notes` ni `journal` y sin descarte en la DLQ. Es la misma
-    condición que usaba la ficha HTML (`review_detail` de `ui.py`): un descarte
-    que nunca arrancó el grafo sigue teniendo ficha, con `trace: null`.
+    checkpointer, sin `notes` ni `journal`, sin descarte en la DLQ y sin estar
+    en la cola, en curso, aparcada o en pausa. El cuadro de mando enlaza esas
+    reviews antes de que exista un recorrido; la ficha sale con `trace: null`,
+    igual que un descarte que nunca arrancó el grafo.
     """
     del session  # cualquier rol lee; los comandos son los que exigen `operador`
-    state = model.state()
+    ops = model.presence(review_key)
     trace = model.trace(review_key)
-    dead = _dead_item(state, review_key)
     notes = model.notes(review_key)
     journal = model.journal(review_key)
-    if trace is None and dead is None and not _log_text(notes, journal):
+    if trace is None and not ops.in_dead and not _log_text(notes, journal) and not ops.tracked:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Sin recorrido para {review_key}")
     settings = get_settings()
     engine, models = review_choice(model, review_key, settings)
     return ReviewDetail(
         review_key=review_key,
         trace=trace,
-        paused=_paused_item(state, review_key),
+        paused=ops.paused,
         notes=notes,
         journal=journal,
-        console_available=console.available() and _run_key_of(state, review_key) is not None,
+        console_available=console.available() and ops.run_key is not None,
         reasoning_available=reasoning is not None and reasoning.exists(review_key),
         engine=engine,
         models=models,
         claude=_claude_availability(review_key, settings, engine),
-        running=_running(state, review_key),
+        running=ops.running,
     )
 
 
@@ -129,43 +127,6 @@ def _log_text(notes: list[str], journal: list[str]) -> str:
     """Mismo criterio que el Log de la ficha HTML: líneas vacías no son contenido."""
     lines = [line.strip() for line in (*notes, *journal) if line.strip()]
     return "\n\n".join(lines)
-
-
-def _dead_item(state: PanelState, review_key: str) -> DeadLetterItem | None:
-    for item in state.dead:
-        if item.review_key == review_key:
-            return item
-    return None
-
-
-def _running(state: PanelState, review_key: str) -> list[ActiveNode]:
-    for review in state.active:
-        if review.review_key == review_key:
-            return review.nodes
-    return []
-
-
-def _paused_item(state: PanelState, review_key: str) -> PausedItem | None:
-    for item in (*state.paused.human, *state.paused.fix):
-        if item.review_key == review_key:
-            return item
-    return None
-
-
-def _run_key_of(state: PanelState, review_key: str) -> str | None:
-    """Primer `run_key` de la wave de fix, o `None` si la review no está en `fix`.
-
-    Es la misma resolución que hace el endpoint SSE de la consola en `main`; aquí
-    solo se consulta para decir si el canal existe, sin abrirlo.
-    """
-    for item in state.paused.fix:
-        if item.review_key != review_key:
-            continue
-        for job in item.jobs:
-            run_key = str(job.get("run_key", ""))
-            if run_key:
-                return run_key
-    return None
 
 
 def review_choice(

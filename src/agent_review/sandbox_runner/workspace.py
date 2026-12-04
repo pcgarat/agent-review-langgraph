@@ -6,7 +6,7 @@ from typing import Protocol, runtime_checkable
 from urllib.parse import quote
 
 from agent_review.errors import PermanentError, TransientError
-from agent_review.git_remote import clone_url
+from agent_review.git_remote import clone_url, require_repo, require_sha
 
 
 class WorkspaceError(PermanentError):
@@ -68,12 +68,14 @@ class GitWorkspace:
                 check=False,
                 timeout=timeout_s or self._timeout,
             )
-        except subprocess.TimeoutExpired as exc:
-            raise WorkspaceUnavailable(f"git {' '.join(args)} excedio el timeout") from exc
+        except subprocess.TimeoutExpired:
+            raise WorkspaceUnavailable("git excedio el timeout") from None
         except FileNotFoundError as exc:
             raise WorkspaceError(f"No se encontro el binario {self._git!r}") from exc
 
     def prepare(self, *, repo: str, head_sha: str, patch: str) -> str:
+        repo = require_repo(repo)
+        head_sha = require_sha(head_sha)
         workspace = tempfile.mkdtemp(prefix="sandbox-")
         init = self._git_run(workspace, ["init", "-q"])
         if init.returncode != 0:

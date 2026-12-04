@@ -9,6 +9,7 @@ from agent_review.domain.models import (
     Finding,
     FindingAction,
     HitlDecision,
+    Severity,
 )
 
 # Acciones de politica que pueden producir un fix. `escalate` no: aprobar un
@@ -26,6 +27,15 @@ def _key(finding: Finding) -> str:
     return finding.id or f"{finding.file}:{finding.line}:{finding.title}"
 
 
+# Rank local: importar el de `graph/build.py` cerraria un ciclo.
+_SEVERITY_RANK = {
+    Severity.P0: 0,
+    Severity.P1: 1,
+    Severity.P2: 2,
+    Severity.P3: 3,
+}
+
+
 def select_candidates(
     findings: Iterable[Finding],
     decisions: Iterable[Decision],
@@ -36,8 +46,9 @@ def select_candidates(
     """Hallazgos aprobados que deben arreglarse, y los saltados por tope.
 
     Requisitos: `APPROVED` por una persona **y** una accion de politica `fix_*`.
-    Los saltados por `max_fixes` se devuelven aparte para publicarse como
-    `SKIPPED` con su razon: no desaparecen en silencio.
+    El cupo se corta despues de ordenar por severidad (P0 antes que P3); a igual
+    severidad se conserva el orden de entrada. Los que no entran se devuelven
+    aparte para publicarse como `SKIPPED` con su razon: no desaparecen en silencio.
     """
     by_id = {d.finding_id: d for d in decisions}
     approved = (
@@ -46,8 +57,7 @@ def select_candidates(
         else set()
     )
 
-    candidates: list[FixCandidate] = []
-    skipped: list[str] = []
+    eligible: list[FixCandidate] = []
     for finding in findings:
         finding_id = _key(finding)
         decision = by_id.get(finding_id)
@@ -55,8 +65,9 @@ def select_candidates(
             continue
         if finding_id not in approved:
             continue
-        if len(candidates) >= max_fixes:
-            skipped.append(finding_id)
-            continue
-        candidates.append(FixCandidate(finding=finding, decision=decision))
+        eligible.append(FixCandidate(finding=finding, decision=decision))
+    eligible.sort(key=lambda candidate: _SEVERITY_RANK[candidate.finding.severity])
+    limit = max(max_fixes, 0)
+    candidates = eligible[:limit]
+    skipped = [_key(candidate.finding) for candidate in eligible[limit:]]
     return candidates, skipped
