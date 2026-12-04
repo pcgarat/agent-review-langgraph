@@ -6,6 +6,7 @@ import logging
 import operator
 import re
 import shlex
+import subprocess
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -45,7 +46,7 @@ from agent_review.domain.models import (
     Verification,
     VerificationResult,
 )
-from agent_review.errors import is_transient
+from agent_review.errors import PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
@@ -1358,6 +1359,22 @@ def _notify_silence(
     return {}
 
 
+def _inline_failure_is_transient(exc: BaseException) -> bool:
+    """Si un fallo de ancla o de inline debe repetir el nodo en vez de ir al resumen.
+
+    El transitorio se relanza: no degrada el hallazgo ni publica la marca del
+    resumen en ese intento. Los inline ya posteados llevan marca y el reintento
+    los salta. Ademas de `is_transient`, un timeout, un corte de conexion o un
+    `OSError` de transporte cuentan aunque no hereden de `TransientError`.
+    `PermanentError` sigue al resumen. Un `AttributeError` no se reintenta.
+    """
+    if is_transient(exc):
+        return True
+    if isinstance(exc, PermanentError):
+        return False
+    return isinstance(exc, (TimeoutError, subprocess.TimeoutExpired, ConnectionError, OSError))
+
+
 def _publish_review(
     state: ReviewState,
     *,
@@ -1490,7 +1507,9 @@ def _publish_review(
             anchor = vcs.resolve_inline_anchor(
                 request.repo, request.pr_id, path=finding.file, text=quote
             )
-        except Exception:
+        except Exception as exc:
+            if _inline_failure_is_transient(exc):
+                raise
             logger.exception("Fallo al resolver ancla %s:%s", finding.file, finding.line)
             anchor = None
         if anchor is None:
@@ -1522,7 +1541,9 @@ def _publish_review(
             )
             published.append(ReviewMarker(id="", body=body))
             inlined.append(finding)
-        except Exception:
+        except Exception as exc:
+            if _inline_failure_is_transient(exc):
+                raise
             logger.exception("Fallo al publicar inline %s:%s", finding.file, finding.line)
             summary_only.append(finding)
 

@@ -6,13 +6,14 @@ Dos niveles, a proposito:
   infraestructura no se convierta en un `500` para Teams. Con fakes, sin SDK.
 - **Wiring** (`sdk_handlers`): que los handlers del SDK queden registrados, que el
   `Action.Execute` real llegue al ingress y devuelva la tarjeta repintada, y que el
-  canal se capture de cualquier actividad (C14). La ultima prueba corre el pipeline
-  real del SDK sobre FastAPI (`POST /api/messages`), que es donde se demuestra que el
-  JWT se exige y que la accion encola de verdad.
+  canal se capture solo de una actividad de tipo channel (C14). La ultima prueba corre
+  el pipeline real del SDK sobre FastAPI (`POST /api/messages`), que es donde se
+  demuestra que el JWT se exige y que la accion encola de verdad.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import httpx
@@ -427,11 +428,11 @@ class _Activity:
         self.from_ = type("F", (), {"aad_object_id": aad_object_id, "id": "u1", "name": name})()
 
 
-def _wired(harness: _Harness) -> _FakeApp:
+def _wired(harness: _Harness, *, channel_id: str = "") -> _FakeApp:
     from agent_review.teams_bot.sdk_handlers import register_handlers
 
     app = _FakeApp()
-    register_handlers(app, ingress=harness.ingress, store=harness.store)
+    register_handlers(app, ingress=harness.ingress, store=harness.store, channel_id=channel_id)
     return app
 
 
@@ -647,17 +648,86 @@ async def test_un_clic_dentro_de_un_hilo_guarda_el_id_base_del_canal() -> None:
     assert context is not None and context.conversation_id == _CHANNEL
 
 
-async def test_otra_conversacion_no_sustituye_al_canal_capturado() -> None:
-    """Gana la primera captura: otra conversacion no se lleva avisos ni decisiones."""
+async def test_solo_se_recuerda_un_canal_de_equipo_y_el_primero_gana(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Un groupChat no se guarda; el primer channel si; otro channel no lo sustituye."""
     harness, _ = _harness()
+    harness.store = InMemoryChannelStore()
     app = _wired(harness)
+    middleware = app.middlewares[0]
 
-    await app.middlewares[0](
-        _FakeContext(_Activity(conversation_id="19:otro@thread.v2", conversation_type="groupChat"))
-    )
+    with caplog.at_level(logging.DEBUG, logger="agent_review.teams_bot.sdk_handlers"):
+        for conversation_type in ("groupChat", "meeting", ""):
+            await middleware(
+                _FakeContext(
+                    _Activity(
+                        conversation_id=f"19:{conversation_type or 'vacio'}@thread.v2",
+                        conversation_type=conversation_type,
+                    )
+                )
+            )
+            assert harness.store.context() is None
+
+        await middleware(
+            _FakeContext(
+                _Activity(conversation_id="19:primero@thread.tacv2", conversation_type="channel")
+            )
+        )
+        context = harness.store.context()
+        assert context is not None
+        assert context.conversation_id == "19:primero@thread.tacv2"
+        assert context.service_url == "https://smba"
+
+        await middleware(
+            _FakeContext(
+                _Activity(conversation_id="19:segundo@thread.tacv2", conversation_type="channel")
+            )
+        )
 
     context = harness.store.context()
-    assert context is not None and context.conversation_id == _CHANNEL
+    assert context is not None and context.conversation_id == "19:primero@thread.tacv2"
+    warnings = [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warnings) == 1
+    assert "19:segundo@thread.tacv2" in warnings[0].getMessage()
+    assert "ignorada como canal" in warnings[0].getMessage()
+
+
+async def test_un_canal_fijado_no_lo_captura_quien_escribe_primero() -> None:
+    """TEAMS_CHANNEL_ID: otro channel no se guarda, y el fijado sustituye una captura vieja."""
+    pinned = "19:fijado@thread.tacv2"
+    harness, review_key = _harness()
+    harness.store = InMemoryChannelStore()
+    harness.store.remember_context(
+        ChannelContext(conversation_id="19:ajeno@thread.tacv2", service_url="https://vieja")
+    )
+    app = _wired(harness, channel_id=pinned)
+    middleware = app.middlewares[0]
+
+    await middleware(
+        _FakeContext(
+            _Activity(conversation_id="19:primero@thread.tacv2", conversation_type="channel")
+        )
+    )
+    stored = harness.store.context()
+    assert stored is not None and stored.conversation_id == "19:ajeno@thread.tacv2"
+
+    value = _execute(_data(DECISION_ACTION, review_key, finding_id="f1", outcome="approved"))
+    rejected = await app.handlers["card"](
+        _FakeContext(_Activity(value=value, conversation_id="19:ajeno@thread.tacv2"))
+    )
+    assert "no es el canal de decision" in rejected.value
+
+    await middleware(_FakeContext(_Activity(conversation_id=pinned, conversation_type="channel")))
+    stored = harness.store.context()
+    assert stored is not None
+    assert stored.conversation_id == pinned
+    assert stored.service_url == "https://smba"
+
+    await app.handlers["card"](
+        _FakeContext(_Activity(value=value, conversation_id=f"{pinned};messageid=4"))
+    )
+    assert harness.marks.marks(review_key, user_id="aad-1") == {"f1": DecisionOutcome.APPROVED}
 
 
 def _execute(data: dict[str, str]) -> Any:

@@ -44,6 +44,7 @@ from agent_review.claude_session import (
     load_token,
     session_active,
 )
+from agent_review.git_remote import GitRefError
 from agent_review.ports.claude import (
     ClaudeCeiling,
     ClaudeClusterLimited,
@@ -261,6 +262,8 @@ def build_app(settings: Settings | None = None) -> FastAPI:
                     )
                 finally:
                     activity.finish()
+        except GitRefError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         except CheckoutError as exc:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, _safe(str(exc), secrets)) from exc
         except ClaudeCeiling as exc:

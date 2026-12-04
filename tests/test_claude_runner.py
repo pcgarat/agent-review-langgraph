@@ -686,8 +686,8 @@ def test_prepare_checkout_redacta_el_token_si_el_fetch_falla(tmp_path: Path) -> 
         prepare_checkout(
             tmp_path / "arbol",
             repo="cqm/demo",
-            head_sha="abc",
-            base_sha="def",
+            head_sha="abcdef1",
+            base_sha="1234567",
             git_token=token,
             git_bin=str(git_bin),
             timeout_s=5,
@@ -709,8 +709,8 @@ def test_si_el_remoto_no_se_quita_el_checkout_no_queda_listo(tmp_path: Path) -> 
         prepare_checkout(
             tmp_path / "arbol",
             repo="cqm/demo",
-            head_sha="abc",
-            base_sha="def",
+            head_sha="abcdef1",
+            base_sha="1234567",
             git_token="secreto-de-clonado",
             git_bin=str(git_bin),
             timeout_s=5,

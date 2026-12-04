@@ -26,8 +26,13 @@ from agent_review.web.read_model import (
     ActiveReview,
     DeadLetterItem,
     PanelState,
+    ParkedItem,
     PausedGroups,
     PausedItem,
+    QueueItem,
+    RedisPanelReadModel,
+    ReviewPresence,
+    presence_from_state,
 )
 from agent_review.web.runner_client import RunnerConsoleClient
 
@@ -52,6 +57,9 @@ class FakeReadModel:
 
     def state(self) -> PanelState:
         return self.panel_state
+
+    def presence(self, review_key: str) -> ReviewPresence:
+        return presence_from_state(self.panel_state, review_key)
 
     def trace(self, review_key: str) -> ReviewTrace | None:
         return self.traces.get(review_key)
@@ -315,6 +323,52 @@ def test_una_traza_sola_es_200(model: FakeReadModel) -> None:
     assert response.json()["trace"]["review_key"] == _REVIEW_KEY
 
 
+@pytest.mark.parametrize("sitio", ["queue", "parked", "active", "human", "fix"])
+def test_una_review_operativa_sin_recorrido_no_es_404(model: FakeReadModel, sitio: str) -> None:
+    """El cuadro de mando enlaza la review antes de que exista un recorrido."""
+    if sitio == "queue":
+        model.panel_state.queue = [QueueItem(review_key=_REVIEW_KEY)]
+    elif sitio == "parked":
+        model.panel_state.parked = [ParkedItem(review_key=_REVIEW_KEY, reason="session")]
+    elif sitio == "active":
+        model.panel_state.active = [
+            ActiveReview(
+                review_key=_REVIEW_KEY,
+                nodes=[ActiveNode(node="scope", started_at=_MOMENT)],
+            )
+        ]
+    elif sitio == "human":
+        model.panel_state.paused = PausedGroups(
+            human=[
+                PausedItem(review_key=_REVIEW_KEY, kind="human", created_at=_MOMENT, state="PAUSED")
+            ]
+        )
+    else:
+        model.panel_state.paused = PausedGroups(
+            fix=[
+                PausedItem(
+                    review_key=_REVIEW_KEY, kind="fix", created_at=_MOMENT, state="VERIFYING"
+                )
+            ]
+        )
+
+    response = client.get(f"/api/reviews/{_REVIEW_KEY}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["trace"] is None
+    assert body["notes"] == [] and body["journal"] == []
+    if sitio == "active":
+        assert body["running"][0]["node"] == "scope"
+        assert body["paused"] is None
+    elif sitio in ("human", "fix"):
+        assert body["paused"]["kind"] == sitio
+        assert body["running"] == []
+    else:
+        assert body["paused"] is None
+        assert body["running"] == []
+
+
 def test_un_descarte_sin_traza_es_200_con_trace_nulo(model: FakeReadModel) -> None:
     model.panel_state.dead = [
         DeadLetterItem(
@@ -438,6 +492,48 @@ def test_la_ficha_de_una_review_llm_dice_el_modelo_de_cada_rol(
     assert body["engine"] == "llm"
     assert body["models"] == {"correctness": "modelo-a", "security": None}
     assert body["claude"] is None
+
+
+def test_presence_no_recorre_el_resto_del_panel() -> None:
+    """La ficha lee la clave pedida. El presupuesto y el resto de las claves no se escanean."""
+    import json
+
+    import fakeredis
+
+    from agent_review.domain.models import ReviewRequest
+    from agent_review.queue import DEAD_LETTER_KEY, QUEUE_KEY
+
+    client_redis = fakeredis.FakeRedis(decode_responses=True)
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=42, head_sha="abc", pipeline_id="7")
+    client_redis.rpush(QUEUE_KEY, request.model_dump_json())
+    client_redis.hset(
+        f"reviews:active:{request.review_key}",
+        "scope",
+        json.dumps({"node": "scope", "started_at": "2026-12-04T10:00:00+00:00", "branches": 1}),
+    )
+    client_redis.rpush(
+        DEAD_LETTER_KEY,
+        json.dumps({"review_key": "cqm/emotivoo-v2:1:dead:1", "attempts": 3, "reason": "x"}),
+    )
+    client_redis.set("budget:otra", "9")
+    model = RedisPanelReadModel(url="", client=client_redis)  # type: ignore[arg-type]
+
+    def _scan(pattern: str) -> list[str]:
+        raise AssertionError(pattern)
+
+    model._scan = _scan  # type: ignore[method-assign]
+
+    ops = model.presence(request.review_key)
+    dead = model.presence("cqm/emotivoo-v2:1:dead:1")
+    missing = model.presence("cqm/emotivoo-v2:9:no:1")
+
+    assert ops.tracked is True
+    assert ops.running[0].node == "scope"
+    assert ops.in_dead is False
+    assert dead.in_dead is True
+    assert dead.tracked is False
+    assert missing.tracked is False
+    assert missing.in_dead is False
 
 
 def test_sin_rastro_del_motor_la_ficha_usa_el_del_entorno(model: FakeReadModel) -> None:

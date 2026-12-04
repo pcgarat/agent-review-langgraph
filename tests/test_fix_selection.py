@@ -14,11 +14,11 @@ from agent_review.domain.models import (
 from agent_review.fix.selection import select_candidates
 
 
-def _finding(fid: str, *, line: int = 1) -> Finding:
+def _finding(fid: str, *, line: int = 1, severity: Severity = Severity.P2) -> Finding:
     return Finding(
         id=fid,
         title=f"Titulo {fid}",
-        severity=Severity.P2,
+        severity=severity,
         file="src/Foo.php",
         line=line,
         why_it_matters="Rompe",
@@ -87,3 +87,15 @@ def test_tope_de_fixes_marca_los_excedentes_como_saltados() -> None:
     candidates, skipped = select_candidates(findings, decisions, human, max_fixes=2)
     assert [c.finding.id for c in candidates] == ["f1", "f2"]
     assert skipped == ["f3"]
+
+
+def test_el_tope_prioriza_severidad_sobre_el_orden_de_llegada() -> None:
+    findings = [
+        _finding("p3", severity=Severity.P3),
+        _finding("p0", severity=Severity.P0),
+    ]
+    decisions = [_decision(fid, FindingAction.FIX_WITH_APPROVAL) for fid in ("p3", "p0")]
+    human = _human(("p3", DecisionOutcome.APPROVED), ("p0", DecisionOutcome.APPROVED))
+    candidates, skipped = select_candidates(findings, decisions, human, max_fixes=1)
+    assert [c.finding.id for c in candidates] == ["p0"]
+    assert skipped == ["p3"]

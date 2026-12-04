@@ -55,6 +55,8 @@ rules:
 guards:
   max_inline_comments: 20
   never_auto_paths:
+    # Herramientas del agente. Vive en el YAML: otro repo puede quitarla.
+    - ".cursor/**"
     - ".github/**"
     - "infra/**"
     - "migrations/**"

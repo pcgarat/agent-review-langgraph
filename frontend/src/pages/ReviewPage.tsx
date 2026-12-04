@@ -154,7 +154,12 @@ function ReviewBody({ detail, isOperador }: { detail: ReviewDetail; isOperador: 
           )}
 
           {decide && paused !== null ? (
-            <DecisionPanel reviewKey={reviewKey} paused={paused} canDecide={isOperador} />
+            <DecisionPanel
+              key={reviewKey}
+              reviewKey={reviewKey}
+              paused={paused}
+              canDecide={isOperador}
+            />
           ) : null}
 
           {paused !== null && paused.kind === 'fix' ? (

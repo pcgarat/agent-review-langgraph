@@ -10,6 +10,7 @@ import httpx
 
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.errors import PermanentError, TransientError
+from agent_review.git_remote import GitRefError, require_sha
 from agent_review.ports.context import unsafe_repo_path
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
 
@@ -170,11 +171,17 @@ class GithubVcsAdapter:
         return text
 
     def merge_base(self, repo: str, *, head_sha: str, base_sha: str) -> str | None:
-        """`merge_base_commit` de `compare/{base}...{head}`."""
+        """`merge_base_commit` de `compare/{base}...{head}`.
+
+        Los SHA van al path. Uno que no sea hex no sale del proceso.
+        """
         del repo
-        data = self._get_json(
-            self._repo_path(f"/compare/{base_sha}...{head_sha}"), params={"per_page": 1}
-        )
+        try:
+            base = require_sha(base_sha)
+            head = require_sha(head_sha)
+        except GitRefError as exc:
+            raise GithubError(str(exc)) from exc
+        data = self._get_json(self._repo_path(f"/compare/{base}...{head}"), params={"per_page": 1})
         commit = data.get("merge_base_commit") if isinstance(data, dict) else None
         sha = str((commit or {}).get("sha", "")) if isinstance(commit, dict) else ""
         return sha or None

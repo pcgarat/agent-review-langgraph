@@ -25,6 +25,7 @@ from agent_review.settings import (
     Settings,
     _secret_of,
     is_missing,
+    require_sandbox_runner_secrets,
     secret_declarations,
     secrets_for,
 )
@@ -101,6 +102,13 @@ def _old_fix_worker_insecure_secrets(settings: Settings) -> list[str]:
     return insecure
 
 
+def _old_sandbox_runner_insecure_secrets(settings: Settings) -> list[str]:
+    """Bearer propio siempre: `SANDBOX_ENABLED` no vive en este proceso."""
+    if is_missing(settings.sandbox_runner_token):
+        return ["SANDBOX_RUNNER_TOKEN"]
+    return []
+
+
 def _old_claude_runner_insecure_secrets(settings: Settings) -> list[str]:
     """Bearer siempre. El clon usa el token de VCS salvo override `CLAUDE_GIT_TOKEN`."""
     insecure: list[str] = []
@@ -140,6 +148,7 @@ _OLD = {
     "web": _old_web_insecure_secrets,
     "teams-bot": _old_teams_bot_insecure_secrets,
     "claude-runner": _old_claude_runner_insecure_secrets,
+    "sandbox-runner": _old_sandbox_runner_insecure_secrets,
 }
 
 
@@ -298,6 +307,23 @@ def test_toda_feature_de_la_tabla_la_declara_alguien() -> None:
     }
     used = declared | {feature for features in _EXTRA_BY_PROCESS.values() for feature in features}
     assert used == set(_FEATURES), f"features sin declarar: {sorted(set(_FEATURES) - used)}"
+
+
+def test_el_sandbox_runner_exige_su_bearer_aunque_el_flag_este_apagado() -> None:
+    """El flag vive en api y worker. Este proceso ejecuta Docker igual."""
+    apagado = Settings(
+        _env_file=None,
+        environment="production",
+        sandbox_enabled=False,
+        sandbox_runner_token="change-me",
+    )
+    assert secrets_for(apagado, "sandbox-runner") == ["SANDBOX_RUNNER_TOKEN"]
+    assert "SANDBOX_RUNNER_TOKEN" not in secrets_for(apagado, "api")
+    with pytest.raises(RuntimeError, match="SANDBOX_RUNNER_TOKEN"):
+        require_sandbox_runner_secrets(apagado)
+    require_sandbox_runner_secrets(
+        Settings(_env_file=None, environment="development", sandbox_runner_token="change-me")
+    )
 
 
 def test_los_secretos_de_peticion_se_quedan_fuera_del_contrato() -> None:

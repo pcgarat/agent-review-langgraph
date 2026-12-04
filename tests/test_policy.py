@@ -38,27 +38,33 @@ def make_finding(**overrides: object) -> Finding:
     return Finding(**base)  # type: ignore[arg-type]
 
 
-def _engine(*, max_autonomy: str, rules: list[dict] | None = None) -> PolicyEngine:
-    return PolicyEngine(
-        {
-            "version": 7,
-            "max_autonomy": max_autonomy,
-            "default_action": "report",
-            "rules": rules
-            or [
-                {
-                    "when": {"severity": "P0"},
-                    "action": "escalate",
-                    "reason": "critico",
-                },
-                {
-                    "when": {"autofix_class": "gated_auto", "severity": "P3"},
-                    "action": "fix_auto",
-                    "reason": "seguro",
-                },
-            ],
-        }
-    )
+def _engine(
+    *,
+    max_autonomy: str,
+    rules: list[dict] | None = None,
+    guards: dict[str, object] | None = None,
+) -> PolicyEngine:
+    payload: dict[str, object] = {
+        "version": 7,
+        "max_autonomy": max_autonomy,
+        "default_action": "report",
+        "rules": rules
+        or [
+            {
+                "when": {"severity": "P0"},
+                "action": "escalate",
+                "reason": "critico",
+            },
+            {
+                "when": {"autofix_class": "gated_auto", "severity": "P3"},
+                "action": "fix_auto",
+                "reason": "seguro",
+            },
+        ],
+    }
+    if guards is not None:
+        payload["guards"] = guards
+    return PolicyEngine(payload)
 
 
 def test_fase1_p0_unverified_degrada_y_se_reporta(policy: PolicyEngine) -> None:
@@ -143,11 +149,24 @@ def test_escalado_en_ruta_nunca_auto_sigue_siendo_escalado() -> None:
 
 
 def test_no_escalado_en_ruta_nunca_auto_pide_aprobacion() -> None:
-    engine = _engine(max_autonomy="fix_with_approval")
+    engine = _engine(
+        max_autonomy="fix_with_approval",
+        guards={"never_auto_paths": [".cursor/**"]},
+    )
     minor = make_finding(severity=Severity.P3, confidence=100, file=".cursor/rules/x.mdc")
     result = engine.decide(minor)
     assert result.action is FindingAction.FIX_WITH_APPROVAL
     assert result.matched_rule == "guard:never_auto_paths"
+
+
+def test_cursor_no_esta_clavado_en_el_motor() -> None:
+    """Sin el patrón en el YAML, `.cursor/**` se puede arreglar solo."""
+    engine = _engine(max_autonomy="fix_auto")
+    assert engine.is_never_auto(".cursor/rules/foo.mdc") is False
+    result = engine.decide(
+        make_finding(severity=Severity.P3, confidence=100, file=".cursor/rules/foo.mdc")
+    )
+    assert result.action is FindingAction.FIX_AUTO
 
 
 def test_techo_global_limita_autofix() -> None:

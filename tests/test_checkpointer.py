@@ -523,9 +523,10 @@ def test_reintento_con_checkpointer_completa_sin_duplicar_el_inline() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Fase 3-E7 (F21): poda kind-aware. Un hilo pausado en `fix_wait` no espera a
-# nadie (su wave se resolvio o vencio y la review quedo publicada), asi que se
-# poda; una pausa `human` sigue intocable.
+# Fase 3-E7 (F21): un `fix_wait` que sigue interrumpido no se poda, aunque
+# `published` ya sea verdadero (lo escribe el nodo anterior) y el reloj haya
+# vencido. `publish_fix` corre al reanudar; borrar el checkpoint lo impide.
+# Una pausa `human` tampoco se toca.
 # ---------------------------------------------------------------------------
 
 
@@ -655,7 +656,7 @@ def test_pause_kind_distingue_fix_de_human() -> None:
     assert pause_kind_of(latest[fixing.thread_id]) == "fix"
 
 
-def test_prune_fix_poda_un_fix_vencido_pero_nunca_un_human() -> None:
+def test_prune_fix_conserva_un_fix_interrumpido_aunque_este_publicado() -> None:
     from agent_review.checkpointer import paused_thread_kinds, prune_fix_threads
 
     saver = build_checkpointer("")
@@ -672,12 +673,49 @@ def test_prune_fix_poda_un_fix_vencido_pero_nunca_un_human() -> None:
     kinds = paused_thread_kinds(saver)
     assert kinds[fixing.thread_id] == "fix"
 
-    # Con un reloj futuro, el fix supera `max_age_s` y se poda; el human no.
+    # `published` ya es verdadero (el nodo `publish` corrió) y el reloj supera
+    # `max_age_s`, pero el hilo sigue en `fix_wait`: no se poda. El human tampoco.
     future = datetime.now(UTC) + timedelta(days=7)
     pruned = prune_fix_threads(saver, max_age_s=3600.0, paused_kinds=kinds, now=future)
-    assert fixing.thread_id in pruned
+    assert pruned == []
     assert human.thread_id not in pruned
-    assert "human" in paused_thread_kinds(saver).values(), "la pausa humana sigue viva"
+    still = paused_thread_kinds(saver)
+    assert still.get(fixing.thread_id) == "fix"
+    assert still.get(human.thread_id) == "human"
+
+
+def test_prune_fix_no_poda_un_fix_interrumpido_sin_publicar() -> None:
+    from agent_review.checkpointer import latest_checkpoints, paused_thread_kinds, prune_fix_threads
+
+    saver = build_checkpointer("")
+    graph = _fix_graph(_FixVcs(), saver=saver)
+    fixing = ReviewRequest(repo="r", pr_id=2, head_sha="h", pipeline_id="fix")
+    assert process_request(graph, fixing).paused
+    process_request(
+        graph, fixing.model_copy(update={"decision": _approve(fixing.review_key, "f1")})
+    )
+
+    kinds = paused_thread_kinds(saver)
+    assert kinds[fixing.thread_id] == "fix"
+    latest = latest_checkpoints(saver)
+    assert latest is not None
+    tup = latest[fixing.thread_id]
+    values = dict((tup.checkpoint or {}).get("channel_values") or {})
+    assert values.get("published") is True
+    values.pop("published")
+    unpublished = tup._replace(checkpoint={**tup.checkpoint, "channel_values": values})
+
+    future = datetime.now(UTC) + timedelta(days=7)
+    pruned = prune_fix_threads(
+        saver,
+        max_age_s=3600.0,
+        paused_kinds=kinds,
+        now=future,
+        latest={fixing.thread_id: unpublished},
+    )
+    assert pruned == []
+    still = latest_checkpoints(saver)
+    assert still is not None and fixing.thread_id in still
 
 
 def test_prune_fix_no_toca_un_fix_reciente() -> None:

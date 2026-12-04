@@ -186,14 +186,34 @@ def test_consume_no_marca_la_wave_si_falla_el_encolado_de_la_reanudacion() -> No
     assert not queue.is_done(job.wave.jobs[0].run_key)
 
 
-def test_poll_once_sobrevive_a_un_fallo_al_encolar_la_reanudacion() -> None:
-    queue = InMemoryFixQueue()
+class _CountingFixQueue(InMemoryFixQueue):
+    def __init__(self) -> None:
+        super().__init__()
+        self.ack_calls = 0
+
+    def ack(self) -> None:
+        self.ack_calls += 1
+
+
+def test_poll_once_no_confirma_si_falla_el_encolado_de_la_reanudacion() -> None:
+    queue = _CountingFixQueue()
     job = _job()
     queue.enqueue(job)
 
     poll_once(queue, _BrokenReviewQueue(), _Sandbox(), poll_s=0, max_attempts=3)
 
+    assert queue.ack_calls == 0
     assert not queue.is_done(job.wave.jobs[0].run_key)
+
+
+def test_poll_once_confirma_cuando_el_consumo_termina() -> None:
+    queue = _CountingFixQueue()
+    review_queue = InMemoryReviewQueue()
+    queue.enqueue(_job())
+
+    poll_once(queue, review_queue, _Sandbox(), poll_s=0, max_attempts=3)
+
+    assert queue.ack_calls == 1
 
 
 def test_poll_once_sin_jobs_no_hace_nada() -> None:

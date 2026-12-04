@@ -57,7 +57,7 @@ from agent_review.domain.models import (
     SkipReason,
 )
 from agent_review.domain.paused import PausedReview, PauseKind
-from agent_review.domain.pending import InMemoryPendingStore, PendingStatus
+from agent_review.domain.pending import InMemoryPendingStore
 from agent_review.errors import Cancelled, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter, SuggestionFormatter
 from agent_review.graph.build import (
@@ -68,6 +68,7 @@ from agent_review.graph.build import (
     outcome_from_state,
 )
 from agent_review.history_store import ReviewHistory
+from agent_review.idempotency import IdempotencyStore, RedisIdempotencyStore
 from agent_review.models_config import ModelsConfigError
 from agent_review.models_registry import ModelRegistry
 from agent_review.paused_store import InMemoryPausedStore, PausedStore, RedisPausedStore
@@ -103,7 +104,13 @@ from agent_review.profile import (
     load_profile,
     scope_classes,
 )
-from agent_review.queue import FixQueue, InMemoryReviewQueue, RedisReviewQueue, ReviewQueue
+from agent_review.queue import (
+    FixQueue,
+    InMemoryReviewQueue,
+    RedisReviewQueue,
+    ReviewQueue,
+    start_inflight_heartbeat,
+)
 from agent_review.review_meta_store import (
     InMemoryReviewMetaStore,
     RedisReviewMetaStore,
@@ -133,16 +140,21 @@ HEARTBEAT_PATH = "/tmp/reviews-worker-heartbeat"
 
 
 def build_pending(settings: Settings) -> PendingStore:
-    """Registro de ingesta: que artefactos han llegado por review."""
+    """Registro de ingesta: que artefactos han llegado por review.
+
+    Con Redis configurado se devuelve siempre el store de Redis, aunque ahora
+    no responda: un fallo tiene que subir, no quedar en una memoria de proceso
+    que nadie más ve. Sin `redis_url` (tests) el registro es en memoria y no
+    se cachea entre llamadas.
+    """
     tools = expected_tools(settings)
-    store = RedisPendingStore(
-        url=settings.redis_url,
-        expected_tools=tools,
-        ttl_ready_s=settings.ingest_ttl_ready_s,
-        ttl_pending_s=settings.ingest_ttl_pending_s,
-    )
-    if store.available():
-        return store
+    if settings.redis_url.strip():
+        return RedisPendingStore(
+            url=settings.redis_url,
+            expected_tools=tools,
+            ttl_ready_s=settings.ingest_ttl_ready_s,
+            ttl_pending_s=settings.ingest_ttl_pending_s,
+        )
     return InMemoryPendingStore(expected_tools=tools)
 
 
@@ -1852,19 +1864,11 @@ def dispatch_job(
     needs_cli = request.decision is None and request.fix_resolution is None and not request.forget
     if needs_cli and claude_health is not None and not _runner_up(claude_health):
         logger.error("Review %s: el motor claude no está disponible", request.review_key)
-        try:
-            queue.dead_letter(
-                request, reason="motor claude no disponible: claude-runner no responde"
-            )
-        except Exception:
-            logger.exception("No se pudo mandar %s a la DLQ", request.review_key)
+        queue.dead_letter(request, reason="motor claude no disponible: claude-runner no responde")
         return
     blocker = claude_blocker(queue, claude_session, releases=releases_for(claude_model))
     if needs_cli and blocker is not None:
-        try:
-            park_claude_job(queue, request, reason=blocker, chat=chat, link=park_link)
-        except Exception:
-            logger.exception("No se pudo parquear %s (%s)", request.review_key, blocker)
+        park_claude_job(queue, request, reason=blocker, chat=chat, link=park_link)
         return
     _consume(
         queue,
@@ -1983,6 +1987,7 @@ def _consume(
                 park_claude_job(queue, request, reason=waiting, chat=chat, link=park_link)
             except Exception:
                 logger.exception("No se pudo parquear %s (%s)", request.review_key, waiting)
+                raise
             return
         request = _with_base_sha(request, vcs)
         _save_pr_meta(request, vcs, meta_store, dial_snapshot)
@@ -2038,10 +2043,10 @@ def _consume(
             requeued = _requeue_or_drop(queue, request, max_attempts=max_attempts, error=log)
         except Exception:
             logger.exception(
-                "No se pudo reencolar ni mandar a la DLQ %s; job perdido: %s",
+                "No se pudo reencolar ni mandar a la DLQ %s; el job sigue en vuelo",
                 request.review_key,
-                request.model_dump_json(),
             )
+            raise
     except ClaudeQuotaExceeded:
         # No se reintenta: otra pasada volvería a gastar el cupo, y entrar al
         # grafo publicaría sin review. El login no lo suelta.
@@ -2050,6 +2055,7 @@ def _consume(
             park_claude_job(queue, request, reason="quota", chat=chat, link=park_link)
         except Exception:
             logger.exception("No se pudo parquear el cupo de %s", request.review_key)
+            raise
     except ClaudeClusterLimited:
         # No gasta un intento: el job no ha fallado, el clúster está saturado.
         # Espera el enfriamiento y vuelve solo (ADR-0038).
@@ -2058,6 +2064,7 @@ def _consume(
             park_claude_job(queue, request, reason="cluster-wait", chat=chat, link=park_link)
         except Exception:
             logger.exception("No se pudo parquear la espera del cluster de %s", request.review_key)
+            raise
     except ClaudeSessionRejected:
         # El runner comprobó el token tras un fallo sin motivo y no vale; ya retiró
         # la sesión (037 D7). Se espera a que alguien pegue otro, sin gastar intento.
@@ -2066,12 +2073,14 @@ def _consume(
             park_claude_job(queue, request, reason="session", chat=chat, link=park_link)
         except Exception:
             logger.exception("No se pudo parquear la sesion de %s", request.review_key)
+            raise
     except ClaudeCeiling:
         logger.error("Claude llego al techo en %s; se parkea", request.review_key)
         try:
             park_claude_job(queue, request, reason="ceiling", chat=chat, link=park_link)
         except Exception:
             logger.exception("No se pudo parquear el techo de %s", request.review_key)
+            raise
     except Cancelled:
         # Cancelacion pedida por una persona (019 OP28, D5): no se reencola ni va a
         # la DLQ. El hilo se **borra** para que ninguna reentrega reanude un trabajo
@@ -2437,18 +2446,22 @@ def _requeue_quietly(
     keep_repin: bool = False,
     error: str = "",
 ) -> bool:
-    """Reencola o descarta sin poder tumbar el bucle. True si el job sigue en la cola."""
+    """Reencola o descarta. True si el job sigue en la cola.
+
+    Si el reencolado o la DLQ fallan, el error sube. El bucle no confirma el job:
+    sigue en vuelo y la reclamación lo reintenta. Tragarse el fallo y devolver
+    confirmaba un job que no había llegado ni a la cola ni a la DLQ.
+    """
     try:
         return _requeue_or_drop(
             queue, request, max_attempts=max_attempts, keep_repin=keep_repin, error=error
         )
     except Exception:
         logger.exception(
-            "No se pudo reencolar ni mandar a la DLQ %s; job perdido: %s",
+            "No se pudo reencolar ni mandar a la DLQ %s; el job sigue en vuelo",
             request.review_key,
-            request.model_dump_json(),
         )
-        return False
+        raise
 
 
 def _on_mount_failure(
@@ -2474,6 +2487,7 @@ def _on_mount_failure(
             queue.dead_letter(request, reason=f"modelos no disponibles: {exc}", error=log)
         except Exception:
             logger.exception("No se pudo mandar %s a la DLQ", request.review_key)
+            raise
         _forget_failure(queue, request.review_key)
         return
     if is_transient(exc):
@@ -2600,21 +2614,53 @@ def _review_runtime(
 
 
 def sweep_pending(
-    settings: Settings, queue: ReviewQueue, *, pending: PendingStore | None = None
+    settings: Settings,
+    queue: ReviewQueue,
+    *,
+    pending: PendingStore | None = None,
+    claims: IdempotencyStore | None = None,
 ) -> list[ReviewRequest]:
-    """Encola las reviews cuya espera vencio (review degradada).
+    """Encola las ingestas vencidas y solo entonces las marca degradadas.
 
-    Sin esto, una review cuyo CI nunca publica el artefacto quedaria en `PENDING`
-    para siempre. El barrido es la unica via por la que una ingesta incompleta
-    llega a ejecutarse, y por eso la review sale marcada como incompleta.
+    El orden es el de `sweep_expired`: si `enqueue` falla, el registro sigue
+    vencido y el siguiente barrido lo vuelve a ver. Una degradada antigua (sin
+    `degraded_enqueued_at`) se reintenta; la marca evita reencolarla en cada
+    pasada.
+
+    La cola no deduplica (`RPUSH`). El claim es el de la idempotencia del
+    webhook, sobre el hilo degradado (`thread_id`, sufijo `:partial`): reclamar
+    `review_key` taparía la pasada completa, que usa esa misma clave. Si el
+    claim ya existe, no se encola otra vez y sí se persiste la marca.
     """
     pending = pending if pending is not None else build_pending(settings)
+    if claims is None and isinstance(pending, RedisPendingStore):
+        claims = RedisIdempotencyStore(url=settings.redis_url)
     enqueued: list[ReviewRequest] = []
-    for review in pending.sweep():
-        if review.status is not PendingStatus.DEGRADED:
+    for review in pending.due():
+        if review.degraded_enqueued_at is not None:
             continue
         request = review.request.model_copy(update={"degraded": True})
-        queue.enqueue(request)
+        claim_key = request.thread_id
+        owned = claims is None or claims.claim(claim_key)
+        if owned:
+            try:
+                queue.enqueue(request)
+            except Exception:
+                if claims is not None:
+                    try:
+                        claims.release(claim_key)
+                    except Exception:
+                        logger.exception(
+                            "No se pudo liberar la clave %s; queda reclamada", claim_key
+                        )
+                raise
+        pending.mark_degraded_enqueued(review.key)
+        if not owned:
+            logger.info(
+                "Ingesta vencida para %s ya reclamada; no se duplica el encolado",
+                review.key,
+            )
+            continue
         enqueued.append(request)
         logger.warning(
             "Ingesta vencida para %s; review degradada encolada (faltan: %s)",
@@ -2622,6 +2668,18 @@ def sweep_pending(
             ", ".join(review.missing) or "nada",
         )
     return enqueued
+
+
+def _keep_going(name: str, step: Callable[..., object]) -> None:
+    """Un barrido que falla se anota. No sale del bucle: el poll sigue.
+
+    Reclamar, barrer y podar comparten el mismo hilo que saca jobs. Una
+    excepcion sin esta frontera tumba el proceso y deja de consumir la cola.
+    """
+    try:
+        step()
+    except Exception:
+        logger.exception("%s fallo; el bucle sigue", name)
 
 
 def run_forever(
@@ -2713,10 +2771,12 @@ def run_forever(
     last_sweep = time.monotonic()
     last_prune = time.monotonic()
     start_heartbeat()
+    start_inflight_heartbeat(queue)
     while True:
-        queue.reclaim_inflight()
+        _keep_going("reclamar jobs en vuelo", queue.reclaim_inflight)
         request = queue.dequeue(timeout_s=poll_s)
         if request is not None:
+            should_ack = True
             try:
                 active = graph
                 dial_snapshot: Mapping[str, object] | None = None
@@ -2775,56 +2835,94 @@ def run_forever(
                     claude_timeout_s=claude_timeout_s,
                     claude_model=claude_model,
                 )
+            except Exception:
+                logger.exception(
+                    "Review %s: no se pudo despachar; el job sigue en vuelo",
+                    request.review_key,
+                )
+                should_ack = False
             finally:
-                queue.ack()
+                if should_ack:
+                    queue.ack()
             continue
         # La cola esta vacia: es el momento de aplicar los TTL (ingesta y decision).
         now = time.monotonic()
         if now - last_sweep >= sweep_s:
             if http_runner is not None:
-                sweep_claude_parking(queue, http_runner, settings.claude_gateway_model)
-            release_quota_wait(queue)
-            release_cluster_wait(queue)
-            sweep_pending(settings, queue, pending=pending_store)
-            sweep_expired(paused_store, queue)
-            sweep_fix_expired(paused_store, queue)
+                _keep_going(
+                    "parking de claude",
+                    lambda: sweep_claude_parking(queue, http_runner, settings.claude_gateway_model),
+                )
+            _keep_going("espera de cupo", lambda: release_quota_wait(queue))
+            _keep_going("espera del cluster", lambda: release_cluster_wait(queue))
+            _keep_going(
+                "ingesta",
+                lambda: sweep_pending(settings, queue, pending=pending_store),
+            )
+            _keep_going("pausas vencidas", lambda: sweep_expired(paused_store, queue))
+            _keep_going("fixes vencidos", lambda: sweep_fix_expired(paused_store, queue))
             last_sweep = now
         # La poda lista todos los hilos (escaneo caro en Postgres): va con su propio
         # intervalo, mucho mas largo que los TTL.
         if saver is not None and now - last_prune >= prune_s:
-            # Un solo listado del saver alimenta la reconciliacion y la poda.
-            latest = latest_checkpoints(saver)
-            if latest is not None:
-                # Antes de podar: repone las pausas que el inbox perdio, para que
-                # la poda (y el barrido del TTL) las vean.
-                reconcile_paused(
-                    graph,
+            _keep_going(
+                "poda",
+                lambda: _prune_idle(
+                    saver,
                     paused_store,
-                    chat=chat,
-                    vcs=vcs,
-                    fix_queue=fix_queue,
-                    fix_ttl_s=settings.fix_verify_ttl_s,
-                    thread_ids=paused_thread_ids(saver, latest=latest),
-                )
-                # Dos estrategias sobre el mismo listado: los completados antiguos
-                # (politica por defecto) y los `fix_wait` vencidos (F21). Los
-                # `human` que sobreviven a la primera quedan intocables en ambas.
-                prune_completed_threads(
-                    saver,
-                    older_than_days=settings.checkpoint_retention_days,
-                    paused_threads=[review.review_key for review in paused_store.all()],
-                    latest=latest,
-                )
-                prune_fix_threads(
-                    saver,
-                    max_age_s=settings.fix_wait_max_age_s,
-                    paused_kinds=paused_thread_kinds(saver, latest=latest),
-                    latest=latest,
-                )
-            # El histórico vive lo mismo que el detalle al que enlaza (021 R9).
-            if history is not None:
-                history.prune(older_than_days=settings.checkpoint_retention_days)
+                    chat,
+                    vcs,
+                    fix_queue,
+                    settings,
+                    history,
+                    graph,
+                ),
+            )
             last_prune = now
+
+
+def _prune_idle(
+    saver: Any,
+    paused_store: PausedStore,
+    chat: Any,
+    vcs: VcsPort | None,
+    fix_queue: FixQueue | None,
+    settings: Settings,
+    history: Any,
+    graph: ReviewGraph,
+) -> None:
+    """Reconciliacion y poda. El llamador atrapa el fallo para no tumbar el poll."""
+    latest = latest_checkpoints(saver)
+    if latest is not None:
+        # Antes de podar: repone las pausas que el inbox perdio, para que
+        # la poda (y el barrido del TTL) las vean.
+        reconcile_paused(
+            graph,
+            paused_store,
+            chat=chat,
+            vcs=vcs,
+            fix_queue=fix_queue,
+            fix_ttl_s=settings.fix_verify_ttl_s,
+            thread_ids=paused_thread_ids(saver, latest=latest),
+        )
+        # Dos estrategias sobre el mismo listado: los completados antiguos
+        # (politica por defecto) y los `fix_wait` vencidos (F21). Los
+        # `human` que sobreviven a la primera quedan intocables en ambas.
+        prune_completed_threads(
+            saver,
+            older_than_days=settings.checkpoint_retention_days,
+            paused_threads=[review.review_key for review in paused_store.all()],
+            latest=latest,
+        )
+        prune_fix_threads(
+            saver,
+            max_age_s=settings.fix_wait_max_age_s,
+            paused_kinds=paused_thread_kinds(saver, latest=latest),
+            latest=latest,
+        )
+    # El histórico vive lo mismo que el detalle al que enlaza (021 R9).
+    if history is not None:
+        history.prune(older_than_days=settings.checkpoint_retention_days)
 
 
 def sweep_claude_parking(queue: ReviewQueue, runner: HttpClaudeRunner, gateway_model: str) -> None:
@@ -2852,12 +2950,9 @@ def _engine_unavailable(queue: ReviewQueue, request: ReviewRequest) -> None:
         "Review %s pide el motor claude y este worker no tiene CLAUDE_RUNNER_URL",
         request.review_key,
     )
-    try:
-        queue.dead_letter(
-            request, reason="motor claude no disponible: el worker no tiene CLAUDE_RUNNER_URL"
-        )
-    except Exception:
-        logger.exception("No se pudo mandar %s a la DLQ", request.review_key)
+    queue.dead_letter(
+        request, reason="motor claude no disponible: el worker no tiene CLAUDE_RUNNER_URL"
+    )
 
 
 def start_heartbeat(path: str = HEARTBEAT_PATH, interval_s: float = 10.0) -> None:

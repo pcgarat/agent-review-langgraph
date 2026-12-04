@@ -18,12 +18,15 @@ Tres piezas:
 El guardado del canal es **best-effort**: si Redis falla, se registra y el ingress
 sigue (sin canal no habra egress, pero el ingress no se cae por eso).
 
-**Frontera de confianza (C5/C14).** Decide quien es miembro del canal dedicado, y
-nada mas: la **primera** conversacion capturada es el canal y otra nunca la
-sustituye; una accion de tarjeta solo se acepta si llega de ese canal (el id base,
-sin el sufijo `;messageid=` de los hilos) y, con `tenant_id` configurado, de ese
-tenant. Sin canal capturado no se acepta ninguna accion: no hay tarjeta legitima
-que pulsar.
+**Frontera de confianza (C5/C14, ADR-0043).** Decide quien es miembro del canal
+dedicado, y nada mas. Sin `channel_id`, la **primera** actividad cuyo
+`conversation_type` es exactamente `channel` es el canal y otra nunca la
+sustituye. Con `channel_id`, solo ese id se recuerda y solo ese acepta acciones;
+una captura distinta se sustituye al llegar una actividad de ese id. Un chat
+personal, un groupChat, una reunion o un tipo vacio no se guardan. Una accion de
+tarjeta solo se acepta si llega de ese canal (el id base, sin el sufijo
+`;messageid=` de los hilos) y, con `tenant_id` configurado, de ese tenant. Sin
+canal capturado no se acepta ninguna accion: no hay tarjeta legitima que pulsar.
 """
 
 from __future__ import annotations
@@ -47,6 +50,7 @@ _FOREIGN = "Esta conversacion no es el canal de decision de las reviews."
 # Un chat privado con el bot no es el canal donde se publican los avisos: si se
 # tomara como destino, el egress acabaria en una conversacion de una persona.
 _PERSONAL = "personal"
+_CHANNEL_TYPE = "channel"
 
 
 class TeamsApp(Protocol):
@@ -63,16 +67,23 @@ class TeamsApp(Protocol):
 
 
 def register_handlers(
-    app: TeamsApp, *, ingress: CardIngress, store: ChannelStore, tenant_id: str = ""
+    app: TeamsApp,
+    *,
+    ingress: CardIngress,
+    store: ChannelStore,
+    tenant_id: str = "",
+    channel_id: str = "",
 ) -> None:
     """Registra el middleware del canal y los handlers de la tarjeta.
 
     `tenant_id` es el tenant del bot (`TEAMS_BOT_TENANT_ID`); vacio, no se comprueba.
+    `channel_id` es el id base fijado (`TEAMS_CHANNEL_ID`); vacio, gana la primera
+    captura de un canal de equipo.
     """
 
     async def _remember_channel(ctx: Any) -> None:
         if _tenant_matches(ctx.activity, tenant_id):
-            remember_channel(ctx.activity, store=store)
+            remember_channel(ctx.activity, store=store, channel_id=channel_id)
         # Sin esto, la cadena del SDK se corta aqui y la accion de la tarjeta
         # no llegaria nunca a su handler.
         await ctx.next()
@@ -82,7 +93,9 @@ def register_handlers(
     @app.on_card_action_execute
     async def _on_card_action(ctx: Any) -> Any:
         activity = ctx.activity
-        if not _from_decision_channel(activity, store=store, tenant_id=tenant_id):
+        if not _from_decision_channel(
+            activity, store=store, tenant_id=tenant_id, channel_id=channel_id
+        ):
             return AdaptiveCardActionMessageResponse(value=_FOREIGN)
         user_id, actor = _identity(activity)
         update = await ingress.handle(_action_data(activity.value), user_id=user_id, actor=actor)
@@ -98,7 +111,9 @@ def register_handlers(
         # mensaje normal no lo trae, y se ignora sin responder.
         if not isinstance(activity.value, dict) or "action" not in activity.value:
             return
-        if not _from_decision_channel(activity, store=store, tenant_id=tenant_id):
+        if not _from_decision_channel(
+            activity, store=store, tenant_id=tenant_id, channel_id=channel_id
+        ):
             await ctx.send(_FOREIGN)
             return
         user_id, actor = _identity(activity)
@@ -108,39 +123,72 @@ def register_handlers(
             await ctx.send(notice)
 
 
-def remember_channel(activity: Any, *, store: ChannelStore) -> None:
-    """C14: guarda el canal dedicado al ver una actividad.
+def remember_channel(activity: Any, *, store: ChannelStore, channel_id: str = "") -> None:
+    """C14: guarda el canal dedicado al ver una actividad de un canal de equipo.
 
-    El `conversation_id` de la actividad es el del canal donde esta instalado el bot;
+    Solo se recuerda si `conversation_type` es exactamente `channel`. Un chat
+    personal, un groupChat, una reunion (`meeting`) o un tipo vacio o desconocido
+    no se guarda: quien hable antes en un grupo no se queda el canal de avisos.
+
+    Con `channel_id` (`TEAMS_CHANNEL_ID`), solo ese id base se recuerda. Quien
+    escriba primero en otro canal de equipo no se queda los avisos ni la autoridad
+    de decision. Una captura previa distinta se sustituye cuando llega una
+    actividad de ese id: el alta sigue necesitando `service_url`, que Teams no
+    deja inventar. Sin `channel_id`, el alta sigue siendo la primera actividad
+    que llegue de un canal de equipo.
+
+    El `conversation_id` de esa actividad es el del canal donde esta instalado el bot;
     de ahi cuelga el hilo de cada PR. `service_url` viaja siempre porque toda llamada
     proactiva debe llevarlo (hallazgo del spike, T0).
 
     Tres cautelas:
 
     - Un **chat privado** no es el canal y no se guarda (seria publicar los avisos en
-      la conversacion de una persona).
+      la conversacion de una persona). Tampoco un **grupo**, una **reunion** ni
+      cualquier tipo que no sea exactamente `channel`.
     - Se guarda el id **base**: una accion pulsada dentro del hilo de un PR trae
       `<canal>;messageid=<raiz>`, y guardarlo tal cual haria que la raiz del
       siguiente PR se publicara como respuesta en el hilo de otro.
-    - Gana la **primera** captura: si llega otra conversacion, se registra y se
-      ignora. Sustituirla moveria los avisos y la autoridad de decision (C5) a otra
-      conversacion; mover el canal es una operacion explicita (borrar la clave).
+    - Sin id fijado, gana la **primera** captura de un canal: si llega otra
+      conversacion de tipo canal, se registra y se ignora. Con id fijado, cualquier
+      otro canal se ignora y el fijado sustituye una captura vieja.
     """
     conversation = getattr(activity, "conversation", None)
     conversation_id = _base_id(getattr(conversation, "id", None))
     if not conversation_id:
         return
-    if str(getattr(conversation, "conversation_type", "") or "") == _PERSONAL:
+    conversation_type = str(getattr(conversation, "conversation_type", "") or "")
+    if conversation_type == _PERSONAL:
         logger.debug("Actividad de un chat privado; no se toma como canal de avisos")
         return
+    if conversation_type != _CHANNEL_TYPE:
+        logger.debug(
+            "Actividad de tipo %s ignorada: el canal de avisos solo se captura de un channel",
+            conversation_type or "(vacio)",
+        )
+        return
+    pinned = channel_id.strip()
+    if pinned and conversation_id != pinned:
+        logger.warning(
+            "Actividad de %s ignorada: el canal de avisos fijado es %s",
+            conversation_id,
+            pinned,
+        )
+        return
     previous = _current_channel(store)
-    if previous is not None and previous != conversation_id:
+    if previous is not None and previous != conversation_id and not pinned:
         logger.warning(
             "Actividad de %s ignorada como canal: el canal de avisos es %s",
             conversation_id,
             previous,
         )
         return
+    if previous is not None and previous != conversation_id:
+        logger.warning(
+            "El canal capturado %s no es el fijado; se sustituye por %s",
+            previous,
+            conversation_id,
+        )
     context = ChannelContext(
         conversation_id=conversation_id,
         service_url=str(getattr(activity, "service_url", "") or ""),
@@ -151,16 +199,27 @@ def remember_channel(activity: Any, *, store: ChannelStore) -> None:
         logger.warning("No se pudo recordar el canal %s: %s", conversation_id, exc)
 
 
-def _from_decision_channel(activity: Any, *, store: ChannelStore, tenant_id: str) -> bool:
+def _from_decision_channel(
+    activity: Any, *, store: ChannelStore, tenant_id: str, channel_id: str = ""
+) -> bool:
     """C5: la accion viene del canal capturado (y del tenant del bot, si se fija).
 
-    Falla cerrado: sin canal capturado, o si no se puede leer, se rechaza.
+    Con `channel_id`, ademas tiene que ser ese id: una captura vieja de otro canal
+    no autoriza. Falla cerrado: sin canal capturado, o si no se puede leer, se rechaza.
     """
     if not _tenant_matches(activity, tenant_id):
         logger.warning("Accion de tarjeta de otro tenant rechazada")
         return False
-    channel = _current_channel(store)
     conversation_id = _base_id(getattr(getattr(activity, "conversation", None), "id", None))
+    pinned = channel_id.strip()
+    if pinned and conversation_id != pinned:
+        logger.warning(
+            "Accion de tarjeta de %s rechazada: el canal fijado es %s",
+            conversation_id or "?",
+            pinned,
+        )
+        return False
+    channel = _current_channel(store)
     if channel is None or conversation_id != channel:
         logger.warning(
             "Accion de tarjeta de %s rechazada: el canal de decision es %s",

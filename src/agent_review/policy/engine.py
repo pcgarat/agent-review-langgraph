@@ -299,8 +299,6 @@ class PolicyEngine:
 
     def is_never_auto(self, file: str) -> bool:
         patterns = [str(p) for p in self._guards.get("never_auto_paths", [])]
-        # Herramientas propias del agente: el agente no debe reescribirlas.
-        patterns.append(".cursor/**")
         return any(path_matches(file, pattern) for pattern in patterns)
 
     def _apply_gate(self, finding: Finding) -> _GateOutcome:

@@ -246,16 +246,18 @@ class CompletedOnlyRetention:
 
 
 class FixWaitRetention:
-    """Poda hilos pausados en `fix_wait` vencidos; los `human` siguen intocables (R1, §8.1).
+    """No borra un `fix_wait` que sigue interrumpido (R1, §8.1).
 
-    Un hilo pausado en `fix_wait` tiene `__interrupt__` y, con la politica por
-    defecto, quedaria **protegido para siempre**. Pero esa pausa es distinta de la
-    humana: si la wave vencio, el fix ya quedo `NOT_VERIFIABLE` y publicado, asi
-    que el hilo no espera a nadie. Se poda cuando supero `max_age_s`.
+    El grafo es `publish` → `fix_wait` → `publish_fix`. El canal `published` lo
+    escribe `publish` antes de la pausa, así que un hilo atascado esperando la
+    wave ya lo tiene en verdadero y aun así no ha corrido `publish_fix`: el
+    comentario del resultado del fix solo sale al reanudar. Borrar ese
+    checkpoint (un job de la DLQ que todavía tiene que reanudar) deja el
+    resultado sin publicar.
 
-    Un hilo `human` (o uno completado) nunca se poda aqui: puede reusar
-    `CompletedOnlyRetention` para los completados. La dedupe de publicacion vive en
-    las marcas del PR, no en el checkpoint, asi que podar no duplica comentarios.
+    Por eso un hilo con `__interrupt__` no se poda aquí, por viejo que sea. Cuando
+    el resume termina, el hilo queda completado y lo borra
+    `CompletedOnlyRetention`. Un `human` tampoco se toca.
     """
 
     def __init__(
@@ -271,9 +273,11 @@ class FixWaitRetention:
 
     def can_prune(self, thread_id: str, latest: CheckpointTuple, now: datetime) -> bool:
         del now
-        if not self._enabled:
+        if not self._enabled or self._kinds.get(thread_id) != "fix":
             return False
-        if self._kinds.get(thread_id) != "fix":
+        # Sigue en la pausa: `publish_fix` aún no ha corrido. `published` no sirve
+        # de prueba, porque el nodo anterior ya lo dejó a verdadero.
+        if not _is_completed(latest):
             return False
         ts = _checkpoint_ts(latest)
         return ts is not None and ts < self._cutoff
@@ -357,7 +361,7 @@ def prune_fix_threads(
     now: datetime | None = None,
     latest: dict[str, CheckpointTuple] | None = None,
 ) -> list[str]:
-    """Atajo de `FixWaitRetention`: poda solo los hilos pausados en `fix_wait` vencidos."""
+    """Atajo de `FixWaitRetention`: no borra un `fix_wait` que sigue interrumpido."""
     moment = now or datetime.now(UTC)
     policy = FixWaitRetention(max_age_s=max_age_s, paused_kinds=paused_kinds, now=moment)
     return prune_threads(saver, policy, now=moment, latest=latest)
@@ -428,8 +432,8 @@ def paused_thread_kinds(
 ) -> dict[str, str]:
     """`kind` de cada hilo pausado, indexado por `thread_id`. Nunca lanza.
 
-    Alimenta la poda `kind-aware`: un hilo pausado en `fix_wait` si se puede podar
-    (su verificacion pudo vencer y la review quedo publicada); uno `human` no.
+    Alimenta la poda `kind-aware`: solo hilos aún interrumpidos. Un `fix` se puede
+    podar si además su review ya quedó publicada; uno `human` no.
     """
     if latest is None:
         latest = latest_checkpoints(saver)

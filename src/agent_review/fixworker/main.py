@@ -20,6 +20,7 @@ from agent_review.queue import (
     RedisFixQueue,
     RedisReviewQueue,
     ReviewQueue,
+    start_inflight_heartbeat,
 )
 from agent_review.settings import Settings, get_settings, require_fix_worker_secrets
 
@@ -188,6 +189,7 @@ def run_forever(
     poll = poll_s if poll_s is not None else settings.fix_poll_s
     logger.info("Worker de fixes arrancado (Fase 3-E7)")
     start_heartbeat()
+    start_inflight_heartbeat(queue)
     while True:
         poll_once(
             queue,
@@ -208,10 +210,10 @@ def poll_once(
 ) -> None:
     """Una vuelta del bucle: saca un job y lo resuelve sin tumbar el proceso.
 
-    Un fallo al encolar la reanudacion (Redis caido) o un payload ilegible no
-    deben matar al worker: el job ya salio de la cola y la wave queda sin marcar,
-    asi que la recupera la reconciliacion del worker de reviews o el TTL del
-    handoff. Se registra con traza y se sigue con el siguiente.
+    Se confirma el job solo si `_consume` termina sin lanzar. Un reencolado o un
+    pase a la DLQ tras un fallo de verificacion tambien confirman. Si lanza —el
+    encolado de la reanudacion, el del reintento o la propia DLQ— no se confirma:
+    el job sigue en vuelo y `reclaim_inflight` lo reintenta. Se registra y se sigue.
     """
     try:
         queue.reclaim_inflight()
@@ -220,8 +222,13 @@ def poll_once(
             return
         try:
             _consume(queue, review_queue, sandbox, job, max_attempts=max_attempts)
-        finally:
-            queue.ack()
+        except Exception:
+            logger.exception(
+                "Fallo resolviendo la wave %s; no se confirma y la reclamacion lo reintentara",
+                job.review_key,
+            )
+            return
+        queue.ack()
     except Exception:
         logger.exception("Fallo inesperado en el worker de fixes; se sigue con el siguiente job")
 

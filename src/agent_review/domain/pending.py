@@ -37,6 +37,10 @@ class PendingReview(BaseModel):
     # sin dormir ni depender del reloj de pared.
     ttl_ready_s: float = 1200.0
     ttl_pending_s: float = 24 * 3600.0
+    # El barrido ya encolo la pasada degradada. Sin esta marca, un DEGRADED
+    # escrito antes de encolar no vuelve a salir: `is_expired` solo mira PENDING.
+    # Opcional para que un JSON anterior (sin el campo) siga validando.
+    degraded_enqueued_at: datetime | None = None
 
     @property
     def key(self) -> str:
@@ -74,6 +78,25 @@ class PendingReview(BaseModel):
         self.status = PendingStatus.DEGRADED
         self.updated_at = now
         return self.status
+
+    def mark_degraded_enqueued(self, *, now: datetime | None = None) -> bool:
+        """Degrada y anota el encolado. False si no hay que escribir.
+
+        Una espera vencida pasa por `resolve_timeout`. Una ya degradada (el
+        barrido antiguo persistía DEGRADED antes de encolar) solo recibe la
+        marca. READY no se toca: la pasada completa ya ganó.
+        """
+        if self.degraded_enqueued_at is not None:
+            return False
+        now = now or datetime.now(UTC)
+        if self.status is PendingStatus.PENDING:
+            if self.resolve_timeout(now=now) is None:
+                return False
+        elif self.status is not PendingStatus.DEGRADED:
+            return False
+        self.degraded_enqueued_at = now
+        self.updated_at = now
+        return True
 
 
 class InMemoryPendingStore:
@@ -123,3 +146,9 @@ class InMemoryPendingStore:
             if review.resolve_timeout(now=now) is not None:
                 resolved.append(review)
         return resolved
+
+    def mark_degraded_enqueued(self, key: str, *, now: datetime | None = None) -> None:
+        """Persiste DEGRADED después de encolar. No-op si ya no procede."""
+        review = self._items.get(key)
+        if review is not None:
+            review.mark_degraded_enqueued(now=now)

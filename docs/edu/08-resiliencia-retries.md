@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-04 | Creado: 2026-10-11
 
 # 08 — Resiliencia: reintentos, timeouts y DLQ
 
@@ -325,11 +325,12 @@ def _requeue_or_drop(queue: ReviewQueue, request: ReviewRequest, *, max_attempts
 
 Dos detalles que salieron de la revisión de `main`:
 
-- **El manejo del error no puede lanzar.** El job ya salió de la cola (`BLPOP`); si
-  reencolar o mandar a la DLQ falla dentro del `except`, la excepción mataría el bucle
-  del worker. Por eso `_requeue_or_drop` va en su propio `try` (B1). El fallo real que
-  lo destapó: la DLQ serializaba con `model_dump()` y un job con decisión humana lleva
-  un `datetime` que `json.dumps` no acepta; ahora es `model_dump(mode="json")`.
+- **Si reencolar o la DLQ fallan, el error sale de `_consume`.** El bucle lo atrapa
+  y no confirma el job: sigue en vuelo y la reclamación lo reintenta. Tragarse el
+  fallo confirmaba un job que no había llegado ni a la cola ni a la DLQ. El fallo
+  que destapó B1 era otro: la DLQ serializaba con `model_dump()` y un job con
+  decisión humana lleva un `datetime` que `json.dumps` no acepta; ahora es
+  `model_dump(mode="json")`.
 - **El reintento de job continúa, no repite.** Cuando el job vuelve, `process_request`
   ve el hilo a medias y llama a `invoke(None)`: retoma el nodo que falló (ver módulo
   05). Por eso el aviso de Teams vive en un nodo `notify` propio: si falla, el

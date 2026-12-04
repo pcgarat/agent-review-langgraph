@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import fakeredis
 import pytest
 import redis
@@ -12,6 +14,7 @@ from agent_review.domain.models import (
     VerifyJob,
 )
 from agent_review.queue import (
+    JOB_VISIBILITY_S,
     InMemoryFixQueue,
     InMemoryReviewQueue,
     RedisFixQueue,
@@ -190,6 +193,34 @@ def test_un_job_sin_ack_vuelve_a_la_cola_en_el_siguiente_proceso() -> None:
     assert again is not None and again.head_sha == "a"
     restarted.ack()
     assert client.llen("reviews:jobs:processing:worker") == 0
+
+
+def _aged(owner: RedisReviewQueue, client: fakeredis.FakeRedis) -> RedisReviewQueue:
+    owner.enqueue(ReviewRequest(repo="r", pr_id=1, head_sha="abc"))
+    assert owner.dequeue(timeout_s=1) is not None
+    client.set(
+        "reviews:jobs:processing:owner:hb",
+        f"viejo:{time.time() - JOB_VISIBILITY_S - 5}",
+    )
+    other = RedisReviewQueue(url="redis://localhost:6379/0", worker_id="other")
+    other._client = client  # type: ignore[assignment]
+    return other
+
+
+def test_otro_worker_reclama_un_latido_mas_viejo_que_la_ventana() -> None:
+    client = fakeredis.FakeRedis(decode_responses=True)
+    owner = RedisReviewQueue(url="redis://localhost:6379/0", worker_id="owner")
+    owner._client = client  # type: ignore[assignment]
+    assert _aged(owner, client).reclaim_inflight() == 1
+
+
+def test_renovar_el_latido_deja_el_job_en_su_dueno() -> None:
+    client = fakeredis.FakeRedis(decode_responses=True)
+    owner = RedisReviewQueue(url="redis://localhost:6379/0", worker_id="owner")
+    owner._client = client  # type: ignore[assignment]
+    other = _aged(owner, client)
+    owner.touch_inflight()
+    assert other.reclaim_inflight() == 0
 
 
 def test_un_payload_ilegible_va_a_la_dlq_y_no_rompe_el_dequeue() -> None:

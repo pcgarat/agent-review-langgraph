@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { queryKeys } from '@/api/queryKeys'
 import type { ReviewDetail } from '@/api/types/review'
 import type { PanelState } from '@/api/types/state'
 import { AutoRefreshProvider } from '@/components/AutoRefreshContext'
@@ -232,6 +233,52 @@ describe('ficha de review', () => {
         ],
       })
     })
+  })
+
+  it('al cambiar de review el select no hereda el resultado anterior', async () => {
+    const otherKey = 'cqm/otro:9:def456:panel'
+    const other: ReviewDetail = {
+      ...REVIEW,
+      review_key: otherKey,
+      trace: { ...REVIEW.trace!, review_key: otherKey, thread_id: otherKey },
+      paused: { ...REVIEW.paused!, review_key: otherKey },
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    // La segunda ficha ya está en caché. Si hubiera que esperarla, el pending
+    // desmonta el panel y el select se reiniciaría aunque no hubiera `key`.
+    client.setQueryData(queryKeys.review(otherKey), other)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        const body = url.includes('otro') ? other : REVIEW
+        return Promise.resolve(jsonResponse(body))
+      }),
+    )
+
+    const page = (reviewKey: string) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SessionContext.Provider value={OPERADOR}>
+            <AutoRefreshProvider>
+              <ToastProvider>
+                <ReviewPage reviewKey={reviewKey} />
+              </ToastProvider>
+            </AutoRefreshProvider>
+          </SessionContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { rerender } = render(page(REVIEW.review_key))
+    const select = await screen.findByLabelText('Resultado de Falta un null check')
+    await userEvent.setup().selectOptions(select, 'dropped')
+    expect(select).toHaveValue('dropped')
+
+    rerender(page(otherKey))
+
+    expect(await screen.findByLabelText('Resultado de Falta un null check')).toHaveValue('approved')
+    expect(screen.getByText(otherKey)).toBeInTheDocument()
   })
 
   it('un descarte sin recorrido pinta el log y no rompe la ficha', async () => {

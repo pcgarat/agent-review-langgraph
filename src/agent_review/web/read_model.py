@@ -17,7 +17,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
 import redis
@@ -50,6 +50,7 @@ BUDGET_KEY_PREFIX = "budget"
 # Sub-claves del presupuesto que no son el contador de una review (017 B11): el
 # contador del fix y lo reservado sin confirmar no se listan como reviews.
 _BUDGET_SKIP_PREFIXES = ("reserved:", "fix:")
+_TRACE_READER_RETRY = timedelta(seconds=30)
 
 _T = TypeVar("_T")
 
@@ -235,11 +236,29 @@ class PanelState(BaseModel):
     budget: list[BudgetItem] = Field(default_factory=list)
 
 
+class ReviewPresence(BaseModel):
+    """Lo que la ficha necesita del estado operativo de una sola review.
+
+    No es el cuadro de mando: no lleva presupuesto, ni el resto de la cola, ni
+    los metadatos de las demás reviews.
+    """
+
+    tracked: bool = False
+    in_dead: bool = False
+    paused: PausedItem | None = None
+    running: list[ActiveNode] = Field(default_factory=list)
+    run_key: str | None = None
+
+
 @runtime_checkable
 class PanelReadModel(Protocol):
     """Lo que el panel puede leer: estado operativo y recorrido de una review."""
 
     def state(self) -> PanelState: ...
+
+    def presence(self, review_key: str) -> ReviewPresence:
+        """Cola, en curso, aparcada, pausa o descarte de una review, sin el resto."""
+        ...
 
     def trace(self, review_key: str) -> ReviewTrace | None:
         """Recorrido del hilo, o `None` si no existe (o no hay fuente de datos)."""
@@ -310,6 +329,26 @@ class RedisPanelReadModel:
         )
         return self._enrich_with_meta(panel_state)
 
+    def presence(self, review_key: str) -> ReviewPresence:
+        """Una review, por su clave. No recorre el presupuesto ni el resto del panel.
+
+        La cola, lo aparcado y la DLQ siguen siendo listas: se leen y se corta al
+        encontrar la clave. En curso y la pausa son un hash y una clave propios.
+        """
+        no_nodes: list[ActiveNode] = []
+        paused = self._guard("pausa", lambda: self._paused_of(review_key), None)
+        running = self._guard("en vuelo", lambda: self._running_of(review_key), no_nodes)
+        in_queue = self._guard("cola", lambda: self._queue_has(review_key), False)
+        in_parked = self._guard("aparcados", lambda: self._parked_has(review_key), False)
+        in_dead = self._guard("descartes", lambda: self._dead_has(review_key), False)
+        return ReviewPresence(
+            tracked=in_queue or in_parked or bool(running) or paused is not None,
+            in_dead=in_dead,
+            paused=paused,
+            running=running,
+            run_key=_run_key(paused),
+        )
+
     def _enrich_with_meta(self, state: PanelState) -> PanelState:
         """Añade el título del PR, el motor y los modelos a los items del estado."""
         review_keys = [q.review_key for q in state.queue]
@@ -365,6 +404,43 @@ class RedisPanelReadModel:
         except redis.exceptions.RedisError as exc:
             logger.warning("panel: Redis no respondio en %s (%s); seccion vacia", label, exc)
             return fallback
+
+    def _queue_has(self, review_key: str) -> bool:
+        for raw in self._client.lrange(self._queue_key, 0, -1):
+            request = _parse_request(raw)
+            if request is not None and request.review_key == review_key:
+                return True
+        return False
+
+    def _running_of(self, review_key: str) -> list[ActiveNode]:
+        raw = self._client.hgetall(f"{self._progress_key}:{review_key}")
+        if not raw:
+            return []
+        return [_active_node(name, value) for name, value in raw.items()]
+
+    def _paused_of(self, review_key: str) -> PausedItem | None:
+        raw = self._client.get(f"{self._paused_key}:{review_key}")
+        if raw is None:
+            return None
+        try:
+            review = PausedReview.model_validate_json(raw)
+        except ValueError:
+            logger.warning("panel: entrada de pausa ilegible de %s", review_key)
+            return None
+        return _paused_item(review)
+
+    def _parked_has(self, review_key: str) -> bool:
+        for _reason, request in parse_parked(self._client.lrange(PARKED_KEY, 0, -1)):
+            if request.review_key == review_key:
+                return True
+        return False
+
+    def _dead_has(self, review_key: str) -> bool:
+        for raw in self._client.lrange(self._dead_key, 0, -1):
+            entry = _parse_object(raw)
+            if entry is not None and str(entry.get("review_key", "")) == review_key:
+                return True
+        return False
 
     def _read_queue(self) -> list[QueueItem]:
         items: list[QueueItem] = []
@@ -478,8 +554,10 @@ class PgTraceReader:
 
     El saver se abre **de forma perezosa**: si Postgres no responde, el panel sigue
     sirviendo el estado de Redis y el endpoint de recorrido da `404`, en vez de
-    tumbar el arranque por una fuente que puede volver. Un solo `threading.Lock`
-    porque los endpoints sincronos de FastAPI corren en un pool de hilos.
+    tumbar el arranque por una fuente que puede volver. El éxito se guarda; un
+    fallo se reintenta a los 30 s, sin volver a abrir el pool en cada petición.
+    Un solo `threading.Lock` porque los endpoints sincronos de FastAPI corren en
+    un pool de hilos.
     """
 
     def __init__(self, *, database_url: str) -> None:
@@ -487,22 +565,30 @@ class PgTraceReader:
         self._lock = threading.Lock()
         self._saver: BaseCheckpointSaver[Any] | None = None
         self._resolved = False
+        self._failed_at: datetime | None = None
 
     def _reader(self) -> BaseCheckpointSaver[Any] | None:
         if self._resolved:
             return self._saver
         with self._lock:
-            if not self._resolved:
-                try:
-                    self._saver = build_reader_checkpointer(self._database_url)
-                except Exception:
-                    logger.exception("No se pudo abrir el checkpointer de lectura del panel")
-                    self._saver = None
-                self._resolved = True
-        return self._saver
+            if self._resolved:
+                return self._saver
+            failed_at = self._failed_at
+            if failed_at is not None and datetime.now(UTC) - failed_at < _TRACE_READER_RETRY:
+                return None
+            try:
+                self._saver = build_reader_checkpointer(self._database_url)
+            except Exception:
+                logger.exception("No se pudo abrir el checkpointer de lectura del panel")
+                self._saver = None
+                self._failed_at = datetime.now(UTC)
+                return None
+            self._failed_at = None
+            self._resolved = True
+            return self._saver
 
     def reader_unavailable(self) -> bool:
-        """¿Se sabe ya que no hay fuente de recorrido? (Postgres no respondió)."""
+        """¿No hay fuente de recorrido ahora? (Postgres no respondió, o aún no toca reintentar)."""
         return self._reader() is None
 
     def trace(self, review_key: str) -> ReviewTrace | None:
@@ -546,11 +632,17 @@ class PgTraceReader:
         return None
 
     def close(self) -> None:
-        """Cierra el pool de lectura. Best-effort: el panel es observabilidad."""
+        """Cierra el pool de lectura si llegó a abrirse.
+
+        Sin pool (Postgres no respondió) no marca el lector como resuelto: si no,
+        el reintento no podría volver a abrirlo. El cierre del pool, cuando
+        existe, sigue siendo best-effort.
+        """
         with self._lock:
             saver = self._saver
             self._saver = None
-            self._resolved = True
+            if saver is not None:
+                self._resolved = True
         pool = getattr(saver, "conn", None)
         if pool is None:
             return
@@ -569,6 +661,9 @@ class CompositePanelReadModel:
 
     def state(self) -> PanelState:
         return self._state_model.state()
+
+    def presence(self, review_key: str) -> ReviewPresence:
+        return self._state_model.presence(review_key)
 
     def trace(self, review_key: str) -> ReviewTrace | None:
         return self._trace_reader.trace(review_key)
@@ -664,6 +759,46 @@ def _active_node(name: object, raw: object) -> ActiveNode:
         started_at=_parse_dt(data.get("started_at")),
         branches=max(1, _as_int(data.get("branches")) or 1),
     )
+
+
+def presence_from_state(state: PanelState, review_key: str) -> ReviewPresence:
+    """La misma lectura que `presence`, sobre un `PanelState` ya materializado.
+
+    La usan los fakes de la ficha. Una review en curso cuenta aunque su lista de
+    nodos esté vacía: estar en `active` es el rastro, no el spinner.
+    """
+    paused_items = (*state.paused.human, *state.paused.fix)
+    paused = next((item for item in paused_items if item.review_key == review_key), None)
+    running: list[ActiveNode] = []
+    in_active = False
+    for review in state.active:
+        if review.review_key == review_key:
+            in_active = True
+            running = review.nodes
+            break
+    return ReviewPresence(
+        tracked=(
+            in_active
+            or any(item.review_key == review_key for item in state.queue)
+            or any(item.review_key == review_key for item in state.parked)
+            or paused is not None
+        ),
+        in_dead=any(item.review_key == review_key for item in state.dead),
+        paused=paused,
+        running=running,
+        run_key=_run_key(paused),
+    )
+
+
+def _run_key(paused: PausedItem | None) -> str | None:
+    """Primer `run_key` de la wave de fix. La consola pregunta si el canal existe."""
+    if paused is None or paused.kind != "fix":
+        return None
+    for job in paused.jobs:
+        run_key = str(job.get("run_key", ""))
+        if run_key:
+            return run_key
+    return None
 
 
 def _paused_item(review: PausedReview) -> PausedItem:

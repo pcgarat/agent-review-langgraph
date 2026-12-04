@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -8,10 +9,11 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
+from urllib.parse import quote
 
 from agent_review.errors import PermanentError, TransientError
 from agent_review.git_merge_base import DeepenFailed, deepen_to_merge_base
-from agent_review.git_remote import clone_url
+from agent_review.git_remote import clone_remote, credential_env, require_sha
 from agent_review.globs import path_matches
 from agent_review.outline import outline_text
 from agent_review.ports.context import (
@@ -74,6 +76,7 @@ class ReadWorkspace:
         head_sha: str,
         base_sha: str = "",
         git_bin: str = "git",
+        git_token: str = "",
         denylist: tuple[str, ...] = (),
         timeout_s: float = 60.0,
         max_matches: int = _DEFAULT_MAX_MATCHES,
@@ -84,6 +87,7 @@ class ReadWorkspace:
         self.head_sha = head_sha
         self.base_sha = base_sha
         self._git = git_bin
+        self._token = git_token.strip()
         self._denylist = denylist
         self._timeout = timeout_s
         self._max_matches = max_matches
@@ -163,7 +167,8 @@ class ReadWorkspace:
         if result.returncode not in (0, 1):
             # 1 es «sin coincidencias»; cualquier otro codigo es un fallo real y
             # decirlo es mejor que devolver una lista vacia que parece un resultado.
-            detail = (result.stderr or "").strip()[:300] or f"codigo {result.returncode}"
+            detail = _redact((result.stderr or "").strip()[:300], self._token)
+            detail = detail or f"codigo {result.returncode}"
             raise ToolError(f"git grep no pudo buscar: {detail}")
         prefix = f"{sha}:"
         path_prefix = _normalize_dir(path)
@@ -235,7 +240,9 @@ class ReadWorkspace:
             # tipo lo dice. Vacio e inexistente no son lo mismo (L1).
             if path and self._is_file(target):
                 raise ToolError(f"`{path}` es un fichero, no un directorio; usa `read_file`")
-            raise ToolError(f"no se pudo listar `{path or '.'}`: {_tail(result)}")
+            raise ToolError(
+                f"no se pudo listar `{path or '.'}`: {_redact(_tail(result), self._token)}"
+            )
         prefix = _normalize_dir(path)
         names: list[str] = []
         for line in result.stdout.splitlines():
@@ -318,6 +325,9 @@ class ReadWorkspaceManager:
         # usan los tests, para clonar de un repo local.
         self._provider = provider
         self._url_template = url_template
+        # Con plantilla (tests, repo local) la URL la pone quien llama. En
+        # producción el remoto no lleva el token: vive el TTL del clon.
+        self._credential_env = {} if url_template else credential_env(self._token)
         self._open: dict[str, tuple[ReadWorkspace, float]] = {}
         self._by_key: dict[tuple[str, str], str] = {}
         self._cloning: dict[tuple[str, str], threading.Event] = {}
@@ -327,12 +337,17 @@ class ReadWorkspaceManager:
     def open(self, *, repo: str, head_sha: str, base_sha: str = "") -> WorkspaceInfo:
         """Devuelve el workspace de `(repo, head_sha)`, clonandolo si no existe.
 
+        El SHA se valida antes de tocar git. El `repo` lo valida quien arma la
+        URL (`clone_remote`); con `url_template` el llamador pone la ruta.
+
         El clon (hasta tres procesos `git` con `timeout_s` cada uno) corre **fuera**
         del lock: con el lock tomado, cada `get()` de las demas reviews esperaria a
         un clon ajeno y agotaria su timeout de cliente. Una marca por clave
         (`_cloning`) mantiene la idempotencia: una segunda apertura del mismo par
         espera al clon en curso en vez de lanzar otro.
         """
+        head_sha = require_sha(head_sha)
+        base_sha = require_sha(base_sha, required=False)
         key = (repo, head_sha)
         while True:
             with self._lock:
@@ -411,7 +426,7 @@ class ReadWorkspaceManager:
         url = (
             self._url_template.format(token=self._token, repo=repo)
             if self._url_template
-            else clone_url(repo, self._token, provider=self._provider)
+            else clone_remote(repo, self._token, provider=self._provider)
         )
         self._init_bare(directory, url)
         self._fetch(directory, head_sha, required=True)
@@ -426,6 +441,7 @@ class ReadWorkspaceManager:
             head_sha=head_sha,
             base_sha=base,
             git_bin=self._git,
+            git_token=self._token,
             denylist=self._denylist,
             timeout_s=self._timeout,
         )
@@ -434,18 +450,24 @@ class ReadWorkspaceManager:
         init = self._run(directory, ["init", "-q", "--bare"])
         if init is None or init.returncode != 0:
             shutil.rmtree(directory, ignore_errors=True)
-            raise ReadWorkspaceUnavailable(f"git init fallo: {_tail(init)}")
+            raise ReadWorkspaceUnavailable(f"git init fallo: {_redact(_tail(init), self._token)}")
+        # La URL no lleva el token. La contraseña, si hace falta, la pide
+        # `GIT_ASKPASS` en el `fetch` y no se escribe en este config.
         remote = self._run(directory, ["remote", "add", "origin", url])
         if remote is None or remote.returncode != 0:
             shutil.rmtree(directory, ignore_errors=True)
-            raise ReadWorkspaceUnavailable(f"git remote fallo: {_tail(remote)}")
+            raise ReadWorkspaceUnavailable(
+                f"git remote fallo: {_redact(_tail(remote), self._token)}"
+            )
 
     def _fetch(self, directory: str, sha: str, *, required: bool) -> bool:
         result = self._run(directory, ["fetch", "-q", "--depth", "1", "origin", sha])
         if result is None or result.returncode != 0:
             if required:
                 shutil.rmtree(directory, ignore_errors=True)
-                raise ReadWorkspaceUnavailable(f"git fetch de {sha} fallo: {_tail(result)}")
+                raise ReadWorkspaceUnavailable(
+                    f"git fetch de {sha} fallo: {_redact(_tail(result), self._token)}"
+                )
             logger.info(
                 "workspace de lectura: base_sha %s no disponible; ref=base no se sirve", sha
             )
@@ -464,9 +486,7 @@ class ReadWorkspaceManager:
             )
         except DeepenFailed as exc:
             # El remoto lleva el token en la URL: el `stderr` puede citarlo.
-            detail = str(exc).strip()[-_TAIL_CHARS:]
-            if self._token:
-                detail = detail.replace(self._token, "***")
+            detail = _redact(str(exc).strip()[-_TAIL_CHARS:], self._token)
             logger.info(
                 "workspace de lectura: fetch --deepen fallo (%s); ref=base no se sirve", detail
             )
@@ -482,6 +502,7 @@ class ReadWorkspaceManager:
 
     def _run(self, cwd: str, args: list[str]) -> subprocess.CompletedProcess[str] | None:
         try:
+            env = {**os.environ, **self._credential_env} if self._credential_env else None
             return subprocess.run(
                 [self._git, *args],
                 cwd=cwd,
@@ -489,6 +510,7 @@ class ReadWorkspaceManager:
                 text=True,
                 check=False,
                 timeout=self._timeout,
+                env=env,
             )
         except subprocess.TimeoutExpired:
             return None
@@ -536,3 +558,12 @@ def _tail(result: subprocess.CompletedProcess[str] | None) -> str:
     if result is None:
         return "git no respondio (timeout o binario ausente)"
     return (result.stderr or result.stdout).strip()[-_TAIL_CHARS:] or "sin detalle"
+
+
+def _redact(text: str, token: str) -> str:
+    if not token:
+        return text
+    cleaned = text
+    for form in (quote(token, safe=""), token):
+        cleaned = cleaned.replace(form, "***")
+    return cleaned

@@ -1383,6 +1383,71 @@ def test_reintento_tras_fallo_del_resumen_no_duplica_el_inline() -> None:
     assert len(vcs.comments) == 1, "debe completar el resumen que faltaba"
 
 
+def test_reintento_tras_fallo_transitorio_del_inline_lo_cuelga() -> None:
+    # Un corte al colgar un inline no puede degradarlo a resumen: la marca del
+    # resumen haria que el reintento ya no lo anclara. Se relanza; el inline ya
+    # escrito se salta por su marca y el que fallo se cuelga cuando el VCS responde.
+    import pytest
+    from langgraph.types import RetryPolicy
+
+    from agent_review.errors import TransientError
+
+    class _FlakyInlineVcs(FakeVcs):
+        def __init__(self) -> None:
+            super().__init__(
+                anchors={
+                    "tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3),
+                    "tests/BarTest.php": InlineAnchor(path="tests/BarTest.php", line=3),
+                }
+            )
+            self.fail_bar = True
+
+        def post_inline_comment(
+            self,
+            repo: str,
+            pr_id: int,
+            *,
+            path: str,
+            line: int,
+            body: str,
+            from_line: int | None = None,
+        ) -> None:
+            if self.fail_bar and path == "tests/BarTest.php":
+                self.fail_bar = False
+                raise TransientError("inline caido")
+            super().post_inline_comment(
+                repo, pr_id, path=path, line=line, body=body, from_line=from_line
+            )
+
+    primero = make_finding(title="Ya anclado", file="tests/FooTest.php").model_copy(
+        update={"id": "f-foo"}
+    )
+    pendiente = make_finding(title="Pendiente", file="tests/BarTest.php").model_copy(
+        update={"id": "f-bar"}
+    )
+    vcs = _FlakyInlineVcs()
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [primero, pendiente])],
+        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        retry_policy=RetryPolicy(max_attempts=1),
+    ).compile()
+    request = {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc", "pipeline_id": "7"}
+
+    with pytest.raises(TransientError):
+        graph.invoke({"request": request, "findings": []})
+
+    assert [item[2] for item in vcs.inlines] == ["tests/FooTest.php"]
+    assert vcs.comments == [], "un transitorio no publica el resumen"
+
+    graph.invoke({"request": request, "findings": []})
+    assert [item[2] for item in vcs.inlines] == ["tests/FooTest.php", "tests/BarTest.php"]
+    assert len(vcs.comments) == 1
+    resumen = vcs.comments[0][2]
+    assert "`tests/BarTest.php:3`) · report · inline" in resumen
+    assert "2 inline · 0 solo en resumen" in resumen
+
+
 def _inline_body(vcs: FakeVcs) -> str:
     return vcs.inlines[0][4]
 

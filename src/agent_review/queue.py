@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import socket
+import threading
 import time
 from collections import deque
 from collections.abc import Iterable
@@ -58,8 +59,12 @@ DEFAULT_FIX_DONE_TTL_S = 24 * 3600
 # Un job en la lista de procesamiento vuelve a la cola si su dueno no lo confirma
 # en esta ventana. Cubre el worker que murio en otra maquina; el reinicio del
 # mismo proceso lo reclama al momento porque el identificador de arranque no
-# coincide. Seis horas superan una review larga sin reentregar una que sigue viva.
+# coincide. El dueno renueva el latido mientras el job sigue en curso
+# (`touch`): seis horas se cuentan desde el ultimo latido, no desde el pop.
 JOB_VISIBILITY_S = 6 * 3600
+# Holgura grande respecto a la ventana: un hilo que duerme esto sigue dejando
+# el latido varias horas dentro de `JOB_VISIBILITY_S`.
+INFLIGHT_HEARTBEAT_S = 60.0
 
 
 @runtime_checkable
@@ -186,6 +191,8 @@ class _Inflight:
     `{cola}:processing:{worker}` hasta `ack`. El latido guarda el arranque de
     este proceso: un reinicio, con otro arranque, reclama su lista al momento.
     Otra maquina solo reclama un latido mas viejo que `JOB_VISIBILITY_S`.
+    `touch` reescribe ese latido mientras el job sigue aqui: si no, una review
+    mas larga que la ventana parece abandonada y otro worker la mueve.
     """
 
     def __init__(
@@ -226,6 +233,16 @@ class _Inflight:
             return None
         self._inflight = item if isinstance(item, str) else item.decode()
         return self._inflight
+
+    def touch(self) -> None:
+        if self._inflight is None:
+            return
+        try:
+            self._owner._client.set(self._hb, f"{self._boot}:{time.time()}", ex=JOB_VISIBILITY_S)
+        except Exception as exc:  # noqa: BLE001 - renovar el latido no tumba la review
+            if not is_transient_redis_error(exc):
+                raise
+            logger.warning("No se pudo renovar el latido del job en vuelo: %s", exc)
 
     def ack(self) -> None:
         if self._inflight is None:
@@ -287,6 +304,29 @@ class _Inflight:
             client.delete(self._hb)
 
 
+def start_inflight_heartbeat(queue: object, interval_s: float = INFLIGHT_HEARTBEAT_S) -> None:
+    """Renueva el latido del job en vuelo desde un hilo, no entre polls.
+
+    El bucle esta dentro de `invoke` el tiempo que dure la review. Renovar el
+    latido solo al sacar el job lo deja congelado en el pop, y otro worker lo
+    reclama pasada la ventana aunque este proceso siga. Una cola en memoria no
+    tiene latido: no arranca hilo.
+    """
+    touch = getattr(queue, "touch_inflight", None)
+    if not callable(touch):
+        return
+
+    def _loop() -> None:
+        while True:
+            time.sleep(interval_s)
+            try:
+                touch()
+            except Exception:
+                logger.exception("No se pudo renovar el latido del job en vuelo")
+
+    threading.Thread(target=_loop, name="reviews-inflight-heartbeat", daemon=True).start()
+
+
 class RedisReviewQueue:
     def __init__(
         self,
@@ -336,6 +376,9 @@ class RedisReviewQueue:
 
     def reclaim_inflight(self) -> int:
         return self._flight.reclaim()
+
+    def touch_inflight(self) -> None:
+        self._flight.touch()
 
     def dead_letter(self, request: ReviewRequest, *, reason: str, error: str = "") -> None:
         self._client.rpush(
@@ -923,6 +966,9 @@ class RedisFixQueue:
 
     def reclaim_inflight(self) -> int:
         return self._flight.reclaim()
+
+    def touch_inflight(self) -> None:
+        self._flight.touch()
 
     def dead_letter(self, job: FixJob, *, reason: str) -> None:
         self._client.rpush(self._dead_key, _fix_dead_letter_payload(job, reason=reason))

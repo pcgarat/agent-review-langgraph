@@ -349,7 +349,7 @@ def test_prepare_no_deja_el_token_en_git_config(tmp_path) -> None:
     before = set(Path("/tmp").glob("sandbox-*"))
     workspace = GitWorkspace(git_bin=str(git), git_token="sekreto-sandbox")
     with pytest.raises(WorkspaceUnavailable, match="\\*\\*\\*") as exc:
-        workspace.prepare(repo="o/r", head_sha="abc", patch="")
+        workspace.prepare(repo="o/r", head_sha="abcdef1", patch="")
     assert "sekreto-sandbox" not in str(exc.value)
     created = set(Path("/tmp").glob("sandbox-*")) - before
     assert len(created) == 1
@@ -357,3 +357,44 @@ def test_prepare_no_deja_el_token_en_git_config(tmp_path) -> None:
     config = (path / ".git" / "config").read_text(encoding="utf-8")
     assert "sekreto-sandbox" not in config
     workspace.cleanup(str(path))
+
+
+def test_timeout_de_fetch_no_filtra_el_token(tmp_path) -> None:
+    import traceback
+    from pathlib import Path
+
+    from agent_review.sandbox_runner.workspace import GitWorkspace, WorkspaceUnavailable
+
+    token = "sekreto-sandbox"
+    git = Path(tmp_path) / "git"
+    git.write_text(
+        '#!/bin/sh\nif [ "$1" = init ]; then exit 0; fi\nsleep 30\n',
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+    workspace = GitWorkspace(git_bin=str(git), git_token=token, timeout_s=0.2)
+    before = set(Path("/tmp").glob("sandbox-*"))
+    try:
+        with pytest.raises(WorkspaceUnavailable) as caught:
+            workspace.prepare(repo="o/r", head_sha="abcdef1", patch="")
+    finally:
+        for path in set(Path("/tmp").glob("sandbox-*")) - before:
+            workspace.cleanup(str(path))
+    err = caught.value
+    assert token not in str(err)
+    assert err.__cause__ is None
+    rendered = "".join(traceback.format_exception(type(err), err, err.__traceback__))
+    assert token not in rendered
+
+
+def test_en_produccion_sin_token_no_arranca(monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from agent_review.sandbox_runner import main as runner_main
+
+    settings = runner_main.get_settings()
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "sandbox_enabled", False)
+    monkeypatch.setattr(settings, "sandbox_runner_token", "change-me")
+    with pytest.raises(RuntimeError, match="SANDBOX_RUNNER_TOKEN"), TestClient(runner_main.app):
+        pass

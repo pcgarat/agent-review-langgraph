@@ -5,6 +5,7 @@ import hmac
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from agent_review.api import main
@@ -19,24 +20,45 @@ from agent_review.domain.models import (
 from agent_review.domain.pending import InMemoryPendingStore, PendingStatus
 from agent_review.idempotency import InMemoryIdempotencyStore
 from agent_review.paused_store import InMemoryPausedStore
+from agent_review.pending_store import RedisPendingStore
 from agent_review.queue import InMemoryReviewQueue
+from agent_review.settings import Settings
 
 client = TestClient(app)
 
+# La fabrica real, antes de que el fixture la sustituya por la variante sin Redis.
+_REAL_BUILD_PENDING = main.build_pending
+
+_LECTURAS = (
+    "/pending",
+    "/reviews/paused",
+    "/reviews/cqm/emotivoo-v2:42:abc123:7",
+)
+
 
 @pytest.fixture(autouse=True)
-def _artifacts_in_tmp(tmp_path: Path, monkeypatch) -> None:
+def _artifacts_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Aisla el estado por proceso de la API entre tests.
 
     Los artefactos van a un directorio temporal (no al repo) y se fija la
     identidad del repo revisado que asume el payload; los casos que prueban otro
     proveedor lo sobrescriben a proposito. El `.env` y el entorno del host ya los
     neutraliza el `conftest.py` raiz.
+
+    `build_pending` solo reutiliza el registro en memoria si `redis_url` está
+    vacía. La suite no tiene Redis: el endpoint ve la URL vacía y sigue usando
+    `_fallback_pending`. Quien quiera la fábrica de verdad llama a
+    `_REAL_BUILD_PENDING`.
     """
     settings = main._settings()
     monkeypatch.setattr(settings, "tooling_output_root", str(tmp_path))
     monkeypatch.setattr(settings, "bitbucket_workspace", "cqm")
     monkeypatch.setattr(settings, "bitbucket_repo", "emotivoo-v2")
+
+    def _pending_sin_redis(current: Settings):
+        return _REAL_BUILD_PENDING(current.model_copy(update={"redis_url": ""}))
+
+    monkeypatch.setattr(main, "build_pending", _pending_sin_redis)
 
 
 def _reset_fallbacks(expected_tools: list[str] | None = None) -> None:
@@ -238,6 +260,58 @@ def test_tooling_rechaza_payload_demasiado_grande(monkeypatch) -> None:
     monkeypatch.setattr(main._settings(), "max_tooling_payload_bytes", 16)
     response = client.post("/webhook/tooling", json=_payload())
     assert response.status_code == 413
+
+
+def test_tooling_content_length_excesivo_no_lee_el_cuerpo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main._settings(), "max_tooling_payload_bytes", 16)
+    seen = {"n": 0}
+
+    async def _stream(self: object):
+        seen["n"] += 1
+        yield b"x" * 100
+
+    monkeypatch.setattr("starlette.requests.Request.stream", _stream)
+    body = b'{"repo":"cqm/emotivoo-v2","pr_id":1,"head_sha":"h","tool":"phpstan","payload":"{}"}'
+    response = client.post(
+        "/webhook/tooling",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 413
+    assert seen["n"] == 0
+
+
+def test_tooling_parsea_el_json_desde_los_bytes_leidos(monkeypatch: pytest.MonkeyPatch) -> None:
+    _reset_fallbacks()
+
+    async def _body(self: object) -> bytes:
+        raise AssertionError("el cuerpo no se vuelve a leer")
+
+    monkeypatch.setattr("starlette.requests.Request.body", _body)
+    response = client.post(
+        "/webhook/tooling",
+        content=b"no-json",
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 400
+
+
+async def test_el_stream_de_tooling_corta_al_pasar_el_tope() -> None:
+    pulled = 0
+
+    class _Request:
+        headers: dict[str, str] = {}
+
+        async def stream(self):
+            nonlocal pulled
+            for chunk in (b"a" * 10, b"b" * 10, b"c" * 10):
+                pulled += 1
+                yield chunk
+
+    with pytest.raises(HTTPException) as exc:
+        await main._read_tooling_body(_Request(), 16)
+    assert exc.value.status_code == 413
+    assert pulled == 2
 
 
 def test_arranque_en_produccion_con_secreto_de_ejemplo_falla(monkeypatch) -> None:
@@ -525,6 +599,30 @@ def test_decision_exige_bearer_cuando_hay_token(monkeypatch) -> None:
     assert ok.status_code == 202
 
 
+@pytest.mark.parametrize("path", _LECTURAS)
+def test_lecturas_exigen_bearer_cuando_hay_token(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    _reset_fallbacks()
+    _pause()
+    token = "token-decision-real"
+    monkeypatch.setattr(main._settings(), "reviews_decision_token", token)
+    assert client.get(path).status_code == 401
+    ok = client.get(path, headers={"Authorization": f"Bearer {token}"})
+    assert ok.status_code == 200
+
+
+@pytest.mark.parametrize("token", ["change-me", ""])
+@pytest.mark.parametrize("path", _LECTURAS)
+def test_lecturas_siguen_abiertas_si_el_token_falta(
+    monkeypatch: pytest.MonkeyPatch, token: str, path: str
+) -> None:
+    _reset_fallbacks()
+    _pause()
+    monkeypatch.setattr(main._settings(), "reviews_decision_token", token)
+    assert client.get(path).status_code == 200
+
+
 def test_estado_de_review_pausada() -> None:
     _reset_fallbacks()
     _pause()
@@ -643,3 +741,29 @@ def test_arranque_en_produccion_con_github_exige_github_token(monkeypatch) -> No
     monkeypatch.setattr(settings, "github_token", "")
     with pytest.raises(RuntimeError, match="GITHUB_TOKEN"):
         require_production_secrets(settings, "api")
+
+
+@pytest.mark.parametrize("url", ["", "   "])
+def test_build_pending_sin_redis_url_reutiliza_memoria(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setattr(main, "_fallback_pending", None)
+    settings = main._settings()
+    monkeypatch.setattr(settings, "redis_url", url)
+    first = _REAL_BUILD_PENDING(settings)
+    second = _REAL_BUILD_PENDING(settings)
+    assert isinstance(first, InMemoryPendingStore)
+    assert second is first
+
+
+def test_build_pending_con_url_sigue_en_redis_si_no_responde(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(main, "_fallback_pending", None)
+    settings = main._settings()
+    monkeypatch.setattr(settings, "redis_url", "redis://127.0.0.1:1")
+    with caplog.at_level("WARNING", logger="agent_review.api.main"):
+        store = _REAL_BUILD_PENDING(settings)
+    assert isinstance(store, RedisPendingStore)
+    assert main._fallback_pending is None
+    assert "sigue en Redis" in caplog.text

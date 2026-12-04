@@ -62,14 +62,16 @@ def test_b1_dlq_de_un_job_con_decision_no_tumba_el_worker() -> None:
     assert ReviewRequest.model_validate(stored).decision is not None, "la DLQ es reinyectable"
 
 
-def test_b1_un_fallo_de_la_propia_dlq_no_escapa_de_consume() -> None:
+def test_b1_un_fallo_de_la_propia_dlq_sale_de_consume() -> None:
     class _BrokenQueue(InMemoryReviewQueue):
         def dead_letter(self, request: ReviewRequest, *, reason: str, error: str = "") -> None:
             raise ConnectionError("redis caido")
 
     request = ReviewRequest(repo=REPO, pr_id=9, head_sha="deadbeef", attempts=2)
-    # No debe lanzar: el manejo del error nunca tumba el bucle del worker.
-    _consume(_BrokenQueue(), _AlwaysFailingGraph(), request, max_attempts=3)
+    # El bucle atrapa esto y no confirma el job. Tragarse el fallo aquí lo
+    # confirmaba: no había llegado ni a la cola ni a la DLQ.
+    with pytest.raises(ConnectionError, match="redis caido"):
+        _consume(_BrokenQueue(), _AlwaysFailingGraph(), request, max_attempts=3)
 
 
 # --- B2 ---------------------------------------------------------------------
