@@ -1,5 +1,12 @@
 {
   "skills": {
+    "interaction-patterns": {
+      "commit": "3f06b11be93389b68439905147149876e0227e04",
+      "computedHash": "6e0aa6e84f281f32fd480cbe3cad93b33010e652380efb73c03fc7b781cd73c4",
+      "skillPath": "plugins/ork-extras/skills/interaction-patterns/SKILL.md",
+      "source": "yonatangross/orchestkit",
+      "sourceType": "github"
+    },
     "langgraph-fundamentals": {
       "computedHash": "cefd329526f0611a50db7a1b440fdedbd25d0384928c5b0b6b4621735a39a184",
       "skillPath": "config/skills/langgraph-fundamentals/SKILL.md",
@@ -16,6 +23,13 @@
       "computedHash": "4b53651a29a0ba20f1cd752d8daf59be2993af1cae330936da1ad4f949081a3a",
       "skillPath": "config/skills/langgraph-persistence/SKILL.md",
       "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "ux-heuristics": {
+      "commit": "436074a61568d7805e94607bdedec4a73784a6da",
+      "computedHash": "42bf5673212445b63ec0db611cfef58429946b9038b8ba9a6d4397d6161ff93c",
+      "skillPath": "ux-heuristics/SKILL.md",
+      "source": "wondelai/skills",
       "sourceType": "github"
     },
     "web-ui-dockview-antd": {
