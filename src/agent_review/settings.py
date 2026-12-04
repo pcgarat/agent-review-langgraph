@@ -1,24 +1,26 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+logger = logging.getLogger(__name__)
 
 # Proveedores de VCS soportados. Un valor distinto es un error de configuracion:
 # falla al construir `Settings` (arranque), no en la primera review.
 _VCS_PROVIDERS = {"twg", "github"}
 
-# Motores de review (025, ADR-0028, 036). El entorno da el valor inicial y el panel
-# lo cambia para las reviews siguientes. Un valor distinto aborta el arranque.
+# Motores de review (025, ADR-0028, 036). Es un dial: lo publicado manda.
 _REVIEW_ENGINES = {"llm", "claude"}
-
-# Valor inicial del modelo del CLI (032, 036 D14). `gateway` habla con el clúster
-# a través de LiteLLM; `anthropic` usa la sesión de Claude.
-_CLAUDE_UPSTREAMS = {"anthropic", "gateway"}
 
 # Modelos del clúster que el CLI puede usar. El id es el alias del gateway.
 CLUSTER_MODELS = frozenset({"deepseek-v4-flash", "glm5.3-flash"})
@@ -113,14 +115,72 @@ class Secret:
 
 @dataclass(frozen=True)
 class Dial:
-    """Dial que el panel puede publicar (027, ADR-0031).
+    """Dial que el panel puede publicar (027, ADR-0031, ADR-0044).
 
     Vive en el `metadata` del campo, junto al default. La ayuda es el texto del
     control. Un `Secret` no puede llevar `Dial`: el panel no publica secretos.
+
+    Un dial no se lee del entorno ni del `.env` (039 D1): su valor es el de la
+    base de datos y, si falta ahí, el default del código.
     """
 
     section: str
     help: str
+
+
+def dial_names() -> frozenset[str]:
+    """Campos de `Settings` que llevan `Dial`."""
+    return frozenset(
+        name
+        for name, info in Settings.model_fields.items()
+        if any(isinstance(item, Dial) for item in info.metadata)
+    )
+
+
+# Variables que el código ya no lee. Si siguen en el entorno o en el `.env`, se
+# ignoran con un aviso, como un dial (039 D1): un `.env` viejo no rompe el arranque.
+RETIRED_VARIABLES: dict[str, str] = {
+    "panel_config_lock": "el candado del despliegue se retiró; la interfaz manda (040 D1)",
+}
+
+
+class _WithoutDials(PydanticBaseSettingsSource):
+    """Fuente del entorno sin los diales (039 D1) ni las variables retiradas (040 D1).
+
+    Una variable de dial que siga en el entorno se ignora y se avisa una vez por
+    nombre: un `.env` viejo no rompe el arranque, pero tampoco cambia en silencio
+    lo que usa una review. Una retirada (`RETIRED_VARIABLES`) ya no es un campo, así
+    que se busca en las variables crudas de la fuente y solo se avisa.
+    """
+
+    _warned: set[str] = set()
+
+    def __init__(self, settings_cls: type[BaseSettings], inner: PydanticBaseSettingsSource) -> None:
+        super().__init__(settings_cls)
+        self._inner = inner
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        return self._inner.get_field_value(field, field_name)
+
+    def __call__(self) -> dict[str, Any]:
+        values = self._inner()
+        dials = dial_names()
+        ignored = sorted(key for key in values if key in dials)
+        for key in ignored:
+            if key not in self._warned:
+                self._warned.add(key)
+                logger.warning(
+                    "%s está en el entorno y se ignora: los diales viven en la base de datos",
+                    key.upper(),
+                )
+        raw = getattr(self._inner, "env_vars", None) or {}
+        for key in sorted(RETIRED_VARIABLES):
+            if key in raw and key not in self._warned:
+                self._warned.add(key)
+                logger.warning(
+                    "%s está en el entorno y se ignora: %s", key.upper(), RETIRED_VARIABLES[key]
+                )
+        return {key: value for key, value in values.items() if key not in dials}
 
 
 # Rango que el panel acepta al publicar los techos del CLI. El entorno puede
@@ -135,6 +195,23 @@ CLAUDE_PANEL_TIMEOUT_MAX_S = 21600.0
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Los diales solo entran por argumentos; nunca por el entorno (039 D1)."""
+        return (
+            init_settings,
+            _WithoutDials(settings_cls, env_settings),
+            _WithoutDials(settings_cls, dotenv_settings),
+            file_secret_settings,
+        )
+
     twg_bin: str = "twg"
 
     # Proveedor de VCS del despliegue: `twg` (Bitbucket via el CLI de Atlassian)
@@ -143,8 +220,8 @@ class Settings(BaseSettings):
     vcs_provider: str = "twg"
 
     # Motor de la review (025, 036). `llm` compila el grafo de personas. `claude`
-    # no lo reutiliza: su grafo es otro builder. El entorno da el valor inicial;
-    # el panel lo cambia y cada review conserva el suyo.
+    # no lo reutiliza: su grafo es otro builder. Lo publicado manda; cada review
+    # conserva el suyo.
     review_engine: Annotated[
         Literal["llm", "claude"],
         Dial(
@@ -174,9 +251,9 @@ class Settings(BaseSettings):
     llm_model_fixer: Annotated[
         str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm).")
     ] = ""
-    # Modelo del CLI en el motor claude (036 D14). `claude` es Anthropic con la
-    # sesión; el resto, un modelo del clúster a través del gateway. Vacío en el
-    # entorno: lo deciden `CLAUDE_UPSTREAM` y `CLAUDE_GATEWAY_MODEL`.
+    # Modelo del CLI en el motor claude (036 D14, 039 D10). `claude` es Anthropic
+    # con la sesión; el resto, un modelo del clúster a través del gateway. Vacío
+    # se lee como `claude`.
     claude_model: Annotated[
         str,
         Dial(
@@ -184,7 +261,7 @@ class Settings(BaseSettings):
             "Modelo del CLI (motor claude). claude: Anthropic, con la sesión de /claude. "
             "El resto: un modelo del clúster a través del gateway.",
         ),
-    ] = ""
+    ] = "claude"
     # Raiz de los artefactos ya validados del motor claude. La ruta relativa
     # (repo + pr + head_sha) la elige el worker; el CLI no escribe el fichero.
     claude_artifact_root: str = "var/claude"
@@ -250,9 +327,6 @@ class Settings(BaseSettings):
             inventory_only="vacio: el runner clona con el token de VCS ya configurado",
         ),
     ] = ""
-    # Valor inicial de `claude_model` si el entorno no lo fija. `anthropic` da
-    # `claude`; `gateway`, `claude_gateway_model`.
-    claude_upstream: str = "anthropic"
     # URL interna del gateway (`http://nan-gateway:4000`). Vacía con Anthropic.
     claude_gateway_url: str = ""
     # Override del master key. Vacío: el runner lee el fichero que
@@ -265,8 +339,8 @@ class Settings(BaseSettings):
         ),
     ] = ""
     claude_gateway_token_file: str = ""
-    # Modelo del clúster cuando `CLAUDE_UPSTREAM=gateway`. Valor inicial de
-    # `claude_model`; el panel lo cambia.
+    # Modelo con el que el worker sondea el gateway del clúster para soltar lo
+    # aparcado como `gateway`. No elige el modelo de una review: eso es `claude_model`.
     claude_gateway_model: str = "deepseek-v4-flash"
     # Fichero 0600 de la sesión. Lo escriben el panel y lo lee el runner.
     # El worker no lo abre: pregunta GET /session.
@@ -391,9 +465,6 @@ class Settings(BaseSettings):
     panel_enabled: bool = False
     # Puerto del panel dentro del contenedor; lo publica el perfil `panel`.
     panel_port: int = 8090
-    # Nombres de dial, separados por comas, que el panel muestra y no deja cambiar
-    # (027 CFG3). Vacio: el operador puede publicar cualquiera del catalogo.
-    panel_config_lock: str = ""
     # Token opaco de la sesion del panel: NO es el bearer de decision ni el nombre
     # de quien actua. La cabecera `X-Panel-Session` debe coincidir con el. Quien
     # actua es `panel_session_user` y el rol, `panel_session_role` (si el rol esta
@@ -769,19 +840,7 @@ class Settings(BaseSettings):
             normalized = value.strip().lower()
             if normalized not in {"literal", "regex"}:
                 raise ValueError(
-                    f"REVIEW_TOOLS_GREP_MODE debe ser `literal` o `regex`, no {value!r}"
-                )
-            return normalized
-        return value
-
-    @field_validator("claude_upstream", mode="before")
-    @classmethod
-    def _normalize_claude_upstream(cls, value: object) -> object:
-        if isinstance(value, str):
-            normalized = value.strip().lower()
-            if normalized not in _CLAUDE_UPSTREAMS:
-                raise ValueError(
-                    f"CLAUDE_UPSTREAM debe ser uno de {sorted(_CLAUDE_UPSTREAMS)}, no {value!r}"
+                    f"review_tools_grep_mode debe ser `literal` o `regex`, no {value!r}"
                 )
             return normalized
         return value
@@ -807,19 +866,10 @@ class Settings(BaseSettings):
             normalized = value.strip()
             if normalized and normalized not in CLAUDE_MODELS:
                 raise ValueError(
-                    f"CLAUDE_MODEL debe ser uno de {sorted(CLAUDE_MODELS)}, no {value!r}"
+                    f"claude_model debe ser uno de {sorted(CLAUDE_MODELS)}, no {value!r}"
                 )
-            return normalized
+            return normalized or "claude"
         return value
-
-    @model_validator(mode="after")
-    def _initial_claude_model(self) -> Settings:
-        """Sin `CLAUDE_MODEL`, el valor inicial sale del destino de entorno."""
-        if not self.claude_model:
-            self.claude_model = (
-                self.claude_gateway_model if self.claude_upstream == "gateway" else "claude"
-            )
-        return self
 
     @field_validator("review_engine", mode="before")
     @classmethod
@@ -829,7 +879,7 @@ class Settings(BaseSettings):
             normalized = value.strip().lower()
             if normalized not in _REVIEW_ENGINES:
                 raise ValueError(
-                    f"REVIEW_ENGINE debe ser uno de {sorted(_REVIEW_ENGINES)}, no {value!r}"
+                    f"review_engine debe ser uno de {sorted(_REVIEW_ENGINES)}, no {value!r}"
                 )
             return normalized
         return value

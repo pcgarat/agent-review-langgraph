@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from agent_review.claude_activity import activity_paths, review_target
@@ -51,6 +51,17 @@ class ClaudeAvailability(BaseModel):
     download_available: bool
 
 
+class DialSegment(BaseModel):
+    """Un tramo de la review: una vez que el worker tomó el job (040 D3).
+
+    `revision` es la revisión de diales publicada con la que corrió el tramo; `at`,
+    cuándo lo tomó (ISO 8601). Un hilo anterior a 040 trae un único tramo sin fecha.
+    """
+
+    revision: int
+    at: str | None = None
+
+
 class ReviewDetail(BaseModel):
     """Todo lo que la ficha necesita en una petición (spec 029 §5.3).
 
@@ -62,6 +73,12 @@ class ReviewDetail(BaseModel):
     `claude` es `None` cuando el motor de la review no es `claude`: sin CLI no hay
     actividad que enseñar y una sección vacía en la SPA fingiría un canal que la
     review no tiene. Con ese motor, el objeto dice qué partes existen.
+
+    `dial_segments` lista los tramos de la review (040 D3) y `dial_revision_changed`
+    dice si la revisión de diales cambió entre ellos. `pinned_drift` es el aviso de
+    040 D4: el motor o los modelos fijados en el hilo difieren de lo publicado
+    ahora, y la review termina con los suyos. `None` si coinciden o si la review
+    ya no está en cola, en curso, aparcada ni en pausa.
     """
 
     review_key: str
@@ -77,6 +94,9 @@ class ReviewDetail(BaseModel):
     # Nodos que el worker está ejecutando ahora. Vacío en una pausa: el progreso
     # se limpia al interrumpir, y el diagrama no debe pintar un spinner.
     running: list[ActiveNode] = Field(default_factory=list)
+    dial_segments: list[DialSegment] = Field(default_factory=list)
+    dial_revision_changed: bool = False
+    pinned_drift: str | None = None
 
 
 # Las dependencias de inyección viven en `web.deps`: `main` incluye este router
@@ -86,6 +106,7 @@ class ReviewDetail(BaseModel):
 @router.get("/api/reviews/{review_key:path}")
 def review_detail(
     review_key: str,
+    request: Request,
     session: Annotated[Session, Depends(require_session)],
     model: Annotated[PanelReadModel, Depends(get_read_model)],
     console: Annotated[RunnerConsoleClient, Depends(get_console)],
@@ -106,8 +127,9 @@ def review_detail(
     journal = model.journal(review_key)
     if trace is None and not ops.in_dead and not _log_text(notes, journal) and not ops.tracked:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Sin recorrido para {review_key}")
-    settings = get_settings()
+    settings = _published(request, get_settings())
     engine, models = review_choice(model, review_key, settings)
+    segments = dial_segments(model, review_key)
     return ReviewDetail(
         review_key=review_key,
         trace=trace,
@@ -120,6 +142,15 @@ def review_detail(
         models=models,
         claude=_claude_availability(review_key, settings, engine),
         running=ops.running,
+        dial_segments=segments,
+        dial_revision_changed=len({segment.revision for segment in segments}) > 1,
+        # Solo en una review que aún puede correr: en una terminada, el aviso
+        # saldría en todo el historial en cuanto se publicara otro motor.
+        pinned_drift=(
+            pinned_drift(engine, models, settings, _announced_bindings(request))
+            if ops.tracked
+            else None
+        ),
     )
 
 
@@ -129,16 +160,114 @@ def _log_text(notes: list[str], journal: list[str]) -> str:
     return "\n\n".join(lines)
 
 
+def _published(request: Request, settings: Settings) -> Settings:
+    """`Settings` con lo publicado encima (039); sin almacén o sin lectura, tal cual.
+
+    Solo sirve de respaldo para una review sin motor en su rastro: no merece un
+    `503` si Postgres no contesta.
+    """
+    from agent_review.config_store import ConfigReadError
+    from agent_review.panel_config import apply_document
+
+    store = getattr(request.app.state, "config_store", None)
+    if store is None:
+        return settings
+    try:
+        return apply_document(settings, store.read().overrides)
+    except ConfigReadError:
+        return settings
+
+
 def review_choice(
     model: object, review_key: str, settings: Settings
 ) -> tuple[str, dict[str, str | None]]:
-    """Motor y modelos de la review; sin rastro, el motor del entorno."""
+    """Motor y modelos de la review; sin rastro, el motor publicado."""
     reader = getattr(model, "review_choice", None)
     found = reader(review_key) if callable(reader) else None
     if isinstance(found, tuple) and len(found) == 2:
         engine, models = found
         return str(engine), dict(models)
     return settings.review_engine, {}
+
+
+def dial_segments(model: object, review_key: str) -> list[DialSegment]:
+    """Tramos de la foto del hilo; vacío si el modelo de lectura no los da."""
+    reader = getattr(model, "dial_segments", None)
+    found = reader(review_key) if callable(reader) else None
+    if not isinstance(found, list):
+        return []
+    segments: list[DialSegment] = []
+    for item in found:
+        try:
+            segments.append(DialSegment.model_validate(item))
+        except ValueError:
+            continue
+    return segments
+
+
+def _announced_bindings(request: Request) -> dict[str, str | None]:
+    """`bindings` del YAML de `llm` según el anuncio del worker; vacío sin él."""
+    from agent_review.web.deps import get_engines
+
+    try:
+        announced = get_engines(request)
+    except Exception:
+        return {}
+    llm = announced.get("llm") if isinstance(announced, dict) else None
+    bindings = llm.get("bindings") if isinstance(llm, dict) else None
+    if not isinstance(bindings, dict):
+        return {}
+    return {
+        str(role): (model if isinstance(model, str) and model else None)
+        for role, model in bindings.items()
+    }
+
+
+def pinned_drift(
+    engine: str,
+    models: dict[str, str | None],
+    published: Settings,
+    yaml_bindings: dict[str, str | None],
+) -> str | None:
+    """Aviso si el motor o los modelos de la review no son los publicados (040 D4).
+
+    Un hilo empezado conserva su motor y sus modelos (ADR-0042 §2): lo publicado
+    después no los cambia, solo relanzar. Un dial `llm` vacío es el `binding` del
+    YAML; sin anuncio del worker no se sabe cuál es y ese rol no se compara.
+    """
+    from agent_review.engines import CLI_ROLE, dial_choice
+    from agent_review.settings import LLM_MODEL_OFF
+
+    published_engine, dials = dial_choice(published)
+    if published_engine != engine:
+        return f"Corre con `{engine}`; lo publicado es `{published_engine}`. Relanza para cambiar."
+    running: list[str] = []
+    wanted: list[str] = []
+    for role in sorted(models):
+        pinned = models[role]
+        if engine == "claude":
+            if role != CLI_ROLE:
+                continue
+            want: str | None = dials.get(CLI_ROLE) or None
+        else:
+            dial = dials.get(role, "")
+            if not dial:
+                if role not in yaml_bindings:
+                    continue
+                want = yaml_bindings[role]
+            elif dial == LLM_MODEL_OFF:
+                want = None
+            else:
+                want = dial
+        if want != pinned:
+            running.append(f"`{role}={pinned or LLM_MODEL_OFF}`")
+            wanted.append(f"`{role}={want or LLM_MODEL_OFF}`")
+    if not running:
+        return None
+    return (
+        f"Corre con {', '.join(running)}; lo publicado es {', '.join(wanted)}. "
+        "Relanza para cambiar."
+    )
 
 
 def _claude_availability(

@@ -1,4 +1,4 @@
-Última modificación: 2026-10-24 | Creado: 2026-10-11
+Última modificación: 2026-12-04 | Creado: 2026-10-11
 
 # Documentación educativa de LangGraph
 
@@ -119,7 +119,7 @@ Tabla de "quiero entender X → módulo donde vive X".
 | **El grafo de `reviews` recorrido caso a caso** (sin hallazgos, report, HITL, fix, fallos, degradada) | [11 — Recorrido de una review](11-recorrido-de-una-review.md) |
 | **La foto final**: el mismo recorrido con la cascada de verificación, las trazas y el presupuesto ya entregado (prospectivo) | [12 — Recorrido con todas las iniciativas](12-recorrido-con-todas-las-iniciativas.md) |
 | Jaula de `Bash`, `bwrap`, sandbox del CLI, `claude-runner` | [13 — La jaula](13-jaula-bwrap-y-runner.md) |
-| **El grafo de cada motor** (`REVIEW_ENGINE=llm` y `=claude`) y los módulos que hay detrás de cada nodo | [14 — El grafo por motor](14-grafo-por-motor.md) |
+| **El grafo de cada motor** (`review_engine` = `llm` y `claude`) y los módulos que hay detrás de cada nodo | [14 — El grafo por motor](14-grafo-por-motor.md) |
 
 ---
 

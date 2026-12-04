@@ -1,9 +1,10 @@
-"""Documento vigente de diales (027, ADR-0031).
+"""Documento vigente de diales (027, 039, ADR-0031, ADR-0044).
 
-Postgres es la fuente. Sin `DATABASE_URL`, o si en desarrollo no se puede
-conectar, el almacén es en memoria y empieza vacío: el sistema se comporta
-como antes de esta iniciativa. Una lectura que falla después de haber cargado
-una revisión devuelve esa, no los defaults del código.
+Postgres es la única fuente: el documento lleva todos los diales con su valor y
+las migraciones (`agent_review.migrations`) lo siembran. Sin `DATABASE_URL`, o si
+en desarrollo no se puede conectar, el almacén es en memoria y empieza vacío: se
+usan los defaults del código. Una lectura que falla después de haber cargado una
+revisión devuelve esa, no los defaults del código.
 """
 
 from __future__ import annotations
@@ -28,29 +29,8 @@ _PUBLISH_LOCK = 0x0260_0001
 
 
 # Tablas de este almacén. `make reset` las conserva (037 §4.5) leyendo esta tupla.
-TABLES: tuple[str, ...] = ("panel_config", "panel_config_history")
-
-# Una sentencia por entrada: con `prepare_threshold=0` psycopg prepara cada
-# `execute`, y una sentencia preparada no puede llevar dos comandos.
-_SCHEMA: tuple[str, ...] = (
-    """
-CREATE TABLE IF NOT EXISTS panel_config (
-    id integer PRIMARY KEY,
-    revision integer NOT NULL,
-    overrides jsonb NOT NULL,
-    actor text NOT NULL,
-    updated_at timestamptz NOT NULL
-)
-""",
-    """
-CREATE TABLE IF NOT EXISTS panel_config_history (
-    revision integer PRIMARY KEY,
-    overrides jsonb NOT NULL,
-    actor text NOT NULL,
-    updated_at timestamptz NOT NULL
-)
-""",
-)
+# `schema_migrations` va con ellas: si se borrara sola, `0002` volvería a sembrar.
+TABLES: tuple[str, ...] = ("panel_config", "panel_config_history", "schema_migrations")
 
 
 class ConfigReadError(RuntimeError):
@@ -163,9 +143,13 @@ class PostgresConfigStore:
         )
 
     def ensure_schema(self) -> None:
+        """Aplica las migraciones pendientes (039 D2)."""
+        from agent_review.migrations import apply_migrations
+
         with self._pool.connection() as conn:
-            for statement in _SCHEMA:
-                conn.execute(statement)
+            applied = apply_migrations(conn)
+        if applied:
+            logger.info("Migraciones de configuración aplicadas: %s", applied)
 
     def close(self) -> None:
         self._pool.close()

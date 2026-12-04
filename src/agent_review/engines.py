@@ -67,7 +67,7 @@ def pinned_choice(
 ) -> tuple[str, dict[str, str | None]]:
     """Motor y modelos con los que monta esta review (D2).
 
-    - El hilo ya existe y su foto los trae: los del hilo, también con `repin`.
+    - El hilo ya existe y su foto los trae: los del hilo, aunque lo publicado cambie (040 D4).
     - El hilo existe sin ellos (anterior a 036): el motor del entorno del worker,
       que es con el que corrió, y los modelos del YAML.
     - Hilo nuevo: el motor que fijó el panel al encolar (D9) o, sin él, el

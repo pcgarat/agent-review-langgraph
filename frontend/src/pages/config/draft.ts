@@ -25,10 +25,6 @@ export interface FormState {
 
 /** Lo que se pinta en un control: el override publicado o, si no hay, el inicial. */
 function shownValue(document: ConfigDocument, name: string): unknown {
-  // Un dial bloqueado se pinta con su inicial y no con el override publicado:
-  // `apply_document` lo descarta antes de montar la review, así que enseñar el
-  // override sería enseñar un número que nadie usa. Es lo que hacía `ui.py`.
-  if (document.locked.includes(name)) return document.initial[name]
   const override = document.values[name]
   return override === undefined ? document.initial[name] : override
 }
@@ -73,7 +69,6 @@ export function isPristine(kind: DialKind, value: DraftValue | undefined, initia
 export function changedNames(state: FormState, document: ConfigDocument): string[] {
   return Object.entries(document.initial)
     .filter(([name, initial]) => {
-      if (document.locked.includes(name)) return false
       const kind = dialKind(name, initial)
       return !isPristine(kind, state.values[name], shownValue(document, name))
     })
@@ -96,11 +91,9 @@ export interface SavePayload {
 /**
  * Cuerpo de `POST /config`.
  *
- * Va el formulario **entero** menos los bloqueados, no solo los overrides:
- * `document_for` rechaza con `400 «falta en el formulario»` cualquier dial del
- * catálogo que no llegue, y el diff contra los iniciales lo hace él. Un
- * bloqueado se omite porque el navegador no envía un control `disabled` y el
- * servidor ya lo da por fijado.
+ * Va el formulario **entero**, no solo los overrides: `document_for` rechaza
+ * con `400 «falta en el formulario»` cualquier dial del catálogo que no llegue,
+ * y el diff contra los iniciales lo hace él.
  *
  * Los números viajan como texto sin recortar: un entero vacío no es `0`, y un
  * `0` publicado en silencio apagaría el presupuesto. El servidor responde `400`
@@ -109,7 +102,6 @@ export interface SavePayload {
 export function savePayload(state: FormState, document: ConfigDocument): SavePayload {
   const values: Record<string, unknown> = {}
   for (const [name, initial] of Object.entries(document.initial)) {
-    if (document.locked.includes(name)) continue
     const kind = dialKind(name, initial)
     const value = state.values[name]
     values[name] = kind === 'bool' ? value === true : String(value ?? '').trim()

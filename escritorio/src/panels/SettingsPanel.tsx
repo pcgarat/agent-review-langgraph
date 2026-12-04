@@ -133,10 +133,14 @@ export function SettingsPanel() {
               row={row}
               value={workspace.values[row.name]}
               initial={workspace.document?.initial[row.name]}
-              locked={workspace.document?.locked.includes(row.name) ?? false}
               changed={workspace.changes.includes(row.name)}
-              awayFromStart={
+              awayFromPublished={
                 !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
+              }
+              awayFromFactory={
+                workspace.document?.factory !== undefined &&
+                row.name in workspace.document.factory &&
+                !isPristine(row.kind, workspace.values[row.name], workspace.document.factory[row.name])
               }
               disabled={workspace.publishing || !isOperador}
               error={workspace.issue(row)}
@@ -144,6 +148,7 @@ export function SettingsPanel() {
               otherEngine={row.otherEngine}
               onChange={(value) => workspace.update(row.name, value)}
               onRestore={() => workspace.restore(row.name)}
+              onFactory={() => workspace.toFactory(row.name)}
               onBlur={() => workspace.touch(row.name)}
             />
           ))

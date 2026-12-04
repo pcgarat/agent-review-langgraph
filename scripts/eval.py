@@ -47,16 +47,17 @@ def _tool_limits(settings: Settings) -> ContextLimits:
 def _reader_factory(case: harness.Case, settings: Settings) -> harness.ReviewerReaderFactory | None:
     """Fabrica del caso si el rol esta activado y hay fixtures (014 RH10/RH11).
 
-    `REVIEW_TOOLS_ROLES=correctness` activa el mismo opt-in que el worker; sin
-    fixtures versionados o con el rol fuera de la lista, el caso corre por el
-    camino de 008 (una llamada por lote), que es el default de la medida.
+    `--tools` activa el mismo opt-in que el dial `review_tools_roles` del worker
+    (los diales no se leen del entorno, 039 D1); sin fixtures versionados o sin
+    `--tools`, el caso corre por el camino de 008 (una llamada por lote), que es el
+    default de la medida.
     """
     if ROLE not in settings.review_tools_roles_list:
         return None
     if case.fixtures is None:
         raise SystemExit(
             f"el caso no trae `fixtures/head`: no se puede medir {ROLE} con herramientas; "
-            "versiona los ficheros del caso (Q4 de 014) o quita el rol de REVIEW_TOOLS_ROLES"
+            "versiona los ficheros del caso (Q4 de 014) o quita `--tools`"
         )
     return harness.fixture_reader_factory(case)
 
@@ -86,6 +87,14 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--tools",
+        action="store_true",
+        help=(
+            f"el rol `{ROLE}` revisa con herramientas de lectura, como el dial "
+            "`review_tools_roles` del worker (014 RH11)"
+        ),
+    )
+    parser.add_argument(
         "--verifier",
         choices=("off", "on"),
         default="off",
@@ -100,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     case = harness.load_case(args.case)
     case_dir = Path(args.case)
     settings = Settings()
+    if args.tools:
+        settings = settings.model_copy(update={"review_tools_roles": ROLE})
     reader_factory = _reader_factory(case, settings)
     tool_limits = _tool_limits(settings) if reader_factory is not None else None
     recording_path = case_dir / args.recording

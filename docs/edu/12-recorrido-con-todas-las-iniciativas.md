@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-04 | Creado: 2026-10-16
 
 # 12 — Recorrido de una review con todas las iniciativas entregadas
 
@@ -113,7 +113,7 @@ Preguntas abiertas de las specs, resueltas aquí con la propuesta de cada spec. 
 | [008 Q1](../iniciativas/archivo/008-contexto-del-revisor/spec.md) · ¿de dónde sale el `base_sha`? | Lo trae el VCS en `PullRequestInfo` y viaja en el `request` |
 | [008 Q2](../iniciativas/archivo/008-contexto-del-revisor/spec.md) · ¿qué documentos se inyectan? | Los que declare el perfil en `context_docs:` (en este repo, `CONTEXT.md` y un índice curado de ADR; `emotivoo-v2` puede declarar otros o ninguno) |
 | [009 Q3](../iniciativas/archivo/009-verificador-adversarial/spec.md) · ¿verificar por lote o por hallazgo? | Por hallazgo, como dice el diseño de 009 §5.2 |
-| [009 Q7](../iniciativas/archivo/009-verificador-adversarial/spec.md) · `VERIFIER_MAX_FINDINGS` | 5 por review |
+| [009 Q7](../iniciativas/archivo/009-verificador-adversarial/spec.md) · `verifier_max_findings` | 5 por review |
 | [010 Q1](../iniciativas/010-personas-de-wiring/spec.md) · ¿dónde vive el contrato de wiring? | En el perfil del repo revisado (bloque `wiring:`); la persona existe solo si el perfil lo declara |
 | [012 Q1](../iniciativas/archivo/012-cobertura-de-la-review/spec.md) · ¿se mantiene `max_files_per_pr`? | No: se elimina; el único tope es el presupuesto de 017 |
 | [014 H4](../iniciativas/014-revisor-con-herramientas/spec.md) · roles **de revisión** con herramientas | Solo `correctness`; con 017 ya entregada se podría activar otro. El `verifier` de 009 **no** entra en este opt-in: tiene herramientas siempre que exista su binding (§7.4) |
@@ -190,9 +190,9 @@ se publica como `P1`.
 | # | Nodo | Qué hace en la foto final | Iniciativas | ¿Reintento? |
 |---|---|---|---|---|
 | ① | `scope` | Lee el diff y el `base_sha`; quita ruido; **prioriza por clase** (configuración > código > tests > docs) y por churn, sin recortar; crea la `ReviewCoverage` con lo ignorado y la clase de cada fichero; ensambla una vez el `ReviewContext` (ficheros completos a `head_sha` y `context_docs:` del perfil) | 012, 008 | Sí |
-| ② | `persona` | Según el tipo: **LLM** revisa por lotes de ficheros enteros con su contexto L1 (y, si su rol está en `REVIEW_TOOLS_ROLES`, con bucle de herramientas) y pasa L0 a cada hallazgo; **tooling** convierte el artefacto del CI en hallazgos `verified_static`; **wiring** contrasta pares de configuración, también `verified_static`. Todas descuentan del presupuesto compartido | 012, 008, 014, 010, 007, 017 | Sí; en el último intento degrada a 0 hallazgos |
+| ② | `persona` | Según el tipo: **LLM** revisa por lotes de ficheros enteros con su contexto L1 (y, si su rol está en el dial `review_tools_roles`, con bucle de herramientas) y pasa L0 a cada hallazgo; **tooling** convierte el artefacto del CI en hallazgos `verified_static`; **wiring** contrasta pares de configuración, también `verified_static`. Todas descuentan del presupuesto compartido | 012, 008, 014, 010, 007, 017 | Sí; en el último intento degrada a 0 hallazgos |
 | ③ | `merge` | Deduplica como hoy ([ADR-0014](../adr/0014-criterio-de-merge-entre-personas.md)), pero conserva el **veredicto más fuerte** de cada grupo, estampa `grounded_findings` si participó una persona grounded, y consolida la cobertura | 011, 009, 012 | No (puro) |
-| ④ | `verify` | Para cada candidato (no grounded, severidad en `require_verified_for`, hasta `VERIFIER_MAX_FINDINGS`), un modelo distinto lee el repo e **intenta refutar**. Escribe `verifications`; no toca `severity` | 009 | Sí; fallo permanente → `unverified` |
+| ④ | `verify` | Para cada candidato (no grounded, severidad en `require_verified_for`, hasta `verifier_max_findings`), un modelo distinto lee el repo e **intenta refutar**. Escribe `verifications`; no toca `severity` | 009 | Sí; fallo permanente → `unverified` |
 | ⑤ | `policy` | **Primero el gate**: refutado → `on_refuted`; `P0`/`P1` sin verificar → severidad efectiva `P3` y acción limitada a `report`. **Después** las reglas de acción de siempre, sobre la severidad efectiva | 011 | No (puro) |
 | ⑥ | `hitl` | Igual que hoy. Lo que cambia es **qué llega**: solo `P0`/`P1` con prueba pueden escalar | — | **Nunca** |
 | ⑦ | `fix_dispatch` | Igual que hoy | — | Sí |
@@ -307,7 +307,7 @@ flowchart TB
 
 ### 5.1 Presupuesto (017, ya entregada)
 
-`LLM_BUDGET_TOKENS_PER_PR` pasa a ser lo que su nombre promete: un tope **por
+`llm_budget_tokens_per_pr` pasa a ser lo que su nombre promete: un tope **por
 review**. ¿Por qué en Redis y no en el estado del grafo? Porque las ramas `persona`
 corren **en el mismo superstep**: lo que una escribe en el estado no lo ve la otra
 hasta que el paso termina (es la idea 4 del [módulo 11](11-recorrido-de-una-review.md#idea-4--reducers-qué-pasa-si-dos-nodos-escriben-la-misma-clave)).
@@ -411,7 +411,7 @@ Cinco personas en el fan-out:
 |---|---|:-:|:-:|
 | `standards` | Tooling (artefacto del CI) | ✅ | — |
 | `wiring` | Determinista (010) | ✅ | — |
-| `correctness` | LLM | — | ✅ (`REVIEW_TOOLS_ROLES`) |
+| `correctness` | LLM | — | ✅ (`review_tools_roles`) |
 | `security` | LLM | — | — |
 | `arch` | LLM | — | — |
 
@@ -641,13 +641,13 @@ un P1 dudoso degradado y etiquetado (H5), un fallo real con la dirección correg
 ## 8. Caso C — Dentro de una persona con herramientas
 
 **Situación:** la rama `correctness` del caso B. Su rol está en
-`REVIEW_TOOLS_ROLES`, así que cada lote es un **bucle de turnos** en vez de una
+`review_tools_roles`, así que cada lote es un **bucle de turnos** en vez de una
 llamada.
 
 ### 8.1 Los lotes
 
 012 cambia la unidad de trabajo: el `LlmReviewer` ya no corta el diff a 60 000
-caracteres, sino que lo agrupa en **lotes de ficheros enteros** (`LLM_BATCH_MAX_CHARS`),
+caracteres, sino que lo agrupa en **lotes de ficheros enteros** (`llm_batch_max_chars`),
 en el orden de prioridad del `scope`. Un fichero que no cabe solo en un lote no se
 trocea: se marca `too_large` en la cobertura. A cada lote, L1 le añade su contexto
 con prioridad: diff, después el fichero completo, después los `context_docs:`.
@@ -698,7 +698,7 @@ y [014](../iniciativas/014-revisor-con-herramientas/spec.md)):
   `{"findings": [...]}`. Una respuesta que no es ninguna recibe **un** turno
   correctivo; si se repite, el lote termina sin hallazgos, como hoy con la salida no
   parseable.
-- Al agotar un tope (`REVIEW_TOOLS_MAX_TURNS`, `…_MAX_CALLS`, `…_MAX_BYTES` o el
+- Al agotar un tope (`review_tools_max_turns`, `…_max_calls`, `…_max_bytes` o el
   presupuesto), el siguiente turno es **final forzado**: se piden los hallazgos sin
   herramientas. Lo razonado no se pierde.
 - Lo servido es **dato, no instrucción**: va entre `<tool_result>` y el *system
@@ -788,9 +788,9 @@ revisó **sin que nadie dijera** que el modelo solo había visto 5 ficheros
 
 ```mermaid
 flowchart LR
-    D["51 ficheros"] --> IG["SCOPE_IGNORE<br/>(lockfiles, generados)"]
+    D["51 ficheros"] --> IG["scope_ignore<br/>(lockfiles, generados)"]
     IG --> PR["priorizar por clase<br/>config · code > test > docs"]
-    PR --> LOT["lotes de ficheros enteros<br/>(LLM_BATCH_MAX_CHARS)"]
+    PR --> LOT["lotes de ficheros enteros<br/>(llm_batch_max_chars)"]
     LOT --> REV["revisados<br/>docker-compose.yml, settings.py,<br/>.env.example, worker/main.py, …"]
     LOT --> SK["sin revisar, con motivo<br/>too_large · budget · failed"]
     REV --> COV["coverage"]

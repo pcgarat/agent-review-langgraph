@@ -7,10 +7,9 @@ import { ClaudeTokenForm } from './claude/ClaudeTokenForm'
 import { useConfigQuery } from './config/useConfig'
 import './claude/claude.scss'
 
-/** Valor publicado de un dial: el override o, si no hay o está bloqueado, el inicial. */
+/** Valor publicado de un dial: el override o, si no hay, el inicial. */
 function published(document: ConfigDocument, name: string): string {
-  const override = document.locked.includes(name) ? undefined : document.values[name]
-  return String(override ?? document.initial[name] ?? '')
+  return String(document.values[name] ?? document.initial[name] ?? '')
 }
 
 /**

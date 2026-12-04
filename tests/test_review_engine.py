@@ -19,7 +19,7 @@ def test_review_engine_normaliza_mayusculas_y_espacios() -> None:
 
 
 def test_review_engine_desconocido_no_construye_settings() -> None:
-    with pytest.raises(ValidationError, match="REVIEW_ENGINE"):
+    with pytest.raises(ValidationError, match="review_engine"):
         Settings(review_engine="otro")
 
 

@@ -46,7 +46,6 @@ function configDocument(engine = 'claude', model = 'claude') {
     revision: 1,
     values: { review_engine: engine, claude_model: model },
     initial: { review_engine: 'llm', claude_model: 'claude' },
-    locked: [],
     actor: 'ana',
     updated_at: null,
   }

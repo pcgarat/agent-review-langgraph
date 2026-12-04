@@ -417,7 +417,7 @@ def test_con_el_cluster_una_caida_no_comprueba_el_token(
 ) -> None:
     settings = _settings(
         tmp_path,
-        claude_upstream="gateway",
+        claude_model="deepseek-v4-flash",
         claude_gateway_url="http://nan-gateway:4000",
         claude_gateway_token="master-key-del-gateway",
     )

@@ -15,7 +15,6 @@ function Turns({ initial, start }: { initial: number; start: string }) {
         name="claude_max_turns"
         initial={initial}
         value={value}
-        locked={false}
         disabled={false}
         onChange={setValue}
       />

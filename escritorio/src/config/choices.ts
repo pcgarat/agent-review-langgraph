@@ -67,7 +67,7 @@ export function withCurrent(
   const extra: Choice[] = []
   const painted = String(initial ?? '')
   if (!known.has(painted)) {
-    extra.push({ value: painted, label: painted === '' ? '(vacío, valor de arranque)' : `${painted} (arranque)` })
+    extra.push({ value: painted, label: painted === '' ? '(vacío, valor publicado)' : `${painted} (publicado)` })
     known.add(painted)
   }
   if (typeof current === 'string' && !known.has(current)) {

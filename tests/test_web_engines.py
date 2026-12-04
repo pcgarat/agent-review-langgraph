@@ -69,7 +69,6 @@ def login(monkeypatch: pytest.MonkeyPatch) -> _Login:
     monkeypatch.setattr(app.state, "engines_reader", lambda: _ENGINES, raising=False)
     monkeypatch.setattr(app.state, "claude_login", fake, raising=False)
     settings = get_settings()
-    monkeypatch.setattr(settings, "panel_config_lock", "")
     monkeypatch.setattr(settings, "review_engine", "llm")
     monkeypatch.setattr(settings, "claude_model", "claude")
     for role in ("correctness", "security", "arch", "verifier", "fixer"):
@@ -78,7 +77,7 @@ def login(monkeypatch: pytest.MonkeyPatch) -> _Login:
 
 
 def _save(**changes: object) -> Any:
-    values = initial_values(get_settings())
+    values = initial_values(get_settings(), {})
     values.update(changes)
     return client.post("/config", json={"revision": 0, "values": values})
 
@@ -119,7 +118,7 @@ def test_sin_anuncio_se_publica_un_dial_que_no_es_del_motor(
     login: _Login, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(app.state, "engines_reader", lambda: None, raising=False)
-    values = initial_values(get_settings())
+    values = initial_values(get_settings(), {})
     response = _save(llm_max_findings=values["llm_max_findings"] + 1)
     assert response.status_code == 200
     assert login.calls == []

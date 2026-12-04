@@ -78,7 +78,8 @@ que uno caído no tira a los demás.
 
 `make up` levanta además el panel (`web`, una web para ver la cola, el recorrido
 y decidir) y `claude-runner` (otro motor de review, por CLI de Claude, fuera del
-worker). Qué motor usa el worker lo decide `REVIEW_ENGINE`.
+worker). Qué motor usa cada review lo decide el dial `review_engine`, que se publica
+desde `/config` o el escritorio y vive en Postgres.
 
 Lo que más se toca, sin cambiar código:
 
@@ -196,7 +197,7 @@ lee, en la práctica `docker compose up -d`.
 | Que una persona decida antes de publicar o de arreglar | Sube `max_autonomy` en [`config/autonomy.yaml`](config/autonomy.yaml) al menos a `fix_with_approval` y reinicia el worker. La decisión entra por Teams, `agent_review decide` o `POST /reviews/{review_key}/decision`. |
 | Avisos y tarjeta en Teams | `TEAMS_ENABLED=true` y la identidad del bot (`TEAMS_BOT_ID`, `TEAMS_BOT_TENANT_ID`, `TEAMS_BOT_TOKEN`). El alta en el tenant sigue pendiente. |
 | Ver la cola y decidir desde el navegador | `make up` y abre `http://localhost:8090`. Con `PANEL_SESSION_SECRET=change-me` la sesión no se exige; en producción el secreto es un token opaco y el actor es `PANEL_SESSION_USER`. |
-| Revisar con el CLI de Claude | `REVIEW_ENGINE=claude` en `secrets/dev.env` (`make env-edit`), `make up` y pega el token en `/claude`. `CLAUDE_RUNNER_URL`, `CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET` vienen en el fichero cifrado. El checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. |
+| Revisar con el CLI de Claude | `make up`, publica `review_engine = claude` en `/config` (o en el escritorio) y pega el token en `/claude`. `CLAUDE_RUNNER_URL`, `CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET` vienen en el fichero cifrado. El checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. |
 | Verificar un arreglo en el sandbox | Las cinco condiciones de [`docs/operacion.md`](docs/operacion.md) §2 («Para activar la Fase 3»). Si falta una, el arreglo queda `not_verifiable` y se publica igual. |
 
 ---

@@ -1,14 +1,15 @@
-"""Diales que el panel publica (027, ADR-0031).
+"""Diales que el panel publica (027, 039, ADR-0031, ADR-0044).
 
-El valor inicial de un control es el que `Settings` ya resolvió. El documento
-guardado solo contiene las claves que se apartan de ese valor. Restaurar una
-clave es quitarla del documento.
+El documento guardado lleva todos los diales con su valor. El valor inicial de un
+control es el publicado; un dial que falte en el documento toma el default del
+código (039 D6). El entorno no da valores a los diales.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal, TypeVar, get_args, get_origin
 
 from agent_review.domain.models import FindingAction
@@ -18,6 +19,7 @@ from agent_review.settings import (
     CLAUDE_PANEL_TIMEOUT_MIN_S,
     CLAUDE_PANEL_TURNS_MAX,
     CLAUDE_PANEL_TURNS_MIN,
+    LLM_MODEL_OFF,
     Dial,
     Secret,
     Settings,
@@ -40,8 +42,8 @@ SECTIONS: tuple[str, ...] = (
     "Política",
 )
 
-# Solo se aplica a un valor distinto del inicial. El entorno puede haber
-# arrancado fuera del rango y ese número sigue siendo el del despliegue.
+# Solo se aplica a un valor distinto del publicado: uno ya publicado fuera del
+# rango se conserva si no se toca.
 _RANGES: dict[str, tuple[float, float]] = {
     "claude_max_turns": (CLAUDE_PANEL_TURNS_MIN, CLAUDE_PANEL_TURNS_MAX),
     "claude_timeout_s": (CLAUDE_PANEL_TIMEOUT_MIN_S, CLAUDE_PANEL_TIMEOUT_MAX_S),
@@ -65,12 +67,11 @@ class RevisionConflict(ConfigError):
 
 
 class StaleForm(ConfigError):
-    """El formulario se pintó con otros valores iniciales que los de este proceso.
+    """El formulario se pintó con otros valores iniciales que los publicados ahora.
 
-    Un despliegue puede cambiar el default de un dial con la página abierta. Guardar
-    entonces publicaría como override lo que el operador nunca eligió (o rechazaría
-    un dial nuevo por «falta en el formulario»), así que el guardado se rechaza y el
-    operador recarga.
+    Un despliegue puede añadir o retirar un dial con la página abierta. Guardar
+    entonces rechazaría un dial nuevo por «falta en el formulario», así que el
+    guardado se rechaza y el operador recarga.
     """
 
     def __init__(self, field: str) -> None:
@@ -100,50 +101,42 @@ def catalog() -> tuple[DialField, ...]:
     return tuple(found)
 
 
-def lock_names(settings: Settings) -> frozenset[str]:
-    """Nombres de `PANEL_CONFIG_LOCK`. Uno que no sea dial aborta."""
-    known = {item.name for item in catalog()}
-    names = [part.strip() for part in settings.panel_config_lock.split(",") if part.strip()]
-    unknown = [name for name in names if name not in known]
-    if unknown:
-        raise ConfigError("panel_config_lock", f"nombres fuera del catálogo: {', '.join(unknown)}")
-    return frozenset(names)
+def factory_values() -> dict[str, object]:
+    """Default del código de cada dial: el «Valor de fábrica» (039 D5)."""
+    return {item.name: Settings.model_fields[item.name].default for item in catalog()}
 
 
-def initial_values(settings: Settings) -> dict[str, object]:
-    return {item.name: getattr(settings, item.name) for item in catalog()}
+def initial_values(settings: Settings, published: Mapping[str, object]) -> dict[str, object]:
+    """Valor publicado de cada dial; el default del código si falta (039 D4, D6)."""
+    effective = apply_document(settings, published)
+    return {item.name: getattr(effective, item.name) for item in catalog()}
 
 
 def document_for(
     settings: Settings,
     submitted: Mapping[str, object],
     *,
+    published: Mapping[str, object],
     autonomy_ceiling: Ceiling,
     painted: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Formulario entero → overrides. Solo claves distintas del valor inicial.
+    """Formulario entero → documento completo, con todos los diales del catálogo.
 
-    `painted` son los valores iniciales con los que se pintó el formulario. Sin
-    ellos, el diff se hace contra `Settings` del proceso: si un despliegue cambia un
-    default con una página abierta, el primer guardado publicaría como override el
-    valor viejo, y un dial nuevo daría «falta en el formulario». Con ellos, un
-    desfase se rechaza para que el operador recargue.
-
-    Las claves bloqueadas se aceptan si llegan con su valor inicial: el navegador
-    omite los controles `disabled`, y rechazarlas dejaría sin guardar cualquier otro
-    dial cuando el despliegue añade un candado sobre un override ya publicado. Un
-    valor distinto sigue rechazándose.
+    `published` es el documento vigente: da el valor inicial con el que se compara
+    (rangos, techo de autonomía). `painted` son los valores iniciales con los que
+    se pintó el formulario; si difieren de los publicados ahora, el guardado se
+    rechaza para que el operador recargue. Todas las claves del catálogo son
+    obligatorias en el formulario (040 D1: no hay candado del despliegue).
     """
     fields = {item.name: Settings.model_fields[item.name] for item in catalog()}
     unknown = sorted(set(submitted) - set(fields))
     if unknown:
         raise ConfigError(unknown[0], "no es un dial")
-    initial = initial_values(settings)
-    locked = lock_names(settings)
+    initial = initial_values(settings, published)
     if painted is not None:
         # Antes que «falta en el formulario»: un dial que un despliegue añadió o
         # retiró con la página abierta se resuelve recargando (409), no culpando al
-        # formulario (400). Un candado con valor distinto sigue siendo 400.
+        # formulario (400).
         drift = sorted(set(painted) ^ set(initial))
         drift += sorted(
             name
@@ -152,7 +145,7 @@ def document_for(
         )
         if drift:
             raise StaleForm(drift[0])
-    missing = sorted(set(initial) - set(submitted) - locked)
+    missing = sorted(set(initial) - set(submitted))
     if missing:
         raise ConfigError(missing[0], "falta en el formulario")
     document: dict[str, object] = {}
@@ -163,11 +156,9 @@ def document_for(
                 reject_if_cap_raised(_resolve_ceiling(autonomy_ceiling), value)
             except PolicyError as exc:
                 raise ConfigError(name, str(exc)) from exc
-        if name in locked and value != initial[name]:
-            raise ConfigError(name, "lo fija el despliegue")
         if value != initial[name]:
             _reject_out_of_range(name, value)
-            document[name] = value
+        document[name] = value
     return document
 
 
@@ -176,7 +167,7 @@ def _resolve_ceiling(ceiling: Ceiling) -> str:
 
 
 def _differs(name: str, current: object, painted: object) -> bool:
-    """¿El valor pintado difiere del inicial de este proceso?
+    """¿El valor pintado difiere del publicado ahora?
 
     Se comparan ya normalizados por el tipo del campo: el formulario manda texto y
     `Settings` trae `int`/`bool`, así que un `10` y un `"10"` son el mismo valor.
@@ -188,8 +179,11 @@ def _differs(name: str, current: object, painted: object) -> bool:
 
 
 def apply_document(settings: Settings, document: Mapping[str, object]) -> Settings:
-    """Settings efectivos. Una clave bloqueada o desconocida no se aplica."""
-    allowed = {item.name for item in catalog()} - lock_names(settings)
+    """Settings efectivos: el documento sobre los defaults del código.
+
+    Una clave desconocida (un dial retirado) no se aplica.
+    """
+    allowed = {item.name for item in catalog()}
     update = {key: value for key, value in document.items() if key in allowed}
     if not update:
         return settings
@@ -200,27 +194,52 @@ def choose_document(
     *,
     published: Mapping[str, object],
     checkpoint: Mapping[str, object] | None,
-    repin: bool,
 ) -> dict[str, object]:
-    """Qué foto monta esta review.
+    """Documento con el que monta esta review: lo publicado, siempre (040 D3).
 
-    Sin hilo, o con `repin` (reintento del panel), manda lo publicado. Con hilo,
-    manda la foto que el hilo guardó. Un hilo anterior a esta iniciativa no tiene
-    foto: se monta con `Settings` (documento vacío).
+    La excepción es el motor y los modelos de un hilo que ya existe (040 D4,
+    ADR-0042 §2): si su foto los trae, se copian sobre lo publicado como diales
+    (`review_engine`, `claude_model`, `llm_model_<rol>`). Un checkpoint de `llm`
+    no se reanuda con el grafo de `claude`, y las personas y el verificador
+    juzgan con los modelos con los que empezaron.
     """
-    if checkpoint is None or repin:
-        return dict(published)
+    document = dict(published)
+    document.update(_pinned_dials(checkpoint))
+    return document
+
+
+def _pinned_dials(checkpoint: Mapping[str, object] | None) -> dict[str, object]:
+    """Motor y modelos de la foto del hilo, como diales del documento."""
+    from agent_review.engines import CLI_ROLE, ENGINES
+    from agent_review.models_config import ROLES
+
+    if not checkpoint:
+        return {}
     raw = checkpoint.get("dial_snapshot")
     if not isinstance(raw, dict):
         return {}
-    overrides = raw.get("overrides")
-    if not isinstance(overrides, dict):
-        return {}
-    return dict(overrides)
+    pinned: dict[str, object] = {}
+    engine = raw.get("engine")
+    if engine in ENGINES:
+        pinned["review_engine"] = engine
+    models = raw.get("models")
+    if not isinstance(models, dict):
+        return pinned
+    if CLI_ROLE in models:
+        model = models.get(CLI_ROLE)
+        if isinstance(model, str) and model:
+            pinned["claude_model"] = model
+    for role in ROLES:
+        if role in models:
+            model = models.get(role)
+            pinned[f"llm_model_{role}"] = (
+                model if isinstance(model, str) and model else LLM_MODEL_OFF
+            )
+    return pinned
 
 
 def snapshot_revision(values: Mapping[str, object] | None) -> int | None:
-    """Revisión fijada en el estado del hilo, si el checkpoint la trae."""
+    """Revisión de diales del último tramo del hilo, si el checkpoint la trae."""
     if not values:
         return None
     snapshot = values.get("dial_snapshot")
@@ -232,8 +251,36 @@ def snapshot_revision(values: Mapping[str, object] | None) -> int | None:
     return revision
 
 
-def snapshot_of(revision: int, overrides: Mapping[str, object]) -> dict[str, object]:
-    return {"revision": revision, "overrides": dict(overrides)}
+# Tramos que se guardan como mucho: un job aparcado que vuelve a la cola muchas
+# veces no hace crecer la foto sin límite. Se conservan los últimos.
+MAX_SEGMENTS = 50
+
+
+def snapshot_segments(values: Mapping[str, object] | None) -> list[dict[str, object]] | None:
+    """Tramos de la foto del hilo (040 D3), o `None` si el hilo no tiene foto.
+
+    Un hilo anterior a 040 no trae `segments`: su único tramo conocido es la
+    revisión que fijó, sin fecha (`at` es `None`).
+    """
+    if not values:
+        return None
+    snapshot = values.get("dial_snapshot")
+    if not isinstance(snapshot, dict):
+        return None
+    raw = snapshot.get("segments")
+    if isinstance(raw, list):
+        segments: list[dict[str, object]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            revision = item.get("revision")
+            if isinstance(revision, bool) or not isinstance(revision, int):
+                continue
+            at = item.get("at")
+            segments.append({"revision": revision, "at": at if isinstance(at, str) else None})
+        return segments
+    revision = snapshot_revision(values)
+    return [] if revision is None else [{"revision": revision, "at": None}]
 
 
 def pinned_snapshot(
@@ -241,15 +288,23 @@ def pinned_snapshot(
     published_revision: int,
     published: Mapping[str, object],
     checkpoint: Mapping[str, object] | None,
-    repin: bool,
+    now: datetime | None = None,
 ) -> dict[str, object]:
-    """Foto que se escribe en el estado y con la que se monta el grafo."""
-    overrides = choose_document(published=published, checkpoint=checkpoint, repin=repin)
-    if checkpoint is not None and not repin:
-        raw = checkpoint.get("dial_snapshot")
-        revision = raw.get("revision") if isinstance(raw, dict) else None
-        return snapshot_of(revision if isinstance(revision, int) else 0, overrides)
-    return snapshot_of(published_revision, overrides)
+    """Foto que se escribe en el estado cada vez que el worker toma el job (040 D3).
+
+    `revision` es siempre la publicada ahora; `overrides`, el documento con el
+    que se monta (`choose_document`). `segments` añade un tramo `{revision, at}`
+    a los que ya traía el hilo, para que la ficha diga con qué revisión corrió
+    cada uno. El motor y los modelos los añade quien monta (`prepare_review`).
+    """
+    segments = list(snapshot_segments(checkpoint) or [])
+    at = (now or datetime.now(UTC)).isoformat()
+    segments.append({"revision": published_revision, "at": at})
+    return {
+        "revision": published_revision,
+        "overrides": choose_document(published=published, checkpoint=checkpoint),
+        "segments": segments[-MAX_SEGMENTS:],
+    }
 
 
 _Marker = TypeVar("_Marker", Dial, Secret)
@@ -333,6 +388,9 @@ def _coerce_str(name: str, value: object, annotation: object) -> str:
     if get_origin(annotation) is Literal and text not in get_args(annotation):
         allowed = ", ".join(str(item) for item in get_args(annotation))
         raise ConfigError(name, f"debe ser uno de: {allowed}")
+    if name == "claude_model" and not text:
+        # Vacío es Anthropic, como en `Settings` (039 D10).
+        return "claude"
     if name == "max_autonomy_override" and text:
         try:
             FindingAction(text)

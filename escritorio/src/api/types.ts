@@ -35,9 +35,12 @@ export interface EnginesAnnouncement {
 
 export interface ConfigDocument {
   revision: number
+  /** El documento guardado: todos los diales con su valor. */
   values: Record<string, unknown>
+  /** Valor publicado de cada dial; el default del código si falta en `values`. */
   initial: Record<string, unknown>
-  locked: string[]
+  /** Default del código de cada dial: lo que pone «Valor de fábrica». */
+  factory?: Record<string, unknown>
   actor: string
   updated_at: string | null
   pins?: DialPin[]

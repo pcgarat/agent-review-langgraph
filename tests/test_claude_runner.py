@@ -1018,7 +1018,8 @@ def test_el_compose_no_pasa_el_token_de_publicacion_al_runner() -> None:
     assert "VCS_PROVIDER" in env
     assert "CLAUDE_GIT_TOKEN" in env
     assert "CLAUDE_RUNNER_TOKEN" in env
-    assert "CLAUDE_MAX_TURNS" in env
+    # Los techos son diales (039): el worker los manda en cada `POST /run`.
+    assert "CLAUDE_MAX_TURNS" not in env
     volumenes = [str(item) for item in service["volumes"]]
     assert any("claude-checkout" in item for item in volumenes)
     sandbox = [str(item) for item in services["sandbox-runner"].get("volumes", [])]
@@ -1091,9 +1092,11 @@ def test_solo_la_imagen_del_runner_instala_el_cli() -> None:
 def test_los_techos_por_defecto_cubren_el_fan_out() -> None:
     assert Settings.model_fields["claude_max_turns"].default == 0
     assert Settings.model_fields["claude_timeout_s"].default == 3600.0
-    compose = _COMPOSE.read_text(encoding="utf-8")
-    assert "CLAUDE_MAX_TURNS:-0" in compose
-    assert "CLAUDE_TIMEOUT_S:-3600" in compose
+    # Ya no van en el compose: son diales y los siembra la migración 0002 (039).
+    from agent_review.migrations import SEED_VALUES
+
+    assert SEED_VALUES["claude_max_turns"] == 0
+    assert SEED_VALUES["claude_timeout_s"] == 3600.0
 
 
 def test_el_cliente_manda_el_techo_publicado_y_calla_si_no_hay() -> None:

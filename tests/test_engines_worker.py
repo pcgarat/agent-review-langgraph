@@ -112,9 +112,47 @@ def test_reanudar_conserva_motor_y_modelos_aunque_cambien_los_diales(
             checkpoint={"channel_values": {"dial_snapshot": snapshot}}
         )
     )
-    mounted = _mount(store, _request(repin_dials=True), saver=saver)
+    mounted = _mount(store, _request(), saver=saver)
     assert (mounted.engine, mounted.cli_model) == ("claude", "claude")
     assert captured[0]["settings"].review_engine == "claude"
+
+
+def test_reanudar_tras_publicar_usa_el_dial_nuevo_con_motor_y_modelos_del_hilo(
+    captured: list[dict[str, Any]],
+) -> None:
+    """040 D3 y D4: el tramo nuevo lee lo publicado salvo el motor y los modelos."""
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides={"llm_max_findings": 3}, actor="ana")
+    snapshot = {
+        "revision": 1,
+        "overrides": {"llm_max_findings": 3},
+        "engine": "llm",
+        "models": {"correctness": "modelo-a", "verifier": "modelo-b"},
+        "segments": [{"revision": 1, "at": "2026-12-05T09:00:00+00:00"}],
+    }
+    store.publish(
+        expected=1,
+        overrides={
+            "llm_max_findings": 5,
+            "review_engine": "claude",
+            "claude_model": "glm5.3-flash",
+            "llm_model_correctness": "modelo-c",
+        },
+        actor="ana",
+    )
+
+    mounted = _mount(store, _request(), saver=_pinned_saver(snapshot))
+
+    effective = captured[0]["settings"]
+    assert effective.llm_max_findings == 5
+    assert effective.review_engine == "llm"
+    assert mounted.engine == "llm"
+    assert captured[0]["registry"].model_for("correctness") == "modelo-a"
+    assert captured[0]["registry"].model_for("verifier") == "modelo-b"
+    assert mounted.dial_snapshot["revision"] == 2
+    assert mounted.dial_snapshot["engine"] == "llm"
+    assert mounted.dial_snapshot["models"] == {"correctness": "modelo-a", "verifier": "modelo-b"}
+    assert [segment["revision"] for segment in mounted.dial_snapshot["segments"]] == [1, 2]
 
 
 def test_un_verificador_repetido_va_a_la_dlq_sin_reintentar(

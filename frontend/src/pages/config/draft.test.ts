@@ -12,12 +12,11 @@ const INITIAL: Record<string, unknown> = {
   review_tools_io_cache: false,
 }
 
-function document(overrides: Record<string, unknown> = {}, locked: string[] = []) {
+function document(overrides: Record<string, unknown> = {}) {
   return {
     revision: 2,
     values: overrides,
     initial: INITIAL,
-    locked,
     actor: 'ana',
     updated_at: null,
   }
@@ -71,9 +70,9 @@ describe('borrador', () => {
     expect(state.values.review_tools_io_cache).toBe(false)
   })
 
-  it('un dial bloqueado se siembra con su inicial, no con el override publicado', () => {
-    const state = seedForm(document({ llm_max_findings: 1 }, ['llm_max_findings']))
-    expect(state.values.llm_max_findings).toBe('10')
+  it('un dial se siembra con su override publicado', () => {
+    const state = seedForm(document({ llm_max_findings: 1 }))
+    expect(state.values.llm_max_findings).toBe('1')
   })
 
   it('compara normalizado: `3600` y `3600.0` no son un cambio', () => {
@@ -86,8 +85,8 @@ describe('borrador', () => {
     expect(isPristine('bool', false, true)).toBe(false)
   })
 
-  it('solo cuenta como cambio lo que se aparta de lo publicado y no está bloqueado', () => {
-    const doc = document({ llm_max_findings: 4, claude_max_turns: 200 }, ['scope_ignore'])
+  it('solo cuenta como cambio lo que se aparta de lo publicado', () => {
+    const doc = document({ llm_max_findings: 4, claude_max_turns: 200 })
     // Recién pintado: lo publicado no está pendiente aunque se aparte del inicial.
     expect(changedNames(seedForm(doc), doc)).toEqual([])
 
@@ -95,7 +94,7 @@ describe('borrador', () => {
       revision: 2,
       values: { ...seedForm(doc).values, scope_ignore: 'vendor/', claude_timeout_s: '60' },
     }
-    expect(changedNames(state, doc)).toEqual(['claude_timeout_s'])
+    expect(changedNames(state, doc)).toEqual(['claude_timeout_s', 'scope_ignore'])
   })
 
   it('volver un override a su inicial es un cambio pendiente', () => {
@@ -104,14 +103,14 @@ describe('borrador', () => {
     expect(changedNames(state, doc)).toEqual(['llm_max_findings'])
   })
 
-  it('el cuerpo lleva el formulario entero menos los bloqueados y el `initial` recibido', () => {
-    const doc = document({ llm_max_findings: 4 }, ['scope_ignore'])
+  it('el cuerpo lleva el formulario entero y el `initial` recibido', () => {
+    const doc = document({ llm_max_findings: 4 })
     const state = { revision: 7, values: seedForm(doc).values }
     const payload = savePayload(state, doc)
 
     expect(payload.revision).toBe(7)
-    expect(Object.keys(payload.values)).toHaveLength(Object.keys(INITIAL).length - 1)
-    expect(payload.values).not.toHaveProperty('scope_ignore')
+    expect(Object.keys(payload.values)).toHaveLength(Object.keys(INITIAL).length)
+    expect(payload.values.scope_ignore).toBe('')
     expect(payload.values.llm_max_findings).toBe('4')
     expect(payload.values.review_tools_io_cache).toBe(false)
     // Los números viajan como texto: el servidor coerciona y un vacío da 400, no 0.

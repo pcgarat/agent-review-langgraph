@@ -984,7 +984,7 @@ def test_review_tools_settings_defaults_y_lista() -> None:
     assert configured.review_tools_grep_mode == "regex", "el modo se normaliza"
     assert configured.review_tools_calls_per_turn == 5
 
-    with pytest.raises(ValidationError, match="REVIEW_TOOLS_GREP_MODE"):
+    with pytest.raises(ValidationError, match="review_tools_grep_mode"):
         Settings(_env_file=None, review_tools_grep_mode="glob")
 
     # Los defaults del bucle coinciden con ContextLimits (016/014 H5) y con las

@@ -65,49 +65,37 @@ def test_el_motor_va_primero_en_la_pagina() -> None:
     assert SECTIONS[0] == "Motor"
 
 
-@pytest.mark.parametrize(
-    ("upstream", "expected"),
-    [("anthropic", "claude"), ("gateway", "glm5.3-flash")],
-)
-def test_el_modelo_del_cli_arranca_del_destino_de_entorno(upstream: str, expected: str) -> None:
-    settings = _settings(claude_upstream=upstream, claude_gateway_model="glm5.3-flash")
-    assert settings.claude_model == expected
+def test_el_modelo_del_cli_vacio_es_anthropic() -> None:
+    assert _settings().claude_model == "claude"
+    assert _settings(claude_model="").claude_model == "claude"
 
 
-def test_el_modelo_del_cli_del_entorno_manda_sobre_el_destino() -> None:
+def test_el_modelo_del_cli_se_puede_fijar() -> None:
     assert _settings(claude_model="deepseek-v4-flash").claude_model == "deepseek-v4-flash"
 
 
 def test_un_modelo_del_cli_desconocido_no_arranca() -> None:
-    with pytest.raises(ValidationError, match="CLAUDE_MODEL"):
+    with pytest.raises(ValidationError, match="claude_model"):
         _settings(claude_model="gpt")
 
 
 def test_el_motor_se_publica_como_cualquier_dial() -> None:
     settings = _settings()
-    form = initial_values(settings)
+    form = initial_values(settings, {})
     form.update(review_engine="claude", llm_model_correctness="modelo-c")
-    document = document_for(settings, form, autonomy_ceiling="report")
-    assert document == {"review_engine": "claude", "llm_model_correctness": "modelo-c"}
+    document = document_for(settings, form, published={}, autonomy_ceiling="report")
+    assert document["review_engine"] == "claude"
+    assert document["llm_model_correctness"] == "modelo-c"
+    assert document["llm_model_security"] == ""
 
 
 def test_un_motor_desconocido_no_se_publica() -> None:
     settings = _settings()
-    form = initial_values(settings)
+    form = initial_values(settings, {})
     form["review_engine"] = "otro"
     with pytest.raises(ConfigError) as error:
-        document_for(settings, form, autonomy_ceiling="report")
+        document_for(settings, form, published={}, autonomy_ceiling="report")
     assert error.value.field == "review_engine"
-
-
-def test_el_candado_bloquea_el_motor_y_el_modelo_del_cli() -> None:
-    settings = _settings(panel_config_lock="review_engine,claude_model")
-    for name, value in (("review_engine", "claude"), ("claude_model", "deepseek-v4-flash")):
-        form = initial_values(settings)
-        form[name] = value
-        with pytest.raises(ConfigError) as error:
-            document_for(settings, form, autonomy_ceiling="report")
-        assert error.value.field == name
 
 
 # --- Modelos por rol ------------------------------------------------------
@@ -211,7 +199,7 @@ def test_un_hilo_anterior_a_036_corre_con_el_motor_del_entorno_y_el_yaml() -> No
     assert models["correctness"] == "modelo-a"
 
 
-def test_prepare_review_fija_el_motor_del_hilo_aunque_el_reintento_relea_los_diales() -> None:
+def test_prepare_review_fija_el_motor_del_hilo_aunque_relea_los_diales() -> None:
     from agent_review.worker.main import prepare_review
 
     store = MemoryConfigStore()
@@ -228,7 +216,7 @@ def test_prepare_review_fija_el_motor_del_hilo_aunque_el_reintento_relea_los_dia
             "models": {CLI_ROLE: "claude"},
         }
     )
-    request = ReviewRequest(repo="r", pr_id=1, head_sha="a", repin_dials=True)
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="a")
     effective, snapshot = prepare_review(
         _settings(review_engine="claude"), store, saver, request, registry=_registry()
     )

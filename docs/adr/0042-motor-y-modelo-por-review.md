@@ -1,6 +1,6 @@
 # ADR-0042 — El motor y el modelo se eligen desde el panel y se fijan por review
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (el valor inicial desde el entorno del punto 1 y el motor del entorno para un hilo anterior del punto 2, sustituidos por [ADR-0044](0044-los-diales-viven-en-la-base-de-datos.md); `repin_dials` del punto 2, retirado por [ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md))
 - **Fecha:** 2026-12-04
 
 Spec: [036](../iniciativas/036-motor-elegido-desde-el-panel/spec.md). Sustituye

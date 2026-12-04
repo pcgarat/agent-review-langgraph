@@ -566,9 +566,9 @@ def _teams_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> 
 
 
 def _claude_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> list[Row]:
+    # Sin mirar el motor: es un dial de la base de datos (039) y el worker monta los
+    # dos motores siempre (036 D3), así que el runner tiene que contestar igual.
     section = "Claude"
-    if settings.review_engine != "claude":
-        return [Row(section, "omitido", "REVIEW_ENGINE", settings.review_engine or "llm")]
     url = settings.claude_runner_url.strip() or (
         "http://claude-runner:8098" if _running(services, "claude-runner") else ""
     )

@@ -75,12 +75,13 @@ def test_eval_conserva_las_combinaciones_de_antes() -> None:
     """Las seis variantes de `eval-*` son ahora variables de `make eval`."""
     casos = {
         (): "scripts/eval.py report",
-        ("TOOLS=1",): "REVIEW_TOOLS_ROLES=correctness uv run --extra dev python "
-        "scripts/eval.py report --recording recorded_tools.json",
-        ("VERIFIER=1",): "scripts/eval.py report --recording recorded_tools.json --verifier on",
+        ("TOOLS=1",): "uv run --extra dev python "
+        "scripts/eval.py report --tools --recording recorded_tools.json",
+        ("VERIFIER=1",): "scripts/eval.py report --tools --recording recorded_tools.json "
+        "--verifier on",
         ("RECORD=1",): "scripts/eval.py record",
         ("RECORD=1", "VERIFIER=1"): "LLM_REVIEWER_ENABLED=true uv run --extra dev python "
-        "scripts/eval.py record --recording recorded_tools.json --verifier on",
+        "scripts/eval.py record --tools --recording recorded_tools.json --verifier on",
         ("LIVE=1",): "scripts/eval.py live",
     }
     for variables, esperado in casos.items():

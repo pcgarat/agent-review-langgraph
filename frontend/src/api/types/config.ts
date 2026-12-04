@@ -40,8 +40,6 @@ export interface ConfigDocument {
   /** Solo las claves que se apartan del valor inicial. */
   values: Record<string, unknown>
   initial: Record<string, unknown>
-  /** Nombres de dial bloqueados por `PANEL_CONFIG_LOCK`. */
-  locked: string[]
   actor: string
   updated_at: string | null
   pins?: DialPin[]

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -52,6 +52,8 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0041](0041-el-sistema-arranca-entero.md) | Compose sin perfiles y `make up` como única orden de arranque; cada secreto declara su origen, los internos se generan y los de terceros se prueban y se piden; la sesión de Claude vale hasta que su token falla | Aceptado |
 | [0042](0042-motor-y-modelo-por-review.md) | El motor y el modelo de cada rol son diales del panel; cada review fija los suyos al empezar y el worker anuncia lo que puede montar | Aceptado |
 | [0043](0043-canal-de-teams-fijado.md) | `TEAMS_CHANNEL_ID` fija el canal de decisión; vacío, sigue ganando la primera captura de un canal de equipo | Aceptado |
+| [0044](0044-los-diales-viven-en-la-base-de-datos.md) | Los diales no se leen del entorno: Postgres guarda el documento completo y una migración numerada lo siembra; «Restaurar» vuelve a lo publicado y hay «Valor de fábrica» | Aceptado |
+| [0045](0045-lo-publicado-manda-en-cada-tramo.md) | Sin `PANEL_CONFIG_LOCK`; cada tramo de una review monta lo publicado, salvo motor y modelos del hilo; se retira `repin_dials` | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

@@ -166,10 +166,9 @@ services:
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      REVIEW_ENGINE: claude
       CLAUDE_BIN: ${CLAUDE_BIN:-claude}
-      CLAUDE_MAX_TURNS: ${CLAUDE_MAX_TURNS:-0}
-      CLAUDE_TIMEOUT_S: ${CLAUDE_TIMEOUT_S:-3600}
+      # Turnos y tiempo los manda el worker en cada `POST /run` desde la foto de la
+      # review (diales, 039). Sin ellos, los defaults del código.
       CLAUDE_WORKSPACE_ROOT: /var/claude-checkout
       CLAUDE_RUNNER_PORT: ${CLAUDE_RUNNER_PORT:-8098}
       CLAUDE_RUNNER_TOKEN: ${CLAUDE_RUNNER_TOKEN:-}
@@ -185,13 +184,10 @@ services:
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
       # `make up` escribe aquí el token (`python -m agent_review.claude_session write`).
       CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
-      # El worker manda el modelo en cada `POST /run` (036 D15). Sin él, el de
-      # aquí: CLAUDE_MODEL o, vacío, CLAUDE_UPSTREAM y CLAUDE_GATEWAY_MODEL.
-      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
-      CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}
+      # El worker manda el modelo en cada `POST /run` (036 D15): es el dial
+      # `claude_model`, que vive en Postgres (039). Sin él, Anthropic.
       CLAUDE_GATEWAY_URL: ${CLAUDE_GATEWAY_URL:-http://nan-gateway:4000}
       CLAUDE_GATEWAY_TOKEN_FILE: /run/gateway/token
-      CLAUDE_GATEWAY_MODEL: ${CLAUDE_GATEWAY_MODEL:-deepseek-v4-flash}
     volumes:
       - claude_checkout:/var/claude-checkout
       - claude_session:/var/claude-session
@@ -331,7 +327,6 @@ services:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       PANEL_ENABLED: ${PANEL_ENABLED:-true}
-      REVIEW_ENGINE: ${REVIEW_ENGINE:-llm}
       PANEL_PORT: ${PANEL_PORT:-8090}
       PANEL_SESSION_SECRET: ${PANEL_SESSION_SECRET:-}
       REDIS_URL: redis://redis:6379/0
@@ -344,45 +339,10 @@ services:
       # Sin URL o sin token, la consola responde `404`.
       SANDBOX_RUNNER_URL: ${SANDBOX_RUNNER_URL:-}
       SANDBOX_CONSOLE_TOKEN: ${SANDBOX_CONSOLE_TOKEN:-}
-      # Los diales del panel se comparan contra el valor inicial del worker, que
-      # lee el `.env` entero. Compose interpola estas variables del mismo `.env`,
-      # asi que los dos procesos resuelven el mismo inicial y el mismo candado.
-      # Un dial que falte aqui pinta el default del codigo mientras el worker usa
-      # el del `.env`: `tests/test_compose.py` exige el catalogo entero (027,
-      # ADR-0031). Ninguno es un secreto.
-      PANEL_CONFIG_LOCK: ${PANEL_CONFIG_LOCK:-}
+      # Los diales viven en Postgres (039, ADR-0044): ni el panel ni el worker los
+      # leen del entorno. Aquí solo el YAML con el que se valida el techo de
+      # autonomía.
       AUTONOMY_CONFIG: ${AUTONOMY_CONFIG:-config/autonomy.yaml}
-      LLM_MODEL_CORRECTNESS: ${LLM_MODEL_CORRECTNESS:-}
-      LLM_MODEL_SECURITY: ${LLM_MODEL_SECURITY:-}
-      LLM_MODEL_ARCH: ${LLM_MODEL_ARCH:-}
-      LLM_MODEL_VERIFIER: ${LLM_MODEL_VERIFIER:-}
-      LLM_MODEL_FIXER: ${LLM_MODEL_FIXER:-}
-      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
-      CLAUDE_TIMEOUT_S: ${CLAUDE_TIMEOUT_S:-3600}
-      CLAUDE_MAX_TURNS: ${CLAUDE_MAX_TURNS:-0}
-      MAX_AUTONOMY_OVERRIDE: ${MAX_AUTONOMY_OVERRIDE:-}
-      SCOPE_IGNORE: ${SCOPE_IGNORE:-}
-      LLM_MAX_FINDINGS: ${LLM_MAX_FINDINGS:-10}
-      LLM_BUDGET_TOKENS_PER_PR: ${LLM_BUDGET_TOKENS_PER_PR:-2000000}
-      LLM_BATCH_MAX_CHARS: ${LLM_BATCH_MAX_CHARS:-20000}
-      LLM_BATCH_RETRIES: ${LLM_BATCH_RETRIES:-2}
-      LLM_CONTEXT_MAX_CHARS: ${LLM_CONTEXT_MAX_CHARS:-40000}
-      VERIFIER_MAX_FINDINGS: ${VERIFIER_MAX_FINDINGS:-5}
-      VERIFIER_MAX_TOOL_CALLS: ${VERIFIER_MAX_TOOL_CALLS:-8}
-      VERIFIER_MAX_CONTEXT_BYTES: ${VERIFIER_MAX_CONTEXT_BYTES:-60000}
-      VERIFIER_REQUIRE_VERIFIED_FOR: ${VERIFIER_REQUIRE_VERIFIED_FOR:-P0,P1}
-      REVIEW_TOOLS_ROLES: ${REVIEW_TOOLS_ROLES:-}
-      REVIEW_TOOLS_MAX_TURNS: ${REVIEW_TOOLS_MAX_TURNS:-4}
-      REVIEW_TOOLS_MAX_CALLS: ${REVIEW_TOOLS_MAX_CALLS:-8}
-      REVIEW_TOOLS_MAX_BYTES: ${REVIEW_TOOLS_MAX_BYTES:-60000}
-      REVIEW_TOOLS_GREP_MODE: ${REVIEW_TOOLS_GREP_MODE:-literal}
-      REVIEW_TOOLS_READ_OUTLINE: ${REVIEW_TOOLS_READ_OUTLINE:-false}
-      REVIEW_TOOLS_READ_STATE: ${REVIEW_TOOLS_READ_STATE:-false}
-      REVIEW_TOOLS_TRUNCATION_NOTICE: ${REVIEW_TOOLS_TRUNCATION_NOTICE:-true}
-      REVIEW_TOOLS_STRICT_CALLS: ${REVIEW_TOOLS_STRICT_CALLS:-false}
-      REVIEW_TOOLS_CALLS_PER_TURN: ${REVIEW_TOOLS_CALLS_PER_TURN:-3}
-      REVIEW_TOOLS_PRECACHE_CONTEXT: ${REVIEW_TOOLS_PRECACHE_CONTEXT:-true}
-      REVIEW_TOOLS_IO_CACHE: ${REVIEW_TOOLS_IO_CACHE:-false}
       # Identidad del repo, sin el token: el panel rechaza la URL de otro repo
       # y el worker es quien lee el commit (ADR-0029).
       VCS_PROVIDER: ${VCS_PROVIDER:-twg}
@@ -397,14 +357,11 @@ services:
       # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
       CLAUDE_RUNNER_URL: http://claude-runner:8098
       CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
-      # Con CLAUDE_MODEL vacío dan su valor inicial: el mismo que en el worker.
-      CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}
-      CLAUDE_GATEWAY_MODEL: ${CLAUDE_GATEWAY_MODEL:-deepseek-v4-flash}
     volumes:
       - claude_session:/var/claude-session
       # Solo lectura: el techo de autonomia de un override publicado se valida
       # contra `config/autonomy.yaml`. Sin este montaje, cualquier guardado con
-      # `MAX_AUTONOMY_OVERRIDE` responde 400. Los YAML siguen siendo de git: el
+      # `max_autonomy_override` responde 400. Los YAML siguen siendo de git: el
       # panel no los edita (ADR-0031).
       - ./config:/app/config:ro
     ports:

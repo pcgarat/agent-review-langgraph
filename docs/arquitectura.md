@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -194,10 +194,10 @@ flowchart TD
 
 | Nodo | Reintento de nodo | Qué hace |
 |---|---|---|
-| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `SCOPE_IGNORE`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Vacía `findings` y `source_status`; fija `budget_total`. |
-| `persona` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. Escribe `findings`, `finding_sources`, `source_status`, `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `LLM_CONTEXT_MAX_CHARS` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al final del *prompt*, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Con herramientas ([014](iniciativas/014-revisor-con-herramientas/spec.md)), los roles de `REVIEW_TOOLS_ROLES` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
+| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Vacía `findings` y `source_status`; fija `budget_total`. |
+| `persona` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. Escribe `findings`, `finding_sources`, `source_status`, `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `llm_context_max_chars` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al final del *prompt*, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Con herramientas ([014](iniciativas/014-revisor-con-herramientas/spec.md)), los roles del dial `review_tools_roles` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
 | `merge` | No (puro) | [ADR-0014](adr/0014-criterio-de-merge-entre-personas.md). Estampa `grounded_findings` (ids cuyo grupo fusionó a una persona con `grounded=True`, p. ej. `ToolingReviewer`). |
-| `verify` | Sí (llamada externa) | Segundo juicio adversarial ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)): con binding `verifier` y presupuesto compartido de la review, verifica candidatos no grounded cuya severidad esté en `require_verified_for` (del `severity_gate` de la política si existe; si no, `VERIFIER_REQUIRE_VERIFIED_FOR`), hasta `VERIFIER_MAX_FINDINGS`. Escribe `verifications` y estampa `verification` / `failure_scenario` en `merged` sin tocar `severity`. Sin puerto: paso directo. |
+| `verify` | Sí (llamada externa) | Segundo juicio adversarial ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)): con binding `verifier` y presupuesto compartido de la review, verifica candidatos no grounded cuya severidad esté en `require_verified_for` (del `severity_gate` de la política si existe; si no, `verifier_require_verified_for`), hasta `verifier_max_findings`. Escribe `verifications` y estampa `verification` / `failure_scenario` en `merged` sin tocar `severity`. Sin puerto: paso directo. |
 | `policy` | No (puro) | Gate de severidad ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) y luego reglas: una `Decision` por hallazgo con severidad efectiva, `matched_rule` y `policy_version`. |
 | `hitl` | **Nunca** | Sin pendientes o con `human_decisions` ya presente, sigue. Si no, `interrupt`. Si la decisión está incompleta o es ilegible, vuelve a pausar. |
 | `fix_dispatch` | Sí | Selección → bloqueo de seguridad → fixer → validación **local**. Deja `PENDING` (con el `VerifyJob`) o terminal, sin tocar el sandbox. |
@@ -207,7 +207,7 @@ flowchart TD
 | `notify_fix` | Sí | Aviso compacto del resultado del fix, a la outbox del canal. |
 | `notify` | Sí | Avisa de una review publicada, a la outbox del canal. Un fallo no transitorio se registra y no tumba la review. |
 
-El diagrama y la tabla son el motor `llm` (`REVIEW_ENGINE=llm`). El motor `claude`
+El diagrama y la tabla son el motor `llm` (`review_engine` = `llm`). El motor `claude`
 compila otro grafo ([025](iniciativas/archivo/025-revisor-claude-cli/spec.md),
 [ADR-0028](adr/0028-cli-claude-fuera-del-worker.md)):
 
@@ -304,7 +304,7 @@ LangGraph lee para inyectar el `Runtime` de `persona` y lo que mantiene la
 | `published`, `inlined_count` | Sustituye | Señal de `publish` a `notify` |
 | `silence_without_choice` | Sustituye | Solo lo escribe el grafo `claude`. Sin él, una review parcial del motor `llm` sigue comentando el PR |
 | `pause_kind` | Sustituye | Solo lo escribe `stamp` del grafo `claude` (`publication`). `build_approval` lo copia a la tarjeta. El grafo `llm` no lo escribe |
-| `dial_snapshot` | Sustituye | Foto de la configuración publicada (027) que monta la review, con `engine` y `models` (rol → modelo; `cli` con `claude`) desde 036. La escriben los dos grafos al empezar; reanudar y **Reintentar** conservan `engine` y `models` aunque relean los diales. Un hilo anterior sin `engine` corre con el `REVIEW_ENGINE` del entorno |
+| `dial_snapshot` | Sustituye | Foto de la configuración publicada (027) que monta la review, con `engine` y `models` (rol → modelo; `cli` con `claude`) desde 036. La escriben los dos grafos al empezar y el worker la reescribe cada vez que toma el job: lo publicado salvo `engine` y `models`, que conserva del hilo, y un tramo `{revision, at}` más en `segments` (040, [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)). Un hilo anterior sin `engine` corre con el motor de fábrica (`llm`) |
 
 `pending_approvals` no se guarda: se deriva de `decisions`.
 
@@ -352,8 +352,8 @@ loop:
                          otro host, solo si el latido supera 6 h desde la última
                          renovación; un hilo lo reescribe mientras el job sigue)
   job = BLMOVE reviews:jobs → reviews:jobs:processing:<host> (5 s)
-  si hay job → monta su grafo con la foto de diales: motor y modelos del hilo, o los
-                publicados si el hilo es nuevo (036). Motor claude sin runner, o
+  si hay job → monta su grafo con lo publicado; si el hilo existe, con su motor y
+                sus modelos (036, 040). Motor claude sin runner, o
                 modelos que el registro no admite → DLQ con el motivo
               → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
                 (ADR-0029) y luego process_request (según el estado del hilo, ADR-0007)
@@ -487,7 +487,8 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `budget:<review_key>` / `budget:reserved:<review_key>` | Gasto confirmado y reservado sin confirmar del presupuesto de tokens de la review (017). Contador compartido por el fan-out; el script Lua reserva y confirma de forma atómica | 8 días |
 | Redis | `budget:fix:<review_key>` / `budget:fix:reserved:<review_key>` | Mismo contador para el fix (017 B11): clave aparte para que una review cara no deje sin presupuesto lo aprobado | 8 días |
 | Postgres | `thread_id` | Checkpoints de LangGraph | Completados: 30 días; `fix_wait`: `FIX_WAIT_MAX_AGE_S` |
-| Postgres | `panel_config` / `panel_config_history` | Documento vigente de diales del panel (027, [ADR-0031](adr/0031-configuracion-desde-el-panel.md)): overrides, revisión, actor. El historial guarda cada foto. Sin fila, la review usa `Settings` | — |
+| Postgres | `panel_config` / `panel_config_history` | Documento vigente de diales (027, 039, [ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)): todos los diales con su valor, revisión y actor. El historial guarda cada foto. Es la única fuente de un dial: el entorno no lo da. Un dial que falte usa el valor de fábrica | — |
+| Postgres | `schema_migrations` | Versión y nombre de cada migración aplicada (`agent_review.migrations`). `web` y `worker` aplican las pendientes al arrancar, con un cerrojo consultivo | — |
 | Disco | `var/tooling/<pr>/<sha>/<tool>.json` | Artefacto del CI | — |
 | Disco | `CLAUDE_ARTIFACT_ROOT/<repo>/<pr>/<sha>.json` y `<sha>.discarded.json` | Artefacto del motor `claude`: hallazgos validados y, al lado, los que el contrato rechazó (034). `forget` borra los dos | — |
 | PR | `<!-- reviews:<hash>:ok\|:partial -->`, `:i:<id>`, `:fix` | Marcas de publicación | Lo que viva el PR |
@@ -569,6 +570,9 @@ la sesión de Claude vale hasta que su token falla
 [038](iniciativas/038-escritorio-de-configuracion/spec.md) añade un segundo cliente,
 `escritorio/`, que publica los mismos diales. No sustituye a la SPA: `web` sigue
 sirviendo `frontend/`.
+[039](iniciativas/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
+diales solo viven en Postgres, el documento es completo y lo sembró la migración
+`0002` ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
 
 ---
 

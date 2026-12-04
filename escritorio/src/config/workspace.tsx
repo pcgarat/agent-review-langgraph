@@ -14,6 +14,7 @@ import type { ConfigDocument } from '@/api/types'
 import { rowsFrom, type ParameterRow, type SectionId } from '@/config/catalog'
 import {
   changedNames,
+  draftOf,
   localIssue,
   savePayload,
   seedForm,
@@ -49,7 +50,10 @@ interface WorkspaceValue {
   setSection: (section: SectionId) => void
   setQuery: (query: string) => void
   update: (name: string, value: DraftValue) => void
+  /** Vuelve el campo a lo publicado. */
   restore: (name: string) => void
+  /** Pone en el campo el default del código. No publica. */
+  toFactory: (name: string) => void
   touch: (name: string) => void
   issue: (row: ParameterRow) => string | null
   discard: () => void
@@ -141,8 +145,16 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     (name: string) => {
       if (document === null) return
       const row = rows.find((item) => item.name === name)
-      const initial = document.initial[name]
-      update(name, row?.kind === 'bool' ? initial === true : initial == null ? '' : String(initial))
+      update(name, draftOf(row?.kind ?? 'text', document.initial[name]))
+    },
+    [document, rows, update],
+  )
+
+  const toFactory = useCallback(
+    (name: string) => {
+      if (document?.factory === undefined || !(name in document.factory)) return
+      const row = rows.find((item) => item.name === name)
+      update(name, draftOf(row?.kind ?? 'text', document.factory[name]))
     },
     [document, rows, update],
   )
@@ -158,7 +170,6 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
 
   const issue = useCallback(
     (row: ParameterRow) => {
-      if (document?.locked.includes(row.name)) return null
       if (!attempted && !touched.has(row.name)) return null
       return localIssue(row, values[row.name], document?.initial[row.name])
     },
@@ -185,7 +196,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     setAttempted(true)
     const form = baseForm()
     const invalid = rows.filter(
-      (row) => !document.locked.includes(row.name) && localIssue(row, form.values[row.name], document.initial[row.name]),
+      (row) => localIssue(row, form.values[row.name], document.initial[row.name]),
     )
     const first = invalid[0]
     if (first !== undefined) {
@@ -208,7 +219,8 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       setDocument({
         ...document,
         revision: document.revision + 1,
-        values: overridesOf(form.values, document, rows),
+        values: publishedFrom(form.values, rows),
+        initial: publishedFrom(form.values, rows),
         actor: 'ejemplo',
         updated_at: new Date().toISOString(),
       })
@@ -264,6 +276,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       setQuery,
       update,
       restore,
+      toFactory,
       touch,
       issue,
       discard,
@@ -287,6 +300,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       isOperador,
       update,
       restore,
+      toFactory,
       touch,
       issue,
       discard,
@@ -298,17 +312,14 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
 }
 
-function overridesOf(values: Draft, document: ConfigDocument, rows: readonly ParameterRow[]): Record<string, unknown> {
+/** El documento completo que publicaría el servidor. */
+function publishedFrom(values: Draft, rows: readonly ParameterRow[]): Record<string, unknown> {
   const next: Record<string, unknown> = {}
   for (const row of rows) {
-    if (document.locked.includes(row.name)) continue
     const value = values[row.name]
-    const initial = document.initial[row.name]
-    const same =
-      row.kind === 'bool'
-        ? (value === true) === (initial === true)
-        : String(value ?? '').trim() === String(initial ?? '')
-    if (!same) next[row.name] = row.kind === 'bool' ? value === true : value
+    if (row.kind === 'bool') next[row.name] = value === true
+    else if (row.kind === 'number') next[row.name] = Number(String(value ?? '').trim())
+    else next[row.name] = String(value ?? '').trim()
   }
   return next
 }

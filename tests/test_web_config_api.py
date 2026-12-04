@@ -35,38 +35,48 @@ def store(monkeypatch: pytest.MonkeyPatch) -> MemoryConfigStore:
     monkeypatch.setattr(app.state, "config_store", memory, raising=False)
     # Sin esto, la dependencia del read model intenta un pool de Postgres real.
     monkeypatch.setattr(app.state, "read_model", _Pins(), raising=False)
-    monkeypatch.setattr(get_settings(), "panel_config_lock", "")
     return memory
 
 
 # --- Lectura ---------------------------------------------------------------------
 
 
-def test_el_documento_vacio_trae_el_inicial_de_este_proceso(store: MemoryConfigStore) -> None:
+def test_el_documento_vacio_trae_los_defaults_del_codigo(store: MemoryConfigStore) -> None:
     body = client.get("/api/config").json()
 
     assert body["revision"] == 0
     assert body["values"] == {}
-    assert body["initial"]["llm_max_findings"] == get_settings().llm_max_findings
-    assert body["locked"] == []
+    assert body["initial"]["llm_max_findings"] == 10
+    assert body["factory"] == body["initial"]
+
+
+def test_el_inicial_es_lo_publicado_y_fabrica_el_default(store: MemoryConfigStore) -> None:
+    store.publish(expected=0, overrides={"llm_max_findings": 4}, actor="ana")
+
+    body = client.get("/api/config").json()
+
+    assert body["initial"]["llm_max_findings"] == 4
+    assert body["factory"]["llm_max_findings"] == 10
 
 
 # --- Escritura -------------------------------------------------------------------
 
 
-def test_guardar_publica_solo_la_clave_distinta(store: MemoryConfigStore) -> None:
-    values = initial_values(get_settings())
+def test_guardar_publica_el_documento_entero(store: MemoryConfigStore) -> None:
+    values = initial_values(get_settings(), {})
     values["llm_max_findings"] = values["llm_max_findings"] + 1
 
     response = client.post("/config", json={"revision": 0, "values": values})
 
     assert response.status_code == 200
     assert response.json() == {"revision": 1}
-    assert store.read().overrides == {"llm_max_findings": values["llm_max_findings"]}
+    saved = store.read().overrides
+    assert saved["llm_max_findings"] == values["llm_max_findings"]
+    assert set(saved) == set(values)
 
 
 def test_una_revision_vieja_no_escribe(store: MemoryConfigStore) -> None:
-    values = initial_values(get_settings())
+    values = initial_values(get_settings(), {})
     store.publish(expected=0, overrides={"scope_ignore": "vendor/"}, actor="ana")
 
     response = client.post("/config", json={"revision": 0, "values": values})
@@ -80,7 +90,7 @@ def test_un_formulario_pintado_con_otros_iniciales_pide_recargar(
     store: MemoryConfigStore,
 ) -> None:
     """Un default cambiado con la página abierta no se convierte en override."""
-    values = initial_values(get_settings())
+    values = initial_values(get_settings(), {})
     painted = dict(values)
     painted["llm_max_findings"] = values["llm_max_findings"] + 5
 
@@ -92,7 +102,7 @@ def test_un_formulario_pintado_con_otros_iniciales_pide_recargar(
 
 
 def test_un_entero_vacio_es_400_y_no_publica_cero(store: MemoryConfigStore) -> None:
-    values = initial_values(get_settings())
+    values = initial_values(get_settings(), {})
     values["llm_max_findings"] = ""
 
     response = client.post("/config", json={"revision": 0, "values": values})
@@ -122,29 +132,19 @@ def test_el_lector_lee_la_configuracion_y_no_puede_guardar(
     assert rejected.status_code == 403
 
 
-def test_un_dial_bloqueado_no_se_publica_y_no_deja_sin_guardar_el_resto(
-    store: MemoryConfigStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """El candado deja el control fijo, no rompe el guardado de los demás (027)."""
+def test_no_hay_candado_y_cualquier_dial_se_publica(store: MemoryConfigStore) -> None:
+    """040 D1: `/api/config` ya no trae `locked` y ningún dial lo fija el despliegue."""
     settings = get_settings()
-    locked = "llm_max_findings"
-    initial = initial_values(settings)
-    monkeypatch.setattr(settings, "panel_config_lock", locked)
+    initial = initial_values(settings, {})
 
     body = client.get("/api/config").json()
-    assert body["locked"] == [locked]
+    assert "locked" not in body
 
     values = dict(initial)
-    values[locked] = initial[locked] + 1
-    rejected = client.post("/config", json={"revision": 0, "values": values})
-    assert rejected.status_code == 400
-    assert rejected.json()["detail"]["field"] == locked
-
-    values[locked] = initial[locked]
-    values["review_tools_max_turns"] = initial["review_tools_max_turns"] + 1
+    values["llm_max_findings"] = initial["llm_max_findings"] + 1
     saved = client.post("/config", json={"revision": 0, "values": values})
     assert saved.status_code == 200
-    assert store.read().overrides == {"review_tools_max_turns": values["review_tools_max_turns"]}
+    assert store.read().overrides["llm_max_findings"] == values["llm_max_findings"]
 
 
 # --- Postgres caído --------------------------------------------------------------
@@ -167,7 +167,7 @@ def test_si_el_almacen_no_contesta_es_503_y_no_400(
 ) -> None:
     """Un Postgres caído es infraestructura, no un formulario mal rellenado."""
     monkeypatch.setattr(app.state, "config_store", _Caido(), raising=False)
-    values = initial_values(get_settings())
+    values = initial_values(get_settings(), {})
     values["llm_max_findings"] = values["llm_max_findings"] + 1
 
     assert client.get("/api/config").status_code == 503
