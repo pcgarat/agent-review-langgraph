@@ -61,11 +61,21 @@ export function isPristine(kind: DialKind, value: DraftValue | undefined, initia
   return text === String(initial ?? '')
 }
 
+/**
+ * Diales del borrador que se apartan de lo **publicado**, no del inicial.
+ *
+ * Guardar publica una revisión, así que lo pendiente es lo que cambiaría al
+ * publicar. Contra el inicial, un override ya publicado contaría como pendiente
+ * nada más abrir la página, y volver un dial a su inicial (quitar el override)
+ * no contaría: con el motor publicado en `llm` y el inicial en `claude`, elegir
+ * `claude` escondía Guardar.
+ */
 export function changedNames(state: FormState, document: ConfigDocument): string[] {
   return Object.entries(document.initial)
     .filter(([name, initial]) => {
       if (document.locked.includes(name)) return false
-      return !isPristine(dialKind(name, initial), state.values[name], initial)
+      const kind = dialKind(name, initial)
+      return !isPristine(kind, state.values[name], shownValue(document, name))
     })
     .map(([name]) => name)
 }
