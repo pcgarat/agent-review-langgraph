@@ -2266,9 +2266,17 @@ def prepare_review(
     store: Any,
     saver: Any,
     request: ReviewRequest,
+    *,
+    registry: ModelRegistry | None = None,
 ) -> tuple[Settings, dict[str, object]]:
-    """Settings con los que montar esta review, y la foto que viaja en el estado."""
+    """Settings con los que montar esta review, y la foto que viaja en el estado.
+
+    La foto lleva también el motor y los modelos (036 D2, D6): los del hilo si ya
+    existe, aunque el reintento relea los diales; si no, los publicados. Los
+    `Settings` devueltos traen ese motor, no el publicado.
+    """
     from agent_review.config_store import ConfigReadError, Publication
+    from agent_review.engines import pinned_choice
     from agent_review.panel_config import apply_document, pinned_snapshot
 
     try:
@@ -2281,15 +2289,29 @@ def prepare_review(
             request.review_key,
         )
         published = Publication(0, {}, "", None)
+    checkpoint = _checkpoint_values(saver, request.thread_id)
     snapshot = pinned_snapshot(
         published_revision=published.revision,
         published=published.overrides,
-        checkpoint=_checkpoint_values(saver, request.thread_id),
+        checkpoint=checkpoint,
         repin=request.repin_dials,
     )
     overrides = snapshot.get("overrides")
     document = overrides if isinstance(overrides, dict) else {}
-    return apply_document(settings, document), snapshot
+    effective = apply_document(settings, document)
+    engine, models = pinned_choice(
+        checkpoint=checkpoint,
+        request_engine=request.engine,
+        request_models=request.models,
+        effective=effective,
+        yaml_bindings=registry.config.bindings if registry is not None else {},
+        legacy_engine=settings.review_engine,
+    )
+    snapshot["engine"] = engine
+    snapshot["models"] = models
+    if effective.review_engine != engine:
+        effective = effective.model_copy(update={"review_engine": engine})
+    return effective, snapshot
 
 
 def _requeue_quietly(

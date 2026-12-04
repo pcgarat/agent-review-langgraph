@@ -1820,7 +1820,9 @@ def test_el_montaje_por_review_lleva_la_foto_publicada_al_grafo() -> None:
         budget_client=None,
     )
 
-    assert snapshot == {"revision": 1, "overrides": {"llm_max_findings": 2}}
+    assert snapshot["revision"] == 1
+    assert snapshot["overrides"] == {"llm_max_findings": 2}
+    assert snapshot["engine"] == "llm"
     assert ceilings == (None, None)
     assert graph is not None
 

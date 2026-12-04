@@ -248,7 +248,7 @@ def test_arranque_en_produccion_con_secreto_de_ejemplo_falla(monkeypatch) -> Non
     monkeypatch.setattr(settings, "tooling_webhook_secret", "change-me")
     monkeypatch.setattr(settings, "twg_bbc_token", "token-real")
     with pytest.raises(RuntimeError, match="TOOLING_WEBHOOK_SECRET"):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 def test_arranque_en_produccion_sin_credencial_de_twg_falla(monkeypatch) -> None:
@@ -259,7 +259,7 @@ def test_arranque_en_produccion_sin_credencial_de_twg_falla(monkeypatch) -> None
     monkeypatch.setattr(settings, "tooling_webhook_secret", "secreto-real")
     monkeypatch.setattr(settings, "twg_bbc_token", "")
     with pytest.raises(RuntimeError, match="TWG_BBC_TOKEN"):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 @pytest.mark.parametrize(
@@ -288,7 +288,7 @@ def test_el_placeholder_de_env_example_cuenta_como_sin_rellenar(
     for name, value in overrides.items():
         monkeypatch.setattr(settings, name, value)
     with pytest.raises(RuntimeError, match=secret):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 def test_el_fichero_versionado_declara_todas_las_variables() -> None:
@@ -341,7 +341,7 @@ def test_una_variable_vacia_es_igual_de_insegura_que_el_placeholder(
         monkeypatch.setattr(settings, name, value)
     monkeypatch.setattr(settings, settings_field, "")
     with pytest.raises(RuntimeError, match=expected):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 def test_arranque_en_produccion_con_teams_habilitado_sin_cola_falla(monkeypatch) -> None:
@@ -354,7 +354,7 @@ def test_arranque_en_produccion_con_teams_habilitado_sin_cola_falla(monkeypatch)
     monkeypatch.setattr(settings, "teams_enabled", True)
     monkeypatch.setattr(settings, "teams_notices_key", "")
     with pytest.raises(RuntimeError, match="TEAMS_NOTICES_KEY"):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 def test_arranque_en_produccion_con_secreto_real_pasa(monkeypatch) -> None:
@@ -366,7 +366,7 @@ def test_arranque_en_produccion_con_secreto_real_pasa(monkeypatch) -> None:
     monkeypatch.setattr(settings, "twg_bbc_token", "token-real")
     monkeypatch.setattr(settings, "teams_enabled", False)
     monkeypatch.setattr(settings, "reviews_decision_token", "token-decision-real")
-    require_production_secrets(settings)
+    require_production_secrets(settings, "api")
 
 
 def test_arranque_en_produccion_sin_token_de_decision_falla(monkeypatch) -> None:
@@ -378,7 +378,7 @@ def test_arranque_en_produccion_sin_token_de_decision_falla(monkeypatch) -> None
     monkeypatch.setattr(settings, "twg_bbc_token", "token-real")
     monkeypatch.setattr(settings, "reviews_decision_token", "change-me")
     with pytest.raises(RuntimeError, match="REVIEWS_DECISION_TOKEN"):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 def _secure_settings(monkeypatch) -> object:
@@ -400,7 +400,7 @@ def test_arranque_con_sandbox_sin_token_de_runner_falla(monkeypatch) -> None:
     monkeypatch.setattr(settings, "sandbox_runner_token", "change-me")
     monkeypatch.setattr(settings, "sandbox_git_token", "token-lectura-real")
     with pytest.raises(RuntimeError, match="SANDBOX_RUNNER_TOKEN"):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 def test_arranque_con_sandbox_sin_token_de_clonado_falla(monkeypatch) -> None:
@@ -411,7 +411,7 @@ def test_arranque_con_sandbox_sin_token_de_clonado_falla(monkeypatch) -> None:
     monkeypatch.setattr(settings, "sandbox_runner_token", "token-runner-real")
     monkeypatch.setattr(settings, "sandbox_git_token", "")
     with pytest.raises(RuntimeError, match="SANDBOX_GIT_TOKEN"):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")
 
 
 def test_arranque_con_sandbox_desactivado_no_exige_sus_secretos(monkeypatch) -> None:
@@ -421,7 +421,7 @@ def test_arranque_con_sandbox_desactivado_no_exige_sus_secretos(monkeypatch) -> 
     monkeypatch.setattr(settings, "sandbox_enabled", False)
     monkeypatch.setattr(settings, "sandbox_runner_token", "change-me")
     monkeypatch.setattr(settings, "sandbox_git_token", "")
-    require_production_secrets(settings)
+    require_production_secrets(settings, "api")
 
 
 def _paused_request() -> ReviewRequest:
@@ -642,4 +642,4 @@ def test_arranque_en_produccion_con_github_exige_github_token(monkeypatch) -> No
     monkeypatch.setattr(settings, "vcs_provider", "github")
     monkeypatch.setattr(settings, "github_token", "")
     with pytest.raises(RuntimeError, match="GITHUB_TOKEN"):
-        require_production_secrets(settings)
+        require_production_secrets(settings, "api")

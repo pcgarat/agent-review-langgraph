@@ -19,6 +19,13 @@ from agent_review.panel_config import (
 from agent_review.settings import Settings
 
 _CATALOG = {
+    "review_engine",
+    "llm_model_correctness",
+    "llm_model_security",
+    "llm_model_arch",
+    "llm_model_verifier",
+    "llm_model_fixer",
+    "claude_model",
     "claude_timeout_s",
     "claude_max_turns",
     "llm_max_findings",
@@ -175,7 +182,9 @@ def test_prepare_review_usa_lo_publicado_y_el_reintento_no_hereda_el_hilo() -> N
     request = ReviewRequest(repo="r", pr_id=1, head_sha="a")
     effective, snapshot = prepare_review(settings, store, None, request)
     assert effective.llm_max_findings == 2
-    assert snapshot == {"revision": 1, "overrides": {"llm_max_findings": 2}}
+    assert snapshot["revision"] == 1
+    assert snapshot["overrides"] == {"llm_max_findings": 2}
+    assert snapshot["engine"] == "llm"
 
     class _Saver:
         def get_tuple(self, config: object) -> object:

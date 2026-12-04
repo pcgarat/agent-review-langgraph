@@ -5,23 +5,30 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Proveedores de VCS soportados. Un valor distinto es un error de configuracion:
 # falla al construir `Settings` (arranque), no en la primera review.
 _VCS_PROVIDERS = {"twg", "github"}
 
-# Motores de review (025, ADR-0028). Se elige al arrancar el worker. Un valor
-# distinto aborta el proceso: no hay interruptor por PR ni caida silenciosa.
+# Motores de review (025, ADR-0028, 036). El entorno da el valor inicial y el panel
+# lo cambia para las reviews siguientes. Un valor distinto aborta el arranque.
 _REVIEW_ENGINES = {"llm", "claude"}
 
-# Destino del CLI cuando nadie ha elegido en el panel (032). `gateway` habla
-# con el clúster a través de LiteLLM; `anthropic` es el comportamiento de hoy.
+# Valor inicial del modelo del CLI (032, 036 D14). `gateway` habla con el clúster
+# a través de LiteLLM; `anthropic` usa la sesión de Claude.
 _CLAUDE_UPSTREAMS = {"anthropic", "gateway"}
 
-# Modelos del clúster que el panel puede elegir. El id es el alias del gateway.
+# Modelos del clúster que el CLI puede usar. El id es el alias del gateway.
 CLUSTER_MODELS = frozenset({"deepseek-v4-flash", "glm5.3-flash"})
+
+# Lo que vale `claude_model`: `claude` es Anthropic; el resto, el clúster.
+CLAUDE_MODELS = frozenset({"claude", *CLUSTER_MODELS})
+
+# Valor de un dial `llm_model_<rol>` que apaga el rol para esa review (036 D12).
+# Vacío deja el `binding` del YAML.
+LLM_MODEL_OFF = "off"
 
 # Procesos que tienen contrato de secretos propio (I3). Un `required_in` con otro
 # nombre es un error al construir el descriptor: un secreto que nadie exige nunca.
@@ -41,8 +48,9 @@ _FEATURES: Mapping[str, Callable[[Settings, str], bool]] = {
     "vcs_github": lambda s, _process: s.vcs_provider == "github",
     "llm_legacy": lambda s, _process: s.llm_reviewer_enabled and not s.models_config.strip(),
     "llm_registry": lambda s, _process: s.llm_reviewer_enabled and bool(s.models_config.strip()),
-    # El servicio que clona la exige siempre. El worker, solo en el motor claude.
-    "claude_engine": lambda s, process: process == "claude-runner" or s.review_engine == "claude",
+    # El servicio que clona y el worker la exigen siempre: el worker monta los dos
+    # motores y el panel elige por review (036 D3).
+    "claude_engine": lambda _s, process: process in {"claude-runner", "worker"},
 }
 
 # Contrato extra por proceso que no cabe en el descriptor: el registro declarativo de
@@ -131,9 +139,49 @@ class Settings(BaseSettings):
     # y la verificacion de repo de la API leen esta clave.
     vcs_provider: str = "twg"
 
-    # Motor de la review (025, ADR-0028). `llm` compila el grafo de personas.
-    # `claude` no lo reutiliza: su grafo es otro builder. Se lee al arrancar.
-    review_engine: str = "llm"
+    # Motor de la review (025, 036). `llm` compila el grafo de personas. `claude`
+    # no lo reutiliza: su grafo es otro builder. El entorno da el valor inicial;
+    # el panel lo cambia y cada review conserva el suyo.
+    review_engine: Annotated[
+        Literal["llm", "claude"],
+        Dial(
+            "Motor",
+            "Grafo con el que corren las reviews siguientes. llm: las personas del "
+            "grafo, con los modelos de abajo. claude: la skill en claude-runner. Una "
+            "review en curso o en pausa sigue con el suyo.",
+        ),
+    ] = "llm"
+    # Modelo de cada rol del motor llm (036 D11, D12). Vacío: el `binding` de
+    # `config/models.yaml`. `off`: el rol no corre en esa review. Otro valor: un
+    # modelo del registro, que el panel valida contra lo que anuncia el worker.
+    llm_model_correctness: Annotated[
+        str, Dial("Motor", "Modelo de la persona correctness (motor llm).")
+    ] = ""
+    llm_model_security: Annotated[
+        str, Dial("Motor", "Modelo de la persona security (motor llm).")
+    ] = ""
+    llm_model_arch: Annotated[str, Dial("Motor", "Modelo de la persona arch (motor llm).")] = ""
+    llm_model_verifier: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo del verificador (motor llm). No puede ser el de una persona encendida.",
+        ),
+    ] = ""
+    llm_model_fixer: Annotated[
+        str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm).")
+    ] = ""
+    # Modelo del CLI en el motor claude (036 D14). `claude` es Anthropic con la
+    # sesión; el resto, un modelo del clúster a través del gateway. Vacío en el
+    # entorno: lo deciden `CLAUDE_UPSTREAM` y `CLAUDE_GATEWAY_MODEL`.
+    claude_model: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo del CLI (motor claude). claude: Anthropic, con la sesión de /claude. "
+            "El resto: un modelo del clúster a través del gateway.",
+        ),
+    ] = ""
     # Raiz de los artefactos ya validados del motor claude. La ruta relativa
     # (repo + pr + head_sha) la elige el worker; el CLI no escribe el fichero.
     claude_artifact_root: str = "var/claude"
@@ -199,7 +247,8 @@ class Settings(BaseSettings):
             inventory_only="vacio: el runner clona con el token de VCS ya configurado",
         ),
     ] = ""
-    # Si nadie ha elegido en el panel. `anthropic` deja el hijo como hoy.
+    # Valor inicial de `claude_model` si el entorno no lo fija. `anthropic` da
+    # `claude`; `gateway`, `claude_gateway_model`.
     claude_upstream: str = "anthropic"
     # URL interna del gateway (`http://nan-gateway:4000`). Vacía con Anthropic.
     claude_gateway_url: str = ""
@@ -213,8 +262,8 @@ class Settings(BaseSettings):
         ),
     ] = ""
     claude_gateway_token_file: str = ""
-    # Modelo del clúster cuando el destino de entorno es `gateway` y el panel
-    # no ha elegido. El panel puede sustituirlo por `glm5.3-flash`.
+    # Modelo del clúster cuando `CLAUDE_UPSTREAM=gateway`. Valor inicial de
+    # `claude_model`; el panel lo cambia.
     claude_gateway_model: str = "deepseek-v4-flash"
     # Fichero 0600 de la sesión. Lo escriben el panel y lo lee el runner.
     # El worker no lo abre: pregunta GET /session.
@@ -743,6 +792,27 @@ class Settings(BaseSettings):
             return normalized or "deepseek-v4-flash"
         return value
 
+    @field_validator("claude_model", mode="before")
+    @classmethod
+    def _normalize_claude_model(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = value.strip()
+            if normalized and normalized not in CLAUDE_MODELS:
+                raise ValueError(
+                    f"CLAUDE_MODEL debe ser uno de {sorted(CLAUDE_MODELS)}, no {value!r}"
+                )
+            return normalized
+        return value
+
+    @model_validator(mode="after")
+    def _initial_claude_model(self) -> Settings:
+        """Sin `CLAUDE_MODEL`, el valor inicial sale del destino de entorno."""
+        if not self.claude_model:
+            self.claude_model = (
+                self.claude_gateway_model if self.claude_upstream == "gateway" else "claude"
+            )
+        return self
+
     @field_validator("review_engine", mode="before")
     @classmethod
     def _normalize_review_engine(cls, value: object) -> object:
@@ -934,15 +1004,16 @@ def _unresolved_registry_secrets(settings: Settings) -> list[str]:
     return unresolved_secrets(config, env_for(settings))
 
 
-def insecure_secrets(settings: Settings) -> list[str]:
+def insecure_secrets(settings: Settings, process: str = "worker") -> list[str]:
     """Nombres de secretos que siguen en su valor de ejemplo o sin rellenar (D4).
 
-    Cubre el contrato completo del proceso `api`/`worker`, no solo la firma del
+    Cubre el contrato completo del proceso `api` o `worker`, no solo la firma del
     webhook: un despliegue en produccion sin credencial de Bitbucket arranca pero
     falla en la primera review, que es exactamente el fallo silencioso que se quiere
     evitar. El contrato se deriva de la declaracion de cada campo (020, ADR-0022).
+    El del worker incluye el runner de Claude (036 D3); el de la API, no.
     """
-    return secrets_for(settings, "worker")
+    return secrets_for(settings, process)
 
 
 def panel_insecure_secrets(settings: Settings) -> list[str]:
@@ -982,7 +1053,7 @@ def is_production(settings: Settings) -> bool:
     return settings.environment.strip().lower() in {"production", "prod"}
 
 
-def require_production_secrets(settings: Settings) -> None:
+def require_production_secrets(settings: Settings, process: str = "worker") -> None:
     """Falla el arranque en produccion si un secreto sigue en el valor de ejemplo.
 
     En local/test se permite (el secreto `change-me` relaja la firma a proposito);
@@ -990,7 +1061,7 @@ def require_production_secrets(settings: Settings) -> None:
     """
     if not is_production(settings):
         return
-    _raise_if_insecure(insecure_secrets(settings))
+    _raise_if_insecure(insecure_secrets(settings, process))
 
 
 def require_fix_worker_secrets(settings: Settings) -> None:

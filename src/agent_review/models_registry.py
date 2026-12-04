@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from pydantic import ValidationError
 
 from agent_review.adapters.openai_llm import OpenAiCompatibleLlm
 from agent_review.models_config import (
     ModelsConfig,
+    ModelsConfigError,
     ProviderSpec,
     env_for,
     implicit_config,
@@ -70,6 +74,28 @@ class ModelRegistry:
         else:
             config = implicit_config(settings)
         return cls(config, env=env_for(settings))
+
+    def with_bindings(self, bindings: Mapping[str, str | None]) -> ModelRegistry:
+        """Registro de una review con otros `bindings` (036 D12).
+
+        Mismos proveedores y modelos; los `bindings` pasan otra vez por
+        `ModelsConfig`, así que un modelo no declarado, uno que no es `chat` o un
+        verificador con el modelo de una persona fallan igual que al arrancar
+        (`ModelsConfigError`). Comparte la caché de puertos con este registro.
+        """
+        chosen = {role: model for role, model in bindings.items() if model}
+        try:
+            config = ModelsConfig(
+                version=self._config.version,
+                providers=self._config.providers,
+                models=self._config.models,
+                bindings=chosen,
+            )
+        except ValidationError as exc:
+            raise ModelsConfigError(_first_error(exc)) from exc
+        view = ModelRegistry(config, env=self._env)
+        view._ports = self._ports
+        return view
 
     @property
     def config(self) -> ModelsConfig:
@@ -173,3 +199,12 @@ class ModelRegistry:
         except Exception as exc:
             logger.warning("No se pudo consultar %s: %s", url, exc)
             return None, None
+
+
+def _first_error(exc: ValidationError) -> str:
+    """El mensaje del validador, sin el envoltorio de pydantic."""
+    errors = exc.errors()
+    if not errors:
+        return str(exc)
+    message = str(errors[0].get("msg", exc))
+    return message.removeprefix("Value error, ")

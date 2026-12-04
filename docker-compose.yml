@@ -152,8 +152,8 @@ services:
       - reviews
     # Sin `ports`: solo alcanzable por el worker dentro de la red de compose.
 
-  # Motor claude (025, ADR-0028). Arranca siempre (037 D2): que el worker lo use
-  # lo decide `REVIEW_ENGINE`, no Compose. Checkout en un volumen propio, no el clon bare
+  # Motor claude (025, ADR-0028). Arranca siempre (037 D2): que una review lo use
+  # lo decide el dial «Motor» del panel (036), no Compose. Checkout en un volumen propio, no el clon bare
   # del sandbox-runner. Sin `env_file`: no hereda el token con el que el
   # worker publica. El subproceso `claude` tampoco recibe la credencial de
   # clonado (el proceso la usa para el fetch y luego quita el remoto).
@@ -185,7 +185,9 @@ services:
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
       # `make up` escribe aquí el token (`python -m agent_review.claude_session write`).
       CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
-      # Sin elección en el panel, manda esto. anthropic deja el hijo como hoy.
+      # El worker manda el modelo en cada `POST /run` (036 D15). Sin él, el de
+      # aquí: CLAUDE_MODEL o, vacío, CLAUDE_UPSTREAM y CLAUDE_GATEWAY_MODEL.
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}
       CLAUDE_GATEWAY_URL: ${CLAUDE_GATEWAY_URL:-http://nan-gateway:4000}
       CLAUDE_GATEWAY_TOKEN_FILE: /run/gateway/token
@@ -350,6 +352,12 @@ services:
       # ADR-0031). Ninguno es un secreto.
       PANEL_CONFIG_LOCK: ${PANEL_CONFIG_LOCK:-}
       AUTONOMY_CONFIG: ${AUTONOMY_CONFIG:-config/autonomy.yaml}
+      LLM_MODEL_CORRECTNESS: ${LLM_MODEL_CORRECTNESS:-}
+      LLM_MODEL_SECURITY: ${LLM_MODEL_SECURITY:-}
+      LLM_MODEL_ARCH: ${LLM_MODEL_ARCH:-}
+      LLM_MODEL_VERIFIER: ${LLM_MODEL_VERIFIER:-}
+      LLM_MODEL_FIXER: ${LLM_MODEL_FIXER:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       CLAUDE_TIMEOUT_S: ${CLAUDE_TIMEOUT_S:-3600}
       CLAUDE_MAX_TURNS: ${CLAUDE_MAX_TURNS:-0}
       MAX_AUTONOMY_OVERRIDE: ${MAX_AUTONOMY_OVERRIDE:-}
@@ -389,8 +397,7 @@ services:
       # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
       CLAUDE_RUNNER_URL: http://claude-runner:8098
       CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
-      # Mismo destino por defecto que claude-runner: sin elección guardada, el
-      # panel enseña el modelo que de verdad corre.
+      # Con CLAUDE_MODEL vacío dan su valor inicial: el mismo que en el worker.
       CLAUDE_UPSTREAM: ${CLAUDE_UPSTREAM:-anthropic}
       CLAUDE_GATEWAY_MODEL: ${CLAUDE_GATEWAY_MODEL:-deepseek-v4-flash}
     volumes:

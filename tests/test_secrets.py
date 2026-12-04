@@ -65,11 +65,16 @@ def _old_insecure_secrets(settings: Settings) -> list[str]:
             insecure.append("SANDBOX_GIT_TOKEN")
     if settings.panel_enabled:
         insecure.extend(_old_panel_insecure_secrets(settings))
-    if settings.review_engine == "claude":
-        if not settings.claude_runner_url.strip():
-            insecure.append("CLAUDE_RUNNER_URL")
-        if is_missing(settings.claude_runner_token):
-            insecure.append("CLAUDE_RUNNER_TOKEN")
+    return insecure
+
+
+def _old_worker_insecure_secrets(settings: Settings) -> list[str]:
+    """El de la API más el runner: desde 036 D3 el worker monta siempre los dos motores."""
+    insecure = _old_insecure_secrets(settings)
+    if not settings.claude_runner_url.strip():
+        insecure.append("CLAUDE_RUNNER_URL")
+    if is_missing(settings.claude_runner_token):
+        insecure.append("CLAUDE_RUNNER_TOKEN")
     return insecure
 
 
@@ -130,7 +135,7 @@ def _old_teams_bot_insecure_secrets(settings: Settings) -> list[str]:
 
 _OLD = {
     "api": _old_insecure_secrets,
-    "worker": _old_insecure_secrets,
+    "worker": _old_worker_insecure_secrets,
     "fix-worker": _old_fix_worker_insecure_secrets,
     "web": _old_web_insecure_secrets,
     "teams-bot": _old_teams_bot_insecure_secrets,

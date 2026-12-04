@@ -4,12 +4,12 @@
 
 ## Bloque A — diales y foto
 
-- [ ] **ME1** `review_engine` como `Dial` de la sección «Motor» (`Literal["llm", "claude"]`); `"Motor"` en `SECTIONS`
-- [ ] **ME22** Diales `llm_model_<rol>` (uno por `models_config.ROLES`; `""`, `"off"` o modelo) y `claude_model` (valor inicial de `CLAUDE_UPSTREAM`/`CLAUDE_GATEWAY_MODEL`, valores `CLAUDE_MODELS`)
-- [ ] **ME2** `ReviewRequest.engine` y `ReviewRequest.models` (vacíos por defecto) en `domain/models.py`
-- [ ] **ME3** `pinned_snapshot` fija `engine` y `models`: checkpoint (también con `repin`), si no la petición, si no lo publicado; checkpoint viejo → entorno
-- [ ] **ME23** `resolve_bindings` y `ModelRegistry.with_bindings` (revalida 009 V2, al menos una persona, comparte caché de puertos)
-- [ ] **ME4** `prepare_review` devuelve `Settings` con el motor de la foto; test de ida y vuelta por el checkpointer
+- [x] **ME1** `review_engine` como `Dial` de la sección «Motor» (`Literal["llm", "claude"]`); `"Motor"` en `SECTIONS`
+- [x] **ME22** Diales `llm_model_<rol>` (uno por `models_config.ROLES`; `""`, `"off"` o modelo) y `claude_model` (valor inicial de `CLAUDE_UPSTREAM`/`CLAUDE_GATEWAY_MODEL`, valores `CLAUDE_MODELS`)
+- [x] **ME2** `ReviewRequest.engine` y `ReviewRequest.models` (vacíos por defecto) en `domain/models.py`
+- [x] **ME3** `pinned_snapshot` fija `engine` y `models`: checkpoint (también con `repin`), si no la petición, si no lo publicado; checkpoint viejo → entorno
+- [x] **ME23** `resolve_bindings` y `ModelRegistry.with_bindings` (revalida 009 V2, al menos una persona, comparte caché de puertos)
+- [x] **ME4** `prepare_review` devuelve `Settings` con el motor de la foto; test de ida y vuelta por el checkpointer
 
 Checkpoint: la foto conserva motor y modelos del hilo aunque cambie lo publicado; `PANEL_CONFIG_LOCK=review_engine,claude_model` bloquea.
 

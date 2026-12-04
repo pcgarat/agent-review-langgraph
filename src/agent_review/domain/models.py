@@ -590,6 +590,12 @@ class ReviewRequest(BaseModel):
     # del VCS antes de invocar el grafo. Sin este flag, un SHA vacio es un job
     # mal formado, no una orden de resolverlo.
     launch: bool = False
+    # Lanzamiento desde el panel (036 D9): motor y diales de modelo publicados al
+    # encolar (`rol -> valor del dial`, sin resolver contra el YAML, que el `web`
+    # no lee; `cli` con el motor claude). El worker los usa para un hilo nuevo; un
+    # hilo que ya existe conserva los suyos. Vacíos (CI): manda lo publicado.
+    engine: str = ""
+    models: dict[str, str] = Field(default_factory=dict)
 
     # El panel pide borrar esta ejecucion. El worker no invoca el grafo: borra
     # el hilo, el artefacto de Claude y el estado local. Los comentarios del PR
