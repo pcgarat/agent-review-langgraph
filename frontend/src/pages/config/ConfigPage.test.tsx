@@ -371,3 +371,79 @@ describe('configuración', () => {
     expect(input).toBeDisabled()
   })
 })
+
+describe('ConfigPage: motor y modelos (036)', () => {
+  const ENGINES_DOCUMENT = {
+    ...CONFIG_DOCUMENT,
+    initial: {
+      review_engine: 'llm',
+      claude_model: 'claude',
+      llm_model_correctness: '',
+      llm_model_verifier: '',
+      ...CONFIG_DOCUMENT.initial,
+    },
+    engines: {
+      llm: {
+        available: true,
+        reason: '',
+        models: ['modelo-a', 'modelo-b'],
+        bindings: { correctness: 'modelo-a', verifier: 'modelo-b' },
+      },
+      claude: {
+        available: true,
+        reason: '',
+        models: {
+          claude: { available: true, reason: '', warning: 'sin sesión de Claude' },
+          'deepseek-v4-flash': { available: true, reason: '', warning: '' },
+          'glm5.3-flash': { available: false, reason: 'nan-gateway no responde', warning: '' },
+        },
+      },
+      updated_at: '2026-12-04T10:00:00+00:00',
+    },
+  }
+
+  beforeEach(() => {
+    stubFetch(undefined, () => Promise.resolve(jsonResponse(ENGINES_DOCUMENT)))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('con llm se ven los modelos de cada rol y no el del CLI', async () => {
+    renderConfig()
+    const correctness = await dial('llm_model_correctness')
+    const options = within(correctness).getAllByRole('option').map((option) => option.textContent)
+    expect(options).toEqual(['del YAML (modelo-a)', 'off — el rol no corre', 'modelo-a', 'modelo-b'])
+    expect(screen.queryByTestId('dial-claude_model')).toBeNull()
+  })
+
+  it('al elegir claude se ve el modelo del CLI, con lo no disponible deshabilitado', async () => {
+    renderConfig()
+    const engine = await dial('review_engine')
+    await userEvent.selectOptions(within(engine).getByRole('combobox'), 'claude')
+
+    const cli = await dial('claude_model')
+    const glm = within(cli).getByRole('option', { name: /glm5\.3-flash/ })
+    expect(glm).toBeDisabled()
+    expect(glm.textContent).toContain('nan-gateway no responde')
+    expect(within(cli).getByRole('option', { name: /sin sesión de Claude/ })).toBeEnabled()
+    expect(screen.queryByTestId('dial-llm_model_correctness')).toBeNull()
+  })
+
+  it('sin runner, claude no se puede elegir', async () => {
+    vi.unstubAllGlobals()
+    const down = {
+      ...ENGINES_DOCUMENT,
+      engines: {
+        ...ENGINES_DOCUMENT.engines,
+        claude: { available: false, reason: 'claude-runner no responde', models: {} },
+      },
+    }
+    stubFetch(undefined, () => Promise.resolve(jsonResponse(down)))
+    renderConfig()
+    const engine = await dial('review_engine')
+    const claude = within(engine).getByRole('option', { name: /claude-runner no responde/ })
+    expect(claude).toBeDisabled()
+  })
+})

@@ -13,6 +13,7 @@
 
 /** Orden de las secciones, el mismo de `SECTIONS` en `panel_config.py`. */
 export const SECTIONS = [
+  'Motor',
   'Claude',
   'Presupuesto y lotes',
   'Verificador',
@@ -39,9 +40,67 @@ export interface DialSpec {
   bounds?: DialBounds
   /** `0` apaga el dial. El número solo se edita mientras el interruptor está activo. */
   canDisable?: boolean
+  /**
+   * Las opciones las da el anuncio del worker (`engines`), no el catálogo: el
+   * control es un select aunque el inicial sea un texto vacío (036).
+   */
+  dynamic?: boolean
+  /** Motor al que pertenece el dial: solo se ve con ese motor elegido. */
+  engine?: 'llm' | 'claude'
 }
 
+const LLM_MODEL_HELP =
+  ' Vacío: el modelo de config/models.yaml. off: el rol no corre. Con el motor claude no se usa.'
+
 export const DIALS: Readonly<Record<string, DialSpec>> = {
+  review_engine: {
+    section: 'Motor',
+    help:
+      'Grafo con el que corren las reviews siguientes. llm: las personas del grafo, con ' +
+      'los modelos de abajo. claude: la skill en claude-runner. Una review en curso o en ' +
+      'pausa sigue con el suyo.',
+    options: ['llm', 'claude'],
+    dynamic: true,
+  },
+  claude_model: {
+    section: 'Motor',
+    help:
+      'Modelo del CLI (motor claude). claude: Anthropic, con la sesión de /claude. El ' +
+      'resto: un modelo del clúster a través del gateway.',
+    options: ['claude', 'deepseek-v4-flash', 'glm5.3-flash'],
+    dynamic: true,
+    engine: 'claude',
+  },
+  llm_model_correctness: {
+    section: 'Motor',
+    help: 'Modelo de la persona correctness.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_security: {
+    section: 'Motor',
+    help: 'Modelo de la persona security.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_arch: {
+    section: 'Motor',
+    help: 'Modelo de la persona arch.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_verifier: {
+    section: 'Motor',
+    help: 'Modelo del verificador. No puede ser el de una persona encendida.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_fixer: {
+    section: 'Motor',
+    help: 'Modelo del fixer, que propone el parche.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
   claude_timeout_s: {
     section: 'Claude',
     help:
@@ -185,7 +244,8 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
 export type DialKind = 'bool' | 'number' | 'enum' | 'text'
 
 export function dialKind(name: string, initial: unknown): DialKind {
-  if (DIALS[name]?.options !== undefined) return 'enum'
+  const spec = DIALS[name]
+  if (spec?.options !== undefined || spec?.dynamic === true) return 'enum'
   if (typeof initial === 'boolean') return 'bool'
   if (typeof initial === 'number') return 'number'
   return 'text'

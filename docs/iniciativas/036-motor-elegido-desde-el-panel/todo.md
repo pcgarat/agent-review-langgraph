@@ -44,9 +44,9 @@ Checkpoint: con el `web` en `REVIEW_ENGINE=llm`, la ficha de una review `claude`
 
 ## Bloque E — SPA
 
-- [ ] **ME14** `catalog.ts`: sección «Motor» y sus siete diales; `optionStates` y opciones dinámicas en `DialControl`, calculadas en `ConfigPage` desde `engines`; solo se ven los modelos del motor elegido
-- [ ] **ME15** `ReviewPage` usa `engine` y pinta el modelo de cada paso (o del CLI en el título); etiqueta de motor y modelos en el cuadro de mando y el historial
-- [ ] **ME16** `ClaudePage` sin selector de destino (`ClaudeBackendForm`, `useClaudeBackend` fuera); avisa cuando la sesión no se está usando
+- [x] **ME14** `catalog.ts`: sección «Motor» y sus siete diales; `optionStates` y opciones dinámicas en `DialControl`, calculadas en `ConfigPage` desde `engines`; solo se ven los modelos del motor elegido
+- [x] **ME15** `ReviewPage` usa `engine` y pinta el modelo de cada paso (o del CLI en el título); etiqueta de motor y modelos en el cuadro de mando y el historial
+- [x] **ME16** `ClaudePage` sin selector de destino (`ClaudeBackendForm`, `useClaudeBackend` fuera); avisa cuando la sesión no se está usando
 
 Checkpoint: `make frontend-check` en verde.
 

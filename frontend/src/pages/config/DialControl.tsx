@@ -3,6 +3,7 @@ import { CButton, CFormInput, CFormSelect, CFormSwitch } from '@coreui/react'
 
 import { dialKind, dialSpec } from './catalog'
 import { isPristine, type DraftValue } from './draft'
+import type { DialChoice } from './engines'
 
 interface DialControlProps {
   name: string
@@ -10,6 +11,8 @@ interface DialControlProps {
   value: DraftValue | undefined
   locked: boolean
   disabled: boolean
+  /** Opciones calculadas fuera (anuncio del worker, 036); mandan sobre el catálogo. */
+  choices?: readonly DialChoice[]
   onChange: (value: DraftValue) => void
 }
 
@@ -26,6 +29,7 @@ export function DialControl({
   value,
   locked,
   disabled,
+  choices,
   onChange,
 }: DialControlProps) {
   const kind = dialKind(name, initial)
@@ -85,7 +89,11 @@ export function DialControl({
             value={typeof value === 'string' ? value : ''}
             disabled={locked || disabled}
             aria-describedby={helpId}
-            options={enumOptions(spec?.options ?? [], initial)}
+            options={enumOptions(
+              choices ?? (spec?.options ?? []).map((option) => ({ value: option, label: option })),
+              initial,
+              value,
+            )}
             onChange={(event) => onChange(event.target.value)}
           />
         ) : (
@@ -152,19 +160,28 @@ function formatInitial(initial: unknown): string {
 }
 
 /**
- * Opciones del select, con el inicial delante si no está entre las declaradas.
+ * Opciones del select, con el inicial y el valor actual delante si faltan.
  *
  * `CFormSelect` ignora `children` cuando recibe `options`, así que la lista se
  * compone aquí. El entorno puede haber arrancado con un valor fuera del `Literal`
- * (más viejo o más nuevo que este panel): sin su opción, el select enseñaría la
- * primera y parecería un cambio que nadie hizo.
+ * (más viejo o más nuevo que este panel), o lo publicado puede ser un modelo que
+ * el worker ya no anuncia: sin su opción, el select enseñaría la primera y
+ * parecería un cambio que nadie hizo.
  */
 function enumOptions(
-  allowed: readonly string[],
+  allowed: readonly DialChoice[],
   initial: unknown,
-): { value: string; label: string }[] {
-  const options = allowed.map((value) => ({ value, label: value }))
+  value: DraftValue | undefined,
+): DialChoice[] {
+  const known = new Set(allowed.map((option) => option.value))
   const painted = String(initial ?? '')
-  if (allowed.includes(painted)) return options
-  return [{ value: painted, label: `${painted} (inicial)` }, ...options]
+  const extra: DialChoice[] = []
+  if (!known.has(painted)) {
+    extra.push({ value: painted, label: `${painted || '(vacío)'} (inicial)` })
+    known.add(painted)
+  }
+  if (typeof value === 'string' && !known.has(value)) {
+    extra.push({ value, label: `${value} (publicado)` })
+  }
+  return [...extra, ...allowed]
 }

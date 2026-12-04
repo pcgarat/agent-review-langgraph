@@ -1,7 +1,7 @@
 import { CCard, CCardBody, CCardHeader } from '@coreui/react'
 
 import type { DiscardedFinding, ReviewTrace } from '@/api/types/review'
-import type { ActiveNode } from '@/api/types/state'
+import type { ActiveNode, ReviewChoice } from '@/api/types/state'
 
 import { graphSteps, type StepView } from './steps'
 
@@ -14,11 +14,14 @@ import { graphSteps, type StepView } from './steps'
 export function StepsPanel({
   trace,
   running,
+  choice = {},
 }: {
   trace: ReviewTrace
   running: readonly ActiveNode[]
+  /** Motor y modelos de la review: cada paso dice con qué modelo trabaja (036). */
+  choice?: ReviewChoice
 }) {
-  const steps = graphSteps(trace, running)
+  const steps = graphSteps(trace, running, choice)
   return (
     <CCard className="review-card">
       <CCardHeader>
@@ -49,6 +52,9 @@ function StepRow({ step }: { step: StepView }) {
         ) : null}
       </span>
       <span className="step-name">{step.title}</span>
+      {step.models === '' ? null : (
+        <p className="step-models small text-body-secondary mb-0">{step.models}</p>
+      )}
       {step.caption === '' ? null : (
         <p className="step-caption">
           {step.phase === 'running' ? <span className="step-spinner" aria-hidden="true" /> : null}

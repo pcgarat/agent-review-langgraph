@@ -640,12 +640,12 @@ comentarios de pull requests y en avisos de Teams):
 
 | Ruta | Qué abre |
 |---|---|
-| `/` | Cuadro de mando: cifras, lanzar, cola, en vuelo (tiempo de ejecución del nodo, no la fecha de inicio), pausas, descartes y presupuesto |
-| `/review/{review_key}` | Ficha: a la izquierda el diagrama de pasos del grafo, o los pasos del CLI; a la derecha el recorrido, el log, los comandos, la decisión, la consola, el razonamiento y la actividad de Claude, en un panel que se puede maximizar |
+| `/` | Cuadro de mando: cifras, lanzar, cola, en vuelo (tiempo de ejecución del nodo, no la fecha de inicio), pausas, descartes y presupuesto. Cada review dice su motor (y el modelo del CLI); los modelos de cada rol, al pasar el ratón |
+| `/review/{review_key}` | Ficha: el motor de la review en la cabecera; a la izquierda el diagrama de pasos del grafo, con el modelo de cada rol en su paso, o los pasos del CLI con su modelo en el título; a la derecha el recorrido, el log, los comandos, la decisión, la consola, el razonamiento y la actividad de Claude, en un panel que se puede maximizar |
 | `/bandeja` | Tarjetas de las pausas humanas abiertas, respuesta por hallazgo o por lote |
-| `/history` | Histórico con filtros `repo` / `pr_id` |
-| `/config` | Los diales con ayuda, **Restaurar** y **Guardar** |
-| `/claude` | Formulario del token del CLI (solo `operador`; el `lector` ve el aviso, y la API le da `403`) |
+| `/history` | Histórico con filtros `repo` / `pr_id`; cada fila dice con qué motor corrió |
+| `/config` | Los diales con ayuda, **Restaurar** y **Guardar**. La sección «Motor» va primero: con `llm` se ven los modelos de cada rol, con `claude` el del CLI; lo que el worker no anuncia sale deshabilitado con el motivo |
+| `/claude` | Formulario del token del CLI (solo `operador`; el `lector` ve el aviso, y la API le da `403`). Avisa si lo publicado no usa la sesión (motor `llm` o un modelo del clúster); el destino se elige en `/config` |
 | `/login` | Entrada: un campo para el token |
 
 Todas menos `/login` responden con el armazón de la SPA; quién entra y qué ve lo

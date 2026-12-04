@@ -1,21 +1,35 @@
 import { CAlert } from '@coreui/react'
 
+import type { ConfigDocument } from '@/api/types/config'
 import { useSession } from '@/session/session'
 
-import { ClaudeBackendForm } from './claude/ClaudeBackendForm'
 import { ClaudeTokenForm } from './claude/ClaudeTokenForm'
-import { useClaudeBackend } from './claude/useClaudeBackend'
+import { useConfigQuery } from './config/useConfig'
 import './claude/claude.scss'
 
-/** El token solo hace falta si el destino es Anthropic. */
-function SessionForm() {
-  const query = useClaudeBackend()
-  // Sin respuesta todavía no se pinta nada: con un modelo del clúster el
-  // formulario aparecería y desaparecería. Si la lectura falla, se enseña.
-  if (query.isPending) return null
-  const needsSession = query.data?.needs_session ?? true
-  if (!needsSession) return null
-  return <ClaudeTokenForm />
+/** Valor publicado de un dial: el override o, si no hay o está bloqueado, el inicial. */
+function published(document: ConfigDocument, name: string): string {
+  const override = document.locked.includes(name) ? undefined : document.values[name]
+  return String(override ?? document.initial[name] ?? '')
+}
+
+/**
+ * Por qué la sesión no se está usando, o `null` si sí (036).
+ *
+ * El destino del CLI ya no se elige aquí: es el dial `claude_model` de
+ * Configuración. El token se puede guardar igual, para tenerlo listo.
+ */
+function unusedReason(document: ConfigDocument | undefined): string | null {
+  if (document === undefined) return null
+  const engine = published(document, 'review_engine')
+  if (engine !== '' && engine !== 'claude') {
+    return `El motor publicado es ${engine}: las reviews nuevas no usan el CLI.`
+  }
+  const model = published(document, 'claude_model')
+  if (model !== '' && model !== 'claude') {
+    return `El modelo del CLI publicado es ${model}, del clúster: no usa esta sesión.`
+  }
+  return null
 }
 
 /**
@@ -27,6 +41,7 @@ function SessionForm() {
  */
 export function ClaudePage() {
   const { isOperador } = useSession()
+  const config = useConfigQuery()
 
   if (!isOperador) {
     return (
@@ -36,15 +51,21 @@ export function ClaudePage() {
     )
   }
 
+  const unused = unusedReason(config.data)
+
   return (
     <>
       <p className="eyebrow mb-3">
-        Solo el rol operador. El modelo de la siguiente review se lee al lanzarla: cambiarlo
-        no reinicia nada. Con Claude, las reviews paradas por falta de sesión vuelven a la
-        cola al guardar el token. Con un modelo del clúster no hay token.
+        Solo el rol operador. El motor y el modelo del CLI se eligen en Configuración, sección
+        Motor. Con el modelo claude, las reviews paradas por falta de sesión vuelven a la cola al
+        guardar el token.
       </p>
-      <ClaudeBackendForm />
-      <SessionForm />
+      {unused === null ? null : (
+        <CAlert color="info" className="py-2 small" data-testid="session-unused">
+          {unused} El token se guarda igual y se usará cuando se elija claude en Configuración.
+        </CAlert>
+      )}
+      <ClaudeTokenForm />
     </>
   )
 }

@@ -40,12 +40,16 @@ export interface ReviewDetail {
   journal: string[]
   console_available: boolean
   reasoning_available: boolean
+  /** Motor de esta review (036): el de su hilo, no el publicado ahora. */
+  engine?: string
+  /** Modelo de cada rol con el que corre (`cli` con `claude`); `null`, sin modelo. */
+  models?: Record<string, string | null>
   claude: ClaudeAvailability | null
   /** Nodos que el worker está ejecutando ahora. Vacío si la review no corre. */
   running: ActiveNode[]
 }
 
-/** Lo que el CLI de Claude tiene de una review (`REVIEW_ENGINE=claude`). */
+/** Lo que el CLI de Claude tiene de una review que corre con el motor `claude`. */
 export interface ClaudeAvailability {
   available: boolean
   events_available: boolean

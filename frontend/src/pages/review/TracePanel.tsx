@@ -11,6 +11,8 @@ interface TracePanelProps {
   trace: ReviewTrace
   /** Con el motor `claude` los nombres de nodo son pasos del CLI y se traducen. */
   claudeSteps: boolean
+  /** Modelo del CLI de esta review, para el título de sus pasos (036). */
+  cliModel?: string | null
 }
 
 /**
@@ -21,14 +23,16 @@ interface TracePanelProps {
  * (ver `deriveTimeline`). El sello de cada fila es el momento en que ese nodo
  * terminó, no en el que empezó.
  */
-export function TracePanel({ trace, claudeSteps }: TracePanelProps) {
+export function TracePanel({ trace, claudeSteps, cliModel }: TracePanelProps) {
   const timeline = useMemo(() => deriveTimeline(trace), [trace])
   const label = (name: string) => (claudeSteps ? stepLabel(name) : name)
 
   return (
     <CCard className="review-card">
       <CCardHeader className="d-flex flex-wrap align-items-baseline gap-2">
-        <h2 className="h6 mb-0 me-auto">{claudeSteps ? 'Pasos del CLI' : 'Recorrido'}</h2>
+        <h2 className="h6 mb-0 me-auto">
+          {claudeSteps ? `Pasos del CLI${cliModel ? ` · ${cliModel}` : ''}` : 'Recorrido'}
+        </h2>
         <span className="small text-body-secondary">
           {trace.state === 'paused' ? `pausa ${trace.pause_kind ?? ''}` : trace.state}
         </span>

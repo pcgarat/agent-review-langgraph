@@ -10,6 +10,7 @@ import { explainError } from '@/pages/dashboard/errors'
 import { ConfigStatus } from './config/ConfigStatus'
 import { DialControl } from './config/DialControl'
 import { groupDials } from './config/catalog'
+import { engineChoices, visibleWithEngine } from './config/engines'
 import {
   changedNames,
   describeSaveFailure,
@@ -163,20 +164,23 @@ export function ConfigPage() {
           </CCardHeader>
           <CCardBody>
             <CRow className="g-4">
-              {group.names.map((name) => (
-                <CCol key={name} xs={12} xl={6}>
-                  <DialControl
-                    name={name}
-                    initial={document.initial[name]}
-                    value={values[name]}
-                    locked={locked.includes(name)}
-                    // Un lector no puede guardar (el `403` es del servidor), así que
-                    // dejarle editar solo produce un borrador sin salida.
-                    disabled={!isOperador || save.isPending}
-                    onChange={(value) => update(name, value)}
-                  />
-                </CCol>
-              ))}
+              {group.names
+                .filter((name) => visibleWithEngine(name, values.review_engine))
+                .map((name) => (
+                  <CCol key={name} xs={12} xl={6}>
+                    <DialControl
+                      name={name}
+                      initial={document.initial[name]}
+                      value={values[name]}
+                      locked={locked.includes(name)}
+                      // Un lector no puede guardar (el `403` es del servidor), así que
+                      // dejarle editar solo produce un borrador sin salida.
+                      disabled={!isOperador || save.isPending}
+                      choices={engineChoices(name, document.engines)}
+                      onChange={(value) => update(name, value)}
+                    />
+                  </CCol>
+                ))}
             </CRow>
           </CCardBody>
         </CCard>

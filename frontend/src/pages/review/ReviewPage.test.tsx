@@ -164,6 +164,33 @@ describe('ficha de review', () => {
     expect(screen.getByText('Leer los hallazgos de Claude')).toBeInTheDocument()
   })
 
+  it('la ficha dice el motor y el modelo de cada paso (036)', async () => {
+    stubFetch({
+      ...REVIEW,
+      engine: 'llm',
+      models: { correctness: 'modelo-a', security: null, verifier: 'modelo-b' },
+    })
+    renderReview()
+
+    expect(await screen.findByTestId('review-engine')).toHaveTextContent('Motor llm')
+    const persona = document.querySelector('[data-step="persona"] .step-models')
+    expect(persona).toHaveTextContent('correctness: modelo-a · security: sin modelo')
+    expect(document.querySelector('[data-step="verify"] .step-models')).toHaveTextContent(
+      'verifier: modelo-b',
+    )
+    expect(document.querySelector('[data-step="scope"] .step-models')).not.toBeInTheDocument()
+  })
+
+  it('con el motor claude el título de los pasos lleva el modelo del CLI', async () => {
+    stubFetch({ ...CLAUDE_REVIEW, engine: 'claude', models: { cli: 'deepseek-v4-flash' } })
+    renderReview()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Pasos del CLI · deepseek-v4-flash' }),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('review-engine')).toHaveTextContent('Motor claude · deepseek-v4-flash')
+  })
+
   it('el log es texto plano: las notas y el journal, sin HTML interpretado', async () => {
     stubFetch({
       ...REVIEW,

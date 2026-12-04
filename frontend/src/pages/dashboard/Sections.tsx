@@ -18,7 +18,9 @@ import type {
   DeadLetterItem,
   PausedItem,
   QueueItem,
+  ReviewChoice,
 } from '@/api/types/state'
+import { EngineBadge } from '@/components/EngineBadge'
 
 import { CancelButton, ForgetButton, RetryButton } from './CommandButtons'
 import { EmptyRow } from './EmptyRow'
@@ -34,11 +36,14 @@ interface SectionProps {
   isOperador: boolean
 }
 
-function ReviewCell({ reviewKey }: { reviewKey: string }) {
+function ReviewCell({ reviewKey, choice }: { reviewKey: string; choice?: ReviewChoice }) {
   return (
-    <Link to={reviewHref(reviewKey)} className="text-break">
-      {reviewKey}
-    </Link>
+    <>
+      <Link to={reviewHref(reviewKey)} className="text-break">
+        {reviewKey}
+      </Link>
+      {choice === undefined ? null : <EngineBadge choice={choice} />}
+    </>
   )
 }
 
@@ -70,7 +75,7 @@ export function QueueSection({ items, isOperador }: SectionProps & { items: Queu
             items.map((item) => (
               <CTableRow key={`${item.review_key}:${item.pipeline_id}`}>
                 <CTableDataCell>
-                  <ReviewCell reviewKey={item.review_key} />
+                  <ReviewCell reviewKey={item.review_key} choice={item} />
                 </CTableDataCell>
                 <CTableDataCell className="text-nowrap">
                   {item.repo}
@@ -131,7 +136,7 @@ export function ActiveSection({
               return (
                 <CTableRow key={review.review_key}>
                   <CTableDataCell>
-                    <ReviewCell reviewKey={review.review_key} />
+                    <ReviewCell reviewKey={review.review_key} choice={review} />
                   </CTableDataCell>
                   <CTableDataCell>
                     {review.nodes.length === 0 ? (
@@ -243,7 +248,7 @@ export function PausedSection({
             items.map((item) => (
               <CTableRow key={`${item.review_key}:${item.kind}`}>
                 <CTableDataCell>
-                  <ReviewCell reviewKey={item.review_key} />
+                  <ReviewCell reviewKey={item.review_key} choice={item} />
                 </CTableDataCell>
                 <CTableDataCell>
                   <code>{item.state}</code>
@@ -291,7 +296,7 @@ export function DeadSection({ items, isOperador }: SectionProps & { items: DeadL
             items.map((item) => (
               <CTableRow key={item.review_key}>
                 <CTableDataCell>
-                  <ReviewCell reviewKey={item.review_key} />
+                  <ReviewCell reviewKey={item.review_key} choice={item} />
                 </CTableDataCell>
                 <CTableDataCell className="num text-end">
                   {formatNumber(item.attempts)}

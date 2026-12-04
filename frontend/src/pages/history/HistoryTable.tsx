@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom'
 
 import { reviewHref } from '@/api/client'
 import type { HistoryItem } from '@/api/types/history'
+import { EngineBadge } from '@/components/EngineBadge'
 import { EmptyRow } from '@/pages/dashboard/EmptyRow'
 import { formatDateTime, formatNumber } from '@/pages/dashboard/format'
 
@@ -65,6 +66,7 @@ export function HistoryTable({ page }: { page: Page<HistoryItem> }) {
                 <Link to={reviewHref(item.review_key)} className="text-break">
                   {item.review_key}
                 </Link>
+                <EngineBadge choice={item} />
               </CTableDataCell>
               <CTableDataCell className="text-nowrap">
                 {item.repo}
