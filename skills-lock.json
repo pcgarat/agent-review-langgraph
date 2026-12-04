@@ -1,23 +1,30 @@
 {
-  "version": 1,
   "skills": {
     "langgraph-fundamentals": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "cefd329526f0611a50db7a1b440fdedbd25d0384928c5b0b6b4621735a39a184",
       "skillPath": "config/skills/langgraph-fundamentals/SKILL.md",
-      "computedHash": "71a81a229a520f2a887e12d9114684243eae6d910e951a316c4c8f81b3444dd8"
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-human-in-the-loop": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "4239d527036304633560559335e4aef22edf9080f8cbd662855dea5e2f324365",
       "skillPath": "config/skills/langgraph-human-in-the-loop/SKILL.md",
-      "computedHash": "283821ddcbdefb404d5e9c95149364c0962857a6f1e90db33ee5a0062500a88a"
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
     },
     "langgraph-persistence": {
-      "source": "langchain-ai/langchain-skills",
-      "sourceType": "github",
+      "computedHash": "4b53651a29a0ba20f1cd752d8daf59be2993af1cae330936da1ad4f949081a3a",
       "skillPath": "config/skills/langgraph-persistence/SKILL.md",
-      "computedHash": "0e14611b0310a7a30e9977ba99b00a11b7ea63ebdd7b0c490d03040349ead0ed"
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "web-ui-dockview-antd": {
+      "commit": "2d8286ed5ce885a899fa6f8dd00e8f6103f4ea15",
+      "computedHash": "ce540c79c1721d9a04138d8602c8e339cdc956d0fefa81ef07191661d5088f51",
+      "skillPath": "SKILL.md",
+      "source": "pcgarat/web-ui-dockview-antd",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
