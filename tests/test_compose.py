@@ -456,9 +456,12 @@ def test_los_modelos_del_cluster_son_los_mismos_en_los_tres_sitios() -> None:
 
     config = yaml.safe_load((_ROOT / "config" / "nan-gateway.yaml").read_text(encoding="utf-8"))
     gateway = {item["model_name"] for item in config["model_list"]}
-    panel_src = (_ROOT / "frontend" / "src" / "pages" / "claude" / "useClaudeBackend.ts").read_text(
+    # Desde 036 el panel los ofrece en el dial `claude_model` del catálogo.
+    catalog = (_ROOT / "frontend" / "src" / "pages" / "config" / "catalog.ts").read_text(
         encoding="utf-8"
     )
-    panel = set(re.findall(r"id: '([^']+)'", panel_src)) - {"claude"}
+    found = re.search(r"claude_model: \{.*?options: \[([^\]]*)\]", catalog, re.DOTALL)
+    assert found is not None, "catalog.ts no declara las opciones de claude_model"
+    panel = set(re.findall(r"'([^']+)'", found.group(1))) - {"claude"}
     assert gateway == set(CLUSTER_MODELS)
     assert panel == set(CLUSTER_MODELS)

@@ -2,7 +2,7 @@
 
 # El motor y el modelo de la review se eligen desde el panel
 
-> **Estado:** aprobada (enmienda del 2026-12-04 aprobada el mismo día)
+> **Estado:** implementada ([ADR-0042](../../adr/0042-motor-y-modelo-por-review.md))
 >
 > **Entrega objetivo:** un operador elige en `/config` el **motor** de las reviews
 > siguientes (`llm`, el grafo de personas, o `claude`, la skill en `claude-runner`)
@@ -197,10 +197,12 @@ destino: la sesión para `claude`, el health del gateway para un modelo del clú
   su motor y dicen sus modelos, con reviews de los dos motores conviviendo.
 - `/claude` ya no tiene selector de destino y `backend.json` no existe.
 - `PANEL_CONFIG_LOCK=review_engine,claude_model` bloquea esos selectores.
-- Tests en `tests/test_review_engine.py`, `tests/test_worker.py`,
+- Tests en `tests/test_engines.py`, `tests/test_engines_worker.py`,
+  `tests/test_web_engines.py`, `tests/test_worker.py`,
   `tests/test_claude_runner.py`, `tests/test_claude_backend.py`,
   `tests/test_web_review_detail.py` y el frontend (`ConfigPage`, `ReviewPage`,
-  `ClaudePage`).
+  `ClaudePage`). *Enmienda 2026-12-04: los tests de motor viven en
+  `test_engines*.py` y `test_web_engines.py`, no en `test_review_engine.py`.*
 - Documentación: ADR nuevo (D7), ADR-0028 y ADR-0037 marcados, `CONTEXT.md`
   (**Motor** y **Modelo**: «elegidos en el panel, por rol con `llm`; cada review
   conserva los suyos»),

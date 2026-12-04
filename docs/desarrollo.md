@@ -1,4 +1,4 @@
-Última modificación: 2026-12-03 | Creado: 2026-10-11
+Última modificación: 2026-12-04 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -135,6 +135,7 @@ omitido hasta que exista su baseline.
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
 | Modelos | `test_models_config` (contrato del YAML), `test_models_registry` (bindings y `probe`) |
+| Motor y modelos por review (036) | `test_engines` (diales de «Motor», `resolve_bindings`, `with_bindings` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`) |
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
@@ -263,6 +264,12 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
 4. Regístrala en `worker.build_reviewers` y añade su rol a `LLM_REVIEW_ROLES` si es
    LLM. El merge la tratará como una persona distinta para la fusión
    ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)).
+5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en
+   `Settings` (sección «Motor», vacío por defecto) y su variable en
+   `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
+   En la SPA, añádelo a `DIALS` en `frontend/src/pages/config/catalog.ts` y a
+   `STEP_ROLES` en `frontend/src/pages/review/steps.ts` para que su paso diga el
+   modelo ([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)).
 
 ### Documentos de contexto del perfil (`context_docs`)
 
@@ -659,6 +666,11 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **El token de la sesión de Claude no entra en Redis ni en el aviso.** El worker
   pregunta `GET /session`. El fichero `0600` lo escriben el panel y lo lee el
   runner.
+- **Una review conserva su motor y sus modelos.** Se fijan en `dial_snapshot`
+  (`engine`, `models`) al montar un hilo nuevo y se leen de ahí al reanudar o
+  reintentar, también con `repin_dials`: cambiar lo publicado solo afecta a las
+  reviews siguientes. El panel enseña los de cada review, no los publicados
+  ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
 - **Un secreto, una declaración.** El contrato de arranque se deriva de `Settings`
   (`secrets_for`), no de una lista a mano: cada campo secreto declara su descriptor
   `Secret` y el valor de ejemplo vive en `PLACEHOLDER_VALUES`

@@ -1,6 +1,6 @@
 # ADR-0028 — El CLI de Claude corre fuera del worker
 
-- **Estado:** Aceptado (la consecuencia sobre `docker compose up` sin perfil, sustituida por [ADR-0041](0041-el-sistema-arranca-entero.md))
+- **Estado:** Aceptado (la consecuencia sobre `docker compose up` sin perfil, sustituida por [ADR-0041](0041-el-sistema-arranca-entero.md); §4, por [ADR-0042](0042-motor-y-modelo-por-review.md))
 - **Fecha:** 2026-10-23
 - **Corrección:** 2026-10-23 — el enlace de la iniciativa apunta a `archivo/` tras cerrarla.
 - **Corrección:** 2026-10-24 — el fetch puede reutilizar el token de VCS ([ADR-0032](0032-clonado-claude-con-el-token-de-vcs.md)). El subproceso `claude` sigue sin heredarlo.
