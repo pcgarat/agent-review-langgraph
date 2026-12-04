@@ -1,0 +1,307 @@
+import { useRef, useState } from 'react'
+import { Button, Checkbox, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd'
+
+import type { Choice, ParameterRow } from '@/config/catalog'
+import { mergeTokens, type DraftValue } from '@/config/draft'
+
+interface SettingRowProps {
+  row: ParameterRow
+  value: DraftValue | undefined
+  initial: unknown
+  locked: boolean
+  changed: boolean
+  /** El valor no es el de arranque: se puede restaurar. */
+  awayFromStart: boolean
+  disabled: boolean
+  error: string | null
+  choices?: readonly Choice[]
+  otherEngine: boolean
+  onChange: (value: DraftValue) => void
+  onRestore: () => void
+  onBlur: () => void
+}
+
+export function SettingRow({
+  row,
+  value,
+  initial,
+  locked,
+  changed,
+  awayFromStart,
+  disabled,
+  error,
+  choices,
+  otherEngine,
+  onChange,
+  onRestore,
+  onBlur,
+}: SettingRowProps) {
+  const controlId = `param-${row.name}`
+  const helpId = `param-${row.name}-help`
+  const labelId = `param-${row.name}-label`
+  const inactive = locked || disabled
+  const help = locked ? `${row.help} El despliegue impide cambiarlo.` : row.help
+  const engineNote =
+    otherEngine && row.engine === 'claude'
+      ? 'Solo con el motor Claude'
+      : otherEngine
+        ? 'Solo con el motor Personas'
+        : null
+
+  return (
+    <article
+      className="setting-row"
+      data-changed={changed ? 'true' : 'false'}
+      data-testid={`setting-${row.name}`}
+    >
+      <div className="setting-row__name">
+        {row.kind === 'tokens' ? (
+          <span id={labelId} className="setting-row__label">
+            {row.label}
+          </span>
+        ) : (
+          <label id={labelId} className="setting-row__label" htmlFor={controlId}>
+            {row.label}
+          </label>
+        )}
+        <Typography.Text className="setting-row__key" code>
+          {row.name}
+        </Typography.Text>
+        <Typography.Text type="secondary" className="setting-row__initial">
+          Arranque: {formatInitial(initial)}
+        </Typography.Text>
+        {engineNote !== null ? <Tag>{engineNote}</Tag> : null}
+        {awayFromStart ? (
+          <Button type="link" size="small" disabled={inactive} onClick={onRestore}>
+            Restaurar
+          </Button>
+        ) : null}
+      </div>
+      <div className="setting-row__control">
+        <Control
+          row={row}
+          value={value}
+          initial={initial}
+          inactive={inactive}
+          controlId={controlId}
+          helpId={helpId}
+          labelId={labelId}
+          choices={choices}
+          onChange={onChange}
+          onBlur={onBlur}
+        />
+        {error !== null ? (
+          <p className="setting-row__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      <p id={helpId} className="setting-row__help">
+        {help}
+      </p>
+    </article>
+  )
+}
+
+function Control({
+  row,
+  value,
+  initial,
+  inactive,
+  controlId,
+  helpId,
+  labelId,
+  choices,
+  onChange,
+  onBlur,
+}: {
+  row: ParameterRow
+  value: DraftValue | undefined
+  initial: unknown
+  inactive: boolean
+  controlId: string
+  helpId: string
+  labelId: string
+  choices?: readonly Choice[]
+  onChange: (value: DraftValue) => void
+  onBlur: () => void
+}) {
+  if (row.kind === 'bool') {
+    return (
+      <Switch
+        id={controlId}
+        checked={value === true}
+        disabled={inactive}
+        aria-describedby={helpId}
+        onChange={(checked) => onChange(checked)}
+      />
+    )
+  }
+
+  if (row.kind === 'enum') {
+    return (
+      <Select
+        id={controlId}
+        style={{ width: '100%' }}
+        value={typeof value === 'string' ? value : ''}
+        disabled={inactive}
+        aria-describedby={helpId}
+        popupMatchSelectWidth={false}
+        options={[...(choices ?? row.options ?? [])]}
+        onChange={(next) => onChange(String(next))}
+        onBlur={onBlur}
+      />
+    )
+  }
+
+  if (row.kind === 'tokens') {
+    const selected = splitTokens(typeof value === 'string' ? value : '')
+    const options = tokenOptions(row, selected)
+    return (
+      <div role="group" aria-labelledby={labelId} aria-describedby={helpId}>
+        <Checkbox.Group
+          disabled={inactive}
+          value={selected}
+          options={options}
+          onChange={(next) => onChange(mergeTokens(typeof value === 'string' ? value : '', next.map(String)))}
+        />
+      </div>
+    )
+  }
+
+  if (row.kind === 'number' && row.canDisable) {
+    return (
+      <TurnLimit
+        row={row}
+        value={typeof value === 'string' ? value : ''}
+        initial={initial}
+        inactive={inactive}
+        controlId={controlId}
+        helpId={helpId}
+        onChange={onChange}
+        onBlur={onBlur}
+      />
+    )
+  }
+
+  if (row.kind === 'number') {
+    return (
+      <InputNumber
+        id={controlId}
+        style={{ width: '100%' }}
+        value={numericValue(typeof value === 'string' ? value : '')}
+        min={0}
+        max={row.bounds?.max}
+        step={1}
+        disabled={inactive}
+        aria-describedby={helpId}
+        onChange={(next) => onChange(next == null ? '' : String(next))}
+        onBlur={onBlur}
+      />
+    )
+  }
+
+  return (
+    <Input
+      id={controlId}
+      value={typeof value === 'string' ? value : ''}
+      disabled={inactive}
+      autoComplete="off"
+      aria-describedby={helpId}
+      onChange={(event) => onChange(event.target.value)}
+      onBlur={onBlur}
+    />
+  )
+}
+
+function TurnLimit({
+  value,
+  initial,
+  inactive,
+  controlId,
+  helpId,
+  onChange,
+  onBlur,
+}: {
+  row: ParameterRow
+  value: string
+  initial: unknown
+  inactive: boolean
+  controlId: string
+  helpId: string
+  onChange: (value: DraftValue) => void
+  onBlur: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const off = value.trim() === '0' && !editing
+  const remembered = useRef(positiveSeed(off ? initial : value))
+
+  return (
+    <div className="setting-row__turns">
+      <Switch
+        checked={!off}
+        disabled={inactive}
+        aria-describedby={helpId}
+        onChange={(checked) => {
+          if (checked) {
+            onChange(remembered.current)
+            return
+          }
+          const current = Number(value)
+          if (Number.isFinite(current) && current >= 1) remembered.current = String(current)
+          onChange('0')
+        }}
+      />
+      <span>{off ? 'Sin tope' : 'Con tope'}</span>
+      {off ? null : (
+        <div className="setting-row__number">
+        <InputNumber
+          id={controlId}
+          style={{ width: '100%' }}
+          value={numericValue(value)}
+          min={1}
+          max={2000}
+          step={1}
+          disabled={inactive}
+          aria-describedby={helpId}
+          onFocus={() => setEditing(true)}
+          onChange={(next) => onChange(next == null ? '' : String(next))}
+          onBlur={() => {
+            setEditing(false)
+            onBlur()
+          }}
+        />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function tokenOptions(row: ParameterRow, selected: readonly string[]): Choice[] {
+  const known = new Map((row.tokens ?? []).map((option) => [option.value, option]))
+  const extras = selected
+    .filter((token) => !known.has(token))
+    .map((token) => ({ value: token, label: token }))
+  return [...(row.tokens ?? []), ...extras]
+}
+
+function splitTokens(value: string): string[] {
+  return value.split(',').map((item) => item.trim()).filter(Boolean)
+}
+
+function numericValue(value: string): number | null {
+  if (value.trim() === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+function positiveSeed(initial: unknown): string {
+  const parsed = Number(initial)
+  return Number.isFinite(parsed) && parsed >= 1 ? String(parsed) : '200'
+}
+
+function formatInitial(initial: unknown): string {
+  if (typeof initial === 'boolean') return initial ? 'sí' : 'no'
+  if (initial === '' || initial == null) return 'vacío'
+  return String(initial)
+}

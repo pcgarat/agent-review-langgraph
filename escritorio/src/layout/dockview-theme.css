@@ -1,0 +1,31 @@
+/*
+ * Puente Ant Design → Dockview.
+ * El selector tiene que ganar al que declara el propio tema de Dockview.
+ */
+[data-app-theme] .dockview-theme-abyss,
+[data-app-theme] .dockview-theme-light,
+[data-app-theme] .dockview-theme-dark {
+  --dv-group-view-background-color: var(--ant-color-bg-container);
+  --dv-background-color: var(--ant-color-bg-layout);
+  --dv-tabs-and-actions-container-background-color: var(--ant-color-fill-alter);
+  --dv-tabs-and-actions-container-height: 34px;
+  --dv-tabs-and-actions-container-font-size: var(--ant-font-size);
+
+  --dv-activegroup-visiblepanel-tab-background-color: var(--ant-color-bg-container);
+  --dv-activegroup-visiblepanel-tab-color: var(--ant-color-text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--ant-color-text-secondary);
+
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--ant-color-fill-alter);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--ant-color-text-tertiary);
+
+  --dv-tab-divider-color: var(--ant-color-border-secondary);
+  --dv-separator-border: var(--ant-color-border-secondary);
+  --dv-active-sash-color: var(--ant-color-primary);
+  --dv-icon-hover-background-color: var(--ant-color-fill-secondary);
+  --dv-floating-box-shadow: var(--ant-box-shadow-secondary);
+}
+
+[data-app-theme] .dv-drop-target-container {
+  --dv-drag-over-background-color: var(--ant-color-primary-bg);
+  --dv-drag-over-border-color: var(--ant-color-primary);
+}

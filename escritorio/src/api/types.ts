@@ -1,0 +1,45 @@
+/** Contrato de `GET /api/config` y `POST /config`. El servidor no manda nombres ni ayudas. */
+
+export type Role = 'lector' | 'operador'
+
+export interface SessionUser {
+  user: string
+  role: Role
+}
+
+export interface DialPin {
+  review_key: string
+  revision: number
+}
+
+export interface CliModelState {
+  available: boolean
+  reason: string
+  warning: string
+}
+
+export interface EnginesAnnouncement {
+  llm: {
+    available: boolean
+    reason: string
+    models: string[]
+    bindings: Record<string, string | null>
+  }
+  claude: {
+    available: boolean
+    reason: string
+    models: Record<string, CliModelState>
+  }
+  updated_at: string
+}
+
+export interface ConfigDocument {
+  revision: number
+  values: Record<string, unknown>
+  initial: Record<string, unknown>
+  locked: string[]
+  actor: string
+  updated_at: string | null
+  pins?: DialPin[]
+  engines?: EnginesAnnouncement | null
+}

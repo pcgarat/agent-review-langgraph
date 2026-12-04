@@ -1,0 +1,168 @@
+import { Alert, Button, Flex, Input, Skeleton, Typography } from 'antd'
+import { SearchOutlined } from '@ant-design/icons'
+
+import { engineChoices, withCurrent } from '@/config/choices'
+import { isPristine } from '@/config/draft'
+import { sectionSpec, selectedEngine } from '@/config/catalog'
+import { listRows } from '@/config/listing'
+import { useWorkspace } from '@/config/workspace'
+import { SettingRow } from '@/panels/SettingRow'
+import { useSession } from '@/session/session'
+
+export function SettingsPanel() {
+  const workspace = useWorkspace()
+  const { isOperador } = useSession()
+
+  if (workspace.status === 'loading') {
+    return (
+      <div className="panel-scroll" aria-busy="true">
+        <Skeleton active title paragraph={{ rows: 6 }} />
+        <Skeleton active title paragraph={{ rows: 4 }} />
+      </div>
+    )
+  }
+
+  if (workspace.status === 'error' || workspace.document === null) {
+    return (
+      <div className="panel-scroll">
+        <Alert
+          type="error"
+          showIcon
+          title="La configuración no está disponible"
+          description={workspace.loadError ?? 'No se pudo leer la configuración.'}
+          action={
+            <Button size="small" onClick={workspace.reload}>
+              Reintentar
+            </Button>
+          }
+        />
+      </div>
+    )
+  }
+
+  const engine = selectedEngine(workspace.values)
+  const { items, searching } = listRows(workspace.rows, {
+    section: workspace.section,
+    query: workspace.query,
+    engine,
+  })
+  const section = sectionSpec(workspace.section)
+
+  return (
+    <div className="setting-sheet">
+      <Flex className="setting-sheet__toolbar" align="center" gap={8} wrap>
+        <Input
+          allowClear
+          style={{ width: 280, maxWidth: '100%' }}
+          prefix={<SearchOutlined />}
+          placeholder="Nombre o clave"
+          aria-label="Buscar parámetro"
+          value={workspace.query}
+          onChange={(event) => workspace.setQuery(event.target.value)}
+        />
+        <Typography.Text type="secondary">
+          {workspace.changes.length === 0
+            ? 'Nada pendiente'
+            : `${workspace.changes.length} sin publicar`}
+        </Typography.Text>
+        <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
+          <Button onClick={workspace.discard} disabled={workspace.changes.length === 0 || workspace.publishing}>
+            Descartar
+          </Button>
+          <Button
+            type="primary"
+            onClick={workspace.publish}
+            disabled={!workspace.canPublish}
+            loading={workspace.publishing}
+          >
+            Publicar
+          </Button>
+        </Flex>
+      </Flex>
+      <div className="setting-sheet__body">
+        {!isOperador ? (
+          <Alert
+            type="info"
+            showIcon
+            style={{ margin: '12px 0' }}
+            title="Solo lectura"
+            description="Puedes consultar la configuración. Publicar es del rol operador."
+          />
+        ) : null}
+        {workspace.failure !== null ? (
+          <Alert
+            type="error"
+            showIcon
+            title={workspace.failure.title}
+            description={workspace.failure.body}
+            style={{ margin: '12px 0' }}
+            action={
+              workspace.failure.reload ? (
+                <Button size="small" onClick={workspace.reload}>
+                  Recargar
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : null}
+        {!searching && workspace.section === 'motor' && workspace.document.engines == null ? (
+          <Alert
+            type="info"
+            showIcon
+            style={{ margin: '12px 0' }}
+            title="El worker no ha anunciado sus motores"
+            description="Puedes ver lo publicado. Al publicar, el servidor dirá si un motor o un modelo no se puede montar."
+          />
+        ) : null}
+        <header className="setting-sheet__heading">
+          <Typography.Title level={5} style={{ margin: 0 }}>
+            {searching ? 'Resultados' : section.title}
+          </Typography.Title>
+          <Typography.Paragraph type="secondary" style={{ margin: '4px 0 0' }}>
+            {searching
+              ? `Coincidencias en todas las secciones para «${workspace.query.trim()}».`
+              : section.summary}
+          </Typography.Paragraph>
+        </header>
+        {items.length === 0 ? (
+          <Typography.Paragraph>Ningún parámetro coincide.</Typography.Paragraph>
+        ) : (
+          items.map((row) => (
+            <SettingRow
+              key={row.name}
+              row={row}
+              value={workspace.values[row.name]}
+              initial={workspace.document?.initial[row.name]}
+              locked={workspace.document?.locked.includes(row.name) ?? false}
+              changed={workspace.changes.includes(row.name)}
+              awayFromStart={
+                !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
+              }
+              disabled={workspace.publishing || !isOperador}
+              error={workspace.issue(row)}
+              choices={choicesFor(row, workspace)}
+              otherEngine={row.otherEngine}
+              onChange={(value) => workspace.update(row.name, value)}
+              onRestore={() => workspace.restore(row.name)}
+              onBlur={() => workspace.touch(row.name)}
+            />
+          ))
+        )}
+        <Typography.Paragraph type="secondary" className="setting-sheet__note">
+          Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó.
+          Los secretos, las direcciones y los binarios siguen en el entorno: cambiarlos aquí no los aplicaría.
+        </Typography.Paragraph>
+      </div>
+    </div>
+  )
+}
+
+function choicesFor(
+  row: Parameters<typeof engineChoices>[0],
+  workspace: ReturnType<typeof useWorkspace>,
+) {
+  const dynamic = engineChoices(row, workspace.document?.engines)
+  const options = dynamic ?? row.options
+  if (options === undefined) return undefined
+  return withCurrent(options, workspace.values[row.name], workspace.document?.initial[row.name])
+}
