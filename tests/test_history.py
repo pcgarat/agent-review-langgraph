@@ -143,3 +143,34 @@ def test_el_worker_anota_la_review_terminada_y_no_la_pausada() -> None:
     [summary] = history.recent()
     assert summary.review_key == finished.review_key
     assert summary.findings == 1
+
+
+def test_el_historial_dice_con_que_motor_y_modelos_corrio() -> None:
+    """036: la fila del historial lleva el motor y los modelos de la foto."""
+    history = InMemoryReviewHistory()
+    report = PolicyEngine(
+        {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []}
+    )
+    graph = build_graph(
+        vcs=FakeVcs(), reviewers=[StaticReviewer("standards", [make_finding()])], policy=report
+    ).compile(checkpointer=InMemorySaver())
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="1")
+    snapshot = {
+        "revision": 0,
+        "overrides": {},
+        "engine": "llm",
+        "models": {"correctness": "modelo-a", "security": None},
+    }
+    _consume(
+        InMemoryReviewQueue(),
+        graph,
+        request,
+        max_attempts=3,
+        history=history,
+        reasoning=False,
+        dial_snapshot=snapshot,
+    )
+
+    [summary] = history.recent()
+    assert summary.engine == "llm"
+    assert summary.models == {"correctness": "modelo-a", "security": None}

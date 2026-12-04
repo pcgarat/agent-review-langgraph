@@ -65,6 +65,10 @@ class QueueItem(BaseModel):
     attempts: int = 0
     launch: bool = False
     pr_title: str = ""
+    # Motor y modelos de la review (036): los que guardó el worker al montarla; en
+    # cola o aparcada sin montar, el motor que fijó el panel y ningún modelo.
+    engine: str = ""
+    models: dict[str, str | None] = Field(default_factory=dict)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -91,6 +95,10 @@ class ActiveReview(BaseModel):
     nodes: list[ActiveNode] = Field(default_factory=list)
     pr_id: int = 0
     pr_title: str = ""
+    # Motor y modelos de la review (036): los que guardó el worker al montarla; en
+    # cola o aparcada sin montar, el motor que fijó el panel y ningún modelo.
+    engine: str = ""
+    models: dict[str, str | None] = Field(default_factory=dict)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -114,6 +122,10 @@ class DeadLetterItem(BaseModel):
     error: str = ""
     pr_id: int = 0
     pr_title: str = ""
+    # Motor y modelos de la review (036): los que guardó el worker al montarla; en
+    # cola o aparcada sin montar, el motor que fijó el panel y ningún modelo.
+    engine: str = ""
+    models: dict[str, str | None] = Field(default_factory=dict)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -150,6 +162,10 @@ class PausedItem(BaseModel):
     publication: bool = False
     pr_id: int = 0
     pr_title: str = ""
+    # Motor y modelos de la review (036): los que guardó el worker al montarla; en
+    # cola o aparcada sin montar, el motor que fijó el panel y ningún modelo.
+    engine: str = ""
+    models: dict[str, str | None] = Field(default_factory=dict)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -188,6 +204,10 @@ class ParkedItem(BaseModel):
     reason: ParkReason
     launch: bool = False
     pr_title: str = ""
+    # Motor y modelos de la review (036): los que guardó el worker al montarla; en
+    # cola o aparcada sin montar, el motor que fijó el panel y ningún modelo.
+    engine: str = ""
+    models: dict[str, str | None] = Field(default_factory=dict)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -263,6 +283,13 @@ class RedisPanelReadModel:
         self._budget_total = max(0, budget_total)
         self._meta_store = RedisReviewMetaStore(url=url, client=self._client)
 
+    def review_choice(self, review_key: str) -> tuple[str, dict[str, str | None]] | None:
+        """Motor y modelos que el worker guardó en la meta al montar, si los hay."""
+        meta = self._guard("meta", lambda: self._meta_store.get(review_key), None)
+        if meta is None or not meta.engine:
+            return None
+        return meta.engine, dict(meta.models)
+
     def journal(self, review_key: str) -> list[str]:
         try:
             raw = self._client.lrange(f"{JOURNAL_PREFIX}{review_key}", 0, -1)
@@ -284,7 +311,7 @@ class RedisPanelReadModel:
         return self._enrich_with_meta(panel_state)
 
     def _enrich_with_meta(self, state: PanelState) -> PanelState:
-        """Añade el título del PR a los items del estado."""
+        """Añade el título del PR, el motor y los modelos a los items del estado."""
         review_keys = [q.review_key for q in state.queue]
         review_keys.extend(a.review_key for a in state.active)
         review_keys.extend(p.review_key for p in state.paused.human)
@@ -318,6 +345,18 @@ class RedisPanelReadModel:
             if (meta := metas.get(dead_item.review_key)) is not None:
                 dead_item.pr_id = meta.pr_id
                 dead_item.pr_title = meta.pr_title
+        items: list[QueueItem | ActiveReview | PausedItem | ParkedItem | DeadLetterItem] = [
+            *state.queue,
+            *state.active,
+            *state.paused.human,
+            *state.paused.fix,
+            *state.parked,
+            *state.dead,
+        ]
+        for item in items:
+            if (meta := metas.get(item.review_key)) is not None and meta.engine:
+                item.engine = meta.engine
+                item.models = dict(meta.models)
         return state
 
     def _guard(self, label: str, operation: Callable[[], _T], fallback: _T) -> _T:
@@ -342,6 +381,7 @@ class RedisPanelReadModel:
                     pipeline_id=request.pipeline_id,
                     attempts=request.attempts,
                     launch=request.launch,
+                    engine=request.engine,
                 )
             )
         return items
@@ -386,6 +426,7 @@ class RedisPanelReadModel:
                     pipeline_id=request.pipeline_id,
                     reason=reason,
                     launch=request.launch,
+                    engine=request.engine,
                 )
             )
         return items
@@ -474,6 +515,18 @@ class PgTraceReader:
         """Revisión de diales que fijó el hilo, o `None` si no hay foto."""
         from agent_review.panel_config import snapshot_revision
 
+        return self._from_snapshot(review_key, snapshot_revision)
+
+    def review_choice(self, review_key: str) -> tuple[str, dict[str, str | None]] | None:
+        """Motor y modelos que fijó el hilo (036 D2), o `None` si no los lleva."""
+        from agent_review.engines import choice_from_checkpoint
+
+        return self._from_snapshot(review_key, choice_from_checkpoint)
+
+    def _from_snapshot(
+        self, review_key: str, read: Callable[[dict[str, Any]], _T | None]
+    ) -> _T | None:
+        """Lo que `read` saque de los valores del hilo o de su hilo parcial."""
         saver = self._reader()
         if saver is None:
             return None
@@ -487,9 +540,9 @@ class PgTraceReader:
                 continue
             checkpoint = getattr(tup, "checkpoint", None)
             values = checkpoint.get("channel_values") if isinstance(checkpoint, dict) else None
-            revision = snapshot_revision(values if isinstance(values, dict) else None)
-            if revision is not None:
-                return revision
+            found = read(values) if isinstance(values, dict) else None
+            if found is not None:
+                return found
         return None
 
     def close(self) -> None:
@@ -529,6 +582,19 @@ class CompositePanelReadModel:
 
     def journal(self, review_key: str) -> list[str]:
         return self._state_model.journal(review_key)
+
+    def review_choice(self, review_key: str) -> tuple[str, dict[str, str | None]] | None:
+        """Motor y modelos de la review: los del hilo y, si no hay, los de su meta.
+
+        El hilo manda porque es lo que corrió; la meta cubre lo que aún no tiene
+        checkpoint (aparcado, o caído al montar) y lo que ya caducó en Postgres.
+        """
+        try:
+            found = self._trace_reader.review_choice(review_key)
+        except Exception:
+            logger.exception("panel: no se pudo leer el motor de %s", review_key)
+            found = None
+        return found if found is not None else self._state_model.review_choice(review_key)
 
     def dial_pins(self) -> list[tuple[str, int]] | None:
         """Reviews en curso y la revisión de diales que cada una fijó.

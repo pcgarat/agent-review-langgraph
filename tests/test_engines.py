@@ -160,7 +160,6 @@ def test_un_hilo_nuevo_toma_lo_publicado() -> None:
     engine, models = pinned_choice(
         checkpoint=None,
         request_engine="",
-        request_models={},
         effective=effective,
         yaml_bindings=_YAML,
         legacy_engine="llm",
@@ -170,12 +169,11 @@ def test_un_hilo_nuevo_toma_lo_publicado() -> None:
     assert models["correctness"] == "modelo-a"
 
 
-def test_un_hilo_nuevo_del_panel_toma_lo_que_se_fijo_al_encolar() -> None:
+def test_un_hilo_nuevo_del_panel_toma_el_motor_que_se_fijo_al_encolar() -> None:
     engine, models = pinned_choice(
         checkpoint=None,
         request_engine="claude",
-        request_models={CLI_ROLE: "glm5.3-flash"},
-        effective=_settings(review_engine="llm"),
+        effective=_settings(review_engine="llm", claude_model="glm5.3-flash"),
         yaml_bindings=_YAML,
         legacy_engine="llm",
     )
@@ -194,7 +192,6 @@ def test_un_hilo_que_existe_conserva_motor_y_modelos() -> None:
     engine, models = pinned_choice(
         checkpoint=checkpoint,
         request_engine="llm",
-        request_models={},
         effective=_settings(review_engine="llm"),
         yaml_bindings=_YAML,
         legacy_engine="llm",
@@ -206,7 +203,6 @@ def test_un_hilo_anterior_a_036_corre_con_el_motor_del_entorno_y_el_yaml() -> No
     engine, models = pinned_choice(
         checkpoint={"dial_snapshot": {"revision": 1, "overrides": {}}},
         request_engine="",
-        request_models={},
         effective=_settings(review_engine="claude", llm_model_correctness="modelo-c"),
         yaml_bindings=_YAML,
         legacy_engine="llm",

@@ -128,3 +128,65 @@ def test_el_error_de_parseo_es_launch_error() -> None:
     service, _queue = _service()
     with pytest.raises(LaunchError):
         service.launch("no", actor="ana")
+
+
+# --- Motor (036 D9) --------------------------------------------------------
+
+
+class _Caido:
+    def read(self) -> object:
+        from agent_review.config_store import ConfigReadError
+
+        raise ConfigReadError("postgres caído")
+
+
+def test_el_lanzamiento_lleva_el_motor_publicado(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_review.config_store import MemoryConfigStore
+
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides={"review_engine": "claude"}, actor="ana")
+    service, queue = _service()
+    with client as c:
+        web_main.app.state.launcher = service
+        monkeypatch.setattr(web_main.app.state, "config_store", store, raising=False)
+        response = c.post(
+            "/api/launch", headers={"X-Panel-Session": "ana:operador"}, json={"url": _URL}
+        )
+    assert response.status_code == 202
+    assert response.json()["pipeline_id"] == "panel-claude"
+    assert response.json()["engine"] == "claude"
+    queued = queue.dequeue()
+    assert queued is not None
+    assert queued.engine == "claude"
+    assert queued.review_key == "cqm/emotivoo-v2:42::panel-claude"
+
+
+def test_sin_leer_el_motor_publicado_no_se_encola(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, queue = _service()
+    with client as c:
+        web_main.app.state.launcher = service
+        monkeypatch.setattr(web_main.app.state, "config_store", _Caido(), raising=False)
+        response = c.post(
+            "/api/launch", headers={"X-Panel-Session": "ana:operador"}, json={"url": _URL}
+        )
+    assert response.status_code == 503
+    assert queue.dequeue() is None
+
+
+def test_cada_motor_es_otra_ejecucion_del_mismo_commit() -> None:
+    service, _queue = _service()
+    llm = service.launch(_URL, actor="ana", engine="llm")
+    claude = service.launch(_URL, actor="ana", engine="claude")
+    assert (llm.pipeline_id, llm.engine) == ("panel", "llm")
+    assert (claude.pipeline_id, claude.engine) == ("panel-claude", "claude")
+
+
+def test_un_motor_desconocido_no_se_lanza() -> None:
+    service, queue = _service()
+    with pytest.raises(LaunchError, match="Motor"):
+        service.launch(_URL, actor="ana", engine="otro")
+    assert queue.dequeue() is None

@@ -6,8 +6,8 @@
 
 - [x] **ME1** `review_engine` como `Dial` de la sección «Motor» (`Literal["llm", "claude"]`); `"Motor"` en `SECTIONS`
 - [x] **ME22** Diales `llm_model_<rol>` (uno por `models_config.ROLES`; `""`, `"off"` o modelo) y `claude_model` (valor inicial de `CLAUDE_UPSTREAM`/`CLAUDE_GATEWAY_MODEL`, valores `CLAUDE_MODELS`)
-- [x] **ME2** `ReviewRequest.engine` y `ReviewRequest.models` (vacíos por defecto) en `domain/models.py`
-- [x] **ME3** `pinned_snapshot` fija `engine` y `models`: checkpoint (también con `repin`), si no la petición, si no lo publicado; checkpoint viejo → entorno
+- [x] **ME2** `ReviewRequest.engine` (vacío por defecto; `models` se retiró en ME13) en `domain/models.py`
+- [x] **ME3** `pinned_snapshot` fija `engine` y `models`: checkpoint (también con `repin`), si no el motor de la petición, si no lo publicado; checkpoint viejo → entorno
 - [x] **ME23** `resolve_bindings` y `ModelRegistry.with_bindings` (revalida 009 V2, al menos una persona, comparte caché de puertos)
 - [x] **ME4** `prepare_review` devuelve `Settings` con el motor de la foto; test de ida y vuelta por el checkpointer
 
@@ -35,10 +35,10 @@ Checkpoint: dos jobs seguidos con los diales cambiados entre medias usan cada un
 
 ## Bloque D — API del panel
 
-- [ ] **ME10** `GET /api/config` trae `engines`; `POST /config` pasa por `check_choice` y rechaza con `400` y `field`
-- [ ] **ME11** La ficha trae `engine` y `models` (checkpoint, luego meta, luego entorno); `_claude_availability` usa ese motor y no `Settings`
-- [ ] **ME12** Cuadro de mando e historial llevan `engine` y `models` por fila (de la meta); la bandeja no cambia, ya usa `pause_kind`
-- [ ] **ME13** El lanzamiento lee motor y modelos publicados y encola `pipeline_id` `panel` o `panel-claude` con `engine` y `models`; la clave de cancelación en cola lo respeta
+- [x] **ME10** `GET /api/config` trae `engines`; `POST /config` pasa por `check_choice` y rechaza con `400` y `field`
+- [x] **ME11** La ficha trae `engine` y `models` (checkpoint, luego meta, luego entorno); `_claude_availability` usa ese motor y no `Settings`
+- [x] **ME12** Cuadro de mando e historial llevan `engine` y `models` por fila (de la meta); la bandeja no cambia, ya usa `pause_kind`
+- [x] **ME13** El lanzamiento lee el motor publicado y encola `pipeline_id` `panel` o `panel-claude` con `engine` (los modelos se leen al montar: enmienda de D9); la clave de cancelación en cola lo respeta
 
 Checkpoint: con el `web` en `REVIEW_ENGINE=llm`, la ficha de una review `claude` se pinta como `claude` y dice su modelo.
 

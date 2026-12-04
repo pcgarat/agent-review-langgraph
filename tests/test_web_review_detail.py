@@ -48,6 +48,7 @@ class FakeReadModel:
         self.extra_notes: dict[str, list[str]] = {}
         self.journal_lines: dict[str, list[str]] = {}
         self.pins: list[tuple[str, int]] | None = []
+        self.choices: dict[str, tuple[str, dict[str, str | None]]] = {}
 
     def state(self) -> PanelState:
         return self.panel_state
@@ -63,6 +64,9 @@ class FakeReadModel:
 
     def dial_pins(self) -> list[tuple[str, int]] | None:
         return self.pins
+
+    def review_choice(self, review_key: str) -> tuple[str, dict[str, str | None]] | None:
+        return self.choices.get(review_key)
 
 
 class _ConsoleProhibida(RunnerConsoleClient):
@@ -198,6 +202,8 @@ def test_la_ficha_con_todo_poblado_incluye_canales_y_claude(
         "journal",
         "console_available",
         "reasoning_available",
+        "engine",
+        "models",
         "claude",
         "running",
     }
@@ -402,3 +408,42 @@ def test_config_omite_pins_si_no_se_pudieron_leer(
 
     assert "pins" not in body, "un fallo de lectura no puede parecer una lista vacía"
     assert body["revision"] == 0
+
+
+# --- 036: el motor y los modelos son los de la review -------------------------------
+
+
+def test_la_ficha_de_una_review_claude_se_pinta_claude_aunque_el_web_sea_llm(
+    model: FakeReadModel,
+) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+    model.choices[_REVIEW_KEY] = ("claude", {"cli": "deepseek-v4-flash"})
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["engine"] == "claude"
+    assert body["models"] == {"cli": "deepseek-v4-flash"}
+    assert body["claude"]["available"] is True
+
+
+def test_la_ficha_de_una_review_llm_dice_el_modelo_de_cada_rol(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "review_engine", "claude")
+    model.traces[_REVIEW_KEY] = _trace()
+    model.choices[_REVIEW_KEY] = ("llm", {"correctness": "modelo-a", "security": None})
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["engine"] == "llm"
+    assert body["models"] == {"correctness": "modelo-a", "security": None}
+    assert body["claude"] is None
+
+
+def test_sin_rastro_del_motor_la_ficha_usa_el_del_entorno(model: FakeReadModel) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["engine"] == "llm"
+    assert body["models"] == {}

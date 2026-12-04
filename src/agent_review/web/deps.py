@@ -11,6 +11,9 @@ sitios donde cambiar qué se inyecta.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 from fastapi import Request
 
 from agent_review.domain.history import ReviewSummary
@@ -54,6 +57,32 @@ def get_reasoning(request: Request) -> ReasoningReader | None:
         request.app.state.reasoning = build_reasoning_reader(get_settings())
     reader: ReasoningReader | None = request.app.state.reasoning
     return reader
+
+
+# --- Motores anunciados por el worker (036 D4) -----------------------------------
+
+
+def build_engines_reader(settings: Settings) -> Callable[[], dict[str, Any] | None]:
+    """Lector del anuncio de motores, o uno que responde `None` sin Redis."""
+    url = settings.redis_url.strip()
+    if not url:
+        return lambda: None
+    from agent_review.engines import read_engines
+    from agent_review.redis_utils import build_redis_client
+
+    client = build_redis_client(url)
+    return lambda: read_engines(client)
+
+
+def get_engines(request: Request) -> dict[str, Any] | None:
+    """Anuncio vigente. Los tests inyectan el lector en `app.state.engines_reader`."""
+    reader: Callable[[], dict[str, Any] | None] | None = getattr(
+        request.app.state, "engines_reader", None
+    )
+    if reader is None:
+        reader = build_engines_reader(get_settings())
+        request.app.state.engines_reader = reader
+    return reader()
 
 
 # --- Histórico de reviews (021 R9) ------------------------------------------------

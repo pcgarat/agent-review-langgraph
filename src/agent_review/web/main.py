@@ -29,6 +29,7 @@ from agent_review.claude_activity import (
 )
 from agent_review.claude_backend import remove_legacy_choice
 from agent_review.claude_session import write_session
+from agent_review.config_store import ConfigReadError
 from agent_review.decision import require_decision_item
 from agent_review.domain.history import ReviewSummary
 from agent_review.domain.models import FindingDecision
@@ -53,6 +54,7 @@ from agent_review.web.commands import (
     CommandService,
     build_command_service,
 )
+from agent_review.web.config_api import published_settings
 from agent_review.web.config_api import router as config_router
 from agent_review.web.deps import (
     build_reasoning_reader,
@@ -409,7 +411,15 @@ async def launch_review(
     """
     url = await _launch_url(request)
     try:
-        launched = launcher.launch(url, actor=session.user)
+        # Motor publicado ahora (036 D9): sin leerlo no se encola, porque una
+        # review con el motor equivocado es peor que un `503`.
+        engine = published_settings(request, _settings()).review_engine
+    except ConfigReadError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo leer el motor publicado"
+        ) from exc
+    try:
+        launched = launcher.launch(url, actor=session.user, engine=engine)
     except LaunchError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except Exception as exc:
@@ -420,6 +430,7 @@ async def launch_review(
         "repo": launched.repo,
         "pr_id": launched.pr_id,
         "pipeline_id": launched.pipeline_id,
+        "engine": launched.engine,
         "actor": session.user,
     }
 

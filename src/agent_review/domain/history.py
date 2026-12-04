@@ -35,10 +35,19 @@ class ReviewSummary(BaseModel):
     files_reviewed: int = 0
     files_skipped: int = 0
     reasoning: bool = False
+    # Motor y modelos con los que corrió (036). Vacíos en una entrada anterior.
+    engine: str = ""
+    models: dict[str, str | None] = Field(default_factory=dict)
 
     @classmethod
     def from_outcome(
-        cls, outcome: ReviewOutcome, *, finished_at: datetime, reasoning: bool
+        cls,
+        outcome: ReviewOutcome,
+        *,
+        finished_at: datetime,
+        reasoning: bool,
+        engine: str = "",
+        models: dict[str, str | None] | None = None,
     ) -> ReviewSummary:
         if outcome.complete:
             end = ReviewEnd.COMPLETE
@@ -68,4 +77,6 @@ class ReviewSummary(BaseModel):
             files_reviewed=len(coverage.reviewed) if coverage is not None else 0,
             files_skipped=skipped,
             reasoning=reasoning and outcome.tokens_total > 0,
+            engine=engine,
+            models=dict(models or {}),
         )

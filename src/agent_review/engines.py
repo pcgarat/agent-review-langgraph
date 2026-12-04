@@ -61,7 +61,6 @@ def pinned_choice(
     *,
     checkpoint: Mapping[str, object] | None,
     request_engine: str,
-    request_models: Mapping[str, str],
     effective: Settings,
     yaml_bindings: Mapping[str, str],
     legacy_engine: str,
@@ -71,10 +70,11 @@ def pinned_choice(
     - El hilo ya existe y su foto los trae: los del hilo, también con `repin`.
     - El hilo existe sin ellos (anterior a 036): el motor del entorno del worker,
       que es con el que corrió, y los modelos del YAML.
-    - Hilo nuevo: los que fijó el panel al encolar (D9) o, sin ellos, lo publicado.
+    - Hilo nuevo: el motor que fijó el panel al encolar (D9) o, sin él, el
+      publicado; los modelos, siempre los publicados para ese motor.
     """
     if checkpoint is not None:
-        pinned = _from_checkpoint(checkpoint)
+        pinned = choice_from_checkpoint(checkpoint)
         if pinned is not None:
             return pinned
         return legacy_engine, resolve_models(
@@ -85,12 +85,13 @@ def pinned_choice(
     if request_engine in ENGINES and request_engine != effective.review_engine:
         effective = effective.model_copy(update={"review_engine": request_engine})
     engine, dials = dial_choice(effective)
-    if request_engine in ENGINES and request_models:
-        dials = dict(request_models)
     return engine, resolve_models(engine, dials, yaml_bindings)
 
 
-def _from_checkpoint(values: Mapping[str, object]) -> tuple[str, dict[str, str | None]] | None:
+def choice_from_checkpoint(
+    values: Mapping[str, object],
+) -> tuple[str, dict[str, str | None]] | None:
+    """Motor y modelos de la foto de un hilo, o `None` si es anterior a 036."""
     snapshot = values.get("dial_snapshot")
     if not isinstance(snapshot, dict):
         return None

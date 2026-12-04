@@ -1980,9 +1980,14 @@ def _consume(
         # Una review que ya no espera a nadie entra en el histórico del panel (021 R9).
         # Una reentrega del mismo job actualiza su entrada, no la duplica.
         if history is not None and not outcome.paused:
+            engine, models = _snapshot_choice(dial_snapshot)
             history.record(
                 ReviewSummary.from_outcome(
-                    outcome, finished_at=datetime.now(UTC), reasoning=reasoning
+                    outcome,
+                    finished_at=datetime.now(UTC),
+                    reasoning=reasoning,
+                    engine=engine,
+                    models=models,
                 )
             )
         _journal(queue, request.review_key, _outcome_line(outcome))
@@ -2383,7 +2388,6 @@ def prepare_review(
     engine, models = pinned_choice(
         checkpoint=checkpoint,
         request_engine=request.engine,
-        request_models=request.models,
         effective=effective,
         yaml_bindings=registry.config.bindings if registry is not None else {},
         legacy_engine=settings.review_engine,
