@@ -86,9 +86,21 @@ describe('borrador', () => {
     expect(isPristine('bool', false, true)).toBe(false)
   })
 
-  it('solo cuenta como cambio lo que se aparta del inicial y no está bloqueado', () => {
+  it('solo cuenta como cambio lo que se aparta de lo publicado y no está bloqueado', () => {
     const doc = document({ llm_max_findings: 4, claude_max_turns: 200 }, ['scope_ignore'])
-    const state = { revision: 2, values: { ...seedForm(doc).values, scope_ignore: 'vendor/' } }
+    // Recién pintado: lo publicado no está pendiente aunque se aparte del inicial.
+    expect(changedNames(seedForm(doc), doc)).toEqual([])
+
+    const state = {
+      revision: 2,
+      values: { ...seedForm(doc).values, scope_ignore: 'vendor/', claude_timeout_s: '60' },
+    }
+    expect(changedNames(state, doc)).toEqual(['claude_timeout_s'])
+  })
+
+  it('volver un override a su inicial es un cambio pendiente', () => {
+    const doc = document({ llm_max_findings: 4 })
+    const state = { revision: 2, values: { ...seedForm(doc).values, llm_max_findings: '10' } }
     expect(changedNames(state, doc)).toEqual(['llm_max_findings'])
   })
 

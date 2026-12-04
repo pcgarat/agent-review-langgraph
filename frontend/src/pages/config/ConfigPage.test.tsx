@@ -431,6 +431,30 @@ describe('ConfigPage: motor y modelos (036)', () => {
     expect(screen.queryByTestId('dial-llm_model_correctness')).toBeNull()
   })
 
+  it('volver el motor a su inicial ofrece Guardar y lo manda', async () => {
+    // El entorno arranca en claude y lo publicado es llm: elegir claude quita el
+    // override, y eso es un cambio que hay que poder publicar.
+    vi.unstubAllGlobals()
+    const published = {
+      ...ENGINES_DOCUMENT,
+      values: { review_engine: 'llm' },
+      initial: { ...ENGINES_DOCUMENT.initial, review_engine: 'claude' },
+    }
+    const fetchMock = stubFetch(undefined, () => Promise.resolve(jsonResponse(published)))
+    renderConfig()
+    const user = userEvent.setup()
+
+    const engine = within(await dial('review_engine')).getByRole('combobox')
+    expect(engine).toHaveValue('llm')
+    expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
+
+    await user.selectOptions(engine, 'claude')
+    await user.click(await screen.findByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(posts(fetchMock)).toHaveLength(1))
+    expect((sentBody(fetchMock).values as Record<string, unknown>).review_engine).toBe('claude')
+  })
+
   it('sin runner, claude no se puede elegir', async () => {
     vi.unstubAllGlobals()
     const down = {
