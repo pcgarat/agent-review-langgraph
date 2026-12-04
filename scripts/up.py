@@ -673,15 +673,12 @@ def _en_runner(io: Docker, *args: str, stdin: str = "") -> Resultado:
 
 
 def destino_claude(io: Docker) -> str:
-    """`anthropic` o `gateway`, según lo que haya elegido el panel o el entorno."""
-    res = _en_runner(
-        io,
-        "python",
-        "-c",
-        "from agent_review.claude_backend import current_backend;"
-        "from agent_review.settings import get_settings;"
-        "print(current_backend(get_settings()).kind)",
-    )
+    """`anthropic` o `gateway`, según el modelo del CLI publicado en `/config` (036).
+
+    Lo resuelve el `web`, que lee la configuración publicada; el runner solo
+    conoce su entorno.
+    """
+    res = io.compose("exec", "-T", "web", "python", "-m", "agent_review.engines", "destino")
     return res.stdout.strip() if res.code == 0 else ""
 
 

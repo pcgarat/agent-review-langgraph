@@ -15,9 +15,9 @@ Checkpoint: la foto conserva motor y modelos del hilo aunque cambie lo publicado
 
 ## Bloque B — runner
 
-- [ ] **ME24** `RunBody.model` (`422` fuera de `CLAUDE_MODELS`); jaula, entorno del hijo y comprobación tras caída salen de ese modelo
-- [ ] **ME25** `GET /session?model=` responde por ese destino
-- [ ] **ME26** Fuera `backend.json`: `backend_path`, `read_choice`, `write_choice`, `current_backend`, `GET`/`POST /api/claude/backend`; el `web` borra el fichero al arrancar
+- [x] **ME24** `RunBody.model` (`422` fuera de `CLAUDE_MODELS`); jaula, entorno del hijo y comprobación tras caída salen de ese modelo
+- [x] **ME25** `GET /session?model=` responde por ese destino
+- [x] **ME26** Fuera `backend.json`: `backend_path`, `read_choice`, `write_choice`, `current_backend`, `GET`/`POST /api/claude/backend`; el `web` borra el fichero al arrancar
 
 Checkpoint: `POST /run` con un modelo del clúster monta la jaula del gateway sin fichero; sin `model`, manda el entorno.
 

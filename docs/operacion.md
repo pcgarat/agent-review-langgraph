@@ -45,7 +45,9 @@ Es la misma orden para los dos motores. Los pasos, en orden:
 6. **Contenedores.** `docker compose up --build -d`.
 7. **Salud.** Espera hasta 3 minutos a que cada servicio esté en marcha y sano
    (`nan-gateway-token` termina solo y no cuenta).
-8. **Sesión de Claude** (D8). Con el destino Anthropic, prueba el token guardado
+8. **Sesión de Claude** (D8). Si el modelo del CLI publicado en `/config` es
+   `claude` (Anthropic; lo pregunta al `web` con `python -m agent_review.engines
+   destino`), prueba el token guardado
    con una llamada real (`python -m agent_review.claude_session check` dentro de
    `claude-runner`). Si no vale y hay terminal, pide otro, lo prueba y lo escribe
    en el volumen por stdin. Sin terminal, o si se salta, lo avisa: se pega en
@@ -464,9 +466,12 @@ terminal, con el token por stdin:
 docker compose exec -T claude-runner python -m agent_review.claude_session check  # el guardado
 docker compose exec -T claude-runner python -m agent_review.claude_session write  # guarda el de stdin
 ```
-En el mismo volumen, `backend.json` guarda la elección de `/claude`: `claude`,
-`deepseek-v4-flash` o `glm5.3-flash`. Sin ese fichero manda `CLAUDE_UPSTREAM`.
-Con un modelo del clúster el diff deja de ir a Anthropic y va a `api.nan.builders`
+El modelo del CLI es el dial `claude_model` de `/config` (`claude`,
+`deepseek-v4-flash` o `glm5.3-flash`). El worker lo manda en cada `POST /run` y
+pregunta `GET /session?model=` por ese mismo modelo; sin `model`, el runner usa su
+`CLAUDE_MODEL` o, vacío, `CLAUDE_UPSTREAM`. El `backend.json` que guardaba `/claude`
+antes de [036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) se borra al
+arrancar el `web`. Con un modelo del clúster el diff deja de ir a Anthropic y va a `api.nan.builders`
 a través de `nan-gateway`. La clave del clúster no entra en el runner. La API,
 el worker y el sandbox cargan el `.env` entero y la dejan vacía, así que tampoco
 la ven. El egress del gateway no abre otro destino: un sidecar con
@@ -478,11 +483,7 @@ valor se redacta de la salida también cuando el destino es Anthropic. No es una
 volumen lo rota.
 El aviso de Teams lleva el enlace al panel y no el token. Al guardarla, los
 jobs parqueados por falta de sesión vuelven a `reviews:jobs`; los del cupo se
-quedan, porque soltarlos volvería a gastarlo. Elegir un modelo del clúster en
-`/claude` también suelta los de sesión, borra el enfriamiento del cupo y suelta
-los `quota-wait`: ese cupo es el de Anthropic. El job que agotó el cupo sigue
-parado. Volver a Claude suelta los `gateway` y los `cluster-wait` y borra ese
-enfriamiento; sin token, el worker los aparca otra vez como `session`.
+quedan, porque soltarlos volvería a gastarlo.
 
 El `fix-worker` tiene su propio contrato, mucho menor: en producción solo exige
 `SANDBOX_RUNNER_URL` y un `SANDBOX_RUNNER_TOKEN` real, porque no recibe ningún otro
@@ -629,8 +630,6 @@ token, para no lanzar la URL de otro repositorio
 | `GET` | `/api/reviews/{review_key}/claude/events` | Sesión (`lector` incluido) | SSE de la conversación del CLI: lo ya escrito y cada línea nueva, hasta que la ejecución termina. Cada evento lleva `id:` (el byte donde empieza su línea) y la cabecera `Last-Event-ID` reanuda desde ahí, así que una reconexión no repite lo pintado. `404` si este commit no tiene transcripción: un `200` sin eventos hace que el navegador reintente sin fin. Cierra al llegar `finished_at` o, si el runner murió a mitad, tras 180 s sin una línea nueva. Sin sesión, `401` |
 | `GET` | `/api/reviews/{review_key}/claude/download` | Sesión (`lector` incluido) | El fichero entero de esa conversación, sin corte. `404` si este commit no tiene transcripción |
 | `POST` | `/api/claude/session` | `operador` | Cuerpo `{"token": "…"}`. Lo prueba con `POST /session/check` de `claude-runner` (bearer `CLAUDE_CHECK_TOKEN`): `400` con la pista del CLI si no funciona, `503` si el runner no contesta; en los dos casos no guarda nada. Si funciona, lo guarda en el fichero `0600` y devuelve `{"released": n}` sin el token. Misma defensa CSRF que el resto de comandos. Un formulario que no sea JSON del mismo origen recibe `403` |
-| `GET` | `/api/claude/backend` | `operador` | `{"choice", "effective", "needs_session"}`. `choice` es lo guardado en `backend.json` o `null`; `effective`, lo que usará la siguiente review (`CLAUDE_UPSTREAM` si no hay elección) |
-| `POST` | `/api/claude/backend` | `operador` | Cuerpo `{"choice": "claude" \| "deepseek-v4-flash" \| "glm5.3-flash"}`. Devuelve lo mismo que el `GET`. Un modelo del clúster suelta lo parado por sesión y la espera de cupo (`quota-wait`), y borra el enfriamiento; el job que agotó el cupo se queda. `claude` suelta `gateway` y `cluster-wait` y borra el enfriamiento del clúster. Otro valor o un cuerpo que no sea un objeto JSON: `400`. Fichero no escribible: `503` |
 
 #### La SPA y el login
 

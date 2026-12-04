@@ -80,3 +80,44 @@ def _from_checkpoint(values: Mapping[str, object]) -> tuple[str, dict[str, str |
         str(role): (model if isinstance(model, str) and model else None)
         for role, model in models.items()
     }
+
+
+def published_settings(settings: Settings) -> Settings:
+    """`Settings` con la configuración publicada encima. Sin lectura, `settings`."""
+    from agent_review.config_store import ConfigReadError, build_config_store
+    from agent_review.panel_config import apply_document
+
+    try:
+        store = build_config_store(settings)
+        try:
+            published = store.read()
+        finally:
+            close = getattr(store, "close", None)
+            if callable(close):
+                close()
+    except (ConfigReadError, OSError, RuntimeError):
+        return settings
+    return apply_document(settings, published.overrides)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`destino`: `anthropic` o `gateway`, según el modelo del CLI publicado.
+
+    Lo usa `make up` para saber si hace falta el token de Claude.
+    """
+    import sys
+
+    from agent_review.claude_backend import resolve_backend
+    from agent_review.settings import get_settings
+
+    args = sys.argv[1:] if argv is None else argv
+    if args != ["destino"]:
+        print("uso: python -m agent_review.engines destino", file=sys.stderr)
+        return 2
+    effective = published_settings(get_settings())
+    print(resolve_backend(None, effective).kind)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

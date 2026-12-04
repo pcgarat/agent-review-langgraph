@@ -1,4 +1,4 @@
-Última modificación: 2026-12-03 | Creado: 2026-10-11
+Última modificación: 2026-12-04 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -523,8 +523,10 @@ tarjeta de lote, `claude-runner` y sesión en el panel.
 fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
-`/claude` elige `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
-`claude-runner` lo aplica en cada `POST /run`. El gateway (`nan-gateway`)
+el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
+`claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
+[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
+de `/config`). El gateway (`nan-gateway`)
 traduce los dos modelos del clúster; su egress solo llega a
 `api.nan.builders` y un 429, agotados tres reintentos, espera como
 `cluster-wait` en vez de parquearse como cupo

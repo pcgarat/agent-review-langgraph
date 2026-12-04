@@ -399,7 +399,7 @@ def _up(
 def test_make_up_sigue_el_orden_de_la_spec(monkeypatch: pytest.MonkeyPatch) -> None:
     io = FakeDocker(
         [
-            (r"current_backend", up.Resultado(0, "anthropic\n")),
+            (r"web python -m agent_review.engines destino", up.Resultado(0, "anthropic\n")),
             (r"claude_session check", _check(True)),
         ]
     )
@@ -433,7 +433,7 @@ def test_sin_dependencias_se_para(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_con_el_cluster_no_se_pide_el_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    io = FakeDocker([(r"current_backend", up.Resultado(0, "gateway\n"))])
+    io = FakeDocker([(r"web python -m agent_review.engines destino", up.Resultado(0, "gateway\n"))])
     codigo, preguntas, dicho = _up(io, monkeypatch, interactivo=True)
     assert codigo == 0 and preguntas == []
     assert not io.ejecutado("claude_session")
@@ -447,7 +447,7 @@ def test_token_que_no_vale_se_pide_se_prueba_y_se_escribe_por_stdin(
 
     io = FakeDocker(
         [
-            (r"current_backend", up.Resultado(0, "anthropic\n")),
+            (r"web python -m agent_review.engines destino", up.Resultado(0, "anthropic\n")),
             (r"claude_session check", check),
         ]
     )
@@ -467,7 +467,7 @@ def test_token_que_no_vale_se_pide_se_prueba_y_se_escribe_por_stdin(
 def test_sin_terminal_el_token_que_no_vale_solo_se_avisa(monkeypatch: pytest.MonkeyPatch) -> None:
     io = FakeDocker(
         [
-            (r"current_backend", up.Resultado(0, "anthropic\n")),
+            (r"web python -m agent_review.engines destino", up.Resultado(0, "anthropic\n")),
             (r"claude_session check", _check(False, "no hay token guardado")),
         ]
     )

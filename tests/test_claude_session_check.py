@@ -21,7 +21,6 @@ from agent_review import claude_session
 from agent_review.adapters.claude_artifact import ClaudeArtifactStore
 from agent_review.adapters.claude_cli import TokenCheck, check_argv, check_token
 from agent_review.adapters.claude_client import HttpClaudeRunner
-from agent_review.claude_backend import write_choice
 from agent_review.claude_runner import main as runner_main
 from agent_review.claude_runner.main import build_app
 from agent_review.claude_session import (
@@ -423,7 +422,6 @@ def test_con_el_cluster_una_caida_no_comprueba_el_token(
         claude_gateway_token="master-key-del-gateway",
     )
     write_session(Path(settings.claude_session_path), _TOKEN, ttl_s=0)
-    write_choice(Path(settings.claude_session_path).parent / "backend.json", "glm5.3-flash")
     vistos = _fake_check(monkeypatch, valid=False)
     assert _post_run_que_cae(settings, monkeypatch).status_code == 502
     assert vistos == []
