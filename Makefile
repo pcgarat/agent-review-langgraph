@@ -9,6 +9,7 @@ COMPOSE ?= docker compose
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-live docs-check ci \
 	frontend-ci eval apparmor twg-credentials env env-edit env-check env-reencrypt \
 	frontend-install frontend-check frontend-build panel-dev \
+	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
 
 # `make help` enseña solo las órdenes del día a día, marcadas con `##!` (037 D12).
@@ -79,8 +80,10 @@ docs-check: ## Comprueba estructura, cabeceras y enlaces de la documentacion
 # fallar por un directorio que el repo no guarda.
 FRONTEND ?= frontend
 FRONTEND_READY := $(wildcard $(FRONTEND)/package.json)
+ESCRITORIO ?= escritorio
+ESCRITORIO_READY := $(wildcard $(ESCRITORIO)/package.json)
 
-ci: lint format-check typecheck test docs-check env-check $(if $(FRONTEND_READY),frontend-ci) ##! Lint, formato, tipos, tests, docs, entorno y panel (igual que el CI)
+ci: lint format-check typecheck test docs-check env-check $(if $(FRONTEND_READY),frontend-ci) $(if $(ESCRITORIO_READY),escritorio-ci) ##! Lint, formato, tipos, tests, docs, entorno y panel (igual que el CI)
 
 frontend-ci: ## Instala si falta y comprueba el panel (tipos, lint, tests y build)
 	@test -d $(FRONTEND)/node_modules || (cd $(FRONTEND) && npm ci)
@@ -100,6 +103,21 @@ frontend-build: ## Build de produccion del panel
 
 panel-dev: ## Vite en :5173 con proxy a un `web` ya levantado en :8090
 	cd $(FRONTEND) && npm run dev
+
+##@ Escritorio de configuracion (iniciativa 038)
+
+escritorio-ci: ## Instala si falta y comprueba el escritorio (tipos, tests y build)
+	@test -d $(ESCRITORIO)/node_modules || (cd $(ESCRITORIO) && npm ci)
+	cd $(ESCRITORIO) && npm run typecheck && npm test && npm run build
+
+escritorio-install: ## Instala las dependencias del escritorio (npm ci)
+	cd $(ESCRITORIO) && npm ci
+
+escritorio-check: ## Tipos, tests y build del escritorio
+	cd $(ESCRITORIO) && npm run typecheck && npm test && npm run build
+
+escritorio-dev: ## Vite en :5174 con proxy a un `web` ya levantado en :8090
+	cd $(ESCRITORIO) && npm run dev
 
 ##@ Evaluacion de la review (iniciativa 006)
 

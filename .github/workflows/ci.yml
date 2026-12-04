@@ -36,7 +36,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            escritorio/package-lock.json
 
       - name: Panel · dependencias
         run: npm ci --prefix frontend
@@ -52,6 +54,18 @@ jobs:
 
       - name: Panel · build
         run: npm run build --prefix frontend
+
+      - name: Escritorio · dependencias
+        run: npm ci --prefix escritorio
+
+      - name: Escritorio · tipos
+        run: npm run typecheck --prefix escritorio
+
+      - name: Escritorio · tests
+        run: npm test --prefix escritorio
+
+      - name: Escritorio · build
+        run: npm run build --prefix escritorio
 
       - name: Ruff (lint)
         run: uv run --extra dev ruff check src tests scripts

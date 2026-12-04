@@ -23,12 +23,13 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 | 035 | [Los secretos viven en el repo, cifrados](035-secretos-versionados/spec.md) | implementada | ✅ SOPS + age: `secrets/dev.env` versionado y cifrado en sitio; la lista de secretos se deriva de `Settings` y la comprueba el CI; `.env.example` y `ensure_dev_secrets.py` retirados · [plan](035-secretos-versionados/plan.md) · [todo](035-secretos-versionados/todo.md) | Sin dependencias de código · compose de producción y `prod` fuera de alcance · SV1–SV20 cerradas |
 | 036 | [El motor y el modelo de la review se eligen desde el panel](036-motor-elegido-desde-el-panel/spec.md) | implementada | ✅ `review_engine` y los modelos en `/config`: uno por nodo con `llm` (personas, verificador, fixer) y el del CLI con `claude`; el destino de `/claude` se retira; cada review conserva motor y modelos y el panel los muestra · [plan](036-motor-elegido-desde-el-panel/plan.md) · [todo](036-motor-elegido-desde-el-panel/todo.md) | 037 hecha · ME1–ME20 y ME22–ME28 hechas ([ADR-0042](../adr/0042-motor-y-modelo-por-review.md), sustituye ADR-0028 §4 y parte de ADR-0037) · queda ME21 *(humana)*: probar con `make up` los dos motores y modelos distintos por nodo |
 | 037 | [Arranque en una orden, con credenciales comprobadas y estado que sobrevive](037-arranque-en-una-orden/spec.md) | implementada | ✅ `make up` única orden: prueba y pide credenciales, genera las internas, quita los perfiles `panel` y `claude`, Redis persistente, `make reset` que conserva la configuración, sesión de Claude sin caducidad ciega y `Makefile` agrupado · [plan](037-arranque-en-una-orden/plan.md) · [todo](037-arranque-en-una-orden/todo.md) | Sin dependencias · va antes que 036 · preguntas cerradas · AR1–AR21 hechas ([ADR-0041](../adr/0041-el-sistema-arranca-entero.md)) · queda AR22 *(humana)*: probar `make up` y `make reset` en una máquina limpia |
+| 038 | [Escritorio de configuración](038-escritorio-de-configuracion/spec.md) | aprobada | 🔵 Cliente aparte en `escritorio/`: publica los mismos diales, con nombre y explicación al lado del control. No sustituye al panel · [plan](038-escritorio-de-configuracion/plan.md) · [todo](038-escritorio-de-configuracion/todo.md) | E1–E6 hechas. Quedan E7 (qué ajustes de arranque pueden ser diales) y E8 (si `web` lo sirve) |
 
 ## Pendientes humanos o externos
 
 Viven en un solo sitio: [015 §3.1](015-puesta-en-marcha-real/spec.md). El más urgente
 es **P7**: rotar la API key de `nan.builders` que quedó expuesta en el chat de diseño.
 
-Siguiente número libre: **038**. La Fase 4 (autonomía por política, Jira, memoria,
+Siguiente número libre: **039**. La Fase 4 (autonomía por política, Jira, memoria,
 métricas) está esbozada en la [spec de 001 §13](archivo/001-diseno-base/spec.md) y
 aún no tiene iniciativa.

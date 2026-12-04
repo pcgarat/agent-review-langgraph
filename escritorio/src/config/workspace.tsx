@@ -1,0 +1,320 @@
+import { App } from 'antd'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+
+import { api, ApiError } from '@/api/client'
+import type { ConfigDocument } from '@/api/types'
+import { rowsFrom, type ParameterRow, type SectionId } from '@/config/catalog'
+import {
+  changedNames,
+  localIssue,
+  savePayload,
+  seedForm,
+  type Draft,
+  type DraftValue,
+  type FormState,
+} from '@/config/draft'
+import { exampleDocument } from '@/config/fixture'
+import { describeSaveFailure, type SaveFailure } from '@/config/failures'
+import { useSession } from '@/session/session'
+
+interface EditedForm {
+  revision: number
+  values: Draft
+  dirty: boolean
+}
+
+interface WorkspaceValue {
+  mode: 'live' | 'example'
+  status: 'loading' | 'ready' | 'error'
+  loadError: string | null
+  document: ConfigDocument | null
+  rows: ParameterRow[]
+  values: Draft
+  changes: string[]
+  publishing: boolean
+  failure: SaveFailure | null
+  section: SectionId
+  query: string
+  attempted: boolean
+  touched: ReadonlySet<string>
+  canPublish: boolean
+  setSection: (section: SectionId) => void
+  setQuery: (query: string) => void
+  update: (name: string, value: DraftValue) => void
+  restore: (name: string) => void
+  touch: (name: string) => void
+  issue: (row: ParameterRow) => string | null
+  discard: () => void
+  publish: () => void
+  reload: () => void
+}
+
+const WorkspaceContext = createContext<WorkspaceValue | null>(null)
+
+export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'; children: ReactNode }) {
+  const { message } = App.useApp()
+  const { isOperador } = useSession()
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(mode === 'example' ? 'ready' : 'loading')
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [document, setDocument] = useState<ConfigDocument | null>(mode === 'example' ? exampleDocument : null)
+  const [edited, setEdited] = useState<EditedForm | null>(null)
+  const [publishing, setPublishing] = useState(false)
+  const [failure, setFailure] = useState<SaveFailure | null>(null)
+  const [section, setSection] = useState<SectionId>('motor')
+  const [query, setQuery] = useState('')
+  const [attempted, setAttempted] = useState(false)
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+
+  const rows = useMemo(() => (document === null ? [] : rowsFrom(document.initial)), [document])
+
+  const load = useCallback(async () => {
+    if (mode === 'example') {
+      setDocument(exampleDocument)
+      setStatus('ready')
+      setLoadError(null)
+      return
+    }
+    setStatus((current) => (current === 'ready' ? 'ready' : 'loading'))
+    try {
+      const next = await api.get<ConfigDocument>('/api/config')
+      setDocument(next)
+      setStatus('ready')
+      setLoadError(null)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setLoadError('La sesión ya no vale. Vuelve a entrar.')
+      } else {
+        setLoadError('No se pudo leer la configuración.')
+      }
+      setStatus((current) => (current === 'ready' ? 'ready' : 'error'))
+    }
+  }, [mode])
+
+  useEffect(() => {
+    if (mode === 'live') void load()
+  }, [load, mode])
+
+  const values = useMemo(() => {
+    if (document === null) return {}
+    if (edited !== null && edited.revision >= document.revision) return edited.values
+    return seedForm(document, rows).values
+  }, [document, edited, rows])
+
+  const changes = useMemo(() => {
+    if (document === null) return []
+    if (edited !== null && !edited.dirty) return []
+    return changedNames({ revision: document.revision, values }, document, rows)
+  }, [document, edited, rows, values])
+
+  const baseForm = useCallback((): FormState => {
+    if (document === null) return { revision: 0, values: {} }
+    if (edited !== null && edited.revision >= document.revision) {
+      return { revision: edited.revision, values: edited.values }
+    }
+    return seedForm(document, rows)
+  }, [document, edited, rows])
+
+  const update = useCallback(
+    (name: string, value: DraftValue) => {
+      if (document === null) return
+      setFailure(null)
+      setEdited((current) => {
+        const base =
+          current !== null && current.revision >= document.revision
+            ? current.values
+            : seedForm(document, rows).values
+        return { revision: document.revision, values: { ...base, [name]: value }, dirty: true }
+      })
+    },
+    [document, rows],
+  )
+
+  const restore = useCallback(
+    (name: string) => {
+      if (document === null) return
+      const row = rows.find((item) => item.name === name)
+      const initial = document.initial[name]
+      update(name, row?.kind === 'bool' ? initial === true : initial == null ? '' : String(initial))
+    },
+    [document, rows, update],
+  )
+
+  const touch = useCallback((name: string) => {
+    setTouched((current) => {
+      if (current.has(name)) return current
+      const next = new Set(current)
+      next.add(name)
+      return next
+    })
+  }, [])
+
+  const issue = useCallback(
+    (row: ParameterRow) => {
+      if (document?.locked.includes(row.name)) return null
+      if (!attempted && !touched.has(row.name)) return null
+      return localIssue(row, values[row.name], document?.initial[row.name])
+    },
+    [attempted, document, touched, values],
+  )
+
+  const discard = useCallback(() => {
+    setEdited(null)
+    setFailure(null)
+    setAttempted(false)
+    setTouched(new Set())
+  }, [])
+
+  const publish = useCallback(() => {
+    if (document === null || publishing) return
+    if (!isOperador) {
+      setFailure({
+        title: 'Tu rol no puede publicar',
+        body: 'Publicar la configuración es del rol operador.',
+        reload: false,
+      })
+      return
+    }
+    setAttempted(true)
+    const form = baseForm()
+    const invalid = rows.filter(
+      (row) => !document.locked.includes(row.name) && localIssue(row, form.values[row.name], document.initial[row.name]),
+    )
+    const first = invalid[0]
+    if (first !== undefined) {
+      setSection(first.section)
+      setQuery('')
+      setFailure({
+        title: 'Revisa los campos marcados',
+        body:
+          invalid.length === 1
+            ? `«${first.label}»: ${localIssue(first, form.values[first.name], document.initial[first.name])}`
+            : `Hay ${invalid.length} campos por corregir. El primero es «${first.label}».`,
+        reload: false,
+      })
+      globalThis.document.getElementById(`param-${first.name}`)?.focus()
+      return
+    }
+
+    if (mode === 'example') {
+      setEdited({ revision: document.revision + 1, values: form.values, dirty: false })
+      setDocument({
+        ...document,
+        revision: document.revision + 1,
+        values: overridesOf(form.values, document, rows),
+        actor: 'ejemplo',
+        updated_at: new Date().toISOString(),
+      })
+      setFailure(null)
+      setAttempted(false)
+      void message.success('Publicado en este ejemplo. El servidor no ha cambiado.')
+      return
+    }
+
+    setPublishing(true)
+    void api
+      .post<{ revision: number }>('/config', savePayload(form, document, rows))
+      .then(async (result) => {
+        setEdited({ revision: result.revision, values: form.values, dirty: false })
+        setFailure(null)
+        setAttempted(false)
+        void message.success('Publicado. Las próximas revisiones usarán esta versión.')
+        try {
+          setDocument(await api.get<ConfigDocument>('/api/config'))
+        } catch {
+          setFailure({
+            title: 'Publicado, pero no se pudo releer',
+            body: 'El guardado llegó. Recarga para ver la revisión que quedó.',
+            reload: true,
+          })
+        }
+      })
+      .catch((error: unknown) => {
+        const described = describeSaveFailure(error)
+        setFailure(described)
+        if (error instanceof ApiError && error.status === 409) setEdited(null)
+      })
+      .finally(() => setPublishing(false))
+  }, [baseForm, document, isOperador, message, mode, publishing, rows])
+
+  const value = useMemo<WorkspaceValue>(
+    () => ({
+      mode,
+      status,
+      loadError,
+      document,
+      rows,
+      values,
+      changes,
+      publishing,
+      failure,
+      section,
+      query,
+      attempted,
+      touched,
+      canPublish: isOperador && changes.length > 0 && !publishing && status === 'ready',
+      setSection,
+      setQuery,
+      update,
+      restore,
+      touch,
+      issue,
+      discard,
+      publish,
+      reload: () => void load(),
+    }),
+    [
+      mode,
+      status,
+      loadError,
+      document,
+      rows,
+      values,
+      changes,
+      publishing,
+      failure,
+      section,
+      query,
+      attempted,
+      touched,
+      isOperador,
+      update,
+      restore,
+      touch,
+      issue,
+      discard,
+      publish,
+      load,
+    ],
+  )
+
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
+}
+
+function overridesOf(values: Draft, document: ConfigDocument, rows: readonly ParameterRow[]): Record<string, unknown> {
+  const next: Record<string, unknown> = {}
+  for (const row of rows) {
+    if (document.locked.includes(row.name)) continue
+    const value = values[row.name]
+    const initial = document.initial[row.name]
+    const same =
+      row.kind === 'bool'
+        ? (value === true) === (initial === true)
+        : String(value ?? '').trim() === String(initial ?? '')
+    if (!same) next[row.name] = row.kind === 'bool' ? value === true : value
+  }
+  return next
+}
+
+export function useWorkspace(): WorkspaceValue {
+  const value = useContext(WorkspaceContext)
+  if (value === null) throw new Error('useWorkspace fuera de WorkspaceProvider')
+  return value
+}

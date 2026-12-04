@@ -566,6 +566,9 @@ empezar y el worker anuncia lo que puede montar
 tiene perfiles, `make up` levanta el sistema entero con las credenciales probadas, y
 la sesión de Claude vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
+[038](iniciativas/038-escritorio-de-configuracion/spec.md) añade un segundo cliente,
+`escritorio/`, que publica los mismos diales. No sustituye a la SPA: `web` sigue
+sirviendo `frontend/`.
 
 ---
 

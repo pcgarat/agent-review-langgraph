@@ -131,6 +131,7 @@ omitido hasta que exista su baseline.
 | Presupuesto (017) | `test_budget` (contrato paramétrico de `InMemoryBudget` y `RedisBudget` sobre `fakeredis`, reserva/confirmación y el consumo desde el bucle), `test_llm_reviewer` y `test_llm_fixer` (reserva, tope blando, corte y devolución en el error), `test_worker` (reparto `2×total/N` en `build_reviewers`), `test_graph` (el hecho del corte en el `ReviewOutcome`) |
 | Razonamiento (021) | `test_reasoning` (sink y lector Redis sobre `fakeredis`: agrupación de trozos, TTL, tope, lotes paralelos, Redis caído), `test_openai_llm` (*streaming*, oyente roto, corte a mitad), `test_llm_reviewer` (diff numerado y eventos por lote), `test_web` (SSE y cierre) y `ReviewPage.test.tsx` (la pestaña, sin `innerHTML`). `streams.test.tsx` cubre la regla de reinicio del stream (`resetOnOpen`): `'clean'` no reinicia tras un corte que el navegador reanuda con `Last-Event-ID`, `'always'` sí porque la consola del sandbox no emite `id:` |
 | Histórico (021) | `test_history` (resumen completa/parcial/incompleta, almacén en memoria y sobre `fakeredis`, poda, Redis caído, el worker anota solo lo que no queda pausado), `test_web` (`/api/history`: filtros, orden y lista vacía) y `HistoryPage.test.tsx` (tabla, filtros en la URL y paginación) |
+| Escritorio (038) | `escritorio/src/**/*.test.ts(x)` con Vitest y Testing Library: catálogo, borrador del formulario, opciones del motor y el orden nombre-control-explicación. `make escritorio-check`, incluido en `make ci` cuando existe `escritorio/package.json` |
 | Interfaz en React (029) | `frontend/src/**/*.test.ts(x)` con Vitest y Testing Library: `client.test.ts` (codificación de la `review_key`), `router.test.tsx` (la clave llega entera por splat y la guardia manda al login), `LoginPage.test.tsx` (el token va en el cuerpo JSON, no se envía vacío y un `401` se explica), `claudeTranscript.test.ts` (la actividad del CLI reducida a bloques sobre los recortes reales de `fixtures/`, 033) y un test por pantalla con datos falsos (cuadro de mando con el tiempo de ejecución en vuelo, ficha con el diagrama de pasos y el panel maximizable, bandeja, histórico, configuración y Claude). `make frontend-check`, incluido en `make ci` |
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
@@ -449,7 +450,7 @@ El panel (`web/`) es CQRS-lite ([ADR-0020](adr/0020-panel-como-servicio-aparte.m
 ### La interfaz en React (029)
 
 La interfaz del panel vive en `frontend/` (Vite + React 19 + TypeScript estricto,
-sobre el armazón de CoreUI) y es la **única**: el HTML servido en el servidor
+sobre el armazón de CoreUI) y es la que sirve el proceso `web`: el HTML servido en el servidor
 (`web/ui.py`) se retiró en el bloque R de la iniciativa. `web` monta el build con
 `StaticFiles` y un *fallback* de `index.html`; la API JSON es el único contrato.
 
@@ -487,6 +488,16 @@ sobre el armazón de CoreUI) y es la **única**: el HTML servido en el servidor
    con la clase `panel-table` e iconos de `@coreui/icons`; el título va en el
    `title` de la ruta, que pintan las migas, no en un `h1`. Los colores salen de
    las variables `--cui-*` para que los dos temas funcionen sin CSS por tema.
+
+### El escritorio (038)
+
+`escritorio/` es otro cliente (Vite, React 19, Ant Design 6, Dockview 8). No
+comparte código con `frontend/` y `web` no lo sirve.
+`make escritorio-install` una vez, `make escritorio-check` (tipos, tests y
+build) y `make escritorio-dev` (Vite en `:5174`, proxy de `/api` y `/config` al
+`web` de `:8090`). Los nombres de los diales viven en
+`escritorio/src/config/catalog.ts`. Un dial nuevo del servidor se pinta igual,
+en «Otros», para que el formulario siga completo.
 
 ### Un lector de contexto nuevo
 El `ContextReaderPort` (`ports/context.py`) da el repo a un modelo que razona: tres

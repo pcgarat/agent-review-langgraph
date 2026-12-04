@@ -237,6 +237,7 @@ Teams. **Nunca escribe en el repositorio revisado.**
 | **Materializar** (`make env`) | Descifrar `secrets/<entorno>.env` a `.env` con `0600` y de forma atómica. `.env` es un artefacto efímero e ignorado: se reescribe en cada arranque y no se edita. |
 | **Clasificar una clave** | Decidir si la clave de un fichero de entorno es secreta (cifrada) o legible. Toda clave debe estar en una de las dos listas; `scripts/env.py check` falla ante una desconocida. La lista secreta se deriva de los `Secret` de `Settings` más las excepciones nombradas. |
 | **Dial** | Campo de `Settings` que el panel puede publicar entre reviews (027, [ADR-0031](docs/adr/0031-configuracion-desde-el-panel.md)): presupuesto, lotes, bucle de lectura, techo de autonomía, patrones de alcance y los techos del CLI de Claude. Declara sección y ayuda en su `metadata`. El valor inicial es el que `Settings` ya resolvió. Un secreto no es un dial. |
+| **Escritorio** | Cliente aparte del panel, en `escritorio/` ([038](docs/iniciativas/038-escritorio-de-configuracion/spec.md)). Publica los mismos diales por la misma API y no los secretos ni lo que el proceso solo lee al arrancar. El proceso `web` no lo sirve: se abre en desarrollo contra un `web` ya levantado. |
 
 ---
 
