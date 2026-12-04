@@ -28,7 +28,13 @@ from typing import Literal, NamedTuple
 
 import yaml
 
-from agent_review.settings import Secret, Settings, secret_declarations
+from agent_review.settings import (
+    RETIRED_VARIABLES,
+    Secret,
+    Settings,
+    dial_names,
+    secret_declarations,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRO = ROOT / "config" / "envs.yaml"
@@ -149,6 +155,8 @@ def problemas(texto: str, *, cifrado: bool = True) -> list[str]:
     secretos estan en claro por definicion y solo interesa la clasificacion.
     """
     secretos, legibles = clasificacion()
+    diales = {nombre.upper() for nombre in dial_names()}
+    retiradas = {nombre.upper(): motivo for nombre, motivo in RETIRED_VARIABLES.items()}
     fallos: list[str] = []
     vistos: set[str] = set()
     for clave, valor in valores(texto):
@@ -156,7 +164,13 @@ def problemas(texto: str, *, cifrado: bool = True) -> list[str]:
             fallos.append(f"{clave}: aparece mas de una vez")
             continue
         vistos.add(clave)
-        if clave in secretos:
+        if clave in retiradas:
+            # 040 D1: el proceso la ignora con un aviso; aqui se rechaza para borrarla.
+            fallos.append(f"{clave}: retirada; {retiradas[clave]}")
+        elif clave in diales:
+            # 039 D1: el proceso la ignoraria; dejarla aqui solo engana a quien lee.
+            fallos.append(f"{clave}: es un dial; vive en la base de datos, no en el entorno")
+        elif clave in secretos:
             if cifrado and valor and not valor.startswith(CIFRADO):
                 fallos.append(f"{clave}: es secreta y esta en claro")
         elif clave in legibles:

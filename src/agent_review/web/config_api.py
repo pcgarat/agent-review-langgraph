@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from agent_review.config_store import ConfigReadError, ConfigStore
 from agent_review.models_config import ROLES
-from agent_review.panel_config import initial_values, lock_names
+from agent_review.panel_config import factory_values, initial_values
 from agent_review.settings import CLUSTER_MODELS, Settings, get_settings
 from agent_review.web.auth import Session, require_command_session, require_session
 from agent_review.web.deps import get_engines, get_read_model
@@ -32,7 +32,11 @@ def config_document(
     request: Request,
     model: Annotated[PanelReadModel, Depends(get_read_model)],
 ) -> dict[str, object]:
-    """El documento vigente en JSON, con las revisiones fijadas (027, 029 P9).
+    """El documento vigente en JSON, con las revisiones fijadas (027, 029 P9, 039).
+
+    `values` es el documento guardado; `initial`, el valor publicado de cada dial
+    (con el default del código si falta en el documento) y `factory`, el default
+    del código. El entorno no interviene (039 D1).
 
     `engines` es el anuncio del worker (036 D4): qué motores y modelos puede
     montar. `null` si no hay anuncio vigente (worker caído o sin Redis).
@@ -55,8 +59,8 @@ def config_document(
     document: dict[str, object] = {
         "revision": publication.revision,
         "values": publication.overrides,
-        "initial": initial_values(settings),
-        "locked": sorted(lock_names(settings)),
+        "initial": initial_values(settings, publication.overrides),
+        "factory": factory_values(),
         "actor": publication.actor,
         "updated_at": publication.updated_at.isoformat() if publication.updated_at else None,
         "engines": get_engines(request),
@@ -72,7 +76,7 @@ async def save_config(
     request: Request,
     session: Annotated[Session, Depends(require_command_session)],
 ) -> dict[str, int]:
-    """Publica el formulario entero. Una revisión vieja no escribe.
+    """Publica el formulario entero como documento completo. Una revisión vieja no escribe.
 
     Un motor o un modelo que el worker no puede montar no se publica (036 D4):
     `400` con el dial en `field`. Si cambia el motor o el modelo del CLI, lo que
@@ -91,13 +95,15 @@ async def save_config(
     settings = get_settings()
     store = config_store(request, settings)
     try:
+        current = store.read().overrides
         document = document_for(
             settings,
             values,
+            published=current,
             autonomy_ceiling=lambda: autonomy_ceiling(settings),
             painted=painted,
         )
-        before = apply_document(settings, store.read().overrides)
+        before = apply_document(settings, current)
         after = apply_document(settings, document)
         changed = changed_dials(before, after)
         if changed & ENGINE_DIALS:
@@ -222,14 +228,11 @@ def config_store(request: Request, settings: Settings) -> ConfigStore:
 def build_config_store_for_panel(settings: Settings) -> ConfigStore:
     """Almacén del panel, validado en el arranque (027, ADR-0031).
 
-    El candado se resuelve aquí y no en la primera petición: un nombre fuera del
-    catálogo tiene que abortar el arranque, como en el worker. Construir también el
-    almacén deja el fallo de Postgres en el mismo sitio.
+    Construir el almacén al arrancar, y no en la primera petición, deja el fallo de
+    Postgres en el arranque, como en el worker.
     """
     from agent_review.config_store import build_config_store
-    from agent_review.panel_config import lock_names
 
-    lock_names(settings)
     return build_config_store(settings)
 
 

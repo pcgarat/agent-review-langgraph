@@ -603,6 +603,12 @@ class PgTraceReader:
 
         return self._from_snapshot(review_key, snapshot_revision)
 
+    def dial_segments(self, review_key: str) -> list[dict[str, object]] | None:
+        """Tramos de la foto del hilo (040 D3), o `None` si no hay foto."""
+        from agent_review.panel_config import snapshot_segments
+
+        return self._from_snapshot(review_key, snapshot_segments)
+
     def review_choice(self, review_key: str) -> tuple[str, dict[str, str | None]] | None:
         """Motor y modelos que fijó el hilo (036 D2), o `None` si no los lleva."""
         from agent_review.engines import choice_from_checkpoint
@@ -690,6 +696,15 @@ class CompositePanelReadModel:
             logger.exception("panel: no se pudo leer el motor de %s", review_key)
             found = None
         return found if found is not None else self._state_model.review_choice(review_key)
+
+    def dial_segments(self, review_key: str) -> list[dict[str, object]]:
+        """Tramos de diales con los que corrió la review (040 D3); vacío sin foto."""
+        try:
+            found = self._trace_reader.dial_segments(review_key)
+        except Exception:
+            logger.exception("panel: no se pudo leer los tramos de %s", review_key)
+            found = None
+        return found or []
 
     def dial_pins(self) -> list[tuple[str, int]] | None:
         """Reviews en curso y la revisión de diales que cada una fijó.

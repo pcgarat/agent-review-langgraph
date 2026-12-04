@@ -54,12 +54,18 @@ class FakeReadModel:
         self.journal_lines: dict[str, list[str]] = {}
         self.pins: list[tuple[str, int]] | None = []
         self.choices: dict[str, tuple[str, dict[str, str | None]]] = {}
+        self.segments: dict[str, list[dict[str, object]]] = {}
+        # Reviews que siguen en cola, en curso, aparcadas o en pausa (040 D4).
+        self.in_flight: set[str] = set()
 
     def state(self) -> PanelState:
         return self.panel_state
 
     def presence(self, review_key: str) -> ReviewPresence:
-        return presence_from_state(self.panel_state, review_key)
+        ops = presence_from_state(self.panel_state, review_key)
+        if review_key in self.in_flight:
+            return ops.model_copy(update={"tracked": True})
+        return ops
 
     def trace(self, review_key: str) -> ReviewTrace | None:
         return self.traces.get(review_key)
@@ -75,6 +81,9 @@ class FakeReadModel:
 
     def review_choice(self, review_key: str) -> tuple[str, dict[str, str | None]] | None:
         return self.choices.get(review_key)
+
+    def dial_segments(self, review_key: str) -> list[dict[str, object]]:
+        return self.segments.get(review_key, [])
 
 
 class _ConsoleProhibida(RunnerConsoleClient):
@@ -123,6 +132,8 @@ def model(monkeypatch: pytest.MonkeyPatch) -> FakeReadModel:
     monkeypatch.setattr(app.state, "read_model", fake, raising=False)
     monkeypatch.setattr(app.state, "console", _ConsoleProhibida(), raising=False)
     monkeypatch.setattr(app.state, "reasoning", None, raising=False)
+    # Sin anuncio del worker: la ficha no abre Redis para comparar modelos.
+    monkeypatch.setattr(app.state, "engines_reader", lambda: None, raising=False)
     # El motor por defecto de los tests es `llm`: sin CLI no hay actividad que enseñar.
     monkeypatch.setattr(get_settings(), "review_engine", "llm")
     return fake
@@ -214,6 +225,9 @@ def test_la_ficha_con_todo_poblado_incluye_canales_y_claude(
         "models",
         "claude",
         "running",
+        "dial_segments",
+        "dial_revision_changed",
+        "pinned_drift",
     }
     assert body["paused"]["kind"] == "fix"
     assert body["console_available"] is True
@@ -536,10 +550,133 @@ def test_presence_no_recorre_el_resto_del_panel() -> None:
     assert missing.in_dead is False
 
 
-def test_sin_rastro_del_motor_la_ficha_usa_el_del_entorno(model: FakeReadModel) -> None:
+def test_sin_rastro_del_motor_la_ficha_usa_el_de_fabrica(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
     model.traces[_REVIEW_KEY] = _trace()
+    monkeypatch.setattr(app.state, "config_store", MemoryConfigStore(), raising=False)
 
     body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
 
     assert body["engine"] == "llm"
     assert body["models"] == {}
+
+
+def test_sin_rastro_del_motor_la_ficha_usa_el_publicado(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """039: el motor no sale del entorno del `web`, sino de lo publicado."""
+    model.traces[_REVIEW_KEY] = _trace()
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides={"review_engine": "claude"}, actor="ana")
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["engine"] == "claude"
+
+
+# --- 040 D3, D4: tramos de diales y aviso de motor o modelos fijados ---------------
+
+
+def test_la_ficha_dice_que_revision_uso_cada_tramo(model: FakeReadModel) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+    model.segments[_REVIEW_KEY] = [
+        {"revision": 3, "at": None},
+        {"revision": 5, "at": "2026-12-05T10:00:00+00:00"},
+    ]
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["dial_segments"] == [
+        {"revision": 3, "at": None},
+        {"revision": 5, "at": "2026-12-05T10:00:00+00:00"},
+    ]
+    assert body["dial_revision_changed"] is True
+
+
+def test_sin_foto_la_ficha_no_trae_tramos(model: FakeReadModel) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["dial_segments"] == []
+    assert body["dial_revision_changed"] is False
+    assert body["pinned_drift"] is None
+
+
+def test_la_ficha_avisa_si_el_motor_del_hilo_no_es_el_publicado(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+    model.choices[_REVIEW_KEY] = ("llm", {"correctness": "modelo-a"})
+    model.in_flight.add(_REVIEW_KEY)
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides={"review_engine": "claude"}, actor="ana")
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["engine"] == "llm"
+    assert body["pinned_drift"] == (
+        "Corre con `llm`; lo publicado es `claude`. Relanza para cambiar."
+    )
+
+
+def test_la_ficha_avisa_si_un_modelo_del_hilo_no_es_el_publicado(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+    model.choices[_REVIEW_KEY] = ("llm", {"correctness": "modelo-a", "security": "modelo-b"})
+    model.in_flight.add(_REVIEW_KEY)
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0,
+        overrides={"review_engine": "llm", "llm_model_correctness": "modelo-c"},
+        actor="ana",
+    )
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+    # `security` vacío es el binding del YAML que anuncia el worker: coincide.
+    announced = {"llm": {"bindings": {"correctness": "modelo-a", "security": "modelo-b"}}}
+    monkeypatch.setattr(app.state, "engines_reader", lambda: announced, raising=False)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["pinned_drift"] == (
+        "Corre con `correctness=modelo-a`; lo publicado es `correctness=modelo-c`. "
+        "Relanza para cambiar."
+    )
+
+
+def test_una_review_terminada_no_avisa_aunque_difiera(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ya no va a correr más: el aviso solo sería ruido en el historial."""
+    model.traces[_REVIEW_KEY] = _trace()
+    model.choices[_REVIEW_KEY] = ("llm", {"correctness": "modelo-a"})
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides={"review_engine": "claude"}, actor="ana")
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["engine"] == "llm"
+    assert body["pinned_drift"] is None
+
+
+def test_sin_diferencias_la_ficha_no_avisa(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "review_engine", "claude")
+    model.traces[_REVIEW_KEY] = _trace()
+    model.choices[_REVIEW_KEY] = ("claude", {"cli": "claude"})
+    model.in_flight.add(_REVIEW_KEY)
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0, overrides={"review_engine": "claude", "claude_model": "claude"}, actor="ana"
+    )
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["pinned_drift"] is None

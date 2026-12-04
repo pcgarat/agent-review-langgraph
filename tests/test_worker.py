@@ -41,7 +41,6 @@ from agent_review.settings import Settings
 from agent_review.worker.main import (
     _consume,
     _mount_or_requeue,
-    _requeue_or_drop,
     _with_base_sha,
     build_pending,
     build_registry,
@@ -1915,28 +1914,86 @@ def test_un_fallo_al_montar_la_review_reencola_en_vez_de_tumbar_el_bucle() -> No
     assert retried.attempts == 1
 
 
-def test_un_reintento_del_panel_que_no_monta_conserva_repin() -> None:
-    """Montar no toca el hilo: quitar `repin_dials` dejaria el reintento con la foto vieja."""
+def test_reanudar_una_pausa_escribe_el_tramo_nuevo_en_la_foto() -> None:
+    """040 D3: la decisión reanuda con la foto nueva en el mismo `Command`."""
+    reviewer = _CountingReviewer(_escalating_finding())
+    vcs = FakeVcs()
+    graph = _hitl_graph(vcs, reviewer)
+    request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=9, head_sha="deadbeef")
+    first = {
+        "revision": 1,
+        "overrides": {},
+        "engine": "llm",
+        "models": {"correctness": "modelo-a"},
+        "segments": [{"revision": 1, "at": "2026-12-05T09:00:00+00:00"}],
+    }
+    assert process_request(graph, request, dial_snapshot=first).paused
+    second = {
+        **first,
+        "revision": 2,
+        "segments": [*first["segments"], {"revision": 2, "at": "2026-12-05T10:00:00+00:00"}],
+    }
+    decision = HitlDecision(
+        review_key=request.review_key,
+        actor="alice",
+        items=[FindingDecision(finding_id="w1", outcome=DecisionOutcome.APPROVED)],
+    )
+
+    outcome = process_request(
+        graph, request.model_copy(update={"decision": decision}), dial_snapshot=second
+    )
+
+    assert not outcome.paused
+    assert len(vcs.inlines) == 1, "la foto nueva no estorba a la reanudación"
+    config = {"configurable": {"thread_id": request.thread_id}}
+    stored = graph.get_state(config).values["dial_snapshot"]
+    assert [segment["revision"] for segment in stored["segments"]] == [1, 2]
+    assert stored["revision"] == 2
+
+
+def test_continuar_un_hilo_a_medias_escribe_la_foto_nueva() -> None:
+    """040 D3: sin `repin_dials`, todo hilo que se continúa recibe el tramo nuevo."""
+    from types import SimpleNamespace
+
+    class _Graph:
+        checkpointer = object()
+
+        def __init__(self) -> None:
+            self.updates: list[object] = []
+
+        def get_state(self, config: object) -> object:
+            del config
+            return SimpleNamespace(values={"findings": []}, next=("persona",), interrupts=())
+
+        def update_state(self, config: object, values: object) -> None:
+            del config
+            self.updates.append(values)
+
+        def invoke(self, state: object, config: object = None) -> object:
+            del config
+            assert state is None
+            raise RuntimeError("basta")
+
+    graph = _Graph()
+    snapshot = {"revision": 2, "overrides": {}, "segments": [{"revision": 2, "at": None}]}
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="a")
+    with pytest.raises(RuntimeError, match="basta"):
+        process_request(graph, request, dial_snapshot=snapshot)  # type: ignore[arg-type]
+    assert graph.updates == [{"dial_snapshot": snapshot}]
+
+
+def test_un_job_viejo_con_repin_dials_se_monta_igual() -> None:
+    """040 D3 retira `repin_dials`: un job que aún lo trae se valida y lo pierde."""
     queue = InMemoryReviewQueue()
-    request = ReviewRequest(repo="r", pr_id=1, head_sha="a", repin_dials=True)
+    request = ReviewRequest.model_validate(
+        {"repo": "r", "pr_id": 1, "head_sha": "a", "repin_dials": True}
+    )
 
     assert _mount(queue, request) is None
 
     retried = queue.dequeue()
     assert retried is not None
-    assert retried.repin_dials is True
-
-
-def test_un_reencolado_por_fallo_de_trabajo_quita_repin() -> None:
-    """Tras invocar, la foto nueva ya esta en el hilo: re-fijarla la sellaria otra vez."""
-    queue = InMemoryReviewQueue()
-    request = ReviewRequest(repo="r", pr_id=1, head_sha="a", repin_dials=True)
-
-    _requeue_or_drop(queue, request, max_attempts=3)
-
-    retried = queue.dequeue()
-    assert retried is not None
-    assert retried.repin_dials is False
+    assert "repin_dials" not in retried.model_dump()
 
 
 def test_una_review_incompleta_se_vuelve_a_ejecutar() -> None:

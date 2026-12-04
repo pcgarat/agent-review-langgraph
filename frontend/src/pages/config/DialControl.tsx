@@ -9,7 +9,6 @@ interface DialControlProps {
   name: string
   initial: unknown
   value: DraftValue | undefined
-  locked: boolean
   disabled: boolean
   /** Opciones calculadas fuera (anuncio del worker, 036); mandan sobre el catálogo. */
   choices?: readonly DialChoice[]
@@ -27,7 +26,6 @@ export function DialControl({
   name,
   initial,
   value,
-  locked,
   disabled,
   choices,
   onChange,
@@ -45,11 +43,7 @@ export function DialControl({
   const controlId = `dial-${name}`
   const helpId = `dial-${name}-help`
 
-  const stateClass = locked
-    ? 'config-dial config-dial--locked'
-    : !pristine
-      ? 'config-dial config-dial--modified'
-      : 'config-dial'
+  const stateClass = !pristine ? 'config-dial config-dial--modified' : 'config-dial'
 
   return (
     <div className={stateClass} data-testid={`dial-${name}`}>
@@ -67,7 +61,7 @@ export function DialControl({
           variant="ghost"
           className="ms-auto"
           // Restaurar sin cambio no hace nada: un botón activo ahí es ruido.
-          disabled={pristine || locked || disabled}
+          disabled={pristine || disabled}
           onClick={() => onChange(kind === 'bool' ? (initial === true) : String(initial ?? ''))}
         >
           Restaurar
@@ -79,7 +73,7 @@ export function DialControl({
           <CFormSwitch
             id={controlId}
             checked={value === true}
-            disabled={locked || disabled}
+            disabled={disabled}
             aria-describedby={helpId}
             onChange={(event) => onChange(event.target.checked)}
           />
@@ -87,7 +81,7 @@ export function DialControl({
           <CFormSelect
             id={controlId}
             value={typeof value === 'string' ? value : ''}
-            disabled={locked || disabled}
+            disabled={disabled}
             aria-describedby={helpId}
             options={enumOptions(
               choices ?? (spec?.options ?? []).map((option) => ({ value: option, label: option })),
@@ -103,7 +97,7 @@ export function DialControl({
                 id={`${controlId}-enabled`}
                 label="Limitar turnos"
                 checked={!off}
-                disabled={locked || disabled}
+                disabled={disabled}
                 aria-describedby={helpId}
                 onChange={(event) => {
                   if (event.target.checked) {
@@ -128,7 +122,7 @@ export function DialControl({
                 step={bounds?.step}
                 autoComplete="off"
                 value={typeof value === 'string' ? value : ''}
-                disabled={locked || disabled}
+                disabled={disabled}
                 aria-describedby={helpId}
                 onFocus={() => setEditing(true)}
                 onBlur={() => setEditing(false)}
@@ -141,7 +135,6 @@ export function DialControl({
 
       <p id={helpId} className="config-dial-help small text-body-secondary mb-0">
         {spec?.help ?? 'Sin ayuda: esta versión del panel no conoce este dial.'}
-        {locked ? ' Lo fija el despliegue: PANEL_CONFIG_LOCK lo bloquea.' : null}
       </p>
     </div>
   )

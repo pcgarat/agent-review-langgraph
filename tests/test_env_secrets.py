@@ -65,6 +65,12 @@ def test_clave_legible_cifrada_falla() -> None:
     assert any("REVIEWS_URL" in f and "ruido" in f for f in fallos)
 
 
+def test_variable_retirada_falla_con_su_motivo() -> None:
+    """040 D1: `PANEL_CONFIG_LOCK` se retiró; el check pide borrarla."""
+    fallos = env_secrets.problemas("PANEL_CONFIG_LOCK=\n")
+    assert len(fallos) == 1 and "PANEL_CONFIG_LOCK: retirada" in fallos[0]
+
+
 def test_clave_sin_clasificar_falla() -> None:
     fallos = env_secrets.problemas("UNA_CLAVE_INVENTADA=lo-que-sea\n")
     assert any("UNA_CLAVE_INVENTADA" in f and "sin clasificar" in f for f in fallos)

@@ -310,7 +310,9 @@ def test_una_tabla_nueva_cae_en_el_reset_salvo_que_se_conserve() -> None:
 
 
 def test_lo_que_conserva_el_reset_es_la_configuracion() -> None:
-    from agent_review import config_store
+    import inspect
+
+    from agent_review import config_store, migrations
     from agent_review.teams_bot import threads
 
     # Los nombres salen de quien los define: renombrar una clave o una tabla en
@@ -318,8 +320,9 @@ def test_lo_que_conserva_el_reset_es_la_configuracion() -> None:
     assert set(config_store.TABLES) <= up.CONSERVAR_POSTGRES
     assert {threads.CHANNEL_KEY, threads.THREADS_KEY} == up.CONSERVAR_REDIS
     assert "claude_session" not in up.VACIAR_VOLUMENES
+    ddl = inspect.getsource(migrations)
     for tabla in config_store.TABLES:
-        assert any(f"CREATE TABLE IF NOT EXISTS {tabla} (" in ddl for ddl in config_store._SCHEMA)
+        assert f"CREATE TABLE IF NOT EXISTS {tabla} (" in ddl
 
 
 def test_compose_sale_de_la_variable_del_makefile(monkeypatch: pytest.MonkeyPatch) -> None:

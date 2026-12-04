@@ -869,6 +869,7 @@ def process_request(
             request,
             config=config,
             paused_state=snapshot,
+            dial_snapshot=dial_snapshot,
             paused=paused,
             chat=chat,
             vcs=vcs,
@@ -918,7 +919,9 @@ def process_request(
             request.review_key,
             ", ".join(snapshot.next),
         )
-        if dial_snapshot is not None and request.repin_dials:
+        if dial_snapshot is not None:
+            # 040 D3: el tramo nuevo corre con lo publicado ahora; la foto lo deja
+            # escrito para la ficha (y conserva motor y modelos del hilo, D4).
             update_state = getattr(graph, "update_state", None)
             if update_state is not None:
                 update_state(config, {"dial_snapshot": dict(dial_snapshot)})
@@ -982,6 +985,7 @@ def _resume_paused(
     *,
     config: RunnableConfig,
     paused_state: Any,
+    dial_snapshot: Mapping[str, object] | None = None,
     paused: PausedStore | None = None,
     chat: ChatPort | None = None,
     vcs: VcsPort | None = None,
@@ -1008,6 +1012,7 @@ def _resume_paused(
             paused_state=paused_state,
             state=state,
             fix=fix,
+            dial_snapshot=dial_snapshot,
             paused=paused,
             chat=chat,
             vcs=vcs,
@@ -1022,13 +1027,27 @@ def _resume_paused(
         _ensure_registered(paused_state, paused=paused, chat=chat, vcs=vcs)
         return outcome_from_state(state, paused=True)
     del human  # la carga humana ya viene validada en `request.decision`
-    result = cast("ReviewState", graph.invoke(Command(resume=request.decision), config=config))
+    result = cast(
+        "ReviewState", graph.invoke(_resume_command(request.decision, dial_snapshot), config=config)
+    )
     logger.info(
         "Review %s reanudada con decision de %s", request.review_key, request.decision.actor
     )
     return _finish_resume(
         result, request, paused=paused, chat=chat, vcs=vcs, fix_queue=fix_queue, fix_ttl_s=fix_ttl_s
     )
+
+
+def _resume_command(resume: object, dial_snapshot: Mapping[str, object] | None) -> Command[Any]:
+    """`Command` que reanuda una pausa y, con foto, escribe el tramo nuevo (040 D3).
+
+    La foto viaja en el mismo `Command` (`update`) y no con `update_state`: un
+    `update_state` sobre un hilo pausado crea otro checkpoint y la pausa
+    pendiente dejaría de estar ligada a él.
+    """
+    if dial_snapshot is None:
+        return Command(resume=resume)
+    return Command(resume=resume, update={"dial_snapshot": dict(dial_snapshot)})
 
 
 def _resume_fix_pause(
@@ -1044,6 +1063,7 @@ def _resume_fix_pause(
     vcs: VcsPort | None,
     fix_queue: FixQueue | None,
     fix_ttl_s: float | None = None,
+    dial_snapshot: Mapping[str, object] | None = None,
 ) -> ReviewOutcome:
     """Reanuda una pausa de fix con la wave resuelta, o no-op si no la hay.
 
@@ -1073,9 +1093,8 @@ def _resume_fix_pause(
             request.review_key,
         )
         return outcome_from_state(state, paused=True)
-    result = cast(
-        "ReviewState", graph.invoke(Command(resume=request.fix_resolution), config=config)
-    )
+    command = _resume_command(request.fix_resolution, dial_snapshot)
+    result = cast("ReviewState", graph.invoke(command, config=config))
     resolved = len(request.fix_resolution.items)
     logger.info("Review %s reanudada con %d resolucion(es) de fix", request.review_key, resolved)
     return _finish_resume(
@@ -2320,7 +2339,6 @@ def _requeue_or_drop(
     request: ReviewRequest,
     *,
     max_attempts: int,
-    keep_repin: bool = False,
     error: str = "",
 ) -> bool:
     """Reencola o descarta. True si el job sigue en la cola."""
@@ -2335,13 +2353,7 @@ def _requeue_or_drop(
         )
         queue.dead_letter(request, reason=f"intentos agotados ({max_attempts})", error=error)
         return False
-    # `repin_dials` es la orden de un reintento del panel de releer lo publicado.
-    # Conservarla en un reencolado interno re-fijaria la foto a mitad del hilo: el
-    # job arrancaria con la revision N y el `update_state` la sellaria como N+1.
-    # Solo se conserva (`keep_repin`) si el fallo fue antes de tocar el hilo: ahi
-    # la foto nueva aun no se escribio y quitarla dejaria el reintento con la vieja.
-    repin = request.repin_dials and keep_repin
-    retry = request.model_copy(update={"attempts": request.attempts + 1, "repin_dials": repin})
+    retry = request.model_copy(update={"attempts": request.attempts + 1})
     queue.enqueue(retry)
     logger.warning(
         "Review %s reencolada para el intento %d/%d",
@@ -2396,9 +2408,10 @@ def prepare_review(
 ) -> tuple[Settings, dict[str, object]]:
     """Settings con los que montar esta review, y la foto que viaja en el estado.
 
-    La foto lleva también el motor y los modelos (036 D2, D6): los del hilo si ya
-    existe, aunque el reintento relea los diales; si no, los publicados. Los
-    `Settings` devueltos traen ese motor, no el publicado.
+    Cada vez que se toma el job manda lo publicado (040 D3) y la foto suma un
+    tramo. La foto lleva también el motor y los modelos (036 D2, D6; 040 D4): los
+    del hilo si ya existe; si no, los publicados. Los `Settings` devueltos traen
+    ese motor, no el publicado.
     """
     from agent_review.config_store import ConfigReadError, Publication
     from agent_review.engines import pinned_choice
@@ -2407,10 +2420,11 @@ def prepare_review(
     try:
         published = store.read()
     except ConfigReadError:
-        # CFG7: sin lectura y sin última buena, la review sigue con `Settings`.
+        # CFG7: sin lectura y sin última buena, la review sigue con los defaults del código.
         # Dejarlo mudo haria indistinguible «no se publicó nada» de «no pude leer».
         logger.warning(
-            "Review %s: no se pudo leer la configuración publicada; monto con Settings",
+            "Review %s: no se pudo leer la configuración publicada; "
+            "monto con los defaults del código",
             request.review_key,
         )
         published = Publication(0, {}, "", None)
@@ -2419,7 +2433,6 @@ def prepare_review(
         published_revision=published.revision,
         published=published.overrides,
         checkpoint=checkpoint,
-        repin=request.repin_dials,
     )
     overrides = snapshot.get("overrides")
     document = overrides if isinstance(overrides, dict) else {}
@@ -2443,7 +2456,6 @@ def _requeue_quietly(
     request: ReviewRequest,
     *,
     max_attempts: int,
-    keep_repin: bool = False,
     error: str = "",
 ) -> bool:
     """Reencola o descarta. True si el job sigue en la cola.
@@ -2453,9 +2465,7 @@ def _requeue_quietly(
     confirmaba un job que no había llegado ni a la cola ni a la DLQ.
     """
     try:
-        return _requeue_or_drop(
-            queue, request, max_attempts=max_attempts, keep_repin=keep_repin, error=error
-        )
+        return _requeue_or_drop(queue, request, max_attempts=max_attempts, error=error)
     except Exception:
         logger.exception(
             "No se pudo reencolar ni mandar a la DLQ %s; el job sigue en vuelo",
@@ -2473,9 +2483,6 @@ def _on_mount_failure(
     perfil y el YAML: cualquiera puede fallar por la misma causa por la que
     fallaría la review. El job ya salió de la cola, así que el camino es el mismo
     que el de un fallo de trabajo: reencolar o, agotados los intentos, la DLQ.
-
-    Montar no escribe en el hilo, así que un reintento del panel conserva
-    `repin_dials`: el siguiente intento tiene que releer lo publicado.
 
     Un modelo que el registro no admite (036 D5, D13) no cambia reintentando: va a
     la DLQ con el motivo, sin gastar intentos, y no cae al modelo del YAML.
@@ -2503,7 +2510,6 @@ def _on_mount_failure(
         queue,
         request,
         max_attempts=settings.max_review_attempts,
-        keep_repin=True,
         error=log,
     )
     if not kept:
@@ -2716,10 +2722,8 @@ def run_forever(
     config_store: Any = None
     if owns_runtime:
         from agent_review.config_store import build_config_store
-        from agent_review.panel_config import lock_names
         from agent_review.redis_utils import build_redis_client
 
-        lock_names(settings)
         vcs = build_vcs(settings)
         registry = build_registry(settings)
         validate_models(registry)

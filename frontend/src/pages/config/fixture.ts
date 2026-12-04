@@ -1,8 +1,7 @@
 import type { ConfigDocument } from '@/api/types/config'
 
 /**
- * Documento de fixture: una revisión publicada con dos overrides y un dial
- * bloqueado por `PANEL_CONFIG_LOCK`.
+ * Documento de fixture: una revisión publicada con dos overrides.
  *
  * Los tipos están mezclados a propósito (float, entero, `Literal`, booleano,
  * texto) para que un control que se equivoque de campo no cuadre por casualidad.
@@ -12,9 +11,6 @@ export const CONFIG_DOCUMENT: ConfigDocument = {
   values: {
     llm_max_findings: 4,
     review_tools_grep_mode: 'regex',
-    // Un override sobre un dial bloqueado: el servidor lo descarta al montar la
-    // review, así que la pantalla tiene que enseñar el inicial y no este 5.
-    llm_batch_retries: 5,
   },
   initial: {
     claude_timeout_s: 3600,
@@ -43,7 +39,6 @@ export const CONFIG_DOCUMENT: ConfigDocument = {
     review_tools_precache_context: true,
     review_tools_io_cache: false,
   },
-  locked: ['llm_batch_retries'],
   actor: 'ana',
   updated_at: '2026-10-24T10:20:00+00:00',
   pins: [

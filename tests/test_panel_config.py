@@ -1,8 +1,9 @@
-"""Contrato de los diales del panel (027)."""
+"""Contrato de los diales del panel (027, 039)."""
 
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -13,8 +14,8 @@ from agent_review.panel_config import (
     catalog,
     choose_document,
     document_for,
+    factory_values,
     initial_values,
-    lock_names,
 )
 from agent_review.settings import Settings
 
@@ -58,10 +59,28 @@ def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)
 
 
-def _form(settings: Settings, **changes: object) -> dict[str, object]:
-    form = initial_values(settings)
+def _form(
+    settings: Settings, published: dict[str, object] | None = None, **changes: object
+) -> dict[str, object]:
+    form = initial_values(settings, published or {})
     form.update(changes)
     return form
+
+
+def _doc(
+    settings: Settings,
+    form: dict[str, object],
+    published: dict[str, object] | None = None,
+    **kwargs: object,
+) -> dict[str, object]:
+    kwargs.setdefault("autonomy_ceiling", "report")
+    return document_for(settings, form, published=published or {}, **kwargs)  # type: ignore[arg-type]
+
+
+def _changed(document: dict[str, object], settings: Settings) -> dict[str, object]:
+    """Lo que el documento completo cambia respecto de los defaults del código."""
+    base = initial_values(settings, {})
+    return {name: value for name, value in document.items() if base[name] != value}
 
 
 def test_el_catalogo_es_el_de_la_spec_y_no_incluye_secretos() -> None:
@@ -72,25 +91,52 @@ def test_el_catalogo_es_el_de_la_spec_y_no_incluye_secretos() -> None:
         assert item.section
 
 
-def test_sin_documento_el_valor_efectivo_es_el_de_settings() -> None:
-    settings = _settings(llm_max_findings=7)
-    assert apply_document(settings, {}) is settings
-    assert initial_values(settings)["llm_max_findings"] == 7
-
-
-def test_el_documento_solo_guarda_lo_que_cambia() -> None:
+def test_sin_documento_el_valor_efectivo_es_el_default_del_codigo() -> None:
     settings = _settings()
-    document = document_for(
-        settings, _form(settings, llm_max_findings=3), autonomy_ceiling="report"
-    )
-    assert document == {"llm_max_findings": 3}
+    assert apply_document(settings, {}) is settings
+    assert initial_values(settings, {})["llm_max_findings"] == 10
+    assert initial_values(settings, {}) == factory_values()
+
+
+def test_el_valor_inicial_es_el_publicado() -> None:
+    settings = _settings()
+    initial = initial_values(settings, {"llm_max_findings": 3, "dial_retirado": 1})
+    assert initial["llm_max_findings"] == 3
+    assert "dial_retirado" not in initial
+    assert factory_values()["llm_max_findings"] == 10
+
+
+def test_el_documento_guarda_todos_los_diales() -> None:
+    settings = _settings()
+    document = _doc(settings, _form(settings, llm_max_findings=3))
+    assert set(document) == _CATALOG
+    assert _changed(document, settings) == {"llm_max_findings": 3}
     assert apply_document(settings, document).llm_max_findings == 3
 
 
-def test_restaurar_quita_la_clave() -> None:
+def test_un_dial_que_falta_en_lo_publicado_toma_el_default_y_se_guarda() -> None:
     settings = _settings()
-    restored = document_for(settings, _form(settings), autonomy_ceiling="report")
-    assert restored == {}
+    published = {"llm_max_findings": 3}
+    document = _doc(settings, _form(settings, published), published)
+    assert document["llm_max_findings"] == 3
+    assert document["review_tools_io_cache"] is False
+
+
+def test_los_diales_del_entorno_se_ignoran(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_MAX_FINDINGS", "99")
+    monkeypatch.setenv("REVIEW_ENGINE", "claude")
+    settings = Settings(_env_file=None)
+    assert settings.llm_max_findings == 10
+    assert settings.review_engine == "llm"
+    # Por argumentos sí entran: así montan los tests y `apply_document`.
+    assert Settings(_env_file=None, llm_max_findings=4).llm_max_findings == 4
+
+
+def test_claude_model_vacio_es_anthropic() -> None:
+    settings = _settings()
+    assert settings.claude_model == "claude"
+    assert _settings(claude_model="").claude_model == "claude"
+    assert _doc(settings, _form(settings, claude_model=""))["claude_model"] == "claude"
 
 
 def test_rechaza_clave_ajena_entero_negativo_y_modo_de_grep() -> None:
@@ -99,80 +145,93 @@ def test_rechaza_clave_ajena_entero_negativo_y_modo_de_grep() -> None:
         document_for(
             settings,
             {**_form(settings), "github_token": "x"},
+            published={},
             autonomy_ceiling="report",
         )
     assert unknown.value.field == "github_token"
     with pytest.raises(ConfigError) as negative:
-        document_for(settings, _form(settings, llm_batch_retries=-1), autonomy_ceiling="report")
+        _doc(settings, _form(settings, llm_batch_retries=-1))
     assert negative.value.field == "llm_batch_retries"
     with pytest.raises(ConfigError) as mode:
-        document_for(
-            settings, _form(settings, review_tools_grep_mode="glob"), autonomy_ceiling="report"
-        )
+        _doc(settings, _form(settings, review_tools_grep_mode="glob"))
     assert mode.value.field == "review_tools_grep_mode"
 
 
 def test_el_techo_de_claude_se_publica_dentro_del_rango() -> None:
     settings = _settings()
-    document = document_for(
-        settings,
-        _form(settings, claude_max_turns=400, claude_timeout_s="7200"),
-        autonomy_ceiling="report",
-    )
-    assert document == {"claude_max_turns": 400, "claude_timeout_s": 7200.0}
+    document = _doc(settings, _form(settings, claude_max_turns=400, claude_timeout_s="7200"))
+    assert _changed(document, settings) == {"claude_max_turns": 400, "claude_timeout_s": 7200.0}
     applied = apply_document(settings, document)
     assert applied.claude_max_turns == 400
     assert applied.claude_timeout_s == 7200.0
     # Desde un tope encendido: si 0 no se aceptara, esto lanzaría ConfigError.
-    con_tope = _settings(claude_max_turns=200)
-    apagado = document_for(con_tope, _form(con_tope, claude_max_turns=0), autonomy_ceiling="report")
-    assert apagado == {"claude_max_turns": 0}
+    con_tope = {"claude_max_turns": 200}
+    apagado = _doc(settings, _form(settings, con_tope, claude_max_turns=0), con_tope)
+    assert apagado["claude_max_turns"] == 0
     with pytest.raises(ConfigError) as negativo:
-        document_for(con_tope, _form(con_tope, claude_max_turns=-1), autonomy_ceiling="report")
+        _doc(settings, _form(settings, con_tope, claude_max_turns=-1), con_tope)
     assert negativo.value.field == "claude_max_turns"
-    encendido = document_for(
-        settings, _form(settings, claude_max_turns=50), autonomy_ceiling="report"
-    )
-    assert encendido == {"claude_max_turns": 50}
+    assert _doc(settings, _form(settings, claude_max_turns=50))["claude_max_turns"] == 50
     with pytest.raises(ConfigError) as timeout:
-        document_for(settings, _form(settings, claude_timeout_s=90000), autonomy_ceiling="report")
+        _doc(settings, _form(settings, claude_timeout_s=90000))
     assert timeout.value.field == "claude_timeout_s"
-    # El entorno puede haber arrancado fuera del rango: no tocarlo no es un error.
-    fuera = _settings(claude_max_turns=5000)
-    assert document_for(fuera, _form(fuera), autonomy_ceiling="report") == {}
+    # Lo publicado puede estar fuera del rango: no tocarlo no es un error.
+    fuera = {"claude_max_turns": 5000}
+    assert _doc(settings, _form(settings, fuera), fuera)["claude_max_turns"] == 5000
 
 
 def test_el_techo_de_autonomia_no_puede_subir() -> None:
     settings = _settings()
     with pytest.raises(ConfigError) as raised:
-        document_for(
-            settings,
-            _form(settings, max_autonomy_override="fix_auto"),
-            autonomy_ceiling="report",
-        )
+        _doc(settings, _form(settings, max_autonomy_override="fix_auto"))
     assert raised.value.field == "max_autonomy_override"
-    kept = document_for(
-        settings,
-        _form(settings, max_autonomy_override=""),
-        autonomy_ceiling="report",
-    )
-    assert kept == {}
+    kept = _doc(settings, _form(settings, max_autonomy_override=""))
+    assert _changed(kept, settings) == {}
 
 
-def test_un_candado_desconocido_aborta_y_uno_conocido_no_deja_cambiar() -> None:
-    with pytest.raises(ConfigError):
-        lock_names(_settings(panel_config_lock="redis_url"))
-    settings = _settings(panel_config_lock="llm_max_findings")
-    with pytest.raises(ConfigError) as locked:
-        document_for(settings, _form(settings, llm_max_findings=1), autonomy_ceiling="report")
-    assert locked.value.field == "llm_max_findings"
-    assert apply_document(settings, {"llm_max_findings": 1}).llm_max_findings == 10
+def test_panel_config_lock_en_el_entorno_se_ignora_con_aviso(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """040 D1: el candado se retiró. La variable no impide publicar y deja un aviso."""
+    import logging
+
+    from agent_review import settings as settings_module
+
+    monkeypatch.setattr(settings_module._WithoutDials, "_warned", set())
+    monkeypatch.setenv("PANEL_CONFIG_LOCK", "llm_max_findings")
+    with caplog.at_level(logging.WARNING, logger=settings_module.logger.name):
+        settings = Settings(_env_file=None)
+        Settings(_env_file=None)
+    assert not hasattr(settings, "panel_config_lock")
+    document = _doc(settings, _form(settings, llm_max_findings=1))
+    assert document["llm_max_findings"] == 1
+    assert apply_document(settings, document).llm_max_findings == 1
+    warnings = [r for r in caplog.records if "PANEL_CONFIG_LOCK" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "se ignora" in warnings[0].getMessage()
 
 
-def test_prepare_review_usa_lo_publicado_y_el_reintento_no_hereda_el_hilo() -> None:
+def test_panel_config_lock_en_el_dotenv_se_ignora_con_aviso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    from agent_review import settings as settings_module
+
+    monkeypatch.setattr(settings_module._WithoutDials, "_warned", set())
+    monkeypatch.delenv("PANEL_CONFIG_LOCK", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("PANEL_CONFIG_LOCK=llm_max_findings\n")
+    with caplog.at_level(logging.WARNING, logger=settings_module.logger.name):
+        Settings(_env_file=env_file)
+    assert any("PANEL_CONFIG_LOCK" in r.getMessage() for r in caplog.records)
+
+
+def test_prepare_review_usa_lo_publicado_tambien_al_reanudar_un_hilo() -> None:
+    """040 D3: cada vez que se toma el job manda lo publicado y la foto suma un tramo."""
+    from datetime import UTC, datetime
     from types import SimpleNamespace
 
-    from agent_review.config_store import MemoryConfigStore
     from agent_review.domain.models import ReviewRequest
     from agent_review.worker.main import prepare_review, process_request
 
@@ -180,11 +239,13 @@ def test_prepare_review_usa_lo_publicado_y_el_reintento_no_hereda_el_hilo() -> N
     store.publish(expected=0, overrides={"llm_max_findings": 2}, actor="ana")
     settings = _settings()
     request = ReviewRequest(repo="r", pr_id=1, head_sha="a")
+    when = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
     effective, snapshot = prepare_review(settings, store, None, request)
     assert effective.llm_max_findings == 2
     assert snapshot["revision"] == 1
     assert snapshot["overrides"] == {"llm_max_findings": 2}
     assert snapshot["engine"] == "llm"
+    assert [segment["revision"] for segment in snapshot["segments"]] == [1]
 
     class _Saver:
         def get_tuple(self, config: object) -> object:
@@ -192,18 +253,20 @@ def test_prepare_review_usa_lo_publicado_y_el_reintento_no_hereda_el_hilo() -> N
             return SimpleNamespace(
                 checkpoint={
                     "channel_values": {
-                        "dial_snapshot": {"revision": 4, "overrides": {"llm_max_findings": 8}}
+                        "dial_snapshot": {
+                            "revision": 4,
+                            "overrides": {"llm_max_findings": 8},
+                            "segments": [{"revision": 4, "at": when.isoformat()}],
+                        }
                     }
                 }
             )
 
-    kept, old = prepare_review(settings, store, _Saver(), request)
-    assert kept.llm_max_findings == 8
-    assert old["revision"] == 4
-    request = request.model_copy(update={"repin_dials": True})
-    fresh, again = prepare_review(settings, store, _Saver(), request)
-    assert fresh.llm_max_findings == 2
+    resumed, again = prepare_review(settings, store, _Saver(), request)
+    assert resumed.llm_max_findings == 2
     assert again["revision"] == 1
+    assert again["segments"][0] == {"revision": 4, "at": when.isoformat()}
+    assert [segment["revision"] for segment in again["segments"]] == [4, 1]
 
     class _Graph:
         def __init__(self) -> None:
@@ -221,15 +284,60 @@ def test_prepare_review_usa_lo_publicado_y_el_reintento_no_hereda_el_hilo() -> N
     assert graph.state["dial_snapshot"] == again
 
 
-def test_elige_la_foto_del_hilo_salvo_reintento_o_review_nueva() -> None:
-    published = {"llm_max_findings": 4}
+def test_choose_document_es_lo_publicado_con_motor_y_modelos_del_hilo() -> None:
+    published = {"llm_max_findings": 4, "review_engine": "claude", "claude_model": "opus"}
     checkpoint = {"dial_snapshot": {"revision": 2, "overrides": {"llm_max_findings": 9}}}
-    assert choose_document(published=published, checkpoint=None, repin=False) == published
-    assert choose_document(published=published, checkpoint=checkpoint, repin=False) == {
-        "llm_max_findings": 9
+    assert choose_document(published=published, checkpoint=None) == published
+    assert choose_document(published=published, checkpoint=checkpoint) == published
+    assert choose_document(published=published, checkpoint={}) == published
+    pinned = {
+        "dial_snapshot": {
+            "revision": 2,
+            "overrides": {"llm_max_findings": 9},
+            "engine": "llm",
+            "models": {
+                "correctness": "qwen",
+                "security": None,
+                "arch": "qwen",
+                "verifier": "glm",
+                "fixer": None,
+            },
+        }
     }
-    assert choose_document(published=published, checkpoint=checkpoint, repin=True) == published
-    assert choose_document(published=published, checkpoint={}, repin=False) == {}
+    document = choose_document(published=published, checkpoint=pinned)
+    assert document["llm_max_findings"] == 4
+    assert document["review_engine"] == "llm"
+    assert document["llm_model_correctness"] == "qwen"
+    assert document["llm_model_security"] == "off"
+    assert document["llm_model_verifier"] == "glm"
+    cli = {"dial_snapshot": {"engine": "claude", "models": {"cli": "sonnet"}}}
+    assert choose_document(published={"review_engine": "llm"}, checkpoint=cli) == {
+        "review_engine": "claude",
+        "claude_model": "sonnet",
+    }
+
+
+def test_los_tramos_de_un_hilo_antiguo_empiezan_por_su_revision_sin_fecha() -> None:
+    from datetime import UTC, datetime
+
+    from agent_review.panel_config import MAX_SEGMENTS, pinned_snapshot, snapshot_segments
+
+    when = datetime(2026, 12, 5, 9, 30, tzinfo=UTC)
+    old = {"dial_snapshot": {"revision": 3, "overrides": {}}}
+    assert snapshot_segments(old) == [{"revision": 3, "at": None}]
+    assert snapshot_segments({}) is None
+    snapshot = pinned_snapshot(published_revision=5, published={}, checkpoint=old, now=when)
+    assert snapshot["revision"] == 5
+    assert snapshot["segments"] == [
+        {"revision": 3, "at": None},
+        {"revision": 5, "at": when.isoformat()},
+    ]
+    fresh = pinned_snapshot(published_revision=5, published={}, checkpoint=None, now=when)
+    assert fresh["segments"] == [{"revision": 5, "at": when.isoformat()}]
+    many = {"dial_snapshot": {"segments": [{"revision": n, "at": None} for n in range(80)]}}
+    capped = pinned_snapshot(published_revision=99, published={}, checkpoint=many, now=when)
+    assert len(capped["segments"]) == MAX_SEGMENTS
+    assert capped["segments"][-1]["revision"] == 99
 
 
 def test_dos_guardados_con_la_misma_revision_solo_entra_uno() -> None:
@@ -296,40 +404,35 @@ def test_el_techo_solo_se_resuelve_si_el_override_cambia() -> None:
     def _explode() -> str:
         raise ConfigError("max_autonomy_override", "no se pudo leer")
 
-    assert document_for(settings, _form(settings), autonomy_ceiling=_explode) == {}
-    assert document_for(
-        settings,
-        _form(settings, llm_max_findings=2),
-        autonomy_ceiling=_explode,
+    assert _changed(_doc(settings, _form(settings), autonomy_ceiling=_explode), settings) == {}
+    assert _changed(
+        _doc(settings, _form(settings, llm_max_findings=2), autonomy_ceiling=_explode), settings
     ) == {"llm_max_findings": 2}
     with pytest.raises(ConfigError):
-        document_for(
-            settings,
-            _form(settings, max_autonomy_override="report"),
-            autonomy_ceiling=_explode,
-        )
+        _doc(settings, _form(settings, max_autonomy_override="report"), autonomy_ceiling=_explode)
+    # Ya publicado, conservarlo no vuelve a leer el YAML.
+    published = {"max_autonomy_override": "report"}
+    kept = _doc(settings, _form(settings, published), published, autonomy_ceiling=_explode)
+    assert kept["max_autonomy_override"] == "report"
 
 
-def test_un_candado_acepta_su_valor_inicial_y_sigue_fijando_el_resto() -> None:
-    """El formulario puede omitir un bloqueado; con su inicial, tampoco estorba."""
-    settings = _settings(panel_config_lock="llm_max_findings")
-    form = _form(settings, review_tools_max_turns=6)
+def test_todas_las_claves_del_catalogo_son_obligatorias_en_el_formulario() -> None:
+    """Sin candado (040 D1), omitir un dial es un formulario incompleto."""
+    settings = _settings()
+    published = {"llm_max_findings": 4}
+    form = _form(settings, published, review_tools_max_turns=6)
     del form["llm_max_findings"]
-    assert document_for(settings, form, autonomy_ceiling="report") == {"review_tools_max_turns": 6}
-    assert document_for(settings, _form(settings), autonomy_ceiling="report") == {}
+    with pytest.raises(ConfigError) as missing:
+        _doc(settings, form, published)
+    assert missing.value.field == "llm_max_findings"
 
 
 def test_un_formulario_de_otra_version_no_publica() -> None:
     settings = _settings()
-    painted = initial_values(settings)
-    painted["llm_max_findings"] = painted["llm_max_findings"] + 1
+    painted = initial_values(settings, {})
+    published = {"llm_max_findings": 11}
     with pytest.raises(ConfigError) as stale:
-        document_for(
-            settings,
-            _form(settings),
-            autonomy_ceiling="report",
-            painted=painted,
-        )
+        _doc(settings, _form(settings), published, painted=painted)
     assert stale.value.field == "llm_max_findings"
 
 
@@ -338,20 +441,20 @@ def test_un_dial_nuevo_con_la_pagina_abierta_pide_recargar() -> None:
     from agent_review.panel_config import StaleForm
 
     settings = _settings()
-    painted = initial_values(settings)
+    painted = initial_values(settings, {})
     del painted["review_tools_io_cache"]
     form = _form(settings)
     del form["review_tools_io_cache"]
     with pytest.raises(StaleForm) as stale:
-        document_for(settings, form, autonomy_ceiling="report", painted=painted)
+        _doc(settings, form, painted=painted)
     assert stale.value.field == "review_tools_io_cache"
 
 
 def test_el_valor_pintado_se_compara_por_tipo_no_por_texto() -> None:
     """El formulario manda texto: `"10"` y `10` son el mismo valor inicial."""
     settings = _settings()
-    painted = {name: str(value) for name, value in initial_values(settings).items()}
-    assert document_for(settings, _form(settings), autonomy_ceiling="report", painted=painted) == {}
+    painted = {name: str(value) for name, value in initial_values(settings, {}).items()}
+    assert _changed(_doc(settings, _form(settings), painted=painted), settings) == {}
 
 
 def test_build_config_store_falla_cerrado_en_produccion_sin_url() -> None:
@@ -378,22 +481,25 @@ def test_publicar_devuelve_lo_escrito_sin_releer_y_no_deja_la_revision_vieja() -
     assert written.updated_at is not None
 
 
-def test_un_reencolado_interno_no_conserva_la_orden_de_releer_lo_publicado() -> None:
+def test_un_job_encolado_con_repin_dials_se_acepta_y_lo_pierde() -> None:
+    """040 D3 retira `repin_dials`; un job viejo que aún lo traiga sigue valiendo."""
     from agent_review.domain.models import ReviewRequest
     from agent_review.queue import InMemoryReviewQueue
     from agent_review.worker.main import _requeue_or_drop
 
     queue = InMemoryReviewQueue()
-    request = ReviewRequest(repo="r", pr_id=1, head_sha="a", repin_dials=True)
+    request = ReviewRequest.model_validate(
+        {"repo": "r", "pr_id": 1, "head_sha": "a", "repin_dials": True}
+    )
     _requeue_or_drop(queue, request, max_attempts=3)
     retried = queue.dequeue()
     assert retried is not None
     assert retried.attempts == 1
-    assert retried.repin_dials is False
+    assert "repin_dials" not in retried.model_dump()
 
 
 def test_el_fallback_sin_almacen_deja_rastro(caplog: pytest.LogCaptureFixture) -> None:
-    """CFG7: montar con `Settings` porque no hay lectura tiene que quedar en el log."""
+    """CFG7: montar con los defaults porque no hay lectura tiene que quedar en el log."""
     import logging
 
     from agent_review.domain.models import ReviewRequest

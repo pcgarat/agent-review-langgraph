@@ -1,6 +1,6 @@
 import type { ConfigDocument } from '@/api/types'
 import { rowsFrom } from '@/config/catalog'
-import { changedNames, isPristine, localIssue, mergeTokens, savePayload, seedForm } from '@/config/draft'
+import { changedNames, draftOf, isPristine, localIssue, mergeTokens, savePayload, seedForm } from '@/config/draft'
 import { exampleDocument } from '@/config/fixture'
 
 const rows = rowsFrom(exampleDocument.initial)
@@ -26,7 +26,7 @@ describe('borrador', () => {
     expect(localIssue(timeout, '99999', 99999)).toBeNull()
   })
 
-  it('mide lo pendiente contra lo publicado, no contra el arranque', () => {
+  it('mide lo pendiente contra lo publicado, no contra el de fábrica', () => {
     const doc = document()
     const seeded = seedForm(doc, rows)
     expect(changedNames(seeded, doc, rows)).toEqual([])
@@ -37,24 +37,35 @@ describe('borrador', () => {
     expect(changedNames(edited, doc, rows)).toEqual(['llm_max_findings'])
   })
 
-  it('omite el bloqueado y manda el resto del formulario', () => {
+  it('manda el formulario entero: no hay diales bloqueados', () => {
     const doc = document()
     const payload = savePayload(seedForm(doc, rows), doc, rows)
-    expect(payload.values).not.toHaveProperty('llm_budget_tokens_per_pr')
-    expect(Object.keys(payload.values)).toHaveLength(rows.length - 1)
+    expect(payload.values).toHaveProperty('llm_budget_tokens_per_pr')
+    expect(Object.keys(payload.values)).toHaveLength(rows.length)
     expect(payload.values.llm_max_findings).toBe('12')
     expect(payload.values.review_tools_read_outline).toBe(false)
     expect(payload.initial).toBe(doc.initial)
   })
 
-  it('un candado no cuenta como cambio aunque el texto difiera', () => {
+  it('cualquier dial cuenta como cambio si difiere de lo publicado', () => {
     const doc = document()
     const seeded = seedForm(doc, rows)
     const edited = {
       ...seeded,
       values: { ...seeded.values, llm_budget_tokens_per_pr: '1' },
     }
-    expect(changedNames(edited, doc, rows)).not.toContain('llm_budget_tokens_per_pr')
+    expect(changedNames(edited, doc, rows)).toContain('llm_budget_tokens_per_pr')
+  })
+
+  it('pinta lo publicado aunque el documento guardado no lo traiga', () => {
+    const doc = document({ values: {} })
+    expect(seedForm(doc, rows).values.llm_max_findings).toBe('12')
+  })
+
+  it('convierte un valor del documento en lo que edita el formulario', () => {
+    expect(draftOf('bool', true)).toBe(true)
+    expect(draftOf('number', 3600)).toBe('3600')
+    expect(draftOf('text', null)).toBe('')
   })
 
   it('conserva el orden de las severidades al marcar otra', () => {

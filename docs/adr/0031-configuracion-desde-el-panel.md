@@ -1,6 +1,6 @@
 # ADR-0031 — Los diales de una review se publican desde el panel
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (el valor inicial desde `Settings` y el documento de solo diferencias, sustituidos por [ADR-0044](0044-los-diales-viven-en-la-base-de-datos.md); el candado y la foto fija del hilo, sustituidos por [ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md))
 - **Fecha:** 2026-10-23
 - **Corrección:** 2026-10-24 — los techos del CLI (`claude_max_turns`,
   `claude_timeout_s`) entran en el catálogo. El runner no lee Postgres: el

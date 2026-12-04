@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-24
+Última modificación: 2026-12-04 | Creado: 2026-10-24
 
 # 14 — El grafo por motor, y los módulos que intervienen
 
@@ -6,7 +6,7 @@
 > [11](11-recorrido-de-una-review.md); aquí el foco es **quién hace qué**: el
 > dibujo de cada grafo y, debajo de cada nodo, el módulo real que lo ejecuta.
 
-`REVIEW_ENGINE` elige entre dos grafos distintos que comparten worker, cola,
+El dial `review_engine` elige entre dos grafos distintos que comparten worker, cola,
 checkpointer, canal y contrato de salida (`Finding`, `Decision`, `FixResult`):
 
 | Motor | Constructor | Nodos | ¿Política? | ¿Fix? |
@@ -156,7 +156,7 @@ flowchart LR
 | `dispatch` | cierre `dispatch` | un `Send` por `ReviewerPort`; no ejecuta nada |
 | `persona` | `ToolingReviewer` y `LlmReviewer` | `tooling_source.FileToolingOutputSource` (PHPStan); `llm_reviewer` (lotes, L0 con `verification/l0.py`, `adapters/diff_parser.py`, `tool_loop` + `context_factory`, `openai_llm`, `budget_*`, `reasoning_redis`); `models_registry.port_for(rol)`; `text_utils`; cobertura y `budget_exhausted` |
 | `merge` | `_merge_findings` | `ADR-0014`; `grounded_findings` (ids que fusionaron a una persona `grounded`, p. ej. la estática) |
-| `verify` | cierre `verify` | `LlmVerifier` + lector de contexto + presupuesto compartido; `_verification_candidates` (umbral `severity_gate.require_verified_for` o `VERIFIER_REQUIRE_VERIFIED_FOR`, tope `VERIFIER_MAX_FINDINGS`); `_adjudicate` (cita servida + escenario de tres partes) |
+| `verify` | cierre `verify` | `LlmVerifier` + lector de contexto + presupuesto compartido; `_verification_candidates` (umbral `severity_gate.require_verified_for` o `verifier_require_verified_for`, tope `verifier_max_findings`); `_adjudicate` (cita servida + escenario de tres partes) |
 | `policy` | `PolicyEngine` | `config/autonomy.yaml`: gate de severidad (`ADR-0024`) → reglas → `Decision` con `matched_rule` y `policy_version`; techo `max_autonomy` |
 | `hitl` | cierre `hitl` + `build_approval` | `interrupt(ApprovalRequest)`; worker: `paused_store` (`reviews:paused`), `chat.notify_decision_pending`; decisión desde `teams-bot`, panel (`web/`), CLI o `POST /decision` (`decision.py`); reanudación `Command(resume=HitlDecision)` |
 | `fix_dispatch` | `fix.dispatch_fixes` | `fix/selection.select_candidates` (aprobados con `fix_*`, tope `max_fixes_per_pr`); `fix/node.blocked_reason` (ruta never-auto y tema protegido, `ADR-0009`); `FixerPort` (`llm_fixer` + `fix/patch`); `fix/validation.validate_patch`; deja `PENDING` con `VerifyJob` o terminal |

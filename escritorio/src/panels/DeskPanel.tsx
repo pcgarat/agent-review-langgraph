@@ -7,10 +7,13 @@ export function DeskPanel() {
   const workspace = useWorkspace()
   const focus = useFocusArea()
   const document = workspace.document
+  const factory = document?.factory
   const apartados =
-    document === null
-      ? 0
-      : Object.keys(document.values).filter((name) => !document.locked.includes(name)).length
+    document === null || factory === undefined
+      ? null
+      : Object.keys(document.initial).filter(
+          (name) => name in factory && String(document.initial[name]) !== String(factory[name]),
+        ).length
   const pins = document?.pins ?? []
 
   return (
@@ -24,7 +27,7 @@ export function DeskPanel() {
       </Typography.Paragraph>
       <Flex gap={24} wrap className="desk__figures">
         <Statistic title="Revisión publicada" value={document?.revision ?? '—'} />
-        <Statistic title="Apartados del arranque" value={document === null ? '—' : apartados} />
+        <Statistic title="Distintos del valor de fábrica" value={apartados ?? '—'} />
         <Statistic
           title="Revisiones con esta versión"
           value={document?.pins === undefined ? '—' : pins.length}
@@ -34,7 +37,7 @@ export function DeskPanel() {
         {document === null
           ? 'Aún no hay configuración.'
           : document.actor.trim() === ''
-            ? 'Nadie ha publicado todavía. Se usan los valores de arranque.'
+            ? 'Nadie ha publicado todavía. Se usan los valores de fábrica.'
             : `Última publicación: ${document.actor}, ${formatWhen(document.updated_at)}.`}
       </Typography.Paragraph>
       {document?.pins === undefined ? (
@@ -60,8 +63,9 @@ export function DeskPanel() {
         <Typography.Paragraph type="secondary">Y {pins.length - 5} más.</Typography.Paragraph>
       ) : null}
       <Typography.Paragraph>
-        Los secretos, las direcciones y los binarios siguen en el entorno. Un cambio ahí necesita
-        rearrancar el servicio; publicarlo en esta ficha no lo aplicaría.
+        Estos parámetros viven en la base de datos, no en el entorno. Los secretos, las
+        direcciones y los binarios siguen en el entorno: un cambio ahí necesita rearrancar el
+        servicio.
       </Typography.Paragraph>
       <Button type="primary" onClick={() => focus('config')}>
         Ir a configuración

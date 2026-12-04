@@ -93,7 +93,6 @@ export function ConfigPage() {
   }
 
   const groups = groupDials(document.initial)
-  const locked = document.locked
 
   const submit = () => {
     const payload = savePayload({ revision: document.revision, values }, document)
@@ -121,14 +120,6 @@ export function ConfigPage() {
       </p>
 
       <ConfigStatus document={document} />
-
-      {locked.length > 0 ? (
-        <CAlert color="info" className="py-2 small">
-          <strong>{locked.length === 1 ? 'Un dial está bloqueado' : `${locked.length} diales están bloqueados`}</strong>{' '}
-          por <code>PANEL_CONFIG_LOCK</code>: el despliegue fija su valor y aquí solo se
-          puede leer. {locked.join(', ')}.
-        </CAlert>
-      ) : null}
 
       {!isOperador ? (
         <CAlert color="info" className="py-2 small">
@@ -172,7 +163,6 @@ export function ConfigPage() {
                       name={name}
                       initial={document.initial[name]}
                       value={values[name]}
-                      locked={locked.includes(name)}
                       // Un lector no puede guardar (el `403` es del servidor), así que
                       // dejarle editar solo produce un borrador sin salida.
                       disabled={!isOperador || save.isPending}

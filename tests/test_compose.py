@@ -183,25 +183,24 @@ def test_el_build_de_la_spa_entra_en_el_paquete_del_web() -> None:
         assert path in ignored, f"{path} no puede entrar en el contexto de build"
 
 
-def test_el_panel_monta_config_y_recibe_los_diales_que_pinta() -> None:
-    """027: sin `config/` no puede validar el techo; sin los diales, el inicial miente."""
+def test_el_panel_monta_config_y_no_recibe_diales_del_entorno() -> None:
+    """027: sin `config/` no puede validar el techo. 039: los diales no van al entorno."""
     web = _compose()["services"]["web"]
     config = [v for v in web.get("volumes", []) if "config" in str(v)]
-    assert config, "el panel necesita autonomy.yaml para validar MAX_AUTONOMY_OVERRIDE"
+    assert config, "el panel necesita autonomy.yaml para validar max_autonomy_override"
     assert all(str(volume).endswith(":ro") for volume in config), "solo lectura"
 
     from agent_review.panel_config import catalog
 
-    worker_env = _compose()["services"]["worker"]
     web_env = web.get("environment", {})
-    # El catalogo entero, no una lista a mano: un dial nuevo sin su variable en el
-    # `web` pintaria el default del codigo mientras el worker usa el del `.env`.
-    keys = [item.name.upper() for item in catalog()]
-    keys += ["PANEL_CONFIG_LOCK", "AUTONOMY_CONFIG"]
-    for key in keys:
-        assert key in web_env, f"el panel tiene que resolver el mismo {key} que el worker"
-    # El worker los toma del `.env` completo; el panel los interpola del host.
-    assert "env_file" in worker_env
+    assert "PANEL_CONFIG_LOCK" not in web_env, "el candado se retiró (040 D1)"
+    assert "AUTONOMY_CONFIG" in web_env
+    # Un dial en el entorno de un servicio se ignoraría: solo engañaría a quien lee.
+    dials = {item.name.upper() for item in catalog()} | {"CLAUDE_UPSTREAM"}
+    for name, service in _compose()["services"].items():
+        env = service.get("environment", {}) or {}
+        keys = set(env) if isinstance(env, dict) else {str(item).split("=", 1)[0] for item in env}
+        assert not keys & dials, f"{name} recibe diales del entorno: {sorted(keys & dials)}"
 
 
 def test_el_gateway_esta_pineado_y_el_429_solo_se_reintenta_ahi() -> None:
@@ -244,14 +243,10 @@ def test_el_egress_del_gateway_no_lo_puede_abrir_litellm() -> None:
     assert "NAN_API_KEY" in services["nan-gateway"]["environment"]
 
 
-def test_el_runner_no_espera_al_gateway_y_el_panel_ve_su_destino() -> None:
-    """Anthropic no depende del clúster; el panel resuelve el mismo destino."""
-    services = _compose()["services"]
-    runner = services["claude-runner"]
+def test_el_runner_no_espera_al_gateway() -> None:
+    """Anthropic no depende del clúster. El destino lo manda el worker en cada pasada."""
+    runner = _compose()["services"]["claude-runner"]
     assert "nan-gateway" not in runner.get("depends_on", {})
-    web = services["web"]["environment"]
-    for key in ("CLAUDE_UPSTREAM", "CLAUDE_GATEWAY_MODEL"):
-        assert web[key] == runner["environment"][key], key
 
 
 _EGRESS = _ROOT / "scripts" / "nan-gateway-egress.sh"

@@ -50,12 +50,6 @@
   background-color: color-mix(in srgb, var(--cui-primary) 8%, var(--panel-surface-sunken-bg));
 }
 
-.config-dial--locked {
-  border-color: color-mix(in srgb, var(--cui-warning) 45%, var(--panel-border-color));
-  border-left: 4px solid var(--cui-warning);
-  background-color: color-mix(in srgb, var(--cui-warning) 7%, var(--panel-surface-sunken-bg));
-}
-
 // El nombre y su Restaurar comparten línea: separarlos dejaría el botón lejos del
 // control al que pertenece y con dos columnas se pulsaría el de al lado.
 .config-dial-head {

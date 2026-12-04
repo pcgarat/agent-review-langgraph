@@ -11,17 +11,20 @@ export interface FormState {
   values: Draft
 }
 
+/** Lo publicado. El servidor ya completa con el default del código lo que falte. */
 function shownRaw(document: ConfigDocument, name: string): unknown {
-  if (document.locked.includes(name)) return document.initial[name]
-  const override = document.values[name]
-  return override === undefined ? document.initial[name] : override
+  return document.initial[name]
+}
+
+/** Un valor del documento como lo edita el formulario. */
+export function draftOf(kind: ControlKind, raw: unknown): DraftValue {
+  return kind === 'bool' ? raw === true : raw == null ? '' : String(raw)
 }
 
 export function seedForm(document: ConfigDocument, rows: readonly ParameterRow[]): FormState {
   const values: Draft = {}
   for (const row of rows) {
-    const shown = shownRaw(document, row.name)
-    values[row.name] = row.kind === 'bool' ? shown === true : shown == null ? '' : String(shown)
+    values[row.name] = draftOf(row.kind, shownRaw(document, row.name))
   }
   return { revision: document.revision, values }
 }
@@ -51,10 +54,7 @@ export function changedNames(
   rows: readonly ParameterRow[],
 ): string[] {
   return rows
-    .filter((row) => {
-      if (document.locked.includes(row.name)) return false
-      return !isPristine(row.kind, state.values[row.name], shownRaw(document, row.name))
-    })
+    .filter((row) => !isPristine(row.kind, state.values[row.name], shownRaw(document, row.name)))
     .map((row) => row.name)
 }
 
@@ -65,7 +65,7 @@ export interface SavePayload {
 }
 
 /**
- * El formulario entero, menos los bloqueados.
+ * El formulario entero.
  * El servidor rechaza un dial del catálogo que no llegue. Los números viajan
  * como texto: un entero vacío no es `0`.
  */
@@ -76,14 +76,13 @@ export function savePayload(
 ): SavePayload {
   const values: Record<string, unknown> = {}
   for (const row of rows) {
-    if (document.locked.includes(row.name)) continue
     const value = state.values[row.name]
     values[row.name] = row.kind === 'bool' ? value === true : String(value ?? '').trim()
   }
   return { revision: state.revision, values, initial: document.initial }
 }
 
-/** Error local, o `null` si el valor se puede publicar. Un bloqueado no se valida. */
+/** Error local, o `null` si el valor se puede publicar. */
 export function localIssue(row: ParameterRow, value: DraftValue | undefined, initial: unknown): string | null {
   if (row.kind === 'bool' || row.kind === 'text' || row.kind === 'tokens' || row.kind === 'enum') {
     return null

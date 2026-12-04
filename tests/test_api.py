@@ -366,7 +366,8 @@ def test_el_placeholder_de_env_example_cuenta_como_sin_rellenar(
 
 
 def test_el_fichero_versionado_declara_todas_las_variables() -> None:
-    """El inventario de `Settings` esta entero en `secrets/dev.env` (035).
+    """El inventario de `Settings` esta entero en `secrets/dev.env` (035), menos
+    los diales, que viven en Postgres (039 D1).
 
     Los nombres no van cifrados, asi que esto se comprueba sin la llave. El valor
     de cada secreto no se mira aqui: `tests/test_env_secrets.py` ya exige que los
@@ -375,11 +376,16 @@ def test_el_fichero_versionado_declara_todas_las_variables() -> None:
     import re
     from pathlib import Path
 
-    from agent_review.settings import Settings
+    from agent_review.settings import Settings, dial_names
 
     text = (Path(__file__).resolve().parents[1] / "secrets" / "dev.env").read_text(encoding="utf-8")
     declared = re.findall(r"^([A-Z][A-Z0-9_]+)=(.*)$", text, flags=re.M)
-    faltan = [n.upper() for n in Settings.model_fields if n.upper() not in dict(declared)]
+    diales = dial_names()
+    faltan = [
+        n.upper()
+        for n in Settings.model_fields
+        if n not in diales and n.upper() not in dict(declared)
+    ]
     assert faltan == [], f"faltan en secrets/dev.env: {faltan}"
     # Un placeholder copiado de la plantilla vieja se cifraria y pareceria
     # configurado; el vacio es la unica forma honesta de decir «sin rellenar».

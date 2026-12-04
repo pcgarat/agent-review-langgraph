@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -55,7 +55,7 @@ red). Los comandos son:
 ```bash
 make eval                  # informe replay por consola
 EVAL_COMPARE=tests/eval/pr_3/expected_report.json make eval   # + delta por dominancia
-make eval TOOLS=1          # replay con el rol `correctness` con herramientas (014)
+make eval TOOLS=1          # replay con el rol `correctness` con herramientas (014); pasa --tools
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
 make eval LIVE=1           # corrida real (marca live, a mano, fuera de CI)
 make eval RECORD=1         # regraba recorded.json contra el modelo real
@@ -82,7 +82,8 @@ Un caso declara sus ficheros en `fixtures/head/` y `fixtures/base/` (los árbole
 que lea la grabación, Q4 de [014](iniciativas/014-revisor-con-herramientas/spec.md)).
 El harness los carga solos: `CaseVcs` sirve el árbol a L1 (008) y `fixture_reader_factory`
 construye el `FixtureContextReader` determinista del bucle de herramientas. La variante
-con herramientas es **opt-in** por `REVIEW_TOOLS_ROLES`, igual que el worker, y graba
+con herramientas es **opt-in** con `--tools` (`make eval TOOLS=1`), el mismo rol que
+el dial `review_tools_roles` del worker, y graba
 en `recorded_tools.json` para no pisar el baseline de 008.
 
 Grabar necesita el rol `correctness` activo y una credencial real:
@@ -137,6 +138,7 @@ omitido hasta que exista su baseline.
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
 | Modelos | `test_models_config` (contrato del YAML), `test_models_registry` (bindings y `probe`) |
 | Motor y modelos por review (036) | `test_engines` (diales de «Motor», `resolve_bindings`, `with_bindings` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`) |
+| Diales y migraciones (027, 039, 040) | `test_panel_config` (catálogo, documento completo, valor publicado y de fábrica, diales y `PANEL_CONFIG_LOCK` del entorno ignorados, foto por tramo con motor y modelos del hilo), `test_web_config_api` (`initial` y `factory` en `/api/config`, `POST /config` guarda el documento entero), `test_migrations` (la siembra cubre el catálogo y conserva lo publicado; con `PANEL_CONFIG_TEST_DATABASE_URL`, una vez y con dos procesos a la vez), `test_config_store_postgres` (contrato del almacén real, con la misma variable), `test_env_secrets` (`make env-check` rechaza un dial en el fichero) |
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
@@ -188,11 +190,11 @@ servicio `claude-runner`, no en el worker. La etapa `claude-runner` del
 proceso no arranca. El subproceso recibe `DISABLE_UPDATES=1` y
 `--setting-sources user`. El argv pide `/ce-code-review mode:agent base:<merge-base>`,
 permite `Read`, `Grep`, `Glob` y `Bash`, deniega edición, `WebFetch` y
-`WebSearch`, y usa `--permission-mode dontAsk`. Los techos por defecto son
-`CLAUDE_MAX_TURNS` 0 (apagado) y `CLAUDE_TIMEOUT_S` 3600. El panel los publica
-(sección Claude: el tiempo entre 1 y 21600 s no se apaga; los turnos, 0 o
-1–2000) y el worker los manda en `POST /run`;
-sin override, el runner usa su entorno. El `settings.json` del config
+`WebSearch`, y usa `--permission-mode dontAsk`. Los techos son los diales
+`claude_max_turns` (de fábrica 0, apagado) y `claude_timeout_s` (3600). El panel los
+publica (sección Claude: el tiempo entre 1 y 21600 s no se apaga; los turnos, 0 o
+1–2000) y el worker los manda en `POST /run`; sin ellos, el runner usa los de
+fábrica. El `settings.json` del config
 dir exige el sandbox: lista estricta `api.anthropic.com`, sin salir de él,
 checkout no escribible, `/tmp` sí y `enableWeakerNestedSandbox`
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). En Compose ese servicio
@@ -286,7 +288,7 @@ context_docs:
 
 `scope` los lee una vez al `head_sha` (con recorte de sección si hay `#N`) y viajan
 en `ReviewContext.docs`. El `LlmReviewer` los mete en cada lote bajo
-`LLM_CONTEXT_MAX_CHARS` sin desplazar el diff. Sin la clave, solo hay fichero
+`llm_context_max_chars` sin desplazar el diff. Sin la clave, solo hay fichero
 completo del hunk.
 
 ### Un proveedor de modelo nuevo
@@ -352,7 +354,7 @@ Al extenderlo:
 2. **Independencia del modelo**: el binding `verifier` no puede coincidir con un
    rol de revisión (`ModelsConfig` falla al cargar).
 3. **Candidatos acotados**: el nodo filtra por umbral, grounded y
-   `VERIFIER_MAX_FINDINGS`; el presupuesto es el de la review (017), no el del fix.
+   `verifier_max_findings`; el presupuesto es el de la review (017), no el del fix.
 4. **No toques `severity`**: solo `verification`, evidencia y, en `CONFIRMED`, el
    `failure_scenario`. El gate de 011 es el dueño de la severidad publicada.
 
@@ -489,6 +491,27 @@ sobre el armazón de CoreUI) y es la que sirve el proceso `web`: el HTML servido
    `title` de la ruta, que pintan las migas, no en un `h1`. Los colores salen de
    las variables `--cui-*` para que los dos temas funcionen sin CSS por tema.
 
+### Un dial nuevo (027, 039)
+
+1. Declara el campo en `Settings` con `Annotated[tipo, Dial("Sección", "ayuda")]` y su
+   valor de fábrica. No va en `secrets/dev.env`: `make env-check` lo rechazaría y el
+   proceso lo ignoraría igual.
+2. Si su valor de fábrica no es el que quieres en los despliegues que ya existen, añade
+   una migración que lo escriba en el documento publicado. Si no, basta con el default:
+   un dial que falta en el documento usa el de fábrica hasta la siguiente publicación.
+3. Ponle nombre y explicación en `escritorio/src/config/catalog.ts` y añádelo a
+   `_CATALOG` de `tests/test_panel_config.py`.
+
+### Una migración nueva (039)
+
+Añade una `Migration(versión, nombre, función)` al final de `MIGRATIONS` en
+`src/agent_review/migrations.py`, con la siguiente versión libre. La función recibe la
+conexión ya dentro de la transacción y del cerrojo: no abras otra ni hagas `commit`.
+Una migración publicada no se edita ni se renumera; para corregirla, añade otra. Un
+valor de datos va escrito en la migración, no leído del código vivo, que puede cambiar.
+Pruébala en `tests/test_migrations.py` con `PANEL_CONFIG_TEST_DATABASE_URL` apuntando a
+un Postgres desechable, nunca al de desarrollo: los tests borran las tablas.
+
 ### El escritorio (038)
 
 `escritorio/` es otro cliente (Vite, React 19, Ant Design 6, Dockview 8). No
@@ -497,7 +520,8 @@ comparte código con `frontend/` y `web` no lo sirve.
 build) y `make escritorio-dev` (Vite en `:5174`, proxy de `/api` y `/config` al
 `web` de `:8090`). Los nombres de los diales viven en
 `escritorio/src/config/catalog.ts`. Un dial nuevo del servidor se pinta igual,
-en «Otros», para que el formulario siga completo.
+en «Otros», para que el formulario siga completo. Cada fila compara con lo publicado
+(`initial`): «Restaurar» vuelve ahí y «Valor de fábrica» pone `factory`.
 
 ### Un lector de contexto nuevo
 El `ContextReaderPort` (`ports/context.py`) da el repo a un modelo que razona: tres
@@ -541,7 +565,7 @@ review** y cachea solo `read_file` (inmutable para una `ref` fija). `grep` y
 `list_dir` no se cachean porque en el lector VCS dependen del *seed* del lote.
 Aparte, el `ReadingRegistry` (`ports/context.py`) es el registro de lecturas de la
 review: prueba las citas `path:line` (solo `full`/`range` de la misma `ref`) y
-alimenta el bloque `LECTURAS` cuando `REVIEW_TOOLS_READ_STATE` está encendido.
+alimenta el bloque `LECTURAS` cuando `review_tools_read_state` está encendido.
 
 Para añadir uno: implementa los tres métodos, respeta `is_denied` (rutas vetadas) en
 **todos** los niveles de `list_dir`, usa `slice_lines` y `truncate_bytes` de
@@ -678,11 +702,18 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **El token de la sesión de Claude no entra en Redis ni en el aviso.** El worker
   pregunta `GET /session`. El fichero `0600` lo escriben el panel y lo lee el
   runner.
-- **Una review conserva su motor y sus modelos.** Se fijan en `dial_snapshot`
-  (`engine`, `models`) al montar un hilo nuevo y se leen de ahí al reanudar o
-  reintentar, también con `repin_dials`: cambiar lo publicado solo afecta a las
-  reviews siguientes. El panel enseña los de cada review, no los publicados
-  ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
+- **Una review conserva su motor y sus modelos; el resto de diales, no.** Cada vez
+  que el worker toma un job monta lo publicado y añade un tramo a
+  `dial_snapshot.segments`, pero `engine` y `models` se copian de la foto del hilo.
+  El panel enseña los de cada review, no los publicados
+  ([ADR-0042](adr/0042-motor-y-modelo-por-review.md),
+  [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)).
+- **Un dial vive en un solo sitio.** Su valor es el documento de `panel_config` y, si
+  falta, el de fábrica. Ningún proceso lo lee del entorno, y `make env-check` y
+  `tests/test_compose.py` impiden que vuelva a `secrets/dev.env` o a un `environment`
+  de Compose ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
+- **Una migración se aplica una vez y no se edita.** `schema_migrations` la anota en
+  la misma transacción que la aplica, bajo un cerrojo consultivo.
 - **Un secreto, una declaración.** El contrato de arranque se deriva de `Settings`
   (`secrets_for`), no de una lista a mano: cada campo secreto declara su descriptor
   `Secret` y el valor de ejemplo vive en `PLACEHOLDER_VALUES`

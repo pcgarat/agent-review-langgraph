@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # Operación
 
@@ -92,8 +92,8 @@ Es la misma orden para los dos motores. Los pasos, en orden:
 
 Compose no tiene perfiles ([037](iniciativas/037-arranque-en-una-orden/spec.md)
 D2): `make up` y `docker compose up` levantan el sistema entero, con el panel
-(`web`), `claude-runner` y el gateway del clúster. Qué motor usa el worker lo decide
-`REVIEW_ENGINE`, no qué contenedores hay.
+(`web`), `claude-runner` y el gateway del clúster. Qué motor usa una review lo decide
+el dial `review_engine` publicado, no qué contenedores hay.
 
 En un host con AppArmor, `claude-runner` arranca con el perfil
 `agent-review-claude-runner` (versionado en `config/apparmor/`) y Docker no levanta
@@ -133,12 +133,13 @@ El paso 5 de `make up` (`scripts/up.py preparar`) evita perder estado:
 y conserva la configuración. Pide escribir el nombre del proyecto, para los
 servicios de la aplicación y vacía las tablas de checkpoints, todas las claves de
 Redis salvo `reviews:teams:channel` y `reviews:teams:threads`, y los volúmenes
-`claude_artifacts` y `claude_checkout`. Conserva `panel_config` y su historial, el
+`claude_artifacts` y `claude_checkout`. Conserva `panel_config`, su historial y
+`schema_migrations`, el
 volumen `claude_session` (token y destino de Claude) y `gateway_token`. Después
 vuelve a levantar. `docker compose down -v` sí lo borra todo: diales, sesión de
 Claude, canal de Teams y reviews.
 
-`claude-runner` está levantado con cualquier motor; con `REVIEW_ENGINE=llm` el
+`claude-runner` está levantado con cualquier motor; con el motor `llm` publicado el
 worker no lo llama. El servicio no hereda el `.env`: no recibe el token con el que el worker publica. Su volumen de
 checkout no es el clon *bare* del `sandbox-runner`. La sesión de Claude es un
 fichero en el volumen `claude_session`, montado por este servicio y por el
@@ -151,13 +152,13 @@ panel; el worker no lo monta.
 | `api` | `8000` publicado | `./var` (lectura y escritura), `./config` (solo lectura) | Deposita los artefactos |
 | `worker` | — | `./var` y `./config` (solo lectura); volumen `claude_artifacts` en `/var/claude-artifacts` | Necesita `twg` en la imagen si el proveedor es `twg`. `CLAUDE_GIT_TOKEN` llega vacío. No monta `claude_session`. `CLAUDE_ARTIFACT_ROOT` apunta al volumen: `./var` es `:ro` y no admite un montaje anidado |
 | `fix-worker` | — | `./config` (solo lectura) | Consume la wave y verifica. **Sin** `env_file`: solo recibe las variables que lee (Redis, runner, timeouts, perfil). **Sin** `docker.sock`, credenciales de VCS, Postgres, clave del LLM ni `REVIEWS_DECISION_TOKEN` |
-| `web` | `PANEL_PORT` publicado | `./config` (solo lectura) y volumen `claude_session` en `/var/claude-session` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Monta `config/` para validar `MAX_AUTONOMY_OVERRIDE` contra `autonomy.yaml`; no lo edita. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600). Recibe `CLAUDE_UPSTREAM` y `CLAUDE_GATEWAY_MODEL` con los mismos defectos que `claude-runner`, para que `/claude` enseñe el modelo que corre cuando nadie ha elegido |
+| `web` | `PANEL_PORT` publicado | `./config` (solo lectura) y volumen `claude_session` en `/var/claude-session` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Monta `config/` para validar `max_autonomy_override` contra `autonomy.yaml`; no lo edita. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600). No recibe diales: los lee de Postgres (039) |
 | `teams-bot` | `3978` solo interno | — | Consume la outbox y sirve `POST /api/messages`. **Sin** `ports` (el ingress/TLS lo publica) ni `env_file`: solo recibe Redis e identidad del bot. **Sin** credenciales de VCS, LLM ni Postgres |
 | `sandbox-runner` | `8099` solo interno | `./config` (solo lectura), `/run/user/1000/docker.sock` (demonio **rootless** propio) | Se construye con `SANDBOX_RUNNER=true`; recibe `TWG_BBC_TOKEN` vacío |
 | `claude-runner` | `8098` solo interno | `claude_checkout` en `/var/claude-checkout`; `claude_session` en `/var/claude-session`; `gateway_token` en `/run/gateway` (solo lectura) | Imagen de la etapa `claude-runner`: instala siempre el paquete apt `claude-code` y el comando del PATH es `claude` (`CLAUDE_BIN`). Si falta, el proceso no arranca. El resto de servicios usa la etapa `app`, sin el CLI. Checkout de solo lectura y subproceso `claude`, con `DISABLE_UPDATES=1` para no sustituir ese binario. **Sin** `env_file`. Recibe el token de VCS solo para el `fetch` y lo retira del entorno antes de servir; el subproceso `claude` no lo hereda. `CLAUDE_GIT_TOKEN` es un override de solo lectura; vacío, usa `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. El worker recibe `CLAUDE_GIT_TOKEN` vacío. `GET /session` responde `{"active", "reason"}`: con Anthropic, si el fichero sigue vigente (lo retira si caducó; `reason` `session`); con el clúster, si el gateway da health (`reason` `gateway`). `POST /session/check` (bearer del runner o `CLAUDE_CHECK_TOKEN`) prueba un token con una llamada real de un turno, sin herramientas y con un estado del CLI aparte, y responde `{"valid", "detail"}`; cuerpo `{"token"}` o vacío para el guardado. No borra nada. Un `POST /run` que cae sin motivo clasificado, con Anthropic, repite esa prueba. Si la prueba rechaza el token, y el fichero sigue guardando ese mismo token, retira la sesión y responde `409` (el worker aparca como `session` sin gastar intento). Un tiempo agotado, una salida sin evento `result`, un 429 o 5xx de la API o el cupo no hablan del token: la sesión se queda y la caída sigue siendo un `502`. Instala también `bubblewrap` y `socat`; si faltan, el proceso no arranca. La config del CLI exige el sandbox, con `enableWeakerNestedSandbox` porque Docker no deja montar un `/proc` nuevo, y la imagen trae la skill `ce-code-review`. El servicio lleva `seccomp=unconfined` y el perfil AppArmor propio `agent-review-claude-runner`: el perfil por defecto de Docker impide el user namespace de `bwrap`, `unconfined` deja que el perfil `bwrap` de Ubuntu le quite las capacidades, y la jaula de `Bash` es ese sandbox ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md), [ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Espera a `nan-gateway-token`, no a `nan-gateway`: con Anthropic el gateway no hace falta, y con el clúster `GET /session` mira su health antes de cada review |
 | `nan-gateway` | `4000` solo interno | `config/nan-gateway.yaml` y el entrypoint, solo lectura; `gateway_token` en `/run/gateway`; `gateway_egress` en `/run/egress` | LiteLLM `v1.106.6` (ni `latest` ni 1.82.7/1.82.8). Traduce `/v1/messages` a `api.nan.builders`. **Sin** `ports` y **sin** `env_file`. Solo recibe `NAN_API_KEY` (si está vacía, usa `LLM_API_KEY`) y el `master_key` del volumen. No tiene `NET_ADMIN`. `LITELLM_LOCAL_MODEL_COST_MAP=True`: el mapa de precios va en la imagen y no sale a GitHub. Un 429 del clúster se reintenta tres veces dentro de la llamada. Sin `NAN_API_KEY` ni `LLM_API_KEY` no arranca: así no da health y las reviews esperan paradas en vez de fallar contra el clúster |
 | `nan-gateway-egress` | — | `gateway_egress` | Comparte el netns de `nan-gateway` y es el único con `NET_ADMIN`. Cierra `OUTPUT` salvo loopback, el DNS de su `/etc/resolv.conf` (en Compose, `127.0.0.11`), el 53 de los servidores a los que ese resolver reenvía (la línea `# ExtServers:` que escribe Docker, sin los `host(...)`) y el 443 de `api.nan.builders` (IPv4 e IPv6). El reenvío sale desde este netns: con `dns` fijado en `/etc/docker/daemon.json`, sin ese 53 nada externo resuelve. Al arrancar borra `/run/egress/ready`; cuando las reglas están puestas escribe en ella el id de su netns (`readlink /proc/self/ns/net`). El entrypoint del gateway solo arranca LiteLLM si la marca nombra su propio netns: una marca de un arranque anterior, que sigue en el volumen, no vale. Si `api.nan.builders` no resuelve, reintenta cada 5 s sin escribir la marca; si entretanto el gateway se reinicia y su netns se queda sin interfaces, sale. Cada 60 s vuelve a resolver: llena la cadena en reserva (`NAN_EGRESS_A` o `_B`) y cambia el salto de la regla 1 de `OUTPUT` de una vez, sin un instante sin reglas. Si el gateway se reinicia, este proceso se queda en un netns sin interfaces, sale, y `restart` lo une al nuevo |
-| `postgres` | — | volumen `pg_data` | Checkpoints y diales publicados del panel |
+| `postgres` | — | volumen `pg_data` | Checkpoints, diales publicados y `schema_migrations` |
 | `redis` | — | volumen `redis_data` en `/data` | Sin auth; solo red interna. `--appendonly yes`: colas, pausas, DLQ, historial y el canal de Teams sobreviven a recrear el contenedor |
 
 > El socket del runner es el del demonio rootless del **UID 1000** del host. Si el
@@ -167,13 +168,17 @@ panel; el worker no lo monta.
 
 ## 2. Configuración
 
-Toda la configuración entra por entorno (`settings.py`); **`secrets/dev.env` es la
-fuente de verdad, versionada y cifrada en sitio** (iniciativa 035): declara todas las
-variables, con los valores secretos en `ENC[...]` y el resto legible en el PR. Una
+La configuración de despliegue entra por entorno (`settings.py`); **`secrets/dev.env`
+es la fuente de verdad, versionada y cifrada en sitio** (iniciativa 035): declara todas
+las variables, con los valores secretos en `ENC[...]` y el resto legible en el PR. Los
+**diales** (motor, modelos, topes y palancas de una review) no son variables: viven en
+Postgres y se publican desde `/config` o el escritorio (§2, «Diales»,
+[ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)). Una
 variable vacía es «sin configurar» y el arranque fail-closed ya la trata así; el
 placeholder histórico `change-me` cuenta igual (`settings.is_missing`).
 `make env-check` (en `make ci`, sin llave) comprueba que ninguna clave quedó sin
-clasificar y que ningún secreto viaja en claro. Además hay tres
+clasificar, que ningún secreto viaja en claro y que ningún dial está en el fichero.
+Además hay tres
 ficheros versionados:
 
 - **[`config/autonomy.yaml`](../config/autonomy.yaml)**: la política
@@ -183,7 +188,7 @@ ficheros versionados:
   - `fix_with_approval`: pausa y pide decisión humana.
   - `fix_auto`: además arregla sin preguntar lo que las reglas permitan.
 
-  Se sube editando el YAML; `MAX_AUTONOMY_OVERRIDE` solo puede bajarlo.
+  Se sube editando el YAML; el dial `max_autonomy_override` solo puede bajarlo.
   El bloque `severity_gate` ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md))
   es el umbral compartido con L2 (`require_verified_for: [P0, P1]`) y la política
   de publicación: un `P0`/`P1` sin veredicto positivo se degrada a `P3` con acción
@@ -231,12 +236,11 @@ ficheros versionados:
 | Tema | Variables (valor por defecto) |
 |---|---|
 | Entorno | `ENVIRONMENT` (`development`; `production` activa el *fail-closed*), `LOG_LEVEL` (`INFO`) |
-| Motor | `REVIEW_ENGINE` (`llm` \| `claude`, por defecto `llm`; [ADR-0028](adr/0028-cli-claude-fuera-del-worker.md), [036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)). Es el valor inicial del dial «Motor» de `/config`; cada review fija el motor y los modelos al empezar y los conserva al reanudar o reintentar. `LLM_MODEL_CORRECTNESS`, `LLM_MODEL_SECURITY`, `LLM_MODEL_ARCH`, `LLM_MODEL_VERIFIER` y `LLM_MODEL_FIXER` (vacíos): valor inicial del modelo de cada rol del motor `llm`; vacío deja el `binding` de `config/models.yaml`, `off` apaga el rol y otro valor tiene que ser un modelo del registro. El verificador no puede compartir modelo con una persona encendida. `CLAUDE_MODEL` (vacío): modelo del CLI del motor `claude`, `claude` (Anthropic) o uno de `CLUSTER_MODELS`; vacío, lo deciden `CLAUDE_UPSTREAM` y `CLAUDE_GATEWAY_MODEL`. `llm` compila el grafo de personas. `claude` compila el otro ([025](iniciativas/archivo/025-revisor-claude-cli/spec.md)): el worker llama al `claude-runner` antes del grafo, guarda el stdout si es una lista de hallazgos y no vuelve a llamar si ese `head_sha` ya es válido. Sin sesión, el job pasa a `reviews:claude:parked` y el bucle sigue (una reanudación con decisión no). El job que agota el cupo de Anthropic parkea y no se reintenta; los siguientes esperan como `quota-wait` hasta que caduca el aviso. Un 429 del clúster no es ese cupo: el gateway lo reintenta tres veces dentro de la llamada y, si sigue, ese job y los siguientes esperan 300 s como `cluster-wait`, sin gastar intentos. Con el gateway caído esperan como `gateway` y vuelven cuando responde ([ADR-0038](adr/0038-el-cluster-se-espera.md)). Cualquier otro valor aborta al construir `Settings`. `CLAUDE_ARTIFACT_ROOT` (`var/claude`): JSON ya validado. `CLAUDE_RUNNER_URL` (Compose: `http://claude-runner:8098`). `CLAUDE_TIMEOUT_S` (3600) y `CLAUDE_MAX_TURNS` (0, apagado): techos del subproceso, no de tokens. Son diales de la sección Claude en `/config`. El tiempo (1–21600 s) no se apaga. Los turnos (1–2000) sí: 0 quita `--max-turns` y solo corta el reloj. Vale igual con Anthropic y con el clúster. El worker manda el valor publicado en `POST /run`; sin override, el runner usa el suyo. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo. El sandbox de red es obligatorio. Con Anthropic el único dominio es `api.anthropic.com`; con un modelo del clúster, el nombre del gateway. `CLAUDE_UPSTREAM` (`anthropic`, el defecto) solo da el valor inicial de `CLAUDE_MODEL` cuando está vacío. `CLAUDE_GATEWAY_URL` (`http://nan-gateway:4000`), `CLAUDE_GATEWAY_MODEL` (`deepseek-v4-flash`) y `CLAUDE_GATEWAY_TOKEN` (vacío: lee `CLAUDE_GATEWAY_TOKEN_FILE`, que Compose fija en `/run/gateway/token`) solo entran en el hijo cuando el destino es el clúster. `NAN_API_KEY` no sale de `nan-gateway`. La ficha sigue la conversación por SSE y la descarga entera con sesión ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). `CLAUDE_BIN` (`claude`; la imagen lo instala con el paquete apt `claude-code`). `CLAUDE_WORKSPACE_ROOT`: árbol del servicio, distinto del clon *bare*. `CLAUDE_SESSION_PATH` y `CLAUDE_SESSION_TTL_S` (0): fichero de sesión y techo en segundos que anota quien lo escribe; 0 es sin caducidad, y el token vale mientras una llamada real funcione (037 D7). `PANEL_PUBLIC_URL`: enlace del aviso |
+| Motor `claude` | El motor y los modelos son diales (`review_engine`, `llm_model_<rol>`, `claude_model`; ver «Diales»). `claude` compila el otro grafo ([025](iniciativas/archivo/025-revisor-claude-cli/spec.md)): el worker llama al `claude-runner` antes del grafo, guarda el stdout si es una lista de hallazgos y no vuelve a llamar si ese `head_sha` ya es válido. Sin sesión, el job pasa a `reviews:claude:parked` y el bucle sigue (una reanudación con decisión no). El job que agota el cupo de Anthropic parkea y no se reintenta; los siguientes esperan como `quota-wait` hasta que caduca el aviso. Un 429 del clúster no es ese cupo: el gateway lo reintenta tres veces dentro de la llamada y, si sigue, ese job y los siguientes esperan 300 s como `cluster-wait`, sin gastar intentos. Con el gateway caído esperan como `gateway` y vuelven cuando responde ([ADR-0038](adr/0038-el-cluster-se-espera.md)). `CLAUDE_ARTIFACT_ROOT` (`var/claude`): JSON ya validado. `CLAUDE_RUNNER_URL` (Compose: `http://claude-runner:8098`). El sandbox de red es obligatorio. Con Anthropic el único dominio es `api.anthropic.com`; con un modelo del clúster, el nombre del gateway. `CLAUDE_GATEWAY_URL` (`http://nan-gateway:4000`) y `CLAUDE_GATEWAY_TOKEN` (vacío: lee `CLAUDE_GATEWAY_TOKEN_FILE`, que Compose fija en `/run/gateway/token`) solo entran en el hijo cuando el destino es el clúster. `CLAUDE_GATEWAY_MODEL` (`deepseek-v4-flash`) es el modelo con el que el worker sondea el gateway para soltar lo aparcado como `gateway`; no elige el modelo de una review. `NAN_API_KEY` no sale de `nan-gateway`. La ficha sigue la conversación por SSE y la descarga entera con sesión ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). `CLAUDE_BIN` (`claude`; la imagen lo instala con el paquete apt `claude-code`). `CLAUDE_WORKSPACE_ROOT`: árbol del servicio, distinto del clon *bare*. `CLAUDE_SESSION_PATH` y `CLAUDE_SESSION_TTL_S` (0): fichero de sesión y techo en segundos que anota quien lo escribe; 0 es sin caducidad, y el token vale mientras una llamada real funcione (037 D7). `PANEL_PUBLIC_URL`: enlace del aviso |
 | VCS | `VCS_PROVIDER` (`twg` \| `github`). Bitbucket: `BITBUCKET_WORKSPACE`, `BITBUCKET_REPO`, `TWG_BIN`, `TWG_BBC_TOKEN`, `TWG_SITE`, `TWG_USER`, `TWG_TOKEN` (Jira), `TWG_TIMEOUT_S` (60). GitHub: `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN`, `GITHUB_API_URL` |
 | Infraestructura | `REDIS_URL`, `DATABASE_URL`, `POSTGRES_PASSWORD` |
 | Ingesta | `TOOLING_WEBHOOK_SECRET`, `TOOLING_OUTPUT_TEMPLATE` (`var/tooling/{pr_id}/{head_sha}/{tool}.json`), `TOOLING_OUTPUT_ROOT` (`.`), `EXPECTED_TOOLS` (`phpstan`; manda el perfil salvo override explícito), `INGEST_TTL_READY_S` (1200), `INGEST_TTL_PENDING_S` (86400), `MAX_TOOLING_PAYLOAD_BYTES` (5 MiB) |
-| Alcance | `SCOPE_IGNORE` (patrones extra, separados por comas) |
-| Política | `AUTONOMY_CONFIG`, `REPO_PROFILE_CONFIG`, `MAX_AUTONOMY_OVERRIDE` (solo puede bajar el techo) |
+| Política | `AUTONOMY_CONFIG`, `REPO_PROFILE_CONFIG` |
 | Canal (Teams) | `TEAMS_ENABLED` (declara el canal), `TEAMS_CHANNEL_ID` (vacío: lo captura la primera actividad de tipo `channel`; con valor, solo ese id se recuerda y acepta acciones, [ADR-0043](adr/0043-canal-de-teams-fijado.md)), `TEAMS_NOTICES_KEY` (`reviews:notices`), `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` (identidad del bot; el tenant también filtra las acciones de tarjeta, §5), `TEAMS_BOT_PORT` (3978), `TEAMS_BOT_SHARED_SECRET` (bearer de `/healthz`), `TEAMS_BOT_POLL_S` (5) |
 | HITL | `REVIEWS_DECISION_TOKEN`, `DECISION_TTL_S` (7 días), `CHECKPOINT_RETENTION_DAYS` (30) |
 | Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `MAX_FIX_ATTEMPTS_JOB` (3), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
@@ -244,106 +248,110 @@ ficheros versionados:
 | Progreso y panel (019) | `PROGRESS_ENABLED` (`false`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar `DECISION_TTL_S`) |
 | Panel (019) | `PANEL_ENABLED` (`false`: declara el panel y exige su sesión en producción), `PANEL_PORT` (8090), `PANEL_SESSION_SECRET` (token opaco de `X-Panel-Session`; **no** es `REVIEWS_DECISION_TOKEN` ni el nombre publicado; fail-closed en producción), `PANEL_SESSION_USER` (actor que se publica; vacío = `panel`), `PANEL_SESSION_ROLE` (`lector` \| `operador`; vacío y secreto legado `<usuario>:<rol>` = ese rol, sin publicar el usuario), `SANDBOX_CONSOLE_BUFFER_LINES` (2000: líneas del buffer de la consola del sandbox, bloque 4), `SANDBOX_RUNNER_URL` y `SANDBOX_CONSOLE_TOKEN` (proxy de la consola en vivo; sin ellos la consola da `404`) |
 | Razonamiento (021) | `REASONING_STREAM_ENABLED` (`false`: el worker escribe en Redis lo que razonan los revisores en cada lote y el panel lo muestra en vivo en el detalle de la review), `REASONING_TTL_S` (864000: 10 días), `REASONING_MAX_BYTES` (10485760: tope aproximado por review) |
-| LLM | `LLM_REVIEWER_ENABLED` (`false`; sin él no se construye ninguna persona LLM ni el fixer), `MODELS_CONFIG` (vacío = vía `LLM_*`; `config/models.yaml` en `secrets/dev.env`: registro de modelos por rol), `LLM_MODEL` (vía de compatibilidad sin registro), `LLM_BASE_URL` (vacío = OpenAI), `LLM_API_KEY` (la referencia del YAML y la credencial de la vía implícita), `LLM_MAX_FINDINGS` (10), `LLM_BUDGET_TOKENS_PER_PR` (2000000: tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` en vez de gastar de más, §2), `LLM_BATCH_MAX_CHARS` (20000: tamaño de un lote de la persona LLM en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large`), `LLM_BATCH_RETRIES` (2: reintentos de un lote ante un corte del proveedor, un cierre **sin contenido** —un razonador que devuelve solo espacios— o un cierre **sin JSON** de hallazgos; cada reintento repite el lote con un aviso añadido al final del *prompt*, porque con razonamiento una repetición idéntica puede devolver el mismo vacío; agotados, el lote sale `failed` y la review sigue), `LLM_CONTEXT_MAX_CHARS` (40000: tope del bloque L1 —fichero completo + `context_docs` del perfil— por lote; el diff no se recorta; lo que no cabe se omite) |
-| Verificador L2 (009) | `VERIFIER_MAX_FINDINGS` (5: tope de hallazgos por review, los más graves primero; el resto queda `unverified` sin llamada), `VERIFIER_MAX_TOOL_CALLS` (8) y `VERIFIER_MAX_CONTEXT_BYTES` (60000: topes del bucle *ReAct* por hallazgo), `VERIFIER_REQUIRE_VERIFIED_FOR` (`P0,P1`: respaldo si `autonomy.yaml` no declara `severity_gate.require_verified_for`; hoy el umbral vive en `severity_gate` —011/VF15— y L2 lo lee de ahí) |
-| Revisor con herramientas (014/023) | `REVIEW_TOOLS_ROLES` (vacío: roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008). Topes y palancas del bucle: tabla siguiente |
+| LLM | `LLM_REVIEWER_ENABLED` (`false`; sin él no se construye ninguna persona LLM ni el fixer), `MODELS_CONFIG` (vacío = vía `LLM_*`; `config/models.yaml` en `secrets/dev.env`: registro de modelos por rol), `LLM_MODEL` (vía de compatibilidad sin registro), `LLM_BASE_URL` (vacío = OpenAI), `LLM_API_KEY` (la referencia del YAML y la credencial de la vía implícita). Topes, lotes y verificador: «Diales» |
 | Fix y sandbox | `SANDBOX_ENABLED`, `SANDBOX_RUNNER_URL` (p. ej. `http://sandbox-runner:8099`), `SANDBOX_RUNNER_TOKEN`, `SANDBOX_GIT_TOKEN`, `SANDBOX_REGISTRY_USER`/`_TOKEN`, `SANDBOX_DOCKER_BIN`, `SANDBOX_TIMEOUT_S` (1200; manda el perfil), `SANDBOX_WORKSPACE_TTL_S` (1800: TTL de un workspace de lectura), `SANDBOX_MAX_WORKSPACES` (4: tope de clones abiertos a la vez), `FIX_DELIVERY` (`diff` \| `suggestion`), `FIX_RECIPES` (solo si no hay perfil), `MAX_FIX_LINES` (30) |
 | Handoff (fix-worker) | `REDIS_URL` (cola), `SANDBOX_RUNNER_URL`/`_TOKEN`, `MAX_FIX_ATTEMPTS_JOB` (3), `FIX_VERIFY_TTL_S` (7200), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30) |
-| Panel, diales (027) | `PANEL_CONFIG_LOCK` (vacío: el operador puede publicar el catálogo). La pantalla es `/config` |
+| Panel, diales (027, 039) | Los diales no son variables: «Diales». `PANEL_CONFIG_LOCK` está retirada (040): se ignora con un aviso y `make env-check` la rechaza |
 
-### Configuración desde el panel (027)
+### Diales (027, 039)
 
-El rol `operador` publica, en `/config`, los diales del catálogo de
-[027](iniciativas/archivo/027-configuracion-desde-el-panel/spec.md). La sección Claude
-son los techos del CLI (`claude_max_turns`, `claude_timeout_s`): el runner no
-lee Postgres; el worker se los manda en la siguiente ejecución. El `lector` ve la
-pantalla y no guarda. Cada control nace con el valor que `Settings` ya resolvió
-(el entorno si la variable está puesta) y **Restaurar** lo devuelve a ese valor
-sin escribir. **Guardar** publica el documento entero en Postgres
-(`panel_config`); solo se guardan las claves que se apartan del valor inicial.
+Los diales viven en Postgres (`panel_config`), no en el entorno
+([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)). `Settings` declara
+cada uno con su tipo y su default del código, pero sus fuentes de entorno los
+descartan: una variable con el nombre de un dial se ignora y deja un aviso en el log.
+`make env-check` la rechaza en `secrets/dev.env`.
 
-`PANEL_CONFIG_LOCK` es una lista de nombres de campo separada por comas. Esos
-controles se ven, se pintan con su valor inicial y no se cambian: el navegador no
-los envía y el servidor descarta un valor distinto con `400`. Un nombre que no
-esté en el catálogo aborta el arranque del `web` y del worker. Vacío por defecto.
+El documento guardado lleva **todos** los diales. La migración `0002` lo sembró el
+2026-12-04 con lo que había publicado y, si no, con el `.env` de entonces. Un dial
+nuevo del código que aún no está en el documento usa su default hasta la siguiente
+publicación. Sin Postgres, en desarrollo, valen los defaults del código; en
+producción el `web` y el worker no arrancan.
 
-El `web` no hereda el `.env` entero, pero compose le interpola del mismo `.env`
-cada dial del catálogo, `PANEL_CONFIG_LOCK` y `AUTONOMY_CONFIG`: así resuelve el
-mismo valor inicial y el mismo candado que el worker. Un dial nuevo tiene que
-entrar también en el `environment` del `web` (`tests/test_compose.py` lo exige).
+| Sección | Dial | De fábrica | Qué hace |
+|---|---|---|---|
+| Motor | `review_engine` | `llm` | `llm` (grafo de personas) o `claude` (la skill en `claude-runner`). Cada review fija motor y modelos al empezar y los conserva al reanudar o reintentar ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)) |
+| Motor | `llm_model_correctness`, `llm_model_security`, `llm_model_arch`, `llm_model_verifier`, `llm_model_fixer` | vacío | Modelo de cada rol con `llm`. Vacío deja el `binding` de `config/models.yaml`, `off` apaga el rol y otro valor tiene que ser un modelo del registro. El verificador no comparte modelo con una persona encendida |
+| Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude` |
+| Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
+| Claude | `claude_max_turns` | `0` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
+| Política | `max_autonomy_override` | vacío | Solo puede bajar el `max_autonomy` del YAML |
+| Política | `scope_ignore` | vacío | Patrones extra, separados por comas, que el alcance ignora |
+| Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona |
+| Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` (§2) |
+| Presupuesto y lotes | `llm_batch_max_chars` | `20000` | Tamaño de un lote en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large` |
+| Presupuesto y lotes | `llm_batch_retries` | `2` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al final del *prompt*. Agotados, el lote sale `failed` y la review sigue |
+| Presupuesto y lotes | `llm_context_max_chars` | `40000` | Tope del bloque L1 (fichero completo + `context_docs` del perfil) por lote; el diff no se recorta |
+| Verificador | `verifier_max_findings` | `5` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada |
+| Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `8`, `60000` | Topes del bucle *ReAct* por hallazgo |
+| Verificador | `verifier_require_verified_for` | `P0,P1` | Respaldo si `autonomy.yaml` no declara `severity_gate.require_verified_for` |
+| Bucle de lectura | `review_tools_roles` | vacío | Roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008. El resto, en «Revisor con herramientas» |
 
-El `web` monta `config/` en solo lectura: `MAX_AUTONOMY_OVERRIDE` se valida
-contra el `max_autonomy` de `autonomy.yaml` con el mismo motor de política,
-solo cuando el formulario pide un valor distinto del inicial. Sin el montaje, un
-guardado que cambie ese dial responde `400`; el resto de la pantalla funciona.
-Los valores iniciales viajan con el formulario, así que un cambio de default en
-el despliegue con la pantalla abierta responde `409` en vez de publicar el viejo;
-un dial que el despliegue añade o retira con la pantalla abierta, también.
-Un candado que llega después de un override publicado gana: la pantalla pinta el
-valor del despliegue y el siguiente guardado descarta ese override, que
-`apply_document` ya ignoraba.
+El rol `operador` publica en `/config` o en el escritorio. El `lector` ve la pantalla y
+no guarda. Cada control nace con el valor **publicado**. **Restaurar** lo devuelve a
+ese valor y **Valor de fábrica** (escritorio) pone el default del código; ninguno de
+los dos escribe. **Guardar** publica el formulario entero, con todos los diales, en
+`panel_config` y su historial.
+
+Ningún dial queda bloqueado por el despliegue
+([ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)). Lo publicado se aplica a
+la siguiente review y también al siguiente tramo de las que están aparcadas, en pausa
+o en reintento. La excepción es el motor y los modelos de una review ya empezada: se
+quedan los suyos, y su ficha lo avisa («Relanza para cambiar»).
+
+El `web` monta `config/` en solo lectura: `max_autonomy_override` se valida contra el
+`max_autonomy` de `autonomy.yaml` con el mismo motor de política, solo cuando el
+formulario pide un valor distinto del publicado. Sin el montaje, un guardado que
+cambie ese dial responde `400`; el resto de la pantalla funciona. Los valores con los
+que se pintó el formulario viajan con él: si lo publicado cambió con la pantalla
+abierta, o el despliegue añadió o retiró un dial, el guardado responde `409`.
 
 La review que ya empezó sigue con la foto que fijó. La pantalla nombra esa
 revisión junto a la publicada. La siguiente, y un **Reintentar** del panel,
 leen lo publicado; si montar ese reintento falla y se reencola, sigue leyendo lo
-publicado. Secretos, arranque y los YAML de
-`config/` no están en la pantalla ([ADR-0031](adr/0031-configuracion-desde-el-panel.md)).
+publicado. Secretos, arranque y los YAML de `config/` no están en la pantalla
+([ADR-0031](adr/0031-configuracion-desde-el-panel.md)).
+
+### Migraciones de la base de datos
+
+`web` y `worker` aplican al arrancar las migraciones pendientes de
+`agent_review.migrations` y anotan cada una en `schema_migrations`. Corren en una
+transacción con un cerrojo consultivo, así que los dos pueden arrancar a la vez. No
+hay orden aparte de despliegue. `make reset` conserva `schema_migrations` junto con
+las tablas de diales.
+
+| Versión | Nombre | Qué hace |
+|---|---|---|
+| 1 | `esquema_de_diales` | Crea `panel_config` y `panel_config_history` si no existen |
+| 2 | `diales_iniciales` | Escribe una revisión nueva (actor `migracion-0002`) con el documento completo: lo publicado y, si no, los valores del `.env` del 2026-12-04 (`review_engine=claude`, `review_tools_roles=correctness`; el resto, los de fábrica) |
 
 ### Revisor con herramientas (023)
 
 El *prompt* del bucle anuncia **siempre** todas las capacidades del puerto (modos,
-`ref`, `files_only`, `depth`): estas banderas deciden el coste y la forma de servir,
-nunca la disponibilidad. Con todas en su default, el comportamiento servido es el de
-hoy.
+`ref`, `files_only`, `depth`): estos diales deciden el coste y la forma de servir,
+nunca la disponibilidad. Con todos en su valor de fábrica, el comportamiento servido
+es el de hoy. Son de la sección «Bucle de lectura».
 
-| Variable | Default | Qué hace | Apagado ⇒ qué pasa |
+| Dial | De fábrica | Qué hace | Apagado ⇒ qué pasa |
 |---|---|---|---|
-| `REVIEW_TOOLS_MAX_TURNS` | `4` | turnos con herramientas por lote (sin contar el final forzado) | — |
-| `REVIEW_TOOLS_MAX_CALLS` | `8` | total de peticiones por lote | — |
-| `REVIEW_TOOLS_MAX_BYTES` | `60000` | bytes servidos por lote | — |
-| `REVIEW_TOOLS_CALLS_PER_TURN` | `3` | peticiones atendidas en un mismo turno | se sube junto con `MAX_CALLS`: con más por turno y el mismo total, el lote se agota antes |
-| `REVIEW_TOOLS_GREP_MODE` | `literal` | modo por defecto de `grep` (`literal` \| `regex`) | el adaptador sirve literal aunque el *prompt* anuncie `regex`; pedirlo explícito **sí** funciona |
-| `REVIEW_TOOLS_READ_OUTLINE` | `off` | habilita `mode="outline"` en `read_file` | pedirlo cae a `full` y se avisa |
-| `REVIEW_TOOLS_READ_STATE` | `off` | bloque de lecturas de la review en el *prompt* | no viaja el bloque; las citas se siguen validando con el registro |
-| `REVIEW_TOOLS_TRUNCATION_NOTICE` | `on` | aviso de corte con el tamaño real del fichero | el corte se aplica igual pero **no** se anuncia: solo para reproducir el *prompt* viejo |
-| `REVIEW_TOOLS_STRICT_CALLS` | `off` | error explícito por petición no atendida | el excedente se descarta con un `AVISO` en el `<tool_result>` |
-| `REVIEW_TOOLS_PRECACHE_CONTEXT` | `on` | L1 precargado en el bucle | baja el *prompt* base del lote; el modelo debe leer lo que necesite (cuesta turnos) |
-| `REVIEW_TOOLS_IO_CACHE` | `off` | caché de E/S por review (ahorra E/S, no *prompt*) | cada lote vuelve a leer del repositorio |
+| `review_tools_max_turns` | `4` | turnos con herramientas por lote (sin contar el final forzado) | — |
+| `review_tools_max_calls` | `8` | total de peticiones por lote | — |
+| `review_tools_max_bytes` | `60000` | bytes servidos por lote | — |
+| `review_tools_calls_per_turn` | `3` | peticiones atendidas en un mismo turno | se sube junto con `review_tools_max_calls`: con más por turno y el mismo total, el lote se agota antes |
+| `review_tools_grep_mode` | `literal` | modo por defecto de `grep` (`literal` \| `regex`) | el adaptador sirve literal aunque el *prompt* anuncie `regex`; pedirlo explícito **sí** funciona |
+| `review_tools_read_outline` | `off` | habilita `mode="outline"` en `read_file` | pedirlo cae a `full` y se avisa |
+| `review_tools_read_state` | `off` | bloque de lecturas de la review en el *prompt* | no viaja el bloque; las citas se siguen validando con el registro |
+| `review_tools_truncation_notice` | `on` | aviso de corte con el tamaño real del fichero | el corte se aplica igual pero **no** se anuncia: solo para reproducir el *prompt* viejo |
+| `review_tools_strict_calls` | `off` | error explícito por petición no atendida | el excedente se descarta con un `AVISO` en el `<tool_result>` |
+| `review_tools_precache_context` | `on` | L1 precargado en el bucle | baja el *prompt* base del lote; el modelo debe leer lo que necesite (cuesta turnos) |
+| `review_tools_io_cache` | `off` | caché de E/S por review (ahorra E/S, no *prompt*) | cada lote vuelve a leer del repositorio |
 
-Desde 023, todas estas banderas **actúan**: `GREP_MODE` y `CALLS_PER_TURN` fijan
-defaults, `STRICT_CALLS` cambia el descarte por un error explícito, `READ_OUTLINE`,
-`READ_STATE`, `TRUNCATION_NOTICE`, `PRECACHE_CONTEXT` e `IO_CACHE` cambian lo
-servido o el *prompt* con el sentido de la tabla. Con `GREP_MODE=literal` (el
-default) un `mode="regex"` explícito del modelo se atiende igual; el flag solo fija
-el default. Ninguna cambia lo que el *prompt* anuncia que existe.
-
-### Revisor con herramientas (023)
-
-El *prompt* del bucle anuncia **siempre** todas las capacidades del puerto (modos,
-`ref`, `files_only`, `depth`): estas banderas deciden el coste y la forma de servir,
-nunca la disponibilidad. Con todas en su default, el comportamiento servido es el de
-hoy.
-
-| Variable | Default | Qué hace | Apagado ⇒ qué pasa |
-|---|---|---|---|
-| `REVIEW_TOOLS_MAX_TURNS` | `4` | turnos con herramientas por lote (sin contar el final forzado) | — |
-| `REVIEW_TOOLS_MAX_CALLS` | `8` | total de peticiones por lote | — |
-| `REVIEW_TOOLS_MAX_BYTES` | `60000` | bytes servidos por lote | — |
-| `REVIEW_TOOLS_CALLS_PER_TURN` | `3` | peticiones atendidas en un mismo turno | se sube junto con `MAX_CALLS`: con más por turno y el mismo total, el lote se agota antes |
-| `REVIEW_TOOLS_GREP_MODE` | `literal` | modo por defecto de `grep` (`literal` \| `regex`) | el adaptador sirve literal aunque el *prompt* anuncie `regex`; pedirlo explícito **sí** funciona |
-| `REVIEW_TOOLS_READ_OUTLINE` | `off` | habilita `mode="outline"` en `read_file` | pedirlo cae a `full` y se avisa |
-| `REVIEW_TOOLS_READ_STATE` | `off` | bloque de lecturas de la review en el *prompt* | no viaja el bloque; las citas se siguen validando con el registro |
-| `REVIEW_TOOLS_TRUNCATION_NOTICE` | `on` | aviso de corte con el tamaño real del fichero | el corte se aplica igual pero **no** se anuncia: solo para reproducir el *prompt* viejo |
-| `REVIEW_TOOLS_STRICT_CALLS` | `off` | error explícito por petición no atendida | el excedente se descarta con un `AVISO` en el `<tool_result>` |
-| `REVIEW_TOOLS_PRECACHE_CONTEXT` | `on` | L1 precargado en el bucle | baja el *prompt* base del lote; el modelo debe leer lo que necesite (cuesta turnos) |
-| `REVIEW_TOOLS_IO_CACHE` | `off` | caché de E/S por review (ahorra E/S, no *prompt*) | cada lote vuelve a leer del repositorio |
-
-Desde 023, todas estas banderas **actúan**: `GREP_MODE` y `CALLS_PER_TURN` fijan
-defaults, `STRICT_CALLS` cambia el descarte por un error explícito, `READ_OUTLINE`,
-`READ_STATE`, `TRUNCATION_NOTICE`, `PRECACHE_CONTEXT` e `IO_CACHE` cambian lo
-servido o el *prompt* con el sentido de la tabla. Con `GREP_MODE=literal` (el
-default) un `mode="regex"` explícito del modelo se atiende igual; el flag solo fija
-el default. Ninguna cambia lo que el *prompt* anuncia que existe.
+Desde 023, todos estos diales **actúan**: el modo de `grep` y las peticiones por turno
+fijan defaults, `review_tools_strict_calls` cambia el descarte por un error explícito, y
+los de lectura, corte, precarga y caché cambian lo servido o el *prompt* con el sentido
+de la tabla. Con `review_tools_grep_mode=literal` (el de fábrica) un `mode="regex"`
+explícito del modelo se atiende igual; el dial solo fija el default. Ninguno cambia lo
+que el *prompt* anuncia que existe. `make eval TOOLS=1` activa el rol `correctness` con
+`--tools`, sin tocar lo publicado.
 
 **Para activar la Fase 3** hacen falta las cinco cosas:
 
@@ -468,8 +476,8 @@ docker compose exec -T claude-runner python -m agent_review.claude_session write
 ```
 El modelo del CLI es el dial `claude_model` de `/config` (`claude`,
 `deepseek-v4-flash` o `glm5.3-flash`). El worker lo manda en cada `POST /run` y
-pregunta `GET /session?model=` por ese mismo modelo; sin `model`, el runner usa su
-`CLAUDE_MODEL` o, vacío, `CLAUDE_UPSTREAM`. El `backend.json` que guardaba `/claude`
+pregunta `GET /session?model=` por ese mismo modelo; sin `model`, el runner usa
+`claude` (Anthropic). El `backend.json` que guardaba `/claude`
 antes de [036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) se borra al
 arrancar el `web`. Con un modelo del clúster el diff deja de ir a Anthropic y va a `api.nan.builders`
 a través de `nan-gateway`. La clave del clúster no entra en el runner. La API,
@@ -593,7 +601,7 @@ apartado **Log**: el motivo que quedó en el estado (una fuente estática ausent
 ficheros sin revisar, o que Claude no dejó hallazgos y por eso no se escribió
 en el pull request) y las líneas que el worker anota en
 `reviews:journal:<review_key>`. No es el log del contenedor. Con
-`REVIEW_ENGINE=claude` la ficha no pinta el grafo de personas: muestra los
+el motor `claude` la ficha no pinta el grafo de personas: muestra los
 pasos de ese motor y, en **Claude**, cuándo arrancó el CLI, cuánto lleva y las
 líneas de lo que va haciendo (herramientas y texto). Esa sección está también
 mientras el CLI corre y el grafo aún no ha empezado: el apartado Log solo
@@ -613,7 +621,7 @@ token, para no lanzar la URL de otro repositorio
 | `DELETE` | `/api/session` | — | Sale (029): `204` y borra la cookie. Idempotente |
 | `GET` | `/api/state` | Sesión | Estado operativo: cola (`reviews:jobs`), en vuelo (`reviews:active:*`), pausas por `kind`, descartes (`reviews:jobs:dead`) y presupuesto (`budget:*`). Cada fila de review lleva `engine` y `models` (036): los que el worker guardó al montarla; en cola o aparcada sin montar, el motor que fijó el panel al lanzarla y `models` vacío |
 | `GET` | `/api/trace/{review_key}` | Sesión | Recorrido de la review (nodos, orden real y `next`); `404` si no existe |
-| `GET` | `/api/reviews/{review_key}` | Sesión | Ficha agregada de una review (029, P8): `{review_key, trace, paused, notes[], journal[], console_available, reasoning_available, engine, models, claude, running[]}`. `engine` y `models` son los de esa review (036): los de su hilo, si no los que guardó el worker al montarla y, sin rastro de ninguno, el `REVIEW_ENGINE` del `web` con `models` vacío. `models` va por rol (`cli` con el motor `claude`); `null` es un rol sin modelo. `running` son los nodos que el worker tiene en curso (`reviews:active`: `started_at` y ramas); vacío si no está ejecutando nada, también en una pausa. `console_available` dice si hay wave de `fix` y runner configurado; `reasoning_available`, si el stream de razonamiento existe. Ninguno de los dos abre el SSE. `claude` es `{available, events_available, download_available}` si la review corre con el motor `claude` y `null` con `llm`. `404` solo si no hay traza, ni `notes`/`journal`, ni descarte en la DLQ; un descarte sin traza devuelve `200` con `trace: null` |
+| `GET` | `/api/reviews/{review_key}` | Sesión | Ficha agregada de una review (029, P8): `{review_key, trace, paused, notes[], journal[], console_available, reasoning_available, engine, models, claude, running[]}`. `engine` y `models` son los de esa review (036): los de su hilo, si no los que guardó el worker al montarla y, sin rastro de ninguno, el motor publicado con `models` vacío. `models` va por rol (`cli` con el motor `claude`); `null` es un rol sin modelo. `running` son los nodos que el worker tiene en curso (`reviews:active`: `started_at` y ramas); vacío si no está ejecutando nada, también en una pausa. `console_available` dice si hay wave de `fix` y runner configurado; `reasoning_available`, si el stream de razonamiento existe. Ninguno de los dos abre el SSE. `claude` es `{available, events_available, download_available}` si la review corre con el motor `claude` y `null` con `llm`. `404` solo si no hay traza, ni `notes`/`journal`, ni descarte en la DLQ; un descarte sin traza devuelve `200` con `trace: null` |
 | `GET` | `/api/history` | Sesión | Reviews terminadas, la más reciente primero (021): resultado (completa, parcial o incompleta), hallazgos por severidad, tokens, ficheros revisados, si hubo razonamiento y con qué `engine` y `models` corrió (vacíos en una entrada anterior a la 036). Filtros `repo`, `pr_id` y `limit`; el histórico es la pantalla `/history` de la SPA |
 | `GET` | `/api/reviews/{review_key}/reasoning` | Sesión | Razonamiento de los revisores por SSE (021): repite lo guardado y sigue en vivo; `404` si no hay. Con `Last-Event-ID`, reanuda tras ese evento en vez de repetirlo |
 | `POST` | `/api/reviews/{review_key}/cancel` | `operador` | `200` con el efecto; `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `409` si no aplica; `503` si Redis no responde |
@@ -625,8 +633,8 @@ token, para no lanzar la URL de otro repositorio
 | `POST` | `/api/launch` | `operador` | Lanza una review con la URL del pull request ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Cuerpo `{"url": "https://…/pull/123"}`. `202` `{"status": "encolada", "repo", "pr_id", "pipeline_id", "engine", "actor"}`: no devuelve `review_key` porque el SHA lo lee el worker. `engine` es el motor publicado en ese momento y `pipeline_id`, `panel` con `llm` o `panel-claude` con `claude` (036 D9): el mismo commit se puede revisar con los dos motores. Los modelos no viajan: se leen al montar. `503` también si no se puede leer el motor publicado. `400` si la URL no es un pull request de GitHub o Bitbucket, o el repo no es el del despliegue; `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde. No espera al artefacto del CI |
 | `GET` | `/api/bandeja` | Sesión | Pausas humanas abiertas (sin sello): las mismas preguntas que la tarjeta de Teams. `teams_enabled` dice si Teams también las muestra. Vacío si no hay ninguna |
 | `POST` | `/api/bandeja/{review_key}/decision` | `operador` | Responde una de esas preguntas. Cuerpo `{"items": [{"finding_id", "outcome", "note"}]}` o, en una pausa de publicación, `{"batch": "blockers\|all\|none"}`. El actor es el de la sesión. Comparte el sello con Teams y con el detalle: la primera respuesta encola y el resto es `409`. `400` si el cuerpo no trae `items` ni `batch`, o trae los dos; `409` si no está pausada, no cubre los pendientes o el resultado no vale; `403` para `lector`; `503` si Redis no responde. Con Teams configurado, ganar encola `withdraw` y el bot borra la tarjeta |
-| `GET` | `/api/config` | Sesión | Documento de diales vigente (027): `revision`, `values` (solo las claves que se apartan del inicial), `initial`, `locked` y quién lo publicó. Lleva `engines`, el anuncio del worker (`reviews:worker:engines`, 036): por motor, `available`, `reason` y sus modelos (los de `config/models.yaml` y los `bindings` del YAML con `llm`; cada modelo del CLI con su `available`, `reason` y `warning` con `claude`); `null` si el worker no ha anunciado en los últimos 180 s. Lleva además `pins: [{review_key, revision}]` con las revisiones que fijaron las reviews en curso (029, P9); el campo **se omite** si el checkpointer no respondió, para no confundir «no lo pude leer» con «ninguna review fijó revisión». `503` si Postgres no responde |
-| `POST` | `/config` | `operador` | Publica el formulario entero (027): cuerpo `{"revision", "values", "initial"}`, con `initial` opcional. `400` con `{"detail": {"field"}}` si un valor no encaja, un dial está bloqueado o un dial de «Motor» que cambia pide algo que el worker no anuncia: el motor `claude` sin runner, un modelo del CLI sin gateway, un modelo que no está en el registro, el verificador con el modelo de una persona o todas las personas apagadas. Si cambia el modelo del CLI o el motor pasa a `llm`, lo aparcado por el destino anterior vuelve a la cola: al pasar al clúster, lo que esperaba sesión o cupo de Anthropic (`session`, `quota-wait`); al volver a `claude`, lo que esperaba al clúster (`gateway`, `cluster-wait`); al pasar a `llm`, todo eso. El job que agotó el cupo (`quota`) se queda; `409` con la revisión vigente si otro guardó antes o si `initial` ya no coincide con este proceso; `503` si Postgres no responde |
+| `GET` | `/api/config` | Sesión | Documento de diales vigente (027, 039): `revision`, `values` (el documento guardado, con todos los diales), `initial` (el valor publicado de cada dial; el de fábrica si falta en el documento), `factory` (el default del código), `locked` y quién lo publicó. Lleva `engines`, el anuncio del worker (`reviews:worker:engines`, 036): por motor, `available`, `reason` y sus modelos (los de `config/models.yaml` y los `bindings` del YAML con `llm`; cada modelo del CLI con su `available`, `reason` y `warning` con `claude`); `null` si el worker no ha anunciado en los últimos 180 s. Lleva además `pins: [{review_key, revision}]` con las revisiones que fijaron las reviews en curso (029, P9); el campo **se omite** si el checkpointer no respondió, para no confundir «no lo pude leer» con «ninguna review fijó revisión». `503` si Postgres no responde |
+| `POST` | `/config` | `operador` | Publica el formulario entero (027, 039): cuerpo `{"revision", "values", "initial"}`, con `initial` opcional. Guarda el documento completo; un dial bloqueado que no llega conserva lo publicado. `400` con `{"detail": {"field"}}` si un valor no encaja, un dial está bloqueado o un dial de «Motor» que cambia pide algo que el worker no anuncia: el motor `claude` sin runner, un modelo del CLI sin gateway, un modelo que no está en el registro, el verificador con el modelo de una persona o todas las personas apagadas. Si cambia el modelo del CLI o el motor pasa a `llm`, lo aparcado por el destino anterior vuelve a la cola: al pasar al clúster, lo que esperaba sesión o cupo de Anthropic (`session`, `quota-wait`); al volver a `claude`, lo que esperaba al clúster (`gateway`, `cluster-wait`); al pasar a `llm`, todo eso. El job que agotó el cupo (`quota`) se queda; `409` con la revisión vigente si otro guardó antes o si `initial` ya no coincide con lo publicado; `503` si Postgres no responde |
 | `GET` | `/api/reviews/{review_key}/claude/events` | Sesión (`lector` incluido) | SSE de la conversación del CLI: lo ya escrito y cada línea nueva, hasta que la ejecución termina. Cada evento lleva `id:` (el byte donde empieza su línea) y la cabecera `Last-Event-ID` reanuda desde ahí, así que una reconexión no repite lo pintado. `404` si este commit no tiene transcripción: un `200` sin eventos hace que el navegador reintente sin fin. Cierra al llegar `finished_at` o, si el runner murió a mitad, tras 180 s sin una línea nueva. Sin sesión, `401` |
 | `GET` | `/api/reviews/{review_key}/claude/download` | Sesión (`lector` incluido) | El fichero entero de esa conversación, sin corte. `404` si este commit no tiene transcripción |
 | `POST` | `/api/claude/session` | `operador` | Cuerpo `{"token": "…"}`. Lo prueba con `POST /session/check` de `claude-runner` (bearer `CLAUDE_CHECK_TOKEN`): `400` con la pista del CLI si no funciona, `503` si el runner no contesta; en los dos casos no guarda nada. Si funciona, lo guarda en el fichero `0600` y devuelve `{"released": n}` sin el token. Misma defensa CSRF que el resto de comandos. Un formulario que no sea JSON del mismo origen recibe `403` |
@@ -644,7 +652,7 @@ comentarios de pull requests y en avisos de Teams):
 | `/review/{review_key}` | Ficha: el motor de la review en la cabecera; a la izquierda el diagrama de pasos del grafo, con el modelo de cada rol en su paso, o los pasos del CLI con su modelo en el título; a la derecha el recorrido, el log, los comandos, la decisión, la consola, el razonamiento y la actividad de Claude, en un panel que se puede maximizar |
 | `/bandeja` | Tarjetas de las pausas humanas abiertas, respuesta por hallazgo o por lote |
 | `/history` | Histórico con filtros `repo` / `pr_id`; cada fila dice con qué motor corrió |
-| `/config` | Los diales con ayuda, **Restaurar** y **Guardar**. La sección «Motor» va primero: con `llm` se ven los modelos de cada rol, con `claude` el del CLI; lo que el worker no anuncia sale deshabilitado con el motivo |
+| `/config` | Los diales con ayuda, **Restaurar** (vuelve a lo publicado) y **Guardar**. La sección «Motor» va primero: con `llm` se ven los modelos de cada rol, con `claude` el del CLI; lo que el worker no anuncia sale deshabilitado con el motivo |
 | `/claude` | Formulario del token del CLI (solo `operador`; el `lector` ve el aviso, y la API le da `403`). Avisa si lo publicado no usa la sesión (motor `llm` o un modelo del clúster); el destino se elige en `/config` |
 | `/login` | Entrada: un campo para el token |
 
@@ -802,7 +810,7 @@ firma inválida o ausente da `401`.
 |---|---|---|
 | El POST del CI devuelve `202 pendiente` y no pasa nada más | Faltan herramientas esperadas | Tras el TTL, `GET /pending` lista la clave en `expired`; el worker la degrada y la encola. Revisar `expected_tools` del perfil |
 | La review se publica como «incompleta» | El artefacto no llegó a tiempo o no se pudo leer | Revisar el `POST` del CI y la plantilla `TOOLING_OUTPUT_TEMPLATE`. Es lo esperado en una pasada degradada: se encola justo porque el artefacto no llegó, así que declara `phpstan=missing` a propósito. Si sale **completa** con un artefacto que falta, es un bug: la persona estática tiene que declarar `MISSING` |
-| «0 hallazgos» sospechoso | La review está incompleta o es parcial (código o configuración sin leer por presupuesto, tamaño o fallo del modelo) | El resumen lleva la cabecera «Review parcial» con cada fichero y su motivo; en los logs, `Review INCOMPLETA` o `review parcial`. Si el motivo es `too_large`, subir `LLM_BATCH_MAX_CHARS`; si es `budget`, `LLM_BUDGET_TOKENS_PER_PR` |
+| «0 hallazgos» sospechoso | La review está incompleta o es parcial (código o configuración sin leer por presupuesto, tamaño o fallo del modelo) | El resumen lleva la cabecera «Review parcial» con cada fichero y su motivo; en los logs, `Review INCOMPLETA` o `review parcial`. Si el motivo es `too_large`, subir `llm_batch_max_chars`; si es `budget`, `llm_budget_tokens_per_pr` |
 | `200 duplicado` en un reintento legítimo | La clave se reclamó en un intento anterior que terminó bien | Usar un `pipeline_id` nuevo; las claves caducan a los 7 días |
 | Job en la DLQ | Se agotaron los `MAX_REVIEW_ATTEMPTS` | En el panel, el enlace de la review abre el log de los intentos (`error` de la entrada). A mano: `redis-cli LRANGE reviews:jobs:dead 0 -1`. Corregir la causa y reinyectar `request` con `RPUSH reviews:jobs`, o «Reintentar» |
 | Review pausada que nadie ve | El inbox se perdió (Redis) | La reconciliación horaria la repone; también basta reentregar el job |

@@ -7,17 +7,20 @@ import { mergeTokens, type DraftValue } from '@/config/draft'
 interface SettingRowProps {
   row: ParameterRow
   value: DraftValue | undefined
+  /** Valor publicado. */
   initial: unknown
-  locked: boolean
   changed: boolean
-  /** El valor no es el de arranque: se puede restaurar. */
-  awayFromStart: boolean
+  /** El valor no es el publicado: se puede restaurar. */
+  awayFromPublished: boolean
+  /** El valor no es el default del código: se puede volver al de fábrica. */
+  awayFromFactory: boolean
   disabled: boolean
   error: string | null
   choices?: readonly Choice[]
   otherEngine: boolean
   onChange: (value: DraftValue) => void
   onRestore: () => void
+  onFactory: () => void
   onBlur: () => void
 }
 
@@ -25,22 +28,22 @@ export function SettingRow({
   row,
   value,
   initial,
-  locked,
   changed,
-  awayFromStart,
+  awayFromPublished,
+  awayFromFactory,
   disabled,
   error,
   choices,
   otherEngine,
   onChange,
   onRestore,
+  onFactory,
   onBlur,
 }: SettingRowProps) {
   const controlId = `param-${row.name}`
   const helpId = `param-${row.name}-help`
   const labelId = `param-${row.name}-label`
-  const inactive = locked || disabled
-  const help = locked ? `${row.help} El despliegue impide cambiarlo.` : row.help
+  const inactive = disabled
   const engineNote =
     otherEngine && row.engine === 'claude'
       ? 'Solo con el motor Claude'
@@ -68,12 +71,17 @@ export function SettingRow({
           {row.name}
         </Typography.Text>
         <Typography.Text type="secondary" className="setting-row__initial">
-          Arranque: {formatInitial(initial)}
+          Publicado: {formatInitial(initial)}
         </Typography.Text>
         {engineNote !== null ? <Tag>{engineNote}</Tag> : null}
-        {awayFromStart ? (
+        {awayFromPublished ? (
           <Button type="link" size="small" disabled={inactive} onClick={onRestore}>
             Restaurar
+          </Button>
+        ) : null}
+        {awayFromFactory ? (
+          <Button type="link" size="small" disabled={inactive} onClick={onFactory}>
+            Valor de fábrica
           </Button>
         ) : null}
       </div>
@@ -97,7 +105,7 @@ export function SettingRow({
         ) : null}
       </div>
       <p id={helpId} className="setting-row__help">
-        {help}
+        {row.help}
       </p>
     </article>
   )

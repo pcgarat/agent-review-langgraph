@@ -203,12 +203,12 @@ describe('configuración', () => {
     // El diff contra los iniciales lo hace el servidor (`document_for`): se manda
     // el formulario completo, con el dial cambiado en su valor nuevo.
     const values = body.values as Record<string, unknown>
-    expect(Object.keys(values)).toHaveLength(Object.keys(CONFIG_DOCUMENT.initial).length - 1)
+    expect(Object.keys(values)).toHaveLength(Object.keys(CONFIG_DOCUMENT.initial).length)
     expect(values.llm_max_findings).toBe('7')
     expect(values.review_tools_max_turns).toBe('4')
     expect(values.review_tools_truncation_notice).toBe(true)
-    // El bloqueado se omite: el navegador no lo enviaría y el servidor lo da por fijado.
-    expect(values).not.toHaveProperty('llm_batch_retries')
+    // No hay candado (040 D1): todos los diales viajan.
+    expect(values.llm_batch_retries).toBe('2')
     // Lo que no se toca conserva lo publicado: `grep_mode` sigue en su override.
     expect(values.scope_ignore).toBe('')
     expect(values.review_tools_grep_mode).toBe('regex')
@@ -312,19 +312,12 @@ describe('configuración', () => {
     expect(screen.getAllByText('Ese dial no encaja').length).toBeGreaterThan(0)
   })
 
-  it('un dial bloqueado se pinta deshabilitado, con su inicial, y lo explica', async () => {
+  it('ningún dial lo fija el despliegue: todos se pueden editar', async () => {
     renderConfig()
 
     const block = await dial('llm_batch_retries')
-    const input = within(block).getByRole('spinbutton')
-    // El override publicado para un bloqueado se descarta al montar la review: se
-    // enseña el del despliegue, no el 5 del documento.
-    expect(input).toHaveValue(2)
-    expect(input).toBeDisabled()
-    expect(within(block).getByRole('button', { name: 'Restaurar' })).toBeDisabled()
-    expect(within(block).getByText(/PANEL_CONFIG_LOCK lo bloquea/)).toBeInTheDocument()
-    // Además del aviso de cada dial bloqueado, la cabecera explica el candado.
-    expect(screen.getAllByText(/PANEL_CONFIG_LOCK/).length).toBeGreaterThan(1)
+    expect(within(block).getByRole('spinbutton')).toBeEnabled()
+    expect(screen.queryByText(/PANEL_CONFIG_LOCK/)).not.toBeInTheDocument()
   })
 
   it('enseña las revisiones fijadas agrupadas por revisión', async () => {

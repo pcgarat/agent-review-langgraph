@@ -49,27 +49,23 @@ def _request(head_sha: str) -> ReviewRequest:
     return ReviewRequest(repo="acme/app", pr_id=1, head_sha=head_sha, pipeline_id="7")
 
 
-def test_sin_eleccion_el_entorno_anthropic_no_cambia() -> None:
-    settings = Settings(_env_file=None, claude_upstream="anthropic")
+def test_sin_eleccion_es_anthropic() -> None:
+    settings = Settings(_env_file=None)
     backend = resolve_backend(None, settings)
     assert backend.kind == "anthropic"
     assert backend.model == ""
 
 
-def test_el_modelo_de_la_review_manda_aunque_el_entorno_sea_anthropic() -> None:
-    settings = Settings(_env_file=None, claude_upstream="anthropic")
+def test_el_modelo_de_la_review_manda_sobre_el_de_settings() -> None:
+    settings = Settings(_env_file=None)
     backend = resolve_backend("glm5.3-flash", settings)
     assert backend.kind == "gateway"
     assert backend.model == "glm5.3-flash"
     assert resolve_backend("claude", settings).kind == "anthropic"
 
 
-def test_deepseek_es_el_modelo_de_entorno_cuando_nadie_elige() -> None:
-    settings = Settings(
-        _env_file=None,
-        claude_upstream="gateway",
-        claude_gateway_model="deepseek-v4-flash",
-    )
+def test_sin_eleccion_manda_el_claude_model_de_settings() -> None:
+    settings = Settings(_env_file=None, claude_model="deepseek-v4-flash")
     backend = resolve_backend(None, settings)
     assert backend.kind == "gateway"
     assert backend.model == "deepseek-v4-flash"
@@ -194,7 +190,7 @@ def test_anthropic_conserva_el_argv_y_el_entorno_del_hijo(
 ) -> None:
     """Sin elección, el argv y el entorno son los de hoy: OAuth y un solo dominio."""
     write_session(tmp_path / "session" / "session.json", "oauth-token-anthropic-1234", ttl_s=3600)
-    visto = _post_run(_settings_de_pasada(tmp_path, claude_upstream="anthropic"), monkeypatch)
+    visto = _post_run(_settings_de_pasada(tmp_path), monkeypatch)
     assert visto["argv_prefix"] == ["claude"]
     assert visto["quota_is_cluster"] is False
     run = visto["run"]
@@ -226,7 +222,6 @@ def test_el_cluster_pasa_el_gateway_y_un_429_no_es_cupo(
     write_session(tmp_path / "session" / "session.json", "oauth-token-anthropic-1234", ttl_s=3600)
     settings = _settings_de_pasada(
         tmp_path,
-        claude_upstream="anthropic",
         claude_gateway_url="http://nan-gateway:4000",
         claude_gateway_token="sk-gateway-local-1234",
     )
@@ -244,11 +239,10 @@ def test_el_cluster_pasa_el_gateway_y_un_429_no_es_cupo(
 
 
 def test_el_runner_sin_fichero_sigue_en_anthropic(tmp_path: Path) -> None:
-    """Paridad: sin elección y sin CLAUDE_UPSTREAM, la jaula es la de hoy."""
+    """Paridad: sin elección, la jaula es la de Anthropic."""
     settings = Settings(
         _env_file=None,
         claude_session_path=str(tmp_path / "session.json"),
-        claude_upstream="anthropic",
     )
     app_runner = build_app(settings)
     with TestClient(app_runner) as client:
@@ -388,7 +382,6 @@ def test_con_anthropic_el_master_key_se_redacta_y_la_jaula_no_lo_lee(
     token_file.write_text("sk-gateway-master-5678\n", encoding="utf-8")
     settings = _settings_de_pasada(
         tmp_path,
-        claude_upstream="anthropic",
         claude_gateway_token_file=str(token_file),
     )
     visto = _post_run(settings, monkeypatch)
