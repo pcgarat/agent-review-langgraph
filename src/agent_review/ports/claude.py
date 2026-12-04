@@ -66,4 +66,5 @@ class ClaudeRunner(Protocol):
         base_sha: str,
         max_turns: int | None = None,
         timeout_s: float | None = None,
+        model: str | None = None,
     ) -> str: ...

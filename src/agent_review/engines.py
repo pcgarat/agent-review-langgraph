@@ -7,15 +7,37 @@ que el worker la aplique y el `web` la lea igual.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+import logging
+import threading
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from functools import partial
+from typing import Any, Protocol
 
-from agent_review.models_config import ROLES, resolve_bindings, role_dials
-from agent_review.settings import Settings
+from agent_review.models_config import (
+    REVIEW_ROLES,
+    ROLES,
+    ModelsConfigError,
+    resolve_bindings,
+    role_dials,
+)
+from agent_review.settings import CLAUDE_MODELS, CLUSTER_MODELS, LLM_MODEL_OFF, Settings
+
+logger = logging.getLogger(__name__)
 
 # Rol del modelo en el motor claude: hay uno solo, el del CLI.
 CLI_ROLE = "cli"
 
 ENGINES = ("llm", "claude")
+
+# Anuncio del worker (036 D4): qué motores y qué modelos puede montar. Con TTL:
+# si el worker muere, el panel los muestra como desconocidos.
+ENGINES_KEY = "reviews:worker:engines"
+ANNOUNCE_INTERVAL_S = 60.0
+ANNOUNCE_TTL_S = 180
+
+_NO_SESSION = "sin sesión de Claude: sus reviews esperarán aparcadas"
 
 
 def dial_choice(settings: Settings) -> tuple[str, dict[str, str]]:
@@ -80,6 +102,211 @@ def _from_checkpoint(values: Mapping[str, object]) -> tuple[str, dict[str, str |
         str(role): (model if isinstance(model, str) and model else None)
         for role, model in models.items()
     }
+
+
+# --- Anuncio ---------------------------------------------------------------
+
+
+class _Registry(Protocol):
+    @property
+    def config(self) -> Any: ...
+
+    def model_for(self, role: str) -> str | None: ...
+
+
+class _Runner(Protocol):
+    def healthy(self) -> bool: ...
+
+    def blocker(self, model: str | None = None) -> str | None: ...
+
+
+def engines_snapshot(
+    registry: _Registry | None, runner: _Runner | None, *, now: datetime | None = None
+) -> dict[str, object]:
+    """Qué motores y qué modelos puede montar este worker ahora (D4, D10, D14).
+
+    `llm` está siempre: el registro se construye al arrancar, aunque no tenga
+    modelos (las personas deterministas corren igual). `claude` depende de que el
+    runner responda; cada modelo del CLI, de la sesión (Anthropic) o del gateway.
+    """
+    llm_models: list[str] = []
+    bindings: dict[str, str | None] = {role: None for role in ROLES}
+    if registry is not None:
+        models = registry.config.models
+        llm_models = sorted(name for name, spec in models.items() if spec.kind == "chat")
+        bindings = {role: registry.model_for(role) for role in ROLES}
+    claude: dict[str, object]
+    if runner is None:
+        claude = {
+            "available": False,
+            "reason": "el worker no tiene CLAUDE_RUNNER_URL",
+            "models": {},
+        }
+    elif not _safe(runner.healthy, False):
+        claude = {"available": False, "reason": "claude-runner no responde", "models": {}}
+    else:
+        claude = {"available": True, "reason": "", "models": _cli_models(runner)}
+    return {
+        "llm": {"available": True, "reason": "", "models": llm_models, "bindings": bindings},
+        "claude": claude,
+        "updated_at": (now or datetime.now(UTC)).isoformat(),
+    }
+
+
+def _cli_models(runner: _Runner) -> dict[str, dict[str, object]]:
+    found: dict[str, dict[str, object]] = {}
+    for model in ["claude", *sorted(CLUSTER_MODELS)]:
+        blocker = _safe(partial(runner.blocker, model), "session")
+        if model == "claude":
+            found[model] = {
+                "available": True,
+                "reason": "",
+                "warning": "" if blocker is None else _NO_SESSION,
+            }
+        else:
+            found[model] = {
+                "available": blocker is None,
+                "reason": "" if blocker is None else "nan-gateway no responde",
+                "warning": "",
+            }
+    return found
+
+
+def _safe(call: Callable[[], Any], fallback: Any) -> Any:
+    try:
+        return call()
+    except Exception:
+        logger.warning("No se pudo sondear claude-runner", exc_info=True)
+        return fallback
+
+
+def announce(client: Any, snapshot: Mapping[str, object]) -> None:
+    """Escribe el anuncio con TTL. Un Redis caído no tumba el worker."""
+    try:
+        client.set(ENGINES_KEY, json.dumps(snapshot, ensure_ascii=False), ex=ANNOUNCE_TTL_S)
+    except Exception:
+        logger.warning("No se pudo anunciar los motores", exc_info=True)
+
+
+def read_engines(client: Any) -> dict[str, Any] | None:
+    """El anuncio vigente, o `None` si no hay (worker caído o sin Redis)."""
+    if client is None:
+        return None
+    try:
+        raw = client.get(ENGINES_KEY)
+    except Exception:
+        logger.warning("No se pudo leer el anuncio de motores", exc_info=True)
+        return None
+    if raw is None:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def start_announcer(
+    client: Any,
+    build: Callable[[], Mapping[str, object]],
+    *,
+    interval_s: float = ANNOUNCE_INTERVAL_S,
+) -> threading.Thread:
+    """Anuncia ya y luego cada `interval_s`, en un hilo aparte (como el latido)."""
+
+    def _loop() -> None:
+        while True:
+            announce(client, _safe(build, {}))
+            stop.wait(interval_s)
+
+    stop = threading.Event()
+    thread = threading.Thread(target=_loop, name="engine-announcer", daemon=True)
+    thread.start()
+    return thread
+
+
+# --- Validación del guardado ------------------------------------------------
+
+
+class ChoiceError(ValueError):
+    """Un motor o un modelo que el panel no puede publicar. `field` es el dial."""
+
+    def __init__(self, field: str, detail: str) -> None:
+        self.field = field
+        super().__init__(f"{field}: {detail}")
+
+
+def check_choice(
+    effective: Settings,
+    engines: Mapping[str, Any] | None,
+    *,
+    changed: set[str],
+) -> None:
+    """¿Se puede publicar este motor y estos modelos? (D4, D13, D14)
+
+    Solo se comprueba la disponibilidad de lo que cambia en este guardado: un
+    gateway caído no impide guardar otro dial. La independencia del verificador y
+    que quede alguna persona se comprueban siempre con el motor `llm`, contra los
+    `bindings` del YAML que anuncia el worker.
+    """
+    claude = _section(engines, "claude")
+    llm = _section(engines, "llm")
+    if "review_engine" in changed and effective.review_engine == "claude":
+        if claude is None:
+            raise ChoiceError("review_engine", "el worker no ha anunciado sus motores")
+        if not claude.get("available"):
+            raise ChoiceError("review_engine", str(claude.get("reason") or "no disponible"))
+    if "claude_model" in changed:
+        _check_cli_model(effective.claude_model, claude)
+    dials = role_dials(effective)
+    for role in ROLES:
+        name = f"llm_model_{role}"
+        value = dials[role]
+        if name not in changed or value in {"", LLM_MODEL_OFF}:
+            continue
+        if llm is None:
+            raise ChoiceError(name, "el worker no ha anunciado sus modelos")
+        if value not in llm.get("models", []):
+            raise ChoiceError(name, f"{value!r} no está en config/models.yaml")
+    if effective.review_engine != "llm" and not changed & {f"llm_model_{r}" for r in ROLES}:
+        return
+    yaml_bindings = {
+        role: model
+        for role, model in (llm.get("bindings", {}) if llm else {}).items()
+        if isinstance(model, str) and model
+    }
+    try:
+        resolved = resolve_bindings(yaml_bindings, dials)
+    except ModelsConfigError as exc:
+        raise ChoiceError("llm_model_correctness", str(exc)) from exc
+    verifier = resolved.get("verifier")
+    for role in REVIEW_ROLES:
+        if verifier and resolved.get(role) == verifier:
+            raise ChoiceError(
+                "llm_model_verifier",
+                f"no puede usar el modelo de la persona {role} ({verifier}): "
+                "haría de sello de goma (009 V2)",
+            )
+
+
+def _check_cli_model(model: str, claude: Mapping[str, Any] | None) -> None:
+    if model not in CLAUDE_MODELS:
+        raise ChoiceError("claude_model", f"{model!r} no es un modelo del CLI")
+    if claude is None:
+        raise ChoiceError("claude_model", "el worker no ha anunciado sus motores")
+    if not claude.get("available"):
+        raise ChoiceError("claude_model", str(claude.get("reason") or "no disponible"))
+    entry = claude.get("models", {}).get(model)
+    if not isinstance(entry, dict) or not entry.get("available"):
+        reason = entry.get("reason") if isinstance(entry, dict) else ""
+        raise ChoiceError("claude_model", str(reason or "no disponible"))
+
+
+def _section(engines: Mapping[str, Any] | None, name: str) -> Mapping[str, Any] | None:
+    if not engines:
+        return None
+    section = engines.get(name)
+    return section if isinstance(section, dict) else None
 
 
 def published_settings(settings: Settings) -> Settings:

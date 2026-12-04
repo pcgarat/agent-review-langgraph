@@ -108,8 +108,9 @@ class _Runner:
         base_sha: str,
         max_turns: int | None = None,
         timeout_s: float | None = None,
+        model: str | None = None,
     ) -> str:
-        del repo, pr_id, max_turns, timeout_s
+        del repo, pr_id, max_turns, timeout_s, model
         self.calls.append(head_sha)
         self.bases.append(base_sha)
         if self.error is not None:
@@ -378,6 +379,7 @@ def test_mientras_corre_el_cli_la_review_esta_en_vuelo(tmp_path: Path) -> None:
             base_sha: str,
             max_turns: int | None = None,
             timeout_s: float | None = None,
+            model: str | None = None,
         ) -> str:
             assert "claude" in self.progress.open
             return super().run(

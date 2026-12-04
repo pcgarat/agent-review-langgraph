@@ -23,13 +23,13 @@ Checkpoint: `POST /run` con un modelo del clúster monta la jaula del gateway si
 
 ## Bloque C — worker
 
-- [ ] **ME5** `run_worker` monta siempre runner y almacén de artefactos; `claude_engine` exige `CLAUDE_RUNNER_URL` y `CLAUDE_RUNNER_TOKEN` en el worker sin mirar `REVIEW_ENGINE`
-- [ ] **ME6** `_mount_or_requeue` devuelve motor y modelo del CLI; el grafo `claude` escribe su `dial_snapshot`; el bucle pasa el runner solo a los jobs `claude`
-- [ ] **ME27** `_review_runtime` monta el grafo `llm` con el registro de la review (`with_bindings`); un `ModelsConfigError` al montar va a la DLQ sin reintento
-- [ ] **ME28** `HttpClaudeRunner.run` y `blocker` reciben `model`; `dispatch_job` aparca por el blocker de ese modelo; el barrido suelta `session` y `gateway` por separado
-- [ ] **ME7** Job `claude` con el runner caído o un modelo no disponible → DLQ con motivo, sin reencolar
-- [ ] **ME8** `ReviewMeta.engine` y `ReviewMeta.models`; el worker los guarda al montar la review
-- [ ] **ME9** `agent_review/engines.py`: `EngineAnnouncer` (`healthz`, sesión y gateway cada 60 s; modelos y `bindings` de `llm`) escribe `reviews:worker:engines` con TTL; `read_engines` y `check_choice` para el `web`
+- [x] **ME5** `run_worker` monta siempre runner y almacén de artefactos; `claude_engine` exige `CLAUDE_RUNNER_URL` y `CLAUDE_RUNNER_TOKEN` en el worker sin mirar `REVIEW_ENGINE`
+- [x] **ME6** `_mount_or_requeue` devuelve motor y modelo del CLI; el grafo `claude` escribe su `dial_snapshot`; el bucle pasa el runner solo a los jobs `claude`
+- [x] **ME27** `_review_runtime` monta el grafo `llm` con el registro de la review (`with_bindings`); un `ModelsConfigError` al montar va a la DLQ sin reintento
+- [x] **ME28** `HttpClaudeRunner.run` y `blocker` reciben `model`; `dispatch_job` aparca por el blocker de ese modelo; el barrido suelta `session` y `gateway` por separado
+- [x] **ME7** Job `claude` con el runner caído o un modelo no disponible → DLQ con motivo, sin reencolar
+- [x] **ME8** `ReviewMeta.engine` y `ReviewMeta.models`; el worker los guarda al montar la review
+- [x] **ME9** `agent_review/engines.py`: `EngineAnnouncer` (`healthz`, sesión y gateway cada 60 s; modelos y `bindings` de `llm`) escribe `reviews:worker:engines` con TTL; `read_engines` y `check_choice` para el `web`
 
 Checkpoint: dos jobs seguidos con los diales cambiados entre medias usan cada uno su motor y sus modelos sin reiniciar; una reanudación conserva los suyos.
 

@@ -135,6 +135,16 @@ en [`config/models.yaml`](../config/models.yaml) y lo resuelve `ModelRegistry`
 arrancar** y el worker contrasta los modelos bindeados contra `GET /v1/models`
 antes de procesar el primer job.
 
+El panel puede cambiar el modelo de cada rol para las reviews siguientes
+([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)): los diales
+`llm_model_<rol>` de `/config` valen vacío (el `binding` del YAML), `off` (el rol no
+corre) o un modelo del registro. Al montar cada review, `resolve_bindings` aplica los
+diales sobre el YAML y `ModelRegistry.with_bindings` construye el registro de esa
+review: mismos proveedores y modelos, los `bindings` de la review y la misma caché de
+puertos. `ModelsConfig` vuelve a validar, así que un verificador con el modelo de una
+persona o un modelo no declarado fallan igual que al arrancar, y la review va a la
+DLQ con el motivo.
+
 ```mermaid
 flowchart LR
     Y["config/models.yaml"] --> R[ModelRegistry]
@@ -235,8 +245,8 @@ pausa: el worker reconstruye la `ApprovalRequest` desde el estado, no desde el
 bloqueantes, todos, ninguno) y el marcado suelto; el bot los traduce a una
 `HitlDecision` antes de encolar. Sin el campo, la tarjeta sigue siendo Aprobar,
 Rechazar y Anotar. Antes de arrancar el grafo, el worker pide stdout al
-servicio `claude-runner` y lo guarda si es una lista de
-hallazgos. Si ese `head_sha` ya es válido, no vuelve a llamar. Un stdout
+servicio `claude-runner`, con el modelo del CLI de esa review en `POST /run`, y lo
+guarda si es una lista de hallazgos. Si ese `head_sha` ya es válido, no vuelve a llamar. Un stdout
 inválido o un proceso caído no entra al grafo y el job se reintenta. Sin
 sesión (`GET /session` responde no), el job sale a `reviews:claude:parked` y
 el bucle sigue con el resto de la cola; el primer caso encola un aviso con
@@ -255,7 +265,10 @@ barrido de cola vacía vuelve a mirar la sesión y suelta `quota-wait` si el
 aviso ya no está. Con un modelo del clúster
 ([ADR-0038](adr/0038-el-cluster-se-espera.md)), `GET /session` dice también
 el motivo: con el gateway caído el job sale con `reason` `gateway` y vuelve en
-cuanto el gateway responde. Un 429 que el gateway no absorbe llega como `503`
+cuanto el gateway responde. El worker pregunta `GET /session?model=` por el modelo
+de cada review, y el barrido mira la sesión de Anthropic y el gateway por separado:
+cada sonda suelta solo lo que resuelve. Con `claude-runner` caído, un job `claude`
+va a la DLQ con el motivo y no cae al motor `llm`. Un 429 que el gateway no absorbe llega como `503`
 (`ClaudeClusterLimited`): ese job y los siguientes esperan como
 `cluster-wait` 300 s, sin gastar intentos ni ir a la DLQ.
 
@@ -288,6 +301,7 @@ LangGraph lee para inyectar el `Runtime` de `persona` y lo que mantiene la
 | `published`, `inlined_count` | Sustituye | Señal de `publish` a `notify` |
 | `silence_without_choice` | Sustituye | Solo lo escribe el grafo `claude`. Sin él, una review parcial del motor `llm` sigue comentando el PR |
 | `pause_kind` | Sustituye | Solo lo escribe `stamp` del grafo `claude` (`publication`). `build_approval` lo copia a la tarjeta. El grafo `llm` no lo escribe |
+| `dial_snapshot` | Sustituye | Foto de la configuración publicada (027) que monta la review, con `engine` y `models` (rol → modelo; `cli` con `claude`) desde 036. La escriben los dos grafos al empezar; reanudar y **Reintentar** conservan `engine` y `models` aunque relean los diales. Un hilo anterior sin `engine` corre con el `REVIEW_ENGINE` del entorno |
 
 `pending_approvals` no se guarda: se deriva de `decisions`.
 
@@ -334,7 +348,10 @@ loop:
   reclaim de reviews:jobs:processing:*  (un arranque distinto recupera lo suyo ya;
                          otro host, solo si el latido supera 6 h)
   job = BLMOVE reviews:jobs → reviews:jobs:processing:<host> (5 s)
-  si hay job → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
+  si hay job → monta su grafo con la foto de diales: motor y modelos del hilo, o los
+                publicados si el hilo es nuevo (036). Motor claude sin runner, o
+                modelos que el registro no admite → DLQ con el motivo
+              → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
                 (ADR-0029) y luego process_request (según el estado del hilo, ADR-0007)
                 fallo → reencolar con attempts+1, o DLQ al agotar
                 al terminar → LREM (ack). Sin ack, el reclaim devuelve el job
@@ -346,6 +363,7 @@ loop:
                  prune_completed_threads (CHECKPOINT_RETENTION_DAYS)
                  prune_fix_threads (FIX_WAIT_MAX_AGE_S; nunca poda un `human`)
   hilo aparte  → latido /tmp/reviews-worker-heartbeat cada 10 s (healthcheck)
+  hilo aparte  → anuncio reviews:worker:engines cada 60 s (motores y modelos, 036)
 ```
 
 ### 4.3 Pausa y reanudación (HITL)
@@ -438,7 +456,8 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:jobs:dead` | DLQ: `review_key`, intentos, motivo, `error` (log de los intentos) y request. Un payload ilegible llega en crudo (`raw`). El enlace del panel abre ese log cuando no hay recorrido | — |
 | Redis | `reviews:failure:<review_key>` | Log de intentos aún no descartados. Al ir a la DLQ se copia en `error` y se borra; si el job termina, también | 7 días |
 | Redis | `reviews:journal:<review_key>` | Log de la ficha: intentos, fallos y cómo terminó. No se borra al cerrar la review. El panel lo muestra en el detalle junto al motivo leído del estado | 10 días |
-| Redis | `reviews:meta:<review_key>` | **Metadatos del PR**: `pr_id` y `pr_title`. El worker los guarda al iniciar cada review; el panel los lee para mostrar `#ID - título` en lugar de la `review_key` técnica | 30 días |
+| Redis | `reviews:meta:<review_key>` | **Metadatos de la review**: `pr_id`, `pr_title`, `engine` y `models` (036). El worker los guarda al iniciar cada review; el panel los lee para mostrar `#ID - título` en lugar de la `review_key` técnica y con qué motor y modelos corrió | 30 días |
+| Redis | `reviews:worker:engines` | **Anuncio del worker** (036 D4): por motor, `available` y `reason`; con `llm`, los modelos `chat` del registro y el `binding` del YAML de cada rol; con `claude`, cada modelo del CLI con `available`, `reason` (gateway caído) y `warning` (sin sesión). Se reescribe cada 60 s; el panel solo ofrece lo anunciado | 180 s |
 | Redis | `reviews:claude:parked` | Jobs del motor `claude` en espera (`reason` `session`, `quota`, `quota-wait`, `ceiling`, `gateway` o `cluster-wait` + `ReviewRequest`). Fuera del `BLPOP`. `quota-wait` y `cluster-wait` vuelven al caducar su aviso; `gateway`, cuando el gateway responde; `quota` y `ceiling` no. El panel lo lee y lo pinta en el cuadro de mando con su motivo ([030](iniciativas/archivo/030-panel-ensena-los-aparcados/spec.md)) | — |
 | Redis | `reviews:claude:notice:session` | Aviso único de falta de sesión. La borra el login; no lleva el token | — |
 | Redis | `reviews:claude:notice:quota` | Aviso único de cupo, y enfriamiento para no relanzar el CLI | 900 s |

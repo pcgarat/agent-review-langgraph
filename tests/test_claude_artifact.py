@@ -363,8 +363,9 @@ class _StdoutRunner:
         base_sha: str,
         max_turns: int | None = None,
         timeout_s: float | None = None,
+        model: str | None = None,
     ) -> str:
-        del repo, pr_id, head_sha, base_sha, max_turns, timeout_s
+        del repo, pr_id, head_sha, base_sha, max_turns, timeout_s, model
         return self.stdout
 
 

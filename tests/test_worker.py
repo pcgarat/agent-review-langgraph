@@ -1807,7 +1807,7 @@ def test_el_montaje_por_review_lleva_la_foto_publicada_al_grafo() -> None:
     store.publish(expected=0, overrides={"llm_max_findings": 2}, actor="ana")
     request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=9, head_sha="deadbeef")
 
-    graph, snapshot, ceilings = _review_runtime(
+    mounted = _review_runtime(
         Settings(_env_file=None),
         store,
         None,
@@ -1820,14 +1820,17 @@ def test_el_montaje_por_review_lleva_la_foto_publicada_al_grafo() -> None:
         budget_client=None,
     )
 
-    assert snapshot["revision"] == 1
-    assert snapshot["overrides"] == {"llm_max_findings": 2}
-    assert snapshot["engine"] == "llm"
-    assert ceilings == (None, None)
-    assert graph is not None
+    assert mounted.dial_snapshot["revision"] == 1
+    assert mounted.dial_snapshot["overrides"] == {"llm_max_findings": 2}
+    assert mounted.dial_snapshot["engine"] == "llm"
+    assert mounted.engine == "llm"
+    assert mounted.cli_model is None
+    assert mounted.ceilings == (None, None)
+    assert mounted.graph is not None
 
 
-def test_el_montaje_de_claude_manda_el_techo_publicado_sin_sellar_la_foto() -> None:
+def test_el_montaje_de_claude_manda_el_techo_y_el_modelo_y_sella_la_foto() -> None:
+    """036 D2: el grafo claude también escribe su foto, para reanudar con su motor."""
     from agent_review.config_store import MemoryConfigStore
     from agent_review.worker.main import _review_runtime
 
@@ -1839,7 +1842,7 @@ def test_el_montaje_de_claude_manda_el_techo_publicado_sin_sellar_la_foto() -> N
     )
     request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=9, head_sha="deadbeef")
 
-    _graph, snapshot, ceilings = _review_runtime(
+    mounted = _review_runtime(
         Settings(_env_file=None, review_engine="claude", database_url=""),
         store,
         None,
@@ -1852,8 +1855,11 @@ def test_el_montaje_de_claude_manda_el_techo_publicado_sin_sellar_la_foto() -> N
         budget_client=None,
     )
 
-    assert snapshot is None
-    assert ceilings == (400, 7200.0)
+    assert mounted.dial_snapshot["engine"] == "claude"
+    assert mounted.dial_snapshot["models"] == {"cli": "claude"}
+    assert mounted.engine == "claude"
+    assert mounted.cli_model == "claude"
+    assert mounted.ceilings == (400, 7200.0)
 
 
 class _SaverRoto:
