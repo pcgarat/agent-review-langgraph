@@ -116,6 +116,8 @@ export interface ParameterSpec {
   label: string
   help: string
   section: Exclude<SectionId, 'otros'>
+  /** Bloque dentro de la sección, cuando mezcla trabajos distintos. */
+  group?: string
   options?: readonly Choice[]
   tokens?: readonly Choice[]
   bounds?: Bounds
@@ -284,6 +286,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_roles: {
     label: 'Quién puede leer el repositorio',
     section: 'lectura',
+    group: 'Qué se pide',
     tokens: NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm').map(
       (spec) => ({ value: spec.id, label: spec.title }),
     ),
@@ -294,24 +297,28 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_max_turns: {
     label: 'Turnos de lectura',
     section: 'lectura',
+    group: 'Cupo',
     integer: true,
     help: 'Turnos de lectura por lote. No cuenta el turno final, que cierra la respuesta.',
   },
   review_tools_max_calls: {
     label: 'Lecturas por lote',
     section: 'lectura',
+    group: 'Cupo',
     integer: true,
     help: 'Cuántas lecturas o búsquedas se atienden por lote.',
   },
   review_tools_max_bytes: {
     label: 'Volumen de lectura',
     section: 'lectura',
+    group: 'Cupo',
     integer: true,
     help: 'Cuántos bytes de fichero se sirven en un lote. Al llegar al tope, esa revisión no lee más en el lote.',
   },
   review_tools_grep_mode: {
     label: 'Tipo de búsqueda',
     section: 'lectura',
+    group: 'Qué se pide',
     options: [
       { value: 'literal', label: 'Texto literal' },
       { value: 'regex', label: 'Expresión regular' },
@@ -323,6 +330,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_read_outline: {
     label: 'Esquema del fichero',
     section: 'lectura',
+    group: 'Qué se pide',
     help:
       'Permite pedir el esquema de un fichero en lugar del texto completo. ' +
       'Apagado, esa petición se sirve completa y se avisa.',
@@ -330,43 +338,51 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_read_state: {
     label: 'Recordar lo ya leído',
     section: 'lectura',
+    group: 'Qué se pide',
     help: 'Incluye en el encargo la lista de lo que ya se leyó en esta revisión.',
   },
   review_tools_truncation_notice: {
     label: 'Avisar si el fichero se corta',
     section: 'lectura',
+    group: 'Qué se pide',
     help: 'Si un fichero se corta por tamaño, el aviso dice cuánto ocupa de verdad.',
   },
   review_tools_strict_calls: {
     label: 'El exceso es un error',
     section: 'lectura',
+    group: 'Qué se pide',
     help: 'Una petición que no se atiende es un error. Apagado, se descarta y se avisa.',
   },
   review_tools_calls_per_turn: {
     label: 'Lecturas por turno',
     section: 'lectura',
+    group: 'Cupo',
     integer: true,
     help: 'Cuántas peticiones se atienden en un mismo turno.',
   },
   review_tools_precache_context: {
     label: 'Precargar el contexto',
     section: 'lectura',
+    group: 'Qué se reutiliza',
     help: 'Carga el contexto antes del bucle. Apagado, el modelo tiene que leerlo y gasta turnos.',
   },
   review_tools_io_cache: {
     label: 'Reutilizar lecturas',
     section: 'lectura',
+    group: 'Qué se reutiliza',
     help: 'Reutiliza en la misma revisión una lectura ya hecha. Ahorra accesos al repositorio, no tokens.',
   },
   teams_enabled: {
     label: 'Canal de Teams',
     section: 'operacion',
+    group: 'Integraciones',
     help:
       'Avisos y decisiones por Teams. Solo se puede encender si el despliegue tiene los secretos del bot.',
   },
   sandbox_enabled: {
     label: 'Verificar parches en el sandbox',
     section: 'operacion',
+    group: 'Integraciones',
     help:
       'Comprueba cada parche en el sandbox antes de entregarlo. Apagado, el parche sale sin verificar. ' +
       'Un parche que ya se está verificando termina.',
@@ -374,6 +390,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   llm_reviewer_enabled: {
     label: 'Personas con modelo',
     section: 'operacion',
+    group: 'Integraciones',
     help:
       'Personas, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
       'Cuenta para las revisiones nuevas.',
@@ -381,6 +398,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   fix_delivery: {
     label: 'Formato del parche',
     section: 'operacion',
+    group: 'Parche',
     options: [
       { value: 'diff', label: 'Bloque de diff' },
       { value: 'suggestion', label: 'Sugerencia aplicable' },
@@ -390,6 +408,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   max_fix_lines: {
     label: 'Líneas por parche',
     section: 'operacion',
+    group: 'Parche',
     integer: true,
     bounds: { min: 1, max: 10000 },
     help: 'Cuántas líneas puede tocar como mucho un parche propuesto.',
@@ -397,6 +416,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   max_fix_attempts_job: {
     label: 'Intentos de verificar un parche',
     section: 'operacion',
+    group: 'Parche',
     integer: true,
     bounds: { min: 1, max: 100 },
     help: 'Intentos ante un fallo pasajero del sandbox antes de dar la verificación por perdida.',
@@ -404,6 +424,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   max_review_attempts: {
     label: 'Intentos de una revisión',
     section: 'operacion',
+    group: 'La revisión',
     integer: true,
     bounds: { min: 1, max: 100 },
     help: 'Intentos ante un fallo pasajero del repositorio o de Teams antes de apartar la revisión.',
@@ -411,6 +432,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   decision_ttl_s: {
     label: 'Espera de una decisión',
     section: 'operacion',
+    group: 'La revisión',
     bounds: { min: 60, max: 31536000 },
     help:
       'Segundos que una revisión espera a una persona. Pasados, se publica sin decisión. ' +
@@ -419,12 +441,14 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   checkpoint_retention_days: {
     label: 'Días que se guarda una revisión',
     section: 'operacion',
+    group: 'La revisión',
     bounds: { min: 1, max: 3650 },
     help: 'Días que se guardan el detalle y el histórico de una revisión terminada. Una pausa no se borra.',
   },
   node_retry_max_attempts: {
     label: 'Intentos de un paso',
     section: 'operacion',
+    group: 'Reintento de un paso',
     integer: true,
     bounds: { min: 1, max: 20 },
     help: 'Intentos de un paso ante un fallo pasajero, sin sacar la revisión de la cola. 1 no reintenta.',
@@ -432,12 +456,14 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   node_retry_initial_interval_s: {
     label: 'Primera espera entre intentos',
     section: 'operacion',
+    group: 'Reintento de un paso',
     bounds: { min: 0, max: 600 },
     help: 'Segundos antes del primer reintento de un paso.',
   },
   node_retry_backoff_factor: {
     label: 'Crecimiento de la espera',
     section: 'operacion',
+    group: 'Reintento de un paso',
     bounds: { min: 1, max: 10 },
     help: 'Factor por el que crece la espera entre reintentos de un paso.',
   },
@@ -452,6 +478,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   node_retry_max_interval_s: {
     label: 'Espera máxima entre intentos',
     section: 'operacion',
+    group: 'Reintento de un paso',
     bounds: { min: 0, max: 3600 },
     help: 'Segundos de espera, como mucho, entre dos reintentos de un paso.',
   },
@@ -486,6 +513,7 @@ export interface ParameterRow {
   help: string
   section: SectionId
   sectionTitle: string
+  group?: string
   kind: ControlKind
   options?: readonly Choice[]
   tokens?: readonly Choice[]
@@ -530,6 +558,7 @@ export function rowsFrom(initial: Readonly<Record<string, unknown>>): ParameterR
         help: spec?.help ?? UNKNOWN_HELP,
         section,
         sectionTitle: sectionSpec(section).title,
+        group: spec?.group,
         kind,
         options: spec?.options,
         tokens: spec?.tokens,

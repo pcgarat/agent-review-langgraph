@@ -1,11 +1,11 @@
-import { Alert, Button, Empty, Flex, Input, Skeleton, Typography } from 'antd'
+import { Alert, Button, Card, Empty, Flex, Input, Skeleton, Typography } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
 import { engineChoices, withCurrent } from '@/config/choices'
 import { isPristine } from '@/config/draft'
-import { listRows, type ListedRow } from '@/config/listing'
+import { listRows, settingGroups } from '@/config/listing'
 import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
 import { ServersSection } from '@/panels/ServersSection'
@@ -143,7 +143,9 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
           <>
         {nodes.length > 0 ? (
           <div className="setting-block">
-            {searching ? <p className="setting-group__label">{sectionSpec('nodos').title}</p> : null}
+            {searching ? (
+              <Typography.Text className="setting-group__label">{sectionSpec('nodos').title}</Typography.Text>
+            ) : null}
             <NodesSection rows={nodes} onHelp={(role) => openNodeHelp(containerApi, api.id, role)} />
           </div>
         ) : null}
@@ -153,38 +155,49 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             description={searching ? 'Ningún parámetro coincide.' : 'Esta sección no tiene parámetros.'}
           />
         ) : (
-          parameterGroups(generic, searching).map((group) => (
-            <section key={group.title ?? 'seccion'} className="setting-block" aria-label={group.title ?? undefined}>
-              {group.title !== null ? <p className="setting-group__label">{group.title}</p> : null}
-              <div className="setting-group">
-                {group.rows.map((row) => (
-                  <SettingRow
-                    key={row.name}
-                    row={row}
-                    value={workspace.values[row.name]}
-                    initial={workspace.document?.initial[row.name]}
-                    changed={workspace.changes.includes(row.name)}
-                    awayFromPublished={
-                      !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
-                    }
-                    awayFromFactory={
-                      workspace.document?.factory !== undefined &&
-                      row.name in workspace.document.factory &&
-                      !isPristine(row.kind, workspace.values[row.name], workspace.document.factory[row.name])
-                    }
-                    disabled={workspace.publishing || !isOperador}
-                    error={workspace.issue(row)}
-                    choices={choicesFor(row, workspace)}
-                    otherEngine={row.otherEngine}
-                    onChange={(value) => workspace.update(row.name, value)}
-                    onRestore={() => workspace.restore(row.name)}
-                    onFactory={() => workspace.toFactory(row.name)}
-                    onBlur={() => workspace.touch(row.name)}
-                  />
-                ))}
-              </div>
-            </section>
-          ))
+          settingGroups(generic, searching).map((group) => {
+            const titleId = `grupo-${group.key.replace(/[^a-z0-9]+/gi, '-')}`
+            return (
+              <section
+                key={group.key}
+                className="setting-block"
+                aria-labelledby={group.title !== null ? titleId : undefined}
+              >
+                {group.title !== null ? (
+                  <Typography.Text id={titleId} className="setting-group__label">
+                    {group.title}
+                  </Typography.Text>
+                ) : null}
+                <Card variant="outlined" className="setting-group" styles={{ body: { padding: 0 } }}>
+                  {group.rows.map((row) => (
+                    <SettingRow
+                      key={row.name}
+                      row={row}
+                      value={workspace.values[row.name]}
+                      initial={workspace.document?.initial[row.name]}
+                      changed={workspace.changes.includes(row.name)}
+                      awayFromPublished={
+                        !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
+                      }
+                      awayFromFactory={
+                        workspace.document?.factory !== undefined &&
+                        row.name in workspace.document.factory &&
+                        !isPristine(row.kind, workspace.values[row.name], workspace.document.factory[row.name])
+                      }
+                      disabled={workspace.publishing || !isOperador}
+                      error={workspace.issue(row)}
+                      choices={choicesFor(row, workspace)}
+                      otherEngine={row.otherEngine}
+                      onChange={(value) => workspace.update(row.name, value)}
+                      onRestore={() => workspace.restore(row.name)}
+                      onFactory={() => workspace.toFactory(row.name)}
+                      onBlur={() => workspace.touch(row.name)}
+                    />
+                  ))}
+                </Card>
+              </section>
+            )
+          })
         )}
           </>
         )}
@@ -198,21 +211,6 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
       </div>
     </div>
   )
-}
-
-function parameterGroups(
-  rows: readonly ListedRow[],
-  searching: boolean,
-): { title: string | null; rows: ListedRow[] }[] {
-  if (rows.length === 0) return []
-  if (!searching) return [{ title: null, rows: [...rows] }]
-  const groups: { title: string | null; rows: ListedRow[] }[] = []
-  for (const row of rows) {
-    const last = groups[groups.length - 1]
-    if (last !== undefined && last.title === row.sectionTitle) last.rows.push(row)
-    else groups.push({ title: row.sectionTitle, rows: [row] })
-  }
-  return groups
 }
 
 function choicesFor(

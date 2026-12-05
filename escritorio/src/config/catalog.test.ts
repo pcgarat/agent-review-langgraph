@@ -1,5 +1,5 @@
 import { PARAMETERS, rowsFrom, SECTIONS, sectionsForMenu } from '@/config/catalog'
-import { listRows, sectionCounts } from '@/config/listing'
+import { listRows, sectionCounts, settingGroups } from '@/config/listing'
 import { exampleDocument } from '@/config/fixture'
 
 describe('catálogo', () => {
@@ -76,6 +76,53 @@ describe('catálogo', () => {
     expect(hidden.items.some((row) => row.name === 'claude_model')).toBe(false)
     const searched = listRows(rows, { section: 'motor', query: 'claude_model', engine: 'llm' })
     expect(searched.items[0]?.otherEngine).toBe(true)
+  })
+
+  it('parte Lectura y Operación en bloques de a lo sumo siete', () => {
+    const rows = listRows(rowsFrom(exampleDocument.initial), {
+      section: 'lectura',
+      query: '',
+      engine: 'llm',
+    }).items
+    const groups = settingGroups(rows, false)
+    expect(groups.map((group) => group.title)).toEqual(['Cupo', 'Qué se pide', 'Qué se reutiliza'])
+    expect(groups.every((group) => group.rows.length <= 7 && group.rows.length > 0)).toBe(true)
+
+    const operation = listRows(
+      rowsFrom({
+        teams_enabled: false,
+        sandbox_enabled: true,
+        llm_reviewer_enabled: true,
+        fix_delivery: 'diff',
+        max_fix_lines: 80,
+        max_fix_attempts_job: 2,
+        max_review_attempts: 3,
+        decision_ttl_s: 3600,
+        checkpoint_retention_days: 30,
+        node_retry_max_attempts: 2,
+        node_retry_initial_interval_s: 1,
+        node_retry_backoff_factor: 2,
+        node_retry_max_interval_s: 30,
+      }),
+      { section: 'operacion', query: '', engine: 'llm' },
+    ).items
+    const operationGroups = settingGroups(operation, false)
+    expect(operationGroups.map((group) => group.title)).toEqual([
+      'Integraciones',
+      'Parche',
+      'La revisión',
+      'Reintento de un paso',
+    ])
+    expect(operationGroups.every((group) => group.rows.length <= 7)).toBe(true)
+  })
+
+  it('en una búsqueda el rótulo dice la sección y el bloque', () => {
+    const rows = listRows(
+      rowsFrom({ ...exampleDocument.initial, node_retry_max_attempts: 2, teams_enabled: false }),
+      { section: 'motor', query: 'intento', engine: 'llm' },
+    ).items
+    const titles = settingGroups(rows, true).map((group) => group.title)
+    expect(titles).toEqual(expect.arrayContaining(['Presupuesto', 'Operación · Reintento de un paso']))
   })
 
   it('cuenta solo lo que se ve con el motor elegido', () => {

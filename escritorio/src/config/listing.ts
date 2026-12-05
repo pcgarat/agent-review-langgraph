@@ -1,4 +1,4 @@
-import { belongsToEngine, type ParameterRow, type SectionId } from '@/config/catalog'
+import { belongsToEngine, SECTIONS, sectionSpec, type ParameterRow, type SectionId } from '@/config/catalog'
 
 export interface ListedRow extends ParameterRow {
   /** Coincide con la búsqueda pero pertenece al otro motor. */
@@ -33,6 +33,60 @@ function matches(row: ParameterRow, query: string): boolean {
     row.name.toLowerCase().includes(query) ||
     row.sectionTitle.toLowerCase().includes(query)
   )
+}
+
+export interface SettingGroup {
+  key: string
+  title: string | null
+  rows: ListedRow[]
+}
+
+/** Orden de los rótulos. Un bloque sin nombre va delante: la cabecera de la sección ya lo dice. */
+const GROUP_ORDER = [
+  'Cupo',
+  'Qué se pide',
+  'Qué se reutiliza',
+  'Integraciones',
+  'Parche',
+  'La revisión',
+  'Reintento de un paso',
+]
+
+/**
+ * Parte las filas en tarjetas. Sin búsqueda, un solo bloque no repite el título
+ * de la sección. Con búsqueda, el rótulo dice la sección y, si la hay, la agrupación.
+ */
+export function settingGroups(rows: readonly ListedRow[], searching: boolean): SettingGroup[] {
+  if (rows.length === 0) return []
+  const sectionIds = searching
+    ? SECTIONS.map((section) => section.id).filter((id) => rows.some((row) => row.section === id))
+    : [rows[0]!.section]
+  const groups: SettingGroup[] = []
+  for (const section of sectionIds) {
+    const inSection = searching ? rows.filter((row) => row.section === section) : [...rows]
+    const names = [...new Set(inSection.map((row) => row.group ?? ''))].sort(
+      (left, right) => groupRank(left) - groupRank(right) || left.localeCompare(right, 'es'),
+    )
+    for (const name of names) {
+      groups.push({
+        key: `${section}:${name}`,
+        title: groupTitle(section, name, searching),
+        rows: inSection.filter((row) => (row.group ?? '') === name),
+      })
+    }
+  }
+  return groups
+}
+
+function groupTitle(section: SectionId, name: string, searching: boolean): string | null {
+  if (name === '') return searching ? sectionSpec(section).title : null
+  return searching ? `${sectionSpec(section).title} · ${name}` : name
+}
+
+function groupRank(name: string): number {
+  if (name === '') return -1
+  const index = GROUP_ORDER.indexOf(name)
+  return index === -1 ? GROUP_ORDER.length : index
 }
 
 export function sectionCounts(

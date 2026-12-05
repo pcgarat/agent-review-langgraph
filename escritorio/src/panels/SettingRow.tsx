@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Button, Checkbox, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd'
+import { Button, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd'
 
 import type { Choice, ParameterRow } from '@/config/catalog'
 import { mergeTokens, type DraftValue } from '@/config/draft'
@@ -58,7 +58,7 @@ export function SettingRow({
 
   return (
     <article
-      className="setting-row"
+      className={row.kind === 'tokens' ? 'setting-row setting-row--tokens' : 'setting-row'}
       data-changed={changed ? 'true' : 'false'}
       data-testid={`setting-${row.name}`}
     >
@@ -174,17 +174,18 @@ function Control({
   }
 
   if (row.kind === 'tokens') {
-    const selected = splitTokens(typeof value === 'string' ? value : '')
-    const options = tokenOptions(row, selected)
+    const current = typeof value === 'string' ? value : ''
+    const selected = splitTokens(current)
     return (
-      <div role="group" aria-labelledby={labelId} aria-describedby={helpId}>
-        <Checkbox.Group
-          disabled={inactive}
-          value={selected}
-          options={options}
-          onChange={(next) => onChange(mergeTokens(typeof value === 'string' ? value : '', next.map(String)))}
-        />
-      </div>
+      <TokenSwitches
+        options={tokenOptions(row, selected)}
+        selected={selected}
+        inactive={inactive}
+        controlId={controlId}
+        helpId={helpId}
+        labelId={labelId}
+        onChange={(next) => onChange(mergeTokens(current, next))}
+      />
     )
   }
 
@@ -308,6 +309,50 @@ function TurnLimit({
       )}
     </div>
   )
+}
+
+function TokenSwitches({
+  options,
+  selected,
+  inactive,
+  controlId,
+  helpId,
+  labelId,
+  onChange,
+}: {
+  options: readonly Choice[]
+  selected: readonly string[]
+  inactive: boolean
+  controlId: string
+  helpId: string
+  labelId: string
+  onChange: (next: readonly string[]) => void
+}) {
+  return (
+    <div className="setting-tokens" role="group" aria-labelledby={labelId} aria-describedby={helpId}>
+      {options.map((option) => {
+        const id = `${controlId}-${option.value}`
+        const on = selected.includes(option.value)
+        return (
+          <div key={option.value} className="setting-tokens__item">
+            <Switch
+              id={id}
+              size="small"
+              checked={on}
+              disabled={inactive}
+              onChange={(checked) => onChange(toggleToken(selected, option.value, checked))}
+            />
+            <label htmlFor={id}>{option.label}</label>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function toggleToken(selected: readonly string[], token: string, on: boolean): string[] {
+  if (on) return selected.includes(token) ? [...selected] : [...selected, token]
+  return selected.filter((item) => item !== token)
 }
 
 function tokenOptions(row: ParameterRow, selected: readonly string[]): Choice[] {

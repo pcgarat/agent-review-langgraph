@@ -1,4 +1,4 @@
-import { Alert, Button, Flex, Input, Select, Switch, Typography } from 'antd'
+import { Alert, Button, Card, Flex, Input, Select, Switch, Typography } from 'antd'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 
 import { engineChoices, fileModel, shownRoleModel, withShownModel } from '@/config/choices'
@@ -44,39 +44,49 @@ export function NodesSection({
           description="Publicar así respondería 400. Restaura el valor de fábrica de la sección."
         />
       ) : null}
-      {rows.map((row) => {
-        const spec = NODE_SPECS.find((item) => item.model === row.name)
-        if (spec === undefined) return null
-        return (
-          <NodeCard
-            key={spec.id}
-            spec={spec}
-            row={row}
-            text={shownRoleText(document, factory, spec.id)}
-            otherEngine={row.otherEngine}
-            disabled={workspace.publishing || broken}
-            onHelp={() => onHelp(spec.id)}
-            onText={(patch) =>
-              workspace.update(
-                'node_prompts',
-                withRoleText(document, spec.id, { ...shownRoleText(document, factory, spec.id), ...patch }),
+      {nodeBlocks(rows).map((block) => (
+        <div key={block.title}>
+          <Text className="setting-group__label">{block.title}</Text>
+          <div className="node-list__cards">
+            {block.rows.map((row) => {
+              const spec = NODE_SPECS.find((item) => item.model === row.name)
+              if (spec === undefined) return null
+              return (
+                <NodeCard
+                  key={spec.id}
+                  spec={spec}
+                  row={row}
+                  text={shownRoleText(document, factory, spec.id)}
+                  otherEngine={row.otherEngine}
+                  disabled={workspace.publishing || broken}
+                  onHelp={() => onHelp(spec.id)}
+                  onText={(patch) =>
+                    workspace.update(
+                      'node_prompts',
+                      withRoleText(document, spec.id, {
+                        ...shownRoleText(document, factory, spec.id),
+                        ...patch,
+                      }),
+                    )
+                  }
+                  onFactory={() => {
+                    const shown = shownRoleText(document, factory, spec.id)
+                    const seed = roleText(factory, spec.id)
+                    workspace.update(
+                      'node_prompts',
+                      withRoleText(document, spec.id, restoredRoleText(shown, seed)),
+                    )
+                  }}
+                  factoryAway={
+                    factory !== null &&
+                    personaAway(shownRoleText(document, factory, spec.id), roleText(factory, spec.id))
+                  }
+                />
               )
-            }
-            onFactory={() => {
-              const shown = shownRoleText(document, factory, spec.id)
-              const seed = roleText(factory, spec.id)
-              workspace.update(
-                'node_prompts',
-                withRoleText(document, spec.id, restoredRoleText(shown, seed)),
-              )
-            }}
-            factoryAway={
-              factory !== null &&
-              personaAway(shownRoleText(document, factory, spec.id), roleText(factory, spec.id))
-            }
-          />
-        )
-      })}
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -117,12 +127,14 @@ function NodeCard({
   }
 
   return (
-    <section
+    <Card
+      variant="outlined"
       className="node-card"
       data-open={open ? 'true' : 'false'}
       data-changed={!open && workspace.changes.includes(row.name) ? 'true' : 'false'}
       data-testid={`node-${spec.id}`}
       aria-labelledby={`node-${spec.id}-title`}
+      styles={{ body: { padding: open ? '12px 16px 16px' : '12px 16px' } }}
     >
       <Flex align="center" gap={8}>
         <Switch
@@ -203,7 +215,7 @@ function NodeCard({
           onChange={(next) => commit(String(next))}
         />
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -243,6 +255,27 @@ function PromptField({
 function factoryDocument(raw: unknown): NodePromptDocument | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
   return raw as NodePromptDocument
+}
+
+function nodeBlocks(rows: readonly ListedRow[]): { title: string; rows: ListedRow[] }[] {
+  const specs = new Map(NODE_SPECS.map((spec) => [spec.model, spec]))
+  const blocks = [
+    {
+      title: 'Personas',
+      match: (id: string) => specs.get(id)?.node === 'reviewer' && specs.get(id)?.engine === 'llm',
+    },
+    {
+      title: 'Verificador y corrector',
+      match: (id: string) => {
+        const spec = specs.get(id)
+        return spec?.id === 'verifier' || spec?.id === 'fixer'
+      },
+    },
+    { title: 'Claude', match: (id: string) => specs.get(id)?.id === 'cli' },
+  ]
+  return blocks
+    .map((block) => ({ title: block.title, rows: rows.filter((row) => block.match(row.name)) }))
+    .filter((block) => block.rows.length > 0)
 }
 
 export function nodeRows(rows: readonly ListedRow[]): ListedRow[] {

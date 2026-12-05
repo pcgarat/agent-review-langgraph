@@ -55,4 +55,37 @@ describe('fila de parámetro', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Valor de fábrica' }))
     expect(pedido).toBe(true)
   })
+
+  it('pinta un grupo de interruptores y conserva el orden al encender uno', () => {
+    const row = rowsFrom(exampleDocument.initial).find((item) => item.name === 'verifier_require_verified_for')!
+    const changes: string[] = []
+    render(
+      <ConfigProvider>
+        <SettingRow
+          row={row}
+          value="P0,P1"
+          initial="P0,P1"
+          changed={false}
+          awayFromPublished={false}
+          awayFromFactory={false}
+          disabled={false}
+          error={null}
+          otherEngine={false}
+          onChange={(value) => changes.push(String(value))}
+          onRestore={() => undefined}
+          onFactory={() => undefined}
+          onBlur={() => undefined}
+        />
+      </ConfigProvider>,
+    )
+    const group = screen.getByRole('group', { name: 'Severidades que exigen verificación' })
+    expect(group).toHaveClass('setting-tokens')
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.getByRole('switch', { name: 'P0 · bloqueante' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'P2 · media' })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('switch', { name: 'P2 · media' }))
+    expect(changes).toEqual(['P0,P1,P2'])
+    fireEvent.click(screen.getByRole('switch', { name: 'P0 · bloqueante' }))
+    expect(changes).toEqual(['P0,P1,P2', 'P1'])
+  })
 })

@@ -153,45 +153,42 @@ body {
 }
 
 .setting-group__label {
+  display: block;
   margin: 0 4px 6px;
   font-size: 12px;
   color: var(--ant-color-text-tertiary);
 }
 
-.setting-group {
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: calc(var(--ant-border-radius) * 2);
+.setting-group.ant-card,
+.node-card.ant-card {
   background: var(--ant-color-bg-elevated);
+  border-color: var(--ant-color-border-secondary);
+  border-radius: calc(var(--ant-border-radius) * 2);
   overflow: hidden;
 }
 
-.setting-group > .setting-row {
+.setting-group > .ant-card-body > .setting-row {
   padding: 14px 16px;
 }
 
-.setting-group > .setting-row:last-child {
+.setting-group > .ant-card-body > .setting-row:last-child {
   border-bottom: none;
 }
 
 .node-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   margin-top: 8px;
 }
 
-.node-card {
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: calc(var(--ant-border-radius) * 2);
-  padding: 12px 16px 16px;
-  background: var(--ant-color-bg-elevated);
+.node-list__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.node-card[data-open='false'] {
-  padding-bottom: 12px;
-}
-
-.node-card[data-changed='true'] {
+.node-card.ant-card[data-changed='true'] {
   background: var(--ant-color-warning-bg);
 }
 
@@ -259,8 +256,54 @@ body {
   font-size: 12px;
 }
 
+.setting-row--tokens {
+  grid-template-columns: minmax(9.5rem, 14rem) minmax(0, 1fr) minmax(14rem, 18rem);
+}
+
 .setting-row__control {
   min-width: 0;
+}
+
+.setting-row--tokens .setting-row__control {
+  container-type: inline-size;
+}
+
+.setting-tokens {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 8px;
+  align-items: start;
+}
+
+@container (min-width: 26rem) {
+  .setting-tokens {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 42rem) {
+  .setting-tokens {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.setting-tokens__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.setting-tokens__item label {
+  min-width: 0;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.setting-tokens__item:has(.ant-switch-disabled) label {
+  color: var(--ant-color-text-disabled);
+  cursor: not-allowed;
 }
 
 .setting-row__turns {
