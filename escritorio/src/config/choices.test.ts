@@ -11,7 +11,7 @@ describe('opciones del motor', () => {
     const row = rows.find((item) => item.name === 'review_engine')!
     const options = engineChoices(row, null)
     expect(options?.find((option) => option.value === 'claude')?.disabled).toBe(true)
-    expect(options?.find((option) => option.value === 'llm')?.label).toBe('Personas del grafo')
+    expect(options?.find((option) => option.value === 'llm')?.label).toBe('Revisores del grafo')
   })
 
   it('un modelo de rol lista los anunciados, sin el del fichero ni apagado', () => {

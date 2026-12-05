@@ -18,7 +18,7 @@ describe('ayuda de un nodo', () => {
     expect(onBack).toHaveBeenCalledOnce()
   })
 
-  it('explica que el nombre del rol no entra en el prompt de una persona', () => {
+  it('explica que el nombre del rol no entra en el prompt de un revisor', () => {
     render(
       <ConfigProvider>
         <NodeHelp role="security" onBack={() => undefined} />

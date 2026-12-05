@@ -257,7 +257,11 @@ body {
 }
 
 .setting-row--tokens {
-  grid-template-columns: minmax(9.5rem, 14rem) minmax(0, 1fr) minmax(14rem, 18rem);
+  grid-template-columns: minmax(9.5rem, 12rem) minmax(0, 1fr) 16rem;
+}
+
+.setting-row--tokens-few {
+  grid-template-columns: minmax(9.5rem, 14rem) minmax(20rem, 26rem) minmax(0, 1fr);
 }
 
 .setting-row__control {
@@ -276,14 +280,24 @@ body {
   align-items: start;
 }
 
+.setting-tokens[data-columns='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container (max-width: 18rem) {
+  .setting-tokens[data-columns='2'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @container (min-width: 26rem) {
-  .setting-tokens {
+  .setting-tokens[data-columns='3'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @container (min-width: 42rem) {
-  .setting-tokens {
+  .setting-tokens[data-columns='3'] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

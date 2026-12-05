@@ -41,14 +41,14 @@ describe('fichas de nodo', () => {
 
     expect(security).toHaveAttribute('data-open', 'true')
     expect(security).toHaveTextContent('deepseek-v4-flash')
-    expect(security).toHaveTextContent('Persona')
+    expect(security).toHaveTextContent('Revisor')
     expect(security).not.toHaveTextContent('Publicado')
     expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeChecked()
     expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeEnabled()
 
     expect(arch).toHaveAttribute('data-open', 'false')
     expect(arch).toHaveTextContent('Elige un modelo')
-    expect(arch).not.toHaveTextContent('Persona')
+    expect(arch).not.toHaveTextContent('Revisor')
     expect(arch).not.toHaveTextContent('nodo')
     expect(screen.getByRole('switch', { name: 'Participación de Arquitectura' })).toBeDisabled()
     expect(screen.queryByText(/El del fichero/)).toBeNull()

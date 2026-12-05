@@ -53,12 +53,12 @@ export function SettingRow({
     otherEngine && row.engine === 'claude'
       ? 'Solo con el motor Claude'
       : otherEngine
-        ? 'Solo con el motor Personas'
+        ? 'Solo con el motor Revisores'
         : null
 
   return (
     <article
-      className={row.kind === 'tokens' ? 'setting-row setting-row--tokens' : 'setting-row'}
+      className={rowClass(row)}
       data-changed={changed ? 'true' : 'false'}
       data-testid={`setting-${row.name}`}
     >
@@ -329,7 +329,13 @@ function TokenSwitches({
   onChange: (next: readonly string[]) => void
 }) {
   return (
-    <div className="setting-tokens" role="group" aria-labelledby={labelId} aria-describedby={helpId}>
+    <div
+      className="setting-tokens"
+      data-columns={options.length >= 7 ? 3 : 2}
+      role="group"
+      aria-labelledby={labelId}
+      aria-describedby={helpId}
+    >
       {options.map((option) => {
         const id = `${controlId}-${option.value}`
         const on = selected.includes(option.value)
@@ -348,6 +354,12 @@ function TokenSwitches({
       })}
     </div>
   )
+}
+
+function rowClass(row: ParameterRow): string {
+  if (row.kind !== 'tokens') return 'setting-row'
+  const wide = (row.tokens?.length ?? 0) >= 7
+  return wide ? 'setting-row setting-row--tokens' : 'setting-row setting-row--tokens setting-row--tokens-few'
 }
 
 function toggleToken(selected: readonly string[], token: string, on: boolean): string[] {

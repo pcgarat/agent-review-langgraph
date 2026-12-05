@@ -45,7 +45,7 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
       </Paragraph>
       <Paragraph>
         Ese nombre no entra en el prompt. Etiqueta <Text code>finding_sources</Text>, el
-        razonamiento y el reparto del presupuesto. La ficha edita el documento de la persona. El
+        razonamiento y el reparto del presupuesto. La ficha edita el documento del revisor. El
         sistema y el prompt que recibe el modelo son los ya publicados, y esta página no los
         cambia. «Restaurar valores» vuelve a dejar el markdown de fábrica de este rol. El modelo
         puede ser otro, porque el binding del registro es por rol.
@@ -58,7 +58,7 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
         docs) y por churn, sin recortar. Con eso arma el <Text code>ReviewContext</Text>: el
         contenido de cada fichero del lote leído en <Text code>head_sha</Text>, más los{' '}
         <Text code>context_docs</Text> del perfil. El <Text code>Send</Text> lleva{' '}
-        <Text code>request</Text>, el diff ya filtrado y el nombre del rol. La persona no vuelve a
+        <Text code>request</Text>, el diff ya filtrado y el nombre del rol. El revisor no vuelve a
         pedir el diff.
       </Paragraph>
       <Paragraph>
@@ -135,14 +135,14 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
         es la vía para decir que la afirmación depende de código que no está en el diff ni en{' '}
         <Text code>CONTEXT</Text>, sin inventar su semántica. Un P0, P1 o P2 sin{' '}
         <Text code>failure_scenario</Text> concreto se descarta. El tope{' '}
-        <Text code>llm_max_findings</Text> se aplica al total de la persona, primero lo más grave.
+        <Text code>llm_max_findings</Text> se aplica al total del revisor, primero lo más grave.
       </Paragraph>
       <Paragraph>
         El presupuesto es un contador compartido por la review (<Text code>llm_budget_tokens_per_pr</Text>
-        ). Cada persona tiene además un tope blando de <Text code>2 × total / N</Text>. Si no cabe la
+        ). Cada revisor tiene además un tope blando de <Text code>2 × total / N</Text>. Si no cabe la
         estimación, el lote no se llama y los ficheros que faltan quedan en la cobertura como{' '}
         <Text code>budget</Text>. Un fallo transitorio del proveedor sube al nodo, que lo reintenta
-        con su <Text code>RetryPolicy</Text>; agotados los intentos, la persona degrada a cero
+        con su <Text code>RetryPolicy</Text>; agotados los intentos, el revisor degrada a cero
         hallazgos y marca sus ficheros <Text code>failed</Text>. Un fallo permanente del modelo hace
         lo mismo sin reintento: la review no cae.
       </Paragraph>
@@ -188,14 +188,14 @@ function VerifierPage() {
         título, severidad, fichero, línea, <Text code>why_it_matters</Text>, evidencias y escenario),
         la lista de ficheros del diff y el hunk del fichero del hallazgo. Si ese fichero no está en
         el diff, el hunk es la marca <Text code>(sin hunk del fichero en el diff)</Text>. No se le
-        manda el diff entero ni el <Text code>ReviewContext</Text> de las personas.
+        manda el diff entero ni el <Text code>ReviewContext</Text> de los revisores.
       </Paragraph>
       <Paragraph>
         El lector se abre por review, anclado a <Text code>repo</Text>, <Text code>head_sha</Text>,{' '}
-        <Text code>base_sha</Text> y el diff, con los mismos topes de denegación que las personas.
+        <Text code>base_sha</Text> y el diff, con los mismos topes de denegación que los revisores.
         Los topes del bucle son los del verificador: <Text code>verifier_max_tool_calls</Text> y{' '}
         <Text code>verifier_max_context_bytes</Text>, no los de <Text code>review_tools_*</Text>. El
-        presupuesto es el de la review, el mismo contador que las personas. El objeto final es{' '}
+        presupuesto es el de la review, el mismo contador que los revisores. El objeto final es{' '}
         <Text code>verdict</Text> en <Text code>confirmed</Text>, <Text code>refuted</Text> o{' '}
         <Text code>unproven</Text>. Una petición <Text code>{'{"tools": [...]}'}</Text> no cierra el
         bucle.
@@ -211,7 +211,7 @@ function VerifierPage() {
         nodo lo reintenta.
       </Paragraph>
       <Paragraph>
-        El modelo no puede ser el de una persona encendida. Eso se rechaza al publicar, no en esta
+        El modelo no puede ser el de un revisor encendido. Eso se rechaza al publicar, no en esta
         ficha.
       </Paragraph>
     </>
@@ -224,7 +224,7 @@ function FixerPage() {
       <Heading>Qué es este rol</Heading>
       <Paragraph>
         Corre dentro de <Text code>fix_dispatch</Text>, cuando la política ya decidió que un
-        hallazgo se arregla. No es una persona del fan-out: no ve el diff de la review y no emite
+        hallazgo se arregla. No es un revisor del fan-out: no ve el diff de la review y no emite
         hallazgos. Sin binding, el nodo marca el arreglo <Text code>NOT_VERIFIABLE</Text> y no
         inventa un parche.
       </Paragraph>
@@ -233,7 +233,7 @@ function FixerPage() {
       <Paragraph>
         Una llamada, sin herramientas. El sistema y el prompt son los textos publicados, no el
         documento de la ficha. Detrás van el fichero, la línea, el título, <Text code>why_it_matters</Text>, la
-        pista <Text code>suggested_fix</Text> si la persona la dejó, el intento anterior si lo hubo
+        pista <Text code>suggested_fix</Text> si el revisor la dejó, el intento anterior si lo hubo
         (rango, texto y por qué falló la verificación) y el contenido del fichero en la versión
         revisada, recortado a 60 000 caracteres. <Text code>max_tokens</Text> es 2048. La respuesta
         pedida es <Text code>start_line</Text>, <Text code>end_line</Text> y <Text code>replacement</Text>.{' '}
@@ -309,7 +309,7 @@ function ClaudePage() {
       <Paragraph>
         La skill no recibe el diff en el mensaje. Lo saca ella del git del checkout, y el contexto lo
         lee con Read, Grep, Glob y Bash sobre ese árbol. El núcleo no le inyecta ficheros, docs del
-        perfil ni el <Text code>ReviewContext</Text> de las personas. El cuerpo de la review —qué
+        perfil ni el <Text code>ReviewContext</Text> de los revisores. El cuerpo de la review —qué
         lentes dispara, cómo juzga— está en la skill empaquetada en la imagen, no en esta ficha.
         Editar el prompt cambia la invocación; no reescribe la skill.
       </Paragraph>

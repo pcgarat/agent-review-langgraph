@@ -18,7 +18,7 @@ function engineOptions(engines: Engines): Choice[] {
   const claude = engines?.claude
   const reason = claude == null ? NO_ANNOUNCEMENT : claude.available ? '' : claude.reason
   return [
-    { value: 'llm', label: 'Personas del grafo' },
+    { value: 'llm', label: 'Revisores del grafo' },
     {
       value: 'claude',
       label: reason === '' ? 'Claude (skill)' : `Claude — ${reason}`,

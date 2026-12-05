@@ -190,14 +190,14 @@ function NodeCard({
           />
           <PromptField
             id={`node-${spec.id}-persona`}
-            label="Persona"
+            label="Revisor"
             value={text.persona ?? ''}
             disabled={disabled}
             onChange={(persona) => onText({ persona })}
           />
           <Paragraph type="secondary" style={{ marginBottom: 8 }}>
             El modelo sigue recibiendo el sistema y el prompt ya publicados. Esta ficha edita el
-            documento de la persona. {spec.fixed}
+            documento del revisor. {spec.fixed}
           </Paragraph>
           <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
             Restaurar valores
@@ -261,7 +261,7 @@ function nodeBlocks(rows: readonly ListedRow[]): { title: string; rows: ListedRo
   const specs = new Map(NODE_SPECS.map((spec) => [spec.model, spec]))
   const blocks = [
     {
-      title: 'Personas',
+      title: 'Revisores',
       match: (id: string) => specs.get(id)?.node === 'reviewer' && specs.get(id)?.engine === 'llm',
     },
     {

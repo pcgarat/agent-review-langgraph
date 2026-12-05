@@ -61,13 +61,13 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'nodos',
     menu: 'grafo',
     title: 'Nodos',
-    summary: 'Modelo y documento de persona de cada nodo que llama a un modelo.',
+    summary: 'Modelo y documento de revisor de cada nodo que llama a un modelo.',
   },
   {
     id: 'presupuesto',
     menu: 'grafo',
     title: 'Presupuesto',
-    summary: 'Cuánto puede gastar una revisión hecha con personas.',
+    summary: 'Cuánto puede gastar una revisión hecha con revisores.',
   },
   {
     id: 'verificador',
@@ -79,7 +79,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'lectura',
     menu: 'grafo',
     title: 'Lectura del código',
-    summary: 'Cómo leen el repositorio las personas mientras revisan.',
+    summary: 'Cómo leen el repositorio los revisores mientras revisan.',
   },
   {
     id: 'politica',
@@ -139,7 +139,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     section: 'motor',
     dynamic: true,
     help:
-      'Decide cómo se hacen las próximas revisiones. Personas: cada rol usa su modelo. ' +
+      'Decide cómo se hacen las próximas revisiones. Revisores: cada rol usa su modelo. ' +
       'Claude: la skill del runner. Una revisión ya empezada o en pausa sigue como empezó.',
   },
   claude_model: {
@@ -149,7 +149,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     dynamic: true,
     help:
       'Modelo del motor Claude. Claude llama a Anthropic con la sesión guardada. ' +
-      'Los demás modelos pasan por el clúster. No se usa cuando el motor es Personas.',
+      'Los demás modelos pasan por el clúster. No se usa cuando el motor es Revisores.',
   },
   ...Object.fromEntries(
     NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm').map((spec) => [
@@ -159,7 +159,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
         section: 'nodos' as const,
         engine: 'llm' as const,
         dynamic: true,
-        help: `Modelo de la persona de ${spec.title.toLowerCase()}.` + MODEL_TAIL,
+        help: `Modelo del revisor de ${spec.title.toLowerCase()}.` + MODEL_TAIL,
       },
     ]),
   ),
@@ -169,7 +169,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     engine: 'llm',
     dynamic: true,
     help:
-      'Modelo que comprueba los hallazgos. No puede ser el mismo que el de una persona encendida.' +
+      'Modelo que comprueba los hallazgos. No puede ser el mismo que el de un revisor encendido.' +
       MODEL_TAIL,
   },
   llm_model_fixer: {
@@ -217,17 +217,17 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Se suman a los que ya se ignoran: lockfiles, generados y vendor.',
   },
   llm_max_findings: {
-    label: 'Hallazgos por persona',
+    label: 'Hallazgos por revisor',
     section: 'presupuesto',
     integer: true,
-    help: 'Cuántos hallazgos puede emitir como máximo cada persona en una revisión.',
+    help: 'Cuántos hallazgos puede emitir como máximo cada revisor en una revisión.',
   },
   llm_budget_tokens_per_pr: {
     label: 'Presupuesto de tokens',
     section: 'presupuesto',
     integer: true,
     help:
-      'Tokens que pueden gastar, en total, las personas, el verificador y quien propone el parche. ' +
+      'Tokens que pueden gastar, en total, los revisores, el verificador y quien propone el parche. ' +
       'Al llegar al tope, lo que falte queda sin hacer por presupuesto.',
   },
   llm_batch_max_chars: {
@@ -291,7 +291,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       (spec) => ({ value: spec.id, label: spec.title }),
     ),
     help:
-      'Qué personas pueden leer ficheros y buscar mientras revisan. ' +
+      'Qué revisores pueden leer ficheros y buscar mientras revisan. ' +
       'Si no hay ninguna, cada lote es una sola llamada, sin herramientas.',
   },
   review_tools_max_turns: {
@@ -388,11 +388,11 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Un parche que ya se está verificando termina.',
   },
   llm_reviewer_enabled: {
-    label: 'Personas con modelo',
+    label: 'Revisores con modelo',
     section: 'operacion',
     group: 'Integraciones',
     help:
-      'Personas, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
+      'Revisores, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
       'Cuenta para las revisiones nuevas.',
   },
   fix_delivery: {
@@ -472,7 +472,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     section: 'nodos',
     composite: true,
     help:
-      'Documento de persona de cada nodo que llama a un modelo. ' +
+      'Documento de revisor de cada nodo que llama a un modelo. ' +
       'El sistema y el prompt que recibe el modelo no se editan aquí: el código les añade el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
   },
   node_retry_max_interval_s: {
