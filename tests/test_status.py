@@ -187,20 +187,23 @@ def test_servicio_relajado_no_cuenta_como_credencial_valida() -> None:
     assert rows[0].level == "aviso"
 
 
-def test_llm_apagado_no_llama_al_proveedor() -> None:
+def test_llm_sin_secretos_no_llama_al_proveedor() -> None:
+    """040 D9: el interruptor es un dial; se prueba si el entorno trae los secretos."""
     io = Scripted()
-    rows = status._llm_rows(Settings(llm_reviewer_enabled=False, llm_api_key="sk-real"), io)
+    rows = status._llm_rows(
+        Settings(llm_reviewer_enabled=True, llm_api_key="", llm_model="", models_config=""), io
+    )
     assert rows[0].level == "omitido"
     assert io.calls == []
 
 
-def test_sandbox_apagado_no_hace_ls_remote() -> None:
+def test_sandbox_sin_token_de_clonado_no_hace_ls_remote() -> None:
     io = Scripted()
     settings = Settings(
-        sandbox_enabled=False,
+        sandbox_enabled=True,
         sandbox_runner_url="http://sandbox-runner:8099",
         sandbox_runner_token="runner-real",
-        sandbox_git_token="git-real",
+        sandbox_git_token="",
     )
     services = [_service("api"), _service("sandbox-runner")]
     target = "http://sandbox-runner:8099/workspaces/status-probe/file?path=README"

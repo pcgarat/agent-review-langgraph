@@ -13,6 +13,7 @@ export type SectionId =
   | 'verificador'
   | 'lectura'
   | 'politica'
+  | 'operacion'
   | 'otros'
 
 export interface SectionSpec {
@@ -51,6 +52,11 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'politica',
     title: 'Alcance y autonomía',
     summary: 'Qué ficheros entran y hasta dónde llega la revisión sin una persona.',
+  },
+  {
+    id: 'operacion',
+    title: 'Operación',
+    summary: 'Integraciones, reintentos y plazos. Se aplican al siguiente trabajo, sin reiniciar.',
   },
   {
     id: 'otros',
@@ -324,6 +330,95 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     label: 'Reutilizar lecturas',
     section: 'lectura',
     help: 'Reutiliza en la misma revisión una lectura ya hecha. Ahorra accesos al repositorio, no tokens.',
+  },
+  teams_enabled: {
+    label: 'Canal de Teams',
+    section: 'operacion',
+    help:
+      'Avisos y decisiones por Teams. Solo se puede encender si el despliegue tiene los secretos del bot.',
+  },
+  sandbox_enabled: {
+    label: 'Verificar parches en el sandbox',
+    section: 'operacion',
+    help:
+      'Comprueba cada parche en el sandbox antes de entregarlo. Apagado, el parche sale sin verificar. ' +
+      'Un parche que ya se está verificando termina.',
+  },
+  llm_reviewer_enabled: {
+    label: 'Personas con modelo',
+    section: 'operacion',
+    help:
+      'Personas, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
+      'Cuenta para las revisiones nuevas.',
+  },
+  fix_delivery: {
+    label: 'Formato del parche',
+    section: 'operacion',
+    options: [
+      { value: 'diff', label: 'Bloque de diff' },
+      { value: 'suggestion', label: 'Sugerencia aplicable' },
+    ],
+    help: 'Cómo se entrega un parche verificado. La sugerencia solo sirve si el repositorio la pinta.',
+  },
+  max_fix_lines: {
+    label: 'Líneas por parche',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 10000 },
+    help: 'Cuántas líneas puede tocar como mucho un parche propuesto.',
+  },
+  max_fix_attempts_job: {
+    label: 'Intentos de verificar un parche',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 100 },
+    help: 'Intentos ante un fallo pasajero del sandbox antes de dar la verificación por perdida.',
+  },
+  max_review_attempts: {
+    label: 'Intentos de una revisión',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 100 },
+    help: 'Intentos ante un fallo pasajero del repositorio o de Teams antes de apartar la revisión.',
+  },
+  decision_ttl_s: {
+    label: 'Espera de una decisión',
+    section: 'operacion',
+    bounds: { min: 60, max: 31536000 },
+    help:
+      'Segundos que una revisión espera a una persona. Pasados, se publica sin decisión. ' +
+      'Cuenta para las pausas que empiezan después de guardar.',
+  },
+  checkpoint_retention_days: {
+    label: 'Días que se guarda una revisión',
+    section: 'operacion',
+    bounds: { min: 1, max: 3650 },
+    help: 'Días que se guardan el detalle y el histórico de una revisión terminada. Una pausa no se borra.',
+  },
+  node_retry_max_attempts: {
+    label: 'Intentos de un paso',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 20 },
+    help: 'Intentos de un paso ante un fallo pasajero, sin sacar la revisión de la cola. 1 no reintenta.',
+  },
+  node_retry_initial_interval_s: {
+    label: 'Primera espera entre intentos',
+    section: 'operacion',
+    bounds: { min: 0, max: 600 },
+    help: 'Segundos antes del primer reintento de un paso.',
+  },
+  node_retry_backoff_factor: {
+    label: 'Crecimiento de la espera',
+    section: 'operacion',
+    bounds: { min: 1, max: 10 },
+    help: 'Factor por el que crece la espera entre reintentos de un paso.',
+  },
+  node_retry_max_interval_s: {
+    label: 'Espera máxima entre intentos',
+    section: 'operacion',
+    bounds: { min: 0, max: 3600 },
+    help: 'Segundos de espera, como mucho, entre dos reintentos de un paso.',
   },
 }
 

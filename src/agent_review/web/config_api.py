@@ -9,7 +9,8 @@ reescribir su test cuando desaparezca la página.
 from __future__ import annotations
 
 import logging
-from typing import Annotated
+from collections.abc import Mapping
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
@@ -94,6 +95,7 @@ async def save_config(
     revision, values, painted = await config_form(request)
     settings = get_settings()
     store = config_store(request, settings)
+    engines = get_engines(request)
     try:
         current = store.read().overrides
         document = document_for(
@@ -101,12 +103,13 @@ async def save_config(
             values,
             published=current,
             painted=painted,
+            integrations=announced_integrations(engines),
         )
         before = apply_document(settings, current)
         after = apply_document(settings, document)
         changed = changed_dials(before, after)
         if changed & ENGINE_DIALS:
-            check_choice(after, get_engines(request), changed=changed)
+            check_choice(after, engines, changed=changed)
         published = store.publish(expected=revision, overrides=document, actor=session.user)
     except ChoiceError as exc:
         raise HTTPException(
@@ -134,6 +137,14 @@ async def save_config(
         ) from exc
     release_parked_for(request, before, after)
     return {"revision": published.revision}
+
+
+def announced_integrations(engines: Mapping[str, Any] | None) -> Mapping[str, object] | None:
+    """Lo que el worker anuncia que le falta por integración (040 D9), o `None`."""
+    if not engines:
+        return None
+    found = engines.get("integrations")
+    return found if isinstance(found, dict) else None
 
 
 # Diales de la sección «Motor»: solo ellos pasan por `check_choice`.

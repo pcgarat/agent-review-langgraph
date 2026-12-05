@@ -17,11 +17,14 @@ import pytest
 from agent_review.migrations import (
     MAX_AUTONOMY_ACTOR,
     MIGRATIONS,
+    OPERATION_ACTOR,
+    OPERATION_VALUES,
     SEED_ACTOR,
     SEED_VALUES,
     apply_migrations,
     effective_max_autonomy,
     max_autonomy_document,
+    operation_document,
     seeded_document,
 )
 from agent_review.panel_config import apply_document, catalog
@@ -36,10 +39,41 @@ _pg = pytest.mark.skipif(not _URL, reason="sin PANEL_CONFIG_TEST_DATABASE_URL")
 
 def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     names = {item.name for item in catalog()}
-    migrated = max_autonomy_document(seeded_document(None))
+    migrated = operation_document(max_autonomy_document(seeded_document(None)))
     assert set(migrated) == names
     # Cada valor pasa la validación de su campo.
     Settings(_env_file=None, **migrated)
+
+
+def test_operacion_trae_los_valores_del_entorno_de_desarrollo() -> None:
+    """`0004` deja lo que `secrets/dev.env` decía el 2026-12-05 (040 D9)."""
+    assert dict(OPERATION_VALUES) == {
+        "teams_enabled": False,
+        "sandbox_enabled": False,
+        "fix_delivery": "diff",
+        "max_fix_lines": 30,
+        "decision_ttl_s": 604_800.0,
+        "max_fix_attempts_job": 3,
+        "checkpoint_retention_days": 30.0,
+        "max_review_attempts": 3,
+        "node_retry_max_attempts": 3,
+        "node_retry_initial_interval_s": 0.5,
+        "node_retry_backoff_factor": 2.0,
+        "node_retry_max_interval_s": 8.0,
+        "llm_reviewer_enabled": True,
+    }
+    names = {item.name for item in catalog() if item.section == "Operación"}
+    assert set(OPERATION_VALUES) == names
+    effective = apply_document(Settings(_env_file=None), operation_document(dict(SEED_VALUES)))
+    assert effective.llm_reviewer_enabled is True
+    assert effective.review_engine == "claude"
+
+
+def test_operacion_conserva_lo_publicado() -> None:
+    document = operation_document({"review_engine": "llm", "max_review_attempts": 7})
+    assert document["review_engine"] == "llm"
+    assert document["max_review_attempts"] == 7
+    assert document["llm_reviewer_enabled"] is True
 
 
 def test_la_siembra_trae_lo_que_el_env_cambiaba() -> None:
@@ -167,6 +201,32 @@ def test_0003_con_override_report_publicado_deja_report(conn: Any) -> None:
 
 
 @_pg
+def test_operacion_escribe_una_revision_con_los_diales_nuevos(conn: Any) -> None:
+    apply_migrations(conn, _upto(3))
+    conn.execute(
+        "UPDATE panel_config SET revision = 5, overrides = overrides || %s::jsonb",
+        (json.dumps({"llm_max_findings": 3, "decision_ttl_s": 3600.0}),),
+    )
+    assert apply_migrations(conn, _upto(4)) == [4]
+    row = conn.execute("SELECT revision, overrides, actor FROM panel_config").fetchone()
+    assert row["revision"] == 6
+    assert row["actor"] == OPERATION_ACTOR
+    assert row["overrides"]["llm_max_findings"] == 3
+    assert row["overrides"]["decision_ttl_s"] == 3600.0
+    assert row["overrides"]["llm_reviewer_enabled"] is True
+    assert row["overrides"]["max_fix_lines"] == 30
+    expected = operation_document(max_autonomy_document(seeded_document(None)))
+    assert set(row["overrides"]) == set(expected)
+    history = conn.execute(
+        "SELECT revision, actor FROM panel_config_history ORDER BY revision DESC LIMIT 1"
+    ).fetchone()
+    assert (history["revision"], history["actor"]) == (6, OPERATION_ACTOR)
+    # Idempotente: otra vuelta no escribe otra revisión.
+    assert apply_migrations(conn, _upto(4)) == []
+    assert conn.execute("SELECT revision FROM panel_config").fetchone()["revision"] == 6
+
+
+@_pg
 def test_lo_ya_publicado_se_conserva_en_una_revision_nueva(conn: Any) -> None:
     first = tuple(migration for migration in MIGRATIONS if migration.version == 1)
     assert apply_migrations(conn, first) == [1]
@@ -231,3 +291,4 @@ def test_el_almacen_migra_al_arrancar(conn: Any) -> None:
     assert publication.revision == len(MIGRATIONS) - 1
     assert publication.overrides["review_engine"] == "claude"
     assert publication.overrides["max_autonomy"] == "report"
+    assert publication.overrides["llm_reviewer_enabled"] is True

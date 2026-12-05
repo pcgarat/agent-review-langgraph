@@ -7,6 +7,7 @@ mensaje. Sin Teams configurado no hay consumidor y no se encola nada.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
 from agent_review.chat_outbox import ChatOutbox
@@ -18,6 +19,21 @@ class PauseWithdrawal(Protocol):
     """Aviso de que la pregunta ya no debe seguir publicada en el canal."""
 
     def withdraw(self, *, review_key: str, repo: str, pr_id: int) -> None: ...
+
+
+class SwitchedWithdrawal:
+    """Retira solo si Teams está encendido ahora (`teams_enabled` es un dial, 040 D9).
+
+    Con Teams apagado nadie consume la outbox: encolar ahí la llenaría.
+    """
+
+    def __init__(self, inner: PauseWithdrawal, enabled: Callable[[], bool]) -> None:
+        self._inner = inner
+        self._enabled = enabled
+
+    def withdraw(self, *, review_key: str, repo: str, pr_id: int) -> None:
+        if self._enabled():
+            self._inner.withdraw(review_key=review_key, repo=repo, pr_id=pr_id)
 
 
 class OutboxPauseWithdrawal:

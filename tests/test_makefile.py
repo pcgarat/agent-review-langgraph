@@ -80,7 +80,7 @@ def test_eval_conserva_las_combinaciones_de_antes() -> None:
         ("VERIFIER=1",): "scripts/eval.py report --tools --recording recorded_tools.json "
         "--verifier on",
         ("RECORD=1",): "scripts/eval.py record",
-        ("RECORD=1", "VERIFIER=1"): "LLM_REVIEWER_ENABLED=true uv run --extra dev python "
+        ("RECORD=1", "VERIFIER=1"): "uv run --extra dev python "
         "scripts/eval.py record --tools --recording recorded_tools.json --verifier on",
         ("LIVE=1",): "scripts/eval.py live",
     }

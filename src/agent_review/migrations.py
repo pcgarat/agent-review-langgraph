@@ -62,6 +62,30 @@ SEED_VALUES: Mapping[str, object] = {
 }
 
 
+# Actor de la revisión que añade los diales de «Operación» (040 D9).
+OPERATION_ACTOR = "migracion-0004"
+
+# Valores de los diales de «Operación» en el entorno de desarrollo del 2026-12-05
+# (`secrets/dev.env`), cuando dejaron de leerse del entorno (040 D9). Escritos aquí
+# por lo mismo que `SEED_VALUES`: al migrar, las variables ya no están. Solo
+# `llm_reviewer_enabled` se aparta del default del código (`false`).
+OPERATION_VALUES: Mapping[str, object] = {
+    "teams_enabled": False,
+    "sandbox_enabled": False,
+    "fix_delivery": "diff",
+    "max_fix_lines": 30,
+    "decision_ttl_s": 604_800.0,
+    "max_fix_attempts_job": 3,
+    "checkpoint_retention_days": 30.0,
+    "max_review_attempts": 3,
+    "node_retry_max_attempts": 3,
+    "node_retry_initial_interval_s": 0.5,
+    "node_retry_backoff_factor": 2.0,
+    "node_retry_max_interval_s": 8.0,
+    "llm_reviewer_enabled": True,
+}
+
+
 @dataclass(frozen=True)
 class Migration:
     version: int
@@ -76,6 +100,17 @@ def seeded_document(published: Mapping[str, object] | None) -> dict[str, object]
     del `.env` de entonces.
     """
     document = dict(SEED_VALUES)
+    if published:
+        document.update(published)
+    return document
+
+
+def operation_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0004`: lo publicado más los diales de «Operación».
+
+    Un dial de «Operación» que ya estuviera publicado conserva su valor.
+    """
+    document = dict(OPERATION_VALUES)
     if published:
         document.update(published)
     return document
@@ -108,24 +143,38 @@ CREATE TABLE IF NOT EXISTS panel_config_history (
 
 def _seed_dials(conn: Any) -> None:
     """Escribe una revisión nueva con el documento completo (039 D3)."""
+    _write_revision(conn, seeded_document, SEED_ACTOR)
+
+
+def _operation_dials(conn: Any) -> None:
+    """Revisión nueva con los diales de «Operación» añadidos (040 D9)."""
+    _write_revision(conn, operation_document, OPERATION_ACTOR)
+
+
+def _write_revision(
+    conn: Any,
+    build: Callable[[Mapping[str, object] | None], dict[str, object]],
+    actor: str,
+) -> None:
+    """Escribe `build(publicado)` como revisión nueva, con su fila en el historial."""
     row: Any = conn.execute(
         "SELECT revision, overrides FROM panel_config WHERE id = 1 FOR UPDATE"
     ).fetchone()
     current = 0 if row is None else int(row["revision"])
     published = None if row is None else dict(row["overrides"])
-    payload = json.dumps(seeded_document(published))
+    payload = json.dumps(build(published))
     revision = current + 1
     if row is None:
         conn.execute(
             "INSERT INTO panel_config (id, revision, overrides, actor, updated_at) "
             "VALUES (1, %s, %s::jsonb, %s, now())",
-            (revision, payload, SEED_ACTOR),
+            (revision, payload, actor),
         )
     else:
         conn.execute(
             "UPDATE panel_config SET revision = %s, overrides = %s::jsonb, "
             "actor = %s, updated_at = now() WHERE id = 1",
-            (revision, payload, SEED_ACTOR),
+            (revision, payload, actor),
         )
     conn.execute(
         "INSERT INTO panel_config_history (revision, overrides, actor, updated_at) "
@@ -207,6 +256,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
     Migration(3, "max_autonomy", _max_autonomy_dial),
+    Migration(4, "diales_de_operacion", _operation_dials),
 )
 
 

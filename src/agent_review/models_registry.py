@@ -61,13 +61,15 @@ class ModelRegistry:
         self._ports: dict[str, LlmPort] = {}
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> ModelRegistry:
+    def from_settings(cls, settings: Settings, *, gated: bool = True) -> ModelRegistry:
         """Registro del despliegue: el YAML si lo hay, o el implicito de `LLM_*`.
 
         Respeta la puerta que ya existe: sin `LLM_REVIEWER_ENABLED` no hay registro,
-        ni siquiera si hay un YAML (la persona LLM sigue siendo opt-in).
+        ni siquiera si hay un YAML (la persona LLM sigue siendo opt-in). Con
+        `gated=False` monta el registro sin mirar el interruptor: es un dial (040
+        D9) y el worker lo aplica en cada review, no al arrancar.
         """
-        if not settings.llm_reviewer_enabled:
+        if gated and not settings.llm_reviewer_enabled:
             return cls(ModelsConfig(), env=env_for(settings))
         if settings.models_config.strip():
             config = load_models_config(settings.models_config)

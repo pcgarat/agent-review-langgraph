@@ -33,7 +33,7 @@ from agent_review.models_config import (
     load_models_config,
     resolved_api_key,
 )
-from agent_review.settings import Settings, is_missing
+from agent_review.settings import Settings, integration_present, is_missing
 
 ROOT = Path(__file__).resolve().parents[1]
 _TIMEOUT_S = 8.0
@@ -609,9 +609,10 @@ def settings_de(valores: Mapping[str, str]) -> Settings:
 def probar(valores: Mapping[str, str], io: IO) -> list[Prueba]:
     """Las pruebas que aplican con estos valores, en orden estable.
 
-    VCS siempre (obligatoria). LLM si el revisor está encendido. `NAN_API_KEY`
-    siempre: el gateway arranca siempre (037 D2). Teams si está encendido. Los
-    tokens opcionales de clonado y del registro, solo si tienen valor.
+    VCS siempre (obligatoria). LLM y Teams si el entorno trae sus secretos: el
+    interruptor es un dial y se enciende sin reiniciar (040 D9). `NAN_API_KEY`
+    siempre: el gateway arranca siempre (037 D2). Los tokens opcionales de
+    clonado y del registro, solo si tienen valor.
     """
     settings = settings_de(valores)
     pruebas: list[Prueba] = []
@@ -621,7 +622,7 @@ def probar(valores: Mapping[str, str], io: IO) -> list[Prueba]:
         else probar_bitbucket(settings, io)
     )
     pruebas.append(_con(vcs, "no arranca: sin VCS no hay review", obligatoria=True))
-    if settings.llm_reviewer_enabled:
+    if integration_present(settings, "llm_reviewer_enabled"):
         for variable, _base, _valor in claves_llm(settings):
             pruebas.append(
                 _con(probar_llm(settings, io, variable), "el motor llm no estará disponible")
@@ -632,7 +633,7 @@ def probar(valores: Mapping[str, str], io: IO) -> list[Prueba]:
             "el destino «clúster» del motor claude no estará disponible",
         )
     )
-    if settings.teams_enabled:
+    if integration_present(settings, "teams_enabled"):
         for prueba in probar_teams(settings, io):
             pruebas.append(_con(prueba, "el canal de Teams no funcionará"))
     opcionales = (

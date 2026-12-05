@@ -52,6 +52,20 @@ _CATALOG = {
     "review_tools_io_cache",
     "max_autonomy",
     "scope_ignore",
+    # Operación (040 D9).
+    "teams_enabled",
+    "sandbox_enabled",
+    "llm_reviewer_enabled",
+    "fix_delivery",
+    "max_fix_lines",
+    "max_fix_attempts_job",
+    "max_review_attempts",
+    "decision_ttl_s",
+    "checkpoint_retention_days",
+    "node_retry_max_attempts",
+    "node_retry_initial_interval_s",
+    "node_retry_backoff_factor",
+    "node_retry_max_interval_s",
 }
 
 
@@ -520,3 +534,80 @@ def test_el_fallback_sin_almacen_deja_rastro(caplog: pytest.LogCaptureFixture) -
     assert snapshot["revision"] == 0
     assert settings.llm_max_findings == 10
     assert any("no se pudo leer la configuración publicada" in r.message for r in caplog.records)
+
+
+# --- Operación (040 D9) ------------------------------------------------------------
+
+
+def test_operacion_es_la_ultima_seccion_y_tiene_sus_diales() -> None:
+    from agent_review.panel_config import SECTIONS
+
+    assert SECTIONS[-1] == "Operación"
+    operacion = {item.name for item in catalog() if item.section == "Operación"}
+    assert {"teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"} <= operacion
+    assert {"decision_ttl_s", "node_retry_max_interval_s", "fix_delivery"} <= operacion
+
+
+@pytest.mark.parametrize("switch", ["teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"])
+def test_encender_una_integracion_sin_secretos_es_un_error_con_su_campo(switch: str) -> None:
+    settings = _settings()
+    form = _form(settings, **{switch: True})
+    integrations = {switch: ["SECRETO_QUE_FALTA"]}
+    with pytest.raises(ConfigError) as caught:
+        _doc(settings, form, integrations=integrations)
+    assert caught.value.field == switch
+    assert "SECRETO_QUE_FALTA" in str(caught.value)
+
+
+def test_encender_una_integracion_sin_anuncio_del_worker_es_un_error() -> None:
+    settings = _settings()
+    with pytest.raises(ConfigError) as caught:
+        _doc(settings, _form(settings, teams_enabled=True))
+    assert caught.value.field == "teams_enabled"
+
+
+def test_encender_una_integracion_con_sus_secretos_se_publica() -> None:
+    settings = _settings()
+    document = _doc(
+        settings,
+        _form(settings, sandbox_enabled=True),
+        integrations={
+            "sandbox_enabled": [],
+        },
+    )
+    assert document["sandbox_enabled"] is True
+
+
+def test_apagar_o_dejar_encendida_una_integracion_no_mira_los_secretos() -> None:
+    settings = _settings()
+    published = {"teams_enabled": True}
+    # Ya encendida: guardar otro dial no exige el anuncio.
+    document = _doc(settings, _form(settings, published, llm_max_findings=4), published)
+    assert document["teams_enabled"] is True
+    off = _doc(settings, _form(settings, published, teams_enabled=False), published)
+    assert off["teams_enabled"] is False
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("max_review_attempts", 0),
+        ("node_retry_max_attempts", 0),
+        ("decision_ttl_s", 1),
+        ("checkpoint_retention_days", 0),
+        ("node_retry_backoff_factor", 0.5),
+    ],
+)
+def test_operacion_rechaza_valores_que_no_funcionan(name: str, value: object) -> None:
+    settings = _settings()
+    with pytest.raises(ConfigError) as caught:
+        _doc(settings, _form(settings, **{name: value}))
+    assert caught.value.field == name
+
+
+def test_fix_delivery_solo_admite_sus_formatos() -> None:
+    settings = _settings()
+    with pytest.raises(ConfigError):
+        _doc(settings, _form(settings, fix_delivery="zip"))
+    document = _doc(settings, _form(settings, fix_delivery="suggestion"))
+    assert apply_document(settings, document).fix_delivery == "suggestion"

@@ -33,6 +33,27 @@ from agent_review.settings import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# 040 D9: los interruptores de integración son diales. El contrato ya no los mira:
+# una integración se exige si el entorno trae alguno de sus secretos de terceros.
+def _teams_present(settings: Settings) -> bool:
+    return any(
+        not is_missing(value)
+        for value in (settings.teams_bot_id, settings.teams_bot_tenant_id, settings.teams_bot_token)
+    )
+
+
+def _sandbox_present(settings: Settings) -> bool:
+    return not is_missing(settings.sandbox_git_token)
+
+
+def _llm_present(settings: Settings) -> bool:
+    return (
+        bool(settings.models_config.strip())
+        or bool(settings.llm_model.strip())
+        or not is_missing(settings.llm_api_key)
+    )
+
+
 def _old_insecure_secrets(settings: Settings) -> list[str]:
     """El contrato del worker tal como se escribia a mano antes del refactor."""
     insecure: list[str] = []
@@ -45,9 +66,9 @@ def _old_insecure_secrets(settings: Settings) -> list[str]:
             insecure.append("GITHUB_TOKEN")
     elif is_missing(settings.twg_bbc_token):
         insecure.append("TWG_BBC_TOKEN")
-    if settings.teams_enabled and not settings.teams_notices_key.strip():
+    if _teams_present(settings) and not settings.teams_notices_key.strip():
         insecure.append("TEAMS_NOTICES_KEY")
-    if settings.llm_reviewer_enabled:
+    if _llm_present(settings):
         if settings.models_config.strip():
             from agent_review.models_config import env_for, load_models_config, unresolved_secrets
 
@@ -59,7 +80,7 @@ def _old_insecure_secrets(settings: Settings) -> list[str]:
                 insecure.extend(unresolved_secrets(config, env_for(settings)))
         elif is_missing(settings.llm_api_key):
             insecure.append("LLM_API_KEY")
-    if settings.sandbox_enabled:
+    if _sandbox_present(settings):
         if is_missing(settings.sandbox_runner_token):
             insecure.append("SANDBOX_RUNNER_TOKEN")
         if is_missing(settings.sandbox_git_token):
@@ -128,7 +149,7 @@ def _old_claude_runner_insecure_secrets(settings: Settings) -> list[str]:
 
 def _old_teams_bot_insecure_secrets(settings: Settings) -> list[str]:
     insecure: list[str] = []
-    if not settings.teams_enabled:
+    if not _teams_present(settings):
         return insecure
     if is_missing(settings.teams_bot_id):
         insecure.append("TEAMS_BOT_ID")
@@ -153,7 +174,11 @@ _OLD = {
 
 
 def _scenarios() -> list[Settings]:
-    """El espacio del contrato: VCS x sandbox x panel x teams x LLM (48 casos)."""
+    """El espacio del contrato: VCS x sandbox x panel x teams x LLM (48 casos).
+
+    Desde 040 D9 cada integración «encendida» es una a medias: trae un secreto de
+    terceros y le falta el resto, que el contrato tiene que exigir.
+    """
     scenarios: list[Settings] = []
     for vcs, sandbox, panel, teams, llm in itertools.product(
         ("twg", "github"),
@@ -165,14 +190,15 @@ def _scenarios() -> list[Settings]:
         overrides: dict[str, object] = {
             "environment": "production",
             "vcs_provider": vcs,
-            "sandbox_enabled": sandbox,
             "panel_enabled": panel,
-            "teams_enabled": teams,
         }
+        if sandbox:
+            overrides["sandbox_git_token"] = "git-real"
+        if teams:
+            overrides["teams_bot_id"] = "bot-real"
         if llm == "legacy":
-            overrides["llm_reviewer_enabled"] = True
+            overrides["llm_model"] = "modelo"
         elif llm == "registry":
-            overrides["llm_reviewer_enabled"] = True
             overrides["models_config"] = str(ROOT / "config" / "models.yaml")
         scenarios.append(Settings(_env_file=None, **overrides))
     return scenarios
@@ -190,9 +216,9 @@ def test_secrets_for_reproduce_el_contrato_anterior(process: str) -> None:
             f"{process}: el contrato cambio\n"
             f"  antes: {expected}\n"
             f"  ahora: {actual}\n"
-            f"  settings: vcs={settings.vcs_provider} sandbox={settings.sandbox_enabled} "
-            f"panel={settings.panel_enabled} teams={settings.teams_enabled} "
-            f"llm={settings.llm_reviewer_enabled}/{settings.models_config}"
+            f"  settings: vcs={settings.vcs_provider} sandbox={_sandbox_present(settings)} "
+            f"panel={settings.panel_enabled} teams={_teams_present(settings)} "
+            f"llm={_llm_present(settings)}/{settings.models_config}"
         )
 
 
@@ -333,6 +359,64 @@ def test_los_secretos_de_peticion_se_quedan_fuera_del_contrato() -> None:
     console = _secret_of(Settings.model_fields["sandbox_console_token"])
     assert console is not None
     assert console.inventory_only
-    settings = Settings(_env_file=None, environment="production", sandbox_enabled=True)
+    settings = Settings(_env_file=None, environment="production", sandbox_git_token="git-real")
     for process in ("api", "worker", "fix-worker"):
         assert "SANDBOX_CONSOLE_TOKEN" not in secrets_for(settings, process)
+
+
+# --- Integraciones por presencia de secretos (040 D9) -----------------------------
+
+
+def test_una_integracion_sin_secretos_no_se_exige_aunque_el_dial_este_encendido() -> None:
+    """El interruptor es un dial: no cambia lo que exige el arranque."""
+    encendido = Settings(
+        _env_file=None,
+        environment="production",
+        teams_enabled=True,
+        sandbox_enabled=True,
+        llm_reviewer_enabled=True,
+    )
+    apagado = Settings(_env_file=None, environment="production")
+    for process in sorted(PROCESSES):
+        assert secrets_for(encendido, process) == secrets_for(apagado, process), process
+    for name in ("TEAMS_BOT_ID", "SANDBOX_GIT_TOKEN", "LLM_API_KEY"):
+        assert name not in secrets_for(encendido, "worker")
+        assert name not in secrets_for(encendido, "teams-bot")
+
+
+def test_una_integracion_a_medias_exige_el_resto() -> None:
+    """Fail-closed: un secreto de Teams sin los demás tumba el arranque del bot."""
+    a_medias = Settings(_env_file=None, environment="production", teams_bot_id="bot-real")
+    faltan = secrets_for(a_medias, "teams-bot")
+    assert {"TEAMS_BOT_TENANT_ID", "TEAMS_BOT_TOKEN", "TEAMS_BOT_SHARED_SECRET"} <= set(faltan)
+    sandbox = Settings(_env_file=None, environment="production", sandbox_git_token="git-real")
+    assert "SANDBOX_RUNNER_TOKEN" in secrets_for(sandbox, "worker")
+    llm = Settings(_env_file=None, environment="production", llm_model="modelo")
+    assert "LLM_API_KEY" in secrets_for(llm, "api")
+
+
+def test_lo_que_falta_por_integracion_es_lo_que_anuncia_el_worker() -> None:
+    from agent_review.settings import integrations_status
+
+    nada = integrations_status(Settings(_env_file=None, sandbox_runner_url=""))
+    assert set(nada) == {"teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"}
+    assert "TEAMS_BOT_ID" in nada["teams_enabled"]
+    assert {"SANDBOX_GIT_TOKEN", "SANDBOX_RUNNER_TOKEN", "SANDBOX_RUNNER_URL"} <= set(
+        nada["sandbox_enabled"]
+    )
+    assert nada["llm_reviewer_enabled"] == ["LLM_MODEL", "LLM_API_KEY"]
+    completo = integrations_status(
+        Settings(
+            _env_file=None,
+            teams_bot_id="bot",
+            teams_bot_tenant_id="tenant",
+            teams_bot_token="token",
+            teams_bot_shared_secret="compartido",
+            sandbox_git_token="git",
+            sandbox_runner_token="runner",
+            sandbox_runner_url="http://sandbox-runner:8099",
+            llm_model="modelo",
+            llm_api_key="sk-real",
+        )
+    )
+    assert completo == {"teams_enabled": [], "sandbox_enabled": [], "llm_reviewer_enabled": []}

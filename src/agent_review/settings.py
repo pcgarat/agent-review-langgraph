@@ -42,17 +42,26 @@ PROCESSES = frozenset(
 # un campo no puede capturar: el nombre se declara en el `Secret` y aqui vive como se
 # evalua. `sandbox` y `panel` miran el proceso porque su condicion cambia segun quien
 # pregunte: el `fix-worker` habla con el runner (siempre), el `sandbox-runner` exige
-# su bearer (siempre: `SANDBOX_ENABLED` vive en otros procesos) y el `web` **es** el
-# panel (siempre). Escrito aqui, no escondido en una lista. Todas se usan:
-# un nombre sin campo que lo declare es andamiaje muerto.
+# su bearer (siempre) y el `web` **es** el panel (siempre). Escrito aqui, no
+# escondido en una lista. Todas se usan: un nombre sin campo que lo declare es
+# andamiaje muerto.
+#
+# Las integraciones (Teams, sandbox, LLM) no miran su interruptor, que es un dial
+# (040 D9): se exigen si el despliegue trae alguno de sus secretos de terceros.
+# Ninguno: la integración no se monta y no se exige nada. Alguno: se exigen todos
+# (fail-closed a medias).
 _FEATURES: Mapping[str, Callable[[Settings, str], bool]] = {
-    "sandbox": lambda s, process: s.sandbox_enabled or process in {"fix-worker", "sandbox-runner"},
+    "sandbox": lambda s, process: (
+        process in {"fix-worker", "sandbox-runner"} or integration_present(s, "sandbox_enabled")
+    ),
     "panel": lambda s, process: s.panel_enabled or process == "web",
-    "teams": lambda s, _process: s.teams_enabled,
+    "teams": lambda s, _process: integration_present(s, "teams_enabled"),
     "vcs_twg": lambda s, _process: s.vcs_provider != "github",
     "vcs_github": lambda s, _process: s.vcs_provider == "github",
-    "llm_legacy": lambda s, _process: s.llm_reviewer_enabled and not s.models_config.strip(),
-    "llm_registry": lambda s, _process: s.llm_reviewer_enabled and bool(s.models_config.strip()),
+    "llm_legacy": lambda s, _process: (
+        not s.models_config.strip() and integration_present(s, "llm_reviewer_enabled")
+    ),
+    "llm_registry": lambda s, _process: bool(s.models_config.strip()),
     # El servicio que clona y el worker la exigen siempre: el worker monta los dos
     # motores y el panel elige por review (036 D3).
     "claude_engine": lambda _s, process: process in {"claude-runner", "worker"},
@@ -385,9 +394,18 @@ class Settings(BaseSettings):
     # Base de la API. Se cambia para GitHub Enterprise Server.
     github_api_url: str = "https://api.github.com"
 
-    # El canal de Teams es parte del despliegue. Con `true`, el worker encola los
-    # avisos en la outbox (`TEAMS_NOTICES_KEY`) y el bot los publica (C10).
-    teams_enabled: bool = False
+    # Interruptor del canal de Teams (040 D9). Con `true`, el worker encola los
+    # avisos en la outbox (`TEAMS_NOTICES_KEY`) y el bot los publica (C10). Es un
+    # dial: el worker lo lee al tomar cada job. No decide qué secretos exige el
+    # arranque; publicar `true` sin los secretos de Teams responde `400`.
+    teams_enabled: Annotated[
+        bool,
+        Dial(
+            "Operación",
+            "Avisos y decisiones por el canal de Teams. Se aplica al siguiente job. "
+            "Solo se puede encender si el despliegue tiene los secretos del bot.",
+        ),
+    ] = False
     # Id base del canal donde el bot publica y acepta decisiones. Vacío: la
     # primera actividad de tipo `channel` se queda el canal. Con valor, solo ese
     # id se recuerda y solo ese acepta acciones; una captura distinta se sustituye
@@ -481,7 +499,18 @@ class Settings(BaseSettings):
     # Tope de la consola en vivo por verificacion (lineas del buffer del runner).
     sandbox_console_buffer_lines: int = 2000
 
-    sandbox_enabled: bool = False
+    # Interruptor de la verificación de parches en el sandbox (040 D9). Dial: el
+    # worker lo lee al tomar cada job. Un fix en vuelo termina aunque se apague;
+    # el siguiente no se verifica.
+    sandbox_enabled: Annotated[
+        bool,
+        Dial(
+            "Operación",
+            "Verificar los parches en el sandbox-runner. Apagado, un fix queda "
+            "NOT_VERIFIABLE. Un fix en vuelo termina; se aplica al siguiente job. Solo "
+            "se puede encender si el despliegue tiene los secretos del sandbox.",
+        ),
+    ] = False
     sandbox_registry_user: str = ""
     # Credencial del registro de la imagen del CI. La usa el runner para el `pull`;
     # entra en el inventario, no en el contrato de arranque de hoy.
@@ -536,11 +565,21 @@ class Settings(BaseSettings):
     sandbox_max_workspaces: int = 4
     # Formato de entrega del parche verificado: `diff` (fallback seguro) o
     # `suggestion` (si Bitbucket lo renderiza). E6.
-    fix_delivery: str = "diff"
+    fix_delivery: Annotated[
+        Literal["diff", "suggestion"],
+        Dial(
+            "Operación",
+            "Cómo se entrega un parche verificado. diff: bloque de diff. suggestion: "
+            "sugerencia aplicable, si el VCS la pinta.",
+        ),
+    ] = "diff"
     # Nombres de recipe del perfil que ejecuta la verificacion, en orden.
     fix_recipes: str = "typecheck,arch,lint,targeted,tests"
     # Tope de lineas de un parche (guard espejo de autonomy.yaml).
-    max_fix_lines: int = 30
+    max_fix_lines: Annotated[
+        int,
+        Dial("Operación", "Líneas que puede tocar como mucho un parche que propone el fixer."),
+    ] = 30
 
     autonomy_config: str = "config/autonomy.yaml"
     repo_profile_config: str = "config/repo_profile.emotivoo-v2.yaml"
@@ -578,20 +617,41 @@ class Settings(BaseSettings):
     ingest_ttl_pending_s: float = 24 * 3600.0
     # TTL de una decision pendiente (Fase 2): pasado, el barrido reanuda la review
     # como `expired` (se publica "sin decision"), nunca se deja colgada.
-    decision_ttl_s: float = 7 * 24 * 3600.0
+    decision_ttl_s: Annotated[
+        float,
+        Dial(
+            "Operación",
+            "Segundos que una review espera una decisión humana. Pasados, se publica "
+            "sin decisión. Cuenta para las pausas que empiezan después de guardar.",
+        ),
+    ] = 7 * 24 * 3600.0
     # Fase 3-E7: TTL del handoff del fix. Una wave que el worker de fixes no
     # resuelve en este plazo se reanuda con `outcome="error"` (el fix queda
     # `NOT_VERIFIABLE`, publicado); nunca se deja colgada esperando al runner.
     fix_verify_ttl_s: float = 2 * 3600.0
     # Reintentos del job de fix ante un fallo transitorio del runner antes de
     # mandarlo a su DLQ. Ortogonal al reintento de nodo del runner.
-    max_fix_attempts_job: int = 3
+    max_fix_attempts_job: Annotated[
+        int,
+        Dial(
+            "Operación",
+            "Intentos de verificar una tanda de fixes ante un fallo transitorio del "
+            "sandbox antes de mandarla a su DLQ.",
+        ),
+    ] = 3
     # Cadencia del poll y el barrido del worker de fixes.
     fix_poll_s: float = 5.0
     fix_sweep_s: float = 30.0
     # Retencion de checkpoints de hilos COMPLETADOS (Fase 2). Un hilo pausado
     # nunca se poda, aunque supere la retencion.
-    checkpoint_retention_days: float = 30.0
+    checkpoint_retention_days: Annotated[
+        float,
+        Dial(
+            "Operación",
+            "Días que se guardan el hilo y el histórico de una review terminada. "
+            "Un hilo en pausa no se poda nunca.",
+        ),
+    ] = 30.0
     # Fase 3-E7: retencion de hilos pausados en `fix_wait` (F21). Un hilo en
     # `fix_wait` no espera a nadie (su wave se resolvio o vencio y la review quedo
     # publicada), asi que se poda pasado este plazo. Debe ser holgadamente mayor
@@ -611,28 +671,58 @@ class Settings(BaseSettings):
     ] = ""
     # Reintentos de una review ante un fallo transitorio (twg, Teams). Agotados,
     # el job se descarta con el `review_key` en el log para reencolarlo a mano.
-    max_review_attempts: int = 3
+    max_review_attempts: Annotated[
+        int,
+        Dial(
+            "Operación",
+            "Intentos de una review ante un fallo transitorio (VCS, Teams) antes de "
+            "mandarla a la DLQ.",
+        ),
+    ] = 3
     # Reintentos por nodo dentro de una misma invocacion (fallo transitorio de twg
     # o de Teams). Es ortogonal al reintento de job: aquel reencola la review
     # entera (unidad de idempotencia: la marca del PR); este reintenta la llamada
     # concreta sin sacar el job de la cola. `node_retry_max_attempts=1` lo
     # desactiva. El LLM no pasa por aqui: `LlmReviewer` captura su fallo y degrada
     # la persona a 0 hallazgos, para que una caida del proveedor no tumbe la review.
-    node_retry_max_attempts: int = 3
-    node_retry_initial_interval_s: float = 0.5
-    node_retry_backoff_factor: float = 2.0
-    node_retry_max_interval_s: float = 8.0
+    node_retry_max_attempts: Annotated[
+        int,
+        Dial(
+            "Operación",
+            "Intentos de un paso del grafo ante un fallo transitorio, sin sacar el job "
+            "de la cola. 1 no reintenta.",
+        ),
+    ] = 3
+    node_retry_initial_interval_s: Annotated[
+        float, Dial("Operación", "Segundos de espera antes del primer reintento de un paso.")
+    ] = 0.5
+    node_retry_backoff_factor: Annotated[
+        float, Dial("Operación", "Factor por el que crece la espera entre reintentos de un paso.")
+    ] = 2.0
+    node_retry_max_interval_s: Annotated[
+        float, Dial("Operación", "Espera máxima, en segundos, entre reintentos de un paso.")
+    ] = 8.0
     # Techo de una llamada a `twg`. Sin el, un twg colgado bloquea el nodo para
     # siempre (el timeout de nodo de LangGraph no aplica a nodos sincronos).
     twg_timeout_s: float = 60.0
     # Limite del cuerpo del POST de tooling, para rechazar payloads enormes (413).
     max_tooling_payload_bytes: int = 5 * 1024 * 1024
 
-    # Persona LLM `correctness` y fixer. Desactivados por defecto: la Fase 1 arranca
+    # Personas LLM, verificador y fixer. Desactivados por defecto: la Fase 1 arranca
     # solo con la persona estatica. Con `MODELS_CONFIG` presente manda el registro
     # declarativo (roles -> modelo); sin el, se sintetiza desde `LLM_*` para no
-    # romper un despliegue existente (D7 de la iniciativa 005).
-    llm_reviewer_enabled: bool = False
+    # romper un despliegue existente (D7 de la iniciativa 005). Es un dial (040 D9):
+    # el worker monta el registro si tiene sus secretos y lo usa en cada review
+    # nueva solo si esto está encendido.
+    llm_reviewer_enabled: Annotated[
+        bool,
+        Dial(
+            "Operación",
+            "Personas LLM, verificador y fixer del motor llm. Apagado, solo corren las "
+            "personas deterministas. Se aplica a las reviews nuevas. Solo se puede "
+            "encender si el despliegue tiene los secretos de los modelos.",
+        ),
+    ] = False
     # Registro declarativo de proveedores y modelos (p. ej. `config/models.yaml`).
     # Un fichero declarado que no existe es un error de arranque (fail-fast). Vacio
     # por defecto: un despliegue que solo tiene `LLM_*` sigue usando la via de
@@ -1063,6 +1153,74 @@ def _unresolved_registry_secrets(settings: Settings) -> list[str]:
     return unresolved_secrets(config, env_for(settings))
 
 
+# Interruptores de integración (040 D9) → condiciones de `_FEATURES` cuyos secretos
+# necesitan. El LLM tiene dos vías: el registro declarativo o la de `LLM_*`.
+INTEGRATION_SWITCHES: Mapping[str, tuple[str, ...]] = {
+    "teams_enabled": ("teams",),
+    "sandbox_enabled": ("sandbox",),
+    "llm_reviewer_enabled": ("llm_legacy", "llm_registry"),
+}
+
+
+def _integration_fields(switch: str) -> list[tuple[str, Secret]]:
+    """Campos del contrato que declaran alguna condición de esta integración."""
+    features = INTEGRATION_SWITCHES[switch]
+    found: list[tuple[str, Secret]] = []
+    for name, field_info in Settings.model_fields.items():
+        secret = _secret_of(field_info)
+        if secret is None or secret.inventory_only or secret.feature not in features:
+            continue
+        found.append((name, secret))
+    return found
+
+
+def integration_present(settings: Settings, switch: str) -> bool:
+    """¿El despliegue trae la integración? Alguno de sus secretos de terceros (040 D9).
+
+    No mira el interruptor: es un dial y cambia sin reiniciar. Con alguno de los
+    secretos, el arranque exige el resto (fail-closed a medias); sin ninguno, la
+    integración no se monta y publicar `true` responde `400`.
+    """
+    if switch == "llm_reviewer_enabled":
+        if settings.models_config.strip():
+            return True
+        return bool(settings.llm_model.strip()) or not is_missing(settings.llm_api_key)
+    return any(
+        secret.origin == "tercero" and not _is_unset(getattr(settings, name), secret)
+        for name, secret in _integration_fields(switch)
+    )
+
+
+def integration_missing(settings: Settings, switch: str) -> list[str]:
+    """Variables que faltan para poder encender la integración. Vacío: se puede.
+
+    Lo calcula el worker, que tiene el entorno entero, y lo anuncia; el panel no ve
+    los secretos y valida contra ese anuncio (040 D9).
+    """
+    if switch == "llm_reviewer_enabled":
+        if settings.models_config.strip():
+            return _unresolved_registry_secrets(settings)
+        missing: list[str] = []
+        if not settings.llm_model.strip():
+            missing.append("LLM_MODEL")
+        if is_missing(settings.llm_api_key):
+            missing.append("LLM_API_KEY")
+        return missing
+    missing = [
+        name.upper()
+        for name, secret in _integration_fields(switch)
+        if _is_unset(getattr(settings, name), secret)
+    ]
+    if switch == "sandbox_enabled" and not settings.sandbox_runner_url.strip():
+        missing.append("SANDBOX_RUNNER_URL")
+    return missing
+
+
+def integrations_status(settings: Settings) -> dict[str, list[str]]:
+    """Lo que falta para cada interruptor de integración, por nombre del dial."""
+    return {switch: integration_missing(settings, switch) for switch in INTEGRATION_SWITCHES}
+
+
 def insecure_secrets(settings: Settings, process: str = "worker") -> list[str]:
     """Nombres de secretos que siguen en su valor de ejemplo o sin rellenar (D4).
 
@@ -1102,8 +1260,8 @@ def teams_bot_insecure_secrets(settings: Settings) -> list[str]:
 
     Contrato propio: el bot recibe el trafico del Bot Framework (valida su JWT con
     la identidad del bot) y publica proactivamente, pero **no** tiene credencial de
-    VCS ni clave del LLM. Solo con `TEAMS_ENABLED=true`; sin el canal, el servicio
-    no debe arrancar, asi que su ausencia no es un fallo.
+    VCS ni clave del LLM. Solo si el despliegue trae los secretos de Teams
+    (040 D9): sin ellos no hay canal, asi que su ausencia no es un fallo.
     """
     return secrets_for(settings, "teams-bot")
 
@@ -1164,8 +1322,8 @@ def require_claude_runner_secrets(settings: Settings) -> None:
 def require_sandbox_runner_secrets(settings: Settings) -> None:
     """Contrato del proceso que ejecuta Docker (el sandbox-runner).
 
-    Exige su bearer en produccion aunque `SANDBOX_ENABLED` no este en su entorno:
-    el flag vive en api y worker, y sin el token `/verify` no pide credencial.
+    Exige su bearer en produccion siempre: `SANDBOX_ENABLED` es un dial que este
+    proceso no lee, y sin el token `/verify` no pide credencial.
     No exige el token de clonado: vacio, el clon es anonimo.
     """
     if not is_production(settings):

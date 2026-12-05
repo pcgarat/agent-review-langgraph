@@ -538,6 +538,10 @@ class FixJob(BaseModel):
     request: ReviewRequest
     wave: FixWaitRequest
     attempts: int = Field(default=0, ge=0)
+    # Intentos que admite la wave (`MAX_FIX_ATTEMPTS_JOB`, dial de 040 D9). Lo
+    # pone el worker de reviews con lo publicado al encolar: el worker de fixes no
+    # habla con Postgres. `None` (un job de antes): el default del código.
+    max_attempts: int | None = Field(default=None, ge=1)
 
 
 class ReviewRequest(BaseModel):
