@@ -40,7 +40,8 @@ flowchart LR
 2. **Revisa** con varios revisores a la vez. `standards` convierte el artefacto
    de PHPStan en hallazgos. `correctness`, `security` y `arch` son revisores de
    modelo, y solo entran si están activados y tienen un modelo asignado.
-3. **Decide** por cada hallazgo, con [`config/autonomy.yaml`](config/autonomy.yaml).
+3. **Decide** por cada hallazgo, con la política de autonomía (un dial que se
+   publica desde la interfaz).
    La primera regla que encaja gana. Las acciones van de «solo comentar» a
    «preguntar a una persona» o «intentar un arreglo».
 4. **Pausa** si alguna acción necesita a una persona. El estado queda en
@@ -51,8 +52,8 @@ flowchart LR
    sugerencia.
 
 El techo `max_autonomy` manda sobre las reglas. Hoy vale `report`: todo se
-publica como comentario y el agente no pausa ni propone arreglos. Subirlo es un
-cambio de configuración, no del grafo. Un fichero o un tema protegido (auth,
+publica como comentario y el agente no pausa ni propone arreglos. Subirlo es
+publicar otro valor en `/config`, no un cambio del grafo. Un fichero o un tema protegido (auth,
 migraciones, secretos) no se arregla nunca, aunque una persona lo apruebe.
 
 Cada ejecución es un grafo de LangGraph
@@ -72,9 +73,9 @@ que uno caído no tira a los demás.
 |---|---|
 | `api` | Recibe el artefacto del CI (`POST /webhook/tooling`, firmado), lo guarda y encola la review cuando están todos. También recibe las decisiones humanas. Escucha en el puerto `8000`. |
 | `worker` | Ejecuta el grafo, una review cada vez. Lee el diff y publica en Bitbucket o GitHub. |
-| `teams-bot` | Publica avisos y convierte la tarjeta de Teams en una decisión. Apagado mientras `TEAMS_ENABLED=false`. |
+| `teams-bot` | Publica avisos y convierte la tarjeta de Teams en una decisión. Sin trabajo mientras el dial `teams_enabled` esté apagado. |
 | `fix-worker` | Manda cada parche al sandbox y devuelve el resultado. No publica nada. |
-| `sandbox-runner` | Aplica el parche y corre las recetas del perfil, aislado. Apagado mientras `SANDBOX_ENABLED=false`. |
+| `sandbox-runner` | Aplica el parche y corre las recetas del perfil, aislado. Sin trabajo mientras el dial `sandbox_enabled` esté apagado. |
 
 `make up` levanta además el panel (`web`, una web para ver la cola, el recorrido
 y decidir) y `claude-runner` (otro motor de review, por CLI de Claude, fuera del
@@ -83,21 +84,21 @@ desde `/config` o el escritorio y vive en Postgres.
 
 Lo que más se toca, sin cambiar código:
 
-| Fichero | Qué controla |
+| Dónde | Qué controla |
 |---|---|
-| [`config/autonomy.yaml`](config/autonomy.yaml) | Política, techo `max_autonomy` y topes |
-| [`config/models.yaml`](config/models.yaml) | Qué modelo usa cada rol |
-| [`config/repo_profile.emotivoo-v2.yaml`](config/repo_profile.emotivoo-v2.yaml) | El repo revisado: imagen del CI, checks y herramientas esperadas |
-| [`secrets/dev.env`](secrets/README.md) | Secretos (cifrados), conexiones y qué capacidades están encendidas |
+| Diales, en `/config` o el escritorio | Motor y modelos, techo `max_autonomy` y política, registro de modelos, perfil del repo (imagen del CI, checks, herramientas esperadas), topes y qué integraciones están encendidas. Viven en Postgres y se aplican sin reiniciar ([`docs/operacion.md`](docs/operacion.md) §2) |
+| [`secrets/dev.env`](secrets/README.md) | Secretos (cifrados) y conexiones |
 | `.env` | Lo mismo, materializado y efímero: no se versiona ni se edita |
 
 ---
 
 ## Primera puesta en marcha
 
-El primer arranque deja el agente en modo **solo informe**: comenta el PR a
-partir de PHPStan y no llama a ningún modelo, no escribe en Teams y no verifica
-arreglos. Es el comportamiento de `secrets/dev.env` y de `max_autonomy: report`.
+El primer arranque deja el agente en modo **solo informe**: comenta el PR, no
+pausa, no escribe en Teams y no verifica arreglos. Es lo que siembran las
+migraciones de la base de datos (`max_autonomy=report`, Teams y sandbox apagados);
+el motor y los revisores de modelo sembrados son los de `secrets/dev.env` del
+2026-12-05 ([`docs/operacion.md`](docs/operacion.md) §2, «Migraciones»).
 Encender el resto va después, cuando este camino ya publica en un PR real.
 
 Hace falta Docker con el plugin Compose, `uv`, `sops`, `age` y tu llave privada
@@ -187,15 +188,16 @@ el artefacto y, al vencer el plazo, publica una pasada degradada.
 
 ## Qué encender después
 
-Nada de esto hace falta para la primera review. Cada interruptor se cambia en
-`.env` (o en el YAML que indica la tabla) y exige recrear el servicio que lo
-lee, en la práctica `docker compose up -d`.
+Nada de esto hace falta para la primera review. Los interruptores y el techo son
+diales: se publican en `/config` (o en el escritorio) y valen desde el siguiente job,
+sin reiniciar. Un interruptor solo se enciende si sus secretos están en
+`secrets/dev.env` (`make env-edit` y `make up`).
 
 | Quieres… | Qué cambiar |
 |---|---|
-| Revisores de modelo y arreglos propuestos | `LLM_REVIEWER_ENABLED=true`, `LLM_API_KEY` y un binding en [`config/models.yaml`](config/models.yaml). Reinicia el worker. |
-| Que una persona decida antes de publicar o de arreglar | Sube `max_autonomy` en [`config/autonomy.yaml`](config/autonomy.yaml) al menos a `fix_with_approval` y reinicia el worker. La decisión entra por Teams, `agent_review decide` o `POST /reviews/{review_key}/decision`. |
-| Avisos y tarjeta en Teams | `TEAMS_ENABLED=true` y la identidad del bot (`TEAMS_BOT_ID`, `TEAMS_BOT_TENANT_ID`, `TEAMS_BOT_TOKEN`). El alta en el tenant sigue pendiente. |
+| Revisores de modelo y arreglos propuestos | `LLM_API_KEY` en el fichero cifrado, un binding en el dial `models_registry` y el dial `llm_reviewer_enabled` encendido. |
+| Que una persona decida antes de publicar o de arreglar | Publica el dial `max_autonomy` en `fix_with_approval` o más. La decisión entra por Teams, `agent_review decide` o `POST /reviews/{review_key}/decision`. |
+| Avisos y tarjeta en Teams | La identidad del bot (`TEAMS_BOT_ID`, `TEAMS_BOT_TENANT_ID`, `TEAMS_BOT_TOKEN`) en el fichero cifrado y el dial `teams_enabled` encendido. El alta en el tenant sigue pendiente. |
 | Ver la cola y decidir desde el navegador | `make up` y abre `http://localhost:8090`. Con `PANEL_SESSION_SECRET=change-me` la sesión no se exige; en producción el secreto es un token opaco y el actor es `PANEL_SESSION_USER`. |
 | Revisar con el CLI de Claude | `make up`, publica `review_engine = claude` en `/config` (o en el escritorio) y pega el token en `/claude`. `CLAUDE_RUNNER_URL`, `CLAUDE_RUNNER_TOKEN` y `PANEL_SESSION_SECRET` vienen en el fichero cifrado. El checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. |
 | Verificar un arreglo en el sandbox | Las cinco condiciones de [`docs/operacion.md`](docs/operacion.md) §2 («Para activar la Fase 3»). Si falta una, el arreglo queda `not_verifiable` y se publica igual. |

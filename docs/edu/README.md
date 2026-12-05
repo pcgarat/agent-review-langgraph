@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # Documentación educativa de LangGraph
 
@@ -132,7 +132,7 @@ flowchart TD
     S([START]) --> scope["scope<br/>obtiene y filtra el diff"]
     scope -->|"conditional: dispatch"| P["persona ×N<br/>(fan-out con Send)"]
     P --> merge["merge<br/>dedupe entre personas"]
-    merge --> policy["policy<br/>autonomy.yaml, sin LLM"]
+    merge --> policy["policy<br/>política publicada, sin LLM"]
     policy --> hitl{"hitl<br/>¿hay pendientes?"}
     hitl -.->|"sí: interrupt(ApprovalRequest)"| I(["pausa humana"])
     I -.->|Command resume| hitl

@@ -36,8 +36,8 @@ estructura y la nomenclatura están en la regla `documentacion`.
 | `docker-compose.yml`, el `Dockerfile` o los scripts de `scripts/` | `docs/operacion.md` §1 |
 | Nodos, aristas, estado o reducers del grafo | `docs/arquitectura.md` §3–4 |
 | Claves de Redis, TTL o almacenes | `docs/arquitectura.md` §5 |
-| La semántica de `config/autonomy.yaml` o del motor de política | El ADR de política correspondiente (o uno nuevo) y `CONTEXT.md` |
-| El perfil del repo o las recetas del sandbox | `docs/adr/0011-…`, `docs/operacion.md` §2 si afecta a la configuración |
+| La semántica de los diales `autonomy_policy` y `max_autonomy` o del motor de política | El ADR de política correspondiente (o uno nuevo) y `CONTEXT.md` |
+| El perfil del repo (dial `repo_profile`) o las recetas del sandbox | `docs/adr/0011-…`, `docs/operacion.md` §2 |
 | Una decisión de diseño con alternativas | Un ADR nuevo; si sustituye a otro, marca el viejo `Sustituido por` |
 | Un concepto nuevo o un término que se usa con otro sentido | `CONTEXT.md` |
 | Una deuda descubierta, resuelta o una discrepancia spec↔código | `docs/arquitectura.md` §7 (añadir, o quitar la fila al resolverla) |

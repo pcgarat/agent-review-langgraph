@@ -1,4 +1,4 @@
-Última modificación: 2026-10-10 | Creado: 2026-10-10
+Última modificación: 2026-12-05 | Creado: 2026-10-10
 
 # Contratos
 
@@ -20,7 +20,7 @@ Anclas importantes del contrato:
 - `protected_subject`: si no es `null`, el hallazgo nunca es automático.
 - `pre_existing`: distingue deuda previa de la introducida por el PR.
 
-La política (`config/autonomy.yaml`) se apoya en estos campos, no en prosa libre.
+La política (el dial `autonomy_policy`) se apoya en estos campos, no en prosa libre.
 
 ## Regenerar
 

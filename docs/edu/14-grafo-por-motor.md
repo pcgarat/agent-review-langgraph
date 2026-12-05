@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-24
+Última modificación: 2026-12-05 | Creado: 2026-10-24
 
 # 14 — El grafo por motor, y los módulos que intervienen
 
@@ -11,7 +11,7 @@ checkpointer, canal y contrato de salida (`Finding`, `Decision`, `FixResult`):
 
 | Motor | Constructor | Nodos | ¿Política? | ¿Fix? |
 |---|---|---|---|---|
-| `llm` (por defecto) | `build_graph` (`src/agent_review/graph/build.py:696`) | 12 | Sí, `autonomy.yaml` | Sí, con `fix-worker` |
+| `llm` (por defecto) | `build_graph` (`src/agent_review/graph/build.py:696`) | 12 | Sí, el dial `autonomy_policy` | Sí, con `fix-worker` |
 | `claude` | `build_claude_graph` (`src/agent_review/graph/build.py:1167`) | 7 | No: sello fijo | No |
 
 Los dos devuelven el mismo `ReviewState`, así que `process_request`,
@@ -56,7 +56,7 @@ Detalles que el dibujo no puede contar y cambian el comportamiento:
 - **`hitl` y `fix_wait` pausan dentro del nodo** (`interrupt`), no son aristas
   condicionales: el nodo se vuelve a ejecutar al reanudar y es idempotente.
 - **`fix_dispatch` corre siempre**, también sin candidatos (no-op). Con
-  `SANDBOX_ENABLED=false` o sin runner, marca los fixes `NOT_VERIFIABLE` y
+  el dial `sandbox_enabled` apagado o sin runner, marca los fixes `NOT_VERIFIABLE` y
   `fix_wait` no llega a pausar.
 - **`fix_wait → fix_dispatch`** es el bucle de reintento: solo vuelve si queda un
   `FAILED` con `attempts < fix_max_attempts` (`_route_fix_wait`,
@@ -120,7 +120,7 @@ flowchart LR
     BG --> WR
     BG --> MG
     BG -->|"persona.review"| PRT
-    BG -->|"decide"| POL["policy/engine.py<br/>autonomy.yaml"]
+    BG -->|"decide"| POL["policy/engine.py<br/>autonomy_policy"]
     BG -->|"fix_dispatch"| PRT
     PRT --> TOOL
     PRT --> LLMR
@@ -157,7 +157,7 @@ flowchart LR
 | `persona` | `ToolingReviewer` y `LlmReviewer` | `tooling_source.FileToolingOutputSource` (PHPStan); `llm_reviewer` (lotes, L0 con `verification/l0.py`, `adapters/diff_parser.py`, `tool_loop` + `context_factory`, `openai_llm`, `budget_*`, `reasoning_redis`); `models_registry.port_for(rol)`; `text_utils`; cobertura y `budget_exhausted` |
 | `merge` | `_merge_findings` | `ADR-0014`; `grounded_findings` (ids que fusionaron a una persona `grounded`, p. ej. la estática) |
 | `verify` | cierre `verify` | `LlmVerifier` + lector de contexto + presupuesto compartido; `_verification_candidates` (umbral `severity_gate.require_verified_for` o `verifier_require_verified_for`, tope `verifier_max_findings`); `_adjudicate` (cita servida + escenario de tres partes) |
-| `policy` | `PolicyEngine` | `config/autonomy.yaml`: gate de severidad (`ADR-0024`) → reglas → `Decision` con `matched_rule` y `policy_version`; techo `max_autonomy` |
+| `policy` | `PolicyEngine` | dial `autonomy_policy`: gate de severidad (`ADR-0024`) → reglas → `Decision` con `matched_rule` y `policy_version`; techo, el dial `max_autonomy` |
 | `hitl` | cierre `hitl` + `build_approval` | `interrupt(ApprovalRequest)`; worker: `paused_store` (`reviews:paused`), `chat.notify_decision_pending`; decisión desde `teams-bot`, panel (`web/`), CLI o `POST /decision` (`decision.py`); reanudación `Command(resume=HitlDecision)` |
 | `fix_dispatch` | `fix.dispatch_fixes` | `fix/selection.select_candidates` (aprobados con `fix_*`, tope `max_fixes_per_pr`); `fix/node.blocked_reason` (ruta never-auto y tema protegido, `ADR-0009`); `FixerPort` (`llm_fixer` + `fix/patch`); `fix/validation.validate_patch`; deja `PENDING` con `VerifyJob` o terminal |
 | `publish` | `_publish_review` | `VcsPort.resolve_inline_anchor` / `post_inline_comment` / `post_comment`; `parse_unified_diff`; `fix/delivery` (`DiffFormatter`/`SuggestionFormatter`); marcas `<!-- token:ok -->`, `:partial`, `:i:<hash>`; cabeceras de review incompleta/parcial |
@@ -169,7 +169,7 @@ flowchart LR
 **Fuera del grafo, alrededor de él:** `worker/main.py` (cola `reviews:jobs`,
 checkpointer Postgres, barridos `sweep_pending` / `sweep_expired` /
 `sweep_fix_expired`, `reconcile_paused`, poda, latido), `settings.py`,
-`profile.py`, `models_config.py` + `config/models.yaml`, `idempotency.py` y
+`profile.py`, `models_config.py` + `models_registry.py` (dial `models_registry`), `idempotency.py` y
 `trace.py` (lectura del recorrido para el panel).
 
 ---
@@ -344,7 +344,7 @@ flowchart LR
 | `dispatch` | cierre `dispatch` | un `Send` con la persona `claude` |
 | `persona` | `ClaudeArtifactReviewer` | `ClaudeArtifactStore.load` → `parse_findings` (`domain/contracts.validate_finding`) → `evaluate_l0`: se descarta la cita que no ancla en el diff y se corrige `file`/`line`/`pre_existing`. Sin artefacto válido lanza `ClaudeArtifactMissing` (no es «review limpia») |
 | `merge` | `_merge_findings` | mismo código que el motor `llm`; sin personas `grounded` |
-| `stamp` | cierre `stamp` | `Decision(action=publish, publication=full, matched_rule="claude", policy_version="claude")`, `silence_without_choice=True`, `pause_kind="publication"`. No lee `autonomy.yaml` |
+| `stamp` | cierre `stamp` | `Decision(action=publish, publication=full, matched_rule="claude", policy_version="claude")`, `silence_without_choice=True`, `pause_kind="publication"`. No lee la política |
 | `hitl` | cierre `hitl` + `build_approval` | `interrupt(ApprovalRequest)` con `pause_kind=publication`; `paused_store`; tarjeta de lotes en `teams_bot/cards.py` + `teams_bot/decisions.py`; bandeja/detalle del panel; reanudación `Command(resume=HitlDecision)` |
 | `publish` | `_publish_review` | `max_inline=20` fijo, `delivery=None`; publica solo `approved` cuando hay decisión humana; si no queda nada, no escribe; cabecera de review parcial por cobertura |
 | `notify` | `_notify_review` / `_notify_silence` | `ChatPort.notify` con `_render_publication_notice` («se publicaron N; M quedaron fuera») o el aviso de silencio |
@@ -393,10 +393,10 @@ solo cambia el grafo que se compila y, en `claude`, que antes haya artefacto.
 | | `llm` | `claude` |
 |---|---|---|
 | Quién revisa | personas del fan-out (`ToolingReviewer` + `LlmReviewer` por rol) | el CLI `claude` en `claude-runner`, fuera del worker |
-| Modelo | `models.yaml` → `ModelRegistry.port_for(rol)` | sesión del operador (token OAuth) |
+| Modelo | dial `models_registry` → `ModelRegistry.port_for(rol)` | sesión del operador (token OAuth) |
 | Contexto | L1 (`ReviewContext`) + L0 + bucle de herramientas | lo lee el CLI; L0 solo ancla al diff |
 | Juicio de severidad | `verify` (L2) + `severity_gate` | no hay: la severidad la trae el artefacto |
-| Decisión de publicar | reglas de `autonomy.yaml` | sello fijo + elección humana |
+| Decisión de publicar | reglas de la política (`autonomy_policy`) | sello fijo + elección humana |
 | Arreglo | `fix_dispatch` + `fix-worker` + sandbox | no existe |
 | Cuándo pausa | solo si hay `escalate` / `fix_with_approval` | si hay hallazgos (elegir qué se publica) |
 | PR sin hallazgos | no escribe nada en el PR (ni resumen) y no avisa | no escribe y manda un aviso corto de silencio |
@@ -414,5 +414,5 @@ solo cambia el grafo que se compila y, en `claude`, que antes haya artefacto.
 | Cuándo entra el artefacto | `worker/main.py:ensure_claude_artifact` |
 | Contrato del stdout de Claude | `adapters/agent_mode.py` y `domain/contracts.py` |
 | Contrato del CLI y la jaula | `adapters/claude_cli.py`, `claude_runner/main.py`, `docs/edu/13-jaula-bwrap-y-runner.md` |
-| Política | `config/autonomy.yaml`, `policy/engine.py`, `ADR-0024` |
-| Modelos | `config/models.yaml`, `models_registry.py`, `ADR-0015` |
+| Política | dial `autonomy_policy` (semilla en `migrations.py`), `policy/engine.py`, `ADR-0024`, `ADR-0046` |
+| Modelos | dial `models_registry`, `models_registry.py`, `ADR-0015`, `ADR-0046` |

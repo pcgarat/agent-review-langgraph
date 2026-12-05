@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 02 — Reducers y contratos de estado
 
@@ -273,14 +273,14 @@ def _merge_status(
 
 Y la prueba del comportamiento está en `tests/test_graph.py`:
 
-```startLine:122:141:tests/test_graph.py
+```startLine:168:187:tests/test_graph.py
 def test_grafo_de_duplica_hallazgos_de_dos_personas() -> None:
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
     reviewers: list[ReviewerPort] = [
         StaticReviewer("correctness", [make_finding()]),
         StaticReviewer("tests", [make_finding()]),
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(

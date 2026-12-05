@@ -1,4 +1,4 @@
-Última modificación: 2026-10-16 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # 11 — Recorrido de una review, caso a caso
 
@@ -217,7 +217,7 @@ cuando no le toca.
 | ① | `scope` | `request` | `request`, `diff`, `findings=[]`, `source_status={}`, `fix_recipes`, `fix_max_attempts` | Lee el diff del VCS | Sí |
 | ② | `persona` | `request`, `diff`, `reviewer` | `findings`, `finding_sources`, `source_status` | LLM o salida de PHPStan | Sí; en el último intento degrada a 0 hallazgos |
 | ③ | `merge` | `findings`, `finding_sources` | `merged` | — (puro) | No |
-| ④ | `policy` | `merged` | `decisions` | — (puro, lee `autonomy.yaml`) | No |
+| ④ | `policy` | `merged` | `decisions` | — (puro, lee la política publicada) | No |
 | ⑤ | `hitl` | `decisions`, `human_decisions` | `human_decisions` | `interrupt` | **Nunca** |
 | ⑥ | `fix_dispatch` | `merged`, `decisions`, `human_decisions`, `fixes` | `fixes` | LLM fixer, lee ficheros del VCS | Sí |
 | ⑦ | `publish` | casi todo | `published`, `inlined_count` | Comenta en el PR | Sí |
@@ -382,8 +382,8 @@ grafo, cero pausas.
 
 ## 6. Caso B — PR con hallazgos en modo *report* (el de hoy)
 
-**Situación:** la configuración por defecto (`config/autonomy.yaml`,
-`max_autonomy: report`). El agente **informa**, pero nunca pausa ni arregla: el
+**Situación:** la configuración por defecto (la política publicada y el dial
+`max_autonomy` en `report`). El agente **informa**, pero nunca pausa ni arregla: el
 techo `report` degrada todas las acciones a `report`, incluida `escalate`.
 
 Usaremos un ejemplo concreto. Dos revisores:
@@ -441,7 +441,7 @@ flowchart LR
 ### 6.3 La política
 
 `policy` recorre `merged` y, para cada hallazgo, evalúa las reglas de
-`autonomy.yaml` **en orden** (gana la primera que casa). Después aplica el techo:
+la política **en orden** (gana la primera que casa). Después aplica el techo:
 
 ```mermaid
 flowchart LR
@@ -557,7 +557,7 @@ sequenceDiagram
 ```
 
 La persona tiene tres respuestas por hallazgo: `approved`, `rejected` (falso
-positivo) o `noted` (se atiende fuera). Si nadie decide antes de `DECISION_TTL_S`, el
+positivo) o `noted` (se atiende fuera). Si nadie decide antes de `decision_ttl_s`, el
 barrido `sweep_expired` encola él mismo una decisión `expired` firmada por
 `system:ttl`: **una pausa nunca se queda colgada para siempre**.
 
