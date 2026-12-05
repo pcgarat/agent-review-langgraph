@@ -193,11 +193,17 @@ def validate_node_prompts(document: Mapping[str, Any]) -> dict[str, dict[str, st
 
 
 def role_body(document: Mapping[str, Any], role: str) -> dict[str, str]:
-    """Textos de un rol. Si el documento no trae el rol, el de fábrica."""
+    """Textos de un rol. Si el documento no trae el rol, el de fábrica.
+
+    `persona` no entra en la llamada. Si falta o está en blanco —un documento
+    de antes de `0011`, o uno restaurado del historial— se rellena con el
+    fichero. El montaje no puede caer por un campo que el modelo no lee.
+    Publicar sigue rechazando esa persona vacía.
+    """
     body = document.get(role)
     if not isinstance(body, Mapping):
         return dict(_FACTORY_BODIES[role])
-    return _role(role, body)
+    return _role(role, body, fill_missing_persona=True)
 
 
 def fill_max_findings(instructions: str, max_findings: int) -> str:
@@ -216,10 +222,10 @@ def assemble_cli(base_sha: str, instructions: str | None = None) -> str:
     return text.replace("{base_sha}", sha) + CLI_GUARD
 
 
-def _role(role: str, body: object) -> dict[str, str]:
+def _role(role: str, body: object, *, fill_missing_persona: bool = False) -> dict[str, str]:
     if not isinstance(body, Mapping):
         raise NodePromptError(f"{role}: se espera un objeto")
-    persona = _persona(role, body)
+    persona = _persona(role, body, fill_missing=fill_missing_persona)
     if role == "cli":
         extra = sorted(set(body) - {"instructions", "persona"})
         if extra:
@@ -236,9 +242,11 @@ def _role(role: str, body: object) -> dict[str, str]:
     return {"system": system, "instructions": instructions, "persona": persona}
 
 
-def _persona(role: str, body: Mapping[str, Any]) -> str:
+def _persona(role: str, body: Mapping[str, Any], *, fill_missing: bool = False) -> str:
     value = body.get("persona")
     if not isinstance(value, str) or not value.strip():
+        if fill_missing:
+            return _FACTORY_BODIES[role]["persona"]
         raise NodePromptError(f"{role}: persona está vacío")
     if len(value) > MAX_PERSONA_CHARS:
         raise NodePromptError(f"{role}: persona supera los {MAX_PERSONA_CHARS} caracteres")

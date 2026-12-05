@@ -4,6 +4,15 @@
 
 > **Estado:** implementada
 >
+> **Enmienda 2026-12-05.** La ficha de cada rol lleva un switch a la izquierda del
+> título. Sin modelo efectivo el switch está apagado y deshabilitado, la ficha
+> se queda en esa línea más el selector en «Elige un modelo», y no pinta
+> «Publicado». Con modelo, el switch está encendido y el selector muestra ese
+> modelo (el del dial, o el binding del registro si el dial está vacío), sin una
+> opción aparte «El del fichero». Apagar el switch publica `off`. La ayuda se
+> abre en una pestaña hermana de Configuración, con el icono de ayuda y el
+> título del nodo.
+>
 > **Enmienda 2026-12-05.** Las personas de `ce-code-review` entran en el mismo
 > fan-out y en las mismas fichas ([ADR-0048](../../adr/0048-personas-de-ce-code-review.md)).
 > `arch` se queda. «Restaurar valores» de cada ficha vuelve al texto de fábrica
@@ -56,7 +65,7 @@ una grabación de *replay* siga casando ([ADR-0017](../../adr/0017-replay-determ
 | D5 | Los selectores de modelo se mueven a esta sección. Siguen siendo los diales `llm_model_*` y `claude_model`. «Motor y modelos» se queda con el motor. | Dos sitios para el mismo dial acaban publicando el que no se estaba mirando. |
 | D6 | El escritorio pinta una ficha por rol, no una fila del formulario genérico: selector, dos áreas de texto, el bloque fijo y «Restaurar» / «Valor de fábrica». La ficha del otro motor queda oculta, como ya hacen esos diales. | Una fila de un escalar no cabe un prompt. YAML tampoco: las comillas y la indentación se comen el texto. |
 | D7 | Los textos de fábrica viven en un solo módulo. Los adaptadores lo usan para ensamblar. La migración siembra ese documento. | Una constante en el adaptador y otra en la semilla divergen, y el *fingerprint* deja de casar sin que nadie haya editado. |
-| D8 | Cada ficha tiene un icono de ayuda que abre, en el mismo panel, una página con el recorrido técnico del rol: qué recibe el nodo, cómo se ensambla el mensaje, de dónde sale el contexto y, en Claude, qué hace `ce-code-review` con la línea y qué JSON devuelve. | El prompt editable no dice cómo funciona el nodo. Esa página es la explicación; no se duplica en los documentos vivos. |
+| D8 | Cada ficha tiene un icono de ayuda que abre una pestaña hermana de Configuración, con el icono de ayuda y el título del nodo. La página cuenta el recorrido técnico del rol: qué recibe el nodo, cómo se ensambla el mensaje, de dónde sale el contexto y, en Claude, qué hace `ce-code-review` con la línea y qué JSON devuelve. | El prompt editable no dice cómo funciona el nodo. Esa página es la explicación; no se duplica en los documentos vivos. |
 
 ## Diseño o contrato
 
@@ -113,7 +122,7 @@ Un reintento de lote sigue añadiendo el aviso de «responde ya» que hay hoy. E
 - Publicar `instructions` de `correctness` sin `{max_findings}` o sin `"findings"`, un `system` vacío, un rol de más o un texto por encima del tope responde `400` y no cambia lo publicado.
 - Con `security` en `review_tools_roles`, el sistema que llega al modelo termina en el protocolo de herramientas aunque el texto publicado no lo mencione.
 - El escritorio, sección Nodos, enseña las cinco fichas con el motor Personas y la de Claude con el motor Claude. El selector de modelo de cada ficha es el dial que ya había en «Motor y modelos», y esa sección ya no lo repite.
-- El icono de ayuda de cada ficha abre una página del rol. La de una persona explica lotes, `CONTEXT` y el bucle de lectura. La de Claude explica el merge-base, qué hace `ce-code-review` con la línea y el JSON que devuelve.
+- El icono de ayuda de cada ficha abre una pestaña hermana de Configuración con el recorrido del rol. La de una persona explica lotes, `CONTEXT` y el bucle de lectura. La de Claude explica el merge-base, qué hace `ce-code-review` con la línea y el JSON que devuelve.
 - `make ci` y `make docs-check` en verde. Un ADR nuevo, `CONTEXT.md` (el término del documento de instrucciones) y `docs/operacion.md` cuentan el dial.
 
 ## Preguntas abiertas

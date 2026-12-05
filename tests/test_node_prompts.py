@@ -1,5 +1,7 @@
 """Dial `node_prompts` (041): fábrica idéntica al texto histórico y validación."""
 
+from pathlib import Path
+
 from agent_review.adapters.claude_cli import review_prompt
 from agent_review.node_prompts import (
     REVIEWER_INSTRUCTIONS,
@@ -9,6 +11,7 @@ from agent_review.node_prompts import (
     complete_node_prompts,
     factory_document,
     fill_max_findings,
+    role_body,
     validate_node_prompts,
 )
 from agent_review.settings import Settings
@@ -91,6 +94,16 @@ def test_un_rol_ausente_se_completa_con_la_fabrica_sin_pisar_lo_editado() -> Non
     assert completed["testing"] == seed["testing"]
     assert completed["cli"] == seed["cli"]
     assert validate_node_prompts(completed)["testing"]["system"] == seed["testing"]["system"]
+    emptied = dict(seed["security"])
+    emptied["persona"] = ""
+    completed_empty = complete_node_prompts({"security": emptied})
+    assert completed_empty["security"]["persona"] == ""
+    try:
+        validate_node_prompts(completed_empty)
+    except NodePromptError as exc:
+        assert "persona" in str(exc)
+    else:
+        raise AssertionError("tenía que rechazar la persona vacía que pisó la fábrica")
 
 
 def test_la_persona_de_fabrica_es_el_fichero_y_no_entra_en_el_sistema() -> None:
@@ -137,6 +150,7 @@ def test_una_persona_vacia_o_demasiado_larga_no_se_publica() -> None:
 
 def test_0011_siembra_la_persona_sin_pisar_el_prompt() -> None:
     from agent_review.migrations import NODE_PROMPTS_SEED, persona_briefs_document
+    from agent_review.persona_files import persona_texts
 
     base = reviewer_roles_from_seed()
     before = base["fixer"]
@@ -145,7 +159,7 @@ def test_0011_siembra_la_persona_sin_pisar_el_prompt() -> None:
     assert isinstance(fixer, dict)
     assert fixer["system"] == before["system"]
     assert fixer["instructions"] == before["instructions"]
-    assert str(fixer["persona"]).startswith("# Corrector")
+    assert fixer["persona"] == persona_texts()["fixer"]
     edited = persona_briefs_document(
         {"node_prompts": {"fixer": {**fixer, "persona": "texto del operador"}}}
     )["node_prompts"]["fixer"]
@@ -162,6 +176,86 @@ def reviewer_roles_from_seed() -> dict[str, object]:
     prompts = document["node_prompts"]
     assert isinstance(prompts, dict)
     return prompts
+
+
+def test_0011_no_inventa_un_rol_ni_rellena_uno_que_no_es_objeto() -> None:
+    from agent_review.migrations import persona_briefs_document
+
+    seeded = persona_briefs_document(
+        {
+            "node_prompts": {
+                "fixer": "no-es-objeto",
+                "cli": {"instructions": "revisa {base_sha} con /ce-code-review"},
+            }
+        }
+    )["node_prompts"]
+    assert isinstance(seeded, dict)
+    assert seeded["fixer"] == "no-es-objeto"
+    assert "correctness" not in seeded
+    cli = seeded["cli"]
+    assert isinstance(cli, dict)
+    assert cli["instructions"] == "revisa {base_sha} con /ce-code-review"
+    assert str(cli["persona"]).startswith("# Claude")
+
+
+def test_montar_sin_persona_rellena_el_fichero_y_no_lo_manda() -> None:
+    seed = factory_document()
+    marked = factory_document()
+    marked["verifier"]["persona"] = "ESTA FRASE NO VIAJA"
+    mounted = role_body(marked, "verifier")
+    assert mounted["system"] == seed["verifier"]["system"]
+    assert mounted["instructions"] == seed["verifier"]["instructions"]
+    assert "ESTA FRASE NO VIAJA" not in mounted["system"]
+    assert "ESTA FRASE NO VIAJA" not in mounted["instructions"]
+
+    legacy = {
+        role: {key: value for key, value in body.items() if key != "persona"}
+        for role, body in seed.items()
+    }
+    verifier = role_body(legacy, "verifier")
+    assert verifier["system"] == legacy["verifier"]["system"]
+    assert verifier["instructions"] == legacy["verifier"]["instructions"]
+    assert verifier["persona"] == seed["verifier"]["persona"]
+    blank = dict(seed["cli"])
+    blank["persona"] = "   "
+    cli = role_body({"cli": blank}, "cli")
+    assert cli["persona"] == seed["cli"]["persona"]
+    line = assemble_cli("deadbeef", cli["instructions"])
+    assert seed["cli"]["persona"] not in line
+    try:
+        validate_node_prompts(legacy)
+    except NodePromptError as exc:
+        assert "persona" in str(exc)
+    else:
+        raise AssertionError("publicar un documento de antes de 0011 sigue siendo inválido")
+
+
+def test_los_fallbacks_de_persona_leen_el_candidato_que_existe(tmp_path: Path) -> None:
+    from agent_review.persona_files import _owned_path, _skill_dir
+
+    empty = tmp_path / "vacio"
+    empty.mkdir()
+    second = tmp_path / "ce-personas"
+    second.mkdir()
+    (second / "correctness-reviewer.md").write_text("# Corrección\n", encoding="utf-8")
+    assert _skill_dir((empty, second)) == second
+    try:
+        _skill_dir((empty,))
+    except FileNotFoundError as exc:
+        assert "documentos de persona" in str(exc)
+    else:
+        raise AssertionError("tenía que fallar si ningún candidato tiene la skill")
+
+    missing = tmp_path / "no-esta.md"
+    image = tmp_path / "arch.md"
+    image.write_text("# Arquitectura\n", encoding="utf-8")
+    assert _owned_path("arch", bundled=missing, image=image) == image
+    try:
+        _owned_path("arch", bundled=missing, image=tmp_path / "tampoco.md")
+    except FileNotFoundError as exc:
+        assert "arch" in str(exc)
+    else:
+        raise AssertionError("tenía que fallar si no está el documento del rol")
 
 
 def test_el_valor_de_fabrica_de_settings_es_el_documento_valido() -> None:

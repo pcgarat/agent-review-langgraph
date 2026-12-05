@@ -18,6 +18,9 @@ interface SettingRowProps {
   error: string | null
   choices?: readonly Choice[]
   otherEngine: boolean
+  /** La ficha del nodo no repite lo publicado: el valor pintado es ese, o un cambio sin publicar. */
+  showPublished?: boolean
+  placeholder?: string
   onChange: (value: DraftValue) => void
   onRestore: () => void
   onFactory: () => void
@@ -35,6 +38,8 @@ export function SettingRow({
   error,
   choices,
   otherEngine,
+  showPublished = true,
+  placeholder,
   onChange,
   onRestore,
   onFactory,
@@ -70,9 +75,11 @@ export function SettingRow({
         <Typography.Text className="setting-row__key" code>
           {row.name}
         </Typography.Text>
-        <Typography.Text type="secondary" className="setting-row__initial">
-          Publicado: {formatInitial(initial)}
-        </Typography.Text>
+        {showPublished ? (
+          <Typography.Text type="secondary" className="setting-row__initial">
+            Publicado: {formatInitial(initial)}
+          </Typography.Text>
+        ) : null}
         {engineNote !== null ? <Tag>{engineNote}</Tag> : null}
         {awayFromPublished ? (
           <Button type="link" size="small" disabled={inactive} onClick={onRestore}>
@@ -95,6 +102,7 @@ export function SettingRow({
           helpId={helpId}
           labelId={labelId}
           choices={choices}
+          placeholder={placeholder}
           onChange={onChange}
           onBlur={onBlur}
         />
@@ -120,6 +128,7 @@ function Control({
   helpId,
   labelId,
   choices,
+  placeholder,
   onChange,
   onBlur,
 }: {
@@ -131,6 +140,7 @@ function Control({
   helpId: string
   labelId: string
   choices?: readonly Choice[]
+  placeholder?: string
   onChange: (value: DraftValue) => void
   onBlur: () => void
 }) {
@@ -151,8 +161,9 @@ function Control({
       <Select
         id={controlId}
         style={{ width: '100%' }}
-        value={typeof value === 'string' ? value : ''}
+        value={selectValue(value, placeholder)}
         disabled={inactive}
+        placeholder={placeholder}
         aria-describedby={helpId}
         popupMatchSelectWidth={false}
         options={[...(choices ?? row.options ?? [])]}
@@ -320,6 +331,12 @@ function numericValue(value: string): number | null {
 function positiveSeed(initial: unknown): string {
   const parsed = Number(initial)
   return Number.isFinite(parsed) && parsed >= 1 ? String(parsed) : '200'
+}
+
+function selectValue(value: DraftValue | undefined, placeholder: string | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined
+  if (value === '' && placeholder !== undefined) return undefined
+  return value
 }
 
 function formatInitial(initial: unknown): string {

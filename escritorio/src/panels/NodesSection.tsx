@@ -1,11 +1,13 @@
-import { Alert, Button, Flex, Input, Typography } from 'antd'
+import { Alert, Button, Flex, Input, Select, Switch, Typography } from 'antd'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 
-import { engineChoices, withCurrent } from '@/config/choices'
+import { engineChoices, fileModel, shownRoleModel, withShownModel } from '@/config/choices'
 import { isPristine, type DraftValue } from '@/config/draft'
 import { NODE_SPECS, type NodeId, type NodeSpec } from '@/config/nodes'
 import {
   parseNodePrompts,
+  personaAway,
+  restoredRoleText,
   roleText,
   shownRoleText,
   withRoleText,
@@ -16,6 +18,8 @@ import { SettingRow } from '@/panels/SettingRow'
 import type { ListedRow } from '@/config/listing'
 
 const { Paragraph, Text, Title } = Typography
+
+const CHOOSE_MODEL = 'Elige un modelo'
 
 export function NodesSection({
   rows,
@@ -63,13 +67,12 @@ export function NodesSection({
               const seed = roleText(factory, spec.id)
               workspace.update(
                 'node_prompts',
-                withRoleText(document, spec.id, { ...shown, persona: seed.persona }),
+                withRoleText(document, spec.id, restoredRoleText(shown, seed)),
               )
             }}
             factoryAway={
               factory !== null &&
-              (shownRoleText(document, factory, spec.id).persona ?? '') !==
-                (roleText(factory, spec.id).persona ?? '')
+              personaAway(shownRoleText(document, factory, spec.id), roleText(factory, spec.id))
             }
           />
         )
@@ -100,16 +103,45 @@ function NodeCard({
   onFactory: () => void
 }) {
   const workspace = useWorkspace()
+  const engines = workspace.document?.engines
+  const dial = workspace.values[row.name]
+  const inherited = spec.engine === 'llm' ? fileModel(spec.id, engines) : null
+  const shown = spec.engine === 'claude' ? claudeShown(dial) : shownRoleModel(dial, inherited)
+  const open = shown !== null
+  const options = withShownModel(engineChoices(row, engines) ?? [], shown)
+
+  const commit = (next: string) => {
+    const current = typeof dial === 'string' ? dial.trim() : ''
+    if (spec.engine === 'llm' && current === '' && next === inherited) return
+    workspace.update(row.name, next)
+  }
+
   return (
-    <section className="node-card" aria-labelledby={`node-${spec.id}-title`}>
-      <Flex align="center" gap={8} wrap>
+    <section
+      className="node-card"
+      data-open={open ? 'true' : 'false'}
+      data-changed={!open && workspace.changes.includes(row.name) ? 'true' : 'false'}
+      data-testid={`node-${spec.id}`}
+      aria-labelledby={`node-${spec.id}-title`}
+    >
+      <Flex align="center" gap={8}>
+        <Switch
+          checked={open}
+          disabled={disabled || !open}
+          aria-label={`Participación de ${spec.title}`}
+          onChange={(checked) => {
+            if (!checked && spec.engine === 'llm') commit('off')
+          }}
+        />
         <Title id={`node-${spec.id}-title`} level={5} style={{ margin: 0 }}>
           {spec.title}
         </Title>
-        <Text type="secondary">
-          nodo <Text code>{spec.node}</Text>
-        </Text>
-        {otherEngine ? <Text type="secondary">Otro motor</Text> : null}
+        {open ? (
+          <Text type="secondary">
+            nodo <Text code>{spec.node}</Text>
+          </Text>
+        ) : null}
+        {open && otherEngine ? <Text type="secondary">Otro motor</Text> : null}
         <Button
           type="text"
           icon={<QuestionCircleOutlined />}
@@ -118,44 +150,67 @@ function NodeCard({
           style={{ marginInlineStart: 'auto' }}
         />
       </Flex>
-      <SettingRow
-        row={row}
-        value={workspace.values[row.name]}
-        initial={workspace.document?.initial[row.name]}
-        changed={workspace.changes.includes(row.name)}
-        awayFromPublished={
-          !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
-        }
-        awayFromFactory={
-          workspace.document?.factory !== undefined &&
-          row.name in workspace.document.factory &&
-          !isPristine(row.kind, workspace.values[row.name], workspace.document.factory[row.name])
-        }
-        disabled={disabled}
-        error={workspace.issue(row)}
-        choices={choicesFor(row, workspace.values[row.name], workspace.document)}
-        otherEngine={otherEngine}
-        onChange={(value) => workspace.update(row.name, value)}
-        onRestore={() => workspace.restore(row.name)}
-        onFactory={() => workspace.toFactory(row.name)}
-        onBlur={() => workspace.touch(row.name)}
-      />
-      <PromptField
-        id={`node-${spec.id}-persona`}
-        label="Persona"
-        value={text.persona ?? ''}
-        disabled={disabled}
-        onChange={(persona) => onText({ persona })}
-      />
-      <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-        El modelo sigue recibiendo el sistema y el prompt ya publicados. Esta ficha edita el
-        documento de la persona. {spec.fixed}
-      </Paragraph>
-      <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
-        Restaurar valores
-      </Button>
+      {open ? (
+        <>
+          <SettingRow
+            row={row}
+            value={shown}
+            initial={workspace.document?.initial[row.name]}
+            changed={workspace.changes.includes(row.name)}
+            awayFromPublished={
+              !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
+            }
+            awayFromFactory={
+              workspace.document?.factory !== undefined &&
+              row.name in workspace.document.factory &&
+              !isPristine(row.kind, workspace.values[row.name], workspace.document.factory[row.name])
+            }
+            disabled={disabled}
+            error={workspace.issue(row)}
+            choices={options}
+            otherEngine={otherEngine}
+            showPublished={false}
+            placeholder={CHOOSE_MODEL}
+            onChange={(value) => commit(String(value))}
+            onRestore={() => workspace.restore(row.name)}
+            onFactory={() => workspace.toFactory(row.name)}
+            onBlur={() => workspace.touch(row.name)}
+          />
+          <PromptField
+            id={`node-${spec.id}-persona`}
+            label="Persona"
+            value={text.persona ?? ''}
+            disabled={disabled}
+            onChange={(persona) => onText({ persona })}
+          />
+          <Paragraph type="secondary" style={{ marginBottom: 8 }}>
+            El modelo sigue recibiendo el sistema y el prompt ya publicados. Esta ficha edita el
+            documento de la persona. {spec.fixed}
+          </Paragraph>
+          <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
+            Restaurar valores
+          </Button>
+        </>
+      ) : (
+        <Select
+          className="node-card__model"
+          aria-label={`Modelo de ${spec.title}`}
+          placeholder={CHOOSE_MODEL}
+          value={undefined}
+          disabled={disabled}
+          popupMatchSelectWidth={false}
+          options={options}
+          onChange={(next) => commit(String(next))}
+        />
+      )}
     </section>
   )
+}
+
+function claudeShown(dial: DraftValue | undefined): string | null {
+  if (typeof dial !== 'string') return null
+  const choice = dial.trim()
+  return choice === '' ? null : choice
 }
 
 function PromptField({
@@ -183,17 +238,6 @@ function PromptField({
       />
     </label>
   )
-}
-
-function choicesFor(
-  row: ListedRow,
-  value: DraftValue | undefined,
-  document: ReturnType<typeof useWorkspace>['document'],
-) {
-  const dynamic = engineChoices(row, document?.engines)
-  const options = dynamic ?? row.options
-  if (options === undefined) return undefined
-  return withCurrent(options, value, document?.initial[row.name])
 }
 
 function factoryDocument(raw: unknown): NodePromptDocument | null {

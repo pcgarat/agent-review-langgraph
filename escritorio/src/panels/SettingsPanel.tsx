@@ -1,25 +1,21 @@
-import { useEffect, useState } from 'react'
 import { Alert, Button, Empty, Flex, Input, Skeleton, Typography } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
+import type { IDockviewPanelProps } from 'dockview-react'
 
-import { engineChoices, withCurrent } from '@/config/choices'
-import { NodeHelp } from '@/config/NodeHelp'
-import { isPristine } from '@/config/draft'
 import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
-import { listRows } from '@/config/listing'
-import type { NodeId } from '@/config/nodes'
+import { engineChoices, withCurrent } from '@/config/choices'
+import { isPristine } from '@/config/draft'
+import { listRows, type ListedRow } from '@/config/listing'
 import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
 import { SettingRow } from '@/panels/SettingRow'
 import { useSession } from '@/session/session'
+import type { PanelParams } from '@/workspace/registry'
+import { openNodeHelp } from '@/workspace/nodeHelp'
 
-export function SettingsPanel() {
+export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelParams>) {
   const workspace = useWorkspace()
   const { isOperador } = useSession()
-  const [help, setHelp] = useState<NodeId | null>(null)
-  useEffect(() => {
-    setHelp(null)
-  }, [workspace.section, workspace.query])
 
   if (workspace.status === 'loading') {
     return (
@@ -57,8 +53,6 @@ export function SettingsPanel() {
   const section = sectionSpec(workspace.section)
   const nodes = nodeRows(items)
   const generic = items.filter((row) => !row.composite && !nodes.some((node) => node.name === row.name))
-  const helpOpen = !searching && workspace.section === 'nodos' ? help : null
-
   return (
     <div className="setting-sheet">
       <Flex className="setting-sheet__toolbar" align="center" gap={8} wrap>
@@ -125,9 +119,7 @@ export function SettingsPanel() {
             description="Puedes ver lo publicado. Al publicar, el servidor dirá si un motor o un modelo no se puede montar."
           />
         ) : null}
-        {helpOpen !== null ? (
-          <NodeHelp role={helpOpen} onBack={() => setHelp(null)} />
-        ) : !searching && section.menu !== workspace.menu ? (
+        {!searching && section.menu !== workspace.menu ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={`${MENUS.find((item) => item.id === workspace.menu)?.title ?? 'Esta pestaña'} todavía no tiene secciones.`}
@@ -144,37 +136,49 @@ export function SettingsPanel() {
               : section.summary}
           </Typography.Paragraph>
         </header>
-        {nodes.length > 0 ? <NodesSection rows={nodes} onHelp={setHelp} /> : null}
+        {nodes.length > 0 ? (
+          <div className="setting-block">
+            {searching ? <p className="setting-group__label">{sectionSpec('nodos').title}</p> : null}
+            <NodesSection rows={nodes} onHelp={(role) => openNodeHelp(containerApi, api.id, role)} />
+          </div>
+        ) : null}
         {generic.length === 0 && nodes.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={searching ? 'Ningún parámetro coincide.' : 'Esta sección no tiene parámetros.'}
           />
         ) : (
-          generic.map((row) => (
-            <SettingRow
-              key={row.name}
-              row={row}
-              value={workspace.values[row.name]}
-              initial={workspace.document?.initial[row.name]}
-              changed={workspace.changes.includes(row.name)}
-              awayFromPublished={
-                !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
-              }
-              awayFromFactory={
-                workspace.document?.factory !== undefined &&
-                row.name in workspace.document.factory &&
-                !isPristine(row.kind, workspace.values[row.name], workspace.document.factory[row.name])
-              }
-              disabled={workspace.publishing || !isOperador}
-              error={workspace.issue(row)}
-              choices={choicesFor(row, workspace)}
-              otherEngine={row.otherEngine}
-              onChange={(value) => workspace.update(row.name, value)}
-              onRestore={() => workspace.restore(row.name)}
-              onFactory={() => workspace.toFactory(row.name)}
-              onBlur={() => workspace.touch(row.name)}
-            />
+          parameterGroups(generic, searching).map((group) => (
+            <section key={group.title ?? 'seccion'} className="setting-block" aria-label={group.title ?? undefined}>
+              {group.title !== null ? <p className="setting-group__label">{group.title}</p> : null}
+              <div className="setting-group">
+                {group.rows.map((row) => (
+                  <SettingRow
+                    key={row.name}
+                    row={row}
+                    value={workspace.values[row.name]}
+                    initial={workspace.document?.initial[row.name]}
+                    changed={workspace.changes.includes(row.name)}
+                    awayFromPublished={
+                      !isPristine(row.kind, workspace.values[row.name], workspace.document?.initial[row.name])
+                    }
+                    awayFromFactory={
+                      workspace.document?.factory !== undefined &&
+                      row.name in workspace.document.factory &&
+                      !isPristine(row.kind, workspace.values[row.name], workspace.document.factory[row.name])
+                    }
+                    disabled={workspace.publishing || !isOperador}
+                    error={workspace.issue(row)}
+                    choices={choicesFor(row, workspace)}
+                    otherEngine={row.otherEngine}
+                    onChange={(value) => workspace.update(row.name, value)}
+                    onRestore={() => workspace.restore(row.name)}
+                    onFactory={() => workspace.toFactory(row.name)}
+                    onBlur={() => workspace.touch(row.name)}
+                  />
+                ))}
+              </div>
+            </section>
           ))
         )}
           </>
@@ -186,6 +190,21 @@ export function SettingsPanel() {
       </div>
     </div>
   )
+}
+
+function parameterGroups(
+  rows: readonly ListedRow[],
+  searching: boolean,
+): { title: string | null; rows: ListedRow[] }[] {
+  if (rows.length === 0) return []
+  if (!searching) return [{ title: null, rows: [...rows] }]
+  const groups: { title: string | null; rows: ListedRow[] }[] = []
+  for (const row of rows) {
+    const last = groups[groups.length - 1]
+    if (last !== undefined && last.title === row.sectionTitle) last.rows.push(row)
+    else groups.push({ title: row.sectionTitle, rows: [row] })
+  }
+  return groups
 }
 
 function choicesFor(

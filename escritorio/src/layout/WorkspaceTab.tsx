@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AppstoreOutlined, CloseOutlined, ControlOutlined, NodeIndexOutlined, SettingOutlined, SlidersOutlined } from '@ant-design/icons'
+import {
+  AppstoreOutlined,
+  CloseOutlined,
+  ControlOutlined,
+  NodeIndexOutlined,
+  QuestionCircleOutlined,
+  SettingOutlined,
+  SlidersOutlined,
+} from '@ant-design/icons'
 import type { IDockviewPanelHeaderProps } from 'dockview-react'
 
 import { panelCloses } from '@/workspace/layout'
@@ -10,6 +18,7 @@ const ICONS: Record<string, ReactNode> = {
   parametros: <SlidersOutlined />,
   settings: <SettingOutlined />,
   desk: <ControlOutlined />,
+  nodeHelp: <QuestionCircleOutlined />,
 }
 
 export function WorkspaceTab({ api }: IDockviewPanelHeaderProps) {

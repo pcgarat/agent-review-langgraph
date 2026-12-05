@@ -30,9 +30,17 @@ llamada.
 
 - Editar la persona no cambia el mensaje del modelo ni el fingerprint de una
   grabación hecha con el sistema y el prompt actuales.
+- Montar la llamada no lee `persona`. Si la clave falta o está en blanco (un
+  documento de antes de `0011`, o uno restaurado del historial), el lector pone
+  el fichero y sigue con el `system` y las `instructions` publicados. Publicar
+  un documento sin `persona` sigue siendo inválido.
+- La imagen anterior no entiende la clave. Su `web` y su `worker` tienen que
+  estar parados antes de que esta imagen aplique `0011`: si no, `role_body`
+  rechaza el rol y la review acaba en la cola de fallos.
 - Un `POST` que mande el rol sin `system` e `instructions` sigue siendo
   inválido: el cargador los exige. El escritorio los reenvía aunque no los
-  pinte.
+  pinte. Un escritorio anterior, que reenvía el rol sin `persona`, recibe `400`
+  y no guarda: se publica con este corte.
 - Actualizar un fichero de la skill cambia lo que «Restaurar valores» escribe.
   Lo ya publicado no se mueve.
 - La imagen del worker copia `references/personas/` a `/app/ce-personas`,

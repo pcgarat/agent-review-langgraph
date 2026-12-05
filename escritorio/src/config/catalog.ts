@@ -129,7 +129,7 @@ export interface ParameterSpec {
   composite?: boolean
 }
 
-const MODEL_TAIL = ' Vacío: el del fichero de modelos. No corre: ese rol no participa.'
+const MODEL_TAIL = ' Apagado, este rol no participa.'
 
 export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_engine: {
