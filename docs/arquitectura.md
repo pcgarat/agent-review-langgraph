@@ -161,6 +161,16 @@ flowchart LR
     P2 --> FD["nodo fix_dispatch"]
 ```
 
+El sistema y el prefijo del prompt no salen del adaptador: salen del dial
+`node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
+[041](iniciativas/041-instrucciones-por-nodo/spec.md)). El adaptador sustituye el
+tope de hallazgos y añade el diff, el hallazgo o el fichero. Si el rol usa el bucle
+de lectura, concatena el protocolo de herramientas detrás del sistema publicado. El
+CLI recibe su texto en `POST /run` y el runner le añade la frase que prohíbe un peer
+externo. De fábrica el ensamblado es el de antes, así que una grabación de *replay*
+sigue casando hasta que se publica otro texto. El recorrido de cada llamada está en
+la página de ayuda de la ficha, en el escritorio.
+
 El `LlmPort` devuelve un `LlmReply` con el `usage` real del proveedor
 (`prompt_tokens`, `completion_tokens`, `reasoning_tokens` y `cached_tokens`, en
 `None` cuando el proveedor no reporta caché) y acepta `json_mode`: el
@@ -595,6 +605,10 @@ la política, el registro de modelos, el perfil del repo y los ajustes de «Oper
 (interruptores incluidos) son diales sembrados por las migraciones `0003`–`0007`
 ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Falta B5, el escritorio (editor YAML de los diales
 documento y selector de `max_autonomy`), y el cierre.
+[041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
+el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
+el escritorio los edita en Nodos junto con el modelo y una página de ayuda por rol
+([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
 
 ---
 
@@ -628,7 +642,7 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D26 | **El `usage` agregado del bucle está mal atribuido** | **Resuelta (024 S1/S4).** `LoopResult` acumula `prompt_tokens`, `completion_tokens`, `reasoning_tokens` y `cached_tokens` (este último por turno, `None` si alguno no lo reporta) además de `usage`, que sigue siendo la suma para el presupuesto. `_call_with_tools` devuelve un `LlmReply` con esos contadores separados, no el total metido en *completion*; `LlmReply.cached_tokens` es `None` cuando el proveedor no lo reporta (tres dialectos normalizados en `openai_llm`), la grabación lo guarda y devuelve, y el informe de 006 publica `cache` (`cached_tokens / prompt_tokens`) por review y por lote. |
 | D27 | **La conversación no lleva la respuesta del modelo** | `run_tool_loop` acumula en `conversation` solo los bloques `<tool_result>`: en el turno siguiente el modelo ve los resultados sin su propia petición. No hay evidencia de que le haga repetir lecturas (22 rutas se piden en más de una llamada, `domain/models.py` en 5), pero la conversación está mal formada. Se cierra en 024 (E5, eco del *assistant*), que declara su coste en *prompt*. |
 | D28 | **La grabación pierde el orden de ejecución** | **Resuelta (023 T3).** `Recording` guarda `order`: la lista de llamadas en el orden en que ocurrieron, cada una con `seq`, `call_id`, `batch_index` y `turn`; `calls` queda como índice por *fingerprint* (la primera ocurrencia) y el *replay* consume una llamada por vez, así que dos turnos con el mismo *prompt* ya no se colapsan. `batch_index`/`turn` los aporta `BatchTracker`, que escucha el `start` que el revisor ya emite por lote. Una grabación anterior al formato (sin `order`) se reproduce por *fingerprint* y `measurable_by_batch` es `False`: no se le inventa el orden. |
-| D31 | **Diales documento sin editor** | Los diales `autonomy_policy`, `models_registry` y `repo_profile` solo se pueden cambiar con `POST /config` a mano: el escritorio y la pantalla `/config` los enseñan en solo lectura. El editor YAML con el error de línea es IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md) (B5). |
+| D31 | **Diales documento sin editor** | Los diales `autonomy_policy`, `models_registry` y `repo_profile` solo se pueden cambiar con `POST /config` a mano: el escritorio y la pantalla `/config` los enseñan en solo lectura. El editor YAML con el error de línea es IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md) (B5). `node_prompts` no entra: el escritorio lo edita en Nodos ([041](iniciativas/041-instrucciones-por-nodo/spec.md)). |
 | D32 | **`cancel_ttl_s` puede quedarse por debajo de `decision_ttl_s`** | La marca de cancelación (`CANCEL_TTL_S`, entorno) debe vivir más que el plazo más largo en que llega un job rezagado, que es el TTL de decisión. Ese TTL es ahora un dial (`decision_ttl_s`) y nada impide publicarlo por encima de `CANCEL_TTL_S` (7 días): la marca caducaría antes y una decisión tardía de una review cancelada la volvería a ejecutar. Sin tarea. |
 | D33 | **Interruptor publicado `true` sin su integración** | El `400` de `POST /config` solo mira un interruptor que **cambia**. Uno que ya estaba en `true` se conserva aunque el despliegue no tenga la integración: lo sembró así una migración (`0004` deja `llm_reviewer_enabled=true`, el valor de `secrets/dev.env`) o se quitaron los secretos después de publicarlo. La pantalla lo enseña encendido. El worker no monta Teams ni el sandbox sin integración, así que esos se comportan como apagados; con el LLM sin clave, las personas llaman al proveedor sin credencial y sus lotes fallan. Sin tarea. |
 | D30 | **La grabación perdía los intentos fallidos** | **Resuelta (023 C0c).** Una llamada que el puerto lanzaba (`LlmTruncatedError` por agotar `max_tokens`, `LlmTransientError` por un corte) no dejaba entrada, así que el *replay* se saltaba un turno que en vivo ocurrió y abortaba por *fingerprint*: una corrida con un solo reintento era irreproducible. `record_call` acepta ahora `error`, `RecordedCall` lo guarda (`tipo: mensaje`) y `ReplayLlm` levanta el mismo tipo con el mismo mensaje. Los tokens de un intento fallido no se graban porque el puerto no los reporta. |

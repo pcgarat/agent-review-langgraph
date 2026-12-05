@@ -55,6 +55,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0044](0044-los-diales-viven-en-la-base-de-datos.md) | Los diales no se leen del entorno: Postgres guarda el documento completo y una migración numerada lo siembra; «Restaurar» vuelve a lo publicado y hay «Valor de fábrica» | Aceptado |
 | [0045](0045-lo-publicado-manda-en-cada-tramo.md) | Sin `PANEL_CONFIG_LOCK`; cada tramo de una review monta lo publicado, salvo motor y modelos del hilo; se retira `repin_dials` | Aceptado |
 | [0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md) | `max_autonomy`, la política, el registro de modelos, el perfil del repo y los ajustes de «Operación» (interruptores incluidos) son diales; se retiran los YAML de `config/` y la vía `LLM_*` | Aceptado |
+| [0047](0047-instrucciones-por-nodo.md) | El sistema y el prefijo del prompt de cada rol se publican desde el panel; el código añade el payload, el protocolo de herramientas y la guarda del CLI | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

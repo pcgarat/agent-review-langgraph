@@ -16,6 +16,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from agent_review.node_prompts import factory_document
+
 # Cerrojo consultivo de las migraciones. Distinto del de publicar (`config_store`).
 _MIGRATIONS_LOCK = 0x0260_0002
 
@@ -246,6 +248,11 @@ REPO_PROFILE_SEED: Mapping[str, Any] = {
 }
 
 
+# Textos de fábrica de cada rol (041). Copiados en la migración para que un
+# documento ya publicado no cambie si el código de fábrica cambia después.
+NODE_PROMPTS_SEED: Mapping[str, Any] = factory_document()
+
+
 def seed_copy(seed: Mapping[str, Any]) -> dict[str, Any]:
     """Copia profunda de una semilla: quien la recibe puede modificarla."""
     return copy.deepcopy(dict(seed))
@@ -417,6 +424,10 @@ def _seed_repo_profile(conn: Any) -> None:
     _write_revision(conn, with_document("repo_profile", REPO_PROFILE_SEED), "migracion-0007")
 
 
+def _seed_node_prompts(conn: Any) -> None:
+    _write_revision(conn, with_document("node_prompts", NODE_PROMPTS_SEED), "migracion-0008")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -425,6 +436,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(5, "politica_de_autonomia", _seed_autonomy_policy),
     Migration(6, "registro_de_modelos", _seed_models_registry),
     Migration(7, "perfil_del_repo", _seed_repo_profile),
+    Migration(8, "instrucciones_por_nodo", _seed_node_prompts),
 )
 
 

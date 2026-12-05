@@ -24,6 +24,7 @@ from agent_review.adapters.github_vcs import GithubVcsAdapter
 from agent_review.adapters.llm_fixer import LlmFixer
 from agent_review.adapters.llm_reviewer import LlmReviewer
 from agent_review.adapters.llm_verifier import LlmVerifier
+from agent_review.node_prompts import role_body
 from agent_review.adapters.null_reviewer import NullReviewer
 from agent_review.adapters.tool_loop import ReviewToolsOptions
 from agent_review.adapters.tooling_reviewer import ToolingReviewer
@@ -374,11 +375,14 @@ def build_reviewers(
 
             reader_factory = open_reader
             limits = tool_limits
+        prompts = role_body(settings.node_prompts, role)
         reviewers.append(
             LlmReviewer(
                 llm=llm,
                 name=role,
                 max_findings=settings.llm_max_findings,
+                system=prompts["system"],
+                instructions=prompts["instructions"],
                 budget=budget,
                 budget_limit=limit,
                 batch_max_chars=settings.llm_batch_max_chars,
@@ -561,10 +565,13 @@ def build_fixer(
     budget = budget if budget is not None else build_budget(settings, key_prefix=FIX_KEY_PREFIX)
     if budget is None:
         budget = InMemoryBudget(settings.llm_budget_tokens_per_pr)
+    prompts = role_body(settings.node_prompts, "fixer")
     return LlmFixer(
         llm=llm,
         budget=budget,
         max_fix_lines=settings.max_fix_lines,
+        system=prompts["system"],
+        instructions=prompts["instructions"],
     )
 
 
@@ -593,9 +600,12 @@ def build_verifier(
             repo, head_sha, base_sha
         )
 
+    prompts = role_body(settings.node_prompts, "verifier")
     return LlmVerifier(
         llm,
         open_reader=open_reader,
+        system=prompts["system"],
+        instructions=prompts["instructions"],
         limits=ContextLimits(
             max_calls=settings.verifier_max_tool_calls,
             max_bytes=settings.verifier_max_context_bytes,
@@ -770,6 +780,7 @@ def ensure_claude_artifact(
     max_turns: int | None = None,
     timeout_s: float | None = None,
     model: str | None = None,
+    instructions: str | None = None,
 ) -> None:
     """Una llamada al CLI por `head_sha`, antes del grafo.
 
@@ -798,6 +809,9 @@ def ensure_claude_artifact(
         start_progress(progress, request.review_key, "claude")
         started = time.monotonic()
         try:
+            call: dict[str, object] = {}
+            if instructions:
+                call["instructions"] = instructions
             stdout = runner.run(
                 repo=request.repo,
                 pr_id=request.pr_id,
@@ -806,6 +820,7 @@ def ensure_claude_artifact(
                 max_turns=max_turns,
                 timeout_s=timeout_s,
                 model=model,
+                **call,
             )
         finally:
             finish_progress(progress, request.review_key, "claude")
@@ -862,6 +877,7 @@ def process_request(
     dial_snapshot: Mapping[str, object] | None = None,
     note: Callable[[str], None] | None = None,
     progress: ProgressPort | None = None,
+    claude_instructions: str | None = None,
     claude_max_turns: int | None = None,
     claude_timeout_s: float | None = None,
     claude_model: str | None = None,
@@ -974,6 +990,7 @@ def process_request(
                 max_turns=claude_max_turns,
                 timeout_s=claude_timeout_s,
                 model=claude_model,
+                instructions=claude_instructions,
             )
         state: ReviewState = {"request": request, "findings": []}
         if dial_snapshot is not None:
@@ -1898,6 +1915,7 @@ def dispatch_job(
     claude_max_turns: int | None = None,
     claude_timeout_s: float | None = None,
     claude_model: str | None = None,
+    claude_instructions: str | None = None,
 ) -> None:
     """Una vuelta del bucle. Sin sesión, el job sale de la cola y no hay `invoke`.
 
@@ -1941,6 +1959,7 @@ def dispatch_job(
         claude_max_turns=claude_max_turns,
         claude_timeout_s=claude_timeout_s,
         claude_model=claude_model,
+        claude_instructions=claude_instructions,
     )
 
 
@@ -1968,6 +1987,7 @@ def _consume(
     claude_max_turns: int | None = None,
     claude_timeout_s: float | None = None,
     claude_model: str | None = None,
+    claude_instructions: str | None = None,
 ) -> None:
     """Procesa un job; ante un fallo transitorio reencola, y al agotar intentos descarta.
 
@@ -2056,6 +2076,7 @@ def _consume(
             claude_max_turns=claude_max_turns,
             claude_timeout_s=claude_timeout_s,
             claude_model=claude_model,
+            claude_instructions=claude_instructions,
         )
         # Una review que ya no espera a nadie entra en el histórico del panel (021 R9).
         # Una reentrega del mismo job actualiza su entrada, no la duplica.
@@ -2690,6 +2711,8 @@ class MountedReview(NamedTuple):
     cli_model: str | None
     # Perfil publicado (040 D7): viaja con la wave al sandbox, que no lee la base.
     profile: dict[str, Any] | None = None
+    # Prompt publicado del rol `cli`. Vacío con el motor llm.
+    cli_instructions: str = ""
 
 
 def _review_runtime(
@@ -2744,6 +2767,7 @@ def _review_runtime(
         engine=effective.review_engine,
         cli_model=cli_model,
         profile=load_profile(effective),
+        cli_instructions=str(role_body(effective.node_prompts, "cli")["instructions"]),
     )
 
 
@@ -2970,6 +2994,7 @@ def run_forever(
                 claude_timeout_s: float | None = None
                 engine: str = settings.review_engine
                 claude_model: str | None = settings.claude_model
+                claude_instructions: str | None = None
                 job_fix_queue: FixQueue | None = fix_queue
                 if owns_runtime:
                     mounted = _mount_or_requeue(
@@ -2994,6 +3019,7 @@ def run_forever(
                     claude_max_turns, claude_timeout_s = mounted.ceilings
                     engine = mounted.engine
                     claude_model = mounted.cli_model
+                    claude_instructions = mounted.cli_instructions or None
                 job_runner = http_runner if engine == "claude" else None
                 if engine == "claude" and job_runner is None and not request.forget:
                     _engine_unavailable(queue, request)
@@ -3023,6 +3049,7 @@ def run_forever(
                     claude_max_turns=claude_max_turns,
                     claude_timeout_s=claude_timeout_s,
                     claude_model=claude_model,
+                    claude_instructions=claude_instructions,
                 )
             except Exception:
                 logger.exception(

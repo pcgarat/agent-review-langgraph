@@ -8,6 +8,7 @@
 
 export type SectionId =
   | 'motor'
+  | 'nodos'
   | 'claude'
   | 'presupuesto'
   | 'verificador'
@@ -25,8 +26,13 @@ export interface SectionSpec {
 export const SECTIONS: readonly SectionSpec[] = [
   {
     id: 'motor',
-    title: 'Motor y modelos',
-    summary: 'Quién revisa las próximas peticiones y con qué modelo.',
+    title: 'Motor',
+    summary: 'Quién revisa las próximas peticiones. El modelo de cada nodo está en Nodos.',
+  },
+  {
+    id: 'nodos',
+    title: 'Nodos',
+    summary: 'Modelo, instrucciones de sistema y prompt de cada nodo que llama a un modelo.',
   },
   {
     id: 'claude',
@@ -89,6 +95,8 @@ export interface ParameterSpec {
   engine?: 'llm' | 'claude'
   /** Las opciones salen del anuncio del worker, no de esta lista. */
   dynamic?: boolean
+  /** Lo pinta la ficha del nodo, no una fila suelta. */
+  composite?: boolean
 }
 
 const MODEL_TAIL = ' Vacío: el del fichero de modelos. No corre: ese rol no participa.'
@@ -104,7 +112,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   claude_model: {
     label: 'Modelo de Claude',
-    section: 'motor',
+    section: 'nodos',
     engine: 'claude',
     dynamic: true,
     help:
@@ -113,28 +121,28 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   llm_model_correctness: {
     label: 'Modelo de corrección',
-    section: 'motor',
+    section: 'nodos',
     engine: 'llm',
     dynamic: true,
     help: 'Modelo de la persona que busca fallos de comportamiento.' + MODEL_TAIL,
   },
   llm_model_security: {
     label: 'Modelo de seguridad',
-    section: 'motor',
+    section: 'nodos',
     engine: 'llm',
     dynamic: true,
     help: 'Modelo de la persona que busca fallos de seguridad.' + MODEL_TAIL,
   },
   llm_model_arch: {
     label: 'Modelo de arquitectura',
-    section: 'motor',
+    section: 'nodos',
     engine: 'llm',
     dynamic: true,
     help: 'Modelo de la persona que mira la estructura del cambio.' + MODEL_TAIL,
   },
   llm_model_verifier: {
     label: 'Modelo del verificador',
-    section: 'motor',
+    section: 'nodos',
     engine: 'llm',
     dynamic: true,
     help:
@@ -143,7 +151,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   llm_model_fixer: {
     label: 'Modelo del corrector',
-    section: 'motor',
+    section: 'nodos',
     engine: 'llm',
     dynamic: true,
     help: 'Modelo que propone el parche.' + MODEL_TAIL,
@@ -414,6 +422,14 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     bounds: { min: 1, max: 10 },
     help: 'Factor por el que crece la espera entre reintentos de un paso.',
   },
+  node_prompts: {
+    label: 'Textos de los nodos',
+    section: 'nodos',
+    composite: true,
+    help:
+      'Instrucciones de sistema y prompt de cada nodo que llama a un modelo. ' +
+      'El código añade después el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
+  },
   node_retry_max_interval_s: {
     label: 'Espera máxima entre intentos',
     section: 'operacion',
@@ -443,6 +459,7 @@ export interface ParameterRow {
   integer: boolean
   engine?: 'llm' | 'claude'
   dynamic: boolean
+  composite: boolean
 }
 
 const UNKNOWN_HELP =
@@ -486,6 +503,7 @@ export function rowsFrom(initial: Readonly<Record<string, unknown>>): ParameterR
         integer: spec?.integer === true || (kind === 'number' && spec?.bounds === undefined),
         engine: spec?.engine,
         dynamic: spec?.dynamic === true,
+        composite: spec?.composite === true,
       }
     })
 }

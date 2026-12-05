@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 
@@ -70,6 +71,7 @@ _CATALOG = {
     "autonomy_policy",
     "models_registry",
     "repo_profile",
+    "node_prompts",
 }
 
 
@@ -476,7 +478,10 @@ def test_un_dial_nuevo_con_la_pagina_abierta_pide_recargar() -> None:
 def test_el_valor_pintado_se_compara_por_tipo_no_por_texto() -> None:
     """El formulario manda texto: `"10"` y `10` son el mismo valor inicial."""
     settings = _settings()
-    painted = {name: str(value) for name, value in initial_values(settings, {}).items()}
+    painted = {
+        name: json.dumps(value) if isinstance(value, dict) else str(value)
+        for name, value in initial_values(settings, {}).items()
+    }
     assert _changed(_doc(settings, _form(settings), painted=painted), settings) == {}
 
 

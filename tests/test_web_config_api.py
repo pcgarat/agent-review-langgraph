@@ -180,7 +180,12 @@ def test_si_el_almacen_no_contesta_es_503_y_no_400(
 def test_los_diales_documento_se_leen_como_objetos(store: MemoryConfigStore) -> None:
     body = client.get("/api/config").json()
 
-    assert body["documents"] == ["autonomy_policy", "models_registry", "repo_profile"]
+    assert body["documents"] == [
+        "autonomy_policy",
+        "models_registry",
+        "node_prompts",
+        "repo_profile",
+    ]
     for name in body["documents"]:
         assert isinstance(body["initial"][name], dict)
         assert isinstance(body["factory"][name], dict)

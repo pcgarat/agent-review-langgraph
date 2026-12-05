@@ -34,6 +34,29 @@ const FACTORY: Record<string, unknown> = {
   review_tools_calls_per_turn: 3,
   review_tools_precache_context: true,
   review_tools_io_cache: false,
+  node_prompts: {
+    correctness: {
+      system: 'Revisor de corrección.',
+      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
+    },
+    security: {
+      system: 'Revisor de seguridad.',
+      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
+    },
+    arch: {
+      system: 'Revisor de arquitectura.',
+      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
+    },
+    verifier: {
+      system: 'Verificador.',
+      instructions: 'Devuelve {"verdict": "unproven"}.',
+    },
+    fixer: {
+      system: 'Corrector.',
+      instructions: 'Devuelve {"start_line": 0}.',
+    },
+    cli: { instructions: '/ce-code-review mode:agent base:{base_sha}' },
+  },
 }
 
 /** Lo publicado en el ejemplo: el documento completo, con un dial cambiado. */

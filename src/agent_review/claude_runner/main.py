@@ -103,6 +103,8 @@ class RunBody(BaseModel):
     # Modelo del CLI de esta review (036 D15): `claude` o uno del clúster. Vacío:
     # el valor inicial de este proceso (`CLAUDE_MODEL`, o el destino de entorno).
     model: str | None = Field(default=None, max_length=64)
+    # Prompt publicado del rol `cli`, con el hueco `{base_sha}` (041). Vacío: fábrica.
+    instructions: str = Field(default="", max_length=12_000)
 
     @field_validator("model")
     @classmethod
@@ -259,11 +261,14 @@ def build_app(settings: Settings | None = None) -> FastAPI:
                         head_sha=body.head_sha,
                         base_sha=merge_base,
                         on_line=_line,
+                        instructions=body.instructions.strip() or None,
                     )
                 finally:
                     activity.finish()
         except GitRefError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, _safe(str(exc), secrets)) from exc
         except CheckoutError as exc:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, _safe(str(exc), secrets)) from exc
         except ClaudeCeiling as exc:

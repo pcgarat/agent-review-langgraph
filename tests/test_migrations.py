@@ -19,6 +19,7 @@ from agent_review.migrations import (
     MAX_AUTONOMY_ACTOR,
     MIGRATIONS,
     MODELS_REGISTRY_SEED,
+    NODE_PROMPTS_SEED,
     OPERATION_ACTOR,
     OPERATION_VALUES,
     REPO_PROFILE_SEED,
@@ -49,6 +50,7 @@ _DOCUMENTS = {
     "autonomy_policy": (5, AUTONOMY_POLICY_SEED),
     "models_registry": (6, MODELS_REGISTRY_SEED),
     "repo_profile": (7, REPO_PROFILE_SEED),
+    "node_prompts": (8, NODE_PROMPTS_SEED),
 }
 
 
@@ -96,11 +98,12 @@ def test_operacion_conserva_lo_publicado() -> None:
     assert document["llm_reviewer_enabled"] is True
 
 
-def test_las_migraciones_de_los_documentos_son_las_5_6_y_7() -> None:
+def test_las_migraciones_de_los_documentos_son_las_5_a_8() -> None:
     names = {migration.version: migration.name for migration in MIGRATIONS}
     assert names[5] == "politica_de_autonomia"
     assert names[6] == "registro_de_modelos"
     assert names[7] == "perfil_del_repo"
+    assert names[8] == "instrucciones_por_nodo"
 
 
 def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:

@@ -8,37 +8,15 @@ from agent_review.adapters.tool_loop import LoopResult, run_tool_loop
 from agent_review.domain.models import Finding, Verdict, VerificationResult
 from agent_review.ports.budget import BudgetPort
 from agent_review.ports.context import ContextLimits, ContextReaderPort
+from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.ports.llm import LlmPort
 from agent_review.scope import split_diff
 
 # Fabrica por review: (repo, head_sha, base_sha, diff) → lector anclado al commit.
 OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 
-# Prompt que **refuta** (009 V3 / §5.5): un verificador que aprueba por defecto
-# no verifica. El escenario de fallo obliga a recorrer la ruta.
-_SYSTEM = (
-    "Eres un verificador adversarial de hallazgos de code review. Tu trabajo es "
-    "REFUTAR la hipotesis del revisor, no aprobarla. Intenta construir un escenario "
-    "en el que el hallazgo sea falso; si el codigo que lees lo desmiente, refuta. "
-    "Si tras leer el codigo la hipotesis se sostiene, confirmala con un "
-    "failure_scenario de tres partes (entrada/estado -> file:line -> resultado "
-    "incorrecto) y citas file:line de ficheros que hayas leido. "
-    "Si no puedes probar ni refutar, marca unproven. "
-    "Respondes SOLO con JSON valido, sin texto alrededor."
-)
-
-_SCHEMA = """\
-Objeto final (cuando tengas veredicto):
-{
-  "verdict": "confirmed|refuted|unproven",
-  "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
-  "evidence": ["file:line cita textual del codigo leido"],
-  "reason": "breve justificacion"
-}
-No afirmes sobre codigo que no hayas leido con read_file o grep.
-Para pedir herramientas responde {"tools": [{"tool": "read_file", "path": "..."}, ...]}.
-"""
-
+# El escenario de fallo obliga a recorrer la ruta (009 V3). El texto vive en
+# `node_prompts`: de fábrica es el que refuta, no el que aprueba por defecto.
 _VERDICTS = frozenset(v.value for v in Verdict)
 
 
@@ -64,6 +42,8 @@ class LlmVerifier:
         budget: BudgetPort | None = None,
         name: str = "verifier",
         max_tokens: int = 4096,
+        system: str | None = None,
+        instructions: str | None = None,
     ) -> None:
         if reader is None and open_reader is None:
             raise ValueError("LlmVerifier exige `reader` o `open_reader`")
@@ -74,6 +54,8 @@ class LlmVerifier:
         self._limits = limits or ContextLimits()
         self._budget = budget
         self._max_tokens = max_tokens
+        self._system = VERIFIER_SYSTEM if system is None else system
+        self._instructions = VERIFIER_INSTRUCTIONS if instructions is None else instructions
 
     def verify(
         self,
@@ -94,8 +76,8 @@ class LlmVerifier:
             reader = fixed
         loop = run_tool_loop(
             self._llm,
-            system=_SYSTEM,
-            prompt=_build_prompt(finding, diff),
+            system=self._system,
+            prompt=_build_prompt(finding, diff, self._instructions),
             reader=reader,
             limits=self._limits,
             is_final=_is_verdict,
@@ -113,7 +95,7 @@ def _is_verdict(data: dict[str, Any]) -> bool:
     return str(data.get("verdict", "")).strip().lower() in _VERDICTS
 
 
-def _build_prompt(finding: Finding, diff: str) -> str:
+def _build_prompt(finding: Finding, diff: str, instructions: str = VERIFIER_INSTRUCTIONS) -> str:
     files = [path for path, _ in split_diff(diff)] if diff else []
     hunk = _hunk_for(finding.file, diff) if diff else ""
     payload = {
@@ -131,7 +113,7 @@ def _build_prompt(finding: Finding, diff: str) -> str:
         "hunk": hunk or "(sin hunk del fichero en el diff)",
     }
     return (
-        f"{_SCHEMA}\n\n"
+        f"{instructions}\n\n"
         "Hallazgo a verificar (intenta refutarlo):\n"
         f"{json.dumps(payload, ensure_ascii=False, indent=2)}"
     )

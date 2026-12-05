@@ -45,6 +45,7 @@ class HttpClaudeRunner:
         max_turns: int | None = None,
         timeout_s: float | None = None,
         model: str | None = None,
+        instructions: str | None = None,
     ) -> str:
         headers: dict[str, str] = {}
         if self._token and not is_missing(self._token):
@@ -65,6 +66,9 @@ class HttpClaudeRunner:
         # El modelo de esta review (036 D15). Sin él, el runner usa su entorno.
         if model:
             body["model"] = model
+        # El prompt publicado del rol `cli` (041). Vacío: el runner usa la fábrica.
+        if instructions and instructions.strip():
+            body["instructions"] = instructions
         wait = self._timeout if timeout_s is None else timeout_s
         try:
             try:

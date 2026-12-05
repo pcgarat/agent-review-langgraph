@@ -31,6 +31,7 @@ from agent_review.settings import (
 # parkea el job. El resto es del motor llm.
 SECTIONS: tuple[str, ...] = (
     "Motor",
+    "Nodos",
     "Claude",
     "Presupuesto y lotes",
     "Verificador",

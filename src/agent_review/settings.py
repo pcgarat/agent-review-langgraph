@@ -787,6 +787,18 @@ class Settings(BaseSettings):
             loader="agent_review.models_config:validate_registry_document",
         ),
     ] = Field(default_factory=_seed("MODELS_REGISTRY_SEED"))
+    # Sistema y prefijo del prompt de cada rol (041). El payload y el protocolo
+    # de herramientas los añade el código detrás de este texto.
+    node_prompts: Annotated[
+        dict[str, Any],
+        DocumentDial(
+            "Nodos",
+            "Instrucciones de sistema y prompt de cada rol que llama a un modelo. "
+            "El diff, el hallazgo, el fichero y el protocolo de herramientas los "
+            "añade el código.",
+            loader="agent_review.node_prompts:validate_node_prompts",
+        ),
+    ] = Field(default_factory=_seed("NODE_PROMPTS_SEED"))
     # Clave del proveedor LLM. La exige el registro si la referencia
     # (`${LLM_API_KEY}`); ese contrato lo resuelve `_unresolved_registry_secrets`.
     llm_api_key: Annotated[

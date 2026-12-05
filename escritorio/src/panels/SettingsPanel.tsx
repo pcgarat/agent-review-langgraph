@@ -1,11 +1,15 @@
+import { useEffect, useState } from 'react'
 import { Alert, Button, Flex, Input, Skeleton, Typography } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 
 import { engineChoices, withCurrent } from '@/config/choices'
+import { NodeHelp } from '@/config/NodeHelp'
 import { isPristine } from '@/config/draft'
 import { sectionSpec, selectedEngine } from '@/config/catalog'
 import { listRows } from '@/config/listing'
+import type { NodeId } from '@/config/nodes'
 import { useWorkspace } from '@/config/workspace'
+import { nodeRows, NodesSection } from '@/panels/NodesSection'
 import { SettingRow } from '@/panels/SettingRow'
 import { useSession } from '@/session/session'
 
@@ -40,6 +44,10 @@ export function SettingsPanel() {
     )
   }
 
+  const [help, setHelp] = useState<NodeId | null>(null)
+  useEffect(() => {
+    setHelp(null)
+  }, [workspace.section, workspace.query])
   const engine = selectedEngine(workspace.values)
   const { items, searching } = listRows(workspace.rows, {
     section: workspace.section,
@@ -47,6 +55,9 @@ export function SettingsPanel() {
     engine,
   })
   const section = sectionSpec(workspace.section)
+  const nodes = nodeRows(items)
+  const generic = items.filter((row) => !row.composite && !nodes.some((node) => node.name === row.name))
+  const helpOpen = !searching && workspace.section === 'nodos' ? help : null
 
   return (
     <div className="setting-sheet">
@@ -114,6 +125,10 @@ export function SettingsPanel() {
             description="Puedes ver lo publicado. Al publicar, el servidor dirá si un motor o un modelo no se puede montar."
           />
         ) : null}
+        {helpOpen !== null ? (
+          <NodeHelp role={helpOpen} onBack={() => setHelp(null)} />
+        ) : (
+          <>
         <header className="setting-sheet__heading">
           <Typography.Title level={5} style={{ margin: 0 }}>
             {searching ? 'Resultados' : section.title}
@@ -124,10 +139,11 @@ export function SettingsPanel() {
               : section.summary}
           </Typography.Paragraph>
         </header>
-        {items.length === 0 ? (
+        {nodes.length > 0 ? <NodesSection rows={nodes} onHelp={setHelp} /> : null}
+        {generic.length === 0 && nodes.length === 0 ? (
           <Typography.Paragraph>Ningún parámetro coincide.</Typography.Paragraph>
         ) : (
-          items.map((row) => (
+          generic.map((row) => (
             <SettingRow
               key={row.name}
               row={row}
@@ -152,6 +168,8 @@ export function SettingsPanel() {
               onBlur={() => workspace.touch(row.name)}
             />
           ))
+        )}
+          </>
         )}
         <Typography.Paragraph type="secondary" className="setting-sheet__note">
           Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó.

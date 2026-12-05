@@ -214,8 +214,9 @@ descartan: una variable con el nombre de un dial se ignora y deja un aviso en el
 
 El documento guardado lleva **todos** los diales. La migración `0002` lo sembró el
 2026-12-04 con lo que había publicado y, si no, con el `.env` de entonces; `0003`–`0007`
-añadieron el 2026-12-05 el techo de autonomía, los diales de «Operación» y los tres
-diales documento («Migraciones de la base de datos»). Un dial
+añadieron el 2026-12-05 el techo de autonomía, los diales de «Operación» y tres
+diales documento; `0008` sembró los textos de cada rol
+(«Migraciones de la base de datos»). Un dial
 nuevo del código que aún no está en el documento usa su default hasta la siguiente
 publicación. Sin Postgres, en desarrollo, valen los defaults del código; en
 producción el `web` y el worker no arrancan.
@@ -223,9 +224,10 @@ producción el `web` y el worker no arrancan.
 | Sección | Dial | De fábrica | Qué hace |
 |---|---|---|---|
 | Motor | `review_engine` | `llm` | `llm` (grafo de personas) o `claude` (la skill en `claude-runner`). Cada review fija motor y modelos al empezar y los conserva al reanudar o reintentar ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)) |
-| Motor | `llm_model_correctness`, `llm_model_security`, `llm_model_arch`, `llm_model_verifier`, `llm_model_fixer` | vacío | Modelo de cada rol con `llm`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. El verificador no comparte modelo con una persona encendida |
+| Motor | `llm_model_correctness`, `llm_model_security`, `llm_model_arch`, `llm_model_verifier`, `llm_model_fixer` | vacío | Modelo de cada rol con `llm`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. El verificador no comparte modelo con una persona encendida. En el escritorio el selector está en la ficha del rol, sección Nodos |
 | Motor | `models_registry` | el de `0006` | Dial documento: proveedores, modelos y `bindings` («Diales documento») |
-| Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude` |
+| Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
+| Nodos | `node_prompts` | el de `0008` | Dial documento: sistema y prefijo del prompt de cada rol ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). El escritorio lo edita en la ficha; el código añade el payload, el protocolo de herramientas y la guarda del CLI |
 | Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
 | Claude | `claude_max_turns` | `0` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
@@ -283,16 +285,20 @@ abierta, o el despliegue añadió o retiró un dial, el guardado responde `409`.
 Secretos, URLs, puertos y binarios no están en la pantalla: siguen en el entorno
 ([ADR-0013](adr/0013-secretos-por-entorno-fail-closed.md)).
 
-### Diales documento (040)
+### Diales documento (040, 041)
 
-Tres diales tienen por valor un objeto, no un escalar (`DocumentDial`,
-[ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Se publican en `POST /config` como texto YAML o como
+Cuatro diales tienen por valor un objeto, no un escalar (`DocumentDial`,
+[ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md),
+[ADR-0047](adr/0047-instrucciones-por-nodo.md)). Se publican en `POST /config` como texto YAML o como
 objeto; el servidor los valida con el mismo cargador que usa el worker y guarda el
-objeto. Uno inválido responde `400` con el campo y, si el YAML no parsea, la línea. El
-escritorio y la pantalla `/config` los enseñan hoy en solo lectura: el editor YAML es
-la tarea IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md). Su valor de
-fábrica es lo que sembró su migración (`0005`–`0007`), que copió el fichero de
-`config/` del 2026-12-05.
+objeto. Uno inválido responde `400` con el campo y, si el YAML no parsea, la línea.
+`autonomy_policy`, `models_registry` y `repo_profile` se enseñan en solo lectura: el
+editor YAML es la tarea IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md).
+`node_prompts` se edita en el escritorio, sección Nodos, como el sistema y el prompt
+de cada rol. Su valor de
+fábrica es lo que sembró su migración (`0005`–`0008`); las tres primeras copiaron el
+fichero de `config/` del 2026-12-05 y `0008` copió el texto que había en los
+adaptadores.
 
 - **`autonomy_policy`** («Política»): la política
   ([ADR-0003](adr/0003-autonomia-como-politica-por-hallazgo.md)): `default_action`,
@@ -362,6 +368,7 @@ las tablas de diales.
 | 5 | `politica_de_autonomia` | Revisión nueva (`migracion-0005`) con `autonomy_policy` = `config/autonomy.yaml` de ese día sin `max_autonomy`, si no estaba ya publicado |
 | 6 | `registro_de_modelos` | Igual (`migracion-0006`) con `models_registry` = `config/models.yaml` |
 | 7 | `perfil_del_repo` | Igual (`migracion-0007`) con `repo_profile` = `config/repo_profile.emotivoo-v2.yaml` |
+| 8 | `instrucciones_por_nodo` | Igual (`migracion-0008`) con `node_prompts` = el sistema y el prefijo que tenían los adaptadores el 2026-12-05 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)) |
 
 Cada migración lleva sus valores escritos en `agent_review.migrations`: al migrar, los
 ficheros y las variables de las que salieron ya no existen.

@@ -85,18 +85,24 @@ def child_env(parent: Mapping[str, str]) -> dict[str, str]:
     return {key: value for key, value in parent.items() if key in CHILD_ENV_ALLOW}
 
 
-def review_prompt(base_sha: str) -> str:
-    """La skill revisa el PR. Un peer externo no entra en esta pasada."""
-    sha = base_sha.strip()
-    if not sha:
-        raise ValueError("sin base_sha el CLI no arranca")
-    return (
-        f"/ce-code-review mode:agent base:{sha} "
-        "No uses un peer externo ni envíes el diff fuera de esta máquina."
-    )
+def review_prompt(base_sha: str, *, instructions: str | None = None) -> str:
+    """La skill revisa el PR. Un peer externo no entra en esta pasada.
+
+    `instructions` es el texto publicado del rol `cli`. Vacío, el de fábrica.
+    La frase que prohíbe sacar el diff la añade `assemble_cli` detrás.
+    """
+    from agent_review.node_prompts import assemble_cli
+
+    return assemble_cli(base_sha, instructions)
 
 
-def claude_argv(prefix: Sequence[str], *, max_turns: int, base_sha: str) -> list[str]:
+def claude_argv(
+    prefix: Sequence[str],
+    *,
+    max_turns: int,
+    base_sha: str,
+    instructions: str | None = None,
+) -> list[str]:
     """Argv del CLI. `prefix` es el ejecutable inyectable, con sus argumentos.
 
     `max_turns` 0 no manda `--max-turns`: el único tope es el tiempo de pared.
@@ -119,7 +125,7 @@ def claude_argv(prefix: Sequence[str], *, max_turns: int, base_sha: str) -> list
         "--output-format",
         "stream-json",
         "--verbose",
-        review_prompt(base_sha),
+        review_prompt(base_sha, instructions=instructions),
     ]
 
 
@@ -191,9 +197,15 @@ class SubprocessClaudeRunner:
         head_sha: str,
         base_sha: str,
         on_line: Callable[[str], None] | None = None,
+        instructions: str | None = None,
     ) -> str:
         del repo, pr_id, head_sha
-        argv = claude_argv(self._prefix, max_turns=self._max_turns, base_sha=base_sha)
+        argv = claude_argv(
+            self._prefix,
+            max_turns=self._max_turns,
+            base_sha=base_sha,
+            instructions=instructions,
+        )
         try:
             process = subprocess.Popen(
                 argv,
