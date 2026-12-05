@@ -1067,10 +1067,10 @@ def _hitl_graph(vcs: FakeVcs, reviewer: _CountingReviewer):
                 "version": 1,
                 # `escalate` y `fix_with_approval` dejan pendiente; `fix_auto`
                 # se degrada a aprobacion, asi que el pendiente siempre llega.
-                "max_autonomy": "fix_with_approval",
                 "default_action": "escalate",
                 "rules": [],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
     ).compile(checkpointer=InMemorySaver())
 
@@ -1547,7 +1547,6 @@ def _fix_graph(vcs: FakeVcs):
         policy=PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "fix_with_approval",
                 "default_action": "report",
                 "guards": {"max_fixes_per_pr": 3, "max_fix_attempts": 2, "max_fix_lines": 30},
                 "rules": [
@@ -1557,7 +1556,8 @@ def _fix_graph(vcs: FakeVcs):
                         "reason": "fix seguro",
                     }
                 ],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
         fixer=_Fixer(),
         delivery=DiffFormatter(),

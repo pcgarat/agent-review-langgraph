@@ -629,7 +629,7 @@ def build_runtime(
     if probe_models:
         validate_models(registry)
     policy = policy or PolicyEngine.from_file(
-        settings.autonomy_config, cap_override=settings.max_autonomy_override
+        settings.autonomy_config, max_autonomy=settings.max_autonomy
     )
     saver = checkpointer or build_checkpointer(
         settings.database_url, required=is_production(settings)

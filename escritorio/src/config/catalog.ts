@@ -160,20 +160,17 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Cuántos turnos puede usar Claude. Sin tope, solo corta el tiempo. Con tope, entre 1 y 2000. ' +
       'Si se agotan, el trabajo queda en espera y no se reintenta.',
   },
-  max_autonomy_override: {
+  max_autonomy: {
     label: 'Techo de autonomía',
     section: 'politica',
     options: [
-      { value: '', label: 'El de la política' },
       { value: 'report', label: 'Solo informar' },
-      { value: 'escalate', label: 'Escalar a una persona' },
       { value: 'fix_with_approval', label: 'Corregir con aprobación' },
       { value: 'fix_auto', label: 'Corregir sin preguntar' },
-      { value: 'publish', label: 'Publicar el hallazgo' },
     ],
     help:
-      'Hasta dónde puede llegar la revisión sin una persona. Vacío: manda el fichero de política. ' +
-      'Puede bajar ese techo, no subirlo.',
+      'Hasta dónde puede llegar la revisión sin una persona. Los hallazgos que la política ' +
+      'manda escalar siguen esperando a una persona salvo en «Solo informar».',
   },
   scope_ignore: {
     label: 'Ficheros que no se revisan',

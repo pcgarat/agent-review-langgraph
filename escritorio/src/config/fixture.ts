@@ -11,7 +11,7 @@ const FACTORY: Record<string, unknown> = {
   llm_model_fixer: '',
   claude_timeout_s: 3600,
   claude_max_turns: 0,
-  max_autonomy_override: '',
+  max_autonomy: 'report',
   scope_ignore: '',
   llm_max_findings: 10,
   llm_budget_tokens_per_pr: 2_000_000,

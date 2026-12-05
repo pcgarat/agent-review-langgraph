@@ -7,13 +7,11 @@ código (039 D6). El entorno no da valores a los diales.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, TypeVar, get_args, get_origin
 
-from agent_review.domain.models import FindingAction
-from agent_review.policy.engine import PolicyError, reject_if_cap_raised
 from agent_review.settings import (
     CLAUDE_PANEL_TIMEOUT_MAX_S,
     CLAUDE_PANEL_TIMEOUT_MIN_S,
@@ -24,11 +22,6 @@ from agent_review.settings import (
     Secret,
     Settings,
 )
-
-# El techo se puede entregar ya resuelto o como proveedor: el `web` solo puede
-# leer `autonomy.yaml` si el despliegue monta `config/`, asi que se resuelve
-# unicamente cuando el formulario pide un override distinto del inicial.
-Ceiling = str | Callable[[], str]
 
 # Orden de las secciones en la página. Un dial con otra sección no se pinta.
 # Motor va primero: decide qué secciones cuentan. Claude, después: es el techo que
@@ -117,13 +110,12 @@ def document_for(
     submitted: Mapping[str, object],
     *,
     published: Mapping[str, object],
-    autonomy_ceiling: Ceiling,
     painted: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Formulario entero → documento completo, con todos los diales del catálogo.
 
     `published` es el documento vigente: da el valor inicial con el que se compara
-    (rangos, techo de autonomía). `painted` son los valores iniciales con los que
+    (rangos). `painted` son los valores iniciales con los que
     se pintó el formulario; si difieren de los publicados ahora, el guardado se
     rechaza para que el operador recargue. Todas las claves del catálogo son
     obligatorias en el formulario (040 D1: no hay candado del despliegue).
@@ -151,19 +143,10 @@ def document_for(
     document: dict[str, object] = {}
     for name, raw in submitted.items():
         value = _coerce(name, raw, fields[name].annotation)
-        if name == "max_autonomy_override" and isinstance(value, str) and value != initial[name]:
-            try:
-                reject_if_cap_raised(_resolve_ceiling(autonomy_ceiling), value)
-            except PolicyError as exc:
-                raise ConfigError(name, str(exc)) from exc
         if value != initial[name]:
             _reject_out_of_range(name, value)
         document[name] = value
     return document
-
-
-def _resolve_ceiling(ceiling: Ceiling) -> str:
-    return ceiling() if callable(ceiling) else ceiling
 
 
 def _differs(name: str, current: object, painted: object) -> bool:
@@ -391,9 +374,4 @@ def _coerce_str(name: str, value: object, annotation: object) -> str:
     if name == "claude_model" and not text:
         # Vacío es Anthropic, como en `Settings` (039 D10).
         return "claude"
-    if name == "max_autonomy_override" and text:
-        try:
-            FindingAction(text)
-        except ValueError:
-            raise ConfigError(name, f"valor de autonomía desconocido: {text!r}") from None
     return text

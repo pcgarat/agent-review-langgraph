@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from agent_review.domain.models import (
@@ -46,7 +48,6 @@ def _engine(
 ) -> PolicyEngine:
     payload: dict[str, object] = {
         "version": 7,
-        "max_autonomy": max_autonomy,
         "default_action": "report",
         "rules": rules
         or [
@@ -64,7 +65,7 @@ def _engine(
     }
     if guards is not None:
         payload["guards"] = guards
-    return PolicyEngine(payload)
+    return PolicyEngine(payload, max_autonomy=max_autonomy)
 
 
 def test_fase1_p0_unverified_degrada_y_se_reporta(policy: PolicyEngine) -> None:
@@ -193,53 +194,33 @@ def test_max_inline_comments_en_guards(policy: PolicyEngine) -> None:
     assert policy.guards.get("max_inline_comments") == 20
 
 
-def test_cap_override_solo_puede_bajar_el_techo() -> None:
-    # D1: el YAML permite fix_auto, pero el deploy lo baja a report.
-    lowered = PolicyEngine(
-        {"version": 1, "max_autonomy": "fix_auto", "default_action": "report", "rules": []},
-        cap_override="report",
-    )
-    assert lowered.raw()["max_autonomy"] == "report"
+def test_el_techo_llega_por_argumento_y_el_yaml_no_lo_fija(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """040 D2: el techo es el dial. Un YAML que aún trae `max_autonomy` se ignora."""
+    import logging
 
-
-def test_cap_override_no_puede_subir_el_techo() -> None:
-    # Un override que pide mas autonomia que el YAML se ignora (el YAML manda).
-    engine = PolicyEngine(
-        {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []},
-        cap_override="fix_auto",
-    )
+    config = {"version": 1, "default_action": "report", "rules": []}
+    assert PolicyEngine(config).raw()["max_autonomy"] == "report"
+    assert PolicyEngine(config, max_autonomy="fix_auto").raw()["max_autonomy"] == "fix_auto"
+    with caplog.at_level(logging.WARNING, logger="agent_review.policy.engine"):
+        engine = PolicyEngine({**config, "max_autonomy": "fix_auto"}, max_autonomy="report")
     assert engine.raw()["max_autonomy"] == "report"
+    assert any("se ignora" in record.getMessage() for record in caplog.records)
 
 
-def test_cap_override_vacio_deja_el_yaml() -> None:
-    engine = PolicyEngine(
-        {
-            "version": 1,
-            "max_autonomy": "fix_with_approval",
-            "default_action": "report",
-            "rules": [],
-        },
-        cap_override="",
-    )
+def test_from_file_recibe_el_techo_por_argumento(tmp_path: Path) -> None:
+    path = tmp_path / "autonomy.yaml"
+    path.write_text("version: 1\nmax_autonomy: report\ndefault_action: report\n")
+    engine = PolicyEngine.from_file(path, max_autonomy="fix_with_approval")
     assert engine.raw()["max_autonomy"] == "fix_with_approval"
 
 
-def test_cap_override_escalate_no_baja_el_techo() -> None:
-    # `escalate` no es un nivel de autonomia: pedirlo como override no endurece
-    # nada (el YAML manda) y no debe lanzar KeyError al comparar la escalera.
-    engine = PolicyEngine(
-        {"version": 1, "max_autonomy": "fix_auto", "default_action": "report", "rules": []},
-        cap_override="escalate",
-    )
-    assert engine.raw()["max_autonomy"] == "fix_auto"
-
-
-def test_max_autonomy_escalate_no_rompe_el_arranque() -> None:
-    # Un techo `escalate` es absurdo como politica, pero no debe tumbar el
-    # arranque con KeyError: el clamp lo deja pasar (freno de seguridad).
-    engine = _engine(max_autonomy="escalate")
-    assert engine.raw()["max_autonomy"] == "escalate"
-    assert engine.decide(make_finding(severity=Severity.P0)).action is FindingAction.ESCALATE
+@pytest.mark.parametrize("value", ["escalate", "", "publish"])
+def test_un_techo_que_no_es_nivel_de_autonomia_falla(value: str) -> None:
+    # `escalate` es un freno por hallazgo, no un techo: el dial no lo admite.
+    with pytest.raises(PolicyError, match="max_autonomy"):
+        _engine(max_autonomy=value)
 
 
 def test_techo_fix_with_approval_conserva_escalate_y_degrada_fix_auto() -> None:
@@ -289,7 +270,6 @@ def test_gate_refuted_summary_solo_resumen() -> None:
     engine = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "report",
             "default_action": "report",
             "severity_gate": {
                 "require_verified_for": ["P0", "P1"],
@@ -323,7 +303,6 @@ def test_gate_degradado_no_entra_en_fix_auto() -> None:
     engine = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_auto",
             "default_action": "report",
             "severity_gate": {
                 "require_verified_for": ["P0", "P1"],
@@ -339,7 +318,8 @@ def test_gate_degradado_no_entra_en_fix_auto() -> None:
                     "reason": "seguro",
                 }
             ],
-        }
+        },
+        max_autonomy="fix_auto",
     )
     result = engine.decide(
         make_finding(severity=Severity.P1, confidence=100, autofix_class=AutofixClass.GATED_AUTO)
@@ -354,7 +334,6 @@ def test_gate_mal_formado_falla_al_cargar() -> None:
         PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "report",
                 "severity_gate": {
                     "require_verified_for": [],
                     "verified": ["verified_static"],
@@ -369,7 +348,6 @@ def test_gate_mal_formado_falla_al_cargar() -> None:
         PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "report",
                 "severity_gate": {
                     "require_verified_for": ["P0"],
                     "verified": ["verified_static"],
@@ -384,7 +362,6 @@ def test_gate_mal_formado_falla_al_cargar() -> None:
         PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "report",
                 "severity_gate": {
                     "require_verified_for": ["P0"],
                     "verified": ["verified_static"],

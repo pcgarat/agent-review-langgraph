@@ -50,7 +50,7 @@ _CATALOG = {
     "review_tools_strict_calls",
     "review_tools_precache_context",
     "review_tools_io_cache",
-    "max_autonomy_override",
+    "max_autonomy",
     "scope_ignore",
 }
 
@@ -73,7 +73,6 @@ def _doc(
     published: dict[str, object] | None = None,
     **kwargs: object,
 ) -> dict[str, object]:
-    kwargs.setdefault("autonomy_ceiling", "report")
     return document_for(settings, form, published=published or {}, **kwargs)  # type: ignore[arg-type]
 
 
@@ -146,7 +145,6 @@ def test_rechaza_clave_ajena_entero_negativo_y_modo_de_grep() -> None:
             settings,
             {**_form(settings), "github_token": "x"},
             published={},
-            autonomy_ceiling="report",
         )
     assert unknown.value.field == "github_token"
     with pytest.raises(ConfigError) as negative:
@@ -180,13 +178,39 @@ def test_el_techo_de_claude_se_publica_dentro_del_rango() -> None:
     assert _doc(settings, _form(settings, fuera), fuera)["claude_max_turns"] == 5000
 
 
-def test_el_techo_de_autonomia_no_puede_subir() -> None:
+def test_el_techo_de_autonomia_es_un_dial_que_sube_y_baja() -> None:
+    """040 D2: sin techo en el YAML, la interfaz puede subirlo y bajarlo."""
     settings = _settings()
-    with pytest.raises(ConfigError) as raised:
-        _doc(settings, _form(settings, max_autonomy_override="fix_auto"))
-    assert raised.value.field == "max_autonomy_override"
-    kept = _doc(settings, _form(settings, max_autonomy_override=""))
-    assert _changed(kept, settings) == {}
+    assert settings.max_autonomy == "report"
+    up = _doc(settings, _form(settings, max_autonomy="fix_auto"))
+    assert _changed(up, settings) == {"max_autonomy": "fix_auto"}
+    assert apply_document(settings, up).max_autonomy == "fix_auto"
+    published = {"max_autonomy": "fix_auto"}
+    down = _doc(settings, _form(settings, published, max_autonomy="fix_with_approval"), published)
+    assert down["max_autonomy"] == "fix_with_approval"
+    for invalid in ("", "escalate", "publish"):
+        with pytest.raises(ConfigError) as raised:
+            _doc(settings, _form(settings, max_autonomy=invalid))
+        assert raised.value.field == "max_autonomy"
+
+
+def test_max_autonomy_override_en_el_entorno_se_ignora_con_aviso(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """040 D2: la variable vieja no es un campo; se ignora y deja un aviso."""
+    import logging
+
+    from agent_review import settings as settings_module
+
+    monkeypatch.setattr(settings_module._WithoutDials, "_warned", set())
+    monkeypatch.setenv("MAX_AUTONOMY_OVERRIDE", "fix_auto")
+    with caplog.at_level(logging.WARNING, logger=settings_module.logger.name):
+        settings = Settings(_env_file=None)
+    assert not hasattr(settings, "max_autonomy_override")
+    assert settings.max_autonomy == "report"
+    warnings = [r for r in caplog.records if "MAX_AUTONOMY_OVERRIDE" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "se ignora" in warnings[0].getMessage()
 
 
 def test_panel_config_lock_en_el_entorno_se_ignora_con_aviso(
@@ -395,25 +419,6 @@ def test_el_compare_and_swap_en_memoria_es_exclusivo() -> None:
         thread.join()
     assert store.read().revision == 1
     assert len(errors) == 1
-
-
-def test_el_techo_solo_se_resuelve_si_el_override_cambia() -> None:
-    """Sin override distinto, el guardado no depende de leer autonomy.yaml."""
-    settings = _settings()
-
-    def _explode() -> str:
-        raise ConfigError("max_autonomy_override", "no se pudo leer")
-
-    assert _changed(_doc(settings, _form(settings), autonomy_ceiling=_explode), settings) == {}
-    assert _changed(
-        _doc(settings, _form(settings, llm_max_findings=2), autonomy_ceiling=_explode), settings
-    ) == {"llm_max_findings": 2}
-    with pytest.raises(ConfigError):
-        _doc(settings, _form(settings, max_autonomy_override="report"), autonomy_ceiling=_explode)
-    # Ya publicado, conservarlo no vuelve a leer el YAML.
-    published = {"max_autonomy_override": "report"}
-    kept = _doc(settings, _form(settings, published), published, autonomy_ceiling=_explode)
-    assert kept["max_autonomy_override"] == "report"
 
 
 def test_todas_las_claves_del_catalogo_son_obligatorias_en_el_formulario() -> None:

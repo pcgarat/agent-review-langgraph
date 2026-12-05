@@ -133,9 +133,80 @@ def _seed_dials(conn: Any) -> None:
     )
 
 
+# Actor de la revisión que convierte el techo de autonomía en dial (040 D2).
+MAX_AUTONOMY_ACTOR = "migracion-0003"
+
+# `max_autonomy` de `config/autonomy.yaml` el 2026-12-05, cuando dejó de leerse del
+# fichero (040 D2). Escrito aquí a propósito: la migración no lee el YAML, que puede
+# haber cambiado o desaparecido cuando se ejecute.
+YAML_MAX_AUTONOMY = "report"
+
+# Escalera del motor de política de entonces. `escalate` no es un techo: un
+# override `escalate` no bajaba nada (`_lower_cap`), así que aquí no cuenta.
+_AUTONOMY_RANK: Mapping[str, int] = {"report": 0, "fix_with_approval": 1, "fix_auto": 2}
+
+
+def effective_max_autonomy(published: Mapping[str, object] | None) -> str:
+    """Techo efectivo antes de 040: `min(YAML, override publicado no vacío)`.
+
+    Como `_lower_cap`: el override solo podía bajar el techo. Vacío, desconocido o
+    `escalate` dejaban el del YAML.
+    """
+    override = (published or {}).get("max_autonomy_override")
+    candidate = override.strip() if isinstance(override, str) else ""
+    if candidate not in _AUTONOMY_RANK:
+        return YAML_MAX_AUTONOMY
+    if _AUTONOMY_RANK[candidate] < _AUTONOMY_RANK[YAML_MAX_AUTONOMY]:
+        return candidate
+    return YAML_MAX_AUTONOMY
+
+
+def max_autonomy_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que escribe `0003`: lo publicado con `max_autonomy` y sin el override."""
+    document = dict(published or {})
+    document["max_autonomy"] = effective_max_autonomy(published)
+    document.pop("max_autonomy_override", None)
+    return document
+
+
+def _publish_revision(
+    conn: Any, document: Callable[[Mapping[str, object] | None], dict[str, object]], actor: str
+) -> None:
+    """Escribe una revisión nueva con el documento completo y su fila de historial."""
+    row: Any = conn.execute(
+        "SELECT revision, overrides FROM panel_config WHERE id = 1 FOR UPDATE"
+    ).fetchone()
+    current = 0 if row is None else int(row["revision"])
+    published = None if row is None else dict(row["overrides"])
+    payload = json.dumps(document(published))
+    revision = current + 1
+    if row is None:
+        conn.execute(
+            "INSERT INTO panel_config (id, revision, overrides, actor, updated_at) "
+            "VALUES (1, %s, %s::jsonb, %s, now())",
+            (revision, payload, actor),
+        )
+    else:
+        conn.execute(
+            "UPDATE panel_config SET revision = %s, overrides = %s::jsonb, "
+            "actor = %s, updated_at = now() WHERE id = 1",
+            (revision, payload, actor),
+        )
+    conn.execute(
+        "INSERT INTO panel_config_history (revision, overrides, actor, updated_at) "
+        "SELECT revision, overrides, actor, updated_at FROM panel_config WHERE id = 1"
+    )
+
+
+def _max_autonomy_dial(conn: Any) -> None:
+    """Siembra el dial `max_autonomy` con el techo efectivo de hoy (040 D2)."""
+    _publish_revision(conn, max_autonomy_document, MAX_AUTONOMY_ACTOR)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
+    Migration(3, "max_autonomy", _max_autonomy_dial),
 )
 
 

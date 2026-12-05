@@ -127,9 +127,7 @@ def test_el_worker_anota_la_review_terminada_y_no_la_pausada() -> None:
     history = InMemoryReviewHistory()
     queue = InMemoryReviewQueue()
 
-    report = PolicyEngine(
-        {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []}
-    )
+    report = PolicyEngine({"version": 1, "default_action": "report", "rules": []})
     done = build_graph(
         vcs=FakeVcs(), reviewers=[StaticReviewer("standards", [make_finding()])], policy=report
     ).compile(checkpointer=InMemorySaver())
@@ -148,9 +146,7 @@ def test_el_worker_anota_la_review_terminada_y_no_la_pausada() -> None:
 def test_el_historial_dice_con_que_motor_y_modelos_corrio() -> None:
     """036: la fila del historial lleva el motor y los modelos de la foto."""
     history = InMemoryReviewHistory()
-    report = PolicyEngine(
-        {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []}
-    )
+    report = PolicyEngine({"version": 1, "default_action": "report", "rules": []})
     graph = build_graph(
         vcs=FakeVcs(), reviewers=[StaticReviewer("standards", [make_finding()])], policy=report
     ).compile(checkpointer=InMemorySaver())

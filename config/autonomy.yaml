@@ -1,8 +1,6 @@
 version: 1
-# Techo global de autonomia. Sube o baja sin tocar el grafo.
-# report | fix_with_approval | fix_auto
-# Fase 1 (report-only): todo se degrada a report, incluido escalate.
-max_autonomy: report
+# El techo global de autonomia ya no vive aqui: es el dial `max_autonomy` del
+# panel (040 D2). Si este fichero aun lo declara, se ignora con un aviso.
 
 default_action: report
 

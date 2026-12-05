@@ -141,6 +141,7 @@ def dial_names() -> frozenset[str]:
 # ignoran con un aviso, como un dial (039 D1): un `.env` viejo no rompe el arranque.
 RETIRED_VARIABLES: dict[str, str] = {
     "panel_config_lock": "el candado del despliegue se retiró; la interfaz manda (040 D1)",
+    "max_autonomy_override": "el techo de autonomía es el dial max_autonomy (040 D2)",
 }
 
 
@@ -543,16 +544,16 @@ class Settings(BaseSettings):
 
     autonomy_config: str = "config/autonomy.yaml"
     repo_profile_config: str = "config/repo_profile.emotivoo-v2.yaml"
-    # Override del techo de autonomia (D1): solo puede BAJAR el `max_autonomy` del
-    # YAML, nunca subirlo. Vacio = manda el YAML versionado.
-    max_autonomy_override: Annotated[
-        str,
+    # Techo global de autonomía (040 D2): una sola fuente, el dial. La política
+    # (`autonomy.yaml`) conserva las reglas, el gate y los `guards`.
+    max_autonomy: Annotated[
+        Literal["report", "fix_with_approval", "fix_auto"],
         Dial(
             "Política",
-            "Techo de autonomía por debajo del YAML. Vacío: manda "
-            "config/autonomy.yaml. No puede subirlo.",
+            "Techo global de autonomía: report (solo informa), fix_with_approval "
+            "(propone el arreglo y espera aprobación) o fix_auto (aplica el arreglo).",
         ),
-    ] = ""
+    ] = "report"
     # Plantilla del artefacto con la salida de la herramienta estatica por review.
     # Placeholders: {tool}, {pr_id}, {head_sha}. Debe coincidir con la ruta que
     # publica el CI (emotivoo-v2: var/tooling/<pr_id>/<commit>/phpstan.json).

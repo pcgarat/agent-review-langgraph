@@ -184,10 +184,10 @@ def test_el_build_de_la_spa_entra_en_el_paquete_del_web() -> None:
 
 
 def test_el_panel_monta_config_y_no_recibe_diales_del_entorno() -> None:
-    """027: sin `config/` no puede validar el techo. 039: los diales no van al entorno."""
+    """027: `config/` de solo lectura. 039: los diales no van al entorno."""
     web = _compose()["services"]["web"]
     config = [v for v in web.get("volumes", []) if "config" in str(v)]
-    assert config, "el panel necesita autonomy.yaml para validar max_autonomy_override"
+    assert config, "el panel monta config/ hasta que se retire (040 D10)"
     assert all(str(volume).endswith(":ro") for volume in config), "solo lectura"
 
     from agent_review.panel_config import catalog

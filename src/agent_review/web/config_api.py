@@ -100,7 +100,6 @@ async def save_config(
             settings,
             values,
             published=current,
-            autonomy_ceiling=lambda: autonomy_ceiling(settings),
             painted=painted,
         )
         before = apply_document(settings, current)
@@ -234,25 +233,6 @@ def build_config_store_for_panel(settings: Settings) -> ConfigStore:
     from agent_review.config_store import build_config_store
 
     return build_config_store(settings)
-
-
-def autonomy_ceiling(settings: Settings) -> str:
-    """Techo de `max_autonomy` declarado en el YAML, leído con el motor de política.
-
-    Se resuelve solo al validar un override: el resto de guardados no depende de
-    que este proceso pueda leer `config/autonomy.yaml`.
-    """
-    from agent_review.panel_config import ConfigError
-    from agent_review.policy.engine import PolicyEngine, PolicyError
-
-    try:
-        return str(PolicyEngine.from_file(settings.autonomy_config).raw()["max_autonomy"])
-    except OSError as exc:
-        raise ConfigError(
-            "max_autonomy_override", f"no se pudo leer {settings.autonomy_config}"
-        ) from exc
-    except (PolicyError, ValueError, TypeError) as exc:
-        raise ConfigError("max_autonomy_override", f"autonomy.yaml inválido: {exc}") from exc
 
 
 def dial_pins(model: object) -> list[tuple[str, int]] | None:

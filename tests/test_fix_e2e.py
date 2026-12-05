@@ -135,7 +135,6 @@ def _policy() -> PolicyEngine:
     return PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_with_approval",
             "default_action": "report",
             "guards": {"max_fixes_per_pr": 3, "max_fix_attempts": 2, "max_fix_lines": 30},
             "rules": [
@@ -145,7 +144,8 @@ def _policy() -> PolicyEngine:
                     "reason": "fix seguro",
                 }
             ],
-        }
+        },
+        max_autonomy="fix_with_approval",
     )
 
 

@@ -118,11 +118,12 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
     bounds: { min: 0, max: 2000, step: 1 },
     canDisable: true,
   },
-  max_autonomy_override: {
+  max_autonomy: {
     section: 'Política',
     help:
-      'Techo de autonomía por debajo del YAML. Vacío: manda config/autonomy.yaml. ' +
-      'No puede subirlo.',
+      'Techo global de autonomía: report (solo informa), fix_with_approval (propone el ' +
+      'arreglo y espera aprobación) o fix_auto (aplica el arreglo).',
+    options: ['report', 'fix_with_approval', 'fix_auto'],
   },
   scope_ignore: {
     section: 'Política',

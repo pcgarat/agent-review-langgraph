@@ -83,7 +83,7 @@ def test_el_motor_se_publica_como_cualquier_dial() -> None:
     settings = _settings()
     form = initial_values(settings, {})
     form.update(review_engine="claude", llm_model_correctness="modelo-c")
-    document = document_for(settings, form, published={}, autonomy_ceiling="report")
+    document = document_for(settings, form, published={})
     assert document["review_engine"] == "claude"
     assert document["llm_model_correctness"] == "modelo-c"
     assert document["llm_model_security"] == ""
@@ -94,7 +94,7 @@ def test_un_motor_desconocido_no_se_publica() -> None:
     form = initial_values(settings, {})
     form["review_engine"] = "otro"
     with pytest.raises(ConfigError) as error:
-        document_for(settings, form, published={}, autonomy_ceiling="report")
+        document_for(settings, form, published={})
     assert error.value.field == "review_engine"
 
 

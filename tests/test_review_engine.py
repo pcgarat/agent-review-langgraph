@@ -84,3 +84,49 @@ def test_review_engine_claude_no_cae_al_grafo_de_personas(monkeypatch: pytest.Mo
     assert "stamp" in graph.nodes
     assert "verify" not in graph.nodes
     assert "fix_dispatch" not in graph.nodes
+
+
+def test_la_politica_usa_el_max_autonomy_publicado(monkeypatch: pytest.MonkeyPatch) -> None:
+    """040 D2: publicar `fix_auto` llega al motor de política del job."""
+    import sys
+
+    from agent_review.config_store import MemoryConfigStore
+    from agent_review.domain.models import ReviewRequest
+    from agent_review.policy.engine import PolicyEngine
+    from agent_review.worker.main import prepare_review
+
+    worker_main = sys.modules["agent_review.worker.main"]
+    seen: dict[str, object] = {}
+
+    def fake_build_graph(**kwargs):  # noqa: ANN003
+        seen["policy"] = kwargs["policy"]
+
+        class _Builder:
+            def compile(self, checkpointer=None):  # noqa: ANN001
+                del checkpointer
+                return "compiled"
+
+        return _Builder()
+
+    monkeypatch.setattr(worker_main, "build_graph", fake_build_graph)
+    monkeypatch.setattr(worker_main, "build_checkpointer", lambda *a, **k: object())
+    monkeypatch.setattr(worker_main, "build_vcs", lambda settings: object())
+    monkeypatch.setattr(worker_main, "build_chat", lambda settings: None)
+    monkeypatch.setattr(worker_main, "build_progress", lambda settings: None)
+    monkeypatch.setattr(worker_main, "build_cancellation", lambda settings: None)
+    monkeypatch.setattr(worker_main, "validate_models", lambda registry: None)
+    monkeypatch.setattr(worker_main, "build_reviewers", lambda *a, **k: [])
+
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0, overrides={"review_engine": "llm", "max_autonomy": "fix_auto"}, actor="ana"
+    )
+    settings = Settings(_env_file=None, database_url="")
+    effective, _snapshot = prepare_review(
+        settings, store, None, ReviewRequest(repo="r", pr_id=1, head_sha="a")
+    )
+    assert effective.max_autonomy == "fix_auto"
+    assert build_runtime(effective) == "compiled"
+    policy = seen["policy"]
+    assert isinstance(policy, PolicyEngine)
+    assert policy.raw()["max_autonomy"] == "fix_auto"

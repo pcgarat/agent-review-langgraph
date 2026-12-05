@@ -722,7 +722,6 @@ def test_umbral_sale_del_severity_gate_de_la_politica() -> None:
     policy = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "report",
             "default_action": "report",
             "rules": [],
             "guards": {},
@@ -899,7 +898,6 @@ def test_publish_respeta_max_inline_comments() -> None:
     policy = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "report",
             "default_action": "report",
             "rules": [],
             "guards": {"max_inline_comments": 2},
@@ -940,7 +938,6 @@ def test_pending_approvals_deriva_de_decisions() -> None:
     policy = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_with_approval",
             "default_action": "report",
             "rules": [
                 {
@@ -949,7 +946,8 @@ def test_pending_approvals_deriva_de_decisions() -> None:
                     "reason": "pide OK",
                 }
             ],
-        }
+        },
+        max_autonomy="fix_with_approval",
     )
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
@@ -1074,9 +1072,7 @@ def test_scope_no_recorta_y_deja_la_cobertura_en_el_estado() -> None:
             captured["diff"] = diff
             return ReviewerResult()
 
-    policy = PolicyEngine(
-        {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []}
-    )
+    policy = PolicyEngine({"version": 1, "default_action": "report", "rules": []})
     graph = build_graph(vcs=DiffVcs(), reviewers=[CaptureReviewer()], policy=policy).compile()
     state = graph.invoke(
         {
@@ -1570,10 +1566,10 @@ def _hitl_graph(vcs: FakeVcs, findings: list[Finding]):
                 "version": 1,
                 # `escalate` y `fix_with_approval` dejan pendiente; `fix_auto`
                 # se degrada a aprobacion, asi que el pendiente siempre llega.
-                "max_autonomy": "fix_with_approval",
                 "default_action": "escalate",
                 "rules": [],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
     ).compile(checkpointer=InMemorySaver())
 
@@ -1601,9 +1597,7 @@ def test_hitl_sin_pendientes_no_pausa() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [make_finding()])],
-        policy=PolicyEngine(
-            {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []}
-        ),
+        policy=PolicyEngine({"version": 1, "default_action": "report", "rules": []}),
     ).compile(checkpointer=InMemorySaver())
     config = {"configurable": {"thread_id": "r:1:abc"}}
     graph.invoke(
@@ -1688,9 +1682,7 @@ def test_persona_con_cobertura_que_cae_entera_declara_todo_failed() -> None:
 
     from langgraph.types import RetryPolicy
 
-    policy = PolicyEngine(
-        {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []}
-    )
+    policy = PolicyEngine({"version": 1, "default_action": "report", "rules": []})
     graph = build_graph(
         vcs=DiffVcs(),
         reviewers=[FallingReviewer()],
@@ -1728,9 +1720,7 @@ class _CoverageReviewer:
 
 def _coverage_run(skipped: dict[str, SkipReason]):
     vcs = _CoverageVcs()
-    policy = PolicyEngine(
-        {"version": 1, "max_autonomy": "report", "default_action": "report", "rules": []}
-    )
+    policy = PolicyEngine({"version": 1, "default_action": "report", "rules": []})
     graph = build_graph(vcs=vcs, reviewers=[_CoverageReviewer(skipped)], policy=policy).compile()
     state = graph.invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
     return vcs, outcome_from_state(state)

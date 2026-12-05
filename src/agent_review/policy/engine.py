@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,21 +18,29 @@ from agent_review.domain.models import (
 )
 from agent_review.globs import path_matches
 
+logger = logging.getLogger(__name__)
+
 
 class PolicyError(RuntimeError):
     pass
 
 
-# Escalera unica de autonomia, compartida por el techo global y su override.
-# `escalate` no es un nivel de autonomia (es un freno aparte) pero entra en la
-# escala: asi comparar techos nunca lanza KeyError y un override a `escalate`
-# queda como no-op (no puede *bajar* nada).
+# Escalera unica de autonomia. `escalate` no es un nivel de autonomia (es un
+# freno aparte) pero entra en la escala: asi comparar acciones nunca lanza
+# KeyError.
 _AUTONOMY_RANK = {
     FindingAction.REPORT: 0,
     FindingAction.FIX_WITH_APPROVAL: 1,
     FindingAction.FIX_AUTO: 2,
     FindingAction.ESCALATE: 3,
 }
+
+# Valores del techo global (el dial `max_autonomy`, 040 D2).
+AUTONOMY_LEVELS = (
+    FindingAction.REPORT,
+    FindingAction.FIX_WITH_APPROVAL,
+    FindingAction.FIX_AUTO,
+)
 
 _VERIFIED_DEFAULT = frozenset(
     {
@@ -77,48 +86,18 @@ def _as_list(value: Any) -> list[Any]:
     return [value]
 
 
-def _lower_cap(configured: FindingAction, override: str | None) -> FindingAction:
-    """Techo efectivo: el override solo puede *bajar* el declarado en el YAML (D1).
+def _autonomy(value: str | FindingAction) -> FindingAction:
+    """Techo global que llega del dial `max_autonomy` (040 D2).
 
-    Un deploy puede endurecer la politica (menos autonomia) sin tocar el repo,
-    pero nunca subirla por encima de lo que el YAML permitio: subir el techo
-    exige un cambio versionado y revisable.
+    `escalate` no es un techo: es un freno por hallazgo. El dial no lo admite.
     """
-    if override is None or not override.strip():
-        return configured
     try:
-        candidate = FindingAction(override.strip())
+        action = FindingAction(value.strip() if isinstance(value, str) else value)
     except ValueError:
-        raise PolicyError(f"max_autonomy invalido en settings: {override!r}") from None
-    # El override solo aplica a techos no-escalate; escalate es un freno aparte.
-    if configured is FindingAction.ESCALATE:
-        return configured
-    if _AUTONOMY_RANK[candidate] <= _AUTONOMY_RANK[configured]:
-        return candidate
-    return configured
-
-
-def reject_if_cap_raised(ceiling: str, override: str) -> None:
-    """El panel no puede guardar un override que suba el techo del YAML.
-
-    `_lower_cap` lo ignora en silencio. Publicar tiene que rechazarlo: si no, la
-    página diría que quedó guardado y la review seguiría con el techo del fichero.
-    Vacío es válido (manda el YAML). Con techo `escalate` cualquier override es
-    un no-op del motor, así que también se rechaza.
-    """
-    text = override.strip()
-    if not text:
-        return
-    try:
-        configured = FindingAction(ceiling.strip())
-        candidate = FindingAction(text)
-    except ValueError:
-        raise PolicyError(f"max_autonomy invalido: {override!r}") from None
-    above = _AUTONOMY_RANK[candidate] > _AUTONOMY_RANK[configured]
-    if configured is FindingAction.ESCALATE or above:
-        raise PolicyError(
-            f"max_autonomy_override {candidate.value!r} supera el techo {configured.value!r}"
-        )
+        raise PolicyError(f"max_autonomy invalido: {value!r}") from None
+    if action not in AUTONOMY_LEVELS:
+        raise PolicyError(f"max_autonomy invalido: {value!r}")
+    return action
 
 
 def _match_condition(condition: dict[str, Any], finding: Finding) -> bool:
@@ -219,9 +198,17 @@ class PolicyEngine:
 
     _RANK = _AUTONOMY_RANK
 
-    def __init__(self, config: dict[str, Any], *, cap_override: str | None = None) -> None:
-        configured = FindingAction(config.get("max_autonomy", "report"))
-        self._max_autonomy = _lower_cap(configured, cap_override)
+    def __init__(
+        self, config: dict[str, Any], *, max_autonomy: str | FindingAction = "report"
+    ) -> None:
+        # El techo es el dial `max_autonomy` (040 D2), no el YAML. Un YAML que aún
+        # lo declare se acepta y se ignora: el texto viejo de la política no rompe
+        # el arranque, pero tampoco vuelve a ser una segunda fuente del techo.
+        if "max_autonomy" in config:
+            logger.warning(
+                "max_autonomy en la política se ignora: el techo es el dial max_autonomy"
+            )
+        self._max_autonomy = _autonomy(max_autonomy)
         self._default = FindingAction(config.get("default_action", "report"))
         self._version = str(config.get("version", "0"))
         self._guards: dict[str, Any] = config.get("guards", {}) or {}
@@ -255,9 +242,11 @@ class PolicyEngine:
         ]
 
     @classmethod
-    def from_file(cls, path: str | Path, *, cap_override: str | None = None) -> PolicyEngine:
+    def from_file(
+        cls, path: str | Path, *, max_autonomy: str | FindingAction = "report"
+    ) -> PolicyEngine:
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-        return cls(data, cap_override=cap_override)
+        return cls(data, max_autonomy=max_autonomy)
 
     @property
     def version(self) -> str:
