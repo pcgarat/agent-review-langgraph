@@ -71,6 +71,9 @@ def run_forever(*, settings: Settings | None = None) -> None:
     # borrar la tarjeta, por si el borrado sincronico de abajo no llega.
     withdrawal = OutboxPauseWithdrawal(outbox)
 
+    from agent_review.deployment import knobs_reader
+
+    knobs = knobs_reader(settings.redis_url)
     service = build_teams_bot(
         settings,
         client=client,
@@ -78,6 +81,7 @@ def run_forever(*, settings: Settings | None = None) -> None:
         store=store,
         paused=paused,
         cards=cards,
+        knobs=knobs,
     )
     # El ingress (T7) reutiliza el mismo transporte y el inbox: marca, encola y
     # retira la tarjeta. No reanuda el grafo (C4).
@@ -92,12 +96,17 @@ def run_forever(*, settings: Settings | None = None) -> None:
         ),
         transport=transport,
     )
+
+    def channel_id() -> str:
+        value = knobs().get("teams_channel_id")
+        return value if isinstance(value, str) else settings.teams_channel_id
+
     register_handlers(
         app,
         ingress=ingress,
         store=store,
         tenant_id=settings.teams_bot_tenant_id,
-        channel_id=settings.teams_channel_id,
+        channel_id=channel_id,
     )
 
     logger.info("Bot de Teams arrancado (Fase 4, iniciativa 013)")

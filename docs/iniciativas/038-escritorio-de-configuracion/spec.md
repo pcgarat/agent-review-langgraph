@@ -49,8 +49,11 @@ revisión, lo pendiente y el rol.
 Configuración abre la ficha a la derecha y, a la izquierda, tres pestañas:
 General, Grafo y Parámetros. No se cierran. General reúne Servidores, Motor
 y Límites de Claude. Grafo conserva el resto de las secciones. Parámetros
-está vacío. Enmienda del 2026-12-05: antes era una sola pestaña «Secciones»;
-una disposición guardada con esa versión se descarta.
+agrupa lo que no es el grafo. Lo que se puede publicar vive en Postgres
+(migración `0012`); un secreto o una ruta que fija el arranque sigue en el
+entorno y no se edita. Enmienda del 2026-12-05: antes era una sola
+pestaña «Secciones» y Parámetros estaba vacío; una disposición guardada con
+esa versión se descarta.
 
 Servidores no es un formulario. Lista cada contenedor del stack: el estado y,
 a la derecha, qué hace ([045](../045-estado-de-los-contenedores/spec.md),

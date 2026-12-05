@@ -568,8 +568,11 @@ La ficha se navega con tres pestañas fijas a la izquierda, en este orden:
 General, Grafo y Parámetros. No tienen botón de cerrar. General reúne
 Servidores (el estado de cada contenedor y qué hace, sin diales; [045](iniciativas/045-estado-de-los-contenedores/spec.md)), Motor y Límites de Claude. Grafo se queda con el
 resto: Nodos, Presupuesto, Verificación, Lectura, Alcance, Operación y Otros.
-Parámetros está vacío. La disposición guardada es la versión 3; una anterior
-se descarta.
+Parámetros agrupa lo que no es el grafo. Lo que el worker o el panel pueden
+leer de Postgres se edita y se publica (migración `0012`). Un secreto, un
+puerto, una ruta que fija Compose y lo que lee un proceso sin base siguen en
+el entorno, en solo lectura: la fila de un secreto solo dice si está puesto.
+La disposición guardada es la versión 3; una anterior se descarta.
 
 ### Un lector de contexto nuevo
 El `ContextReaderPort` (`ports/context.py`) da el repo a un modelo que razona: tres

@@ -167,12 +167,9 @@ def test_el_web_recibe_la_url_y_el_token_de_solo_lectura_de_la_consola() -> None
 def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:
     text = _ENV_VERSIONADO.read_text(encoding="utf-8")
     for key in (
-        "PANEL_ENABLED",
         "PANEL_PORT",
         "PANEL_SESSION_SECRET",
-        "SANDBOX_CONSOLE_BUFFER_LINES",
         "SANDBOX_CONSOLE_TOKEN",
-        "CANCEL_TTL_S",
     ):
         assert f"{key}=" in text, f"falta {key} en secrets/dev.env"
 

@@ -27,6 +27,13 @@ export type SectionId =
   | 'politica'
   | 'operacion'
   | 'otros'
+  | 'entorno'
+  | 'repositorio'
+  | 'panel'
+  | 'teams'
+  | 'runner'
+  | 'sandbox'
+  | 'ingesta'
 
 export interface SectionSpec {
   id: SectionId
@@ -99,6 +106,55 @@ export const SECTIONS: readonly SectionSpec[] = [
     title: 'Otros parámetros',
     summary: 'Parámetros que esta versión aún no nombra. Siguen en el formulario.',
   },
+  {
+    id: 'entorno',
+    menu: 'parametros',
+    title: 'Entorno',
+    summary: 'Dónde corre el proceso y con qué se conecta. Cambiarlo es otro arranque.',
+    always: true,
+  },
+  {
+    id: 'repositorio',
+    menu: 'parametros',
+    title: 'Repositorio',
+    summary: 'Qué repositorio se revisa y con qué herramienta se lee.',
+    always: true,
+  },
+  {
+    id: 'panel',
+    menu: 'parametros',
+    title: 'Panel',
+    summary: 'Sesión, seguimiento de una revisión y lectura de los contenedores.',
+    always: true,
+  },
+  {
+    id: 'teams',
+    menu: 'parametros',
+    title: 'Teams',
+    summary: 'Canal y bot. El interruptor está en Grafo, en Operación.',
+    always: true,
+  },
+  {
+    id: 'runner',
+    menu: 'parametros',
+    title: 'Runner de Claude',
+    summary: 'Proceso, pasarela y accesos. El motor y los límites están en General.',
+    always: true,
+  },
+  {
+    id: 'sandbox',
+    menu: 'parametros',
+    title: 'Sandbox',
+    summary: 'Dónde se verifican los parches. El interruptor está en Grafo, en Operación.',
+    always: true,
+  },
+  {
+    id: 'ingesta',
+    menu: 'parametros',
+    title: 'Ingesta',
+    summary: 'Artefactos del CI, plazos del parche y token de decisión.',
+    always: true,
+  },
 ]
 
 export interface Choice {
@@ -132,6 +188,139 @@ export interface ParameterSpec {
 }
 
 const MODEL_TAIL = ' Apagado, este rol no participa.'
+
+function field(
+  label: string,
+  section: ParameterSpec['section'],
+  help: string,
+  extra: Partial<ParameterSpec> = {},
+): ParameterSpec {
+  return { label, section, help, ...extra }
+}
+
+/** Ajustes que salieron del entorno. El grupo dice si cuentan ya o al arrancar. */
+const STARTUP = ' Cuenta al volver a arrancar.'
+const NEXT = ' Cuenta en el siguiente trabajo.'
+
+const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
+  log_level: field('Nivel de log', 'entorno', 'Cuánto detalle escriben los procesos.' + STARTUP),
+  twg_bin: field('Comando de twg', 'repositorio', 'Binario que lee el repositorio.' + STARTUP),
+  twg_timeout_s: field('Tiempo máximo de twg', 'repositorio', 'Segundos antes de cortar una llamada que no vuelve.' + NEXT),
+  bitbucket_workspace: field('Espacio de Bitbucket', 'repositorio', 'Espacio del repositorio que se revisa.' + STARTUP),
+  bitbucket_repo: field('Repositorio de Bitbucket', 'repositorio', 'Repositorio de Bitbucket que se revisa.' + STARTUP),
+  twg_site: field('Sitio de Atlassian', 'repositorio', 'Sitio del usuario de servicio.' + STARTUP),
+  twg_user: field('Usuario de servicio', 'repositorio', 'Usuario con el que twg entra.' + STARTUP),
+  github_owner: field('Cuenta de GitHub', 'repositorio', 'Cuenta del repositorio que se revisa.' + STARTUP),
+  github_repo: field('Repositorio de GitHub', 'repositorio', 'Repositorio de GitHub que se revisa.' + STARTUP),
+  github_api_url: field('API de GitHub', 'repositorio', 'Dirección de la API. Se cambia en GitHub Enterprise.' + STARTUP),
+  panel_public_url: field('Enlace público', 'panel', 'Lo llevan los avisos. Vacío: el aviso sale sin enlace.' + NEXT),
+  panel_session_user: field('Quién publica', 'panel', 'Nombre que queda como autor de lo publicado.' + NEXT),
+  panel_session_role: field('Rol de la sesión', 'panel', 'lector mira. operador publica.' + NEXT, {
+    options: [
+      { value: 'lector', label: 'Lector' },
+      { value: 'operador', label: 'Operador' },
+    ],
+  }),
+  progress_enabled: field('Progreso en vivo', 'panel', 'Anota el paso en curso para que el panel lo enseñe.' + STARTUP),
+  progress_ttl_s: field('Caducidad del progreso', 'panel', 'Segundos que un paso en curso cuenta como vivo.' + NEXT),
+  progress_key: field('Clave de progreso', 'panel', 'Dónde se guarda ese paso en Redis.' + STARTUP),
+  cancel_ttl_s: field(
+    'Caducidad de una cancelación',
+    'panel',
+    'Segundos que una revisión cancelada sigue rechazando un trabajo rezagado.' + NEXT,
+  ),
+  reasoning_stream_enabled: field(
+    'Razonamiento en vivo',
+    'panel',
+    'El panel enseña lo que el modelo va pensando.' + STARTUP,
+  ),
+  reasoning_ttl_s: field('Caducidad del razonamiento', 'panel', 'Segundos que se guarda ese texto.' + NEXT),
+  reasoning_max_bytes: field(
+    'Tope del razonamiento',
+    'panel',
+    'Bytes de razonamiento que se guardan por revisión.' + NEXT,
+    { integer: true },
+  ),
+  tooling_output_template: field(
+    'Ruta del artefacto',
+    'ingesta',
+    'Dónde se espera la salida de cada herramienta. Lleva el id del PR y el commit.' + NEXT,
+  ),
+  tooling_output_root: field('Carpeta de artefactos', 'ingesta', 'Raíz desde la que se resuelve esa ruta.' + NEXT),
+  expected_tools: field(
+    'Herramientas esperadas',
+    'ingesta',
+    'La revisión espera su salida antes de seguir. Separadas por comas.' + NEXT,
+  ),
+  max_tooling_payload_bytes: field(
+    'Tamaño máximo del artefacto',
+    'ingesta',
+    'Bytes del POST. Por encima, se rechaza.' + NEXT,
+    { integer: true },
+  ),
+  ingest_ttl_ready_s: field('Espera con artefacto', 'ingesta', 'Segundos que se espera un artefacto ya anunciado.' + NEXT),
+  ingest_ttl_pending_s: field('Espera sin artefacto', 'ingesta', 'Segundos que se espera un artefacto que aún no llegó.' + NEXT),
+  fix_verify_ttl_s: field('Espera de una verificación', 'ingesta', 'Pasada, el parche queda sin verificar.' + NEXT),
+  fix_wait_max_age_s: field(
+    'Retención de un parche en espera',
+    'ingesta',
+    'Segundos que se guarda un parche cuya revisión ya se publicó.' + NEXT,
+  ),
+  panel_enabled: field('Panel declarado', 'panel', 'En producción exige el secreto de sesión.' + STARTUP),
+  teams_channel_id: field(
+    'Canal de Teams',
+    'teams',
+    'Vacío: vale el primer canal que escriba. Con valor, solo ese.' + NEXT,
+  ),
+  teams_bot_poll_s: field('Espera del bot', 'teams', 'Segundos entre lecturas de la cola de avisos.' + NEXT),
+  sandbox_console_buffer_lines: field(
+    'Líneas de la consola',
+    'sandbox',
+    'Cuántas líneas de una verificación se guardan para enseñarlas.' + NEXT,
+    { integer: true },
+  ),
+  sandbox_docker_bin: field('Comando de Docker', 'sandbox', 'Binario que usa el runner del sandbox.' + NEXT),
+  sandbox_timeout_s: field(
+    'Tiempo máximo del sandbox',
+    'sandbox',
+    'Segundos si el perfil no pone los suyos. Cuenta en la siguiente verificación.',
+  ),
+  sandbox_workspace_ttl_s: field(
+    'Vida de una copia',
+    'sandbox',
+    'Segundos que una copia de lectura sigue abierta. Cuenta en la siguiente apertura.',
+  ),
+  sandbox_max_workspaces: field('Copias abiertas', 'sandbox', 'Cuántas copias de lectura puede haber a la vez.' + NEXT, {
+    integer: true,
+  }),
+  sandbox_registry_host: field(
+    'Registro de imágenes',
+    'sandbox',
+    'Host para el que vale el token. Cuenta en la siguiente verificación.',
+  ),
+  sandbox_registry_user: field(
+    'Usuario del registro',
+    'sandbox',
+    'Vacío: no se hace login. Cuenta en la siguiente verificación.',
+  ),
+  fix_recipes: field(
+    'Comprobaciones del parche',
+    'sandbox',
+    'Nombres, en orden, cuando el perfil no las declara.' + NEXT,
+  ),
+  fix_poll_s: field('Ritmo del worker de parches', 'ingesta', 'Segundos entre lecturas de la cola de parches.' + NEXT),
+  fix_sweep_s: field('Barrido del worker', 'ingesta', 'Segundos entre barridos de la cola y las pausas.' + NEXT),
+  claude_gateway_model: field(
+    'Modelo de sondeo',
+    'runner',
+    'Con el que se pregunta si la pasarela responde. No elige el modelo de una revisión.',
+  ),
+  claude_session_ttl_s: field(
+    'Caducidad de la sesión',
+    'runner',
+    'Segundos. 0: no caduca por tiempo. Cuenta la próxima vez que se guarda la sesión.',
+  ),
+}
 
 export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_engine: {
@@ -482,6 +671,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     bounds: { min: 0, max: 3600 },
     help: 'Segundos de espera, como mucho, entre dos reintentos de un paso.',
   },
+  ...PARAMETER_FIELDS,
 }
 
 export function sectionSpec(id: SectionId): SectionSpec {

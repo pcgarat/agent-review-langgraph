@@ -345,6 +345,8 @@ class ReadWorkspaceManager:
         head_sha: str,
         base_sha: str = "",
         denylist: tuple[str, ...] | None = None,
+        ttl_s: float | None = None,
+        max_workspaces: int | None = None,
     ) -> WorkspaceInfo:
         """Devuelve el workspace de `(repo, head_sha)`, clonandolo si no existe.
 
@@ -363,6 +365,10 @@ class ReadWorkspaceManager:
         """
         head_sha = require_sha(head_sha)
         base_sha = require_sha(base_sha, required=False)
+        if ttl_s is not None and ttl_s > 0:
+            self._ttl = ttl_s
+        if max_workspaces is not None and max_workspaces > 0:
+            self._max = max_workspaces
         key = (repo, head_sha)
         while True:
             with self._lock:

@@ -67,12 +67,26 @@ class TeamsBotService:
         paused: PausedStore,
         cards: CardStore | None = None,
         poll_s: float = 5.0,
+        knobs: Any = None,
     ) -> None:
         self._outbox = outbox
         self._transport = transport
         self._paused = paused
         self._cards = cards
         self._poll_s = poll_s
+        self._knobs = knobs
+
+    def _apply_knobs(self) -> None:
+        if self._knobs is None:
+            return
+        try:
+            data = self._knobs()
+        except Exception:
+            logger.debug("No se pudieron leer los parámetros publicados", exc_info=True)
+            return
+        poll = data.get("teams_bot_poll_s") if isinstance(data, dict) else None
+        if isinstance(poll, (int, float)) and not isinstance(poll, bool) and poll > 0:
+            self._poll_s = float(poll)
 
     async def run_forever(self) -> None:
         """Bucle de consumo: drena la outbox y vuelve a esperar.
@@ -84,6 +98,7 @@ class TeamsBotService:
         repetiria lo mismo.
         """
         while True:
+            self._apply_knobs()
             try:
                 processed, deferred = await self.drain()
                 if not deferred:
@@ -260,6 +275,7 @@ def build_teams_bot(
     store: ChannelStore,
     paused: PausedStore,
     cards: CardStore | None = None,
+    knobs: Any = None,
 ) -> TeamsBotService:
     """Monta el servicio con el cliente del SDK (T6) y los stores reales."""
     transport = ChannelTransport(client=client, store=store)
@@ -269,6 +285,7 @@ def build_teams_bot(
         paused=paused,
         cards=cards,
         poll_s=settings.teams_bot_poll_s,
+        knobs=knobs,
     )
 
 

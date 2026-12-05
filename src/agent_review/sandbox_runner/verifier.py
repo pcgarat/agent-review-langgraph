@@ -108,8 +108,14 @@ class Verifier:
         # La consola se abre antes de tocar el sandbox y se cierra pase lo que pase,
         # para que el SSE deje de esperar cuando la verificacion termina.
         on_line: LineSink | None = None
+        if request.docker_bin and hasattr(self._runtime, "_docker"):
+            self._runtime._docker = request.docker_bin
+        if request.registry_host is not None and hasattr(self._runtime, "_registry_host"):
+            self._runtime._registry_host = request.registry_host.strip()
+        if request.registry_user is not None:
+            self._registry_user = request.registry_user
         if self._console is not None:
-            self._console.open(request.run_key)
+            self._console.open(request.run_key, max_lines=request.console_max_lines)
             on_line = self._console.line_sink(request.run_key)
         try:
             report = self._verify(request, on_line)

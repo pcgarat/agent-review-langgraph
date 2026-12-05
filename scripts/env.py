@@ -61,7 +61,8 @@ SECRETOS_EXTRA: dict[str, Extra] = {
         "campo no secreto, pero cifrado para que un entorno no se cuele (D11)", None
     ),
     "VCS_PROVIDER": Extra(
-        "campo no secreto, pero cifrado para que un entorno no se cuele (D11)", None
+        "lo lee claude-runner, que no consulta la base; cifrado para que un entorno no se cuele",
+        None,
     ),
     "NAN_API_KEY": Extra(
         "lo lee `nan-gateway`, no la app; la del clúster se renueva con `make up` (037 D4)",
@@ -101,7 +102,7 @@ def clasificacion() -> tuple[frozenset[str], frozenset[str]]:
     """Claves secretas y legibles, derivadas de `Settings` mas las excepciones.
 
     Una excepcion de `SECRETOS_EXTRA` gana sobre el campo de `Settings`: es el caso
-    de `ENVIRONMENT` y `VCS_PROVIDER`, que no son `Secret` pero se cifran (D11).
+    de `ENVIRONMENT`, que no es `Secret` pero se cifra (D11). `VCS_PROVIDER` es un dial.
     """
     secretos = {n.upper() for n, f in Settings.model_fields.items() if _es_secreto(f)}
     legibles = {n.upper() for n, f in Settings.model_fields.items() if not _es_secreto(f)}

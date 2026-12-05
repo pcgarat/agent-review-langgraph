@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 from agent_review.adapters.http_sandbox import HttpSandboxAdapter, SandboxError
+from agent_review.deployment import knobs_reader
 from agent_review.domain.models import (
     FixJob,
     FixResolution,
@@ -25,6 +26,30 @@ from agent_review.queue import (
 from agent_review.settings import Settings, get_settings, require_fix_worker_secrets
 
 logger = logging.getLogger(__name__)
+
+
+def _knobs() -> dict[str, object]:
+    return {}
+
+
+def _knob_int(name: str) -> int | None:
+    value = _knobs().get(name)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
+def _knob_float(name: str) -> float | None:
+    value = _knobs().get(name)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return float(value)
+
+
+def _knob_str(name: str) -> str | None:
+    value = _knobs().get(name)
+    return value if isinstance(value, str) else None
+
 
 # Latido que refleja que el worker de fixes sigue vivo (healthcheck de compose).
 HEARTBEAT_PATH = "/tmp/reviews-fix-worker-heartbeat"
@@ -77,6 +102,10 @@ def verify_job(
             recipes=verify.recipes,
             targets=verify.targets,
             profile=job.profile,
+            console_max_lines=_knob_int("sandbox_console_buffer_lines"),
+            docker_bin=_knob_str("sandbox_docker_bin"),
+            registry_host=_knob_str("sandbox_registry_host"),
+            registry_user=_knob_str("sandbox_registry_user"),
         )
         try:
             report = sandbox.verify(request)
@@ -188,6 +217,8 @@ def run_forever(
     poll_s: float | None = None,
 ) -> None:
     settings = settings or get_settings()
+    global _knobs
+    _knobs = knobs_reader(settings.redis_url)
     require_fix_worker_secrets(settings)
     logging.basicConfig(level=settings.log_level)
     queue = queue or build_fix_queue(settings)
@@ -198,11 +229,12 @@ def run_forever(
     start_heartbeat()
     start_inflight_heartbeat(queue)
     while True:
+        published = _knob_float("fix_poll_s")
         poll_once(
             queue,
             review_queue,
             sandbox,
-            poll_s=poll,
+            poll_s=published if poll_s is None and published is not None else poll,
             max_attempts=settings.max_fix_attempts_job,
         )
 

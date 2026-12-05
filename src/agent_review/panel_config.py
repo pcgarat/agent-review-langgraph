@@ -38,6 +38,13 @@ SECTIONS: tuple[str, ...] = (
     "Bucle de lectura",
     "Política",
     "Operación",
+    "Entorno",
+    "Repositorio",
+    "Panel",
+    "Teams",
+    "Runner",
+    "Sandbox",
+    "Ingesta",
 )
 
 # Solo se aplica a un valor distinto del publicado: uno ya publicado fuera del

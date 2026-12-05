@@ -1,0 +1,75 @@
+import { sectionSpec, type SectionId } from '@/config/catalog'
+import type { DeploymentItem } from '@/api/types'
+
+export interface DeploymentBlock {
+  key: string
+  title: string
+  items: DeploymentItem[]
+}
+
+const KNOWN: ReadonlySet<string> = new Set<SectionId>([
+  'entorno',
+  'repositorio',
+  'panel',
+  'teams',
+  'runner',
+  'sandbox',
+  'ingesta',
+])
+
+export function deploymentItems(
+  items: readonly DeploymentItem[],
+  options: { section: SectionId; query: string },
+): { items: DeploymentItem[]; searching: boolean } {
+  const query = options.query.trim().toLowerCase()
+  if (query !== '') {
+    return {
+      searching: true,
+      items: items.filter((item) => matches(item, query)),
+    }
+  }
+  return {
+    searching: false,
+    items: items.filter((item) => item.section === options.section),
+  }
+}
+
+/** Conserva el orden del anuncio. En una búsqueda el rótulo dice la sección. */
+export function deploymentBlocks(items: readonly DeploymentItem[], searching: boolean): DeploymentBlock[] {
+  const blocks: DeploymentBlock[] = []
+  for (const item of items) {
+    const title = blockTitle(item, searching)
+    const key = `${item.section}:${item.group}`
+    const last = blocks[blocks.length - 1]
+    if (last !== undefined && last.key === key) {
+      last.items.push(item)
+    } else {
+      blocks.push({ key, title, items: [item] })
+    }
+  }
+  return blocks
+}
+
+export function countBySection(items: readonly DeploymentItem[]): Partial<Record<SectionId, number>> {
+  const counts: Partial<Record<SectionId, number>> = {}
+  for (const item of items) {
+    if (!KNOWN.has(item.section)) continue
+    const section = item.section as SectionId
+    counts[section] = (counts[section] ?? 0) + 1
+  }
+  return counts
+}
+
+function matches(item: DeploymentItem, query: string): boolean {
+  return (
+    item.label.toLowerCase().includes(query) ||
+    item.help.toLowerCase().includes(query) ||
+    item.name.toLowerCase().includes(query) ||
+    item.group.toLowerCase().includes(query)
+  )
+}
+
+function blockTitle(item: DeploymentItem, searching: boolean): string {
+  if (!searching || !KNOWN.has(item.section)) return item.group
+  return `${sectionSpec(item.section as SectionId).title} · ${item.group}`
+}

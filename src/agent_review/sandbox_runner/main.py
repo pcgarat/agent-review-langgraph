@@ -159,6 +159,8 @@ class OpenWorkspaceRequest(BaseModel):
     # `context_denylist` del perfil publicado (040 D7): el runner no lee la base de
     # datos. `None` (un cliente anterior): el default del código.
     denylist: list[str] | None = None
+    ttl_s: float | None = None
+    max_workspaces: int | None = None
 
 
 class WorkspaceResponse(BaseModel):
@@ -242,6 +244,8 @@ def open_workspace(
             head_sha=request.head_sha,
             base_sha=request.base_sha,
             denylist=tuple(request.denylist) if request.denylist is not None else None,
+            ttl_s=request.ttl_s,
+            max_workspaces=request.max_workspaces,
         )
     except GitRefError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

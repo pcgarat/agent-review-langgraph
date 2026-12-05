@@ -3,6 +3,7 @@ import { Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { sectionsForMenu, selectedEngine, type MenuId, type SectionId } from '@/config/catalog'
+import { countBySection } from '@/config/deployment'
 import { sectionCounts } from '@/config/listing'
 import { preferredSection, rememberSection } from '@/config/navMemory'
 import { useWorkspace } from '@/config/workspace'
@@ -20,7 +21,12 @@ const LABELS: Record<MenuId, string> = {
 export function SectionNav({ api, params }: IDockviewPanelProps<NavParams>) {
   const menu = params.menu
   const workspace = useWorkspace()
-  const counts = sectionCounts(workspace.rows, selectedEngine(workspace.values))
+  const dialCounts = sectionCounts(workspace.rows, selectedEngine(workspace.values))
+  const deploymentCounts = countBySection(workspace.document?.deployment?.items ?? [])
+  const counts: Partial<Record<SectionId, number>> = { ...dialCounts }
+  for (const [id, count] of Object.entries(deploymentCounts) as [SectionId, number][]) {
+    counts[id] = (counts[id] ?? 0) + count
+  }
   const visible = menu === undefined ? [] : sectionsForMenu(menu, { counts, current: workspace.section })
   const visibleKey = visible.map((section) => section.id).join('\0')
 

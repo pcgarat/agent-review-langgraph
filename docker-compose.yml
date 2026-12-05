@@ -36,8 +36,7 @@ services:
     environment:
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
       REDIS_URL: redis://redis:6379/0
-      # El worker necesita invocar twg dentro del contenedor.
-      TWG_BIN: twg
+      # El binario de twg y el enlace del aviso son diales (Parámetros).
       # Credencial de servicio de twg (Bitbucket/Jira). Llega por `env_file: .env`
       # como TWG_BBC_TOKEN/TWG_SITE/TWG_USER/TWG_TOKEN: no hay fichero de auth en
       # el contenedor ni montaje del ~/.config/twg del host.
@@ -47,8 +46,6 @@ services:
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
       CLAUDE_RUNNER_URL: ${CLAUDE_RUNNER_URL:-http://claude-runner:8098}
-      # Enlace del aviso si falta la sesión. El worker no monta el fichero.
-      PANEL_PUBLIC_URL: ${PANEL_PUBLIC_URL:-http://localhost:8090}
       # Fuera de `./var`: ese bind es :ro y runc no puede crear un punto de
       # montaje dentro. El default `var/claude` vale fuera de compose.
       CLAUDE_ARTIFACT_ROOT: /var/claude-artifacts
@@ -88,14 +85,11 @@ services:
     # por defecto (la imagen no incluye `.env`).
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       REDIS_URL: redis://redis:6379/0
       SANDBOX_RUNNER_URL: ${SANDBOX_RUNNER_URL:-}
       SANDBOX_RUNNER_TOKEN: ${SANDBOX_RUNNER_TOKEN:-}
-      SANDBOX_TIMEOUT_S: ${SANDBOX_TIMEOUT_S:-1200}
       # Los intentos de una wave (`max_fix_attempts_job`) son un dial: llegan
       # dentro de cada job, que sella el worker de reviews (040 D9).
-      FIX_POLL_S: ${FIX_POLL_S:-5}
       # El perfil del repo no se lee de aquí: llega en cada wave desde el worker,
       # que lee lo publicado (040 D7).
     depends_on:
@@ -133,8 +127,6 @@ services:
       # Workspaces de lectura (iniciativa 016): TTL de un clon *bare* abierto y
       # tope de clones simultaneos. Explicito aqui porque solo el runner los
       # aplica; el valor del `.env` los puede subir.
-      SANDBOX_WORKSPACE_TTL_S: ${SANDBOX_WORKSPACE_TTL_S:-1800}
-      SANDBOX_MAX_WORKSPACES: ${SANDBOX_MAX_WORKSPACES:-4}
     # Sin `config/`: el perfil del repo llega en cada petición (040 D7).
     volumes:
       # El socket del demonio DEDICADO del runner (rootless), en el path por
@@ -163,7 +155,6 @@ services:
     command: python -m agent_review.claude_runner.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       CLAUDE_BIN: ${CLAUDE_BIN:-claude}
       # Turnos y tiempo los manda el worker en cada `POST /run` desde la foto de la
       # review (diales, 039). Sin ellos, los defaults del código.
@@ -181,7 +172,6 @@ services:
       TWG_BBC_TOKEN: ${TWG_BBC_TOKEN:-}
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
       # `make up` escribe aquí el token (`python -m agent_review.claude_session write`).
-      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
       # El worker manda el modelo en cada `POST /run` (036 D15): es el dial
       # `claude_model`, que vive en Postgres (039). Sin él, Anthropic.
       CLAUDE_GATEWAY_URL: ${CLAUDE_GATEWAY_URL:-http://nan-gateway:4000}
@@ -287,11 +277,9 @@ services:
     # escritura del PR, clave del LLM...). El bot solo recibe lo que lee.
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Encender Teams es un dial (040 D9): el bot exige sus secretos si están.
       REDIS_URL: redis://redis:6379/0
       TEAMS_NOTICES_KEY: ${TEAMS_NOTICES_KEY:-reviews:notices}
-      TEAMS_BOT_POLL_S: ${TEAMS_BOT_POLL_S:-5}
       TEAMS_BOT_ID: ${TEAMS_BOT_ID:-}
       TEAMS_BOT_TENANT_ID: ${TEAMS_BOT_TENANT_ID:-}
       TEAMS_BOT_TOKEN: ${TEAMS_BOT_TOKEN:-}
@@ -322,14 +310,10 @@ services:
     command: python -m agent_review.web.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      PANEL_ENABLED: ${PANEL_ENABLED:-true}
       PANEL_PORT: ${PANEL_PORT:-8090}
       PANEL_SESSION_SECRET: ${PANEL_SESSION_SECRET:-}
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
-      PROGRESS_KEY: ${PROGRESS_KEY:-reviews:active}
-      CANCEL_TTL_S: ${CANCEL_TTL_S:-604800}
       # Proxy de la consola en vivo del sandbox (OP24): el panel reenvia el SSE del
       # runner con el bearer de **solo lectura** de la consola, que el navegador no
       # recibe. No lleva `SANDBOX_RUNNER_TOKEN`: ese tambien autoriza `POST /verify`.
@@ -339,16 +323,9 @@ services:
       # Los diales viven en Postgres (039, ADR-0044): ni el panel ni el worker los
       # leen del entorno. La política, el registro de modelos y el perfil también
       # son diales (040 D7).
-      # Identidad del repo, sin el token: el panel rechaza la URL de otro repo
-      # y el worker es quien lee el commit (ADR-0029).
-      VCS_PROVIDER: ${VCS_PROVIDER:-twg}
-      BITBUCKET_WORKSPACE: ${BITBUCKET_WORKSPACE:-}
-      BITBUCKET_REPO: ${BITBUCKET_REPO:-}
-      GITHUB_OWNER: ${GITHUB_OWNER:-}
-      GITHUB_REPO: ${GITHUB_REPO:-}
-      # Misma ruta que claude-runner. El token no es una variable de entorno.
+      # La identidad del repo es un dial. El panel la lee de Postgres al lanzar
+      # (ADR-0029). Misma ruta que claude-runner. El token no es una variable.
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
-      CLAUDE_SESSION_TTL_S: ${CLAUDE_SESSION_TTL_S:-0}
       # El panel prueba un token antes de guardarlo (037 D7) con un bearer que solo
       # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
       CLAUDE_RUNNER_URL: http://claude-runner:8098
@@ -426,7 +403,6 @@ services:
       - /tmp
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       STACK_STATUS_PORT: "8097"
       STACK_STATUS_SOCKET: /var/run/docker.sock
     volumes:

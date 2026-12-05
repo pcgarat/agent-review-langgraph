@@ -1200,6 +1200,95 @@ def seeded_document(published: Mapping[str, object] | None) -> dict[str, object]
     return document
 
 
+# Valores de `secrets/dev.env` el 2026-12-05, cuando estos ajustes dejaron el
+# entorno y pasaron a Parámetros. Escritos aquí: al migrar, las variables ya no
+# están. Lo que no se aparta del default del código no hace falta repetirlo, pero
+# sí el que el desarrollo tenía distinto (`progress_enabled`, el repo, la sesión).
+PARAMETER_ACTOR = "migracion-0012"
+
+PARAMETER_VALUES: Mapping[str, object] = {
+    "log_level": "INFO",
+    "twg_bin": "twg",
+    "twg_timeout_s": 60.0,
+    "bitbucket_workspace": "cqm",
+    "bitbucket_repo": "emotivoo-v2",
+    "twg_site": "cqm.atlassian.net",
+    "twg_user": "fgarat@cqmrewards.com",
+    "github_owner": "pcgarat",
+    "github_repo": "agent-review-langgraph",
+    "github_api_url": "https://api.github.com",
+    "panel_public_url": "http://localhost:8090",
+    "panel_session_user": "ana",
+    "panel_session_role": "operador",
+    "progress_enabled": True,
+    "progress_ttl_s": 3600.0,
+    "progress_key": "reviews:active",
+    "cancel_ttl_s": 604800.0,
+    "reasoning_stream_enabled": False,
+    "reasoning_ttl_s": 864000.0,
+    "reasoning_max_bytes": 10_485_760,
+    "tooling_output_template": "var/tooling/{pr_id}/{head_sha}/{tool}.json",
+    "tooling_output_root": ".",
+    "expected_tools": "phpstan",
+    "max_tooling_payload_bytes": 5_242_880,
+    "ingest_ttl_ready_s": 1200.0,
+    "ingest_ttl_pending_s": 86400.0,
+    "fix_verify_ttl_s": 7200.0,
+    "fix_wait_max_age_s": 259200.0,
+}
+
+
+def parameters_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0012`: lo publicado más los parámetros que salen del entorno.
+
+    Un parámetro que ya estuviera publicado conserva su valor.
+    """
+    document = dict(PARAMETER_VALUES)
+    if published:
+        document.update(published)
+    return document
+
+
+def _parameters(conn: Any) -> None:
+    """Siembra los parámetros de arranque que pasan a editarse (0012)."""
+    _write_revision(conn, parameters_document, PARAMETER_ACTOR)
+
+
+# Lo que el 2026-12-05 seguía en el entorno y el escritorio puede publicar.
+# Los procesos sin base lo leen del anuncio del worker (`reviews:worker:knobs`).
+RUNTIME_ACTOR = "migracion-0013"
+
+RUNTIME_VALUES: Mapping[str, object] = {
+    "panel_enabled": True,
+    "teams_channel_id": "",
+    "teams_bot_poll_s": 5.0,
+    "sandbox_console_buffer_lines": 2000,
+    "sandbox_docker_bin": "docker",
+    "sandbox_timeout_s": 1200.0,
+    "sandbox_workspace_ttl_s": 1800.0,
+    "sandbox_max_workspaces": 4,
+    "sandbox_registry_host": "",
+    "sandbox_registry_user": "",
+    "fix_recipes": "typecheck,arch,lint,targeted,tests",
+    "fix_poll_s": 5.0,
+    "fix_sweep_s": 30.0,
+    "claude_gateway_model": "deepseek-v4-flash",
+    "claude_session_ttl_s": 0.0,
+}
+
+
+def runtime_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0013`. Lo ya publicado gana."""
+    document = dict(RUNTIME_VALUES)
+    if published:
+        document.update(published)
+    return document
+
+
+def _runtime(conn: Any) -> None:
+    _write_revision(conn, runtime_document, RUNTIME_ACTOR)
+
+
 def operation_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0004`: lo publicado más los diales de «Operación».
 
@@ -1508,6 +1597,8 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(9, "personas_de_ce_code_review", _seed_reviewer_roles),
     Migration(10, "conservar_claves_ausentes", _keep_absent_keys),
     Migration(11, "persona_en_la_ficha", _seed_persona_briefs),
+    Migration(12, "parametros_de_arranque", _parameters),
+    Migration(13, "parametros_de_runtime", _runtime),
 )
 
 

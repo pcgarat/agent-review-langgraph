@@ -45,4 +45,22 @@ export interface ConfigDocument {
   updated_at: string | null
   pins?: DialPin[]
   engines?: EnginesAnnouncement | null
+  /** Variables que siguen en el entorno. Sin anuncio, `items` va vacío. */
+  deployment?: DeploymentView
+}
+
+export interface DeploymentItem {
+  name: string
+  label: string
+  help: string
+  section: string
+  group: string
+  kind: 'value' | 'secret'
+  value?: string
+  configured?: boolean
+}
+
+export interface DeploymentView {
+  announced: boolean
+  items: DeploymentItem[]
 }

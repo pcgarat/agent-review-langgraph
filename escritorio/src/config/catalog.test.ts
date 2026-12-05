@@ -9,7 +9,24 @@ describe('catálogo', () => {
       'motor',
       'claude',
     ])
-    expect(SECTIONS.filter((section) => section.menu === 'parametros')).toEqual([])
+    expect(SECTIONS.filter((section) => section.menu === 'parametros').map((section) => section.id)).toEqual([
+      'entorno',
+      'repositorio',
+      'panel',
+      'teams',
+      'runner',
+      'sandbox',
+      'ingesta',
+    ])
+    expect(sectionsForMenu('parametros', { counts: {}, current: 'motor' }).map((section) => section.id)).toEqual([
+      'entorno',
+      'repositorio',
+      'panel',
+      'teams',
+      'runner',
+      'sandbox',
+      'ingesta',
+    ])
     expect(sectionsForMenu('general', { counts: {}, current: 'nodos' }).map((section) => section.id)).toEqual([
       'servidores',
     ])
@@ -19,7 +36,7 @@ describe('catálogo', () => {
   })
 
   it('nombra los diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(60)
+    expect(Object.keys(PARAMETERS)).toHaveLength(103)
   })
 
   it('pinta la sección Operación con sus interruptores', () => {

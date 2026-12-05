@@ -85,6 +85,29 @@ def get_engines(request: Request) -> dict[str, Any] | None:
     return reader()
 
 
+def build_deployment_reader(settings: Settings) -> Callable[[], dict[str, Any] | None]:
+    """Lector de la foto del entorno, o uno que responde `None` sin Redis."""
+    url = settings.redis_url.strip()
+    if not url:
+        return lambda: None
+    from agent_review.deployment import read_deployment
+    from agent_review.redis_utils import build_redis_client
+
+    client = build_redis_client(url)
+    return lambda: read_deployment(client)
+
+
+def get_deployment(request: Request) -> dict[str, Any] | None:
+    """Foto del entorno anunciada por el worker. Los tests inyectan el lector."""
+    reader: Callable[[], dict[str, Any] | None] | None = getattr(
+        request.app.state, "deployment_reader", None
+    )
+    if reader is None:
+        reader = build_deployment_reader(get_settings())
+        request.app.state.deployment_reader = reader
+    return reader()
+
+
 # --- Histórico de reviews (021 R9) ------------------------------------------------
 
 

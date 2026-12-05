@@ -72,7 +72,7 @@ def register_handlers(
     ingress: CardIngress,
     store: ChannelStore,
     tenant_id: str = "",
-    channel_id: str = "",
+    channel_id: str | Any = "",
 ) -> None:
     """Registra el middleware del canal y los handlers de la tarjeta.
 
@@ -81,9 +81,13 @@ def register_handlers(
     captura de un canal de equipo.
     """
 
+    def _pinned() -> str:
+        current = channel_id() if callable(channel_id) else channel_id
+        return current if isinstance(current, str) else ""
+
     async def _remember_channel(ctx: Any) -> None:
         if _tenant_matches(ctx.activity, tenant_id):
-            remember_channel(ctx.activity, store=store, channel_id=channel_id)
+            remember_channel(ctx.activity, store=store, channel_id=_pinned())
         # Sin esto, la cadena del SDK se corta aqui y la accion de la tarjeta
         # no llegaria nunca a su handler.
         await ctx.next()
@@ -94,7 +98,7 @@ def register_handlers(
     async def _on_card_action(ctx: Any) -> Any:
         activity = ctx.activity
         if not _from_decision_channel(
-            activity, store=store, tenant_id=tenant_id, channel_id=channel_id
+            activity, store=store, tenant_id=tenant_id, channel_id=_pinned()
         ):
             return AdaptiveCardActionMessageResponse(value=_FOREIGN)
         user_id, actor = _identity(activity)
@@ -112,7 +116,7 @@ def register_handlers(
         if not isinstance(activity.value, dict) or "action" not in activity.value:
             return
         if not _from_decision_channel(
-            activity, store=store, tenant_id=tenant_id, channel_id=channel_id
+            activity, store=store, tenant_id=tenant_id, channel_id=_pinned()
         ):
             await ctx.send(_FOREIGN)
             return

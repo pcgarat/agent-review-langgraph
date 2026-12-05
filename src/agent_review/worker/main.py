@@ -2884,7 +2884,9 @@ def run_forever(
     prune_s: float = 3600.0,
 ) -> None:
     settings = settings or get_settings()
-    require_production_secrets(settings)
+    owns_runtime = graph is None
+    if not owns_runtime:
+        require_production_secrets(settings)
     logging.basicConfig(level=settings.log_level)
     queue = queue or build_queue(settings)
     fix_queue = fix_queue if fix_queue is not None else build_fix_queue(settings)
@@ -2900,7 +2902,6 @@ def run_forever(
     # El worker guarda el VCS para el enlace del aviso de pausa. Con un grafo
     # inyectado (tests) no lo hay y el aviso sale sin enlace.
     vcs: VcsPort | None = None
-    owns_runtime = graph is None
     saver: Any = None
     registry: ModelRegistry | None = None
     registries: RegistryProvider | None = None
@@ -2911,7 +2912,6 @@ def run_forever(
         from agent_review.config_store import build_config_store
         from agent_review.redis_utils import build_redis_client
 
-        vcs = build_vcs(settings)
         config_store = build_config_store(settings)
         # Un único proveedor del registro (040 D7): lo publicado, rehecho cuando
         # cambia. Se monta sin mirar el interruptor del LLM, que es un dial: cada
@@ -2922,6 +2922,13 @@ def run_forever(
         validate_models(registry)
         live = LiveDials(settings, config_store)
         live.refresh()
+        # Los parámetros de arranque ya son diales: el VCS, el progreso y el log
+        # se montan con lo sembrado, no con el default del código.
+        settings = live.settings
+        require_production_secrets(settings)
+        logging.getLogger().setLevel(settings.log_level)
+        progress = build_progress(settings)
+        vcs = build_vcs(settings)
         if settings.redis_url.strip():
             budget_client = build_redis_client(settings.redis_url)
         # Cola, checkpointer y registro: una vez. El grafo de cada review se monta
@@ -2960,24 +2967,34 @@ def run_forever(
     if settings.claude_runner_url.strip() or settings.review_engine == "claude":
         claude_store = ClaudeArtifactStore(root=settings.claude_artifact_root)
         http_runner = build_claude_runner(settings)
-    park_link = panel_claude_link(settings)
     if owns_runtime and budget_client is not None:
         # Qué motores y qué modelos puede montar este worker (036 D4): el panel solo
         # ofrece eso. Un hilo aparte, como el latido.
+        from agent_review.deployment import (
+            announce_deployment,
+            announce_knobs,
+            deployment_snapshot,
+            knobs_from,
+        )
         from agent_review.engines import engines_snapshot, start_announcer
 
         announced_registries, announced_runner = registries, http_runner
         # Qué secretos faltan para cada interruptor de integración: el panel no los
         # ve y no deja encender uno incompleto (040 D9). El entorno no cambia en vivo.
         integrations = integrations_status(settings)
-        start_announcer(
-            budget_client,
-            lambda: engines_snapshot(
+        # La foto y los parámetros de runtime salen de lo publicado en cada anuncio.
+
+        def _announce() -> dict[str, object]:
+            current = live.refresh()
+            announce_knobs(budget_client, knobs_from(current))
+            announce_deployment(budget_client, deployment_snapshot(current))
+            return engines_snapshot(
                 announced_registries.current() if announced_registries is not None else None,
                 announced_runner,
                 integrations=integrations,
-            ),
-        )
+            )
+
+        start_announcer(budget_client, _announce)
     saver = saver if saver is not None else getattr(graph, "checkpointer", None)
     logger.info("Worker de reviews arrancado (Fase 2)")
     last_sweep = time.monotonic()
@@ -3038,7 +3055,7 @@ def run_forever(
                     chat=chat,
                     vcs=vcs,
                     fix_queue=_with_wave_attempts(job_fix_queue, current.max_fix_attempts_job),
-                    fix_ttl_s=settings.fix_verify_ttl_s,
+                    fix_ttl_s=current.fix_verify_ttl_s,
                     progress=progress,
                     cancel=cancellation,
                     history=history,
@@ -3048,7 +3065,7 @@ def run_forever(
                     claude_store=claude_store if job_runner is not None else None,
                     claude_session=_session_probe(job_runner, claude_model),
                     claude_health=job_runner.healthy if job_runner is not None else None,
-                    park_link=park_link,
+                    park_link=panel_claude_link(current),
                     expected_repo=settings.configured_repo(),
                     dial_snapshot=dial_snapshot,
                     claude_max_turns=claude_max_turns,
@@ -3068,17 +3085,20 @@ def run_forever(
             continue
         # La cola esta vacia: es el momento de aplicar los TTL (ingesta y decision).
         now = time.monotonic()
-        if now - last_sweep >= sweep_s:
+        if now - last_sweep >= live.settings.fix_sweep_s:
+            live.refresh()
+            published = live.settings
+            gateway_model = published.claude_gateway_model
             if http_runner is not None:
                 _keep_going(
                     "parking de claude",
-                    lambda: sweep_claude_parking(queue, http_runner, settings.claude_gateway_model),
+                    lambda model=gateway_model: sweep_claude_parking(queue, http_runner, model),
                 )
             _keep_going("espera de cupo", lambda: release_quota_wait(queue))
             _keep_going("espera del cluster", lambda: release_cluster_wait(queue))
             _keep_going(
                 "ingesta",
-                lambda: sweep_pending(settings, queue, pending=pending_store),
+                lambda current=published: sweep_pending(current, queue, pending=pending_store),
             )
             _keep_going("pausas vencidas", lambda: sweep_expired(paused_store, queue))
             _keep_going("fixes vencidos", lambda: sweep_fix_expired(paused_store, queue))

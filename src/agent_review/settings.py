@@ -262,7 +262,10 @@ class Settings(BaseSettings):
             file_secret_settings,
         )
 
-    twg_bin: str = "twg"
+    twg_bin: Annotated[
+        str,
+        Dial("Repositorio", "Binario de twg. Cuenta al volver a arrancar."),
+    ] = "twg"
 
     # Proveedor de VCS del despliegue: `twg` (Bitbucket via el CLI de Atlassian)
     # o `github` (API REST). El grafo no lo conoce; solo el `build_vcs` del worker
@@ -433,19 +436,31 @@ class Settings(BaseSettings):
     claude_gateway_token_file: str = ""
     # Modelo con el que el worker sondea el gateway del clúster para soltar lo
     # aparcado como `gateway`. No elige el modelo de una review: eso es `claude_model`.
-    claude_gateway_model: str = "deepseek-v4-flash"
+    claude_gateway_model: Annotated[
+        str,
+        Dial("Runner", "Modelo con el que se sondea la pasarela. No elige el de una revisión."),
+    ] = "deepseek-v4-flash"
     # Fichero 0600 de la sesión. Lo escriben el panel y lo lee el runner.
     # El worker no lo abre: pregunta GET /session.
     claude_session_path: str = "var/claude-session/session.json"
     # Techo de la sesión en segundos. 0: sin caducidad local; el token vale
     # mientras una llamada real funcione (037 D7). Positivo, el runner retira el
     # fichero vencido.
-    claude_session_ttl_s: float = Field(default=0.0, ge=0)
+    claude_session_ttl_s: Annotated[
+        float,
+        Dial("Runner", "Segundos de la sesión. 0: no caduca por tiempo. Cuenta al guardarla."),
+    ] = Field(default=0.0, ge=0)
     # Enlace del aviso de Teams. Vacío: el aviso sale sin URL.
-    panel_public_url: str = "http://localhost:8090"
+    panel_public_url: Annotated[
+        str, Dial("Panel", "Enlace que llevan los avisos. Vacío: el aviso sale sin enlace.")
+    ] = "http://localhost:8090"
 
-    bitbucket_workspace: str = ""
-    bitbucket_repo: str = ""
+    bitbucket_workspace: Annotated[
+        str, Dial("Repositorio", "Espacio de Bitbucket. Cuenta al volver a arrancar.")
+    ] = ""
+    bitbucket_repo: Annotated[
+        str, Dial("Repositorio", "Repositorio de Bitbucket. Cuenta al volver a arrancar.")
+    ] = ""
     # Credencial de servicio de twg para `twg bb` (Bitbucket). Es un API token
     # scoped de un actor de servicio, no el OAuth de una persona: no caduca cada
     # hora y se revoca sin tocar a nadie. twg lo lee de `TWG_BBC_TOKEN`
@@ -454,8 +469,12 @@ class Settings(BaseSettings):
         str, Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_twg")
     ] = ""
     # Site y usuario del actor de servicio; los consume twg directamente.
-    twg_site: str = ""
-    twg_user: str = ""
+    twg_site: Annotated[
+        str, Dial("Repositorio", "Sitio de Atlassian. Cuenta al volver a arrancar.")
+    ] = ""
+    twg_user: Annotated[
+        str, Dial("Repositorio", "Usuario de servicio de twg. Cuenta al volver a arrancar.")
+    ] = ""
     # API token de Atlassian (Jira/Confluence). Solo necesario si se usa
     # `twg jira` (escalado a workitem); twg lo lee de `TWG_TOKEN`. Fase 4: entra en
     # el inventario de secretos, no en el contrato de arranque de hoy.
@@ -467,14 +486,20 @@ class Settings(BaseSettings):
     # GitHub (VCS_PROVIDER=github). `github_owner`/`github_repo` son la identidad
     # del repo revisado (equivalente a BITBUCKET_WORKSPACE/BITBUCKET_REPO). El
     # token es un PAT fine-grained con `pull_requests: write` + `contents: read`.
-    github_owner: str = ""
-    github_repo: str = ""
+    github_owner: Annotated[
+        str, Dial("Repositorio", "Cuenta de GitHub. Cuenta al volver a arrancar.")
+    ] = ""
+    github_repo: Annotated[
+        str, Dial("Repositorio", "Repositorio de GitHub. Cuenta al volver a arrancar.")
+    ] = ""
     github_token: Annotated[
         str,
         Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_github"),
     ] = ""
     # Base de la API. Se cambia para GitHub Enterprise Server.
-    github_api_url: str = "https://api.github.com"
+    github_api_url: Annotated[
+        str, Dial("Repositorio", "Dirección de la API de GitHub. Cuenta al volver a arrancar.")
+    ] = "https://api.github.com"
 
     # Interruptor del canal de Teams (040 D9). Con `true`, el worker encola los
     # avisos en la outbox (`TEAMS_NOTICES_KEY`) y el bot los publica (C10). Es un
@@ -492,7 +517,12 @@ class Settings(BaseSettings):
     # primera actividad de tipo `channel` se queda el canal. Con valor, solo ese
     # id se recuerda y solo ese acepta acciones; una captura distinta se sustituye
     # cuando llega una actividad de este id (ADR-0043).
-    teams_channel_id: str = ""
+    teams_channel_id: Annotated[
+        str,
+        Dial(
+            "Teams", "Canal fijo. Vacío: vale el primero que escriba. Cuenta en el siguiente aviso."
+        ),
+    ] = ""
     # Outbox de avisos al canal (C10). El worker encola aqui; el bot la consume.
     # No es un secreto: se exige por estar VACIA, y `reviews:notices` (su valor por
     # defecto) es legitimo. El placeholder no debe contar aqui.
@@ -507,7 +537,12 @@ class Settings(BaseSettings):
     ] = "reviews:notices"
     # Espera de la lectura bloqueante de la outbox por parte del bot. Vencida, el
     # bucle vuelve a intentarlo (no distingue "sin avisos" de un Redis caido).
-    teams_bot_poll_s: float = 5.0
+    teams_bot_poll_s: Annotated[
+        float,
+        Dial(
+            "Teams", "Segundos entre lecturas de la cola de avisos. Cuenta en el siguiente ciclo."
+        ),
+    ] = 5.0
     # Identidad y secreto del bot (T6). El SDK elige el metodo de auth: con
     # `client_secret` usa *client secret*; sin el, identidad gestionada. Los lee
     # SOLO el proceso `teams-bot`.
@@ -533,37 +568,59 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql://reviews:reviews@localhost:5432/reviews"
 
-    log_level: str = "INFO"
+    log_level: Annotated[
+        str, Dial("Entorno", "Detalle de los logs. Cuenta al volver a arrancar.")
+    ] = "INFO"
 
     # Progreso del worker (iniciativa 019, W10): cierra D16 («el latido mide vida,
     # no avance»). Con `progress_enabled`, cada nodo deja en Redis el nodo en curso
     # y su `started_at`, que es lo que el panel lee. Sin el, el worker se comporta
     # igual que antes: `NullProgress`, sin tocar Redis por progreso (W2).
-    progress_enabled: bool = False
+    progress_enabled: Annotated[
+        bool,
+        Dial("Panel", "Anota el paso en curso para el panel. Cuenta al volver a arrancar."),
+    ] = False
     # TTL de la marca de progreso: por encima del peor caso de un nodo con
     # reintentos. Una marca caducada no se confunde con un trabajo vivo.
-    progress_ttl_s: float = 3600.0
+    progress_ttl_s: Annotated[
+        float, Dial("Panel", "Segundos que un paso en curso cuenta como vivo.")
+    ] = 3600.0
     # Razonamiento de los revisores en vivo (021): con `reasoning_stream_enabled` el
     # worker escribe en `reviews:reasoning:<review_key>` lo que el modelo razona en
     # cada lote, y el panel lo muestra. Se conserva `reasoning_ttl_s` (10 dias) con
     # un tope aproximado de `reasoning_max_bytes` (10 MB) por review.
-    reasoning_stream_enabled: bool = False
-    reasoning_ttl_s: float = 10 * 24 * 3600.0
-    reasoning_max_bytes: int = 10 * 1024 * 1024
+    reasoning_stream_enabled: Annotated[
+        bool,
+        Dial("Panel", "El panel enseña lo que el modelo piensa. Cuenta al volver a arrancar."),
+    ] = False
+    reasoning_ttl_s: Annotated[
+        float, Dial("Panel", "Segundos que se guarda el razonamiento de una revisión.")
+    ] = 10 * 24 * 3600.0
+    reasoning_max_bytes: Annotated[
+        int, Dial("Panel", "Bytes de razonamiento que se guardan por revisión.")
+    ] = 10 * 1024 * 1024
     # TTL de la marca de cancelacion `reviews:cancel:<review_key>` (019 §5.4). La
     # marca sobrevive al aborto como *tombstone*: cualquier job rezagado de la misma
     # review (la reanudacion del fix-worker, una decision encolada) se aborta al
     # desencolar en vez de re-ejecutar la review desde cero. Debe superar el plazo
     # mas largo en que puede llegar un rezagado: `DECISION_TTL_S` (7 dias).
-    cancel_ttl_s: float = 7 * 24 * 3600.0
+    cancel_ttl_s: Annotated[
+        float,
+        Dial("Panel", "Segundos que una revisión cancelada sigue rechazando un trabajo rezagado."),
+    ] = 7 * 24 * 3600.0
     # Clave del hash de progreso (019 §5.2). Un campo por nodo en curso.
-    progress_key: str = "reviews:active"
+    progress_key: Annotated[
+        str, Dial("Panel", "Clave de Redis donde se guarda el paso en curso.")
+    ] = "reviews:active"
 
     # Panel de operacion (iniciativa 019, W1/W7). El panel es un servicio `web`
     # aparte, opt-in por perfil de compose (`profiles: ["panel"]`): sin el perfil,
     # `docker compose up` arranca lo de siempre (R7). `panel_enabled` lo declara el
     # despliegue y es lo que exige su secreto de sesion en produccion.
-    panel_enabled: bool = False
+    panel_enabled: Annotated[
+        bool,
+        Dial("Panel", "En producción exige el secreto de sesión. Cuenta al volver a arrancar."),
+    ] = False
     # Puerto del panel dentro del contenedor; lo publica el perfil `panel`.
     panel_port: int = 8090
     # El panel pregunta a `stack-status` (ADR-0051). Vacío: Servidores enseña los
@@ -582,10 +639,20 @@ class Settings(BaseSettings):
         str,
         Secret(origin="interno", required_in=frozenset({"api", "worker", "web"}), feature="panel"),
     ] = ""
-    panel_session_user: str = ""
-    panel_session_role: str = ""
+    panel_session_user: Annotated[
+        str, Dial("Panel", "Nombre que queda como autor de lo publicado.")
+    ] = ""
+    panel_session_role: Annotated[
+        str, Dial("Panel", "lector mira. operador publica. Cuenta en la siguiente sesión.")
+    ] = ""
     # Tope de la consola en vivo por verificacion (lineas del buffer del runner).
-    sandbox_console_buffer_lines: int = 2000
+    sandbox_console_buffer_lines: Annotated[
+        int,
+        Dial(
+            "Sandbox",
+            "Líneas de una verificación que se guardan para la consola. Cuenta en la siguiente.",
+        ),
+    ] = 2000
 
     # Interruptor de la verificación de parches en el sandbox (040 D9). Dial: el
     # worker lo lee al tomar cada job. Un fix en vuelo termina aunque se apague;
@@ -599,11 +666,23 @@ class Settings(BaseSettings):
             "se puede encender si el despliegue tiene los secretos del sandbox.",
         ),
     ] = False
-    sandbox_registry_user: str = ""
+    sandbox_registry_user: Annotated[
+        str,
+        Dial(
+            "Sandbox",
+            "Usuario del registro. Vacío: no se hace login. Cuenta en la siguiente verificación.",
+        ),
+    ] = ""
     # Host para el que está emitido `SANDBOX_REGISTRY_TOKEN`. No es un dial: el
     # perfil publicado elige tag y digest, no el registro que recibe la credencial.
     # Vacío y con usuario: el pull falla sin hacer `docker login`.
-    sandbox_registry_host: str = ""
+    sandbox_registry_host: Annotated[
+        str,
+        Dial(
+            "Sandbox",
+            "Host para el que vale el token del registro. Cuenta en la siguiente verificación.",
+        ),
+    ] = ""
     # Credencial del registro de la imagen del CI. La usa el runner para el `pull`;
     # entra en el inventario, no en el contrato de arranque de hoy.
     sandbox_registry_token: Annotated[
@@ -619,7 +698,10 @@ class Settings(BaseSettings):
         str, Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="sandbox")
     ] = ""
     # Binario de Docker del runner (rootless en el host del runner).
-    sandbox_docker_bin: str = "docker"
+    sandbox_docker_bin: Annotated[
+        str,
+        Dial("Sandbox", "Binario de Docker del runner. Cuenta en la siguiente verificación."),
+    ] = "docker"
     # URL interna del `sandbox-runner` (Fase 3). Con `SANDBOX_ENABLED=true` y esta
     # URL, el nodo `fix` puede verificar parches; sin ellas, queda `NOT_VERIFIABLE`.
     # No es un secreto: es una URL que el fix-worker necesita SIEMPRE para arrancar.
@@ -649,12 +731,27 @@ class Settings(BaseSettings):
     ] = ""
     # Techo de una verificacion en el sandbox, si el perfil no lo declara. Vive en
     # el perfil (`sandbox.timeout_s`); esto es el fallback sin perfil.
-    sandbox_timeout_s: float = 1200.0
+    sandbox_timeout_s: Annotated[
+        float,
+        Dial(
+            "Sandbox",
+            "Segundos de una verificación si el perfil no pone los suyos. Cuenta en la siguiente.",
+        ),
+    ] = 1200.0
     # Workspace de lectura (iniciativa 016): clon *bare* que el runner sirve para
     # que un modelo lea ficheros y haga `grep` sin ejecutar codigo del PR. TTL de un
     # workspace abierto y tope de abiertos a la vez (reaper perezoso).
-    sandbox_workspace_ttl_s: float = 1800.0
-    sandbox_max_workspaces: int = 4
+    sandbox_workspace_ttl_s: Annotated[
+        float,
+        Dial(
+            "Sandbox",
+            "Segundos que una copia de lectura sigue abierta. Cuenta en la siguiente apertura.",
+        ),
+    ] = 1800.0
+    sandbox_max_workspaces: Annotated[
+        int,
+        Dial("Sandbox", "Copias de lectura abiertas a la vez. Cuenta en la siguiente apertura."),
+    ] = 4
     # Formato de entrega del parche verificado: `diff` (fallback seguro) o
     # `suggestion` (si Bitbucket lo renderiza). E6.
     fix_delivery: Annotated[
@@ -666,7 +763,14 @@ class Settings(BaseSettings):
         ),
     ] = "diff"
     # Nombres de recipe del perfil que ejecuta la verificacion, en orden.
-    fix_recipes: str = "typecheck,arch,lint,targeted,tests"
+    fix_recipes: Annotated[
+        str,
+        Dial(
+            "Sandbox",
+            "Comprobaciones, en orden, si el perfil no las declara. "
+            "Cuenta en la siguiente revisión.",
+        ),
+    ] = "typecheck,arch,lint,targeted,tests"
     # Tope de lineas de un parche (guard espejo de autonomy.yaml).
     max_fix_lines: Annotated[
         int,
@@ -709,9 +813,13 @@ class Settings(BaseSettings):
     # Plantilla del artefacto con la salida de la herramienta estatica por review.
     # Placeholders: {tool}, {pr_id}, {head_sha}. Debe coincidir con la ruta que
     # publica el CI (emotivoo-v2: var/tooling/<pr_id>/<commit>/phpstan.json).
-    tooling_output_template: str = "var/tooling/{pr_id}/{head_sha}/{tool}.json"
+    tooling_output_template: Annotated[
+        str, Dial("Ingesta", "Ruta donde se espera la salida de cada herramienta.")
+    ] = "var/tooling/{pr_id}/{head_sha}/{tool}.json"
     # Directorio raiz bajo el que se resuelve la plantilla (compartido api/worker).
-    tooling_output_root: str = "."
+    tooling_output_root: Annotated[
+        str, Dial("Ingesta", "Carpeta desde la que se resuelve la ruta del artefacto.")
+    ] = "."
     # Secreto para firmar el POST del CI que deposita el artefacto (HMAC-SHA256).
     # El `change-me` es el valor por defecto del campo, no una copia de la lista.
     tooling_webhook_secret: Annotated[
@@ -726,8 +834,12 @@ class Settings(BaseSettings):
     # valor de ejemplo (fallo ruidoso al arrancar, no un agujero silencioso).
     environment: str = "development"
     # TTL de la ingesta diferida: cuanto se espera a los artefactos del CI.
-    ingest_ttl_ready_s: float = 1200.0
-    ingest_ttl_pending_s: float = 24 * 3600.0
+    ingest_ttl_ready_s: Annotated[
+        float, Dial("Ingesta", "Segundos que se espera un artefacto que ya se anunció.")
+    ] = 1200.0
+    ingest_ttl_pending_s: Annotated[
+        float, Dial("Ingesta", "Segundos que se espera un artefacto que aún no llegó.")
+    ] = 24 * 3600.0
     # TTL de una decision pendiente (Fase 2): pasado, el barrido reanuda la review
     # como `expired` (se publica "sin decision"), nunca se deja colgada.
     decision_ttl_s: Annotated[
@@ -741,7 +853,10 @@ class Settings(BaseSettings):
     # Fase 3-E7: TTL del handoff del fix. Una wave que el worker de fixes no
     # resuelve en este plazo se reanuda con `outcome="error"` (el fix queda
     # `NOT_VERIFIABLE`, publicado); nunca se deja colgada esperando al runner.
-    fix_verify_ttl_s: float = 2 * 3600.0
+    fix_verify_ttl_s: Annotated[
+        float,
+        Dial("Ingesta", "Segundos de una verificación. Pasados, el parche queda sin verificar."),
+    ] = 2 * 3600.0
     # Reintentos del job de fix ante un fallo transitorio del runner antes de
     # mandarlo a su DLQ. Ortogonal al reintento de nodo del runner.
     max_fix_attempts_job: Annotated[
@@ -753,8 +868,16 @@ class Settings(BaseSettings):
         ),
     ] = 3
     # Cadencia del poll y el barrido del worker de fixes.
-    fix_poll_s: float = 5.0
-    fix_sweep_s: float = 30.0
+    fix_poll_s: Annotated[
+        float,
+        Dial(
+            "Ingesta",
+            "Segundos entre lecturas de la cola de parches. Cuenta en el siguiente ciclo.",
+        ),
+    ] = 5.0
+    fix_sweep_s: Annotated[
+        float, Dial("Ingesta", "Segundos entre barridos del worker. Cuenta en el siguiente ciclo.")
+    ] = 30.0
     # Retencion de checkpoints de hilos COMPLETADOS (Fase 2). Un hilo pausado
     # nunca se poda, aunque supere la retencion.
     checkpoint_retention_days: Annotated[
@@ -769,9 +892,13 @@ class Settings(BaseSettings):
     # `fix_wait` no espera a nadie (su wave se resolvio o vencio y la review quedo
     # publicada), asi que se poda pasado este plazo. Debe ser holgadamente mayor
     # que `FIX_VERIFY_TTL_S` para no podar una wave aun viva. `0` desactiva.
-    fix_wait_max_age_s: float = 3 * 24 * 3600.0
+    fix_wait_max_age_s: Annotated[
+        float, Dial("Ingesta", "Segundos que se guarda un parche cuya revisión ya se publicó.")
+    ] = 3 * 24 * 3600.0
     # Herramientas cuya salida espera la review antes de ejecutarse.
-    expected_tools: str = "phpstan"
+    expected_tools: Annotated[
+        str, Dial("Ingesta", "Herramientas, separadas por comas, cuya salida espera la revisión.")
+    ] = "phpstan"
     # Patrones extra (coma-separados) de ficheros que el scope ignora, ademas de
     # los por defecto (lockfiles, generados, vendor...).
     scope_ignore: Annotated[
@@ -817,9 +944,13 @@ class Settings(BaseSettings):
     ] = 8.0
     # Techo de una llamada a `twg`. Sin el, un twg colgado bloquea el nodo para
     # siempre (el timeout de nodo de LangGraph no aplica a nodos sincronos).
-    twg_timeout_s: float = 60.0
+    twg_timeout_s: Annotated[
+        float, Dial("Repositorio", "Segundos antes de cortar una llamada a twg que no vuelve.")
+    ] = 60.0
     # Limite del cuerpo del POST de tooling, para rechazar payloads enormes (413).
-    max_tooling_payload_bytes: int = 5 * 1024 * 1024
+    max_tooling_payload_bytes: Annotated[
+        int, Dial("Ingesta", "Bytes del POST que deposita un artefacto. Por encima, se rechaza.")
+    ] = 5 * 1024 * 1024
 
     # Personas LLM, verificador y fixer. Es un dial (040 D9): el worker monta el
     # registro si tiene sus secretos y lo usa en cada review nueva solo si esto está

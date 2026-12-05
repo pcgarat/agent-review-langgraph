@@ -140,6 +140,8 @@ def build_reader_factory(
             base_sha=base_sha,
             token=token,
             denylist=denylist,
+            ttl_s=settings.sandbox_workspace_ttl_s,
+            max_workspaces=settings.sandbox_max_workspaces,
         )
         return _DegradingReader(primary=primary, fallback=fallback)
 

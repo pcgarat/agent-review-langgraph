@@ -109,7 +109,28 @@ def _deployed_session(settings: Settings, secret: str) -> Session:
     return Session(user=user, role=Role(role_name))
 
 
+def _published_settings(request: Request) -> Settings:
+    """Settings con lo publicado encima, para el usuario y el rol de la sesión.
+
+    Sin almacén (tests, arranque) se queda el proceso. Un fallo de lectura no
+    cierra la sesión: sigue con lo último que el proceso tiene.
+    """
+    settings = get_settings()
+    store = getattr(request.app.state, "config_store", None)
+    if store is None:
+        return settings
+    from agent_review.config_store import ConfigReadError
+    from agent_review.panel_config import apply_document
+
+    try:
+        published = store.read().overrides
+    except ConfigReadError:
+        return settings
+    return apply_document(settings, published)
+
+
 def require_session(
+    request: Request,
     x_panel_session: str | None = Header(default=None),
     panel_session: str | None = Cookie(default=None),
 ) -> Session:
@@ -117,8 +138,9 @@ def require_session(
 
     Acepta la cabecera `X-Panel-Session` (CLI, `curl`, tests) o la cookie
     `panel_session` (navegador: una navegacion normal no puede mandar cabeceras).
+    El usuario y el rol salen de lo publicado.
     """
-    return verify_session(get_settings(), x_panel_session or panel_session)
+    return verify_session(_published_settings(request), x_panel_session or panel_session)
 
 
 # --- La cookie de sesion (029, P6/P7) --------------------------------------------

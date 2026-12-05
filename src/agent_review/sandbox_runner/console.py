@@ -61,12 +61,13 @@ class ConsoleBuffer:
         self._runs: dict[str, _Run] = {}
         self._lock = threading.Lock()
 
-    def open(self, run_key: str) -> None:
+    def open(self, run_key: str, *, max_lines: int | None = None) -> None:
         """Da de alta una verificacion; reinicia su consola si ya existia."""
+        limit = self._max_lines if max_lines is None else max(1, max_lines)
         with self._lock:
             self._runs.pop(run_key, None)
             self._evict_locked()
-            self._runs[run_key] = _Run(lines=deque(maxlen=self._max_lines))
+            self._runs[run_key] = _Run(lines=deque(maxlen=limit))
 
     def append(self, run_key: str, stream: str, text: str) -> None:
         """Anade una linea y despierta a los suscriptores.

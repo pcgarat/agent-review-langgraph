@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -103,6 +103,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from agent_review.web.config_api import build_config_store_for_panel
 
     app.state.config_store = build_config_store_for_panel(settings)
+    from agent_review.config_store import ConfigReadError
+    from agent_review.panel_config import apply_document
+
+    with suppress(ConfigReadError):
+        settings = apply_document(settings, app.state.config_store.read().overrides)
     app.state.read_model = build_panel_read_model(settings)
     cancellation = build_cancellation(settings)
     if cancellation is not None:
@@ -148,6 +153,13 @@ def get_launcher(request: Request) -> LaunchService:
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "Lanzar una review necesita Redis, que no esta disponible",
             )
+        store = getattr(request.app.state, "config_store", None)
+        if store is not None:
+            from agent_review.config_store import ConfigReadError
+            from agent_review.panel_config import apply_document
+
+            with suppress(ConfigReadError):
+                settings = apply_document(settings, store.read().overrides)
         launcher = LaunchService(queue, expected_repo=settings.configured_repo())
         request.app.state.launcher = launcher
     return launcher

@@ -24,6 +24,12 @@ class VerifyRequest(BaseModel):
     # Perfil del repo publicado con el que montó la review (040 D7). El runner no
     # lee la base de datos. `None`: el runner usa el de fábrica.
     profile: dict[str, Any] | None = None
+    # Tope de líneas de la consola publicado. `None`: el del runner.
+    console_max_lines: int | None = None
+    # Identidad del runtime publicada. `None`: la con la que arrancó el runner.
+    docker_bin: str | None = None
+    registry_host: str | None = None
+    registry_user: str | None = None
 
 
 class VerifyReport(BaseModel):

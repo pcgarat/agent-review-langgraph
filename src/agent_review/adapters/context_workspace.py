@@ -67,6 +67,8 @@ class WorkspaceContextReader:
         denylist: tuple[str, ...] = (),
         timeout_s: float = 30.0,
         client: httpx.Client | None = None,
+        ttl_s: float | None = None,
+        max_workspaces: int | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._repo = repo
@@ -76,6 +78,8 @@ class WorkspaceContextReader:
         self._denylist = denylist
         self._timeout = timeout_s
         self._client = client
+        self._ttl_s = ttl_s
+        self._max_workspaces = max_workspaces
         self._workspace_id: str | None = None
         self._caps: frozenset[str] = frozenset()
         self._reopened = False
@@ -263,6 +267,10 @@ class WorkspaceContextReader:
             # El runner no lee la base de datos: el veto del perfil publicado viaja
             # con la apertura (040 D7). Sin él, el runner aplica el del código.
             payload["denylist"] = list(self._denylist)
+        if self._ttl_s is not None:
+            payload["ttl_s"] = self._ttl_s
+        if self._max_workspaces is not None:
+            payload["max_workspaces"] = self._max_workspaces
         try:
             if self._client is not None:
                 response = self._client.post(

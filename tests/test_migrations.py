@@ -22,6 +22,8 @@ from agent_review.migrations import (
     NODE_PROMPTS_SEED,
     OPERATION_ACTOR,
     OPERATION_VALUES,
+    PARAMETER_VALUES,
+    RUNTIME_VALUES,
     REPO_PROFILE_SEED,
     SEED_ACTOR,
     SEED_VALUES,
@@ -29,6 +31,8 @@ from agent_review.migrations import (
     effective_max_autonomy,
     max_autonomy_document,
     operation_document,
+    parameters_document,
+    runtime_document,
     persona_briefs_document,
     reviewer_roles_document,
     seeded_document,
@@ -61,7 +65,9 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = operation_document(max_autonomy_document(seeded_document(None)))
     for name, (_version, seed) in _DOCUMENTS.items():
         migrated = with_document(name, seed)(migrated)
-    migrated = persona_briefs_document(reviewer_roles_document(migrated))
+    migrated = runtime_document(
+        parameters_document(persona_briefs_document(reviewer_roles_document(migrated)))
+    )
     assert set(migrated) == names
     # `0002` siembra los escalares; cada dial documento, su propia migración.
     assert document_dials() == set(_DOCUMENTS)
@@ -92,6 +98,17 @@ def test_operacion_trae_los_valores_del_entorno_de_desarrollo() -> None:
     effective = apply_document(Settings(_env_file=None), operation_document(dict(SEED_VALUES)))
     assert effective.llm_reviewer_enabled is True
     assert effective.review_engine == "claude"
+
+
+def test_los_parametros_traen_el_entorno_de_desarrollo_y_conservan_lo_publicado() -> None:
+    sections = {"Entorno", "Repositorio", "Panel", "Teams", "Runner", "Sandbox", "Ingesta"}
+    names = {item.name for item in catalog() if item.section in sections}
+    assert set(PARAMETER_VALUES) | set(RUNTIME_VALUES) == names
+    document = parameters_document({"bitbucket_workspace": "otro", "review_engine": "llm"})
+    assert document["bitbucket_workspace"] == "otro"
+    assert document["review_engine"] == "llm"
+    assert document["progress_enabled"] is True
+    Settings(_env_file=None, **parameters_document(None))
 
 
 def test_operacion_conserva_lo_publicado() -> None:

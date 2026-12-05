@@ -331,6 +331,10 @@ body {
   flex: 1 1 8rem;
 }
 
+.setting-row__value {
+  overflow-wrap: anywhere;
+}
+
 .setting-row__help {
   margin: 0;
   min-width: 0;

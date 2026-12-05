@@ -3,11 +3,13 @@ import { SearchOutlined } from '@ant-design/icons'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
+import { deploymentItems } from '@/config/deployment'
 import { engineChoices, withCurrent } from '@/config/choices'
 import { isPristine } from '@/config/draft'
 import { listRows, settingGroups } from '@/config/listing'
 import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
+import { DeploymentSection } from '@/panels/DeploymentSection'
 import { ServersSection } from '@/panels/ServersSection'
 import { SettingRow } from '@/panels/SettingRow'
 import { useSession } from '@/session/session'
@@ -51,6 +53,11 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
     query: workspace.query,
     engine,
   })
+  const deployment = workspace.document.deployment ?? { announced: false, items: [] }
+  const deployItems = deploymentItems(deployment.items, {
+    section: workspace.section,
+    query: workspace.query,
+  }).items
   const section = sectionSpec(workspace.section)
   const nodes = nodeRows(items)
   const generic = items.filter((row) => !row.composite && !nodes.some((node) => node.name === row.name))
@@ -149,12 +156,12 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             <NodesSection rows={nodes} onHelp={(role) => openNodeHelp(containerApi, api.id, role)} />
           </div>
         ) : null}
-        {generic.length === 0 && nodes.length === 0 ? (
+        {generic.length === 0 && nodes.length === 0 && deployItems.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={searching ? 'Ningún parámetro coincide.' : 'Esta sección no tiene parámetros.'}
           />
-        ) : (
+        ) : generic.length === 0 && nodes.length === 0 ? null : (
           settingGroups(generic, searching).map((group) => {
             const titleId = `grupo-${group.key.replace(/[^a-z0-9]+/gi, '-')}`
             return (
@@ -199,6 +206,9 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             )
           })
         )}
+        {(searching || section.menu === 'parametros') && deployItems.length > 0 ? (
+          <DeploymentSection items={deployItems} announced={deployment.announced} searching={searching} />
+        ) : null}
           </>
         )}
           </>
@@ -206,7 +216,9 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
         <Typography.Paragraph type="secondary" className="setting-sheet__note">
           {!searching && workspace.section === 'servidores'
             ? 'Esta lista no enciende ni apaga contenedores. El estado se lee de Docker y el texto dice para qué está cada uno.'
-            : 'Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó. Los secretos, las direcciones y los binarios siguen en el entorno: cambiarlos aquí no los aplicaría.'}
+            : !searching && section.menu === 'parametros'
+              ? 'Publicar guarda estos parámetros. Un secreto sigue en el entorno y solo dice si está puesto. Lo que dice «al volver a arrancar» no cambia el proceso que ya está en marcha.'
+              : 'Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó. Los secretos, las direcciones y los binarios siguen en el entorno: cambiarlos aquí no los aplicaría.'}
         </Typography.Paragraph>
       </div>
     </div>
