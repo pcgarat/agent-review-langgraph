@@ -138,6 +138,14 @@ CATALOG: tuple[Slot, ...] = (
         "Credencial de twg para leer y comentar. El valor no se muestra.",
     ),
     Slot(
+        "twg_bbc_token_file",
+        "repositorio",
+        "Bitbucket",
+        "Fichero del token",
+        "Si existe, sustituye al del arranque en cada llamada. "
+        "Compose lo fija. Vacío: no hay sustitución.",
+    ),
+    Slot(
         "twg_token",
         "repositorio",
         "Bitbucket",
@@ -157,13 +165,6 @@ CATALOG: tuple[Slot, ...] = (
         "Sesión",
         "Puerto",
         "Puerto del panel dentro del contenedor.",
-    ),
-    Slot(
-        "panel_session_secret",
-        "panel",
-        "Sesión",
-        "Secreto de sesión",
-        "La cabecera de la sesión tiene que coincidir con él. El valor no se muestra.",
     ),
     Slot(
         "stack_status_url",

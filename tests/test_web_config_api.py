@@ -12,14 +12,14 @@ Los fakes se inyectan en `app.state`, como en `test_web.py`: ni Redis ni Postgre
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
+from panel_accounts import AuthedClient, sesion_id
 
 from agent_review.config_store import ConfigReadError, MemoryConfigStore
 from agent_review.panel_config import initial_values
 from agent_review.settings import get_settings
 from agent_review.web.main import app
 
-client = TestClient(app)
+client = AuthedClient(app)
 
 
 class _Pins:
@@ -120,11 +120,8 @@ def test_un_cuerpo_que_no_es_objeto_es_400_no_422(store: MemoryConfigStore) -> N
 # --- Rol y candado ---------------------------------------------------------------
 
 
-def test_el_lector_lee_la_configuracion_y_no_puede_guardar(
-    store: MemoryConfigStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:lector")
-    headers = {"X-Panel-Session": "ana:lector"}
+def test_el_lector_lee_la_configuracion_y_no_puede_guardar(store: MemoryConfigStore) -> None:
+    headers = {"X-Panel-Session": sesion_id("leo")}
 
     assert client.get("/api/config", headers=headers).status_code == 200
     rejected = client.post("/config", json={"revision": 0, "values": {}}, headers=headers)

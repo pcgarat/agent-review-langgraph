@@ -1203,7 +1203,7 @@ def seeded_document(published: Mapping[str, object] | None) -> dict[str, object]
 # Valores de `secrets/dev.env` el 2026-12-05, cuando estos ajustes dejaron el
 # entorno y pasaron a Parámetros. Escritos aquí: al migrar, las variables ya no
 # están. Lo que no se aparta del default del código no hace falta repetirlo, pero
-# sí el que el desarrollo tenía distinto (`progress_enabled`, el repo, la sesión).
+# sí el que el desarrollo tenía distinto (`progress_enabled`, el repo).
 PARAMETER_ACTOR = "migracion-0012"
 
 PARAMETER_VALUES: Mapping[str, object] = {
@@ -1218,8 +1218,6 @@ PARAMETER_VALUES: Mapping[str, object] = {
     "github_repo": "agent-review-langgraph",
     "github_api_url": "https://api.github.com",
     "panel_public_url": "http://localhost:8090",
-    "panel_session_user": "ana",
-    "panel_session_role": "operador",
     "progress_enabled": True,
     "progress_ttl_s": 3600.0,
     "progress_key": "reviews:active",
@@ -1585,6 +1583,44 @@ EXECUTE FUNCTION panel_config_keep_absent_keys()
     )
 
 
+def _panel_users(conn: Any) -> None:
+    """Cuentas del panel (043). El nombre y el rol dejan de ser un dial."""
+    conn.execute(
+        """
+CREATE TABLE panel_users (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    username text NOT NULL,
+    password_hash text NOT NULL,
+    role text NOT NULL CHECK (role IN ('lector', 'operador')),
+    created_at timestamptz NOT NULL
+)
+"""
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX panel_users_username_lower ON panel_users (username)"
+    )
+    conn.execute(
+        """
+CREATE TABLE panel_sessions (
+    id text PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES panel_users (id),
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL
+)
+"""
+    )
+    # El disparador de 0010 impide borrar claves con un UPDATE normal.
+    conn.execute("ALTER TABLE panel_config DISABLE TRIGGER panel_config_keep_absent_keys")
+    conn.execute(
+        """
+UPDATE panel_config
+SET overrides = overrides - 'panel_session_user' - 'panel_session_role'
+WHERE id = 1
+"""
+    )
+    conn.execute("ALTER TABLE panel_config ENABLE TRIGGER panel_config_keep_absent_keys")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -1599,6 +1635,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(11, "persona_en_la_ficha", _seed_persona_briefs),
     Migration(12, "parametros_de_arranque", _parameters),
     Migration(13, "parametros_de_runtime", _runtime),
+    Migration(14, "usuarios_del_panel", _panel_users),
 )
 
 

@@ -17,7 +17,17 @@ from typing import Annotated, Any
 
 import httpx
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
+from fastapi import (
+    Cookie,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
@@ -28,7 +38,7 @@ from agent_review.claude_activity import (
     transcript_events,
 )
 from agent_review.claude_backend import remove_legacy_choice
-from agent_review.claude_session import write_session
+from agent_review.claude_session import session_active, write_session
 from agent_review.config_store import ConfigReadError
 from agent_review.decision import require_decision_item
 from agent_review.domain.history import ReviewSummary
@@ -36,15 +46,37 @@ from agent_review.domain.models import FindingDecision
 from agent_review.history_store import ReviewHistory
 from agent_review.ports.reasoning import ReasoningReader
 from agent_review.queue import RedisReviewQueue, ReviewQueue
-from agent_review.settings import Settings, get_settings, is_missing, require_panel_secrets
+from agent_review.settings import (
+    Settings,
+    get_settings,
+    is_missing,
+    is_production,
+    require_panel_secrets,
+)
+from agent_review.vcs_token import (
+    BitbucketRejected,
+    BitbucketUnavailable,
+    clear_token,
+    probe_bitbucket,
+    read_token,
+    write_token,
+)
+from agent_review.web.accounts import (
+    AccountRejected,
+    Accounts,
+    MemoryAccounts,
+    PostgresAccounts,
+    User,
+)
 from agent_review.web.auth import (
+    Role,
     Session,
+    accounts_of,
     clear_session_cookie,
     require_command_session,
     require_session,
     session_payload,
     set_session_cookie,
-    verify_session,
 )
 from agent_review.web.bandeja import build_bandeja
 from agent_review.web.bandeja import router as bandeja_router
@@ -81,6 +113,22 @@ def _settings() -> Settings:
     return get_settings()
 
 
+def _accounts(settings: Settings) -> Accounts:
+    """Postgres si responde. En desarrollo, sin base, memoria: el alta no sobrevive al proceso."""
+    store: PostgresAccounts | None = None
+    try:
+        store = PostgresAccounts(settings.database_url)
+        store.setup_required()
+        return store
+    except Exception as exc:
+        if store is not None:
+            store.close()
+        if is_production(settings):
+            raise RuntimeError("Postgres es obligatorio para las cuentas del panel") from exc
+        logger.warning("Sin Postgres para las cuentas del panel; uso memoria: %s", exc)
+        return MemoryAccounts()
+
+
 def published_teams(store: Any, settings: Settings) -> bool:
     """`teams_enabled` publicado ahora (dial, 040 D9). Sin lectura, apagado."""
     from agent_review.panel_config import apply_document
@@ -103,6 +151,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from agent_review.web.config_api import build_config_store_for_panel
 
     app.state.config_store = build_config_store_for_panel(settings)
+    # Las cuentas van detrás de las migraciones: la 0014 crea las tablas. Un test
+    # que ya dejó un almacén en memoria no se sustituye por Postgres.
+    accounts_owned = getattr(app.state, "accounts", None) is None
+    if accounts_owned:
+        app.state.accounts = _accounts(settings)
     from agent_review.config_store import ConfigReadError
     from agent_review.panel_config import apply_document
 
@@ -137,6 +190,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         close_config = getattr(app.state.config_store, "close", None)
         if callable(close_config):
             close_config()
+        if accounts_owned:
+            app.state.accounts.close()
+            app.state.accounts = None
 
 
 app = FastAPI(title="Panel de operacion", version="0.1.0", lifespan=lifespan)
@@ -194,47 +250,102 @@ def read_session(session: Annotated[Session, Depends(require_session)]) -> dict[
     return session_payload(session)
 
 
+@app.get("/api/setup")
+def read_setup(request: Request) -> dict[str, bool]:
+    """Si la primera visita tiene que crear al operador. Publico."""
+    return {"required": accounts_of(request).setup_required()}
+
+
+@app.post("/api/setup", status_code=status.HTTP_201_CREATED)
+async def create_setup(request: Request) -> Response:
+    """Crea al primer operador si no hay nadie, y deja la cookie.
+
+    Publico solo con la tabla vacia. Dos altas a la vez dejan una fila: la que
+    pierde recibe `409`.
+    """
+    body = await _json_object(request)
+    store = accounts_of(request)
+    try:
+        user = store.create_first(body.get("username"), body.get("password"))
+    except AccountRejected as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return _entered(store, user, status.HTTP_201_CREATED)
+
+
 @app.post("/api/session")
 async def open_session(request: Request) -> Response:
-    """Valida el token del despliegue y deja la cookie de sesion (029, P6).
+    """Comprueba nombre y contraseña y deja la cookie.
 
-    Es la unica ruta que acepta la credencial en el cuerpo. Ni el token ni la
-    cookie vuelven en la respuesta: la cookie la pone `Set-Cookie` y el cuerpo solo
-    lleva la identidad.
+    Un nombre que no existe y una clave mala responden el mismo `401`. Ni la
+    contraseña ni el id de sesion vuelven en el cuerpo.
     """
-    settings = _settings()
-    token = await _session_token(request)
+    body = await _json_object(request)
+    username = body.get("username")
+    password = body.get("password")
+    if (
+        not isinstance(username, str)
+        or not username.strip()
+        or not isinstance(password, str)
+        or not password
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Falta el usuario o la contraseña")
+    store = accounts_of(request)
+    user = store.authenticate(username, password)
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "El usuario o la contraseña no valen")
+    return _entered(store, user, status.HTTP_200_OK)
+
+
+@app.post("/api/users", status_code=status.HTTP_201_CREATED)
+async def create_user(
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> JSONResponse:
+    """Un operador crea otra cuenta. No hay pantalla: el contrato si."""
+    del session
+    body = await _json_object(request)
     try:
-        session = verify_session(settings, token)
-    except HTTPException as exc:
-        # Sin `WWW-Authenticate`: el navegador no debe abrir su dialogo nativo de
-        # credenciales por un token de panel mal escrito.
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Ese token no vale") from exc
-    payload = session_payload(session)
-    response = JSONResponse(payload)
-    set_session_cookie(response, settings)
-    return response
+        user = accounts_of(request).create_user(
+            body.get("username"), body.get("password"), body.get("role")
+        )
+    except AccountRejected as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return JSONResponse(
+        {"user": user.username, "role": user.role}, status_code=status.HTTP_201_CREATED
+    )
 
 
 @app.delete("/api/session", status_code=status.HTTP_204_NO_CONTENT)
-def close_session() -> Response:
-    """Borra la cookie. Idempotente: sin cookie tambien es `204`."""
+def close_session(
+    request: Request,
+    x_panel_session: str | None = Header(default=None),
+    panel_session: str | None = Cookie(default=None),
+) -> Response:
+    """Borra la fila, si habia, y la cookie. Idempotente: sin sesion tambien es `204`."""
+    token = (x_panel_session or panel_session or "").strip()
+    store = getattr(request.app.state, "accounts", None)
+    if store is not None and token:
+        store.revoke(token)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     clear_session_cookie(response)
     return response
 
 
-async def _session_token(request: Request) -> str:
+def _entered(store: Accounts, user: User, code: int) -> JSONResponse:
+    session = Session(user=user.username, role=Role(user.role))
+    response = JSONResponse(session_payload(session), status_code=code)
+    set_session_cookie(response, _settings(), store.open_session(user))
+    return response
+
+
+async def _json_object(request: Request) -> dict[str, object]:
     try:
         body = await request.json()
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El cuerpo no es JSON") from exc
     if not isinstance(body, dict):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El cuerpo no es JSON")
-    token = body.get("token")
-    if not isinstance(token, str) or not token.strip():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Falta el token")
-    return token.strip()
+    return body
 
 
 @app.get("/api/state")
@@ -379,6 +490,13 @@ def get_claude_login(request: Request) -> ClaudeLogin:
     return login
 
 
+@app.get("/api/claude/session")
+def read_claude_session(session: Annotated[Session, Depends(require_session)]) -> dict[str, bool]:
+    """Si el fichero de sesión sigue. No dice si el token vale, ni lo devuelve."""
+    del session
+    return {"active": session_active(Path(get_settings().claude_session_path))}
+
+
 @app.post("/api/claude/session")
 async def save_claude_session(
     request: Request,
@@ -421,6 +539,82 @@ async def _claude_token(request: Request) -> str:
     if not isinstance(token, str) or not token.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Falta el token")
     return token.strip()
+
+
+@app.get("/api/credentials/twg")
+def read_twg_credential(session: Annotated[Session, Depends(require_session)]) -> dict[str, bool]:
+    """Si el escritorio sustituyó el token. No devuelve el valor."""
+    del session
+    return {"override": read_token(get_settings().twg_bbc_token_file) is not None}
+
+
+@app.post("/api/credentials/twg")
+async def save_twg_credential(
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, bool]:
+    """Prueba el token contra el repositorio publicado y solo entonces lo escribe."""
+    del session
+    token = await _claude_token(request)
+    if any(char.isspace() for char in token):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El token no es una sola linea")
+    settings = get_settings()
+    path = settings.twg_bbc_token_file.strip()
+    if not path:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No hay fichero de sustitucion configurado"
+        )
+    try:
+        published = published_settings(request, settings)
+    except ConfigReadError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo leer lo publicado"
+        ) from exc
+    if published.vcs_provider == "github":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este despliegue no usa twg")
+    workspace = published.bitbucket_workspace.strip()
+    repo = published.bitbucket_repo.strip()
+    if not workspace or not repo:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Falta el espacio o el repositorio publicado"
+        )
+    try:
+        await run_in_threadpool(
+            probe_bitbucket,
+            workspace=workspace,
+            repo=repo,
+            token=token,
+            user=published.twg_user.strip(),
+        )
+    except BitbucketRejected as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except BitbucketUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    try:
+        write_token(Path(path), token)
+    except OSError as exc:
+        logger.exception("No se pudo guardar el token de twg")
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo guardar el token"
+        ) from exc
+    return {"override": True}
+
+
+@app.delete("/api/credentials/twg")
+def clear_twg_credential(
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, bool]:
+    """Borra la sustitución. El entorno no se toca."""
+    del session
+    path = get_settings().twg_bbc_token_file.strip()
+    if path:
+        try:
+            clear_token(Path(path))
+        except OSError as exc:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo retirar el token"
+            ) from exc
+    return {"override": False}
 
 
 @app.post("/api/launch", status_code=status.HTTP_202_ACCEPTED)

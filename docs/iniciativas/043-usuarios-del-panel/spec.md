@@ -2,7 +2,7 @@
 
 # Usuarios del panel
 
-> **Estado:** borrador
+> **Estado:** implementada
 
 Hoy el panel y el escritorio entran con un secreto compartido,
 `PANEL_SESSION_SECRET`. Quien lo pega recibe una cookie cuyo valor **es** ese
@@ -138,5 +138,5 @@ No abre un puerto.
 
 ## Preguntas abiertas
 
-1. ¿El alta del segundo usuario se queda en el contrato (`POST /api/users`) sin
-   pantalla, como dice D9, o entra también una página en esta iniciativa?
+1. Cerrada el 2026-12-05: el alta del segundo usuario se queda en
+   `POST /api/users`, sin pantalla, como dice D9.

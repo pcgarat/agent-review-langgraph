@@ -36,6 +36,7 @@ export type SectionId =
   | 'runner'
   | 'sandbox'
   | 'ingesta'
+  | 'credenciales'
 
 export interface SectionSpec {
   id: SectionId
@@ -51,7 +52,8 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'servidores',
     menu: 'general',
     title: 'Servidores',
-    summary: 'Estado de cada contenedor y para qué sirve. Desde aquí no se encienden ni se paran.',
+    summary:
+      'Estado de cada contenedor y para qué sirve. El operador puede reiniciar los procesos que vuelven solos.',
     always: true,
   },
   {
@@ -171,6 +173,13 @@ export const SECTIONS: readonly SectionSpec[] = [
     summary: 'Artefactos del CI, plazos del parche y token de decisión.',
     always: true,
   },
+  {
+    id: 'credenciales',
+    menu: 'parametros',
+    title: 'Credenciales',
+    summary: 'Sesión de Claude y token de Bitbucket. No se publican con el resto.',
+    always: true,
+  },
 ]
 
 export interface Choice {
@@ -230,13 +239,6 @@ const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
   github_repo: field('Repositorio de GitHub', 'repositorio', 'Repositorio de GitHub que se revisa.' + STARTUP),
   github_api_url: field('API de GitHub', 'repositorio', 'Dirección de la API. Se cambia en GitHub Enterprise.' + STARTUP),
   panel_public_url: field('Enlace público', 'panel', 'Lo llevan los avisos. Vacío: el aviso sale sin enlace.' + NEXT),
-  panel_session_user: field('Quién publica', 'panel', 'Nombre que queda como autor de lo publicado.' + NEXT),
-  panel_session_role: field('Rol de la sesión', 'panel', 'lector mira. operador publica.' + NEXT, {
-    options: [
-      { value: 'lector', label: 'Lector' },
-      { value: 'operador', label: 'Operador' },
-    ],
-  }),
   progress_enabled: field('Progreso en vivo', 'panel', 'Anota el paso en curso para que el panel lo enseñe.' + STARTUP),
   progress_ttl_s: field('Caducidad del progreso', 'panel', 'Segundos que un paso en curso cuenta como vivo.' + NEXT),
   progress_key: field('Clave de progreso', 'panel', 'Dónde se guarda ese paso en Redis.' + STARTUP),
@@ -282,7 +284,11 @@ const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
     'ingesta',
     'Segundos que se guarda un parche cuya revisión ya se publicó.' + NEXT,
   ),
-  panel_enabled: field('Panel declarado', 'panel', 'En producción exige el secreto de sesión.' + STARTUP),
+  panel_enabled: field(
+    'Panel declarado',
+    'panel',
+    'Marca que este despliegue tiene panel. Lo usa el diagnóstico.' + STARTUP,
+  ),
   teams_channel_id: field(
     'Canal de Teams',
     'teams',

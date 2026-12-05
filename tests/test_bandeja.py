@@ -10,6 +10,7 @@ from typing import Literal
 
 import pytest
 from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
 
 from agent_review.chat_outbox import InMemoryChatOutbox
 from agent_review.domain.models import (
@@ -222,13 +223,13 @@ def test_get_lista_y_post_responde(client: TestClient) -> None:
     world = _World()
     with client as http:
         web_main.app.state.bandeja = world.bandeja
-        listed = http.get("/api/bandeja", headers={"X-Panel-Session": "ana:lector"})
+        listed = http.get("/api/bandeja", headers={"X-Panel-Session": sesion_id("leo")})
         assert listed.status_code == 200
         body = listed.json()
         assert body["items"][0]["review_key"] == world.key
         answered = http.post(
             f"/api/bandeja/{world.key}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"items": [{"finding_id": "f1", "outcome": "approved"}]},
         )
     assert answered.status_code == 200
@@ -244,7 +245,7 @@ def test_el_lector_no_responde(client: TestClient) -> None:
         web_main.app.state.bandeja = world.bandeja
         response = http.post(
             f"/api/bandeja/{world.key}/decision",
-            headers={"X-Panel-Session": "ana:lector"},
+            headers={"X-Panel-Session": sesion_id("leo")},
             json={"items": [{"finding_id": "f1", "outcome": "approved"}]},
         )
     assert response.status_code == 403
@@ -262,7 +263,7 @@ def test_responder_cuando_otro_ya_gano_es_409(client: TestClient) -> None:
         web_main.app.state.bandeja = world.bandeja
         response = http.post(
             f"/api/bandeja/{world.key}/decision",
-            headers={"X-Panel-Session": "luis:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"items": [{"finding_id": "f1", "outcome": "rejected"}]},
         )
     assert response.status_code == 409
@@ -275,7 +276,7 @@ def test_un_item_que_no_es_objeto_es_400(client: TestClient) -> None:
         web_main.app.state.bandeja = world.bandeja
         response = http.post(
             f"/api/bandeja/{world.key}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"items": ["x"]},
         )
     assert response.status_code == 400
@@ -287,7 +288,7 @@ def test_un_cuerpo_sin_items_ni_lote_es_400(client: TestClient) -> None:
         web_main.app.state.bandeja = world.bandeja
         response = http.post(
             f"/api/bandeja/{world.key}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={},
         )
     assert response.status_code == 400

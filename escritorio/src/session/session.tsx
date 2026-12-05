@@ -8,7 +8,8 @@ interface SessionValue {
   user: SessionUser | null
   error: string | null
   isOperador: boolean
-  signIn: (token: string) => Promise<void>
+  signIn: (username: string, password: string) => Promise<void>
+  signUp: (username: string, password: string) => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -66,12 +67,22 @@ export function SessionProvider({
     }
   }, [example])
 
-  const signIn = useCallback(async (token: string) => {
-    const next = await api.post<SessionUser>('/api/session', { token })
+  const enter = useCallback(async (path: '/api/session' | '/api/setup', username: string, password: string) => {
+    const next = await api.post<SessionUser>(path, { username, password })
     setUser(next)
     setStatus('authenticated')
     setError(null)
   }, [])
+
+  const signIn = useCallback(
+    async (username: string, password: string) => enter('/api/session', username, password),
+    [enter],
+  )
+
+  const signUp = useCallback(
+    async (username: string, password: string) => enter('/api/setup', username, password),
+    [enter],
+  )
 
   const signOut = useCallback(async () => {
     if (example) {
@@ -90,9 +101,10 @@ export function SessionProvider({
       error,
       isOperador: user?.role === 'operador',
       signIn,
+      signUp,
       signOut,
     }),
-    [status, user, error, signIn, signOut],
+    [status, user, error, signIn, signUp, signOut],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

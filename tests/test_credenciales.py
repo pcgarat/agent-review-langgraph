@@ -197,8 +197,8 @@ def test_la_prueba_de_postgres_no_entra_por_loopback(monkeypatch: pytest.MonkeyP
 
 
 def test_se_generan_los_internos_que_faltan_y_no_los_overrides() -> None:
-    faltan = up.internos_a_generar({"PANEL_SESSION_SECRET": "change-me"})
-    assert "PANEL_SESSION_SECRET" in faltan
+    faltan = up.internos_a_generar({})
+    assert "PANEL_SESSION_SECRET" not in faltan
     assert "CLAUDE_RUNNER_TOKEN" in faltan
     assert "POSTGRES_PASSWORD" in faltan
     # Vacío significa «usa el fichero del volumen»: rellenarlo lo cambiaría.
@@ -294,7 +294,7 @@ def test_credenciales_genera_guarda_y_recuerda_el_commit(
     )
     assert codigo == 0
     assert guardado["GITHUB_TOKEN"] == _VALIDO
-    assert "PANEL_SESSION_SECRET" in guardado  # interno generado
+    assert "CLAUDE_RUNNER_TOKEN" in guardado  # interno generado
     assert any("Haz commit" in linea for linea in dicho)
     assert not any(_VALIDO in linea for linea in dicho)
 

@@ -628,29 +628,29 @@ def _panel_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> 
     active = settings.panel_enabled or _running(services, "web")
     if not active:
         return [Row(section, "omitido", "PANEL_ENABLED", "apagado")]
-    secret = settings.panel_session_secret
     rows: list[Row] = []
-    if not _configured_secret(secret):
-        rows.append(Row(section, "falta", "PANEL_SESSION_SECRET", "sin configurar"))
+    setup = _hit(
+        io,
+        services,
+        "GET",
+        _join(_published(services, "web"), "/api/setup"),
+        f"http://web:{settings.panel_port}/api/setup",
+    )
+    state = _hit(
+        io,
+        services,
+        "GET",
+        _join(_published(services, "web"), "/api/state"),
+        f"http://web:{settings.panel_port}/api/state",
+    )
+    if setup.status is None:
+        rows.append(Row(section, "aviso", "cuentas", f"no alcanzable ({setup.detail})"))
+    elif setup.status != 200:
+        rows.append(Row(section, "aviso", "cuentas", f"HTTP {setup.status}"))
+    elif state.status != 401:
+        rows.append(Row(section, "aviso", "cuentas", "el panel no exige sesión"))
     else:
-        without, with_secret = _pair(
-            io,
-            services,
-            "GET",
-            _join(_published(services, "web"), "/api/state"),
-            f"http://web:{settings.panel_port}/api/state",
-            headers={"X-Panel-Session": secret},
-        )
-        rows.append(
-            _auth_row(
-                section,
-                "PANEL_SESSION_SECRET",
-                without,
-                with_secret,
-                ok_status=frozenset({200}),
-                ok_detail="la sesion coincide",
-            )
-        )
+        rows.append(Row(section, "ok", "cuentas", "la entrada es nombre y contraseña"))
     console = settings.sandbox_console_token
     if not _configured_secret(console):
         rows.append(Row(section, "falta", "SANDBOX_CONSOLE_TOKEN", "sin configurar"))

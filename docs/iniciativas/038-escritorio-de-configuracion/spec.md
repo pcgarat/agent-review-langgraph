@@ -23,7 +23,9 @@ Configuración y Panel de control.
   sirviendo esa SPA.
 - No se escriben secretos, URLs, binarios ni puertos. [ADR-0031](../../adr/0031-configuracion-desde-el-panel.md)
   ya descartó volcar el `.env`, y [ADR-0013](../../adr/0013-secretos-por-entorno-fail-closed.md)
-  deja los secretos fuera del panel.
+  deja los secretos fuera del panel. Enmienda del 2026-12-05:
+  [047](../047-credenciales-que-caducan/spec.md) escribe la sesión de Claude y
+  el token de twg fuera de Publicar. El resto sigue fuera.
 - El panel de control de este corte no lista la cola ni lanza reviews. Enseña
   la revisión publicada y deja el sitio para eso.
 - No se sustituye el catálogo de Python. Si el servidor añade un dial, la ficha

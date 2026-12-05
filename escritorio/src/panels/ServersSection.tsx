@@ -1,16 +1,30 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Flex, Skeleton, Tag, Typography } from 'antd'
+import { Alert, App, Button, Flex, Skeleton, Tag, Typography } from 'antd'
 
 import { api } from '@/api/client'
 import {
   EXAMPLE_REPORT,
+  RESTARTABLE,
   serverRows,
+  type ServerRow,
   type ServerTone,
   type StackReport,
 } from '@/config/servers'
 import { useWorkspace } from '@/config/workspace'
+import { useSession } from '@/session/session'
 
 const POLL_MS = 15_000
+
+function canRestart(
+  name: string,
+  options: { example: boolean; isOperador: boolean; report: StackReport | null },
+): boolean {
+  if (!options.isOperador || !RESTARTABLE.has(name)) return false
+  if (options.example) return true
+  return (
+    options.report?.available === true && options.report.services.some((item) => item.name === name)
+  )
+}
 
 const TONE: Record<ServerTone, string> = {
   ok: 'success',
@@ -21,9 +35,12 @@ const TONE: Record<ServerTone, string> = {
 
 export function ServersSection() {
   const example = useWorkspace().mode === 'example'
+  const { isOperador } = useSession()
+  const { message, modal } = App.useApp()
   const [report, setReport] = useState<StackReport | null>(example ? EXAMPLE_REPORT : null)
   const [loading, setLoading] = useState(!example)
   const [refreshing, setRefreshing] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
 
   const load = useCallback(
     async (manual: boolean) => {
@@ -39,6 +56,34 @@ export function ServersSection() {
       }
     },
     [example],
+  )
+
+  const restart = useCallback(
+    (row: ServerRow) => {
+      modal.confirm({
+        title: `Reiniciar ${row.title}`,
+        content: 'Se para y vuelve a arrancar. Lo que tenga a medias espera a que vuelva.',
+        okText: 'Reiniciar',
+        cancelText: 'Cancelar',
+        onOk: async () => {
+          if (example) {
+            message.info('En el ejemplo no se reinicia.')
+            return
+          }
+          setBusy(row.name)
+          try {
+            await api.post(`/api/stack/${encodeURIComponent(row.name)}/restart`, {})
+            message.success(`${row.title} se está reiniciando.`)
+            await load(true)
+          } catch {
+            message.error(`No se pudo reiniciar ${row.title}.`)
+          } finally {
+            setBusy(null)
+          }
+        },
+      })
+    },
+    [example, load, message, modal],
   )
 
   useEffect(() => {
@@ -96,7 +141,20 @@ export function ServersSection() {
             </Typography.Text>
           </div>
           <div className="setting-row__control">
-            <Tag color={TONE[row.tone]}>{row.status}</Tag>
+            <Flex align="center" gap={8} wrap>
+              <Tag color={TONE[row.tone]}>{row.status}</Tag>
+              {canRestart(row.name, { example, isOperador, report }) ? (
+                <Button
+                  size="small"
+                  aria-label={`Reiniciar ${row.title}`}
+                  loading={busy === row.name}
+                  disabled={busy !== null && busy !== row.name}
+                  onClick={() => restart(row)}
+                >
+                  Reiniciar
+                </Button>
+              ) : null}
+            </Flex>
           </div>
           <p className="setting-row__help" id={`server-${row.name}-help`}>
             {row.help}

@@ -86,6 +86,48 @@ _CATALOG = {
     "models_registry",
     "repo_profile",
     "node_prompts",
+    # Parámetros que salieron del entorno (0012, 0013).
+    "log_level",
+    "twg_bin",
+    "twg_timeout_s",
+    "bitbucket_workspace",
+    "bitbucket_repo",
+    "twg_site",
+    "twg_user",
+    "github_owner",
+    "github_repo",
+    "github_api_url",
+    "panel_public_url",
+    "progress_enabled",
+    "progress_ttl_s",
+    "progress_key",
+    "cancel_ttl_s",
+    "reasoning_stream_enabled",
+    "reasoning_ttl_s",
+    "reasoning_max_bytes",
+    "expected_tools",
+    "tooling_output_template",
+    "tooling_output_root",
+    "ingest_ttl_ready_s",
+    "ingest_ttl_pending_s",
+    "max_tooling_payload_bytes",
+    "fix_verify_ttl_s",
+    "fix_poll_s",
+    "fix_sweep_s",
+    "fix_wait_max_age_s",
+    "claude_gateway_model",
+    "claude_session_ttl_s",
+    "panel_enabled",
+    "sandbox_console_buffer_lines",
+    "sandbox_registry_user",
+    "sandbox_registry_host",
+    "sandbox_docker_bin",
+    "sandbox_timeout_s",
+    "sandbox_workspace_ttl_s",
+    "sandbox_max_workspaces",
+    "fix_recipes",
+    "teams_channel_id",
+    "teams_bot_poll_s",
 }
 
 
@@ -569,10 +611,12 @@ def test_sin_lectura_no_monta_una_review_de_fabrica() -> None:
 # --- Operación (040 D9) ------------------------------------------------------------
 
 
-def test_operacion_es_la_ultima_seccion_y_tiene_sus_diales() -> None:
+def test_operacion_conserva_sus_diales_y_la_ingesta_cierra() -> None:
+    """Operación ya no es la última: detrás fueron Entorno, Repositorio y la ingesta."""
     from agent_review.panel_config import SECTIONS
 
-    assert SECTIONS[-1] == "Operación"
+    assert SECTIONS[-1] == "Ingesta"
+    assert "Operación" in SECTIONS
     operacion = {item.name for item in catalog() if item.section == "Operación"}
     assert {"teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"} <= operacion
     assert {"decision_ttl_s", "node_retry_max_interval_s", "fix_delivery"} <= operacion

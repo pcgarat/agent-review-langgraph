@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
 
 from agent_review.queue import InMemoryReviewQueue
 from agent_review.web import main as web_main
@@ -28,7 +29,7 @@ def test_encola_el_lanzamiento_sin_sha_y_audita_al_actor(client: TestClient) -> 
         web_main.app.state.launcher = service
         response = c.post(
             "/api/launch",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"url": _URL},
         )
     assert response.status_code == 202
@@ -52,7 +53,7 @@ def test_un_repo_distinto_no_se_encola(client: TestClient) -> None:
         web_main.app.state.launcher = service
         response = c.post(
             "/api/launch",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"url": "https://github.com/otra/cosa/pull/1"},
         )
     assert response.status_code == 400
@@ -66,7 +67,7 @@ def test_una_url_irreconocible_es_400(client: TestClient) -> None:
         web_main.app.state.launcher = service
         response = c.post(
             "/api/launch",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"url": "https://example.com/no"},
         )
     assert response.status_code == 400
@@ -78,7 +79,7 @@ def test_sin_url_es_400(client: TestClient) -> None:
         web_main.app.state.launcher = service
         response = c.post(
             "/api/launch",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={},
         )
     assert response.status_code == 400
@@ -88,7 +89,7 @@ def test_un_formulario_de_otra_web_no_lanza(client: TestClient) -> None:
     service, queue = _service()
     with client as c:
         web_main.app.state.launcher = service
-        c.cookies.set("panel_session", "ana:operador")
+        c.cookies.set("panel_session", sesion_id())
         response = c.post(
             "/api/launch",
             headers={"Content-Type": "text/plain", "Origin": "https://evil.example"},
@@ -104,7 +105,7 @@ def test_el_lector_no_lanza(client: TestClient) -> None:
         web_main.app.state.launcher = service
         response = c.post(
             "/api/launch",
-            headers={"X-Panel-Session": "ana:lector"},
+            headers={"X-Panel-Session": sesion_id("leo")},
             json={"url": _URL},
         )
     assert response.status_code == 403
@@ -152,7 +153,7 @@ def test_el_lanzamiento_lleva_el_motor_publicado(
         web_main.app.state.launcher = service
         monkeypatch.setattr(web_main.app.state, "config_store", store, raising=False)
         response = c.post(
-            "/api/launch", headers={"X-Panel-Session": "ana:operador"}, json={"url": _URL}
+            "/api/launch", headers={"X-Panel-Session": sesion_id()}, json={"url": _URL}
         )
     assert response.status_code == 202
     assert response.json()["pipeline_id"] == "panel-claude"
@@ -171,7 +172,7 @@ def test_sin_leer_el_motor_publicado_no_se_encola(
         web_main.app.state.launcher = service
         monkeypatch.setattr(web_main.app.state, "config_store", _Caido(), raising=False)
         response = c.post(
-            "/api/launch", headers={"X-Panel-Session": "ana:operador"}, json={"url": _URL}
+            "/api/launch", headers={"X-Panel-Session": sesion_id()}, json={"url": _URL}
         )
     assert response.status_code == 503
     assert queue.dequeue() is None

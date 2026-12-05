@@ -9,24 +9,38 @@ import logging
 from collections.abc import Callable
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from agent_review.settings import get_settings
-from agent_review.stack_status.docker import read_project
-from agent_review.stack_status.report import ContainerView, DockerUnreadable, StackReport
+from agent_review.stack_status.docker import read_project, restart_service
+from agent_review.stack_status.report import (
+    RESTARTABLE_SERVICES,
+    ContainerMissing,
+    ContainerView,
+    DockerUnreadable,
+    RestartRefused,
+    StackReport,
+)
 
 logger = logging.getLogger(__name__)
 
 Reader = Callable[[], list[ContainerView]]
+Restarter = Callable[[str], None]
 
 
-def create_app(reader: Reader | None = None) -> FastAPI:
+def create_app(reader: Reader | None = None, restarter: Restarter | None = None) -> FastAPI:
     app = FastAPI()
 
     def current() -> list[ContainerView]:
         if reader is not None:
             return reader()
         return read_project(get_settings().stack_status_socket)
+
+    def restart(service: str) -> None:
+        if restarter is not None:
+            restarter(service)
+            return
+        restart_service(get_settings().stack_status_socket, service)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -39,6 +53,21 @@ def create_app(reader: Reader | None = None) -> FastAPI:
         except DockerUnreadable:
             logger.warning("no se pudo leer Docker", exc_info=True)
             return StackReport(available=False, services=[])
+
+    @app.post("/stack/{service}/restart")
+    def restart_one(service: str) -> dict[str, str]:
+        if service not in RESTARTABLE_SERVICES:
+            raise HTTPException(status_code=404, detail="ese servicio no se reinicia desde aquí")
+        try:
+            restart(service)
+        except (ContainerMissing, RestartRefused) as exc:
+            raise HTTPException(
+                status_code=404, detail="ese servicio no está en este proyecto"
+            ) from exc
+        except DockerUnreadable as exc:
+            logger.warning("no se pudo reiniciar %s", service, exc_info=True)
+            raise HTTPException(status_code=502, detail="no se pudo reiniciar") from exc
+        return {"service": service}
 
     return app
 

@@ -310,7 +310,9 @@ def panel(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, MemoryConfigStor
     monkeypatch.setattr(app.state, "config_store", store, raising=False)
     monkeypatch.setattr(app.state, "read_model", _Pins(), raising=False)
     monkeypatch.setattr(app.state, "engines_reader", lambda: announced or None, raising=False)
-    return TestClient(app), store, announced
+    from panel_accounts import AuthedClient
+
+    return AuthedClient(app), store, announced
 
 
 def test_encender_teams_sin_sus_secretos_responde_400_con_el_campo(panel: Any) -> None:

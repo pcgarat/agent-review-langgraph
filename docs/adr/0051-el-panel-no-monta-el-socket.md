@@ -30,7 +30,9 @@ sandbox ya tiene otro socket, el rootless, y no ve estos contenedores
    (`escritorio/src/config/servers.ts`), no en esa respuesta. Sin lectura, la
    sección sigue explicando los servicios y dice «Sin lectura».
 4. La sección no arranca ni para contenedores. Un `POST` al demonio no entra
-   en este proceso.
+   en este proceso. **Enmienda 2026-12-05:** [ADR-0052](0052-reinicio-de-un-servicio.md)
+   acota este punto. Reiniciar un servicio de una lista blanca sí entra, y lo
+   hace este mismo proceso. Sigue sin arrancar, parar ni reenviar la API.
 5. `nan-gateway-token` termina a propósito. Salir con 0 se enseña como hecho,
    no como caída.
 
@@ -57,4 +59,6 @@ sandbox ya tiene otro socket, el rootless, y no ve estos contenedores
   no tienen un puerto que el panel pueda mirar.
 - **Botones de arrancar y parar.** Sería un `POST` al demonio desde una
   pantalla. El estado se mira; el ciclo de vida sigue siendo `make up` y
-  `make down`.
+  `make down`. El reinicio acotado de
+  [ADR-0052](0052-reinicio-de-un-servicio.md) no es este botón: no crea un
+  contenedor que no existe ni para el stack.

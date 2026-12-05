@@ -276,6 +276,5 @@ def test_las_variables_del_bot_estan_en_el_fichero_versionado() -> None:
         "TEAMS_BOT_TOKEN=",
         "TEAMS_BOT_PORT=",
         "TEAMS_BOT_SHARED_SECRET=",
-        "TEAMS_BOT_POLL_S=",
     ):
         assert key in text, f"falta {key} en secrets/dev.env"

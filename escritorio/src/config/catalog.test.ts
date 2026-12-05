@@ -28,6 +28,7 @@ describe('catálogo', () => {
       'runner',
       'sandbox',
       'ingesta',
+      'credenciales',
     ])
     expect(sectionsForMenu('parametros', { counts: {}, current: 'motor' }).map((section) => section.id)).toEqual([
       'entorno',
@@ -37,6 +38,7 @@ describe('catálogo', () => {
       'runner',
       'sandbox',
       'ingesta',
+      'credenciales',
     ])
     expect(sectionsForMenu('general', { counts: {}, current: 'nodos' }).map((section) => section.id)).toEqual([
       'servidores',
@@ -47,7 +49,7 @@ describe('catálogo', () => {
   })
 
   it('nombra los diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(103)
+    expect(Object.keys(PARAMETERS)).toHaveLength(101)
   })
 
   it('deja los interruptores en Integraciones y la vida de una revisión en Motor', () => {

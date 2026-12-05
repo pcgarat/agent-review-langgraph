@@ -27,7 +27,7 @@ flowchart LR
         BOT["teams-bot<br/>outbox · POST /api/messages"]
         RUNNER["sandbox-runner :8099<br/>(sin puertos publicados)"]
         WEB["web :8090 · panel<br/>SPA + API JSON"]
-        STACK["stack-status<br/>solo lista contenedores"]
+        STACK["stack-status<br/>lista y reinicia la lista blanca"]
         REDIS[("redis<br/>cola · DLQ · idempotencia<br/>ingesta · inbox · fixes · outbox")]
         PG[("postgres<br/>checkpoints")]
         VAR[/"./var · artefactos"/]
@@ -83,8 +83,8 @@ flowchart LR
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree` ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
-| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)). |
-| `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose. Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio) y solo hace `GET`. No publica puertos ni recibe secretos. |
+| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). |
+| `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose y reinicia los de la lista blanca. Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio). No publica puertos ni recibe secretos. No reenvía la API de Docker. |
 | CLI (`cli.py`) | `agent_review list` / `agent_review decide` | Lista las pausas y encola decisiones. No toca el grafo ni el PR. El **panel** ([022](iniciativas/archivo/022-decision-humana-en-el-panel/spec.md)) decide por su propio endpoint, con la misma `build_decision`. La **bandeja** ([026](iniciativas/archivo/026-bandeja-de-decisiones/spec.md)) es la lista de esas preguntas y comparte el sello con Teams y con el detalle. |
 
 ---
@@ -606,6 +606,11 @@ sirviendo `frontend/`.
 [045](iniciativas/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
+[046](iniciativas/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
+filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
+[043](iniciativas/043-usuarios-del-panel/spec.md) está implementada: la entrada es
+usuario y contraseña, y la cookie es un id de sesión
+([ADR-0053](adr/0053-usuarios-del-panel.md)).
 [039](iniciativas/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
 diales solo viven en Postgres, el documento es completo y lo sembró la migración
 `0002` ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
@@ -623,6 +628,10 @@ el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se 
 [044](iniciativas/044-persona-en-la-ficha/spec.md) está implementada: la ficha edita
 el documento de persona y deja quietos el sistema y el prompt
 ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
+[047](iniciativas/047-credenciales-que-caducan/spec.md) está implementada: la sesión
+de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
+El de twg vive en un fichero que el worker y el runner releen
+([ADR-0054](adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)).
 
 ---
 

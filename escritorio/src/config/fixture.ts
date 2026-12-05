@@ -143,6 +143,15 @@ export const exampleDocument: ConfigDocument = {
         value: 'twg',
       },
       {
+        name: 'twg_bbc_token',
+        label: 'Token de Bitbucket',
+        help: 'Credencial de twg para leer y comentar. El valor no se muestra.',
+        section: 'repositorio',
+        group: 'Bitbucket',
+        kind: 'secret',
+        configured: true,
+      },
+      {
         name: 'panel_port',
         label: 'Puerto',
         help: 'Puerto del panel dentro del contenedor.',

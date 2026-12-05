@@ -79,9 +79,20 @@ export const SERVERS: readonly ServerSpec[] = [
   {
     name: 'stack-status',
     title: 'Lectura de Docker',
-    help: 'Mira en qué estado está cada contenedor de este stack y se lo dice al panel. No arranca ni apaga ninguno.',
+    help:
+      'Mira el estado de cada contenedor y, si el operador lo pide, reinicia solo los procesos de la lista. No toca el panel ni los datos.',
   },
 ]
+
+/** Los que vuelven solos. El panel, los datos y el gateway no están (ADR-0052). */
+export const RESTARTABLE: ReadonlySet<string> = new Set([
+  'api',
+  'worker',
+  'fix-worker',
+  'sandbox-runner',
+  'claude-runner',
+  'teams-bot',
+])
 
 const UNKNOWN_HELP = 'Esta versión no describe este contenedor. Sigue en la lista porque Docker lo tiene en el proyecto.'
 
