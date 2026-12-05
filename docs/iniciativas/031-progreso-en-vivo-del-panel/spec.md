@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-29
+Última modificación: 2026-12-05 | Creado: 2026-10-29
 
 # Progreso en vivo del panel
 
@@ -68,7 +68,7 @@ Se quiere:
 | `useReviewDetail` | Igual: solo relee al volver a la ventana |
 | `web/review_detail.py` | `404` si no hay traza, ni descarte, ni notas o journal. Ya calcula `model.state()` entero, así que la cola, «en vuelo» y el parking de esa clave están a mano sin otra lectura |
 | `worker/main.py` (`ensure_claude_artifact`) | Escribe el nodo `claude` en `reviews:active:<key>` mientras corre el CLI, antes del grafo |
-| `graph/build.py` | Motor `claude`: `scope → persona → merge → stamp → hitl → publish → notify`. Motor `llm`: once nodos con ramas condicionales (`fix_*`) |
+| `graph/build.py` | Motor `claude`: `scope → reviewer → merge → stamp → hitl → publish → notify`. Motor `llm`: once nodos con ramas condicionales (`fix_*`) |
 | `trace.py` | `TraceNode` lleva `name`, `index`, `started_at` (sello de **cierre**) y `writes`. No lleva qué escribió |
 
 ## 4. Decisiones

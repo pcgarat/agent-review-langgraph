@@ -1,4 +1,4 @@
-Última modificación: 2026-12-03 | Creado: 2026-10-17
+Última modificación: 2026-12-05 | Creado: 2026-10-17
 
 # Todo: Eficacia del bucle de lectura
 
@@ -26,7 +26,7 @@ al adaptador y el aviso de corte no tiene tamaño real que anunciar).
   - `_call_with_retries`: sustituir `except Exception` por la política correcta:
     `FingerprintMismatch` **relanza**; un error permanente **no se reintenta** y
     deja `_last_error` + `None` (el lote sale `FAILED`, la review queda parcial: 021
-    R14 y 012 C7). **No** relanzar todo lo permanente: el nodo `persona` lo
+    R14 y 012 C7). **No** relanzar todo lo permanente: el nodo `reviewer` lo
     re-relanza (`graph/build.py:787`) y tumba la review entera, perdiendo los demás
     lotes. Lo transitorio se reintenta como hoy.
   - Los dos `logger.warning(... "0 hallazgos")` de `_call_once`/`_call_with_tools`

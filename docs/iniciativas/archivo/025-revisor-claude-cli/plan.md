@@ -1,4 +1,4 @@
-Última modificación: 2026-10-23 | Creado: 2026-10-23
+Última modificación: 2026-12-05 | Creado: 2026-10-23
 
 # Plan: Review con Claude CLI
 
@@ -45,7 +45,7 @@ Supuestos con los que está escrito este plan:
 - **Dos grafos, un arranque.** `build_runtime` elige `build_graph` o
   `build_claude_graph` según `REVIEW_ENGINE`. Un valor distinto de `llm` o
   `claude` aborta el proceso. El grafo de `llm` conserva sus aristas: `scope →
-  persona → merge → verify → policy → hitl → fix_dispatch → publish →
+  reviewer → merge → verify → policy → hitl → fix_dispatch → publish →
   fix_wait → publish_fix → notify_fix → notify`.
 - **El artefacto entra como una persona sintética `claude`.** `dispatch` de
   este grafo manda un `Send` al cargador y, si el perfil declara

@@ -130,7 +130,7 @@ Es el mejor mapa mental antes de empezar: todo lo demás explica una pieza de es
 ```mermaid
 flowchart TD
     S([START]) --> scope["scope<br/>obtiene y filtra el diff"]
-    scope -->|"conditional: dispatch"| P["persona ×N<br/>(fan-out con Send)"]
+    scope -->|"conditional: dispatch"| P["reviewer ×N<br/>(fan-out con Send)"]
     P --> merge["merge<br/>dedupe entre personas"]
     merge --> policy["policy<br/>política publicada, sin LLM"]
     policy --> hitl{"hitl<br/>¿hay pendientes?"}

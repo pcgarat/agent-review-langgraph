@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 10 — Patrones avanzados
 
@@ -324,7 +324,7 @@ Qué concepto de este módulo entra en cada fase futura:
 ## 12. Experimento propuesto
 
 1. **Convierte una persona en subgrafo.** Crea un subgrafo con estado propio
-   (`diff`, `persona`, `findings`) y úsalo como nodo en un grafo padre que tenga
+   (`diff`, `reviewer`, `findings`) y úsalo como nodo en un grafo padre que tenga
    `request`. Verifica qué claves se comparten y cuáles no.
 2. **Saca una dependencia al contexto.** Toma el ejemplo de closure actual y reescríbelo
    con `context_schema` para `vcs`. Compara la legibilidad y decide qué preferirías en

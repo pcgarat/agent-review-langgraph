@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Plan: Panel de operación
 
@@ -106,7 +106,7 @@ Además de los de la [spec](spec.md) §6, los riesgos **de ejecución** de este 
 
 | # | Riesgo | Mitigación |
 |---|---|---|
-| R1 | **El *wrapper* de nodo rompe el fan-out o la `RetryPolicy`** | `persona` recibe `Runtime` y otras llevan `RetryPolicy`: la envoltura debe **preservar la firma y los parámetros** del nodo. Es el punto más delicado del bloque 2; test dedicado que compara el grafo con y sin envoltura |
+| R1 | **El *wrapper* de nodo rompe el fan-out o la `RetryPolicy`** | `reviewer` recibe `Runtime` y otras llevan `RetryPolicy`: la envoltura debe **preservar la firma y los parámetros** del nodo. Es el punto más delicado del bloque 2; test dedicado que compara el grafo con y sin envoltura |
 | R2 | **La marca de progreso caduca dentro de un nodo largo** | TTL holgado (por encima del peor caso de un nodo con reintentos) y refresco por nodo; el LLM medido hoy es ~15 s, el margen es amplio |
 | R3 | **Cancelar deja un hilo reanudable** (D5) | Borrar el hilo del checkpointer (como hace `reconcile_paused` con los `:partial` superados) y limpiar el inbox; el test lo prueba con una reentrega posterior |
 | R4 | **La consola del sandbox se cruza entre verificaciones** | El buffer está indexado por `run_key` y el runner es concurrencia 1; el SSE se cierra al terminar el comando y devuelve `404` si el `run_key` no está |

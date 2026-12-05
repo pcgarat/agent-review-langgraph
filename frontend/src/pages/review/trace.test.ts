@@ -5,7 +5,7 @@ import { REVIEW } from './fixture'
 
 describe('duraciones del recorrido', () => {
   it('mide cada nodo desde el cierre del anterior hasta el suyo', () => {
-    // Los sellos son de cierre: `persona` cierra 2 s después de `scope` y `merge`
+    // Los sellos son de cierre: `reviewer` cierra 2 s después de `scope` y `merge`
     // 1 min 5 s después. El primero no tiene marca de entrada y queda sin duración.
     const timeline = deriveTimeline(REVIEW.trace!)
     expect(timeline.rows.map((row) => row.durationMs)).toEqual([null, 2000, 65000])
@@ -25,7 +25,7 @@ describe('duraciones del recorrido', () => {
       ...REVIEW.trace!,
       nodes: [
         { name: 'scope', index: 0, started_at: null, writes: [], summary: null, discarded: [] },
-        { name: 'persona', index: 1, started_at: '2026-10-24T11:00:02+00:00', writes: [], summary: null, discarded: [] },
+        { name: 'reviewer', index: 1, started_at: '2026-10-24T11:00:02+00:00', writes: [], summary: null, discarded: [] },
       ],
     })
     // El primero no tiene sello: no hay marca de entrada que medir.
@@ -39,7 +39,7 @@ describe('duraciones del recorrido', () => {
       ...REVIEW.trace!,
       nodes: [
         { name: 'scope', index: 0, started_at: '2026-10-24T11:00:05+00:00', writes: [], summary: null, discarded: [] },
-        { name: 'persona', index: 1, started_at: '2026-10-24T11:00:01+00:00', writes: [], summary: null, discarded: [] },
+        { name: 'reviewer', index: 1, started_at: '2026-10-24T11:00:01+00:00', writes: [], summary: null, discarded: [] },
       ],
       updated_at: '2026-10-24T11:00:06+00:00',
     })

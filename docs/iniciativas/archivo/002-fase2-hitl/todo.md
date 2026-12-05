@@ -1,4 +1,4 @@
-Última modificación: 2026-10-16 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # Todo: Fase 2 (HITL)
 
@@ -101,7 +101,7 @@ checkpoints tras T4 y tras T9. Estado: **T1–T10 cerradas** (228 tests en verde
 ## Resiliencia de nodo (deuda cerrada)
 
 - [x] **Reintento de nodo (`RetryPolicy`)** — los nodos con efectos externos
-  (`scope`, `persona`, `publish`) reintentan fallos transitorios **dentro** de la
+  (`scope`, `reviewer`, `publish`) reintentan fallos transitorios **dentro** de la
   invocación, sin sacar el job de la cola. Clasificación propia en
   `reviews/errors.py` (`is_transient`), porque el `default_retry_on` de LangGraph
   **no** reintenta `RuntimeError` (nuestros adaptadores) ni `429` ni `TimeoutError`.

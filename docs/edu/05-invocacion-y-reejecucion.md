@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 05 — Invocación y semántica de re-ejecución
 
@@ -380,7 +380,7 @@ def test_fallo_a_media_ejecucion_deja_el_hilo_incompleto() -> None:
 3. **Time-travel.** Usa `get_state_history` para obtener un `config` con un
    `checkpoint_id` anterior y llama a `invoke(None, ese_config)`. Observa cómo se
    reanuda desde **ese** punto.
-4. **Inyecta estado.** Usa `update_state(cfg, {"findings": [...]}, as_node="persona")` y
+4. **Inyecta estado.** Usa `update_state(cfg, {"findings": [...]}, as_node="reviewer")` y
    luego `invoke(None)`: verás que el grafo continúa con tus datos como si los hubiera
    producido la persona. Herramienta de depuración potentísima.
 

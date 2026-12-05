@@ -27,7 +27,7 @@ from agent_review.domain.trace import PauseKindName, ReviewTrace, TraceNode, Tra
 
 logger = logging.getLogger(__name__)
 
-# Arista de salida de un paso: `branch:to:<nodo>`. El fan-out de `persona` no usa
+# Arista de salida de un paso: `branch:to:<nodo>`. El fan-out de `reviewer` no usa
 # una arista sino la lista de `Send` en `__pregel_tasks` (ver `_edge_targets`).
 _BRANCH_RE = re.compile(r"^branch:to:(?P<node>.+)$")
 # `__start__`/`__end__` no son nodos del grafo: son los extremos del recorrido.
@@ -242,7 +242,7 @@ def _dispatched_by(tup: CheckpointTuple) -> list[str]:
 def _edge_targets(pending: list[PendingWrite] | None) -> list[str]:
     """Nodos a los que apunta un checkpoint: aristas de salida + `Send` del fan-out.
 
-    Un paso normal deja una arista `branch:to:<nodo>`; el fan-out (`persona`) deja
+    Un paso normal deja una arista `branch:to:<nodo>`; el fan-out (`reviewer`) deja
     la lista de `Send` en `__pregel_tasks`. `__end__` no es un nodo del grafo.
     """
     targets: list[str] = []
@@ -298,7 +298,7 @@ def _summarize(
         if not isinstance(total, int):
             return None, []
         return {"files": total, "ignored": ignored}, []
-    if name == "persona" and reviewer == _COUNTED_PERSONA:
+    if name == "reviewer" and reviewer == _COUNTED_PERSONA:
         found = writes.get("findings")
         discarded = [
             item if isinstance(item, DiscardedFinding) else DiscardedFinding.model_validate(item)

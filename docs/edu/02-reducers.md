@@ -207,8 +207,8 @@ los dos campos convivan en el mismo estado con contratos distintos:
 
 ```mermaid
 flowchart LR
-    P1["persona: security"] -->|"findings += [F1]"| FIND
-    P2["persona: tests"] -->|"findings += [F1]"| FIND
+    P1["reviewer: security"] -->|"findings += [F1]"| FIND
+    P2["reviewer: tests"] -->|"findings += [F1]"| FIND
     FIND["findings<br/><b>con operator.add</b><br/>[F1, F1]"] --> MERGE["merge (nodo)<br/>dedupe por (file, line, title)"]
     MERGE --> MERGED["merged<br/><b>sin reducer</b><br/>[F1]"]
     classDef acum fill:#fff3bf,stroke:#f08c00;

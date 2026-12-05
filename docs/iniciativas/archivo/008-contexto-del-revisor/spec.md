@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Contexto del revisor: verificación determinista (L0) y contexto (L1)
 
@@ -148,13 +148,13 @@ verifica.
 
 ```mermaid
 flowchart LR
-    subgraph persona["nodo persona (por reviewer)"]
+    subgraph reviewer["nodo reviewer (por reviewer)"]
         CTX["L1 · contexto<br/>fichero completo · CONTEXT.md · ADRs · tabla ops"]
         LLM["LlmReviewer"]
         L0["L0 · determinista<br/>anclaje · cita · pre_existing"]
         CTX --> LLM --> L0
     end
-    SCOPE["scope<br/>(ensambla ReviewContext)"] --> persona
+    SCOPE["scope<br/>(ensambla ReviewContext)"] --> reviewer
     L0 -->|"pasa"| OUT["hallazgo anclado<br/>verification: unverified<br/>+ pre_existing / context_scope"]
     L0 -->|"cita inexistente"| DROP["descartado (D9)"]
     OUT -.-> L2["L2 adversarial (otra iniciativa)"]

@@ -687,7 +687,7 @@ def test_un_lote_con_fallo_permanente_sale_failed_y_sigue_el_resto() -> None:
 
 def test_un_error_permanente_que_escapa_del_lote_tampoco_tumba_la_review(monkeypatch) -> None:
     # T0d (023): un error permanente que sale de `_call` no se relanza. Si se
-    # relanzara, subiria hasta `persona` (que tambien lo relanza) y la review
+    # relanzara, subiria hasta `reviewer` (que tambien lo relanza) y la review
     # entera perderia los lotes que aun no se habian revisado.
     from agent_review.domain.models import SkipReason
     from agent_review.ports.llm import LlmError

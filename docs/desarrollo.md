@@ -407,7 +407,7 @@ los nodos: se envuelven en un único punto, el *seam* de `graph/wrapper.node_wra
 en ese mismo *seam*, no en una segunda envoltura. Al extenderlo, dos reglas:
 
 1. **Preservar la firma del nodo** (`functools.wraps`): LangGraph lee de ella el
-   `Runtime` que inyecta a `persona` y la `RetryPolicy` del nodo. Una envoltura que la
+   `Runtime` que inyecta a `reviewer` y la `RetryPolicy` del nodo. Una envoltura que la
    pierda rompe el fan-out o el reintento (riesgo R1 del plan; lo fija `test_progress`).
 2. **No tragarse excepciones**: el `finally` cierra la marca, pero deja pasar el
    `interrupt` (pausa) y el error del nodo.

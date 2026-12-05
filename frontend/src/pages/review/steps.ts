@@ -22,8 +22,8 @@ const GRAPH_STEPS: readonly StepSpec[] = [
     done: 'Diff filtrado y contexto preparado',
   },
   {
-    name: 'persona',
-    title: 'Personas',
+    name: 'reviewer',
+    title: 'Reviewer',
     doing: 'Revisando el código con las personas',
     done: 'Revisión de las personas terminada',
   },
@@ -93,7 +93,7 @@ const BY_NAME = new Map(GRAPH_STEPS.map((step) => [step.name, step]))
 
 /** Roles del registro de modelos que trabajan en cada paso (036). */
 const STEP_ROLES: Readonly<Record<string, readonly string[]>> = {
-  persona: [
+  reviewer: [
     'correctness',
     'security',
     'arch',
@@ -193,7 +193,7 @@ function summaryCaption(name: string, summary: Record<string, number>): string |
       if (n('ignored') > 0) parts.push(count(n('ignored'), 'ignorado', 'ignorados'))
       return parts.join(' · ')
     }
-    case 'persona': {
+    case 'reviewer': {
       if (n('returned') === 0) return 'La skill no devolvió hallazgos'
       const parts = [`La skill devolvió ${n('returned')}`]
       if (n('contract') > 0) {

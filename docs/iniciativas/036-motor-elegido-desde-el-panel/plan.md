@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-12-03
+Última modificación: 2026-12-05 | Creado: 2026-12-03
 
 # Plan: el motor y el modelo de la review se eligen desde el panel
 
@@ -127,7 +127,7 @@ cambia el comportamiento de un despliegue que no toque los diales. Spec:
   No van en `DialSpec`: el catálogo es estático y esto cambia con el worker.
 - `ConfigPage` muestra los diales de modelo del motor elegido en el borrador.
 - `ReviewPage` usa `engine`; con `llm` pinta el modelo junto a cada paso que lo usa
-  (`persona` por rol, `verify`, `fix`); con `claude`, en el título. Cuadro de mando
+  (`reviewer` por rol, `verify`, `fix`); con `claude`, en el título. Cuadro de mando
   e historial, etiqueta con motor y modelos.
 - `ClaudePage` pierde `ClaudeBackendForm` y `useClaudeBackend`, y avisa si el motor
   publicado no es `claude` o el modelo no es `claude`.

@@ -61,7 +61,7 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     (persona): NodeSpec => ({
       id: persona.id,
       title: persona.title,
-      node: 'persona',
+      node: 'reviewer',
       engine: 'llm',
       model: `llm_model_${persona.id}`,
       fixed: PERSONA_FIXED,
@@ -91,7 +91,7 @@ export const NODE_SPECS: readonly NodeSpec[] = [
   {
     id: 'cli',
     title: 'Claude',
-    node: 'persona',
+    node: 'reviewer',
     engine: 'claude',
     model: 'claude_model',
     fixed:

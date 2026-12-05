@@ -16,7 +16,7 @@ describe('tarjeta de pasos', () => {
       pause_kind: null,
       nodes: [
         {
-          name: 'persona',
+          name: 'reviewer',
           index: 0,
           started_at: null,
           writes: [],

@@ -143,8 +143,8 @@ describe('ficha de review', () => {
 
     expect(await screen.findByRole('heading', { name: 'Recorrido' })).toBeInTheDocument()
     // Los sellos son de cierre: el primer nodo no tiene marca de entrada y queda
-    // sin duración; `persona` cierra 2 s después de `scope` y `merge` 1 min 5 s
-    // después de `persona`.
+    // sin duración; `reviewer` cierra 2 s después de `scope` y `merge` 1 min 5 s
+    // después de `reviewer`.
     expect(screen.getByTestId('duration-0')).toHaveTextContent('—')
     expect(screen.getByTestId('duration-1')).toHaveTextContent('2 s')
     expect(screen.getByTestId('duration-2')).toHaveTextContent('1 min 5 s')
@@ -174,7 +174,7 @@ describe('ficha de review', () => {
     renderReview()
 
     expect(await screen.findByTestId('review-engine')).toHaveTextContent('Motor llm')
-    const persona = document.querySelector('[data-step="persona"] .step-models')
+    const persona = document.querySelector('[data-step="reviewer"] .step-models')
     expect(persona).toHaveTextContent('correctness: modelo-a · security: sin modelo')
     expect(document.querySelector('[data-step="verify"] .step-models')).toHaveTextContent(
       'verifier: modelo-b',
@@ -408,8 +408,8 @@ describe('ficha de review', () => {
     await screen.findByRole('heading', { name: 'Razonamiento' })
     const reasoning = stream('/reasoning')
     expect(reasoning).toBeDefined()
-    reasoning?.emit('start', { kind: 'start', role: 'persona', batch: 1, total: 2, meta: { files: ['a.py'] } })
-    reasoning?.emit('reasoning', { kind: 'reasoning', role: 'persona', batch: 1, total: 2, text: 'pienso' })
+    reasoning?.emit('start', { kind: 'start', role: 'reviewer', batch: 1, total: 2, meta: { files: ['a.py'] } })
+    reasoning?.emit('reasoning', { kind: 'reasoning', role: 'reviewer', batch: 1, total: 2, text: 'pienso' })
     expect(await screen.findByText('pienso')).toBeInTheDocument()
 
     reasoning?.emit('fin', {})

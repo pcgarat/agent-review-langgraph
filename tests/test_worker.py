@@ -1965,7 +1965,7 @@ def test_continuar_un_hilo_a_medias_escribe_la_foto_nueva() -> None:
 
         def get_state(self, config: object) -> object:
             del config
-            return SimpleNamespace(values={"findings": []}, next=("persona",), interrupts=())
+            return SimpleNamespace(values={"findings": []}, next=("reviewer",), interrupts=())
 
         def update_state(self, config: object, values: object) -> None:
             del config

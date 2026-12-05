@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-29
+Última modificación: 2026-12-05 | Creado: 2026-10-29
 
 # Todo: cada paso dice cuántos hallazgos entraron, salieron y por qué
 
@@ -8,14 +8,14 @@
 - [x] **CF2** `adapt_agent_mode` devuelve los descartes estructurados; `reasons` derivado
 - [x] **CF3** El worker guarda `<sha>.discarded.json`; `forget` lo borra
 - [x] **CF4** `ClaudeArtifactReviewer` devuelve los descartes de contrato y de L0 con motivo
-- [x] **CF5** Canal `discarded` en `ReviewState`, escrito por `persona`
+- [x] **CF5** Canal `discarded` en `ReviewState`, escrito por `reviewer`
 
 Checkpoint: un artefacto como el de la PR 27 deja un descarte `l0` en el estado.
 
 ## Bloque B — traza
 
 - [x] **CF6** `TraceNode.summary` y `TraceNode.discarded`
-- [x] **CF7** Resumidores de `scope`, `persona`, `merge`, `stamp` y `publish`
+- [x] **CF7** Resumidores de `scope`, `reviewer`, `merge`, `stamp` y `publish`
 
 Checkpoint: la traza de un grafo en memoria lleva las cifras; un checkpoint viejo se lee.
 

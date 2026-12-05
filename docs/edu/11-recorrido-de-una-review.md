@@ -72,7 +72,7 @@ las fusiona con lo que ya había.
 - **Normal**: `add_edge("merge", "policy")` → después de `merge`, siempre `policy`.
 - **Condicional**: `add_conditional_edges("fix_wait", _route_fix_wait, …)` → una
   función mira el estado y elige el siguiente nodo.
-- **Fan-out con `Send`**: una función devuelve *varios* `Send("persona", …)` y LangGraph
+- **Fan-out con `Send`**: una función devuelve *varios* `Send("reviewer", …)` y LangGraph
   lanza esa misma caja varias veces **en paralelo**, cada una con su propio
   mini-estado.
 
@@ -86,8 +86,8 @@ flowchart LR
         A2 -->|"si no"| C2[publish_fix]
     end
     subgraph "Fan-out (Send)"
-        A3[scope] -->|"Send"| P1["persona<br/>standards"]
-        A3 -->|"Send"| P2["persona<br/>correctness"]
+        A3[scope] -->|"Send"| P1["reviewer<br/>standards"]
+        A3 -->|"Send"| P2["reviewer<br/>correctness"]
         P1 --> M3[merge]
         P2 --> M3
     end
@@ -158,8 +158,8 @@ Con esto basta para seguir el resto. Cada idea tiene su módulo propio: estado
 ```mermaid
 flowchart TD
     START([START]) --> scope
-    scope["① scope<br/>trae el diff y quita ruido"] -->|"Send × N personas"| persona
-    persona["② persona<br/>(una rama por revisor, en paralelo)"] --> merge
+    scope["① scope<br/>trae el diff y quita ruido"] -->|"Send × N personas"| reviewer
+    reviewer["② reviewer<br/>(una rama por revisor, en paralelo)"] --> merge
     merge["③ merge<br/>quita duplicados"] --> policy
     policy["④ policy<br/>decide qué hacer con cada hallazgo"] --> hitl
     hitl{"⑤ hitl<br/>¿alguien tiene que decidir?"}
@@ -188,8 +188,8 @@ Así se declara en el código (`build_graph`, al final):
 
 ```python
 graph.add_edge(START, "scope")
-graph.add_conditional_edges("scope", dispatch, ["persona"])   # fan-out con Send
-graph.add_edge("persona", "merge")                            # fan-in
+graph.add_conditional_edges("scope", dispatch, ["reviewer"])   # fan-out con Send
+graph.add_edge("reviewer", "merge")                            # fan-in
 graph.add_edge("merge", "policy")
 graph.add_edge("policy", "hitl")
 graph.add_edge("hitl", "fix_dispatch")
@@ -215,7 +215,7 @@ cuando no le toca.
 | # | Nodo | Lee del estado | Escribe en el estado | Efecto externo | ¿Reintento? |
 |---|---|---|---|---|---|
 | ① | `scope` | `request` | `request`, `diff`, `findings=[]`, `source_status={}`, `fix_recipes`, `fix_max_attempts` | Lee el diff del VCS | Sí |
-| ② | `persona` | `request`, `diff`, `reviewer` | `findings`, `finding_sources`, `source_status` | LLM o salida de PHPStan | Sí; en el último intento degrada a 0 hallazgos |
+| ② | `reviewer` | `request`, `diff`, `reviewer` | `findings`, `finding_sources`, `source_status` | LLM o salida de PHPStan | Sí; en el último intento degrada a 0 hallazgos |
 | ③ | `merge` | `findings`, `finding_sources` | `merged` | — (puro) | No |
 | ④ | `policy` | `merged` | `decisions` | — (puro, lee la política publicada) | No |
 | ⑤ | `hitl` | `decisions`, `human_decisions` | `human_decisions` | `interrupt` | **Nunca** |
@@ -242,7 +242,7 @@ lo arregla. El detalle de la `RetryPolicy` está en el
 flowchart LR
     I["input<br/>request<br/>findings=[]"] --> S1
     S1["tras scope<br/>+ diff<br/>+ fix_recipes<br/>+ fix_max_attempts"] --> S2
-    S2["tras persona ×N<br/>+ findings (acumulados)<br/>+ finding_sources<br/>+ source_status"] --> S3
+    S2["tras reviewer ×N<br/>+ findings (acumulados)<br/>+ finding_sources<br/>+ source_status"] --> S3
     S3["tras merge<br/>+ merged"] --> S4
     S4["tras policy<br/>+ decisions"] --> S5
     S5["tras hitl<br/>(+ human_decisions)"] --> S6
@@ -271,10 +271,10 @@ escribiera el resultado deduplicado en `findings`, el reducer `operator.add` lo
 `dispatch` crea cada rama con un mini-estado propio:
 
 ```python
-Send("persona", {"request": request, "diff": state["diff"], "reviewer": reviewer.name})
+Send("reviewer", {"request": request, "diff": state["diff"], "reviewer": reviewer.name})
 ```
 
-`reviewer` solo existe dentro de esa rama: le dice al nodo `persona` *qué* revisor
+`reviewer` solo existe dentro de esa rama: le dice al nodo `reviewer` *qué* revisor
 le toca. Lo que la rama devuelve (`findings`, …) sí vuelve al estado principal, a
 través de los reducers.
 
@@ -339,8 +339,8 @@ El detalle de la ingesta está en [`arquitectura.md` §4.1](../arquitectura.md#4
 ```mermaid
 flowchart TD
     START([START]) --> scope:::run
-    scope --> persona:::run
-    persona --> merge:::run
+    scope --> reviewer:::run
+    reviewer --> merge:::run
     merge --> policy:::run
     policy --> hitl:::noop
     hitl --> fix_dispatch:::noop
@@ -362,7 +362,7 @@ Verde: el nodo hace trabajo. Gris: el nodo se ejecuta pero devuelve `{}` en segu
 | Superstep | Nodo(s) | Qué pasa | Estado después |
 |---|---|---|---|
 | 1 | `scope` | Pide el diff, quita `composer.lock` y demás ruido | `diff` relleno |
-| 2 | `persona` ×2 (en paralelo) | `standards` lee PHPStan → `[]`; `correctness` llama al LLM → `[]` | `findings = []` |
+| 2 | `reviewer` ×2 (en paralelo) | `standards` lee PHPStan → `[]`; `correctness` llama al LLM → `[]` | `findings = []` |
 | 3 | `merge` | Nada que deduplicar | `merged = []` |
 | 4 | `policy` | Nada que decidir | `decisions = []` |
 | 5 | `hitl` | `build_approval` → `None`: no hay pendientes | — |
@@ -399,8 +399,8 @@ sequenceDiagram
     participant LG as LangGraph
     participant SC as scope
     participant D as dispatch
-    participant P1 as persona (standards)
-    participant P2 as persona (correctness)
+    participant P1 as reviewer (standards)
+    participant P2 as reviewer (correctness)
     participant M as merge
     LG->>SC: superstep 1
     SC-->>LG: {diff, findings: [], ...}
@@ -500,7 +500,7 @@ diga qué hacer antes de publicar.
 
 ```mermaid
 flowchart TD
-    START([START]) --> scope:::run --> persona:::run --> merge:::run --> policy:::run --> hitl:::pause
+    START([START]) --> scope:::run --> reviewer:::run --> merge:::run --> policy:::run --> hitl:::pause
     hitl -.-> X(["⏸ interrupt(ApprovalRequest)<br/>invoke retorna"]):::pause
     fix_dispatch:::idle
     publish:::idle
@@ -799,7 +799,7 @@ flowchart TD
 
 ### F1 — El LLM de una persona no responde
 
-`persona` tiene `RetryPolicy`. Si en el **último** intento sigue fallando por una causa
+`reviewer` tiene `RetryPolicy`. Si en el **último** intento sigue fallando por una causa
 transitoria, en vez de lanzar la excepción devuelve `{"findings": []}`: esa persona
 aporta cero hallazgos y la review **sigue** con lo que han encontrado las demás. Una
 persona caída no tumba la review.
@@ -812,7 +812,7 @@ sequenceDiagram
     participant PG as Postgres
     participant W2 as worker (intento 2)
     W1->>PG: checkpoint tras scope
-    W1->>PG: checkpoint tras persona ×2 (LLM ya pagado)
+    W1->>PG: checkpoint tras reviewer ×2 (LLM ya pagado)
     W1->>PG: checkpoint tras merge
     Note over W1: 💥 el proceso muere
     W2->>PG: get_state(thread_id) → next = ("policy",)
@@ -895,7 +895,7 @@ Y qué nodos trabajan de verdad en cada caso:
 
 | Nodo | A | B | C | D | E |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `scope`, `persona`, `merge`, `policy` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `scope`, `reviewer`, `merge`, `policy` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `hitl` | · | · | ⏸ | ⏸ | ⏸ |
 | `fix_dispatch` | · | · | · | ✅ | ✅ 🔁 |
 | `publish` | · | ✅ | ✅ | ✅ | ✅ (luego dedupe) |
@@ -930,7 +930,7 @@ Y qué nodos trabajan de verdad en cada caso:
 
 2. **Mira los supersteps.** Con un `InMemorySaver` y adaptadores falsos (los de
    `tests/`), ejecuta con `stream_mode="updates"` y observa qué devuelve cada nodo en
-   el caso B. Verás las dos `persona` en el mismo paso y muchos `{}` (ver
+   el caso B. Verás las dos `reviewer` en el mismo paso y muchos `{}` (ver
    [módulo 09](09-streaming-y-observabilidad.md)).
 
 3. **Provoca una pausa.** Pon `max_autonomy: fix_with_approval`, haz que una persona

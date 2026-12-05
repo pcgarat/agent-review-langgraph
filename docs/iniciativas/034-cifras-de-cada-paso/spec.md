@@ -1,4 +1,4 @@
-Última modificación: 2026-12-01 | Creado: 2026-10-29
+Última modificación: 2026-12-05 | Creado: 2026-10-29
 
 # Cada paso dice cuántos hallazgos entraron, salieron y por qué
 
@@ -26,7 +26,7 @@ Hoy, de cada filtro:
 | Filtro | Dónde se descarta | Qué queda registrado |
 |---|---|---|
 | Contrato del objeto `mode:agent` | `adapt_agent_mode` (`adapters/agent_mode.py`), en el worker, antes del grafo | Una línea de texto en el diario de Redis, con hasta tres motivos |
-| L0: la cita tiene que estar en el diff | `ClaudeArtifactReviewer.review` (`adapters/claude_artifact.py`), nodo `persona` | Nada |
+| L0: la cita tiene que estar en el diff | `ClaudeArtifactReviewer.review` (`adapters/claude_artifact.py`), nodo `reviewer` | Nada |
 | Duplicados | `merge` | Un `logger.info` con el número |
 | Marcar para publicar | `stamp` | `decisions` en el checkpoint |
 
@@ -53,8 +53,8 @@ hallazgo era y por qué cayó.
 | # | Decisión | Motivo |
 |---|---|---|
 | CP1 | **Las cifras viven en el checkpoint.** Un canal nuevo del estado, `discarded: list[DiscardedFinding]` con reducer de suma, guarda cada descarte con `{stage, id, title, file, reason}`. `stage` es `contract` o `l0` | El checkpointer ya es la fuente de la traza (019). Si una cifra viviera en el diario y otra en Postgres, se contradirían tras un reintento o un olvido. Un hilo olvidado borra las dos cosas a la vez |
-| CP2 | **El adaptador deja sus descartes junto al artefacto**, en `<sha>.discarded.json`, y `ClaudeArtifactReviewer` los lee y los devuelve en su `ReviewerResult` junto con los de L0. `forget` borra los dos ficheros | El adaptador corre antes del grafo y no puede escribir en el estado. El artefacto ya es el puente entre el worker y el nodo `persona`. Un reintento que reutiliza el artefacto reutiliza también sus descartes |
-| CP3 | **`ReviewerResult` gana `discarded`**, vacío por defecto. Las otras personas no lo pueblan | Es el camino por el que `persona` ya devuelve todo lo demás (cobertura, presupuesto). Un campo opcional no rompe a nadie |
+| CP2 | **El adaptador deja sus descartes junto al artefacto**, en `<sha>.discarded.json`, y `ClaudeArtifactReviewer` los lee y los devuelve en su `ReviewerResult` junto con los de L0. `forget` borra los dos ficheros | El adaptador corre antes del grafo y no puede escribir en el estado. El artefacto ya es el puente entre el worker y el nodo `reviewer`. Un reintento que reutiliza el artefacto reutiliza también sus descartes |
+| CP3 | **`ReviewerResult` gana `discarded`**, vacío por defecto. Las otras personas no lo pueblan | Es el camino por el que `reviewer` ya devuelve todo lo demás (cobertura, presupuesto). Un campo opcional no rompe a nadie |
 | CP4 | **La traza lleva un resumen por nodo**, `TraceNode.summary`, calculado por el `web` a partir del checkpoint que cerró el nodo: cifras, no texto. Un nodo sin resumidor deja `summary` en `null` | V6 de 031. El navegador no lee el estado del grafo (P13 de 029). Las cifras son datos: el texto en español se escribe en el frontend, donde están los demás textos de la tarjeta |
 | CP5 | **El texto lo compone `steps.ts`**, con la cifra si hay `summary` y el texto fijo de hoy si no | Una review vieja sin `summary` se sigue viendo como ahora |
 | CP6 | **Los descartes se abren con un `<details>` cerrado** debajo del paso, uno por hallazgo: `#id · título · motivo`, con el motivo recortado a 200 caracteres | El motivo de contrato puede ser largo (un error de pydantic). Cerrado no empuja el resto de pasos |
@@ -66,8 +66,8 @@ hallazgo era y por qué cayó.
 | Nodo | `summary` | Texto en la tarjeta |
 |---|---|---|
 | `scope` | `{files, ignored}` de `coverage` | «{files} ficheros en el diff» y, si hay, «· {ignored} ignorados» |
-| `persona` (motor `claude`) | `{returned, contract, l0, kept}` | «La skill devolvió {returned} · {contract} descartados por contrato · {l0} descartados por L0 · {kept} entran». Los ceros se omiten |
-| `persona` (motor `llm`) | `null` | El de hoy |
+| `reviewer` (motor `claude`) | `{returned, contract, l0, kept}` | «La skill devolvió {returned} · {contract} descartados por contrato · {l0} descartados por L0 · {kept} entran». Los ceros se omiten |
+| `reviewer` (motor `llm`) | `null` | El de hoy |
 | `merge` | `{before, after}` | «{after} tras juntar» y, si hay, «· {before − after} duplicados» |
 | `stamp` | `{publish, other}` de `decisions` | «{publish} para publicar» |
 | `publish` | `{published, inline}` de `published` e `inlined_count`, que ya escribe | «Comentario en el PR · {inline} en línea», o «No se escribió en el PR» |
@@ -88,7 +88,7 @@ class DiscardedFinding(BaseModel):
 class TraceNode(BaseModel):
     ...
     summary: dict[str, int] | None = None
-    discarded: list[DiscardedFinding] = []   # solo en `persona`
+    discarded: list[DiscardedFinding] = []   # solo en `reviewer`
 ```
 
 `discarded` entra en la allowlist del serde del checkpointer.
@@ -96,7 +96,7 @@ class TraceNode(BaseModel):
 Las cifras salen de lo que escribió la tarea del nodo: los `pending_writes` del
 checkpoint desde el que corrió, el mismo sitio del que la traza ya saca las
 aristas. `merge` lee además `findings` de ese checkpoint para saber cuántos
-había antes. Si en el mismo paso corrieron varias ramas de `persona` (motor
+había antes. Si en el mismo paso corrieron varias ramas de `reviewer` (motor
 `llm`), no hay resumen: las escrituras no dicen qué rama fue cada una.
 
 ### 4.3 Motivos de L0
@@ -114,12 +114,12 @@ había antes. Si en el mismo paso corrieron varias ramas de `persona` (motor
 | R1 | Un artefacto guardado antes de esta iniciativa no tiene `discarded.json` | Se lee como «sin descartes de contrato». La review vieja no se recalcula |
 | R2 | El canal nuevo rompe la lectura de checkpoints viejos | Canal con valor por defecto; un checkpoint sin él se lee vacío. Un test lo cubre con un checkpoint de antes |
 | R3 | El resumidor de un nodo se equivoca y la tarjeta miente | Tests del resumidor sobre los checkpoints de la PR 27 reproducidos en memoria: 1 devuelto, 1 descartado por L0, 0 entran |
-| R4 | La traza crece con muchos descartes | El motivo se recorta y la lista va solo en `persona` |
+| R4 | La traza crece con muchos descartes | El motivo se recorta y la lista va solo en `reviewer` |
 
 ## 6. Criterios de hecho
 
 1. Con un artefacto como el de la PR 27 (cita que no está en el diff), el paso
-   «Personas» dice «La skill devolvió 1 · 1 descartado por L0» y, al abrirlo,
+   «Reviewer» dice «La skill devolvió 1 · 1 descartado por L0» y, al abrirlo,
    muestra el título del P1 y «la cita no aparece en el diff».
 2. Un hallazgo que el contrato rechaza sale en el mismo paso, con su motivo,
    aunque el resto de hallazgos sí entre.
@@ -135,5 +135,5 @@ había antes. Si en el mismo paso corrieron varias ramas de `persona` (motor
   hallazgos» se queda. Es lo único que queda si el CLI falla antes del grafo.
 - **Q2** — cerrada el 2026-10-29: `publish` ya escribe `published` e
   `inlined_count`. El resumen sale de ahí y no hace falta un canal nuevo.
-- **Q3** — cerrada el 2026-10-29: los descartes de contrato van en `persona`
+- **Q3** — cerrada el 2026-10-29: los descartes de contrato van en `reviewer`
   mientras no exista el paso `claude` de V4 de 031.

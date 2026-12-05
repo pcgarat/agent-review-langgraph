@@ -1,4 +1,4 @@
-Última modificación: 2026-10-16 | Creado: 2026-10-15
+Última modificación: 2026-12-05 | Creado: 2026-10-15
 
 # Fase 3.5 — Modelos declarativos por rol
 
@@ -88,7 +88,7 @@ Tres sondas contra la API real que condicionan el diseño:
 
 ## 4. Decisiones
 
-- **D1 — La unidad de asignación es el rol, no el nodo.** El nodo `persona` es un
+- **D1 — La unidad de asignación es el rol, no el nodo.** El nodo `reviewer` es un
   fan-out: todas las ramas comparten el mismo closure, así que "modelo por nodo"
   forzaría a que `correctness`, `security` y `arch` usaran el mismo modelo. La
   unidad semántica es el rol (persona o fixer).

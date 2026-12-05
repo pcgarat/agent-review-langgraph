@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Presupuesto de tokens por PR
 
@@ -45,7 +45,7 @@ Se quiere:
 
 ## 3. Contexto y evidencia
 
-- Las ramas `persona` del fan-out corren **en paralelo** dentro del mismo paso del
+- Las ramas `reviewer` del fan-out corren **en paralelo** dentro del mismo paso del
   grafo: un campo de `ReviewState` con reducer no se ve entre ramas hasta que el paso
   termina, así que no sirve como contador compartido.
 - El `LlmFixer` corre en otro proceso (`fix-worker`,

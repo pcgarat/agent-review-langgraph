@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 03 — Ramificación y fan-out
 
@@ -208,7 +208,7 @@ flowchart LR
         g2["diff"]
         g3["merged, decisions, …"]
     end
-    DISP["dispatch"] -->|"Send payload:<br/>request + diff + reviewer"| P["persona"]
+    DISP["dispatch"] -->|"Send payload:<br/>request + diff + reviewer"| P["reviewer"]
     GLOBAL -.->|NO accesible| P
     classDef global fill:#ffe3e3,stroke:#e03131;
     classDef payload fill:#d3f9d8,stroke:#2f9e44;
@@ -224,7 +224,7 @@ Por eso `dispatch` copia explícitamente `request` y `diff` en el `arg` de cada 
         request = ReviewRequest.model_validate(state["request"])
         return [
             Send(
-                "persona",
+                "reviewer",
                 {"request": request, "diff": state["diff"], "reviewer": reviewer.name},
             )
             for reviewer in reviewers
@@ -233,9 +233,9 @@ Por eso `dispatch` copia explícitamente `request` y `diff` en el `arg` de cada 
 
 ### 4.2 El "fan-in" no coincide con el nombre del nodo
 
-Fíjate en que `dispatch` envía todos los `Send` al nodo `"persona"`, y sin embargo hay
+Fíjate en que `dispatch` envía todos los `Send` al nodo `"reviewer"`, y sin embargo hay
 **una sola** arista `persona -> merge`. LangGraph espera **a que terminen todas** las
-ramas de `persona` antes de ejecutar `merge`. Ese es el fan-in implícito: converge por
+ramas de `reviewer` antes de ejecutar `merge`. Ese es el fan-in implícito: converge por
 que la arista de salida es común.
 
 **Aviso importante:** `Send` con el **mismo `node`** repetido no crea nodos distintos;
@@ -245,9 +245,9 @@ ramas **sin reducer**, obtienes el `InvalidUpdateError` del módulo 02.
 ```mermaid
 sequenceDiagram
     participant SC as scope
-    participant W1 as persona (tarea 1)
-    participant W2 as persona (tarea 2)
-    participant W3 as persona (tarea 3)
+    participant W1 as reviewer (tarea 1)
+    participant W2 as reviewer (tarea 2)
+    participant W3 as reviewer (tarea 3)
     participant MG as merge
     SC->>W1: Send
     SC->>W2: Send
@@ -304,11 +304,11 @@ lógica de reducción.
 ## 5. Dónde aparece en `reviews`
 
 - **Router del fan-out**: `dispatch` en `src/agent_review/graph/build.py:159` (arriba).
-- **Nodo de fan-out**: `persona`, que resuelve su persona por el campo de rama
+- **Nodo de fan-out**: `reviewer`, que resuelve su persona por el campo de rama
   `reviewer`:
 
 ```startLine:315:333:src/agent_review/graph/build.py
-    def persona(state: ReviewState) -> ReviewState:
+    def reviewer(state: ReviewState) -> ReviewState:
         name = state["reviewer"]
         reviewer = next((r for r in reviewers if r.name == name), None)
         if reviewer is None:
@@ -383,7 +383,7 @@ def _merge_findings(findings: list[Finding], sources: dict[str, str]) -> list[Fi
     return kept
 ```
 
-Fíjate en el detalle fino: `persona` escribe `source_status` con **una sola clave**
+Fíjate en el detalle fino: `reviewer` escribe `source_status` con **una sola clave**
 (`{reviewer.name: ...}`). Por eso el reducer `_merge_status` (§4.2 del módulo 02) puede
 fusionar las escrituras de varias personas sin pisarse: cada una toca una clave distinta
 del diccionario.
@@ -395,11 +395,11 @@ procedencia sin que `Finding` tenga que llevarla.
 Y el cableado de la arista condicional, en `src/agent_review/graph/build.py:405`:
 
 ```python
-graph.add_conditional_edges("scope", dispatch, ["persona"])
-graph.add_edge("persona", "merge")
+graph.add_conditional_edges("scope", dispatch, ["reviewer"])
+graph.add_edge("reviewer", "merge")
 ```
 
-Es decir: `scope` decide cuántas ramas `persona` hay; todas convergen en `merge`.
+Es decir: `scope` decide cuántas ramas `reviewer` hay; todas convergen en `merge`.
 
 ---
 
@@ -418,7 +418,7 @@ Es decir: `scope` decide cuántas ramas `persona` hay; todas convergen en `merge
    ```python
    print(grafo.get_graph().draw_mermaid())
    ```
-   Deberías ver la arista condicional de `scope`, el nodo `persona` y su convergencia
+   Deberías ver la arista condicional de `scope`, el nodo `reviewer` y su convergencia
    en `merge`. (`draw_ascii()` da lo mismo en terminal pero necesita `grandalf`.)
 
 ---

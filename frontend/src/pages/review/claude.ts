@@ -7,7 +7,7 @@
 
 const CLAUDE_STEP: Record<string, string> = {
   scope: 'Preparar el diff',
-  persona: 'Leer los hallazgos de Claude',
+  reviewer: 'Leer los hallazgos de Claude',
   merge: 'Juntar hallazgos',
   stamp: 'Marcar para publicar',
   hitl: 'Esperar decisión',

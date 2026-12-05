@@ -118,7 +118,7 @@ def _trace(review_key: str = _REVIEW_KEY) -> ReviewTrace:
         state="completed",
         nodes=[
             TraceNode(name="scope", index=0, started_at=_MOMENT, writes=["scope"]),
-            TraceNode(name="persona", index=1, started_at=_MOMENT),
+            TraceNode(name="reviewer", index=1, started_at=_MOMENT),
         ],
         next=[],
         pause_kind=None,
@@ -165,7 +165,7 @@ def test_la_ficha_devuelve_todos_los_campos(model: FakeReadModel) -> None:
     body = response.json()
     assert body["review_key"] == _REVIEW_KEY
     assert body["trace"]["state"] == "completed"
-    assert [node["name"] for node in body["trace"]["nodes"]] == ["scope", "persona"]
+    assert [node["name"] for node in body["trace"]["nodes"]] == ["scope", "reviewer"]
     assert body["paused"]["kind"] == "human"
     assert body["paused"]["pending"][0]["finding_id"] == "f1"
     assert body["notes"] == ["Fuente estática standards: missing."]
@@ -417,13 +417,13 @@ def test_la_ficha_informa_el_nodo_en_curso(model: FakeReadModel) -> None:
     model.panel_state.active = [
         ActiveReview(
             review_key=_REVIEW_KEY,
-            nodes=[ActiveNode(node="persona", started_at=_MOMENT, branches=2)],
+            nodes=[ActiveNode(node="reviewer", started_at=_MOMENT, branches=2)],
         )
     ]
 
     body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
 
-    assert body["running"][0]["node"] == "persona"
+    assert body["running"][0]["node"] == "reviewer"
     assert body["running"][0]["branches"] == 2
     assert str(body["running"][0]["started_at"]).startswith("2026-10-16T10:00:00")
 

@@ -466,7 +466,7 @@ class LlmReviewer:
                 if not is_transient(exc):
                     # Un error permanente no cambia por repetirlo (E0c), pero tampoco
                     # tumba la review: el lote sale `failed` y la review queda parcial
-                    # (021 R14, 012 C7). Relanzarlo sube hasta el nodo `persona`, que
+                    # (021 R14, 012 C7). Relanzarlo sube hasta el nodo `reviewer`, que
                     # tambien lo relanza (`graph/build.py:787`), y se pierden los
                     # hallazgos de los demas lotes.
                     self._last_error = self._last_error or f"fallo permanente del lote: {exc}"
@@ -750,7 +750,7 @@ class LlmReviewer:
             # para que el reintento del nodo no reserve dos veces (B8).
             release_tokens(self._budget, review_key, estimated)
             # Un fallo transitorio (red, timeout, 5xx, 429) sube para que la
-            # `RetryPolicy` del nodo `persona` lo reintente; si se agotan los
+            # `RetryPolicy` del nodo `reviewer` lo reintente; si se agotan los
             # intentos, el nodo cierra con `FAILED`. Tragarlo aqui dejaba al
             # nodo sin nada que reintentar.
             if is_transient(exc):

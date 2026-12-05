@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 01 — Grafos y estado
 
@@ -251,15 +251,15 @@ compilado (el `compile()` es lo caro de construir, no de invocar).
 ```startLine:393:409:src/agent_review/graph/build.py
     graph = StateGraph(ReviewState)
     graph.add_node("scope", scope)
-    graph.add_node("persona", persona)
+    graph.add_node("reviewer", reviewer)
     graph.add_node("merge", merge)
     graph.add_node("policy", apply_policy)
     graph.add_node("hitl", hitl)
     graph.add_node("publish", publish)
 
     graph.add_edge(START, "scope")
-    graph.add_conditional_edges("scope", dispatch, ["persona"])
-    graph.add_edge("persona", "merge")
+    graph.add_conditional_edges("scope", dispatch, ["reviewer"])
+    graph.add_edge("reviewer", "merge")
     graph.add_edge("merge", "policy")
     graph.add_edge("policy", "hitl")
     graph.add_edge("hitl", "publish")

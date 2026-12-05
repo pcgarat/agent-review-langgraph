@@ -119,7 +119,7 @@ def _fake_state() -> PanelState:
         active=[
             ActiveReview(
                 review_key="cqm/emotivoo-v2:41:def:6",
-                nodes=[ActiveNode(node="persona", started_at=_MOMENT, branches=3)],
+                nodes=[ActiveNode(node="reviewer", started_at=_MOMENT, branches=3)],
             )
         ],
         paused=PausedGroups(
@@ -176,7 +176,7 @@ def _fake_trace() -> ReviewTrace:
         state="completed",
         nodes=[
             TraceNode(name="scope", index=0, started_at=_MOMENT),
-            TraceNode(name="persona", index=1, started_at=_MOMENT),
+            TraceNode(name="reviewer", index=1, started_at=_MOMENT),
         ],
         next=[],
         pause_kind=None,
@@ -204,7 +204,7 @@ def test_state_devuelve_las_secciones_del_panel() -> None:
     assert body["queue"][0]["review_key"] == _REVIEW_KEY
     assert body["queue"][0]["attempts"] == 1
     active_node = body["active"][0]["nodes"][0]
-    assert active_node["node"] == "persona"
+    assert active_node["node"] == "reviewer"
     assert active_node["branches"] == 3
     assert str(active_node["started_at"]).startswith("2026-10-16T10:00:00")
     assert body["paused"]["human"][0]["pending"][0]["finding_id"] == "f1"
@@ -232,7 +232,7 @@ def test_trace_devuelve_el_recorrido() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["state"] == "completed"
-    assert [node["name"] for node in body["nodes"]] == ["scope", "persona"]
+    assert [node["name"] for node in body["nodes"]] == ["scope", "reviewer"]
 
 
 def test_trace_de_una_clave_inexistente_es_404() -> None:
@@ -370,8 +370,8 @@ def _seed_redis() -> fakeredis.FakeRedis:
     client_.rpush("reviews:jobs", request.model_dump_json())
     client_.hset(
         "reviews:active:r:1:abc:1",
-        "persona",
-        json.dumps({"node": "persona", "started_at": "2026-10-16T10:00:00+00:00", "branches": 2}),
+        "reviewer",
+        json.dumps({"node": "reviewer", "started_at": "2026-10-16T10:00:00+00:00", "branches": 2}),
     )
     client_.set("budget:r:1:abc:1", 1200)
     client_.set("budget:reserved:r:1:abc:1", 300)
@@ -443,7 +443,7 @@ def test_read_model_lee_el_estado_de_redis() -> None:
     assert [item.review_key for item in state.queue] == ["cqm/emotivoo-v2:42:abc:7"]
     assert state.queue[0].pr_id == 42
     assert [review.review_key for review in state.active] == ["r:1:abc:1"]
-    assert state.active[0].nodes[0].node == "persona"
+    assert state.active[0].nodes[0].node == "reviewer"
     assert state.active[0].nodes[0].branches == 2
     assert [item.review_key for item in state.paused.human] == ["r:1:abc:1"]
     assert [item.review_key for item in state.paused.fix] == ["r:2:def:2"]

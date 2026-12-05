@@ -234,7 +234,7 @@ def test_la_persona_estatica_entra_en_la_misma_pausa(tmp_path: Path) -> None:
     # Dos ramas en el mismo paso: las escrituras no dicen de quién es cada una.
     trace = read_trace(graph.checkpointer, _config()["configurable"]["thread_id"])
     assert trace is not None
-    assert [node.summary for node in trace.nodes if node.name == "persona"] == [None, None]
+    assert [node.summary for node in trace.nodes if node.name == "reviewer"] == [None, None]
 
 
 def test_artefacto_vacio_no_pausa_ni_escribe_y_avisa(tmp_path: Path) -> None:
@@ -363,8 +363,8 @@ def test_la_traza_cuenta_lo_que_hizo_cada_paso(tmp_path: Path) -> None:
     assert trace is not None
     by_name = {node.name: node for node in trace.nodes}
     assert by_name["scope"].summary == {"files": 1, "ignored": 0}
-    assert by_name["persona"].summary == {"returned": 2, "contract": 0, "l0": 1, "kept": 1}
-    assert [(item.id, item.reason) for item in by_name["persona"].discarded] == [
+    assert by_name["reviewer"].summary == {"returned": 2, "contract": 0, "l0": 1, "kept": 1}
+    assert [(item.id, item.reason) for item in by_name["reviewer"].discarded] == [
         ("fuera", "la cita no aparece en el diff")
     ]
     assert by_name["merge"].summary == {"before": 1, "after": 1}
@@ -380,6 +380,6 @@ def test_la_traza_de_un_hilo_sin_descartes_no_falla(tmp_path: Path) -> None:
     trace = read_trace(graph.checkpointer, _config()["configurable"]["thread_id"])
 
     assert trace is not None
-    persona = next(node for node in trace.nodes if node.name == "persona")
+    persona = next(node for node in trace.nodes if node.name == "reviewer")
     assert persona.summary == {"returned": 0, "contract": 0, "l0": 0, "kept": 0}
     assert persona.discarded == []

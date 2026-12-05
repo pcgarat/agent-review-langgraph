@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-17
+Última modificación: 2026-12-05 | Creado: 2026-10-17
 
 # Todo: Revisor con herramientas de lectura
 
@@ -25,7 +25,7 @@ dejaría el *replay* de 008 en riesgo.
   - `domain/models.py`: tipo `ToolUsage` (`turns`, `tool_calls`, `bytes_served`,
     `files_read`); `ReviewerResult.tool_usage: ToolUsage | None = None`;
     `ReviewOutcome.tool_usage: dict[str, ToolUsage]` por persona.
-  - `outcome_from_state` / nodo `persona` propagan el uso cuando la persona lo
+  - `outcome_from_state` / nodo `reviewer` propagan el uso cuando la persona lo
     declara (mismo patrón que `tokens_spent`); allowlist del checkpointer.
   - Aceptación: sin herramientas, `tool_usage` queda vacío/`None`; con uso
     simulado en un doble, el *outcome* lo expone por nombre de persona.

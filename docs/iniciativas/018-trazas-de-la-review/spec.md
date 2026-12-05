@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Trazas de la review: el recorrido de una petición, visible
 
@@ -18,7 +18,7 @@ por nodo). Es deuda reconocida ([`arquitectura.md`](../../arquitectura.md) §7, 
 «No hay trazas ni métricas sobre tráfico real; solo logs»). Con logs se puede
 reconstruir a mano qué pasó, pero no se puede **ver**:
 
-- el **árbol de spans** de una review (`scope → persona → merge → policy → hitl →
+- el **árbol de spans** de una review (`scope → reviewer → merge → policy → hitl →
   fix_dispatch → publish → fix_wait → notify`), con el orden real y la duración de
   cada tramo;
 - qué **prompt** exacto se envió a la persona y qué **respuesta** devolvió el modelo

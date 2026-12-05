@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 08 — Resiliencia: reintentos, timeouts y DLQ
 
@@ -26,7 +26,7 @@ Hay dos "granularidades" de reintento y conviene no confundirlas:
 | **Job / review** | La aplicación (worker + cola) | Entre invocaciones del grafo |
 
 El repo usa **las dos**: LangGraph reintenta los nodos con efectos externos
-(`scope`, `persona`, `publish`, `notify`) con `RetryPolicy`, y la aplicación reintenta
+(`scope`, `reviewer`, `publish`, `notify`) con `RetryPolicy`, y la aplicación reintenta
 la review entera a través de la cola con un contador de intentos y una DLQ. La política de nodo
 no sustituye a la de job: la primera recupera el fallo transitorio donde ocurrió, la
 segunda es la red de seguridad de lo demás (ver §5).
@@ -60,8 +60,8 @@ flowchart TB
 from langgraph.types import RetryPolicy
 
 builder.add_node(
-    "persona",
-    persona,
+    "reviewer",
+    reviewer,
     retry_policy=RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0),
 )
 ```

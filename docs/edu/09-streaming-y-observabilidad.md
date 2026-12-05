@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 09 — Streaming y observabilidad
 
@@ -134,7 +134,7 @@ del nodo:
 ```python
 from langgraph.config import get_stream_writer
 
-def persona(state):
+def reviewer(state):
     writer = get_stream_writer()
     writer({"reviewer": state["reviewer"], "estado": "empieza"})
     ...
@@ -147,7 +147,7 @@ el nodo a un logger concreto.
 
 ```mermaid
 flowchart LR
-    N["nodo persona"] -->|writer(evento)| BUS["canal custom"]
+    N["nodo reviewer"] -->|writer(evento)| BUS["canal custom"]
     BUS --> C["consumidor<br/>stream(mode='custom')"]
     N -.->|"return {findings}"| ST["estado del grafo"]
     ST -.->|"mode='updates'"| C2["consumidor"]
@@ -272,7 +272,7 @@ igual).
    cuál solo para depurar.
 2. **Escribe tu propio progreso.** Añade un `get_stream_writer()` en un nodo de un grafo
    de juguete y consume `stream_mode="custom"`. Luego piensa dónde lo pondrías en
-   `reviews` (¿en `persona`? ¿en `publish`?).
+   `reviews` (¿en `reviewer`? ¿en `publish`?).
 3. **Instrumenta la latencia.** Mide el tiempo de cada step con `stream_mode="updates"`
    y `time.perf_counter()`. ¿Qué nodo crees que dominará? (Pista: las personas LLM.)
 4. **Prueba `stream_mode=["updates","custom"]`** y observa las tuplas `(modo, payload)`.

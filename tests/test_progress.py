@@ -6,7 +6,7 @@ Dos frentes:
    fan-out cuenta ramas (el sello del nodo es el de la primera rama, no el de la
    última) y la marca desaparece cuando termina la última.
 2. **Envoltura de nodo** (R1): `node_wrapper` no altera ni la firma del nodo (lo que
-   LangGraph lee para inyectar el `Runtime` de `persona`), ni su `RetryPolicy`, ni
+   LangGraph lee para inyectar el `Runtime` de `reviewer`), ni su `RetryPolicy`, ni
    el comportamiento del grafo. Sin puerto, el grafo produce el mismo estado.
 """
 
@@ -79,9 +79,9 @@ def test_fan_out_cuenta_ramas_sin_mover_el_sello() -> None:
     progress = _redis_progress()
     first = datetime(2026, 10, 16, 15, 0, 0, tzinfo=UTC)
     second = datetime(2026, 10, 16, 15, 0, 9, tzinfo=UTC)
-    progress.start_node("k", "persona", at=first)
-    progress.start_node("k", "persona", at=second)
-    raw = progress._client.hget("reviews:active:k", "persona")
+    progress.start_node("k", "reviewer", at=first)
+    progress.start_node("k", "reviewer", at=second)
+    raw = progress._client.hget("reviews:active:k", "reviewer")
     assert raw is not None
     assert '"started_at":"2026-10-16T15:00:00+00:00"' in raw
     assert '"branches":2' in raw
@@ -89,15 +89,15 @@ def test_fan_out_cuenta_ramas_sin_mover_el_sello() -> None:
 
 def test_finish_borra_el_campo_solo_al_cerrar_la_ultima_rama() -> None:
     progress = _redis_progress()
-    progress.start_node("k", "persona")
-    progress.start_node("k", "persona")
-    progress.finish_node("k", "persona")
+    progress.start_node("k", "reviewer")
+    progress.start_node("k", "reviewer")
+    progress.finish_node("k", "reviewer")
     # Una rama sigue en curso: el nodo permanece, con una rama menos.
-    raw = progress._client.hget("reviews:active:k", "persona")
+    raw = progress._client.hget("reviews:active:k", "reviewer")
     assert raw is not None and '"branches":1' in raw
-    progress.finish_node("k", "persona")
+    progress.finish_node("k", "reviewer")
     # Última rama: no queda un contador zombi a 0.
-    assert progress._client.hget("reviews:active:k", "persona") is None
+    assert progress._client.hget("reviews:active:k", "reviewer") is None
     assert progress._client.exists("reviews:active:k") == 0
 
 
@@ -166,26 +166,26 @@ def test_build_progress_elige_por_configuracion() -> None:
 def test_la_envoltura_preserva_la_firma_para_inyectar_runtime() -> None:
     """`functools.wraps` copia la firma: LangGraph sigue inyectando el `Runtime`."""
 
-    def persona(state: dict[str, Any], runtime: Runtime[None]) -> dict[str, Any]:
+    def reviewer(state: dict[str, Any], runtime: Runtime[None]) -> dict[str, Any]:
         return state
 
-    original = inspect.signature(persona)
-    wrapped = inspect.signature(node_wrapper("persona", persona, progress=NullProgress()))
+    original = inspect.signature(reviewer)
+    wrapped = inspect.signature(node_wrapper("reviewer", reviewer, progress=NullProgress()))
     assert list(wrapped.parameters) == list(original.parameters) == ["state", "runtime"]
 
 
 def test_el_runtime_llega_al_nodo_envuelto() -> None:
     seen: dict[str, Any] = {}
 
-    def persona(state: dict[str, Any], runtime: Runtime[None]) -> dict[str, Any]:
+    def reviewer(state: dict[str, Any], runtime: Runtime[None]) -> dict[str, Any]:
         info = runtime.execution_info
         seen["attempt"] = info.node_attempt if info is not None else None
         return state
 
     builder: StateGraph[dict[str, Any]] = StateGraph(dict[str, Any])
-    builder.add_node("persona", node_wrapper("persona", persona, progress=NullProgress()))
-    builder.add_edge(START, "persona")
-    builder.add_edge("persona", END)
+    builder.add_node("reviewer", node_wrapper("reviewer", reviewer, progress=NullProgress()))
+    builder.add_edge(START, "reviewer")
+    builder.add_edge("reviewer", END)
     builder.compile().invoke({})
     assert seen["attempt"] == 1
 
@@ -255,7 +255,7 @@ def test_el_fan_out_anota_una_rama_por_persona() -> None:
     ).compile()
     request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="7")
     graph.invoke({"request": request, "findings": []})
-    persona_starts = [entry for entry in recorded if entry == ("start", "persona", "")]
+    persona_starts = [entry for entry in recorded if entry == ("start", "reviewer", "")]
     assert len(persona_starts) == 2, "una marca por rama del fan-out"
     # Toda marca abierta se cierra.
     for node in {entry[1] for entry in recorded}:
@@ -270,7 +270,7 @@ def test_review_key_se_lee_del_estado() -> None:
     assert _review_key_of("no-es-un-estado") == ""
 
 
-@pytest.mark.parametrize("node", ["scope", "persona", "merge", "hitl"])
+@pytest.mark.parametrize("node", ["scope", "reviewer", "merge", "hitl"])
 def test_la_envoltura_no_traga_la_excepcion_del_nodo(node: str) -> None:
     """El `finally` cierra la marca pero deja pasar la excepción."""
 

@@ -132,8 +132,8 @@ sigue en `report` por defecto**. Subirlo es un parámetro de uso, igual que hoy.
 ```mermaid
 flowchart TD
     START([START]) --> scope
-    scope["① scope<br/>diff priorizado · cobertura · contexto L1"] -->|"Send × N personas"| persona
-    persona["② persona<br/>LLM por lotes (+ herramientas) · tooling · wiring<br/>L0 al salir"] --> merge
+    scope["① scope<br/>diff priorizado · cobertura · contexto L1"] -->|"Send × N personas"| reviewer
+    reviewer["② reviewer<br/>LLM por lotes (+ herramientas) · tooling · wiring<br/>L0 al salir"] --> merge
     merge["③ merge<br/>dedupe · veredicto más fuerte · grounding · cobertura"] --> verify
     verify["④ verify (L2)<br/>otro modelo intenta refutar los P0/P1 no grounded"] --> policy
     policy["⑤ policy<br/>gate de severidad → reglas de acción"] --> hitl
@@ -172,8 +172,8 @@ comporta exactamente como si no estuviera.
 
 ```python
 graph.add_edge(START, "scope")
-graph.add_conditional_edges("scope", dispatch, ["persona"])
-graph.add_edge("persona", "merge")
+graph.add_conditional_edges("scope", dispatch, ["reviewer"])
+graph.add_edge("reviewer", "merge")
 graph.add_edge("merge", "verify")       # nuevo (009)
 graph.add_edge("verify", "policy")      # nuevo (009)
 graph.add_edge("policy", "hitl")
@@ -190,7 +190,7 @@ se publica como `P1`.
 | # | Nodo | Qué hace en la foto final | Iniciativas | ¿Reintento? |
 |---|---|---|---|---|
 | ① | `scope` | Lee el diff y el `base_sha`; quita ruido; **prioriza por clase** (configuración > código > tests > docs) y por churn, sin recortar; crea la `ReviewCoverage` con lo ignorado y la clase de cada fichero; ensambla una vez el `ReviewContext` (ficheros completos a `head_sha` y `context_docs:` del perfil) | 012, 008 | Sí |
-| ② | `persona` | Según el tipo: **LLM** revisa por lotes de ficheros enteros con su contexto L1 (y, si su rol está en el dial `review_tools_roles`, con bucle de herramientas) y pasa L0 a cada hallazgo; **tooling** convierte el artefacto del CI en hallazgos `verified_static`; **wiring** contrasta pares de configuración, también `verified_static`. Todas descuentan del presupuesto compartido | 012, 008, 014, 010, 007, 017 | Sí; en el último intento degrada a 0 hallazgos |
+| ② | `reviewer` | Según el tipo: **LLM** revisa por lotes de ficheros enteros con su contexto L1 (y, si su rol está en el dial `review_tools_roles`, con bucle de herramientas) y pasa L0 a cada hallazgo; **tooling** convierte el artefacto del CI en hallazgos `verified_static`; **wiring** contrasta pares de configuración, también `verified_static`. Todas descuentan del presupuesto compartido | 012, 008, 014, 010, 007, 017 | Sí; en el último intento degrada a 0 hallazgos |
 | ③ | `merge` | Deduplica como hoy ([ADR-0014](../adr/0014-criterio-de-merge-entre-personas.md)), pero conserva el **veredicto más fuerte** de cada grupo, estampa `grounded_findings` si participó una persona grounded, y consolida la cobertura | 011, 009, 012 | No (puro) |
 | ④ | `verify` | Para cada candidato (no grounded, severidad en `require_verified_for`, hasta `verifier_max_findings`), un modelo distinto lee el repo e **intenta refutar**. Escribe `verifications`; no toca `severity` | 009 | Sí; fallo permanente → `unverified` |
 | ⑤ | `policy` | **Primero el gate**: refutado → `on_refuted`; `P0`/`P1` sin verificar → severidad efectiva `P3` y acción limitada a `report`. **Después** las reglas de acción de siempre, sobre la severidad efectiva | 011 | No (puro) |
@@ -262,7 +262,7 @@ la capa L3 (ejecutar un test de reproducción), que queda fuera
 flowchart LR
     I["input<br/>request (+ base_sha)<br/>findings=[]"] --> S1
     S1["tras scope<br/>+ diff priorizado<br/>+ coverage<br/>+ context"] --> S2
-    S2["tras persona ×N<br/>+ findings (con L0)<br/>+ finding_sources<br/>+ source_status"] --> S3
+    S2["tras reviewer ×N<br/>+ findings (con L0)<br/>+ finding_sources<br/>+ source_status"] --> S3
     S3["tras merge<br/>+ merged<br/>+ grounded_findings<br/>coverage consolidada"] --> S4
     S4["tras verify<br/>+ verifications"] --> S5
     S5["tras policy<br/>+ decisions<br/>(acción + severidad efectiva)"] --> S6
@@ -308,7 +308,7 @@ flowchart TB
 ### 5.1 Presupuesto (017, ya entregada)
 
 `llm_budget_tokens_per_pr` pasa a ser lo que su nombre promete: un tope **por
-review**. ¿Por qué en Redis y no en el estado del grafo? Porque las ramas `persona`
+review**. ¿Por qué en Redis y no en el estado del grafo? Porque las ramas `reviewer`
 corren **en el mismo superstep**: lo que una escribe en el estado no lo ve la otra
 hasta que el paso termina (es la idea 4 del [módulo 11](11-recorrido-de-una-review.md#idea-4--reducers-qué-pasa-si-dos-nodos-escriben-la-misma-clave)).
 Un contador compartido entre ramas paralelas tiene que vivir fuera.
@@ -383,7 +383,7 @@ con dos diferencias:
 | Superstep | Nodo | Qué cambia |
 |---|---|---|
 | 1 | `scope` | Además del diff, crea `coverage` (todo revisable) y `context` (ficheros completos y `context_docs:`) |
-| 2 | `persona` ×N | `correctness` puede abrir el workspace y leer un par de ficheros antes de concluir que no hay nada; cada lectura y cada turno descuentan del presupuesto |
+| 2 | `reviewer` ×N | `correctness` puede abrir el workspace y leer un par de ficheros antes de concluir que no hay nada; cada lectura y cada turno descuentan del presupuesto |
 | 4 | `verify` | Sin candidatos: no llama a nadie |
 | 5 | `policy` | Nada que decidir |
 | 8 | `publish` | Nada que publicar **porque la cobertura es completa** |
@@ -890,15 +890,15 @@ flowchart TD
     T --> S1["scope · 1,2 s"]
     S1 --> S1a["vcs.get_diff"]
     S1 --> S1b["vcs.get_file ×10 (contexto L1)"]
-    T --> S2["persona · standards"]
-    T --> S3["persona · wiring"]
-    T --> S4["persona · correctness"]
+    T --> S2["reviewer · standards"]
+    T --> S3["reviewer · wiring"]
+    T --> S4["reviewer · correctness"]
     S4 --> S4a["llm · lote 1 · turno 1<br/>prompt · respuesta · usage"]
     S4 --> S4b["workspace.grep · read_file"]
     S4 --> S4c["llm · lote 1 · turno 2"]
     S4 --> S4d["… lotes 2 y 3"]
-    T --> S5["persona · security"]
-    T --> S6["persona · arch"]
+    T --> S5["reviewer · security"]
+    T --> S6["reviewer · arch"]
     T --> S7["merge"]
     T --> S8["verify"]
     S8 --> S8a["llm verifier · H3 (+ lecturas)"]
@@ -949,7 +949,7 @@ Dos detalles de diseño que conviene entender:
 
 | Nodo | A | B | D | E | F |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `scope`, `persona`, `merge`, `policy` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `scope`, `reviewer`, `merge`, `policy` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `verify` | · | ✅ | ✅ | ✅ | · (sin saldo) |
 | `hitl` | · | · | ⏸ | ⏸ | · |
 | `fix_dispatch` | · | · | · | ✅ | · |

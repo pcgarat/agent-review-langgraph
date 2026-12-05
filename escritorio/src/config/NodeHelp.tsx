@@ -36,7 +36,7 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
     <>
       <Heading>Qué es este rol</Heading>
       <Paragraph>
-        El grafo tiene un solo nodo <Text code>persona</Text>. Tras <Text code>scope</Text>,{' '}
+        El grafo tiene un solo nodo <Text code>reviewer</Text>. Tras <Text code>scope</Text>,{' '}
         <Text code>dispatch</Text> emite un <Text code>Send</Text> por revisor que tenga modelo, y
         cada uno entra en ese nodo con <Text code>reviewer</Text> puesto al nombre del rol. Este
         rol es una instancia de <Text code>LlmReviewer</Text> cuyo <Text code>name</Text> es{' '}
@@ -262,10 +262,10 @@ function ClaudePage() {
     <>
       <Heading>Qué es este rol</Heading>
       <Paragraph>
-        El grafo claude no llama al modelo dentro de <Text code>persona</Text>. El worker, antes de
+        El grafo claude no llama al modelo dentro de <Text code>reviewer</Text>. El worker, antes de
         compilar el grafo, hace una sola llamada al CLI por <Text code>head_sha</Text> y por modelo.
         Si ya hay un artefacto válido para esa clave, no vuelve a llamar. El nodo{' '}
-        <Text code>persona</Text> es <Text code>ClaudeArtifactReviewer</Text>: lee ese artefacto y le
+        <Text code>reviewer</Text> es <Text code>ClaudeArtifactReviewer</Text>: lee ese artefacto y le
         aplica L0 contra el diff. No hay mensaje de sistema nuestro, ni <Text code>ReviewContext</Text>
         , ni lote.
       </Paragraph>
@@ -343,7 +343,7 @@ function ClaudePage() {
         commit no comparten hallazgos.
       </Paragraph>
       <Paragraph>
-        En el grafo, <Text code>persona</Text> carga el artefacto y pasa cada hallazgo por L0 contra
+        En el grafo, <Text code>reviewer</Text> carga el artefacto y pasa cada hallazgo por L0 contra
         el diff que <Text code>scope</Text> obtuvo del VCS, que es independiente del diff que leyó la
         skill. Una cita que no está en ese diff se tira. Lo que queda sigue el mismo merge, la pausa
         y la publicación que el otro grafo. Este grafo no tiene <Text code>verify</Text>, ni política,

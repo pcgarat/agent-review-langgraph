@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-17
+Última modificación: 2026-12-05 | Creado: 2026-10-17
 
 # Todo: Razonamiento del revisor visible en el panel
 
@@ -153,7 +153,7 @@ Checklist accionable. El diseño está en [`spec.md`](spec.md); el orden, en
 
 - El reintento del lote vuelve a emitir `start` (el panel reinicia el texto del lote)
   y su aviso lleva `meta.retry`, para que el SSE no dé el lote por cerrado.
-- Un fallo transitorio agotado ya no sube al nodo `persona`: el lote sale `failed`.
+- Un fallo transitorio agotado ya no sube al nodo `reviewer`: el lote sale `failed`.
   El reintento del nodo queda para lo que falle fuera de las llamadas al modelo.
 - En los tests, un *fixture* global pone a 0 la espera entre reintentos.
 - La corrida real previa (RZ12, 25,6 min, 284 066 tokens) dio el primer TP (A) y

@@ -34,7 +34,7 @@ export const SECTIONS: readonly SectionSpec[] = [
   {
     id: 'nodos',
     title: 'Nodos',
-    summary: 'Modelo, instrucciones de sistema y prompt de cada nodo que llama a un modelo.',
+    summary: 'Modelo y documento de persona de cada nodo que llama a un modelo.',
   },
   {
     id: 'claude',
@@ -122,7 +122,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Los demás modelos pasan por el clúster. No se usa cuando el motor es Personas.',
   },
   ...Object.fromEntries(
-    NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map((spec) => [
+    NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm').map((spec) => [
       spec.model,
       {
         label: `Modelo de ${spec.title.toLowerCase()}`,
@@ -256,7 +256,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_roles: {
     label: 'Quién puede leer el repositorio',
     section: 'lectura',
-    tokens: NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map(
+    tokens: NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm').map(
       (spec) => ({ value: spec.id, label: spec.title }),
     ),
     help:

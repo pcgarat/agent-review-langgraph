@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Verificador adversarial (L2): otro modelo, con herramientas
 
@@ -130,8 +130,8 @@ techo de severidad por coste.
 
 ```mermaid
 flowchart LR
-    scope --> persona["persona ×N<br/>(fan-out)"]
-    persona --> merge["merge<br/>dedupe + estampa grounding"]
+    scope --> reviewer["reviewer ×N<br/>(fan-out)"]
+    reviewer --> merge["merge<br/>dedupe + estampa grounding"]
     merge --> verify{"verify<br/>¿candidato?<br/>severidad del gate y no grounded"}
     verify -->|"sí: refuta con tools"| verdict["confirmed / refuted / unverified"]
     verify -->|"no: grounded, bajo umbral o tope agotado"| policy

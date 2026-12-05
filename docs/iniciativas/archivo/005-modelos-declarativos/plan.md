@@ -1,4 +1,4 @@
-Última modificación: 2026-10-15 | Creado: 2026-10-15
+Última modificación: 2026-12-05 | Creado: 2026-10-15
 
 # Plan: Fase 3.5 (modelos declarativos por rol)
 
@@ -13,12 +13,12 @@ settings planos. Se sustituye por un **registro declarativo** (`config/models.ya
 que bindea cada **rol** a un modelo, y se amplía el `LlmPort` para que negocie
 capacidades (`json_mode`) y devuelva el `usage` real del proveedor.
 
-El puerto y el grafo **no cambian de forma**: `persona` y `fix_dispatch` siguen
+El puerto y el grafo **no cambian de forma**: `reviewer` y `fix_dispatch` siguen
 recibiendo un `LlmPort`. Lo que cambia es de dónde sale y qué sabe hacer.
 
 ## Decisiones de arquitectura
 
-- **La unidad es el rol, no el nodo.** `persona` es un fan-out con un closure
+- **La unidad es el rol, no el nodo.** `reviewer` es un fan-out con un closure
   compartido; "modelo por nodo" forzaría un único modelo para todas las personas.
   El rol (`correctness`, `security`, `fixer`) es la unidad semántica (D1).
 - **Declarativo, leído al arrancar.** `config/models.yaml` versionado junto a

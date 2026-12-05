@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Todo: Panel de operación
 
@@ -36,14 +36,14 @@ checkpoints, en [`plan.md`](plan.md). Spec aprobada el 2026-10-16. Acota D14 y D
 - [x] **OP7** *Seam* de envoltura de nodo (`node_wrapper`) compartible con la
   [018](../../018-trazas-de-la-review/spec.md) (D2 de la 018 / T3)
   - Debe **preservar** la firma del nodo, su `RetryPolicy` y el `Runtime` que recibe
-    `persona`; una envoltura que los pierda rompe el fan-out o el reintento.
+    `reviewer`; una envoltura que los pierda rompe el fan-out o el reintento.
 - [x] **OP8** Conectar la marca al worker (`build_runtime`) y limpiarla al cerrar el
   hilo (completado o pausado).
 - [x] **OP9** Test: con `NullProgress` el grafo produce el mismo estado y los mismos
   nodos que sin envoltura.
-- [x] **OP10** Test de la envoltura: `persona` conserva su `Runtime` y los nodos su
+- [x] **OP10** Test de la envoltura: `reviewer` conserva su `Runtime` y los nodos su
   `RetryPolicy` (riesgo R1 del plan).
-  - Enmienda 2026-10-16 (verificado, no supuesto): el fan-out de `persona` corre en
+  - Enmienda 2026-10-16 (verificado, no supuesto): el fan-out de `reviewer` corre en
     **paralelo**, así que la marca es un *hash* por review con un campo y un contador
     de ramas por nodo, no un único nodo. El sello (`started_at`) es el de la primera
     rama; la marca del nodo desaparece cuando cierra la última.

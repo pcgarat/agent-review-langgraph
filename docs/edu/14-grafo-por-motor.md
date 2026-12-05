@@ -27,9 +27,9 @@ Los dos devuelven el mismo `ReviewState`, así que `process_request`,
 flowchart TD
     START([START]) --> scope["scope<br/>diff · ruido fuera · prioridad · cobertura<br/>+ ReviewContext (L1)"]
 
-    scope -->|"dispatch: Send ×N<br/>(una rama por persona)"| persona["persona ×N<br/>standards · correctness · security · arch"]
+    scope -->|"dispatch: Send ×N<br/>(una rama por persona)"| reviewer["reviewer ×N<br/>standards · correctness · security · arch"]
 
-    persona --> merge["merge<br/>dedupe (fichero, línea, título)<br/>+ fusión entre personas<br/>estampa grounded"]
+    reviewer --> merge["merge<br/>dedupe (fichero, línea, título)<br/>+ fusión entre personas<br/>estampa grounded"]
     merge --> verify["verify<br/>L2 adversarial<br/>solo candidatos del umbral"]
     verify --> policy["policy<br/>severity_gate → reglas<br/>1 Decision por hallazgo"]
     policy --> hitl{"hitl<br/>¿acciones pendientes?"}
@@ -61,7 +61,7 @@ Detalles que el dibujo no puede contar y cambian el comportamiento:
 - **`fix_wait → fix_dispatch`** es el bucle de reintento: solo vuelve si queda un
   `FAILED` con `attempts < fix_max_attempts` (`_route_fix_wait`,
   `src/agent_review/graph/build.py:2029`).
-- **`RetryPolicy`** (`is_transient`) está en `scope`, `persona`, `verify`,
+- **`RetryPolicy`** (`is_transient`) está en `scope`, `reviewer`, `verify`,
   `fix_dispatch`, `publish`, `publish_fix`, `notify_fix` y `notify`. **No** en
   `merge` ni `policy` (puros) ni en `hitl`/`fix_wait` (un reintento duplicaría la
   pausa).
@@ -154,7 +154,7 @@ flowchart LR
 |---|---|---|
 | `scope` | cierre `scope` de `build_graph` | `VcsPort.get_diff`; `scope.prioritize_diff` + `merge_ignore_patterns` + `merge_file_classes` (con `scope.classes` del perfil); `scope.assemble_review_context` (`008`) con `doc_paths` del perfil; `policy.guards["max_fix_attempts"]`; `budget_total` de `Settings` |
 | `dispatch` | cierre `dispatch` | un `Send` por `ReviewerPort`; no ejecuta nada |
-| `persona` | `ToolingReviewer` y `LlmReviewer` | `tooling_source.FileToolingOutputSource` (PHPStan); `llm_reviewer` (lotes, L0 con `verification/l0.py`, `adapters/diff_parser.py`, `tool_loop` + `context_factory`, `openai_llm`, `budget_*`, `reasoning_redis`); `models_registry.port_for(rol)`; `text_utils`; cobertura y `budget_exhausted` |
+| `reviewer` | `ToolingReviewer` y `LlmReviewer` | `tooling_source.FileToolingOutputSource` (PHPStan); `llm_reviewer` (lotes, L0 con `verification/l0.py`, `adapters/diff_parser.py`, `tool_loop` + `context_factory`, `openai_llm`, `budget_*`, `reasoning_redis`); `models_registry.port_for(rol)`; `text_utils`; cobertura y `budget_exhausted` |
 | `merge` | `_merge_findings` | `ADR-0014`; `grounded_findings` (ids que fusionaron a una persona `grounded`, p. ej. la estática) |
 | `verify` | cierre `verify` | `LlmVerifier` + lector de contexto + presupuesto compartido; `_verification_candidates` (umbral `severity_gate.require_verified_for` o `verifier_require_verified_for`, tope `verifier_max_findings`); `_adjudicate` (cita servida + escenario de tres partes) |
 | `policy` | `PolicyEngine` | dial `autonomy_policy`: gate de severidad (`ADR-0024`) → reglas → `Decision` con `matched_rule` y `policy_version`; techo, el dial `max_autonomy` |
@@ -235,8 +235,8 @@ worker, con el stdout redactado que le devuelve `POST /run`.
 ```mermaid
 flowchart TD
     START([START]) --> scope["scope<br/>diff para anclar"]
-    scope -->|"dispatch: Send ×1"| persona["persona<br/>ClaudeArtifactReviewer<br/>lee el artefacto y aplica L0"]
-    persona --> merge["merge<br/>mismo dedupe que el motor llm"]
+    scope -->|"dispatch: Send ×1"| reviewer["reviewer<br/>ClaudeArtifactReviewer<br/>lee el artefacto y aplica L0"]
+    reviewer --> merge["merge<br/>mismo dedupe que el motor llm"]
     merge --> stamp["stamp<br/>acción publish<br/>publication=full<br/>silence_without_choice"]
 
     stamp --> hitl{"hitl<br/>¿qué se publica?"}
@@ -342,7 +342,7 @@ flowchart LR
 |---|---|---|
 | `scope` | cierre `scope` de `build_claude_graph` | solo `VcsPort.get_diff` + `prioritize_diff` (ruido y clases). **No** arma `ReviewContext`: el CLI ya leyó el repo |
 | `dispatch` | cierre `dispatch` | un `Send` con la persona `claude` |
-| `persona` | `ClaudeArtifactReviewer` | `ClaudeArtifactStore.load` → `parse_findings` (`domain/contracts.validate_finding`) → `evaluate_l0`: se descarta la cita que no ancla en el diff y se corrige `file`/`line`/`pre_existing`. Sin artefacto válido lanza `ClaudeArtifactMissing` (no es «review limpia») |
+| `reviewer` | `ClaudeArtifactReviewer` | `ClaudeArtifactStore.load` → `parse_findings` (`domain/contracts.validate_finding`) → `evaluate_l0`: se descarta la cita que no ancla en el diff y se corrige `file`/`line`/`pre_existing`. Sin artefacto válido lanza `ClaudeArtifactMissing` (no es «review limpia») |
 | `merge` | `_merge_findings` | mismo código que el motor `llm`; sin personas `grounded` |
 | `stamp` | cierre `stamp` | `Decision(action=publish, publication=full, matched_rule="claude", policy_version="claude")`, `silence_without_choice=True`, `pause_kind="publication"`. No lee la política |
 | `hitl` | cierre `hitl` + `build_approval` | `interrupt(ApprovalRequest)` con `pause_kind=publication`; `paused_store`; tarjeta de lotes en `teams_bot/cards.py` + `teams_bot/decisions.py`; bandeja/detalle del panel; reanudación `Command(resume=HitlDecision)` |

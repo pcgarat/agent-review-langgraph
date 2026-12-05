@@ -33,7 +33,7 @@ sequenceDiagram
     participant CP as checkpointer
     participant H as persona (CLI/API)
     W->>G: invoke(input) · thread_id
-    G->>G: scope → personas → merge → policy
+    G->>G: scope → reviewer → merge → policy
     G->>CP: guarda pausa (interrupt) · next=(hitl,)
     G-->>W: retorna (¡no bloquea!)
     W->>H: aviso (Teams + inbox)

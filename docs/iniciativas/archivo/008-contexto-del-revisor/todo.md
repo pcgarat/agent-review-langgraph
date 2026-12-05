@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-17
+Última modificación: 2026-12-05 | Creado: 2026-10-17
 
 # Todo: Contexto del revisor (L0 + L1)
 
@@ -68,7 +68,7 @@ Checklist accionable. El diseño está en [`spec.md`](spec.md); el orden, en
   - `graph/build.py` `scope`: lee con `vcs.get_file` (cache por `(path, ref)`);
     falla de lectura → sin ese fichero, log, no tumba (R3).
   - Estado: clave `review_context` (o nombre acordado) que sobrevive al fan-out;
-    `persona`/`ReviewerPort.review` reciben `context=...`.
+    `reviewer`/`ReviewerPort.review` reciben `context=...`.
   - Aceptación: una review con dos personas llama a `get_file` una vez por ruta.
   - Verifica: `tests/test_graph.py`.
   - *Hecho 2026-10-17:* `ReviewContext` (Pydantic frozen) con `contents`/`docs`;

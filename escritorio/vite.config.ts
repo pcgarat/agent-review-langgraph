@@ -12,6 +12,9 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
+    fs: {
+      allow: [path.resolve(import.meta.dirname, '..')],
+    },
     proxy: {
       '/api': { target: web, changeOrigin: false },
       '/config': { target: web, changeOrigin: false },

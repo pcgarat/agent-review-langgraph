@@ -32,7 +32,7 @@ from agent_review.trace import read_trace
 from agent_review.worker.main import process_request
 
 # Orden real del grafo (docs/arquitectura.md §3) hasta que pausa.
-_PREFIX = ["scope", "persona", "merge", "verify", "policy", "hitl"]
+_PREFIX = ["scope", "reviewer", "merge", "verify", "policy", "hitl"]
 
 
 def _memory_saver() -> InMemorySaver:
@@ -186,10 +186,10 @@ def test_recorrido_de_un_nodo_corriendo_ahora_es_en_curso() -> None:
 
     builder: StateGraph[dict[str, object]] = StateGraph(dict[str, object])
     builder.add_node("scope", first)
-    builder.add_node("persona", running)
+    builder.add_node("reviewer", running)
     builder.add_edge(START, "scope")
-    builder.add_edge("scope", "persona")
-    builder.add_edge("persona", END)
+    builder.add_edge("scope", "reviewer")
+    builder.add_edge("reviewer", END)
     config = {"configurable": {"thread_id": thread_id}}
     builder.compile(checkpointer=saver).invoke({"x": 0}, config=config)
 
@@ -198,7 +198,7 @@ def test_recorrido_de_un_nodo_corriendo_ahora_es_en_curso() -> None:
     # Un nodo corriendo ahora no es un hilo completado.
     assert trace.state == "in_progress"
     assert trace.next, "el nodo vivo queda pendiente"
-    assert set(trace.next) <= {"scope", "persona"}
+    assert set(trace.next) <= {"scope", "reviewer"}
     after = read_trace(saver, thread_id)
     assert after is not None and after.state == "completed" and after.next == []
 

@@ -1,14 +1,15 @@
 import type { ConfigDocument } from '@/api/types'
 
+import { PERSONA_TEXTS } from '@/config/personaTexts'
 import { NODE_SPECS } from '@/config/nodes'
 
 const PERSONA_PROMPTS = Object.fromEntries(
-  NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map((spec) => [
+  NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm').map((spec) => [
     spec.id,
     {
       system: `Revisor de ${spec.title.toLowerCase()}.`,
       instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
-      persona: `# ${spec.title}\n\nEres el revisor de ${spec.title.toLowerCase()}.`,
+      persona: PERSONA_TEXTS[spec.id],
     },
   ]),
 )
@@ -52,16 +53,16 @@ const FACTORY: Record<string, unknown> = {
     verifier: {
       system: 'Verificador.',
       instructions: 'Devuelve {"verdict": "unproven"}.',
-      persona: '# Verificador\n\nTu trabajo es refutar el hallazgo.',
+      persona: PERSONA_TEXTS.verifier,
     },
     fixer: {
       system: 'Corrector.',
       instructions: 'Devuelve {"start_line": 0}.',
-      persona: '# Corrector\n\nAplicas un arreglo puntual.',
+      persona: PERSONA_TEXTS.fixer,
     },
     cli: {
       instructions: '/ce-code-review mode:agent base:{base_sha}',
-      persona: '# Claude\n\nInvocas la skill ce-code-review.',
+      persona: PERSONA_TEXTS.cli,
     },
   },
 }

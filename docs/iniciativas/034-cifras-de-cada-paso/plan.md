@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-29
+Última modificación: 2026-12-05 | Creado: 2026-10-29
 
 # Plan: cada paso dice cuántos hallazgos entraron, salieron y por qué
 
@@ -35,9 +35,9 @@ flowchart LR
 
 ## Checkpoints
 
-- **A:** un artefacto como el de la PR 27 hace que `persona` escriba un descarte
+- **A:** un artefacto como el de la PR 27 hace que `reviewer` escriba un descarte
   `l0` con el motivo «la cita no aparece en el diff». `make test` en verde.
-- **B:** la traza de un grafo en memoria lleva `summary` en `scope`, `persona`,
+- **B:** la traza de un grafo en memoria lleva `summary` en `scope`, `reviewer`,
   `merge`, `stamp` y `publish`. Un checkpoint sin `discarded` se lee.
 - **C:** `make frontend-check` en verde. La tarjeta dice las cifras y abre los
   descartes.

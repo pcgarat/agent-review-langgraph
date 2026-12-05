@@ -56,7 +56,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0045](0045-lo-publicado-manda-en-cada-tramo.md) | Sin `PANEL_CONFIG_LOCK`; cada tramo de una review monta lo publicado, salvo motor y modelos del hilo; se retira `repin_dials` | Aceptado |
 | [0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md) | `max_autonomy`, la política, el registro de modelos, el perfil del repo y los ajustes de «Operación» (interruptores incluidos) son diales; se retiran los YAML de `config/` y la vía `LLM_*` | Aceptado |
 | [0047](0047-instrucciones-por-nodo.md) | El sistema y el prefijo del prompt de cada rol se publican desde el panel; el código añade el payload, el protocolo de herramientas y la guarda del CLI | Aceptado |
-| [0048](0048-personas-de-ce-code-review.md) | Las personas de `ce-code-review` entran en el fan-out de `persona`; «Restaurar valores» vuelve al texto que siembra la migración | Aceptado |
+| [0048](0048-personas-de-ce-code-review.md) | Las personas de `ce-code-review` entran en el fan-out de `reviewer`; «Restaurar valores» vuelve al texto que siembra la migración | Aceptado |
 | [0049](0049-lo-publicado-no-redirige-un-secreto.md) | Una clave publicada no elige el destino de un secreto ajeno, y un POST no borra diales que el formulario no envía | Aceptado |
 | [0050](0050-la-ficha-edita-la-persona.md) | La ficha edita el documento de la persona; el sistema y el prompt que recibe el modelo no cambian | Aceptado |
 

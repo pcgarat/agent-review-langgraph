@@ -1,4 +1,4 @@
-Última modificación: 2026-10-23 | Creado: 2026-10-23
+Última modificación: 2026-12-05 | Creado: 2026-10-23
 
 # Todo: Review con Claude CLI
 
@@ -64,7 +64,7 @@ grafo de hoy no se toca.
 Depende de B. No depende del binario.
 
 - [x] **G1** `build_claude_graph`
-  - Aristas: `scope → persona → merge → stamp → hitl → publish → notify`.
+  - Aristas: `scope → reviewer → merge → stamp → hitl → publish → notify`.
   - `dispatch` manda el cargador del artefacto (persona `claude`) y, si el
     perfil declara `checks.typecheck`, `ToolingReviewer`. No recibe
     `LlmReviewer`, `VerifierPort` ni `FixerPort`.

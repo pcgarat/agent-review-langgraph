@@ -142,12 +142,12 @@ modelos del mismo commit no comparten hallazgos, y si la plantilla publicada
 cambia, la siguiente review vuelve a llamar al CLI en vez de reutilizar el
 artefacto.
 
-En el grafo `claude`, la persona es el lector de ese artefacto: no llama al
+En el grafo `claude`, `reviewer` es el lector de ese artefacto: no llama al
 CLI. Carga los hallazgos y pasa cada uno por L0 contra el diff que `scope`
 pidió al VCS, que es independiente del diff que leyó la skill. Un fichero que
 no está en ese diff, una cita que no aparece en él o una línea que no se
 puede anclar se tiran ahí, antes del merge. El camino es
-`scope → persona → merge → stamp → hitl → publish → notify`: `stamp` marca
+`scope → reviewer → merge → stamp → hitl → publish → notify`: `stamp` marca
 para publicar todo lo que sobrevivió y la pausa humana decide. Este grafo no
 tiene nodo `verify`, ni motor de política, ni `fix_dispatch`.
 

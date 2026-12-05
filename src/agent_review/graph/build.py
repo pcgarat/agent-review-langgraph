@@ -686,7 +686,7 @@ def default_retry_policy() -> RetryPolicy:
     Sustituye al `default_retry_on` de LangGraph, que **no** reintenta
     `RuntimeError` (de la que heredan las excepciones del repo), `TimeoutError` ni
     un `429`: con el default, ningun fallo de `twg` se reintentaria. Aplica
-    solo a los nodos con efectos externos (`scope`, `persona`, `publish`, `notify`);
+    solo a los nodos con efectos externos (`scope`, `reviewer`, `publish`, `notify`);
     `merge` y `policy` son puros y no la necesitan.
     """
     return RetryPolicy(
@@ -751,7 +751,7 @@ def build_graph(
     def node(name: str, fn: Any) -> Any:
         return node_wrapper(name, fn, progress=progress, cancel=cancel)
 
-    # Antes de definir los nodos: `persona` necesita saber cuantos intentos tiene.
+    # Antes de definir los nodos: `reviewer` necesita saber cuantos intentos tiene.
     retry = retry_policy if retry_policy is not None else default_retry_policy()
     recipes = fix_recipes or []
     # Personas grounded (009 V7): el merge estampa sus hallazgos para que L2 no
@@ -800,7 +800,7 @@ def build_graph(
         request = ReviewRequest.model_validate(state["request"])
         return [
             Send(
-                "persona",
+                "reviewer",
                 {
                     "request": request,
                     "diff": state["diff"],
@@ -811,7 +811,7 @@ def build_graph(
             for reviewer in reviewers
         ]
 
-    def persona(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
+    def reviewer(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
         name = state["reviewer"]
         reviewer = next((r for r in reviewers if r.name == name), None)
         if reviewer is None:
@@ -1127,7 +1127,7 @@ def build_graph(
     # (llamada al modelo, 009 V9). Cada funcion pasa por `node` (el *seam* de
     # 019): la firma y la `RetryPolicy` se preservan.
     graph.add_node("scope", node("scope", scope), retry_policy=retry)
-    graph.add_node("persona", node("persona", persona), retry_policy=retry)
+    graph.add_node("reviewer", node("reviewer", reviewer), retry_policy=retry)
     graph.add_node("merge", node("merge", merge))
     graph.add_node("verify", node("verify", verify), retry_policy=retry)
     graph.add_node("policy", node("policy", apply_policy))
@@ -1140,8 +1140,8 @@ def build_graph(
     graph.add_node("notify", node("notify", notify), retry_policy=retry)
 
     graph.add_edge(START, "scope")
-    graph.add_conditional_edges("scope", dispatch, ["persona"])
-    graph.add_edge("persona", "merge")
+    graph.add_conditional_edges("scope", dispatch, ["reviewer"])
+    graph.add_edge("reviewer", "merge")
     graph.add_edge("merge", "verify")
     graph.add_edge("verify", "policy")
     graph.add_edge("policy", "hitl")
@@ -1182,7 +1182,7 @@ def build_claude_graph(
 ) -> StateGraph[ReviewState]:
     """Grafo del motor `claude` (025).
 
-    scope → persona → merge → stamp → hitl → publish → notify. El cargador del
+    scope → reviewer → merge → stamp → hitl → publish → notify. El cargador del
     artefacto entra como una persona mas. No hay `verify`, ni `policy`, ni
     `fix_dispatch`.
     """
@@ -1214,7 +1214,7 @@ def build_claude_graph(
         request = ReviewRequest.model_validate(state["request"])
         return [
             Send(
-                "persona",
+                "reviewer",
                 {
                     "request": request,
                     "diff": state["diff"],
@@ -1224,7 +1224,7 @@ def build_claude_graph(
             for reviewer in reviewers
         ]
 
-    def persona(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
+    def reviewer(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
         name = state["reviewer"]
         reviewer = next((r for r in reviewers if r.name == name), None)
         if reviewer is None:
@@ -1309,7 +1309,7 @@ def build_claude_graph(
 
     graph = StateGraph(ReviewState)
     graph.add_node("scope", node("scope", scope), retry_policy=retry)
-    graph.add_node("persona", node("persona", persona), retry_policy=retry)
+    graph.add_node("reviewer", node("reviewer", reviewer), retry_policy=retry)
     graph.add_node("merge", node("merge", merge))
     graph.add_node("stamp", node("stamp", stamp))
     graph.add_node("hitl", node("hitl", hitl))
@@ -1317,8 +1317,8 @@ def build_claude_graph(
     graph.add_node("notify", node("notify", notify), retry_policy=retry)
 
     graph.add_edge(START, "scope")
-    graph.add_conditional_edges("scope", dispatch, ["persona"])
-    graph.add_edge("persona", "merge")
+    graph.add_conditional_edges("scope", dispatch, ["reviewer"])
+    graph.add_edge("reviewer", "merge")
     graph.add_edge("merge", "stamp")
     graph.add_edge("stamp", "hitl")
     graph.add_edge("hitl", "publish")
