@@ -93,7 +93,25 @@ const BY_NAME = new Map(GRAPH_STEPS.map((step) => [step.name, step]))
 
 /** Roles del registro de modelos que trabajan en cada paso (036). */
 const STEP_ROLES: Readonly<Record<string, readonly string[]>> = {
-  persona: ['correctness', 'security', 'arch'],
+  persona: [
+    'correctness',
+    'security',
+    'arch',
+    'project_standards',
+    'testing',
+    'maintainability',
+    'performance',
+    'api_contract',
+    'data_migration',
+    'reliability',
+    'adversarial',
+    'previous_comments',
+    'julik_frontend_races',
+    'swift_ios',
+    'agent_native',
+    'learnings',
+    'deployment_verification',
+  ],
   verify: ['verifier'],
   fix_dispatch: ['fixer'],
 }

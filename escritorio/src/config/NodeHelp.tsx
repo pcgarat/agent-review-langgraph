@@ -31,29 +31,23 @@ function page(role: NodeId) {
   return <PersonaPage role={role} />
 }
 
-function PersonaPage({ role }: { role: 'correctness' | 'security' | 'arch' }) {
-  const focus = {
-    correctness: 'fallos de comportamiento: el código hace otra cosa que la que el cambio pretende.',
-    security:
-      'fallos de seguridad: autorización, inyección, secretos, criptografía y límites de confianza.',
-    arch: 'la forma del cambio: contratos públicos, acoplamiento y decisiones que el diff deja a medias.',
-  }[role]
+function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fixer'> }) {
   return (
     <>
       <Heading>Qué es este rol</Heading>
       <Paragraph>
         El grafo tiene un solo nodo <Text code>persona</Text>. Tras <Text code>scope</Text>,{' '}
-        <Text code>dispatch</Text> emite un <Text code>Send</Text> por revisor, y cada uno entra en
-        ese nodo con <Text code>reviewer</Text> puesto al nombre del rol. Este rol es una instancia
-        de <Text code>LlmReviewer</Text> cuyo <Text code>name</Text> es <Text code>{role}</Text>.
+        <Text code>dispatch</Text> emite un <Text code>Send</Text> por revisor que tenga modelo, y
+        cada uno entra en ese nodo con <Text code>reviewer</Text> puesto al nombre del rol. Este
+        rol es una instancia de <Text code>LlmReviewer</Text> cuyo <Text code>name</Text> es{' '}
+        <Text code>{role}</Text>. Sin modelo en el selector ni en el registro, no entra en el
+        reparto.
       </Paragraph>
       <Paragraph>
         Ese nombre no entra en el prompt. Etiqueta <Text code>finding_sources</Text>, el
-        razonamiento y el reparto del presupuesto. De fábrica, corrección, seguridad y arquitectura
-        reciben el mismo sistema y el mismo prefijo: un revisor senior que devuelve JSON y no opina
-        de estilo. El modelo sí puede ser otro, porque el binding del registro es por rol. El
-        enfoque de esta ficha —{focus}— solo existe si lo escribes en el sistema o en el prompt. Si
-        dejas el texto de fábrica, las tres personas juzgan con la misma rúbrica.
+        razonamiento y el reparto del presupuesto. De fábrica el sistema y el prompt son los que
+        sembró la migración: la lente de este rol y el contrato JSON. «Restaurar valores» vuelve a
+        ese texto. El modelo puede ser otro, porque el binding del registro es por rol.
       </Paragraph>
 
       <Heading>Qué llega al nodo antes del modelo</Heading>

@@ -141,7 +141,7 @@ function NodeCard({
         {spec.fixed}
       </Paragraph>
       <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
-        Valor de fábrica de este nodo
+        Restaurar valores
       </Button>
     </section>
   )

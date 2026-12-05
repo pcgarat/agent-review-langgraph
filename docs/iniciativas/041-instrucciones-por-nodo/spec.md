@@ -3,6 +3,11 @@
 # Instrucciones de cada nodo con modelo
 
 > **Estado:** implementada
+>
+> **Enmienda 2026-12-05.** Las personas de `ce-code-review` entran en el mismo
+> fan-out y en las mismas fichas ([ADR-0048](../../adr/0048-personas-de-ce-code-review.md)).
+> `arch` se queda. «Restaurar valores» de cada ficha vuelve al texto de fábrica
+> que siembra la migración `0009`.
 
 La petición del 2026-12-05: en el escritorio, dentro de configuración, una sección
 Nodos con cada nodo del grafo que llama a un modelo. En cada uno se elige el

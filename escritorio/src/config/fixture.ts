@@ -1,14 +1,26 @@
 import type { ConfigDocument } from '@/api/types'
 
+import { NODE_SPECS } from '@/config/nodes'
+
+const PERSONA_PROMPTS = Object.fromEntries(
+  NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map((spec) => [
+    spec.id,
+    {
+      system: `Revisor de ${spec.title.toLowerCase()}.`,
+      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
+    },
+  ]),
+)
+
+const PERSONA_MODELS = Object.fromEntries(
+  NODE_SPECS.filter((spec) => spec.engine === 'llm').map((spec) => [spec.model, '']),
+)
+
 /** Default del código de cada dial: lo que pone «Valor de fábrica». */
 const FACTORY: Record<string, unknown> = {
   review_engine: 'llm',
   claude_model: 'claude',
-  llm_model_correctness: '',
-  llm_model_security: '',
-  llm_model_arch: '',
-  llm_model_verifier: '',
-  llm_model_fixer: '',
+  ...PERSONA_MODELS,
   claude_timeout_s: 3600,
   claude_max_turns: 0,
   max_autonomy: 'report',
@@ -35,18 +47,7 @@ const FACTORY: Record<string, unknown> = {
   review_tools_precache_context: true,
   review_tools_io_cache: false,
   node_prompts: {
-    correctness: {
-      system: 'Revisor de corrección.',
-      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
-    },
-    security: {
-      system: 'Revisor de seguridad.',
-      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
-    },
-    arch: {
-      system: 'Revisor de arquitectura.',
-      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
-    },
+    ...PERSONA_PROMPTS,
     verifier: {
       system: 'Verificador.',
       instructions: 'Devuelve {"verdict": "unproven"}.',

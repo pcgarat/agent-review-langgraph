@@ -6,6 +6,8 @@
  * ocultarlo dejaría el formulario incompleto y el guardado respondería 400.
  */
 
+import { NODE_SPECS } from '@/config/nodes'
+
 export type SectionId =
   | 'motor'
   | 'nodos'
@@ -119,27 +121,18 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Modelo del motor Claude. Claude llama a Anthropic con la sesión guardada. ' +
       'Los demás modelos pasan por el clúster. No se usa cuando el motor es Personas.',
   },
-  llm_model_correctness: {
-    label: 'Modelo de corrección',
-    section: 'nodos',
-    engine: 'llm',
-    dynamic: true,
-    help: 'Modelo de la persona que busca fallos de comportamiento.' + MODEL_TAIL,
-  },
-  llm_model_security: {
-    label: 'Modelo de seguridad',
-    section: 'nodos',
-    engine: 'llm',
-    dynamic: true,
-    help: 'Modelo de la persona que busca fallos de seguridad.' + MODEL_TAIL,
-  },
-  llm_model_arch: {
-    label: 'Modelo de arquitectura',
-    section: 'nodos',
-    engine: 'llm',
-    dynamic: true,
-    help: 'Modelo de la persona que mira la estructura del cambio.' + MODEL_TAIL,
-  },
+  ...Object.fromEntries(
+    NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map((spec) => [
+      spec.model,
+      {
+        label: `Modelo de ${spec.title.toLowerCase()}`,
+        section: 'nodos' as const,
+        engine: 'llm' as const,
+        dynamic: true,
+        help: `Modelo de la persona de ${spec.title.toLowerCase()}.` + MODEL_TAIL,
+      },
+    ]),
+  ),
   llm_model_verifier: {
     label: 'Modelo del verificador',
     section: 'nodos',
@@ -263,11 +256,9 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_roles: {
     label: 'Quién puede leer el repositorio',
     section: 'lectura',
-    tokens: [
-      { value: 'correctness', label: 'Corrección' },
-      { value: 'security', label: 'Seguridad' },
-      { value: 'arch', label: 'Arquitectura' },
-    ],
+    tokens: NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map(
+      (spec) => ({ value: spec.id, label: spec.title }),
+    ),
     help:
       'Qué personas pueden leer ficheros y buscar mientras revisan. ' +
       'Si no hay ninguna, cada lote es una sola llamada, sin herramientas.',

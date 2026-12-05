@@ -10,7 +10,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-PERSONA_ROLES = ("correctness", "security", "arch")
+from agent_review.reviewer_prompts import PERSONA_ROLES, persona_bodies
+
 ROLES = (*PERSONA_ROLES, "verifier", "fixer", "cli")
 
 MAX_SYSTEM_CHARS = 8_000
@@ -102,18 +103,22 @@ fichero. Si no hay un cambio defendible, devuelve {"start_line": 0}.
 CLI_INSTRUCTIONS = "/ce-code-review mode:agent base:{base_sha}"
 
 _MARKERS: dict[str, tuple[str, ...]] = {
-    "correctness": ("{max_findings}", '"findings"'),
-    "security": ("{max_findings}", '"findings"'),
-    "arch": ("{max_findings}", '"findings"'),
+    **{role: ("{max_findings}", '"findings"') for role in PERSONA_ROLES},
     "verifier": ('"verdict"',),
     "fixer": ('"start_line"',),
     "cli": ("{base_sha}", "/ce-code-review"),
 }
 
+
+def _persona_factory() -> dict[str, dict[str, str]]:
+    bodies: dict[str, dict[str, str]] = {}
+    for role, (system, lens) in persona_bodies().items():
+        bodies[role] = {"system": system, "instructions": f"{lens}\n{REVIEWER_INSTRUCTIONS}"}
+    return bodies
+
+
 _FACTORY_BODIES: dict[str, dict[str, str]] = {
-    "correctness": {"system": REVIEWER_SYSTEM, "instructions": REVIEWER_INSTRUCTIONS},
-    "security": {"system": REVIEWER_SYSTEM, "instructions": REVIEWER_INSTRUCTIONS},
-    "arch": {"system": REVIEWER_SYSTEM, "instructions": REVIEWER_INSTRUCTIONS},
+    **_persona_factory(),
     "verifier": {"system": VERIFIER_SYSTEM, "instructions": VERIFIER_INSTRUCTIONS},
     "fixer": {"system": FIXER_SYSTEM, "instructions": FIXER_INSTRUCTIONS},
     "cli": {"instructions": CLI_INSTRUCTIONS},

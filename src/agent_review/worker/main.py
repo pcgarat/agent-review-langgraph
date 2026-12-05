@@ -24,7 +24,6 @@ from agent_review.adapters.github_vcs import GithubVcsAdapter
 from agent_review.adapters.llm_fixer import LlmFixer
 from agent_review.adapters.llm_reviewer import LlmReviewer
 from agent_review.adapters.llm_verifier import LlmVerifier
-from agent_review.node_prompts import role_body
 from agent_review.adapters.null_reviewer import NullReviewer
 from agent_review.adapters.tool_loop import ReviewToolsOptions
 from agent_review.adapters.tooling_reviewer import ToolingReviewer
@@ -70,8 +69,9 @@ from agent_review.graph.build import (
 )
 from agent_review.history_store import ReviewHistory
 from agent_review.idempotency import IdempotencyStore, RedisIdempotencyStore
-from agent_review.models_config import ModelsConfigError
+from agent_review.models_config import REVIEW_ROLES, ModelsConfigError
 from agent_review.models_registry import ModelRegistry, RegistryProvider
+from agent_review.node_prompts import role_body
 from agent_review.paused_store import InMemoryPausedStore, PausedStore, RedisPausedStore
 from agent_review.pending_store import PendingStore, RedisPendingStore
 from agent_review.policy.engine import PolicyEngine, load_policy
@@ -136,7 +136,7 @@ ReviewGraph = CompiledStateGraph[ReviewState]
 
 # Roles que el worker construye como personas de revision. `fixer` no esta aqui:
 # no es una persona del fan-out, es el FixerPort de `fix_dispatch`.
-LLM_REVIEW_ROLES = ("correctness", "security", "arch")
+LLM_REVIEW_ROLES = REVIEW_ROLES
 
 # Fichero de latido que refleja que el worker sigue vivo (healthcheck de compose).
 HEARTBEAT_PATH = "/tmp/reviews-worker-heartbeat"

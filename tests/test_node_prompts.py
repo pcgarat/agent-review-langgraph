@@ -21,6 +21,19 @@ def test_la_fabrica_del_revisor_sustituye_el_tope_sin_tocar_el_esquema() -> None
     assert REVIEWER_SYSTEM.startswith("Eres un revisor de codigo senior")
 
 
+def test_cada_persona_tiene_su_lente_y_el_contrato() -> None:
+    from agent_review.reviewer_prompts import PERSONA_ROLES
+
+    document = factory_document()
+    systems = [document[role]["system"] for role in PERSONA_ROLES]
+    assert len(systems) == len(set(systems))
+    for role in PERSONA_ROLES:
+        instructions = document[role]["instructions"]
+        assert "{max_findings}" in instructions
+        assert '"findings"' in instructions
+        assert document[role]["system"] != REVIEWER_SYSTEM
+
+
 def test_el_prompt_de_claude_de_fabrica_es_la_linea_historica() -> None:
     assert review_prompt("abc123") == (
         "/ce-code-review mode:agent base:abc123 "

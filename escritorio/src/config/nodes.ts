@@ -1,6 +1,30 @@
 /** Roles que llaman a un modelo, y el nodo del grafo donde corre cada uno. */
 
-export type NodeId = 'correctness' | 'security' | 'arch' | 'verifier' | 'fixer' | 'cli'
+const PERSONA_FIXED =
+  'Detrás del prompt van el diff numerado y, si cabe en el tope, el bloque CONTEXT. ' +
+  'Si este rol está en el bucle de lectura, al sistema se le concatena el protocolo de herramientas.'
+
+export type NodeId =
+  | 'correctness'
+  | 'security'
+  | 'arch'
+  | 'project_standards'
+  | 'testing'
+  | 'maintainability'
+  | 'performance'
+  | 'api_contract'
+  | 'data_migration'
+  | 'reliability'
+  | 'adversarial'
+  | 'previous_comments'
+  | 'julik_frontend_races'
+  | 'swift_ios'
+  | 'agent_native'
+  | 'learnings'
+  | 'deployment_verification'
+  | 'verifier'
+  | 'fixer'
+  | 'cli'
 
 export interface NodeSpec {
   id: NodeId
@@ -12,37 +36,37 @@ export interface NodeSpec {
   fixed: string
 }
 
+const PERSONAS: readonly { id: NodeId; title: string }[] = [
+  { id: 'correctness', title: 'Corrección' },
+  { id: 'security', title: 'Seguridad' },
+  { id: 'arch', title: 'Arquitectura' },
+  { id: 'project_standards', title: 'Criterios del proyecto' },
+  { id: 'testing', title: 'Tests' },
+  { id: 'maintainability', title: 'Mantenibilidad' },
+  { id: 'performance', title: 'Rendimiento' },
+  { id: 'api_contract', title: 'Contrato de API' },
+  { id: 'data_migration', title: 'Migración de datos' },
+  { id: 'reliability', title: 'Fiabilidad' },
+  { id: 'adversarial', title: 'Adversarial' },
+  { id: 'previous_comments', title: 'Comentarios previos' },
+  { id: 'julik_frontend_races', title: 'Carreras de interfaz' },
+  { id: 'swift_ios', title: 'Swift e iOS' },
+  { id: 'agent_native', title: 'Superficie de agente' },
+  { id: 'learnings', title: 'Conocimiento del repo' },
+  { id: 'deployment_verification', title: 'Verificación de despliegue' },
+]
+
 export const NODE_SPECS: readonly NodeSpec[] = [
-  {
-    id: 'correctness',
-    title: 'Corrección',
-    node: 'persona',
-    engine: 'llm',
-    model: 'llm_model_correctness',
-    fixed:
-      'Detrás del prompt van el diff numerado y, si cabe en el tope, el bloque CONTEXT. ' +
-      'Si este rol está en el bucle de lectura, al sistema se le concatena el protocolo de herramientas.',
-  },
-  {
-    id: 'security',
-    title: 'Seguridad',
-    node: 'persona',
-    engine: 'llm',
-    model: 'llm_model_security',
-    fixed:
-      'Mismo ensamblado que Corrección: diff numerado, CONTEXT si cabe, y el protocolo de ' +
-      'herramientas solo si el rol está en el bucle de lectura.',
-  },
-  {
-    id: 'arch',
-    title: 'Arquitectura',
-    node: 'persona',
-    engine: 'llm',
-    model: 'llm_model_arch',
-    fixed:
-      'Mismo ensamblado que Corrección: diff numerado, CONTEXT si cabe, y el protocolo de ' +
-      'herramientas solo si el rol está en el bucle de lectura.',
-  },
+  ...PERSONAS.map(
+    (persona): NodeSpec => ({
+      id: persona.id,
+      title: persona.title,
+      node: 'persona',
+      engine: 'llm',
+      model: `llm_model_${persona.id}`,
+      fixed: PERSONA_FIXED,
+    }),
+  ),
   {
     id: 'verifier',
     title: 'Verificador',

@@ -284,6 +284,48 @@ class Settings(BaseSettings):
         str, Dial("Motor", "Modelo de la persona security (motor llm).")
     ] = ""
     llm_model_arch: Annotated[str, Dial("Motor", "Modelo de la persona arch (motor llm).")] = ""
+    llm_model_project_standards: Annotated[
+        str, Dial("Motor", "Modelo de la persona project_standards (motor llm).")
+    ] = ""
+    llm_model_testing: Annotated[
+        str, Dial("Motor", "Modelo de la persona testing (motor llm).")
+    ] = ""
+    llm_model_maintainability: Annotated[
+        str, Dial("Motor", "Modelo de la persona maintainability (motor llm).")
+    ] = ""
+    llm_model_performance: Annotated[
+        str, Dial("Motor", "Modelo de la persona performance (motor llm).")
+    ] = ""
+    llm_model_api_contract: Annotated[
+        str, Dial("Motor", "Modelo de la persona api_contract (motor llm).")
+    ] = ""
+    llm_model_data_migration: Annotated[
+        str, Dial("Motor", "Modelo de la persona data_migration (motor llm).")
+    ] = ""
+    llm_model_reliability: Annotated[
+        str, Dial("Motor", "Modelo de la persona reliability (motor llm).")
+    ] = ""
+    llm_model_adversarial: Annotated[
+        str, Dial("Motor", "Modelo de la persona adversarial (motor llm).")
+    ] = ""
+    llm_model_previous_comments: Annotated[
+        str, Dial("Motor", "Modelo de la persona previous_comments (motor llm).")
+    ] = ""
+    llm_model_julik_frontend_races: Annotated[
+        str, Dial("Motor", "Modelo de la persona julik_frontend_races (motor llm).")
+    ] = ""
+    llm_model_swift_ios: Annotated[
+        str, Dial("Motor", "Modelo de la persona swift_ios (motor llm).")
+    ] = ""
+    llm_model_agent_native: Annotated[
+        str, Dial("Motor", "Modelo de la persona agent_native (motor llm).")
+    ] = ""
+    llm_model_learnings: Annotated[
+        str, Dial("Motor", "Modelo de la persona learnings (motor llm).")
+    ] = ""
+    llm_model_deployment_verification: Annotated[
+        str, Dial("Motor", "Modelo de la persona deployment_verification (motor llm).")
+    ] = ""
     llm_model_verifier: Annotated[
         str,
         Dial(

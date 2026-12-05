@@ -29,6 +29,7 @@ from agent_review.migrations import (
     effective_max_autonomy,
     max_autonomy_document,
     operation_document,
+    reviewer_roles_document,
     seeded_document,
     with_document,
 )
@@ -59,6 +60,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = operation_document(max_autonomy_document(seeded_document(None)))
     for name, (_version, seed) in _DOCUMENTS.items():
         migrated = with_document(name, seed)(migrated)
+    migrated = reviewer_roles_document(migrated)
     assert set(migrated) == names
     # `0002` siembra los escalares; cada dial documento, su propia migración.
     assert document_dials() == set(_DOCUMENTS)
@@ -104,6 +106,31 @@ def test_las_migraciones_de_los_documentos_son_las_5_a_8() -> None:
     assert names[6] == "registro_de_modelos"
     assert names[7] == "perfil_del_repo"
     assert names[8] == "instrucciones_por_nodo"
+    assert names[9] == "personas_de_ce_code_review"
+
+
+def test_0009_sustituye_el_texto_compartido_y_conserva_una_edicion() -> None:
+    from agent_review.migrations import _SHARED_REVIEWER_SYSTEM
+    from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, factory_document
+
+    shared = {"system": _SHARED_REVIEWER_SYSTEM, "instructions": REVIEWER_INSTRUCTIONS}
+    custom = {
+        "system": "mira solo la seguridad",
+        "instructions": 'Devuelve {"findings": []} como máximo {max_findings}.',
+    }
+    document = reviewer_roles_document(
+        {"node_prompts": {"correctness": shared, "security": custom, "arch": shared}}
+    )
+    prompts = document["node_prompts"]
+    assert isinstance(prompts, dict)
+    seed = factory_document()
+    assert prompts["correctness"] == seed["correctness"]
+    assert prompts["arch"] == seed["arch"]
+    assert prompts["security"] == custom
+    assert prompts["testing"] == seed["testing"]
+    assert prompts["verifier"] == seed["verifier"]
+    assert document["llm_model_testing"] == ""
+    assert "llm_model_correctness" not in document
 
 
 def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:

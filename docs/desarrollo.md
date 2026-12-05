@@ -274,9 +274,12 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    líneas **añadidas** del diff. Si la persona emite hipótesis, invoca L0
    (`verification.l0.evaluate_l0`) y no copies `pre_existing` del modelo.
 3. Si depende de una fuente externa, devuelve `tooling_status`. Si no, `None`.
-4. Regístrala en `worker.build_reviewers` y añade su rol a `LLM_REVIEW_ROLES` si es
-   LLM. El merge la tratará como una persona distinta para la fusión
-   ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)).
+4. Regístrala en `worker.build_reviewers`. Si es una persona LLM del fan-out,
+   añádela a `PERSONA_ROLES` y a los textos de `reviewer_prompts.py`: el factory
+   de `node_prompts`, los marcadores y `LLM_REVIEW_ROLES` salen de esa lista. El
+   merge la tratará como una persona distinta para la fusión
+   ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una base ya
+   migrada necesita otra migración que añada el rol a `node_prompts`.
 5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en
    `Settings` (sección «Motor», vacío por defecto) y su variable en
    `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.

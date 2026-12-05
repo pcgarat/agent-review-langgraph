@@ -3,8 +3,8 @@ import { listRows, sectionCounts } from '@/config/listing'
 import { exampleDocument } from '@/config/fixture'
 
 describe('catálogo', () => {
-  it('nombra los 46 diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(46)
+  it('nombra los diales que el servidor publica hoy', () => {
+    expect(Object.keys(PARAMETERS)).toHaveLength(60)
   })
 
   it('pinta la sección Operación con sus interruptores', () => {

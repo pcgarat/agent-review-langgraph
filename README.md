@@ -38,8 +38,9 @@ flowchart LR
 
 1. **Lee** el diff y aparta el ruido: lockfiles, generados, `vendor/`.
 2. **Revisa** con varios revisores a la vez. `standards` convierte el artefacto
-   de PHPStan en hallazgos. `correctness`, `security` y `arch` son revisores de
-   modelo, y solo entran si están activados y tienen un modelo asignado.
+   de PHPStan en hallazgos. Las personas de modelo (`correctness`, `security`,
+   `arch` y las de `ce-code-review`) solo entran si están activadas y tienen un
+   modelo asignado.
 3. **Decide** por cada hallazgo, con la política de autonomía (un dial que se
    publica desde la interfaz).
    La primera regla que encaja gana. Las acciones van de «solo comentar» a

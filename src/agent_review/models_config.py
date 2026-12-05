@@ -8,6 +8,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.settings import Settings, is_missing
 
 # `kind` de un modelo declarado. Solo `chat` es utilizable hoy; el resto se declara
@@ -18,11 +19,11 @@ JsonMode = Literal["json_object", "json_schema"]
 
 # Roles que el worker puede bindear. Es un conjunto cerrado a proposito: un typo
 # (`fixerr`) no debe degradar a "sin persona" en silencio, sino fallar al arrancar.
-ROLES = ("correctness", "security", "arch", "fixer", "verifier")
+ROLES = (*PERSONA_ROLES, "fixer", "verifier")
 
 # Roles de revision: el verificador adversarial debe usar un modelo distinto de
 # todos ellos (009 V2). Sin esa independencia seria un sello de goma.
-REVIEW_ROLES = ("correctness", "security", "arch")
+REVIEW_ROLES = PERSONA_ROLES
 
 # `${VAR}`: la unica forma de referenciar un secreto. El valor nunca esta en el YAML.
 _REFERENCE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")

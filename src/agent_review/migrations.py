@@ -16,7 +16,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from agent_review.node_prompts import factory_document
+from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, factory_document
+from agent_review.reviewer_prompts import PERSONA_ROLES
 
 # Cerrojo consultivo de las migraciones. Distinto del de publicar (`config_store`).
 _MIGRATIONS_LOCK = 0x0260_0002
@@ -428,6 +429,55 @@ def _seed_node_prompts(conn: Any) -> None:
     _write_revision(conn, with_document("node_prompts", NODE_PROMPTS_SEED), "migracion-0008")
 
 
+# Sistema que compartían correctness, security y arch antes de 0009. Congelado:
+# la migración no lee el texto vivo, que a partir de aquí ya es otro.
+_SHARED_REVIEWER_SYSTEM = (
+    "Eres un revisor de codigo senior. Analizas un diff unificado y devuelves "
+    "hallazgos accionables. Respondes SOLO con JSON valido, sin texto alrededor. "
+    "Cada hallazgo razona sobre el cambio, no sobre estilo que una herramienta "
+    "estatica ya cubre. Si tu afirmacion depende de codigo que no ves (fuera del "
+    "diff y del CONTEXT), declara `context_scope: outside_diff` y no inventes su "
+    'semantica. Si no hay hallazgos, devuelve {"findings": []}.'
+)
+
+# Diales de modelo de las personas que 0002 no conocía.
+_NEW_REVIEWER_MODELS = tuple(
+    f"llm_model_{role}" for role in PERSONA_ROLES if role not in {"correctness", "security", "arch"}
+)
+
+
+def reviewer_roles_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0009`: personas de ce-code-review y sus textos.
+
+    Un rol que falta entra con el texto de fábrica. Uno que sigue siendo el
+    sistema compartido de antes se sustituye. Uno ya editado en el panel se
+    conserva: «Restaurar valores» sigue pudiendo volver al texto de fábrica.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    prompts: dict[str, object] = dict(raw) if isinstance(raw, Mapping) else {}
+    seed = factory_document()
+    for role, body in seed.items():
+        current = prompts.get(role)
+        if not isinstance(current, Mapping):
+            prompts[role] = body
+            continue
+        if (
+            role in PERSONA_ROLES
+            and current.get("system") == _SHARED_REVIEWER_SYSTEM
+            and current.get("instructions") == REVIEWER_INSTRUCTIONS
+        ):
+            prompts[role] = body
+    document["node_prompts"] = prompts
+    for name in _NEW_REVIEWER_MODELS:
+        document.setdefault(name, "")
+    return document
+
+
+def _seed_reviewer_roles(conn: Any) -> None:
+    _write_revision(conn, reviewer_roles_document, "migracion-0009")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -437,6 +487,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(6, "registro_de_modelos", _seed_models_registry),
     Migration(7, "perfil_del_repo", _seed_repo_profile),
     Migration(8, "instrucciones_por_nodo", _seed_node_prompts),
+    Migration(9, "personas_de_ce_code_review", _seed_reviewer_roles),
 )
 
 

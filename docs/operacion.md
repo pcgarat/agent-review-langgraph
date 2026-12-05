@@ -215,8 +215,8 @@ descartan: una variable con el nombre de un dial se ignora y deja un aviso en el
 El documento guardado lleva **todos** los diales. La migración `0002` lo sembró el
 2026-12-04 con lo que había publicado y, si no, con el `.env` de entonces; `0003`–`0007`
 añadieron el 2026-12-05 el techo de autonomía, los diales de «Operación» y tres
-diales documento; `0008` sembró los textos de cada rol
-(«Migraciones de la base de datos»). Un dial
+diales documento; `0008` sembró los textos de cada rol y `0009` añade las personas
+de `ce-code-review` («Migraciones de la base de datos»). Un dial
 nuevo del código que aún no está en el documento usa su default hasta la siguiente
 publicación. Sin Postgres, en desarrollo, valen los defaults del código; en
 producción el `web` y el worker no arrancan.
@@ -224,10 +224,10 @@ producción el `web` y el worker no arrancan.
 | Sección | Dial | De fábrica | Qué hace |
 |---|---|---|---|
 | Motor | `review_engine` | `llm` | `llm` (grafo de personas) o `claude` (la skill en `claude-runner`). Cada review fija motor y modelos al empezar y los conserva al reanudar o reintentar ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)) |
-| Motor | `llm_model_correctness`, `llm_model_security`, `llm_model_arch`, `llm_model_verifier`, `llm_model_fixer` | vacío | Modelo de cada rol con `llm`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. El verificador no comparte modelo con una persona encendida. En el escritorio el selector está en la ficha del rol, sección Nodos |
+| Motor | `llm_model_<rol>` | vacío | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier` y `fixer`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. En el escritorio el selector está en la ficha del rol, sección Nodos |
 | Motor | `models_registry` | el de `0006` | Dial documento: proveedores, modelos y `bindings` («Diales documento») |
 | Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
-| Nodos | `node_prompts` | el de `0008` | Dial documento: sistema y prefijo del prompt de cada rol ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). El escritorio lo edita en la ficha; el código añade el payload, el protocolo de herramientas y la guarda del CLI |
+| Nodos | `node_prompts` | el de `0008`, personas en `0009` | Dial documento: sistema y prefijo del prompt de cada rol ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md)). El escritorio lo edita en la ficha. «Restaurar valores» vuelve al texto de fábrica, el que siembra la migración. El código añade el payload, el protocolo de herramientas y la guarda del CLI |
 | Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
 | Claude | `claude_max_turns` | `0` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
