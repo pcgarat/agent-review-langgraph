@@ -50,7 +50,9 @@ def _request(head_sha: str = "abc", **extra: object) -> ReviewRequest:
 
 
 def _settings(**overrides: object) -> Settings:
-    return Settings(_env_file=None, database_url="", **overrides)
+    # Las personas con modelo encendidas, como deja la migración 0004 (040 D9).
+    values: dict[str, object] = {"llm_reviewer_enabled": True, **overrides}
+    return Settings(_env_file=None, database_url="", **values)
 
 
 @pytest.fixture

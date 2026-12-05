@@ -30,7 +30,9 @@ _YAML = {"correctness": "modelo-a", "fixer": "modelo-a", "verifier": "modelo-b"}
 
 
 def _settings(**overrides: object) -> Settings:
-    return Settings(_env_file=None, **overrides)
+    # Las personas con modelo encendidas, como deja la migración 0004 (040 D9).
+    values: dict[str, object] = {"llm_reviewer_enabled": True, **overrides}
+    return Settings(_env_file=None, **values)
 
 
 def _registry(bindings: dict[str, str] | None = None) -> ModelRegistry:

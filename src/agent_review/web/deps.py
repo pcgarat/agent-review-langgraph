@@ -95,9 +95,8 @@ def build_history_reader(settings: object) -> ReviewHistory | None:
         return None
     from agent_review.history_store import RedisReviewHistory
 
-    return RedisReviewHistory(
-        url=url, retention_days=float(getattr(settings, "checkpoint_retention_days", 30.0))
-    )
+    # Solo lee: la retención la aplica el worker al escribir (dial, 040 D9).
+    return RedisReviewHistory(url=url)
 
 
 def get_history(request: Request) -> ReviewHistory | None:

@@ -120,6 +120,8 @@ from agent_review.settings import (
     CLUSTER_MODELS,
     Settings,
     get_settings,
+    integration_present,
+    integrations_status,
     is_missing,
     is_production,
     require_production_secrets,
@@ -177,13 +179,22 @@ def build_fix_queue(settings: Settings) -> FixQueue:
     return InMemoryFixQueue()
 
 
-def build_paused(settings: Settings) -> PausedStore:
-    """Inbox de reviews pausadas: lo escribe el worker al pausar, lo lee el canal."""
-    store = RedisPausedStore(url=settings.redis_url, ttl_s=settings.decision_ttl_s)
+def build_paused(
+    settings: Settings, *, decision_ttl_s: Callable[[], float] | None = None
+) -> PausedStore:
+    """Inbox de reviews pausadas: lo escribe el worker al pausar, lo lee el canal.
+
+    `decision_ttl_s` lee el TTL publicado en cada pausa (dial, 040 D9). Sin él,
+    el de `settings`.
+    """
+    ttl: Callable[[], float] | float = (
+        decision_ttl_s if decision_ttl_s is not None else settings.decision_ttl_s
+    )
+    store = RedisPausedStore(url=settings.redis_url, ttl_s=ttl)
     if store.available():
         return store
     logger.warning("Redis no disponible en worker; inbox de pausas en memoria")
-    return InMemoryPausedStore(ttl_s=settings.decision_ttl_s)
+    return InMemoryPausedStore(ttl_s=ttl)
 
 
 def validate_tooling_template(settings: Settings) -> None:
@@ -224,13 +235,15 @@ def validate_models(registry: ModelRegistry) -> None:
         logger.warning("Registro de modelos: %s", problem)
 
 
-def build_registry(settings: Settings) -> ModelRegistry:
+def build_registry(settings: Settings, *, gated: bool = True) -> ModelRegistry:
     """Registro de modelos del despliegue (declarativo o implicito).
 
     Se construye una sola vez: los bindings se leen al arrancar y no cambian en
-    caliente (D2 de la iniciativa 005).
+    caliente (D2 de la iniciativa 005). El worker lo monta con `gated=False`: el
+    interruptor `llm_reviewer_enabled` es un dial y se aplica en cada review
+    (`prepare_review`, 040 D9).
     """
-    registry = ModelRegistry.from_settings(settings)
+    registry = ModelRegistry.from_settings(settings, gated=gated)
     if registry.config.models:
         logger.info(
             "Modelos por rol: %s",
@@ -402,6 +415,17 @@ def build_chat(settings: Settings) -> ChatPort | None:
     return OutboxChatAdapter(outbox=outbox)
 
 
+def build_teams_chat(settings: Settings) -> ChatPort | None:
+    """Canal de Teams del worker si el despliegue trae sus secretos (040 D9).
+
+    Montarlo no lo enciende: `teams_enabled` es un dial y el bucle pasa este canal
+    a cada job solo si lo publicado lo enciende.
+    """
+    if not integration_present(settings, "teams_enabled"):
+        return None
+    return build_chat(settings.model_copy(update={"teams_enabled": True}))
+
+
 def build_progress(settings: Settings) -> ProgressPort:
     """Puerto de progreso del worker (019 W10): `RedisProgress` o `NullProgress`.
 
@@ -438,14 +462,22 @@ def build_reasoning_sink(settings: Settings) -> ReasoningSink | None:
     )
 
 
-def build_history(settings: Settings) -> ReviewHistory | None:
-    """Histórico de reviews terminadas para el panel (021 R9), o `None` sin Redis."""
+def build_history(
+    settings: Settings, *, retention_days: Callable[[], float] | None = None
+) -> ReviewHistory | None:
+    """Histórico de reviews terminadas para el panel (021 R9), o `None` sin Redis.
+
+    `retention_days` lee la retención publicada en cada escritura (dial, 040 D9).
+    """
     if not settings.redis_url.strip():
         return None
     from agent_review.history_store import RedisReviewHistory
 
     return RedisReviewHistory(
-        url=settings.redis_url, retention_days=settings.checkpoint_retention_days
+        url=settings.redis_url,
+        retention_days=(
+            retention_days if retention_days is not None else settings.checkpoint_retention_days
+        ),
     )
 
 
@@ -2414,7 +2446,7 @@ def prepare_review(
     ese motor, no el publicado.
     """
     from agent_review.config_store import ConfigReadError, Publication
-    from agent_review.engines import pinned_choice
+    from agent_review.engines import choice_from_checkpoint, pinned_choice
     from agent_review.panel_config import apply_document, pinned_snapshot
 
     try:
@@ -2444,11 +2476,91 @@ def prepare_review(
         yaml_bindings=registry.config.bindings if registry is not None else {},
         legacy_engine=settings.review_engine,
     )
+    if (
+        engine == "llm"
+        and not effective.llm_reviewer_enabled
+        and choice_from_checkpoint(checkpoint or {}) is None
+    ):
+        # Interruptor apagado (040 D9): una review nueva no monta modelos. Un hilo
+        # que ya los fijó sigue con los suyos (040 D4).
+        models = dict.fromkeys(models)
     snapshot["engine"] = engine
     snapshot["models"] = models
     if effective.review_engine != engine:
         effective = effective.model_copy(update={"review_engine": engine})
     return effective, snapshot
+
+
+class LiveDials:
+    """Lo publicado, para lo que el bucle del worker usa fuera del grafo (040 D9).
+
+    El grafo de cada review ya se monta con lo publicado (`prepare_review`). Esto
+    cubre lo que vive en el bucle: los intentos del job y de la wave, el TTL de una
+    pausa, la retención de la poda y el canal de Teams. `refresh` lee el almacén al
+    tomar cada job y antes de cada poda. Sin almacén se queda con `settings`; si la
+    lectura falla, con lo último que leyó.
+    """
+
+    def __init__(self, settings: Settings, store: Any = None) -> None:
+        self._base = settings
+        self._store = store
+        self.settings = settings
+
+    def refresh(self) -> Settings:
+        if self._store is None:
+            return self.settings
+        from agent_review.config_store import ConfigReadError
+        from agent_review.panel_config import apply_document
+
+        try:
+            published = self._store.read()
+        except ConfigReadError:
+            logger.warning("No se pudo leer la configuración publicada; sigo con la última")
+            return self.settings
+        self.settings = apply_document(self._base, published.overrides)
+        return self.settings
+
+
+class WaveAttempts:
+    """Cola de fixes que sella cada wave con sus intentos publicados (040 D9).
+
+    El worker de fixes no lee Postgres: el dial `max_fix_attempts_job` le llega
+    dentro del job, como los techos del CLI llegan a claude-runner en `POST /run`.
+    """
+
+    def __init__(self, inner: FixQueue, max_attempts: int) -> None:
+        self._inner = inner
+        self._max_attempts = max(1, max_attempts)
+
+    def enqueue(self, job: FixJob) -> None:
+        if job.max_attempts is None:
+            job = job.model_copy(update={"max_attempts": self._max_attempts})
+        self._inner.enqueue(job)
+
+    def dequeue(self, *, timeout_s: float = 5.0) -> FixJob | None:
+        return self._inner.dequeue(timeout_s=timeout_s)
+
+    def ack(self) -> None:
+        self._inner.ack()
+
+    def reclaim_inflight(self) -> int:
+        return self._inner.reclaim_inflight()
+
+    def dead_letter(self, job: FixJob, *, reason: str) -> None:
+        self._inner.dead_letter(job, reason=reason)
+
+    def dead_letters(self) -> list[dict[str, object]]:
+        return self._inner.dead_letters()
+
+    def mark_done(self, run_key: str) -> None:
+        self._inner.mark_done(run_key)
+
+    def is_done(self, run_key: str) -> bool:
+        return self._inner.is_done(run_key)
+
+
+def _with_wave_attempts(fix_queue: FixQueue | None, max_attempts: int) -> FixQueue | None:
+    return None if fix_queue is None else WaveAttempts(fix_queue, max_attempts)
 
 
 def _requeue_quietly(
@@ -2475,7 +2587,12 @@ def _requeue_quietly(
 
 
 def _on_mount_failure(
-    queue: ReviewQueue, request: ReviewRequest, exc: BaseException, *, settings: Settings
+    queue: ReviewQueue,
+    request: ReviewRequest,
+    exc: BaseException,
+    *,
+    settings: Settings,
+    max_attempts: int | None = None,
 ) -> None:
     """Un fallo al montar el grafo de una review no pierde el job.
 
@@ -2509,7 +2626,7 @@ def _on_mount_failure(
     kept = _requeue_quietly(
         queue,
         request,
-        max_attempts=settings.max_review_attempts,
+        max_attempts=max_attempts if max_attempts is not None else settings.max_review_attempts,
         error=log,
     )
     if not kept:
@@ -2529,6 +2646,7 @@ def _mount_or_requeue(
     registry: ModelRegistry | None,
     cancellation: Any,
     budget_client: Any,
+    max_attempts: int | None = None,
 ) -> MountedReview | None:
     """Grafo y foto de esta review, o `None` si no se pudo montar y ya se reencoló.
 
@@ -2550,7 +2668,7 @@ def _mount_or_requeue(
             budget_client=budget_client,
         )
     except Exception as exc:
-        _on_mount_failure(queue, request, exc, settings=settings)
+        _on_mount_failure(queue, request, exc, settings=settings, max_attempts=max_attempts)
         return None
 
 
@@ -2705,7 +2823,9 @@ def run_forever(
     logging.basicConfig(level=settings.log_level)
     queue = queue or build_queue(settings)
     fix_queue = fix_queue if fix_queue is not None else build_fix_queue(settings)
-    chat = build_chat(settings)
+    # Teams se monta si hay secretos; cada job lo usa si lo publicado lo enciende.
+    teams_chat = build_teams_chat(settings)
+    chat: ChatPort | None = None
     # El progreso se construye aparte para poder limpiarlo al cerrar cada pasada
     # (OP8) y para que `build_runtime` reciba el mismo objeto.
     progress = build_progress(settings)
@@ -2720,14 +2840,19 @@ def run_forever(
     registry: ModelRegistry | None = None
     budget_client: Any = None
     config_store: Any = None
+    live = LiveDials(settings)
     if owns_runtime:
         from agent_review.config_store import build_config_store
         from agent_review.redis_utils import build_redis_client
 
         vcs = build_vcs(settings)
-        registry = build_registry(settings)
+        # El interruptor del LLM es un dial: el registro se monta si hay con qué y
+        # cada review decide si lo usa (040 D9).
+        registry = build_registry(settings, gated=False)
         validate_models(registry)
         config_store = build_config_store(settings)
+        live = LiveDials(settings, config_store)
+        live.refresh()
         if settings.redis_url.strip():
             budget_client = build_redis_client(settings.redis_url)
         # Cola, checkpointer y registro: una vez. El grafo de cada review se monta
@@ -2749,8 +2874,15 @@ def run_forever(
         # comprobó arriba; el `raise` deja el tipo estrechado para el bucle.
         raise RuntimeError("el worker no tiene grafo")
     pending_store = pending if pending is not None else build_pending(settings)
-    paused_store = paused if paused is not None else build_paused(settings)
-    history = build_history(settings)
+    # TTL de decisión y retención: lo publicado cuando se pausa o se escribe.
+    paused_store = (
+        paused
+        if paused is not None
+        else build_paused(settings, decision_ttl_s=lambda: live.settings.decision_ttl_s)
+    )
+    history = build_history(
+        settings, retention_days=lambda: live.settings.checkpoint_retention_days
+    )
     meta_store = build_meta_store(settings)
     # Los dos motores conviven (036 D3): el runner se construye siempre que el
     # despliegue lo tenga, y cada job usa el motor de su foto.
@@ -2766,8 +2898,14 @@ def run_forever(
         from agent_review.engines import engines_snapshot, start_announcer
 
         announced_registry, announced_runner = registry, http_runner
+        # Qué secretos faltan para cada interruptor de integración: el panel no los
+        # ve y no deja encender uno incompleto (040 D9). El entorno no cambia en vivo.
+        integrations = integrations_status(settings)
         start_announcer(
-            budget_client, lambda: engines_snapshot(announced_registry, announced_runner)
+            budget_client,
+            lambda: engines_snapshot(
+                announced_registry, announced_runner, integrations=integrations
+            ),
         )
     saver = saver if saver is not None else getattr(graph, "checkpointer", None)
     logger.info("Worker de reviews arrancado (Fase 2)")
@@ -2782,6 +2920,9 @@ def run_forever(
         if request is not None:
             should_ack = True
             try:
+                # Lo publicado al tomar el job manda en el bucle (040 D9).
+                current = live.refresh()
+                chat = teams_chat if current.teams_enabled else None
                 active = graph
                 dial_snapshot: Mapping[str, object] | None = None
                 claude_max_turns: int | None = None
@@ -2801,6 +2942,7 @@ def run_forever(
                         registry=registry,
                         cancellation=cancellation,
                         budget_client=budget_client,
+                        max_attempts=current.max_review_attempts,
                     )
                     if mounted is None:
                         continue
@@ -2817,11 +2959,11 @@ def run_forever(
                     queue,
                     active,
                     request,
-                    max_attempts=settings.max_review_attempts,
+                    max_attempts=current.max_review_attempts,
                     paused=paused_store,
                     chat=chat,
                     vcs=vcs,
-                    fix_queue=fix_queue,
+                    fix_queue=_with_wave_attempts(fix_queue, current.max_fix_attempts_job),
                     fix_ttl_s=settings.fix_verify_ttl_s,
                     progress=progress,
                     cancel=cancellation,
@@ -2871,18 +3013,35 @@ def run_forever(
         if saver is not None and now - last_prune >= prune_s:
             _keep_going(
                 "poda",
-                lambda: _prune_idle(
-                    saver,
-                    paused_store,
-                    chat,
-                    vcs,
-                    fix_queue,
-                    settings,
-                    history,
-                    graph,
+                lambda: _prune_live(
+                    live, saver, paused_store, teams_chat, vcs, fix_queue, history, graph
                 ),
             )
             last_prune = now
+
+
+def _prune_live(
+    live: LiveDials,
+    saver: Any,
+    paused_store: PausedStore,
+    teams_chat: ChatPort | None,
+    vcs: VcsPort | None,
+    fix_queue: FixQueue | None,
+    history: Any,
+    graph: ReviewGraph,
+) -> None:
+    """Poda con lo publicado ahora: retención, Teams e intentos de la wave (040 D9)."""
+    current = live.refresh()
+    _prune_idle(
+        saver,
+        paused_store,
+        teams_chat if current.teams_enabled else None,
+        vcs,
+        _with_wave_attempts(fix_queue, current.max_fix_attempts_job),
+        current,
+        history,
+        graph,
+    )
 
 
 def _prune_idle(

@@ -8,6 +8,7 @@ la tarjeta de alla. Si no lo esta, la bandeja es la unica superficie.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
@@ -23,7 +24,7 @@ from agent_review.queue import RedisReviewQueue, ReviewQueue
 from agent_review.settings import Settings, get_settings
 from agent_review.teams_bot.decisions import DecisionSubmitter, SubmitOutcome, SubmitStatus
 from agent_review.teams_bot.state import CardStore, RedisCardStore
-from agent_review.teams_bot.withdrawal import OutboxPauseWithdrawal
+from agent_review.teams_bot.withdrawal import OutboxPauseWithdrawal, SwitchedWithdrawal
 from agent_review.web.auth import Session, require_command_session, require_session
 
 router = APIRouter()
@@ -72,13 +73,19 @@ class BandejaService:
         cards: CardStore,
         submitter: DecisionSubmitter,
         queue: ReviewQueue,
-        teams_enabled: bool,
+        teams_enabled: bool | Callable[[], bool],
     ) -> None:
         self.paused = paused
         self.cards = cards
         self.submitter = submitter
         self.queue = queue
-        self.teams_enabled = teams_enabled
+        # Un valor fijo o quien lee lo publicado (dial, 040 D9).
+        self._teams_enabled = teams_enabled
+
+    @property
+    def teams_enabled(self) -> bool:
+        flag = self._teams_enabled
+        return bool(flag() if callable(flag) else flag)
 
     def view(self) -> BandejaView:
         """Pausas humanas aun sin responder, de la mas antigua a la mas nueva."""
@@ -134,23 +141,33 @@ class BandejaService:
         )
 
 
-def build_bandeja(settings: Settings) -> BandejaService:
-    """Bandeja sobre Redis. Con Teams, la respuesta tambien retira la tarjeta."""
-    paused = RedisPausedStore(url=settings.redis_url, ttl_s=settings.decision_ttl_s)
-    cards = RedisCardStore(url=settings.redis_url, ttl_s=int(settings.decision_ttl_s))
+def build_bandeja(
+    settings: Settings, *, teams_enabled: Callable[[], bool] | None = None
+) -> BandejaService:
+    """Bandeja sobre Redis. Con Teams, la respuesta tambien retira la tarjeta.
+
+    `teams_enabled` lee lo publicado en cada uso (dial, 040 D9); sin él, el de
+    `settings`. El TTL de decisión no hace falta aquí: cada pausa lleva el suyo.
+    """
+    enabled: Callable[[], bool] = (
+        teams_enabled if teams_enabled is not None else lambda: settings.teams_enabled
+    )
+    paused = RedisPausedStore(url=settings.redis_url)
+    cards = RedisCardStore(url=settings.redis_url)
     queue = RedisReviewQueue(url=settings.redis_url)
-    withdrawal = None
-    if settings.teams_enabled:
-        withdrawal = OutboxPauseWithdrawal(
+    withdrawal = SwitchedWithdrawal(
+        OutboxPauseWithdrawal(
             RedisChatOutbox(url=settings.redis_url, key=settings.teams_notices_key)
-        )
+        ),
+        enabled,
+    )
     submitter = DecisionSubmitter(paused=paused, queue=queue, cards=cards, withdrawal=withdrawal)
     return BandejaService(
         paused=paused,
         cards=cards,
         submitter=submitter,
         queue=queue,
-        teams_enabled=settings.teams_enabled,
+        teams_enabled=enabled,
     )
 
 

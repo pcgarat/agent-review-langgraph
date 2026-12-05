@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
@@ -16,6 +17,16 @@ KEY_PREFIX = "reviews:paused"
 # La entrada del inbox debe sobrevivir mas que el TTL de decision para poder
 # expirarla; luego se descarta sola.
 DEFAULT_TTL_S = 8 * 24 * 3600
+# Margen de la entrada sobre su TTL de decision: el barrido tiene que verla vencida.
+_KEY_MARGIN_S = 24 * 3600
+
+# TTL de decision por defecto del store: un valor fijo o quien lo lee de lo publicado
+# en cada pausa (`DECISION_TTL_S` es un dial, 040 D9).
+DecisionTtl = float | Callable[[], float] | None
+
+
+def _resolve_ttl(ttl: DecisionTtl) -> float | None:
+    return ttl() if callable(ttl) else ttl
 
 
 @runtime_checkable
@@ -86,7 +97,7 @@ class RedisPausedStore:
         self,
         *,
         url: str,
-        ttl_s: float | None = None,
+        ttl_s: DecisionTtl = None,
         key_ttl_s: int = DEFAULT_TTL_S,
         key: str = KEY_PREFIX,
     ) -> None:
@@ -126,11 +137,15 @@ class RedisPausedStore:
             review.created_at = created_at
         # Un `ttl_s` explicito (pausa de fix, `FIX_VERIFY_TTL_S`) manda sobre el
         # default del store; sin el, se usa el de decision.
+        default_ttl = _resolve_ttl(self._ttl_s) if ttl_s is None else None
         if ttl_s is not None:
             review.ttl_s = ttl_s
-        elif self._ttl_s is not None:
-            review.ttl_s = self._ttl_s
-        self._client.set(self._entry_key(review.key), review.model_dump_json(), ex=self._key_ttl_s)
+        elif default_ttl is not None:
+            review.ttl_s = default_ttl
+        # Un TTL de decision publicado por encima del de la entrada la borraria antes
+        # de vencer: la entrada vive al menos el TTL mas un margen.
+        key_ttl = max(self._key_ttl_s, int(review.ttl_s) + _KEY_MARGIN_S)
+        self._client.set(self._entry_key(review.key), review.model_dump_json(), ex=key_ttl)
         return review
 
     def get(self, review_key: str) -> PausedReview | None:
@@ -192,7 +207,7 @@ class RedisPausedStore:
 class InMemoryPausedStore:
     """Store de apoyo para tests y para correr sin Redis."""
 
-    def __init__(self, *, ttl_s: float | None = None) -> None:
+    def __init__(self, *, ttl_s: DecisionTtl = None) -> None:
         self._items: dict[str, PausedReview] = {}
         self._ttl_s = ttl_s
 
@@ -210,10 +225,11 @@ class InMemoryPausedStore:
         )
         if created_at is not None:
             review.created_at = created_at
+        default_ttl = _resolve_ttl(self._ttl_s) if ttl_s is None else None
         if ttl_s is not None:
             review.ttl_s = ttl_s
-        elif self._ttl_s is not None:
-            review.ttl_s = self._ttl_s
+        elif default_ttl is not None:
+            review.ttl_s = default_ttl
         self._items[review.key] = review
         return review
 

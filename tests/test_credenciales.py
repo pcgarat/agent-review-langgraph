@@ -64,7 +64,6 @@ def _valores(**extra: str) -> dict[str, str]:
         "GITHUB_REPO": "app",
         "GITHUB_TOKEN": _VALIDO,
         "LLM_API_KEY": "llm-key",
-        "LLM_REVIEWER_ENABLED": "false",
     }
     base.update(extra)
     return base
@@ -90,12 +89,12 @@ def test_el_cluster_de_la_prueba_es_el_del_gateway() -> None:
 
 def test_lo_que_se_prueba_depende_de_los_modulos_activos() -> None:
     io = FakeIO({_GITHUB: {_VALIDO}})
-    nombres = [p.nombre for p in cred.probar(_valores(), io)]
-    # VCS y clúster siempre; LLM apagado; tokens opcionales vacíos no se prueban.
+    nombres = [p.nombre for p in cred.probar(_valores(LLM_API_KEY=""), io)]
+    # VCS y clúster siempre; LLM y Teams sin secretos; tokens opcionales vacíos no
+    # se prueban. Los interruptores son diales (040 D9): manda lo que trae el entorno.
     assert nombres == ["GITHUB_TOKEN", "NAN_API_KEY"]
     encendido = _valores(
-        LLM_REVIEWER_ENABLED="true",
-        TEAMS_ENABLED="true",
+        TEAMS_BOT_TOKEN="bot",
         SANDBOX_GIT_TOKEN="otro",
         CLAUDE_GIT_TOKEN="otro",
     )

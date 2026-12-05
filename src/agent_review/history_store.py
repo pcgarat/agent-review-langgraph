@@ -9,6 +9,7 @@ poda por fecha con la retencion de los checkpoints, que es cuanto vive el detall
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, runtime_checkable
 
@@ -73,10 +74,11 @@ class RedisReviewHistory:
         self,
         *,
         url: str,
-        retention_days: float = 30.0,
+        retention_days: float | Callable[[], float] = 30.0,
         client: redis.Redis | None = None,
     ) -> None:
         self._redis = client if client is not None else build_redis_client(url)
+        # Un valor fijo o quien lo lee de lo publicado (dial, 040 D9).
         self._retention_days = retention_days
 
     def record(self, summary: ReviewSummary) -> None:
@@ -87,7 +89,9 @@ class RedisReviewHistory:
             pipe.execute()
             # Recorte por fecha en cada escritura: el histórico no crece aunque el
             # barrido de la poda no corra.
-            self.prune(older_than_days=self._retention_days, now=summary.finished_at)
+            retention = self._retention_days
+            days = retention() if callable(retention) else retention
+            self.prune(older_than_days=days, now=summary.finished_at)
         except redis.RedisError as exc:
             logger.warning("No se pudo anotar %s en el histórico: %s", summary.review_key, exc)
 

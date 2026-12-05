@@ -126,16 +126,15 @@ escritorio-dev: ## Vite en :5174 con proxy a un `web` ya levantado en :8090
 #   TOOLS=1     el rol `correctness` con herramientas; lee `recorded_tools.json`
 #               para no pisar el baseline sin herramientas (014 RH11)
 #   VERIFIER=1  ademas el verificador L2 (escenario de produccion); implica TOOLS
-#   RECORD=1    regraba contra el modelo real (red); con VERIFIER, enciende el revisor
+#   RECORD=1    regraba contra el modelo real (red)
 #   LIVE=1      mide contra el modelo real sin grabar (red)
 EVAL_COMPARE ?=
 EVAL_MODE = $(if $(LIVE),live,$(if $(RECORD),record,report))
 EVAL_TOOLS = $(if $(LIVE),,$(or $(TOOLS),$(VERIFIER)))
-EVAL_ENV = $(if $(and $(RECORD),$(VERIFIER)),LLM_REVIEWER_ENABLED=true )
 EVAL_ARGS = $(if $(EVAL_TOOLS),--tools --recording recorded_tools.json )$(if $(and $(VERIFIER),$(EVAL_TOOLS)),--verifier on )$(if $(and $(EVAL_COMPARE),$(filter report,$(EVAL_MODE))),--compare $(EVAL_COMPARE))
 
 eval: ## Gold set: replay sin red (TOOLS=1, VERIFIER=1, RECORD=1, LIVE=1, EVAL_COMPARE=)
-	$(EVAL_ENV)$(UV) run --extra $(EXTRAS) python scripts/eval.py $(EVAL_MODE) $(EVAL_ARGS)
+	$(UV) run --extra $(EXTRAS) python scripts/eval.py $(EVAL_MODE) $(EVAL_ARGS)
 
 ##@ Entorno local (docker compose)
 

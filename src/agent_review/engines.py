@@ -122,13 +122,20 @@ class _Runner(Protocol):
 
 
 def engines_snapshot(
-    registry: _Registry | None, runner: _Runner | None, *, now: datetime | None = None
+    registry: _Registry | None,
+    runner: _Runner | None,
+    *,
+    now: datetime | None = None,
+    integrations: Mapping[str, list[str]] | None = None,
 ) -> dict[str, object]:
     """Qué motores y qué modelos puede montar este worker ahora (D4, D10, D14).
 
     `llm` está siempre: el registro se construye al arrancar, aunque no tenga
     modelos (las personas deterministas corren igual). `claude` depende de que el
     runner responda; cada modelo del CLI, de la sesión (Anthropic) o del gateway.
+
+    `integrations` dice qué secretos le faltan al worker para cada interruptor de
+    integración (040 D9): el panel no puede encender uno al que le falte algo.
     """
     llm_models: list[str] = []
     bindings: dict[str, str | None] = {role: None for role in ROLES}
@@ -147,11 +154,14 @@ def engines_snapshot(
         claude = {"available": False, "reason": "claude-runner no responde", "models": {}}
     else:
         claude = {"available": True, "reason": "", "models": _cli_models(runner)}
-    return {
+    snapshot: dict[str, object] = {
         "llm": {"available": True, "reason": "", "models": llm_models, "bindings": bindings},
         "claude": claude,
         "updated_at": (now or datetime.now(UTC)).isoformat(),
     }
+    if integrations is not None:
+        snapshot["integrations"] = {name: list(missing) for name, missing in integrations.items()}
+    return snapshot
 
 
 def _cli_models(runner: _Runner) -> dict[str, dict[str, object]]:

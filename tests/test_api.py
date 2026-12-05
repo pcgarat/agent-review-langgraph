@@ -341,9 +341,14 @@ def test_arranque_en_produccion_sin_credencial_de_twg_falla(monkeypatch) -> None
     [
         ({"twg_bbc_token": "change-me"}, "TWG_BBC_TOKEN"),
         ({"vcs_provider": "github", "github_token": "change-me"}, "GITHUB_TOKEN"),
-        ({"sandbox_enabled": True, "sandbox_git_token": "change-me"}, "SANDBOX_GIT_TOKEN"),
+        # 040 D9: el sandbox y el LLM se exigen si el entorno trae alguno de sus
+        # secretos de terceros, no por su interruptor (un dial).
         (
-            {"llm_reviewer_enabled": True, "models_config": "", "llm_api_key": "change-me"},
+            {"sandbox_git_token": "git-real", "sandbox_runner_token": "change-me"},
+            "SANDBOX_RUNNER_TOKEN",
+        ),
+        (
+            {"llm_model": "modelo", "models_config": "", "llm_api_key": "change-me"},
             "LLM_API_KEY",
         ),
     ],
@@ -400,8 +405,7 @@ def test_el_fichero_versionado_declara_todas_las_variables() -> None:
         ("github_token", {"vcs_provider": "github"}, "GITHUB_TOKEN"),
         ("tooling_webhook_secret", {}, "TOOLING_WEBHOOK_SECRET"),
         ("reviews_decision_token", {}, "REVIEWS_DECISION_TOKEN"),
-        ("sandbox_git_token", {"sandbox_enabled": True}, "SANDBOX_GIT_TOKEN"),
-        ("sandbox_runner_token", {"sandbox_enabled": True}, "SANDBOX_RUNNER_TOKEN"),
+        ("sandbox_runner_token", {"sandbox_git_token": "git-real"}, "SANDBOX_RUNNER_TOKEN"),
     ],
 )
 def test_una_variable_vacia_es_igual_de_insegura_que_el_placeholder(
@@ -431,7 +435,8 @@ def test_arranque_en_produccion_con_teams_habilitado_sin_cola_falla(monkeypatch)
     monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(settings, "tooling_webhook_secret", "secreto-real")
     monkeypatch.setattr(settings, "twg_bbc_token", "token-real")
-    monkeypatch.setattr(settings, "teams_enabled", True)
+    # 040 D9: Teams se exige si el entorno trae sus secretos, no por su dial.
+    monkeypatch.setattr(settings, "teams_bot_id", "bot-real")
     monkeypatch.setattr(settings, "teams_notices_key", "")
     with pytest.raises(RuntimeError, match="TEAMS_NOTICES_KEY"):
         require_production_secrets(settings, "api")
@@ -483,15 +488,18 @@ def test_arranque_con_sandbox_sin_token_de_runner_falla(monkeypatch) -> None:
         require_production_secrets(settings, "api")
 
 
-def test_arranque_con_sandbox_sin_token_de_clonado_falla(monkeypatch) -> None:
+def test_arranque_con_el_dial_del_sandbox_y_sin_token_de_clonado_no_lo_exige(
+    monkeypatch,
+) -> None:
+    """040 D9: sin el secreto de terceros del sandbox no se monta, aunque el dial
+    esté encendido; publicarlo encendido responde 400 en el panel."""
     from agent_review.settings import require_production_secrets
 
     settings = _secure_settings(monkeypatch)
     monkeypatch.setattr(settings, "sandbox_enabled", True)
     monkeypatch.setattr(settings, "sandbox_runner_token", "token-runner-real")
     monkeypatch.setattr(settings, "sandbox_git_token", "")
-    with pytest.raises(RuntimeError, match="SANDBOX_GIT_TOKEN"):
-        require_production_secrets(settings, "api")
+    require_production_secrets(settings, "api")
 
 
 def test_arranque_con_sandbox_desactivado_no_exige_sus_secretos(monkeypatch) -> None:

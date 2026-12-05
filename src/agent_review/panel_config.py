@@ -19,6 +19,7 @@ from agent_review.settings import (
     CLAUDE_PANEL_TIMEOUT_MIN_S,
     CLAUDE_PANEL_TURNS_MAX,
     CLAUDE_PANEL_TURNS_MIN,
+    INTEGRATION_SWITCHES,
     LLM_MODEL_OFF,
     Dial,
     Secret,
@@ -40,6 +41,7 @@ SECTIONS: tuple[str, ...] = (
     "Verificador",
     "Bucle de lectura",
     "Política",
+    "Operación",
 )
 
 # Solo se aplica a un valor distinto del publicado: uno ya publicado fuera del
@@ -47,7 +49,21 @@ SECTIONS: tuple[str, ...] = (
 _RANGES: dict[str, tuple[float, float]] = {
     "claude_max_turns": (CLAUDE_PANEL_TURNS_MIN, CLAUDE_PANEL_TURNS_MAX),
     "claude_timeout_s": (CLAUDE_PANEL_TIMEOUT_MIN_S, CLAUDE_PANEL_TIMEOUT_MAX_S),
+    # Operación (040 D9). Un 0 en intentos dejaría el job sin ninguna pasada.
+    "max_fix_lines": (1, 10_000),
+    "max_fix_attempts_job": (1, 100),
+    "max_review_attempts": (1, 100),
+    "decision_ttl_s": (60, 365 * 24 * 3600),
+    "checkpoint_retention_days": (1, 3650),
+    "node_retry_max_attempts": (1, 20),
+    "node_retry_initial_interval_s": (0, 600),
+    "node_retry_backoff_factor": (1, 10),
+    "node_retry_max_interval_s": (0, 3600),
 }
+
+# Interruptores de integración (040 D9): encender uno exige que el worker anuncie
+# que tiene sus secretos. El panel no los ve.
+INTEGRATION_DIALS: frozenset[str] = frozenset(INTEGRATION_SWITCHES)
 
 
 class ConfigError(ValueError):
@@ -119,6 +135,7 @@ def document_for(
     published: Mapping[str, object],
     autonomy_ceiling: Ceiling,
     painted: Mapping[str, object] | None = None,
+    integrations: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Formulario entero → documento completo, con todos los diales del catálogo.
 
@@ -127,6 +144,10 @@ def document_for(
     se pintó el formulario; si difieren de los publicados ahora, el guardado se
     rechaza para que el operador recargue. Todas las claves del catálogo son
     obligatorias en el formulario (040 D1: no hay candado del despliegue).
+
+    `integrations` es lo que el worker anuncia que le falta para cada interruptor
+    de integración (`settings.integrations_status`). Encender uno sin anuncio o
+    con secretos que faltan es un `ConfigError` (040 D9).
     """
     fields = {item.name: Settings.model_fields[item.name] for item in catalog()}
     unknown = sorted(set(submitted) - set(fields))
@@ -158,8 +179,23 @@ def document_for(
                 raise ConfigError(name, str(exc)) from exc
         if value != initial[name]:
             _reject_out_of_range(name, value)
+            _reject_integration_without_secrets(name, value, integrations)
         document[name] = value
     return document
+
+
+def _reject_integration_without_secrets(
+    name: str, value: object, integrations: Mapping[str, object] | None
+) -> None:
+    """Encender una integración exige sus secretos en el worker (040 D9)."""
+    if name not in INTEGRATION_DIALS or value is not True:
+        return
+    announced = integrations.get(name) if integrations is not None else None
+    if not isinstance(announced, list):
+        raise ConfigError(name, "el worker no ha anunciado qué integraciones puede montar")
+    missing = [str(item) for item in announced]
+    if missing:
+        raise ConfigError(name, "faltan secretos en el despliegue: " + ", ".join(missing))
 
 
 def _resolve_ceiling(ceiling: Ceiling) -> str:

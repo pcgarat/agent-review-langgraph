@@ -3,8 +3,17 @@ import { listRows, sectionCounts } from '@/config/listing'
 import { exampleDocument } from '@/config/fixture'
 
 describe('catálogo', () => {
-  it('nombra los 32 diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(32)
+  it('nombra los 45 diales que el servidor publica hoy', () => {
+    expect(Object.keys(PARAMETERS)).toHaveLength(45)
+  })
+
+  it('pinta la sección Operación con sus interruptores', () => {
+    const rows = rowsFrom({ ...exampleDocument.initial, teams_enabled: false, decision_ttl_s: 604800 })
+    const teams = rows.find((row) => row.name === 'teams_enabled')
+    expect(teams?.section).toBe('operacion')
+    expect(teams?.sectionTitle).toBe('Operación')
+    expect(teams?.kind).toBe('bool')
+    expect(rows.find((row) => row.name === 'decision_ttl_s')?.integer).toBe(false)
   })
 
   it('cada nombre es legible y cada explicación dice qué hace', () => {

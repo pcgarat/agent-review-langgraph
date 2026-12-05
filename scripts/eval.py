@@ -244,12 +244,13 @@ def _case_policy(case: harness.Case) -> PolicyEngine:
 
 def _live_llm(*, recording: harness.Recording | None, role: str = ROLE, tracker=None):
     settings = Settings()
-    registry = ModelRegistry.from_settings(settings)
+    # `llm_reviewer_enabled` es un dial (040 D9): el eval no lo mira.
+    registry = ModelRegistry.from_settings(settings, gated=False)
     port = registry.port_for(role)
     if port is None:
         raise SystemExit(
-            f"El rol {role!r} no tiene modelo: declara LLM_* o MODELS_CONFIG con "
-            "LLM_REVIEWER_ENABLED=true, o pasa credenciales para `make eval RECORD=1`."
+            f"El rol {role!r} no tiene modelo: declara LLM_* o MODELS_CONFIG, "
+            "o pasa credenciales para `make eval RECORD=1`."
         )
     if recording is None:
         return port
