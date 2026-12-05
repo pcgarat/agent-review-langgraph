@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tests" / "eval"))
 import harness  # noqa: E402  (depende del sys.path de arriba)
 
 from agent_review.models_registry import ModelRegistry  # noqa: E402
-from agent_review.policy.engine import PolicyEngine  # noqa: E402
+from agent_review.policy.engine import PolicyEngine, load_policy  # noqa: E402
 from agent_review.ports.context import ContextLimits  # noqa: E402
 from agent_review.settings import Settings  # noqa: E402
 
@@ -239,17 +239,18 @@ def _evaluate(
 
 def _case_policy(case: harness.Case) -> PolicyEngine:
     """Politica del caso: la versionada. Desde 012 el `scope` no recorta por numero."""
-    return PolicyEngine.from_file(ROOT / "config" / "autonomy.yaml")
+    return load_policy(Settings().autonomy_policy)
 
 
 def _live_llm(*, recording: harness.Recording | None, role: str = ROLE, tracker=None):
     settings = Settings()
-    registry = ModelRegistry.from_settings(settings)
+    # `llm_reviewer_enabled` es un dial (040 D9): el eval no lo mira.
+    registry = ModelRegistry.from_settings(settings, gated=False)
     port = registry.port_for(role)
     if port is None:
         raise SystemExit(
-            f"El rol {role!r} no tiene modelo: declara LLM_* o MODELS_CONFIG con "
-            "LLM_REVIEWER_ENABLED=true, o pasa credenciales para `make eval RECORD=1`."
+            f"El rol {role!r} no tiene modelo en el registro (models_registry): publica "
+            "el modelo del rol, o pasa credenciales para `make eval RECORD=1`."
         )
     if recording is None:
         return port

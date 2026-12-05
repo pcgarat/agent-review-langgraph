@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # 12 — Recorrido de una review con todas las iniciativas entregadas
 
@@ -523,7 +523,7 @@ Tres reglas nuevas, las tres pequeñas:
 | H7 | No | P2: el gate no le exigirá verificación, así que verificarlo sería coste sin efecto |
 
 Para cada candidato, un **modelo distinto** del de las personas (rol `verifier` en
-`models.yaml`; si coincidiera con un rol de revisión, el worker no arranca) recibe
+el registro de modelos; si coincidiera con un rol de revisión, el worker no arranca) recibe
 el hallazgo, su hunk y la lista de ficheros del diff, y entra en el mismo bucle de
 herramientas de 016. Su *prompt* no pide aprobar: pide **construir el contraejemplo**.
 
@@ -574,7 +574,7 @@ flowchart TD
     R -->|"no"| Q{"¿P0/P1 y no verificado?"}
     Q -->|"no"| K["severidad intacta"]
     Q -->|"sí"| G["severidad efectiva = P3<br/>acción limitada a report<br/>motivo: sin verificar"]
-    K --> RU{"reglas de autonomy.yaml<br/>(sobre la severidad efectiva)"}
+    K --> RU{"reglas de la política<br/>(sobre la severidad efectiva)"}
     G --> RU
     RU --> C{{"techo max_autonomy: report"}}
     C --> OUT["Decision<br/>acción + severidad efectiva + motivo"]
@@ -970,7 +970,7 @@ Dos detalles de diseño que conviene entender:
 | ¿Los pares de configuración concuerdan? | `wiring`, determinista | 010 |
 | ¿La hipótesis se sostiene? | `verify`, otro modelo | 009 |
 | ¿Con qué severidad se publica? | **Solo** el gate, en `policy` | 011 |
-| ¿Qué se hace con el hallazgo? | Las reglas de `autonomy.yaml` y el techo | ADR-0003 |
+| ¿Qué se hace con el hallazgo? | Las reglas de la política y el techo | ADR-0003 |
 | ¿Cuánto se puede gastar? | `BudgetPort` | 017 |
 
 ---

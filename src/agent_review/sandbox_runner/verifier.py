@@ -42,7 +42,7 @@ class ProfileSource(Protocol):
 
 
 class FixedProfileSource:
-    """Perfil fijo: en el servicio se carga del fichero; en tests, en memoria."""
+    """Perfil fijo: el de fábrica si la petición no trae uno; en tests, en memoria."""
 
     def __init__(self, profile: dict[str, Any]) -> None:
         self._profile = profile
@@ -123,7 +123,11 @@ class Verifier:
         return report
 
     def _verify(self, request: VerifyRequest, on_line: LineSink | None = None) -> VerifyReport:
-        profile = self._profile_source.load()
+        # El perfil llega en la petición: es el publicado con el que montó la
+        # review (040 D7). Sin él (un cliente anterior), el de `profile_source`.
+        profile = dict(request.profile) if request.profile is not None else None
+        if profile is None:
+            profile = self._profile_source.load()
         image = resolve_ci_image(profile)
         if image is None:
             raise RunnerError(
@@ -133,7 +137,7 @@ class Verifier:
         checks = declared_checks(profile)
         env = _env(profile)
         timeout_s = _timeout(profile)
-        recipes = self._plan(request.recipes, checks)
+        recipes = self._plan(request.recipes, checks, profile)
 
         workspace = self._workspace.prepare(
             repo=request.repo, head_sha=request.head_sha, patch=request.patch
@@ -166,10 +170,12 @@ class Verifier:
             passed=bool(results) and all(result.ok for result in results),
         )
 
-    def _plan(self, requested: list[str], checks: dict[str, Any]) -> list[str]:
+    def _plan(
+        self, requested: list[str], checks: dict[str, Any], profile: dict[str, Any]
+    ) -> list[str]:
         if requested:
             return list(requested)
-        verify = self._profile_source.load().get("verify")
+        verify = profile.get("verify")
         if isinstance(verify, list):
             return [str(name) for name in verify]
         raise RunnerError("no hay recipes que ejecutar (ni `recipes` ni `verify` en el perfil)")

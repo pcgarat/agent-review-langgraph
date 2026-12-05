@@ -9,13 +9,14 @@ reescribir su test cuando desaparezca la página.
 from __future__ import annotations
 
 import logging
-from typing import Annotated
+from collections.abc import Mapping
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from agent_review.config_store import ConfigReadError, ConfigStore
 from agent_review.models_config import ROLES
-from agent_review.panel_config import factory_values, initial_values
+from agent_review.panel_config import document_dials, factory_values, initial_values
 from agent_review.settings import CLUSTER_MODELS, Settings, get_settings
 from agent_review.web.auth import Session, require_command_session, require_session
 from agent_review.web.deps import get_engines, get_read_model
@@ -41,6 +42,9 @@ def config_document(
     `engines` es el anuncio del worker (036 D4): qué motores y modelos puede
     montar. `null` si no hay anuncio vigente (worker caído o sin Redis).
 
+    `documents` nombra los diales cuyo valor es un objeto (040 D7): se publican
+    como objeto o como texto YAML.
+
     La página es para una persona; esta lectura permite a un `curl`, al CLI o a la
     SPA saber qué hay publicado sin parsear el formulario.
 
@@ -61,6 +65,7 @@ def config_document(
         "values": publication.overrides,
         "initial": initial_values(settings, publication.overrides),
         "factory": factory_values(),
+        "documents": sorted(document_dials()),
         "actor": publication.actor,
         "updated_at": publication.updated_at.isoformat() if publication.updated_at else None,
         "engines": get_engines(request),
@@ -94,20 +99,21 @@ async def save_config(
     revision, values, painted = await config_form(request)
     settings = get_settings()
     store = config_store(request, settings)
+    engines = get_engines(request)
     try:
         current = store.read().overrides
         document = document_for(
             settings,
             values,
             published=current,
-            autonomy_ceiling=lambda: autonomy_ceiling(settings),
             painted=painted,
+            integrations=announced_integrations(engines),
         )
         before = apply_document(settings, current)
         after = apply_document(settings, document)
         changed = changed_dials(before, after)
         if changed & ENGINE_DIALS:
-            check_choice(after, get_engines(request), changed=changed)
+            check_choice(after, engines, changed=changed)
         published = store.publish(expected=revision, overrides=document, actor=session.user)
     except ChoiceError as exc:
         raise HTTPException(
@@ -137,9 +143,18 @@ async def save_config(
     return {"revision": published.revision}
 
 
-# Diales de la sección «Motor»: solo ellos pasan por `check_choice`.
+def announced_integrations(engines: Mapping[str, Any] | None) -> Mapping[str, object] | None:
+    """Lo que el worker anuncia que le falta por integración (040 D9), o `None`."""
+    if not engines:
+        return None
+    found = engines.get("integrations")
+    return found if isinstance(found, dict) else None
+
+
+# Diales de la sección «Motor»: solo ellos pasan por `check_choice`. El registro
+# entra porque los modelos de cada rol se validan contra él (040 D7).
 ENGINE_DIALS = frozenset(
-    {"review_engine", "claude_model"} | {f"llm_model_{role}" for role in ROLES}
+    {"review_engine", "claude_model", "models_registry"} | {f"llm_model_{role}" for role in ROLES}
 )
 
 
@@ -234,25 +249,6 @@ def build_config_store_for_panel(settings: Settings) -> ConfigStore:
     from agent_review.config_store import build_config_store
 
     return build_config_store(settings)
-
-
-def autonomy_ceiling(settings: Settings) -> str:
-    """Techo de `max_autonomy` declarado en el YAML, leído con el motor de política.
-
-    Se resuelve solo al validar un override: el resto de guardados no depende de
-    que este proceso pueda leer `config/autonomy.yaml`.
-    """
-    from agent_review.panel_config import ConfigError
-    from agent_review.policy.engine import PolicyEngine, PolicyError
-
-    try:
-        return str(PolicyEngine.from_file(settings.autonomy_config).raw()["max_autonomy"])
-    except OSError as exc:
-        raise ConfigError(
-            "max_autonomy_override", f"no se pudo leer {settings.autonomy_config}"
-        ) from exc
-    except (PolicyError, ValueError, TypeError) as exc:
-        raise ConfigError("max_autonomy_override", f"autonomy.yaml inválido: {exc}") from exc
 
 
 def dial_pins(model: object) -> list[tuple[str, int]] | None:

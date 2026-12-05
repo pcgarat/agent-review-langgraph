@@ -110,7 +110,7 @@ class _OneFinding:
 
 def _graph(vcs: _MemoryVcs):
     saver = build_checkpointer("")  # memoria, sin Postgres
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     return build_graph(vcs=vcs, reviewers=[_OneFinding()], policy=policy).compile(
         checkpointer=saver
     )
@@ -213,10 +213,10 @@ def _hitl_graph(vcs: _MemoryVcs):
     policy = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_with_approval",
             "default_action": "escalate",
             "rules": [],
-        }
+        },
+        max_autonomy="fix_with_approval",
     )
     return build_graph(vcs=vcs, reviewers=[_OneFinding()], policy=policy).compile(
         checkpointer=saver
@@ -315,10 +315,10 @@ def test_verifications_sobrevive_pausa_hitl_y_reanudacion(caplog) -> None:
     policy = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_with_approval",
             "default_action": "escalate",
             "rules": [],
-        }
+        },
+        max_autonomy="fix_with_approval",
     )
     vcs = _MemoryVcs()
     graph = build_graph(
@@ -359,10 +359,10 @@ def test_prune_poda_completados_y_respeta_pausados() -> None:
         policy=PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "fix_with_approval",
                 "default_action": "escalate",
                 "rules": [],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
     ).compile(checkpointer=saver)
 
@@ -407,10 +407,10 @@ def test_prune_nunca_poda_un_pausado_aunque_no_se_le_pase() -> None:
         policy=PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "fix_with_approval",
                 "default_action": "escalate",
                 "rules": [],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
     ).compile(checkpointer=saver)
     request = ReviewRequest(repo="r", pr_id=3, head_sha="xyz", pipeline_id="p")
@@ -437,10 +437,10 @@ def test_prune_threads_aplica_la_politica_inyectada() -> None:
         policy=PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "fix_with_approval",
                 "default_action": "escalate",
                 "rules": [],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
     ).compile(checkpointer=saver)
     request = ReviewRequest(repo="r", pr_id=9, head_sha="aaa", pipeline_id="keep")
@@ -583,7 +583,6 @@ def _fix_graph(vcs: _MemoryVcs, saver=None):
         policy=PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "fix_with_approval",
                 "default_action": "report",
                 "guards": {"max_fixes_per_pr": 3, "max_fix_attempts": 2, "max_fix_lines": 30},
                 "rules": [
@@ -593,7 +592,8 @@ def _fix_graph(vcs: _MemoryVcs, saver=None):
                         "reason": "fix seguro",
                     }
                 ],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
         fixer=_Fixer(),
         delivery=DiffFormatter(),
@@ -820,10 +820,10 @@ def test_la_cobertura_sobrevive_a_pausa_y_reanudacion(caplog) -> None:
     policy = PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_with_approval",
             "default_action": "escalate",
             "rules": [],
-        }
+        },
+        max_autonomy="fix_with_approval",
     )
     graph = build_graph(vcs=_MemoryVcs(), reviewers=[_CoverageFinding()], policy=policy).compile(
         checkpointer=saver

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 
@@ -24,6 +25,20 @@ _CATALOG = {
     "llm_model_correctness",
     "llm_model_security",
     "llm_model_arch",
+    "llm_model_project_standards",
+    "llm_model_testing",
+    "llm_model_maintainability",
+    "llm_model_performance",
+    "llm_model_api_contract",
+    "llm_model_data_migration",
+    "llm_model_reliability",
+    "llm_model_adversarial",
+    "llm_model_previous_comments",
+    "llm_model_julik_frontend_races",
+    "llm_model_swift_ios",
+    "llm_model_agent_native",
+    "llm_model_learnings",
+    "llm_model_deployment_verification",
     "llm_model_verifier",
     "llm_model_fixer",
     "claude_model",
@@ -50,8 +65,27 @@ _CATALOG = {
     "review_tools_strict_calls",
     "review_tools_precache_context",
     "review_tools_io_cache",
-    "max_autonomy_override",
+    "max_autonomy",
     "scope_ignore",
+    # Operación (040 D9).
+    "teams_enabled",
+    "sandbox_enabled",
+    "llm_reviewer_enabled",
+    "fix_delivery",
+    "max_fix_lines",
+    "max_fix_attempts_job",
+    "max_review_attempts",
+    "decision_ttl_s",
+    "checkpoint_retention_days",
+    "node_retry_max_attempts",
+    "node_retry_initial_interval_s",
+    "node_retry_backoff_factor",
+    "node_retry_max_interval_s",
+    # Diales documento (040 D7).
+    "autonomy_policy",
+    "models_registry",
+    "repo_profile",
+    "node_prompts",
 }
 
 
@@ -73,7 +107,6 @@ def _doc(
     published: dict[str, object] | None = None,
     **kwargs: object,
 ) -> dict[str, object]:
-    kwargs.setdefault("autonomy_ceiling", "report")
     return document_for(settings, form, published=published or {}, **kwargs)  # type: ignore[arg-type]
 
 
@@ -146,7 +179,6 @@ def test_rechaza_clave_ajena_entero_negativo_y_modo_de_grep() -> None:
             settings,
             {**_form(settings), "github_token": "x"},
             published={},
-            autonomy_ceiling="report",
         )
     assert unknown.value.field == "github_token"
     with pytest.raises(ConfigError) as negative:
@@ -180,13 +212,39 @@ def test_el_techo_de_claude_se_publica_dentro_del_rango() -> None:
     assert _doc(settings, _form(settings, fuera), fuera)["claude_max_turns"] == 5000
 
 
-def test_el_techo_de_autonomia_no_puede_subir() -> None:
+def test_el_techo_de_autonomia_es_un_dial_que_sube_y_baja() -> None:
+    """040 D2: sin techo en el YAML, la interfaz puede subirlo y bajarlo."""
     settings = _settings()
-    with pytest.raises(ConfigError) as raised:
-        _doc(settings, _form(settings, max_autonomy_override="fix_auto"))
-    assert raised.value.field == "max_autonomy_override"
-    kept = _doc(settings, _form(settings, max_autonomy_override=""))
-    assert _changed(kept, settings) == {}
+    assert settings.max_autonomy == "report"
+    up = _doc(settings, _form(settings, max_autonomy="fix_auto"))
+    assert _changed(up, settings) == {"max_autonomy": "fix_auto"}
+    assert apply_document(settings, up).max_autonomy == "fix_auto"
+    published = {"max_autonomy": "fix_auto"}
+    down = _doc(settings, _form(settings, published, max_autonomy="fix_with_approval"), published)
+    assert down["max_autonomy"] == "fix_with_approval"
+    for invalid in ("", "escalate", "publish"):
+        with pytest.raises(ConfigError) as raised:
+            _doc(settings, _form(settings, max_autonomy=invalid))
+        assert raised.value.field == "max_autonomy"
+
+
+def test_max_autonomy_override_en_el_entorno_se_ignora_con_aviso(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """040 D2: la variable vieja no es un campo; se ignora y deja un aviso."""
+    import logging
+
+    from agent_review import settings as settings_module
+
+    monkeypatch.setattr(settings_module._WithoutDials, "_warned", set())
+    monkeypatch.setenv("MAX_AUTONOMY_OVERRIDE", "fix_auto")
+    with caplog.at_level(logging.WARNING, logger=settings_module.logger.name):
+        settings = Settings(_env_file=None)
+    assert not hasattr(settings, "max_autonomy_override")
+    assert settings.max_autonomy == "report"
+    warnings = [r for r in caplog.records if "MAX_AUTONOMY_OVERRIDE" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "se ignora" in warnings[0].getMessage()
 
 
 def test_panel_config_lock_en_el_entorno_se_ignora_con_aviso(
@@ -397,25 +455,6 @@ def test_el_compare_and_swap_en_memoria_es_exclusivo() -> None:
     assert len(errors) == 1
 
 
-def test_el_techo_solo_se_resuelve_si_el_override_cambia() -> None:
-    """Sin override distinto, el guardado no depende de leer autonomy.yaml."""
-    settings = _settings()
-
-    def _explode() -> str:
-        raise ConfigError("max_autonomy_override", "no se pudo leer")
-
-    assert _changed(_doc(settings, _form(settings), autonomy_ceiling=_explode), settings) == {}
-    assert _changed(
-        _doc(settings, _form(settings, llm_max_findings=2), autonomy_ceiling=_explode), settings
-    ) == {"llm_max_findings": 2}
-    with pytest.raises(ConfigError):
-        _doc(settings, _form(settings, max_autonomy_override="report"), autonomy_ceiling=_explode)
-    # Ya publicado, conservarlo no vuelve a leer el YAML.
-    published = {"max_autonomy_override": "report"}
-    kept = _doc(settings, _form(settings, published), published, autonomy_ceiling=_explode)
-    assert kept["max_autonomy_override"] == "report"
-
-
 def test_todas_las_claves_del_catalogo_son_obligatorias_en_el_formulario() -> None:
     """Sin candado (040 D1), omitir un dial es un formulario incompleto."""
     settings = _settings()
@@ -453,7 +492,10 @@ def test_un_dial_nuevo_con_la_pagina_abierta_pide_recargar() -> None:
 def test_el_valor_pintado_se_compara_por_tipo_no_por_texto() -> None:
     """El formulario manda texto: `"10"` y `10` son el mismo valor inicial."""
     settings = _settings()
-    painted = {name: str(value) for name, value in initial_values(settings, {}).items()}
+    painted = {
+        name: json.dumps(value) if isinstance(value, dict) else str(value)
+        for name, value in initial_values(settings, {}).items()
+    }
     assert _changed(_doc(settings, _form(settings), painted=painted), settings) == {}
 
 
@@ -515,3 +557,80 @@ def test_el_fallback_sin_almacen_deja_rastro(caplog: pytest.LogCaptureFixture) -
     assert snapshot["revision"] == 0
     assert settings.llm_max_findings == 10
     assert any("no se pudo leer la configuración publicada" in r.message for r in caplog.records)
+
+
+# --- Operación (040 D9) ------------------------------------------------------------
+
+
+def test_operacion_es_la_ultima_seccion_y_tiene_sus_diales() -> None:
+    from agent_review.panel_config import SECTIONS
+
+    assert SECTIONS[-1] == "Operación"
+    operacion = {item.name for item in catalog() if item.section == "Operación"}
+    assert {"teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"} <= operacion
+    assert {"decision_ttl_s", "node_retry_max_interval_s", "fix_delivery"} <= operacion
+
+
+@pytest.mark.parametrize("switch", ["teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"])
+def test_encender_una_integracion_sin_secretos_es_un_error_con_su_campo(switch: str) -> None:
+    settings = _settings()
+    form = _form(settings, **{switch: True})
+    integrations = {switch: ["SECRETO_QUE_FALTA"]}
+    with pytest.raises(ConfigError) as caught:
+        _doc(settings, form, integrations=integrations)
+    assert caught.value.field == switch
+    assert "SECRETO_QUE_FALTA" in str(caught.value)
+
+
+def test_encender_una_integracion_sin_anuncio_del_worker_es_un_error() -> None:
+    settings = _settings()
+    with pytest.raises(ConfigError) as caught:
+        _doc(settings, _form(settings, teams_enabled=True))
+    assert caught.value.field == "teams_enabled"
+
+
+def test_encender_una_integracion_con_sus_secretos_se_publica() -> None:
+    settings = _settings()
+    document = _doc(
+        settings,
+        _form(settings, sandbox_enabled=True),
+        integrations={
+            "sandbox_enabled": [],
+        },
+    )
+    assert document["sandbox_enabled"] is True
+
+
+def test_apagar_o_dejar_encendida_una_integracion_no_mira_los_secretos() -> None:
+    settings = _settings()
+    published = {"teams_enabled": True}
+    # Ya encendida: guardar otro dial no exige el anuncio.
+    document = _doc(settings, _form(settings, published, llm_max_findings=4), published)
+    assert document["teams_enabled"] is True
+    off = _doc(settings, _form(settings, published, teams_enabled=False), published)
+    assert off["teams_enabled"] is False
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("max_review_attempts", 0),
+        ("node_retry_max_attempts", 0),
+        ("decision_ttl_s", 1),
+        ("checkpoint_retention_days", 0),
+        ("node_retry_backoff_factor", 0.5),
+    ],
+)
+def test_operacion_rechaza_valores_que_no_funcionan(name: str, value: object) -> None:
+    settings = _settings()
+    with pytest.raises(ConfigError) as caught:
+        _doc(settings, _form(settings, **{name: value}))
+    assert caught.value.field == name
+
+
+def test_fix_delivery_solo_admite_sus_formatos() -> None:
+    settings = _settings()
+    with pytest.raises(ConfigError):
+        _doc(settings, _form(settings, fix_delivery="zip"))
+    document = _doc(settings, _form(settings, fix_delivery="suggestion"))
+    assert apply_document(settings, document).fix_delivery == "suggestion"

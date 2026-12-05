@@ -13,7 +13,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
 import uvicorn
@@ -80,6 +80,16 @@ def _settings() -> Settings:
     return get_settings()
 
 
+def published_teams(store: Any, settings: Settings) -> bool:
+    """`teams_enabled` publicado ahora (dial, 040 D9). Sin lectura, apagado."""
+    from agent_review.panel_config import apply_document
+
+    try:
+        return apply_document(settings, store.read().overrides).teams_enabled
+    except ConfigReadError:
+        return False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Contrato propio del panel: no recibe credencial de VCS ni clave del LLM (solo
@@ -97,7 +107,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if cancellation is not None:
         # La bandeja y el formulario del detalle comparten sello y cola: la
         # primera respuesta, venga de donde venga, es la que se encola.
-        bandeja = build_bandeja(settings)
+        bandeja = build_bandeja(
+            settings, teams_enabled=lambda: published_teams(app.state.config_store, settings)
+        )
         app.state.bandeja = bandeja
         app.state.commands = build_command_service(
             queue=bandeja.queue,

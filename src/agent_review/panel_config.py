@@ -7,39 +7,37 @@ código (039 D6). El entorno no da valores a los diales.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, TypeVar, get_args, get_origin
 
-from agent_review.domain.models import FindingAction
-from agent_review.policy.engine import PolicyError, reject_if_cap_raised
 from agent_review.settings import (
     CLAUDE_PANEL_TIMEOUT_MAX_S,
     CLAUDE_PANEL_TIMEOUT_MIN_S,
     CLAUDE_PANEL_TURNS_MAX,
     CLAUDE_PANEL_TURNS_MIN,
+    INTEGRATION_SWITCHES,
     LLM_MODEL_OFF,
     Dial,
+    DocumentDial,
     Secret,
     Settings,
 )
-
-# El techo se puede entregar ya resuelto o como proveedor: el `web` solo puede
-# leer `autonomy.yaml` si el despliegue monta `config/`, asi que se resuelve
-# unicamente cuando el formulario pide un override distinto del inicial.
-Ceiling = str | Callable[[], str]
 
 # Orden de las secciones en la página. Un dial con otra sección no se pinta.
 # Motor va primero: decide qué secciones cuentan. Claude, después: es el techo que
 # parkea el job. El resto es del motor llm.
 SECTIONS: tuple[str, ...] = (
     "Motor",
+    "Nodos",
     "Claude",
     "Presupuesto y lotes",
     "Verificador",
     "Bucle de lectura",
     "Política",
+    "Operación",
 )
 
 # Solo se aplica a un valor distinto del publicado: uno ya publicado fuera del
@@ -47,7 +45,21 @@ SECTIONS: tuple[str, ...] = (
 _RANGES: dict[str, tuple[float, float]] = {
     "claude_max_turns": (CLAUDE_PANEL_TURNS_MIN, CLAUDE_PANEL_TURNS_MAX),
     "claude_timeout_s": (CLAUDE_PANEL_TIMEOUT_MIN_S, CLAUDE_PANEL_TIMEOUT_MAX_S),
+    # Operación (040 D9). Un 0 en intentos dejaría el job sin ninguna pasada.
+    "max_fix_lines": (1, 10_000),
+    "max_fix_attempts_job": (1, 100),
+    "max_review_attempts": (1, 100),
+    "decision_ttl_s": (60, 365 * 24 * 3600),
+    "checkpoint_retention_days": (1, 3650),
+    "node_retry_max_attempts": (1, 20),
+    "node_retry_initial_interval_s": (0, 600),
+    "node_retry_backoff_factor": (1, 10),
+    "node_retry_max_interval_s": (0, 3600),
 }
+
+# Interruptores de integración (040 D9): encender uno exige que el worker anuncie
+# que tiene sus secretos. El panel no los ve.
+INTEGRATION_DIALS: frozenset[str] = frozenset(INTEGRATION_SWITCHES)
 
 
 class ConfigError(ValueError):
@@ -102,8 +114,21 @@ def catalog() -> tuple[DialField, ...]:
 
 
 def factory_values() -> dict[str, object]:
-    """Default del código de cada dial: el «Valor de fábrica» (039 D5)."""
-    return {item.name: Settings.model_fields[item.name].default for item in catalog()}
+    """Default del código de cada dial: el «Valor de fábrica» (039 D5).
+
+    Un dial documento (040 D7) tiene de fábrica lo que sembró su migración.
+    """
+    return {
+        item.name: Settings.model_fields[item.name].get_default(call_default_factory=True)
+        for item in catalog()
+    }
+
+
+def document_dials() -> frozenset[str]:
+    """Diales cuyo valor es un objeto (040 D7)."""
+    return frozenset(
+        name for name, info in Settings.model_fields.items() if _meta(info, DocumentDial)
+    )
 
 
 def initial_values(settings: Settings, published: Mapping[str, object]) -> dict[str, object]:
@@ -117,16 +142,20 @@ def document_for(
     submitted: Mapping[str, object],
     *,
     published: Mapping[str, object],
-    autonomy_ceiling: Ceiling,
     painted: Mapping[str, object] | None = None,
+    integrations: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Formulario entero → documento completo, con todos los diales del catálogo.
 
     `published` es el documento vigente: da el valor inicial con el que se compara
-    (rangos, techo de autonomía). `painted` son los valores iniciales con los que
+    (rangos). `painted` son los valores iniciales con los que
     se pintó el formulario; si difieren de los publicados ahora, el guardado se
     rechaza para que el operador recargue. Todas las claves del catálogo son
     obligatorias en el formulario (040 D1: no hay candado del despliegue).
+
+    `integrations` es lo que el worker anuncia que le falta para cada interruptor
+    de integración (`settings.integrations_status`). Encender uno sin anuncio o
+    con secretos que faltan es un `ConfigError` (040 D9).
     """
     fields = {item.name: Settings.model_fields[item.name] for item in catalog()}
     unknown = sorted(set(submitted) - set(fields))
@@ -151,19 +180,25 @@ def document_for(
     document: dict[str, object] = {}
     for name, raw in submitted.items():
         value = _coerce(name, raw, fields[name].annotation)
-        if name == "max_autonomy_override" and isinstance(value, str) and value != initial[name]:
-            try:
-                reject_if_cap_raised(_resolve_ceiling(autonomy_ceiling), value)
-            except PolicyError as exc:
-                raise ConfigError(name, str(exc)) from exc
         if value != initial[name]:
             _reject_out_of_range(name, value)
+            _reject_integration_without_secrets(name, value, integrations)
         document[name] = value
     return document
 
 
-def _resolve_ceiling(ceiling: Ceiling) -> str:
-    return ceiling() if callable(ceiling) else ceiling
+def _reject_integration_without_secrets(
+    name: str, value: object, integrations: Mapping[str, object] | None
+) -> None:
+    """Encender una integración exige sus secretos en el worker (040 D9)."""
+    if name not in INTEGRATION_DIALS or value is not True:
+        return
+    announced = integrations.get(name) if integrations is not None else None
+    if not isinstance(announced, list):
+        raise ConfigError(name, "el worker no ha anunciado qué integraciones puede montar")
+    missing = [str(item) for item in announced]
+    if missing:
+        raise ConfigError(name, "faltan secretos en el despliegue: " + ", ".join(missing))
 
 
 def _differs(name: str, current: object, painted: object) -> bool:
@@ -307,7 +342,7 @@ def pinned_snapshot(
     }
 
 
-_Marker = TypeVar("_Marker", Dial, Secret)
+_Marker = TypeVar("_Marker", Dial, DocumentDial, Secret)
 
 
 def _meta(field_info: object, kind: type[_Marker]) -> _Marker | None:
@@ -325,6 +360,9 @@ def _reject_out_of_range(name: str, value: object) -> None:
 
 
 def _coerce(name: str, value: object, annotation: object) -> object:
+    document = _meta(Settings.model_fields[name], DocumentDial)
+    if document is not None:
+        return _coerce_document(name, value, document)
     if annotation is bool:
         return _coerce_bool(name, value)
     if annotation is int:
@@ -334,6 +372,36 @@ def _coerce(name: str, value: object, annotation: object) -> object:
     if annotation is str or get_origin(annotation) is Literal:
         return _coerce_str(name, value, annotation)
     raise ConfigError(name, "tipo no publicable")
+
+
+def _coerce_document(name: str, value: object, dial: DocumentDial) -> dict[str, object]:
+    """Texto YAML o un objeto → objeto validado con el cargador del dial (040 D7).
+
+    El documento se guarda como JSON en `panel_config`: lo que no sea JSON (una
+    fecha de YAML, por ejemplo) se rechaza aquí y no al leerlo.
+    """
+    import yaml
+
+    raw: object = value
+    if isinstance(value, str):
+        try:
+            raw = yaml.safe_load(value)
+        except yaml.YAMLError as exc:
+            mark = getattr(exc, "problem_mark", None)
+            where = f" (línea {mark.line + 1})" if mark is not None else ""
+            problem = getattr(exc, "problem", None) or str(exc)
+            raise ConfigError(name, f"YAML inválido{where}: {problem}") from None
+    if not isinstance(raw, Mapping):
+        raise ConfigError(name, "se espera un mapa (YAML u objeto)")
+    try:
+        document = json.loads(json.dumps(raw, allow_nan=False))
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(name, f"tiene valores que no son JSON: {exc}") from None
+    try:
+        dial.load(document)
+    except Exception as exc:  # noqa: BLE001 - cada cargador lanza su propio error
+        raise ConfigError(name, str(exc)) from None
+    return dict(document)
 
 
 def _coerce_bool(name: str, value: object) -> bool:
@@ -391,9 +459,4 @@ def _coerce_str(name: str, value: object, annotation: object) -> str:
     if name == "claude_model" and not text:
         # Vacío es Anthropic, como en `Settings` (039 D10).
         return "claude"
-    if name == "max_autonomy_override" and text:
-        try:
-            FindingAction(text)
-        except ValueError:
-            raise ConfigError(name, f"valor de autonomía desconocido: {text!r}") from None
     return text

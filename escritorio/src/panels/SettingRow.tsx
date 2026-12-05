@@ -177,6 +177,20 @@ function Control({
     )
   }
 
+  if (row.kind === 'document') {
+    // Solo lectura hasta que llegue el editor YAML (040 B5): se publica tal cual.
+    return (
+      <Input.TextArea
+        id={controlId}
+        value={typeof value === 'string' ? value : ''}
+        readOnly
+        autoSize={{ minRows: 3, maxRows: 16 }}
+        style={{ fontFamily: 'monospace' }}
+        aria-describedby={helpId}
+      />
+    )
+  }
+
   if (row.kind === 'number' && row.canDisable) {
     return (
       <TurnLimit

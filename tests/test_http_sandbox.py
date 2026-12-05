@@ -121,3 +121,25 @@ def test_timeout_del_cliente_da_holgura_sobre_el_del_perfil() -> None:
     # un fix correcto se marcaria como NOT_VERIFIABLE por una carrera.
     adapter = HttpSandboxAdapter(base_url="http://runner:8099", timeout_s=100.0)
     assert adapter._timeout > 100.0
+
+
+def test_el_deadline_sale_del_perfil_que_viaja_en_la_peticion() -> None:
+    """040 D7: el `sandbox.timeout_s` del perfil publicado manda sobre el de arranque."""
+    seen: list[object] = []
+
+    class _Client:
+        def post(self, url, *, json, headers, timeout):  # noqa: ANN001, A002
+            del url, headers
+            seen.append((json.get("profile"), timeout))
+            return httpx.Response(200, json=_report_body())
+
+    adapter = HttpSandboxAdapter(
+        base_url="http://runner:8099",
+        timeout_s=100.0,
+        client=_Client(),  # type: ignore[arg-type]
+    )
+    profile = {"repo": "r", "sandbox": {"timeout_s": 7}}
+    adapter.verify(_REQUEST.model_copy(update={"profile": profile}))
+    adapter.verify(_REQUEST)
+    assert seen[0][0] == profile
+    assert seen[0][1] < seen[1][1], "con perfil, su techo; sin él, el de arranque"

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from documents import yaml_document
+
 from agent_review.profile import (
     ci_image_digest,
     context_doc_paths,
@@ -13,7 +15,7 @@ from agent_review.profile import (
 )
 from agent_review.settings import Settings
 
-_PROFILE = Path("config/repo_profile.emotivoo-v2.yaml")
+_PROFILE = Path("tests/fixtures/repo_profile.emotivoo-v2.yaml")
 
 
 def test_perfil_versionado_cumple_el_contrato() -> None:
@@ -60,7 +62,7 @@ def test_load_profile_registra_los_problemas(tmp_path: Path, caplog) -> None:
     profile = tmp_path / "p.yaml"
     profile.write_text("repo: r\ntypo: 1\n", encoding="utf-8")
     with caplog.at_level("WARNING"):
-        loaded = load_profile(Settings(repo_profile_config=str(profile)))
+        loaded = load_profile(Settings(repo_profile=yaml_document(profile)))
     assert loaded["repo"] == "r"
     assert any("clave desconocida" in record.message for record in caplog.records)
 
@@ -68,13 +70,13 @@ def test_load_profile_registra_los_problemas(tmp_path: Path, caplog) -> None:
 def test_fix_recipes_manda_el_perfil(tmp_path: Path) -> None:
     profile = tmp_path / "p.yaml"
     profile.write_text("repo: r\nverify: [targeted, typecheck]\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile), fix_recipes="lint,tests")
+    settings = Settings(repo_profile=yaml_document(profile), fix_recipes="lint,tests")
     assert fix_recipes(settings) == ["targeted", "typecheck"]
 
 
 def test_fix_recipes_cae_al_env_sin_perfil(tmp_path: Path) -> None:
     settings = Settings(
-        repo_profile_config=str(tmp_path / "no-existe.yaml"), fix_recipes="lint,tests"
+        repo_profile=yaml_document(tmp_path / "no-existe.yaml"), fix_recipes="lint,tests"
     )
     assert fix_recipes(settings) == ["lint", "tests"]
 
@@ -82,7 +84,7 @@ def test_fix_recipes_cae_al_env_sin_perfil(tmp_path: Path) -> None:
 def test_fix_recipes_prioriza_la_inyeccion_explicita(tmp_path: Path) -> None:
     profile = tmp_path / "p.yaml"
     profile.write_text("repo: r\nverify: [targeted]\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile))
+    settings = Settings(repo_profile=yaml_document(profile))
     assert fix_recipes(settings, names=["typecheck"]) == ["typecheck"]
 
 
@@ -109,13 +111,13 @@ def test_resolve_ci_image_compone_la_referencia_pinada() -> None:
 def test_sandbox_timeout_manda_el_perfil(tmp_path: Path) -> None:
     profile = tmp_path / "p.yaml"
     profile.write_text("repo: r\nsandbox:\n  timeout_s: 42\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile), sandbox_timeout_s=1200.0)
+    settings = Settings(repo_profile=yaml_document(profile), sandbox_timeout_s=1200.0)
     assert sandbox_timeout_s(settings) == 42.0
 
 
 def test_sandbox_timeout_cae_al_env_sin_perfil(tmp_path: Path) -> None:
     settings = Settings(
-        repo_profile_config=str(tmp_path / "no-existe.yaml"), sandbox_timeout_s=99.0
+        repo_profile=yaml_document(tmp_path / "no-existe.yaml"), sandbox_timeout_s=99.0
     )
     assert sandbox_timeout_s(settings) == 99.0
 
@@ -162,3 +164,26 @@ def test_context_docs_valida_y_extrae(tmp_path: Path) -> None:
     assert any("context_docs.decisions" in p for p in problems)
     assert any("clave desconocida 'typo'" in p for p in problems)
     assert context_docs(mala) == {}
+
+
+def test_el_perfil_de_fabrica_es_el_versionado() -> None:
+    """040 D7: el dial `repo_profile` arranca con lo que sembró la migración 0007."""
+    assert Settings(_env_file=None).repo_profile == yaml_document(_PROFILE)
+
+
+def test_parse_profile_acepta_un_documento_o_una_ruta(tmp_path: Path) -> None:
+    import pytest
+
+    from agent_review.profile import ProfileError, parse_profile
+
+    document = yaml_document(_PROFILE)
+    assert parse_profile(document) == document
+    assert parse_profile(_PROFILE) == document
+    with pytest.raises(ProfileError, match="falta 'repo'"):
+        parse_profile({"verify": ["lint"]})
+    with pytest.raises(ProfileError, match="clave desconocida"):
+        parse_profile({"repo": "r", "typo": 1})
+    roto = tmp_path / "roto.yaml"
+    roto.write_text("repo: [sin cerrar\n", encoding="utf-8")
+    with pytest.raises(ProfileError, match="YAML"):
+        parse_profile(roto)

@@ -990,7 +990,7 @@ def _toy_case(tmp_path: Path) -> Case:
 
 
 def _pipeline_policy() -> PolicyEngine:
-    return PolicyEngine({"version": 1, "max_autonomy": "report", "guards": {}})
+    return PolicyEngine({"version": 1, "guards": {}})
 
 
 def _finding_payload() -> str:

@@ -89,6 +89,90 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
     dynamic: true,
     engine: 'llm',
   },
+  llm_model_project_standards: {
+    section: 'Motor',
+    help: 'Modelo de la persona project_standards.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_testing: {
+    section: 'Motor',
+    help: 'Modelo de la persona testing.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_maintainability: {
+    section: 'Motor',
+    help: 'Modelo de la persona maintainability.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_performance: {
+    section: 'Motor',
+    help: 'Modelo de la persona performance.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_api_contract: {
+    section: 'Motor',
+    help: 'Modelo de la persona api_contract.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_data_migration: {
+    section: 'Motor',
+    help: 'Modelo de la persona data_migration.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_reliability: {
+    section: 'Motor',
+    help: 'Modelo de la persona reliability.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_adversarial: {
+    section: 'Motor',
+    help: 'Modelo de la persona adversarial.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_previous_comments: {
+    section: 'Motor',
+    help: 'Modelo de la persona previous_comments.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_julik_frontend_races: {
+    section: 'Motor',
+    help: 'Modelo de la persona julik_frontend_races.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_swift_ios: {
+    section: 'Motor',
+    help: 'Modelo de la persona swift_ios.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_agent_native: {
+    section: 'Motor',
+    help: 'Modelo de la persona agent_native.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_learnings: {
+    section: 'Motor',
+    help: 'Modelo de la persona learnings.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
+  llm_model_deployment_verification: {
+    section: 'Motor',
+    help: 'Modelo de la persona deployment_verification.' + LLM_MODEL_HELP,
+    dynamic: true,
+    engine: 'llm',
+  },
   llm_model_verifier: {
     section: 'Motor',
     help: 'Modelo del verificador. No puede ser el de una persona encendida.' + LLM_MODEL_HELP,
@@ -118,11 +202,12 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
     bounds: { min: 0, max: 2000, step: 1 },
     canDisable: true,
   },
-  max_autonomy_override: {
+  max_autonomy: {
     section: 'Política',
     help:
-      'Techo de autonomía por debajo del YAML. Vacío: manda config/autonomy.yaml. ' +
-      'No puede subirlo.',
+      'Techo global de autonomía: report (solo informa), fix_with_approval (propone el ' +
+      'arreglo y espera aprobación) o fix_auto (aplica el arreglo).',
+    options: ['report', 'fix_with_approval', 'fix_auto'],
   },
   scope_ignore: {
     section: 'Política',
@@ -241,10 +326,12 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
  * `Literal`, que no se distinguen de un texto por su valor y necesitan su lista
  * de opciones: esos salen del catálogo.
  */
-export type DialKind = 'bool' | 'number' | 'enum' | 'text'
+export type DialKind = 'bool' | 'number' | 'enum' | 'text' | 'document'
 
 export function dialKind(name: string, initial: unknown): DialKind {
   const spec = DIALS[name]
+  // Un dial documento (040 D7): se muestra en solo lectura y se publica tal cual.
+  if (initial !== null && typeof initial === 'object') return 'document'
   if (spec?.options !== undefined || spec?.dynamic === true) return 'enum'
   if (typeof initial === 'boolean') return 'bool'
   if (typeof initial === 'number') return 'number'

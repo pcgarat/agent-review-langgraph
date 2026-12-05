@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from agent_review.models_config import ModelsConfigError, load_models_config
-from agent_review.settings import Settings, clone_token, is_missing
+from agent_review.settings import Settings, clone_token, integration_present, is_missing
 
 # `credenciales.py` vive al lado: las pruebas de terceros son las mismas que usa
 # `make up` (037 D4).
@@ -434,19 +434,15 @@ def _pair(
 
 def _llm_rows(settings: Settings, io: LiveIO) -> list[Row]:
     section = "LLM"
-    if not settings.llm_reviewer_enabled:
-        return [Row(section, "omitido", "LLM_REVIEWER_ENABLED", "apagado")]
-    if not settings.models_config.strip():
-        rows = [
-            _plain(section, "LLM_MODEL", settings.llm_model),
-            _plain(section, "LLM_BASE_URL", settings.llm_base_url or "https://api.openai.com/v1"),
-        ]
-    else:
-        try:
-            load_models_config(settings.models_config)
-        except ModelsConfigError as exc:
-            return [Row(section, "fallo", "MODELS_CONFIG", str(exc).splitlines()[0][:180])]
-        rows = [_plain(section, "MODELS_CONFIG", settings.models_config)]
+    # El interruptor es un dial (040 D9): se prueba si el entorno trae los secretos.
+    if not integration_present(settings, "llm_reviewer_enabled"):
+        return [Row(section, "omitido", "LLM_REVIEWER_ENABLED", "sin secretos de modelos")]
+    try:
+        config = load_models_config(settings.models_registry)
+    except ModelsConfigError as exc:
+        return [Row(section, "fallo", "models_registry", str(exc).splitlines()[0][:180])]
+    bindings = ", ".join(f"{role}={model}" for role, model in config.bindings.items())
+    rows = [_plain(section, "models_registry", bindings or "sin bindings")]
     for variable, _base, _valor in credenciales.claves_llm(settings):
         rows.append(_row(section, credenciales.probar_llm(settings, io, variable)))
     return rows
@@ -500,8 +496,10 @@ def _sandbox_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -
                 ok_detail="el bearer coincide; no hay ese workspace",
             )
         )
-    if not settings.sandbox_enabled:
-        rows.append(Row(section, "omitido", "SANDBOX_ENABLED", "apagado (git y registro)"))
+    if not integration_present(settings, "sandbox_enabled"):
+        rows.append(
+            Row(section, "omitido", "SANDBOX_ENABLED", "sin token de clonado (git y registro)")
+        )
         return rows
     rows.extend(
         _git_token_rows(section, "SANDBOX_GIT_TOKEN", settings.sandbox_git_token, settings, io)
@@ -530,8 +528,8 @@ def _registry_rows(settings: Settings, io: LiveIO) -> list[Row]:
 
 def _teams_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> list[Row]:
     section = "Teams"
-    if not settings.teams_enabled:
-        return [Row(section, "omitido", "TEAMS_ENABLED", "apagado")]
+    if not integration_present(settings, "teams_enabled"):
+        return [Row(section, "omitido", "TEAMS_ENABLED", "sin secretos del bot")]
     rows = [
         _plain(section, "TEAMS_BOT_ID", settings.teams_bot_id),
         _plain(section, "TEAMS_BOT_TENANT_ID", settings.teams_bot_tenant_id),

@@ -60,8 +60,10 @@ def run_forever(*, settings: Settings | None = None) -> None:
     _register_healthz(app, secret=settings.teams_bot_shared_secret)
 
     store = RedisChannelStore(url=settings.redis_url)
-    paused = RedisPausedStore(url=settings.redis_url, ttl_s=settings.decision_ttl_s)
-    cards = RedisCardStore(url=settings.redis_url, ttl_s=int(settings.decision_ttl_s))
+    # Sin TTL de decisión: el bot no lee Postgres y cada pausa ya lleva el suyo,
+    # que el worker sella con lo publicado (dial, 040 D9).
+    paused = RedisPausedStore(url=settings.redis_url)
+    cards = RedisCardStore(url=settings.redis_url)
     client = SDKChannelClient(app)
     transport = ChannelTransport(client=client, store=store)
     outbox = RedisChatOutbox(url=settings.redis_url, key=settings.teams_notices_key)

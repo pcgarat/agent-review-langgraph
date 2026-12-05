@@ -29,8 +29,17 @@ _MODELS = {
 _YAML = {"correctness": "modelo-a", "fixer": "modelo-a", "verifier": "modelo-b"}
 
 
+def _models(**known: str | None) -> dict[str, str | None]:
+    """Todos los roles, con `None` en los que el caso no nombra."""
+    resolved: dict[str, str | None] = dict.fromkeys(ROLES)
+    resolved.update(known)
+    return resolved
+
+
 def _settings(**overrides: object) -> Settings:
-    return Settings(_env_file=None, **overrides)
+    # Las personas con modelo encendidas, como deja la migración 0004 (040 D9).
+    values: dict[str, object] = {"llm_reviewer_enabled": True, **overrides}
+    return Settings(_env_file=None, **values)
 
 
 def _registry(bindings: dict[str, str] | None = None) -> ModelRegistry:
@@ -56,7 +65,9 @@ class _Saver:
 
 def test_hay_un_dial_de_modelo_por_cada_rol_del_registro() -> None:
     names = {item.name for item in catalog() if item.section == "Motor"}
-    assert names == {"review_engine", "claude_model"} | {f"llm_model_{role}" for role in ROLES}
+    assert names == {"review_engine", "claude_model", "models_registry"} | {
+        f"llm_model_{role}" for role in ROLES
+    }
 
 
 def test_el_motor_va_primero_en_la_pagina() -> None:
@@ -83,7 +94,7 @@ def test_el_motor_se_publica_como_cualquier_dial() -> None:
     settings = _settings()
     form = initial_values(settings, {})
     form.update(review_engine="claude", llm_model_correctness="modelo-c")
-    document = document_for(settings, form, published={}, autonomy_ceiling="report")
+    document = document_for(settings, form, published={})
     assert document["review_engine"] == "claude"
     assert document["llm_model_correctness"] == "modelo-c"
     assert document["llm_model_security"] == ""
@@ -94,7 +105,7 @@ def test_un_motor_desconocido_no_se_publica() -> None:
     form = initial_values(settings, {})
     form["review_engine"] = "otro"
     with pytest.raises(ConfigError) as error:
-        document_for(settings, form, published={}, autonomy_ceiling="report")
+        document_for(settings, form, published={})
     assert error.value.field == "review_engine"
 
 
@@ -103,13 +114,12 @@ def test_un_motor_desconocido_no_se_publica() -> None:
 
 def test_un_dial_vacio_deja_el_del_yaml_off_lo_apaga_y_otro_lo_sustituye() -> None:
     resolved = resolve_bindings(_YAML, {"correctness": "", "fixer": "off", "security": "modelo-c"})
-    assert resolved == {
-        "correctness": "modelo-a",
-        "security": "modelo-c",
-        "arch": None,
-        "fixer": None,
-        "verifier": "modelo-b",
-    }
+    assert resolved == _models(
+        correctness="modelo-a",
+        security="modelo-c",
+        fixer=None,
+        verifier="modelo-b",
+    )
 
 
 def test_apagar_todas_las_personas_del_yaml_es_un_error() -> None:
@@ -234,13 +244,11 @@ def test_prepare_review_resuelve_los_modelos_de_un_hilo_nuevo_contra_el_yaml() -
     request = ReviewRequest(repo="r", pr_id=1, head_sha="a")
     effective, snapshot = prepare_review(_settings(), store, None, request, registry=_registry())
     assert effective.review_engine == "llm"
-    assert snapshot["models"] == {
-        "correctness": "modelo-a",
-        "security": None,
-        "arch": None,
-        "fixer": "modelo-a",
-        "verifier": "modelo-c",
-    }
+    assert snapshot["models"] == _models(
+        correctness="modelo-a",
+        fixer="modelo-a",
+        verifier="modelo-c",
+    )
 
 
 def test_la_foto_con_motor_y_modelos_pasa_por_el_serde_del_checkpointer() -> None:

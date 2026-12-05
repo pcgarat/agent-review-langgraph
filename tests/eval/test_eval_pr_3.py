@@ -43,7 +43,9 @@ _sin_baseline_con_herramientas = pytest.mark.skipif(
 
 def _policy(case: harness.Case) -> PolicyEngine:
     """Politica del caso: la versionada. Desde 012 el `scope` no recorta por numero."""
-    engine = PolicyEngine.from_file(Path(__file__).parents[2] / "config" / "autonomy.yaml")
+    engine = PolicyEngine.from_file(
+        Path(__file__).parents[2] / "tests" / "fixtures" / "autonomy.yaml"
+    )
     return engine
 
 

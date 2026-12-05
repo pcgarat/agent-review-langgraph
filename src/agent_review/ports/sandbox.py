@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,9 @@ class VerifyRequest(BaseModel):
     recipes: list[str] = Field(default_factory=list)
     # Rutas de test para la recipe dirigida (validadas por el runner).
     targets: list[str] = Field(default_factory=list)
+    # Perfil del repo publicado con el que montó la review (040 D7). El runner no
+    # lee la base de datos. `None`: el runner usa el de fábrica.
+    profile: dict[str, Any] | None = None
 
 
 class VerifyReport(BaseModel):

@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from documents import yaml_document
 from test_worker import FakeVcs, _CountingReviewer, _escalating_finding, _hitl_graph
 
 from agent_review.domain.models import (
@@ -112,7 +113,7 @@ def test_b2_reintento_tras_fallo_en_publish_continua_desde_el_checkpoint() -> No
     reviewer = _CountingReviewer(_escalating_finding())
     vcs = _FlakySummaryVcs()
     graph = build_graph(
-        vcs=vcs, reviewers=[reviewer], policy=PolicyEngine.from_file("config/autonomy.yaml")
+        vcs=vcs, reviewers=[reviewer], policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     ).compile(checkpointer=InMemorySaver())
     request = ReviewRequest(repo=REPO, pr_id=9, head_sha="deadbeef")
 
@@ -194,7 +195,7 @@ def _graph_with_chat(vcs: FakeVcs, chat: _FlakyChat):
     return build_graph(
         vcs=vcs,
         reviewers=[OneShotReviewer()],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
         chat=chat,
         # Sin reintento de nodo: se ejercita el reintento del job.
         retry_policy=RetryPolicy(max_attempts=1),
@@ -315,7 +316,7 @@ def test_b4_artefacto_tardio_en_la_misma_ejecucion_publica_la_review_completa(
     vcs = _MarkersVcs()
     reviewer = _ToolingReviewer()
     graph = build_graph(
-        vcs=vcs, reviewers=[reviewer], policy=PolicyEngine.from_file("config/autonomy.yaml")
+        vcs=vcs, reviewers=[reviewer], policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     ).compile(checkpointer=InMemorySaver())
     request = ReviewRequest(repo=REPO, pr_id=9, head_sha="deadbeef", pipeline_id="7")
 
@@ -325,7 +326,7 @@ def test_b4_artefacto_tardio_en_la_misma_ejecucion_publica_la_review_completa(
     pending = InMemoryPendingStore(expected_tools=["phpstan", "deptrac"])
     pending.observe(request, "deptrac", "{}", ttl_ready_s=0)
     queue = InMemoryReviewQueue()
-    sweep_pending(Settings(repo_profile_config=str(profile)), queue, pending=pending)
+    sweep_pending(Settings(repo_profile=yaml_document(profile)), queue, pending=pending)
     degraded = queue.dequeue()
     assert degraded is not None and degraded.degraded
 
@@ -388,7 +389,7 @@ def test_b5_mismo_titulo_en_lineas_distintas_no_se_fusiona(with_ids: bool) -> No
     graph = build_graph(
         vcs=vcs,
         reviewers=[_SameTitleReviewer(with_ids=with_ids)],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
 
     outcome = process_request(graph, ReviewRequest(repo=REPO, pr_id=9, head_sha="deadbeef"))

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,21 +19,29 @@ from agent_review.domain.models import (
 )
 from agent_review.globs import path_matches
 
+logger = logging.getLogger(__name__)
+
 
 class PolicyError(RuntimeError):
     pass
 
 
-# Escalera unica de autonomia, compartida por el techo global y su override.
-# `escalate` no es un nivel de autonomia (es un freno aparte) pero entra en la
-# escala: asi comparar techos nunca lanza KeyError y un override a `escalate`
-# queda como no-op (no puede *bajar* nada).
+# Escalera unica de autonomia. `escalate` no es un nivel de autonomia (es un
+# freno aparte) pero entra en la escala: asi comparar acciones nunca lanza
+# KeyError.
 _AUTONOMY_RANK = {
     FindingAction.REPORT: 0,
     FindingAction.FIX_WITH_APPROVAL: 1,
     FindingAction.FIX_AUTO: 2,
     FindingAction.ESCALATE: 3,
 }
+
+# Valores del techo global (el dial `max_autonomy`, 040 D2).
+AUTONOMY_LEVELS = (
+    FindingAction.REPORT,
+    FindingAction.FIX_WITH_APPROVAL,
+    FindingAction.FIX_AUTO,
+)
 
 _VERIFIED_DEFAULT = frozenset(
     {
@@ -77,48 +87,18 @@ def _as_list(value: Any) -> list[Any]:
     return [value]
 
 
-def _lower_cap(configured: FindingAction, override: str | None) -> FindingAction:
-    """Techo efectivo: el override solo puede *bajar* el declarado en el YAML (D1).
+def _autonomy(value: str | FindingAction) -> FindingAction:
+    """Techo global que llega del dial `max_autonomy` (040 D2).
 
-    Un deploy puede endurecer la politica (menos autonomia) sin tocar el repo,
-    pero nunca subirla por encima de lo que el YAML permitio: subir el techo
-    exige un cambio versionado y revisable.
+    `escalate` no es un techo: es un freno por hallazgo. El dial no lo admite.
     """
-    if override is None or not override.strip():
-        return configured
     try:
-        candidate = FindingAction(override.strip())
+        action = FindingAction(value.strip() if isinstance(value, str) else value)
     except ValueError:
-        raise PolicyError(f"max_autonomy invalido en settings: {override!r}") from None
-    # El override solo aplica a techos no-escalate; escalate es un freno aparte.
-    if configured is FindingAction.ESCALATE:
-        return configured
-    if _AUTONOMY_RANK[candidate] <= _AUTONOMY_RANK[configured]:
-        return candidate
-    return configured
-
-
-def reject_if_cap_raised(ceiling: str, override: str) -> None:
-    """El panel no puede guardar un override que suba el techo del YAML.
-
-    `_lower_cap` lo ignora en silencio. Publicar tiene que rechazarlo: si no, la
-    página diría que quedó guardado y la review seguiría con el techo del fichero.
-    Vacío es válido (manda el YAML). Con techo `escalate` cualquier override es
-    un no-op del motor, así que también se rechaza.
-    """
-    text = override.strip()
-    if not text:
-        return
-    try:
-        configured = FindingAction(ceiling.strip())
-        candidate = FindingAction(text)
-    except ValueError:
-        raise PolicyError(f"max_autonomy invalido: {override!r}") from None
-    above = _AUTONOMY_RANK[candidate] > _AUTONOMY_RANK[configured]
-    if configured is FindingAction.ESCALATE or above:
-        raise PolicyError(
-            f"max_autonomy_override {candidate.value!r} supera el techo {configured.value!r}"
-        )
+        raise PolicyError(f"max_autonomy invalido: {value!r}") from None
+    if action not in AUTONOMY_LEVELS:
+        raise PolicyError(f"max_autonomy invalido: {value!r}")
+    return action
 
 
 def _match_condition(condition: dict[str, Any], finding: Finding) -> bool:
@@ -219,9 +199,17 @@ class PolicyEngine:
 
     _RANK = _AUTONOMY_RANK
 
-    def __init__(self, config: dict[str, Any], *, cap_override: str | None = None) -> None:
-        configured = FindingAction(config.get("max_autonomy", "report"))
-        self._max_autonomy = _lower_cap(configured, cap_override)
+    def __init__(
+        self, config: dict[str, Any], *, max_autonomy: str | FindingAction = "report"
+    ) -> None:
+        # El techo es el dial `max_autonomy` (040 D2), no el YAML. Un YAML que aún
+        # lo declare se acepta y se ignora: el texto viejo de la política no rompe
+        # el arranque, pero tampoco vuelve a ser una segunda fuente del techo.
+        if "max_autonomy" in config:
+            logger.warning(
+                "max_autonomy en la política se ignora: el techo es el dial max_autonomy"
+            )
+        self._max_autonomy = _autonomy(max_autonomy)
         self._default = FindingAction(config.get("default_action", "report"))
         self._version = str(config.get("version", "0"))
         self._guards: dict[str, Any] = config.get("guards", {}) or {}
@@ -255,9 +243,10 @@ class PolicyEngine:
         ]
 
     @classmethod
-    def from_file(cls, path: str | Path, *, cap_override: str | None = None) -> PolicyEngine:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-        return cls(data, cap_override=cap_override)
+    def from_file(
+        cls, path: str | Path, *, max_autonomy: str | FindingAction = "report"
+    ) -> PolicyEngine:
+        return load_policy(path, max_autonomy=max_autonomy)
 
     @property
     def version(self) -> str:
@@ -415,3 +404,86 @@ class PolicyEngine:
             severity_reason=gate.severity_reason,
             publication=gate.publication,
         )
+
+
+def load_policy(
+    source: str | Path | Mapping[str, Any], *, max_autonomy: str | FindingAction = "report"
+) -> PolicyEngine:
+    """Motor de política desde un documento ya cargado o la ruta de un YAML.
+
+    La política vive en el dial `autonomy_policy` (040 D7); la ruta queda para las
+    herramientas. El techo llega aparte, del dial `max_autonomy` (040 D2). Un
+    documento mal formado lanza `PolicyError`.
+    """
+    data: object
+    if isinstance(source, Mapping):
+        data = dict(source)
+    elif not isinstance(source, (str, Path)):
+        data = source
+    else:
+        try:
+            data = yaml.safe_load(Path(source).read_text(encoding="utf-8")) or {}
+        except OSError as exc:
+            raise PolicyError(f"no se pudo leer la politica en {source}: {exc}") from exc
+        except yaml.YAMLError as exc:
+            raise PolicyError(f"la politica en {source} no es YAML valido: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PolicyError("la politica debe ser un mapa")
+    try:
+        return PolicyEngine(data, max_autonomy=max_autonomy)
+    except PolicyError:
+        raise
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise PolicyError(f"politica invalida: {exc}") from exc
+
+
+# Campos que admite el `when` de una regla (`_match_condition`).
+_WHEN_FIELDS = frozenset({"protected_subject", "severity", "autofix_class", "confidence", "paths"})
+
+
+def validate_policy_document(document: Mapping[str, Any]) -> PolicyEngine:
+    """Cargador del dial `autonomy_policy` (040 D7): lo que el motor no comprueba.
+
+    El motor valida las acciones y el gate al construirse, pero un campo de `when`
+    desconocido solo fallaría al decidir el primer hallazgo. Publicar lo rechaza
+    antes. `max_autonomy` no va aquí: es su propio dial (040 D2).
+    """
+    if "max_autonomy" in document:
+        raise PolicyError("max_autonomy es un dial aparte; no va en la politica")
+    guards = document.get("guards", {})
+    if guards is not None and not isinstance(guards, dict):
+        raise PolicyError("guards debe ser un mapa")
+    rules = document.get("rules", [])
+    if not isinstance(rules, list):
+        raise PolicyError("rules debe ser una lista")
+    for index, rule in enumerate(rules, start=1):
+        if not isinstance(rule, dict) or "action" not in rule:
+            raise PolicyError(f"la regla {index} debe ser un mapa con action")
+        when = rule.get("when", {}) or {}
+        if not isinstance(when, dict):
+            raise PolicyError(f"la regla {index}: when debe ser un mapa")
+        for key, expected in when.items():
+            _check_condition(index, key, expected)
+    return load_policy(document)
+
+
+def _check_condition(index: int, key: str, expected: Any) -> None:
+    where = f"la regla {index}: when.{key}"
+    if key not in _WHEN_FIELDS:
+        raise PolicyError(f"la regla {index}: campo no soportado en when: {key!r}")
+    try:
+        if key == "protected_subject" and expected != "*":
+            ProtectedSubject(expected)
+        elif key == "severity":
+            for item in _as_list(expected):
+                Severity(item)
+        elif key == "autofix_class":
+            AutofixClass(expected)
+    except ValueError:
+        raise PolicyError(f"{where} invalido: {expected!r}") from None
+    if key == "confidence" and any(
+        isinstance(item, bool) or not isinstance(item, int) for item in _as_list(expected)
+    ):
+        raise PolicyError(f"{where} debe ser un entero o una lista de enteros")
+    if key == "paths" and any(not isinstance(item, str) for item in _as_list(expected)):
+        raise PolicyError(f"{where} debe ser un glob o una lista de globs")

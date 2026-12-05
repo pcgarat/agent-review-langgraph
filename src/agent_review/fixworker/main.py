@@ -76,6 +76,7 @@ def verify_job(
             patch=verify.patch,
             recipes=verify.recipes,
             targets=verify.targets,
+            profile=job.profile,
         )
         try:
             report = sandbox.verify(request)
@@ -101,7 +102,13 @@ def _consume(
     *,
     max_attempts: int,
 ) -> None:
-    """Resuelve una wave y encola la reanudacion. Reintenta ante fallo transitorio."""
+    """Resuelve una wave y encola la reanudacion. Reintenta ante fallo transitorio.
+
+    `max_attempts` es el del proceso (el default del código). Una wave que trae el
+    suyo, publicado cuando el worker de reviews la encoló, manda (040 D9).
+    """
+    if job.max_attempts is not None:
+        max_attempts = job.max_attempts
     # Idempotencia (R8): una reentrega tras una caida no relanza el runner.
     done_keys = [v.run_key for v in job.wave.jobs]
     if done_keys and all(queue.is_done(key) for key in done_keys):

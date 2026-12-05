@@ -24,7 +24,6 @@ from typing import Literal, Protocol
 from urllib.parse import quote
 
 import httpx
-import yaml
 
 from agent_review.models_config import (
     _REFERENCE,
@@ -33,7 +32,7 @@ from agent_review.models_config import (
     load_models_config,
     resolved_api_key,
 )
-from agent_review.settings import Settings, is_missing
+from agent_review.settings import Settings, integration_present, is_missing
 
 ROOT = Path(__file__).resolve().parents[1]
 _TIMEOUT_S = 8.0
@@ -417,16 +416,12 @@ def _bitbucket_rest(io: IO, workspace: str, repo: str, token: str, user: str) ->
 def claves_llm(settings: Settings) -> Iterator[tuple[str, str, str]]:
     """`(variable, base_url, valor)` de cada clave del LLM, una vez por variable.
 
-    Con registro, la variable sale de la referencia `${VAR}` del proveedor; sin
-    él, es `LLM_API_KEY`. Un registro roto no da claves: el worker no arranca y
-    lo dice él.
+    La variable sale de la referencia `${VAR}` de cada proveedor del registro
+    (`models_registry`, 040 D7; aquí, el de `settings`). Un registro roto no da
+    claves: no se publica y el worker no lo monta.
     """
-    if not settings.models_config.strip():
-        base = (settings.llm_base_url or "https://api.openai.com/v1").rstrip("/")
-        yield "LLM_API_KEY", base, settings.llm_api_key
-        return
     try:
-        config = load_models_config(settings.models_config)
+        config = load_models_config(settings.models_registry)
     except ModelsConfigError:
         return
     env = env_for(settings)
@@ -521,15 +516,8 @@ def probar_git(nombre: str, token: str, settings: Settings, io: IO) -> Prueba:
 
 
 def registry_host(settings: Settings) -> str:
-    path = Path(settings.repo_profile_config)
-    if not path.is_absolute():
-        path = ROOT / path
-    if not path.is_file():
-        return ""
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
-        return ""
+    """Host del registro de la imagen del CI, del perfil del repo (dial `repo_profile`)."""
+    data = settings.repo_profile
     if not isinstance(data, dict):
         return ""
     image = str(data.get("ci_image") or "")
@@ -609,9 +597,10 @@ def settings_de(valores: Mapping[str, str]) -> Settings:
 def probar(valores: Mapping[str, str], io: IO) -> list[Prueba]:
     """Las pruebas que aplican con estos valores, en orden estable.
 
-    VCS siempre (obligatoria). LLM si el revisor está encendido. `NAN_API_KEY`
-    siempre: el gateway arranca siempre (037 D2). Teams si está encendido. Los
-    tokens opcionales de clonado y del registro, solo si tienen valor.
+    VCS siempre (obligatoria). LLM y Teams si el entorno trae sus secretos: el
+    interruptor es un dial y se enciende sin reiniciar (040 D9). `NAN_API_KEY`
+    siempre: el gateway arranca siempre (037 D2). Los tokens opcionales de
+    clonado y del registro, solo si tienen valor.
     """
     settings = settings_de(valores)
     pruebas: list[Prueba] = []
@@ -621,7 +610,7 @@ def probar(valores: Mapping[str, str], io: IO) -> list[Prueba]:
         else probar_bitbucket(settings, io)
     )
     pruebas.append(_con(vcs, "no arranca: sin VCS no hay review", obligatoria=True))
-    if settings.llm_reviewer_enabled:
+    if integration_present(settings, "llm_reviewer_enabled"):
         for variable, _base, _valor in claves_llm(settings):
             pruebas.append(
                 _con(probar_llm(settings, io, variable), "el motor llm no estará disponible")
@@ -632,7 +621,7 @@ def probar(valores: Mapping[str, str], io: IO) -> list[Prueba]:
             "el destino «clúster» del motor claude no estará disponible",
         )
     )
-    if settings.teams_enabled:
+    if integration_present(settings, "teams_enabled"):
         for prueba in probar_teams(settings, io):
             pruebas.append(_con(prueba, "el canal de Teams no funcionará"))
     opcionales = (

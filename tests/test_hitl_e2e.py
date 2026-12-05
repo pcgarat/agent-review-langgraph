@@ -213,10 +213,10 @@ def _escalating_policy() -> PolicyEngine:
     return PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_with_approval",
             "default_action": "escalate",
             "rules": [],
-        }
+        },
+        max_autonomy="fix_with_approval",
     )
 
 

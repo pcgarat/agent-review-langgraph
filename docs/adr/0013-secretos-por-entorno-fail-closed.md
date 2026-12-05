@@ -1,6 +1,6 @@
 # ADR-0013 — Secretos solo por entorno y arranque *fail-closed* en producción
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (las condiciones de Teams, LLM y sandbox por su interruptor, sustituidas por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md): los interruptores son diales y una integración se exige si el entorno declara alguno de sus secretos)
 - **Fecha:** 2026-10-11
 
 ## Contexto

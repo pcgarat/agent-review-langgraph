@@ -327,11 +327,13 @@ class _GatedManager(ReadWorkspaceManager):
         self.cloning = threading.Event()
         self.clones = 0
 
-    def _clone(self, *, repo: str, head_sha: str, base_sha: str) -> ReadWorkspace:
+    def _clone(
+        self, *, repo: str, head_sha: str, base_sha: str, denylist: tuple[str, ...]
+    ) -> ReadWorkspace:
         self.clones += 1
         self.cloning.set()
         assert self.gate.wait(timeout=10), "el test no abrio la compuerta"
-        return super()._clone(repo=repo, head_sha=head_sha, base_sha=base_sha)
+        return super()._clone(repo=repo, head_sha=head_sha, base_sha=base_sha, denylist=denylist)
 
 
 def _gated(remote: dict[str, str]) -> _GatedManager:
@@ -682,3 +684,19 @@ def test_la_base_es_la_bifurcacion_aunque_destino_haya_avanzado(
         assert _text(workspace, APP, ref="base") == "fork\n"
     finally:
         manager.close()
+
+
+def test_el_denylist_del_perfil_viaja_al_abrir_y_se_suma_al_reabrir(manager, remote) -> None:
+    """040 D7: el runner no lee la base; el veto del perfil publicado llega al abrir."""
+    info = manager.open(repo=remote["repo"], head_sha=remote["head"], denylist=("src/util*",))
+    workspace = manager.get(info.workspace_id)
+    with pytest.raises(PathDenied):
+        workspace.show_file("src/util.py")
+    assert _text(workspace, README)
+
+    again = manager.open(repo=remote["repo"], head_sha=remote["head"], denylist=(README,))
+    assert again.workspace_id == info.workspace_id
+    with pytest.raises(PathDenied):
+        workspace.show_file(README)
+    with pytest.raises(PathDenied):
+        workspace.show_file("src/util.py")  # nunca se afloja al reabrir

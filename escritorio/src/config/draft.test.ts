@@ -37,6 +37,16 @@ describe('borrador', () => {
     expect(changedNames(edited, doc, rows)).toEqual(['llm_max_findings'])
   })
 
+  it('al fundir los dos nombres del techo, publicar manda los dos con el mismo valor', () => {
+    const initial = { max_autonomy: 'report', max_autonomy_override: '' }
+    const merged = rowsFrom(initial)
+    const doc = document({ initial, values: initial, factory: initial })
+    const payload = savePayload(seedForm(doc, merged), doc, merged)
+    expect(merged.map((row) => row.name)).toEqual(['max_autonomy'])
+    expect(payload.values.max_autonomy).toBe('report')
+    expect(payload.values.max_autonomy_override).toBe('report')
+  })
+
   it('manda el formulario entero: no hay diales bloqueados', () => {
     const doc = document()
     const payload = savePayload(seedForm(doc, rows), doc, rows)

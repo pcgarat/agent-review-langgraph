@@ -8,7 +8,8 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from agent_review.settings import Settings
+from agent_review.reviewer_prompts import PERSONA_ROLES
+from agent_review.settings import Settings, is_missing
 
 # `kind` de un modelo declarado. Solo `chat` es utilizable hoy; el resto se declara
 # para poder *detectarlo* y fallar con un mensaje claro, en vez de descubrir en la
@@ -18,11 +19,11 @@ JsonMode = Literal["json_object", "json_schema"]
 
 # Roles que el worker puede bindear. Es un conjunto cerrado a proposito: un typo
 # (`fixerr`) no debe degradar a "sin persona" en silencio, sino fallar al arrancar.
-ROLES = ("correctness", "security", "arch", "fixer", "verifier")
+ROLES = (*PERSONA_ROLES, "fixer", "verifier")
 
 # Roles de revision: el verificador adversarial debe usar un modelo distinto de
 # todos ellos (009 V2). Sin esa independencia seria un sello de goma.
-REVIEW_ROLES = ("correctness", "security", "arch")
+REVIEW_ROLES = PERSONA_ROLES
 
 # `${VAR}`: la unica forma de referenciar un secreto. El valor nunca esta en el YAML.
 _REFERENCE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
@@ -195,54 +196,75 @@ def env_for(settings: Settings) -> dict[str, str]:
     return {name.upper(): str(getattr(settings, name)) for name in type(settings).model_fields}
 
 
-def load_models_config(path: str | Path) -> ModelsConfig:
-    """Lee y valida el registro.
+def load_models_config(source: str | Path | Mapping[str, Any]) -> ModelsConfig:
+    """Lee y valida el registro: un documento ya cargado o la ruta de un YAML.
 
-    Lanza `ModelsConfigError` si no existe, no es un mapa o no cumple el contrato:
-    un registro mal escrito es un error de arranque, no una degradacion.
+    El registro vive en el dial `models_registry` (040 D7); la ruta queda para
+    los tests y las herramientas. Lanza `ModelsConfigError` si no existe, no es un
+    mapa o no cumple el contrato: un registro mal escrito no se publica ni monta
+    una review.
     """
-    file = Path(path)
-    try:
-        raw = yaml.safe_load(file.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise ModelsConfigError(f"no se pudo leer el registro de modelos en {file}: {exc}") from exc
-    except yaml.YAMLError as exc:
-        raise ModelsConfigError(
-            f"el registro de modelos en {file} no es YAML valido: {exc}"
-        ) from exc
+    where = "el registro de modelos"
+    raw: object
+    if isinstance(source, Mapping):
+        raw = dict(source)
+    elif not isinstance(source, (str, Path)):
+        raw = source
+    else:
+        file = Path(source)
+        where = f"el registro de modelos en {file}"
+        try:
+            raw = yaml.safe_load(file.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ModelsConfigError(f"no se pudo leer {where}: {exc}") from exc
+        except yaml.YAMLError as exc:
+            raise ModelsConfigError(f"{where} no es YAML valido: {exc}") from exc
     if not isinstance(raw, dict):
-        raise ModelsConfigError(f"el registro de modelos en {file} debe ser un mapa")
+        raise ModelsConfigError(f"{where} debe ser un mapa")
     try:
         return ModelsConfig.model_validate(raw)
     except Exception as exc:
-        raise ModelsConfigError(
-            f"el registro de modelos en {file} no cumple el contrato: {exc}"
-        ) from exc
+        raise ModelsConfigError(f"{where} no cumple el contrato: {exc}") from exc
 
 
-def implicit_config(settings: Settings) -> ModelsConfig:
-    """Registro de un solo modelo a partir de `LLM_*` (compatibilidad, D7).
+def secret_references(config: ModelsConfig) -> list[str]:
+    """Problemas de las claves del registro al publicarlo (040 D8).
 
-    Un despliegue sin registro declarativo sigue funcionando igual que hoy: un
-    proveedor compatible-OpenAI y el modelo que diga `LLM_MODEL`. Solo se bindean
-    los roles que la via implicita cubria antes (`correctness` y `fixer`): crear de
-    golpe personas `security`/`arch` cambiaria el fan-out de un despliegue
-    existente. Sin `LLM_MODEL` no hay bindings, que es la persona desactivada.
+    `api_key` vacía (un proveedor sin clave) o una referencia `${VAR}` a un campo
+    `Secret` de `Settings` emitido por un tercero. Un literal es una clave en la base de datos y una
+    referencia a otro campo filtraría un valor que no es del proveedor (una URL,
+    el bearer del panel...). Que la variable tenga valor no se puede comprobar
+    aquí: quien publica (`web`) no ve los secretos del worker.
     """
-    provider = "openai-compatible"
-    if not settings.llm_model.strip():
-        return ModelsConfig()
-    return ModelsConfig(
-        providers={
-            provider: ProviderSpec(
-                protocol="openai",
-                base_url=settings.llm_base_url or "https://api.openai.com/v1",
-                api_key="${LLM_API_KEY}",
+    from agent_review.settings import secret_declarations
+
+    secrets = secret_declarations()
+    problems: list[str] = []
+    for name, provider in config.providers.items():
+        key = provider.api_key.strip()
+        if not key:
+            continue
+        reference = _REFERENCE.match(key)
+        if reference is None:
+            problems.append(
+                f"providers.{name}.api_key no es una referencia ${{VAR}}: "
+                "las claves no se guardan en el registro"
             )
-        },
-        models={settings.llm_model: ModelSpec(provider=provider, kind="chat")},
-        bindings={"correctness": settings.llm_model, "fixer": settings.llm_model},
-    )
+        elif reference.group(1) not in secrets or secrets[reference.group(1)].origin != "tercero":
+            problems.append(
+                f"providers.{name}.api_key referencia {reference.group(1)}, que no es un "
+                "secreto de un tercero en el entorno"
+            )
+    return problems
+
+
+def validate_registry_document(document: Mapping[str, Any]) -> ModelsConfig:
+    """Cargador del dial `models_registry`: contrato y referencias (040 D7, D8)."""
+    config = load_models_config(document)
+    problems = secret_references(config)
+    if problems:
+        raise ModelsConfigError("; ".join(problems))
+    return config
 
 
 def unresolved_secrets(config: ModelsConfig, env: Mapping[str, str]) -> list[str]:
@@ -253,7 +275,7 @@ def unresolved_secrets(config: ModelsConfig, env: Mapping[str, str]) -> list[str
     missing: list[str] = []
     for name, provider in config.providers.items():
         reference = _REFERENCE.match(provider.api_key.strip())
-        if reference is not None and not str(env.get(reference.group(1), "")).strip():
+        if reference is not None and is_missing(str(env.get(reference.group(1), ""))):
             missing.append(f"MODELS_API_KEY de {name} ({reference.group(1)})")
     return missing
 

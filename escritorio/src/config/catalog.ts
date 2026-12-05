@@ -6,13 +6,17 @@
  * ocultarlo dejaría el formulario incompleto y el guardado respondería 400.
  */
 
+import { NODE_SPECS } from '@/config/nodes'
+
 export type SectionId =
   | 'motor'
+  | 'nodos'
   | 'claude'
   | 'presupuesto'
   | 'verificador'
   | 'lectura'
   | 'politica'
+  | 'operacion'
   | 'otros'
 
 export interface SectionSpec {
@@ -24,8 +28,13 @@ export interface SectionSpec {
 export const SECTIONS: readonly SectionSpec[] = [
   {
     id: 'motor',
-    title: 'Motor y modelos',
-    summary: 'Quién revisa las próximas peticiones y con qué modelo.',
+    title: 'Motor',
+    summary: 'Quién revisa las próximas peticiones. El modelo de cada nodo está en Nodos.',
+  },
+  {
+    id: 'nodos',
+    title: 'Nodos',
+    summary: 'Modelo, instrucciones de sistema y prompt de cada nodo que llama a un modelo.',
   },
   {
     id: 'claude',
@@ -51,6 +60,11 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'politica',
     title: 'Alcance y autonomía',
     summary: 'Qué ficheros entran y hasta dónde llega la revisión sin una persona.',
+  },
+  {
+    id: 'operacion',
+    title: 'Operación',
+    summary: 'Integraciones, reintentos y plazos. Se aplican al siguiente trabajo, sin reiniciar.',
   },
   {
     id: 'otros',
@@ -83,6 +97,8 @@ export interface ParameterSpec {
   engine?: 'llm' | 'claude'
   /** Las opciones salen del anuncio del worker, no de esta lista. */
   dynamic?: boolean
+  /** Lo pinta la ficha del nodo, no una fila suelta. */
+  composite?: boolean
 }
 
 const MODEL_TAIL = ' Vacío: el del fichero de modelos. No corre: ese rol no participa.'
@@ -98,37 +114,28 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   claude_model: {
     label: 'Modelo de Claude',
-    section: 'motor',
+    section: 'nodos',
     engine: 'claude',
     dynamic: true,
     help:
       'Modelo del motor Claude. Claude llama a Anthropic con la sesión guardada. ' +
       'Los demás modelos pasan por el clúster. No se usa cuando el motor es Personas.',
   },
-  llm_model_correctness: {
-    label: 'Modelo de corrección',
-    section: 'motor',
-    engine: 'llm',
-    dynamic: true,
-    help: 'Modelo de la persona que busca fallos de comportamiento.' + MODEL_TAIL,
-  },
-  llm_model_security: {
-    label: 'Modelo de seguridad',
-    section: 'motor',
-    engine: 'llm',
-    dynamic: true,
-    help: 'Modelo de la persona que busca fallos de seguridad.' + MODEL_TAIL,
-  },
-  llm_model_arch: {
-    label: 'Modelo de arquitectura',
-    section: 'motor',
-    engine: 'llm',
-    dynamic: true,
-    help: 'Modelo de la persona que mira la estructura del cambio.' + MODEL_TAIL,
-  },
+  ...Object.fromEntries(
+    NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map((spec) => [
+      spec.model,
+      {
+        label: `Modelo de ${spec.title.toLowerCase()}`,
+        section: 'nodos' as const,
+        engine: 'llm' as const,
+        dynamic: true,
+        help: `Modelo de la persona de ${spec.title.toLowerCase()}.` + MODEL_TAIL,
+      },
+    ]),
+  ),
   llm_model_verifier: {
     label: 'Modelo del verificador',
-    section: 'motor',
+    section: 'nodos',
     engine: 'llm',
     dynamic: true,
     help:
@@ -137,7 +144,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   llm_model_fixer: {
     label: 'Modelo del corrector',
-    section: 'motor',
+    section: 'nodos',
     engine: 'llm',
     dynamic: true,
     help: 'Modelo que propone el parche.' + MODEL_TAIL,
@@ -160,20 +167,17 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Cuántos turnos puede usar Claude. Sin tope, solo corta el tiempo. Con tope, entre 1 y 2000. ' +
       'Si se agotan, el trabajo queda en espera y no se reintenta.',
   },
-  max_autonomy_override: {
+  max_autonomy: {
     label: 'Techo de autonomía',
     section: 'politica',
     options: [
-      { value: '', label: 'El de la política' },
       { value: 'report', label: 'Solo informar' },
-      { value: 'escalate', label: 'Escalar a una persona' },
       { value: 'fix_with_approval', label: 'Corregir con aprobación' },
       { value: 'fix_auto', label: 'Corregir sin preguntar' },
-      { value: 'publish', label: 'Publicar el hallazgo' },
     ],
     help:
-      'Hasta dónde puede llegar la revisión sin una persona. Vacío: manda el fichero de política. ' +
-      'Puede bajar ese techo, no subirlo.',
+      'Hasta dónde puede llegar la revisión sin una persona. Los hallazgos que la política ' +
+      'manda escalar siguen esperando a una persona salvo en «Solo informar».',
   },
   scope_ignore: {
     label: 'Ficheros que no se revisan',
@@ -252,11 +256,9 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_roles: {
     label: 'Quién puede leer el repositorio',
     section: 'lectura',
-    tokens: [
-      { value: 'correctness', label: 'Corrección' },
-      { value: 'security', label: 'Seguridad' },
-      { value: 'arch', label: 'Arquitectura' },
-    ],
+    tokens: NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map(
+      (spec) => ({ value: spec.id, label: spec.title }),
+    ),
     help:
       'Qué personas pueden leer ficheros y buscar mientras revisan. ' +
       'Si no hay ninguna, cada lote es una sola llamada, sin herramientas.',
@@ -328,13 +330,111 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     section: 'lectura',
     help: 'Reutiliza en la misma revisión una lectura ya hecha. Ahorra accesos al repositorio, no tokens.',
   },
+  teams_enabled: {
+    label: 'Canal de Teams',
+    section: 'operacion',
+    help:
+      'Avisos y decisiones por Teams. Solo se puede encender si el despliegue tiene los secretos del bot.',
+  },
+  sandbox_enabled: {
+    label: 'Verificar parches en el sandbox',
+    section: 'operacion',
+    help:
+      'Comprueba cada parche en el sandbox antes de entregarlo. Apagado, el parche sale sin verificar. ' +
+      'Un parche que ya se está verificando termina.',
+  },
+  llm_reviewer_enabled: {
+    label: 'Personas con modelo',
+    section: 'operacion',
+    help:
+      'Personas, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
+      'Cuenta para las revisiones nuevas.',
+  },
+  fix_delivery: {
+    label: 'Formato del parche',
+    section: 'operacion',
+    options: [
+      { value: 'diff', label: 'Bloque de diff' },
+      { value: 'suggestion', label: 'Sugerencia aplicable' },
+    ],
+    help: 'Cómo se entrega un parche verificado. La sugerencia solo sirve si el repositorio la pinta.',
+  },
+  max_fix_lines: {
+    label: 'Líneas por parche',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 10000 },
+    help: 'Cuántas líneas puede tocar como mucho un parche propuesto.',
+  },
+  max_fix_attempts_job: {
+    label: 'Intentos de verificar un parche',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 100 },
+    help: 'Intentos ante un fallo pasajero del sandbox antes de dar la verificación por perdida.',
+  },
+  max_review_attempts: {
+    label: 'Intentos de una revisión',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 100 },
+    help: 'Intentos ante un fallo pasajero del repositorio o de Teams antes de apartar la revisión.',
+  },
+  decision_ttl_s: {
+    label: 'Espera de una decisión',
+    section: 'operacion',
+    bounds: { min: 60, max: 31536000 },
+    help:
+      'Segundos que una revisión espera a una persona. Pasados, se publica sin decisión. ' +
+      'Cuenta para las pausas que empiezan después de guardar.',
+  },
+  checkpoint_retention_days: {
+    label: 'Días que se guarda una revisión',
+    section: 'operacion',
+    bounds: { min: 1, max: 3650 },
+    help: 'Días que se guardan el detalle y el histórico de una revisión terminada. Una pausa no se borra.',
+  },
+  node_retry_max_attempts: {
+    label: 'Intentos de un paso',
+    section: 'operacion',
+    integer: true,
+    bounds: { min: 1, max: 20 },
+    help: 'Intentos de un paso ante un fallo pasajero, sin sacar la revisión de la cola. 1 no reintenta.',
+  },
+  node_retry_initial_interval_s: {
+    label: 'Primera espera entre intentos',
+    section: 'operacion',
+    bounds: { min: 0, max: 600 },
+    help: 'Segundos antes del primer reintento de un paso.',
+  },
+  node_retry_backoff_factor: {
+    label: 'Crecimiento de la espera',
+    section: 'operacion',
+    bounds: { min: 1, max: 10 },
+    help: 'Factor por el que crece la espera entre reintentos de un paso.',
+  },
+  node_prompts: {
+    label: 'Textos de los nodos',
+    section: 'nodos',
+    composite: true,
+    help:
+      'Instrucciones de sistema y prompt de cada nodo que llama a un modelo. ' +
+      'El código añade después el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
+  },
+  node_retry_max_interval_s: {
+    label: 'Espera máxima entre intentos',
+    section: 'operacion',
+    bounds: { min: 0, max: 3600 },
+    help: 'Segundos de espera, como mucho, entre dos reintentos de un paso.',
+  },
 }
 
 export function sectionSpec(id: SectionId): SectionSpec {
   return SECTIONS.find((section) => section.id === id) ?? SECTIONS[SECTIONS.length - 1]!
 }
 
-export type ControlKind = 'bool' | 'number' | 'text' | 'enum' | 'tokens'
+/** `document`: un dial cuyo valor es un objeto (040 D7). Por ahora, solo lectura. */
+export type ControlKind = 'bool' | 'number' | 'text' | 'enum' | 'tokens' | 'document'
 
 export interface ParameterRow {
   name: string
@@ -350,36 +450,71 @@ export interface ParameterRow {
   integer: boolean
   engine?: 'llm' | 'claude'
   dynamic: boolean
+  composite: boolean
 }
 
 const UNKNOWN_HELP =
   'Esta versión no explica este parámetro. Sigue en el formulario para poder publicarlo.'
 
+/**
+ * El servidor anterior publica el techo con `max_autonomy_override`. Es el mismo
+ * dial que `max_autonomy`: misma sección, mismo selector y la misma explicación.
+ * Si llegan los dos, se pinta solo el nombre nuevo.
+ */
+const SAME_DIAL: Readonly<Record<string, string>> = {
+  max_autonomy_override: 'max_autonomy',
+}
+
+function parameterSpec(name: string): ParameterSpec | undefined {
+  return PARAMETERS[name] ?? PARAMETERS[SAME_DIAL[name] ?? '']
+}
+
 export function rowsFrom(initial: Readonly<Record<string, unknown>>): ParameterRow[] {
-  return Object.keys(initial).map((name) => {
-    const spec = PARAMETERS[name]
-    const section = spec?.section ?? 'otros'
-    const initialValue = initial[name]
-    const kind = controlKind(initialValue, spec)
-    return {
-      name,
-      label: spec?.label ?? name,
-      help: spec?.help ?? UNKNOWN_HELP,
-      section,
-      sectionTitle: sectionSpec(section).title,
-      kind,
-      options: spec?.options,
-      tokens: spec?.tokens,
-      bounds: spec?.bounds,
-      canDisable: spec?.canDisable === true,
-      integer: spec?.integer === true || (kind === 'number' && spec?.bounds === undefined),
-      engine: spec?.engine,
-      dynamic: spec?.dynamic === true,
+  return Object.keys(initial)
+    .filter((name) => {
+      const canonical = SAME_DIAL[name]
+      return canonical === undefined || !(canonical in initial)
+    })
+    .map((name) => {
+      const spec = parameterSpec(name)
+      const section = spec?.section ?? 'otros'
+      const initialValue = initial[name]
+      const kind = controlKind(initialValue, spec)
+      return {
+        name,
+        label: spec?.label ?? name,
+        help: spec?.help ?? UNKNOWN_HELP,
+        section,
+        sectionTitle: sectionSpec(section).title,
+        kind,
+        options: spec?.options,
+        tokens: spec?.tokens,
+        bounds: spec?.bounds,
+        canDisable: spec?.canDisable === true,
+        integer: spec?.integer === true || (kind === 'number' && spec?.bounds === undefined),
+        engine: spec?.engine,
+        dynamic: spec?.dynamic === true,
+        composite: spec?.composite === true,
+      }
+    })
+}
+
+/** El nombre antiguo viaja con el valor del dial nuevo, para no perderlo al publicar. */
+export function withShadowedDials(
+  initial: Readonly<Record<string, unknown>>,
+  values: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...values }
+  for (const [legacy, canonical] of Object.entries(SAME_DIAL)) {
+    if (legacy in initial && !(legacy in next) && canonical in next) {
+      next[legacy] = next[canonical]
     }
-  })
+  }
+  return next
 }
 
 function controlKind(initial: unknown, spec: ParameterSpec | undefined): ControlKind {
+  if (initial !== null && typeof initial === 'object') return 'document'
   if (spec?.tokens !== undefined) return 'tokens'
   if (spec?.options !== undefined || spec?.dynamic === true) return 'enum'
   if (typeof initial === 'boolean') return 'bool'

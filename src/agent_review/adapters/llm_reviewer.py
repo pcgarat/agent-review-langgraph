@@ -52,6 +52,7 @@ from agent_review.ports.llm import (
     LlmReply,
     LlmTransientError,
 )
+from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, REVIEWER_SYSTEM, fill_max_findings
 from agent_review.ports.reasoning import (
     ReasoningEvent,
     ReasoningKind,
@@ -66,44 +67,6 @@ logger = logging.getLogger(__name__)
 # Fabrica por lote (014 §5.3): (repo, head_sha, base_sha, diff) → lector. El `diff`
 # alimenta el modo degradado VCS (016); los tests con FixtureContextReader lo ignoran.
 ReviewerReaderFactory = Callable[[str, str, str, str], ContextReaderPort]
-
-_SYSTEM = (
-    "Eres un revisor de codigo senior. Analizas un diff unificado y devuelves "
-    "hallazgos accionables. Respondes SOLO con JSON valido, sin texto alrededor. "
-    "Cada hallazgo razona sobre el cambio, no sobre estilo que una herramienta "
-    "estatica ya cubre. Si tu afirmacion depende de codigo que no ves (fuera del "
-    "diff y del CONTEXT), declara `context_scope: outside_diff` y no inventes su "
-    'semantica. Si no hay hallazgos, devuelve {"findings": []}.'
-)
-
-_SCHEMA_HINT = """\
-Devuelve {"findings": [ ... ]}. Cada hallazgo:
-{
-  "title": "<=100 chars, conciso>",
-  "severity": "P0|P1|P2|P3",
-  "file": "ruta del fichero tal como aparece en el diff",
-  "line": <entero: el numero que lleva delante la linea en el diff>,
-  "why_it_matters": "impacto y modo de fallo, no 'esta mal'",
-  "autofix_class": "gated_auto|manual|advisory",
-  "owner": "downstream-resolver|human|release",
-  "confidence": 0|25|50|75|100,
-  "evidence": ["cita textual de la linea, sin el numero ni el +"],
-  "failure_scenario": "obligatorio en P0/P1/P2: input o estado -> ruta file:line -> \
-resultado incorrecto",
-  "context_scope": "in_diff|outside_diff",
-  "suggested_fix": "opcional, cambio de codigo corto",
-  "protected_subject": "opcional: memory-safety|concurrency|data-loss|\
-authorization-authentication|injection|public-contract|secrets-exposure|cryptography"
-}
-Cada linea anadida o de contexto del diff lleva delante su numero en el fichero
-nuevo; usa ese numero en `line`, no lo cuentes. Las borradas no llevan numero.
-Reglas: no inventes ficheros ni lineas que no esten en el diff; `confidence` solo
-puede ser 0/25/50/75/100; la primera evidencia cita la linea. Un P0, P1 o P2 sin
-`failure_scenario` concreto se descarta: traza el camino del fallo, no opines.
-`context_scope` es `outside_diff` si la afirmacion depende de codigo que no esta en
-el diff (una firma, una configuracion, otro fichero); `in_diff` si basta el diff.
-Como maximo %d hallazgos.
-"""
 
 # Tamano de lote por defecto (`LLM_BATCH_MAX_CHARS`). Con razonamiento alto, un lote
 # de 60 000 caracteres agota la salida del proveedor antes de responder (021 R12) y
@@ -266,9 +229,13 @@ class LlmReviewer:
         reader_factory: ReviewerReaderFactory | None = None,
         tool_limits: ContextLimits | None = None,
         tool_options: ReviewToolsOptions | None = None,
+        system: str | None = None,
+        instructions: str | None = None,
     ) -> None:
         self.name = name
         self._llm = llm
+        self._system = REVIEWER_SYSTEM if system is None else system
+        self._instructions = REVIEWER_INSTRUCTIONS if instructions is None else instructions
         self._max_findings = max_findings
         self._max_tokens = max_tokens
         self._batch_max_chars = batch_max_chars
@@ -586,7 +553,9 @@ class LlmReviewer:
                 self._context_max_chars,
                 ", ".join(omitted),
             )
-        prompt = f"{_SCHEMA_HINT % self._max_findings}\n\nDIFF:\n{numbered}"
+        prompt = (
+            f"{fill_max_findings(self._instructions, self._max_findings)}\n\nDIFF:\n{numbered}"
+        )
         if l1:
             prompt = f"{prompt}\n\nCONTEXT:{l1}"
         if self._reader_factory is not None:
@@ -646,7 +615,7 @@ class LlmReviewer:
             raise RuntimeError("LlmReviewer._call_with_tools sin reader_factory")
         limits = self._tool_limits or ContextLimits()
         # Estimacion de un turno: el tope blando (B10) corta antes de abrir el bucle.
-        estimated = _estimate_tokens(_SYSTEM) + _estimate_tokens(prompt) + self._max_tokens
+        estimated = _estimate_tokens(self._system) + _estimate_tokens(prompt) + self._max_tokens
         self.last_estimated_tokens = estimated
         if self._budget_limit is not None and self.tokens_used + estimated > self._budget_limit:
             logger.warning(
@@ -666,7 +635,7 @@ class LlmReviewer:
         try:
             loop = run_tool_loop(
                 self._llm,
-                system=_SYSTEM,
+                system=self._system,
                 prompt=prompt,
                 reader=reader,
                 limits=limits,
@@ -721,7 +690,7 @@ class LlmReviewer:
         on_reasoning: Callable[[str], None] | None,
     ) -> LlmReply | None:
         """Una `complete` por lote (camino 008, sin herramientas)."""
-        estimated = _estimate_tokens(_SYSTEM) + _estimate_tokens(prompt) + self._max_tokens
+        estimated = _estimate_tokens(self._system) + _estimate_tokens(prompt) + self._max_tokens
         self.last_estimated_tokens = estimated
         # Tope blando por persona (B10), sobre lo **acumulado** entre lotes: acota lo
         # que una persona con muchos lotes puede comerse del presupuesto compartido.
@@ -750,14 +719,14 @@ class LlmReviewer:
             # (o un doble de test) no tiene por que aceptarlo.
             if on_reasoning is None:
                 reply = self._llm.complete(
-                    system=_SYSTEM,
+                    system=self._system,
                     prompt=prompt,
                     max_tokens=self._max_tokens,
                     json_mode="json_object",
                 )
             else:
                 reply = self._llm.complete(
-                    system=_SYSTEM,
+                    system=self._system,
                     prompt=prompt,
                     max_tokens=self._max_tokens,
                     json_mode="json_object",

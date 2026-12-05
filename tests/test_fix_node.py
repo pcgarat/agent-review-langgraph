@@ -108,10 +108,10 @@ def _policy(guards: dict | None = None) -> PolicyEngine:
     return PolicyEngine(
         {
             "version": 1,
-            "max_autonomy": "fix_with_approval",
             "default_action": "report",
             "guards": guards or {"max_fixes_per_pr": 3, "max_fix_attempts": 2, "max_fix_lines": 30},
-        }
+        },
+        max_autonomy="fix_with_approval",
     )
 
 

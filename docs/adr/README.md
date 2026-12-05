@@ -11,7 +11,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 |---|---|---|
 | [0001](0001-langgraph-con-checkpointer-postgres.md) | LangGraph como motor, con checkpointer durable en Postgres | Aceptado |
 | [0002](0002-contrato-de-ce-code-review-sin-su-runtime.md) | Copiar el contrato de hallazgos de `ce-code-review`, no invocar su runtime | Aceptado |
-| [0003](0003-autonomia-como-politica-por-hallazgo.md) | La autonomía es una política por hallazgo con un techo global | Aceptado |
+| [0003](0003-autonomia-como-politica-por-hallazgo.md) | La autonomía es una política por hallazgo con un techo global | Aceptado (techo y política del YAML, sustituidos por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md)) |
 | [0004](0004-ingesta-diferida-por-artefacto-del-ci.md) | La review se dispara por el artefacto del CI, no por el PR | Aceptado |
 | [0005](0005-identidad-de-la-ejecucion.md) | Ejecución, hilo y marca de dedupe comparten identidad | Aceptado |
 | [0006](0006-publicacion-inline-primero-resumen-al-final.md) | Inline primero, resumen con marca al final, sin compensación | Aceptado |
@@ -21,9 +21,9 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0010](0010-fix-entregado-como-sugerencia.md) | El fix se entrega como sugerencia; el agente no escribe en el repo | Aceptado |
 | [0011](0011-sandbox-runner-aislado.md) | Verificación en un `sandbox-runner` aislado, rootless y con la imagen por digest | Aceptado |
 | [0012](0012-vcs-tras-un-puerto.md) | El VCS vive tras un puerto; `twg` con cuenta de servicio y GitHub como alternativa | Aceptado |
-| [0013](0013-secretos-por-entorno-fail-closed.md) | Secretos solo por entorno y arranque *fail-closed* en producción | Aceptado |
+| [0013](0013-secretos-por-entorno-fail-closed.md) | Secretos solo por entorno y arranque *fail-closed* en producción | Aceptado (la condición por interruptor, sustituida por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md)) |
 | [0014](0014-criterio-de-merge-entre-personas.md) | Criterio único de dedupe y fusión entre personas | Aceptado |
-| [0015](0015-registro-declarativo-de-modelos.md) | Registro declarativo de modelos por rol, con el `LlmPort` negociando capacidades | Aceptado |
+| [0015](0015-registro-declarativo-de-modelos.md) | Registro declarativo de modelos por rol, con el `LlmPort` negociando capacidades | Aceptado (el fichero y la vía `LLM_*`, sustituidos por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md)) |
 | [0016](0016-bot-de-teams-para-el-canal-de-decision.md) | Un bot de Teams es el canal de decisión, con un hilo por PR | Aceptado |
 | [0017](0017-replay-determinista-con-fingerprint.md) | Un *gold set* versionado se mide en CI con respuestas grabadas y *fingerprint* | Aceptado |
 | [0018](0018-workspace-de-lectura-en-el-runner.md) | El `sandbox-runner` también sirve lecturas del repo desde un clon *bare* | Aceptado |
@@ -39,7 +39,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0028](0028-cli-claude-fuera-del-worker.md) | El CLI de Claude corre fuera del worker; el núcleo solo ve hallazgos ya validados | Aceptado (la consecuencia sobre `docker compose up` sin perfil, sustituida por [ADR-0041](0041-el-sistema-arranca-entero.md); §4, por [ADR-0042](0042-motor-y-modelo-por-review.md)) |
 | [0029](0029-lanzamiento-desde-el-panel.md) | Una review se lanza desde el panel con la URL del pull request; el worker lee el commit | Aceptado |
 | [0030](0030-bandeja-web-de-la-decision.md) | La bandeja del panel es la otra superficie de la misma pregunta; vale la primera respuesta | Aceptado |
-| [0031](0031-configuracion-desde-el-panel.md) | Los diales de una review se publican desde el panel; el hilo fija la foto al empezar | Aceptado |
+| [0031](0031-configuracion-desde-el-panel.md) | Los diales de una review se publican desde el panel; el hilo fija la foto al empezar | Aceptado (documento de solo diferencias, por [ADR-0044](0044-los-diales-viven-en-la-base-de-datos.md); candado y foto fija, por [ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md); techo del YAML y ficheros de `config/`, por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md)) |
 | [0032](0032-clonado-claude-con-el-token-de-vcs.md) | El checkout de Claude reutiliza el token de VCS; `CLAUDE_GIT_TOKEN` queda como override | Aceptado |
 | [0033](0033-skill-fuera-del-nucleo.md) | La skill revisa fuera del núcleo; el sandbox cierra `Bash` y el techo no se reintenta | Aceptado |
 | [0034](0034-olvidar-una-ejecucion.md) | Olvidar una ejecución borra el estado local; los comentarios del PR se quedan | Aceptado |
@@ -54,6 +54,9 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0043](0043-canal-de-teams-fijado.md) | `TEAMS_CHANNEL_ID` fija el canal de decisión; vacío, sigue ganando la primera captura de un canal de equipo | Aceptado |
 | [0044](0044-los-diales-viven-en-la-base-de-datos.md) | Los diales no se leen del entorno: Postgres guarda el documento completo y una migración numerada lo siembra; «Restaurar» vuelve a lo publicado y hay «Valor de fábrica» | Aceptado |
 | [0045](0045-lo-publicado-manda-en-cada-tramo.md) | Sin `PANEL_CONFIG_LOCK`; cada tramo de una review monta lo publicado, salvo motor y modelos del hilo; se retira `repin_dials` | Aceptado |
+| [0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md) | `max_autonomy`, la política, el registro de modelos, el perfil del repo y los ajustes de «Operación» (interruptores incluidos) son diales; se retiran los YAML de `config/` y la vía `LLM_*` | Aceptado |
+| [0047](0047-instrucciones-por-nodo.md) | El sistema y el prefijo del prompt de cada rol se publican desde el panel; el código añade el payload, el protocolo de herramientas y la guarda del CLI | Aceptado |
+| [0048](0048-personas-de-ce-code-review.md) | Las personas de `ce-code-review` entran en el fan-out de `persona`; «Restaurar valores» vuelve al texto que siembra la migración | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

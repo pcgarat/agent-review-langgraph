@@ -50,7 +50,13 @@ def _request(head_sha: str = "abc", **extra: object) -> ReviewRequest:
 
 
 def _settings(**overrides: object) -> Settings:
-    return Settings(_env_file=None, database_url="", **overrides)
+    """El registro publicado es `_CONFIG` (040 D7): contra él se valida un modelo.
+
+    Las personas con modelo, encendidas como deja la migración 0004 (040 D9).
+    """
+    values: dict[str, object] = {"llm_reviewer_enabled": True, **overrides}
+    values.setdefault("models_registry", _CONFIG.model_dump(mode="json"))
+    return Settings(_env_file=None, database_url="", **values)
 
 
 @pytest.fixture
@@ -458,3 +464,67 @@ def test_apagar_todas_las_personas_no_se_publica() -> None:
         check_choice(
             _settings(llm_model_correctness="off"), _engines(), changed={"llm_model_correctness"}
         )
+
+
+# --- Diales documento al montar (040 D7) ----------------------------------------
+
+
+def test_el_registro_de_cada_review_sale_de_lo_publicado(
+    captured: list[dict[str, Any]],
+) -> None:
+    """Un único proveedor del registro: publicar otro registro llega al siguiente job."""
+    from agent_review.models_registry import RegistryProvider
+
+    store = MemoryConfigStore()
+    registries = RegistryProvider(_settings(llm_reviewer_enabled=True), store)
+    published = _CONFIG.model_dump(mode="json")
+    store.publish(expected=0, overrides={"models_registry": published}, actor="ana")
+
+    def _mount_with_provider(request: ReviewRequest) -> Any:
+        return worker._review_runtime(
+            _settings(llm_reviewer_enabled=True),
+            store,
+            None,
+            request,
+            vcs=None,
+            chat=None,
+            progress=None,
+            registry=registries,
+            cancellation=None,
+            budget_client=None,
+        )
+
+    _mount_with_provider(_request("uno"))
+    assert captured[0]["registry"].model_for("correctness") == "modelo-a"
+
+    otro = {**published, "bindings": {"correctness": "modelo-c", "verifier": "modelo-b"}}
+    store.publish(expected=1, overrides={"models_registry": otro}, actor="ana")
+    _mount_with_provider(_request("dos"))
+    assert captured[1]["registry"].model_for("correctness") == "modelo-c"
+    assert registries.current().model_for("correctness") == "modelo-c"
+
+
+def test_el_perfil_publicado_viaja_con_la_wave_de_fixes(
+    captured: list[dict[str, Any]],
+) -> None:
+    """El runner no lee la base: el perfil va en el `FixJob` que encola el worker."""
+    from agent_review.domain.models import FixJob, FixWaitRequest
+    from agent_review.queue import InMemoryFixQueue
+
+    store = MemoryConfigStore()
+    profile = {"repo": "acme/app", "verify": ["lint"], "checks": {"lint": "make lint"}}
+    store.publish(expected=0, overrides={"repo_profile": profile}, actor="ana")
+    mounted = _mount(store, _request())
+    assert mounted.profile == profile
+    assert captured[0]["settings"].repo_profile == profile
+
+    queue = InMemoryFixQueue()
+    request = _request()
+    wave = FixWaitRequest(review_key=request.review_key, repo="acme/app", pr_id=1, head_sha="abc")
+    job_queue = worker.with_profile(queue, mounted.profile)
+    worker._enqueue_wave(job_queue, request, wave)
+    job = queue.dequeue(timeout_s=0)
+    assert isinstance(job, FixJob)
+    assert job.profile == profile
+    # Sin perfil (un grafo inyectado), la cola es la de siempre.
+    assert worker.with_profile(queue, None) is queue

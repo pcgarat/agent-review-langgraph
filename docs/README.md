@@ -1,4 +1,4 @@
-Última modificación: 2026-10-23 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # Documentación
 
@@ -18,6 +18,7 @@ comprueban con `make docs-check`.
 | Saber por qué es así | [`adr/`](adr/README.md) |
 | Ver qué se está construyendo y su estado | [`iniciativas/`](iniciativas/README.md) |
 | Aprender LangGraph con este repo | [`edu/`](edu/README.md) |
+| Ver cómo la skill `ce-code-review` lanza sus revisores | [`ce-code-review-subagentes.md`](ce-code-review-subagentes.md) |
 
 ## Mapa
 
@@ -30,4 +31,6 @@ docs/
   adr/                decisiones (NNNN-slug.md)
   iniciativas/        NNN-slug/{spec,plan,todo}.md + archivo/
   edu/                serie didáctica (NN-slug.md)
+  ce-code-review-subagentes.md
+                      mapa de la skill: nodos, prompts y contexto
 ```

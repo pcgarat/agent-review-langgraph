@@ -172,3 +172,125 @@ def test_si_el_almacen_no_contesta_es_503_y_no_400(
 
     assert client.get("/api/config").status_code == 503
     assert client.post("/config", json={"revision": 0, "values": values}).status_code == 503
+
+
+# --- Diales documento (040 D7, D8) ----------------------------------------------
+
+
+def test_los_diales_documento_se_leen_como_objetos(store: MemoryConfigStore) -> None:
+    body = client.get("/api/config").json()
+
+    assert body["documents"] == [
+        "autonomy_policy",
+        "models_registry",
+        "node_prompts",
+        "repo_profile",
+    ]
+    for name in body["documents"]:
+        assert isinstance(body["initial"][name], dict)
+        assert isinstance(body["factory"][name], dict)
+    assert body["factory"]["repo_profile"]["repo"] == "cqm/emotivoo-v2"
+    assert body["factory"]["models_registry"]["bindings"]["verifier"] == "gemma4"
+    assert "max_autonomy" not in body["factory"]["autonomy_policy"]
+
+
+def test_un_documento_se_publica_como_texto_yaml_o_como_objeto(
+    store: MemoryConfigStore,
+) -> None:
+    values = initial_values(get_settings(), {})
+    painted = dict(values)
+    values["repo_profile"] = "repo: acme/app\nverify: [lint]\nchecks:\n  lint: make lint\n"
+
+    response = client.post("/config", json={"revision": 0, "values": values, "initial": painted})
+
+    assert response.status_code == 200, response.json()
+    assert store.read().overrides["repo_profile"] == {
+        "repo": "acme/app",
+        "verify": ["lint"],
+        "checks": {"lint": "make lint"},
+    }
+    # El inicial pintado como objeto se compara con lo publicado (no hay 409).
+    body = client.get("/api/config").json()
+    again = dict(body["initial"])
+    again["repo_profile"] = {**body["initial"]["repo_profile"], "verify": ["checks"]}
+    again["repo_profile"]["checks"] = {"checks": "make check"}
+    response = client.post(
+        "/config", json={"revision": 1, "values": again, "initial": body["initial"]}
+    )
+    assert response.status_code == 200, response.json()
+    assert store.read().overrides["repo_profile"]["verify"] == ["checks"]
+
+
+def test_un_yaml_que_no_parsea_es_400_con_la_linea(store: MemoryConfigStore) -> None:
+    values = initial_values(get_settings(), {})
+    values["autonomy_policy"] = "version: 1\nrules:\n  - when: {severity: [P0\n"
+
+    response = client.post("/config", json={"revision": 0, "values": values})
+
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert detail["field"] == "autonomy_policy"
+    assert "línea" in detail["detail"]
+    assert store.read().revision == 0
+
+
+def test_un_documento_que_no_cumple_su_cargador_es_400(store: MemoryConfigStore) -> None:
+    cases = {
+        "autonomy_policy": {"rules": [{"when": {"color": "rojo"}, "action": "report"}]},
+        "repo_profile": {"verify": ["lint"]},
+        "models_registry": {"bindings": {"correctness": "fantasma"}},
+    }
+    for name, document in cases.items():
+        values = initial_values(get_settings(), {})
+        values[name] = document
+        response = client.post("/config", json={"revision": 0, "values": values})
+        assert response.status_code == 400, name
+        assert response.json()["detail"]["field"] == name
+    # El techo de autonomía es otro dial: no se cuela por la política.
+    values = initial_values(get_settings(), {})
+    values["autonomy_policy"] = {**values["autonomy_policy"], "max_autonomy": "fix_auto"}
+    response = client.post("/config", json={"revision": 0, "values": values})
+    assert response.status_code == 400
+    assert "max_autonomy" in response.json()["detail"]["detail"]
+    assert store.read().revision == 0
+
+
+def test_una_clave_del_registro_que_no_resuelve_es_400(store: MemoryConfigStore) -> None:
+    """040 D8: `api_key` es una referencia `${VAR}` a un secreto del entorno."""
+    for api_key in ("${NO_EXISTE}", "sk-en-claro", "${PANEL_SESSION_SECRET}"):
+        values = initial_values(get_settings(), {})
+        registry = values["models_registry"]
+        assert isinstance(registry, dict)
+        values["models_registry"] = {
+            **registry,
+            "providers": {"nan": {**registry["providers"]["nan"], "api_key": api_key}},
+        }
+        response = client.post("/config", json={"revision": 0, "values": values})
+        assert response.status_code == 400, api_key
+        assert response.json()["detail"]["field"] == "models_registry"
+    assert store.read().revision == 0
+
+
+def test_un_modelo_de_rol_se_valida_contra_el_registro_que_se_publica(
+    store: MemoryConfigStore,
+) -> None:
+    """Los diales `llm_model_<rol>` siguen funcionando con el registro como dial."""
+    values = initial_values(get_settings(), {})
+    values["llm_model_security"] = "glm5.3"
+    assert client.post("/config", json={"revision": 0, "values": values}).status_code == 200
+
+    # Quitar del registro un modelo que usa un rol no se publica.
+    values = initial_values(get_settings(), store.read().overrides)
+    registry = values["models_registry"]
+    assert isinstance(registry, dict)
+    models = {name: spec for name, spec in registry["models"].items() if name != "glm5.3"}
+    values["models_registry"] = {**registry, "models": models}
+    response = client.post("/config", json={"revision": 1, "values": values})
+    assert response.status_code == 400
+    assert response.json()["detail"]["field"] == "llm_model_security"
+
+    # Un modelo nuevo en el registro se puede elegir en el mismo guardado.
+    models = {**registry["models"], "nuevo": {"provider": "nan", "kind": "chat"}}
+    values["models_registry"] = {**registry, "models": models}
+    values["llm_model_arch"] = "nuevo"
+    assert client.post("/config", json={"revision": 1, "values": values}).status_code == 200

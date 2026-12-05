@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Cobertura de la review: nada se recorta en silencio
 
@@ -17,7 +17,7 @@ diff». Al reproducir el `scope` sobre ese PR, la causa primera es otra: **el re
 no vio la mayor parte del diff, y nadie lo dijo**.
 
 - El PR tocaba **51 ficheros** (≈ 300 KB de diff). `max_files_per_pr: 10`
-  ([`autonomy.yaml`](../../../../config/autonomy.yaml)) dejó 10, ordenados solo por
+  (`autonomy.yaml`) dejó 10, ordenados solo por
   churn: fuera quedaron `docker-compose.yml`, `settings.py` y `.env.example`, que es
   donde vivían dos de los tres `P1` no detectados.
 - Los 10 supervivientes sumaban ≈ 133 KB y el `LlmReviewer` corta a

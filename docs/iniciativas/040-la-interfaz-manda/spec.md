@@ -108,6 +108,39 @@ flowchart LR
   (**Dial**, **Foto de diales**, **Techo de autonomía**), `docs/operacion.md` §2 y
   `docs/arquitectura.md`.
 
+## Enmiendas de la implementación (2026-12-05)
+
+Lo que B2–B4 decidieron y la spec no decía. Lo recoge
+[ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md).
+
+- **La vía `LLM_*` se retira.** `LLM_MODEL` y `LLM_BASE_URL` se ignoran con un aviso,
+  como `MODELS_CONFIG`: el registro sale siempre del dial `models_registry`, sin
+  registro implícito. D8 solo hablaba de las claves.
+- **El perfil y los intentos de la wave viajan en el job.** El `fix-worker` y el
+  `sandbox-runner` no leen Postgres. El worker sella en cada wave el perfil publicado
+  (`FixJob.profile`) y `max_fix_attempts_job` (`FixJob.max_attempts`). El `fix-worker`
+  reenvía el perfil en `POST /verify`, y el worker manda el `context_denylist` en
+  `POST /workspaces`. Un job sin perfil (anterior a 040) se verifica con el de
+  fábrica y lo avisa.
+- **El registro se monta sin mirar el interruptor del LLM.** Un único
+  `RegistryProvider` por proceso lo rehace cuando cambia el documento publicado.
+  `llm_reviewer_enabled` solo decide si una review **nueva** monta modelos: un hilo
+  que ya los fijó los conserva aunque se apague el interruptor (D4).
+- **Una referencia `${VAR}` se valida por su nombre, no por su valor.** El `web`, que
+  publica, no ve los secretos del worker. Publicar responde `400` si `api_key` es un
+  literal o nombra algo que no es un campo `Secret` de origen «tercero». Que la
+  variable tenga valor lo comprueban el arranque del worker y su anuncio de
+  integraciones.
+- **Presencia de una integración = algún secreto declarado.** D9 decía «si sus
+  secretos están». La implementación exige todos si el entorno declara alguno de los
+  de terceros (fail-closed a medias), y ninguno si no declara ninguno. Un valor de
+  ejemplo cuenta como declarado, para que el arranque lo rechace en producción. El
+  worker anuncia lo que falta (`integrations` en `reviews:worker:engines`) y el panel
+  responde `400` si se enciende una integración incompleta o sin anuncio.
+- **El escritorio enseña los diales documento en solo lectura hasta B5** (y la
+  pantalla `/config` de la SPA, también). Se publican por `POST /config` (YAML u
+  objeto); el editor `YamlField` es IM16.
+
 ## Preguntas abiertas
 
 Ninguna. Respuestas del 2026-12-05:

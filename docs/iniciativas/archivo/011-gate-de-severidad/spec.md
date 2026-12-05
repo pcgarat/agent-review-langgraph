@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Gate de severidad por política y observabilidad del veredicto
 
@@ -13,7 +13,7 @@
 ## 1. Objetivo
 
 Hoy la severidad de un hallazgo la fija el modelo que lo propone y nadie la
-comprueba: [`autonomy.yaml`](../../../../config/autonomy.yaml) consume `severity` para
+comprueba: `autonomy.yaml` consume `severity` para
 elegir acción, pero no exige ninguna prueba de que un `P1` lo sea. Un `P1` inventado
 cuesta confianza; una campaña que llora lobo se ignora.
 
@@ -34,7 +34,7 @@ Se quiere:
 4. **Que el veredicto se vea.** El comentario inline y el resumen muestran por qué
    se sostiene el hallazgo (veredicto + evidencia), no solo la acción.
 5. **Que la decisión sea política.** El gate se declara en
-   [`autonomy.yaml`](../../../../config/autonomy.yaml) y se audita como cualquier regla
+   `autonomy.yaml` y se audita como cualquier regla
    ([ADR-0003](../../../adr/0003-autonomia-como-politica-por-hallazgo.md)); modificable
    sin desplegar.
 
@@ -107,7 +107,7 @@ compartiendo el umbral con el verificador (G9).
 | # | Decisión | Motivo |
 |---|---|---|
 | G1 | La publicación de `P0`/`P1` exige `verification ∈ {verified_static, verified_grounded, verified_executed}` | El veredicto del `LlmReviewer` es una hipótesis; sin prueba, un `P1` no se sostiene. |
-| G2 | El gate vive en [`autonomy.yaml`](../../../../config/autonomy.yaml), *policy-as-data* | Auditoría y cambio sin desplegar, con `matched_rule` y `policy_version` ya existentes ([ADR-0003](../../../adr/0003-autonomia-como-politica-por-hallazgo.md)). |
+| G2 | El gate vive en `autonomy.yaml`, *policy-as-data* | Auditoría y cambio sin desplegar, con `matched_rule` y `policy_version` ya existentes ([ADR-0003](../../../adr/0003-autonomia-como-politica-por-hallazgo.md)). |
 | G3 | Un `unverified` **no se descarta**: se **degrada** de severidad (por defecto `P3`) | Descartar perdería recall; degradar conserva la visibilidad sin ensuciar los `P1`. «Posibles» queda fuera (Q1). |
 | G4 | El `ToolingReviewer` entra como `verified_static` y no paga el verificador | Su hallazgo nace de una herramienta que corre; no es una hipótesis. |
 | G5 | La degradación es determinista y trazable: el motor devuelve la severidad **efectiva** y su motivo | El motor no usa LLM; la decisión debe poder auditarse igual que la acción. |
@@ -217,7 +217,7 @@ ajusta con ellas, nunca a ojo.
 
 ## 7. Criterios de hecho
 
-1. [`autonomy.yaml`](../../../../config/autonomy.yaml) declara el `severity_gate`; el
+1. `autonomy.yaml` declara el `severity_gate`; el
    motor lo aplica y lo audita (`matched_rule`/`policy_version` intactos).
 2. Ningún `P0`/`P1` con `verification: unverified` se publica como `P0`/`P1`; test que
    lo prueba.
@@ -244,7 +244,7 @@ ajusta con ellas, nunca a ojo.
   Degradar no toca el render ni inventa una sección; el hallazgo sigue visible
   sin ensuciar los `P1`. «Posibles» se revisa si el *gold set* muestra que los
   degradados se confunden con `P3` nativos (G6/etiqueta). Declarado en
-  [`autonomy.yaml`](../../../../config/autonomy.yaml).
+  `autonomy.yaml`.
 - **Q2 — ¿Bloque `severity_gate` o clave `verification` en el `when` con
   `severity_override`?** *Resuelta (2026-10-17, 009 VF15).* Bloque
   `severity_gate` (G2): una sola fuente, `rules` intactas, y L2 ya lee
@@ -266,10 +266,10 @@ ajusta con ellas, nunca a ojo.
 - **Q8 — ¿`P2` en `require_verified_for`?** *Resuelta (2026-10-17, 009 VF15).*
   No: `[P0, P1]`. Incluir `P2` duplicaría el coste de L2 (umbral compartido, G9)
   sin evidencia de que merezca la pena; se reabre si 006 lo pide. Declarado en
-  [`autonomy.yaml`](../../../../config/autonomy.yaml).
+  `autonomy.yaml`.
 - **Q9 — ¿`on_refuted` por defecto `drop` o `summary`?** *Resuelta (2026-10-17,
   009 VF15).* `drop`: no se publica (ni inline ni resumen). El hallazgo **sigue
   en `merged`** para la métrica (009 V6); publicar un refutado ensuciaría
   precisión. `summary` se reabre si hace falta auditar a ojo qué se descartó.
-  Declarado en [`autonomy.yaml`](../../../../config/autonomy.yaml). El motor aún no
+  Declarado en `autonomy.yaml`. El motor aún no
   aplica `on_refuted`/`on_unverified` (queda en el plan de esta iniciativa).

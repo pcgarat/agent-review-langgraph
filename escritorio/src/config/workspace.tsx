@@ -14,6 +14,7 @@ import type { ConfigDocument } from '@/api/types'
 import { rowsFrom, type ParameterRow, type SectionId } from '@/config/catalog'
 import {
   changedNames,
+  documentValue,
   draftOf,
   localIssue,
   savePayload,
@@ -324,6 +325,7 @@ function publishedFrom(values: Draft, rows: readonly ParameterRow[]): Record<str
   for (const row of rows) {
     const value = values[row.name]
     if (row.kind === 'bool') next[row.name] = value === true
+    else if (row.kind === 'document') next[row.name] = documentValue(value)
     else if (row.kind === 'number') next[row.name] = Number(String(value ?? '').trim())
     else next[row.name] = String(value ?? '').trim()
   }

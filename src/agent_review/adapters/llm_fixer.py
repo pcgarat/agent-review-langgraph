@@ -6,28 +6,11 @@ from typing import Any
 
 from agent_review.domain.models import Finding, FixResult, ProposedPatch
 from agent_review.fix.patch import build_patch
+from agent_review.node_prompts import FIXER_INSTRUCTIONS, FIXER_SYSTEM
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.llm import LlmPort, LlmReply
 
 logger = logging.getLogger(__name__)
-
-_SYSTEM = (
-    "Eres un ingeniero que aplica un arreglo puntual sobre un fichero. Recibes un "
-    "hallazgo y el contenido completo del fichero en su version revisada. "
-    "Respondes SOLO con JSON valido, sin texto alrededor."
-)
-
-_SCHEMA_HINT = """\
-Devuelve:
-{
-  "start_line": <entero, primera linea a reemplazar, 1-indexada en el fichero>,
-  "end_line": <entero, ultima linea a reemplazar, inclusive>,
-  "replacement": "el texto nuevo de esas lineas (puede ser multilinea)"
-}
-Reglas: cambia lo minimo para resolver el hallazgo; no reescribas el fichero; el
-rango debe ser un fragmento contiguo pequeno; `replacement` usa la indentacion del
-fichero. Si no hay un cambio defendible, devuelve {"start_line": 0}.
-"""
 
 _MAX_SOURCE_CHARS = 60_000
 _MAX_TOKENS = 2048
@@ -53,9 +36,13 @@ class LlmFixer:
         max_tokens: int = _MAX_TOKENS,
         budget: BudgetPort | None = None,
         max_fix_lines: int = 30,
+        system: str | None = None,
+        instructions: str | None = None,
     ) -> None:
         self._llm = llm
         self._max_tokens = max_tokens
+        self._system = FIXER_SYSTEM if system is None else system
+        self._instructions = FIXER_INSTRUCTIONS if instructions is None else instructions
         # Contador **propio** del fix (017 B11): el adaptador se construye con la
         # clave `budget:fix`, distinta de la de la review. La aprobacion humana puede
         # tardar mas que el TTL de la review y una review cara no debe dejar sin fix
@@ -75,7 +62,7 @@ class LlmFixer:
         review_key: str = "",
     ) -> ProposedPatch:
         prompt = self._prompt(finding, source, previous)
-        estimated = _estimate_tokens(_SYSTEM) + _estimate_tokens(prompt) + self._max_tokens
+        estimated = _estimate_tokens(self._system) + _estimate_tokens(prompt) + self._max_tokens
         self.last_estimated_tokens = estimated
         if not reserve_tokens(self._budget, review_key, estimated):
             raise FixBudgetExceeded(
@@ -83,7 +70,7 @@ class LlmFixer:
             )
         try:
             reply = self._llm.complete(
-                system=_SYSTEM,
+                system=self._system,
                 prompt=prompt,
                 max_tokens=self._max_tokens,
                 json_mode="json_object",
@@ -100,7 +87,7 @@ class LlmFixer:
 
     def _prompt(self, finding: Finding, source: str, previous: FixResult | None) -> str:
         parts = [
-            _SCHEMA_HINT,
+            self._instructions,
             f"FICHERO: {finding.file}",
             f"LINEA DEL HALLAZGO: {finding.line}",
             f"TITULO: {finding.title}",

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -130,27 +132,50 @@ def _scope_problems(scope: object) -> list[str]:
     return problems
 
 
-def load_profile(settings: Settings) -> dict[str, Any]:
-    """Perfil del repo revisado, o `{}` si no existe o no es un mapa.
+class ProfileError(ValueError):
+    """Un perfil que no se puede publicar (040 D7)."""
 
-    Nunca lanza: un perfil ausente o invalido degrada a "sin perfil" en vez de
-    tumbar el arranque del contenedor. Los problemas de contrato se registran.
+
+def parse_profile(source: str | Path | Mapping[str, Any]) -> dict[str, Any]:
+    """Perfil validado, desde un documento ya cargado o la ruta de un YAML.
+
+    Es el cargador del dial `repo_profile`: al publicar, cualquier problema de
+    contrato (`validate_profile`) se rechaza en vez de degradar.
     """
-    path = Path(settings.repo_profile_config)
-    try:
-        profile = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except OSError:
-        logger.warning("Sin perfil de repo en %s; se omite la persona estatica", path)
+    raw: object
+    if isinstance(source, Mapping):
+        raw = dict(source)
+    elif not isinstance(source, (str, Path)):
+        raw = source
+    else:
+        try:
+            raw = yaml.safe_load(Path(source).read_text(encoding="utf-8")) or {}
+        except OSError as exc:
+            raise ProfileError(f"no se pudo leer el perfil en {source}: {exc}") from exc
+        except yaml.YAMLError as exc:
+            raise ProfileError(f"el perfil en {source} no es YAML valido: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ProfileError("el perfil debe ser un mapa")
+    problems = validate_profile(raw)
+    if problems:
+        raise ProfileError("; ".join(problems))
+    return raw
+
+
+def load_profile(settings: Settings) -> dict[str, Any]:
+    """Perfil del repo revisado (dial `repo_profile`), o `{}` si no es un mapa.
+
+    Con los `Settings` efectivos es lo publicado (040 D7); con los base, el de
+    fábrica. Nunca lanza: un perfil invalido degrada a "sin perfil" en vez de
+    tumbar el montaje. Los problemas de contrato se registran.
+    """
+    profile = settings.repo_profile
+    if not isinstance(profile, Mapping):
+        logger.warning("El perfil de repo no es un mapa; se omite la persona estatica")
         return {}
-    except yaml.YAMLError as exc:
-        logger.error("Perfil de repo invalido en %s (%s); se omite la persona estatica", path, exc)
-        return {}
-    if not isinstance(profile, dict):
-        logger.warning("Perfil de repo en %s no es un mapa; se omite la persona estatica", path)
-        return {}
-    for problem in validate_profile(profile):
-        logger.warning("Perfil de repo (%s): %s", path, problem)
-    return profile
+    for problem in validate_profile(dict(profile)):
+        logger.warning("Perfil de repo: %s", problem)
+    return copy.deepcopy(dict(profile))
 
 
 def expected_tools(settings: Settings, profile: dict[str, Any] | None = None) -> list[str]:

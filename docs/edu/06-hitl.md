@@ -1,4 +1,4 @@
-Última modificación: 2026-10-11 | Creado: 2026-10-11
+Última modificación: 2026-12-05 | Creado: 2026-10-11
 
 # 06 — Human-in-the-loop: `interrupt` y `Command`
 
@@ -385,7 +385,7 @@ El ciclo de vida de una review pausada:
 stateDiagram-v2
     [*] --> Pausada: interrupt(ApprovalRequest)
     Pausada --> Decidida: llega HitlDecision
-    Pausada --> Expirada: TTL agotado (DECISION_TTL_S)
+    Pausada --> Expirada: TTL agotado (decision_ttl_s)
     Decidida --> Reanudada: Command(resume)
     Expirada --> Reanudada: Command(resume=expired)
     Reanudada --> [*]: publish (borra el inbox)

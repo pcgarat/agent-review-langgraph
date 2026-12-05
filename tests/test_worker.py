@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from diff_helpers import added_lines_diff
+from documents import yaml_document
 
 from agent_review.adapters.claude_artifact import ClaudeArtifactStore
 from agent_review.adapters.diff_parser import best_line, file_key, parse_unified_diff
@@ -155,7 +156,7 @@ class OneShotReviewer:
 def test_worker_procesa_cola_y_publica_inline() -> None:
     queue = InMemoryReviewQueue()
     vcs = FakeVcs()
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=[OneShotReviewer()], policy=policy).compile()
 
     queue.enqueue(ReviewRequest(repo="cqm/emotivoo-v2", pr_id=9, head_sha="deadbeef"))
@@ -183,7 +184,7 @@ def test_una_pasada_degradada_sin_artefacto_no_sale_completa() -> None:
             return ToolingSourceStatus.MISSING, ""
 
     vcs = FakeVcs()
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     degradada = build_graph(
         vcs=vcs, reviewers=[ToolingReviewer(source=_Missing(), required=True)], policy=policy
     ).compile()
@@ -277,7 +278,7 @@ class _DiffVcs:
 def _settings_for(tmp_path: Path) -> Settings:
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n", encoding="utf-8")
-    return Settings(repo_profile_config=str(profile))
+    return Settings(repo_profile=yaml_document(profile))
 
 
 def test_build_reviewers_activa_tooling_desde_el_perfil(tmp_path: Path) -> None:
@@ -287,30 +288,34 @@ def test_build_reviewers_activa_tooling_desde_el_perfil(tmp_path: Path) -> None:
 
 
 def test_build_reviewers_cae_a_null_sin_perfil(tmp_path: Path) -> None:
-    settings = Settings(repo_profile_config=str(tmp_path / "no-existe.yaml"))
+    settings = Settings(repo_profile=yaml_document(tmp_path / "no-existe.yaml"))
     reviewers = build_reviewers(settings)
     assert [r.name for r in reviewers] == ["null"]
 
 
 def test_build_reviewers_cae_a_null_con_perfil_invalido(tmp_path: Path) -> None:
-    malformed = tmp_path / "malformado.yaml"
-    malformed.write_text("repo: [sin cerrar\n", encoding="utf-8")
-    assert [r.name for r in build_reviewers(Settings(repo_profile_config=str(malformed)))] == [
-        "null"
-    ]
-
-    lista = tmp_path / "lista.yaml"
-    lista.write_text("- a\n- b\n", encoding="utf-8")
-    assert [r.name for r in build_reviewers(Settings(repo_profile_config=str(lista)))] == ["null"]
+    del tmp_path
+    # Un perfil publicado fuera de contrato (no pasaría la validación del panel,
+    # pero puede venir de una migración vieja): la persona estática no se monta.
+    invalid = {"repo": "r", "checks": ["typecheck"]}
+    assert [r.name for r in build_reviewers(Settings(repo_profile=invalid))] == ["null"]
 
 
 _PROFILE_WITH_CHECKS = "repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n"
+
+# Registro de un solo modelo para `correctness` y `fixer` (lo que era la vía `LLM_*`).
+_ONE_MODEL = {
+    "version": 1,
+    "providers": {"p": {"base_url": "https://example.test/v1", "api_key": "${LLM_API_KEY}"}},
+    "models": {"gpt-x": {"provider": "p", "kind": "chat"}},
+    "bindings": {"correctness": "gpt-x", "fixer": "gpt-x"},
+}
 
 
 def test_build_reviewers_llm_desactivado_por_defecto(tmp_path: Path) -> None:
     profile = tmp_path / "profile.yaml"
     profile.write_text(_PROFILE_WITH_CHECKS, encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile), llm_model="gpt-x", models_config="")
+    settings = Settings(repo_profile=yaml_document(profile), models_registry=_ONE_MODEL)
     names = [r.name for r in build_reviewers(settings)]
     assert names == ["standards"]
 
@@ -319,11 +324,10 @@ def test_build_reviewers_anade_correctness_si_se_habilita(tmp_path: Path) -> Non
     profile = tmp_path / "profile.yaml"
     profile.write_text(_PROFILE_WITH_CHECKS, encoding="utf-8")
     settings = Settings(
-        repo_profile_config=str(profile),
+        repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
-        llm_model="gpt-x",
         llm_api_key="k",
-        models_config="",
+        models_registry=_ONE_MODEL,
     )
     names = [r.name for r in build_reviewers(settings)]
     assert names == ["standards", "correctness"]
@@ -333,7 +337,9 @@ def test_build_reviewers_llm_habilitado_sin_modelo_no_se_crea(tmp_path: Path) ->
     profile = tmp_path / "profile.yaml"
     profile.write_text(_PROFILE_WITH_CHECKS, encoding="utf-8")
     settings = Settings(
-        repo_profile_config=str(profile), llm_reviewer_enabled=True, models_config=""
+        repo_profile=yaml_document(profile),
+        llm_reviewer_enabled=True,
+        models_registry={**_ONE_MODEL, "bindings": {}},
     )
     assert [r.name for r in build_reviewers(settings)] == ["standards"]
 
@@ -358,9 +364,9 @@ def test_build_reviewers_bindea_cada_rol_a_su_modelo(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     settings = Settings(
-        repo_profile_config=str(profile),
+        repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
-        models_config=str(config),
+        models_registry=yaml_document(config),
     )
     names = [r.name for r in build_reviewers(settings)]
     assert names == ["standards", "correctness", "security"]
@@ -386,9 +392,9 @@ def test_build_reviewers_reparte_el_tope_blando_por_persona(tmp_path: Path) -> N
         encoding="utf-8",
     )
     settings = Settings(
-        repo_profile_config=str(profile),
+        repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
-        models_config=str(config),
+        models_registry=yaml_document(config),
         llm_budget_tokens_per_pr=300_000,
     )
     reviewers = build_reviewers(settings)
@@ -404,11 +410,10 @@ def test_build_reviewers_una_sola_persona_recibe_el_total(tmp_path: Path) -> Non
     profile = tmp_path / "profile.yaml"
     profile.write_text(_PROFILE_WITH_CHECKS, encoding="utf-8")
     settings = Settings(
-        repo_profile_config=str(profile),
+        repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
-        llm_model="gpt-x",
         llm_api_key="k",
-        models_config="",
+        models_registry=_ONE_MODEL,
         llm_budget_tokens_per_pr=300_000,
     )
     reviewer = next(r for r in build_reviewers(settings) if r.name == "correctness")
@@ -434,9 +439,9 @@ def test_build_reviewers_herramientas_opt_in_por_rol(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     base = dict(
-        repo_profile_config=str(profile),
+        repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
-        models_config=str(config),
+        models_registry=yaml_document(config),
         llm_api_key="k",
     )
     sin = build_reviewers(Settings(**base, review_tools_roles=""))
@@ -535,7 +540,7 @@ bindings:
     )
     settings = Settings(
         llm_reviewer_enabled=True,
-        models_config=str(config),
+        models_registry=yaml_document(config),
         llm_api_key="sk-test",
         verifier_max_tool_calls=3,
         verifier_max_context_bytes=1000,
@@ -610,7 +615,7 @@ bindings:
     _patch_build_runtime(monkeypatch, captured)
     settings = Settings(
         llm_reviewer_enabled=True,
-        models_config=str(config),
+        models_registry=yaml_document(config),
         llm_api_key="sk-test",
         database_url="",
     )
@@ -618,21 +623,18 @@ bindings:
     assert isinstance(captured.get("verifier"), LlmVerifier)
 
 
-def test_sin_models_config_se_usa_el_registro_implicito_de_llm() -> None:
-    """D7 de la iniciativa 005: un `.env` con solo `LLM_*` no cambia de proveedor.
+def test_el_registro_sale_del_dial_y_no_de_llm_model() -> None:
+    """040 D7: el registro es el dial `models_registry`; `LLM_MODEL` ya no existe.
 
-    Sin declarar `MODELS_CONFIG`, el registro se sintetiza desde `LLM_*`; nunca se
-    lee el `config/models.yaml` versionado (otro proveedor, otra clave).
+    Sin nada publicado, el de fábrica (lo que sembró la migración 0006).
     """
-    settings = Settings(
-        llm_reviewer_enabled=True,
-        llm_model="gpt-x",
-        llm_base_url="https://llm.example.test/v1",
-        llm_api_key="k",
+    registry = build_registry(Settings(llm_reviewer_enabled=True, llm_api_key="k"))
+    assert registry.model_for("correctness") == "deepseek-v4-flash-revisor"
+    assert registry.model_for("verifier") == "gemma4"
+    custom = build_registry(
+        Settings(llm_reviewer_enabled=True, llm_api_key="k", models_registry=_ONE_MODEL)
     )
-    registry = build_registry(settings)
-    assert registry.model_for("correctness") == "gpt-x"
-    assert registry.model_for("fixer") == "gpt-x"
+    assert custom.model_for("fixer") == "gpt-x"
 
 
 class _StubRegistry:
@@ -688,7 +690,7 @@ def test_worker_hasta_formato_publica_salida_del_perfil(tmp_path: Path) -> None:
     # la ruta que resuelve, para ejercitar la ruta por defecto de extremo a extremo.
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile))
+    settings = Settings(repo_profile=yaml_document(profile))
     source = FileToolingOutputSource(template=settings.tooling_output_template, root=tmp_path)
     artifact = source.path_for("phpstan", repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc")
     artifact.parent.mkdir(parents=True, exist_ok=True)
@@ -696,7 +698,7 @@ def test_worker_hasta_formato_publica_salida_del_perfil(tmp_path: Path) -> None:
 
     vcs = _DiffVcs(DIFF)
     reviewers = build_reviewers(settings, tooling_source=source)
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     graph.invoke(
@@ -714,11 +716,11 @@ def test_worker_head_sha_vacio_no_publica_en_silencio(tmp_path: Path) -> None:
     # la persona falla ruidoso, process_request propaga la excepcion y no publica.
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile))
+    settings = Settings(repo_profile=yaml_document(profile))
     source = FileToolingOutputSource(template=settings.tooling_output_template, root=tmp_path)
     vcs = _DiffVcs(DIFF)
     reviewers = build_reviewers(settings, tooling_source=source)
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     with pytest.raises(ValueError, match="head_sha"):
@@ -733,7 +735,7 @@ def test_sweep_pending_encola_solo_las_degradadas(tmp_path: Path) -> None:
     # quedarse en PENDING para siempre.
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile))
+    settings = Settings(repo_profile=yaml_document(profile))
     pending = InMemoryPendingStore(expected_tools=["phpstan", "php-cs-fixer"])
     queue = InMemoryReviewQueue()
     request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc", pipeline_id="7")
@@ -981,14 +983,14 @@ def test_expected_tools_perfil_distinto_del_env_es_intencional(tmp_path: Path) -
     profile.write_text(
         "repo: cqm/emotivoo-v2\nexpected_tools:\n  - phpstan\n  - rector\n", encoding="utf-8"
     )
-    settings = Settings(repo_profile_config=str(profile))
+    settings = Settings(repo_profile=yaml_document(profile))
     assert expected_tools(settings) == ["phpstan", "rector"]
 
 
 def test_expected_tools_env_explicito_manda_sobre_el_perfil(tmp_path: Path) -> None:
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: r\nexpected_tools:\n  - phpstan\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile), expected_tools="psalm")
+    settings = Settings(repo_profile=yaml_document(profile), expected_tools="psalm")
     assert expected_tools(settings) == ["psalm"]
 
 
@@ -996,7 +998,7 @@ def test_expected_tools_api_y_worker_coinciden(tmp_path: Path) -> None:
     # La barrera de la API y la del worker deben ver el mismo conjunto (B4).
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: r\nexpected_tools:\n  - phpstan\n  - rector\n", encoding="utf-8")
-    settings = Settings(repo_profile_config=str(profile))
+    settings = Settings(repo_profile=yaml_document(profile))
     assert expected_tools(settings) == ["phpstan", "rector"]
 
 
@@ -1067,10 +1069,10 @@ def _hitl_graph(vcs: FakeVcs, reviewer: _CountingReviewer):
                 "version": 1,
                 # `escalate` y `fix_with_approval` dejan pendiente; `fix_auto`
                 # se degrada a aprobacion, asi que el pendiente siempre llega.
-                "max_autonomy": "fix_with_approval",
                 "default_action": "escalate",
                 "rules": [],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
     ).compile(checkpointer=InMemorySaver())
 
@@ -1547,7 +1549,6 @@ def _fix_graph(vcs: FakeVcs):
         policy=PolicyEngine(
             {
                 "version": 1,
-                "max_autonomy": "fix_with_approval",
                 "default_action": "report",
                 "guards": {"max_fixes_per_pr": 3, "max_fix_attempts": 2, "max_fix_lines": 30},
                 "rules": [
@@ -1557,7 +1558,8 @@ def _fix_graph(vcs: FakeVcs):
                         "reason": "fix seguro",
                     }
                 ],
-            }
+            },
+            max_autonomy="fix_with_approval",
         ),
         fixer=_Fixer(),
         delivery=DiffFormatter(),
@@ -2025,7 +2027,7 @@ def test_una_review_incompleta_se_vuelve_a_ejecutar() -> None:
     graph = build_graph(
         vcs=FakeVcs(),
         reviewers=[reviewer],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile(checkpointer=InMemorySaver())
     request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="panel")
 

@@ -1,0 +1,33 @@
+import type { DraftValue } from '@/config/draft'
+import type { NodeId } from '@/config/nodes'
+
+export interface RoleText {
+  system?: string
+  instructions?: string
+}
+
+export type NodePromptDocument = Partial<Record<NodeId, RoleText>>
+
+export function parseNodePrompts(value: DraftValue | undefined): NodePromptDocument | null {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    return parsed as NodePromptDocument
+  } catch {
+    return null
+  }
+}
+
+export function roleText(document: NodePromptDocument | null, id: NodeId): RoleText {
+  return document?.[id] ?? {}
+}
+
+export function withRoleText(
+  document: NodePromptDocument | null,
+  id: NodeId,
+  patch: RoleText,
+): string {
+  const next: NodePromptDocument = { ...(document ?? {}), [id]: { ...roleText(document, id), ...patch } }
+  return JSON.stringify(next, null, 2)
+}

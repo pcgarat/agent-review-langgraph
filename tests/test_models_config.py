@@ -6,12 +6,11 @@ import pytest
 
 from agent_review.models_config import (
     ModelsConfigError,
-    implicit_config,
     load_models_config,
     resolve_reference,
     unresolved_secrets,
+    validate_registry_document,
 )
-from agent_review.settings import Settings
 
 _VALID = """\
 version: 1
@@ -118,28 +117,32 @@ def test_secreto_sin_resolver_se_nombra_sin_valor(tmp_path: Path) -> None:
     assert unresolved_secrets(config, env={"LLM_API_KEY": "sk-1"}) == []
 
 
-def test_registro_implicito_sin_registro_declarativo() -> None:
-    settings = Settings(
-        llm_reviewer_enabled=True,
-        models_config="",
-        llm_model="gpt-x",
-        llm_base_url="https://example.test/v1",
-        llm_api_key="k",
-    )
-    config = implicit_config(settings)
-    assert config.bindings == {"correctness": "gpt-x", "fixer": "gpt-x"}
-    assert config.models["gpt-x"].provider == "openai-compatible"
-    # El proveedor implicito referencia `LLM_API_KEY`, no un valor literal.
-    assert config.providers["openai-compatible"].api_key == "${LLM_API_KEY}"
-    assert unresolved_secrets(config, env={"LLM_API_KEY": "k"}) == []
+def test_el_registro_se_carga_tambien_desde_un_documento(tmp_path: Path) -> None:
+    """040 D7: el registro es un dial; el cargador acepta un `Mapping`."""
+    import yaml
+
+    document = yaml.safe_load(_VALID)
+    assert load_models_config(document) == load_models_config(_write(tmp_path, _VALID))
+    with pytest.raises(ModelsConfigError, match="debe ser un mapa"):
+        load_models_config([1, 2])  # type: ignore[arg-type]
 
 
-def test_registro_implicito_sin_modelo_es_vacio() -> None:
-    # Sin `LLM_MODEL` no hay nada que bindear: la persona queda desactivada, que
-    # es el comportamiento de hoy.
-    config = implicit_config(Settings(models_config="", llm_model=""))
-    assert config.bindings == {}
-    assert config.models == {}
+def test_publicar_exige_referencias_a_secretos_del_entorno() -> None:
+    """040 D8: el registro no guarda claves y solo referencia secretos de terceros."""
+    import yaml
+
+    document = yaml.safe_load(_VALID)
+    assert validate_registry_document(document).bindings["correctness"] == "modelo-a"
+
+    literal = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", "sk-en-claro"))
+    with pytest.raises(ModelsConfigError, match="no es una referencia"):
+        validate_registry_document(literal)
+    for reference in ("${NO_EXISTE}", "${PANEL_SESSION_SECRET}", "${DATABASE_URL}"):
+        other = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", reference))
+        with pytest.raises(ModelsConfigError, match="no es un secreto"):
+            validate_registry_document(other)
+    sin_clave = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", '""'))
+    assert validate_registry_document(sin_clave).providers["nan"].api_key == ""
 
 
 def test_rol_verifier_con_modelo_distinto_valida(tmp_path: Path) -> None:

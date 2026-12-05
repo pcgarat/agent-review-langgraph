@@ -3,8 +3,17 @@ import { listRows, sectionCounts } from '@/config/listing'
 import { exampleDocument } from '@/config/fixture'
 
 describe('catálogo', () => {
-  it('nombra los 32 diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(32)
+  it('nombra los diales que el servidor publica hoy', () => {
+    expect(Object.keys(PARAMETERS)).toHaveLength(60)
+  })
+
+  it('pinta la sección Operación con sus interruptores', () => {
+    const rows = rowsFrom({ ...exampleDocument.initial, teams_enabled: false, decision_ttl_s: 604800 })
+    const teams = rows.find((row) => row.name === 'teams_enabled')
+    expect(teams?.section).toBe('operacion')
+    expect(teams?.sectionTitle).toBe('Operación')
+    expect(teams?.kind).toBe('bool')
+    expect(rows.find((row) => row.name === 'decision_ttl_s')?.integer).toBe(false)
   })
 
   it('cada nombre es legible y cada explicación dice qué hace', () => {
@@ -14,6 +23,23 @@ describe('catálogo', () => {
       expect(spec.help.length, name).toBeGreaterThan(40)
       expect(SECTIONS.some((section) => section.id === spec.section), name).toBe(true)
     }
+  })
+
+  it('el techo antiguo se pinta en Alcance y autonomía, con el selector y la explicación', () => {
+    const canon = PARAMETERS.max_autonomy
+    const rows = rowsFrom({ max_autonomy_override: '', scope_ignore: 'vendor/' })
+    const techo = rows.find((row) => row.name === 'max_autonomy_override')
+    expect(techo?.section).toBe('politica')
+    expect(techo?.sectionTitle).toBe('Alcance y autonomía')
+    expect(techo?.label).toBe(canon?.label)
+    expect(techo?.help).toBe(canon?.help)
+    expect(techo?.kind).toBe('enum')
+    expect(techo?.options).toEqual(canon?.options)
+  })
+
+  it('si llegan los dos nombres del techo, queda un solo control', () => {
+    const rows = rowsFrom({ max_autonomy: 'report', max_autonomy_override: '' })
+    expect(rows.map((row) => row.name)).toEqual(['max_autonomy'])
   })
 
   it('un dial desconocido sigue en el formulario, en Otros', () => {
@@ -40,7 +66,8 @@ describe('catálogo', () => {
   it('cuenta solo lo que se ve con el motor elegido', () => {
     const rows = rowsFrom(exampleDocument.initial)
     const counts = sectionCounts(rows, 'claude')
-    expect(counts.motor).toBe(2)
+    expect(counts.motor).toBe(1)
+    expect(counts.nodos).toBe(2)
     expect(counts.lectura).toBe(12)
   })
 })

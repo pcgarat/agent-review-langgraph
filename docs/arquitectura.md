@@ -101,11 +101,11 @@ src/agent_review/
 ├── teams_bot/     Canal de Teams (iniciativa 013): cards, state, service,
 │                  ingress, sdk_client/handlers. El worker no importa este paquete.
 ├── chat_outbox.py Outbox `reviews:notices` + `OutboxChatAdapter` (`ChatPort`)
-├── models_config.py  Registro declarativo de modelos (models.yaml): esquema y validacion
-├── models_registry.py Bindings rol -> modelo, resueltos a LlmPort (y `probe` del catalogo)
+├── models_config.py  Registro declarativo de modelos (dial models_registry): esquema y validacion
+├── models_registry.py Bindings rol -> modelo, resueltos a LlmPort; RegistryProvider (y `probe`)
 ├── graph/build.py Grafo, nodos (incl. `verify` L2), merge, render y marcas de dedupe
 │              wrapper.py (seam de nodo, 019 D2: progreso hoy, traza de 018 mañana)
-├── policy/        PolicyEngine (autonomy.yaml)
+├── policy/        PolicyEngine (dial autonomy_policy; techo max_autonomy)
 ├── fix/           Selección, validación local, nodo fix, formatters de entrega
 ├── fixworker/     Servicio de fixes (consume la wave, verifica, reanuda)
 ├── sandbox_runner/ Servicio de verificación y workspace de lectura (verifier, workspace,
@@ -123,7 +123,7 @@ estricto sobre CoreUI) cuyo build se sirve desde `web` y que consume la misma AP
 JSON. El servidor no sabe cómo se pinta una review.
 
 Patrones: **Ports & Adapters** (el grafo no conoce proveedores), **policy-as-data**
-(`autonomy.yaml` y `models.yaml`), **Strategy** (`FixerPort`, `DeliveryFormatter`,
+(los diales documento `autonomy_policy` y `models_registry`), **Strategy** (`FixerPort`, `DeliveryFormatter`,
 `RetentionPolicy`), **Registry** (`ModelRegistry`: rol → puerto), **map-reduce**
 (fan-out de personas con `Send` + reducer), **ejecución durable** (checkpoint +
 `interrupt`) y **degradación por capas** (el lector de contexto cae del workspace del
@@ -132,16 +132,20 @@ runner al VCS sin tumbar la review).
 ### Modelos por rol
 
 El modelo de cada persona y del fixer no vive en el código: se declara por **rol**
-en [`config/models.yaml`](../config/models.yaml) y lo resuelve `ModelRegistry`
-([ADR-0015](adr/0015-registro-declarativo-de-modelos.md)). El registro se lee **al
-arrancar** y el worker contrasta los modelos bindeados contra `GET /v1/models`
-antes de procesar el primer job.
+en el registro de modelos, el dial documento `models_registry`, y lo resuelve
+`ModelRegistry` ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
+[ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El worker tiene un único `RegistryProvider`: monta el
+registro de lo publicado y lo rehace solo cuando cambia ese documento, conservando
+los puertos y su caché si no cambió. Lo monta sin mirar `llm_reviewer_enabled`, que
+decide en cada review nueva si se usan modelos; un hilo que ya los fijó los conserva.
+Al arrancar, el worker contrasta los modelos bindeados contra `GET /v1/models` antes
+de procesar el primer job.
 
 El panel puede cambiar el modelo de cada rol para las reviews siguientes
 ([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)): los diales
-`llm_model_<rol>` de `/config` valen vacío (el `binding` del YAML), `off` (el rol no
+`llm_model_<rol>` de `/config` valen vacío (el `binding` del registro), `off` (el rol no
 corre) o un modelo del registro. Al montar cada review, `resolve_bindings` aplica los
-diales sobre el YAML y `ModelRegistry.with_bindings` construye el registro de esa
+diales sobre el registro y `ModelRegistry.with_bindings` construye el registro de esa
 review: mismos proveedores y modelos, los `bindings` de la review y la misma caché de
 puertos. `ModelsConfig` vuelve a validar, así que un verificador con el modelo de una
 persona o un modelo no declarado fallan igual que al arrancar, y la review va a la
@@ -149,13 +153,23 @@ DLQ con el motivo.
 
 ```mermaid
 flowchart LR
-    Y["config/models.yaml"] --> R[ModelRegistry]
+    Y["dial models_registry<br/>(Postgres)"] --> R[ModelRegistry]
     S[".env · secretos"] -->|"${VAR}"| R
     R -->|"port_for('correctness')"| P1["LlmPort · deepseek-v4-flash"]
     R -->|"port_for('fixer')"| P2["LlmPort · qwen3.6"]
     P1 --> PA["nodo persona (fan-out)"]
     P2 --> FD["nodo fix_dispatch"]
 ```
+
+El sistema y el prefijo del prompt no salen del adaptador: salen del dial
+`node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
+[041](iniciativas/041-instrucciones-por-nodo/spec.md)). El adaptador sustituye el
+tope de hallazgos y añade el diff, el hallazgo o el fichero. Si el rol usa el bucle
+de lectura, concatena el protocolo de herramientas detrás del sistema publicado. El
+CLI recibe su texto en `POST /run` y el runner le añade la frase que prohíbe un peer
+externo. De fábrica el ensamblado es el de antes, así que una grabación de *replay*
+sigue casando hasta que se publica otro texto. El recorrido de cada llamada está en
+la página de ayuda de la ficha, en el escritorio.
 
 El `LlmPort` devuelve un `LlmReply` con el `usage` real del proveedor
 (`prompt_tokens`, `completion_tokens`, `reasoning_tokens` y `cached_tokens`, en
@@ -174,7 +188,7 @@ hallazgos silenciosos.
 flowchart TD
     START([START]) --> scope
     scope["scope<br/>diff · filtro de ruido · prioridad · cobertura"] -->|"Send ×N"| persona
-    persona["persona<br/>fan-out: un rol por rama<br/>(standards · correctness · security…)<br/>modelo segun models.yaml"] --> merge
+    persona["persona<br/>fan-out: un rol por rama<br/>(standards · correctness · security…)<br/>modelo según el registro"] --> merge
     merge["merge<br/>(fichero, línea, título) + fusión entre personas<br/>estampa grounded_findings"] --> verify
     verify["verify<br/>L2 adversarial (009)<br/>paso directo sin binding verifier"] --> policy
     policy["policy<br/>severity_gate → reglas → Decision"] --> hitl
@@ -352,8 +366,10 @@ loop:
                          otro host, solo si el latido supera 6 h desde la última
                          renovación; un hilo lo reescribe mientras el job sigue)
   job = BLMOVE reviews:jobs → reviews:jobs:processing:<host> (5 s)
-  si hay job → monta su grafo con lo publicado; si el hilo existe, con su motor y
-                sus modelos (036, 040). Motor claude sin runner, o
+  si hay job → relee lo publicado (LiveDials: intentos, TTL de decisión, entrega,
+                Teams) y monta su grafo con ello; si el hilo existe, con su motor y
+                sus modelos (036, 040). La cola de fixes del job sella cada wave
+                con el perfil y los intentos publicados. Motor claude sin runner, o
                 modelos que el registro no admite → DLQ con el motivo
               → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
                 (ADR-0029) y luego process_request (según el estado del hilo, ADR-0007)
@@ -364,12 +380,14 @@ loop:
                  sweep_expired  (TTL de decisión → reanudación expired)
                  sweep_fix_expired (TTL del handoff → reanudación con outcome=error)
     cada 1 h   → reconcile_paused (repone pausas perdidas del inbox; re-encola la wave)
-                 prune_completed_threads (CHECKPOINT_RETENTION_DAYS)
+                 prune_completed_threads (dial checkpoint_retention_days,
+                 releído antes de cada poda)
                  prune_fix_threads (FIX_WAIT_MAX_AGE_S; nunca poda un `human`)
     un fallo de uno de esos pasos se registra y el poll sigue
   hilo aparte  → latido /tmp/reviews-worker-heartbeat cada 10 s (healthcheck)
   hilo aparte  → latido del job en vuelo cada 60 s (`…:processing:<host>:hb`)
-  hilo aparte  → anuncio reviews:worker:engines cada 60 s (motores y modelos, 036)
+  hilo aparte  → anuncio reviews:worker:engines cada 60 s (motores y modelos, 036;
+                 lo que falta a cada integración, 040)
 ```
 
 ### 4.3 Pausa y reanudación (HITL)
@@ -421,7 +439,7 @@ sequenceDiagram
         F->>F: deja PENDING + VerifyJob (sin sandbox)
     end
     Note over F,FW: fix_wait pausa con la wave (FixWaitRequest)
-    FW->>S: POST /verify {run_key, repo, head_sha, patch, recipes, targets}
+    FW->>S: POST /verify {run_key, repo, head_sha, patch, recipes, targets, profile}
     S->>S: imagen@digest · clone · git apply · targets del fichero tocado
     S->>S: setup_network · setup/checks --network none (targeted … tests) · destroy
     S-->>FW: VerifyReport → VERIFIED | FAILED (reintenta con stderr_tail) | error
@@ -439,11 +457,18 @@ pausa y deja que el `fix-worker` verifique. La idempotencia del handoff vive en
 `reviews:fixes:done` (por `run_key`), que se marca **después** de encolar la
 reanudación: una caída entre ambas repite la verificación (el runner la sirve de su
 caché por `run_key`) en vez de perder la reanudación, y una reanudación duplicada se
-descarta porque no corresponde a la wave pendiente del hilo. Sin `SANDBOX_ENABLED`
-o sin runner, `fix_dispatch` marca los fixes `NOT_VERIFIABLE` y no se pausa. El
+descarta porque no corresponde a la wave pendiente del hilo. Con el dial
+`sandbox_enabled` apagado o sin runner, `fix_dispatch` marca los fixes `NOT_VERIFIABLE` y no se pausa. El
 vencimiento vive en `sweep_fix_expired`
 (`FIX_VERIFY_TTL_S` → `NOT_VERIFIABLE`). La pausa de fix se poda con
 `FixWaitRetention`; las pausas `human` nunca.
+
+El `fix-worker` y el `sandbox-runner` no leen Postgres
+([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El worker sella cada wave con lo publicado al tomar el
+job: el perfil del repo (`FixJob.profile`) y los intentos de la wave
+(`FixJob.max_attempts`, del dial `max_fix_attempts_job`). El `fix-worker` reintenta
+con esos intentos y reenvía el perfil en `POST /verify`. Un job sin perfil (encolado
+antes de 040) se verifica con el perfil de fábrica y lo avisa.
 
 ---
 
@@ -463,7 +488,7 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:failure:<review_key>` | Log de intentos aún no descartados. Al ir a la DLQ se copia en `error` y se borra; si el job termina, también | 7 días |
 | Redis | `reviews:journal:<review_key>` | Log de la ficha: intentos, fallos y cómo terminó. No se borra al cerrar la review. El panel lo muestra en el detalle junto al motivo leído del estado | 10 días |
 | Redis | `reviews:meta:<review_key>` | **Metadatos de la review**: `pr_id`, `pr_title`, `engine` y `models` (036). El worker los guarda al iniciar cada review; el panel los lee para mostrar `#ID - título` en lugar de la `review_key` técnica y con qué motor y modelos corrió | 30 días |
-| Redis | `reviews:worker:engines` | **Anuncio del worker** (036 D4): por motor, `available` y `reason`; con `llm`, los modelos `chat` del registro y el `binding` del YAML de cada rol; con `claude`, cada modelo del CLI con `available`, `reason` (gateway caído) y `warning` (sin sesión). Se reescribe cada 60 s; el panel solo ofrece lo anunciado | 180 s |
+| Redis | `reviews:worker:engines` | **Anuncio del worker** (036 D4): por motor, `available` y `reason`; con `llm`, los modelos `chat` del registro publicado y el `binding` de cada rol; con `claude`, cada modelo del CLI con `available`, `reason` (gateway caído) y `warning` (sin sesión). `integrations` (040): por interruptor (`teams_enabled`, `sandbox_enabled`, `llm_reviewer_enabled`), la lista de variables que le faltan al worker; vacía, se puede encender. Se reescribe cada 60 s; el panel solo ofrece lo anunciado y no enciende una integración incompleta | 180 s |
 | Redis | `reviews:claude:parked` | Jobs del motor `claude` en espera (`reason` `session`, `quota`, `quota-wait`, `ceiling`, `gateway` o `cluster-wait` + `ReviewRequest`). Fuera del `BLPOP`. `quota-wait` y `cluster-wait` vuelven al caducar su aviso; `gateway`, cuando el gateway responde; `quota` y `ceiling` no. El panel lo lee y lo pinta en el cuadro de mando con su motivo ([030](iniciativas/archivo/030-panel-ensena-los-aparcados/spec.md)) | — |
 | Redis | `reviews:claude:notice:session` | Aviso único de falta de sesión. La borra el login; no lleva el token | — |
 | Redis | `reviews:claude:notice:quota` | Aviso único de cupo, y enfriamiento para no relanzar el CLI | 900 s |
@@ -475,7 +500,7 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:paused:<review_key>` | `PausedReview` (inbox; `kind` `human`/`fix`) | 8 días |
 | Redis | `reviews:active:<review_key>` | Hash de **progreso del worker** (019 W10): un campo por nodo en curso con `{node, started_at, branches}`. El panel lee de aquí qué corre ahora y pinta el tiempo de ejecución a partir de `started_at` (cierra D16). Sin `PROGRESS_ENABLED` no se escribe | `PROGRESS_TTL_S` (1 h) |
 | Redis | `reviews:reasoning:<review_key>` | *Stream* del **razonamiento de los revisores** (021): un evento por inicio, trozo de texto (agrupado), fin o fallo de cada lote, con persona, lote *i/N*, ficheros y `usage`. Lo escribe el worker con `REASONING_STREAM_ENABLED` y lo lee el panel por SSE. `MAXLEN ~` por `REASONING_MAX_BYTES` | `REASONING_TTL_S` (10 días) |
-| Redis | `reviews:history` / `reviews:history:data` | **Histórico de reviews terminadas** (021): *sorted set* `review_key` → instante de cierre y hash `review_key` → `ReviewSummary` en JSON, con el motor y los modelos con los que corrió (036). Lo escribe el worker al cerrar cada review (una reentrega actualiza la entrada) y lo lee el panel | Poda por fecha con `CHECKPOINT_RETENTION_DAYS` (30 días), al escribir y en el barrido |
+| Redis | `reviews:history` / `reviews:history:data` | **Histórico de reviews terminadas** (021): *sorted set* `review_key` → instante de cierre y hash `review_key` → `ReviewSummary` en JSON, con el motor y los modelos con los que corrió (036). Lo escribe el worker al cerrar cada review (una reentrega actualiza la entrada) y lo lee el panel | Poda por fecha con el dial `checkpoint_retention_days` (30 días), al escribir y en el barrido |
 | Redis | `reviews:cancel:<review_key>` | Marca de **cancelación** (019 §5.4): la escribe el panel y la leen la frontera de nodo y `_consume` al desencolar, que abortan la review. Tras abortar queda como *tombstone* para abortar los jobs rezagados (sin hilo arrancarían desde `START`); solo «Reintentar» la retira. Una pausa de fix no se marca | `CANCEL_TTL_S` (7 días) |
 | Redis | `reviews:notices` | Cola de avisos al canal (`ChatNotice` en JSON): outbox del egress (C10). `kind` `published`, `pause` o `withdraw` (retirar la tarjeta ya respondida) | — |
 | Redis | `reviews:notices:dead` | DLQ de la outbox de avisos (p. ej. pausa ya vencida: C13). Un aviso ilegible llega **en crudo** (`raw`) | — |
@@ -486,8 +511,8 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:teams:cards` | Hash `sha256(review_key)[:12] → {conversation_id, message_id, service_url, review_key}`: mensaje de la tarjeta (C7). El bot lo borra al sellarse la pausa o al salir del inbox. Una entrada antigua sin `review_key` solo se borra con un `withdraw` que traiga la clave | — |
 | Redis | `budget:<review_key>` / `budget:reserved:<review_key>` | Gasto confirmado y reservado sin confirmar del presupuesto de tokens de la review (017). Contador compartido por el fan-out; el script Lua reserva y confirma de forma atómica | 8 días |
 | Redis | `budget:fix:<review_key>` / `budget:fix:reserved:<review_key>` | Mismo contador para el fix (017 B11): clave aparte para que una review cara no deje sin presupuesto lo aprobado | 8 días |
-| Postgres | `thread_id` | Checkpoints de LangGraph | Completados: 30 días; `fix_wait`: `FIX_WAIT_MAX_AGE_S` |
-| Postgres | `panel_config` / `panel_config_history` | Documento vigente de diales (027, 039, [ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)): todos los diales con su valor, revisión y actor. El historial guarda cada foto. Es la única fuente de un dial: el entorno no lo da. Un dial que falte usa el valor de fábrica | — |
+| Postgres | `thread_id` | Checkpoints de LangGraph | Completados: `checkpoint_retention_days` (30 días); `fix_wait`: `FIX_WAIT_MAX_AGE_S` |
+| Postgres | `panel_config` / `panel_config_history` | Documento vigente de diales (027, 039, [ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)): todos los diales con su valor, revisión y actor; los diales documento (`autonomy_policy`, `models_registry`, `repo_profile`) se guardan como objetos ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El historial guarda cada foto. Es la única fuente de un dial: el entorno y los ficheros no lo dan. Un dial que falte usa el valor de fábrica | — |
 | Postgres | `schema_migrations` | Versión y nombre de cada migración aplicada (`agent_review.migrations`). `web` y `worker` aplican las pendientes al arrancar, con un cerrojo consultivo | — |
 | Disco | `var/tooling/<pr>/<sha>/<tool>.json` | Artefacto del CI | — |
 | Disco | `CLAUDE_ARTIFACT_ROOT/<repo>/<pr>/<sha>.json` y `<sha>.discarded.json` | Artefacto del motor `claude`: hallazgos validados y, al lado, los que el contrato rechazó (034). `forget` borra los dos | — |
@@ -537,7 +562,7 @@ suscriptor vivo.
 | Fase | Estado | Qué falta |
 |---|---|---|
 | 1 — Report-only | Implementada y probada contra el PR 430 de `emotivoo-v2` | Visto bueno humano del formato (P3); el `POST` del CI es opcional (P1). Ambos en [015](iniciativas/015-puesta-en-marcha-real/spec.md) |
-| 2 — HITL | Implementada (CLI + HTTP, inbox, TTL, poda, reconciliación). Canal Teams: bot + outbox ([013](iniciativas/archivo/013-canal-teams-bidireccional/spec.md), [ADR-0016](adr/0016-bot-de-teams-para-el-canal-de-decision.md)) | Smoke contra infraestructura real (S1) y alta del bot en el tenant (T10), en [015](iniciativas/015-puesta-en-marcha-real/spec.md). Se activa subiendo `max_autonomy` (parámetro de uso; por defecto `report`) |
+| 2 — HITL | Implementada (CLI + HTTP, inbox, TTL, poda, reconciliación). Canal Teams: bot + outbox ([013](iniciativas/archivo/013-canal-teams-bidireccional/spec.md), [ADR-0016](adr/0016-bot-de-teams-para-el-canal-de-decision.md)) | Smoke contra infraestructura real (S1) y alta del bot en el tenant (T10), en [015](iniciativas/015-puesta-en-marcha-real/spec.md). Se activa subiendo el dial `max_autonomy` (parámetro de uso; por defecto `report`) |
 | 3 — Fix + verificación | Base pura (F1–F6), runner (F7–F10), **desacople E7** (F14–F28), **L2 adversarial** ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)) y **gate de severidad** ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) hechos | F11 (spike R1 `suggestion`), F12 (smoke real) y P6 (revisión de seguridad; precondición), en [015](iniciativas/015-puesta-en-marcha-real/spec.md) |
 | 4 — Autonomía por política | No empezada | `fix_auto`, Jira, memoria de aceptados, métricas, mutation testing |
 
@@ -573,6 +598,17 @@ sirviendo `frontend/`.
 [039](iniciativas/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
 diales solo viven en Postgres, el documento es completo y lo sembró la migración
 `0002` ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
+[040](iniciativas/040-la-interfaz-manda/spec.md) tiene hechos B1–B4: no hay candado
+del despliegue, cada tramo de una review monta lo publicado salvo motor y modelos
+([ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)), y el techo de autonomía,
+la política, el registro de modelos, el perfil del repo y los ajustes de «Operación»
+(interruptores incluidos) son diales sembrados por las migraciones `0003`–`0007`
+([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Falta B5, el escritorio (editor YAML de los diales
+documento y selector de `max_autonomy`), y el cierre.
+[041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
+el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
+el escritorio los edita en Nodos junto con el modelo y una página de ayuda por rol
+([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
 
 ---
 
@@ -588,7 +624,7 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D4 | **Guardas declarativas sin efecto** | `dedupe_by` y `require_tests_pass` no los lee ningún código. |
 | D5 | **Orden de recetas por defecto** | `FIX_RECIPES` (fallback sin perfil) es `typecheck,arch,lint,targeted,tests`; el perfil dice `targeted` primero. |
 | D6 | **Fallbacks a memoria abiertos** | Si Redis no responde al arrancar, la cola de reviews, la de fixes y el inbox de pausas siguen en memoria (API, CLI y worker). El registro de ingesta ya no: con `redis_url` puesta, un ping fallido no escribe en el proceso. Lo aborda [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S4). |
-| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). En producción el `sandbox-runner` no arranca con el token de ejemplo, aunque `SANDBOX_ENABLED` no esté en su entorno. [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S5) comprueba que el despliegue real corre en `production`. |
+| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). En producción el `sandbox-runner` no arranca con el token de ejemplo, aunque el sandbox no esté encendido. [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S5) comprueba que el despliegue real corre en `production`. |
 | D8 | **`observe` atómico** | **Resuelta.** `RedisPendingStore.observe` escribe con `WATCH`/`MULTI` y, tras cinco `WatchError`, el error sube. El tope de 5 MB del payload es el del webhook (`MAX_TOOLING_PAYLOAD_BYTES`). |
 | D9 | **Una sola fuente de tooling** | `ToolingReviewer` solo entiende PHPStan; añadir `deptrac` exige tocarlo (P3 de la revisión). |
 | D10 | **Raíces de composición duplicadas** | `build_queue`/`build_paused`/`build_pending` existen en `api`, `worker` y `cli`, con diferencias (por ejemplo, el TTL del inbox). |
@@ -599,13 +635,16 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D15 | **Pausa degradada huérfana** | Si la pasada degradada pausa y después también pausa la completa, la completa ocupa la entrada del inbox (misma `review_key`). La reconciliación borra el hilo `:partial` superado. Vigilar que no queden hilos `:partial` pausados sin entrada. |
 | D16 | **Heartbeat sin progreso** | **Resuelta (019).** El latido de compose sigue midiendo solo que el proceso vive, pero el worker deja en `reviews:active:<review_key>` el nodo en curso y su `started_at` (hash de progreso, W10) y el **panel** muestra ese nodo con su tiempo de ejecución: se distingue «vivo» de «avanzando». El latido se queda como healthcheck a propósito ([ADR-0020](adr/0020-panel-como-servicio-aparte.md)): no debe depender de Redis. |
 | D19 | **Anclaje por cercanía** | **Resuelto (008 L0):** el `LlmReviewer` ya no recoloca por cercanía; cita de contexto/borrada va al resumen y cita inventada se descarta. `ToolingReviewer` sigue con `best_line` (grounded). |
-| D20 | **Personas LLM con el mismo *prompt*** | `correctness`, `security` y `arch` son la misma clase `LlmReviewer` con el mismo `_SYSTEM`: solo cambia el modelo bindeado al rol. Los logs y el prefijo del `id` del hallazgo dicen `correctness` para las tres. El merge atribuye la fuente por `finding_sources`, así que la deduplicación no se ve afectada. Sin iniciativa. |
+| D20 | **El log de `LlmReviewer` dice `correctness`** | Cada persona tiene su sistema y su prompt ([ADR-0048](adr/0048-personas-de-ce-code-review.md)) y el merge atribuye la fuente por `finding_sources`. Los logs y el prefijo del `id` del hallazgo siguen diciendo `correctness` para todas. |
 | D22 | **Contrato de secretos a mano** | **Resuelta (020, [ADR-0022](adr/0022-contrato-de-secretos-declarado.md)).** El contrato se deriva de `Settings`: cada campo secreto declara un `Secret` en su `metadata` (procesos donde aplica, condición de activación y qué se espera del valor) y `secrets_for(settings, process)` es la única vía de lectura. Se borran las listas a mano y los cuatro sets de placeholders: `PLACEHOLDER_VALUES` es la única definición, y API, web y el `sandbox_runner` comparten el predicado `is_missing` que la encapsula. La causa del fallo de `92dea1e` (dos listas para el mismo secreto) ya no puede repetirse. |
 | D23 | **Una grabación caducada se lee como un resultado malo** | **Resuelta (023 T0, T0c).** `FingerprintMismatch` vive en `ports/llm.py` (hereda de `LlmError`, así que `is_transient` la clasifica como permanente) y el harness la importa de ahí. `LlmReviewer` la deja subir en los **tres** sitios (`_call_once`, `_call_with_tools` y `_call_with_retries`); un error permanente que escape de `_call_with_retries` deja el lote `FAILED` y la review parcial, sin tumbar el resto (si subiera, `persona` lo relanzaría). En el borde de la medida, `evaluate` lanza `IncompleteMeasurement` si un replay deja algún lote en `FAILED` (`BUDGET` no aborta) y `scripts/eval.py` sale con código 2: una grabación caducada termina en error ruidoso, no en un informe de recall 0. |
 | D25 | **`served` por lote y `files_read` por review** | **Resuelta (023 S1).** El registro (`ReadingRegistry` en `ports/context.py`) vive en el `LlmReviewer`, se comparte entre lotes con `run_tool_loop` y se vacía al empezar cada review: una cita a un fichero del lote 1 vale en el 3. `Reading` distingue `full`/`range`/`outline`/`grep` y la `ref`; solo `full`/`range` de la misma `ref` prueban una cita, y `files_read` (cobertura) cuenta solo cuerpos. |
 | D26 | **El `usage` agregado del bucle está mal atribuido** | **Resuelta (024 S1/S4).** `LoopResult` acumula `prompt_tokens`, `completion_tokens`, `reasoning_tokens` y `cached_tokens` (este último por turno, `None` si alguno no lo reporta) además de `usage`, que sigue siendo la suma para el presupuesto. `_call_with_tools` devuelve un `LlmReply` con esos contadores separados, no el total metido en *completion*; `LlmReply.cached_tokens` es `None` cuando el proveedor no lo reporta (tres dialectos normalizados en `openai_llm`), la grabación lo guarda y devuelve, y el informe de 006 publica `cache` (`cached_tokens / prompt_tokens`) por review y por lote. |
 | D27 | **La conversación no lleva la respuesta del modelo** | `run_tool_loop` acumula en `conversation` solo los bloques `<tool_result>`: en el turno siguiente el modelo ve los resultados sin su propia petición. No hay evidencia de que le haga repetir lecturas (22 rutas se piden en más de una llamada, `domain/models.py` en 5), pero la conversación está mal formada. Se cierra en 024 (E5, eco del *assistant*), que declara su coste en *prompt*. |
 | D28 | **La grabación pierde el orden de ejecución** | **Resuelta (023 T3).** `Recording` guarda `order`: la lista de llamadas en el orden en que ocurrieron, cada una con `seq`, `call_id`, `batch_index` y `turn`; `calls` queda como índice por *fingerprint* (la primera ocurrencia) y el *replay* consume una llamada por vez, así que dos turnos con el mismo *prompt* ya no se colapsan. `batch_index`/`turn` los aporta `BatchTracker`, que escucha el `start` que el revisor ya emite por lote. Una grabación anterior al formato (sin `order`) se reproduce por *fingerprint* y `measurable_by_batch` es `False`: no se le inventa el orden. |
+| D31 | **Diales documento sin editor** | Los diales `autonomy_policy`, `models_registry` y `repo_profile` solo se pueden cambiar con `POST /config` a mano: el escritorio y la pantalla `/config` los enseñan en solo lectura. El editor YAML con el error de línea es IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md) (B5). `node_prompts` no entra: el escritorio lo edita en Nodos ([041](iniciativas/041-instrucciones-por-nodo/spec.md)). |
+| D32 | **`cancel_ttl_s` puede quedarse por debajo de `decision_ttl_s`** | La marca de cancelación (`CANCEL_TTL_S`, entorno) debe vivir más que el plazo más largo en que llega un job rezagado, que es el TTL de decisión. Ese TTL es ahora un dial (`decision_ttl_s`) y nada impide publicarlo por encima de `CANCEL_TTL_S` (7 días): la marca caducaría antes y una decisión tardía de una review cancelada la volvería a ejecutar. Sin tarea. |
+| D33 | **Interruptor publicado `true` sin su integración** | El `400` de `POST /config` solo mira un interruptor que **cambia**. Uno que ya estaba en `true` se conserva aunque el despliegue no tenga la integración: lo sembró así una migración (`0004` deja `llm_reviewer_enabled=true`, el valor de `secrets/dev.env`) o se quitaron los secretos después de publicarlo. La pantalla lo enseña encendido. El worker no monta Teams ni el sandbox sin integración, así que esos se comportan como apagados; con el LLM sin clave, las personas llaman al proveedor sin credencial y sus lotes fallan. Sin tarea. |
 | D30 | **La grabación perdía los intentos fallidos** | **Resuelta (023 C0c).** Una llamada que el puerto lanzaba (`LlmTruncatedError` por agotar `max_tokens`, `LlmTransientError` por un corte) no dejaba entrada, así que el *replay* se saltaba un turno que en vivo ocurrió y abortaba por *fingerprint*: una corrida con un solo reintento era irreproducible. `record_call` acepta ahora `error`, `RecordedCall` lo guarda (`tipo: mensaje`) y `ReplayLlm` levanta el mismo tipo con el mismo mensaje. Los tokens de un intento fallido no se graban porque el puerto no los reporta. |
 
 ---

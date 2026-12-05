@@ -1,17 +1,29 @@
 import type { ConfigDocument } from '@/api/types'
 
+import { NODE_SPECS } from '@/config/nodes'
+
+const PERSONA_PROMPTS = Object.fromEntries(
+  NODE_SPECS.filter((spec) => spec.node === 'persona' && spec.engine === 'llm').map((spec) => [
+    spec.id,
+    {
+      system: `Revisor de ${spec.title.toLowerCase()}.`,
+      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
+    },
+  ]),
+)
+
+const PERSONA_MODELS = Object.fromEntries(
+  NODE_SPECS.filter((spec) => spec.engine === 'llm').map((spec) => [spec.model, '']),
+)
+
 /** Default del código de cada dial: lo que pone «Valor de fábrica». */
 const FACTORY: Record<string, unknown> = {
   review_engine: 'llm',
   claude_model: 'claude',
-  llm_model_correctness: '',
-  llm_model_security: '',
-  llm_model_arch: '',
-  llm_model_verifier: '',
-  llm_model_fixer: '',
+  ...PERSONA_MODELS,
   claude_timeout_s: 3600,
   claude_max_turns: 0,
-  max_autonomy_override: '',
+  max_autonomy: 'report',
   scope_ignore: '',
   llm_max_findings: 10,
   llm_budget_tokens_per_pr: 2_000_000,
@@ -34,6 +46,18 @@ const FACTORY: Record<string, unknown> = {
   review_tools_calls_per_turn: 3,
   review_tools_precache_context: true,
   review_tools_io_cache: false,
+  node_prompts: {
+    ...PERSONA_PROMPTS,
+    verifier: {
+      system: 'Verificador.',
+      instructions: 'Devuelve {"verdict": "unproven"}.',
+    },
+    fixer: {
+      system: 'Corrector.',
+      instructions: 'Devuelve {"start_line": 0}.',
+    },
+    cli: { instructions: '/ce-code-review mode:agent base:{base_sha}' },
+  },
 }
 
 /** Lo publicado en el ejemplo: el documento completo, con un dial cambiado. */

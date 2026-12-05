@@ -15,7 +15,7 @@ export const CONFIG_DOCUMENT: ConfigDocument = {
   initial: {
     claude_timeout_s: 3600,
     claude_max_turns: 200,
-    max_autonomy_override: '',
+    max_autonomy: 'report',
     scope_ignore: '',
     llm_max_findings: 10,
     llm_budget_tokens_per_pr: 2000000,

@@ -14,7 +14,6 @@ services:
     volumes:
       # La API deposita aqui los artefactos que el worker lee (Fase 1).
       - ./var:/app/var
-      - ./config:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,7 +53,6 @@ services:
       # montaje dentro. El default `var/claude` vale fuera de compose.
       CLAUDE_ARTIFACT_ROOT: /var/claude-artifacts
     volumes:
-      - ./config:/app/config:ro
       # Artefactos con la salida de herramientas del CI (Fase 1, solo lectura).
       - ./var:/app/var:ro
       # JSON ya validado del motor claude. Volumen propio, no anidado en `./var`.
@@ -95,11 +93,11 @@ services:
       SANDBOX_RUNNER_URL: ${SANDBOX_RUNNER_URL:-}
       SANDBOX_RUNNER_TOKEN: ${SANDBOX_RUNNER_TOKEN:-}
       SANDBOX_TIMEOUT_S: ${SANDBOX_TIMEOUT_S:-1200}
-      REPO_PROFILE_CONFIG: ${REPO_PROFILE_CONFIG:-config/repo_profile.emotivoo-v2.yaml}
-      MAX_FIX_ATTEMPTS_JOB: ${MAX_FIX_ATTEMPTS_JOB:-3}
+      # Los intentos de una wave (`max_fix_attempts_job`) son un dial: llegan
+      # dentro de cada job, que sella el worker de reviews (040 D9).
       FIX_POLL_S: ${FIX_POLL_S:-5}
-    volumes:
-      - ./config:/app/config:ro
+      # El perfil del repo no se lee de aquí: llega en cada wave desde el worker,
+      # que lee lo publicado (040 D7).
     depends_on:
       redis:
         condition: service_started
@@ -137,8 +135,8 @@ services:
       # aplica; el valor del `.env` los puede subir.
       SANDBOX_WORKSPACE_TTL_S: ${SANDBOX_WORKSPACE_TTL_S:-1800}
       SANDBOX_MAX_WORKSPACES: ${SANDBOX_MAX_WORKSPACES:-4}
+    # Sin `config/`: el perfil del repo llega en cada petición (040 D7).
     volumes:
-      - ./config:/app/config:ro
       # El socket del demonio DEDICADO del runner (rootless), en el path por
       # defecto del CLI. Nunca el del worker ni el del host con privilegios.
       - /run/user/1000/docker.sock:/var/run/docker.sock
@@ -290,7 +288,7 @@ services:
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      TEAMS_ENABLED: ${TEAMS_ENABLED:-false}
+      # Encender Teams es un dial (040 D9): el bot exige sus secretos si están.
       REDIS_URL: redis://redis:6379/0
       TEAMS_NOTICES_KEY: ${TEAMS_NOTICES_KEY:-reviews:notices}
       TEAMS_BOT_POLL_S: ${TEAMS_BOT_POLL_S:-5}
@@ -299,7 +297,6 @@ services:
       TEAMS_BOT_TOKEN: ${TEAMS_BOT_TOKEN:-}
       TEAMS_BOT_PORT: ${TEAMS_BOT_PORT:-3978}
       TEAMS_BOT_SHARED_SECRET: ${TEAMS_BOT_SHARED_SECRET:-change-me}
-      DECISION_TTL_S: ${DECISION_TTL_S:-604800}
     depends_on:
       redis:
         condition: service_started
@@ -340,9 +337,8 @@ services:
       SANDBOX_RUNNER_URL: ${SANDBOX_RUNNER_URL:-}
       SANDBOX_CONSOLE_TOKEN: ${SANDBOX_CONSOLE_TOKEN:-}
       # Los diales viven en Postgres (039, ADR-0044): ni el panel ni el worker los
-      # leen del entorno. Aquí solo el YAML con el que se valida el techo de
-      # autonomía.
-      AUTONOMY_CONFIG: ${AUTONOMY_CONFIG:-config/autonomy.yaml}
+      # leen del entorno. La política, el registro de modelos y el perfil también
+      # son diales (040 D7).
       # Identidad del repo, sin el token: el panel rechaza la URL de otro repo
       # y el worker es quien lee el commit (ADR-0029).
       VCS_PROVIDER: ${VCS_PROVIDER:-twg}
@@ -359,11 +355,6 @@ services:
       CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
     volumes:
       - claude_session:/var/claude-session
-      # Solo lectura: el techo de autonomia de un override publicado se valida
-      # contra `config/autonomy.yaml`. Sin este montaje, cualquier guardado con
-      # `max_autonomy_override` responde 400. Los YAML siguen siendo de git: el
-      # panel no los edita (ADR-0031).
-      - ./config:/app/config:ro
     ports:
       - "${PANEL_PORT:-8090}:${PANEL_PORT:-8090}"
     depends_on:
