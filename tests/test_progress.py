@@ -49,7 +49,7 @@ def _stateful_graph(progress: ProgressPort | None = None) -> Any:
     return build_graph(
         vcs=FakeVcs(),
         reviewers=[StaticReviewer("correctness", [make_finding()])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
         progress=progress,
     ).compile()
 
@@ -250,7 +250,7 @@ def test_el_fan_out_anota_una_rama_por_persona() -> None:
     graph = build_graph(
         vcs=FakeVcs(),
         reviewers=[StaticReviewer("correctness", []), StaticReviewer("security", [])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
         progress=Recording(),
     ).compile()
     request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="7")

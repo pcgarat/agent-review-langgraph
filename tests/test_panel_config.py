@@ -52,6 +52,10 @@ _CATALOG = {
     "review_tools_io_cache",
     "max_autonomy_override",
     "scope_ignore",
+    # Diales documento (040 D7).
+    "autonomy_policy",
+    "models_registry",
+    "repo_profile",
 }
 
 

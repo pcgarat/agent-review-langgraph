@@ -51,8 +51,8 @@ _FEATURES: Mapping[str, Callable[[Settings, str], bool]] = {
     "teams": lambda s, _process: s.teams_enabled,
     "vcs_twg": lambda s, _process: s.vcs_provider != "github",
     "vcs_github": lambda s, _process: s.vcs_provider == "github",
-    "llm_legacy": lambda s, _process: s.llm_reviewer_enabled and not s.models_config.strip(),
-    "llm_registry": lambda s, _process: s.llm_reviewer_enabled and bool(s.models_config.strip()),
+    # El registro de modelos es siempre un dial (040 D7): no hay vía `LLM_*`.
+    "llm_registry": lambda s, _process: s.llm_reviewer_enabled,
     # El servicio que clona y el worker la exigen siempre: el worker monta los dos
     # motores y el panel elige por review (036 D3).
     "claude_engine": lambda _s, process: process in {"claude-runner", "worker"},
@@ -128,6 +128,35 @@ class Dial:
     help: str
 
 
+@dataclass(frozen=True)
+class DocumentDial(Dial):
+    """Dial cuyo valor es un objeto, no un escalar (040 D7).
+
+    `loader` es `"módulo:función"`: el cargador que valida el documento al
+    publicarlo. Recibe un `Mapping` y lanza si no arrancaría. Se nombra en texto
+    porque los cargadores importan `settings` (ciclo de imports).
+    """
+
+    loader: str = ""
+
+    def load(self, document: Mapping[str, Any]) -> object:
+        from importlib import import_module
+
+        module, _, function = self.loader.partition(":")
+        return getattr(import_module(module), function)(document)
+
+
+def _seed(name: str) -> Callable[[], dict[str, Any]]:
+    """Valor de fábrica de un dial documento: lo que siembra su migración (040 D7)."""
+
+    def factory() -> dict[str, Any]:
+        from agent_review import migrations
+
+        return migrations.seed_copy(getattr(migrations, name))
+
+    return factory
+
+
 def dial_names() -> frozenset[str]:
     """Campos de `Settings` que llevan `Dial`."""
     return frozenset(
@@ -141,6 +170,11 @@ def dial_names() -> frozenset[str]:
 # ignoran con un aviso, como un dial (039 D1): un `.env` viejo no rompe el arranque.
 RETIRED_VARIABLES: dict[str, str] = {
     "panel_config_lock": "el candado del despliegue se retiró; la interfaz manda (040 D1)",
+    "autonomy_config": "la política es el dial autonomy_policy (040 D7)",
+    "models_config": "el registro de modelos es el dial models_registry (040 D7)",
+    "repo_profile_config": "el perfil del repo es el dial repo_profile (040 D7)",
+    "llm_model": "el modelo de cada rol sale del dial models_registry (040 D7)",
+    "llm_base_url": "el proveedor sale del dial models_registry (040 D7)",
 }
 
 
@@ -541,8 +575,29 @@ class Settings(BaseSettings):
     # Tope de lineas de un parche (guard espejo de autonomy.yaml).
     max_fix_lines: int = 30
 
-    autonomy_config: str = "config/autonomy.yaml"
-    repo_profile_config: str = "config/repo_profile.emotivoo-v2.yaml"
+    # Perfil del repo revisado: recipes, imagen del CI, `scope`, `context_docs`...
+    # Es el contrato que ejecuta el sandbox. El runner no lee la base de datos: el
+    # perfil le llega en cada petición (040 D7).
+    repo_profile: Annotated[
+        dict[str, Any],
+        DocumentDial(
+            "Operación",
+            "Perfil del repo: imagen del CI, preparación, checks, orden de verificación, "
+            "alcance y documentos de contexto. Sus órdenes corren en el sandbox.",
+            loader="agent_review.profile:parse_profile",
+        ),
+    ] = Field(default_factory=_seed("REPO_PROFILE_SEED"))
+    # Reglas de la política de autonomía: acción por defecto, gate de severidad,
+    # reglas y `guards` (040 D7). El techo es otro dial.
+    autonomy_policy: Annotated[
+        dict[str, Any],
+        DocumentDial(
+            "Política",
+            "Reglas de la política: acción por defecto, gate de severidad, reglas en "
+            "orden (gana la primera que casa) y guardas de los fixes.",
+            loader="agent_review.policy.engine:validate_policy_document",
+        ),
+    ] = Field(default_factory=_seed("AUTONOMY_POLICY_SEED"))
     # Override del techo de autonomia (D1): solo puede BAJAR el `max_autonomy` del
     # YAML, nunca subirlo. Vacio = manda el YAML versionado.
     max_autonomy_override: Annotated[
@@ -627,22 +682,30 @@ class Settings(BaseSettings):
     # Limite del cuerpo del POST de tooling, para rechazar payloads enormes (413).
     max_tooling_payload_bytes: int = 5 * 1024 * 1024
 
-    # Persona LLM `correctness` y fixer. Desactivados por defecto: la Fase 1 arranca
-    # solo con la persona estatica. Con `MODELS_CONFIG` presente manda el registro
-    # declarativo (roles -> modelo); sin el, se sintetiza desde `LLM_*` para no
-    # romper un despliegue existente (D7 de la iniciativa 005).
+    # Personas LLM y fixer. Desactivados por defecto: la Fase 1 arranca solo con la
+    # persona estatica. El modelo de cada rol sale del registro (`models_registry`).
     llm_reviewer_enabled: bool = False
-    # Registro declarativo de proveedores y modelos (p. ej. `config/models.yaml`).
-    # Un fichero declarado que no existe es un error de arranque (fail-fast). Vacio
-    # por defecto: un despliegue que solo tiene `LLM_*` sigue usando la via de
-    # compatibilidad sin tocar su `.env` (D7 de la iniciativa 005); el registro se
-    # activa declarando `MODELS_CONFIG`, como hace `secrets/dev.env`.
-    models_config: str = ""
-    llm_model: str = ""
-    llm_base_url: str = ""
+    # Registro declarativo de proveedores, modelos y bindings de rol (040 D7). Los
+    # secretos no van aquí: `api_key` es una referencia `${VAR}` a un campo
+    # `Secret` de estos `Settings` (040 D8).
+    models_registry: Annotated[
+        dict[str, Any],
+        DocumentDial(
+            "Motor",
+            "Registro de modelos: proveedores, modelos con sus capacidades y el modelo "
+            "de cada rol. La clave de un proveedor es una referencia ${VAR} a un secreto "
+            "del entorno, nunca la clave.",
+            loader="agent_review.models_config:validate_registry_document",
+        ),
+    ] = Field(default_factory=_seed("MODELS_REGISTRY_SEED"))
+    # Clave del proveedor LLM. La exige el registro si la referencia
+    # (`${LLM_API_KEY}`); ese contrato lo resuelve `_unresolved_registry_secrets`.
     llm_api_key: Annotated[
         str,
-        Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="llm_legacy"),
+        Secret(
+            origin="tercero",
+            inventory_only="la exige el registro de modelos si la referencia (${LLM_API_KEY})",
+        ),
     ] = ""
     llm_max_findings: Annotated[
         int,
@@ -1045,16 +1108,15 @@ def _missing_clone_credential(settings: Settings, process: str) -> str | None:
 def _unresolved_registry_secrets(settings: Settings) -> list[str]:
     """Secretos sin resolver que el registro declarativo de modelos referencia.
 
-    Con registro, el secreto lo nombra el YAML (`${VAR}`), no un campo: por eso no
-    cabe en la declaracion y se resuelve aqui. Sin registro, no hay nada que mirar
-    (la via de compatibilidad la cubre `llm_api_key`).
+    El secreto lo nombra el registro (`${VAR}`), no un campo: por eso no cabe en
+    la declaracion y se resuelve aqui. Al arrancar, `settings` no trae lo
+    publicado: se mira el registro de fábrica (040 D7). Uno publicado con otra
+    referencia se valida al publicarlo (D8).
     """
-    if not settings.models_config.strip():
-        return []
     from agent_review.models_config import env_for, load_models_config, unresolved_secrets
 
     try:
-        config = load_models_config(settings.models_config)
+        config = load_models_config(settings.models_registry)
     except Exception:
         # Un registro ilegible ya falla al construir el worker con un error mas
         # util; aqui no se duplica.

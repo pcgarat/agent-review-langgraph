@@ -253,7 +253,7 @@ def test_caso_c_bucle_fix_wait_queda_refutado(tmp_path: Path) -> None:
     graph = build_graph(
         vcs=_Vcs(),
         reviewers=[_Reviewer()],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
         verifier=verifier,
     ).compile()
     state = graph.invoke(

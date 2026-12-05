@@ -32,7 +32,7 @@ ROLE = "correctness"
 
 
 def _policy(case: harness.Case) -> PolicyEngine:
-    engine = PolicyEngine.from_file(ROOT / "config" / "autonomy.yaml")
+    engine = PolicyEngine.from_file(ROOT / "tests" / "fixtures" / "autonomy.yaml")
     return engine
 
 

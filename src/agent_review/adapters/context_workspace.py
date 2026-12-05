@@ -254,7 +254,15 @@ class WorkspaceContextReader:
         if self._workspace_id is not None:
             return self._workspace_id
         url = f"{self._base_url}/workspaces"
-        payload = {"repo": self._repo, "head_sha": self._head, "base_sha": self._base}
+        payload: dict[str, object] = {
+            "repo": self._repo,
+            "head_sha": self._head,
+            "base_sha": self._base,
+        }
+        if self._denylist:
+            # El runner no lee la base de datos: el veto del perfil publicado viaja
+            # con la apertura (040 D7). Sin él, el runner aplica el del código.
+            payload["denylist"] = list(self._denylist)
         try:
             if self._client is not None:
                 response = self._client.post(

@@ -110,7 +110,7 @@ class _OneFinding:
 
 def _graph(vcs: _MemoryVcs):
     saver = build_checkpointer("")  # memoria, sin Postgres
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     return build_graph(vcs=vcs, reviewers=[_OneFinding()], policy=policy).compile(
         checkpointer=saver
     )

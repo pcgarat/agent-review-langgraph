@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from agent_review.config_store import ConfigReadError, ConfigStore
 from agent_review.models_config import ROLES
-from agent_review.panel_config import factory_values, initial_values
+from agent_review.panel_config import document_dials, factory_values, initial_values
 from agent_review.settings import CLUSTER_MODELS, Settings, get_settings
 from agent_review.web.auth import Session, require_command_session, require_session
 from agent_review.web.deps import get_engines, get_read_model
@@ -41,6 +41,9 @@ def config_document(
     `engines` es el anuncio del worker (036 D4): qué motores y modelos puede
     montar. `null` si no hay anuncio vigente (worker caído o sin Redis).
 
+    `documents` nombra los diales cuyo valor es un objeto (040 D7): se publican
+    como objeto o como texto YAML.
+
     La página es para una persona; esta lectura permite a un `curl`, al CLI o a la
     SPA saber qué hay publicado sin parsear el formulario.
 
@@ -61,6 +64,7 @@ def config_document(
         "values": publication.overrides,
         "initial": initial_values(settings, publication.overrides),
         "factory": factory_values(),
+        "documents": sorted(document_dials()),
         "actor": publication.actor,
         "updated_at": publication.updated_at.isoformat() if publication.updated_at else None,
         "engines": get_engines(request),
@@ -137,9 +141,10 @@ async def save_config(
     return {"revision": published.revision}
 
 
-# Diales de la sección «Motor»: solo ellos pasan por `check_choice`.
+# Diales de la sección «Motor»: solo ellos pasan por `check_choice`. El registro
+# entra porque los modelos de cada rol se validan contra él (040 D7).
 ENGINE_DIALS = frozenset(
-    {"review_engine", "claude_model"} | {f"llm_model_{role}" for role in ROLES}
+    {"review_engine", "claude_model", "models_registry"} | {f"llm_model_{role}" for role in ROLES}
 )
 
 
@@ -237,22 +242,18 @@ def build_config_store_for_panel(settings: Settings) -> ConfigStore:
 
 
 def autonomy_ceiling(settings: Settings) -> str:
-    """Techo de `max_autonomy` declarado en el YAML, leído con el motor de política.
+    """Techo de `max_autonomy` de la política, leído con el motor de política.
 
-    Se resuelve solo al validar un override: el resto de guardados no depende de
-    que este proceso pueda leer `config/autonomy.yaml`.
+    La política es el dial `autonomy_policy` (040 D7) y no declara techo, así que
+    el motor usa el suyo (`report`), que es el que tenía `config/autonomy.yaml`.
     """
     from agent_review.panel_config import ConfigError
-    from agent_review.policy.engine import PolicyEngine, PolicyError
+    from agent_review.policy.engine import PolicyError, load_policy
 
     try:
-        return str(PolicyEngine.from_file(settings.autonomy_config).raw()["max_autonomy"])
-    except OSError as exc:
-        raise ConfigError(
-            "max_autonomy_override", f"no se pudo leer {settings.autonomy_config}"
-        ) from exc
-    except (PolicyError, ValueError, TypeError) as exc:
-        raise ConfigError("max_autonomy_override", f"autonomy.yaml inválido: {exc}") from exc
+        return str(load_policy(settings.autonomy_policy).raw()["max_autonomy"])
+    except PolicyError as exc:
+        raise ConfigError("max_autonomy_override", f"política inválida: {exc}") from exc
 
 
 def dial_pins(model: object) -> list[tuple[str, int]] | None:

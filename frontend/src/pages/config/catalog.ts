@@ -241,10 +241,12 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
  * `Literal`, que no se distinguen de un texto por su valor y necesitan su lista
  * de opciones: esos salen del catálogo.
  */
-export type DialKind = 'bool' | 'number' | 'enum' | 'text'
+export type DialKind = 'bool' | 'number' | 'enum' | 'text' | 'document'
 
 export function dialKind(name: string, initial: unknown): DialKind {
   const spec = DIALS[name]
+  // Un dial documento (040 D7): se muestra en solo lectura y se publica tal cual.
+  if (initial !== null && typeof initial === 'object') return 'document'
   if (spec?.options !== undefined || spec?.dynamic === true) return 'enum'
   if (typeof initial === 'boolean') return 'bool'
   if (typeof initial === 'number') return 'number'

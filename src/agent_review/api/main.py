@@ -7,6 +7,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -23,7 +24,7 @@ from agent_review.idempotency import (
 )
 from agent_review.paused_store import InMemoryPausedStore, RedisPausedStore
 from agent_review.pending_store import RedisPendingStore
-from agent_review.profile import expected_tools
+from agent_review.profile import expected_tools, load_profile
 from agent_review.queue import InMemoryReviewQueue, RedisReviewQueue, ReviewQueue
 from agent_review.settings import Settings, get_settings, is_missing, require_production_secrets
 
@@ -48,6 +49,29 @@ app = FastAPI(title="Agent Review LangGraph", version="0.1.0", lifespan=lifespan
 
 def _settings() -> Settings:
     return get_settings()
+
+
+_config_store: Any = None
+
+
+def _published(settings: Settings) -> Settings:
+    """`settings` con lo publicado encima (040 D7: el perfil es un dial).
+
+    La barrera de ingesta espera las herramientas del perfil publicado. Sin
+    lectura (Postgres caído y sin una lectura anterior), los defaults del código.
+    """
+    global _config_store
+    from agent_review.config_store import ConfigReadError, build_config_store
+    from agent_review.panel_config import apply_document
+
+    try:
+        if _config_store is None:
+            _config_store = build_config_store(settings)
+        published = _config_store.read()
+    except (ConfigReadError, OSError, RuntimeError):
+        logger.warning("No se pudo leer la configuración publicada; uso los defaults")
+        return settings
+    return apply_document(settings, published.overrides)
 
 
 _fallback_store: InMemoryIdempotencyStore | None = None
@@ -83,7 +107,7 @@ def build_queue(settings: Settings) -> ReviewQueue:
 def build_pending(settings: Settings) -> RedisPendingStore | InMemoryPendingStore:
     """Registro de artefactos pendientes por review."""
     global _fallback_pending
-    tools = expected_tools(settings)
+    tools = expected_tools(_published(settings))
     url = settings.redis_url.strip()
     if url:
         store = RedisPendingStore(
@@ -249,7 +273,7 @@ async def tooling_webhook(
     )
     if not (review_request.repo and review_request.pr_id and review_request.head_sha and tool):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Faltan repo, pr_id, head_sha o tool")
-    allowed = expected_tools(settings)
+    allowed = expected_tools(_published(settings))
     if allowed and tool not in allowed:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"tool no esperada: {tool}")
     if not isinstance(payload, str) or not payload.strip():
@@ -441,10 +465,9 @@ async def post_decision(
 
 @app.get("/profile/{repo_name}")
 def get_profile(repo_name: str) -> dict[str, object]:
-    """Devuelve el perfil de repo cargado, para inspeccion y depuracion."""
+    """Devuelve el perfil de repo publicado (dial `repo_profile`), para depurar."""
     del repo_name
-    settings = _settings()
-    path = Path(settings.repo_profile_config)
-    if not path.exists():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No existe el perfil {path}")
-    return {"path": str(path), "exists": True}
+    profile = load_profile(_published(_settings()))
+    if not profile:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay perfil de repo publicado")
+    return {"exists": True, "profile": profile}

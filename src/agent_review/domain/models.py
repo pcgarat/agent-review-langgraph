@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -538,6 +538,9 @@ class FixJob(BaseModel):
     request: ReviewRequest
     wave: FixWaitRequest
     attempts: int = Field(default=0, ge=0)
+    # Perfil del repo publicado con el que montó la review (040 D7). El worker de
+    # fixes no lee la base de datos: lo reenvía al runner en cada `POST /verify`.
+    profile: dict[str, Any] | None = None
 
 
 class ReviewRequest(BaseModel):

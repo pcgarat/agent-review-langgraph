@@ -24,7 +24,6 @@ from typing import Literal, Protocol
 from urllib.parse import quote
 
 import httpx
-import yaml
 
 from agent_review.models_config import (
     _REFERENCE,
@@ -417,16 +416,12 @@ def _bitbucket_rest(io: IO, workspace: str, repo: str, token: str, user: str) ->
 def claves_llm(settings: Settings) -> Iterator[tuple[str, str, str]]:
     """`(variable, base_url, valor)` de cada clave del LLM, una vez por variable.
 
-    Con registro, la variable sale de la referencia `${VAR}` del proveedor; sin
-    él, es `LLM_API_KEY`. Un registro roto no da claves: el worker no arranca y
-    lo dice él.
+    La variable sale de la referencia `${VAR}` de cada proveedor del registro
+    (`models_registry`, 040 D7; aquí, el de `settings`). Un registro roto no da
+    claves: no se publica y el worker no lo monta.
     """
-    if not settings.models_config.strip():
-        base = (settings.llm_base_url or "https://api.openai.com/v1").rstrip("/")
-        yield "LLM_API_KEY", base, settings.llm_api_key
-        return
     try:
-        config = load_models_config(settings.models_config)
+        config = load_models_config(settings.models_registry)
     except ModelsConfigError:
         return
     env = env_for(settings)
@@ -521,15 +516,8 @@ def probar_git(nombre: str, token: str, settings: Settings, io: IO) -> Prueba:
 
 
 def registry_host(settings: Settings) -> str:
-    path = Path(settings.repo_profile_config)
-    if not path.is_absolute():
-        path = ROOT / path
-    if not path.is_file():
-        return ""
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
-        return ""
+    """Host del registro de la imagen del CI, del perfil del repo (dial `repo_profile`)."""
+    data = settings.repo_profile
     if not isinstance(data, dict):
         return ""
     image = str(data.get("ci_image") or "")

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from documents import yaml_document
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from test_graph import FakeVcs, StaticReviewer, make_finding
@@ -140,7 +141,7 @@ def test_el_grafo_llm_sigue_con_verify_y_fix_dispatch() -> None:
     builder = build_graph(
         vcs=FakeVcs(),
         reviewers=[StaticReviewer("r", [])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     )
     edges = set(builder.edges)
     assert ("merge", "verify") in edges
@@ -186,11 +187,13 @@ def test_el_motor_claude_no_pide_el_artefacto_estatico(
     monkeypatch.setattr(worker_main, "build_cancellation", lambda settings: None)
 
     build_runtime(
-        Settings(review_engine="claude", database_url="", repo_profile_config=str(perfil))
+        Settings(review_engine="claude", database_url="", repo_profile=yaml_document(perfil))
     )
     assert capturado["nombres"] == ["claude"]
 
-    build_runtime(Settings(review_engine="claude", database_url="", repo_profile_config=str(sin)))
+    build_runtime(
+        Settings(review_engine="claude", database_url="", repo_profile=yaml_document(sin))
+    )
     assert capturado["nombres"] == ["claude"]
 
 

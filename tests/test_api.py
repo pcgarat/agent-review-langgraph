@@ -343,7 +343,7 @@ def test_arranque_en_produccion_sin_credencial_de_twg_falla(monkeypatch) -> None
         ({"vcs_provider": "github", "github_token": "change-me"}, "GITHUB_TOKEN"),
         ({"sandbox_enabled": True, "sandbox_git_token": "change-me"}, "SANDBOX_GIT_TOKEN"),
         (
-            {"llm_reviewer_enabled": True, "models_config": "", "llm_api_key": "change-me"},
+            {"llm_reviewer_enabled": True, "llm_api_key": "change-me"},
             "LLM_API_KEY",
         ),
     ],

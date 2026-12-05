@@ -380,7 +380,7 @@ def _static_duplicate() -> Finding:
 def test_merge_deduplica_persona_llm_y_estatica() -> None:
     llm_reviewer = LlmReviewer(llm=FakeLlm(_response(_finding_json())))
     vcs = FakeVcs()
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(
         vcs=vcs,
         reviewers=[llm_reviewer, StaticReviewer("standards", [_static_duplicate()])],

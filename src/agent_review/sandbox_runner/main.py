@@ -5,10 +5,8 @@ import json
 import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
-import yaml
 from fastapi import FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -132,16 +130,20 @@ def verify(
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
 
-class _FileProfileSource:
-    """Carga el perfil del fichero en cada peticion (un perfil editado se ve sin reiniciar)."""
+class _FactoryProfileSource:
+    """Perfil de fábrica, para una petición que no trae el suyo (040 D7).
 
-    def __init__(self, path: str) -> None:
-        self._path = path
+    El runner no lee la base de datos: el perfil publicado le llega en cada
+    `POST /verify`. Un cliente anterior a 040 no lo manda; entonces se verifica
+    con el de fábrica y se avisa.
+    """
 
-    def load(self) -> dict[str, object]:
-        raw = Path(self._path).read_text(encoding="utf-8")
-        data = yaml.safe_load(raw) or {}
-        return data if isinstance(data, dict) else {}
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def load(self) -> dict[str, Any]:
+        logger.warning("La verificación no trae el perfil del repo; uso el de fábrica")
+        return load_profile(self._settings)
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +156,9 @@ class OpenWorkspaceRequest(BaseModel):
     repo: str
     head_sha: str
     base_sha: str = ""
+    # `context_denylist` del perfil publicado (040 D7): el runner no lee la base de
+    # datos. `None` (un cliente anterior): el default del código.
+    denylist: list[str] | None = None
 
 
 class WorkspaceResponse(BaseModel):
@@ -204,28 +209,23 @@ _workspaces: ReadWorkspaceManager | None = None
 
 
 def build_workspaces(settings: Settings) -> ReadWorkspaceManager:
-    """Gestor unico del proceso (memoria del runner; TTL y tope con reaper perezoso)."""
+    """Gestor unico del proceso (memoria del runner; TTL y tope con reaper perezoso).
+
+    El veto de rutas por defecto es el del código; el del perfil publicado llega
+    con cada apertura (`OpenWorkspaceRequest.denylist`, 040 D7).
+    """
     global _workspaces
     if _workspaces is None:
-        profile = _load_runner_profile(settings)
         _workspaces = ReadWorkspaceManager(
             git_bin="git",
             git_token=settings.sandbox_git_token,
             ttl_s=settings.sandbox_workspace_ttl_s,
             max_workspaces=settings.sandbox_max_workspaces,
-            denylist=context_denylist(profile),
+            denylist=context_denylist(None),
             timeout_s=settings.twg_timeout_s,
             provider=settings.vcs_provider,
         )
     return _workspaces
-
-
-def _load_runner_profile(settings: Settings) -> dict[str, Any]:
-    """Perfil del runner; un perfil ilegible degrada al default de denylist."""
-    try:
-        return load_profile(settings)
-    except Exception:  # noqa: BLE001 - el perfil nunca tumba el arranque (B4)
-        return {}
 
 
 @app.post("/workspaces")
@@ -238,7 +238,10 @@ def open_workspace(
     _verify_token(settings, authorization)
     try:
         info = build_workspaces(settings).open(
-            repo=request.repo, head_sha=request.head_sha, base_sha=request.base_sha
+            repo=request.repo,
+            head_sha=request.head_sha,
+            base_sha=request.base_sha,
+            denylist=tuple(request.denylist) if request.denylist is not None else None,
         )
     except GitRefError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
@@ -388,7 +391,7 @@ def build_verifier(settings: Settings) -> Verifier:
     global _verifier
     if _verifier is None:
         _verifier = Verifier(
-            profile_source=_FileProfileSource(settings.repo_profile_config),
+            profile_source=_FactoryProfileSource(settings),
             workspace=GitWorkspace(
                 git_token=settings.sandbox_git_token, provider=settings.vcs_provider
             ),

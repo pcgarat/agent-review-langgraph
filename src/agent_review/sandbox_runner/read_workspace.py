@@ -93,6 +93,10 @@ class ReadWorkspace:
         self._max_matches = max_matches
         self._max_bytes = max_file_bytes
 
+    def deny(self, patterns: tuple[str, ...]) -> None:
+        """Suma rutas vetadas (040 D7). Un workspace compartido nunca veta menos."""
+        self._denylist = tuple(dict.fromkeys((*self._denylist, *patterns)))
+
     def show_file(
         self,
         path: str,
@@ -334,8 +338,19 @@ class ReadWorkspaceManager:
         self._lock = threading.Lock()
         self._clock = time.monotonic
 
-    def open(self, *, repo: str, head_sha: str, base_sha: str = "") -> WorkspaceInfo:
+    def open(
+        self,
+        *,
+        repo: str,
+        head_sha: str,
+        base_sha: str = "",
+        denylist: tuple[str, ...] | None = None,
+    ) -> WorkspaceInfo:
         """Devuelve el workspace de `(repo, head_sha)`, clonandolo si no existe.
+
+        `denylist` es el veto del perfil publicado que manda quien abre (040 D7);
+        `None`, el del gestor. Si el workspace ya existe, el veto se suma: dos
+        reviews del mismo commit con perfiles distintos ven el más estricto.
 
         El SHA se valida antes de tocar git. El `repo` lo valida quien arma la
         URL (`clone_remote`); con `url_template` el llamador pone la ruta.
@@ -355,6 +370,8 @@ class ReadWorkspaceManager:
                 existing = self._by_key.get(key)
                 if existing is not None:
                     workspace, _ = self._open[existing]
+                    if denylist is not None:
+                        workspace.deny(denylist)
                     expires = self._clock() + self._ttl
                     self._open[existing] = (workspace, expires)
                     return WorkspaceInfo(workspace_id=existing, expires_at=expires)
@@ -368,7 +385,12 @@ class ReadWorkspaceManager:
             in_progress.wait()
 
         try:
-            workspace = self._clone(repo=repo, head_sha=head_sha, base_sha=base_sha)
+            workspace = self._clone(
+                repo=repo,
+                head_sha=head_sha,
+                base_sha=base_sha,
+                denylist=self._denylist if denylist is None else denylist,
+            )
         except BaseException:
             with self._lock:
                 self._cloning.pop(key, None)
@@ -421,7 +443,9 @@ class ReadWorkspaceManager:
             self._open.clear()
             self._by_key.clear()
 
-    def _clone(self, *, repo: str, head_sha: str, base_sha: str) -> ReadWorkspace:
+    def _clone(
+        self, *, repo: str, head_sha: str, base_sha: str, denylist: tuple[str, ...]
+    ) -> ReadWorkspace:
         directory = tempfile.mkdtemp(prefix=BARE_CLONE_PREFIX)
         url = (
             self._url_template.format(token=self._token, repo=repo)
@@ -442,7 +466,7 @@ class ReadWorkspaceManager:
             base_sha=base,
             git_bin=self._git,
             git_token=self._token,
-            denylist=self._denylist,
+            denylist=denylist,
             timeout_s=self._timeout,
         )
 

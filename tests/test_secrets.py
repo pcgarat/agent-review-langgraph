@@ -15,6 +15,7 @@ import itertools
 from pathlib import Path
 
 import pytest
+from documents import yaml_document
 
 from agent_review.settings import (
     _EXTRA_BY_PROCESS,
@@ -48,17 +49,15 @@ def _old_insecure_secrets(settings: Settings) -> list[str]:
     if settings.teams_enabled and not settings.teams_notices_key.strip():
         insecure.append("TEAMS_NOTICES_KEY")
     if settings.llm_reviewer_enabled:
-        if settings.models_config.strip():
-            from agent_review.models_config import env_for, load_models_config, unresolved_secrets
+        # 040 D7: el registro es siempre el dial; sus referencias son el contrato.
+        from agent_review.models_config import env_for, load_models_config, unresolved_secrets
 
-            try:
-                config = load_models_config(settings.models_config)
-            except Exception:
-                config = None
-            if config is not None:
-                insecure.extend(unresolved_secrets(config, env_for(settings)))
-        elif is_missing(settings.llm_api_key):
-            insecure.append("LLM_API_KEY")
+        try:
+            config = load_models_config(settings.models_registry)
+        except Exception:
+            config = None
+        if config is not None:
+            insecure.extend(unresolved_secrets(config, env_for(settings)))
     if settings.sandbox_enabled:
         if is_missing(settings.sandbox_runner_token):
             insecure.append("SANDBOX_RUNNER_TOKEN")
@@ -160,7 +159,7 @@ def _scenarios() -> list[Settings]:
         (False, True),
         (False, True),
         (False, True),
-        ("off", "legacy", "registry"),
+        ("off", "registry", "propio"),
     ):
         overrides: dict[str, object] = {
             "environment": "production",
@@ -169,11 +168,13 @@ def _scenarios() -> list[Settings]:
             "panel_enabled": panel,
             "teams_enabled": teams,
         }
-        if llm == "legacy":
+        if llm == "registry":
             overrides["llm_reviewer_enabled"] = True
-        elif llm == "registry":
+        elif llm == "propio":
             overrides["llm_reviewer_enabled"] = True
-            overrides["models_config"] = str(ROOT / "config" / "models.yaml")
+            overrides["models_registry"] = yaml_document(
+                ROOT / "tests" / "fixtures" / "models.yaml"
+            )
         scenarios.append(Settings(_env_file=None, **overrides))
     return scenarios
 
@@ -192,7 +193,7 @@ def test_secrets_for_reproduce_el_contrato_anterior(process: str) -> None:
             f"  ahora: {actual}\n"
             f"  settings: vcs={settings.vcs_provider} sandbox={settings.sandbox_enabled} "
             f"panel={settings.panel_enabled} teams={settings.teams_enabled} "
-            f"llm={settings.llm_reviewer_enabled}/{settings.models_config}"
+            f"llm={settings.llm_reviewer_enabled}"
         )
 
 
