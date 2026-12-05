@@ -322,3 +322,25 @@ def test_grep_ignora_coincidencias_no_textuales() -> None:
     found = build_workspace_reader(handler).grep("x")
     assert found.items == ("a.py:1: x",)
     assert found.total is None, "sin `total` en la respuesta no se inventa"
+
+
+def test_envia_el_denylist_del_perfil_al_abrir() -> None:
+    """040 D7: el runner no lee la base; el veto del perfil publicado viaja al abrir."""
+    captured: dict[str, Any] = {}
+    inner = runner_handler()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/workspaces" and request.method == "POST":
+            import json
+
+            captured.update(json.loads(request.content))
+        return inner(request)
+
+    WorkspaceContextReader(
+        base_url="http://runner:8099",
+        repo="cqm/x",
+        head_sha="head1",
+        denylist=(".env*",),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    ).read_file(APP)
+    assert captured["denylist"] == [".env*"]

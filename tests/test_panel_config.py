@@ -66,6 +66,10 @@ _CATALOG = {
     "node_retry_initial_interval_s",
     "node_retry_backoff_factor",
     "node_retry_max_interval_s",
+    # Diales documento (040 D7).
+    "autonomy_policy",
+    "models_registry",
+    "repo_profile",
 }
 
 

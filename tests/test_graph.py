@@ -171,7 +171,7 @@ def test_grafo_de_duplica_hallazgos_de_dos_personas() -> None:
         StaticReviewer("correctness", [make_finding()]),
         StaticReviewer("tests", [make_finding()]),
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(
@@ -212,7 +212,7 @@ def test_scope_lee_cada_fichero_una_vez_con_dos_personas() -> None:
         StaticReviewer("correctness", []),
         StaticReviewer("tests", []),
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(
         vcs=vcs,
         reviewers=reviewers,
@@ -273,7 +273,7 @@ def test_merge_estampa_grounded_si_participa_tooling() -> None:
         StaticReviewer("correctness", [llm_finding]),
         GroundedReviewer("standards", [tooling_finding]),
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     result = graph.invoke(
         {
@@ -290,7 +290,7 @@ def test_merge_estampa_grounded_si_participa_tooling() -> None:
 def test_merge_no_estampa_grounded_si_solo_llm() -> None:
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     result = graph.invoke(
         {
@@ -303,7 +303,7 @@ def test_merge_no_estampa_grounded_si_solo_llm() -> None:
 
 def test_orden_merge_verify_policy() -> None:
     # 009 VF4: verify vive entre merge y policy.
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     builder = build_graph(vcs=FakeVcs(), reviewers=[StaticReviewer("r", [])], policy=policy)
     edges = set(builder.edges)
     assert ("merge", "verify") in edges
@@ -334,7 +334,7 @@ def test_sin_verificador_no_hay_llamadas_y_todo_queda_sin_veredicto() -> None:
 
     CountingVerifier.calls = 0
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [make_finding()])],
@@ -380,7 +380,7 @@ def test_hallazgo_refutado_sigue_en_merged() -> None:
             )
 
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     finding = make_finding(severity=Severity.P1)
     graph = build_graph(
         vcs=vcs,
@@ -436,7 +436,7 @@ def test_confirmed_sin_escenario_queda_unverified() -> None:
             )
 
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     finding = make_finding(severity=Severity.P1)
     graph = build_graph(
         vcs=vcs,
@@ -484,7 +484,7 @@ def test_cita_no_servida_nunca_es_verified_grounded() -> None:
             )
 
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     finding = make_finding(severity=Severity.P1)
     graph = build_graph(
         vcs=vcs,
@@ -536,7 +536,7 @@ def test_confirmed_estampa_escenario_del_verificador() -> None:
             )
 
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     finding = make_finding(severity=Severity.P1)
     original_scenario = finding.failure_scenario
     graph = build_graph(
@@ -606,7 +606,7 @@ def test_filtro_umbral_grounded_y_tope_no_llaman_al_verificador() -> None:
         update={"id": "grounded"}
     )
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(
         vcs=vcs,
         reviewers=[
@@ -666,7 +666,7 @@ def test_reintento_de_verify_no_reverifica_lo_existente() -> None:
     CountingVerifier.calls = 0
     saver = InMemorySaver()
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
@@ -753,7 +753,7 @@ def test_el_hecho_del_corte_viaja_al_outcome() -> None:
         StaticReviewer("correctness", [make_finding()], budget_exhausted=True, tokens_used=1234),
         StaticReviewer("security", [], tokens_used=10),
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy, budget_total=10_000).compile()
     result = graph.invoke(
         {
@@ -773,7 +773,7 @@ def test_sin_tope_no_se_puede_derivar_el_saldo() -> None:
     # saldo queda `None`: no se consulta al puerto para pintarlo (017 B4).
     vcs = FakeVcs(anchors={})
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [], tokens_used=42)]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     result = graph.invoke(
         {
@@ -789,7 +789,7 @@ def test_sin_tope_no_se_puede_derivar_el_saldo() -> None:
 def test_sin_corte_no_hay_hecho_de_presupuesto() -> None:
     vcs = FakeVcs(anchors={})
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     result = graph.invoke(
         {
@@ -811,7 +811,7 @@ def test_tool_usage_viaja_al_outcome() -> None:
         StaticReviewer("correctness", [make_finding()], tool_usage=usage),
         StaticReviewer("security", []),
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     result = graph.invoke(
         {
@@ -827,7 +827,7 @@ def test_tool_usage_viaja_al_outcome() -> None:
 def test_publish_sin_ancla_cae_al_resumen() -> None:
     vcs = FakeVcs(anchors={})
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     graph.invoke(
@@ -870,7 +870,7 @@ def test_publish_linea_fuera_de_anadidas_va_al_resumen_sin_resolver_ancla() -> N
 
     vcs = CountingVcs()
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [finding])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     graph.invoke(
         {
@@ -917,7 +917,7 @@ def test_publish_respeta_max_inline_comments() -> None:
 def test_fase1_report_only_no_deja_pending() -> None:
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(
@@ -965,7 +965,7 @@ def test_pending_approvals_deriva_de_decisions() -> None:
 def test_decision_tiene_regla_y_version() -> None:
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(
@@ -982,7 +982,7 @@ def test_decision_tiene_regla_y_version() -> None:
 def test_grafo_sin_hallazgos_no_publica() -> None:
     vcs = FakeVcs()
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     graph.invoke(
@@ -1026,7 +1026,7 @@ def test_scope_filtra_ruido_antes_de_las_personas() -> None:
             captured["diff"] = diff
             return ReviewerResult()
 
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=DiffVcs(), reviewers=[CaptureReviewer()], policy=policy).compile()
     graph.invoke(
         {
@@ -1095,7 +1095,7 @@ def test_grafo_avisa_cuando_la_fuente_estatica_no_esta() -> None:
     reviewers: list[ReviewerPort] = [
         StaticReviewer("standards", [], status=ToolingSourceStatus.MISSING)
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(
@@ -1120,7 +1120,7 @@ def test_grafo_con_hallazgos_anota_fuente_ausente_en_el_resumen() -> None:
         StaticReviewer("correctness", [make_finding()]),
         StaticReviewer("standards", [], status=ToolingSourceStatus.UNREADABLE),
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(
@@ -1139,7 +1139,7 @@ def test_grafo_completo_cuando_la_fuente_esta_presente() -> None:
     reviewers: list[ReviewerPort] = [
         StaticReviewer("standards", [], status=ToolingSourceStatus.PRESENT)
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(
@@ -1161,7 +1161,7 @@ def test_idempotencia_con_store_en_memoria() -> None:
 
 def _run(vcs: FakeVcs, *, pipeline_id: str = "") -> dict:
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     return graph.invoke(
         {
@@ -1228,7 +1228,7 @@ def test_inlines_con_mismo_titulo_en_ficheros_distintos_no_se_confunden() -> Non
     }
     vcs = FakeVcs(anchors=anchors)
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", findings)]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     graph.invoke(
         {
@@ -1249,7 +1249,7 @@ def test_review_degradada_no_bloquea_una_completa_posterior() -> None:
     degraded_reviewers: list[ReviewerPort] = [
         StaticReviewer("standards", [], status=ToolingSourceStatus.MISSING)
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=degraded_reviewers, policy=policy).compile()
     request = {
         "repo": "cqm/emotivoo-v2",
@@ -1279,7 +1279,7 @@ def test_reintento_de_la_misma_ejecucion_degradada_no_repite_el_aviso() -> None:
     reviewers: list[ReviewerPort] = [
         StaticReviewer("standards", [], status=ToolingSourceStatus.MISSING)
     ]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
     request = {
         "repo": "cqm/emotivoo-v2",
@@ -1297,7 +1297,7 @@ def test_una_ejecucion_degradada_no_bloquea_su_completa_con_mismo_pipeline() -> 
     # artefacto, la MISMA ejecucion produce la review completa. Como :ok no esta
     # en el PR, la completa si se publica y sustituye al aviso.
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     request = {
         "repo": "cqm/emotivoo-v2",
         "pr_id": 7,
@@ -1363,7 +1363,7 @@ def test_reintento_tras_fallo_del_resumen_no_duplica_el_inline() -> None:
     # resumen que faltaba.
     vcs = _FailingSummaryVcs()
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     request = {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc", "pipeline_id": "7"}
@@ -1425,7 +1425,7 @@ def test_reintento_tras_fallo_transitorio_del_inline_lo_cuelga() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [primero, pendiente])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
         retry_policy=RetryPolicy(max_attempts=1),
     ).compile()
     request = {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc", "pipeline_id": "7"}
@@ -1459,7 +1459,7 @@ def test_render_muestra_etiqueta_preexistente_sin_cambiar_severidad() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [finding])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     body = _inline_body(vcs)
@@ -1480,7 +1480,7 @@ def test_inline_no_repite_el_titulo_en_el_cuerpo() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [finding])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     body = _inline_body(vcs)
@@ -1493,7 +1493,7 @@ def test_inline_omite_la_politica_cuando_la_razon_es_generica() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [make_finding()])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     body = _inline_body(vcs)
@@ -1509,7 +1509,7 @@ def test_inline_conserva_la_politica_cuando_aporta() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [finding])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     body = _inline_body(vcs)
@@ -1521,7 +1521,7 @@ def test_la_marca_del_inline_es_corta_y_por_hallazgo() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [make_finding()])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     body = _inline_body(vcs)
@@ -1540,7 +1540,7 @@ def test_resumen_no_repite_el_detalle_de_los_inline() -> None:
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [anclado, solo_resumen])],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     resumen = vcs.comments[0][2]
@@ -1778,7 +1778,7 @@ def test_merge_conserva_protected_subject_y_la_severidad_mas_grave() -> None:
 def test_p1_unverified_se_publica_como_p3_degradado() -> None:
     # 011: sin L2, un P1 unverified degrada; el inline muestra P3 y el motivo.
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(
         vcs=vcs,
         reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],

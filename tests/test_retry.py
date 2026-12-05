@@ -217,7 +217,7 @@ class CountingReviewer:
 
 
 def _graph(vcs, reviewer):  # noqa: ANN001
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     return build_graph(vcs=vcs, reviewers=[reviewer], policy=policy).compile()
 
 
@@ -282,7 +282,7 @@ def test_solo_los_nodos_puros_o_de_pausa_quedan_sin_politica() -> None:
     # Invariante: `merge` y `policy` son deterministas y `hitl`/`fix_wait` no deben
     # reintentar (re-ejecutarian la pausa). Cualquier otro nodo llama a fuera y la
     # lleva, asi que anadir un nodo con efectos sin politica rompe este test a proposito.
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     builder = build_graph(
         vcs=FlakyVcs(TwgError("x")), reviewers=[CountingReviewer()], policy=policy
     )
@@ -327,7 +327,7 @@ def _llm_graph(llm: _FlakyLlm):  # noqa: ANN202
     graph = build_graph(
         vcs=vcs,
         reviewers=[CountingReviewer(), LlmReviewer(llm=llm)],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
         retry_policy=_fast_retry(),
     ).compile()
     return graph, vcs

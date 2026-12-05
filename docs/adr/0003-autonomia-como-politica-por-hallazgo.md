@@ -1,6 +1,6 @@
 # ADR-0003 — La autonomía es una política por hallazgo con un techo global
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (el techo global y la política en `config/autonomy.yaml`, sustituidos por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md): el techo es el dial `max_autonomy` y las reglas, el dial documento `autonomy_policy`)
 - **Fecha:** 2026-10-10. Matiz el 2026-12-04: `.cursor/**` no lo añade el motor.
 
 ## Contexto
@@ -12,7 +12,7 @@ auth nunca, aunque sea una línea con confianza 100. La autonomía adecuada depe
 
 ## Decisión
 
-- La autonomía es **policy-as-data**: [`config/autonomy.yaml`](../../config/autonomy.yaml)
+- La autonomía es **policy-as-data**: `config/autonomy.yaml`
   asigna una acción a cada hallazgo (`report`, `escalate`, `fix_with_approval`,
   `fix_auto`). Las reglas se evalúan en orden y gana la primera que casa.
 - **Las guardas frenan el arreglo, no el escalado.** Primero se evalúan las reglas.

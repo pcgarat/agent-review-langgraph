@@ -190,10 +190,11 @@ def test_el_interruptor_del_llm_se_aplica_a_las_reviews_nuevas(
 
 def test_el_worker_monta_el_registro_aunque_el_dial_este_apagado() -> None:
     """El arranque no mira el interruptor: es un dial (040 D9)."""
-    settings = _settings(llm_model="modelo", llm_api_key="sk-real")
+    settings = _settings(llm_api_key="sk-real")
     assert settings.llm_reviewer_enabled is False
     assert worker.build_registry(settings).model_for("correctness") is None
-    assert worker.build_registry(settings, gated=False).model_for("correctness") == "modelo"
+    expected = settings.models_registry["bindings"]["correctness"]
+    assert worker.build_registry(settings, gated=False).model_for("correctness") == expected
 
 
 # --- Intentos de la wave: viajan en el job hasta el worker de fixes --------------

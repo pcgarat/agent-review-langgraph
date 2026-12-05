@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { CButton, CFormInput, CFormSelect, CFormSwitch } from '@coreui/react'
+import { CButton, CFormInput, CFormSelect, CFormSwitch, CFormTextarea } from '@coreui/react'
 
-import { dialKind, dialSpec } from './catalog'
+import { dialKind, dialSpec, type DialKind } from './catalog'
 import { isPristine, type DraftValue } from './draft'
 import type { DialChoice } from './engines'
 
@@ -62,14 +62,24 @@ export function DialControl({
           className="ms-auto"
           // Restaurar sin cambio no hace nada: un botón activo ahí es ruido.
           disabled={pristine || disabled}
-          onClick={() => onChange(kind === 'bool' ? (initial === true) : String(initial ?? ''))}
+          onClick={() => onChange(restored(kind, initial))}
         >
           Restaurar
         </CButton>
       </div>
 
       <div className="config-dial-control">
-        {kind === 'bool' ? (
+        {kind === 'document' ? (
+          // Solo lectura: el editor YAML es de otra tarea (040 B5).
+          <CFormTextarea
+            id={controlId}
+            rows={8}
+            readOnly
+            className="font-monospace small"
+            value={typeof value === 'string' ? value : ''}
+            aria-describedby={helpId}
+          />
+        ) : kind === 'bool' ? (
           <CFormSwitch
             id={controlId}
             checked={value === true}
@@ -148,6 +158,7 @@ function positiveSeed(initial: unknown): string {
 
 function formatInitial(initial: unknown): string {
   if (typeof initial === 'boolean') return initial ? 'sí' : 'no'
+  if (initial !== null && typeof initial === 'object') return '(documento)'
   if (initial === '') return '(vacío)'
   return String(initial ?? '—')
 }
@@ -177,4 +188,10 @@ function enumOptions(
     extra.push({ value, label: `${value} (publicado)` })
   }
   return [...extra, ...allowed]
+}
+
+function restored(kind: DialKind, initial: unknown): DraftValue {
+  if (kind === 'bool') return initial === true
+  if (kind === 'document') return JSON.stringify(initial ?? {}, null, 2)
+  return String(initial ?? '')
 }

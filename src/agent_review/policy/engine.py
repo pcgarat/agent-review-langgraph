@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -245,8 +246,7 @@ class PolicyEngine:
     def from_file(
         cls, path: str | Path, *, max_autonomy: str | FindingAction = "report"
     ) -> PolicyEngine:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-        return cls(data, max_autonomy=max_autonomy)
+        return load_policy(path, max_autonomy=max_autonomy)
 
     @property
     def version(self) -> str:
@@ -404,3 +404,86 @@ class PolicyEngine:
             severity_reason=gate.severity_reason,
             publication=gate.publication,
         )
+
+
+def load_policy(
+    source: str | Path | Mapping[str, Any], *, max_autonomy: str | FindingAction = "report"
+) -> PolicyEngine:
+    """Motor de política desde un documento ya cargado o la ruta de un YAML.
+
+    La política vive en el dial `autonomy_policy` (040 D7); la ruta queda para las
+    herramientas. El techo llega aparte, del dial `max_autonomy` (040 D2). Un
+    documento mal formado lanza `PolicyError`.
+    """
+    data: object
+    if isinstance(source, Mapping):
+        data = dict(source)
+    elif not isinstance(source, (str, Path)):
+        data = source
+    else:
+        try:
+            data = yaml.safe_load(Path(source).read_text(encoding="utf-8")) or {}
+        except OSError as exc:
+            raise PolicyError(f"no se pudo leer la politica en {source}: {exc}") from exc
+        except yaml.YAMLError as exc:
+            raise PolicyError(f"la politica en {source} no es YAML valido: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PolicyError("la politica debe ser un mapa")
+    try:
+        return PolicyEngine(data, max_autonomy=max_autonomy)
+    except PolicyError:
+        raise
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise PolicyError(f"politica invalida: {exc}") from exc
+
+
+# Campos que admite el `when` de una regla (`_match_condition`).
+_WHEN_FIELDS = frozenset({"protected_subject", "severity", "autofix_class", "confidence", "paths"})
+
+
+def validate_policy_document(document: Mapping[str, Any]) -> PolicyEngine:
+    """Cargador del dial `autonomy_policy` (040 D7): lo que el motor no comprueba.
+
+    El motor valida las acciones y el gate al construirse, pero un campo de `when`
+    desconocido solo fallaría al decidir el primer hallazgo. Publicar lo rechaza
+    antes. `max_autonomy` no va aquí: es su propio dial (040 D2).
+    """
+    if "max_autonomy" in document:
+        raise PolicyError("max_autonomy es un dial aparte; no va en la politica")
+    guards = document.get("guards", {})
+    if guards is not None and not isinstance(guards, dict):
+        raise PolicyError("guards debe ser un mapa")
+    rules = document.get("rules", [])
+    if not isinstance(rules, list):
+        raise PolicyError("rules debe ser una lista")
+    for index, rule in enumerate(rules, start=1):
+        if not isinstance(rule, dict) or "action" not in rule:
+            raise PolicyError(f"la regla {index} debe ser un mapa con action")
+        when = rule.get("when", {}) or {}
+        if not isinstance(when, dict):
+            raise PolicyError(f"la regla {index}: when debe ser un mapa")
+        for key, expected in when.items():
+            _check_condition(index, key, expected)
+    return load_policy(document)
+
+
+def _check_condition(index: int, key: str, expected: Any) -> None:
+    where = f"la regla {index}: when.{key}"
+    if key not in _WHEN_FIELDS:
+        raise PolicyError(f"la regla {index}: campo no soportado en when: {key!r}")
+    try:
+        if key == "protected_subject" and expected != "*":
+            ProtectedSubject(expected)
+        elif key == "severity":
+            for item in _as_list(expected):
+                Severity(item)
+        elif key == "autofix_class":
+            AutofixClass(expected)
+    except ValueError:
+        raise PolicyError(f"{where} invalido: {expected!r}") from None
+    if key == "confidence" and any(
+        isinstance(item, bool) or not isinstance(item, int) for item in _as_list(expected)
+    ):
+        raise PolicyError(f"{where} debe ser un entero o una lista de enteros")
+    if key == "paths" and any(not isinstance(item, str) for item in _as_list(expected)):
+        raise PolicyError(f"{where} debe ser un glob o una lista de globs")

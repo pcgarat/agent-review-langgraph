@@ -79,7 +79,7 @@ class DiffLineVcs:
 def test_flujo_completo_estatico_ancla_en_lineas_reales() -> None:
     vcs = DiffLineVcs(DIFF)
     reviewer = ToolingReviewer(phpstan_json=PHPSTAN)
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=[reviewer], policy=policy).compile()
 
     graph.invoke(
@@ -105,7 +105,7 @@ def test_hallazgo_fuera_del_diff_solo_va_al_resumen() -> None:
     # El tercer aviso de PHPStan (Legacy.php) no esta en el diff.
     vcs = DiffLineVcs(DIFF)
     reviewer = ToolingReviewer(phpstan_json=PHPSTAN)
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=[reviewer], policy=policy).compile()
     graph.invoke(
         {
@@ -174,7 +174,7 @@ def test_e2e_estatica_y_llm_conviven_y_el_merge_deduplica() -> None:
     )
     vcs = DiffLineVcs(DIFF)
     reviewers = [tooling, LlmReviewer(llm=_FakeLlm(tooling_finding.title))]
-    policy = PolicyEngine.from_file("config/autonomy.yaml")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
     graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
 
     result = graph.invoke(

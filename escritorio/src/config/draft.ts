@@ -18,7 +18,17 @@ function shownRaw(document: ConfigDocument, name: string): unknown {
 
 /** Un valor del documento como lo edita el formulario. */
 export function draftOf(kind: ControlKind, raw: unknown): DraftValue {
+  if (kind === 'document') return JSON.stringify(raw ?? {}, null, 2)
   return kind === 'bool' ? raw === true : raw == null ? '' : String(raw)
+}
+
+/** El objeto de un dial documento a partir de su borrador (JSON). */
+export function documentValue(value: DraftValue | undefined): unknown {
+  try {
+    return JSON.parse(String(value ?? ''))
+  } catch {
+    return String(value ?? '')
+  }
 }
 
 export function seedForm(document: ConfigDocument, rows: readonly ParameterRow[]): FormState {
@@ -31,6 +41,7 @@ export function seedForm(document: ConfigDocument, rows: readonly ParameterRow[]
 
 export function isPristine(kind: ControlKind, value: DraftValue | undefined, initial: unknown): boolean {
   if (kind === 'bool') return (value === true) === (initial === true)
+  if (kind === 'document') return value === draftOf('document', initial)
   const text = typeof value === 'string' ? value.trim() : String(value ?? '')
   if (kind === 'number') {
     if (text === '' || !Number.isFinite(Number(text))) return false
@@ -77,14 +88,21 @@ export function savePayload(
   const values: Record<string, unknown> = {}
   for (const row of rows) {
     const value = state.values[row.name]
-    values[row.name] = row.kind === 'bool' ? value === true : String(value ?? '').trim()
+    if (row.kind === 'document') values[row.name] = documentValue(value)
+    else values[row.name] = row.kind === 'bool' ? value === true : String(value ?? '').trim()
   }
   return { revision: state.revision, values, initial: document.initial }
 }
 
 /** Error local, o `null` si el valor se puede publicar. */
 export function localIssue(row: ParameterRow, value: DraftValue | undefined, initial: unknown): string | null {
-  if (row.kind === 'bool' || row.kind === 'text' || row.kind === 'tokens' || row.kind === 'enum') {
+  if (
+    row.kind === 'bool' ||
+    row.kind === 'text' ||
+    row.kind === 'tokens' ||
+    row.kind === 'enum' ||
+    row.kind === 'document'
+  ) {
     return null
   }
   const text = typeof value === 'string' ? value.trim() : ''

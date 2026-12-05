@@ -426,7 +426,8 @@ export function sectionSpec(id: SectionId): SectionSpec {
   return SECTIONS.find((section) => section.id === id) ?? SECTIONS[SECTIONS.length - 1]!
 }
 
-export type ControlKind = 'bool' | 'number' | 'text' | 'enum' | 'tokens'
+/** `document`: un dial cuyo valor es un objeto (040 D7). Por ahora, solo lectura. */
+export type ControlKind = 'bool' | 'number' | 'text' | 'enum' | 'tokens' | 'document'
 
 export interface ParameterRow {
   name: string
@@ -472,6 +473,7 @@ export function rowsFrom(initial: Readonly<Record<string, unknown>>): ParameterR
 }
 
 function controlKind(initial: unknown, spec: ParameterSpec | undefined): ControlKind {
+  if (initial !== null && typeof initial === 'object') return 'document'
   if (spec?.tokens !== undefined) return 'tokens'
   if (spec?.options !== undefined || spec?.dynamic === true) return 'enum'
   if (typeof initial === 'boolean') return 'bool'

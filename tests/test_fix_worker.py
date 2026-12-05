@@ -247,3 +247,22 @@ def test_el_worker_de_fixes_exige_runner_en_produccion(url: str, token: str, mis
     )
     with pytest.raises(RuntimeError, match=missing):
         require_fix_worker_secrets(settings)
+
+
+def test_el_perfil_de_la_wave_llega_al_runner_en_cada_peticion() -> None:
+    """040 D7: el worker de fixes no lee la base; reenvía el perfil del `FixJob`."""
+    seen: list[object] = []
+
+    class _Capture(_Sandbox):
+        def verify(self, request) -> VerifyReport:  # noqa: ANN001
+            seen.append(request.profile)
+            return super().verify(request)
+
+    profile = {"repo": "r", "verify": ["lint"]}
+    job = _job(["f1", "f2"]).model_copy(update={"profile": profile})
+    verify_job(_Capture(), job)
+    assert seen == [profile, profile]
+    # Un job encolado antes de 040 no lo trae: el runner usa el de fábrica.
+    seen.clear()
+    verify_job(_Capture(), _job())
+    assert seen == [None]

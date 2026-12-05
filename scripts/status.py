@@ -437,17 +437,12 @@ def _llm_rows(settings: Settings, io: LiveIO) -> list[Row]:
     # El interruptor es un dial (040 D9): se prueba si el entorno trae los secretos.
     if not integration_present(settings, "llm_reviewer_enabled"):
         return [Row(section, "omitido", "LLM_REVIEWER_ENABLED", "sin secretos de modelos")]
-    if not settings.models_config.strip():
-        rows = [
-            _plain(section, "LLM_MODEL", settings.llm_model),
-            _plain(section, "LLM_BASE_URL", settings.llm_base_url or "https://api.openai.com/v1"),
-        ]
-    else:
-        try:
-            load_models_config(settings.models_config)
-        except ModelsConfigError as exc:
-            return [Row(section, "fallo", "MODELS_CONFIG", str(exc).splitlines()[0][:180])]
-        rows = [_plain(section, "MODELS_CONFIG", settings.models_config)]
+    try:
+        config = load_models_config(settings.models_registry)
+    except ModelsConfigError as exc:
+        return [Row(section, "fallo", "models_registry", str(exc).splitlines()[0][:180])]
+    bindings = ", ".join(f"{role}={model}" for role, model in config.bindings.items())
+    rows = [_plain(section, "models_registry", bindings or "sin bindings")]
     for variable, _base, _valor in credenciales.claves_llm(settings):
         rows.append(_row(section, credenciales.probar_llm(settings, io, variable)))
     return rows

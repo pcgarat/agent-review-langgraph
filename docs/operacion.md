@@ -149,12 +149,12 @@ panel; el worker no lo monta.
 
 | Servicio | Puerto | Monta | Notas |
 |---|---|---|---|
-| `api` | `8000` publicado | `./var` (lectura y escritura), `./config` (solo lectura) | Deposita los artefactos |
-| `worker` | — | `./var` y `./config` (solo lectura); volumen `claude_artifacts` en `/var/claude-artifacts` | Necesita `twg` en la imagen si el proveedor es `twg`. `CLAUDE_GIT_TOKEN` llega vacío. No monta `claude_session`. `CLAUDE_ARTIFACT_ROOT` apunta al volumen: `./var` es `:ro` y no admite un montaje anidado |
-| `fix-worker` | — | `./config` (solo lectura) | Consume la wave y verifica. **Sin** `env_file`: solo recibe las variables que lee (Redis, runner, timeouts, perfil). **Sin** `docker.sock`, credenciales de VCS, Postgres, clave del LLM ni `REVIEWS_DECISION_TOKEN` |
-| `web` | `PANEL_PORT` publicado | `./config` (solo lectura) y volumen `claude_session` en `/var/claude-session` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Monta `config/` para validar `max_autonomy_override` contra `autonomy.yaml`; no lo edita. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600). No recibe diales: los lee de Postgres (039) |
+| `api` | `8000` publicado | `./var` (lectura y escritura) | Deposita los artefactos. `GET /profile/{repo}` lee el perfil publicado de Postgres |
+| `worker` | — | `./var` (solo lectura); volumen `claude_artifacts` en `/var/claude-artifacts` | Necesita `twg` en la imagen si el proveedor es `twg`. `CLAUDE_GIT_TOKEN` llega vacío. No monta `claude_session`. `CLAUDE_ARTIFACT_ROOT` apunta al volumen: `./var` es `:ro` y no admite un montaje anidado |
+| `fix-worker` | — | — | Consume la wave y verifica. **Sin** `env_file`: solo recibe las variables que lee (Redis, runner, timeouts). El perfil del repo y los intentos de la wave llegan dentro de cada job, sellados por el worker con lo publicado (040). **Sin** `docker.sock`, credenciales de VCS, Postgres, clave del LLM ni `REVIEWS_DECISION_TOKEN` |
+| `web` | `PANEL_PORT` publicado | `./config` (solo lectura) y volumen `claude_session` en `/var/claude-session` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Valida al publicarlos los diales documento (política, registro de modelos y perfil) con los mismos cargadores que el worker; no monta `config/`. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600). No recibe diales: los lee de Postgres (039) |
 | `teams-bot` | `3978` solo interno | — | Consume la outbox y sirve `POST /api/messages`. **Sin** `ports` (el ingress/TLS lo publica) ni `env_file`: solo recibe Redis e identidad del bot. **Sin** credenciales de VCS, LLM ni Postgres |
-| `sandbox-runner` | `8099` solo interno | `./config` (solo lectura), `/run/user/1000/docker.sock` (demonio **rootless** propio) | Se construye con `SANDBOX_RUNNER=true`; recibe `TWG_BBC_TOKEN` vacío |
+| `sandbox-runner` | `8099` solo interno | `/run/user/1000/docker.sock` (demonio **rootless** propio) | Se construye con `SANDBOX_RUNNER=true`; recibe `TWG_BBC_TOKEN` vacío. No lee Postgres ni `config/`: el perfil llega en cada `POST /verify` y el veto de rutas, en `POST /workspaces`. Una verificación sin perfil usa el de fábrica y lo avisa en el log; un workspace sin veto, el del código |
 | `claude-runner` | `8098` solo interno | `claude_checkout` en `/var/claude-checkout`; `claude_session` en `/var/claude-session`; `gateway_token` en `/run/gateway` (solo lectura) | Imagen de la etapa `claude-runner`: instala siempre el paquete apt `claude-code` y el comando del PATH es `claude` (`CLAUDE_BIN`). Si falta, el proceso no arranca. El resto de servicios usa la etapa `app`, sin el CLI. Checkout de solo lectura y subproceso `claude`, con `DISABLE_UPDATES=1` para no sustituir ese binario. **Sin** `env_file`. Recibe el token de VCS solo para el `fetch` y lo retira del entorno antes de servir; el subproceso `claude` no lo hereda. `CLAUDE_GIT_TOKEN` es un override de solo lectura; vacío, usa `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. El worker recibe `CLAUDE_GIT_TOKEN` vacío. `GET /session` responde `{"active", "reason"}`: con Anthropic, si el fichero sigue vigente (lo retira si caducó; `reason` `session`); con el clúster, si el gateway da health (`reason` `gateway`). `POST /session/check` (bearer del runner o `CLAUDE_CHECK_TOKEN`) prueba un token con una llamada real de un turno, sin herramientas y con un estado del CLI aparte, y responde `{"valid", "detail"}`; cuerpo `{"token"}` o vacío para el guardado. No borra nada. Un `POST /run` que cae sin motivo clasificado, con Anthropic, repite esa prueba. Si la prueba rechaza el token, y el fichero sigue guardando ese mismo token, retira la sesión y responde `409` (el worker aparca como `session` sin gastar intento). Un tiempo agotado, una salida sin evento `result`, un 429 o 5xx de la API o el cupo no hablan del token: la sesión se queda y la caída sigue siendo un `502`. Instala también `bubblewrap` y `socat`; si faltan, el proceso no arranca. La config del CLI exige el sandbox, con `enableWeakerNestedSandbox` porque Docker no deja montar un `/proc` nuevo, y la imagen trae la skill `ce-code-review`. El servicio lleva `seccomp=unconfined` y el perfil AppArmor propio `agent-review-claude-runner`: el perfil por defecto de Docker impide el user namespace de `bwrap`, `unconfined` deja que el perfil `bwrap` de Ubuntu le quite las capacidades, y la jaula de `Bash` es ese sandbox ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md), [ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Espera a `nan-gateway-token`, no a `nan-gateway`: con Anthropic el gateway no hace falta, y con el clúster `GET /session` mira su health antes de cada review |
 | `nan-gateway` | `4000` solo interno | `config/nan-gateway.yaml` y el entrypoint, solo lectura; `gateway_token` en `/run/gateway`; `gateway_egress` en `/run/egress` | LiteLLM `v1.106.6` (ni `latest` ni 1.82.7/1.82.8). Traduce `/v1/messages` a `api.nan.builders`. **Sin** `ports` y **sin** `env_file`. Solo recibe `NAN_API_KEY` (si está vacía, usa `LLM_API_KEY`) y el `master_key` del volumen. No tiene `NET_ADMIN`. `LITELLM_LOCAL_MODEL_COST_MAP=True`: el mapa de precios va en la imagen y no sale a GitHub. Un 429 del clúster se reintenta tres veces dentro de la llamada. Sin `NAN_API_KEY` ni `LLM_API_KEY` no arranca: así no da health y las reviews esperan paradas en vez de fallar contra el clúster |
 | `nan-gateway-egress` | — | `gateway_egress` | Comparte el netns de `nan-gateway` y es el único con `NET_ADMIN`. Cierra `OUTPUT` salvo loopback, el DNS de su `/etc/resolv.conf` (en Compose, `127.0.0.11`), el 53 de los servidores a los que ese resolver reenvía (la línea `# ExtServers:` que escribe Docker, sin los `host(...)`) y el 443 de `api.nan.builders` (IPv4 e IPv6). El reenvío sale desde este netns: con `dns` fijado en `/etc/docker/daemon.json`, sin ese 53 nada externo resuelve. Al arrancar borra `/run/egress/ready`; cuando las reglas están puestas escribe en ella el id de su netns (`readlink /proc/self/ns/net`). El entrypoint del gateway solo arranca LiteLLM si la marca nombra su propio netns: una marca de un arranque anterior, que sigue en el volumen, no vale. Si `api.nan.builders` no resuelve, reintenta cada 5 s sin escribir la marca; si entretanto el gateway se reinicia y su netns se queda sin interfaces, sale. Cada 60 s vuelve a resolver: llena la cadena en reserva (`NAN_EGRESS_A` o `_B`) y cambia el salto de la regla 1 de `OUTPUT` de una vez, sin un instante sin reglas. Si el gateway se reinicia, este proceso se queda en un netns sin interfaces, sale, y `restart` lo une al nuevo |
@@ -171,65 +171,17 @@ panel; el worker no lo monta.
 La configuración de despliegue entra por entorno (`settings.py`); **`secrets/dev.env`
 es la fuente de verdad, versionada y cifrada en sitio** (iniciativa 035): declara todas
 las variables, con los valores secretos en `ENC[...]` y el resto legible en el PR. Los
-**diales** (motor, modelos, topes y palancas de una review) no son variables: viven en
+**diales** (motor, modelos, topes y palancas de una review, techo y política de autonomía, registro de modelos, perfil del repo y ajustes de operación) no son variables: viven en
 Postgres y se publican desde `/config` o el escritorio (§2, «Diales»,
 [ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)). Una
 variable vacía es «sin configurar» y el arranque fail-closed ya la trata así; el
 placeholder histórico `change-me` cuenta igual (`settings.is_missing`).
 `make env-check` (en `make ci`, sin llave) comprueba que ninguna clave quedó sin
 clasificar, que ningún secreto viaja en claro y que ningún dial está en el fichero.
-Además hay tres
-ficheros versionados:
-
-- **[`config/autonomy.yaml`](../config/autonomy.yaml)**: la política
-  ([ADR-0003](adr/0003-autonomia-como-politica-por-hallazgo.md)). `max_autonomy` es
-  el dial de quien opera el agente:
-  - `report` (por defecto): solo informa.
-  - `fix_with_approval`: pausa y pide decisión humana.
-  - `fix_auto`: además arregla sin preguntar lo que las reglas permitan.
-
-  Se sube editando el YAML; el dial `max_autonomy_override` solo puede bajarlo.
-  El bloque `severity_gate` ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md))
-  es el umbral compartido con L2 (`require_verified_for: [P0, P1]`) y la política
-  de publicación: un `P0`/`P1` sin veredicto positivo se degrada a `P3` con acción
-  `report`; un `refuted` con `on_refuted: drop` no se publica (sigue en `merged`
-  para la métrica). Cambiar el bloque exige reiniciar el worker.
-- **[`config/repo_profile.emotivoo-v2.yaml`](../config/repo_profile.emotivoo-v2.yaml)**:
-  el perfil del repo. Su contrato se valida al arrancar (`profile.validate_profile`):
-  una clave desconocida o un tipo erróneo se registran como aviso.
-- **[`config/models.yaml`](../config/models.yaml)**: el registro de modelos
-  ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md)). Declara proveedores,
-  modelos (con sus capacidades) y a qué modelo apunta cada **rol**. Un rol es la
-  unidad de asignación: `correctness`, `security`, `arch` (personas del fan-out),
-  `fixer` y `verifier` (L2 adversarial, 009). Cambiar de modelo es editar este
-  fichero y **reiniciar el worker**: no hay recarga en caliente.
-
-  ```yaml
-  bindings:
-    correctness: deepseek-v4-flash-revisor
-    fixer: deepseek-v4-flash
-    verifier: gemma4          # distinto de las personas; lee y cita (009 Q1)
-  ```
-
-  Los secretos **no** van en el YAML, solo su referencia (`${LLM_API_KEY}`), que se
-  resuelve contra los campos de `Settings`. Una referencia sin resolver cuenta como
-  secreto inseguro y falla el arranque en producción. Para añadir un proveedor con
-  su propia clave, se añade el campo a `Settings` y se referencia desde el YAML;
-  el test `tests/test_live_models.py` (`-m live`) comprueba contra la API que las
-  capacidades declaradas (`json_mode`, contexto) se cumplen.
-
-  Sin registro declarativo (`MODELS_CONFIG` sin declarar o vacío, que es el valor
-  por defecto), se sintetiza uno implícito desde `LLM_MODEL`/`LLM_BASE_URL`/
-  `LLM_API_KEY`: un solo modelo para todos los roles. Es la vía de compatibilidad y
-  no tiene fecha de retirada. `secrets/dev.env` declara `MODELS_CONFIG`, así que un
-  `.env` nuevo usa el registro y uno existente con solo `LLM_*` no cambia.
-
-  Al arrancar, el worker contrasta cada modelo bindeado con `GET /models` del
-  proveedor. Un modelo que el proveedor no lista falla el arranque. Una credencial
-  rechazada (401/403) o un proveedor que no responde solo dejan un aviso en el log:
-  el worker sirve también al motor `claude`, y una clave del LLM caducada no debe
-  pararlo entero ([037](iniciativas/037-arranque-en-una-orden/spec.md)). Con esa
-  clave, el motor `llm` no tiene servicio hasta renovarla con `make up`.
+La política de autonomía, el registro de modelos y el perfil del repo tampoco son
+ficheros: son **diales documento** (§2, «Diales documento», [ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
+En `config/` solo quedan `envs.yaml` (§3.1), `nan-gateway.yaml` y el perfil
+AppArmor.
 
 ### Variables por tema
 
@@ -240,20 +192,19 @@ ficheros versionados:
 | VCS | `VCS_PROVIDER` (`twg` \| `github`). Bitbucket: `BITBUCKET_WORKSPACE`, `BITBUCKET_REPO`, `TWG_BIN`, `TWG_BBC_TOKEN`, `TWG_SITE`, `TWG_USER`, `TWG_TOKEN` (Jira), `TWG_TIMEOUT_S` (60). GitHub: `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN`, `GITHUB_API_URL` |
 | Infraestructura | `REDIS_URL`, `DATABASE_URL`, `POSTGRES_PASSWORD` |
 | Ingesta | `TOOLING_WEBHOOK_SECRET`, `TOOLING_OUTPUT_TEMPLATE` (`var/tooling/{pr_id}/{head_sha}/{tool}.json`), `TOOLING_OUTPUT_ROOT` (`.`), `EXPECTED_TOOLS` (`phpstan`; manda el perfil salvo override explícito), `INGEST_TTL_READY_S` (1200), `INGEST_TTL_PENDING_S` (86400), `MAX_TOOLING_PAYLOAD_BYTES` (5 MiB) |
-| Política | `AUTONOMY_CONFIG`, `REPO_PROFILE_CONFIG` |
-| Canal (Teams) | `TEAMS_ENABLED` (declara el canal), `TEAMS_CHANNEL_ID` (vacío: lo captura la primera actividad de tipo `channel`; con valor, solo ese id se recuerda y acepta acciones, [ADR-0043](adr/0043-canal-de-teams-fijado.md)), `TEAMS_NOTICES_KEY` (`reviews:notices`), `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` (identidad del bot; el tenant también filtra las acciones de tarjeta, §5), `TEAMS_BOT_PORT` (3978), `TEAMS_BOT_SHARED_SECRET` (bearer de `/healthz`), `TEAMS_BOT_POLL_S` (5) |
-| HITL | `REVIEWS_DECISION_TOKEN`, `DECISION_TTL_S` (7 días), `CHECKPOINT_RETENTION_DAYS` (30) |
-| Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `MAX_FIX_ATTEMPTS_JOB` (3), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
-| Reintentos | `MAX_REVIEW_ATTEMPTS` (3), `NODE_RETRY_MAX_ATTEMPTS` (3; `1` lo desactiva), `NODE_RETRY_INITIAL_INTERVAL_S` (0.5), `NODE_RETRY_BACKOFF_FACTOR` (2.0), `NODE_RETRY_MAX_INTERVAL_S` (8.0) |
-| Progreso y panel (019) | `PROGRESS_ENABLED` (`false`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar `DECISION_TTL_S`) |
+| Canal (Teams) | El interruptor es el dial `teams_enabled` («Diales»). `TEAMS_CHANNEL_ID` (vacío: lo captura la primera actividad de tipo `channel`; con valor, solo ese id se recuerda y acepta acciones, [ADR-0043](adr/0043-canal-de-teams-fijado.md)), `TEAMS_NOTICES_KEY` (`reviews:notices`), `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` (identidad del bot; el tenant también filtra las acciones de tarjeta, §5), `TEAMS_BOT_PORT` (3978), `TEAMS_BOT_SHARED_SECRET` (bearer de `/healthz`), `TEAMS_BOT_POLL_S` (5) |
+| HITL | `REVIEWS_DECISION_TOKEN`. El TTL de la decisión y la retención son diales de «Operación» |
+| Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
+| Progreso y panel (019) | `PROGRESS_ENABLED` (`false`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar el dial `decision_ttl_s`, que no lo comprueba nadie: ver [arquitectura §7](arquitectura.md#7-deuda-y-discrepancias-conocidas)) |
 | Panel (019) | `PANEL_ENABLED` (`false`: declara el panel y exige su sesión en producción), `PANEL_PORT` (8090), `PANEL_SESSION_SECRET` (token opaco de `X-Panel-Session`; **no** es `REVIEWS_DECISION_TOKEN` ni el nombre publicado; fail-closed en producción), `PANEL_SESSION_USER` (actor que se publica; vacío = `panel`), `PANEL_SESSION_ROLE` (`lector` \| `operador`; vacío y secreto legado `<usuario>:<rol>` = ese rol, sin publicar el usuario), `SANDBOX_CONSOLE_BUFFER_LINES` (2000: líneas del buffer de la consola del sandbox, bloque 4), `SANDBOX_RUNNER_URL` y `SANDBOX_CONSOLE_TOKEN` (proxy de la consola en vivo; sin ellos la consola da `404`) |
 | Razonamiento (021) | `REASONING_STREAM_ENABLED` (`false`: el worker escribe en Redis lo que razonan los revisores en cada lote y el panel lo muestra en vivo en el detalle de la review), `REASONING_TTL_S` (864000: 10 días), `REASONING_MAX_BYTES` (10485760: tope aproximado por review) |
-| LLM | `LLM_REVIEWER_ENABLED` (`false`; sin él no se construye ninguna persona LLM ni el fixer), `MODELS_CONFIG` (vacío = vía `LLM_*`; `config/models.yaml` en `secrets/dev.env`: registro de modelos por rol), `LLM_MODEL` (vía de compatibilidad sin registro), `LLM_BASE_URL` (vacío = OpenAI), `LLM_API_KEY` (la referencia del YAML y la credencial de la vía implícita). Topes, lotes y verificador: «Diales» |
-| Fix y sandbox | `SANDBOX_ENABLED`, `SANDBOX_RUNNER_URL` (p. ej. `http://sandbox-runner:8099`), `SANDBOX_RUNNER_TOKEN`, `SANDBOX_GIT_TOKEN`, `SANDBOX_REGISTRY_USER`/`_TOKEN`, `SANDBOX_DOCKER_BIN`, `SANDBOX_TIMEOUT_S` (1200; manda el perfil), `SANDBOX_WORKSPACE_TTL_S` (1800: TTL de un workspace de lectura), `SANDBOX_MAX_WORKSPACES` (4: tope de clones abiertos a la vez), `FIX_DELIVERY` (`diff` \| `suggestion`), `FIX_RECIPES` (solo si no hay perfil), `MAX_FIX_LINES` (30) |
-| Handoff (fix-worker) | `REDIS_URL` (cola), `SANDBOX_RUNNER_URL`/`_TOKEN`, `MAX_FIX_ATTEMPTS_JOB` (3), `FIX_VERIFY_TTL_S` (7200), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30) |
-| Panel, diales (027, 039) | Los diales no son variables: «Diales». `PANEL_CONFIG_LOCK` está retirada (040): se ignora con un aviso y `make env-check` la rechaza |
+| LLM | `LLM_API_KEY` (la clave que referencia el registro de modelos con `${LLM_API_KEY}`). El interruptor (`llm_reviewer_enabled`), el registro (`models_registry`), los topes, los lotes y el verificador son diales: «Diales» |
+| Fix y sandbox | El interruptor es el dial `sandbox_enabled`. `SANDBOX_RUNNER_URL` (p. ej. `http://sandbox-runner:8099`), `SANDBOX_RUNNER_TOKEN`, `SANDBOX_GIT_TOKEN`, `SANDBOX_REGISTRY_USER`/`_TOKEN`, `SANDBOX_DOCKER_BIN`, `SANDBOX_TIMEOUT_S` (1200; manda el perfil), `SANDBOX_WORKSPACE_TTL_S` (1800: TTL de un workspace de lectura), `SANDBOX_MAX_WORKSPACES` (4: tope de clones abiertos a la vez), `FIX_RECIPES` (solo si no hay perfil). La entrega y el tope de líneas del parche son diales de «Operación» |
+| Handoff (fix-worker) | `REDIS_URL` (cola), `SANDBOX_RUNNER_URL`/`_TOKEN`, `FIX_VERIFY_TTL_S` (7200), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30). Los intentos de una wave llegan en el job (`FixJob.max_attempts`) |
+| Panel, diales (027, 039) | Los diales no son variables: «Diales» |
+| Retiradas (040) | `PANEL_CONFIG_LOCK`, `MAX_AUTONOMY_OVERRIDE`, `AUTONOMY_CONFIG`, `MODELS_CONFIG`, `REPO_PROFILE_CONFIG`, `LLM_MODEL` y `LLM_BASE_URL` (`settings.RETIRED_VARIABLES`). Si siguen en el entorno se ignoran con un aviso que dice qué dial las sustituye, y `make env-check` las rechaza en `secrets/dev.env` |
 
-### Diales (027, 039)
+### Diales (027, 039, 040)
 
 Los diales viven en Postgres (`panel_config`), no en el entorno
 ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)). `Settings` declara
@@ -262,7 +213,9 @@ descartan: una variable con el nombre de un dial se ignora y deja un aviso en el
 `make env-check` la rechaza en `secrets/dev.env`.
 
 El documento guardado lleva **todos** los diales. La migración `0002` lo sembró el
-2026-12-04 con lo que había publicado y, si no, con el `.env` de entonces. Un dial
+2026-12-04 con lo que había publicado y, si no, con el `.env` de entonces; `0003`–`0007`
+añadieron el 2026-12-05 el techo de autonomía, los diales de «Operación» y los tres
+diales documento («Migraciones de la base de datos»). Un dial
 nuevo del código que aún no está en el documento usa su default hasta la siguiente
 publicación. Sin Postgres, en desarrollo, valen los defaults del código; en
 producción el `web` y el worker no arrancan.
@@ -270,11 +223,13 @@ producción el `web` y el worker no arrancan.
 | Sección | Dial | De fábrica | Qué hace |
 |---|---|---|---|
 | Motor | `review_engine` | `llm` | `llm` (grafo de personas) o `claude` (la skill en `claude-runner`). Cada review fija motor y modelos al empezar y los conserva al reanudar o reintentar ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)) |
-| Motor | `llm_model_correctness`, `llm_model_security`, `llm_model_arch`, `llm_model_verifier`, `llm_model_fixer` | vacío | Modelo de cada rol con `llm`. Vacío deja el `binding` de `config/models.yaml`, `off` apaga el rol y otro valor tiene que ser un modelo del registro. El verificador no comparte modelo con una persona encendida |
+| Motor | `llm_model_correctness`, `llm_model_security`, `llm_model_arch`, `llm_model_verifier`, `llm_model_fixer` | vacío | Modelo de cada rol con `llm`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. El verificador no comparte modelo con una persona encendida |
+| Motor | `models_registry` | el de `0006` | Dial documento: proveedores, modelos y `bindings` («Diales documento») |
 | Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude` |
 | Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
 | Claude | `claude_max_turns` | `0` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
-| Política | `max_autonomy_override` | vacío | Solo puede bajar el `max_autonomy` del YAML |
+| Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
+| Política | `autonomy_policy` | el de `0005` | Dial documento: reglas, gate de severidad y guardas («Diales documento») |
 | Política | `scope_ignore` | vacío | Patrones extra, separados por comas, que el alcance ignora |
 | Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona |
 | Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` (§2) |
@@ -283,8 +238,19 @@ producción el `web` y el worker no arrancan.
 | Presupuesto y lotes | `llm_context_max_chars` | `40000` | Tope del bloque L1 (fichero completo + `context_docs` del perfil) por lote; el diff no se recorta |
 | Verificador | `verifier_max_findings` | `5` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada |
 | Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `8`, `60000` | Topes del bucle *ReAct* por hallazgo |
-| Verificador | `verifier_require_verified_for` | `P0,P1` | Respaldo si `autonomy.yaml` no declara `severity_gate.require_verified_for` |
+| Verificador | `verifier_require_verified_for` | `P0,P1` | Respaldo si `autonomy_policy` no declara `severity_gate.require_verified_for` |
 | Bucle de lectura | `review_tools_roles` | vacío | Roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008. El resto, en «Revisor con herramientas» |
+| Operación | `llm_reviewer_enabled` | `false` (`0004` sembró `true`) | Personas LLM, verificador y fixer del motor `llm`. Apagado, solo corren las deterministas. Se aplica a las reviews nuevas: un hilo que ya fijó modelos los conserva |
+| Operación | `teams_enabled` | `false` | Avisos y decisiones por Teams. El worker lo lee al tomar cada job |
+| Operación | `sandbox_enabled` | `false` | Verificar los parches en el `sandbox-runner`. Apagado, un fix queda `NOT_VERIFIABLE`. Una wave ya encolada termina; la siguiente no se produce |
+| Operación | `fix_delivery` | `diff` | Entrega de un parche verificado: `diff` o `suggestion` (si el VCS la pinta) |
+| Operación | `max_fix_lines` | `30` | Líneas que puede tocar como mucho un parche del fixer |
+| Operación | `max_fix_attempts_job` | `3` | Intentos de verificar una wave ante un fallo transitorio del sandbox antes de su DLQ. Viaja dentro del job (`FixJob.max_attempts`): el `fix-worker` no lee Postgres |
+| Operación | `max_review_attempts` | `3` | Intentos de una review ante un fallo transitorio antes de la DLQ |
+| Operación | `decision_ttl_s` | `604800` (7 días) | Espera de una decisión humana; pasada, se publica sin decisión. Cuenta para las pausas que empiezan después de publicarlo |
+| Operación | `checkpoint_retention_days` | `30` | Días que se guardan el hilo y el histórico de una review terminada. Un hilo en pausa humana no se poda |
+| Operación | `node_retry_max_attempts`, `node_retry_initial_interval_s`, `node_retry_backoff_factor`, `node_retry_max_interval_s` | `3`, `0.5`, `2.0`, `8.0` | Reintento de un paso del grafo sin sacar el job de la cola; `1` intento lo desactiva |
+| Operación | `repo_profile` | el de `0007` | Dial documento: el perfil del repo («Diales documento») |
 
 El rol `operador` publica en `/config` o en el escritorio. El `lector` ve la pantalla y
 no guarda. Cada control nace con el valor **publicado**. **Restaurar** lo devuelve a
@@ -298,18 +264,86 @@ la siguiente review y también al siguiente tramo de las que están aparcadas, e
 o en reintento. La excepción es el motor y los modelos de una review ya empezada: se
 quedan los suyos, y su ficha lo avisa («Relanza para cambiar»).
 
-El `web` monta `config/` en solo lectura: `max_autonomy_override` se valida contra el
-`max_autonomy` de `autonomy.yaml` con el mismo motor de política, solo cuando el
-formulario pide un valor distinto del publicado. Sin el montaje, un guardado que
-cambie ese dial responde `400`; el resto de la pantalla funciona. Los valores con los
+Los diales de «Operación» se leen de lo publicado al tomar cada job (el grafo, los
+intentos, la entrega y el canal de Teams) y en cada ciclo de poda (la retención):
+cambiarlos no reinicia nada.
+
+Los tres **interruptores** (`teams_enabled`, `sandbox_enabled` y
+`llm_reviewer_enabled`) solo se pueden encender si el despliegue tiene la
+integración. El worker anuncia en `reviews:worker:engines` (`integrations`) qué le
+falta para cada una: las variables de §3 sin valor o, para el LLM, las referencias
+`${VAR}` del registro sin resolver. Encender una integración con algo en esa lista, o
+sin anuncio del worker en los últimos 180 s, responde `400` con el campo. Apagarla
+siempre se puede. El contrato de arranque de cada integración está en §3.
+
+Los valores con los
 que se pintó el formulario viajan con él: si lo publicado cambió con la pantalla
 abierta, o el despliegue añadió o retiró un dial, el guardado responde `409`.
 
-La review que ya empezó sigue con la foto que fijó. La pantalla nombra esa
-revisión junto a la publicada. La siguiente, y un **Reintentar** del panel,
-leen lo publicado; si montar ese reintento falla y se reencola, sigue leyendo lo
-publicado. Secretos, arranque y los YAML de `config/` no están en la pantalla
-([ADR-0031](adr/0031-configuracion-desde-el-panel.md)).
+Secretos, URLs, puertos y binarios no están en la pantalla: siguen en el entorno
+([ADR-0013](adr/0013-secretos-por-entorno-fail-closed.md)).
+
+### Diales documento (040)
+
+Tres diales tienen por valor un objeto, no un escalar (`DocumentDial`,
+[ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Se publican en `POST /config` como texto YAML o como
+objeto; el servidor los valida con el mismo cargador que usa el worker y guarda el
+objeto. Uno inválido responde `400` con el campo y, si el YAML no parsea, la línea. El
+escritorio y la pantalla `/config` los enseñan hoy en solo lectura: el editor YAML es
+la tarea IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md). Su valor de
+fábrica es lo que sembró su migración (`0005`–`0007`), que copió el fichero de
+`config/` del 2026-12-05.
+
+- **`autonomy_policy`** («Política»): la política
+  ([ADR-0003](adr/0003-autonomia-como-politica-por-hallazgo.md)): `default_action`,
+  `severity_gate`, `rules` en orden (gana la primera que casa) y `guards`. Claves
+  válidas en `when`: `protected_subject`, `severity`, `autofix_class`, `confidence` y
+  `paths`; una desconocida se rechaza al publicar. No lleva `max_autonomy`, que es su
+  propio dial: publicarla con él responde `400`. El bloque `severity_gate`
+  ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) es el umbral compartido
+  con L2 (`require_verified_for: [P0, P1]`) y la política de publicación: un `P0`/`P1`
+  sin veredicto positivo se degrada a `P3` con acción `report`; un `refuted` con
+  `on_refuted: drop` no se publica (sigue en `merged` para la métrica).
+- **`models_registry`** («Motor»): el registro de modelos
+  ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md)). Declara proveedores,
+  modelos (con sus capacidades) y a qué modelo apunta cada **rol**: `correctness`,
+  `security`, `arch` (personas del fan-out), `fixer` y `verifier` (L2 adversarial,
+  009).
+
+  ```yaml
+  bindings:
+    correctness: deepseek-v4-flash-revisor
+    fixer: deepseek-v4-flash
+    verifier: gemma4          # distinto de las personas; lee y cita (009 Q1)
+  ```
+
+  Las claves **no** van en el registro: `api_key` es vacía o una referencia
+  `${VAR}` a un campo `Secret` de origen `tercero` de `Settings`. Un literal o una
+  referencia a otro campo responden `400`. Si la variable tiene valor no lo puede
+  comprobar el `web`, que no ve los secretos: lo comprueban el arranque del worker
+  (§3) y su anuncio de integraciones. Para añadir un proveedor con su propia clave,
+  se añade el campo a `Settings` y se referencia desde el registro; el test
+  `tests/test_live_models.py` (`-m live`) comprueba contra la API que las capacidades
+  declaradas (`json_mode`, contexto) se cumplen. No hay registro implícito: sin
+  registro no hay modelos.
+
+  El worker tiene un único `RegistryProvider`, que rehace el registro cuando cambia
+  el documento publicado: cambiar de modelo o de proveedor no reinicia nada. Al
+  arrancar contrasta los modelos bindeados del registro publicado con `GET /models`
+  del proveedor. Un modelo que el proveedor no lista falla el arranque. Una
+  credencial rechazada (401/403) o un proveedor que no responde solo dejan un aviso:
+  el worker sirve también al motor `claude`, y una clave del LLM caducada no debe
+  pararlo entero ([037](iniciativas/037-arranque-en-una-orden/spec.md)). Un registro
+  publicado después no se contrasta con el proveedor.
+- **`repo_profile`** («Operación»): el perfil del repo: identidad, imagen del CI y su
+  digest, `setup`, `checks`, orden de `verify`, `scope`, `context_docs`,
+  `context_denylist` y `expected_tools`. Al publicar se rechaza cualquier problema de
+  contrato (`profile.parse_profile`); al montar una review, un perfil que no sea un
+  mapa deja la review sin perfil y lo avisa. Sus `setup` y `checks` corren en el
+  sandbox: publicarlo da la misma capacidad que antes daba editar el fichero. El
+  `sandbox-runner` y el `fix-worker` no leen Postgres: el worker sella el perfil en
+  cada wave (`FixJob.profile`), el `fix-worker` lo reenvía en `POST /verify` y el
+  lector de contexto manda el `context_denylist` en `POST /workspaces`.
 
 ### Migraciones de la base de datos
 
@@ -323,6 +357,14 @@ las tablas de diales.
 |---|---|---|
 | 1 | `esquema_de_diales` | Crea `panel_config` y `panel_config_history` si no existen |
 | 2 | `diales_iniciales` | Escribe una revisión nueva (actor `migracion-0002`) con el documento completo: lo publicado y, si no, los valores del `.env` del 2026-12-04 (`review_engine=claude`, `review_tools_roles=correctness`; el resto, los de fábrica) |
+| 3 | `max_autonomy` | Revisión nueva (`migracion-0003`) con `max_autonomy` = el techo efectivo de entonces, el menor entre el `max_autonomy` de `config/autonomy.yaml` y el dial retirado `max_autonomy_override`, que en desarrollo daba `report`. Quita `max_autonomy_override` del documento |
+| 4 | `diales_de_operacion` | Revisión nueva (`migracion-0004`) con los diales de «Operación» de `secrets/dev.env` del 2026-12-05: los de fábrica salvo `llm_reviewer_enabled=true`. Uno ya publicado conserva su valor |
+| 5 | `politica_de_autonomia` | Revisión nueva (`migracion-0005`) con `autonomy_policy` = `config/autonomy.yaml` de ese día sin `max_autonomy`, si no estaba ya publicado |
+| 6 | `registro_de_modelos` | Igual (`migracion-0006`) con `models_registry` = `config/models.yaml` |
+| 7 | `perfil_del_repo` | Igual (`migracion-0007`) con `repo_profile` = `config/repo_profile.emotivoo-v2.yaml` |
+
+Cada migración lleva sus valores escritos en `agent_review.migrations`: al migrar, los
+ficheros y las variables de las que salieron ya no existen.
 
 ### Revisor con herramientas (023)
 
@@ -356,10 +398,10 @@ que el *prompt* anuncia que existe. `make eval TOOLS=1` activa el rol `correctne
 **Para activar la Fase 3** hacen falta las cinco cosas:
 
 1. `max_autonomy` ≥ `fix_with_approval`.
-2. `LLM_REVIEWER_ENABLED=true` y un modelo para los roles `correctness` y `fixer`
-   (en `config/models.yaml`, o vía `LLM_MODEL`).
-3. `SANDBOX_ENABLED=true` + `SANDBOX_RUNNER_URL`.
-4. `ci_image_digest: sha256:…` en el perfil.
+2. `llm_reviewer_enabled` encendido y un modelo para los roles `correctness` y
+   `fixer` en `models_registry`.
+3. `sandbox_enabled` encendido, con `SANDBOX_RUNNER_URL` y los secretos del sandbox.
+4. `ci_image_digest: sha256:…` en el perfil (`repo_profile`).
 5. Haber cerrado P6.
 
 Si falta cualquiera, el fix queda `NOT_VERIFIABLE`.
@@ -372,6 +414,16 @@ Principio: la aplicación solo lee variables de entorno, y en producción no arr
 si falta un secreto obligatorio ([ADR-0013](adr/0013-secretos-por-entorno-fail-closed.md)).
 Vacío y `change-me` (el placeholder histórico de la plantilla) son igual de «falta»
 (`settings.is_missing`).
+
+**Las integraciones se exigen por presencia, no por su interruptor**
+([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Teams, el
+sandbox y el LLM se encienden con un dial (§2), que cambia sin reiniciar, así que el
+arranque no lo mira. Una integración está **presente** si el entorno declara alguno de
+sus secretos de terceros (para el LLM, alguna de las variables que referencia el
+registro de modelos). Presente, el arranque exige todos sus secretos (*fail-closed* a
+medias); ausente, no exige ninguno y la integración no se puede encender. Un valor de
+ejemplo (`change-me`) cuenta como declarado, para que producción lo rechace en vez de
+arrancar sin la integración (`settings.integration_present`).
 
 ### 3.1 Dónde viven: `secrets/dev.env`, cifrado
 
@@ -444,13 +496,13 @@ encapsula la lista `settings.PLACEHOLDER_VALUES`.
 | `GITHUB_TOKEN` | PAT *fine-grained*: `pull_requests: write` + `contents: read` | Con `github` | Agente |
 | `TOOLING_WEBHOOK_SECRET` | HMAC-SHA256 del `POST /webhook/tooling` | Siempre en producción | Agente **y** CI |
 | `REVIEWS_DECISION_TOKEN` | Bearer del canal de decisión: quien lo tiene decide | Siempre en producción | Agente |
-| `TEAMS_NOTICES_KEY` | Cola outbox de avisos al canal (`reviews:notices`); no es un secreto | Si `TEAMS_ENABLED` | Agente |
-| `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` | Identidad y secreto del bot (Teams App / Azure Bot). Los lee **solo** `teams-bot` | Si `TEAMS_ENABLED` en producción | Agente |
-| `TEAMS_BOT_SHARED_SECRET` | Bearer del `/healthz` del bot (ingress interno) | Si `TEAMS_ENABLED` en producción | Agente |
-| `LLM_API_KEY` | Clave del proveedor LLM (la referencia `${LLM_API_KEY}` del registro de modelos) | Si `LLM_REVIEWER_ENABLED` | Agente |
-| `SANDBOX_RUNNER_TOKEN` | Bearer compartido entre el `fix-worker` y el runner | Si `SANDBOX_ENABLED`; siempre para el `fix-worker` en producción | Agente |
+| `TEAMS_NOTICES_KEY` | Cola outbox de avisos al canal (`reviews:notices`); no es un secreto | Si Teams está presente | Agente |
+| `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` | Identidad y secreto del bot (Teams App / Azure Bot). Los lee **solo** `teams-bot` | Si Teams está presente, en producción | Agente |
+| `TEAMS_BOT_SHARED_SECRET` | Bearer del `/healthz` del bot (ingress interno) | Si Teams está presente, en producción | Agente |
+| `LLM_API_KEY` | Clave del proveedor LLM (la referencia `${LLM_API_KEY}` del registro de modelos) | Si el registro la referencia y el LLM está presente | Agente |
+| `SANDBOX_RUNNER_TOKEN` | Bearer compartido entre el `fix-worker` y el runner | Si el sandbox está presente; siempre para el `fix-worker` y el runner en producción | Agente |
 | `SANDBOX_CONSOLE_TOKEN` | Bearer de **solo lectura** de la consola del runner: lo usa el `web` y solo abre `GET /verify/{run_key}/console`, no `POST /verify` | Para la consola en vivo del panel | Agente |
-| `SANDBOX_GIT_TOKEN` | Token de **solo lectura** del VCS para clonar en el runner (workspace de lectura y clon del fix). El host lo elige `VCS_PROVIDER`: `github.com` o `bitbucket.org`. Vacío, el clon es anónimo: vale para un repo público. No se cae a `GITHUB_TOKEN` ni a `TWG_BBC_TOKEN`, que publican | Si `SANDBOX_ENABLED` | Agente |
+| `SANDBOX_GIT_TOKEN` | Token de **solo lectura** del VCS para clonar en el runner (workspace de lectura y clon del fix). El host lo elige `VCS_PROVIDER`: `github.com` o `bitbucket.org`. Vacío, el clon es anónimo: vale para un repo público. No se cae a `GITHUB_TOKEN` ni a `TWG_BBC_TOKEN`, que publican | Si el sandbox está presente | Agente |
 | `CLAUDE_RUNNER_TOKEN` | Bearer entre el worker y `claude-runner` | Siempre en el worker y en `claude-runner`: el worker monta los dos motores ([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) D3). `make up` lo genera | Agente |
 | `CLAUDE_CHECK_TOKEN` | Bearer de **solo** `POST /session/check` de `claude-runner`: lo usa el `web` para probar un token de Claude antes de guardarlo. No abre `POST /run` | Siempre en producción, en `web` y `claude-runner` | Agente |
 | `NAN_API_KEY` | Clave de `api.nan.builders` para `nan-gateway`. Vacía: ese proceso usa `LLM_API_KEY`. No entra en el runner. La API, el worker y el sandbox la reciben vacía aunque esté en el `.env` | No, si `LLM_API_KEY` ya está | Agente |
@@ -572,7 +624,7 @@ curl -sS -X POST "$REVIEWS_URL/webhook/tooling" \
 | `GET` | `/reviews/paused` | — | Inbox. Cada entrada trae `kind`: `human` (`state=PAUSED`, `pending`, `command_hint`) o `fix` (`state=VERIFYING`, `jobs`) |
 | `GET` | `/reviews/{review_key}` | — | La misma forma que una entrada del inbox, o `404` si no consta pausada (la API no consulta el checkpointer) |
 | `POST` | `/reviews/{review_key}/decision` | Bearer | `202`; `400` si el JSON o un item no es válido; `409` si no está pausada, si la pausa es de fix o si la decisión no cubre exactamente los pendientes |
-| `GET` | `/profile/{repo}` | — | Ruta del perfil cargado (ignora `{repo}`) |
+| `GET` | `/profile/{repo}` | — | `{"exists", "profile"}`: el perfil publicado (dial `repo_profile`), para depurar. Ignora `{repo}`; `404` si el perfil publicado está vacío o no es un mapa |
 
 Cuerpo de una decisión:
 `{"actor": "ana", "items": [{"finding_id": "…", "outcome": "approved|rejected|noted|dropped", "note": ""}]}`.
@@ -633,8 +685,8 @@ token, para no lanzar la URL de otro repositorio
 | `POST` | `/api/launch` | `operador` | Lanza una review con la URL del pull request ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Cuerpo `{"url": "https://…/pull/123"}`. `202` `{"status": "encolada", "repo", "pr_id", "pipeline_id", "engine", "actor"}`: no devuelve `review_key` porque el SHA lo lee el worker. `engine` es el motor publicado en ese momento y `pipeline_id`, `panel` con `llm` o `panel-claude` con `claude` (036 D9): el mismo commit se puede revisar con los dos motores. Los modelos no viajan: se leen al montar. `503` también si no se puede leer el motor publicado. `400` si la URL no es un pull request de GitHub o Bitbucket, o el repo no es el del despliegue; `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde. No espera al artefacto del CI |
 | `GET` | `/api/bandeja` | Sesión | Pausas humanas abiertas (sin sello): las mismas preguntas que la tarjeta de Teams. `teams_enabled` dice si Teams también las muestra. Vacío si no hay ninguna |
 | `POST` | `/api/bandeja/{review_key}/decision` | `operador` | Responde una de esas preguntas. Cuerpo `{"items": [{"finding_id", "outcome", "note"}]}` o, en una pausa de publicación, `{"batch": "blockers\|all\|none"}`. El actor es el de la sesión. Comparte el sello con Teams y con el detalle: la primera respuesta encola y el resto es `409`. `400` si el cuerpo no trae `items` ni `batch`, o trae los dos; `409` si no está pausada, no cubre los pendientes o el resultado no vale; `403` para `lector`; `503` si Redis no responde. Con Teams configurado, ganar encola `withdraw` y el bot borra la tarjeta |
-| `GET` | `/api/config` | Sesión | Documento de diales vigente (027, 039): `revision`, `values` (el documento guardado, con todos los diales), `initial` (el valor publicado de cada dial; el de fábrica si falta en el documento), `factory` (el default del código), `locked` y quién lo publicó. Lleva `engines`, el anuncio del worker (`reviews:worker:engines`, 036): por motor, `available`, `reason` y sus modelos (los de `config/models.yaml` y los `bindings` del YAML con `llm`; cada modelo del CLI con su `available`, `reason` y `warning` con `claude`); `null` si el worker no ha anunciado en los últimos 180 s. Lleva además `pins: [{review_key, revision}]` con las revisiones que fijaron las reviews en curso (029, P9); el campo **se omite** si el checkpointer no respondió, para no confundir «no lo pude leer» con «ninguna review fijó revisión». `503` si Postgres no responde |
-| `POST` | `/config` | `operador` | Publica el formulario entero (027, 039): cuerpo `{"revision", "values", "initial"}`, con `initial` opcional. Guarda el documento completo; un dial bloqueado que no llega conserva lo publicado. `400` con `{"detail": {"field"}}` si un valor no encaja, un dial está bloqueado o un dial de «Motor» que cambia pide algo que el worker no anuncia: el motor `claude` sin runner, un modelo del CLI sin gateway, un modelo que no está en el registro, el verificador con el modelo de una persona o todas las personas apagadas. Si cambia el modelo del CLI o el motor pasa a `llm`, lo aparcado por el destino anterior vuelve a la cola: al pasar al clúster, lo que esperaba sesión o cupo de Anthropic (`session`, `quota-wait`); al volver a `claude`, lo que esperaba al clúster (`gateway`, `cluster-wait`); al pasar a `llm`, todo eso. El job que agotó el cupo (`quota`) se queda; `409` con la revisión vigente si otro guardó antes o si `initial` ya no coincide con lo publicado; `503` si Postgres no responde |
+| `GET` | `/api/config` | Sesión | Documento de diales vigente (027, 039): `revision`, `values` (el documento guardado, con todos los diales), `initial` (el valor publicado de cada dial; el de fábrica si falta en el documento), `factory` (el default del código; en un dial documento, lo que sembró su migración) y quién lo publicó. Los diales documento viajan como objetos. Lleva `engines`, el anuncio del worker (`reviews:worker:engines`, 036): por motor, `available`, `reason` y sus modelos (los del registro publicado y sus `bindings` con `llm`; cada modelo del CLI con su `available`, `reason` y `warning` con `claude`), y en `integrations` lo que le falta a cada interruptor (040); `null` si el worker no ha anunciado en los últimos 180 s. Lleva además `pins: [{review_key, revision}]` con las revisiones que fijaron las reviews en curso (029, P9); el campo **se omite** si el checkpointer no respondió, para no confundir «no lo pude leer» con «ninguna review fijó revisión». `503` si Postgres no responde |
+| `POST` | `/config` | `operador` | Publica el formulario entero (027, 039): cuerpo `{"revision", "values", "initial"}`, con `initial` opcional. Guarda el documento completo. Un dial documento llega como texto YAML o como objeto. `400` con `{"detail": {"field"}}` si un valor no encaja (un dial documento inválido dice el problema y, si el YAML no parsea, la línea), si se enciende una integración que el worker no anuncia completa (§2, «Diales») o si un dial de «Motor» que cambia pide algo que el worker no anuncia: el motor `claude` sin runner, un modelo del CLI sin gateway, un modelo que no está en el registro, el verificador con el modelo de una persona o todas las personas apagadas. Si cambia el modelo del CLI o el motor pasa a `llm`, lo aparcado por el destino anterior vuelve a la cola: al pasar al clúster, lo que esperaba sesión o cupo de Anthropic (`session`, `quota-wait`); al volver a `claude`, lo que esperaba al clúster (`gateway`, `cluster-wait`); al pasar a `llm`, todo eso. El job que agotó el cupo (`quota`) se queda; `409` con la revisión vigente si otro guardó antes o si `initial` ya no coincide con lo publicado; `503` si Postgres no responde |
 | `GET` | `/api/reviews/{review_key}/claude/events` | Sesión (`lector` incluido) | SSE de la conversación del CLI: lo ya escrito y cada línea nueva, hasta que la ejecución termina. Cada evento lleva `id:` (el byte donde empieza su línea) y la cabecera `Last-Event-ID` reanuda desde ahí, así que una reconexión no repite lo pintado. `404` si este commit no tiene transcripción: un `200` sin eventos hace que el navegador reintente sin fin. Cierra al llegar `finished_at` o, si el runner murió a mitad, tras 180 s sin una línea nueva. Sin sesión, `401` |
 | `GET` | `/api/reviews/{review_key}/claude/download` | Sesión (`lector` incluido) | El fichero entero de esa conversación, sin corte. `404` si este commit no tiene transcripción |
 | `POST` | `/api/claude/session` | `operador` | Cuerpo `{"token": "…"}`. Lo prueba con `POST /session/check` de `claude-runner` (bearer `CLAUDE_CHECK_TOKEN`): `400` con la pista del CLI si no funciona, `503` si el runner no contesta; en los dos casos no guarda nada. Si funciona, lo guarda en el fichero `0600` y devuelve `{"released": n}` sin el token. Misma defensa CSRF que el resto de comandos. Un formulario que no sea JSON del mismo origen recibe `403` |
@@ -743,7 +795,7 @@ puertos). Una petición sin bearer —cuando hay uno configurado— da `401`.
 
 | Método | Ruta | Cuerpo / query | Respuestas |
 |---|---|---|---|
-| `POST` | `/workspaces` | `{repo, head_sha, base_sha}` | `200 {workspace_id, expires_at}`. Idempotente por `(repo, head_sha)`. `ref=base` se sirve en el merge-base de `head_sha` y `base_sha`, no en `base_sha`; sin merge-base no se sirve |
+| `POST` | `/workspaces` | `{repo, head_sha, base_sha, denylist?}` | `200 {workspace_id, expires_at}`. Idempotente por `(repo, head_sha)`. `ref=base` se sirve en el merge-base de `head_sha` y `base_sha`, no en `base_sha`; sin merge-base no se sirve |
 | `GET` | `/workspaces/{id}/file` | `path`, `ref=head\|base`, `start`, `end` | `200 {content}`; `404` si no existe; `403` si la ruta está vetada |
 | `POST` | `/workspaces/{id}/grep` | `{pattern, glob?, max_matches?}` | `200 {matches}` (`path:line: texto`) |
 | `GET` | `/workspaces/{id}/tree` | `path` | `200 {entries}` |
@@ -752,8 +804,8 @@ puertos). Una petición sin bearer —cuando hay uno configurado— da `401`.
 Un `{id}` desconocido (caducado, desalojado o perdido en un reinicio) da `410` en
 `file`, `grep` y `tree`; el `404` de `file` es solo «el fichero no existe en el
 commit». Un workspace caduca por TTL (`SANDBOX_WORKSPACE_TTL_S`) y se relanza con otra llamada
-a `POST /workspaces`; el lector del worker lo hace solo, una vez, al recibir `410`. El veto de rutas (`context_denylist:` del perfil) lo aplica el
-runner: una ruta vetada da `403` y no aparece en `grep`.
+a `POST /workspaces`; el lector del worker lo hace solo, una vez, al recibir `410`. El veto de rutas (`context_denylist:` del perfil publicado) llega en `denylist` y lo aplica el
+runner; sin él, usa el veto por defecto del código: una ruta vetada da `403` y no aparece en `grep`.
 
 ### Consola en vivo del `sandbox-runner`
 
@@ -812,7 +864,7 @@ firma inválida o ausente da `401`.
 | La review se publica como «incompleta» | El artefacto no llegó a tiempo o no se pudo leer | Revisar el `POST` del CI y la plantilla `TOOLING_OUTPUT_TEMPLATE`. Es lo esperado en una pasada degradada: se encola justo porque el artefacto no llegó, así que declara `phpstan=missing` a propósito. Si sale **completa** con un artefacto que falta, es un bug: la persona estática tiene que declarar `MISSING` |
 | «0 hallazgos» sospechoso | La review está incompleta o es parcial (código o configuración sin leer por presupuesto, tamaño o fallo del modelo) | El resumen lleva la cabecera «Review parcial» con cada fichero y su motivo; en los logs, `Review INCOMPLETA` o `review parcial`. Si el motivo es `too_large`, subir `llm_batch_max_chars`; si es `budget`, `llm_budget_tokens_per_pr` |
 | `200 duplicado` en un reintento legítimo | La clave se reclamó en un intento anterior que terminó bien | Usar un `pipeline_id` nuevo; las claves caducan a los 7 días |
-| Job en la DLQ | Se agotaron los `MAX_REVIEW_ATTEMPTS` | En el panel, el enlace de la review abre el log de los intentos (`error` de la entrada). A mano: `redis-cli LRANGE reviews:jobs:dead 0 -1`. Corregir la causa y reinyectar `request` con `RPUSH reviews:jobs`, o «Reintentar» |
+| Job en la DLQ | Se agotaron los intentos del dial `max_review_attempts` | En el panel, el enlace de la review abre el log de los intentos (`error` de la entrada). A mano: `redis-cli LRANGE reviews:jobs:dead 0 -1`. Corregir la causa y reinyectar `request` con `RPUSH reviews:jobs`, o «Reintentar» |
 | Review pausada que nadie ve | El inbox se perdió (Redis) | La reconciliación horaria la repone; también basta reentregar el job |
 | Decisión «descartada: el hilo ya estaba completado» | Ganó el `expired` del TTL | Es esperado: la review ya se publicó como «sin decisión» |
 | «ya completada en su hilo» al volver a lanzar | El grafo terminó **completo** | No se repite: repetir publicaría dos veces. Si terminó **incompleta**, el worker borra el hilo y la vuelve a ejecutar |
@@ -838,7 +890,7 @@ firma inválida o ausente da `401`.
 | Igual, pero el CLI dice `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted…): Permission denied` | El contenedor corre `unconfined` en un host Ubuntu: el perfil `bwrap` del host se engancha a `/usr/bin/bwrap` y pasa al sandbox a `unpriv_bwrap`, sin capacidades. En `journalctl -k` aparece `profile="unpriv_bwrap" capname="sys_admin"` | `make apparmor` y recrear `claude-runner` con el perfil propio ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). `docker inspect --format '{{.AppArmorProfile}}'` del contenedor tiene que decir `agent-review-claude-runner`. Después, reintentar desde la DLQ |
 | `claude-runner` no arranca: `apparmor failed to apply profile` / `profile not found` | El host tiene AppArmor y el perfil `agent-review-claude-runner` no está cargado | `make apparmor` (o `scripts/apparmor-claude-runner.sh`) y `make up` |
 | La review de Claude acaba en la DLQ con «Stdout de Claude invalido» y el log del CLI dice `bwrap: Can't mount proc` | El user namespace existe y `bwrap` no puede montar un `/proc` nuevo. Cada `Bash` falla antes del diff | El `settings.json` tiene que traer `enableWeakerNestedSandbox` ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). Reconstruir y recrear `claude-runner`. Reintentar el job antes de eso vuelve a gastar una llamada igual |
-| No llegan avisos a Teams | `teams-bot` caído, sin canal capturado (C14) o `TEAMS_ENABLED=false` | `docker compose logs -f teams-bot`; `LLEN reviews:notices` (la outbox acumula); instalar el bot en el canal dedicado (T10) |
+| No llegan avisos a Teams | `teams-bot` caído, sin canal capturado (C14) o el dial `teams_enabled` apagado | `docker compose logs -f teams-bot`; `LLEN reviews:notices` (la outbox acumula); instalar el bot en el canal dedicado (T10) |
 | La tarjeta no reanuda y el CLI sí | Acción no llegó al ingress o JWT inválido | Mirar `401` en `/api/messages`; el CLI/HTTP es el respaldo (C9) |
 | La tarjeta responde «no es el canal de decisión» | La acción viene de otra conversación o de otro tenant, o aún no hay canal capturado | Buscar `Accion de tarjeta de … rechazada` en los logs del bot; `GET reviews:teams:channel` dice cuál es el canal. Si está mal, ver §5 (mover el canal) |
 | Aviso perdido en la outbox | Payload ilegible (no valida como `ChatNotice`) | Está en `reviews:notices:dead` con el texto en `raw` |

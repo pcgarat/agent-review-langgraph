@@ -76,6 +76,7 @@ def verify_job(
             patch=verify.patch,
             recipes=verify.recipes,
             targets=verify.targets,
+            profile=job.profile,
         )
         try:
             report = sandbox.verify(request)

@@ -49,7 +49,7 @@ def _read_graph(saver: BaseCheckpointSaver[object]) -> CompiledStateGraph[Review
     return build_graph(
         vcs=FakeVcs(),
         reviewers=[_OneFinding()],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile(checkpointer=saver)
 
 
@@ -93,7 +93,7 @@ def _in_progress() -> tuple[BaseCheckpointSaver[object], ReviewRequest]:
     graph = build_graph(
         vcs=_FailingPublishVcs(),
         reviewers=[_OneFinding()],
-        policy=PolicyEngine.from_file("config/autonomy.yaml"),
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile(checkpointer=_memory_saver())
     with pytest.raises(RuntimeError):
         process_request(graph, request)

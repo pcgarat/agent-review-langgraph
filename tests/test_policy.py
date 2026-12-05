@@ -19,7 +19,7 @@ from agent_review.policy.engine import PolicyEngine, PolicyError
 
 @pytest.fixture
 def policy() -> PolicyEngine:
-    return PolicyEngine.from_file("config/autonomy.yaml")
+    return PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
 
 
 def make_finding(**overrides: object) -> Finding:
@@ -372,3 +372,56 @@ def test_gate_mal_formado_falla_al_cargar() -> None:
                 "rules": [],
             }
         )
+
+
+# --- Política como dial documento (040 D7) ------------------------------------
+
+
+def test_la_politica_se_carga_desde_un_documento_o_una_ruta() -> None:
+    import yaml
+
+    from agent_review.policy.engine import PolicyError, load_policy
+
+    path = "tests/fixtures/autonomy.yaml"
+    with open(path, encoding="utf-8") as handle:
+        document = yaml.safe_load(handle)
+    assert load_policy(document).raw() == load_policy(path).raw()
+    with pytest.raises(PolicyError, match="mapa"):
+        load_policy([1])  # type: ignore[arg-type]
+    with pytest.raises(PolicyError):
+        load_policy({"rules": [{"action": "volar"}]})
+
+
+def test_la_politica_de_fabrica_es_la_versionada_sin_techo() -> None:
+    import yaml
+
+    from agent_review.policy.engine import load_policy
+    from agent_review.settings import Settings
+
+    with open("tests/fixtures/autonomy.yaml", encoding="utf-8") as handle:
+        versioned = yaml.safe_load(handle)
+    factory = Settings(_env_file=None).autonomy_policy
+    assert "max_autonomy" not in factory
+    assert factory == {key: value for key, value in versioned.items() if key != "max_autonomy"}
+    # Sin techo en la política, el del motor es `report`: el del YAML de entonces.
+    assert load_policy(factory).raw()["max_autonomy"] == "report"
+
+
+def test_publicar_la_politica_valida_los_campos_de_cada_regla() -> None:
+    from agent_review.policy.engine import PolicyError, validate_policy_document
+
+    ok = {"rules": [{"when": {"severity": ["P1"], "paths": "src/**"}, "action": "report"}]}
+    validate_policy_document(ok)
+    bad = [
+        ({"max_autonomy": "fix_auto"}, "dial aparte"),
+        ({"rules": {"a": 1}}, "lista"),
+        ({"rules": [{"when": {"severity": "P0"}}]}, "action"),
+        ({"rules": [{"when": {"color": "rojo"}, "action": "report"}]}, "no soportado"),
+        ({"rules": [{"when": {"severity": "P9"}, "action": "report"}]}, "invalido"),
+        ({"rules": [{"when": {"confidence": ["alta"]}, "action": "report"}]}, "entero"),
+        ({"rules": [{"when": {"paths": [1]}, "action": "report"}]}, "glob"),
+        ({"guards": ["x"]}, "guards"),
+    ]
+    for document, message in bad:
+        with pytest.raises(PolicyError, match=message):
+            validate_policy_document(document)

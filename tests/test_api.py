@@ -348,7 +348,7 @@ def test_arranque_en_produccion_sin_credencial_de_twg_falla(monkeypatch) -> None
             "SANDBOX_RUNNER_TOKEN",
         ),
         (
-            {"llm_model": "modelo", "models_config": "", "llm_api_key": "change-me"},
+            {"llm_api_key": "change-me"},
             "LLM_API_KEY",
         ),
     ],

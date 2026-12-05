@@ -15,6 +15,7 @@ import itertools
 from pathlib import Path
 
 import pytest
+from documents import yaml_document
 
 from agent_review.settings import (
     _EXTRA_BY_PROCESS,
@@ -47,11 +48,8 @@ def _sandbox_present(settings: Settings) -> bool:
 
 
 def _llm_present(settings: Settings) -> bool:
-    return (
-        bool(settings.models_config.strip())
-        or bool(settings.llm_model.strip())
-        or not is_missing(settings.llm_api_key)
-    )
+    # Los dos registros de los escenarios referencian `${LLM_API_KEY}` (040 D7, D9).
+    return bool(settings.llm_api_key.strip())
 
 
 def _old_insecure_secrets(settings: Settings) -> list[str]:
@@ -69,17 +67,15 @@ def _old_insecure_secrets(settings: Settings) -> list[str]:
     if _teams_present(settings) and not settings.teams_notices_key.strip():
         insecure.append("TEAMS_NOTICES_KEY")
     if _llm_present(settings):
-        if settings.models_config.strip():
-            from agent_review.models_config import env_for, load_models_config, unresolved_secrets
+        # 040 D7: el registro es siempre el dial; sus referencias son el contrato.
+        from agent_review.models_config import env_for, load_models_config, unresolved_secrets
 
-            try:
-                config = load_models_config(settings.models_config)
-            except Exception:
-                config = None
-            if config is not None:
-                insecure.extend(unresolved_secrets(config, env_for(settings)))
-        elif is_missing(settings.llm_api_key):
-            insecure.append("LLM_API_KEY")
+        try:
+            config = load_models_config(settings.models_registry)
+        except Exception:
+            config = None
+        if config is not None:
+            insecure.extend(unresolved_secrets(config, env_for(settings)))
     if _sandbox_present(settings):
         if is_missing(settings.sandbox_runner_token):
             insecure.append("SANDBOX_RUNNER_TOKEN")
@@ -185,7 +181,7 @@ def _scenarios() -> list[Settings]:
         (False, True),
         (False, True),
         (False, True),
-        ("off", "legacy", "registry"),
+        ("off", "registry", "propio"),
     ):
         overrides: dict[str, object] = {
             "environment": "production",
@@ -196,10 +192,14 @@ def _scenarios() -> list[Settings]:
             overrides["sandbox_git_token"] = "git-real"
         if teams:
             overrides["teams_bot_id"] = "bot-real"
-        if llm == "legacy":
-            overrides["llm_model"] = "modelo"
-        elif llm == "registry":
-            overrides["models_config"] = str(ROOT / "config" / "models.yaml")
+        # El LLM a medias: el registro referencia `${LLM_API_KEY}` y trae el valor
+        # de ejemplo, que el contrato tiene que rechazar.
+        if llm in {"registry", "propio"}:
+            overrides["llm_api_key"] = "change-me"
+        if llm == "propio":
+            overrides["models_registry"] = yaml_document(
+                ROOT / "tests" / "fixtures" / "models.yaml"
+            )
         scenarios.append(Settings(_env_file=None, **overrides))
     return scenarios
 
@@ -218,7 +218,7 @@ def test_secrets_for_reproduce_el_contrato_anterior(process: str) -> None:
             f"  ahora: {actual}\n"
             f"  settings: vcs={settings.vcs_provider} sandbox={_sandbox_present(settings)} "
             f"panel={settings.panel_enabled} teams={_teams_present(settings)} "
-            f"llm={_llm_present(settings)}/{settings.models_config}"
+            f"llm={_llm_present(settings)}"
         )
 
 
@@ -391,8 +391,9 @@ def test_una_integracion_a_medias_exige_el_resto() -> None:
     assert {"TEAMS_BOT_TENANT_ID", "TEAMS_BOT_TOKEN", "TEAMS_BOT_SHARED_SECRET"} <= set(faltan)
     sandbox = Settings(_env_file=None, environment="production", sandbox_git_token="git-real")
     assert "SANDBOX_RUNNER_TOKEN" in secrets_for(sandbox, "worker")
-    llm = Settings(_env_file=None, environment="production", llm_model="modelo")
-    assert "LLM_API_KEY" in secrets_for(llm, "api")
+    # El registro referencia `${LLM_API_KEY}`: un valor de ejemplo la declara a medias.
+    llm = Settings(_env_file=None, environment="production", llm_api_key="change-me")
+    assert any("LLM_API_KEY" in item for item in secrets_for(llm, "api"))
 
 
 def test_lo_que_falta_por_integracion_es_lo_que_anuncia_el_worker() -> None:
@@ -404,7 +405,7 @@ def test_lo_que_falta_por_integracion_es_lo_que_anuncia_el_worker() -> None:
     assert {"SANDBOX_GIT_TOKEN", "SANDBOX_RUNNER_TOKEN", "SANDBOX_RUNNER_URL"} <= set(
         nada["sandbox_enabled"]
     )
-    assert nada["llm_reviewer_enabled"] == ["LLM_MODEL", "LLM_API_KEY"]
+    assert nada["llm_reviewer_enabled"] == ["MODELS_API_KEY de nan (LLM_API_KEY)"]
     completo = integrations_status(
         Settings(
             _env_file=None,
@@ -415,7 +416,6 @@ def test_lo_que_falta_por_integracion_es_lo_que_anuncia_el_worker() -> None:
             sandbox_git_token="git",
             sandbox_runner_token="runner",
             sandbox_runner_url="http://sandbox-runner:8099",
-            llm_model="modelo",
             llm_api_key="sk-real",
         )
     )

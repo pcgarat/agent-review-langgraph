@@ -70,10 +70,10 @@ from agent_review.graph.build import (
 from agent_review.history_store import ReviewHistory
 from agent_review.idempotency import IdempotencyStore, RedisIdempotencyStore
 from agent_review.models_config import ModelsConfigError
-from agent_review.models_registry import ModelRegistry
+from agent_review.models_registry import ModelRegistry, RegistryProvider
 from agent_review.paused_store import InMemoryPausedStore, PausedStore, RedisPausedStore
 from agent_review.pending_store import PendingStore, RedisPendingStore
-from agent_review.policy.engine import PolicyEngine
+from agent_review.policy.engine import PolicyEngine, load_policy
 from agent_review.ports.budget import BudgetPort
 from agent_review.ports.chat import ChatPort
 from agent_review.ports.claude import (
@@ -236,12 +236,11 @@ def validate_models(registry: ModelRegistry) -> None:
 
 
 def build_registry(settings: Settings, *, gated: bool = True) -> ModelRegistry:
-    """Registro de modelos del despliegue (declarativo o implicito).
+    """Registro de modelos de unos `Settings` (dial `models_registry`, 040 D7).
 
-    Se construye una sola vez: los bindings se leen al arrancar y no cambian en
-    caliente (D2 de la iniciativa 005). El worker lo monta con `gated=False`: el
-    interruptor `llm_reviewer_enabled` es un dial y se aplica en cada review
-    (`prepare_review`, 040 D9).
+    El bucle no lo usa directamente: pide el registro a `RegistryProvider`, que lo
+    rehace cuando cambia lo publicado. Con `gated=False` no mira el interruptor
+    `llm_reviewer_enabled`, que es un dial y se aplica en cada review (040 D9).
     """
     registry = ModelRegistry.from_settings(settings, gated=gated)
     if registry.config.models:
@@ -660,9 +659,7 @@ def build_runtime(
         )
     if probe_models:
         validate_models(registry)
-    policy = policy or PolicyEngine.from_file(
-        settings.autonomy_config, max_autonomy=settings.max_autonomy
-    )
+    policy = policy or load_policy(settings.autonomy_policy, max_autonomy=settings.max_autonomy)
     saver = checkpointer or build_checkpointer(
         settings.database_url, required=is_production(settings)
     )
@@ -2436,7 +2433,7 @@ def prepare_review(
     saver: Any,
     request: ReviewRequest,
     *,
-    registry: ModelRegistry | None = None,
+    registry: ModelRegistry | RegistryProvider | None = None,
 ) -> tuple[Settings, dict[str, object]]:
     """Settings con los que montar esta review, y la foto que viaja en el estado.
 
@@ -2469,6 +2466,7 @@ def prepare_review(
     overrides = snapshot.get("overrides")
     document = overrides if isinstance(overrides, dict) else {}
     effective = apply_document(settings, document)
+    registry = _registry_for(registry, effective)
     engine, models = pinned_choice(
         checkpoint=checkpoint,
         request_engine=request.engine,
@@ -2563,6 +2561,15 @@ def _with_wave_attempts(fix_queue: FixQueue | None, max_attempts: int) -> FixQue
     return None if fix_queue is None else WaveAttempts(fix_queue, max_attempts)
 
 
+def _registry_for(
+    registry: ModelRegistry | RegistryProvider | None, effective: Settings
+) -> ModelRegistry | None:
+    """Registro de esta review: el del proveedor para lo publicado, o el inyectado."""
+    if isinstance(registry, RegistryProvider):
+        return registry.for_settings(effective)
+    return registry
+
+
 def _requeue_quietly(
     queue: ReviewQueue,
     request: ReviewRequest,
@@ -2643,7 +2650,7 @@ def _mount_or_requeue(
     vcs: VcsPort | None,
     chat: ChatPort | None,
     progress: ProgressPort | None,
-    registry: ModelRegistry | None,
+    registry: ModelRegistry | RegistryProvider | None,
     cancellation: Any,
     budget_client: Any,
     max_attempts: int | None = None,
@@ -2681,6 +2688,8 @@ class MountedReview(NamedTuple):
     engine: str
     # Modelo del CLI con el motor claude; `None` con llm.
     cli_model: str | None
+    # Perfil publicado (040 D7): viaja con la wave al sandbox, que no lee la base.
+    profile: dict[str, Any] | None = None
 
 
 def _review_runtime(
@@ -2692,7 +2701,7 @@ def _review_runtime(
     vcs: VcsPort | None,
     chat: ChatPort | None,
     progress: ProgressPort | None,
-    registry: ModelRegistry | None,
+    registry: ModelRegistry | RegistryProvider | None,
     cancellation: Any,
     budget_client: Any,
 ) -> MountedReview:
@@ -2712,9 +2721,9 @@ def _review_runtime(
     _engine, models = _snapshot_choice(dial_snapshot)
     # Los techos del CLI salen de la foto y el worker los manda en la llamada.
     cli_model = models.get(CLI_ROLE) if effective.review_engine == "claude" else None
-    review_registry = registry
-    if effective.review_engine == "llm" and registry is not None and not request.forget:
-        review_registry = registry.with_bindings(models)
+    review_registry = _registry_for(registry, effective)
+    if effective.review_engine == "llm" and review_registry is not None and not request.forget:
+        review_registry = review_registry.with_bindings(models)
     graph = build_runtime(
         effective,
         vcs=vcs,
@@ -2734,7 +2743,34 @@ def _review_runtime(
         ceilings=_claude_ceilings(dial_snapshot),
         engine=effective.review_engine,
         cli_model=cli_model,
+        profile=load_profile(effective),
     )
+
+
+class _ProfiledFixQueue:
+    """Cola de fixes de una review: cada wave lleva el perfil publicado (040 D7).
+
+    El `sandbox-runner` y el worker de fixes no leen la base de datos. El perfil
+    con el que se verifica es el que montó esta review, igual que los techos del
+    CLI viajan en `POST /run`.
+    """
+
+    def __init__(self, inner: FixQueue, profile: Mapping[str, Any]) -> None:
+        self._inner = inner
+        self._profile = dict(profile)
+
+    def enqueue(self, job: FixJob) -> None:
+        self._inner.enqueue(job.model_copy(update={"profile": self._profile}))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def with_profile(fix_queue: FixQueue | None, profile: Mapping[str, Any] | None) -> FixQueue | None:
+    """La cola de fixes, con el perfil de la review si lo hay."""
+    if fix_queue is None or profile is None:
+        return fix_queue
+    return cast(FixQueue, _ProfiledFixQueue(fix_queue, profile))
 
 
 def sweep_pending(
@@ -2838,6 +2874,7 @@ def run_forever(
     owns_runtime = graph is None
     saver: Any = None
     registry: ModelRegistry | None = None
+    registries: RegistryProvider | None = None
     budget_client: Any = None
     config_store: Any = None
     live = LiveDials(settings)
@@ -2846,11 +2883,14 @@ def run_forever(
         from agent_review.redis_utils import build_redis_client
 
         vcs = build_vcs(settings)
-        # El interruptor del LLM es un dial: el registro se monta si hay con qué y
-        # cada review decide si lo usa (040 D9).
-        registry = build_registry(settings, gated=False)
-        validate_models(registry)
         config_store = build_config_store(settings)
+        # Un único proveedor del registro (040 D7): lo publicado, rehecho cuando
+        # cambia. Se monta sin mirar el interruptor del LLM, que es un dial: cada
+        # review decide si lo usa (040 D9). Se sondea el de arranque; uno publicado
+        # después ya se validó al publicarlo.
+        registries = RegistryProvider(settings, config_store)
+        registry = registries.current()
+        validate_models(registry)
         live = LiveDials(settings, config_store)
         live.refresh()
         if settings.redis_url.strip():
@@ -2897,19 +2937,20 @@ def run_forever(
         # ofrece eso. Un hilo aparte, como el latido.
         from agent_review.engines import engines_snapshot, start_announcer
 
-        announced_registry, announced_runner = registry, http_runner
+        announced_registries, announced_runner = registries, http_runner
         # Qué secretos faltan para cada interruptor de integración: el panel no los
         # ve y no deja encender uno incompleto (040 D9). El entorno no cambia en vivo.
         integrations = integrations_status(settings)
         start_announcer(
             budget_client,
             lambda: engines_snapshot(
-                announced_registry, announced_runner, integrations=integrations
+                announced_registries.current() if announced_registries is not None else None,
+                announced_runner,
+                integrations=integrations,
             ),
         )
     saver = saver if saver is not None else getattr(graph, "checkpointer", None)
     logger.info("Worker de reviews arrancado (Fase 2)")
-    logger.info("Politica: %s", settings.autonomy_config)
     last_sweep = time.monotonic()
     last_prune = time.monotonic()
     start_heartbeat()
@@ -2929,6 +2970,7 @@ def run_forever(
                 claude_timeout_s: float | None = None
                 engine: str = settings.review_engine
                 claude_model: str | None = settings.claude_model
+                job_fix_queue: FixQueue | None = fix_queue
                 if owns_runtime:
                     mounted = _mount_or_requeue(
                         settings,
@@ -2939,13 +2981,14 @@ def run_forever(
                         vcs=vcs,
                         chat=chat,
                         progress=progress,
-                        registry=registry,
+                        registry=registries,
                         cancellation=cancellation,
                         budget_client=budget_client,
                         max_attempts=current.max_review_attempts,
                     )
                     if mounted is None:
                         continue
+                    job_fix_queue = with_profile(fix_queue, mounted.profile)
                     active = mounted.graph
                     dial_snapshot = mounted.dial_snapshot
                     claude_max_turns, claude_timeout_s = mounted.ceilings
@@ -2963,7 +3006,7 @@ def run_forever(
                     paused=paused_store,
                     chat=chat,
                     vcs=vcs,
-                    fix_queue=_with_wave_attempts(fix_queue, current.max_fix_attempts_job),
+                    fix_queue=_with_wave_attempts(job_fix_queue, current.max_fix_attempts_job),
                     fix_ttl_s=settings.fix_verify_ttl_s,
                     progress=progress,
                     cancel=cancellation,

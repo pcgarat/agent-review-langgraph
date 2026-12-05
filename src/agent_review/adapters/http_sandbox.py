@@ -57,20 +57,20 @@ class HttpSandboxAdapter:
             headers["Authorization"] = f"Bearer {self._token}"
         return headers
 
-    def _post(self, payload: dict[str, object]) -> httpx.Response:
+    def _post(self, payload: dict[str, object], timeout: float) -> httpx.Response:
         url = f"{self._base_url}/verify"
         try:
             if self._client is not None:
                 return self._client.post(
-                    url, json=payload, headers=self._headers(), timeout=self._timeout
+                    url, json=payload, headers=self._headers(), timeout=timeout
                 )
-            return httpx.post(url, json=payload, headers=self._headers(), timeout=self._timeout)
+            return httpx.post(url, json=payload, headers=self._headers(), timeout=timeout)
         except httpx.HTTPError as exc:
             # Red, DNS o timeout de transporte: el runner no contesto. Reintentable.
             raise SandboxUnavailable(f"El sandbox-runner no respondio: {exc}") from exc
 
     def verify(self, request: VerifyRequest) -> VerifyReport:
-        response = self._post(request.model_dump(mode="json"))
+        response = self._post(request.model_dump(mode="json"), self._timeout_for(request))
         if response.status_code >= 400:
             detail = _error_detail(response)
             # 5xx y 429 cambian entre intentos; el resto (4xx) es una peticion mal
@@ -84,6 +84,14 @@ class HttpSandboxAdapter:
             return VerifyReport.model_validate(response.json())
         except (ValidationError, ValueError) as exc:
             raise SandboxError(f"Informe del sandbox ilegible: {exc}") from exc
+
+    def _timeout_for(self, request: VerifyRequest) -> float:
+        """Deadline del `POST`: el `sandbox.timeout_s` del perfil que viaja, si lo trae."""
+        sandbox = (request.profile or {}).get("sandbox")
+        declared = sandbox.get("timeout_s") if isinstance(sandbox, dict) else None
+        if isinstance(declared, (int, float)) and not isinstance(declared, bool) and declared > 0:
+            return float(declared) + _CLIENT_SLACK_S
+        return self._timeout
 
 
 def _error_detail(response: httpx.Response) -> str:

@@ -35,6 +35,7 @@ export function seedForm(document: ConfigDocument): FormState {
     const kind = dialKind(name, initial)
     const shown = shownValue(document, name)
     if (kind === 'bool') values[name] = shown === true
+    else if (kind === 'document') values[name] = JSON.stringify(shown ?? {}, null, 2)
     else values[name] = shown === undefined || shown === null ? '' : String(shown)
   }
   return { revision: document.revision, values }
@@ -49,6 +50,7 @@ export function seedForm(document: ConfigDocument): FormState {
  */
 export function isPristine(kind: DialKind, value: DraftValue | undefined, initial: unknown): boolean {
   if (kind === 'bool') return (value === true) === (initial === true)
+  if (kind === 'document') return value === JSON.stringify(initial ?? {}, null, 2)
   const text = typeof value === 'string' ? value.trim() : String(value ?? '')
   if (kind === 'number') {
     if (text === '') return false

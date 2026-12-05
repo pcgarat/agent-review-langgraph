@@ -256,12 +256,15 @@ def check_choice(
     """¿Se puede publicar este motor y estos modelos? (D4, D13, D14)
 
     Solo se comprueba la disponibilidad de lo que cambia en este guardado: un
-    gateway caído no impide guardar otro dial. La independencia del verificador y
-    que quede alguna persona se comprueban siempre con el motor `llm`, contra los
-    `bindings` del YAML que anuncia el worker.
+    gateway caído no impide guardar otro dial. Los modelos de cada rol se
+    comprueban contra el registro que se publica (`models_registry`, 040 D7), no
+    contra el anuncio: es el mismo con el que montará el worker. Si cambia el
+    registro, se comprueban todos. La independencia del verificador y que quede
+    alguna persona se comprueban siempre con el motor `llm`.
     """
     claude = _section(engines, "claude")
-    llm = _section(engines, "llm")
+    declared, registry_bindings = _registry_choices(effective)
+    registry_changed = "models_registry" in changed
     if "review_engine" in changed and effective.review_engine == "claude":
         if claude is None:
             raise ChoiceError("review_engine", "el worker no ha anunciado sus motores")
@@ -270,24 +273,18 @@ def check_choice(
     if "claude_model" in changed:
         _check_cli_model(effective.claude_model, claude)
     dials = role_dials(effective)
+    model_dials = {f"llm_model_{role}" for role in ROLES}
     for role in ROLES:
         name = f"llm_model_{role}"
         value = dials[role]
-        if name not in changed or value in {"", LLM_MODEL_OFF}:
+        if (name not in changed and not registry_changed) or value in {"", LLM_MODEL_OFF}:
             continue
-        if llm is None:
-            raise ChoiceError(name, "el worker no ha anunciado sus modelos")
-        if value not in llm.get("models", []):
-            raise ChoiceError(name, f"{value!r} no está en config/models.yaml")
-    if effective.review_engine != "llm" and not changed & {f"llm_model_{r}" for r in ROLES}:
+        if value not in declared:
+            raise ChoiceError(name, f"{value!r} no está en el registro de modelos")
+    if effective.review_engine != "llm" and not changed & (model_dials | {"models_registry"}):
         return
-    yaml_bindings = {
-        role: model
-        for role, model in (llm.get("bindings", {}) if llm else {}).items()
-        if isinstance(model, str) and model
-    }
     try:
-        resolved = resolve_bindings(yaml_bindings, dials)
+        resolved = resolve_bindings(registry_bindings, dials)
     except ModelsConfigError as exc:
         raise ChoiceError("llm_model_correctness", str(exc)) from exc
     verifier = resolved.get("verifier")
@@ -298,6 +295,18 @@ def check_choice(
                 f"no puede usar el modelo de la persona {role} ({verifier}): "
                 "haría de sello de goma (009 V2)",
             )
+
+
+def _registry_choices(effective: Settings) -> tuple[frozenset[str], dict[str, str]]:
+    """Modelos `chat` y `bindings` del registro publicado en `effective`."""
+    from agent_review.models_config import load_models_config
+
+    try:
+        config = load_models_config(effective.models_registry)
+    except ModelsConfigError as exc:
+        raise ChoiceError("models_registry", str(exc)) from exc
+    chat = frozenset(name for name, spec in config.models.items() if spec.kind == "chat")
+    return chat, dict(config.bindings)
 
 
 def _check_cli_model(model: str, claude: Mapping[str, Any] | None) -> None:

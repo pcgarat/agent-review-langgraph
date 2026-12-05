@@ -70,11 +70,20 @@ def test_el_runner_no_publica_puertos() -> None:
     assert "ports" not in runner, "el runner no debe exponer puertos al host"
 
 
-def test_el_runner_monta_config_en_solo_lectura() -> None:
-    runner = _compose()["services"]["sandbox-runner"]
-    config = [v for v in runner.get("volumes", []) if "config" in str(v)]
-    assert config, "el runner necesita el perfil del repo"
-    assert all(str(volume).endswith(":ro") for volume in config)
+def test_ningun_servicio_de_python_monta_config_ni_lee_sus_yaml() -> None:
+    """040 D10: política, modelos y perfil son diales; `config/` ya no se monta.
+
+    El runner y el worker de fixes no leen la base de datos: el perfil les llega en
+    cada petición. Solo el gateway monta su propio fichero.
+    """
+    retired = {"AUTONOMY_CONFIG", "MODELS_CONFIG", "REPO_PROFILE_CONFIG", "LLM_MODEL"}
+    for name, service in _compose()["services"].items():
+        volumes = [str(v) for v in service.get("volumes", []) or []]
+        if name != "nan-gateway":
+            assert not [v for v in volumes if v.startswith("./config")], name
+        env = service.get("environment", {}) or {}
+        keys = set(env) if isinstance(env, dict) else {str(item).split("=", 1)[0] for item in env}
+        assert not keys & retired, f"{name}: {sorted(keys & retired)}"
 
 
 def test_los_secretos_del_sandbox_estan_en_el_fichero_versionado() -> None:
@@ -183,18 +192,15 @@ def test_el_build_de_la_spa_entra_en_el_paquete_del_web() -> None:
         assert path in ignored, f"{path} no puede entrar en el contexto de build"
 
 
-def test_el_panel_monta_config_y_no_recibe_diales_del_entorno() -> None:
-    """027: `config/` de solo lectura. 039: los diales no van al entorno."""
+def test_el_panel_no_recibe_diales_del_entorno() -> None:
+    """039: los diales no van al entorno. 040 D7: la política tampoco es un fichero."""
     web = _compose()["services"]["web"]
-    config = [v for v in web.get("volumes", []) if "config" in str(v)]
-    assert config, "el panel monta config/ hasta que se retire (040 D10)"
-    assert all(str(volume).endswith(":ro") for volume in config), "solo lectura"
 
     from agent_review.panel_config import catalog
 
     web_env = web.get("environment", {})
     assert "PANEL_CONFIG_LOCK" not in web_env, "el candado se retiró (040 D1)"
-    assert "AUTONOMY_CONFIG" in web_env
+    assert "AUTONOMY_CONFIG" not in web_env
     # Un dial en el entorno de un servicio se ignoraría: solo engañaría a quien lee.
     dials = {item.name.upper() for item in catalog()} | {"CLAUDE_UPSTREAM"}
     for name, service in _compose()["services"].items():

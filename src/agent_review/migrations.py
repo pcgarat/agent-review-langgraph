@@ -10,6 +10,7 @@ Una migración publicada no se edita. Si hay que corregirla, se añade otra.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -84,6 +85,170 @@ OPERATION_VALUES: Mapping[str, object] = {
     "node_retry_max_interval_s": 8.0,
     "llm_reviewer_enabled": True,
 }
+
+
+# Contenido de los tres ficheros de `config/` el 2026-12-05, cuando pasaron a ser
+# diales documento (040 D7, D10). Escrito aquí, no leído: al migrar, los ficheros
+# ya no existen. Es también el «valor de fábrica» de cada dial (`Settings`).
+
+# `config/autonomy.yaml` sin `max_autonomy`, que es un dial aparte (040 D2).
+AUTONOMY_POLICY_SEED: Mapping[str, Any] = {
+    "version": 1,
+    "default_action": "report",
+    # Gate de severidad (ADR-0024 / 011). Umbral compartido con L2 (candidatos) y
+    # con el motor (severidad publicada): degrade / drop se aplican en `policy`.
+    "severity_gate": {
+        "require_verified_for": ["P0", "P1"],
+        "verified": ["verified_static", "verified_grounded", "verified_executed"],
+        "on_unverified": "degrade",
+        "degrade_to": "P3",
+        "on_refuted": "drop",
+    },
+    # Se evalúan en orden; gana la primera regla que casa.
+    "rules": [
+        {
+            "when": {"protected_subject": "*"},
+            "action": "escalate",
+            "reason": "Tema protegido: requiere criterio humano",
+        },
+        {"when": {"severity": "P0"}, "action": "escalate", "reason": "Fallo critico"},
+        {
+            "when": {"autofix_class": "manual"},
+            "action": "escalate",
+            "reason": "Decision de diseno o de negocio",
+        },
+        {"when": {"autofix_class": "advisory"}, "action": "report"},
+        {"when": {"confidence": [0, 25, 50]}, "action": "report"},
+        {
+            "when": {"autofix_class": "gated_auto", "severity": ["P1", "P2"]},
+            "action": "fix_with_approval",
+        },
+        {
+            "when": {"autofix_class": "gated_auto", "severity": "P3", "confidence": [75, 100]},
+            "action": "fix_auto",
+        },
+    ],
+    "guards": {
+        "max_inline_comments": 20,
+        "never_auto_paths": [
+            ".cursor/**",
+            ".github/**",
+            "infra/**",
+            "migrations/**",
+            "**/auth/**",
+            "**/security/**",
+            "docker/**",
+            "bitbucket-pipelines.yml",
+        ],
+        "require_tests_pass": True,
+        "max_fix_attempts": 2,
+        "max_fixes_per_pr": 3,
+        "max_fix_lines": 30,
+        "dedupe_by": ["file", "title"],
+    },
+}
+
+# `config/models.yaml`. `api_key` es una referencia `${VAR}` a un secreto de
+# `Settings`, nunca la clave (040 D8).
+MODELS_REGISTRY_SEED: Mapping[str, Any] = {
+    "version": 1,
+    "providers": {
+        "nan": {
+            "protocol": "openai",
+            "base_url": "https://api.nan.builders/v1",
+            "api_key": "${LLM_API_KEY}",
+            "timeout_s": 60,
+            # `reasoning_effort: none` evita el coste desbocado de un razonador.
+            "defaults": {"temperature": 0, "reasoning_effort": "none"},
+        }
+    },
+    "models": {
+        "deepseek-v4-flash": {
+            "provider": "nan",
+            "kind": "chat",
+            "context_window": 1048576,
+            "json_mode": "json_object",
+            "reasoning_min_max_tokens": 16384,
+        },
+        # El mismo modelo como revisor: razona con nivel medio (021 R10/R11, 014 RH11).
+        "deepseek-v4-flash-revisor": {
+            "provider": "nan",
+            "api_model": "deepseek-v4-flash",
+            "kind": "chat",
+            "context_window": 1048576,
+            "json_mode": "json_object",
+            "reasoning_min_max_tokens": 65536,
+            "params": {"reasoning_effort": "medium"},
+        },
+        "qwen3.6": {
+            "provider": "nan",
+            "kind": "chat",
+            "context_window": 262144,
+            "json_mode": "json_schema",
+        },
+        "gemma4": {
+            "provider": "nan",
+            "kind": "chat",
+            "context_window": 262144,
+            "json_mode": "json_schema",
+        },
+        "glm5.3-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
+        "qwen3.8-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
+        "mimo-v2.6-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
+        "glm5.3": {"provider": "nan", "kind": "chat", "context_window": 1048576},
+    },
+    # Qué modelo usa cada rol. El verificador, distinto de los revisores (009 V2).
+    "bindings": {
+        "correctness": "deepseek-v4-flash-revisor",
+        "fixer": "deepseek-v4-flash",
+        "verifier": "gemma4",
+    },
+}
+
+# `config/repo_profile.emotivoo-v2.yaml`: el contrato que el sandbox ejecuta.
+REPO_PROFILE_SEED: Mapping[str, Any] = {
+    "repo": "cqm/emotivoo-v2",
+    "language": "php 8.4",
+    "framework": "symfony 7.4",
+    "package_manager": "composer",
+    "ci_image": "crg.apkg.io/cqm/emotivoo-v2/emotivoo-ci:latest",
+    # Digest inmutable de `ci_image`; vacío = verificación deshabilitada (R3).
+    "ci_image_digest": "",
+    "source": "bitbucket-pipelines.yml",
+    "env": {"EXEC_PHP": "", "APP_ENV": "test"},
+    # Solo lo que descarga algo; corre antes que `setup` y con red.
+    "setup_network": [
+        "composer install --no-interaction --prefer-dist --optimize-autoloader "
+        "--no-progress --no-scripts",
+        "bin/console importmap:install -n",
+    ],
+    # El resto, con `--network none` como los checks.
+    "setup": ["bin/console cache:clear -n", "bin/console assets:install -n"],
+    "checks": {
+        "lint": "make cs-check",
+        "typecheck": "make stan",
+        "arch": "make deptrac",
+        "targeted": "bin/phpunit {targets}",
+        "tests": "make test",
+    },
+    "verify": ["targeted", "typecheck", "arch", "lint", "tests"],
+    "expected_tools": ["phpstan"],
+    "extra_checks": {"rector": "make rector-check", "mutation": "make mutation-diff"},
+    "caches": {
+        "vendor": {"key": "composer.lock", "path": "vendor"},
+        "tailwind": {"key": "config/packages/symfonycasts_tailwind.yaml", "path": "var/tailwind"},
+    },
+    "sandbox": {
+        "base_image": "crg.apkg.io/cqm/emotivoo-v2/emotivoo-ci:latest",
+        "network": "allowlist",
+        "timeout_s": 1200,
+    },
+}
+
+
+def seed_copy(seed: Mapping[str, Any]) -> dict[str, Any]:
+    """Copia profunda de una semilla: quien la recibe puede modificarla."""
+    return copy.deepcopy(dict(seed))
 
 
 @dataclass(frozen=True)
@@ -218,38 +383,38 @@ def max_autonomy_document(published: Mapping[str, object] | None) -> dict[str, o
     return document
 
 
-def _publish_revision(
-    conn: Any, document: Callable[[Mapping[str, object] | None], dict[str, object]], actor: str
-) -> None:
-    """Escribe una revisión nueva con el documento completo y su fila de historial."""
-    row: Any = conn.execute(
-        "SELECT revision, overrides FROM panel_config WHERE id = 1 FOR UPDATE"
-    ).fetchone()
-    current = 0 if row is None else int(row["revision"])
-    published = None if row is None else dict(row["overrides"])
-    payload = json.dumps(document(published))
-    revision = current + 1
-    if row is None:
-        conn.execute(
-            "INSERT INTO panel_config (id, revision, overrides, actor, updated_at) "
-            "VALUES (1, %s, %s::jsonb, %s, now())",
-            (revision, payload, actor),
-        )
-    else:
-        conn.execute(
-            "UPDATE panel_config SET revision = %s, overrides = %s::jsonb, "
-            "actor = %s, updated_at = now() WHERE id = 1",
-            (revision, payload, actor),
-        )
-    conn.execute(
-        "INSERT INTO panel_config_history (revision, overrides, actor, updated_at) "
-        "SELECT revision, overrides, actor, updated_at FROM panel_config WHERE id = 1"
-    )
-
-
 def _max_autonomy_dial(conn: Any) -> None:
     """Siembra el dial `max_autonomy` con el techo efectivo de hoy (040 D2)."""
-    _publish_revision(conn, max_autonomy_document, MAX_AUTONOMY_ACTOR)
+    _write_revision(conn, max_autonomy_document, MAX_AUTONOMY_ACTOR)
+
+
+def with_document(
+    name: str, seed: Mapping[str, Any]
+) -> Callable[[Mapping[str, object] | None], dict[str, object]]:
+    """Documento publicado con el dial documento `name` añadido (040 D7).
+
+    Lo publicado se conserva entero. Si el dial ya está (otra migración o un
+    guardado), gana lo publicado: es lo que usaba de verdad una review.
+    """
+
+    def build(published: Mapping[str, object] | None) -> dict[str, object]:
+        document: dict[str, object] = dict(published or {})
+        document.setdefault(name, seed_copy(seed))
+        return document
+
+    return build
+
+
+def _seed_autonomy_policy(conn: Any) -> None:
+    _write_revision(conn, with_document("autonomy_policy", AUTONOMY_POLICY_SEED), "migracion-0005")
+
+
+def _seed_models_registry(conn: Any) -> None:
+    _write_revision(conn, with_document("models_registry", MODELS_REGISTRY_SEED), "migracion-0006")
+
+
+def _seed_repo_profile(conn: Any) -> None:
+    _write_revision(conn, with_document("repo_profile", REPO_PROFILE_SEED), "migracion-0007")
 
 
 MIGRATIONS: tuple[Migration, ...] = (
@@ -257,6 +422,9 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(2, "diales_iniciales", _seed_dials),
     Migration(3, "max_autonomy", _max_autonomy_dial),
     Migration(4, "diales_de_operacion", _operation_dials),
+    Migration(5, "politica_de_autonomia", _seed_autonomy_policy),
+    Migration(6, "registro_de_modelos", _seed_models_registry),
+    Migration(7, "perfil_del_repo", _seed_repo_profile),
 )
 
 

@@ -7,6 +7,7 @@ código (039 D6). El entorno no da valores a los diales.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from agent_review.settings import (
     INTEGRATION_SWITCHES,
     LLM_MODEL_OFF,
     Dial,
+    DocumentDial,
     Secret,
     Settings,
 )
@@ -111,8 +113,21 @@ def catalog() -> tuple[DialField, ...]:
 
 
 def factory_values() -> dict[str, object]:
-    """Default del código de cada dial: el «Valor de fábrica» (039 D5)."""
-    return {item.name: Settings.model_fields[item.name].default for item in catalog()}
+    """Default del código de cada dial: el «Valor de fábrica» (039 D5).
+
+    Un dial documento (040 D7) tiene de fábrica lo que sembró su migración.
+    """
+    return {
+        item.name: Settings.model_fields[item.name].get_default(call_default_factory=True)
+        for item in catalog()
+    }
+
+
+def document_dials() -> frozenset[str]:
+    """Diales cuyo valor es un objeto (040 D7)."""
+    return frozenset(
+        name for name, info in Settings.model_fields.items() if _meta(info, DocumentDial)
+    )
 
 
 def initial_values(settings: Settings, published: Mapping[str, object]) -> dict[str, object]:
@@ -326,7 +341,7 @@ def pinned_snapshot(
     }
 
 
-_Marker = TypeVar("_Marker", Dial, Secret)
+_Marker = TypeVar("_Marker", Dial, DocumentDial, Secret)
 
 
 def _meta(field_info: object, kind: type[_Marker]) -> _Marker | None:
@@ -344,6 +359,9 @@ def _reject_out_of_range(name: str, value: object) -> None:
 
 
 def _coerce(name: str, value: object, annotation: object) -> object:
+    document = _meta(Settings.model_fields[name], DocumentDial)
+    if document is not None:
+        return _coerce_document(name, value, document)
     if annotation is bool:
         return _coerce_bool(name, value)
     if annotation is int:
@@ -353,6 +371,36 @@ def _coerce(name: str, value: object, annotation: object) -> object:
     if annotation is str or get_origin(annotation) is Literal:
         return _coerce_str(name, value, annotation)
     raise ConfigError(name, "tipo no publicable")
+
+
+def _coerce_document(name: str, value: object, dial: DocumentDial) -> dict[str, object]:
+    """Texto YAML o un objeto → objeto validado con el cargador del dial (040 D7).
+
+    El documento se guarda como JSON en `panel_config`: lo que no sea JSON (una
+    fecha de YAML, por ejemplo) se rechaza aquí y no al leerlo.
+    """
+    import yaml
+
+    raw: object = value
+    if isinstance(value, str):
+        try:
+            raw = yaml.safe_load(value)
+        except yaml.YAMLError as exc:
+            mark = getattr(exc, "problem_mark", None)
+            where = f" (línea {mark.line + 1})" if mark is not None else ""
+            problem = getattr(exc, "problem", None) or str(exc)
+            raise ConfigError(name, f"YAML inválido{where}: {problem}") from None
+    if not isinstance(raw, Mapping):
+        raise ConfigError(name, "se espera un mapa (YAML u objeto)")
+    try:
+        document = json.loads(json.dumps(raw, allow_nan=False))
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(name, f"tiene valores que no son JSON: {exc}") from None
+    try:
+        dial.load(document)
+    except Exception as exc:  # noqa: BLE001 - cada cargador lanza su propio error
+        raise ConfigError(name, str(exc)) from None
+    return dict(document)
 
 
 def _coerce_bool(name: str, value: object) -> bool:

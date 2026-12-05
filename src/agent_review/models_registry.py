@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -13,7 +15,6 @@ from agent_review.models_config import (
     ModelsConfigError,
     ProviderSpec,
     env_for,
-    implicit_config,
     load_models_config,
     resolved_api_key,
 )
@@ -48,9 +49,10 @@ class Problem:
 class ModelRegistry:
     """Bindings declarativos (rol -> modelo) resueltos a puertos.
 
-    Se construye **una vez, al arrancar** (D2): no hay recarga en caliente. El
-    codigo que construye personas y fixer pide `port_for(rol)` y nunca conoce un
-    nombre de modelo.
+    Sale del dial `models_registry` (040 D7). Quien lo construye en un proceso es
+    `RegistryProvider`, que lo rehace cuando cambia lo publicado. El codigo que
+    construye personas y fixer pide `port_for(rol)` y nunca conoce un nombre de
+    modelo.
     """
 
     def __init__(self, config: ModelsConfig, *, env: dict[str, str]) -> None:
@@ -62,20 +64,16 @@ class ModelRegistry:
 
     @classmethod
     def from_settings(cls, settings: Settings, *, gated: bool = True) -> ModelRegistry:
-        """Registro del despliegue: el YAML si lo hay, o el implicito de `LLM_*`.
+        """Registro de unos `Settings` (lo publicado, si son los efectivos).
 
         Respeta la puerta que ya existe: sin `LLM_REVIEWER_ENABLED` no hay registro,
-        ni siquiera si hay un YAML (la persona LLM sigue siendo opt-in). Con
+        aunque el dial lo declare (la persona LLM sigue siendo opt-in). Con
         `gated=False` monta el registro sin mirar el interruptor: es un dial (040
         D9) y el worker lo aplica en cada review, no al arrancar.
         """
         if gated and not settings.llm_reviewer_enabled:
             return cls(ModelsConfig(), env=env_for(settings))
-        if settings.models_config.strip():
-            config = load_models_config(settings.models_config)
-        else:
-            config = implicit_config(settings)
-        return cls(config, env=env_for(settings))
+        return cls(load_models_config(settings.models_registry), env=env_for(settings))
 
     def with_bindings(self, bindings: Mapping[str, str | None]) -> ModelRegistry:
         """Registro de una review con otros `bindings` (036 D12).
@@ -201,6 +199,61 @@ class ModelRegistry:
         except Exception as exc:
             logger.warning("No se pudo consultar %s: %s", url, exc)
             return None, None
+
+
+class RegistryProvider:
+    """Único proveedor del registro de modelos de un proceso (040 D7).
+
+    El registro es un dial: lo que manda es lo publicado. El worker lo pide al
+    montar cada review (`for_settings`, con los `Settings` efectivos) y el anuncio
+    de motores lo pide con `current`, que lee lo publicado. El registro se
+    reconstruye solo si cambia el documento:
+    otra revisión con el mismo registro conserva los puertos y su caché.
+
+    Es seguro entre hilos: el anunciador corre en uno aparte.
+    """
+
+    def __init__(self, settings: Settings, store: Any = None) -> None:
+        self._settings = settings
+        self._store = store
+        self._lock = threading.Lock()
+        self._key: str | None = None
+        self._registry: ModelRegistry | None = None
+
+    def for_settings(self, settings: Settings) -> ModelRegistry:
+        """Registro de unos `Settings` efectivos; el mismo objeto si no cambió."""
+        key = json.dumps(settings.models_registry, sort_keys=True, default=str)
+        with self._lock:
+            if self._registry is not None and key == self._key:
+                return self._registry
+        # Sin mirar el interruptor del LLM: es un dial y lo aplica cada review, y
+        # un hilo que ya fijó modelos los necesita aunque se apague (040 D4, D9).
+        registry = ModelRegistry.from_settings(settings, gated=False)
+        with self._lock:
+            self._key, self._registry = key, registry
+        if registry.config.models:
+            logger.info(
+                "Registro de modelos: %s",
+                ", ".join(f"{role}={model}" for role, model in registry.config.bindings.items())
+                or "sin bindings",
+            )
+        return registry
+
+    def current(self) -> ModelRegistry:
+        """Registro de lo publicado ahora. Sin lectura, el de los `Settings` base."""
+        from agent_review.config_store import ConfigReadError
+        from agent_review.panel_config import apply_document
+
+        effective = self._settings
+        if self._store is not None:
+            try:
+                effective = apply_document(self._settings, self._store.read().overrides)
+            except ConfigReadError:
+                logger.warning("No se pudo leer el registro publicado; uso el último montado")
+                with self._lock:
+                    if self._registry is not None:
+                        return self._registry
+        return self.for_settings(effective)
 
 
 def _first_error(exc: ValidationError) -> str:

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from agent_review.config_store import ConfigReadError, ConfigStore
 from agent_review.models_config import ROLES
-from agent_review.panel_config import factory_values, initial_values
+from agent_review.panel_config import document_dials, factory_values, initial_values
 from agent_review.settings import CLUSTER_MODELS, Settings, get_settings
 from agent_review.web.auth import Session, require_command_session, require_session
 from agent_review.web.deps import get_engines, get_read_model
@@ -42,6 +42,9 @@ def config_document(
     `engines` es el anuncio del worker (036 D4): qué motores y modelos puede
     montar. `null` si no hay anuncio vigente (worker caído o sin Redis).
 
+    `documents` nombra los diales cuyo valor es un objeto (040 D7): se publican
+    como objeto o como texto YAML.
+
     La página es para una persona; esta lectura permite a un `curl`, al CLI o a la
     SPA saber qué hay publicado sin parsear el formulario.
 
@@ -62,6 +65,7 @@ def config_document(
         "values": publication.overrides,
         "initial": initial_values(settings, publication.overrides),
         "factory": factory_values(),
+        "documents": sorted(document_dials()),
         "actor": publication.actor,
         "updated_at": publication.updated_at.isoformat() if publication.updated_at else None,
         "engines": get_engines(request),
@@ -147,9 +151,10 @@ def announced_integrations(engines: Mapping[str, Any] | None) -> Mapping[str, ob
     return found if isinstance(found, dict) else None
 
 
-# Diales de la sección «Motor»: solo ellos pasan por `check_choice`.
+# Diales de la sección «Motor»: solo ellos pasan por `check_choice`. El registro
+# entra porque los modelos de cada rol se validan contra él (040 D7).
 ENGINE_DIALS = frozenset(
-    {"review_engine", "claude_model"} | {f"llm_model_{role}" for role in ROLES}
+    {"review_engine", "claude_model", "models_registry"} | {f"llm_model_{role}" for role in ROLES}
 )
 
 

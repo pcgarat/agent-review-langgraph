@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import httpx
+import yaml
 
 from agent_review.models_registry import ModelRegistry
 from agent_review.settings import Settings
@@ -28,11 +29,11 @@ bindings:
 
 
 def _settings(tmp_path: Path, text: str = _CONFIG, **overrides) -> Settings:
-    path = tmp_path / "models.yaml"
-    path.write_text(text, encoding="utf-8")
+    """El registro es el dial `models_registry` (040 D7)."""
+    del tmp_path
     base = {
         "llm_reviewer_enabled": True,
-        "models_config": str(path),
+        "models_registry": yaml.safe_load(text),
         "llm_api_key": "sk-test",
     }
     base.update(overrides)
@@ -169,3 +170,55 @@ def test_probe_contrasta_el_nombre_de_api_del_alias(tmp_path: Path) -> None:
         lambda request: httpx.Response(200, json={"data": [{"id": "real"}]})
     )
     assert registry.probe(client=httpx.Client(transport=transport)) == []
+
+
+class _Store:
+    """Almacén de diales mínimo: lo publicado y cuántas veces se leyó."""
+
+    def __init__(self, overrides: dict[str, object]) -> None:
+        self.overrides = overrides
+        self.revision = 1
+
+    def read(self) -> object:
+        from agent_review.config_store import Publication
+
+        return Publication(self.revision, dict(self.overrides), "ana", None)
+
+
+def test_el_proveedor_rehace_el_registro_cuando_cambia_lo_publicado(tmp_path: Path) -> None:
+    """040 D7: un único proveedor; el registro sigue a la revisión publicada."""
+    from agent_review.models_registry import RegistryProvider
+
+    store = _Store({"models_registry": yaml.safe_load(_CONFIG)})
+    provider = RegistryProvider(_settings(tmp_path), store)
+    first = provider.current()
+    assert first.model_for("correctness") == "modelo-a"
+    # Otra revisión con el mismo registro conserva el objeto (y su caché de puertos).
+    store.revision, store.overrides = 2, {**store.overrides, "llm_max_findings": 3}
+    assert provider.current() is first
+    # Una revisión con otro registro lo rehace.
+    changed = yaml.safe_load(_CONFIG.replace("correctness: modelo-a", "correctness: modelo-c"))
+    store.revision, store.overrides = 3, {"models_registry": changed}
+    second = provider.current()
+    assert second is not first
+    assert second.model_for("correctness") == "modelo-c"
+    # El worker lo pide con los `Settings` efectivos de la review: el mismo objeto.
+    from agent_review.panel_config import apply_document
+
+    effective = apply_document(_settings(tmp_path), store.overrides)
+    assert provider.for_settings(effective) is second
+
+
+def test_sin_lectura_el_proveedor_sigue_con_el_ultimo_registro(tmp_path: Path) -> None:
+    from agent_review.config_store import ConfigReadError
+    from agent_review.models_registry import RegistryProvider
+
+    store = _Store({"models_registry": yaml.safe_load(_CONFIG)})
+    provider = RegistryProvider(_settings(tmp_path), store)
+    first = provider.current()
+
+    def _caido() -> object:
+        raise ConfigReadError("postgres caído")
+
+    store.read = _caido  # type: ignore[method-assign]
+    assert provider.current() is first

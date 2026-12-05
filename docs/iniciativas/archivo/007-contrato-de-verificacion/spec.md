@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-05 | Creado: 2026-10-16
 
 # Contrato de verificación del hallazgo
 
@@ -195,7 +195,7 @@ Promover de `unverified` a cualquier `verified_*` o a `refuted` exige
 `verification_evidence` (I2). El gate de publicación —qué estados dejan salir un
 `P0`/`P1` y qué se hace con un `refuted`— es de
 [011](../011-gate-de-severidad/spec.md) y vive en
-[`autonomy.yaml`](../../../../config/autonomy.yaml), no en el contrato.
+`autonomy.yaml`, no en el contrato.
 
 ### 5.4 Emisión en las personas
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -542,6 +542,9 @@ class FixJob(BaseModel):
     # pone el worker de reviews con lo publicado al encolar: el worker de fixes no
     # habla con Postgres. `None` (un job de antes): el default del código.
     max_attempts: int | None = Field(default=None, ge=1)
+    # Perfil del repo publicado con el que montó la review (040 D7). El worker de
+    # fixes no lee la base de datos: lo reenvía al runner en cada `POST /verify`.
+    profile: dict[str, Any] | None = None
 
 
 class ReviewRequest(BaseModel):

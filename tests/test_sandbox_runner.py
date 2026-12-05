@@ -176,6 +176,32 @@ def test_timeout_mata_el_contenedor_y_lo_destruye() -> None:
     assert len(runtime.removed) == len(runtime.created)
 
 
+def test_el_perfil_de_la_peticion_manda_sobre_el_del_runner() -> None:
+    """040 D7: el runner no lee la base de datos; verifica con el perfil que le llega."""
+    runtime = _Runtime()
+    published = {
+        **_PROFILE,
+        "ci_image_digest": "sha256:cafe",
+        "setup_network": [],
+        "setup": [],
+        "checks": {"lint": "make cs-check"},
+        "verify": ["lint"],
+    }
+    request = _REQUEST.model_copy(update={"recipes": [], "profile": published})
+    report = _verifier(runtime, _Workspace()).verify(request)
+    assert report.image_digest == "sha256:cafe"
+    assert [spec.argv for spec in runtime.created] == [["make", "cs-check"]]
+
+
+def test_sin_perfil_en_la_peticion_usa_el_de_fabrica_del_runner() -> None:
+    from agent_review.sandbox_runner.main import _FactoryProfileSource
+    from agent_review.settings import Settings
+
+    profile = _FactoryProfileSource(Settings(_env_file=None)).load()
+    assert profile["repo"] == "cqm/emotivoo-v2"
+    assert profile["verify"] == ["targeted", "typecheck", "arch", "lint", "tests"]
+
+
 def test_sin_ci_image_digest_no_verifica_ni_clona() -> None:
     profile = {**_PROFILE, "ci_image_digest": "latest"}
     runtime = _Runtime()
@@ -235,15 +261,15 @@ def test_endpoint_verify_rechaza_sin_digest_con_409(monkeypatch, tmp_path) -> No
 
     from agent_review.sandbox_runner import main as runner_main
 
-    profile = tmp_path / "p.yaml"
-    profile.write_text("repo: r\nci_image: reg/x:latest\n", encoding="utf-8")
+    del tmp_path
     settings = runner_main.get_settings()
-    monkeypatch.setattr(settings, "repo_profile_config", str(profile))
     # El token de ejemplo relaja la auth, como en development.
     monkeypatch.setattr(settings, "sandbox_runner_token", "change-me")
     runner_main._verifier = None
 
-    response = TestClient(runner_main.app).post("/verify", json=_REQUEST.model_dump(mode="json"))
+    # El perfil llega en la petición (040 D7): el runner no lee la base de datos.
+    request = _REQUEST.model_copy(update={"profile": {"repo": "r", "ci_image": "reg/x:latest"}})
+    response = TestClient(runner_main.app).post("/verify", json=request.model_dump(mode="json"))
     assert response.status_code == 409
     assert "ci_image_digest" in response.json()["detail"]
 

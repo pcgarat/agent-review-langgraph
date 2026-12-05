@@ -86,9 +86,10 @@ con herramientas es **opt-in** con `--tools` (`make eval TOOLS=1`), el mismo rol
 el dial `review_tools_roles` del worker, y graba
 en `recorded_tools.json` para no pisar el baseline de 008.
 
-Grabar necesita el rol `correctness` activo y una credencial real:
-`LLM_REVIEWER_ENABLED=true make eval RECORD=1`, con `LLM_API_KEY` (o la clave que pida
-`config/models.yaml`) en el `.env`. Una grabación nueva produce otros hallazgos: antes
+Grabar necesita un modelo para el rol `correctness` y una credencial real:
+`make eval RECORD=1`, con `LLM_API_KEY` (o la clave que referencie el registro) en el
+`.env`. El eval usa el registro de fábrica (`Settings().models_registry`, lo que sembró
+la migración `0006`), no lo publicado, y no mira el dial `llm_reviewer_enabled`. Una grabación nueva produce otros hallazgos: antes
 de congelar `expected_report.json`, cada hallazgo publicado sin etiqueta se juzga
 contra el `head_sha` del caso y se etiqueta en `labels.yaml` (el test exige
 `fp_unknown == 0`).
@@ -118,13 +119,13 @@ omitido hasta que exista su baseline.
 | Zona | Tests |
 |---|---|
 | Contrato y dominio | `test_domain`, `test_contracts`, `test_fix_domain` |
-| Política | `test_policy` |
+| Política | `test_policy` (reglas, gate, el techo por argumento, la política como documento y su validación al publicar) |
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
 | Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_e2e_tooling` |
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
-| Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y fail-closed de `PANEL_SESSION_SECRET`), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (las seis rutas de §3.3 y `/login` sirven el `index.html`; `GET /api/inexistente` sigue siendo `404`), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, candado, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y la etapa de Node del `Dockerfile`, y `test_makefile` el `ci` con el panel |
+| Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y fail-closed de `PANEL_SESSION_SECRET`), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (las seis rutas de §3.3 y `/login` sirven el `index.html`; `GET /api/inexistente` sigue siendo `404`), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y la etapa de Node del `Dockerfile`, y `test_makefile` el `ci` con el panel |
 | Fix | `test_fix_selection`, `test_fix_validation`, `test_fix_node`, `test_fix_render`, `test_fix_e2e`, `test_llm_fixer` |
 | Handoff (E7) | `test_fix_worker` (verificación e idempotencia del `fix-worker`), `test_queue` (colas `reviews:fixes`), `test_compose` (aislamiento del servicio) |
 | Sandbox | `test_http_sandbox`, `test_sandbox_runner`, `test_sandbox_console` (consola en vivo: `on_line` no altera el `VerifyReport`, `Popen` separa `stdout`/`stderr` y emite al vuelo, buffer circular y SSE, `404` sin `run_key`), `test_compose` |
@@ -136,9 +137,10 @@ omitido hasta que exista su baseline.
 | Interfaz en React (029) | `frontend/src/**/*.test.ts(x)` con Vitest y Testing Library: `client.test.ts` (codificación de la `review_key`), `router.test.tsx` (la clave llega entera por splat y la guardia manda al login), `LoginPage.test.tsx` (el token va en el cuerpo JSON, no se envía vacío y un `401` se explica), `claudeTranscript.test.ts` (la actividad del CLI reducida a bloques sobre los recortes reales de `fixtures/`, 033) y un test por pantalla con datos falsos (cuadro de mando con el tiempo de ejecución en vuelo, ficha con el diagrama de pasos y el panel maximizable, bandeja, histórico, configuración y Claude). `make frontend-check`, incluido en `make ci` |
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
-| Modelos | `test_models_config` (contrato del YAML), `test_models_registry` (bindings y `probe`) |
+| Modelos | `test_models_config` (contrato del registro y sus referencias `${VAR}`), `test_models_registry` (bindings, `probe` y `RegistryProvider`: rehace el registro solo si cambia lo publicado) |
 | Motor y modelos por review (036) | `test_engines` (diales de «Motor», `resolve_bindings`, `with_bindings` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`) |
-| Diales y migraciones (027, 039, 040) | `test_panel_config` (catálogo, documento completo, valor publicado y de fábrica, diales y `PANEL_CONFIG_LOCK` del entorno ignorados, foto por tramo con motor y modelos del hilo), `test_web_config_api` (`initial` y `factory` en `/api/config`, `POST /config` guarda el documento entero), `test_migrations` (la siembra cubre el catálogo y conserva lo publicado; con `PANEL_CONFIG_TEST_DATABASE_URL`, una vez y con dos procesos a la vez), `test_config_store_postgres` (contrato del almacén real, con la misma variable), `test_env_secrets` (`make env-check` rechaza un dial en el fichero) |
+| Diales y migraciones (027, 039, 040) | `test_panel_config` (catálogo, documento completo, valor publicado y de fábrica, diales y variables retiradas del entorno ignorados, `max_autonomy` que sube y baja, foto por tramo con motor y modelos del hilo, encender una integración sin secretos o sin anuncio es `400`), `test_web_config_api` (`initial` y `factory` en `/api/config`, `POST /config` guarda el documento entero; los diales documento como objetos, publicados como YAML u objeto, `400` con la línea o con el campo del cargador, una clave del registro que no es referencia), `test_migrations` (la siembra cubre el catálogo y conserva lo publicado; `0003` no sube el techo; cada documento sembrado pasa su validación; con `PANEL_CONFIG_TEST_DATABASE_URL`, una vez, con dos procesos a la vez y cada documento en su revisión), `test_config_store_postgres` (contrato del almacén real, con la misma variable), `test_env_secrets` (`make env-check` rechaza un dial en el fichero) |
+| Diales de «Operación» (040) | `test_diales_operacion` (el bucle relee lo publicado en cada job y cada poda; TTL de pausa, retención, reintentos y entrega publicados; el interruptor del LLM solo afecta a reviews nuevas y el registro se monta igual; la cola sella la wave con los intentos y el `fix-worker` los usa; Teams encendido ahora en la bandeja; `400` al encender una integración sin secretos; lo que el worker anuncia por integración), `test_secrets` (presencia de una integración: sin secretos no se exige, a medias exige el resto), `test_fix_worker` y `test_http_sandbox` (el perfil viaja en la wave y en `POST /verify`) |
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
@@ -146,6 +148,14 @@ omitido hasta que exista su baseline.
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
+
+Los tests que necesitan la política, el registro o el perfil de siempre leen copias en
+`tests/fixtures/` (`autonomy.yaml`, `models.yaml`, `repo_profile.emotivoo-v2.yaml`): los
+ficheros que vivían en `config/` ya no existen ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Un test que escribe un
+YAML en `tmp_path` lo convierte en el documento del dial con
+`tests/documents.py` (`yaml_document`) y lo pasa a `Settings`. Las copias no son lo
+que siembran las migraciones: el valor de fábrica de un dial documento está escrito
+en `agent_review.migrations`.
 
 ## 3. Cómo extender
 
@@ -293,12 +303,16 @@ completo del hunk.
 
 ### Un proveedor de modelo nuevo
 
-1. Declara el proveedor y sus modelos en `config/models.yaml`: `protocol`,
-   `base_url`, `api_key` (referencia `${VAR}`) y, por modelo, sus capacidades
-   (`json_mode`, `context_window`).
-2. Añade el campo del secreto a `Settings` y a `secrets/dev.env` (§3 de
-   `operacion.md`: `make env-edit`). El YAML solo
-   resuelve referencias contra campos de `Settings`; no lee el entorno crudo.
+1. Declara el proveedor y sus modelos en el registro, el dial documento
+   `models_registry` (se publica como YAML en `POST /config`; ver
+   [operación §2](operacion.md)): `protocol`, `base_url`, `api_key`
+   (vacía o referencia `${VAR}`) y, por modelo, sus capacidades (`json_mode`,
+   `context_window`). Si los despliegues nuevos deben traerlo de fábrica, añade una
+   migración que lo escriba (§3, «Una migración nueva»).
+2. Añade el campo del secreto a `Settings` con `Secret(origin="tercero", …)` y a
+   `secrets/dev.env` (§3 de `operacion.md`: `make env-edit`). Publicar una referencia
+   a algo que no sea un `Secret` de tercero responde `400`; el registro no lee el
+   entorno crudo.
 3. Bindealo a los roles que corresponda. El código no conoce nombres de modelo.
    Para usar el **mismo modelo con otros parámetros** en un rol (p. ej. el revisor
    que razona y el fixer que no), declara otra entrada con `api_model` (el nombre
@@ -491,16 +505,35 @@ sobre el armazón de CoreUI) y es la que sirve el proceso `web`: el HTML servido
    `title` de la ruta, que pintan las migas, no en un `h1`. Los colores salen de
    las variables `--cui-*` para que los dos temas funcionen sin CSS por tema.
 
-### Un dial nuevo (027, 039)
+### Un dial nuevo (027, 039, 040)
 
 1. Declara el campo en `Settings` con `Annotated[tipo, Dial("Sección", "ayuda")]` y su
-   valor de fábrica. No va en `secrets/dev.env`: `make env-check` lo rechazaría y el
-   proceso lo ignoraría igual.
+   valor de fábrica. La sección es una de `panel_config.SECTIONS`. No va en
+   `secrets/dev.env`: `make env-check` lo rechazaría y el proceso lo ignoraría igual.
+   Si sustituye a una variable de entorno, añade esa variable a
+   `settings.RETIRED_VARIABLES` con el motivo y quítala de `docker-compose.yml`.
 2. Si su valor de fábrica no es el que quieres en los despliegues que ya existen, añade
    una migración que lo escriba en el documento publicado. Si no, basta con el default:
    un dial que falta en el documento usa el de fábrica hasta la siguiente publicación.
 3. Ponle nombre y explicación en `escritorio/src/config/catalog.ts` y añádelo a
    `_CATALOG` de `tests/test_panel_config.py`.
+4. Léelo de los `Settings` **efectivos**, no de los de arranque: el grafo los recibe
+   montados por review; lo que vive en el bucle del worker, de `LiveDials` (se relee
+   al tomar cada job y antes de cada poda). Un proceso que no lee Postgres
+   (`fix-worker`, `sandbox-runner`, `claude-runner`) lo recibe dentro del job o de la
+   petición, sellado por el worker, como `FixJob.max_attempts` o los techos del CLI
+   en `POST /run`.
+5. Si enciende una integración con secretos, añádelo a
+   `settings.INTEGRATION_SWITCHES` con las condiciones de `_FEATURES` cuyos secretos
+   necesita: el worker anunciará lo que falta y el panel no lo dejará encender
+   incompleto.
+
+**Un dial documento** (un objeto, no un escalar) se declara con
+`DocumentDial("Sección", "ayuda", loader="módulo:función")`: el cargador recibe un
+`Mapping` y lanza si no arrancaría, y es lo que valida al publicar. Su valor de
+fábrica es `Field(default_factory=_seed("NOMBRE_SEED"))`, una constante escrita en
+`agent_review.migrations` que siembra su propia migración (`with_document`). Los
+clientes lo enseñan en solo lectura hasta que exista el editor YAML (040 B5).
 
 ### Una migración nueva (039)
 
@@ -635,10 +668,14 @@ SSE. Para añadir una fuente de consola nueva basta con emitir por `on_line`: es
 
 ### Cambiar la política
 
-Edita `config/autonomy.yaml`. Claves válidas en `when`: `protected_subject`,
-`severity`, `autofix_class`, `confidence` y `paths`. Una clave desconocida da
-`PolicyError` al evaluar el primer hallazgo; añade un test en `test_policy`. Subir
-`max_autonomy` es un cambio de comportamiento: actívalo solo con revisión.
+La política es el dial documento `autonomy_policy` y el techo, el dial `max_autonomy`:
+se cambian publicando, no en el código
+([operación §2](operacion.md)). Claves válidas en `when`:
+`protected_subject`, `severity`, `autofix_class`, `confidence` y `paths`; una
+desconocida se rechaza al publicar (`validate_policy_document`). Un campo nuevo de
+`when` es código: añádelo a `_WHEN_FIELDS` y a `_check_condition` de
+`policy/engine.py`, con un test en `test_policy` que lea `tests/fixtures/autonomy.yaml`.
+Subir `max_autonomy` es un cambio de comportamiento: publícalo solo con revisión.
 
 ### El canal de chat (Teams u otro)
 
@@ -709,9 +746,21 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   ([ADR-0042](adr/0042-motor-y-modelo-por-review.md),
   [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)).
 - **Un dial vive en un solo sitio.** Su valor es el documento de `panel_config` y, si
-  falta, el de fábrica. Ningún proceso lo lee del entorno, y `make env-check` y
-  `tests/test_compose.py` impiden que vuelva a `secrets/dev.env` o a un `environment`
-  de Compose ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
+  falta, el de fábrica. Ningún proceso lo lee del entorno ni de un fichero de
+  `config/`, y `make env-check` y `tests/test_compose.py` impiden que vuelva a
+  `secrets/dev.env` o a un `environment` de Compose
+  ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md), [ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
+  No hay techo de autonomía fuera del dial `max_autonomy`.
+- **Quien no lee Postgres recibe lo publicado sellado.** El `fix-worker` y el
+  `sandbox-runner` ejecutan con datos del PR y no tienen acceso a la configuración: el
+  perfil y los intentos de una wave viajan en el `FixJob` y en `POST /verify`, y el
+  veto de rutas en `POST /workspaces`. Darles una conexión a Postgres les daría toda
+  la configuración ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
+- **El registro de modelos no guarda claves.** `api_key` es vacía o una referencia
+  `${VAR}` a un `Secret` de origen tercero; publicar otra cosa es `400`.
+- **Una integración incompleta no se enciende ni arranca a medias.** Con alguno de
+  sus secretos declarados, el arranque exige el resto; el panel rechaza encender un
+  interruptor si el worker anuncia que le falta algo o no anuncia nada.
 - **Una migración se aplica una vez y no se edita.** `schema_migrations` la anota en
   la misma transacción que la aplica, bajo un cerrojo consultivo.
 - **Un secreto, una declaración.** El contrato de arranque se deriva de `Settings`
