@@ -3,6 +3,7 @@ import { Button, Result } from 'antd'
 
 interface Props {
   panelId: string
+  closable?: boolean
   onClose: (panelId: string) => void
   children: ReactNode
 }
@@ -33,9 +34,11 @@ export class PanelErrorBoundary extends Component<Props, State> {
           <Button key="retry" onClick={() => this.setState({ error: null })}>
             Reintentar
           </Button>,
-          <Button key="close" type="primary" onClick={() => this.props.onClose(this.props.panelId)}>
-            Cerrar panel
-          </Button>,
+          this.props.closable === false ? null : (
+            <Button key="close" type="primary" onClick={() => this.props.onClose(this.props.panelId)}>
+              Cerrar panel
+            </Button>
+          ),
         ]}
       />
     )

@@ -1,8 +1,23 @@
-import { PARAMETERS, rowsFrom, SECTIONS } from '@/config/catalog'
+import { PARAMETERS, rowsFrom, SECTIONS, sectionsForMenu } from '@/config/catalog'
 import { listRows, sectionCounts } from '@/config/listing'
 import { exampleDocument } from '@/config/fixture'
 
 describe('catálogo', () => {
+  it('reparte las secciones: General se queda con servidores, motor y Claude', () => {
+    expect(SECTIONS.filter((section) => section.menu === 'general').map((section) => section.id)).toEqual([
+      'servidores',
+      'motor',
+      'claude',
+    ])
+    expect(SECTIONS.filter((section) => section.menu === 'parametros')).toEqual([])
+    expect(sectionsForMenu('general', { counts: {}, current: 'nodos' }).map((section) => section.id)).toEqual([
+      'servidores',
+    ])
+    expect(sectionsForMenu('grafo', { counts: { nodos: 2, otros: 0 }, current: 'motor' }).map((section) => section.title)).toEqual([
+      'Nodos',
+    ])
+  })
+
   it('nombra los diales que el servidor publica hoy', () => {
     expect(Object.keys(PARAMETERS)).toHaveLength(60)
   })

@@ -9,6 +9,7 @@ import {
   themeLight,
 } from 'dockview-react'
 
+import { menuOf } from '@/config/catalog'
 import { useWorkspace } from '@/config/workspace'
 import { PanelErrorBoundary } from '@/layout/PanelErrorBoundary'
 import { FocusProvider, type Area } from '@/layout/ui'
@@ -19,7 +20,8 @@ import { useSession } from '@/session/session'
 import { panelComponents } from '@/workspace/registry'
 import {
   applyDefaultLayout,
-  pinSections,
+  ensureNav,
+  panelCloses,
   restoreLayout,
   saveLayout,
   showConfiguration,
@@ -57,6 +59,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
           (props: IDockviewPanelProps) => (
             <PanelErrorBoundary
               panelId={props.api.id}
+              closable={panelCloses(props.api.id)}
               onClose={() => props.containerApi.getPanel(props.api.id)?.api.close()}
             >
               <Component {...props} />
@@ -75,10 +78,26 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
 
   const handleReady = (event: DockviewReadyEvent) => {
     if (event.api.panels.length === 0) restoreLayout(event.api)
-    pinSections(event.api)
+    ensureNav(event.api)
+    if (event.api.activePanel?.id !== 'desk') {
+      const nav = event.api.getPanel(menuOf(workspace.section))
+      if (nav && !nav.api.isVisible) {
+        nav.api.setActive()
+        event.api.getPanel('settings')?.api.setActive()
+      }
+    }
     saveLayout(event.api)
     setApi(event.api)
   }
+
+  useEffect(() => {
+    if (api === null || api.activePanel?.id === 'desk') return
+    const panel = api.getPanel(menuOf(workspace.section))
+    if (!panel || panel.api.isVisible) return
+    const returnFocus = document.activeElement
+    panel.api.setActive()
+    if (returnFocus instanceof HTMLElement) returnFocus.focus()
+  }, [api, workspace.section])
 
   const focus = useCallback(
     (next: Area) => {

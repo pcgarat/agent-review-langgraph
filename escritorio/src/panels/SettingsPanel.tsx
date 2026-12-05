@@ -1,10 +1,10 @@
-import { Alert, Button, Flex, Input, Skeleton, Typography } from 'antd'
+import { Alert, Button, Empty, Flex, Input, Skeleton, Typography } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import type { IDockviewPanelProps } from 'dockview-react'
 
+import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
 import { engineChoices, withCurrent } from '@/config/choices'
 import { isPristine } from '@/config/draft'
-import { sectionSpec, selectedEngine } from '@/config/catalog'
 import { listRows, type ListedRow } from '@/config/listing'
 import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
@@ -110,7 +110,7 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             }
           />
         ) : null}
-        {!searching && workspace.section === 'motor' && workspace.document.engines == null ? (
+        {!searching && section.menu === workspace.menu && workspace.section === 'motor' && workspace.document.engines == null ? (
           <Alert
             type="info"
             showIcon
@@ -119,6 +119,13 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             description="Puedes ver lo publicado. Al publicar, el servidor dirá si un motor o un modelo no se puede montar."
           />
         ) : null}
+        {!searching && section.menu !== workspace.menu ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={`${MENUS.find((item) => item.id === workspace.menu)?.title ?? 'Esta pestaña'} todavía no tiene secciones.`}
+          />
+        ) : (
+          <>
         <header className="setting-sheet__heading">
           <Typography.Title level={5} style={{ margin: 0 }}>
             {searching ? 'Resultados' : section.title}
@@ -136,7 +143,10 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
           </div>
         ) : null}
         {generic.length === 0 && nodes.length === 0 ? (
-          <Typography.Paragraph>Ningún parámetro coincide.</Typography.Paragraph>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={searching ? 'Ningún parámetro coincide.' : 'Esta sección no tiene parámetros.'}
+          />
         ) : (
           parameterGroups(generic, searching).map((group) => (
             <section key={group.title ?? 'seccion'} className="setting-block" aria-label={group.title ?? undefined}>
@@ -170,6 +180,8 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
               </div>
             </section>
           ))
+        )}
+          </>
         )}
         <Typography.Paragraph type="secondary" className="setting-sheet__note">
           Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó.

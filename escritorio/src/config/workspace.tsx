@@ -11,7 +11,8 @@ import {
 
 import { api, ApiError } from '@/api/client'
 import type { ConfigDocument } from '@/api/types'
-import { rowsFrom, type ParameterRow, type SectionId } from '@/config/catalog'
+import { menuOf, rowsFrom, type MenuId, type ParameterRow, type SectionId } from '@/config/catalog'
+import { rememberSection } from '@/config/navMemory'
 import {
   changedNames,
   documentValue,
@@ -45,11 +46,14 @@ interface WorkspaceValue {
   publishing: boolean
   failure: SaveFailure | null
   section: SectionId
+  menu: MenuId
   query: string
   attempted: boolean
   touched: ReadonlySet<string>
   canPublish: boolean
   setSection: (section: SectionId) => void
+  /** Pestaña visible cuando todavía no tiene secciones. */
+  showMenu: (menu: MenuId) => void
   setQuery: (query: string) => void
   update: (name: string, value: DraftValue) => void
   /** Vuelve el campo a lo publicado. */
@@ -75,9 +79,15 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
   const [publishing, setPublishing] = useState(false)
   const [failure, setFailure] = useState<SaveFailure | null>(null)
   const [section, setSectionState] = useState<SectionId>(readStoredSection)
+  const [menu, setMenuState] = useState<MenuId>(() => menuOf(readStoredSection()))
   const setSection = useCallback((next: SectionId) => {
     setSectionState(next)
+    setMenuState(menuOf(next))
     storeSection(next)
+    rememberSection(next)
+  }, [])
+  const showMenu = useCallback((next: MenuId) => {
+    setMenuState((current) => (current === next ? current : next))
   }, [])
   const [query, setQuery] = useState('')
   const [attempted, setAttempted] = useState(false)
@@ -274,11 +284,13 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       publishing,
       failure,
       section,
+      menu,
       query,
       attempted,
       touched,
       canPublish: isOperador && changes.length > 0 && !publishing && status === 'ready',
       setSection,
+      showMenu,
       setQuery,
       update,
       restore,
@@ -300,11 +312,13 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       publishing,
       failure,
       section,
+      menu,
       query,
       attempted,
       touched,
       isOperador,
       setSection,
+      showMenu,
       update,
       restore,
       toFactory,

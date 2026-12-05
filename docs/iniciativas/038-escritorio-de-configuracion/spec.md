@@ -46,8 +46,13 @@ La barra de título lleva el nombre, las dos zonas, Ver (disposición y tema) y
 Salir. Debajo, Dockview. Abajo, una barra de estado con la conexión, la
 revisión, lo pendiente y el rol.
 
-Configuración abre dos paneles: secciones a la izquierda y la ficha a la
-derecha. La disposición (qué paneles están abiertos, su tamaño, el orden y cuál
+Configuración abre la ficha a la derecha y, a la izquierda, tres pestañas:
+General, Grafo y Parámetros. No se cierran. General reúne Servidores, Motor
+y Límites de Claude. Grafo conserva el resto de las secciones. Parámetros
+está vacío. Enmienda del 2026-12-05: antes era una sola pestaña «Secciones»;
+una disposición guardada con esa versión se descarta.
+
+La disposición (qué paneles están abiertos, su tamaño, el orden y cuál
 está activo) se guarda en `localStorage` con versión; si no encaja, vuelve a la
 de por defecto. El guardado espera un instante para no escribir en cada píxel
 del arrastre, y se vuelca al salir, al cerrar la pestaña o al ocultarla. La

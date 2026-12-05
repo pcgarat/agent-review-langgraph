@@ -5,6 +5,7 @@ import {
   LAYOUT_SCHEMA_VERSION,
   LAYOUT_STORAGE_KEY,
   flushSaveLayout,
+  panelCloses,
   restoreLayout,
   saveLayout,
   scheduleSaveLayout,
@@ -45,7 +46,8 @@ function createApi(options?: { emptyAfterRestore?: boolean; snapshot?: Serialize
       calls.fromJSON += 1
       api.panels = options?.emptyAfterRestore ? [] : [{ id: 'settings' }]
     },
-    getPanel() {
+    getPanel(id: string) {
+      if (!api.panels.some((panel) => panel.id === id)) return undefined
       return { api: panelApi }
     },
     hasMaximizedGroup: () => false,
@@ -68,6 +70,16 @@ afterEach(() => {
   vi.useRealTimers()
   flushSaveLayout()
   localStorage.clear()
+})
+
+describe('pestañas de navegación', () => {
+  it('General, Grafo y Parámetros no se cierran', () => {
+    expect(panelCloses('general')).toBe(false)
+    expect(panelCloses('grafo')).toBe(false)
+    expect(panelCloses('parametros')).toBe(false)
+    expect(panelCloses('settings')).toBe(true)
+    expect(panelCloses('desk')).toBe(true)
+  })
 })
 
 describe('disposición guardada', () => {
@@ -97,7 +109,7 @@ describe('disposición guardada', () => {
       const api = createApi()
       restoreLayout(asDock(api))
       expect(api.calls.fromJSON).toBe(0)
-      expect(api.panels.map((panel) => panel.id)).toEqual(['sections', 'settings'])
+      expect(api.panels.map((panel) => panel.id)).toEqual(['general', 'grafo', 'parametros', 'settings'])
     }
   })
 
@@ -109,7 +121,7 @@ describe('disposición guardada', () => {
     const api = createApi({ emptyAfterRestore: true })
     restoreLayout(asDock(api))
     expect(api.calls.fromJSON).toBe(1)
-    expect(api.panels.map((panel) => panel.id)).toEqual(['sections', 'settings'])
+    expect(api.panels.map((panel) => panel.id)).toEqual(['general', 'grafo', 'parametros', 'settings'])
   })
 
   it('escribe la foto al vencer la espera y también si se sale antes', () => {
