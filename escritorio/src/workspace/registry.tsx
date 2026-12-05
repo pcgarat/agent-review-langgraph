@@ -1,16 +1,18 @@
 import type { FC } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 
+import type { MenuId } from '@/config/catalog'
 import { DeskPanel } from '@/panels/DeskPanel'
-import { SectionsPanel } from '@/panels/SectionsPanel'
+import { SectionNav } from '@/panels/SectionNav'
 import { SettingsPanel } from '@/panels/SettingsPanel'
 
 export interface PanelParams {
-  panel: 'sections' | 'settings' | 'desk'
+  panel: MenuId | 'settings' | 'desk'
+  menu?: MenuId
 }
 
 export const panelComponents = {
-  sections: SectionsPanel as FC<IDockviewPanelProps<PanelParams>>,
+  sectionNav: SectionNav as FC<IDockviewPanelProps<PanelParams>>,
   settings: SettingsPanel as FC<IDockviewPanelProps<PanelParams>>,
   desk: DeskPanel as FC<IDockviewPanelProps<PanelParams>>,
 }

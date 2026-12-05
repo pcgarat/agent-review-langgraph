@@ -1,0 +1,76 @@
+import { useLayoutEffect } from 'react'
+import { Typography } from 'antd'
+import type { IDockviewPanelProps } from 'dockview-react'
+
+import { sectionsForMenu, selectedEngine, type MenuId, type SectionId } from '@/config/catalog'
+import { sectionCounts } from '@/config/listing'
+import { preferredSection, rememberSection } from '@/config/navMemory'
+import { useWorkspace } from '@/config/workspace'
+
+interface NavParams {
+  menu?: MenuId
+}
+
+const LABELS: Record<MenuId, string> = {
+  general: 'Secciones de General',
+  grafo: 'Secciones de Grafo',
+  parametros: 'Secciones de Parámetros',
+}
+
+export function SectionNav({ api, params }: IDockviewPanelProps<NavParams>) {
+  const menu = params.menu
+  const workspace = useWorkspace()
+  const counts = sectionCounts(workspace.rows, selectedEngine(workspace.values))
+  const visible = menu === undefined ? [] : sectionsForMenu(menu, { counts, current: workspace.section })
+  const visibleKey = visible.map((section) => section.id).join('\0')
+
+  useLayoutEffect(() => {
+    if (menu === undefined) return
+    const align = () => {
+      const ids = visibleKey === '' ? [] : (visibleKey.split('\0') as SectionId[])
+      if (ids.includes(workspace.section)) {
+        rememberSection(workspace.section)
+        if (workspace.menu !== menu) workspace.showMenu(menu)
+        return
+      }
+      const next = preferredSection(menu, ids)
+      if (next !== null) {
+        workspace.setSection(next)
+        return
+      }
+      if (workspace.menu !== menu) workspace.showMenu(menu)
+    }
+    if (api.isVisible) align()
+    const sub = api.onDidVisibilityChange((event) => {
+      if (event.isVisible) align()
+    })
+    return () => sub.dispose()
+  }, [api, menu, visibleKey, workspace.section, workspace.menu, workspace.setSection, workspace.showMenu])
+
+  if (menu === undefined) return null
+
+  return (
+    <nav className="panel-scroll section-nav" aria-label={LABELS[menu]}>
+      {visible.length === 0 ? (
+        <Typography.Text type="secondary">Todavía no hay secciones.</Typography.Text>
+      ) : (
+        visible.map((section) => {
+          const current = section.id === workspace.section
+          const count = counts[section.id] ?? 0
+          return (
+            <button
+              key={section.id}
+              type="button"
+              className="section-button"
+              aria-current={current ? 'true' : undefined}
+              onClick={() => workspace.setSection(section.id)}
+            >
+              <span>{section.title}</span>
+              {count > 0 ? <span className="section-item__count">{count}</span> : null}
+            </button>
+          )
+        })
+      )}
+    </nav>
+  )
+}

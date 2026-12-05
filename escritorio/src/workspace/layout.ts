@@ -1,10 +1,21 @@
 import type { AddPanelOptions, DockviewApi, SerializedDockview } from 'dockview-react'
 
+import { MENUS, type MenuId } from '@/config/catalog'
 import { KNOWN_COMPONENTS } from '@/workspace/registry'
 import type { PanelParams } from '@/workspace/registry'
 
-export const LAYOUT_SCHEMA_VERSION = 2
+/** 3: la navegación pasa de una pestaña «Secciones» a General, Grafo y Parámetros. */
+export const LAYOUT_SCHEMA_VERSION = 3
 export const LAYOUT_STORAGE_KEY = 'escritorio.layout'
+
+export const NAV_IDS = ['general', 'grafo', 'parametros'] as const satisfies readonly MenuId[]
+
+const NAV_WIDTH = { minimumWidth: 360, maximumWidth: 480 }
+
+/** Las tres pestañas de navegación no se cierran: sin ellas no se llega a las secciones. */
+export function panelCloses(id: string): boolean {
+  return !(NAV_IDS as readonly string[]).includes(id)
+}
 
 export interface StoredLayout {
   schemaVersion: number
@@ -14,34 +25,54 @@ export interface StoredLayout {
 
 type PanelOptions = AddPanelOptions<PanelParams> & { id: string }
 
-const defaultPanels: PanelOptions[] = [
-  {
-    id: 'sections',
-    component: 'sections',
-    title: 'Secciones',
-    initialWidth: 240,
-    params: { panel: 'sections' },
-  },
-  {
-    id: 'settings',
-    component: 'settings',
-    title: 'Configuración',
-    params: { panel: 'settings' },
-    position: { referencePanel: 'sections', direction: 'right' },
-  },
-]
+const settingsPanel: PanelOptions = {
+  id: 'settings',
+  component: 'settings',
+  title: 'Configuración',
+  params: { panel: 'settings' },
+  position: { referencePanel: 'general', direction: 'right' },
+}
 
 export function applyDefaultLayout(api: DockviewApi): void {
   api.clear()
-  for (const panel of defaultPanels) api.addPanel(panel)
-  pinSections(api)
-  api.getPanel('sections')?.api.setSize({ width: 260 })
+  ensureNav(api)
+  api.addPanel(settingsPanel)
+  api.getPanel('general')?.api.setSize({ width: 380 })
+  api.getPanel('general')?.api.setActive()
   api.getPanel('settings')?.api.setActive()
 }
 
-/** La lista de secciones no debe estrecharse hasta cortar los nombres. */
-export function pinSections(api: DockviewApi): void {
-  api.getPanel('sections')?.api.setConstraints({ minimumWidth: 220, maximumWidth: 320 })
+/** Deja General, Grafo y Parámetros en ese orden, en el mismo grupo. */
+export function ensureNav(api: DockviewApi): void {
+  let anchor = NAV_IDS.find((id) => api.getPanel(id) !== undefined)
+  for (const [index, id] of NAV_IDS.entries()) {
+    if (api.getPanel(id)) {
+      anchor = id
+      continue
+    }
+    const menu = MENUS.find((item) => item.id === id)
+    const panel = {
+      id,
+      component: 'sectionNav' as const,
+      title: menu?.title ?? id,
+      params: { panel: id, menu: id },
+    }
+    if (anchor === undefined) api.addPanel(panel)
+    else {
+      api.addPanel({
+        ...panel,
+        inactive: true,
+        position: { referencePanel: anchor, direction: 'within', index },
+      })
+    }
+    anchor = id
+  }
+  pinNav(api)
+}
+
+/** La lista no debe estrecharse hasta cortar los nombres ni las tres pestañas. */
+export function pinNav(api: DockviewApi): void {
+  for (const id of NAV_IDS) api.getPanel(id)?.api.setConstraints(NAV_WIDTH)
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -152,18 +183,13 @@ export function openOrActivate(api: DockviewApi, options: PanelOptions): void {
 
 export function showConfiguration(api: DockviewApi): void {
   if (api.hasMaximizedGroup()) api.exitMaximizedGroup()
-  openOrActivate(api, defaultPanels[0]!)
-  openOrActivate(api, {
-    id: 'settings',
-    component: 'settings',
-    title: 'Configuración',
-    params: { panel: 'settings' },
-    position: { referencePanel: 'sections', direction: 'right' },
-  })
+  ensureNav(api)
+  openOrActivate(api, settingsPanel)
   api.getPanel('settings')?.api.setActive()
 }
 
 export function showDesk(api: DockviewApi): void {
+  ensureNav(api)
   openOrActivate(api, {
     id: 'desk',
     component: 'desk',
@@ -171,7 +197,7 @@ export function showDesk(api: DockviewApi): void {
     params: { panel: 'desk' },
     position: api.getPanel('settings')
       ? { referencePanel: 'settings', direction: 'within' }
-      : { referencePanel: 'sections', direction: 'right' },
+      : { referencePanel: 'general', direction: 'right' },
   })
   const panel = api.getPanel('desk')
   if (panel) panel.api.maximize()

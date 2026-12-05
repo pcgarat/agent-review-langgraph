@@ -563,6 +563,13 @@ build) y `make escritorio-dev` (Vite en `:5174`, proxy de `/api` y `/config` al
 en «Otros», para que el formulario siga completo. Cada fila compara con lo publicado
 (`initial`): «Restaurar» vuelve ahí y «Valor de fábrica» pone `factory`.
 
+La ficha se navega con tres pestañas fijas a la izquierda, en este orden:
+General, Grafo y Parámetros. No tienen botón de cerrar. General reúne
+Servidores (aún sin diales), Motor y Límites de Claude. Grafo se queda con el
+resto: Nodos, Presupuesto, Verificación, Lectura, Alcance, Operación y Otros.
+Parámetros está vacío. La disposición guardada es la versión 3; una anterior
+se descarta.
+
 ### Un lector de contexto nuevo
 El `ContextReaderPort` (`ports/context.py`) da el repo a un modelo que razona: tres
 operaciones de **solo lectura** —`read_file`, `grep` y `list_dir`— que el

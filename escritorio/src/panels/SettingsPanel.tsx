@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Flex, Input, Skeleton, Typography } from 'antd'
+import { Alert, Button, Empty, Flex, Input, Skeleton, Typography } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 
 import { engineChoices, withCurrent } from '@/config/choices'
 import { NodeHelp } from '@/config/NodeHelp'
 import { isPristine } from '@/config/draft'
-import { sectionSpec, selectedEngine } from '@/config/catalog'
+import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
 import { listRows } from '@/config/listing'
 import type { NodeId } from '@/config/nodes'
 import { useWorkspace } from '@/config/workspace'
@@ -116,7 +116,7 @@ export function SettingsPanel() {
             }
           />
         ) : null}
-        {!searching && workspace.section === 'motor' && workspace.document.engines == null ? (
+        {!searching && section.menu === workspace.menu && workspace.section === 'motor' && workspace.document.engines == null ? (
           <Alert
             type="info"
             showIcon
@@ -127,6 +127,11 @@ export function SettingsPanel() {
         ) : null}
         {helpOpen !== null ? (
           <NodeHelp role={helpOpen} onBack={() => setHelp(null)} />
+        ) : !searching && section.menu !== workspace.menu ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={`${MENUS.find((item) => item.id === workspace.menu)?.title ?? 'Esta pestaña'} todavía no tiene secciones.`}
+          />
         ) : (
           <>
         <header className="setting-sheet__heading">
@@ -141,7 +146,10 @@ export function SettingsPanel() {
         </header>
         {nodes.length > 0 ? <NodesSection rows={nodes} onHelp={setHelp} /> : null}
         {generic.length === 0 && nodes.length === 0 ? (
-          <Typography.Paragraph>Ningún parámetro coincide.</Typography.Paragraph>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={searching ? 'Ningún parámetro coincide.' : 'Esta sección no tiene parámetros.'}
+          />
         ) : (
           generic.map((row) => (
             <SettingRow

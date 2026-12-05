@@ -8,7 +8,16 @@
 
 import { NODE_SPECS } from '@/config/nodes'
 
+export type MenuId = 'general' | 'grafo' | 'parametros'
+
+export const MENUS: readonly { id: MenuId; title: string }[] = [
+  { id: 'general', title: 'General' },
+  { id: 'grafo', title: 'Grafo' },
+  { id: 'parametros', title: 'Parámetros' },
+]
+
 export type SectionId =
+  | 'servidores'
   | 'motor'
   | 'nodos'
   | 'claude'
@@ -21,53 +30,72 @@ export type SectionId =
 
 export interface SectionSpec {
   id: SectionId
+  menu: MenuId
   title: string
   summary: string
+  /** Sigue en el menú aunque no tenga diales. */
+  always?: boolean
 }
 
 export const SECTIONS: readonly SectionSpec[] = [
   {
+    id: 'servidores',
+    menu: 'general',
+    title: 'Servidores',
+    summary: 'Dónde se conecta el sistema. Esta versión aún no publica ajustes aquí.',
+    always: true,
+  },
+  {
     id: 'motor',
+    menu: 'general',
     title: 'Motor',
     summary: 'Quién revisa las próximas peticiones. El modelo de cada nodo está en Nodos.',
   },
   {
-    id: 'nodos',
-    title: 'Nodos',
-    summary: 'Modelo y documento de persona de cada nodo que llama a un modelo.',
-  },
-  {
     id: 'claude',
+    menu: 'general',
     title: 'Límites de Claude',
     summary: 'Topes del motor Claude. Si se agotan, el trabajo espera y no se reintenta.',
   },
   {
+    id: 'nodos',
+    menu: 'grafo',
+    title: 'Nodos',
+    summary: 'Modelo y documento de persona de cada nodo que llama a un modelo.',
+  },
+  {
     id: 'presupuesto',
+    menu: 'grafo',
     title: 'Presupuesto',
     summary: 'Cuánto puede gastar una revisión hecha con personas.',
   },
   {
     id: 'verificador',
+    menu: 'grafo',
     title: 'Verificación',
     summary: 'Qué hallazgos se comprueban antes de aceptarlos.',
   },
   {
     id: 'lectura',
+    menu: 'grafo',
     title: 'Lectura del código',
     summary: 'Cómo leen el repositorio las personas mientras revisan.',
   },
   {
     id: 'politica',
+    menu: 'grafo',
     title: 'Alcance y autonomía',
     summary: 'Qué ficheros entran y hasta dónde llega la revisión sin una persona.',
   },
   {
     id: 'operacion',
+    menu: 'grafo',
     title: 'Operación',
     summary: 'Integraciones, reintentos y plazos. Se aplican al siguiente trabajo, sin reiniciar.',
   },
   {
     id: 'otros',
+    menu: 'grafo',
     title: 'Otros parámetros',
     summary: 'Parámetros que esta versión aún no nombra. Siguen en el formulario.',
   },
@@ -431,6 +459,22 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
 
 export function sectionSpec(id: SectionId): SectionSpec {
   return SECTIONS.find((section) => section.id === id) ?? SECTIONS[SECTIONS.length - 1]!
+}
+
+export function menuOf(section: SectionId): MenuId {
+  return sectionSpec(section).menu
+}
+
+/** Secciones de una pestaña. Las vacías se ocultan, salvo las marcadas `always` y la abierta. */
+export function sectionsForMenu(
+  menu: MenuId,
+  options: { counts: Partial<Record<SectionId, number>>; current: SectionId },
+): readonly SectionSpec[] {
+  return SECTIONS.filter((section) => {
+    if (section.menu !== menu) return false
+    if (section.always === true) return true
+    return (options.counts[section.id] ?? 0) > 0 || section.id === options.current
+  })
 }
 
 /** `document`: un dial cuyo valor es un objeto (040 D7). Por ahora, solo lectura. */
