@@ -42,7 +42,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'servidores',
     menu: 'general',
     title: 'Servidores',
-    summary: 'Dónde se conecta el sistema. Esta versión aún no publica ajustes aquí.',
+    summary: 'Estado de cada contenedor y para qué sirve. Desde aquí no se encienden ni se paran.',
     always: true,
   },
   {

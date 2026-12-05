@@ -8,6 +8,7 @@ import { isPristine } from '@/config/draft'
 import { listRows, type ListedRow } from '@/config/listing'
 import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
+import { ServersSection } from '@/panels/ServersSection'
 import { SettingRow } from '@/panels/SettingRow'
 import { useSession } from '@/session/session'
 import type { PanelParams } from '@/workspace/registry'
@@ -136,6 +137,10 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
               : section.summary}
           </Typography.Paragraph>
         </header>
+        {!searching && workspace.section === 'servidores' ? (
+          <ServersSection />
+        ) : (
+          <>
         {nodes.length > 0 ? (
           <div className="setting-block">
             {searching ? <p className="setting-group__label">{sectionSpec('nodos').title}</p> : null}
@@ -183,9 +188,12 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
         )}
           </>
         )}
+          </>
+        )}
         <Typography.Paragraph type="secondary" className="setting-sheet__note">
-          Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó.
-          Los secretos, las direcciones y los binarios siguen en el entorno: cambiarlos aquí no los aplicaría.
+          {!searching && workspace.section === 'servidores'
+            ? 'Esta lista no enciende ni apaga contenedores. El estado se lee de Docker y el texto dice para qué está cada uno.'
+            : 'Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó. Los secretos, las direcciones y los binarios siguen en el entorno: cambiarlos aquí no los aplicaría.'}
         </Typography.Paragraph>
       </div>
     </div>

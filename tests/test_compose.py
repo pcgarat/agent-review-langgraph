@@ -135,6 +135,28 @@ def test_el_web_no_hereda_el_env_entero_ni_credenciales() -> None:
     assert "PANEL_SESSION_SECRET" in env, "necesita su propia sesion"
 
 
+def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
+    """ADR-0051: `web` no puede hablar con el demonio. El sandbox usa otro socket."""
+    services = _compose()["services"]
+    host = sorted(
+        name
+        for name, service in services.items()
+        if any(
+            str(volume).split(":", 1)[0] == "/var/run/docker.sock"
+            for volume in service.get("volumes") or []
+        )
+    )
+    assert host == ["stack-status"]
+    status = services["stack-status"]
+    assert "ports" not in status
+    assert "env_file" not in status
+    assert status["read_only"] is True
+    web = services["web"]
+    assert not any("docker.sock" in str(volume) for volume in web.get("volumes") or [])
+    assert web["environment"]["STACK_STATUS_URL"] == "http://stack-status:8097"
+    assert "stack-status" in web["depends_on"]
+
+
 def test_el_web_recibe_la_url_y_el_token_de_solo_lectura_de_la_consola() -> None:
     """Sin ellos, la consola en vivo del panel siempre responde `404` (OP24)."""
     env = _compose()["services"]["web"].get("environment", {})
