@@ -278,7 +278,10 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
 4. Regístrala en `worker.build_reviewers`. Si es una persona LLM del fan-out,
    añádela a `PERSONA_ROLES` y a los textos de `reviewer_prompts.py`: el factory
    de `node_prompts`, los marcadores y `LLM_REVIEW_ROLES` salen de esa lista. El
-   merge la tratará como una persona distinta para la fusión
+   documento de la ficha es un markdown: uno de `references/personas/` si la
+   skill ya lo tiene, o `src/agent_review/personas/<rol>.md` si no
+   ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). El
+   merge la trata como una persona distinta para la fusión
    ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una base ya
    migrada necesita otra migración que añada el rol a `node_prompts`.
 5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en

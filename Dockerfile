@@ -43,6 +43,9 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
+# La ficha restaura el markdown de la skill. El worker no lleva la skill
+# entera; solo estos ficheros (ADR-0050).
+COPY image/claude/skills/ce-code-review/references/personas /app/ce-personas
 # El build de la SPA va DENTRO del paquete, antes del `pip install`: asi el wheel
 # lo incluye y `web.spa.bundled_static()` lo encuentra en site-packages. El resto
 # de servicios lleva estos tres ficheros sin usar: no hay un segundo servicio.

@@ -29,6 +29,7 @@ from agent_review.migrations import (
     effective_max_autonomy,
     max_autonomy_document,
     operation_document,
+    persona_briefs_document,
     reviewer_roles_document,
     seeded_document,
     with_document,
@@ -60,7 +61,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = operation_document(max_autonomy_document(seeded_document(None)))
     for name, (_version, seed) in _DOCUMENTS.items():
         migrated = with_document(name, seed)(migrated)
-    migrated = reviewer_roles_document(migrated)
+    migrated = persona_briefs_document(reviewer_roles_document(migrated))
     assert set(migrated) == names
     # `0002` siembra los escalares; cada dial documento, su propia migración.
     assert document_dials() == set(_DOCUMENTS)
@@ -108,6 +109,7 @@ def test_las_migraciones_de_los_documentos_son_las_5_a_8() -> None:
     assert names[8] == "instrucciones_por_nodo"
     assert names[9] == "personas_de_ce_code_review"
     assert names[10] == "conservar_claves_ausentes"
+    assert names[11] == "persona_en_la_ficha"
 
 
 def test_0008_no_lee_el_texto_vivo() -> None:
@@ -134,25 +136,39 @@ def test_0009_sustituye_el_texto_compartido_y_conserva_una_edicion() -> None:
     prompts = document["node_prompts"]
     assert isinstance(prompts, dict)
     seed = factory_document()
-    assert prompts["correctness"] == seed["correctness"]
-    assert prompts["arch"] == seed["arch"]
+    assert prompts["correctness"]["system"] == seed["correctness"]["system"]
+    assert prompts["correctness"]["instructions"] == seed["correctness"]["instructions"]
+    assert "persona" not in prompts["correctness"]
+    assert prompts["arch"]["system"] == seed["arch"]["system"]
     assert prompts["security"] == custom
-    assert prompts["testing"] == seed["testing"]
-    assert prompts["verifier"] == seed["verifier"]
+    assert prompts["testing"]["instructions"] == seed["testing"]["instructions"]
+    assert prompts["verifier"]["system"] == seed["verifier"]["system"]
+    assert "persona" not in prompts["verifier"]
     assert document["llm_model_testing"] == ""
     assert "llm_model_correctness" not in document
 
 
 def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
     """El contenido escrito en la migración se publicaría tal cual (040 D7)."""
+    from agent_review.node_prompts import factory_document
+
     settings = Settings(_env_file=None)
     published = {name: seed for name, (_, seed) in _DOCUMENTS.items()}
+    # `0008` no conoce `persona`. Lo que hoy se puede publicar es la fábrica.
+    published["node_prompts"] = factory_document()
     form = {**{item.name: getattr(settings, item.name) for item in catalog()}, **published}
     document = document_for(settings, form, published=published)
     for name, (_, seed) in _DOCUMENTS.items():
+        if name == "node_prompts":
+            assert document[name] == factory_document()
+            continue
         assert document[name] == json.loads(json.dumps(seed))
-    # El de fábrica de cada dial es lo que siembra su migración.
+    # El de fábrica de cada dial es lo que siembra su migración. `node_prompts`
+    # suma la persona, que se lee del fichero y no está en la semilla de `0008`.
     for name, (_, seed) in _DOCUMENTS.items():
+        if name == "node_prompts":
+            assert getattr(settings, name) == factory_document()
+            continue
         assert getattr(settings, name) == seed
     assert "max_autonomy" not in AUTONOMY_POLICY_SEED
 
@@ -326,8 +342,14 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
     assert apply_migrations(conn) == _VERSIONS
     row = conn.execute("SELECT revision, overrides, actor FROM panel_config").fetchone()
     assert row["revision"] == _SEEDS
-    assert row["actor"] == "migracion-0007"
+    assert row["actor"] == "migracion-0011"
     for name, (_, seed) in _DOCUMENTS.items():
+        if name == "node_prompts":
+            expected = persona_briefs_document(
+                reviewer_roles_document({"node_prompts": json.loads(json.dumps(seed))})
+            )["node_prompts"]
+            assert row["overrides"][name] == expected
+            continue
         assert row["overrides"][name] == json.loads(json.dumps(seed))
     actors = [
         item["actor"]

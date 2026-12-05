@@ -32,6 +32,7 @@ ALLOWED = [
     re.compile(rf"^\.agents/rules/{SLUG}\.md$"),
     re.compile(r"^\.agents/skills/.+\.md$"),
     re.compile(r"^image/claude/skills/.+\.md$"),
+    re.compile(r"^src/agent_review/personas/[a-z0-9_]+\.md$"),
     re.compile(rf"^\.cursor/rules/{SLUG}\.mdc$"),
     re.compile(rf"^\.claude/rules/{SLUG}\.md$"),
     re.compile(rf"^contracts/(README|{SLUG})\.md$"),

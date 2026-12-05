@@ -45,9 +45,10 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
       </Paragraph>
       <Paragraph>
         Ese nombre no entra en el prompt. Etiqueta <Text code>finding_sources</Text>, el
-        razonamiento y el reparto del presupuesto. De fábrica el sistema y el prompt son los que
-        sembró la migración: la lente de este rol y el contrato JSON. «Restaurar valores» vuelve a
-        ese texto. El modelo puede ser otro, porque el binding del registro es por rol.
+        razonamiento y el reparto del presupuesto. La ficha edita el documento de la persona. El
+        sistema y el prompt que recibe el modelo son los ya publicados, y esta página no los
+        cambia. «Restaurar valores» vuelve a dejar el markdown de fábrica de este rol. El modelo
+        puede ser otro, porque el binding del registro es por rol.
       </Paragraph>
 
       <Heading>Qué llega al nodo antes del modelo</Heading>
@@ -70,7 +71,8 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
 
       <Heading>Qué se envía en la llamada</Heading>
       <Paragraph>
-        El sistema es el texto de esta ficha. El mensaje de usuario es el prompt de esta ficha, con{' '}
+        El sistema es el texto publicado de este rol, no el documento de la ficha. El mensaje de
+        usuario es el prompt publicado, con{' '}
         <Text code>{'{max_findings}'}</Text> sustituido por <Text code>llm_max_findings</Text> mediante
         un reemplazo literal —el esquema está lleno de llaves y no se interpreta como plantilla—,
         luego una línea <Text code>DIFF:</Text> y el lote pasado por <Text code>number_diff</Text>.
@@ -174,14 +176,14 @@ function VerifierPage() {
 
       <Heading>Qué se envía</Heading>
       <Paragraph>
-        El sistema es el de esta ficha. De fábrica le dice que refute, no que apruebe: que construya
+        El sistema es el texto publicado, no el documento de la ficha. De fábrica le dice que refute, no que apruebe: que construya
         un escenario en el que el hallazgo sea falso y, si el código que lee lo sostiene, que lo
         confirme con un <Text code>failure_scenario</Text> de tres partes (entrada o estado,{' '}
         <Text code>file:line</Text>, resultado incorrecto). El protocolo de herramientas se concatena
         siempre detrás de ese sistema. El verificador no tiene modo «una sola llamada».
       </Paragraph>
       <Paragraph>
-        El mensaje de usuario es el prompt de esta ficha y, detrás, el encabezado{' '}
+        El mensaje de usuario es el prompt publicado y, detrás, el encabezado{' '}
         <Text code>Hallazgo a verificar:</Text> y un JSON con el hallazgo (id,
         título, severidad, fichero, línea, <Text code>why_it_matters</Text>, evidencias y escenario),
         la lista de ficheros del diff y el hunk del fichero del hallazgo. Si ese fichero no está en
@@ -229,8 +231,8 @@ function FixerPage() {
 
       <Heading>Qué se envía</Heading>
       <Paragraph>
-        Una llamada, sin herramientas. El sistema es el de esta ficha. El mensaje es el prompt de
-        esta ficha y, detrás, el fichero, la línea, el título, <Text code>why_it_matters</Text>, la
+        Una llamada, sin herramientas. El sistema y el prompt son los textos publicados, no el
+        documento de la ficha. Detrás van el fichero, la línea, el título, <Text code>why_it_matters</Text>, la
         pista <Text code>suggested_fix</Text> si la persona la dejó, el intento anterior si lo hubo
         (rango, texto y por qué falló la verificación) y el contenido del fichero en la versión
         revisada, recortado a 60 000 caracteres. <Text code>max_tokens</Text> es 2048. La respuesta
@@ -273,7 +275,8 @@ function ClaudePage() {
         El worker manda <Text code>POST /run</Text> al <Text code>claude-runner</Text> con el repo, el
         PR, <Text code>head_sha</Text>, <Text code>base_sha</Text> (la punta de la rama destino), el
         modelo, los techos <Text code>claude_max_turns</Text> y <Text code>claude_timeout_s</Text>, y
-        el prompt publicado de esta ficha. El runner no lee Postgres.
+        la línea publicada de este rol. El documento de la ficha no entra en esa llamada. El runner
+        no lee Postgres.
       </Paragraph>
       <Paragraph>
         El runner clona con el token de VCS, deja el checkout en <Text code>head_sha</Text> (ref{' '}

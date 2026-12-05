@@ -10,12 +10,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from agent_review.persona_files import persona_texts
 from agent_review.reviewer_prompts import PERSONA_ROLES, persona_bodies
 
 ROLES = (*PERSONA_ROLES, "verifier", "fixer", "cli")
 
 MAX_SYSTEM_CHARS = 8_000
 MAX_INSTRUCTIONS_CHARS = 12_000
+# El más largo de la skill ronda los 19 000. El tope deja margen para editarlo.
+MAX_PERSONA_CHARS = 32_000
 
 # Frase que el runner añade detrás de lo publicado. No se puede quitar editando
 # el prompt: es la prohibición de peer externo de la invocación (ADR-0033).
@@ -120,19 +123,30 @@ _MARKERS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _persona_factory() -> dict[str, dict[str, str]]:
+def _factory_bodies() -> dict[str, dict[str, str]]:
+    texts = persona_texts()
     bodies: dict[str, dict[str, str]] = {}
     for role, (system, lens) in persona_bodies().items():
-        bodies[role] = {"system": system, "instructions": f"{lens}\n{REVIEWER_INSTRUCTIONS}"}
+        bodies[role] = {
+            "system": system,
+            "instructions": f"{lens}\n{REVIEWER_INSTRUCTIONS}",
+            "persona": texts[role],
+        }
+    bodies["verifier"] = {
+        "system": VERIFIER_SYSTEM,
+        "instructions": VERIFIER_INSTRUCTIONS,
+        "persona": texts["verifier"],
+    }
+    bodies["fixer"] = {
+        "system": FIXER_SYSTEM,
+        "instructions": FIXER_INSTRUCTIONS,
+        "persona": texts["fixer"],
+    }
+    bodies["cli"] = {"instructions": CLI_INSTRUCTIONS, "persona": texts["cli"]}
     return bodies
 
 
-_FACTORY_BODIES: dict[str, dict[str, str]] = {
-    **_persona_factory(),
-    "verifier": {"system": VERIFIER_SYSTEM, "instructions": VERIFIER_INSTRUCTIONS},
-    "fixer": {"system": FIXER_SYSTEM, "instructions": FIXER_INSTRUCTIONS},
-    "cli": {"instructions": CLI_INSTRUCTIONS},
-}
+_FACTORY_BODIES: dict[str, dict[str, str]] = _factory_bodies()
 
 
 class NodePromptError(ValueError):
@@ -205,20 +219,30 @@ def assemble_cli(base_sha: str, instructions: str | None = None) -> str:
 def _role(role: str, body: object) -> dict[str, str]:
     if not isinstance(body, Mapping):
         raise NodePromptError(f"{role}: se espera un objeto")
+    persona = _persona(role, body)
     if role == "cli":
-        extra = sorted(set(body) - {"instructions"})
+        extra = sorted(set(body) - {"instructions", "persona"})
         if extra:
             raise NodePromptError(f"cli: no tiene sistema ({extra[0]})")
         instructions = _text(role, body, "instructions")
         _markers(role, instructions)
-        return {"instructions": instructions}
-    extra = sorted(set(body) - {"system", "instructions"})
+        return {"instructions": instructions, "persona": persona}
+    extra = sorted(set(body) - {"system", "instructions", "persona"})
     if extra:
         raise NodePromptError(f"{role}: clave desconocida {extra[0]}")
     system = _text(role, body, "system")
     instructions = _text(role, body, "instructions")
     _markers(role, instructions)
-    return {"system": system, "instructions": instructions}
+    return {"system": system, "instructions": instructions, "persona": persona}
+
+
+def _persona(role: str, body: Mapping[str, Any]) -> str:
+    value = body.get("persona")
+    if not isinstance(value, str) or not value.strip():
+        raise NodePromptError(f"{role}: persona está vacío")
+    if len(value) > MAX_PERSONA_CHARS:
+        raise NodePromptError(f"{role}: persona supera los {MAX_PERSONA_CHARS} caracteres")
+    return value
 
 
 def _text(role: str, body: Mapping[str, Any], field: str) -> str:

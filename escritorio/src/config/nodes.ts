@@ -1,7 +1,7 @@
 /** Roles que llaman a un modelo, y el nodo del grafo donde corre cada uno. */
 
 const PERSONA_FIXED =
-  'Detrás del prompt van el diff numerado y, si cabe en el tope, el bloque CONTEXT. ' +
+  'Detrás de lo que el modelo recibe van el diff numerado y, si cabe en el tope, el bloque CONTEXT. ' +
   'Si este rol está en el bucle de lectura, al sistema se le concatena el protocolo de herramientas.'
 
 export type NodeId =
@@ -74,7 +74,7 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     engine: 'llm',
     model: 'llm_model_verifier',
     fixed:
-      'Detrás del prompt el código pone el encabezado «Hallazgo a verificar:» y el JSON del ' +
+      'Detrás de lo que el modelo recibe, el código pone el encabezado «Hallazgo a verificar:» y el JSON del ' +
       'hallazgo con el hunk de su fichero. El protocolo de herramientas se concatena siempre ' +
       'al sistema. Si hay que refutar, está en el sistema y el prompt de esta ficha.',
   },
@@ -85,7 +85,7 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     engine: 'llm',
     model: 'llm_model_fixer',
     fixed:
-      'Detrás del prompt van los campos del hallazgo y el contenido del fichero, recortado. ' +
+      'Detrás de lo que el modelo recibe van los campos del hallazgo y el contenido del fichero, recortado. ' +
       'No hay herramientas de lectura.',
   },
   {
@@ -95,7 +95,7 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     engine: 'claude',
     model: 'claude_model',
     fixed:
-      'El runner sustituye {base_sha} por el merge-base del checkout y añade detrás la frase ' +
+      'El runner sustituye {base_sha} en la línea ya publicada por el merge-base del checkout y añade detrás la frase ' +
       'que prohíbe un peer externo y sacar el diff de la máquina. No hay mensaje de sistema.',
   },
 ]

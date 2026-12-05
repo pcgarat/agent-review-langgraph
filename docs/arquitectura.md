@@ -163,12 +163,14 @@ flowchart LR
 
 El sistema y el prefijo del prompt no salen del adaptador: salen del dial
 `node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
-[041](iniciativas/041-instrucciones-por-nodo/spec.md)). El adaptador sustituye el
+[041](iniciativas/041-instrucciones-por-nodo/spec.md)). El mismo dial guarda el
+documento de persona, que la ficha edita y el adaptador no envía
+([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). El adaptador sustituye el
 tope de hallazgos y añade el diff, el hallazgo o el fichero. Si el rol usa el bucle
 de lectura, concatena el protocolo de herramientas detrás del sistema publicado. El
 CLI recibe su texto en `POST /run` y el runner le añade la frase que prohíbe un peer
 externo. De fábrica el ensamblado es el de antes, así que una grabación de *replay*
-sigue casando hasta que se publica otro texto. El recorrido de cada llamada está en
+sigue casando hasta que se publica otro sistema o prompt. El recorrido de cada llamada está en
 la página de ayuda de la ficha, en el escritorio.
 
 El `LlmPort` devuelve un `LlmReply` con el `usage` real del proveedor
@@ -611,6 +613,9 @@ documento y selector de `max_autonomy`), y el cierre.
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo y una página de ayuda por rol
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
+[044](iniciativas/044-persona-en-la-ficha/spec.md) está implementada: la ficha edita
+el documento de persona y deja quietos el sistema y el prompt
+([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
 
 ---
 

@@ -59,12 +59,17 @@ export function NodesSection({
               )
             }
             onFactory={() => {
+              const shown = shownRoleText(document, factory, spec.id)
               const seed = roleText(factory, spec.id)
-              workspace.update('node_prompts', withRoleText(document, spec.id, seed))
+              workspace.update(
+                'node_prompts',
+                withRoleText(document, spec.id, { ...shown, persona: seed.persona }),
+              )
             }}
             factoryAway={
               factory !== null &&
-              !sameText(shownRoleText(document, factory, spec.id), roleText(factory, spec.id))
+              (shownRoleText(document, factory, spec.id).persona ?? '') !==
+                (roleText(factory, spec.id).persona ?? '')
             }
           />
         )
@@ -86,12 +91,12 @@ function NodeCard({
 }: {
   spec: NodeSpec
   row: ListedRow
-  text: { system?: string; instructions?: string }
+  text: { system?: string; instructions?: string; persona?: string }
   otherEngine: boolean
   disabled: boolean
   factoryAway: boolean
   onHelp: () => void
-  onText: (patch: { system?: string; instructions?: string }) => void
+  onText: (patch: { system?: string; instructions?: string; persona?: string }) => void
   onFactory: () => void
 }) {
   const workspace = useWorkspace()
@@ -135,24 +140,16 @@ function NodeCard({
         onFactory={() => workspace.toFactory(row.name)}
         onBlur={() => workspace.touch(row.name)}
       />
-      {spec.id === 'cli' ? null : (
-        <PromptField
-          id={`node-${spec.id}-system`}
-          label="Instrucciones de sistema"
-          value={text.system ?? ''}
-          disabled={disabled}
-          onChange={(system) => onText({ system })}
-        />
-      )}
       <PromptField
-        id={`node-${spec.id}-instructions`}
-        label="Prompt"
-        value={text.instructions ?? ''}
+        id={`node-${spec.id}-persona`}
+        label="Persona"
+        value={text.persona ?? ''}
         disabled={disabled}
-        onChange={(instructions) => onText({ instructions })}
+        onChange={(persona) => onText({ persona })}
       />
       <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-        {spec.fixed}
+        El modelo sigue recibiendo el sistema y el prompt ya publicados. Esta ficha edita el
+        documento de la persona. {spec.fixed}
       </Paragraph>
       <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
         Restaurar valores
@@ -202,13 +199,6 @@ function choicesFor(
 function factoryDocument(raw: unknown): NodePromptDocument | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
   return raw as NodePromptDocument
-}
-
-function sameText(
-  left: { system?: string; instructions?: string },
-  right: { system?: string; instructions?: string },
-): boolean {
-  return (left.system ?? '') === (right.system ?? '') && (left.instructions ?? '') === (right.instructions ?? '')
 }
 
 export function nodeRows(rows: readonly ListedRow[]): ListedRow[] {

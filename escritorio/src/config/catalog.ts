@@ -418,8 +418,8 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     section: 'nodos',
     composite: true,
     help:
-      'Instrucciones de sistema y prompt de cada nodo que llama a un modelo. ' +
-      'El código añade después el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
+      'Documento de persona de cada nodo que llama a un modelo. ' +
+      'El sistema y el prompt que recibe el modelo no se editan aquí: el código les añade el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
   },
   node_retry_max_interval_s: {
     label: 'Espera máxima entre intentos',

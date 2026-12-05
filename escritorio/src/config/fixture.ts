@@ -8,6 +8,7 @@ const PERSONA_PROMPTS = Object.fromEntries(
     {
       system: `Revisor de ${spec.title.toLowerCase()}.`,
       instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
+      persona: `# ${spec.title}\n\nEres el revisor de ${spec.title.toLowerCase()}.`,
     },
   ]),
 )
@@ -51,12 +52,17 @@ const FACTORY: Record<string, unknown> = {
     verifier: {
       system: 'Verificador.',
       instructions: 'Devuelve {"verdict": "unproven"}.',
+      persona: '# Verificador\n\nTu trabajo es refutar el hallazgo.',
     },
     fixer: {
       system: 'Corrector.',
       instructions: 'Devuelve {"start_line": 0}.',
+      persona: '# Corrector\n\nAplicas un arreglo puntual.',
     },
-    cli: { instructions: '/ce-code-review mode:agent base:{base_sha}' },
+    cli: {
+      instructions: '/ce-code-review mode:agent base:{base_sha}',
+      persona: '# Claude\n\nInvocas la skill ce-code-review.',
+    },
   },
 }
 

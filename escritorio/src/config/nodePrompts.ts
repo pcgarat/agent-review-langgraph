@@ -4,6 +4,8 @@ import type { NodeId } from '@/config/nodes'
 export interface RoleText {
   system?: string
   instructions?: string
+  /** Documento que enseña la ficha. El modelo no lo recibe. */
+  persona?: string
 }
 
 export type NodePromptDocument = Partial<Record<NodeId, RoleText>>
@@ -35,6 +37,7 @@ export function shownRoleText(
   return {
     system: current.system ?? seed.system,
     instructions: current.instructions ?? seed.instructions,
+    persona: current.persona ?? seed.persona,
   }
 }
 

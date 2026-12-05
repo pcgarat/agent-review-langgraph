@@ -1429,6 +1429,38 @@ def _seed_reviewer_roles(conn: Any) -> None:
     _write_revision(conn, reviewer_roles_document, "migracion-0009")
 
 
+def persona_briefs_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0011`: la clave `persona` en cada rol.
+
+    El sistema y las instrucciones no se tocan: el modelo sigue leyéndolos.
+    Una `persona` ya guardada se conserva. Una vacía o ausente entra con el
+    fichero de fábrica.
+    """
+    from agent_review.persona_files import persona_texts
+
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    prompts: dict[str, object] = dict(raw) if isinstance(raw, Mapping) else {}
+    texts = persona_texts()
+    for role, text in texts.items():
+        current = prompts.get(role)
+        if not isinstance(current, Mapping):
+            continue
+        body = dict(current)
+        existing = body.get("persona")
+        if isinstance(existing, str) and existing.strip():
+            prompts[role] = body
+            continue
+        body["persona"] = text
+        prompts[role] = body
+    document["node_prompts"] = prompts
+    return document
+
+
+def _seed_persona_briefs(conn: Any) -> None:
+    _write_revision(conn, persona_briefs_document, "migracion-0011")
+
+
 def _keep_absent_keys(conn: Any) -> None:
     """Un UPDATE conserva las claves que el escritor no envió.
 
@@ -1472,6 +1504,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(8, "instrucciones_por_nodo", _seed_node_prompts),
     Migration(9, "personas_de_ce_code_review", _seed_reviewer_roles),
     Migration(10, "conservar_claves_ausentes", _keep_absent_keys),
+    Migration(11, "persona_en_la_ficha", _seed_persona_briefs),
 )
 
 

@@ -13,4 +13,20 @@ describe('textos de un nodo', () => {
     expect(shown.system).toBe('tests')
     expect(shown.instructions).toContain('ramas')
   })
+
+  it('conserva el sistema al enseñar una persona que el publicado no trae', () => {
+    const shown = shownRoleText(
+      { correctness: { system: 'publicado', instructions: 'publicado {max_findings}' } },
+      {
+        correctness: {
+          system: 'fábrica',
+          instructions: 'fábrica {max_findings}',
+          persona: '# Corrección',
+        },
+      },
+      'correctness',
+    )
+    expect(shown.system).toBe('publicado')
+    expect(shown.persona).toBe('# Corrección')
+  })
 })

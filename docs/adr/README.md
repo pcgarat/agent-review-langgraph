@@ -58,6 +58,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0047](0047-instrucciones-por-nodo.md) | El sistema y el prefijo del prompt de cada rol se publican desde el panel; el código añade el payload, el protocolo de herramientas y la guarda del CLI | Aceptado |
 | [0048](0048-personas-de-ce-code-review.md) | Las personas de `ce-code-review` entran en el fan-out de `persona`; «Restaurar valores» vuelve al texto que siembra la migración | Aceptado |
 | [0049](0049-lo-publicado-no-redirige-un-secreto.md) | Una clave publicada no elige el destino de un secreto ajeno, y un POST no borra diales que el formulario no envía | Aceptado |
+| [0050](0050-la-ficha-edita-la-persona.md) | La ficha edita el documento de la persona; el sistema y el prompt que recibe el modelo no cambian | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

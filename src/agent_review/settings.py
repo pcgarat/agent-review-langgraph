@@ -154,6 +154,13 @@ class DocumentDial(Dial):
         return getattr(import_module(module), function)(document)
 
 
+def _node_prompts_default() -> dict[str, Any]:
+    """Fábrica viva: sistema e instrucciones del código, persona leída del fichero."""
+    from agent_review.node_prompts import factory_document
+
+    return factory_document()
+
+
 def _seed(name: str) -> Callable[[], dict[str, Any]]:
     """Valor de fábrica de un dial documento: lo que siembra su migración (040 D7)."""
 
@@ -839,12 +846,12 @@ class Settings(BaseSettings):
         dict[str, Any],
         DocumentDial(
             "Nodos",
-            "Instrucciones de sistema y prompt de cada rol que llama a un modelo. "
-            "El diff, el hallazgo, el fichero y el protocolo de herramientas los "
-            "añade el código.",
+            "Documento de persona de cada rol, más el sistema y el prompt que el "
+            "código sigue enviando. El diff, el hallazgo, el fichero y el protocolo "
+            "de herramientas los añade el código.",
             loader="agent_review.node_prompts:validate_node_prompts",
         ),
-    ] = Field(default_factory=_seed("NODE_PROMPTS_SEED"))
+    ] = Field(default_factory=_node_prompts_default)
     # Clave del proveedor LLM. La exige el registro si la referencia
     # (`${LLM_API_KEY}`); ese contrato lo resuelve `_unresolved_registry_secrets`.
     llm_api_key: Annotated[

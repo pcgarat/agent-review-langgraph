@@ -327,8 +327,8 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
   node_prompts: {
     section: 'Nodos',
     help:
-      'Instrucciones de sistema y prompt de cada rol que llama a un modelo. El diff, el hallazgo, ' +
-      'el fichero y el protocolo de herramientas los añade el código.',
+      'Documento de persona de cada rol, más el sistema y el prompt que el código sigue ' +
+      'enviando. El diff, el hallazgo, el fichero y el protocolo de herramientas los añade el código.',
   },
   autonomy_policy: {
     section: 'Política',

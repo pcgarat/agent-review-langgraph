@@ -28,12 +28,14 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 | 040 | [Lo que se publica en la interfaz manda sobre todo](040-la-interfaz-manda/spec.md) | aprobada | 🔵 Sin candado del despliegue; `max_autonomy` como dial; cada tramo usa lo publicado salvo motor y modelos; Operación, `autonomy.yaml`, `models.yaml` y el perfil del repo pasan a diales · [plan](040-la-interfaz-manda/plan.md) · [todo](040-la-interfaz-manda/todo.md) | 039 · preguntas cerradas · IM1–IM14 hechas ([ADR-0045](../adr/0045-lo-publicado-manda-en-cada-tramo.md), [ADR-0046](../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)) · quedan IM15–IM17 (escritorio), IM18 (cierre) e IM19 (humana) |
 | 041 | [Instrucciones de cada nodo con modelo](041-instrucciones-por-nodo/spec.md) | implementada | ✅ Dial `node_prompts`: sistema y prompt por rol, fichas en Nodos y página de ayuda de cada nodo · [plan](041-instrucciones-por-nodo/plan.md) · [todo](041-instrucciones-por-nodo/todo.md) | 036 · 040 · N1–N6 hechas ([ADR-0047](../adr/0047-instrucciones-por-nodo.md)) · queda N7 *(humana)* |
 | 042 | [Revisión en profundidad](042-revision-en-profundidad/spec.md) | borrador | 🟠 Una persona, un bucle: índice del cambio, diff bajo demanda y checkpoint por turno | 014 · 024 A · enmienda el payload de 041 · sin plan hasta que se apruebe la spec |
+| 043 | [Usuarios del panel](043-usuarios-del-panel/spec.md) | borrador | 🟠 Nombre y contraseña en vez del token compartido; la primera visita crea al operador | Sin plan hasta que se apruebe la spec |
+| 044 | [La ficha enseña el documento de la persona](044-persona-en-la-ficha/spec.md) | implementada | ✅ Cada ficha edita el markdown del rol; el modelo sigue con el sistema y el prompt ya publicados ([ADR-0050](../adr/0050-la-ficha-edita-la-persona.md)) | 041 |
 
 ## Pendientes humanos o externos
 
 Viven en un solo sitio: [015 §3.1](015-puesta-en-marcha-real/spec.md). El más urgente
 es **P7**: rotar la API key de `nan.builders` que quedó expuesta en el chat de diseño.
 
-Siguiente número libre: **043**. La Fase 4 (autonomía por política, Jira, memoria,
+Siguiente número libre: **045**. La Fase 4 (autonomía por política, Jira, memoria,
 métricas) está esbozada en la [spec de 001 §13](archivo/001-diseno-base/spec.md) y
 aún no tiene iniciativa.
