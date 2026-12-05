@@ -566,6 +566,12 @@ class Settings(BaseSettings):
     panel_enabled: bool = False
     # Puerto del panel dentro del contenedor; lo publica el perfil `panel`.
     panel_port: int = 8090
+    # El panel pregunta a `stack-status` (ADR-0051). Vacío: Servidores enseña los
+    # textos y «Sin lectura», sin abrir una conexión. El socket no se monta aquí.
+    stack_status_url: str = ""
+    # Los usa el proceso que lee Docker, no el panel.
+    stack_status_port: int = 8097
+    stack_status_socket: str = "/var/run/docker.sock"
     # Token opaco de la sesion del panel: NO es el bearer de decision ni el nombre
     # de quien actua. La cabecera `X-Panel-Session` debe coincidir con el. Quien
     # actua es `panel_session_user` y el rol, `panel_session_role` (si el rol esta

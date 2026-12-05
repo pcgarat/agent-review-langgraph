@@ -353,6 +353,8 @@ services:
       # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
       CLAUDE_RUNNER_URL: http://claude-runner:8098
       CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
+      # Estado de los contenedores (ADR-0051). El socket no entra en este servicio.
+      STACK_STATUS_URL: http://stack-status:8097
     volumes:
       - claude_session:/var/claude-session
     ports:
@@ -361,6 +363,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_started
+      stack-status:
         condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; port=os.environ.get('PANEL_PORT','8090'); urllib.request.urlopen(f'http://localhost:{port}/healthz').read()"]
@@ -404,6 +408,35 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - reviews
+
+  # Lista los contenedores de este proyecto. El socket del host no entra en
+  # `web`: este proceso solo hace GET y devuelve servicio, estado y salud.
+  stack-status:
+    build: .
+    restart: unless-stopped
+    command: python -m agent_review.stack_status.main
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      STACK_STATUS_PORT: "8097"
+      STACK_STATUS_SOCKET: /var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; port=os.environ.get('STACK_STATUS_PORT','8097'); urllib.request.urlopen(f'http://127.0.0.1:{port}/healthz').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - reviews
 

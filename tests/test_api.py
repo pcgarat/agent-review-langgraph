@@ -377,6 +377,9 @@ def test_el_fichero_versionado_declara_todas_las_variables() -> None:
     Los nombres no van cifrados, asi que esto se comprueba sin la llave. El valor
     de cada secreto no se mira aqui: `tests/test_env_secrets.py` ya exige que los
     secretos esten cifrados o vacios, y vacio es un estado legitimo en `dev`.
+
+    `stack_status_*` tampoco entra (ADR-0051): Compose las fija y el default del
+    código basta. Meterlas en el fichero cifrado obligaría a recifrarlo.
     """
     import re
     from pathlib import Path
@@ -386,10 +389,11 @@ def test_el_fichero_versionado_declara_todas_las_variables() -> None:
     text = (Path(__file__).resolve().parents[1] / "secrets" / "dev.env").read_text(encoding="utf-8")
     declared = re.findall(r"^([A-Z][A-Z0-9_]+)=(.*)$", text, flags=re.M)
     diales = dial_names()
+    fuera_de_fichero = {"stack_status_url", "stack_status_port", "stack_status_socket"}
     faltan = [
         n.upper()
         for n in Settings.model_fields
-        if n not in diales and n.upper() not in dict(declared)
+        if n not in diales and n not in fuera_de_fichero and n.upper() not in dict(declared)
     ]
     assert faltan == [], f"faltan en secrets/dev.env: {faltan}"
     # Un placeholder copiado de la plantilla vieja se cifraria y pareceria

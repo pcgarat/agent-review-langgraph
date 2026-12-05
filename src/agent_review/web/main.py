@@ -56,6 +56,7 @@ from agent_review.web.commands import (
 )
 from agent_review.web.config_api import published_settings
 from agent_review.web.config_api import router as config_router
+from agent_review.web.stack import router as stack_router
 from agent_review.web.deps import (
     build_reasoning_reader,
     get_console,
@@ -751,6 +752,7 @@ def _run_key_of(model: PanelReadModel, review_key: str) -> str | None:
 app.include_router(bandeja_router)
 app.include_router(config_router)
 app.include_router(review_detail_router)
+app.include_router(stack_router)
 
 # La SPA del panel (029, P4/P5) sirve las rutas publicadas. Su comodin va al final:
 # asi no tapa ni un endpoint de `/api` ni el `healthz`, y un 404 de la API sigue

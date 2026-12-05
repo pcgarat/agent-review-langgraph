@@ -52,6 +52,11 @@ y Límites de Claude. Grafo conserva el resto de las secciones. Parámetros
 está vacío. Enmienda del 2026-12-05: antes era una sola pestaña «Secciones»;
 una disposición guardada con esa versión se descarta.
 
+Servidores no es un formulario. Lista cada contenedor del stack: el estado y,
+a la derecha, qué hace ([045](../045-estado-de-los-contenedores/spec.md),
+[ADR-0051](../../adr/0051-el-panel-no-monta-el-socket.md)). No enciende ni para
+ninguno.
+
 La disposición (qué paneles están abiertos, su tamaño, el orden y cuál
 está activo) se guarda en `localStorage` con versión; si no encaja, vuelve a la
 de por defecto. El guardado espera un instante para no escribir en cada píxel
