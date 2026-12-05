@@ -448,28 +448,60 @@ export interface ParameterRow {
 const UNKNOWN_HELP =
   'Esta versión no explica este parámetro. Sigue en el formulario para poder publicarlo.'
 
+/**
+ * El servidor anterior publica el techo con `max_autonomy_override`. Es el mismo
+ * dial que `max_autonomy`: misma sección, mismo selector y la misma explicación.
+ * Si llegan los dos, se pinta solo el nombre nuevo.
+ */
+const SAME_DIAL: Readonly<Record<string, string>> = {
+  max_autonomy_override: 'max_autonomy',
+}
+
+function parameterSpec(name: string): ParameterSpec | undefined {
+  return PARAMETERS[name] ?? PARAMETERS[SAME_DIAL[name] ?? '']
+}
+
 export function rowsFrom(initial: Readonly<Record<string, unknown>>): ParameterRow[] {
-  return Object.keys(initial).map((name) => {
-    const spec = PARAMETERS[name]
-    const section = spec?.section ?? 'otros'
-    const initialValue = initial[name]
-    const kind = controlKind(initialValue, spec)
-    return {
-      name,
-      label: spec?.label ?? name,
-      help: spec?.help ?? UNKNOWN_HELP,
-      section,
-      sectionTitle: sectionSpec(section).title,
-      kind,
-      options: spec?.options,
-      tokens: spec?.tokens,
-      bounds: spec?.bounds,
-      canDisable: spec?.canDisable === true,
-      integer: spec?.integer === true || (kind === 'number' && spec?.bounds === undefined),
-      engine: spec?.engine,
-      dynamic: spec?.dynamic === true,
+  return Object.keys(initial)
+    .filter((name) => {
+      const canonical = SAME_DIAL[name]
+      return canonical === undefined || !(canonical in initial)
+    })
+    .map((name) => {
+      const spec = parameterSpec(name)
+      const section = spec?.section ?? 'otros'
+      const initialValue = initial[name]
+      const kind = controlKind(initialValue, spec)
+      return {
+        name,
+        label: spec?.label ?? name,
+        help: spec?.help ?? UNKNOWN_HELP,
+        section,
+        sectionTitle: sectionSpec(section).title,
+        kind,
+        options: spec?.options,
+        tokens: spec?.tokens,
+        bounds: spec?.bounds,
+        canDisable: spec?.canDisable === true,
+        integer: spec?.integer === true || (kind === 'number' && spec?.bounds === undefined),
+        engine: spec?.engine,
+        dynamic: spec?.dynamic === true,
+      }
+    })
+}
+
+/** El nombre antiguo viaja con el valor del dial nuevo, para no perderlo al publicar. */
+export function withShadowedDials(
+  initial: Readonly<Record<string, unknown>>,
+  values: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...values }
+  for (const [legacy, canonical] of Object.entries(SAME_DIAL)) {
+    if (legacy in initial && !(legacy in next) && canonical in next) {
+      next[legacy] = next[canonical]
     }
-  })
+  }
+  return next
 }
 
 function controlKind(initial: unknown, spec: ParameterSpec | undefined): ControlKind {

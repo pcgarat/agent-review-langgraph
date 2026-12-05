@@ -25,6 +25,23 @@ describe('catálogo', () => {
     }
   })
 
+  it('el techo antiguo se pinta en Alcance y autonomía, con el selector y la explicación', () => {
+    const canon = PARAMETERS.max_autonomy
+    const rows = rowsFrom({ max_autonomy_override: '', scope_ignore: 'vendor/' })
+    const techo = rows.find((row) => row.name === 'max_autonomy_override')
+    expect(techo?.section).toBe('politica')
+    expect(techo?.sectionTitle).toBe('Alcance y autonomía')
+    expect(techo?.label).toBe(canon?.label)
+    expect(techo?.help).toBe(canon?.help)
+    expect(techo?.kind).toBe('enum')
+    expect(techo?.options).toEqual(canon?.options)
+  })
+
+  it('si llegan los dos nombres del techo, queda un solo control', () => {
+    const rows = rowsFrom({ max_autonomy: 'report', max_autonomy_override: '' })
+    expect(rows.map((row) => row.name)).toEqual(['max_autonomy'])
+  })
+
   it('un dial desconocido sigue en el formulario, en Otros', () => {
     const rows = rowsFrom({ ...exampleDocument.initial, futuro_dial: 3 })
     const extra = rows.find((row) => row.name === 'futuro_dial')

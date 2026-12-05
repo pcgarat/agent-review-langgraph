@@ -1,5 +1,5 @@
 import type { ConfigDocument } from '@/api/types'
-import { PARAMETERS, type ControlKind, type ParameterRow } from '@/config/catalog'
+import { PARAMETERS, withShadowedDials, type ControlKind, type ParameterRow } from '@/config/catalog'
 
 /** Lo que edita la persona: texto, o `true`/`false` si es un interruptor. */
 export type DraftValue = string | boolean
@@ -91,7 +91,7 @@ export function savePayload(
     if (row.kind === 'document') values[row.name] = documentValue(value)
     else values[row.name] = row.kind === 'bool' ? value === true : String(value ?? '').trim()
   }
-  return { revision: state.revision, values, initial: document.initial }
+  return { revision: state.revision, values: withShadowedDials(document.initial, values), initial: document.initial }
 }
 
 /** Error local, o `null` si el valor se puede publicar. */
