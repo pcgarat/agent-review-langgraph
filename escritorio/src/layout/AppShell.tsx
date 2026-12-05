@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Dropdown, Flex, Layout, Segmented, Skeleton, Typography } from 'antd'
 import {
   DockviewReact,
@@ -13,6 +13,7 @@ import { useWorkspace } from '@/config/workspace'
 import { PanelErrorBoundary } from '@/layout/PanelErrorBoundary'
 import { FocusProvider, type Area } from '@/layout/ui'
 import { useDockviewThemeVars } from '@/layout/useDockviewTheme'
+import { usePersistentLayout } from '@/layout/usePersistentLayout'
 import { tabComponents, WorkspaceTab } from '@/layout/WorkspaceTab'
 import { useSession } from '@/session/session'
 import { panelComponents } from '@/workspace/registry'
@@ -21,7 +22,6 @@ import {
   pinSections,
   restoreLayout,
   saveLayout,
-  scheduleSaveLayout,
   showConfiguration,
   showDesk,
 } from '@/workspace/layout'
@@ -32,8 +32,7 @@ interface AppShellProps {
 }
 
 export function AppShell({ dark, onToggleTheme }: AppShellProps) {
-  const apiRef = useRef<DockviewApi | null>(null)
-  const subsRef = useRef<Array<{ dispose: () => void }>>([])
+  const [api, setApi] = useState<DockviewApi | null>(null)
   const [area, setArea] = useState<Area>('config')
   const themeVars = useDockviewThemeVars(dark)
   const workspace = useWorkspace()
@@ -68,42 +67,27 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     [],
   )
 
-  useEffect(
-    () => () => {
-      subsRef.current.forEach((sub) => sub.dispose())
-      subsRef.current = []
-    },
-    [],
-  )
-
-  const syncArea = useCallback((api: DockviewApi) => {
-    setArea(api.activePanel?.id === 'desk' ? 'desk' : 'config')
+  const syncArea = useCallback((dock: DockviewApi) => {
+    setArea(dock.activePanel?.id === 'desk' ? 'desk' : 'config')
   }, [])
 
+  usePersistentLayout(api, syncArea)
+
   const handleReady = (event: DockviewReadyEvent) => {
-    apiRef.current = event.api
-    if (event.api.panels.length === 0) {
-      restoreLayout(event.api)
-      saveLayout(event.api)
-    }
+    if (event.api.panels.length === 0) restoreLayout(event.api)
     pinSections(event.api)
-    subsRef.current.forEach((sub) => sub.dispose())
-    subsRef.current = [
-      event.api.onDidLayoutChange(() => scheduleSaveLayout(event.api)),
-      event.api.onDidActivePanelChange(() => syncArea(event.api)),
-    ]
-    syncArea(event.api)
+    saveLayout(event.api)
+    setApi(event.api)
   }
 
   const focus = useCallback(
     (next: Area) => {
-      const api = apiRef.current
-      if (!api) return
+      if (api === null) return
       if (next === 'desk') showDesk(api)
       else showConfiguration(api)
       syncArea(api)
     },
-    [syncArea],
+    [api, syncArea],
   )
 
   useEffect(() => {
@@ -151,8 +135,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
                       key: 'reset',
                       label: 'Restablecer disposición',
                       onClick: () => {
-                        const api = apiRef.current
-                        if (!api) return
+                        if (api === null) return
                         applyDefaultLayout(api)
                         saveLayout(api)
                         syncArea(api)

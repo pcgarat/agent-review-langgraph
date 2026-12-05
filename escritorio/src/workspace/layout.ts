@@ -45,25 +45,69 @@ export function pinSections(api: DockviewApi): void {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+let pendingDockview: SerializedDockview | undefined
 
-export function scheduleSaveLayout(api: DockviewApi, delayMs = 300): void {
-  if (saveTimer !== undefined) window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => {
-    saveTimer = undefined
-    saveLayout(api)
-  }, delayMs)
-}
-
-export function saveLayout(api: DockviewApi): void {
+function writeStored(dockview: SerializedDockview): void {
   try {
     const stored: StoredLayout = {
       schemaVersion: LAYOUT_SCHEMA_VERSION,
       updatedAt: new Date().toISOString(),
-      dockview: api.toJSON(),
+      dockview,
     }
     localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(stored))
   } catch (error) {
     console.warn('[escritorio] no se pudo guardar la disposición', error)
+  }
+}
+
+function dropScheduled(): void {
+  if (saveTimer !== undefined) {
+    window.clearTimeout(saveTimer)
+    saveTimer = undefined
+  }
+  pendingDockview = undefined
+}
+
+/**
+ * Captura la disposición ahora y la escribe un poco después. `toJSON` se llama
+ * aquí, con el api aún vivo: al salir, el volcado usa esa foto y no pregunta
+ * otra vez a un dock ya desmontado.
+ */
+export function scheduleSaveLayout(api: DockviewApi, delayMs = 300): void {
+  let snapshot: SerializedDockview
+  try {
+    snapshot = api.toJSON()
+  } catch (error) {
+    console.warn('[escritorio] no se pudo leer la disposición', error)
+    return
+  }
+  pendingDockview = snapshot
+  if (saveTimer !== undefined) window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => {
+    saveTimer = undefined
+    const next = pendingDockview
+    pendingDockview = undefined
+    if (next !== undefined) writeStored(next)
+  }, delayMs)
+}
+
+/** Escribe ya la foto pendiente. Si no hay ninguna, no toca lo guardado. */
+export function flushSaveLayout(): void {
+  if (saveTimer !== undefined) {
+    window.clearTimeout(saveTimer)
+    saveTimer = undefined
+  }
+  const snapshot = pendingDockview
+  pendingDockview = undefined
+  if (snapshot !== undefined) writeStored(snapshot)
+}
+
+export function saveLayout(api: DockviewApi): void {
+  dropScheduled()
+  try {
+    writeStored(api.toJSON())
+  } catch (error) {
+    console.warn('[escritorio] no se pudo leer la disposición', error)
   }
 }
 

@@ -1,0 +1,141 @@
+import type { DockviewApi, SerializedDockview } from 'dockview-react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  LAYOUT_SCHEMA_VERSION,
+  LAYOUT_STORAGE_KEY,
+  flushSaveLayout,
+  restoreLayout,
+  saveLayout,
+  scheduleSaveLayout,
+} from '@/workspace/layout'
+
+const dock = {
+  grid: {
+    root: { type: 'branch', data: [] },
+    width: 800,
+    height: 600,
+    orientation: 'HORIZONTAL',
+  },
+  panels: {
+    settings: { id: 'settings', contentComponent: 'settings' },
+  },
+} as unknown as SerializedDockview
+
+function createApi(options?: { emptyAfterRestore?: boolean; snapshot?: SerializedDockview }) {
+  const calls = { clear: 0, fromJSON: 0 }
+  const panelApi = {
+    setSize: () => undefined,
+    setActive: () => undefined,
+    setConstraints: () => undefined,
+    maximize: () => undefined,
+  }
+  const snapshot = options?.snapshot ?? dock
+  const api = {
+    panels: [] as { id: string }[],
+    calls,
+    clear() {
+      calls.clear += 1
+      api.panels = []
+    },
+    addPanel(panel: { id: string }) {
+      api.panels.push({ id: panel.id })
+    },
+    fromJSON() {
+      calls.fromJSON += 1
+      api.panels = options?.emptyAfterRestore ? [] : [{ id: 'settings' }]
+    },
+    getPanel() {
+      return { api: panelApi }
+    },
+    hasMaximizedGroup: () => false,
+    exitMaximizedGroup: () => undefined,
+    toJSON: () => snapshot,
+  }
+  return api
+}
+
+function asDock(api: ReturnType<typeof createApi>): DockviewApi {
+  return api as unknown as DockviewApi
+}
+
+beforeEach(() => {
+  flushSaveLayout()
+  localStorage.clear()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  flushSaveLayout()
+  localStorage.clear()
+})
+
+describe('disposición guardada', () => {
+  it('restaura un layout de esta versión con paneles conocidos', () => {
+    localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: LAYOUT_SCHEMA_VERSION, updatedAt: '2026-12-05', dockview: dock }),
+    )
+    const api = createApi()
+    restoreLayout(asDock(api))
+    expect(api.calls.fromJSON).toBe(1)
+    expect(api.calls.clear).toBe(0)
+    expect(api.panels.map((panel) => panel.id)).toEqual(['settings'])
+  })
+
+  it('tira una versión vieja, un panel desconocido o un JSON roto', () => {
+    const cases = [
+      JSON.stringify({ schemaVersion: 1, dockview: dock }),
+      JSON.stringify({
+        schemaVersion: LAYOUT_SCHEMA_VERSION,
+        dockview: { ...dock, panels: { raro: { id: 'raro', contentComponent: 'fantasma' } } },
+      }),
+      '{',
+    ]
+    for (const raw of cases) {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, raw)
+      const api = createApi()
+      restoreLayout(asDock(api))
+      expect(api.calls.fromJSON).toBe(0)
+      expect(api.panels.map((panel) => panel.id)).toEqual(['sections', 'settings'])
+    }
+  })
+
+  it('vuelve al defecto si la foto restaurada no deja paneles', () => {
+    localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: LAYOUT_SCHEMA_VERSION, dockview: dock }),
+    )
+    const api = createApi({ emptyAfterRestore: true })
+    restoreLayout(asDock(api))
+    expect(api.calls.fromJSON).toBe(1)
+    expect(api.panels.map((panel) => panel.id)).toEqual(['sections', 'settings'])
+  })
+
+  it('escribe la foto al vencer la espera y también si se sale antes', () => {
+    vi.useFakeTimers()
+    const api = createApi()
+    scheduleSaveLayout(asDock(api), 300)
+    expect(localStorage.getItem(LAYOUT_STORAGE_KEY)).toBeNull()
+    vi.advanceTimersByTime(300)
+    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').dockview).toEqual(dock)
+
+    localStorage.clear()
+    scheduleSaveLayout(asDock(api), 300)
+    flushSaveLayout()
+    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').dockview).toEqual(dock)
+    vi.advanceTimersByTime(300)
+    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').schemaVersion).toBe(LAYOUT_SCHEMA_VERSION)
+  })
+
+  it('un guardado explícito gana a la foto que aún no se había escrito', () => {
+    vi.useFakeTimers()
+    const first = createApi()
+    scheduleSaveLayout(asDock(first), 1000)
+    const fresh = { ...dock, activeGroup: 'sections' } as SerializedDockview
+    const second = createApi({ snapshot: fresh })
+    saveLayout(asDock(second))
+    vi.advanceTimersByTime(1000)
+    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').dockview).toEqual(fresh)
+  })
+})
