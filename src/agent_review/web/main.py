@@ -56,7 +56,6 @@ from agent_review.web.commands import (
 )
 from agent_review.web.config_api import published_settings
 from agent_review.web.config_api import router as config_router
-from agent_review.web.stack import router as stack_router
 from agent_review.web.deps import (
     build_reasoning_reader,
     get_console,
@@ -72,6 +71,7 @@ from agent_review.web.review_detail import has_transcript
 from agent_review.web.review_detail import router as review_detail_router
 from agent_review.web.runner_client import RunnerConsoleClient, build_runner_client
 from agent_review.web.spa import mount_spa
+from agent_review.web.stack import router as stack_router
 from agent_review.worker.cancel import build_cancellation
 
 logger = logging.getLogger(__name__)
