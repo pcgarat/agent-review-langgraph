@@ -1,0 +1,74 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
+import { App, ConfigProvider } from 'antd'
+
+import { rowsFrom } from '@/config/catalog'
+import { exampleDocument } from '@/config/fixture'
+import { listRows } from '@/config/listing'
+import { nodeRows, NodesSection } from '@/panels/NodesSection'
+import { SessionProvider } from '@/session/session'
+import { WorkspaceProvider } from '@/config/workspace'
+
+const nodes = nodeRows(
+  listRows(rowsFrom(exampleDocument.initial), { section: 'nodos', query: '', engine: 'llm' }).items,
+)
+
+function renderNodes(onHelp = () => undefined) {
+  return render(
+    <ConfigProvider>
+      <App>
+        <SessionProvider example onLeaveExample={() => undefined}>
+          <WorkspaceProvider mode="example">
+            <NodesSection rows={nodes} onHelp={onHelp} />
+          </WorkspaceProvider>
+        </SessionProvider>
+      </App>
+    </ConfigProvider>,
+  )
+}
+
+describe('fichas de nodo', () => {
+  it('enciende la ficha que ya tiene modelo y colapsa la que no', () => {
+    renderNodes()
+    const security = screen.getByTestId('node-security')
+    const arch = screen.getByTestId('node-arch')
+
+    expect(security).toHaveAttribute('data-open', 'true')
+    expect(security).toHaveTextContent('deepseek-v4-flash')
+    expect(security).toHaveTextContent('Persona')
+    expect(security).not.toHaveTextContent('Publicado')
+    expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeEnabled()
+
+    expect(arch).toHaveAttribute('data-open', 'false')
+    expect(arch).toHaveTextContent('Elige un modelo')
+    expect(arch).not.toHaveTextContent('Persona')
+    expect(arch).not.toHaveTextContent('nodo')
+    expect(screen.getByRole('switch', { name: 'Participación de Arquitectura' })).toBeDisabled()
+    expect(screen.queryByText(/El del fichero/)).toBeNull()
+    expect(screen.queryByText(/Publicado:/)).toBeNull()
+  })
+
+  it('apagar el switch colapsa el nodo y deja el cambio pendiente en la ficha', () => {
+    renderNodes()
+    fireEvent.click(screen.getByRole('switch', { name: 'Participación de Seguridad' }))
+    const security = screen.getByTestId('node-security')
+    expect(security).toHaveAttribute('data-open', 'false')
+    expect(security).toHaveAttribute('data-changed', 'true')
+    expect(security).toHaveTextContent('Elige un modelo')
+    expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeDisabled()
+  })
+
+  it('pide la ayuda de ese nodo', () => {
+    const onHelp = vi.fn()
+    renderNodes(onHelp)
+    fireEvent.click(screen.getByRole('button', { name: 'Cómo funciona Arquitectura' }))
+    expect(onHelp).toHaveBeenCalledWith('arch')
+  })
+})

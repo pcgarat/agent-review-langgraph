@@ -227,10 +227,10 @@ producción el `web` y el worker no arrancan.
 | Sección | Dial | De fábrica | Qué hace |
 |---|---|---|---|
 | Motor | `review_engine` | `llm` | `llm` (grafo de personas) o `claude` (la skill en `claude-runner`). Cada review fija motor y modelos al empezar y los conserva al reanudar o reintentar ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)) |
-| Motor | `llm_model_<rol>` | vacío | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier` y `fixer`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. En el escritorio el selector está en la ficha del rol, sección Nodos |
+| Motor | `llm_model_<rol>` | vacío | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier` y `fixer`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. En el escritorio, sección Nodos, la ficha muestra el modelo con el que corre (el dial, o el binding si el dial está vacío) y no repite lo publicado. Sin modelo, el switch queda apagado y el selector dice «Elige un modelo». Apagar el switch guarda `off` |
 | Motor | `models_registry` | el de `0006` | Dial documento: proveedores, modelos y `bindings` («Diales documento») |
 | Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
-| Nodos | `node_prompts` | sistema y prompt de `0008`/`0009`; `persona` leída del fichero | Dial documento: por rol, el documento de persona y el sistema y el prefijo que el modelo recibe ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md), [ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). La ficha edita solo la persona. «Restaurar valores» vuelve a dejar el fichero y no toca el sistema ni el prompt. El código añade el payload, el protocolo de herramientas y la guarda del CLI, y no envía `persona`. Publicar exige los campos que el parser lee, más `persona` (no vacía, hasta 32 000 caracteres) |
+| Nodos | `node_prompts` | sistema y prompt de `0008`/`0009`; `persona` leída del fichero | Dial documento: por rol, el documento de persona y el sistema y el prefijo que el modelo recibe ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md), [ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). La ficha edita solo la persona. «Restaurar valores» vuelve a dejar el fichero y no toca el sistema ni el prompt. El código añade el payload, el protocolo de herramientas y la guarda del CLI, y no envía `persona`. Publicar exige los campos que el parser lee, más `persona` (no vacía, hasta 32 000 caracteres). Si al montar la clave falta o está en blanco, el lector pone el fichero y la review sigue con el sistema y el prompt publicados |
 | Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
 | Claude | `claude_max_turns` | `0` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
@@ -361,9 +361,15 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
 
 `web` y `worker` aplican al arrancar las migraciones pendientes de
 `agent_review.migrations` y anotan cada una en `schema_migrations`. Corren en una
-transacción con un cerrojo consultivo, así que los dos pueden arrancar a la vez. No
-hay orden aparte de despliegue. `make reset` conserva `schema_migrations` junto con
-las tablas de diales.
+transacción con un cerrojo consultivo, así que los dos pueden arrancar a la vez.
+`0011` es la excepción de orden: la imagen anterior rechaza la clave `persona`
+dentro de cada rol (`clave desconocida persona`, y en `cli` «no tiene sistema»).
+Hay que parar el `web` y el `worker` de esa imagen antes de arrancar esta, y
+levantarlos juntos. Un worker que siga vivo después de la migración no monta la
+review y, al tercer intento, la manda a la cola de fallos. El escritorio de este
+corte se publica a la vez: uno anterior reenvía `node_prompts` sin `persona` y el
+`POST` responde 400, sin guardar. `make reset` conserva `schema_migrations` junto
+con las tablas de diales, así que no deshace la `0011` ni quita la clave.
 
 | Versión | Nombre | Qué hace |
 |---|---|---|
@@ -377,7 +383,7 @@ las tablas de diales.
 | 8 | `instrucciones_por_nodo` | Igual (`migracion-0008`) con `node_prompts` = el sistema y el prefijo que tenían los adaptadores el 2026-12-05, escritos en el módulo y no leídos del código vivo ([ADR-0047](adr/0047-instrucciones-por-nodo.md)) |
 | 9 | `personas_de_ce_code_review` | Revisión nueva (`migracion-0009`) que sustituye el sistema compartido de las personas por el texto de cada rol, si nadie lo editó, y añade los diales de modelo que `0002` no conocía ([ADR-0048](adr/0048-personas-de-ce-code-review.md)) |
 | 10 | `conservar_claves_ausentes` | Disparador `BEFORE UPDATE`: un documento que no trae una clave conserva la que ya estaba ([ADR-0049](adr/0049-lo-publicado-no-redirige-un-secreto.md)). Si un POST viejo ya borró los diales documento, restaurar la fila de historial del actor `migracion-0008` (o una posterior que aún los tenga) y borrar las revisiones de `panel_config_history` posteriores |
-| 11 | `persona_en_la_ficha` | Revisión nueva (`migracion-0011`) que añade `persona` a cada rol de `node_prompts` con el markdown de fábrica, si esa clave falta o está vacía. No toca `system` ni `instructions` ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). A diferencia de `0005`–`0009`, lee los ficheros que siguen en el repo: los de la skill y `src/agent_review/personas/` |
+| 11 | `persona_en_la_ficha` | Revisión nueva (`migracion-0011`) que añade `persona` a cada rol de `node_prompts` con el markdown de fábrica, si esa clave falta o está vacía. No toca `system` ni `instructions` ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). A diferencia de `0005`–`0009`, lee los ficheros que siguen en el repo: los de la skill y `src/agent_review/personas/`. La imagen anterior no puede seguir en marcha cuando se escribe: rechaza la clave. Un documento de antes de esta migración sigue montándose en esta imagen, porque el lector rellena `persona` desde el fichero |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
 ficheros y las variables de las que salieron ya no existen. `0011` es la excepción:

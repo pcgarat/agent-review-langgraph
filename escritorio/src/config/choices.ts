@@ -10,7 +10,7 @@ type Engines = EnginesAnnouncement | null | undefined
 export function engineChoices(row: ParameterRow, engines: Engines): Choice[] | undefined {
   if (row.name === 'review_engine') return engineOptions(engines)
   if (row.name === 'claude_model') return cliModelOptions(engines)
-  if (row.name.startsWith('llm_model_')) return roleModelOptions(row.name.slice('llm_model_'.length), engines)
+  if (row.name.startsWith('llm_model_')) return roleModelOptions(engines)
   return undefined
 }
 
@@ -42,16 +42,29 @@ function cliModelOptions(engines: Engines): Choice[] {
   })
 }
 
-function roleModelOptions(role: string, engines: Engines): Choice[] {
-  const llm = engines?.llm
-  const fromYaml = llm?.bindings[role]
-  const yamlLabel =
-    llm == null ? 'El del fichero de modelos' : fromYaml ? `El del fichero (${fromYaml})` : 'El del fichero (sin modelo)'
-  return [
-    { value: '', label: yamlLabel },
-    { value: 'off', label: 'No corre' },
-    ...(llm?.models ?? []).map((value) => ({ value, label: value })),
-  ]
+function roleModelOptions(engines: Engines): Choice[] {
+  return (engines?.llm?.models ?? []).map((value) => ({ value, label: value }))
+}
+
+/** Modelo que corre: el dial, o el del fichero si el dial está vacío. `off` no corre. */
+export function shownRoleModel(dial: unknown, fromFile: string | null): string | null {
+  const choice = typeof dial === 'string' ? dial.trim() : ''
+  if (choice === '') return fromFile
+  if (choice === 'off') return null
+  return choice
+}
+
+export function fileModel(role: string, engines: Engines): string | null {
+  const binding = engines?.llm?.bindings[role]
+  return typeof binding === 'string' && binding.trim() !== '' ? binding : null
+}
+
+/** El modelo efectivo sigue en la lista aunque el anuncio ya no lo traiga. */
+export function withShownModel(options: readonly Choice[], shown: string | null): Choice[] {
+  if (shown === null || shown === '' || options.some((option) => option.value === shown)) {
+    return [...options]
+  }
+  return [{ value: shown, label: shown }, ...options]
 }
 
 /**

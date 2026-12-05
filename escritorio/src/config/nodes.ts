@@ -76,7 +76,7 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     fixed:
       'Detrás de lo que el modelo recibe, el código pone el encabezado «Hallazgo a verificar:» y el JSON del ' +
       'hallazgo con el hunk de su fichero. El protocolo de herramientas se concatena siempre ' +
-      'al sistema. Si hay que refutar, está en el sistema y el prompt de esta ficha.',
+      'al sistema. Si hay que refutar, está en el sistema y el prompt ya publicados; esta ficha no los edita.',
   },
   {
     id: 'fixer',

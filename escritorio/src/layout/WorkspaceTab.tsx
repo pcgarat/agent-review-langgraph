@@ -1,11 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { CloseOutlined, ControlOutlined, SettingOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import {
+  CloseOutlined,
+  ControlOutlined,
+  QuestionCircleOutlined,
+  SettingOutlined,
+  UnorderedListOutlined,
+} from '@ant-design/icons'
 import type { IDockviewPanelHeaderProps } from 'dockview-react'
 
 const ICONS: Record<string, ReactNode> = {
   sections: <UnorderedListOutlined />,
   settings: <SettingOutlined />,
   desk: <ControlOutlined />,
+  nodeHelp: <QuestionCircleOutlined />,
 }
 
 export function WorkspaceTab({ api }: IDockviewPanelHeaderProps) {

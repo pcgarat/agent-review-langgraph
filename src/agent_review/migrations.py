@@ -1435,6 +1435,9 @@ def persona_briefs_document(published: Mapping[str, object] | None) -> dict[str,
     El sistema y las instrucciones no se tocan: el modelo sigue leyéndolos.
     Una `persona` ya guardada se conserva. Una vacía o ausente entra con el
     fichero de fábrica.
+
+    La imagen anterior rechaza esa clave. No puede seguir en marcha cuando
+    esta revisión se escribe.
     """
     from agent_review.persona_files import persona_texts
 

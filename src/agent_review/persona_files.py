@@ -47,21 +47,28 @@ def persona_texts() -> dict[str, str]:
     return texts
 
 
-def _owned_path(role: str) -> Path:
-    bundled = _OWNED_DIR / f"{role}.md"
+def _owned_path(
+    role: str,
+    *,
+    bundled: Path | None = None,
+    image: Path | None = None,
+) -> Path:
+    bundled = _OWNED_DIR / f"{role}.md" if bundled is None else bundled
     if bundled.is_file():
         return bundled
-    image = Path("/app/src/agent_review/personas") / f"{role}.md"
+    image = Path("/app/src/agent_review/personas") / f"{role}.md" if image is None else image
     if image.is_file():
         return image
     raise FileNotFoundError(f"no está el documento de {role}")
 
 
-def _skill_dir() -> Path:
-    repo = Path(__file__).resolve().parents[2] / (
-        "image/claude/skills/ce-code-review/references/personas"
-    )
-    for candidate in (repo, _IMAGE_SKILL, _RUNNER_SKILL):
+def _skill_dir(candidates: tuple[Path, ...] | None = None) -> Path:
+    if candidates is None:
+        repo = Path(__file__).resolve().parents[2] / (
+            "image/claude/skills/ce-code-review/references/personas"
+        )
+        candidates = (repo, _IMAGE_SKILL, _RUNNER_SKILL)
+    for candidate in candidates:
         if (candidate / "correctness-reviewer.md").is_file():
             return candidate
     raise FileNotFoundError("no están los documentos de persona de la skill")
