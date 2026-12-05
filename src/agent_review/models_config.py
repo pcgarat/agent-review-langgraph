@@ -28,6 +28,11 @@ REVIEW_ROLES = PERSONA_ROLES
 # `${VAR}`: la unica forma de referenciar un secreto. El valor nunca esta en el YAML.
 _REFERENCE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 
+# Lo único que puede viajar como Bearer a un `base_url` publicado. El resto de
+# secretos de tercero (el token del repo, el del registro, Teams) se queda en
+# el proceso: el operador elige el host, no la credencial que sale.
+PROVIDER_API_KEYS = frozenset({"LLM_API_KEY"})
+
 
 class ModelsConfigError(ValueError):
     """El registro declarativo no es valido. Falla el arranque, no la review."""
@@ -230,15 +235,13 @@ def load_models_config(source: str | Path | Mapping[str, Any]) -> ModelsConfig:
 def secret_references(config: ModelsConfig) -> list[str]:
     """Problemas de las claves del registro al publicarlo (040 D8).
 
-    `api_key` vacía (un proveedor sin clave) o una referencia `${VAR}` a un campo
-    `Secret` de `Settings` emitido por un tercero. Un literal es una clave en la base de datos y una
-    referencia a otro campo filtraría un valor que no es del proveedor (una URL,
-    el bearer del panel...). Que la variable tenga valor no se puede comprobar
-    aquí: quien publica (`web`) no ve los secretos del worker.
+    `api_key` vacía (un proveedor sin clave) o una referencia `${VAR}` a una clave
+    de proveedor (`PROVIDER_API_KEYS`). Un literal es una clave en la base de
+    datos. Una referencia a otro secreto de tercero (`GITHUB_TOKEN`,
+    `TWG_BBC_TOKEN`, el del registro, Teams) saldría como Bearer hacia el
+    `base_url` que el operador acaba de publicar. Que la variable tenga valor no
+    se puede comprobar aquí: quien publica (`web`) no ve los secretos del worker.
     """
-    from agent_review.settings import secret_declarations
-
-    secrets = secret_declarations()
     problems: list[str] = []
     for name, provider in config.providers.items():
         key = provider.api_key.strip()
@@ -250,10 +253,10 @@ def secret_references(config: ModelsConfig) -> list[str]:
                 f"providers.{name}.api_key no es una referencia ${{VAR}}: "
                 "las claves no se guardan en el registro"
             )
-        elif reference.group(1) not in secrets or secrets[reference.group(1)].origin != "tercero":
+        elif reference.group(1) not in PROVIDER_API_KEYS:
             problems.append(
-                f"providers.{name}.api_key referencia {reference.group(1)}, que no es un "
-                "secreto de un tercero en el entorno"
+                f"providers.{name}.api_key referencia {reference.group(1)}, que no es una "
+                "clave de proveedor"
             )
     return problems
 
@@ -281,5 +284,14 @@ def unresolved_secrets(config: ModelsConfig, env: Mapping[str, str]) -> list[str
 
 
 def resolved_api_key(provider: ProviderSpec, env: Mapping[str, str]) -> str:
-    """Clave del proveedor ya resuelta (cadena vacia si la referencia falta)."""
+    """Clave del proveedor ya resuelta (cadena vacía si la referencia falta).
+
+    Una referencia que no es clave de proveedor no se resuelve: un registro ya
+    publicado con `${GITHUB_TOKEN}` no debe salir como Bearer en la siguiente toma.
+    """
+    reference = _REFERENCE.match(provider.api_key.strip())
+    if reference is not None and reference.group(1) not in PROVIDER_API_KEYS:
+        raise ModelsConfigError(
+            f"api_key referencia {reference.group(1)}, que no es una clave de proveedor"
+        )
     return resolve_reference(provider.api_key, env)

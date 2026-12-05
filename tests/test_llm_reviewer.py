@@ -1655,3 +1655,16 @@ def test_precache_off_deja_el_contexto_l1_fuera_del_prompt(tmp_path: Path) -> No
     assert f"FILE {TRANSFER}:" in prompts[True]
     assert f"FILE {TRANSFER}:" not in prompts[False]
     assert len(prompts[False]) < len(prompts[True])
+
+
+def test_un_lote_cuyas_entradas_se_descartan_no_cuenta_como_revisado() -> None:
+    from agent_review.domain.models import SkipReason
+
+    reviewer = LlmReviewer(llm=FakeLlm(_response({"impact": "algo", "path": "no-es-file"})))
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF)
+
+    assert result.findings == []
+    assert result.coverage is not None
+    assert result.coverage.reviewed == []
+    assert TRANSFER in result.coverage.skipped
+    assert set(result.coverage.skipped.values()) == {SkipReason.FAILED}

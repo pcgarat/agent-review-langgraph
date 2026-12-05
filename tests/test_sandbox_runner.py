@@ -413,6 +413,33 @@ def test_timeout_de_fetch_no_filtra_el_token(tmp_path) -> None:
     assert token not in rendered
 
 
+def test_el_token_del_registro_no_sale_a_otro_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    from agent_review.sandbox_runner.runtime import ContainerError, DockerCliRuntime
+
+    calls: list[list[str]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        assert kwargs.get("input") != "sekreto" or argv[1] == "login"
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr("agent_review.sandbox_runner.runtime.subprocess.run", fake_run)
+    ajeno = "evil.example/img@sha256:abc"
+    runtime = DockerCliRuntime(registry_host="crg.apkg.io")
+    with pytest.raises(ContainerError, match="evil.example"):
+        runtime.pull(ajeno, registry_user="ci", registry_token="sekreto")
+    assert calls == []
+
+    runtime.pull(
+        "crg.apkg.io/cqm/ci@sha256:abc", registry_user="ci", registry_token="sekreto"
+    )
+    login = calls[0]
+    assert login[1:3] == ["login", "crg.apkg.io"]
+    assert "sekreto" not in login
+
+
 def test_en_produccion_sin_token_no_arranca(monkeypatch) -> None:
     from fastapi.testclient import TestClient
 

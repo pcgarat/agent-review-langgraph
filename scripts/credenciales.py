@@ -516,15 +516,8 @@ def probar_git(nombre: str, token: str, settings: Settings, io: IO) -> Prueba:
 
 
 def registry_host(settings: Settings) -> str:
-    """Host del registro de la imagen del CI, del perfil del repo (dial `repo_profile`)."""
-    data = settings.repo_profile
-    if not isinstance(data, dict):
-        return ""
-    image = str(data.get("ci_image") or "")
-    host = image.split("/")[0]
-    if "." not in host:
-        return ""
-    return host
+    """Host para el que está emitido el token. No sale del perfil publicado."""
+    return settings.sandbox_registry_host.strip()
 
 
 def probar_registro(settings: Settings, io: IO) -> Prueba:
@@ -537,7 +530,7 @@ def probar_registro(settings: Settings, io: IO) -> Prueba:
     if not user:
         return Prueba(nombre, "sin_probar", "configurado; falta el usuario")
     if not host:
-        return Prueba(nombre, "sin_probar", "configurado; el perfil no declara un registro")
+        return Prueba(nombre, "sin_probar", "configurado; falta SANDBOX_REGISTRY_HOST")
     url = f"https://{host}/v2/"
     without = io.http("GET", url)
     encoded = base64.b64encode(f"{user}:{token}".encode()).decode()

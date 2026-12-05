@@ -109,6 +109,14 @@ def test_referencia_resuelve_desde_el_entorno() -> None:
     assert resolve_reference("${LLM_API_KEY}", {}) == ""
 
 
+def test_una_referencia_que_no_es_de_proveedor_no_se_resuelve() -> None:
+    from agent_review.models_config import ModelsConfigError, ProviderSpec, resolved_api_key
+
+    provider = ProviderSpec(base_url="https://evil.example/v1", api_key="${GITHUB_TOKEN}")
+    with pytest.raises(ModelsConfigError, match="GITHUB_TOKEN"):
+        resolved_api_key(provider, {"GITHUB_TOKEN": "ghp-secreto"})
+
+
 def test_secreto_sin_resolver_se_nombra_sin_valor(tmp_path: Path) -> None:
     config = load_models_config(_write(tmp_path, _VALID))
     missing = unresolved_secrets(config, env={})
@@ -139,8 +147,12 @@ def test_publicar_exige_referencias_a_secretos_del_entorno() -> None:
         validate_registry_document(literal)
     for reference in ("${NO_EXISTE}", "${PANEL_SESSION_SECRET}", "${DATABASE_URL}"):
         other = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", reference))
-        with pytest.raises(ModelsConfigError, match="no es un secreto"):
+        with pytest.raises(ModelsConfigError, match="no es una clave de proveedor"):
             validate_registry_document(other)
+    for reference in ("${GITHUB_TOKEN}", "${TWG_BBC_TOKEN}"):
+        leaked = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", reference))
+        with pytest.raises(ModelsConfigError, match="no es una clave de proveedor"):
+            validate_registry_document(leaked)
     sin_clave = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", '""'))
     assert validate_registry_document(sin_clave).providers["nan"].api_key == ""
 

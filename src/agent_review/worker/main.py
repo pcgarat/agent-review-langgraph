@@ -800,7 +800,13 @@ def ensure_claude_artifact(
             repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha, model=model
         )
         short = request.head_sha[:12]
-        if loaded is not None:
+        if loaded is not None and store.prompt_matches(
+            instructions,
+            repo=request.repo,
+            pr_id=request.pr_id,
+            head_sha=request.head_sha,
+            model=model,
+        ):
             _say(note, f"Claude: artefacto ya válido para {short}. No se llama al CLI.")
             return
         _say(note, f"Claude: empieza el CLI para {short} con {model or 'el modelo del runner'}.")
@@ -854,6 +860,13 @@ def ensure_claude_artifact(
             raise ClaudeInvalidOutput(
                 f"stdout de claude no es una lista de hallazgos para {request.review_key}"
             )
+        store.save_prompt(
+            instructions,
+            repo=request.repo,
+            pr_id=request.pr_id,
+            head_sha=request.head_sha,
+            model=model,
+        )
 
 
 def _discarded_line(reasons: tuple[str, ...]) -> str:
@@ -2463,21 +2476,13 @@ def prepare_review(
     del hilo si ya existe; si no, los publicados. Los `Settings` devueltos traen
     ese motor, no el publicado.
     """
-    from agent_review.config_store import ConfigReadError, Publication
     from agent_review.engines import choice_from_checkpoint, pinned_choice
     from agent_review.panel_config import apply_document, pinned_snapshot
 
-    try:
-        published = store.read()
-    except ConfigReadError:
-        # CFG7: sin lectura y sin última buena, la review sigue con los defaults del código.
-        # Dejarlo mudo haria indistinguible «no se publicó nada» de «no pude leer».
-        logger.warning(
-            "Review %s: no se pudo leer la configuración publicada; "
-            "monto con los defaults del código",
-            request.review_key,
-        )
-        published = Publication(0, {}, "", None)
+    # Sin lectura no hay review: montar con los defaults publicaría una revisión de
+    # fábrica y fijaría el motor. El job se reencola o va a la DLQ (`_on_mount_failure`).
+    # `RememberingStore` ya devuelve la última lectura buena si la hubo.
+    published = store.read()
     checkpoint = _checkpoint_values(saver, request.thread_id)
     snapshot = pinned_snapshot(
         published_revision=published.revision,

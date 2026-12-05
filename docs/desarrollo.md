@@ -178,7 +178,8 @@ en `agent_review.migrations`.
 
 El puerto es `ClaudeRunner` (`ports/claude.py`): `run` devuelve stdout. El
 worker lo llama en `ensure_claude_artifact` antes de `invoke`, y no vuelve a
-llamar si el artefacto de ese `head_sha` ya es válido. El tiempo agotado, el
+llamar si el artefacto de ese `head_sha` ya es válido y se llamó con la misma
+plantilla. El tiempo agotado, el
 cupo y un proceso caído son excepciones distintas. Un JSON que no es la lista
 de hallazgos lo rechaza el worker (`ClaudeInvalidOutput`); el CLI no lo
 convierte en «cero hallazgos». El objeto `mode:agent` lo traduce

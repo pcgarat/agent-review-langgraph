@@ -16,6 +16,10 @@ import { useSession } from '@/session/session'
 export function SettingsPanel() {
   const workspace = useWorkspace()
   const { isOperador } = useSession()
+  const [help, setHelp] = useState<NodeId | null>(null)
+  useEffect(() => {
+    setHelp(null)
+  }, [workspace.section, workspace.query])
 
   if (workspace.status === 'loading') {
     return (
@@ -44,10 +48,6 @@ export function SettingsPanel() {
     )
   }
 
-  const [help, setHelp] = useState<NodeId | null>(null)
-  useEffect(() => {
-    setHelp(null)
-  }, [workspace.section, workspace.query])
   const engine = selectedEngine(workspace.values)
   const { items, searching } = listRows(workspace.rows, {
     section: workspace.section,

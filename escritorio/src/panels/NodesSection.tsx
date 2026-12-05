@@ -4,7 +4,13 @@ import { QuestionCircleOutlined } from '@ant-design/icons'
 import { engineChoices, withCurrent } from '@/config/choices'
 import { isPristine, type DraftValue } from '@/config/draft'
 import { NODE_SPECS, type NodeId, type NodeSpec } from '@/config/nodes'
-import { parseNodePrompts, roleText, withRoleText, type NodePromptDocument } from '@/config/nodePrompts'
+import {
+  parseNodePrompts,
+  roleText,
+  shownRoleText,
+  withRoleText,
+  type NodePromptDocument,
+} from '@/config/nodePrompts'
 import { useWorkspace } from '@/config/workspace'
 import { SettingRow } from '@/panels/SettingRow'
 import type { ListedRow } from '@/config/listing'
@@ -42,16 +48,24 @@ export function NodesSection({
             key={spec.id}
             spec={spec}
             row={row}
-            text={roleText(document, spec.id)}
+            text={shownRoleText(document, factory, spec.id)}
             otherEngine={row.otherEngine}
             disabled={workspace.publishing || broken}
             onHelp={() => onHelp(spec.id)}
-            onText={(patch) => workspace.update('node_prompts', withRoleText(document, spec.id, patch))}
+            onText={(patch) =>
+              workspace.update(
+                'node_prompts',
+                withRoleText(document, spec.id, { ...shownRoleText(document, factory, spec.id), ...patch }),
+              )
+            }
             onFactory={() => {
               const seed = roleText(factory, spec.id)
               workspace.update('node_prompts', withRoleText(document, spec.id, seed))
             }}
-            factoryAway={factory !== null && !sameText(roleText(document, spec.id), roleText(factory, spec.id))}
+            factoryAway={
+              factory !== null &&
+              !sameText(shownRoleText(document, factory, spec.id), roleText(factory, spec.id))
+            }
           />
         )
       })}

@@ -17,6 +17,7 @@ from agent_review.adapters.diff_parser import file_key, parse_unified_diff
 from agent_review.adapters.tooling_source import safe_segment
 from agent_review.domain.contracts import ContractError, validate_finding
 from agent_review.domain.models import DiscardedFinding, Finding, ReviewContext, ReviewerResult
+from agent_review.node_prompts import CLI_INSTRUCTIONS
 from agent_review.verification.l0 import L0Disposition, cite_text, evaluate_l0
 
 
@@ -70,6 +71,49 @@ class ClaudeArtifactStore:
         temporary.write_text(payload, encoding="utf-8")
         os.replace(temporary, path)
         return True
+
+    def _prompt_path(
+        self, *, repo: str, pr_id: int, head_sha: str, model: str | None = None
+    ) -> Path:
+        return self.path_for(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model).with_suffix(
+            ".prompt"
+        )
+
+    def save_prompt(
+        self,
+        instructions: str | None,
+        *,
+        repo: str,
+        pr_id: int,
+        head_sha: str,
+        model: str | None = None,
+    ) -> None:
+        """Plantilla con la que se llamó al CLI. Vacío es la fábrica."""
+        path = self._prompt_path(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".prompt.tmp")
+        temporary.write_text(normalize_cli_prompt(instructions), encoding="utf-8")
+        os.replace(temporary, path)
+
+    def prompt_matches(
+        self,
+        instructions: str | None,
+        *,
+        repo: str,
+        pr_id: int,
+        head_sha: str,
+        model: str | None = None,
+    ) -> bool:
+        """¿El artefacto se llamó con esta plantilla?
+
+        Sin sidecar (un artefacto anterior a esta marca) cuenta como la fábrica.
+        """
+        path = self._prompt_path(repo=repo, pr_id=pr_id, head_sha=head_sha, model=model)
+        try:
+            stored = path.read_text(encoding="utf-8")
+        except OSError:
+            stored = ""
+        return stored == normalize_cli_prompt(instructions)
 
     def load(
         self, *, repo: str, pr_id: int, head_sha: str, model: str | None = None
@@ -129,6 +173,14 @@ class ClaudeArtifactStore:
                 item.unlink()
             except FileNotFoundError:
                 continue
+
+
+def normalize_cli_prompt(instructions: str | None) -> str:
+    """Plantilla comparable. Vacío, en blanco o el texto de fábrica son lo mismo."""
+    text = "" if instructions is None else instructions.strip()
+    if not text or text == CLI_INSTRUCTIONS:
+        return ""
+    return text
 
 
 def parse_findings(body: str) -> list[Finding] | None:

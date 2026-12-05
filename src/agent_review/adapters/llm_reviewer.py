@@ -38,6 +38,7 @@ from agent_review.domain.models import (
     Verification,
 )
 from agent_review.errors import is_transient
+from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, REVIEWER_SYSTEM, fill_max_findings
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
@@ -52,7 +53,6 @@ from agent_review.ports.llm import (
     LlmReply,
     LlmTransientError,
 )
-from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, REVIEWER_SYSTEM, fill_max_findings
 from agent_review.ports.reasoning import (
     ReasoningEvent,
     ReasoningKind,
@@ -396,13 +396,23 @@ class LlmReviewer:
                 continue
             files = parse_unified_diff(text)
             served = self._last_loop.readings if self._last_loop is not None else None
-            findings.extend(
+            kept = [
                 f
                 for f in (_to_finding(e, files, readings=served) for e in entries)
                 if f is not None
-            )
+            ]
             if tool_usage is not None and self._last_loop is not None:
                 tool_usage = _accumulate_usage(tool_usage, self._last_loop)
+            if entries and not kept:
+                logger.warning(
+                    "correctness: el lote cerró con %d entradas y ninguna se pudo publicar",
+                    len(entries),
+                )
+                event("error", text="el lote no dejó hallazgos publicables")
+                for path in paths:
+                    missing.setdefault(path, SkipReason.FAILED)
+                continue
+            findings.extend(kept)
             logger.info(
                 "correctness: lote %d/%d revisado (%d ficheros)",
                 index,
@@ -553,9 +563,7 @@ class LlmReviewer:
                 self._context_max_chars,
                 ", ".join(omitted),
             )
-        prompt = (
-            f"{fill_max_findings(self._instructions, self._max_findings)}\n\nDIFF:\n{numbered}"
-        )
+        prompt = f"{fill_max_findings(self._instructions, self._max_findings)}\n\nDIFF:\n{numbered}"
         if l1:
             prompt = f"{prompt}\n\nCONTEXT:{l1}"
         if self._reader_factory is not None:

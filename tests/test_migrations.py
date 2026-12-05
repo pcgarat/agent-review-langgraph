@@ -107,13 +107,23 @@ def test_las_migraciones_de_los_documentos_son_las_5_a_8() -> None:
     assert names[7] == "perfil_del_repo"
     assert names[8] == "instrucciones_por_nodo"
     assert names[9] == "personas_de_ce_code_review"
+    assert names[10] == "conservar_claves_ausentes"
+
+
+def test_0008_no_lee_el_texto_vivo() -> None:
+    import inspect
+
+    from agent_review import migrations
+
+    source = inspect.getsource(migrations)
+    assert "factory_document(" not in source
 
 
 def test_0009_sustituye_el_texto_compartido_y_conserva_una_edicion() -> None:
-    from agent_review.migrations import _SHARED_REVIEWER_SYSTEM
-    from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, factory_document
+    from agent_review.migrations import _SHARED_REVIEWER_INSTRUCTIONS, _SHARED_REVIEWER_SYSTEM
+    from agent_review.node_prompts import factory_document
 
-    shared = {"system": _SHARED_REVIEWER_SYSTEM, "instructions": REVIEWER_INSTRUCTIONS}
+    shared = {"system": _SHARED_REVIEWER_SYSTEM, "instructions": _SHARED_REVIEWER_INSTRUCTIONS}
     custom = {
         "system": "mira solo la seguridad",
         "instructions": 'Devuelve {"findings": []} como máximo {max_findings}.',

@@ -2,6 +2,9 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-05
+- **Matiz:** 2026-12-05. Los marcadores nombran los campos que lee el parser; el
+  artefacto de Claude se reutiliza solo con la misma plantilla; el encabezado del
+  verificador no le pide que refute.
 
 ## Contexto
 
@@ -21,17 +24,24 @@ defensa de que lo servido por una herramienta es dato y no una instrucción.
 1. Un dial documento `node_prompts` guarda, por rol, `system` e `instructions`.
    `cli` solo tiene `instructions`. La migración `0008` lo siembra con el texto
    que había en los adaptadores. Publicar un texto vacío, un rol desconocido o
-   unas instrucciones que pierden el marcador del contrato (`{max_findings}` y
-   `"findings"`, `"verdict"`, `"start_line"`, `{base_sha}` y `/ce-code-review`)
-   responde `400`.
+   unas instrucciones que pierden el marcador del contrato responde `400`. En una
+   persona son `{max_findings}`, `"findings"`, `"title"`, `"why_it_matters"` y
+   `"file"`. En el verificador, `"verdict"` y los tres veredictos (`confirmed`,
+   `refuted`, `unproven`). En el fixer, `"start_line"`. En el CLI, `{base_sha}` y
+   `/ce-code-review`.
 2. El código sustituye `{max_findings}` con un reemplazo literal y después añade
    el payload. Al sistema publicado le concatena el protocolo de herramientas
-   cuando el rol usa el bucle; el verificador, siempre. En el CLI, detrás del
-   texto publicado va la frase que prohíbe un peer externo. El runner la aplica:
-   recibe el texto en `POST /run` y no lee la base de datos.
+   cuando el rol usa el bucle; el verificador, siempre. El payload del verificador
+   abre con `Hallazgo a verificar:`; la postura (refutar o no) vive solo en el
+   texto publicado. En el CLI, detrás del texto publicado va la frase que prohíbe
+   un peer externo. El runner la aplica: recibe el texto en `POST /run` y no lee
+   la base de datos.
 3. El cambio entra al tomar el siguiente trabajo, como el resto de diales. El
-   motor y los modelos de un hilo ya empezado siguen fijos
-   ([ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md)).
+   artefacto de Claude se reutiliza solo si la plantilla con la que se llamó es
+   la misma; uno anterior, sin esa marca, cuenta como la fábrica. El motor y los
+   modelos de un hilo ya empezado siguen fijos
+   ([ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md)). Un lote cuyas entradas
+   se descartan todas no cuenta como fichero revisado.
 4. En el escritorio, la sección Nodos reúne el modelo (los diales que ya
    existían), los dos textos y una página de ayuda por rol con el recorrido de
    la llamada. Esa página es la explicación larga; los documentos vivos nombran
@@ -42,9 +52,9 @@ defensa de que lo servido por una herramienta es dato y no una instrucción.
 - De fábrica, el prompt ensamblado es el de antes. Una grabación de *replay*
   sigue casando hasta que se publica un texto distinto; a partir de ahí el
   *fingerprint* aborta, que es lo que pide ADR-0017.
-- Un prompt que conserva el marcador y cambia el resto del esquema pasa el `400`.
-  El parser tira la salida y la review puede quedar en cero hallazgos. Lo publica
-  quien ya puede publicar la política y el perfil.
+- Un prompt tiene que nombrar los campos que el parser lee. Si aun así el modelo
+  devuelve entradas que se tiran todas, el fichero no queda como revisado. Lo
+  publica quien ya puede publicar la política y el perfil.
 - El selector de modelo sale de «Motor» en el escritorio. El dial no cambia de
   nombre.
 

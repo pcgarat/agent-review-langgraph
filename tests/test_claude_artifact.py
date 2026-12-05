@@ -368,8 +368,9 @@ class _StdoutRunner:
         max_turns: int | None = None,
         timeout_s: float | None = None,
         model: str | None = None,
+        instructions: str | None = None,
     ) -> str:
-        del repo, pr_id, head_sha, base_sha, max_turns, timeout_s, model
+        del repo, pr_id, head_sha, base_sha, max_turns, timeout_s, model, instructions
         return self.stdout
 
 
@@ -482,7 +483,9 @@ class _RecordingRunner(_StdoutRunner):
         max_turns: int | None = None,
         timeout_s: float | None = None,
         model: str | None = None,
+        instructions: str | None = None,
     ) -> str:
+        del instructions
         self.models.append(model)
         return super().run(
             repo=repo,
@@ -540,3 +543,32 @@ def test_olvidar_borra_los_artefactos_de_todos_los_modelos(tmp_path: Path) -> No
     for model in (None, "claude", "glm5.3-flash"):
         assert store.load(repo=_REPO, pr_id=_PR, head_sha=_SHA, model=model) is None
     assert store.load(repo=_REPO, pr_id=_PR, head_sha=_SHA_NUEVA, model="claude") == []
+
+
+def test_el_artefacto_no_reutiliza_un_prompt_distinto(tmp_path: Path) -> None:
+    request = ReviewRequest(repo=_REPO, pr_id=_PR, head_sha=_SHA, pipeline_id="7")
+    store = _store(tmp_path)
+    assert store.save("[]", repo=_REPO, pr_id=_PR, head_sha=_SHA)
+    calls: list[str | None] = []
+
+    class _Cuenta(_StdoutRunner):
+        def __init__(self) -> None:
+            super().__init__(json.dumps(_agente()))
+
+        def run(self, **kwargs: object) -> str:
+            raw = kwargs.get("instructions")
+            calls.append(raw if isinstance(raw, str) else None)
+            return super().run(
+                repo=str(kwargs["repo"]),
+                pr_id=int(kwargs["pr_id"]),  # type: ignore[arg-type]
+                head_sha=str(kwargs["head_sha"]),
+                base_sha=str(kwargs["base_sha"]),
+            )
+
+    runner = _Cuenta()
+    ensure_claude_artifact(request, runner=runner, store=store)
+    nuevo = "/ce-code-review mode:agent base:{base_sha} solo tests"
+    ensure_claude_artifact(request, runner=runner, store=store, instructions=nuevo)
+    ensure_claude_artifact(request, runner=runner, store=store, instructions=nuevo)
+
+    assert calls == [nuevo]

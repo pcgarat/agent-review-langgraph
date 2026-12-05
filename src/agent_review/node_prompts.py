@@ -102,9 +102,19 @@ fichero. Si no hay un cambio defendible, devuelve {"start_line": 0}.
 
 CLI_INSTRUCTIONS = "/ce-code-review mode:agent base:{base_sha}"
 
+# Nombres que el parser lee. Un prompt que conserva la palabra `findings` pero
+# cambia `why_it_matters` o `file` publica una review limpia: el lote se descarta
+# entero y el fichero queda como revisado.
+_PERSONA_MARKERS = (
+    "{max_findings}",
+    '"findings"',
+    '"title"',
+    '"why_it_matters"',
+    '"file"',
+)
 _MARKERS: dict[str, tuple[str, ...]] = {
-    **{role: ("{max_findings}", '"findings"') for role in PERSONA_ROLES},
-    "verifier": ('"verdict"',),
+    **{role: _PERSONA_MARKERS for role in PERSONA_ROLES},
+    "verifier": ('"verdict"', "confirmed", "refuted", "unproven"),
     "fixer": ('"start_line"',),
     "cli": ("{base_sha}", "/ce-code-review"),
 }
@@ -132,6 +142,26 @@ class NodePromptError(ValueError):
 def factory_document() -> dict[str, dict[str, str]]:
     """Copia del texto de fábrica. Quien la reciba puede modificarla."""
     return {role: dict(body) for role, body in _FACTORY_BODIES.items()}
+
+
+def complete_node_prompts(document: Mapping[str, Any]) -> dict[str, Any]:
+    """El documento publicado con los roles que aún no tiene, tomados de fábrica.
+
+    Un rol editado se conserva. Uno que no está (una persona añadida después de
+    la última publicación) entra con el texto de fábrica, que es el que usa el
+    revisor y el que «Restaurar valores» vuelve a poner.
+    """
+    seed = factory_document()
+    completed: dict[str, Any] = {}
+    for role, body in seed.items():
+        current = document.get(role)
+        if isinstance(current, Mapping):
+            merged = dict(body)
+            merged.update(current)
+            completed[role] = merged
+        else:
+            completed[role] = dict(body)
+    return completed
 
 
 def validate_node_prompts(document: Mapping[str, Any]) -> dict[str, dict[str, str]]:

@@ -523,6 +523,18 @@ def test_publicar_devuelve_lo_escrito_sin_releer_y_no_deja_la_revision_vieja() -
     assert written.updated_at is not None
 
 
+def test_publicar_un_catalogo_viejo_conserva_los_diales_que_no_envia() -> None:
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0,
+        overrides={"llm_max_findings": 3, "node_prompts": {"cli": {"instructions": "x"}}},
+        actor="migracion-0008",
+    )
+    written = store.publish(expected=1, overrides={"llm_max_findings": 4}, actor="panel-viejo")
+    assert written.overrides["llm_max_findings"] == 4
+    assert written.overrides["node_prompts"] == {"cli": {"instructions": "x"}}
+
+
 def test_un_job_encolado_con_repin_dials_se_acepta_y_lo_pierde() -> None:
     """040 D3 retira `repin_dials`; un job viejo que aún lo traiga sigue valiendo."""
     from agent_review.domain.models import ReviewRequest
@@ -540,10 +552,8 @@ def test_un_job_encolado_con_repin_dials_se_acepta_y_lo_pierde() -> None:
     assert "repin_dials" not in retried.model_dump()
 
 
-def test_el_fallback_sin_almacen_deja_rastro(caplog: pytest.LogCaptureFixture) -> None:
-    """CFG7: montar con los defaults porque no hay lectura tiene que quedar en el log."""
-    import logging
-
+def test_sin_lectura_no_monta_una_review_de_fabrica() -> None:
+    """Una lectura fallida no publica la revisión 0 con los defaults del código."""
     from agent_review.domain.models import ReviewRequest
     from agent_review.worker.main import prepare_review
 
@@ -552,11 +562,8 @@ def test_el_fallback_sin_almacen_deja_rastro(caplog: pytest.LogCaptureFixture) -
             raise ConfigReadError("caido")
 
     request = ReviewRequest(repo="r", pr_id=1, head_sha="a")
-    with caplog.at_level(logging.WARNING):
-        settings, snapshot = prepare_review(_settings(), _Caido(), None, request)
-    assert snapshot["revision"] == 0
-    assert settings.llm_max_findings == 10
-    assert any("no se pudo leer la configuración publicada" in r.message for r in caplog.records)
+    with pytest.raises(ConfigReadError):
+        prepare_review(_settings(), _Caido(), None, request)
 
 
 # --- Operación (040 D9) ------------------------------------------------------------

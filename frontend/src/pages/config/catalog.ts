@@ -14,11 +14,13 @@
 /** Orden de las secciones, el mismo de `SECTIONS` en `panel_config.py`. */
 export const SECTIONS = [
   'Motor',
+  'Nodos',
   'Claude',
   'Presupuesto y lotes',
   'Verificador',
   'Bucle de lectura',
   'Política',
+  'Operación',
 ] as const
 
 /** Cajón para un dial que esta versión del panel no conoce. */
@@ -36,7 +38,7 @@ export interface DialSpec {
   help: string
   /** Valores de un `Literal` del servidor. Sin esto, el dial es texto libre. */
   options?: readonly string[]
-  /** Cotas de `_RANGES` en `panel_config.py`: solo los techos del CLI las tienen. */
+  /** Cotas de `_RANGES` en `panel_config.py`. */
   bounds?: DialBounds
   /** `0` apaga el dial. El número solo se edita mientras el interruptor está activo. */
   canDisable?: boolean
@@ -315,6 +317,106 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
   review_tools_io_cache: {
     section: 'Bucle de lectura',
     help: 'Reutiliza lecturas de la misma review. Ahorra lectura del repo, no tokens del prompt.',
+  },
+  models_registry: {
+    section: 'Motor',
+    help:
+      'Registro de modelos: proveedores, modelos con sus capacidades y el modelo de cada rol. ' +
+      'La clave de un proveedor es una referencia ${VAR} a un secreto del entorno, nunca la clave.',
+  },
+  node_prompts: {
+    section: 'Nodos',
+    help:
+      'Instrucciones de sistema y prompt de cada rol que llama a un modelo. El diff, el hallazgo, ' +
+      'el fichero y el protocolo de herramientas los añade el código.',
+  },
+  autonomy_policy: {
+    section: 'Política',
+    help:
+      'Reglas de la política: acción por defecto, gate de severidad, reglas en orden (gana la ' +
+      'primera que casa) y guardas de los fixes.',
+  },
+  teams_enabled: {
+    section: 'Operación',
+    help:
+      'Avisos y decisiones por el canal de Teams. Se aplica al siguiente job. Solo se puede ' +
+      'encender si el despliegue tiene los secretos del bot.',
+  },
+  sandbox_enabled: {
+    section: 'Operación',
+    help:
+      'Verificar los parches en el sandbox-runner. Apagado, un fix queda NOT_VERIFIABLE. Un fix ' +
+      'en vuelo termina; se aplica al siguiente job. Solo se puede encender si el despliegue tiene ' +
+      'los secretos del sandbox.',
+  },
+  fix_delivery: {
+    section: 'Operación',
+    help:
+      'Cómo se entrega un parche verificado. diff: bloque de diff. suggestion: sugerencia ' +
+      'aplicable, si el VCS la pinta.',
+    options: ['diff', 'suggestion'],
+  },
+  max_fix_lines: {
+    section: 'Operación',
+    help: 'Líneas que puede tocar como mucho un parche que propone el fixer.',
+    bounds: { min: 1, max: 10000, step: 1 },
+  },
+  repo_profile: {
+    section: 'Operación',
+    help:
+      'Perfil del repo: imagen del CI, preparación, checks, orden de verificación, alcance y ' +
+      'documentos de contexto. Sus órdenes corren en el sandbox.',
+  },
+  decision_ttl_s: {
+    section: 'Operación',
+    help:
+      'Segundos que una review espera una decisión humana. Pasados, se publica sin decisión. ' +
+      'Cuenta para las pausas que empiezan después de guardar.',
+    bounds: { min: 60, max: 31536000, step: 'any' },
+  },
+  max_fix_attempts_job: {
+    section: 'Operación',
+    help:
+      'Intentos de verificar una tanda de fixes ante un fallo transitorio del sandbox antes de ' +
+      'mandarla a su DLQ.',
+    bounds: { min: 1, max: 100, step: 1 },
+  },
+  checkpoint_retention_days: {
+    section: 'Operación',
+    help: 'Días que se guardan el hilo y el histórico de una review terminada. Un hilo en pausa no se poda nunca.',
+    bounds: { min: 1, max: 3650, step: 'any' },
+  },
+  max_review_attempts: {
+    section: 'Operación',
+    help: 'Intentos de una review ante un fallo transitorio (VCS, Teams) antes de mandarla a la DLQ.',
+    bounds: { min: 1, max: 100, step: 1 },
+  },
+  node_retry_max_attempts: {
+    section: 'Operación',
+    help: 'Intentos de un paso del grafo ante un fallo transitorio, sin sacar el job de la cola. 1 no reintenta.',
+    bounds: { min: 1, max: 20, step: 1 },
+  },
+  node_retry_initial_interval_s: {
+    section: 'Operación',
+    help: 'Segundos de espera antes del primer reintento de un paso.',
+    bounds: { min: 0, max: 600, step: 'any' },
+  },
+  node_retry_backoff_factor: {
+    section: 'Operación',
+    help: 'Factor por el que crece la espera entre reintentos de un paso.',
+    bounds: { min: 1, max: 10, step: 'any' },
+  },
+  node_retry_max_interval_s: {
+    section: 'Operación',
+    help: 'Espera máxima, en segundos, entre reintentos de un paso.',
+    bounds: { min: 0, max: 3600, step: 'any' },
+  },
+  llm_reviewer_enabled: {
+    section: 'Operación',
+    help:
+      'Personas LLM, verificador y fixer del motor llm. Apagado, solo corren las personas ' +
+      'deterministas. Se aplica a las reviews nuevas. Solo se puede encender si el despliegue ' +
+      'tiene los secretos de los modelos.',
   },
 }
 

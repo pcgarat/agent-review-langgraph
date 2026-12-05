@@ -23,6 +23,21 @@ export function roleText(document: NodePromptDocument | null, id: NodeId): RoleT
   return document?.[id] ?? {}
 }
 
+/** Texto que pinta la ficha. Si el rol no está publicado, el de fábrica. */
+export function shownRoleText(
+  document: NodePromptDocument | null,
+  factory: NodePromptDocument | null,
+  id: NodeId,
+): RoleText {
+  const current = document?.[id]
+  const seed = roleText(factory, id)
+  if (current === undefined) return seed
+  return {
+    system: current.system ?? seed.system,
+    instructions: current.instructions ?? seed.instructions,
+  }
+}
+
 export function withRoleText(
   document: NodePromptDocument | null,
   id: NodeId,

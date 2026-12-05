@@ -395,7 +395,10 @@ def build_verifier(settings: Settings) -> Verifier:
             workspace=GitWorkspace(
                 git_token=settings.sandbox_git_token, provider=settings.vcs_provider
             ),
-            runtime=DockerCliRuntime(docker_bin=settings.sandbox_docker_bin),
+            runtime=DockerCliRuntime(
+                docker_bin=settings.sandbox_docker_bin,
+                registry_host=settings.sandbox_registry_host,
+            ),
             # El placeholder de `.env.example` cuenta como vacio (020 D5): sin
             # usuario no se hace `docker login` (imagen publica o ya autenticada).
             registry_user=_configured(settings.sandbox_registry_user),

@@ -263,7 +263,9 @@ bloqueantes, todos, ninguno) y el marcado suelto; el bot los traduce a una
 `HitlDecision` antes de encolar. Sin el campo, la tarjeta sigue siendo Aprobar,
 Rechazar y Anotar. Antes de arrancar el grafo, el worker pide stdout al
 servicio `claude-runner`, con el modelo del CLI de esa review en `POST /run`, y lo
-guarda si es una lista de hallazgos. Si ese `head_sha` ya es válido, no vuelve a llamar. Un stdout
+guarda si es una lista de hallazgos. Si ese `head_sha` ya es válido y la plantilla
+del prompt es la misma, no vuelve a llamar. Sin marca de plantilla cuenta como la
+fábrica. Un stdout
 inválido o un proceso caído no entra al grafo y el job se reintenta. Sin
 sesión (`GET /session` responde no), el job sale a `reviews:claude:parked` y
 el bucle sigue con el resto de la cola; el primer caso encola un aviso con
@@ -512,7 +514,7 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `budget:<review_key>` / `budget:reserved:<review_key>` | Gasto confirmado y reservado sin confirmar del presupuesto de tokens de la review (017). Contador compartido por el fan-out; el script Lua reserva y confirma de forma atómica | 8 días |
 | Redis | `budget:fix:<review_key>` / `budget:fix:reserved:<review_key>` | Mismo contador para el fix (017 B11): clave aparte para que una review cara no deje sin presupuesto lo aprobado | 8 días |
 | Postgres | `thread_id` | Checkpoints de LangGraph | Completados: `checkpoint_retention_days` (30 días); `fix_wait`: `FIX_WAIT_MAX_AGE_S` |
-| Postgres | `panel_config` / `panel_config_history` | Documento vigente de diales (027, 039, [ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)): todos los diales con su valor, revisión y actor; los diales documento (`autonomy_policy`, `models_registry`, `repo_profile`) se guardan como objetos ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El historial guarda cada foto. Es la única fuente de un dial: el entorno y los ficheros no lo dan. Un dial que falte usa el valor de fábrica | — |
+| Postgres | `panel_config` / `panel_config_history` | Documento vigente de diales (027, 039, [ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)): todos los diales con su valor, revisión y actor; los diales documento (`autonomy_policy`, `models_registry`, `repo_profile`, `node_prompts`) se guardan como objetos ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Un `UPDATE` conserva las claves que no trae ([ADR-0049](adr/0049-lo-publicado-no-redirige-un-secreto.md)). El historial guarda cada foto. Es la única fuente de un dial: el entorno y los ficheros no lo dan. Un dial que falte usa el valor de fábrica. Si la lectura falla y no hay una anterior, el worker no monta la review | — |
 | Postgres | `schema_migrations` | Versión y nombre de cada migración aplicada (`agent_review.migrations`). `web` y `worker` aplican las pendientes al arrancar, con un cerrojo consultivo | — |
 | Disco | `var/tooling/<pr>/<sha>/<tool>.json` | Artefacto del CI | — |
 | Disco | `CLAUDE_ARTIFACT_ROOT/<repo>/<pr>/<sha>.json` y `<sha>.discarded.json` | Artefacto del motor `claude`: hallazgos validados y, al lado, los que el contrato rechazó (034). `forget` borra los dos | — |

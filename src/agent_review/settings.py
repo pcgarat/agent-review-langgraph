@@ -587,6 +587,10 @@ class Settings(BaseSettings):
         ),
     ] = False
     sandbox_registry_user: str = ""
+    # Host para el que está emitido `SANDBOX_REGISTRY_TOKEN`. No es un dial: el
+    # perfil publicado elige tag y digest, no el registro que recibe la credencial.
+    # Vacío y con usuario: el pull falla sin hacer `docker login`.
+    sandbox_registry_host: str = ""
     # Credencial del registro de la imagen del CI. La usa el runner para el `pull`;
     # entra en el inventario, no en el contrato de arranque de hoy.
     sandbox_registry_token: Annotated[

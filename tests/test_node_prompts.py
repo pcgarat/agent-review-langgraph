@@ -6,6 +6,7 @@ from agent_review.node_prompts import (
     REVIEWER_SYSTEM,
     NodePromptError,
     assemble_cli,
+    complete_node_prompts,
     factory_document,
     fill_max_findings,
     validate_node_prompts,
@@ -49,6 +50,20 @@ def test_claude_conserva_la_guarda_aunque_el_texto_publicado_no_la_traiga() -> N
     assert "abc" in text
 
 
+def test_publicar_sin_los_campos_que_lee_el_parser_responde_error() -> None:
+    document = factory_document()
+    document["security"] = {
+        "system": "mira la seguridad",
+        "instructions": 'Devuelve {"findings": []} como máximo {max_findings}.',
+    }
+    try:
+        validate_node_prompts(document)
+    except NodePromptError as exc:
+        assert "title" in str(exc)
+    else:
+        raise AssertionError("tenía que rechazar el prompt")
+
+
 def test_publicar_sin_el_contrato_responde_error() -> None:
     document = factory_document()
     document["security"] = {
@@ -62,6 +77,16 @@ def test_publicar_sin_el_contrato_responde_error() -> None:
         assert "findings" in str(exc)
     else:
         raise AssertionError("tenía que rechazar el prompt")
+
+
+def test_un_rol_ausente_se_completa_con_la_fabrica_sin_pisar_lo_editado() -> None:
+    seed = factory_document()
+    custom = {"system": "mira solo la seguridad", "instructions": seed["security"]["instructions"]}
+    completed = complete_node_prompts({"correctness": seed["correctness"], "security": custom})
+    assert completed["security"] == custom
+    assert completed["testing"] == seed["testing"]
+    assert completed["cli"] == seed["cli"]
+    assert validate_node_prompts(completed)["testing"]["system"] == seed["testing"]["system"]
 
 
 def test_el_valor_de_fabrica_de_settings_es_el_documento_valido() -> None:

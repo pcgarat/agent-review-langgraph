@@ -92,6 +92,8 @@ def test_prompt_refuta_y_pide_json(tmp_path: Path) -> None:
     assert "REFUTAR" in system
     assert llm.calls[0]["json_mode"] == "json_object"
     prompt = llm.calls[0]["prompt"]
+    assert "Hallazgo a verificar:" in prompt
+    assert "intenta refutarlo" not in prompt
     assert "bucle infinito" in prompt
     assert APP in prompt
     assert "needle" in prompt or "hunk" in prompt.lower() or "diff" in prompt

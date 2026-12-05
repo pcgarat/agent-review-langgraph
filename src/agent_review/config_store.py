@@ -53,6 +53,20 @@ class HistoryEntry:
     updated_at: datetime
 
 
+def preserve_absent_keys(
+    current: Mapping[str, object], submitted: Mapping[str, object]
+) -> dict[str, object]:
+    """Lo que el formulario no envía se queda.
+
+    Un panel de una revisión anterior publica solo los diales que conoce. El
+    UPDATE no puede llevarse `node_prompts`, el registro, la política o el perfil
+    que ya sembró una migración. Las claves que sí envía ganan.
+    """
+    merged = dict(current)
+    merged.update(submitted)
+    return merged
+
+
 class ConfigStore(Protocol):
     def read(self) -> Publication: ...
 
@@ -83,7 +97,7 @@ class MemoryConfigStore:
             if expected != self._revision:
                 raise RevisionConflict(self._revision)
             self._revision += 1
-            self._overrides = dict(overrides)
+            self._overrides = preserve_absent_keys(self._overrides, overrides)
             self._actor = actor
             self._updated_at = datetime.now(UTC)
             self._history.append(
@@ -172,10 +186,10 @@ class PostgresConfigStore:
         )
 
     def publish(self, *, expected: int, overrides: Mapping[str, object], actor: str) -> Publication:
-        payload = json.dumps(dict(overrides))
         try:
             with self._pool.connection() as conn, conn.transaction():
-                revision, updated_at = self._write(conn, expected, payload, actor)
+                revision, updated_at, merged = self._write(conn, expected, overrides, actor)
+                payload = json.dumps(merged)
                 conn.execute(
                     "INSERT INTO panel_config_history (revision, overrides, actor, updated_at) "
                     "VALUES (%s, %s::jsonb, %s, %s)",
@@ -185,9 +199,11 @@ class PostgresConfigStore:
             raise
         except Exception as exc:
             raise ConfigReadError("no se pudo publicar la configuración") from exc
-        return Publication(revision, dict(overrides), actor, updated_at)
+        return Publication(revision, merged, actor, updated_at)
 
-    def _write(self, conn: Any, expected: int, payload: str, actor: str) -> tuple[int, Any]:
+    def _write(
+        self, conn: Any, expected: int, overrides: Mapping[str, object], actor: str
+    ) -> tuple[int, Any, dict[str, object]]:
         """Escribe la fila vigente con compare-and-swap y devuelve `(revision, instante)`.
 
         La primera publicacion no tiene fila que bloquear: `SELECT ... FOR UPDATE`
@@ -197,11 +213,14 @@ class PostgresConfigStore:
         """
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (_PUBLISH_LOCK,))
         row: Any = conn.execute(
-            "SELECT revision FROM panel_config WHERE id = 1 FOR UPDATE"
+            "SELECT revision, overrides FROM panel_config WHERE id = 1 FOR UPDATE"
         ).fetchone()
         current = 0 if row is None else int(row["revision"])
         if current != expected:
             raise RevisionConflict(current)
+        stored = {} if row is None else dict(row["overrides"])
+        merged = preserve_absent_keys(stored, overrides)
+        payload = json.dumps(merged)
         revision = current + 1
         if row is None:
             conn.execute(
@@ -216,7 +235,7 @@ class PostgresConfigStore:
                 (revision, payload, actor),
             )
         written: Any = conn.execute("SELECT updated_at FROM panel_config WHERE id = 1").fetchone()
-        return revision, written["updated_at"]
+        return revision, written["updated_at"], merged
 
     def history(self) -> tuple[HistoryEntry, ...]:
         with self._pool.connection() as conn:

@@ -74,8 +74,9 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     engine: 'llm',
     model: 'llm_model_verifier',
     fixed:
-      'Detrás del prompt van el hallazgo en JSON y el hunk de su fichero. El protocolo de ' +
-      'herramientas se concatena siempre al sistema.',
+      'Detrás del prompt el código pone el encabezado «Hallazgo a verificar:» y el JSON del ' +
+      'hallazgo con el hunk de su fichero. El protocolo de herramientas se concatena siempre ' +
+      'al sistema. Si hay que refutar, está en el sistema y el prompt de esta ficha.',
   },
   {
     id: 'fixer',

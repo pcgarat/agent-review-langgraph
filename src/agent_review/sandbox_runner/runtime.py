@@ -20,6 +20,11 @@ logger = logging.getLogger(__name__)
 LineSink = Callable[[str, str], None]
 
 
+def image_registry_host(reference: str) -> str:
+    """Host al que `docker login` hablaría: el primer segmento, sin el digest."""
+    return reference.split("@", 1)[0].split("/", 1)[0]
+
+
 class ContainerError(PermanentError):
     """Fallo no recuperable del runtime de contenedores (imagen inexistente, CLI ausente)."""
 
@@ -84,8 +89,9 @@ class DockerCliRuntime:
     demonio es este proceso, que corre en el host del runner.
     """
 
-    def __init__(self, *, docker_bin: str = "docker") -> None:
+    def __init__(self, *, docker_bin: str = "docker", registry_host: str = "") -> None:
         self._docker = docker_bin
+        self._registry_host = registry_host.strip()
 
     def _run(self, args: list[str], *, timeout_s: float) -> subprocess.CompletedProcess[str]:
         try:
@@ -114,7 +120,13 @@ class DockerCliRuntime:
         Se pasa por stdin (`--password-stdin`): un token en la linea de comandos
         queda visible en el `ps` del host para cualquier usuario.
         """
-        registry = reference.split("@")[0].split("/")[0]
+        registry = image_registry_host(reference)
+        allowed = self._registry_host
+        if not allowed or registry != allowed:
+            raise ContainerError(
+                "no se envía el token del registro a "
+                f"{registry}: la credencial es de {allowed or 'ningún host configurado'}"
+            )
         try:
             completed = subprocess.run(
                 [self._docker, "login", registry, "--username", user, "--password-stdin"],

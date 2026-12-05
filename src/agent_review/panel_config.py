@@ -132,9 +132,19 @@ def document_dials() -> frozenset[str]:
 
 
 def initial_values(settings: Settings, published: Mapping[str, object]) -> dict[str, object]:
-    """Valor publicado de cada dial; el default del código si falta (039 D4, D6)."""
+    """Valor publicado de cada dial; el default del código si falta (039 D4, D6).
+
+    En `node_prompts`, un rol que el documento aún no tiene se completa con el
+    texto de fábrica. Si no, la ficha de Nodos pinta el sistema y el prompt vacíos.
+    """
+    from agent_review.node_prompts import complete_node_prompts
+
     effective = apply_document(settings, published)
-    return {item.name: getattr(effective, item.name) for item in catalog()}
+    values = {item.name: getattr(effective, item.name) for item in catalog()}
+    prompts = values.get("node_prompts")
+    if isinstance(prompts, dict):
+        values["node_prompts"] = complete_node_prompts(prompts)
+    return values
 
 
 def document_for(

@@ -181,7 +181,8 @@ function VerifierPage() {
         siempre detrás de ese sistema. El verificador no tiene modo «una sola llamada».
       </Paragraph>
       <Paragraph>
-        El mensaje de usuario es el prompt de esta ficha y, detrás, un JSON con el hallazgo (id,
+        El mensaje de usuario es el prompt de esta ficha y, detrás, el encabezado{' '}
+        <Text code>Hallazgo a verificar:</Text> y un JSON con el hallazgo (id,
         título, severidad, fichero, línea, <Text code>why_it_matters</Text>, evidencias y escenario),
         la lista de ficheros del diff y el hunk del fichero del hallazgo. Si ese fichero no está en
         el diff, el hunk es la marca <Text code>(sin hunk del fichero en el diff)</Text>. No se le

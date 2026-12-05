@@ -521,7 +521,10 @@ def _git_token_rows(
 
 def _registry_rows(settings: Settings, io: LiveIO) -> list[Row]:
     section = "Sandbox"
-    rows = [_plain(section, "SANDBOX_REGISTRY_USER", settings.sandbox_registry_user.strip())]
+    rows = [
+        _plain(section, "SANDBOX_REGISTRY_USER", settings.sandbox_registry_user.strip()),
+        _plain(section, "SANDBOX_REGISTRY_HOST", settings.sandbox_registry_host.strip()),
+    ]
     rows.append(_row(section, credenciales.probar_registro(settings, io)))
     return rows
 

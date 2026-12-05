@@ -6,9 +6,9 @@ from typing import Any
 
 from agent_review.adapters.tool_loop import LoopResult, run_tool_loop
 from agent_review.domain.models import Finding, Verdict, VerificationResult
+from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.ports.budget import BudgetPort
 from agent_review.ports.context import ContextLimits, ContextReaderPort
-from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.ports.llm import LlmPort
 from agent_review.scope import split_diff
 
@@ -114,7 +114,7 @@ def _build_prompt(finding: Finding, diff: str, instructions: str = VERIFIER_INST
     }
     return (
         f"{instructions}\n\n"
-        "Hallazgo a verificar (intenta refutarlo):\n"
+        "Hallazgo a verificar:\n"
         f"{json.dumps(payload, ensure_ascii=False, indent=2)}"
     )
 
