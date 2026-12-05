@@ -8,6 +8,17 @@ describe('catálogo', () => {
       'servidores',
       'motor',
       'claude',
+      'integraciones',
+    ])
+    expect(SECTIONS.filter((section) => section.menu === 'grafo').map((section) => section.id)).toEqual([
+      'nodos',
+      'presupuesto',
+      'verificador',
+      'lectura',
+      'politica',
+      'fixer',
+      'reintentos',
+      'otros',
     ])
     expect(SECTIONS.filter((section) => section.menu === 'parametros').map((section) => section.id)).toEqual([
       'entorno',
@@ -39,13 +50,28 @@ describe('catálogo', () => {
     expect(Object.keys(PARAMETERS)).toHaveLength(103)
   })
 
-  it('pinta la sección Operación con sus interruptores', () => {
-    const rows = rowsFrom({ ...exampleDocument.initial, teams_enabled: false, decision_ttl_s: 604800 })
+  it('deja los interruptores en Integraciones y la vida de una revisión en Motor', () => {
+    const rows = rowsFrom({
+      ...exampleDocument.initial,
+      teams_enabled: false,
+      sandbox_enabled: true,
+      llm_reviewer_enabled: true,
+      decision_ttl_s: 604800,
+      max_review_attempts: 3,
+      checkpoint_retention_days: 30,
+    })
     const teams = rows.find((row) => row.name === 'teams_enabled')
-    expect(teams?.section).toBe('operacion')
-    expect(teams?.sectionTitle).toBe('Operación')
+    expect(teams?.section).toBe('integraciones')
+    expect(teams?.sectionTitle).toBe('Integraciones')
     expect(teams?.kind).toBe('bool')
-    expect(rows.find((row) => row.name === 'decision_ttl_s')?.integer).toBe(false)
+    expect(rows.find((row) => row.name === 'sandbox_enabled')?.section).toBe('integraciones')
+    expect(rows.find((row) => row.name === 'llm_reviewer_enabled')?.section).toBe('integraciones')
+    const espera = rows.find((row) => row.name === 'decision_ttl_s')
+    expect(espera?.section).toBe('motor')
+    expect(espera?.group).toBe('La revisión')
+    expect(espera?.integer).toBe(false)
+    expect(rows.find((row) => row.name === 'max_review_attempts')?.section).toBe('motor')
+    expect(rows.find((row) => row.name === 'checkpoint_retention_days')?.section).toBe('motor')
   })
 
   it('cada nombre es legible y cada explicación dice qué hace', () => {
@@ -95,7 +121,7 @@ describe('catálogo', () => {
     expect(searched.items[0]?.otherEngine).toBe(true)
   })
 
-  it('parte Lectura y Operación en bloques de a lo sumo siete', () => {
+  it('parte Lectura, Fixer y Reintentos en bloques de a lo sumo siete', () => {
     const rows = listRows(rowsFrom(exampleDocument.initial), {
       section: 'lectura',
       query: '',
@@ -105,32 +131,29 @@ describe('catálogo', () => {
     expect(groups.map((group) => group.title)).toEqual(['Cupo', 'Qué se pide', 'Qué se reutiliza'])
     expect(groups.every((group) => group.rows.length <= 7 && group.rows.length > 0)).toBe(true)
 
-    const operation = listRows(
+    const fixer = listRows(
       rowsFrom({
-        teams_enabled: false,
-        sandbox_enabled: true,
-        llm_reviewer_enabled: true,
         fix_delivery: 'diff',
         max_fix_lines: 80,
         max_fix_attempts_job: 2,
-        max_review_attempts: 3,
-        decision_ttl_s: 3600,
-        checkpoint_retention_days: 30,
+      }),
+      { section: 'fixer', query: '', engine: 'llm' },
+    ).items
+    expect(fixer.map((row) => row.sectionTitle)).toEqual(['Fixer', 'Fixer', 'Fixer'])
+    expect(settingGroups(fixer, false).map((group) => group.title)).toEqual([null])
+    expect(fixer.length).toBeLessThanOrEqual(7)
+
+    const retries = listRows(
+      rowsFrom({
         node_retry_max_attempts: 2,
         node_retry_initial_interval_s: 1,
         node_retry_backoff_factor: 2,
         node_retry_max_interval_s: 30,
       }),
-      { section: 'operacion', query: '', engine: 'llm' },
+      { section: 'reintentos', query: '', engine: 'llm' },
     ).items
-    const operationGroups = settingGroups(operation, false)
-    expect(operationGroups.map((group) => group.title)).toEqual([
-      'Integraciones',
-      'Parche',
-      'La revisión',
-      'Reintento de un paso',
-    ])
-    expect(operationGroups.every((group) => group.rows.length <= 7)).toBe(true)
+    expect(retries.map((row) => row.sectionTitle)).toEqual(['Reintentos', 'Reintentos', 'Reintentos', 'Reintentos'])
+    expect(settingGroups(retries, false).map((group) => group.title)).toEqual([null])
   })
 
   it('en una búsqueda el rótulo dice la sección y el bloque', () => {
@@ -139,7 +162,7 @@ describe('catálogo', () => {
       { section: 'motor', query: 'intento', engine: 'llm' },
     ).items
     const titles = settingGroups(rows, true).map((group) => group.title)
-    expect(titles).toEqual(expect.arrayContaining(['Presupuesto', 'Operación · Reintento de un paso']))
+    expect(titles).toEqual(expect.arrayContaining(['Presupuesto', 'Reintentos']))
   })
 
   it('cuenta solo lo que se ve con el motor elegido', () => {

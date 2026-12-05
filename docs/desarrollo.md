@@ -566,8 +566,13 @@ en «Otros», para que el formulario siga completo. Cada fila compara con lo pub
 
 La ficha se navega con tres pestañas fijas a la izquierda, en este orden:
 General, Grafo y Parámetros. No tienen botón de cerrar. General reúne
-Servidores (el estado de cada contenedor y qué hace, sin diales; [045](iniciativas/045-estado-de-los-contenedores/spec.md)), Motor y Límites de Claude. Grafo se queda con el
-resto: Nodos, Presupuesto, Verificación, Lectura, Alcance, Operación y Otros.
+Servidores (el estado de cada contenedor y qué hace, sin diales; [045](iniciativas/045-estado-de-los-contenedores/spec.md)), Motor, Límites de Claude e Integraciones.
+Motor lleva quién revisa y el bloque «La revisión»: intentos, espera de una
+decisión y cuánto se guarda. Integraciones reúne los interruptores de Teams,
+el sandbox y los revisores con modelo. Grafo se queda con Nodos, Presupuesto,
+Verificación, Lectura, Alcance, Fixer, Reintentos y Otros. Fixer agrupa el
+formato, el tamaño y los intentos de un parche. Reintentos agrupa el reintento
+de un paso del grafo.
 Parámetros agrupa lo que no es el grafo. Lo que el worker o el panel pueden
 leer de Postgres se edita y se publica (migración `0012`). Un secreto, un
 puerto, una ruta que fija Compose y lo que lee un proceso sin base siguen en

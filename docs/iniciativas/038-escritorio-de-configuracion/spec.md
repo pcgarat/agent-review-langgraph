@@ -47,13 +47,19 @@ Salir. Debajo, Dockview. Abajo, una barra de estado con la conexión, la
 revisión, lo pendiente y el rol.
 
 Configuración abre la ficha a la derecha y, a la izquierda, tres pestañas:
-General, Grafo y Parámetros. No se cierran. General reúne Servidores, Motor
-y Límites de Claude. Grafo conserva el resto de las secciones. Parámetros
-agrupa lo que no es el grafo. Lo que se puede publicar vive en Postgres
-(migración `0012`); un secreto o una ruta que fija el arranque sigue en el
-entorno y no se edita. Enmienda del 2026-12-05: antes era una sola
-pestaña «Secciones» y Parámetros estaba vacío; una disposición guardada con
-esa versión se descarta.
+General, Grafo y Parámetros. No se cierran. General reúne Servidores, Motor,
+Límites de Claude e Integraciones. Motor incluye el bloque «La revisión»
+(intentos, espera de una decisión y retención). Grafo conserva Nodos,
+Presupuesto, Verificación, Lectura, Alcance, Fixer, Reintentos y Otros.
+Fixer agrupa el formato, el tamaño y los intentos de un parche. Parámetros
+agrupa lo que no es el grafo.
+Lo que se puede publicar vive en Postgres (migración `0012`); un secreto o
+una ruta que fija el arranque sigue en el entorno y no se edita. Enmienda del
+2026-12-05: antes era una sola pestaña «Secciones» y Parámetros estaba vacío;
+una disposición guardada con esa versión se descarta. El mismo día,
+Integraciones pasa a General, «La revisión» entra en Motor, el reintento de
+un paso pasa a Reintentos y el parche pasa a Fixer. Operación desaparece del
+menú.
 
 Servidores no es un formulario. Lista cada contenedor del stack: el estado y,
 a la derecha, qué hace ([045](../045-estado-de-los-contenedores/spec.md),

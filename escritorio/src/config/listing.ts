@@ -46,10 +46,7 @@ const GROUP_ORDER = [
   'Cupo',
   'Qué se pide',
   'Qué se reutiliza',
-  'Integraciones',
-  'Parche',
   'La revisión',
-  'Reintento de un paso',
 ]
 
 /**

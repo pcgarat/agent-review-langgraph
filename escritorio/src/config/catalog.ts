@@ -25,7 +25,9 @@ export type SectionId =
   | 'verificador'
   | 'lectura'
   | 'politica'
-  | 'operacion'
+  | 'fixer'
+  | 'reintentos'
+  | 'integraciones'
   | 'otros'
   | 'entorno'
   | 'repositorio'
@@ -56,13 +58,21 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'motor',
     menu: 'general',
     title: 'Motor',
-    summary: 'Quién revisa las próximas peticiones. El modelo de cada nodo está en Nodos.',
+    summary:
+      'Quién revisa las próximas peticiones, y cuánto se reintenta, espera y guarda una revisión. ' +
+      'El modelo de cada nodo está en Nodos.',
   },
   {
     id: 'claude',
     menu: 'general',
     title: 'Límites de Claude',
     summary: 'Topes del motor Claude. Si se agotan, el trabajo espera y no se reintenta.',
+  },
+  {
+    id: 'integraciones',
+    menu: 'general',
+    title: 'Integraciones',
+    summary: 'Teams, sandbox y revisores con modelo. Solo se encienden si el despliegue los tiene.',
   },
   {
     id: 'nodos',
@@ -95,10 +105,16 @@ export const SECTIONS: readonly SectionSpec[] = [
     summary: 'Qué ficheros entran y hasta dónde llega la revisión sin una persona.',
   },
   {
-    id: 'operacion',
+    id: 'fixer',
     menu: 'grafo',
-    title: 'Operación',
-    summary: 'Integraciones, reintentos y plazos. Se aplican al siguiente trabajo, sin reiniciar.',
+    title: 'Fixer',
+    summary: 'Formato, tamaño e intentos de un parche. Se aplican al siguiente trabajo, sin reiniciar.',
+  },
+  {
+    id: 'reintentos',
+    menu: 'grafo',
+    title: 'Reintentos',
+    summary: 'Reintento de un paso del grafo ante un fallo pasajero, sin sacar la revisión de la cola.',
   },
   {
     id: 'otros',
@@ -131,7 +147,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'teams',
     menu: 'parametros',
     title: 'Teams',
-    summary: 'Canal y bot. El interruptor está en Grafo, en Operación.',
+    summary: 'Canal y bot. El interruptor está en General, en Integraciones.',
     always: true,
   },
   {
@@ -145,7 +161,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'sandbox',
     menu: 'parametros',
     title: 'Sandbox',
-    summary: 'Dónde se verifican los parches. El interruptor está en Grafo, en Operación.',
+    summary: 'Dónde se verifican los parches. El interruptor está en General, en Integraciones.',
     always: true,
   },
   {
@@ -563,31 +579,27 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   teams_enabled: {
     label: 'Canal de Teams',
-    section: 'operacion',
-    group: 'Integraciones',
+    section: 'integraciones',
     help:
       'Avisos y decisiones por Teams. Solo se puede encender si el despliegue tiene los secretos del bot.',
   },
   sandbox_enabled: {
     label: 'Verificar parches en el sandbox',
-    section: 'operacion',
-    group: 'Integraciones',
+    section: 'integraciones',
     help:
       'Comprueba cada parche en el sandbox antes de entregarlo. Apagado, el parche sale sin verificar. ' +
       'Un parche que ya se está verificando termina.',
   },
   llm_reviewer_enabled: {
     label: 'Revisores con modelo',
-    section: 'operacion',
-    group: 'Integraciones',
+    section: 'integraciones',
     help:
       'Revisores, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
       'Cuenta para las revisiones nuevas.',
   },
   fix_delivery: {
     label: 'Formato del parche',
-    section: 'operacion',
-    group: 'Parche',
+    section: 'fixer',
     options: [
       { value: 'diff', label: 'Bloque de diff' },
       { value: 'suggestion', label: 'Sugerencia aplicable' },
@@ -596,23 +608,21 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   max_fix_lines: {
     label: 'Líneas por parche',
-    section: 'operacion',
-    group: 'Parche',
+    section: 'fixer',
     integer: true,
     bounds: { min: 1, max: 10000 },
     help: 'Cuántas líneas puede tocar como mucho un parche propuesto.',
   },
   max_fix_attempts_job: {
     label: 'Intentos de verificar un parche',
-    section: 'operacion',
-    group: 'Parche',
+    section: 'fixer',
     integer: true,
     bounds: { min: 1, max: 100 },
     help: 'Intentos ante un fallo pasajero del sandbox antes de dar la verificación por perdida.',
   },
   max_review_attempts: {
     label: 'Intentos de una revisión',
-    section: 'operacion',
+    section: 'motor',
     group: 'La revisión',
     integer: true,
     bounds: { min: 1, max: 100 },
@@ -620,7 +630,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   decision_ttl_s: {
     label: 'Espera de una decisión',
-    section: 'operacion',
+    section: 'motor',
     group: 'La revisión',
     bounds: { min: 60, max: 31536000 },
     help:
@@ -629,30 +639,27 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   checkpoint_retention_days: {
     label: 'Días que se guarda una revisión',
-    section: 'operacion',
+    section: 'motor',
     group: 'La revisión',
     bounds: { min: 1, max: 3650 },
     help: 'Días que se guardan el detalle y el histórico de una revisión terminada. Una pausa no se borra.',
   },
   node_retry_max_attempts: {
     label: 'Intentos de un paso',
-    section: 'operacion',
-    group: 'Reintento de un paso',
+    section: 'reintentos',
     integer: true,
     bounds: { min: 1, max: 20 },
     help: 'Intentos de un paso ante un fallo pasajero, sin sacar la revisión de la cola. 1 no reintenta.',
   },
   node_retry_initial_interval_s: {
     label: 'Primera espera entre intentos',
-    section: 'operacion',
-    group: 'Reintento de un paso',
+    section: 'reintentos',
     bounds: { min: 0, max: 600 },
     help: 'Segundos antes del primer reintento de un paso.',
   },
   node_retry_backoff_factor: {
     label: 'Crecimiento de la espera',
-    section: 'operacion',
-    group: 'Reintento de un paso',
+    section: 'reintentos',
     bounds: { min: 1, max: 10 },
     help: 'Factor por el que crece la espera entre reintentos de un paso.',
   },
@@ -666,8 +673,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   node_retry_max_interval_s: {
     label: 'Espera máxima entre intentos',
-    section: 'operacion',
-    group: 'Reintento de un paso',
+    section: 'reintentos',
     bounds: { min: 0, max: 3600 },
     help: 'Segundos de espera, como mucho, entre dos reintentos de un paso.',
   },
