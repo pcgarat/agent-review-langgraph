@@ -24,6 +24,7 @@ import {
 } from '@/config/draft'
 import { exampleDocument } from '@/config/fixture'
 import { describeSaveFailure, type SaveFailure } from '@/config/failures'
+import { readStoredSection, storeSection } from '@/config/sectionMemory'
 import { useSession } from '@/session/session'
 
 interface EditedForm {
@@ -72,7 +73,11 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
   const [edited, setEdited] = useState<EditedForm | null>(null)
   const [publishing, setPublishing] = useState(false)
   const [failure, setFailure] = useState<SaveFailure | null>(null)
-  const [section, setSection] = useState<SectionId>('motor')
+  const [section, setSectionState] = useState<SectionId>(readStoredSection)
+  const setSection = useCallback((next: SectionId) => {
+    setSectionState(next)
+    storeSection(next)
+  }, [])
   const [query, setQuery] = useState('')
   const [attempted, setAttempted] = useState(false)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
@@ -254,7 +259,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
         if (error instanceof ApiError && error.status === 409) setEdited(null)
       })
       .finally(() => setPublishing(false))
-  }, [baseForm, document, isOperador, message, mode, publishing, rows])
+  }, [baseForm, document, isOperador, message, mode, publishing, rows, setSection])
 
   const value = useMemo<WorkspaceValue>(
     () => ({
@@ -298,6 +303,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       attempted,
       touched,
       isOperador,
+      setSection,
       update,
       restore,
       toFactory,

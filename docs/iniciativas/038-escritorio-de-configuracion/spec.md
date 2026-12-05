@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-12-04
+Última modificación: 2026-12-05 | Creado: 2026-12-04
 
 # Escritorio de configuración
 
@@ -47,10 +47,15 @@ Salir. Debajo, Dockview. Abajo, una barra de estado con la conexión, la
 revisión, lo pendiente y el rol.
 
 Configuración abre dos paneles: secciones a la izquierda y la ficha a la
-derecha. La disposición se guarda en `localStorage` con versión; si no encaja,
-vuelve a la de por defecto. Cada panel tiene su propio error boundary.
+derecha. La disposición (qué paneles están abiertos, su tamaño, el orden y cuál
+está activo) se guarda en `localStorage` con versión; si no encaja, vuelve a la
+de por defecto. El guardado espera un instante para no escribir en cada píxel
+del arrastre, y se vuelca al salir, al cerrar la pestaña o al ocultarla. La
+sección de la ficha (Motor, Nodos, …) se recuerda aparte. Cada panel tiene su
+propio error boundary.
 
-El borrador vive en el cliente. Restaurar vuelve un campo al valor de arranque.
+El borrador vive en el cliente mientras la ficha está abierta y no se guarda al
+salir: al volver se ve lo publicado. Restaurar vuelve un campo al valor de arranque.
 Descartar tira el borrador. Publicar es la única acción primaria
 (`Ctrl`/`Cmd`+`S`). Un lector ve la ficha y no puede editarla.
 
