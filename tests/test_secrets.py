@@ -81,8 +81,6 @@ def _old_insecure_secrets(settings: Settings) -> list[str]:
             insecure.append("SANDBOX_RUNNER_TOKEN")
         if is_missing(settings.sandbox_git_token):
             insecure.append("SANDBOX_GIT_TOKEN")
-    if settings.panel_enabled:
-        insecure.extend(_old_panel_insecure_secrets(settings))
     return insecure
 
 
@@ -96,15 +94,10 @@ def _old_worker_insecure_secrets(settings: Settings) -> list[str]:
     return insecure
 
 
-def _old_panel_insecure_secrets(settings: Settings) -> list[str]:
-    if is_missing(settings.panel_session_secret):
-        return ["PANEL_SESSION_SECRET"]
-    return []
-
-
 def _old_web_insecure_secrets(settings: Settings) -> list[str]:
-    insecure = _old_panel_insecure_secrets(settings)
-    # 037 D7: el panel prueba el token de Claude antes de guardarlo.
+    insecure: list[str] = []
+    # 037 D7: el panel prueba el token de Claude antes de guardarlo. La sesión ya no
+    # es un secreto (043).
     if is_missing(settings.claude_check_token):
         insecure.append("CLAUDE_CHECK_TOKEN")
     return insecure
@@ -309,7 +302,7 @@ def test_los_origenes_declarados_son_los_esperados() -> None:
         "SANDBOX_GIT_TOKEN",
         "LLM_API_KEY",
     }
-    assert origenes["PANEL_SESSION_SECRET"] == "interno"
+    assert "PANEL_SESSION_SECRET" not in origenes
     assert origenes["CLAUDE_RUNNER_TOKEN"] == "interno"
 
 

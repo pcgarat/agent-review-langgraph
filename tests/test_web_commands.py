@@ -17,6 +17,7 @@ from __future__ import annotations
 import fakeredis
 import pytest
 from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
 
 from agent_review.domain.models import (
     ApprovalRequest,
@@ -369,7 +370,7 @@ def test_el_rol_lector_no_ejecuta_comandos(client: TestClient) -> None:
     with client as _c:
         response = _c.post(
             f"/api/reviews/{_REVIEW_KEY}/cancel",
-            headers={"X-Panel-Session": "ana:lector"},
+            headers={"X-Panel-Session": sesion_id("leo")},
             json={"actor": "ana"},
         )
     assert response.status_code == 403
@@ -381,7 +382,7 @@ def test_cancelar_por_http_devuelve_el_efecto_y_audita_al_actor(client: TestClie
         web_main.app.state.commands = service
         response = _c.post(
             f"/api/reviews/{_REVIEW_KEY}/cancel",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"actor": "ana"},
         )
     assert response.status_code == 200
@@ -396,7 +397,7 @@ def test_el_actor_del_cuerpo_no_suplanta_al_de_la_sesion(client: TestClient) -> 
         web_main.app.state.commands = service
         response = _c.post(
             f"/api/reviews/{_REVIEW_KEY}/cancel",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"actor": "jefe"},
         )
     assert response.status_code == 200
@@ -409,7 +410,7 @@ def test_un_comando_que_no_aplica_responde_409(client: TestClient) -> None:
         web_main.app.state.commands = service
         response = _c.post(
             f"/api/reviews/{_REVIEW_KEY}/retry",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"actor": "ana"},
         )
     assert response.status_code == 409
@@ -422,7 +423,7 @@ def _cookie_post(client: TestClient, *, headers: dict[str, str], **kwargs: objec
     service, _queue, _paused, _marker = _service()
     with client as _c:
         web_main.app.state.commands = service
-        _c.cookies.set("panel_session", "ana:operador")
+        _c.cookies.set("panel_session", sesion_id())
         response = _c.post(f"/api/reviews/{_REVIEW_KEY}/cancel", headers=headers, **kwargs)
     return response.status_code
 
@@ -466,7 +467,7 @@ def test_decidir_por_http_encola_la_decision_y_audita_al_actor(client: TestClien
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"items": [{"finding_id": "f1", "outcome": "approved", "note": "adelante"}]},
         )
     assert response.status_code == 200
@@ -484,7 +485,7 @@ def test_el_actor_del_cuerpo_no_suplanta_al_de_la_sesion_al_decidir(client: Test
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={
                 "actor": "jefe",
                 "items": [{"finding_id": "f1", "outcome": "approved"}],
@@ -504,7 +505,7 @@ def test_decidir_una_decision_incompleta_por_http_da_409(client: TestClient) -> 
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"items": []},
         )
     assert response.status_code == 409
@@ -517,7 +518,7 @@ def test_decidir_con_un_cuerpo_sin_items_da_400(client: TestClient) -> None:
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"outcome": "approved"},
         )
     assert response.status_code == 400
@@ -529,7 +530,7 @@ def test_decidir_con_un_item_que_no_es_objeto_da_400(client: TestClient) -> None
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"items": ["x"]},
         )
     assert response.status_code == 400
@@ -541,7 +542,7 @@ def test_decidir_con_un_item_invalido_da_400(client: TestClient) -> None:
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/decision",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"items": [{"finding_id": "f1", "outcome": "inventado"}]},
         )
     assert response.status_code == 400
@@ -578,7 +579,7 @@ def test_el_lector_no_decide(client: TestClient) -> None:
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/decision",
-            headers={"X-Panel-Session": "ana:lector"},
+            headers={"X-Panel-Session": sesion_id("leo")},
             json={"items": [{"finding_id": "f1", "outcome": "approved"}]},
         )
     assert response.status_code == 403
@@ -614,7 +615,7 @@ def test_olvidar_por_http_retira_la_transcripcion_del_volumen(tmp_path, monkeypa
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/forget",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"actor": "ana"},
         )
 
@@ -643,7 +644,7 @@ def test_olvidar_por_http_no_rompe_si_no_hay_transcripcion(tmp_path, monkeypatch
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/forget",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"actor": "ana"},
         )
     assert response.status_code == 200
@@ -657,7 +658,7 @@ def test_el_lector_no_olvida(client: TestClient) -> None:
         web_main.app.state.commands = service
         response = c.post(
             f"/api/reviews/{_REVIEW_KEY}/forget",
-            headers={"X-Panel-Session": "ana:lector"},
+            headers={"X-Panel-Session": sesion_id("leo")},
             json={"actor": "ana"},
         )
     assert response.status_code == 403
@@ -670,7 +671,7 @@ def test_olvidar_una_clave_sin_commit_da_409(client: TestClient) -> None:
         web_main.app.state.commands = service
         response = c.post(
             "/api/reviews/sin-commit/forget",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"actor": "ana"},
         )
     assert response.status_code == 409

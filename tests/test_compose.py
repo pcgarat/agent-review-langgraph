@@ -132,7 +132,8 @@ def test_el_web_no_hereda_el_env_entero_ni_credenciales() -> None:
         "SANDBOX_RUNNER_TOKEN",
     ):
         assert secret not in env, f"el panel no debe recibir {secret}"
-    assert "PANEL_SESSION_SECRET" in env, "necesita su propia sesion"
+    assert "PANEL_SESSION_SECRET" not in env
+    assert "DATABASE_URL" in env, "las cuentas viven en Postgres"
 
 
 def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
@@ -151,10 +152,17 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
     assert "ports" not in status
     assert "env_file" not in status
     assert status["read_only"] is True
+    sock = next(
+        volume for volume in status["volumes"] if str(volume).startswith("/var/run/docker.sock:")
+    )
+    assert not str(sock).endswith(":ro"), "reiniciar exige POST al demonio (ADR-0052)"
     web = services["web"]
     assert not any("docker.sock" in str(volume) for volume in web.get("volumes") or [])
     assert web["environment"]["STACK_STATUS_URL"] == "http://stack-status:8097"
     assert "stack-status" in web["depends_on"]
+    assert status["networks"] == ["stack"]
+    assert "stack" in web["networks"]
+    assert "reviews" not in status["networks"]
 
 
 def test_el_web_recibe_la_url_y_el_token_de_solo_lectura_de_la_consola() -> None:
@@ -168,7 +176,6 @@ def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:
     text = _ENV_VERSIONADO.read_text(encoding="utf-8")
     for key in (
         "PANEL_PORT",
-        "PANEL_SESSION_SECRET",
         "SANDBOX_CONSOLE_TOKEN",
     ):
         assert f"{key}=" in text, f"falta {key} en secrets/dev.env"

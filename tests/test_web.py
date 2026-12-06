@@ -17,9 +17,10 @@ import fakeredis
 import httpx
 import pytest
 import redis
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
+from panel_accounts import AuthedClient, sesion_id
 
 from agent_review.checkpointer import build_serde
 from agent_review.domain.models import (
@@ -41,7 +42,7 @@ from agent_review.settings import (
     require_panel_secrets,
 )
 from agent_review.web import read_model
-from agent_review.web.auth import Role, Session, parse_session, require_operador, verify_session
+from agent_review.web.auth import Session, require_operador
 from agent_review.web.main import app
 from agent_review.web.read_model import (
     ActiveNode,
@@ -60,7 +61,7 @@ from agent_review.web.read_model import (
 )
 from agent_review.web.runner_client import RunnerConsoleClient
 
-client = TestClient(app)
+client = AuthedClient(app)
 
 _MOMENT = datetime(2026, 10, 16, 10, 0, tzinfo=UTC)
 _REVIEW_KEY = "cqm/emotivoo-v2:42:abc:7"
@@ -222,9 +223,9 @@ def test_state_sin_parking_devuelve_la_lista_vacia() -> None:
     assert "parked" in body
 
 
-def test_state_sin_secreto_se_relaja() -> None:
-    """Dev/test sin `PANEL_SESSION_SECRET`: se relaja, como el bearer de decision."""
-    assert client.get("/api/state").status_code == 200
+def test_state_sin_sesion_es_401() -> None:
+    """Sin cuenta no entra nadie: el modo relajado desapareció (043)."""
+    assert TestClient(app).get("/api/state").status_code == 401
 
 
 def test_trace_devuelve_el_recorrido() -> None:
@@ -242,35 +243,17 @@ def test_trace_de_una_clave_inexistente_es_404() -> None:
 # --- Sesion con rol (OP12/OP17) --------------------------------------------------
 
 
-def test_sin_cabecera_valida_da_401(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:operador")
-    assert client.get("/api/state").status_code == 401
-    assert client.get(f"/api/trace/{_REVIEW_KEY}").status_code == 401
-    # Una cabecera que no coincide con el secreto tampoco entra.
-    assert client.get("/api/state", headers={"X-Panel-Session": "ana:lector"}).status_code == 401
+def test_sin_cabecera_valida_da_401() -> None:
+    anonimo = TestClient(app)
+    assert anonimo.get("/api/state").status_code == 401
+    assert anonimo.get(f"/api/trace/{_REVIEW_KEY}").status_code == 401
+    ajena = anonimo.get("/api/state", headers={"X-Panel-Session": "no-es-una-sesion"})
+    assert ajena.status_code == 401
 
 
-def test_con_sesion_valida_se_lee(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:operador")
-    ok = client.get("/api/state", headers={"X-Panel-Session": "ana:operador"})
+def test_con_sesion_valida_se_lee() -> None:
+    ok = client.get("/api/state", headers={"X-Panel-Session": sesion_id()})
     assert ok.status_code == 200
-
-
-def test_parse_session() -> None:
-    assert parse_session("ana:lector") == Session(user="ana", role=Role.LECTOR)
-    assert parse_session("ana") is None
-    assert parse_session(":lector") is None
-    assert parse_session("ana:jefe") is None
-
-
-def test_verify_session_relajada_sin_cabecera() -> None:
-    assert verify_session(get_settings(), None).role is Role.OPERADOR
-
-
-def test_verify_session_cabecera_mal_formada_da_401() -> None:
-    with pytest.raises(HTTPException) as exc:
-        verify_session(get_settings(), "ana:jefe")
-    assert exc.value.status_code == 401
 
 
 def _command_app() -> FastAPI:
@@ -284,81 +267,59 @@ def _command_app() -> FastAPI:
     return command_app
 
 
-def test_lector_no_ejecuta_comandos(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:lector")
-    cmd = TestClient(_command_app())
+def _con_cuentas() -> TestClient:
+    command_app = _command_app()
+    command_app.state.accounts = app.state.accounts
+    return TestClient(command_app)
 
+
+def test_lector_no_ejecuta_comandos() -> None:
+    cmd = _con_cuentas()
     assert cmd.post("/command").status_code == 401, "sin sesion no hay comando"
-    assert cmd.post("/command", headers={"X-Panel-Session": "ana:lector"}).status_code == 403
+    assert cmd.post("/command", headers={"X-Panel-Session": sesion_id("leo")}).status_code == 403
 
 
-def test_operador_si_ejecuta_comandos(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "token-opaco")
-    monkeypatch.setattr(get_settings(), "panel_session_user", "bob")
-    monkeypatch.setattr(get_settings(), "panel_session_role", "operador")
-    cmd = TestClient(_command_app())
+def test_operador_si_ejecuta_comandos() -> None:
+    store = app.state.accounts
+    bob = store.create_user("bob", "contrasena-ok", "operador")
+    sid = store.open_session(bob)
+    cmd = _con_cuentas()
 
-    response = cmd.post("/command", headers={"X-Panel-Session": "token-opaco"})
+    response = cmd.post("/command", headers={"X-Panel-Session": sid})
     assert response.status_code == 200
     assert response.json()["user"] == "bob"
     guessed = cmd.post("/command", headers={"X-Panel-Session": "bob:operador"})
     assert guessed.status_code == 401
 
 
-def test_el_usuario_publicado_no_sale_del_secreto(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "bob:operador")
-    cmd = TestClient(_command_app())
-
-    response = cmd.post("/command", headers={"X-Panel-Session": "bob:operador"})
-    assert response.status_code == 200
-    assert response.json()["user"] == "panel"
+def test_una_cabecera_con_forma_de_rol_no_es_una_sesion() -> None:
+    cmd = _con_cuentas()
+    response = cmd.post("/command", headers={"X-Panel-Session": "ana:operador"})
+    assert response.status_code == 401
 
 
 # --- Contrato fail-closed del secreto (OP18) -------------------------------------
 
 
-def test_el_secreto_del_panel_entra_en_el_contrato_si_el_panel_esta_desplegado() -> None:
-    assert "PANEL_SESSION_SECRET" in insecure_secrets(
-        Settings(panel_enabled=True, panel_session_secret="change-me")
-    )
-    assert "PANEL_SESSION_SECRET" not in insecure_secrets(
-        Settings(panel_enabled=False, panel_session_secret="")
-    )
+def test_el_token_de_sesion_ya_no_esta_en_el_contrato() -> None:
+    assert "PANEL_SESSION_SECRET" not in insecure_secrets(Settings(panel_enabled=True))
+    assert "PANEL_SESSION_SECRET" not in insecure_secrets(Settings(panel_enabled=False))
 
 
 def test_panel_insecure_secrets() -> None:
     check = "token-de-comprobacion"
-    assert panel_insecure_secrets(Settings(panel_session_secret="", claude_check_token=check)) == [
-        "PANEL_SESSION_SECRET"
-    ]
-    assert panel_insecure_secrets(
-        Settings(panel_session_secret="change-me", claude_check_token=check)
-    ) == ["PANEL_SESSION_SECRET"]
-    assert (
-        panel_insecure_secrets(
-            Settings(panel_session_secret="ana:operador", claude_check_token=check)
-        )
-        == []
-    )
+    assert panel_insecure_secrets(Settings(claude_check_token=check)) == []
     # 037 D7: sin el bearer de comprobación el panel no puede probar un token.
-    assert panel_insecure_secrets(Settings(panel_session_secret="ana:operador")) == [
-        "CLAUDE_CHECK_TOKEN"
-    ]
+    assert panel_insecure_secrets(Settings()) == ["CLAUDE_CHECK_TOKEN"]
 
 
-def test_require_panel_secrets_falla_en_produccion_sin_sesion() -> None:
-    with pytest.raises(RuntimeError, match="PANEL_SESSION_SECRET"):
-        require_panel_secrets(Settings(environment="production", panel_session_secret="change-me"))
-    # Con una sesion real pasa, aunque el resto del contrato del worker no este.
+def test_require_panel_secrets_no_pide_el_token_de_sesion() -> None:
+    with pytest.raises(RuntimeError, match="CLAUDE_CHECK_TOKEN"):
+        require_panel_secrets(Settings(environment="production"))
     require_panel_secrets(
-        Settings(
-            environment="production",
-            panel_session_secret="ana:operador",
-            claude_check_token="token-de-comprobacion",
-        )
+        Settings(environment="production", claude_check_token="token-de-comprobacion")
     )
-    # En desarrollo se relaja.
-    require_panel_secrets(Settings(environment="development", panel_session_secret=""))
+    require_panel_secrets(Settings(environment="development"))
 
 
 # --- Read model real sobre `fakeredis` (OP13) ------------------------------------
@@ -687,10 +648,9 @@ def test_sin_razonamiento_es_404(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_un_lector_tambien_puede_ver_el_razonamiento(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:lector")
     monkeypatch.setattr(app.state, "reasoning", _reasoning_sink(), raising=False)
     response = client.get(
-        f"/api/reviews/{_REVIEW_KEY}/reasoning", headers={"X-Panel-Session": "ana:lector"}
+        f"/api/reviews/{_REVIEW_KEY}/reasoning", headers={"X-Panel-Session": sesion_id("leo")}
     )
     assert response.status_code == 200
 
@@ -826,15 +786,16 @@ def test_la_descarga_de_claude_es_el_fichero_entero_y_exige_sesion(
     from agent_review.claude_activity import ClaudeActivity
 
     monkeypatch.setattr(get_settings(), "claude_session_path", str(tmp_path / "s.json"))
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:lector")
     sha = "c" * 40
     activity = ClaudeActivity(tmp_path / "s.json", repo="acme/app", pr_id=9, head_sha=sha)
     activity.start()
     activity.append("q" * 25_000)
     activity.finish()
     key = f"acme/app:9:{sha}"
-    assert client.get(f"/api/reviews/{key}/claude/download").status_code == 401
-    headers = {"X-Panel-Session": "ana:lector"}
+    assert (
+        TestClient(app).get(f"/api/reviews/{key}/claude/download").status_code == 401
+    )
+    headers = {"X-Panel-Session": sesion_id("leo")}
     downloaded = client.get(f"/api/reviews/{key}/claude/download", headers=headers)
     assert downloaded.status_code == 200
     assert "q" * 25_000 in downloaded.text

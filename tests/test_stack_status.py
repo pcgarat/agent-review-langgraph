@@ -12,18 +12,20 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
 
-from agent_review.settings import get_settings
-from agent_review.stack_status.docker import http_get
+from agent_review.stack_status.docker import http_get, restart_service
 from agent_review.stack_status.main import create_app
 from agent_review.stack_status.report import (
+    RESTARTABLE_SERVICES,
     ContainerView,
     DockerUnreadable,
+    RestartRefused,
     parse_status,
     views_from,
 )
 from agent_review.web.main import app
-from agent_review.web.stack import fetch_stack
+from agent_review.web.stack import RestartFailed, ask_restart, fetch_stack
 
 _PROJECT = "agent-review"
 
@@ -119,21 +121,107 @@ def test_fetch_stack_tolera_un_servicio_caido(monkeypatch: pytest.MonkeyPatch) -
     assert fetch_stack("http://stack-status:8097").available is False
 
 
-def test_api_stack_exige_sesion_y_un_lector_puede_leerlo(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:lector")
+def test_api_stack_exige_sesion_y_un_lector_puede_leerlo() -> None:
     client = TestClient(app)
     assert client.get("/api/stack").status_code == 401
     app.state.stack_reader = lambda: views_report()
     try:
-        response = client.get("/api/stack", headers={"X-Panel-Session": "ana:lector"})
+        response = client.get("/api/stack", headers={"X-Panel-Session": sesion_id("leo")})
     finally:
         del app.state.stack_reader
     assert response.status_code == 200
     assert response.json()["services"][0]["name"] == "redis"
 
 
+def test_restart_service_elige_el_que_corre_y_rechaza_el_panel() -> None:
+    assert "web" not in RESTARTABLE_SERVICES
+    with pytest.raises(RestartRefused):
+        restart_service("/tmp/no-existe.sock", "web")
+    seen: list[bytes] = []
+    listed = json.dumps(
+        [
+            {
+                "Id": "viejo",
+                "State": "exited",
+                "Created": 1,
+                "Labels": {
+                    "com.docker.compose.project": _PROJECT,
+                    "com.docker.compose.service": "worker",
+                },
+            },
+            {
+                "Id": "vivo",
+                "State": "running",
+                "Created": 2,
+                "Labels": {
+                    "com.docker.compose.project": _PROJECT,
+                    "com.docker.compose.service": "worker",
+                },
+            },
+        ]
+    ).encode()
+    sock = _script(
+        "restart",
+        [
+            b"HTTP/1.0 200 OK\r\n\r\n"
+            b'{"Config":{"Labels":{"com.docker.compose.project":"agent-review"}}}',
+            b"HTTP/1.0 200 OK\r\n\r\n" + listed,
+            b"HTTP/1.0 204 No Content\r\n\r\n",
+        ],
+        seen,
+    )
+    try:
+        restart_service(str(sock), "worker")
+    finally:
+        sock.unlink(missing_ok=True)
+    assert b"POST /containers/vivo/restart?t=10" in seen[-1]
+
+
+def test_el_servicio_no_reinicia_postgres_ni_explica_el_socket() -> None:
+    called: list[str] = []
+
+    def restarter(service: str) -> None:
+        called.append(service)
+        raise DockerUnreadable("socket de /var/run/docker.sock")
+
+    client = TestClient(create_app(restarter=restarter))
+    refused = client.post("/stack/postgres/restart")
+    assert refused.status_code == 404
+    assert called == []
+    assert "docker.sock" not in refused.text
+    failed = client.post("/stack/worker/restart")
+    assert failed.status_code == 502
+    assert failed.json()["detail"] == "no se pudo reiniciar"
+    assert "docker.sock" not in failed.text
+
+
+def test_api_restart_exige_operador_y_no_acepta_el_panel() -> None:
+    client = TestClient(app)
+    assert client.post("/api/stack/worker/restart").status_code == 401
+    lector = client.post("/api/stack/worker/restart", headers={"X-Panel-Session": sesion_id("leo")})
+    assert lector.status_code == 403
+    asked: list[str] = []
+    app.state.stack_restarter = lambda service: asked.append(service)
+    try:
+        ok = client.post("/api/stack/worker/restart", headers={"X-Panel-Session": sesion_id()})
+        refused = client.post("/api/stack/web/restart", headers={"X-Panel-Session": sesion_id()})
+    finally:
+        del app.state.stack_restarter
+    assert ok.status_code == 200
+    assert ok.json() == {"service": "worker"}
+    assert asked == ["worker"]
+    assert refused.status_code == 404
+
+
+def test_ask_restart_sin_url_no_llama() -> None:
+    with pytest.raises(RestartFailed) as caught:
+        ask_restart("", "worker")
+    assert caught.value.status_code == 502
+
+
 def test_api_stack_sin_lector_configurado_dice_que_no_hay_lectura() -> None:
-    assert TestClient(app).get("/api/stack").json()["available"] is False
+    response = TestClient(app).get("/api/stack", headers={"X-Panel-Session": sesion_id()})
+    assert response.json()["available"] is False
 
 
 def views_report():
@@ -143,6 +231,28 @@ def views_report():
         available=True,
         services=[ContainerView(name="redis", state="running", health="healthy")],
     )
+
+
+def _script(name: str, payloads: list[bytes], seen: list[bytes]) -> Path:
+    path = Path(f"/tmp/ar-stack-{name}-{os.getpid()}.sock")
+    path.unlink(missing_ok=True)
+    ready = threading.Event()
+
+    def run() -> None:
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(path))
+        server.listen(1)
+        ready.set()
+        for payload in payloads:
+            conn, _ = server.accept()
+            with conn:
+                seen.append(conn.recv(65536))
+                conn.sendall(payload)
+        server.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    assert ready.wait(2)
+    return path
 
 
 def _serve(name: str, payload: bytes) -> Path:

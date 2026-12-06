@@ -10,14 +10,14 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from panel_accounts import AuthedClient
 
 from agent_review.config_store import MemoryConfigStore
 from agent_review.panel_config import initial_values
 from agent_review.settings import get_settings
 from agent_review.web.main import app
 
-client = TestClient(app)
+client = AuthedClient(app)
 
 _ENGINES: dict[str, Any] = {
     "llm": {

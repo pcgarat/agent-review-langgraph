@@ -16,6 +16,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
 
 from agent_review import claude_session
 from agent_review.adapters.claude_artifact import ClaudeArtifactStore
@@ -496,7 +497,7 @@ def _guardar(login: ClaudeLogin, token: str) -> httpx.Response:
         app.state.claude_login = login
         return client.post(
             "/api/claude/session",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"token": token},
         )
 
@@ -533,6 +534,25 @@ def test_el_panel_sin_runner_no_guarda_a_ciegas(tmp_path: Path) -> None:
     respuesta = _guardar(login, _TOKEN)
     assert respuesta.status_code == 503
     assert not (tmp_path / "session.json").exists()
+
+
+@pytest.mark.usefixtures("spa_vacia")
+def test_get_sesion_dice_si_hay_fichero_y_no_el_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "session.json"
+    write_session(path, _TOKEN, ttl_s=0)
+    settings = Settings(_env_file=None, claude_session_path=str(path))
+    monkeypatch.setattr("agent_review.web.main.get_settings", lambda: settings)
+    with TestClient(app) as client:
+        lector = client.get("/api/claude/session", headers={"X-Panel-Session": sesion_id("leo")})
+    assert lector.status_code == 200
+    assert lector.json() == {"active": True}
+    assert _TOKEN not in lector.text
+    path.unlink()
+    with TestClient(app) as client:
+        vacia = client.get("/api/claude/session", headers={"X-Panel-Session": sesion_id("leo")})
+    assert vacia.json() == {"active": False}
 
 
 @pytest.mark.usefixtures("spa_vacia")

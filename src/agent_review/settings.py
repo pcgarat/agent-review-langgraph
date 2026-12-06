@@ -40,11 +40,11 @@ PROCESSES = frozenset(
 
 # Condiciones de activacion del contrato (020 §5.3). Lo unico que la declaracion de
 # un campo no puede capturar: el nombre se declara en el `Secret` y aqui vive como se
-# evalua. `sandbox` y `panel` miran el proceso porque su condicion cambia segun quien
-# pregunte: el `fix-worker` habla con el runner (siempre), el `sandbox-runner` exige
-# su bearer (siempre) y el `web` **es** el panel (siempre). Escrito aqui, no
-# escondido en una lista. Todas se usan: un nombre sin campo que lo declare es
-# andamiaje muerto.
+# evalua. `sandbox` mira el proceso porque su condicion cambia segun quien
+# pregunte: el `fix-worker` habla con el runner (siempre) y el `sandbox-runner` exige
+# su bearer (siempre). Escrito aqui, no escondido en una lista. Todas se usan:
+# un nombre sin campo que lo declare es andamiaje muerto. La sesion del panel ya no
+# es un secreto (043).
 #
 # Las integraciones (Teams, sandbox, LLM) no miran su interruptor, que es un dial
 # (040 D9): se exigen si el despliegue trae alguno de sus secretos de terceros.
@@ -54,7 +54,6 @@ _FEATURES: Mapping[str, Callable[[Settings, str], bool]] = {
     "sandbox": lambda s, process: (
         process in {"fix-worker", "sandbox-runner"} or integration_present(s, "sandbox_enabled")
     ),
-    "panel": lambda s, process: s.panel_enabled or process == "web",
     "teams": lambda s, _process: integration_present(s, "teams_enabled"),
     "vcs_twg": lambda s, _process: s.vcs_provider != "github",
     "vcs_github": lambda s, _process: s.vcs_provider == "github",
@@ -191,6 +190,9 @@ RETIRED_VARIABLES: dict[str, str] = {
     "repo_profile_config": "el perfil del repo es el dial repo_profile (040 D7)",
     "llm_model": "el modelo de cada rol sale del dial models_registry (040 D7)",
     "llm_base_url": "el proveedor sale del dial models_registry (040 D7)",
+    "panel_session_secret": "la entrada del panel es una cuenta, no un token (043)",
+    "panel_session_user": "el actor es el usuario que ha entrado (043)",
+    "panel_session_role": "el rol es el de la cuenta, no del despliegue (043)",
 }
 
 
@@ -468,6 +470,9 @@ class Settings(BaseSettings):
     twg_bbc_token: Annotated[
         str, Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_twg")
     ] = ""
+    # Ruta del fichero que sustituye al entorno en cada uso (047). Vacía: no hay
+    # sustitución. La fija Compose; no es un secreto ni un dial.
+    twg_bbc_token_file: str = ""
     # Site y usuario del actor de servicio; los consume twg directamente.
     twg_site: Annotated[
         str, Dial("Repositorio", "Sitio de Atlassian. Cuenta al volver a arrancar.")
@@ -613,13 +618,16 @@ class Settings(BaseSettings):
         str, Dial("Panel", "Clave de Redis donde se guarda el paso en curso.")
     ] = "reviews:active"
 
-    # Panel de operacion (iniciativa 019, W1/W7). El panel es un servicio `web`
-    # aparte, opt-in por perfil de compose (`profiles: ["panel"]`): sin el perfil,
-    # `docker compose up` arranca lo de siempre (R7). `panel_enabled` lo declara el
-    # despliegue y es lo que exige su secreto de sesion en produccion.
+    # Panel de operacion (iniciativa 019). El servicio `web` arranca con el resto
+    # (037). `panel_enabled` solo lo mira el diagnóstico: la entrada es una cuenta
+    # (043), no un secreto.
     panel_enabled: Annotated[
         bool,
-        Dial("Panel", "En producción exige el secreto de sesión. Cuenta al volver a arrancar."),
+        Dial(
+            "Panel",
+            "Marca que este despliegue tiene panel. Lo usa el diagnóstico. "
+            "Cuenta al volver a arrancar.",
+        ),
     ] = False
     # Puerto del panel dentro del contenedor; lo publica el perfil `panel`.
     panel_port: int = 8090
@@ -629,22 +637,6 @@ class Settings(BaseSettings):
     # Los usa el proceso que lee Docker, no el panel.
     stack_status_port: int = 8097
     stack_status_socket: str = "/var/run/docker.sock"
-    # Token opaco de la sesion del panel: NO es el bearer de decision ni el nombre
-    # de quien actua. La cabecera `X-Panel-Session` debe coincidir con el. Quien
-    # actua es `panel_session_user` y el rol, `panel_session_role` (si el rol esta
-    # vacio y el token legado tiene forma `<usuario>:<rol>`, se usa solo el rol).
-    # Un `lector` puede mirar pero no ejecutar comandos. Lo exige el `web` siempre
-    # (`panel_always`) y el `api`/`worker` con el panel desplegado.
-    panel_session_secret: Annotated[
-        str,
-        Secret(origin="interno", required_in=frozenset({"api", "worker", "web"}), feature="panel"),
-    ] = ""
-    panel_session_user: Annotated[
-        str, Dial("Panel", "Nombre que queda como autor de lo publicado.")
-    ] = ""
-    panel_session_role: Annotated[
-        str, Dial("Panel", "lector mira. operador publica. Cuenta en la siguiente sesión.")
-    ] = ""
     # Tope de la consola en vivo por verificacion (lineas del buffer del runner).
     sandbox_console_buffer_lines: Annotated[
         int,
@@ -1375,25 +1367,38 @@ def clone_token(settings: Settings) -> str:
     """Credencial con la que el runner hace el fetch.
 
     `CLAUDE_GIT_TOKEN` gana si está puesto: es el override de solo lectura.
-    Si no, vale el token con el que el worker ya publica (`GITHUB_TOKEN` o
-    `TWG_BBC_TOKEN`). El subproceso `claude` no lo hereda.
+    Si no, con GitHub vale `GITHUB_TOKEN`. Con twg, el fichero de sustitución
+    gana al `TWG_BBC_TOKEN` del entorno. El subproceso `claude` no lo hereda.
     """
     if not is_missing(settings.claude_git_token):
         return settings.claude_git_token.strip()
     if settings.vcs_provider == "github":
         return settings.github_token.strip()
+    from agent_review.vcs_token import read_token
+
+    override = read_token(settings.twg_bbc_token_file)
+    if override is not None:
+        return override
     return settings.twg_bbc_token.strip()
 
 
 def _missing_clone_credential(settings: Settings, process: str) -> str | None:
-    """Nombre del token que falta para clonar, o `None` si el runner puede hacerlo."""
+    """Nombre del token de entorno que falta para poder arrancar.
+
+    El fichero de sustitución no cuenta: sin el secreto en el entorno el
+    proceso no arranca, aunque el panel haya escrito el fichero.
+    """
     if process != "claude-runner":
         return None
-    if not is_missing(clone_token(settings)):
+    if not is_missing(settings.claude_git_token):
         return None
     if settings.vcs_provider == "github":
-        return "GITHUB_TOKEN"
-    return "TWG_BBC_TOKEN"
+        if is_missing(settings.github_token):
+            return "GITHUB_TOKEN"
+        return None
+    if is_missing(settings.twg_bbc_token):
+        return "TWG_BBC_TOKEN"
+    return None
 
 
 def _unresolved_registry_secrets(settings: Settings) -> list[str]:
@@ -1507,13 +1512,11 @@ def insecure_secrets(settings: Settings, process: str = "worker") -> list[str]:
 
 
 def panel_insecure_secrets(settings: Settings) -> list[str]:
-    """Secreto de sesion del panel (019 W7) sin configurar o en su valor de ejemplo.
+    """Contrato del proceso `web` (019 W7).
 
-    Contrato propio del proceso `web`, mucho menor que el del worker: el panel no
-    recibe credencial de VCS ni clave del LLM (solo lee estado y encola comandos),
-    asi que exigirle el contrato completo lo tumbaria en produccion. Una sesion de
-    ejemplo (`change-me`) o vacia dejaria el panel sin autenticacion: es
-    exactamente el agujero que el fail-closed debe evitar.
+    Mucho menor que el del worker: el panel no recibe credencial de VCS ni clave
+    del LLM. La sesión ya no es un secreto (043): hasta que exista un usuario, solo
+    responde el alta.
     """
     return secrets_for(settings, "web")
 
@@ -1564,10 +1567,9 @@ def require_fix_worker_secrets(settings: Settings) -> None:
 def require_panel_secrets(settings: Settings) -> None:
     """Como `require_production_secrets`, con el contrato del panel (019 W7).
 
-    El proceso `web` **es** el panel, asi que exige su sesion en produccion aunque
-    `PANEL_ENABLED` no venga declarado en el entorno: la ausencia del flag no puede
-    convertirse en un panel sin autenticacion. No exige el resto del contrato (VCS,
-    LLM), que el panel no recibe.
+    El proceso `web` no exige un token de sesión: quien entra es una cuenta (043).
+    Sigue exigiendo lo que el panel sí necesita para arrancar, y no el contrato del
+    worker (VCS, LLM), que no recibe.
     """
     if not is_production(settings):
         return

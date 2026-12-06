@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 
 from agent_review.errors import PermanentError, TransientError
 from agent_review.ports.context import unsafe_repo_path
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
+from agent_review.vcs_token import read_token
 
 
 class TwgError(TransientError):
@@ -67,14 +69,24 @@ class TwgVcsAdapter:
         twg_bin: str = "twg",
         timeout_s: float = 60.0,
         web_url: str = "https://bitbucket.org",
+        token_file: str = "",
     ) -> None:
         self._workspace = workspace
         self._repo = repo
         self._twg = twg_bin
         self._timeout_s = timeout_s
+        self._token_file = token_file
         # Base web para los permalinks de la tarjeta (Bitbucket Cloud por defecto;
         # se cambia para Bitbucket Server/Data Center).
         self._web_url = web_url.rstrip("/")
+
+    def _child_env(self) -> dict[str, str]:
+        """El hijo ve el fichero si existe. Si no, el entorno del proceso."""
+        env = os.environ.copy()
+        override = read_token(self._token_file)
+        if override is not None:
+            env["TWG_BBC_TOKEN"] = override
+        return env
 
     def _run(self, args: Sequence[str], *, json_output: bool = True) -> str:
         cmd = [self._twg, "bb", *args, "-w", self._workspace, "-r", self._repo]
@@ -82,7 +94,12 @@ class TwgVcsAdapter:
             cmd += ["--output", "json", "--output-summary", "none"]
         try:
             completed = subprocess.run(
-                cmd, capture_output=True, text=True, check=False, timeout=self._timeout_s
+                cmd,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=self._timeout_s,
+                env=self._child_env(),
             )
         except subprocess.TimeoutExpired as exc:
             # Sin este techo, un `twg` colgado bloquea el nodo para siempre y

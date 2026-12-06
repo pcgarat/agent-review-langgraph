@@ -37,6 +37,7 @@ export type SectionId =
   | 'runner'
   | 'sandbox'
   | 'ingesta'
+  | 'credenciales'
 
 export type VcsProvider = 'twg' | 'github'
 
@@ -142,7 +143,8 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'servidores',
     menu: 'parametros',
     title: 'Servidores',
-    summary: 'Estado de cada contenedor y para qué sirve. Desde aquí no se encienden ni se paran.',
+    summary:
+      'Estado de cada contenedor y para qué sirve. El operador puede reiniciar los procesos que vuelven solos.',
     always: true,
   },
   {
@@ -163,7 +165,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'panel',
     menu: 'parametros',
     title: 'Panel',
-    summary: 'Quién publica, y el seguimiento del paso y del razonamiento.',
+    summary: 'Enlace de los avisos, y el seguimiento del paso y del razonamiento.',
     always: true,
   },
   {
@@ -194,6 +196,13 @@ export const SECTIONS: readonly SectionSpec[] = [
     menu: 'parametros',
     title: 'Ingesta',
     summary: 'Artefactos del CI y token de decisión. Los plazos de un parche están en Grafo, en Parches.',
+    always: true,
+  },
+  {
+    id: 'credenciales',
+    menu: 'parametros',
+    title: 'Credenciales',
+    summary: 'Sesión de Claude y token de Bitbucket. No se publican con el resto.',
     always: true,
   },
 ]
@@ -286,16 +295,6 @@ const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
   panel_public_url: field('Enlace público', 'panel', 'Lo llevan los avisos. Vacío: el aviso sale sin enlace.' + NEXT, {
     group: 'Quién publica',
   }),
-  panel_session_user: field('Quién publica', 'panel', 'Nombre que queda como autor de lo publicado.' + NEXT, {
-    group: 'Quién publica',
-  }),
-  panel_session_role: field('Rol de la sesión', 'panel', 'lector mira. operador publica.' + NEXT, {
-    group: 'Quién publica',
-    options: [
-      { value: 'lector', label: 'Lector' },
-      { value: 'operador', label: 'Operador' },
-    ],
-  }),
   progress_enabled: field('Progreso en vivo', 'panel', 'Anota el paso en curso para que el panel lo enseñe.' + STARTUP, {
     group: 'Seguimiento',
   }),
@@ -357,9 +356,12 @@ const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
     'Segundos que se guarda un parche cuya revisión ya se publicó.' + NEXT,
     { group: 'Si no se cierra', engine: 'llm' },
   ),
-  panel_enabled: field('Panel declarado', 'panel', 'En producción exige el secreto de sesión.' + STARTUP, {
-    group: 'Quién publica',
-  }),
+  panel_enabled: field(
+    'Panel declarado',
+    'panel',
+    'Marca que este despliegue tiene panel. Lo usa el diagnóstico.' + STARTUP,
+    { group: 'Quién publica' },
+  ),
   teams_channel_id: field(
     'Canal de Teams',
     'teams',

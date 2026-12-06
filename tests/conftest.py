@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from agent_review.settings import Settings, get_settings
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from panel_accounts import instalar  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[1]
 # `.env` es el materializado y `secrets/dev.env` el versionado (035): los nombres
@@ -63,6 +67,13 @@ def aislar_entorno_del_host(
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def cuentas_del_panel() -> Iterator[None]:
+    """Cada test parte de ana (operador) y leo (lector), sin token compartido."""
+    instalar()
+    yield
 
 
 @pytest.fixture(autouse=True)

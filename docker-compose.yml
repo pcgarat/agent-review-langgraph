@@ -45,6 +45,8 @@ services:
       CLAUDE_GIT_TOKEN: ""
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # Sustitución del token de twg (047). Lectura: el panel escribe el volumen.
+      TWG_BBC_TOKEN_FILE: /var/vcs-token/twg-bbc-token
       CLAUDE_RUNNER_URL: ${CLAUDE_RUNNER_URL:-http://claude-runner:8098}
       # Fuera de `./var`: ese bind es :ro y runc no puede crear un punto de
       # montaje dentro. El default `var/claude` vale fuera de compose.
@@ -54,6 +56,7 @@ services:
       - ./var:/app/var:ro
       # JSON ya validado del motor claude. Volumen propio, no anidado en `./var`.
       - claude_artifacts:/var/claude-artifacts
+      - vcs_token:/var/vcs-token:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -170,6 +173,7 @@ services:
       VCS_PROVIDER: ${VCS_PROVIDER:-twg}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       TWG_BBC_TOKEN: ${TWG_BBC_TOKEN:-}
+      TWG_BBC_TOKEN_FILE: /var/vcs-token/twg-bbc-token
       CLAUDE_SESSION_PATH: /var/claude-session/session.json
       # `make up` escribe aquí el token (`python -m agent_review.claude_session write`).
       # El worker manda el modelo en cada `POST /run` (036 D15): es el dial
@@ -179,6 +183,7 @@ services:
     volumes:
       - claude_checkout:/var/claude-checkout
       - claude_session:/var/claude-session
+      - vcs_token:/var/vcs-token:ro
       - gateway_token:/run/gateway:ro
     # Sin esperar al gateway: con Anthropic no hace falta, y con el clúster
     # GET /session ya mira su health antes de cada review.
@@ -302,8 +307,8 @@ services:
   # siempre (037 D2). Como el `fix-worker` y el `teams-bot`, NO hereda el `.env` entero (nada de
   # `env_file`): el panel lee estado y encola comandos, asi que no recibe credencial
   # de VCS ni clave del LLM (§5.8). Si recibe el nombre del repo (sin token) para
-  # rechazar la URL de otro repositorio al lanzar una review (ADR-0029). Solo Redis,
-  # Postgres (lectura) y su sesion.
+  # rechazar la URL de otro repositorio al lanzar una review (ADR-0029). Solo Redis
+  # y Postgres: las cuentas viven en la base (043).
   web:
     build: .
     restart: unless-stopped
@@ -311,7 +316,6 @@ services:
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       PANEL_PORT: ${PANEL_PORT:-8090}
-      PANEL_SESSION_SECRET: ${PANEL_SESSION_SECRET:-}
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
       # Proxy de la consola en vivo del sandbox (OP24): el panel reenvia el SSE del
@@ -330,10 +334,13 @@ services:
       # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
       CLAUDE_RUNNER_URL: http://claude-runner:8098
       CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
+      # El panel escribe aquí el token de twg sustituido. No recibe el del entorno.
+      TWG_BBC_TOKEN_FILE: /var/vcs-token/twg-bbc-token
       # Estado de los contenedores (ADR-0051). El socket no entra en este servicio.
       STACK_STATUS_URL: http://stack-status:8097
     volumes:
       - claude_session:/var/claude-session
+      - vcs_token:/var/vcs-token
     ports:
       - "${PANEL_PORT:-8090}:${PANEL_PORT:-8090}"
     depends_on:
@@ -351,6 +358,7 @@ services:
       start_period: 20s
     networks:
       - reviews
+      - stack
 
   postgres:
     image: postgres:16-alpine
@@ -388,8 +396,8 @@ services:
     networks:
       - reviews
 
-  # Lista los contenedores de este proyecto. El socket del host no entra en
-  # `web`: este proceso solo hace GET y devuelve servicio, estado y salud.
+  # Lista los contenedores de este proyecto y reinicia los de la lista blanca
+  # (ADR-0052). El socket del host no entra en `web`. No reenvía la API de Docker.
   stack-status:
     build: .
     restart: unless-stopped
@@ -406,7 +414,7 @@ services:
       STACK_STATUS_PORT: "8097"
       STACK_STATUS_SOCKET: /var/run/docker.sock
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; port=os.environ.get('STACK_STATUS_PORT','8097'); urllib.request.urlopen(f'http://127.0.0.1:{port}/healthz').read()"]
       interval: 30s
@@ -414,7 +422,7 @@ services:
       retries: 3
       start_period: 10s
     networks:
-      - reviews
+      - stack
 
 volumes:
   pg_data:
@@ -422,9 +430,13 @@ volumes:
   claude_artifacts:
   claude_checkout:
   claude_session:
+  vcs_token:
   gateway_token:
   gateway_egress:
 
 networks:
   reviews:
+    driver: bridge
+  # Solo `web` y `stack-status`. El resto del Compose no puede pedir un reinicio.
+  stack:
     driver: bridge

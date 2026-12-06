@@ -14,7 +14,7 @@ import { createContext, useContext } from 'react'
 import { api, ApiError } from '@/api/client'
 import type { Role, SessionUser } from '@/api/types/session'
 
-export type { Role }
+export type { Role, SessionUser }
 
 export interface SessionState {
   status: 'loading' | 'anonymous' | 'authenticated'
@@ -35,8 +35,17 @@ export async function fetchSession(): Promise<SessionUser | null> {
   }
 }
 
-export async function logIn(token: string): Promise<SessionUser> {
-  return api.post<SessionUser>('/api/session', { token })
+export async function logIn(username: string, password: string): Promise<SessionUser> {
+  return api.post<SessionUser>('/api/session', { username, password })
+}
+
+export async function createFirstUser(username: string, password: string): Promise<SessionUser> {
+  return api.post<SessionUser>('/api/setup', { username, password })
+}
+
+export async function setupRequired(): Promise<boolean> {
+  const body = await api.get<{ required: boolean }>('/api/setup')
+  return body.required
 }
 
 export async function logOut(): Promise<void> {

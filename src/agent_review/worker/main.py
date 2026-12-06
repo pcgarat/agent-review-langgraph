@@ -539,6 +539,7 @@ def build_vcs(settings: Settings) -> VcsPort:
         repo=settings.bitbucket_repo,
         twg_bin=settings.twg_bin,
         timeout_s=settings.twg_timeout_s,
+        token_file=settings.twg_bbc_token_file,
     )
 
 

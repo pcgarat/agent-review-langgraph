@@ -39,8 +39,23 @@ class StackReport(BaseModel):
     services: list[ContainerView] = Field(default_factory=list)
 
 
+# Los que vuelven solos. No están el panel, los datos, el gateway ni el de un solo uso
+# (ADR-0052). `stack-status` tampoco: reiniciarse a sí mismo cortaría la petición.
+RESTARTABLE_SERVICES = frozenset(
+    {"api", "worker", "fix-worker", "sandbox-runner", "claude-runner", "teams-bot"}
+)
+
+
 class DockerUnreadable(Exception):
     """El socket no responde o este proceso no es un servicio de Compose."""
+
+
+class ContainerMissing(Exception):
+    """Ese servicio no tiene contenedor en este proyecto."""
+
+
+class RestartRefused(Exception):
+    """El nombre no está en la lista de los que se pueden reiniciar."""
 
 
 def parse_status(status: str) -> tuple[str, int | None]:
@@ -66,23 +81,36 @@ def _created(item: Mapping[str, object]) -> int:
     return int(raw)
 
 
+def choose_container(
+    containers: Sequence[Mapping[str, object]], *, project: str, service: str
+) -> Mapping[str, object] | None:
+    """El contenedor que pinta el panel: en marcha gana a parado, y si no el más nuevo."""
+    matches = [
+        item
+        for item in containers
+        if _labels(item).get("com.docker.compose.project") == project
+        and _labels(item).get("com.docker.compose.service") == service
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda item: (_RANK.get(str(item.get("State")), 9), -_created(item)))
+
+
 def views_from(containers: Sequence[Mapping[str, object]], *, project: str) -> list[ContainerView]:
     """Un contenedor por servicio de `project`. El resto del demonio no sale."""
-    grouped: dict[str, list[Mapping[str, object]]] = {}
+    names: set[str] = set()
     for item in containers:
         labels = _labels(item)
         if labels.get("com.docker.compose.project") != project:
             continue
         name = labels.get("com.docker.compose.service", "")
-        if name == "":
-            continue
-        grouped.setdefault(name, []).append(item)
+        if name != "":
+            names.add(name)
     views: list[ContainerView] = []
-    for name, items in grouped.items():
-        chosen = min(
-            items,
-            key=lambda item: (_RANK.get(str(item.get("State")), 9), -_created(item)),
-        )
+    for name in names:
+        chosen = choose_container(containers, project=project, service=name)
+        if chosen is None:
+            continue
         health, exit_code = parse_status(str(chosen.get("Status") or ""))
         views.append(
             ContainerView(

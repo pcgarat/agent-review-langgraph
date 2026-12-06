@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from panel_accounts import AuthedClient
 
 from agent_review.claude_activity import ClaudeActivity
 from agent_review.config_store import MemoryConfigStore
@@ -36,7 +37,7 @@ from agent_review.web.read_model import (
 )
 from agent_review.web.runner_client import RunnerConsoleClient
 
-client = TestClient(app)
+client = AuthedClient(app)
 
 _MOMENT = datetime(2026, 10, 16, 10, 0, tzinfo=UTC)
 _REVIEW_KEY = "cqm/emotivoo-v2:42:abc:7"
@@ -402,10 +403,8 @@ def test_un_descarte_sin_traza_es_200_con_trace_nulo(model: FakeReadModel) -> No
     assert body["notes"] == [] and body["journal"] == []
 
 
-def test_la_ficha_exige_sesion(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "ana:operador")
-
-    assert client.get(f"/api/reviews/{_REVIEW_KEY}").status_code == 401
+def test_la_ficha_exige_sesion() -> None:
+    assert TestClient(app).get(f"/api/reviews/{_REVIEW_KEY}").status_code == 401
 
 
 def test_la_ficha_no_cambia_el_404_de_una_ruta_inexistente() -> None:

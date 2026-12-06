@@ -771,7 +771,7 @@ def up(
     valores = leer_dotenv(ROOT / ".env")
     puerto = valores.get("PANEL_PORT") or "8090"
     _paso(decir, "Listo")
-    decir(f"Panel: http://localhost:{puerto}  (token de entrada: PANEL_SESSION_SECRET de .env)")
+    decir(f"Panel: http://localhost:{puerto}  (la primera visita crea el usuario)")
     decir("Motor y diales: los publica /config (viven en Postgres, no en .env)")
     decir(linea_claude)
     if enfermos:

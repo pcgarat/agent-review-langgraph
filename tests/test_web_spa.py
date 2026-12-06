@@ -107,14 +107,8 @@ def test_un_asset_que_falta_es_404_y_no_el_html(built: Path) -> None:
     assert client.get("/assets/no-existe.js").status_code == 404
 
 
-def test_la_ruta_publicada_manda_sobre_el_fallback(
-    built: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_la_ruta_publicada_manda_sobre_el_fallback(built: Path) -> None:
     """Un endpoint real de `/api` sigue respondiendo lo suyo, no el armazón."""
-    from agent_review.settings import get_settings
-
-    monkeypatch.setattr(get_settings(), "panel_session_secret", "un-secreto-real")
-
     response = client.get("/api/session")
 
     assert response.status_code == 401

@@ -23,7 +23,9 @@ Configuración y Panel de control.
   sirviendo esa SPA.
 - No se escriben secretos, URLs, binarios ni puertos. [ADR-0031](../../adr/0031-configuracion-desde-el-panel.md)
   ya descartó volcar el `.env`, y [ADR-0013](../../adr/0013-secretos-por-entorno-fail-closed.md)
-  deja los secretos fuera del panel.
+  deja los secretos fuera del panel. Enmienda del 2026-12-05:
+  [047](../047-credenciales-que-caducan/spec.md) escribe la sesión de Claude y
+  el token de twg fuera de Publicar. El resto sigue fuera.
 - El panel de control de este corte no lista la cola ni lanza reviews. Enseña
   la revisión publicada y deja el sitio para eso.
 - No se sustituye el catálogo de Python. Si el servidor añade un dial, la ficha
@@ -51,8 +53,8 @@ Revisión, Grafo y Despliegue. No se cierran. Revisión decide cómo es una
 revisión: Motor, Nodos, Registro de modelos, Alcance y autonomía, Vida de una
 revisión y Claude. Grafo se queda con la mecánica del motor de revisores:
 Lotes y coste, Lectura, Verificador, Parches y Reintentos. Despliegue junta
-cada servicio (Servidores, Entorno, Repositorio, Panel, Teams, Runner, Sandbox
-e Ingesta) con su interruptor, sus números y sus secretos.
+cada servicio (Servidores, Entorno, Repositorio, Panel, Teams, Runner, Sandbox,
+Ingesta y Credenciales) con su interruptor, sus números y sus secretos.
 Lo que se puede publicar vive en Postgres (migración `0012`); un secreto o
 una ruta que fija el arranque sigue en el entorno y no se edita. Enmienda del
 2026-12-05: antes era una sola pestaña «Secciones» y la tercera pestaña estaba
@@ -67,8 +69,9 @@ sección. La disposición guardada pasa a la versión 4.
 
 Servidores no es un formulario. Lista cada contenedor del stack: el estado y,
 a la derecha, qué hace ([045](../045-estado-de-los-contenedores/spec.md),
-[ADR-0051](../../adr/0051-el-panel-no-monta-el-socket.md)). No enciende ni para
-ninguno.
+[ADR-0051](../../adr/0051-el-panel-no-monta-el-socket.md)). El operador puede
+reiniciar los procesos que vuelven solos
+([046](../046-reinicio-de-un-servicio/spec.md)).
 
 La disposición (qué paneles están abiertos, su tamaño, el orden y cuál
 está activo) se guarda en `localStorage` con versión; si no encaja, vuelve a la

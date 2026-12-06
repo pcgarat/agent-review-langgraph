@@ -14,6 +14,7 @@ import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
 
 from agent_review.adapters.claude_artifact import ClaudeArtifactStore
 from agent_review.adapters.claude_client import HttpClaudeRunner
@@ -176,18 +177,18 @@ def test_el_operador_guarda_sin_devolver_el_token(
         app.state.claude_login = login
         lector = client.post(
             "/api/claude/session",
-            headers={"X-Panel-Session": "ana:lector"},
+            headers={"X-Panel-Session": sesion_id("leo")},
             json={"token": _TOKEN},
         )
-        client.cookies.set("panel_session", "ana:operador")
+        client.cookies.set("panel_session", sesion_id())
         formulario = client.post("/api/claude/session", data={"token": _TOKEN})
         # La pagina es de la SPA (029): el armazon se sirve a cualquier sesion y es
         # el cliente quien no pinta el formulario al `lector`. Quien manda es la
         # API, que sigue devolviendo `403` al POST.
-        pagina = client.get("/claude", headers={"X-Panel-Session": "ana:lector"})
+        pagina = client.get("/claude", headers={"X-Panel-Session": sesion_id("leo")})
         operador = client.post(
             "/api/claude/session",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"token": _TOKEN},
         )
 

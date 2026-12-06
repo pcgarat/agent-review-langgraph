@@ -1,8 +1,9 @@
-"""`GET /api/stack`: el estado de los contenedores, sin el socket de Docker.
+"""Estado de los contenedores, sin el socket de Docker en `web`.
 
-`web` pregunta a `stack-status` (ADR-0051). Si no hay URL o no contesta, la
-respuesta sigue siendo 200 con `available: false`: la sección pinta los textos
-y dice que no pudo leer el estado.
+`GET /api/stack` pregunta a `stack-status` (ADR-0051). Si no hay URL o no
+contesta, la respuesta sigue siendo 200 con `available: false`.
+`POST /api/stack/{servicio}/restart` reinicia uno de la lista blanca
+(ADR-0052). El lector no puede. El cuerpo de Docker no se reenvía.
 """
 
 from __future__ import annotations
@@ -12,18 +13,25 @@ from collections.abc import Callable
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
 
 from agent_review.settings import get_settings
-from agent_review.stack_status.report import StackReport
-from agent_review.web.auth import Session, require_session
+from agent_review.stack_status.report import RESTARTABLE_SERVICES, StackReport
+from agent_review.web.auth import Session, require_command_session, require_session
 
 router = APIRouter()
 
 logger = logging.getLogger(__name__)
 
 Reader = Callable[[], StackReport]
+Restarter = Callable[[str], None]
+
+
+class RestartFailed(Exception):
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+        super().__init__(status_code)
 
 
 def fetch_stack(url: str, *, client: httpx.Client | None = None) -> StackReport:
@@ -44,6 +52,30 @@ def fetch_stack(url: str, *, client: httpx.Client | None = None) -> StackReport:
             http.close()
 
 
+def ask_restart(url: str, service: str, *, client: httpx.Client | None = None) -> None:
+    """Pide el reinicio. 404 si el nombre no se puede; 502 si el proceso no contesta."""
+    if service not in RESTARTABLE_SERVICES:
+        raise RestartFailed(404)
+    target = url.strip().rstrip("/")
+    if target == "":
+        raise RestartFailed(502)
+    own = client is None
+    http = client or httpx.Client(timeout=45.0)
+    try:
+        response = http.post(f"{target}/stack/{service}/restart")
+    except httpx.HTTPError:
+        logger.warning("no se pudo pedir el reinicio de %s", service)
+        raise RestartFailed(502) from None
+    finally:
+        if own:
+            http.close()
+    if response.status_code == 404:
+        raise RestartFailed(404)
+    if response.status_code >= 400:
+        logger.warning("stack-status rechazó el reinicio de %s: %s", service, response.status_code)
+        raise RestartFailed(502)
+
+
 def get_stack(request: Request) -> StackReport:
     reader: Reader | None = getattr(request.app.state, "stack_reader", None)
     if reader is not None:
@@ -58,3 +90,28 @@ def stack_document(
 ) -> dict[str, object]:
     del session
     return report.model_dump(mode="json")
+
+
+@router.post("/api/stack/{service}/restart")
+def restart_stack(
+    service: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, str]:
+    del session
+    restarter: Restarter | None = getattr(request.app.state, "stack_restarter", None)
+    try:
+        if restarter is not None:
+            if service not in RESTARTABLE_SERVICES:
+                raise RestartFailed(404)
+            restarter(service)
+        else:
+            ask_restart(get_settings().stack_status_url, service)
+    except RestartFailed as exc:
+        detail = (
+            "ese servicio no se reinicia desde aquí"
+            if exc.status_code == 404
+            else "no se pudo reiniciar"
+        )
+        raise HTTPException(status_code=exc.status_code, detail=detail) from exc
+    return {"service": service}

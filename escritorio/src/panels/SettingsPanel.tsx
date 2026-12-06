@@ -10,6 +10,7 @@ import { listRows, settingGroups } from '@/config/listing'
 import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
 import { DeploymentSection } from '@/panels/DeploymentSection'
+import { CredentialsSection } from '@/panels/CredentialsSection'
 import { ServersSection } from '@/panels/ServersSection'
 import { SettingRow } from '@/panels/SettingRow'
 import { useSession } from '@/session/session'
@@ -149,6 +150,8 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
         </header>
         {!searching && workspace.section === 'servidores' ? (
           <ServersSection />
+        ) : !searching && workspace.section === 'credenciales' ? (
+          <CredentialsSection />
         ) : (
           <>
         {nodes.length > 0 ? (
@@ -218,7 +221,9 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
         )}
         <Typography.Paragraph type="secondary" className="setting-sheet__note">
           {!searching && workspace.section === 'servidores'
-            ? 'Esta lista no enciende ni apaga contenedores. El estado se lee de Docker y el texto dice para qué está cada uno.'
+            ? 'El estado se lee de Docker. El operador puede reiniciar los procesos que vuelven solos.'
+            : !searching && workspace.section === 'credenciales'
+              ? 'Guardar no publica estos valores. Un campo vacío no borra nada. El token de Bitbucket, mientras esté sustituido, gana al del arranque.'
             : !searching && section.menu === 'parametros'
               ? 'Publicar guarda estos parámetros. Un secreto sigue en el entorno y solo dice si está puesto. Lo que dice «al volver a arrancar» no cambia el proceso que ya está en marcha.'
               : 'Publicar vale para las próximas revisiones. Una revisión en curso conserva la versión con la que empezó. Los secretos, las direcciones y los binarios siguen en el entorno: cambiarlos aquí no los aplicaría.'}

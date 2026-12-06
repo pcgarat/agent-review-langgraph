@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
 
 from agent_review.adapters.claude_cli import claude_argv
 from agent_review.adapters.claude_client import HttpClaudeRunner
@@ -135,7 +136,7 @@ def test_el_panel_ya_no_guarda_destino() -> None:
     with TestClient(app) as client:
         response = client.post(
             "/api/claude/backend",
-            headers={"X-Panel-Session": "ana:operador"},
+            headers={"X-Panel-Session": sesion_id()},
             json={"choice": "glm5.3-flash"},
         )
     assert response.status_code in {404, 405}

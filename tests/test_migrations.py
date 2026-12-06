@@ -23,8 +23,8 @@ from agent_review.migrations import (
     OPERATION_ACTOR,
     OPERATION_VALUES,
     PARAMETER_VALUES,
-    RUNTIME_VALUES,
     REPO_PROFILE_SEED,
+    RUNTIME_VALUES,
     SEED_ACTOR,
     SEED_VALUES,
     apply_migrations,
@@ -32,9 +32,9 @@ from agent_review.migrations import (
     max_autonomy_document,
     operation_document,
     parameters_document,
-    runtime_document,
     persona_briefs_document,
     reviewer_roles_document,
+    runtime_document,
     seeded_document,
     with_document,
 )
@@ -266,7 +266,10 @@ def conn() -> Any:
     if not _URL:
         pytest.skip("define PANEL_CONFIG_TEST_DATABASE_URL para probar las migraciones")
     connection = _connect()
-    connection.execute("DROP TABLE IF EXISTS panel_config, panel_config_history, schema_migrations")
+    connection.execute(
+        "DROP TABLE IF EXISTS panel_sessions, panel_users, "
+        "panel_config, panel_config_history, schema_migrations"
+    )
     try:
         yield connection
     finally:

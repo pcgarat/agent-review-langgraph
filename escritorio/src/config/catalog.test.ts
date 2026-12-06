@@ -29,6 +29,7 @@ describe('catálogo', () => {
       'runner',
       'sandbox',
       'ingesta',
+      'credenciales',
     ])
     expect(sectionsForMenu('parametros', { counts: {}, current: 'motor' }).map((section) => section.id)).toEqual([
       'servidores',
@@ -39,6 +40,7 @@ describe('catálogo', () => {
       'runner',
       'sandbox',
       'ingesta',
+      'credenciales',
     ])
     expect(sectionsForMenu('general', { counts: {}, current: 'nodos' }).map((section) => section.id)).toEqual([
       'nodos',
@@ -49,7 +51,7 @@ describe('catálogo', () => {
   })
 
   it('nombra los diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(106)
+    expect(Object.keys(PARAMETERS)).toHaveLength(104)
   })
 
   it('junta cada interruptor con su servicio y la vida de una revisión aparte del motor', () => {
