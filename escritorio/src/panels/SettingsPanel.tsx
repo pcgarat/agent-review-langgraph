@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Alert, Button, Card, Empty, Flex, Input, Skeleton, Typography } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import type { IDockviewPanelProps } from 'dockview-react'
@@ -21,6 +22,12 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
   const workspace = useWorkspace()
   const { isOperador } = useSession()
   const pinned = params?.panel === 'settings' ? params.section : undefined
+
+  useEffect(() => {
+    if (pinned !== undefined) return
+    const title = sectionSpec(workspace.section).title
+    if (api.title !== title) api.setTitle(title)
+  }, [api, pinned, workspace.section])
 
   if (workspace.status === 'loading') {
     return (

@@ -623,7 +623,7 @@ la política, el registro de modelos, el perfil del repo y los ajustes de «Oper
 documento y selector de `max_autonomy`), y el cierre.
 [041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
-el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña hermana de Configuración
+el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
 [044](iniciativas/044-persona-en-la-ficha/spec.md) está implementada: la ficha edita
 el documento de persona y deja quietos el sistema y el prompt
