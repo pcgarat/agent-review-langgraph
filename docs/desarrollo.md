@@ -578,7 +578,13 @@ que vuelven solos;
 [045](iniciativas/045-estado-de-los-contenedores/spec.md),
 [046](iniciativas/046-reinicio-de-un-servicio/spec.md)), Entorno,
 Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
-Repositorio enseña solo el proveedor activo.
+Repositorio enseña solo el proveedor activo. Si hay cambios sin publicar, un panel a la
+derecha de la pantalla lista cada uno con el valor publicado, el nuevo y
+Deshacer. Descartar y Publicar están en ese panel, que no forma parte de la
+disposición guardada: aparece y desaparece con el borrador. El botón derecho
+sobre una sección abre «Abrir en pestaña nueva»: esa sección queda en otra
+pestaña del grupo de Configuración y no sustituye a las que ya están. Si esa
+sección ya tiene pestaña, se muestra esa.
 Lo que el worker o el panel pueden leer de Postgres se edita y se publica
 (migración `0012`). Un secreto, un puerto, una ruta que fija Compose y lo que
 lee un proceso sin base siguen en el entorno, en solo lectura: la fila de un

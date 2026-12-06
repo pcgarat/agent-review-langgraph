@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 
-import type { MenuId } from '@/config/catalog'
+import type { MenuId, SectionId } from '@/config/catalog'
 import type { NodeId } from '@/config/nodes'
 import { DeskPanel } from '@/panels/DeskPanel'
 import { NodeHelpPanel } from '@/panels/NodeHelpPanel'
@@ -12,6 +12,8 @@ export type PanelParams =
   | {
       panel: MenuId | 'settings' | 'desk'
       menu?: MenuId
+      /** Sección fija de una pestaña abierta aparte. Sin ella, la ficha sigue al menú. */
+      section?: SectionId
     }
   | { panel: 'nodeHelp'; role: NodeId }
 

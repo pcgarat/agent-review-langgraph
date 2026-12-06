@@ -1,5 +1,5 @@
-import { useLayoutEffect } from 'react'
-import { Typography } from 'antd'
+import { useLayoutEffect, type KeyboardEvent } from 'react'
+import { Dropdown, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { sectionsForMenu, selectedEngine, type MenuId, type SectionId } from '@/config/catalog'
@@ -7,6 +7,7 @@ import { countBySection, selectedProvider } from '@/config/deployment'
 import { sectionCounts } from '@/config/listing'
 import { preferredSection, rememberSection } from '@/config/navMemory'
 import { useWorkspace } from '@/config/workspace'
+import { openSectionTab } from '@/workspace/layout'
 
 interface NavParams {
   menu?: MenuId
@@ -18,7 +19,7 @@ const LABELS: Record<MenuId, string> = {
   parametros: 'Secciones de Despliegue',
 }
 
-export function SectionNav({ api, params }: IDockviewPanelProps<NavParams>) {
+export function SectionNav({ api, params, containerApi }: IDockviewPanelProps<NavParams>) {
   const menu = params.menu
   const workspace = useWorkspace()
   const provider = selectedProvider(workspace.document?.deployment?.items ?? [])
@@ -65,19 +66,52 @@ export function SectionNav({ api, params }: IDockviewPanelProps<NavParams>) {
           const current = section.id === workspace.section
           const count = counts[section.id] ?? 0
           return (
-            <button
+            <Dropdown
               key={section.id}
-              type="button"
-              className="section-button"
-              aria-current={current ? 'true' : undefined}
-              onClick={() => workspace.setSection(section.id)}
+              trigger={['contextMenu']}
+              menu={{
+                items: [
+                  {
+                    key: 'open-tab',
+                    label: 'Abrir en pestaña nueva',
+                    onClick: () => openSectionTab(containerApi, section.id),
+                  },
+                ],
+              }}
             >
-              <span>{section.title}</span>
-              {count > 0 ? <span className="section-item__count">{count}</span> : null}
-            </button>
+              <button
+                type="button"
+                className="section-button"
+                aria-current={current ? 'true' : undefined}
+                aria-haspopup="menu"
+                onClick={() => {
+                  workspace.setSection(section.id)
+                  containerApi.getPanel('settings')?.api.setActive()
+                }}
+                onKeyDown={(event) => openContextMenu(event)}
+              >
+                <span>{section.title}</span>
+                {count > 0 ? <span className="section-item__count">{count}</span> : null}
+              </button>
+            </Dropdown>
           )
         })
       )}
     </nav>
+  )
+}
+
+/** El menú del botón derecho también se abre con el teclado, anclado al título. */
+function openContextMenu(event: KeyboardEvent<HTMLButtonElement>): void {
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+  event.preventDefault()
+  const rect = event.currentTarget.getBoundingClientRect()
+  event.currentTarget.dispatchEvent(
+    new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + 8,
+      clientY: rect.bottom,
+    }),
   )
 }
