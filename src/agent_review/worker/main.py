@@ -816,19 +816,27 @@ def ensure_claude_artifact(
         start_progress(progress, request.review_key, "claude")
         started = time.monotonic()
         try:
-            call: dict[str, object] = {}
             if instructions:
-                call["instructions"] = instructions
-            stdout = runner.run(
-                repo=request.repo,
-                pr_id=request.pr_id,
-                head_sha=request.head_sha,
-                base_sha=request.base_sha,
-                max_turns=max_turns,
-                timeout_s=timeout_s,
-                model=model,
-                **call,
-            )
+                stdout = runner.run(
+                    repo=request.repo,
+                    pr_id=request.pr_id,
+                    head_sha=request.head_sha,
+                    base_sha=request.base_sha,
+                    max_turns=max_turns,
+                    timeout_s=timeout_s,
+                    model=model,
+                    instructions=instructions,
+                )
+            else:
+                stdout = runner.run(
+                    repo=request.repo,
+                    pr_id=request.pr_id,
+                    head_sha=request.head_sha,
+                    base_sha=request.base_sha,
+                    max_turns=max_turns,
+                    timeout_s=timeout_s,
+                    model=model,
+                )
         finally:
             finish_progress(progress, request.review_key, "claude")
         elapsed = time.monotonic() - started

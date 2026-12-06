@@ -432,9 +432,7 @@ def test_el_token_del_registro_no_sale_a_otro_host(monkeypatch: pytest.MonkeyPat
         runtime.pull(ajeno, registry_user="ci", registry_token="sekreto")
     assert calls == []
 
-    runtime.pull(
-        "crg.apkg.io/cqm/ci@sha256:abc", registry_user="ci", registry_token="sekreto"
-    )
+    runtime.pull("crg.apkg.io/cqm/ci@sha256:abc", registry_user="ci", registry_token="sekreto")
     login = calls[0]
     assert login[1:3] == ["login", "crg.apkg.io"]
     assert "sekreto" not in login

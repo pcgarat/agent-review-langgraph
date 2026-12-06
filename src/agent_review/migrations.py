@@ -1596,9 +1596,7 @@ CREATE TABLE panel_users (
 )
 """
     )
-    conn.execute(
-        "CREATE UNIQUE INDEX panel_users_username_lower ON panel_users (username)"
-    )
+    conn.execute("CREATE UNIQUE INDEX panel_users_username_lower ON panel_users (username)")
     conn.execute(
         """
 CREATE TABLE panel_sessions (

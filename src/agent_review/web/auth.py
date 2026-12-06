@@ -11,7 +11,7 @@ contraseña ni un secreto del entorno. El nombre y el rol salen de esa cuenta.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, cast
 from urllib.parse import urlsplit
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, Response, status
@@ -51,7 +51,7 @@ def accounts_of(request: Request) -> Accounts:
     store = getattr(request.app.state, "accounts", None)
     if store is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Falta la sesion del panel")
-    return store
+    return cast(Accounts, store)
 
 
 def require_session(

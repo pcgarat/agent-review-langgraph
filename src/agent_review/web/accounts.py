@@ -50,7 +50,7 @@ class User:
 class Accounts(Protocol):
     def setup_required(self) -> bool: ...
 
-    def create_first(self, username: str, password: str) -> User: ...
+    def create_first(self, username: object, password: object) -> User: ...
 
     def authenticate(self, username: str, password: str) -> User | None: ...
 
@@ -60,11 +60,18 @@ class Accounts(Protocol):
 
     def revoke(self, session_id: str) -> None: ...
 
-    def create_user(self, username: str, password: str, role: str) -> User: ...
+    def create_user(self, username: object, password: object, role: object) -> User: ...
 
     def reset_password(self, username: str, password: str) -> bool: ...
 
     def close(self) -> None: ...
+
+
+def _as_dict(row: object) -> dict[str, object] | None:
+    """`dict_row` llega como dict. Un tuple no se lee por nombre."""
+    if not isinstance(row, dict):
+        return None
+    return {str(key): value for key, value in row.items()}
 
 
 def hash_password(password: str) -> str:
@@ -194,7 +201,7 @@ class MemoryAccounts:
         with self._lock:
             return not self._users
 
-    def create_first(self, username: str, password: str) -> User:
+    def create_first(self, username: object, password: object) -> User:
         username = normalize_username(username)
         password = check_password_shape(password)
         with self._lock:
@@ -243,7 +250,7 @@ class MemoryAccounts:
         with self._lock:
             self._sessions.pop(session_id, None)
 
-    def create_user(self, username: str, password: str, role: str) -> User:
+    def create_user(self, username: object, password: object, role: object) -> User:
         username = normalize_username(username)
         password = check_password_shape(password)
         role = check_role(role)
@@ -324,7 +331,7 @@ class PostgresAccounts:
             row = conn.execute("SELECT 1 FROM panel_users LIMIT 1").fetchone()
         return row is None
 
-    def create_first(self, username: str, password: str) -> User:
+    def create_first(self, username: object, password: object) -> User:
         username = normalize_username(username)
         password = check_password_shape(password)
         with self._pool.connection() as conn, conn.transaction():
@@ -344,9 +351,14 @@ class PostgresAccounts:
                     "SELECT id, username, password_hash, role FROM panel_users WHERE username = %s",
                     (key,),
                 ).fetchone()
-            if row is not None:
-                stored = str(row["password_hash"])
-                user = User(id=int(row["id"]), username=str(row["username"]), role=str(row["role"]))
+            found = _as_dict(row)
+            if found is not None:
+                stored = str(found["password_hash"])
+                user = User(
+                    id=int(str(found["id"])),
+                    username=str(found["username"]),
+                    role=str(found["role"]),
+                )
         if not password_matches(material, stored) or user is None:
             return None
         if not isinstance(password, str) or not password or len(password) > PASSWORD_MAX:
@@ -373,9 +385,14 @@ class PostgresAccounts:
                 "WHERE s.id = %s AND s.expires_at > now()",
                 (session_id,),
             ).fetchone()
-        if row is None:
+        found = _as_dict(row)
+        if found is None:
             return None
-        return User(id=int(row["id"]), username=str(row["username"]), role=str(row["role"]))
+        return User(
+            id=int(str(found["id"])),
+            username=str(found["username"]),
+            role=str(found["role"]),
+        )
 
     def revoke(self, session_id: str) -> None:
         if not session_id:
@@ -383,7 +400,7 @@ class PostgresAccounts:
         with self._pool.connection() as conn:
             conn.execute("DELETE FROM panel_sessions WHERE id = %s", (session_id,))
 
-    def create_user(self, username: str, password: str, role: str) -> User:
+    def create_user(self, username: object, password: object, role: object) -> User:
         username = normalize_username(username)
         password = check_password_shape(password)
         role = check_role(role)
@@ -403,9 +420,10 @@ class PostgresAccounts:
                 "UPDATE panel_users SET password_hash = %s WHERE username = %s RETURNING id",
                 (hash_password(password), username),
             ).fetchone()
-            if row is None:
+            found = _as_dict(row)
+            if found is None:
                 return False
-            conn.execute("DELETE FROM panel_sessions WHERE user_id = %s", (row["id"],))
+            conn.execute("DELETE FROM panel_sessions WHERE user_id = %s", (found["id"],))
         return True
 
     def _insert(self, conn: object, username: str, password: str, role: str) -> User:
