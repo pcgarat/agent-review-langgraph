@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-06 | Creado: 2026-12-05
 
 # Usuarios del panel
 
@@ -67,8 +67,10 @@ POST /api/users              operador. {"username", "password", "role"} → 201
                              {"user", "role"}. 409 si el nombre existe. 403 el lector
 ```
 
-La cookie sigue siendo `HttpOnly`, `SameSite=Lax`, `Secure` si `PANEL_PUBLIC_URL`
-es HTTPS, con `Max-Age` de 7 días. `require_session` y `require_command_session`
+La cookie sigue siendo `HttpOnly`, `SameSite=Lax`, `Secure` si el dial publicado
+`panel_public_url` es HTTPS, con `Max-Age` de 7 días. El entorno no manda: ese
+campo es un dial y el proceso se queda en `http://localhost:8090` si no lee el
+documento. Enmienda 2026-12-06. `require_session` y `require_command_session`
 no cambian de forma: resuelven el id contra `panel_sessions` y cargan el usuario.
 La defensa CSRF de los comandos se queda.
 

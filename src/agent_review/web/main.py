@@ -269,7 +269,7 @@ async def create_setup(request: Request) -> Response:
         user = store.create_first(body.get("username"), body.get("password"))
     except AccountRejected as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
-    return _entered(store, user, status.HTTP_201_CREATED)
+    return _entered(request, store, user, status.HTTP_201_CREATED)
 
 
 @app.post("/api/session")
@@ -293,7 +293,7 @@ async def open_session(request: Request) -> Response:
     user = store.authenticate(username, password)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "El usuario o la contraseña no valen")
-    return _entered(store, user, status.HTTP_200_OK)
+    return _entered(request, store, user, status.HTTP_200_OK)
 
 
 @app.post("/api/users", status_code=status.HTTP_201_CREATED)
@@ -327,14 +327,33 @@ def close_session(
     if store is not None and token:
         store.revoke(token)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    clear_session_cookie(response)
+    clear_session_cookie(response, _published_settings(request))
     return response
 
 
-def _entered(store: Accounts, user: User, code: int) -> JSONResponse:
+def _published_settings(request: Request) -> Settings:
+    """Settings con el documento publicado. Sin lectura, los defaults del proceso.
+
+    `panel_public_url` es un dial: `get_settings()` se queda en
+    `http://localhost:8090` y la cookie saldría siempre sin `Secure`.
+    """
+    settings = _settings()
+    store = getattr(request.app.state, "config_store", None)
+    if store is None:
+        return settings
+    from agent_review.config_store import ConfigReadError
+    from agent_review.panel_config import apply_document
+
+    try:
+        return apply_document(settings, store.read().overrides)
+    except ConfigReadError:
+        return settings
+
+
+def _entered(request: Request, store: Accounts, user: User, code: int) -> JSONResponse:
     session = Session(user=user.username, role=Role(user.role))
     response = JSONResponse(session_payload(session), status_code=code)
-    set_session_cookie(response, _settings(), store.open_session(user))
+    set_session_cookie(response, _published_settings(request), store.open_session(user))
     return response
 
 

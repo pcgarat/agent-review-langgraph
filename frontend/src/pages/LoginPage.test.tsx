@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionContext, type SessionContextValue } from '@/session/session'
+import { SESSION_QUERY_KEY } from '@/session/useSessionState'
 import { LoginPage } from './LoginPage'
 
 function newClient() {
@@ -26,18 +27,22 @@ const ANONYMOUS: SessionContextValue = {
 }
 
 function renderLogin(session: SessionContextValue = ANONYMOUS) {
-  return render(
-    <QueryClientProvider client={newClient()}>
-      <MemoryRouter initialEntries={['/login']}>
-        <SessionContext.Provider value={session}>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/" element={<p>cuadro de mando</p>} />
-          </Routes>
-        </SessionContext.Provider>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
+  const client = newClient()
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/login']}>
+          <SessionContext.Provider value={session}>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/" element={<p>cuadro de mando</p>} />
+            </Routes>
+          </SessionContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 describe('LoginPage', () => {
@@ -77,12 +82,13 @@ describe('LoginPage', () => {
     )
 
     const user = userEvent.setup()
-    renderLogin()
+    const { client } = renderLogin()
     await user.type(await screen.findByLabelText('Usuario'), 'ana')
     await user.type(screen.getByLabelText('Contraseña'), 'secreto-largo')
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
 
     await waitFor(() => expect(screen.getByText('cuadro de mando')).toBeInTheDocument())
+    expect(client.getQueryData(SESSION_QUERY_KEY)).toEqual({ user: 'ana', role: 'operador' })
 
     const sessionCall = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/session'))
     const [url, init] = sessionCall ?? []
@@ -109,6 +115,36 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('El usuario o la contraseña no valen.')).toBeInTheDocument()
     expect(screen.getByLabelText('Contraseña')).toHaveValue('malo-malo-malo')
+  })
+
+  it('un 409 en el alta pasa a entrar', async () => {
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/setup') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ detail: 'Ya hay un usuario' }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.endsWith('/api/setup')) {
+        return new Response(JSON.stringify({ required: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(null, { status: 500 })
+    })
+
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(await screen.findByLabelText('Usuario'), 'ana')
+    await user.type(screen.getByLabelText('Contraseña'), 'contrasena-ok')
+    await user.type(screen.getByLabelText('Repetir contraseña'), 'contrasena-ok')
+    await user.click(screen.getByRole('button', { name: 'Crear y entrar' }))
+
+    expect(await screen.findByText('Ya hay un usuario. Entra con esa cuenta.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Entrar' })).toBeInTheDocument()
+    expect(screen.queryByText('No se pudo entrar. Revisa que el panel esté levantado.')).not.toBeInTheDocument()
   })
 
   it('sin sesión no se puede llegar a la app', () => {

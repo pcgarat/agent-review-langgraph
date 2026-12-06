@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-11
+Última modificación: 2026-12-06 | Creado: 2026-10-11
 
 # Operación
 
@@ -159,7 +159,7 @@ panel; el worker no lo monta.
 | `nan-gateway-egress` | — | `gateway_egress` | Comparte el netns de `nan-gateway` y es el único con `NET_ADMIN`. Cierra `OUTPUT` salvo loopback, el DNS de su `/etc/resolv.conf` (en Compose, `127.0.0.11`), el 53 de los servidores a los que ese resolver reenvía (la línea `# ExtServers:` que escribe Docker, sin los `host(...)`) y el 443 de `api.nan.builders` (IPv4 e IPv6). El reenvío sale desde este netns: con `dns` fijado en `/etc/docker/daemon.json`, sin ese 53 nada externo resuelve. Al arrancar borra `/run/egress/ready`; cuando las reglas están puestas escribe en ella el id de su netns (`readlink /proc/self/ns/net`). El entrypoint del gateway solo arranca LiteLLM si la marca nombra su propio netns: una marca de un arranque anterior, que sigue en el volumen, no vale. Si `api.nan.builders` no resuelve, reintenta cada 5 s sin escribir la marca; si entretanto el gateway se reinicia y su netns se queda sin interfaces, sale. Cada 60 s vuelve a resolver: llena la cadena en reserva (`NAN_EGRESS_A` o `_B`) y cambia el salto de la regla 1 de `OUTPUT` de una vez, sin un instante sin reglas. Si el gateway se reinicia, este proceso se queda en un netns sin interfaces, sale, y `restart` lo une al nuevo |
 | `postgres` | — | volumen `pg_data` | Checkpoints, diales publicados y `schema_migrations` |
 | `redis` | — | volumen `redis_data` en `/data` | Sin auth; solo red interna. `--appendonly yes`: colas, pausas, DLQ, historial y el canal de Teams sobreviven a recrear el contenedor |
-| `stack-status` | `8097` solo interno | `/var/run/docker.sock` del demonio que levanta este Compose | Lista los contenedores de este proyecto para General → Servidores y reinicia los de la lista blanca ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). **Sin** `ports` y **sin** `env_file`. No reenvía la API de Docker: `GET` para listar y un `POST .../restart` solo si el servicio es `api`, `worker`, `fix-worker`, `sandbox-runner`, `claude-runner` o `teams-bot`. `web` le pregunta con `STACK_STATUS_URL` y no monta el socket. El operador lo pide con `POST /api/stack/{servicio}/restart`; un lector recibe `403`. Si el socket no es el de este demonio, el panel sigue en marcha y la sección dice que no pudo leer el estado. El del sandbox (`/run/user/1000/docker.sock`) es otro demonio |
+| `stack-status` | `8097` solo interno | `/var/run/docker.sock` del demonio que levanta este Compose | Lista los contenedores de este proyecto para General → Servidores y reinicia los de la lista blanca ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). **Sin** `ports` y **sin** `env_file`. No reenvía la API de Docker: `GET` para listar y un `POST .../restart` solo si el servicio es `api`, `worker`, `fix-worker`, `sandbox-runner`, `claude-runner` o `teams-bot`. `web` le pregunta con `STACK_STATUS_URL` y no monta el socket. No está en la red `reviews`: solo comparte la red `stack` con `web`, así que el resto del Compose no puede pedirle un reinicio. El operador lo pide con `POST /api/stack/{servicio}/restart`; un lector recibe `403`. Si el socket no es el de este demonio, el panel sigue en marcha y la sección dice que no pudo leer el estado. El del sandbox (`/run/user/1000/docker.sock`) es otro demonio |
 
 > El socket del runner es el del demonio rootless del **UID 1000** del host. Si el
 > runner corre con otro usuario, hay que ajustar la ruta en `docker-compose.yml`.
@@ -707,7 +707,7 @@ token, para no lanzar la URL de otro repositorio
 | `GET` | `/api/setup` | — | `{"required": true}` si no hay usuarios. Público |
 | `POST` | `/api/setup` | — | Alta del primer operador (043): `{"username", "password"}`. `201` con la identidad y la cookie. `409` si ya hay alguien. `400` si el nombre o la clave no cumplen |
 | `GET` | `/api/session` | Sesión | Quién ha entrado y su rol: `{"user", "role"}`. `401` sin sesión. La SPA no puede leer la cookie (`HttpOnly`) y pregunta aquí: es la única fuente del rol en el cliente |
-| `POST` | `/api/session` | — | Entra (043): `{"username", "password"}`. `200` con la identidad y `Set-Cookie: panel_session=…; HttpOnly; SameSite=Lax; Max-Age=604800; Path=/` (`Secure` si `PANEL_PUBLIC_URL` es https). `401` igual si el usuario no existe o la clave está mal. `400` si falta un campo. Ni la contraseña ni el id vuelven en el cuerpo |
+| `POST` | `/api/session` | — | Entra (043): `{"username", "password"}`. `200` con la identidad y `Set-Cookie: panel_session=…; HttpOnly; SameSite=Lax; Max-Age=604800; Path=/` (`Secure` si el dial publicado `panel_public_url` es https). `401` igual si el usuario no existe o la clave está mal. `400` si falta un campo. Ni la contraseña ni el id vuelven en el cuerpo |
 | `POST` | `/api/users` | `operador` | Crea otra cuenta: `{"username", "password", "role"}`. `201 {"user", "role"}`. `409` si el nombre existe. `403` el lector. No hay pantalla |
 | `DELETE` | `/api/session` | — | Sale: `204`, borra la fila y la cookie. Idempotente |
 | `GET` | `/api/state` | Sesión | Estado operativo: cola (`reviews:jobs`), en vuelo (`reviews:active:*`), pausas por `kind`, descartes (`reviews:jobs:dead`) y presupuesto (`budget:*`). Cada fila de review lleva `engine` y `models` (036): los que el worker guardó al montarla; en cola o aparcada sin montar, el motor que fijó el panel al lanzarla y `models` vacío |
@@ -757,7 +757,7 @@ es `404`, no el `index.html`. Sin build, esas rutas responden `503` con el motiv
 cookie `HttpOnly` y la pantalla pasa al cuadro de mando. La primera visita, si
 `GET /api/setup` dice `required`, el mismo formulario crea al operador
 (`POST /api/setup`). **Salir** es `DELETE /api/session`, que borra la fila.
-Quien olvida la clave y es el único operador la repone por shell, no por la web:
+Quien olvida la clave y es el único operador la repone por shell, no por la web. Eso cierra las sesiones ya abiertas de esa cuenta:
 
 ```bash
 printf '%s\n%s\n' ana 'clave-nueva-larga' | python -m agent_review.panel_password

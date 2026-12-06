@@ -37,6 +37,9 @@ red. El socket, montado en solo lectura, tampoco puede hacer `POST`.
 - El socket de `stack-status` ya puede crear contenedores. La guarda sigue
    siendo el código: un verbo, una lista y el proyecto propio. Quien entre
    en ese contenedor tiene el demonio.
+- **Matiz (2026-12-06):** `stack-status` no está en la red `reviews`. Solo
+   comparte la red `stack` con `web`. `api`, el worker o `nan-gateway` no
+   pueden llamar a `POST /stack/{servicio}/restart`.
 - Un lector ve el estado y no el botón. La API responde `403`.
 - El ejemplo del escritorio enseña el botón y no llama al servidor.
 

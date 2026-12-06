@@ -358,6 +358,7 @@ services:
       start_period: 20s
     networks:
       - reviews
+      - stack
 
   postgres:
     image: postgres:16-alpine
@@ -421,7 +422,7 @@ services:
       retries: 3
       start_period: 10s
     networks:
-      - reviews
+      - stack
 
 volumes:
   pg_data:
@@ -435,4 +436,7 @@ volumes:
 
 networks:
   reviews:
+    driver: bridge
+  # Solo `web` y `stack-status`. El resto del Compose no puede pedir un reinicio.
+  stack:
     driver: bridge

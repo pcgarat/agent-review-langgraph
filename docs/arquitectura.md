@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-11
+Última modificación: 2026-12-06 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -84,7 +84,7 @@ flowchart LR
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree` ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
 | `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). |
-| `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose y reinicia los de la lista blanca. Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio). No publica puertos ni recibe secretos. No reenvía la API de Docker. |
+| `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose y reinicia los de la lista blanca. Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio). No publica puertos ni recibe secretos, y no está en la red `reviews`: solo comparte la red `stack` con `web`. No reenvía la API de Docker. |
 | CLI (`cli.py`) | `agent_review list` / `agent_review decide` | Lista las pausas y encola decisiones. No toca el grafo ni el PR. El **panel** ([022](iniciativas/archivo/022-decision-humana-en-el-panel/spec.md)) decide por su propio endpoint, con la misma `build_decision`. La **bandeja** ([026](iniciativas/archivo/026-bandeja-de-decisiones/spec.md)) es la lista de esas preguntas y comparte el sello con Teams y con el detalle. |
 
 ---

@@ -43,6 +43,11 @@ export function SignIn({ onExample }: { onExample: () => void }) {
       setPassword('')
       setRepeat('')
     } catch (caught) {
+      if (caught instanceof ApiError && creating && caught.status === 409) {
+        setError('Ya hay un usuario. Entra con esa cuenta.')
+        setMode('login')
+        return
+      }
       setError(
         caught instanceof ApiError && caught.status === 401
           ? 'El usuario o la contraseña no valen.'

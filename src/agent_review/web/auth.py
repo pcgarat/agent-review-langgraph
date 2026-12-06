@@ -103,8 +103,19 @@ def set_session_cookie(response: Response, settings: Settings, session_id: str) 
     )
 
 
-def clear_session_cookie(response: Response) -> None:
-    response.delete_cookie(SESSION_COOKIE, path="/")
+def clear_session_cookie(response: Response, settings: Settings) -> None:
+    """Retira la cookie con las mismas marcas con las que se dejó.
+
+    Sin `Secure` y `SameSite`, el navegador conserva la cookie que sí se marcó
+    `Secure` y el cierre de sesión no sale del cliente.
+    """
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path="/",
+        secure=cookie_secure(settings),
+        httponly=True,
+        samesite="lax",
+    )
 
 
 def session_payload(session: Session) -> dict[str, str]:

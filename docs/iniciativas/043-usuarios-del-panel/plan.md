@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-06 | Creado: 2026-12-05
 
 # Plan: usuarios del panel
 
@@ -13,9 +13,10 @@ en `POST /api/users`, sin pantalla.
 
 - El almacén tiene dos adaptadores con la misma forma: memoria para los tests y
   Postgres en el proceso `web`. El modo relajado no se conserva.
-- La migración `0014` crea las tablas y retira del documento los diales
-  `panel_session_user` y `panel_session_role`. El disparador que conserva claves
-  ausentes se desactiva solo para ese `UPDATE`.
+- La migración `0014` crea las tablas y deja en el documento los diales
+  `panel_session_user` y `panel_session_role`. El código nuevo no los aplica
+  (no están en el catálogo). Borrarlos con un `web` de la imagen anterior aún
+  en marcha haría que un panel dejado en `lector` pasara a operador.
 - `scrypt` usa `maxmem` de 64 MiB porque el límite por defecto de OpenSSL se
   queda corto con `n=2**15`.
 - Los tests instalan una semilla (ana operador, leo lector) una vez y la copian

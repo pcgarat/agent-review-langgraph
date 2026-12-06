@@ -1609,16 +1609,9 @@ CREATE TABLE panel_sessions (
 )
 """
     )
-    # El disparador de 0010 impide borrar claves con un UPDATE normal.
-    conn.execute("ALTER TABLE panel_config DISABLE TRIGGER panel_config_keep_absent_keys")
-    conn.execute(
-        """
-UPDATE panel_config
-SET overrides = overrides - 'panel_session_user' - 'panel_session_role'
-WHERE id = 1
-"""
-    )
-    conn.execute("ALTER TABLE panel_config ENABLE TRIGGER panel_config_keep_absent_keys")
+    # Los diales viejos se quedan en el documento. `apply_document` no los aplica
+    # (no están en el catálogo) y un `web` de la imagen anterior sigue leyendo el
+    # rol. Borrarlos aquí, con ese proceso aún en marcha, lo pasaría a operador.
 
 
 MIGRATIONS: tuple[Migration, ...] = (

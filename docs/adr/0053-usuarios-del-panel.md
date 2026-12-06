@@ -26,6 +26,7 @@ un secreto. Este ADR solo saca del contrato el que ya no autentica a una persona
 - Los tokens de servicio no cambian: autorizan a un proceso, no a una persona.
 - Quien olvida la contraseña y es el único operador la repone por shell
   (`python -m agent_review.panel_password`). No hay recuperación por la web.
+  Reponer la clave borra las sesiones de esa cuenta.
 
 ## Consecuencias
 

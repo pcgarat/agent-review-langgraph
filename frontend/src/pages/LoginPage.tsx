@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -14,7 +15,8 @@ import {
 } from '@coreui/react'
 
 import { ApiError } from '@/api/client'
-import { createFirstUser, logIn, setupRequired, useSession } from '@/session/session'
+import { createFirstUser, logIn, setupRequired, type SessionUser } from '@/session/session'
+import { SESSION_QUERY_KEY } from '@/session/useSessionState'
 import { Sygnet } from '@/components/Sygnet'
 
 /**
@@ -30,7 +32,7 @@ export function LoginPage() {
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const { refresh } = useSession()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const creating = mode === 'setup'
   const mismatch = creating && repeat !== '' && repeat !== password
@@ -60,13 +62,19 @@ export function LoginPage() {
     setSending(true)
     setError(null)
     try {
-      if (creating) await createFirstUser(username.trim(), password)
-      else await logIn(username.trim(), password)
+      const entered: SessionUser = creating
+        ? await createFirstUser(username.trim(), password)
+        : await logIn(username.trim(), password)
       setPassword('')
       setRepeat('')
-      refresh()
+      queryClient.setQueryData(SESSION_QUERY_KEY, entered)
       navigate('/', { replace: true })
     } catch (caught) {
+      if (caught instanceof ApiError && creating && caught.status === 409) {
+        setError('Ya hay un usuario. Entra con esa cuenta.')
+        setMode('login')
+        return
+      }
       setError(
         caught instanceof ApiError && caught.status === 401
           ? 'El usuario o la contraseña no valen.'

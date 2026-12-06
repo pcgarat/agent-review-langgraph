@@ -160,6 +160,9 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
     assert not any("docker.sock" in str(volume) for volume in web.get("volumes") or [])
     assert web["environment"]["STACK_STATUS_URL"] == "http://stack-status:8097"
     assert "stack-status" in web["depends_on"]
+    assert status["networks"] == ["stack"]
+    assert "stack" in web["networks"]
+    assert "reviews" not in status["networks"]
 
 
 def test_el_web_recibe_la_url_y_el_token_de_solo_lectura_de_la_consola() -> None:

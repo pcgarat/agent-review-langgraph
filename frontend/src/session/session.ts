@@ -14,7 +14,7 @@ import { createContext, useContext } from 'react'
 import { api, ApiError } from '@/api/client'
 import type { Role, SessionUser } from '@/api/types/session'
 
-export type { Role }
+export type { Role, SessionUser }
 
 export interface SessionState {
   status: 'loading' | 'anonymous' | 'authenticated'

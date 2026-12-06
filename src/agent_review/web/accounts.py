@@ -262,6 +262,9 @@ class MemoryAccounts:
                 return False
             user_id, _old, role = row
             self._users[username] = (user_id, stored, role)
+            stale = [sid for sid, (owner, _expires) in self._sessions.items() if owner == user_id]
+            for sid in stale:
+                del self._sessions[sid]
         return True
 
     def close(self) -> None:
@@ -302,7 +305,13 @@ class PostgresAccounts:
             url,
             min_size=1,
             max_size=2,
-            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+            kwargs={
+                "autocommit": True,
+                "prepare_threshold": 0,
+                "row_factory": dict_row,
+                "connect_timeout": 5,
+                "options": "-c statement_timeout=5000",
+            },
             timeout=5,
             open=True,
         )
@@ -389,12 +398,15 @@ class PostgresAccounts:
     def reset_password(self, username: str, password: str) -> bool:
         username = normalize_username(username)
         password = check_password_shape(password)
-        with self._pool.connection() as conn:
+        with self._pool.connection() as conn, conn.transaction():
             row = conn.execute(
                 "UPDATE panel_users SET password_hash = %s WHERE username = %s RETURNING id",
                 (hash_password(password), username),
             ).fetchone()
-        return row is not None
+            if row is None:
+                return False
+            conn.execute("DELETE FROM panel_sessions WHERE user_id = %s", (row["id"],))
+        return True
 
     def _insert(self, conn: object, username: str, password: str, role: str) -> User:
         row = conn.execute(  # type: ignore[attr-defined]

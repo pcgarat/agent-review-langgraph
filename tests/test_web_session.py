@@ -155,9 +155,20 @@ def test_secure_solo_con_https(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cookie_secure(get_settings()) is False
 
 
-def test_la_cookie_lleva_secure_cuando_el_despliegue_es_https(
-    cliente: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(get_settings(), "panel_public_url", "https://panel.example")
-    response = cliente.post("/api/session", json={"username": "ana", "password": _CLAVE})
-    assert "secure" in response.headers["set-cookie"].lower()
+def test_la_cookie_lleva_secure_cuando_el_despliegue_es_https(cliente: TestClient) -> None:
+    class _Leido:
+        overrides = {"panel_public_url": "https://panel.example"}
+
+    class _Almacen:
+        def read(self) -> _Leido:
+            return _Leido()
+
+    anterior = getattr(app.state, "config_store", None)
+    app.state.config_store = _Almacen()
+    try:
+        response = cliente.post("/api/session", json={"username": "ana", "password": _CLAVE})
+        assert "secure" in response.headers["set-cookie"].lower()
+        salida = cliente.delete("/api/session")
+        assert "secure" in salida.headers["set-cookie"].lower()
+    finally:
+        app.state.config_store = anterior
