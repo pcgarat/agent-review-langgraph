@@ -25,7 +25,7 @@ un *gold set* de juguete y se rompe al medir de verdad:
 
 Sin un ancla estable no se puede comparar una configuración con otra: el número
 mide la redacción del modelo, no lo que el modelo encontró (R1 y R1b de
-[023](../iniciativas/023-eficacia-del-bucle-de-lectura/spec.md)).
+023).
 
 ## Decisión
 

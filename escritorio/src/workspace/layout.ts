@@ -1,6 +1,7 @@
 import type { AddPanelOptions, DockviewApi, SerializedDockview } from 'dockview-react'
 
 import { MENUS, sectionSpec, type MenuId, type SectionId } from '@/config/catalog'
+import { readStoredSection } from '@/config/sectionMemory'
 import { KNOWN_COMPONENTS } from '@/workspace/registry'
 import type { PanelParams } from '@/workspace/registry'
 
@@ -25,18 +26,21 @@ export interface StoredLayout {
 
 type PanelOptions = AddPanelOptions<PanelParams> & { id: string }
 
-const settingsPanel: PanelOptions = {
-  id: 'settings',
-  component: 'settings',
-  title: 'Configuración',
-  params: { panel: 'settings' },
-  position: { referencePanel: 'general', direction: 'right' },
+/** La ficha que sigue al menú. El título es la sección que va a mostrar. */
+function settingsPanel(): PanelOptions {
+  return {
+    id: 'settings',
+    component: 'settings',
+    title: sectionSpec(readStoredSection()).title,
+    params: { panel: 'settings' },
+    position: { referencePanel: 'general', direction: 'right' },
+  }
 }
 
 export function applyDefaultLayout(api: DockviewApi): void {
   api.clear()
   ensureNav(api)
-  api.addPanel(settingsPanel)
+  api.addPanel(settingsPanel())
   api.getPanel('general')?.api.setSize({ width: NAV_WIDTH.minimumWidth })
   api.getPanel('general')?.api.setActive()
   api.getPanel('settings')?.api.setActive()
@@ -193,7 +197,7 @@ export function openOrActivate(api: DockviewApi, options: PanelOptions): void {
 export function showConfiguration(api: DockviewApi): void {
   if (api.hasMaximizedGroup()) api.exitMaximizedGroup()
   ensureNav(api)
-  openOrActivate(api, settingsPanel)
+  openOrActivate(api, settingsPanel())
   api.getPanel('settings')?.api.setActive()
 }
 
@@ -217,7 +221,7 @@ export function sectionTabId(section: SectionId): string {
 }
 
 /**
- * Añade la sección como pestaña del grupo de Configuración. No toca la ficha
+ * Añade la sección como pestaña del grupo de la ficha. No toca la ficha
  * que sigue al menú: esa conserva la sección que ya estaba mostrando.
  */
 export function openSectionTab(api: DockviewApi, section: SectionId): void {

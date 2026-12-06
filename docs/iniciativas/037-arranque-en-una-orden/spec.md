@@ -1,4 +1,4 @@
-Última modificación: 2026-12-03 | Creado: 2026-12-03
+Última modificación: 2026-12-06 | Creado: 2026-12-03
 
 # Arranque en una orden, con credenciales comprobadas y estado que sobrevive
 
@@ -42,7 +42,7 @@ Problemas observados el 2026-12-02 y el 2026-12-03:
 ## 2. No-objetivos
 
 - **El compose de producción y el entorno `prod`.** Siguen fuera, como en
-  [035](../035-secretos-versionados/spec.md).
+  [035](../archivo/035-secretos-versionados/spec.md).
 - **Copias de seguridad.** Que el estado sobreviva a reconstruir y parar los
   contenedores no es un backup del host.
 - **Rotación automática de credenciales de terceros.** Se detecta la que no funciona

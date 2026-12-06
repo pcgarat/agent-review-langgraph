@@ -4,13 +4,16 @@
 
 > **Estado:** implementada
 >
+> **Implementada:** 2026-12-06. Vive en `node_prompts.persona` (migración `0011`)
+> y en la ficha de Nodos.
+>
 > **Enmienda 2026-12-05.** Los cuatro roles sin fichero en la skill (`arch`,
 > `verifier`, `fixer`, `cli`) entran en el mismo mecanismo. Su markdown vive en
 > `src/agent_review/personas/`, no en el árbol de la skill.
 >
 > **Enmienda 2026-12-06.** En las diecisiete personas, esta spec quedó sustituida
-> por [048](../048-lente-sobre-el-cambio-entero/spec.md) y
-> [ADR-0055](../../adr/0055-la-ficha-edita-la-lente.md). La ficha edita la
+> por [048](../../048-lente-sobre-el-cambio-entero/spec.md) y
+> [ADR-0055](../../../adr/0055-la-ficha-edita-la-lente.md). La ficha edita la
 > lente (clave `lens`) y el modelo la recibe. «Restaurar valores» deja la lente
 > de fábrica de `reviewer_prompts`. El markdown de la skill sale de la ficha y
 > queda, de solo lectura, en la ayuda del nodo. `arch.md` ya no existe. El

@@ -1,11 +1,11 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-06 | Creado: 2026-12-05
 
 # Lo que se publica en la interfaz manda sobre todo
 
 > **Estado:** aprobada
 
 La petición del 2026-12-05 dice: «quiero que lo que setee en la interfaz mande por
-encima de todo». Tras [039](../039-diales-solo-en-base-de-datos/spec.md) el `.env`
+encima de todo». Tras [039](../archivo/039-diales-solo-en-base-de-datos/spec.md) el `.env`
 ya no pisa ningún dial, pero quedan cuatro cosas que sí pueden imponerse a lo
 publicado. El operador las ha elegido las cuatro.
 

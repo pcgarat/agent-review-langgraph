@@ -54,7 +54,7 @@ Checklist accionable. El diseño está en [`spec.md`](spec.md); el orden, en
     `INCRBY`/`DECRBY` y TTL; la reserva es una operación que respeta el tope (atómica
     respecto a las ramas en paralelo). `remaining` con la misma definición que P1. Si
     Redis no responde, degrada como el resto de adaptadores (sin Redis no hay review
-    en `production`, [015](../../015-puesta-en-marcha-real/spec.md) X4).
+    en `production`, 015 X4).
   - Aceptación: dos reservas concurrentes que juntas superan el tope: solo una pasa;
     el TTL se aplica; `remaining` coincide con el adaptador en memoria.
   - Verifica: `tests/test_budget.py` (fakeredis o doble de cliente).

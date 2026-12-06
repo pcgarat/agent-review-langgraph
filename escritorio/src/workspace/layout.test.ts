@@ -1,9 +1,11 @@
 import type { DockviewApi, SerializedDockview } from 'dockview-react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { SECTION_STORAGE_KEY } from '@/config/sectionMemory'
 import {
   LAYOUT_SCHEMA_VERSION,
   LAYOUT_STORAGE_KEY,
+  applyDefaultLayout,
   flushSaveLayout,
   holdNavWidth,
   openSectionTab,
@@ -152,6 +154,34 @@ describe('disposición guardada', () => {
     saveLayout(asDock(second))
     vi.advanceTimersByTime(1000)
     expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').dockview).toEqual(fresh)
+  })
+})
+
+describe('ficha principal', () => {
+  it('nace con el nombre de la sección guardada', () => {
+    localStorage.setItem(SECTION_STORAGE_KEY, 'credenciales')
+    const added: { id: string; title?: string }[] = []
+    const panelApi = {
+      setSize: () => undefined,
+      setActive: () => undefined,
+      setConstraints: () => undefined,
+    }
+    const panels = new Map<string, { api: typeof panelApi }>()
+    const api = {
+      panels: [] as { id: string }[],
+      clear() {
+        api.panels = []
+        panels.clear()
+      },
+      addPanel(panel: { id: string; title?: string }) {
+        added.push(panel)
+        api.panels.push({ id: panel.id })
+        panels.set(panel.id, { api: panelApi })
+      },
+      getPanel: (id: string) => panels.get(id),
+    }
+    applyDefaultLayout(asDock(api as never))
+    expect(added.find((panel) => panel.id === 'settings')?.title).toBe('Credenciales')
   })
 })
 

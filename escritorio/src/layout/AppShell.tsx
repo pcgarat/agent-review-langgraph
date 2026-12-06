@@ -9,7 +9,7 @@ import {
   themeLight,
 } from 'dockview-react'
 
-import { menuOf, type SectionId } from '@/config/catalog'
+import { menuOf, sectionSpec, type SectionId } from '@/config/catalog'
 import { useWorkspace } from '@/config/workspace'
 import { PendingChanges } from '@/panels/PendingChanges'
 import { PanelErrorBoundary } from '@/layout/PanelErrorBoundary'
@@ -92,6 +92,14 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     saveLayout(event.api)
     setApi(event.api)
   }
+
+  useEffect(() => {
+    if (api === null) return
+    const panel = api.getPanel('settings')
+    if (panel === undefined) return
+    const title = sectionSpec(workspace.section).title
+    if (panel.api.title !== title) panel.api.setTitle(title)
+  }, [api, workspace.section])
 
   useEffect(() => {
     if (api === null || api.activePanel?.id === 'desk') return

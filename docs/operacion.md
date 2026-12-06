@@ -106,7 +106,7 @@ ejecuta en el paso 4. Un despliegue sin el Makefile ejecuta
 `CLAUDE_RUNNER_URL` (el DNS interno `http://claude-runner:8098`) y
 `CLAUDE_RUNNER_TOKEN` salen de `secrets/dev.env` (§3) y son los mismos en todas
 las máquinas. El panel no tiene token de entrada: la primera visita crea el
-usuario ([043](iniciativas/043-usuarios-del-panel/spec.md)). `CLAUDE_GIT_TOKEN` se deja vacío: el
+usuario ([043](iniciativas/archivo/043-usuarios-del-panel/spec.md)). `CLAUDE_GIT_TOKEN` se deja vacío: el
 checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`
 ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)).
 
@@ -490,6 +490,9 @@ make env-reencrypt  # recifra con el encrypted_regex de .sops.yaml (tras ampliar
 
 - **No se edita `.env`**: es efímero y `make env` lo pisa. Se edita el fichero
   cifrado con `make env-edit`.
+- **P7, pendiente.** La API key de `nan.builders` quedó expuesta en el chat de
+  diseño. Hay que rotarla, guardarla con `make env-edit` y commitear
+  `secrets/dev.env`. Hasta entonces el valor cifrado no se considera secreto.
 - **`make env-edit` valida después de editar** porque `sops edit` deja en claro una
   clave nueva que no esté en el `encrypted_regex` de `.sops.yaml`; el `check` frena
   el commit en la máquina, no en el PR.

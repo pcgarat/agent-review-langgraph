@@ -40,9 +40,9 @@ Se quiere:
   revisor pide salida estructurada (`json_object`/`json_schema`) en **una sola**
   llamada por persona y la parsea al final, así que un chorro de tokens sería JSON a
   medio formar: cosmético, no informativo. Lo útil del LLM es su **prompt y su
-  respuesta completos**, y eso lo cubre [018](../../018-trazas-de-la-review/spec.md).
+  respuesta completos**, y eso lo cubre 018.
 - **Construir un Langfuse casero.** El árbol de spans, el prompt, la respuesta, el
-  `usage` y la latencia por llamada son de [018](../../018-trazas-de-la-review/spec.md).
+  `usage` y la latencia por llamada son de 018.
   La 019 no duplica esa capa: es el plano **operativo** (qué corre, qué espera, qué
   se puede cancelar), complementario al plano de **análisis** de 018.
 - **Métricas agregadas de negocio** (precisión, recall, tasa de aceptación): son de
@@ -62,7 +62,7 @@ Se quiere:
   (`thread_id` = `review_key`). `graph.get_state_history` ya devuelve, por `step`,
   qué escribió cada nodo y cuál es el `next`. El «recorrido» de una review **ya está
   persistido**; solo falta un endpoint que lo lea. Es exactamente el peldaño barato
-  que [018](../../018-trazas-de-la-review/spec.md) planteó como Q7.
+  que 018 planteó como Q7.
 - **Estado operativo**: en Redis está todo lo que el panel necesita listar: cola
   (`reviews:jobs`), pausas (`reviews:paused:*`, con `kind` `human`/`fix`), descartes
   (`reviews:jobs:dead`), waves de fix (`reviews:fixes`), presupuesto consumido
@@ -111,7 +111,7 @@ ese aislamiento: **no** se le da acceso a la red de datos para emitir progreso.
 | W1 | **Servicio `web` propio** (compose, con **perfil** como el `tracing` de 018), no UI dentro del worker ni de la API de ingesta | El worker es un bucle tonto y la API está en el camino crítico del webhook del CI; la web es un tercer consumidor de estado, no un escritor |
 | W2 | **Puerto `ProgressPort` con `NullProgress` por defecto**, igual que `ChatPort`/`TracingPort` | Degradación por capas: sin panel, el sistema no cambia de comportamiento; ya es el patrón del repo |
 | W3 | La web es **CQRS-lite**: lee de Redis y Postgres (read model) y **encola comandos**; nunca escribe estado ni reanuda el grafo | Un solo escritor del estado (el worker), como hoy: la decisión humana también se encola (ADR-0008) |
-| W4 | **Cancelación cooperativa entre nodos**: un *wrapper* de nodo (el mismo *seam* que [018](../../018-trazas-de-la-review/spec.md) propone para instrumentar) consulta `reviews:cancel:<review_key>` al **empezar** cada nodo y, si está puesto, aborta la review | LangGraph no cancela un `invoke`; el nodo es la única frontera segura. La latencia de la cancelación es la duración del nodo en curso, y se declara así en la UI |
+| W4 | **Cancelación cooperativa entre nodos**: un *wrapper* de nodo (el mismo *seam* que 018 propone para instrumentar) consulta `reviews:cancel:<review_key>` al **empezar** cada nodo y, si está puesto, aborta la review | LangGraph no cancela un `invoke`; el nodo es la única frontera segura. La latencia de la cancelación es la duración del nodo en curso, y se declara así en la UI |
 | W5 | El **progreso del sandbox** se emite desde el runner por **callbacks de línea** (`on_line` opcional en `ContainerRuntime.start`, con default `None`) y se sirve en un buffer **en memoria del runner** por `run_key`, expuesto como **SSE** con el mismo bearer | Mantiene el aislamiento (el runner no necesita Redis); el buffer es efímero como los workspaces de [ADR-0018](../../../adr/0018-workspace-de-lectura-en-el-runner.md), y el `VerifyReport` sigue siendo el canal fiable |
 | W6 | Cancelar y reintentar son **comandos encolados** en `reviews:jobs` (un `ReviewRequest` marcado), no mutaciones directas desde la web | Igual que `POST /decision`: sin carreras entre procesos; el worker aplica la semántica con su propio estado del hilo |
 | W7 | **Autenticación de sesión con rol** en el panel, no solo un bearer de servicio | Cancelar es una acción con consecuencias; el bearer actual autoriza a un servicio, no identifica a una persona |
@@ -154,7 +154,7 @@ lectura de su buffer de consola (W5). La web es un consumidor más.
 El **recorrido** (leer el checkpointer) se propone como **primer peldaño**, sin panel:
 un endpoint que hoy mismo da valor y que la 019 reutiliza. Da el orden real de nodos
 y el punto de parada; las **duraciones** por nodo y el prompt/respuesta siguen siendo
-de [018](../../018-trazas-de-la-review/spec.md).
+de 018.
 
 ### 5.3 Progreso del worker (W10) — cierra D16
 
@@ -261,7 +261,7 @@ SANDBOX_CONSOLE_BUFFER_LINES=2000
 - El panel **no** se publica sin autenticación (W7): sesión con rol. Quien puede
   cancelar es una decisión de operación, no un `curl` anónimo.
 - El panel **muestra diffs y salidas de PRs de terceros**: mismo tratamiento que
-  [018](../../018-trazas-de-la-review/spec.md) §3.5 (self-hosted; la redacción de
+  018 §3.5 (self-hosted; la redacción de
   secretos es un riesgo abierto, R4 de 018).
 - El panel **no** recibe credenciales de VCS ni de LLM; solo lee estado y encola
   comandos.
@@ -270,7 +270,7 @@ SANDBOX_CONSOLE_BUFFER_LINES=2000
 
 | # | Riesgo | Mitigación |
 |---|---|---|
-| R1 | **Se duplica con [018](../../018-trazas-de-la-review/spec.md)** | Frontera explícita: 019 = operación (estado, consola del sandbox, comandos); 018 = análisis (spans, prompt, `usage`). El *recorrido* del checkpointer (Q7 de 018) se implementa **una vez** y lo consumen las dos |
+| R1 | **Se duplica con 018** | Frontera explícita: 019 = operación (estado, consola del sandbox, comandos); 018 = análisis (spans, prompt, `usage`). El *recorrido* del checkpointer (Q7 de 018) se implementa **una vez** y lo consumen las dos |
 | R2 | **Cancelar no es reversible** (comentarios ya publicados) | Semántica por estado (§5.4); la UI nunca ofrece «cancelar la review» si ya publicó |
 | R3 | **Matar un contenedor del PR a mitad** | No se mata: se descarta la reanudación (§5.4); el timeout del runner acota el daño |
 | R4 | **La cancelación tarda un nodo entero** | Es la latencia que impone LangGraph; se declara en la UI y no se finge instantánea. El nodo más largo es el LLM (~15 s medidos) o la verificación (que no bloquea al worker, E7) |
@@ -308,7 +308,7 @@ SANDBOX_CONSOLE_BUFFER_LINES=2000
 
 ## 8. Preguntas abiertas
 
-- **Q1 — ¿Cuándo, respecto a [018](../../018-trazas-de-la-review/spec.md)?** El peldaño 1
+- **Q1 — ¿Cuándo, respecto a 018?** El peldaño 1
   (recorrido por el checkpointer) es útil hoy y no depende de Langfuse. ¿Se hace
   primero y 018 lo reutiliza, o se espera a 018?
 - **Q2 — ¿Dónde vive el panel: en el `web` nuevo o como una extensión de la API

@@ -59,7 +59,7 @@ Se quiere:
   el parecido; los colores de keyword no cambian si se entiende la pasada, y un
   WASM hincha el bundle.
 - **No se interpreta la transcripción para el diagrama de pasos.** Eso queda
-  fuera, como ya dice [031](../../031-progreso-en-vivo-del-panel/spec.md).
+  fuera, como ya dice 031.
 - **No se implementa el maximizado.** Es de 031. Esta iniciativa no cambia la
   tarjeta ni su scroll: la clase de 031 sigue aplicando al mismo nodo.
 - **No hay visor de ediciones.** `Edit` y `Write` están en `--disallowedTools`

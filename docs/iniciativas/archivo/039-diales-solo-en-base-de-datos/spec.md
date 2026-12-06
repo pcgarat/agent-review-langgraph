@@ -1,11 +1,14 @@
-Última modificación: 2026-12-04 | Creado: 2026-12-04
+Última modificación: 2026-12-06 | Creado: 2026-12-04
 
 # Los diales viven solo en la base de datos
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-06. Vive en `Settings` (`_WithoutDials`), la migración
+> `0002` y `GET /api/config` (`initial`, `factory`).
 
 La petición del 2026-12-04 pide que la configuración que publica el
-[escritorio](../038-escritorio-de-configuracion/spec.md) deje de salir del
+escritorio deje de salir del
 `.env`. Se quita del entorno y Postgres pasa a guardarla entera. El primer valor
 de cada dial es el que tiene hoy, y lo escribe una migración.
 
@@ -13,7 +16,7 @@ de cada dial es el que tiene hoy, y lo escribe una migración.
 
 Hoy un dial tiene dos fuentes. El valor inicial sale de `Settings`, es decir del
 `.env` o, si falta, del default del código. `panel_config` guarda solo lo que se
-aparta de ese valor ([ADR-0031](../../adr/0031-configuracion-desde-el-panel.md)).
+aparta de ese valor ([ADR-0031](../../../adr/0031-configuracion-desde-el-panel.md)).
 Si se cambia el `.env`, cambia en silencio lo que significa «Restaurar» y lo que
 usa cualquier dial que nadie ha tocado.
 
@@ -30,7 +33,7 @@ Tras esta iniciativa:
 ## No-objetivos
 
 - Los secretos, las URLs, los puertos, los binarios y lo que el proceso solo lee
-  al arrancar se quedan en el entorno ([ADR-0013](../../adr/0013-secretos-por-entorno-fail-closed.md), 038 D6).
+  al arrancar se quedan en el entorno ([ADR-0013](../../../adr/0013-secretos-por-entorno-fail-closed.md), 038 D6).
   Convertir alguno en dial sigue siendo E7 de 038, de uno en uno.
 - `config/autonomy.yaml`, `config/models.yaml` y el perfil del repo siguen siendo
   ficheros de despliegue.

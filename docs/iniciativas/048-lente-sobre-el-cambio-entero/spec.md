@@ -30,7 +30,7 @@ Dos textos que esta spec no mezcla:
   `reviewer_prompts` y hasta ahora viajaba como prefijo de `instructions`,
   delante del contrato JSON.
 - **Persona.** El markdown largo de la skill (o de `src/agent_review/personas/`)
-  que la ficha edita desde [044](../044-persona-en-la-ficha/spec.md). No se envía.
+  que la ficha edita desde [044](../archivo/044-persona-en-la-ficha/spec.md). No se envía.
 
 ## Objetivo
 

@@ -575,9 +575,9 @@ suscriptor vivo.
 
 | Fase | Estado | Qué falta |
 |---|---|---|
-| 1 — Report-only | Implementada y probada contra el PR 430 de `emotivoo-v2` | Visto bueno humano del formato (P3); el `POST` del CI es opcional (P1). Ambos en [015](iniciativas/015-puesta-en-marcha-real/spec.md) |
-| 2 — HITL | Implementada (CLI + HTTP, inbox, TTL, poda, reconciliación). Canal Teams: bot + outbox ([013](iniciativas/archivo/013-canal-teams-bidireccional/spec.md), [ADR-0016](adr/0016-bot-de-teams-para-el-canal-de-decision.md)) | Smoke contra infraestructura real (S1) y alta del bot en el tenant (T10), en [015](iniciativas/015-puesta-en-marcha-real/spec.md). Se activa subiendo el dial `max_autonomy` (parámetro de uso; por defecto `report`) |
-| 3 — Fix + verificación | Base pura (F1–F6), runner (F7–F10), **desacople E7** (F14–F28), **L2 adversarial** ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)) y **gate de severidad** ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) hechos | F11 (spike R1 `suggestion`), F12 (smoke real) y P6 (revisión de seguridad; precondición), en [015](iniciativas/015-puesta-en-marcha-real/spec.md) |
+| 1 — Report-only | Implementada y probada contra el PR 430 de `emotivoo-v2` | El visto bueno del formato y el `POST` del CI se retiraron con la 015 |
+| 2 — HITL | Implementada (CLI + HTTP, inbox, TTL, poda, reconciliación). Canal Teams: bot + outbox ([013](iniciativas/archivo/013-canal-teams-bidireccional/spec.md), [ADR-0016](adr/0016-bot-de-teams-para-el-canal-de-decision.md)) | Se activa subiendo el dial `max_autonomy` (parámetro de uso; por defecto `report`). El smoke contra un tenant se retiró con la 015 |
+| 3 — Fix + verificación | Base pura (F1–F6), runner (F7–F10), **desacople E7** (F14–F28), **L2 adversarial** ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)) y **gate de severidad** ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) hechos | El spike de `suggestion`, el smoke real y la revisión de la heurística de tema protegido se retiraron con la 015 |
 | 4 — Autonomía por política | No empezada | `fix_auto`, Jira, memoria de aceptados, métricas, mutation testing |
 
 El estado vivo de cada iniciativa y sus tareas están en
@@ -606,18 +606,18 @@ empezar y el worker anuncia lo que puede montar
 tiene perfiles, `make up` levanta el sistema entero con las credenciales probadas, y
 la sesión de Claude vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
-[038](iniciativas/038-escritorio-de-configuracion/spec.md) añade un segundo cliente,
-`escritorio/`, que publica los mismos diales. No sustituye a la SPA: `web` sigue
-sirviendo `frontend/`.
+El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
+no sustituye a la SPA. `web` sigue sirviendo `frontend/`, y se abre en desarrollo
+con `make escritorio-dev`.
 [045](iniciativas/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
 [046](iniciativas/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
 filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
-[043](iniciativas/043-usuarios-del-panel/spec.md) está implementada: la entrada es
+[043](iniciativas/archivo/043-usuarios-del-panel/spec.md) está implementada: la entrada es
 usuario y contraseña, y la cookie es un id de sesión
 ([ADR-0053](adr/0053-usuarios-del-panel.md)).
-[039](iniciativas/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
+[039](iniciativas/archivo/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
 diales solo viven en Postgres, el documento es completo y lo sembró la migración
 `0002` ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
 [040](iniciativas/040-la-interfaz-manda/spec.md) tiene hechos B1–B4: no hay candado
@@ -629,9 +629,9 @@ la política, el registro de modelos, el perfil del repo y los ajustes de «Oper
 documento y selector de `max_autonomy`), y el cierre.
 [041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
-el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña hermana de Configuración
+el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
-[044](iniciativas/044-persona-en-la-ficha/spec.md) está implementada: la ficha del
+[044](iniciativas/archivo/044-persona-en-la-ficha/spec.md) está implementada: la ficha del
 verificador, del corrector y de `cli` edita su documento de persona y deja quietos el
 sistema y el prompt ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
 [048](iniciativas/048-lente-sobre-el-cambio-entero/spec.md) está implementada: la lente
@@ -657,15 +657,15 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D3 | **`importmap:install` con red** | Arranca el kernel (código del PR) con red. Es un riesgo asumido ([ADR-0011](adr/0011-sandbox-runner-aislado.md)). |
 | D4 | **Guardas declarativas sin efecto** | `dedupe_by` y `require_tests_pass` no los lee ningún código. |
 | D5 | **Orden de recetas por defecto** | `FIX_RECIPES` (fallback sin perfil) es `typecheck,arch,lint,targeted,tests`; el perfil dice `targeted` primero. |
-| D6 | **Fallbacks a memoria abiertos** | Si Redis no responde al arrancar, la cola de reviews, la de fixes y el inbox de pausas siguen en memoria (API, CLI y worker). El registro de ingesta ya no: con `redis_url` puesta, un ping fallido no escribe en el proceso. Lo aborda [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S4). |
-| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). En producción el `sandbox-runner` no arranca con el token de ejemplo, aunque el sandbox no esté encendido. [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S5) comprueba que el despliegue real corre en `production`. |
+| D6 | **Fallbacks a memoria abiertos** | Si Redis no responde al arrancar, la cola de reviews, la de fixes y el inbox de pausas siguen en memoria (API, CLI y worker). El registro de ingesta ya no: con `redis_url` puesta, un ping fallido no escribe en el proceso. Sigue abierto, sin iniciativa. |
+| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). En producción el `sandbox-runner` no arranca con el token de ejemplo, aunque el sandbox no esté encendido. No hay evidencia de un arranque real en `production`. |
 | D8 | **`observe` atómico** | **Resuelta.** `RedisPendingStore.observe` escribe con `WATCH`/`MULTI` y, tras cinco `WatchError`, el error sube. El tope de 5 MB del payload es el del webhook (`MAX_TOOLING_PAYLOAD_BYTES`). |
 | D9 | **Una sola fuente de tooling** | `ToolingReviewer` solo entiende PHPStan; añadir `deptrac` exige tocarlo (P3 de la revisión). |
 | D10 | **Raíces de composición duplicadas** | `build_queue`/`build_paused`/`build_pending` existen en `api`, `worker` y `cli`, con diferencias (por ejemplo, el TTL del inbox). |
 | D11 | **Worker secuencial** | La verificación de ~20 min ya no bloquea la cola: E7 desacopla por el `fix-worker` y un `interrupt`. Queda secuencial solo el resto del grafo (LLM, publicación). |
 | D12 | **Detalles de la API** | `/profile/{repo_name}` ignora el nombre; un `pr_id` no numérico da 500; los handlers `async` hacen I/O bloqueante. |
 | D13 | **Marcas en PRs largos** | `twg prs comment query -n 200`: a partir del comentario 200 el dedupe no ve marcas antiguas. |
-| D14 | **Observabilidad** | **Parcial:** no hay trazas (LangSmith) ni métricas sobre tráfico real; solo logs. El **recorrido** de una review (nodos, orden y punto de parada) se lee del checkpointer con `trace.read_trace` y el **panel** de operación ([019](iniciativas/archivo/019-panel-de-operacion/spec.md)) muestra cola, en vuelo, pausas, descartes y gasto, además de la consola del sandbox en vivo. Las trazas con prompt/`usage`/latencia por llamada las aborda la [018](iniciativas/018-trazas-de-la-review/spec.md) (self-hosted); las métricas agregadas siguen fuera. |
+| D14 | **Observabilidad** | **Parcial:** no hay trazas de prompt, `usage` ni latencia por llamada, ni métricas sobre tráfico real; solo logs. El **recorrido** de una review (nodos, orden y punto de parada) se lee del checkpointer con `trace.read_trace` y el **panel** de operación ([019](iniciativas/archivo/019-panel-de-operacion/spec.md)) muestra cola, en vuelo, pausas, descartes y gasto, además de la consola del sandbox en vivo. Langfuse se retiró con la 018. |
 | D15 | **Pausa degradada huérfana** | Si la pasada degradada pausa y después también pausa la completa, la completa ocupa la entrada del inbox (misma `review_key`). La reconciliación borra el hilo `:partial` superado. Vigilar que no queden hilos `:partial` pausados sin entrada. |
 | D16 | **Heartbeat sin progreso** | **Resuelta (019).** El latido de compose sigue midiendo solo que el proceso vive, pero el worker deja en `reviews:active:<review_key>` el nodo en curso y su `started_at` (hash de progreso, W10) y el **panel** muestra ese nodo con su tiempo de ejecución: se distingue «vivo» de «avanzando». El latido se queda como healthcheck a propósito ([ADR-0020](adr/0020-panel-como-servicio-aparte.md)): no debe depender de Redis. |
 | D19 | **Anclaje por cercanía** | **Resuelto (008 L0):** el `LlmReviewer` ya no recoloca por cercanía; cita de contexto/borrada va al resumen y cita inventada se descarta. `ToolingReviewer` sigue con `best_line` (grounded). |

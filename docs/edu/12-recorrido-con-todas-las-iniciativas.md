@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-16
+Última modificación: 2026-12-06 | Creado: 2026-10-16
 
 # 12 — Recorrido de una review con todas las iniciativas entregadas
 
@@ -9,6 +9,9 @@ como están escritas sus specs a fecha de creación de este documento. Las que y
 entregaron mientras tanto (016 y 017) aparecen marcadas como tales: su parte es
 descriptiva, no prospectiva.
 
+> **Retiradas el 2026-12-06:** 010, 014, 015, 018, 023, 031 y 038. El texto las
+> nombra como estaban escritas en octubre; ya no son plan.
+>
 > **Documento prospectivo.** Salvo lo ya entregado (016 y 017), esto no describe el
 > código de hoy; para eso están [`arquitectura.md`](../arquitectura.md) y el módulo
 > 11. Varias specs siguen en `borrador` con preguntas abiertas: donde una pregunta no
@@ -84,8 +87,6 @@ Y tres piezas transversales que no cambian qué se publica, sino cómo se opera:
 | Iniciativa | Qué aporta a la foto |
 |---|---|
 | [017 · presupuesto por PR](../iniciativas/archivo/017-presupuesto-por-pr/spec.md) **(entregada)** | Un contador de tokens **por review**, compartido por todas las personas, sus lotes, los bucles de herramientas y el verificador. Agotarlo degrada; no falla ni gasta de más. |
-| [018 · trazas](../iniciativas/018-trazas-de-la-review/spec.md) | Un árbol por review en Langfuse self-hosted: cada nodo, cada llamada al modelo (prompt, respuesta, `usage`) y cada llamada al VCS o al runner. |
-| [015 · puesta en marcha real](../iniciativas/015-puesta-en-marcha-real/spec.md) | Smokes reales con evidencia y `production` sin fallbacks a memoria: sin Redis, la API responde `503` y el worker no arranca. |
 
 La [016](../iniciativas/archivo/016-lector-de-contexto/spec.md) (lector de contexto)
 y la [017](../iniciativas/archivo/017-presupuesto-por-pr/spec.md) (presupuesto por review) ya
@@ -114,11 +115,8 @@ Preguntas abiertas de las specs, resueltas aquí con la propuesta de cada spec. 
 | [008 Q2](../iniciativas/archivo/008-contexto-del-revisor/spec.md) · ¿qué documentos se inyectan? | Los que declare el perfil en `context_docs:` (en este repo, `CONTEXT.md` y un índice curado de ADR; `emotivoo-v2` puede declarar otros o ninguno) |
 | [009 Q3](../iniciativas/archivo/009-verificador-adversarial/spec.md) · ¿verificar por lote o por hallazgo? | Por hallazgo, como dice el diseño de 009 §5.2 |
 | [009 Q7](../iniciativas/archivo/009-verificador-adversarial/spec.md) · `verifier_max_findings` | 5 por review |
-| [010 Q1](../iniciativas/010-personas-de-wiring/spec.md) · ¿dónde vive el contrato de wiring? | En el perfil del repo revisado (bloque `wiring:`); la persona existe solo si el perfil lo declara |
 | [012 Q1](../iniciativas/archivo/012-cobertura-de-la-review/spec.md) · ¿se mantiene `max_files_per_pr`? | No: se elimina; el único tope es el presupuesto de 017 |
-| [014 H4](../iniciativas/014-revisor-con-herramientas/spec.md) · roles **de revisión** con herramientas | Solo `correctness`; con 017 ya entregada se podría activar otro. El `verifier` de 009 **no** entra en este opt-in: tiene herramientas siempre que exista su binding (§7.4) |
-| [018 Q2/Q4](../iniciativas/018-trazas-de-la-review/spec.md) · cómo se instrumenta | Decorador `TracedLlm` sobre el puerto y envoltura de nodos en `build_graph` |
-| Nombre de los ADR nuevos | Sin número: 007, 011 y 018 piden ADR, pero el número se asigna al escribirlo |
+| Nombre de los ADR nuevos | Sin número hasta escribirlos |
 
 Y una más que no es pregunta abierta, sino el punto de partida: **`max_autonomy`
 sigue en `report` por defecto**. Subirlo es un parámetro de uso, igual que hoy.
@@ -692,7 +690,7 @@ sequenceDiagram
 ```
 
 Reglas del bucle ([016](../iniciativas/archivo/016-lector-de-contexto/spec.md)
-y [014](../iniciativas/014-revisor-con-herramientas/spec.md)):
+y 014):
 
 - Cada respuesta es **o** `{"tools": [...]}` (hasta 3 peticiones) **o**
   `{"findings": [...]}`. Una respuesta que no es ninguna recibe **un** turno
@@ -716,7 +714,7 @@ Todo el bucle ocurre **dentro de un nodo**. Para LangGraph, la rama `correctness
 un único paso que tarda más; no hay subgrafo ni checkpoints intermedios. Eso tiene
 una consecuencia directa: si la persona falla en el turno 3, la `RetryPolicy`
 repite **la persona entera**, con todos sus turnos
-([014 Q5](../iniciativas/014-revisor-con-herramientas/spec.md)). El presupuesto
+(014 Q5). El presupuesto
 devuelve las reservas del intento fallido y cobra lo que de verdad se gastó.
 
 La alternativa (cada turno como nodo con su checkpoint) haría el reintento más
@@ -987,7 +985,7 @@ Aunque se entregasen todas las iniciativas abiertas, quedarían fuera:
 - **L3, la verificación ejecutable.** `verified_executed` existe en el contrato pero
   nadie lo produce. Escribir un test de reproducción y ejecutarlo en el runner se
   abrirá como iniciativa aparte, cuando 009 y 014 estén medidas
-  ([014 Q6](../iniciativas/014-revisor-con-herramientas/spec.md)).
+  (014 Q6).
 - **Un *prompt* propio por rol.** `correctness`, `security` y `arch` siguen
   compartiendo *system prompt* (deuda D20).
 - **Coste en dinero.** El presupuesto cuenta tokens, no euros.

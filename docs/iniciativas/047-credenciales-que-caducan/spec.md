@@ -37,7 +37,7 @@ dos vuelve en la respuesta ni entra en Postgres.
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | Credenciales no es un dial y no entra en Publicar. Cada una tiene su acción. | [ADR-0031](../../adr/0031-configuracion-desde-el-panel.md) ya descartó volcar el `.env`. Un secreto en `panel_config` queda en el historial. Enmienda el no-objetivo de [038](../038-escritorio-de-configuracion/spec.md) solo para estas dos. |
+| D1 | Credenciales no es un dial y no entra en Publicar. Cada una tiene su acción. | [ADR-0031](../../adr/0031-configuracion-desde-el-panel.md) ya descartó volcar el `.env`. Un secreto en `panel_config` queda en el historial. Enmienda el no-objetivo de 038 solo para estas dos. |
 | D2 | La sesión de Claude reutiliza el fichero y el `POST` que ya existen. Se añade `GET /api/claude/session` con `{active}` y sin token. | El runner ya retira el fichero cuando una llamada real falla. «Guardada» es que el fichero sigue; no se promete que el token valga. |
 | D3 | `TWG_BBC_TOKEN` vive, si se sustituye, en un fichero `0600` de un volumen. Lo escriben el panel; lo leen el worker y `claude-runner` en cada uso. Sin fichero, vale el entorno. | `get_settings()` está cacheado y `twg` hereda el entorno del proceso. Releer el fichero al lanzar el CLI y al hacer el fetch es lo que hace que el cambio cuente sin recrear. |
 | D4 | El fichero gana al entorno mientras exista, también después de un `make env-edit`. Quitarlo es una acción aparte, «Volver al del arranque», y no toca el entorno. | Si el cifrado mandara en silencio, el operador creería que rotó y el proceso seguiría con el fichero. |

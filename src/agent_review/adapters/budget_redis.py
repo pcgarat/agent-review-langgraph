@@ -64,9 +64,9 @@ class RedisBudget:
     no estado: se pasa en la construccion y el contador solo acumula.
 
     Si Redis no responde, el adaptador degrada a un contador **en memoria local**: la
-    review sigue, sin tope global (X4 de
-    [015](../../../docs/iniciativas/015-puesta-en-marcha-real/spec.md) exige Redis en
-    `production`), pero no se cae por el presupuesto.
+    review sigue, sin tope global. En `production` Redis es obligatorio
+    ([ADR-0019](../../../docs/adr/0019-presupuesto-de-tokens-por-review.md)), pero
+    no se cae por el presupuesto.
     """
 
     def __init__(

@@ -155,8 +155,7 @@ class LoopResult(BaseModel):
         """¿La cita `path:line …` referencia un fichero que el bucle sirvio? (W3).
 
         Es la comprobacion de
-        [009 V4](../../../docs/iniciativas/archivo/009-verificador-adversarial/spec.md) y
-        [014 H7](../../../docs/iniciativas/014-revisor-con-herramientas/spec.md),
+        [009 V4](../../../docs/iniciativas/archivo/009-verificador-adversarial/spec.md),
         escrita una sola vez: una cita a un fichero no servido no vale como prueba.
         Desde 023 S1 solo la prueba una lectura de **cuerpo** de esa `ref` que
         cubra la linea: `outline` y `grep` no son el fichero.

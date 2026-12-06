@@ -79,7 +79,7 @@ inventa el orden ni el lote.
 
 Un caso declara sus ficheros en `fixtures/head/` y `fixtures/base/` (los árboles a
 `head_sha` y `base_sha` de `labels.yaml`; los directorios tocados por el diff más los
-que lea la grabación, Q4 de [014](iniciativas/014-revisor-con-herramientas/spec.md)).
+que lea la grabación, Q4 de 014).
 El harness los carga solos: `CaseVcs` sirve el árbol a L1 (008) y `fixture_reader_factory`
 construye el `FixtureContextReader` determinista del bucle de herramientas. La variante
 con herramientas es **opt-in** con `--tools` (`make eval TOOLS=1`), el mismo rol que
@@ -585,10 +585,11 @@ Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
 Repositorio enseña solo el proveedor activo. Si hay cambios sin publicar, un panel a la
 derecha de la pantalla lista cada uno con el valor publicado, el nuevo y
 Deshacer. Descartar y Publicar están en ese panel, que no forma parte de la
-disposición guardada: aparece y desaparece con el borrador. El botón derecho
-sobre una sección abre «Abrir en pestaña nueva»: esa sección queda en otra
-pestaña del grupo de Configuración y no sustituye a las que ya están. Si esa
-sección ya tiene pestaña, se muestra esa.
+disposición guardada: aparece y desaparece con el borrador. La ficha que sigue
+al menú se titula con la sección que muestra y cambia de nombre al elegir otra.
+El botón derecho sobre una sección abre «Abrir en pestaña nueva»: esa sección
+queda en otra pestaña del mismo grupo, con su nombre, y no sustituye a las que
+ya están. Si esa sección ya tiene pestaña, se muestra esa.
 Lo que el worker o el panel pueden leer de Postgres se edita y se publica
 (migración `0012`). Un secreto, un puerto, una ruta que fija Compose y lo que
 lee un proceso sin base siguen en el entorno, en solo lectura: la fila de un

@@ -28,7 +28,7 @@ Se quiere:
 3. **Releerlo** después durante un tiempo acotado, para entender un falso positivo
    o un hallazgo que sorprende.
 4. Dejar **un único punto de captura** que también puedan usar las trazas de
-   [018](../../018-trazas-de-la-review/spec.md) y, más adelante, Teams.
+   018 y, más adelante, Teams.
 5. **Histórico de reviews** en el panel: la lista de las reviews terminadas, con su
    resultado, desde la que se abre el detalle y el razonamiento (Q3).
 6. **Razonamiento activo en los revisores** por configuración del modelo, no del
@@ -101,7 +101,7 @@ El razonamiento de ese lote dice, sobre `build_fix_wait`: *«`build_wave` is not
 diff, this depends on outside code. Hard to say»*, y aun así lo publica como hallazgo
 (variante del FP F del *gold set*). Verlo explica el fallo en segundos: el modelo
 razona bien pero no puede abrir el fichero (lo resuelve
-[014](../../014-revisor-con-herramientas/spec.md)). Sin el razonamiento, ese diagnóstico
+014). Sin el razonamiento, ese diagnóstico
 costó verificar a mano diez hallazgos.
 
 ### 3.4 Lo que ya existe y se reutiliza

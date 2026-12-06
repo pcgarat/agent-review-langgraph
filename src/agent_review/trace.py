@@ -1,7 +1,6 @@
 """Recorrido de una review, reconstruido del checkpointer (iniciativa 019, OP1).
 
-Es el «Q7» que la [018](../../../docs/iniciativas/018-trazas-de-la-review/spec.md)
-planteo y que la operacion necesita: **que nodos corrieron, en que orden y donde
+Recorre **que nodos corrieron, en que orden y donde
 esta parada** la review, sin infraestructura nueva. El sustrato ya estaba: el
 checkpointer de Postgres guarda, por paso, que nodo se ejecuto y que dejo escrito.
 

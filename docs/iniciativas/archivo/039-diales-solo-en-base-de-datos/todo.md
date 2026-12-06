@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-04
+Última modificación: 2026-12-06 | Creado: 2026-12-04
 
 # Tareas: los diales viven solo en la base de datos
 
