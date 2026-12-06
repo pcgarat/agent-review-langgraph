@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-06 | Creado: 2026-12-05
 
 # Reinicio de un servicio
 
@@ -9,7 +9,7 @@ obliga a salir a Docker. Reiniciar el stack entero tumba el panel y los datos.
 
 ## Objetivo
 
-Un operador, en General → Servidores, reinicia un proceso que vuelve solo:
+Un operador, en Despliegue → Servidores, reinicia un proceso que vuelve solo:
 API, worker, worker de arreglos, sandbox, runner de Claude o bot de Teams.
 Confirma antes. El contenedor se para y arranca otra vez. La página sigue.
 

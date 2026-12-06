@@ -399,5 +399,9 @@ function selectValue(value: DraftValue | undefined, placeholder: string | undefi
 function formatInitial(initial: unknown): string {
   if (typeof initial === 'boolean') return initial ? 'sí' : 'no'
   if (initial === '' || initial == null) return 'vacío'
+  if (typeof initial === 'object') {
+    const text = JSON.stringify(initial)
+    return text.length > 80 ? `${text.slice(0, 77)}…` : text
+  }
   return String(initial)
 }

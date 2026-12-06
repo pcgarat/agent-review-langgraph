@@ -1,7 +1,7 @@
 # ADR-0054 — El token de twg se sustituye en un fichero, no en lo publicado
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-12-05
+- **Fecha:** 2026-12-05. Corrección 2026-12-06: la sección vive en Despliegue, no en Parámetros.
 
 ## Contexto
 
@@ -18,7 +18,7 @@ y no rota nada.
 
 ## Decisión
 
-1. La sesión de Claude y `TWG_BBC_TOKEN` se cambian desde Parámetros →
+1. La sesión de Claude y `TWG_BBC_TOKEN` se cambian desde Despliegue →
    Credenciales. No entran en `POST /config`. La respuesta no lleva el valor.
 2. El de twg, si se sustituye, vive en `/var/vcs-token/twg-bbc-token`, modo
    `0600`. Lo escribe `web`. El worker lo pone en el entorno del hijo en cada

@@ -565,19 +565,25 @@ en «Otros», para que el formulario siga completo. Cada fila compara con lo pub
 (`initial`): «Restaurar» vuelve ahí y «Valor de fábrica» pone `factory`.
 
 La ficha se navega con tres pestañas fijas a la izquierda, en este orden:
-General, Grafo y Parámetros. No tienen botón de cerrar. General reúne
-Servidores (el estado de cada contenedor y qué hace, sin diales; [045](iniciativas/045-estado-de-los-contenedores/spec.md)), Motor, Límites de Claude e Integraciones.
-Motor lleva quién revisa y el bloque «La revisión»: intentos, espera de una
-decisión y cuánto se guarda. Integraciones reúne los interruptores de Teams,
-el sandbox y los revisores con modelo. Grafo se queda con Nodos, Presupuesto,
-Verificación, Lectura, Alcance, Fixer, Reintentos y Otros. Fixer agrupa el
-formato, el tamaño y los intentos de un parche. Reintentos agrupa el reintento
-de un paso del grafo.
-Parámetros agrupa lo que no es el grafo. Lo que el worker o el panel pueden
-leer de Postgres se edita y se publica (migración `0012`). Un secreto, un
-puerto, una ruta que fija Compose y lo que lee un proceso sin base siguen en
-el entorno, en solo lectura: la fila de un secreto solo dice si está puesto.
-La disposición guardada es la versión 3; una anterior se descarta.
+Revisión, Grafo y Despliegue. No tienen botón de cerrar. Revisión decide cómo
+es una revisión: Motor, Nodos, Registro de modelos, Alcance y autonomía, Vida
+de una revisión y Claude. Un dial que esta versión no nombra cae en Sin
+clasificar, en esa misma pestaña, y sigue en el formulario. Grafo es la
+mecánica del motor de revisores: Lotes y coste, Lectura, Verificador, Parches
+y Reintentos. Con el motor Claude esas secciones no se listan, porque ese
+grafo no las lee; el valor sigue viajando al publicar. Despliegue junta cada
+servicio con su interruptor, sus números y sus secretos: Servidores (el estado
+de cada contenedor y qué hace, sin diales; el operador reinicia los procesos
+que vuelven solos;
+[045](iniciativas/045-estado-de-los-contenedores/spec.md),
+[046](iniciativas/046-reinicio-de-un-servicio/spec.md)), Entorno,
+Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
+Repositorio enseña solo el proveedor activo.
+Lo que el worker o el panel pueden leer de Postgres se edita y se publica
+(migración `0012`). Un secreto, un puerto, una ruta que fija Compose y lo que
+lee un proceso sin base siguen en el entorno, en solo lectura: la fila de un
+secreto solo dice si está puesto. La disposición guardada es la versión 4; una
+anterior se descarta.
 
 ### Un lector de contexto nuevo
 El `ContextReaderPort` (`ports/context.py`) da el repo a un modelo que razona: tres

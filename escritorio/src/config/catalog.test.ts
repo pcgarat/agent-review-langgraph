@@ -3,24 +3,25 @@ import { listRows, sectionCounts, settingGroups } from '@/config/listing'
 import { exampleDocument } from '@/config/fixture'
 
 describe('catálogo', () => {
-  it('reparte las secciones: General se queda con servidores, motor y Claude', () => {
+  it('reparte las secciones: Revisión decide, Grafo mecaniza y Despliegue conecta', () => {
     expect(SECTIONS.filter((section) => section.menu === 'general').map((section) => section.id)).toEqual([
-      'servidores',
       'motor',
+      'nodos',
+      'registro',
+      'politica',
+      'vida',
       'claude',
-      'integraciones',
+      'sin_clasificar',
     ])
     expect(SECTIONS.filter((section) => section.menu === 'grafo').map((section) => section.id)).toEqual([
-      'nodos',
-      'presupuesto',
-      'verificador',
+      'lotes',
       'lectura',
-      'politica',
-      'fixer',
+      'verificador',
+      'parches',
       'reintentos',
-      'otros',
     ])
     expect(SECTIONS.filter((section) => section.menu === 'parametros').map((section) => section.id)).toEqual([
+      'servidores',
       'entorno',
       'repositorio',
       'panel',
@@ -31,6 +32,7 @@ describe('catálogo', () => {
       'credenciales',
     ])
     expect(sectionsForMenu('parametros', { counts: {}, current: 'motor' }).map((section) => section.id)).toEqual([
+      'servidores',
       'entorno',
       'repositorio',
       'panel',
@@ -41,18 +43,18 @@ describe('catálogo', () => {
       'credenciales',
     ])
     expect(sectionsForMenu('general', { counts: {}, current: 'nodos' }).map((section) => section.id)).toEqual([
-      'servidores',
+      'nodos',
     ])
-    expect(sectionsForMenu('grafo', { counts: { nodos: 2, otros: 0 }, current: 'motor' }).map((section) => section.title)).toEqual([
-      'Nodos',
+    expect(sectionsForMenu('grafo', { counts: { lotes: 2 }, current: 'motor' }).map((section) => section.title)).toEqual([
+      'Lotes y coste',
     ])
   })
 
   it('nombra los diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(101)
+    expect(Object.keys(PARAMETERS)).toHaveLength(104)
   })
 
-  it('deja los interruptores en Integraciones y la vida de una revisión en Motor', () => {
+  it('junta cada interruptor con su servicio y la vida de una revisión aparte del motor', () => {
     const rows = rowsFrom({
       ...exampleDocument.initial,
       teams_enabled: false,
@@ -61,19 +63,22 @@ describe('catálogo', () => {
       decision_ttl_s: 604800,
       max_review_attempts: 3,
       checkpoint_retention_days: 30,
+      cancel_ttl_s: 604800,
     })
     const teams = rows.find((row) => row.name === 'teams_enabled')
-    expect(teams?.section).toBe('integraciones')
-    expect(teams?.sectionTitle).toBe('Integraciones')
+    expect(teams?.section).toBe('teams')
+    expect(teams?.sectionTitle).toBe('Teams')
+    expect(teams?.label).toBe('Avisos por Teams')
     expect(teams?.kind).toBe('bool')
-    expect(rows.find((row) => row.name === 'sandbox_enabled')?.section).toBe('integraciones')
-    expect(rows.find((row) => row.name === 'llm_reviewer_enabled')?.section).toBe('integraciones')
+    expect(rows.find((row) => row.name === 'sandbox_enabled')?.section).toBe('sandbox')
+    expect(rows.find((row) => row.name === 'llm_reviewer_enabled')?.section).toBe('motor')
     const espera = rows.find((row) => row.name === 'decision_ttl_s')
-    expect(espera?.section).toBe('motor')
-    expect(espera?.group).toBe('La revisión')
+    expect(espera?.section).toBe('vida')
+    expect(espera?.sectionTitle).toBe('Vida de una revisión')
     expect(espera?.integer).toBe(false)
-    expect(rows.find((row) => row.name === 'max_review_attempts')?.section).toBe('motor')
-    expect(rows.find((row) => row.name === 'checkpoint_retention_days')?.section).toBe('motor')
+    expect(rows.find((row) => row.name === 'max_review_attempts')?.section).toBe('vida')
+    expect(rows.find((row) => row.name === 'checkpoint_retention_days')?.section).toBe('vida')
+    expect(rows.find((row) => row.name === 'cancel_ttl_s')?.section).toBe('vida')
   })
 
   it('cada nombre es legible y cada explicación dice qué hace', () => {
@@ -105,7 +110,7 @@ describe('catálogo', () => {
   it('un dial desconocido sigue en el formulario, en Otros', () => {
     const rows = rowsFrom({ ...exampleDocument.initial, futuro_dial: 3 })
     const extra = rows.find((row) => row.name === 'futuro_dial')
-    expect(extra?.section).toBe('otros')
+    expect(extra?.section).toBe('sin_clasificar')
     expect(extra?.kind).toBe('number')
     expect(extra?.label).toBe('futuro_dial')
   })
@@ -123,27 +128,27 @@ describe('catálogo', () => {
     expect(searched.items[0]?.otherEngine).toBe(true)
   })
 
-  it('parte Lectura, Fixer y Reintentos en bloques de a lo sumo siete', () => {
+  it('parte Lectura, Parches y Reintentos en bloques de a lo sumo siete', () => {
     const rows = listRows(rowsFrom(exampleDocument.initial), {
       section: 'lectura',
       query: '',
       engine: 'llm',
     }).items
     const groups = settingGroups(rows, false)
-    expect(groups.map((group) => group.title)).toEqual(['Cupo', 'Qué se pide', 'Qué se reutiliza'])
+    expect(groups.map((group) => group.title)).toEqual(['Qué puede hacer', 'Cupo', 'Qué se reutiliza'])
     expect(groups.every((group) => group.rows.length <= 7 && group.rows.length > 0)).toBe(true)
 
-    const fixer = listRows(
+    const parches = listRows(
       rowsFrom({
         fix_delivery: 'diff',
         max_fix_lines: 80,
         max_fix_attempts_job: 2,
       }),
-      { section: 'fixer', query: '', engine: 'llm' },
+      { section: 'parches', query: '', engine: 'llm' },
     ).items
-    expect(fixer.map((row) => row.sectionTitle)).toEqual(['Fixer', 'Fixer', 'Fixer'])
-    expect(settingGroups(fixer, false).map((group) => group.title)).toEqual([null])
-    expect(fixer.length).toBeLessThanOrEqual(7)
+    expect(parches.map((row) => row.sectionTitle)).toEqual(['Parches', 'Parches', 'Parches'])
+    expect(settingGroups(parches, false).map((group) => group.title)).toEqual(['Entrega', 'Si no se cierra'])
+    expect(parches.length).toBeLessThanOrEqual(7)
 
     const retries = listRows(
       rowsFrom({
@@ -155,7 +160,7 @@ describe('catálogo', () => {
       { section: 'reintentos', query: '', engine: 'llm' },
     ).items
     expect(retries.map((row) => row.sectionTitle)).toEqual(['Reintentos', 'Reintentos', 'Reintentos', 'Reintentos'])
-    expect(settingGroups(retries, false).map((group) => group.title)).toEqual([null])
+    expect(settingGroups(retries, false).map((group) => group.title)).toEqual(['De un paso'])
   })
 
   it('en una búsqueda el rótulo dice la sección y el bloque', () => {
@@ -164,14 +169,25 @@ describe('catálogo', () => {
       { section: 'motor', query: 'intento', engine: 'llm' },
     ).items
     const titles = settingGroups(rows, true).map((group) => group.title)
-    expect(titles).toEqual(expect.arrayContaining(['Presupuesto', 'Reintentos']))
+    expect(titles).toEqual(expect.arrayContaining(['Reintentos · De un lote', 'Reintentos · De un paso']))
   })
 
   it('cuenta solo lo que se ve con el motor elegido', () => {
     const rows = rowsFrom(exampleDocument.initial)
-    const counts = sectionCounts(rows, 'claude')
-    expect(counts.motor).toBe(1)
-    expect(counts.nodos).toBe(2)
-    expect(counts.lectura).toBe(12)
+    const claude = sectionCounts(rows, 'claude')
+    expect(claude.motor).toBe(1)
+    expect(claude.nodos).toBe(2)
+    expect(claude.lectura).toBeUndefined()
+    expect(claude.claude).toBe(2)
+    const llm = sectionCounts(rows, 'llm')
+    expect(llm.lectura).toBe(12)
+    expect(llm.claude).toBeUndefined()
+  })
+
+  it('esconde el proveedor que no está activo y lo deja en el formulario', () => {
+    const rows = rowsFrom({ bitbucket_workspace: 'acme', github_owner: 'acme' })
+    const shown = listRows(rows, { section: 'repositorio', query: '', engine: 'llm', provider: 'twg' }).items
+    expect(shown.map((row) => row.name)).toEqual(['bitbucket_workspace'])
+    expect(rows.map((row) => row.name)).toEqual(['bitbucket_workspace', 'github_owner'])
   })
 })

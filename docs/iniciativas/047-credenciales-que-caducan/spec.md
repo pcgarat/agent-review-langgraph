@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-06 | Creado: 2026-12-05
 
 # Credenciales que caducan, en el escritorio
 
@@ -12,7 +12,7 @@ viejo.
 
 ## Objetivo
 
-Un operador abre Parámetros → Credenciales y sustituye las dos credenciales
+Un operador abre Despliegue → Credenciales y sustituye las dos credenciales
 que caducan, sin reiniciar. La sesión de Claude se prueba y se guarda como ya
 hace `POST /api/claude/session`. El token de Bitbucket (`TWG_BBC_TOKEN`) se
 prueba contra el repositorio publicado y, si vale, pasa a usarse en la

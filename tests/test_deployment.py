@@ -1,4 +1,4 @@
-"""Foto del entorno que el escritorio enseña en Parámetros.
+"""Foto del entorno que el escritorio enseña en Despliegue.
 
 El catálogo tiene que cubrir cada campo que no es dial. Un secreto no puede
 aparecer en el JSON, ni siquiera dentro de la ayuda.

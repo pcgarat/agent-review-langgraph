@@ -1,5 +1,6 @@
 import { exampleDocument } from '@/config/fixture'
-import { deploymentBlocks, deploymentItems } from '@/config/deployment'
+import { deploymentBlocks, deploymentItems, selectedProvider } from '@/config/deployment'
+import type { DeploymentItem } from '@/api/types'
 
 describe('parámetros del entorno', () => {
   const items = exampleDocument.deployment?.items ?? []
@@ -18,6 +19,23 @@ describe('parámetros del entorno', () => {
   it('en una búsqueda el rótulo dice la sección y el bloque', () => {
     const matches = deploymentItems(items, { section: 'entorno', query: 'postgres' }).items
     expect(deploymentBlocks(matches, true).map((block) => block.title)).toEqual(['Entorno · Datos'])
+  })
+
+  it('esconde el bloque del otro proveedor', () => {
+    const extra: DeploymentItem = {
+      name: 'github_token',
+      label: 'Token',
+      help: 'Permite leer el repositorio y comentar. El valor no se muestra.',
+      section: 'repositorio',
+      group: 'GitHub',
+      kind: 'secret',
+      configured: true,
+    }
+    const all = [...items, extra]
+    expect(selectedProvider(all)).toBe('twg')
+    expect(
+      deploymentItems(all, { section: 'repositorio', query: '', provider: 'twg' }).items.map((item) => item.name),
+    ).toEqual(['vcs_provider', 'twg_bbc_token'])
   })
 
   it('un bloque no pasa de siete filas', () => {

@@ -1,11 +1,11 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-06 | Creado: 2026-12-05
 
 # Tareas: credenciales que caducan
 
 ## S1 — Sesión de Claude
 
 - [x] **CR1** `GET /api/claude/session` responde `{active}` a cualquier sesión y no incluye el token. El `POST` sigue igual: un rechazo no sustituye el fichero.
-- [x] **CR2** Parámetros → Credenciales muestra «Guardada» o «Sin sesión», el operador guarda con el `POST` ya existente y un lector no ve el campo. `?ejemplo=1` no llama. Publicar no manda esta sección.
+- [x] **CR2** Despliegue → Credenciales muestra «Guardada» o «Sin sesión», el operador guarda con el `POST` ya existente y un lector no ve el campo. `?ejemplo=1` no llama. Publicar no manda esta sección.
 
 ## S2 — Token de twg
 
