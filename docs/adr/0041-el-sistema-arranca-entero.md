@@ -1,6 +1,6 @@
 # ADR-0041 — El sistema arranca entero, con las credenciales probadas
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (el arranque de todo el Compose, sustituido por [ADR-0055](0055-el-escritorio-arranca-el-resto.md))
 - **Fecha:** 2026-12-03
 
 Spec: [037](../iniciativas/037-arranque-en-una-orden/spec.md). Sustituye el

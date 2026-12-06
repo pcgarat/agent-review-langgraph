@@ -407,11 +407,14 @@ class ClaudeCheckUnavailable(Exception):
 TokenCheck = Callable[[str], tuple[bool, str]]
 
 
-def runner_token_check(url: str, bearer: str, *, timeout_s: float = 180.0) -> TokenCheck:
+def runner_token_check(
+    url: str, bearer: str | Callable[[], str], *, timeout_s: float = 180.0
+) -> TokenCheck:
     """`POST {url}/session/check` con el bearer de solo comprobación (037 D7)."""
 
     def check(token: str) -> tuple[bool, str]:
-        headers = {"Authorization": f"Bearer {bearer}"} if not is_missing(bearer) else {}
+        secret = bearer() if callable(bearer) else bearer
+        headers = {"Authorization": f"Bearer {secret}"} if not is_missing(secret) else {}
         try:
             response = httpx.post(
                 f"{url.rstrip('/')}/session/check",
@@ -491,13 +494,26 @@ class ClaudeLogin:
         return len(released)
 
 
+def _check_bearer(settings: Settings) -> str:
+    """El bearer de comprobación: el del entorno, o el fichero del perfil si falta."""
+    configured = settings.claude_check_token
+    if not is_missing(configured):
+        return configured
+    path = settings.stack_env_file.strip()
+    if path == "":
+        return ""
+    from agent_review.stack_file import value_of
+
+    return value_of(Path(path), "CLAUDE_CHECK_TOKEN")
+
+
 def build_claude_login(settings: Settings) -> ClaudeLogin:
     url = settings.claude_runner_url.strip()
     return ClaudeLogin(
         path=Path(settings.claude_session_path),
         queue=RedisReviewQueue(url=settings.redis_url),
         ttl_s=settings.claude_session_ttl_s,
-        check=runner_token_check(url, settings.claude_check_token) if url else None,
+        check=runner_token_check(url, lambda: _check_bearer(settings)) if url else None,
     )
 
 

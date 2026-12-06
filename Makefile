@@ -17,10 +17,9 @@ COMPOSE ?= docker compose
 
 ##@ Día a día
 
-# Una sola orden para cualquier motor (037): dependencias, credenciales (las pide
-# si fallan), `.env`, AppArmor, Redis y Postgres, build, salud y sesión de Claude.
-# Python directo, sin tuberías, para que vea la terminal y pueda preguntar.
-up: ##! Levanta el sistema entero; comprueba y pide las credenciales que fallen
+# El escritorio y lo que necesita (048). El perfil `stack` se arranca desde él.
+# Python directo, sin tuberías: bootstrap y AppArmor ven la terminal.
+up: ##! Levanta el escritorio y lo que necesita; el resto se arranca desde él
 	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py up
 
 # Nunca `-v`: los volumenes guardan los diales, la sesion de Claude y las reviews.

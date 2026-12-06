@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
 
+from agent_review.stack_launch import StackLaunchError
 from agent_review.stack_status.docker import http_get, restart_service
 from agent_review.stack_status.main import create_app
 from agent_review.stack_status.report import (
@@ -211,6 +212,29 @@ def test_api_restart_exige_operador_y_no_acepta_el_panel() -> None:
     assert ok.json() == {"service": "worker"}
     assert asked == ["worker"]
     assert refused.status_code == 404
+
+
+def test_stack_up_no_devuelve_el_detalle() -> None:
+    def launcher() -> None:
+        raise StackLaunchError("token=secreto")
+
+    response = TestClient(create_app(launcher=launcher)).post("/stack/up")
+    assert response.status_code == 502
+    assert response.json()["detail"] == "no se pudo arrancar el resto"
+    assert "secreto" not in response.text
+
+
+def test_api_stack_up_exige_operador() -> None:
+    assert TestClient(app).post("/api/stack/up").status_code == 401
+    asked: list[str] = []
+    app.state.stack_launcher = lambda: asked.append("up")
+    try:
+        ok = TestClient(app).post("/api/stack/up", headers={"X-Panel-Session": sesion_id()})
+    finally:
+        del app.state.stack_launcher
+    assert ok.status_code == 200
+    assert ok.json() == {"started": True}
+    assert asked == ["up"]
 
 
 def test_ask_restart_sin_url_no_llama() -> None:

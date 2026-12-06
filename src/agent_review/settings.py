@@ -637,6 +637,9 @@ class Settings(BaseSettings):
     # Los usa el proceso que lee Docker, no el panel.
     stack_status_port: int = 8097
     stack_status_socket: str = "/var/run/docker.sock"
+    # Fichero del perfil `stack` (048). Vacío: no hay bearers que leer en caliente.
+    # Compose lo fija en el contenedor; no es un secreto, es la ruta.
+    stack_env_file: str = ""
     # Tope de la consola en vivo por verificacion (lineas del buffer del runner).
     sandbox_console_buffer_lines: Annotated[
         int,

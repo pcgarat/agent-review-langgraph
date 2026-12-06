@@ -78,18 +78,19 @@ que uno caído no tira a los demás.
 | `fix-worker` | Manda cada parche al sandbox y devuelve el resultado. No publica nada. |
 | `sandbox-runner` | Aplica el parche y corre las recetas del perfil, aislado. Sin trabajo mientras el dial `sandbox_enabled` esté apagado. |
 
-`make up` levanta además el panel (`web`, una web para ver la cola, el recorrido
-y decidir) y `claude-runner` (otro motor de review, por CLI de Claude, fuera del
-worker). Qué motor usa cada review lo decide el dial `review_engine`, que se publica
-desde `/config` o el escritorio y vive en Postgres.
+`make up` levanta el escritorio (`http://localhost:5174`), el panel (`web`) y
+Postgres y Redis. El resto —`api`, workers, sandbox, `claude-runner`, el gateway
+y Teams— se arranca desde Despliegue → Arranque. Qué motor usa cada review lo
+decide el dial `review_engine`, que se publica desde el escritorio y vive en
+Postgres.
 
 Lo que más se toca, sin cambiar código:
 
 | Dónde | Qué controla |
 |---|---|
 | Diales, en `/config` o el escritorio | Motor y modelos, techo `max_autonomy` y política, registro de modelos, perfil del repo (imagen del CI, checks, herramientas esperadas), topes y qué integraciones están encendidas. Viven en Postgres y se aplican sin reiniciar ([`docs/operacion.md`](docs/operacion.md) §2) |
-| [`secrets/dev.env`](secrets/README.md) | Secretos (cifrados) y conexiones |
-| `.env` | Lo mismo, materializado y efímero: no se versiona ni se edita |
+| Despliegue → Arranque | Secretos y direcciones del resto del stack (`data/stack.env`, no se versiona) |
+| `.env` | Solo `POSTGRES_PASSWORD`. Lo reescribe `make up` |
 
 ---
 
@@ -125,22 +126,16 @@ cp ~/.local/bin/twg bin/twg
 make up
 ```
 
-Es la única orden de arranque, sea cual sea el motor. Comprueba las dependencias
-y la llave, genera los secretos internos que falten y **prueba cada credencial de
-terceros** (VCS, LLM, clúster, Teams…). Si una no funciona te la pide sin eco, la
-prueba y la guarda cifrada en `secrets/dev.env`; puedes saltarla, salvo la del
-VCS, y lo que dependa de ella queda sin servicio. Después levanta todos los
-servicios, panel y runner de Claude incluidos, espera a que estén sanos y
-comprueba el token de Claude Code; si no vale, también lo pide. Acaba con la URL
-del panel. Si `secrets/dev.env` ha cambiado, te recuerda hacer commit para que el
-resto del equipo tenga los mismos valores.
+Levanta el escritorio y lo que necesita para entrar y configurar. No pide la
+llave de age ni las credenciales de terceros: si puede descifrar
+`secrets/dev.env`, importa esas claves a `data/stack.env` la primera vez. Acaba
+con la URL del escritorio (`http://localhost:5174`) y la del panel
+(`http://localhost:8090`). El detalle está en
+[`docs/operacion.md`](docs/operacion.md) §1.
 
-Sin terminal (un CI, `make up < /dev/null`) no pregunta: lista lo que falla y sale
-con error. El detalle de cada paso está en [`docs/operacion.md`](docs/operacion.md) §1.
-
-`.env` se genera desde `secrets/dev.env` en cada arranque: no lo edites. Para
-cambiar un valor a mano, `make env-edit` (descifra, abre `$EDITOR`, recifra y
-valida). Lo que pide `make up` para el VCS:
+`.env` queda solo con `POSTGRES_PASSWORD`. El resto se edita en Despliegue →
+Arranque. `make env-edit` sigue sirviendo para el fichero cifrado, que es el
+origen de la primera importación. Lo que el perfil `stack` necesita para el VCS:
 
 | Proveedor | Variables |
 |---|---|
@@ -192,15 +187,15 @@ el artefacto y, al vencer el plazo, publica una pasada degradada.
 Nada de esto hace falta para la primera review. Los interruptores y el techo son
 diales: se publican en `/config` (o en el escritorio) y valen desde el siguiente job,
 sin reiniciar. Un interruptor solo se enciende si sus secretos están en
-`secrets/dev.env` (`make env-edit` y `make up`).
+`data/stack.env` (Despliegue → Arranque) y el perfil `stack` está en marcha.
 
 | Quieres… | Qué cambiar |
 |---|---|
-| Revisores de modelo y arreglos propuestos | `LLM_API_KEY` en el fichero cifrado, un binding en el dial `models_registry` y el dial `llm_reviewer_enabled` encendido. |
+| Revisores de modelo y arreglos propuestos | `LLM_API_KEY` en Arranque, un binding en el dial `models_registry` y el dial `llm_reviewer_enabled` encendido. |
 | Que una persona decida antes de publicar o de arreglar | Publica el dial `max_autonomy` en `fix_with_approval` o más. La decisión entra por Teams, `agent_review decide` o `POST /reviews/{review_key}/decision`. |
-| Avisos y tarjeta en Teams | La identidad del bot (`TEAMS_BOT_ID`, `TEAMS_BOT_TENANT_ID`, `TEAMS_BOT_TOKEN`) en el fichero cifrado y el dial `teams_enabled` encendido. El alta en el tenant sigue pendiente. |
-| Ver la cola y decidir desde el navegador | `make up` y abre `http://localhost:8090`. La primera visita crea el usuario; después se entra con nombre y contraseña. |
-| Revisar con el CLI de Claude | `make up`, publica `review_engine = claude` en `/config` (o en el escritorio) y pega el token en `/claude`. `CLAUDE_RUNNER_URL` y `CLAUDE_RUNNER_TOKEN` vienen en el fichero cifrado. El checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. |
+| Avisos y tarjeta en Teams | La identidad del bot en Arranque y el dial `teams_enabled` encendido. El alta en el tenant sigue pendiente. |
+| Ver la cola y decidir desde el navegador | `make up` y abre `http://localhost:5174` (o el panel en `http://localhost:8090`). La primera visita crea el usuario. |
+| Revisar con el CLI de Claude | Arranca el resto, publica `review_engine = claude` y pega el token en Credenciales. El checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. |
 | Verificar un arreglo en el sandbox | Las cinco condiciones de [`docs/operacion.md`](docs/operacion.md) §2 («Para activar la Fase 3»). Si falta una, el arreglo queda `not_verifiable` y se publica igual. |
 
 ---

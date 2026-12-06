@@ -12,6 +12,7 @@ import { nodeRows, NodesSection } from '@/panels/NodesSection'
 import { DeploymentSection } from '@/panels/DeploymentSection'
 import { CredentialsSection } from '@/panels/CredentialsSection'
 import { ServersSection } from '@/panels/ServersSection'
+import { StackSection } from '@/panels/StackSection'
 import { SettingRow } from '@/panels/SettingRow'
 import { useSession } from '@/session/session'
 import type { PanelParams } from '@/workspace/registry'
@@ -134,6 +135,8 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
         </header>
         {!searching && sectionId === 'servidores' ? (
           <ServersSection />
+        ) : !searching && sectionId === 'arranque' ? (
+          <StackSection />
         ) : !searching && sectionId === 'credenciales' ? (
           <CredentialsSection />
         ) : (
@@ -206,6 +209,8 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
         <Typography.Paragraph type="secondary" className="setting-sheet__note">
           {!searching && sectionId === 'servidores'
             ? 'El estado se lee de Docker. El operador puede reiniciar los procesos que vuelven solos.'
+            : !searching && sectionId === 'arranque'
+              ? 'Guardar escribe data/stack.env. Arrancar el resto crea esos contenedores con ese fichero. El valor no vuelve en la respuesta.'
             : !searching && sectionId === 'credenciales'
               ? 'Guardar no publica estos valores. Un campo vacío no borra nada. El token de Bitbucket, mientras esté sustituido, gana al del arranque.'
             : !searching && section.menu === 'parametros'

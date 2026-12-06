@@ -10,7 +10,8 @@ sin tumbar nada (W8).
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import httpx
 
@@ -34,6 +35,7 @@ class RunnerConsoleClient:
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._token = token.strip()
+        self._token_of: Callable[[], str] | None = None
         self._timeout_s = timeout_s
         # Solo los tests lo inyectan (`httpx.MockTransport`); en produccion, red real.
         self._transport = transport
@@ -52,8 +54,9 @@ class RunnerConsoleClient:
         `text/event-stream`, y cierra la conexión al agotarse o al cortarse.
         """
         headers = {"Accept": "text/event-stream"}
-        if self._token:
-            headers["Authorization"] = f"Bearer {self._token}"
+        token = self._bearer()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         url = f"{self._base_url}/verify/{run_key}/console"
         client = httpx.Client(timeout=self._timeout_s, transport=self._transport)
         try:
@@ -70,6 +73,11 @@ class RunnerConsoleClient:
             )
             return None
         return _relay(run_key, client, response)
+
+    def _bearer(self) -> str:
+        if self._token_of is not None:
+            return self._token_of().strip()
+        return self._token
 
 
 def _relay(run_key: str, client: httpx.Client, response: httpx.Response) -> Iterator[str]:
@@ -94,7 +102,17 @@ def build_runner_client(settings: object) -> RunnerConsoleClient:
     token = str(getattr(settings, "sandbox_console_token", "") or "").strip()
     if not token:
         token = str(getattr(settings, "sandbox_runner_token", "") or "")
-    return RunnerConsoleClient(
+    client = RunnerConsoleClient(
         base_url=str(getattr(settings, "sandbox_runner_url", "") or ""),
         token=token,
     )
+    path = str(getattr(settings, "stack_env_file", "") or "").strip()
+    if path and not token:
+        client._token_of = lambda: _console_token(Path(path))
+    return client
+
+
+def _console_token(path: Path) -> str:
+    from agent_review.stack_file import value_of
+
+    return value_of(path, "SANDBOX_CONSOLE_TOKEN")

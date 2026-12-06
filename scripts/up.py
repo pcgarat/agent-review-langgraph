@@ -3,12 +3,14 @@
 
 Subcomandos:
 
-- ``up``: lo que hace ``make up`` (spec §4.1). Dependencias, credenciales,
-  ``.env``, AppArmor, Redis y Postgres, ``docker compose up --build -d``, espera de
-  salud, sesión de Claude y resumen. Una sola orden para cualquier motor.
+- ``up``: lo que hace ``make up`` (048). Dependencias, ``.env`` con solo la
+  contraseña de Postgres, fichero del perfil ``stack``, AppArmor, copia de
+  ``pg_data`` si hace falta, Redis y Postgres, build de las imágenes y
+  ``docker compose up -d`` del plano de control (escritorio, ``web``, datos).
+  El resto se arranca desde el escritorio.
 - ``preparar``: lo que hay que hacer antes de ``docker compose up`` para no perder
   estado. Migra Redis de su volumen anónimo a ``redis_data`` con AOF (D9) y alinea
-  la contraseña de Postgres con ``secrets/dev.env`` sin borrar ``pg_data`` (D10).
+  la contraseña de Postgres con ``.env`` sin borrar ``data/postgres`` (D10).
 - ``reset``: borra las reviews y conserva la configuración (D11, spec §4.5).
 - ``credenciales``: genera los secretos internos que faltan (D5) y prueba los de
   terceros (D4). Con terminal pide los que fallan, los prueba y los guarda cifrados
@@ -36,6 +38,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from agent_review import config_store
 from agent_review.settings import is_missing, secret_declarations
+from agent_review.stack_file import decrypt_sops, ensure_file
 from agent_review.teams_bot.threads import CHANNEL_KEY, THREADS_KEY
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -46,7 +49,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Misma imagen que el servicio `redis` de docker-compose.yml (un test lo comprueba).
 IMAGEN_REDIS = "redis:7-alpine"
+IMAGEN_PG = "postgres:16-alpine"
 VOLUMEN_REDIS = "redis_data"
+VOLUMEN_PG = "pg_data"
+DIR_PG = ROOT / "data" / "postgres"
+FICHERO_STACK = ROOT / "data" / "stack.env"
 # Se escribe en `redis_data` cuando la migración termina. Sin ella, el volumen
 # puede ser el resto de una migración interrumpida (D9).
 MARCA_REDIS = ".migrado-037"
@@ -181,6 +188,75 @@ def _esperar(condicion: Callable[[], bool], *, intentos: int, pausa: Callable[[]
             return True
         pausa()
     return False
+
+
+def asegurar_env(path: Path, password: str) -> None:
+    """Deja `.env` con una sola clave. Conserva la contraseña si ya había una."""
+    if not password:
+        password = secrets.token_urlsafe(24)
+    text = (
+        "# Solo lo que hace falta para levantar el escritorio.\n"
+        "# El resto está en data/stack.env y se edita en Despliegue → Arranque.\n"
+        f"POSTGRES_PASSWORD={password}\n"
+    )
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o600)
+
+
+def password_de_postgres(actual: Mapping[str, str], cifrado: Mapping[str, str]) -> str:
+    """La contraseña que ya había: primero `.env`, si no el inventario cifrado."""
+    return actual.get("POSTGRES_PASSWORD", "") or cifrado.get("POSTGRES_PASSWORD", "")
+
+
+def asegurar_plano() -> str:
+    """`.env` mínimo y, si falta, `data/stack.env` a partir de lo cifrado o del `.env` viejo."""
+    actual = leer_dotenv(ROOT / ".env")
+    cifrado = decrypt_sops(ROOT / "secrets" / "dev.env") or {}
+    imported = {**cifrado, **{k: v for k, v in actual.items() if k != "POSTGRES_PASSWORD"}}
+    frase = ensure_file(FICHERO_STACK, imported or None)
+    asegurar_env(ROOT / ".env", password_de_postgres(actual, cifrado))
+    return frase
+
+
+def copiar_postgres(io: Docker) -> str:
+    """Si `data/postgres` está vacío y queda el volumen `pg_data`, copia sin borrarlo."""
+    if (DIR_PG / "PG_VERSION").is_file():
+        return "Postgres: la carpeta del host ya tiene datos"
+    nombre_proyecto = proyecto(io)
+    DIR_PG.mkdir(parents=True, exist_ok=True)
+    volumen = f"{nombre_proyecto}_{VOLUMEN_PG}"
+    if not _volumen_existe(io, volumen):
+        return "Postgres: no había un volumen antiguo que copiar"
+    tiene = io.docker(
+        "run",
+        "--rm",
+        "-v",
+        f"{volumen}:/from:ro",
+        IMAGEN_PG,
+        "test",
+        "-f",
+        "/from/PG_VERSION",
+    )
+    if tiene.code != 0:
+        return "Postgres: el volumen antiguo no tiene datos"
+    destino = str(DIR_PG.resolve())
+    copia = io.docker(
+        "run",
+        "--rm",
+        "-v",
+        f"{volumen}:/from:ro",
+        "-v",
+        f"{destino}:/to",
+        IMAGEN_PG,
+        "sh",
+        "-c",
+        "cp -a /from/. /to/ && chown -R 70:70 /to",
+    )
+    if copia.code != 0:
+        raise ErrorDeArranque(
+            f"no se pudo copiar Postgres de {volumen}: {copia.stderr.strip()[:200]}"
+        )
+    return f"Postgres: datos copiados de {volumen} a data/postgres"
 
 
 def leer_dotenv(path: Path) -> dict[str, str]:
@@ -387,7 +463,7 @@ def alinear_postgres(
     )
     if cambio.code != 0:
         raise ErrorDeArranque(f"no se pudo alinear la contraseña: {cambio.stderr.strip()[:200]}")
-    return "Postgres: contraseña alineada con secrets/dev.env (pg_data intacto)"
+    return "Postgres: contraseña alineada con .env (los datos no se han tocado)"
 
 
 # --- reset (D11) ------------------------------------------------------------------
@@ -742,42 +818,37 @@ def up(
     interactivo: bool | None = None,
     pedir: Callable[[str], str] = getpass.getpass,
     decir: Callable[[str], None] = print,
-    credenciales_fn: Callable[..., int] | None = None,
 ) -> int:
-    """`make up`: el sistema entero, con credenciales comprobadas (spec §4.1)."""
-    tty = sys.stdin.isatty() if interactivo is None else interactivo
+    """`make up`: el escritorio y lo que necesita. El resto se arranca desde él."""
+    del interactivo, pedir
     _paso(decir, "Dependencias")
     if io.visible([str(ROOT / "scripts" / "bootstrap-env.sh")]) != 0:
         raise ErrorDeArranque("faltan dependencias; las lista el paso anterior")
-    _paso(decir, "Credenciales")
-    revisar = credenciales_fn or _credenciales
-    if revisar(interactivo=tty, pedir=pedir, decir=decir) != 0:
-        return 1
     _paso(decir, "Entorno")
-    if entorno.materialize("dev", ROOT / ".env") != 0:
-        raise ErrorDeArranque("no se pudo materializar .env")
+    decir(asegurar_plano())
     _paso(decir, "AppArmor")
     if io.visible([str(ROOT / "scripts" / "apparmor-claude-runner.sh")]) != 0:
         raise ErrorDeArranque("no se pudo cargar el perfil AppArmor de claude-runner")
+    _paso(decir, "Datos de Postgres")
+    decir(copiar_postgres(io))
     _paso(decir, "Redis y Postgres")
     _preparar(io)
+    _paso(decir, "Imágenes")
+    if io.visible(["compose", "--profile", "stack", "build"]) != 0:
+        raise ErrorDeArranque("docker compose build falló")
     _paso(decir, "Contenedores")
-    if io.visible(["compose", "up", "--build", "-d"]) != 0:
+    if io.visible(["compose", "up", "-d"]) != 0:
         raise ErrorDeArranque("docker compose up falló")
     _paso(decir, "Salud")
     enfermos = esperar_salud(io)
-    _paso(decir, "Sesión de Claude")
-    linea_claude = sesion_claude(io, interactivo=tty, pedir=pedir, decir=decir)
-    valores = leer_dotenv(ROOT / ".env")
-    puerto = valores.get("PANEL_PORT") or "8090"
     _paso(decir, "Listo")
-    decir(f"Panel: http://localhost:{puerto}  (la primera visita crea el usuario)")
-    decir("Motor y diales: los publica /config (viven en Postgres, no en .env)")
-    decir(linea_claude)
+    decir("Escritorio: http://localhost:5174  (la primera visita crea el usuario)")
+    decir("Panel: http://localhost:8090")
+    decir("El resto del stack se arranca en Despliegue → Arranque.")
     if enfermos:
         decir(f"Sin salud todavía: {', '.join(enfermos)}  (make logs S=<servicio>)")
         return 1
-    decir("Todo en marcha. `make status` prueba cada credencial con el stack levantado.")
+    decir("Escritorio en marcha.")
     return 0
 
 
