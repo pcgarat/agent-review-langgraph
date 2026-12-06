@@ -73,7 +73,7 @@ afterEach(() => {
 })
 
 describe('pestañas de navegación', () => {
-  it('General, Grafo y Parámetros no se cierran', () => {
+  it('Revisión, Grafo y Despliegue no se cierran', () => {
     expect(panelCloses('general')).toBe(false)
     expect(panelCloses('grafo')).toBe(false)
     expect(panelCloses('parametros')).toBe(false)

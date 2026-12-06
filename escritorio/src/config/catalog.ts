@@ -11,24 +11,25 @@ import { NODE_SPECS } from '@/config/nodes'
 export type MenuId = 'general' | 'grafo' | 'parametros'
 
 export const MENUS: readonly { id: MenuId; title: string }[] = [
-  { id: 'general', title: 'General' },
+  { id: 'general', title: 'Revisión' },
   { id: 'grafo', title: 'Grafo' },
-  { id: 'parametros', title: 'Parámetros' },
+  { id: 'parametros', title: 'Despliegue' },
 ]
 
 export type SectionId =
   | 'servidores'
   | 'motor'
   | 'nodos'
+  | 'registro'
+  | 'politica'
+  | 'vida'
   | 'claude'
-  | 'presupuesto'
+  | 'sin_clasificar'
+  | 'lotes'
   | 'verificador'
   | 'lectura'
-  | 'politica'
-  | 'fixer'
+  | 'parches'
   | 'reintentos'
-  | 'integraciones'
-  | 'otros'
   | 'entorno'
   | 'repositorio'
   | 'panel'
@@ -36,6 +37,8 @@ export type SectionId =
   | 'runner'
   | 'sandbox'
   | 'ingesta'
+
+export type VcsProvider = 'twg' | 'github'
 
 export interface SectionSpec {
   id: SectionId
@@ -48,79 +51,99 @@ export interface SectionSpec {
 
 export const SECTIONS: readonly SectionSpec[] = [
   {
-    id: 'servidores',
-    menu: 'general',
-    title: 'Servidores',
-    summary: 'Estado de cada contenedor y para qué sirve. Desde aquí no se encienden ni se paran.',
-    always: true,
-  },
-  {
     id: 'motor',
     menu: 'general',
     title: 'Motor',
     summary:
-      'Quién revisa las próximas peticiones, y cuánto se reintenta, espera y guarda una revisión. ' +
-      'El modelo de cada nodo está en Nodos.',
-  },
-  {
-    id: 'claude',
-    menu: 'general',
-    title: 'Límites de Claude',
-    summary: 'Topes del motor Claude. Si se agotan, el trabajo espera y no se reintenta.',
-  },
-  {
-    id: 'integraciones',
-    menu: 'general',
-    title: 'Integraciones',
-    summary: 'Teams, sandbox y revisores con modelo. Solo se encienden si el despliegue los tiene.',
+      'Quién revisa las próximas peticiones. El modelo de cada nodo está en Nodos. ' +
+      'Con Revisores, el interruptor enciende las llamadas al modelo.',
   },
   {
     id: 'nodos',
-    menu: 'grafo',
+    menu: 'general',
     title: 'Nodos',
     summary: 'Modelo y documento de revisor de cada nodo que llama a un modelo.',
   },
   {
-    id: 'presupuesto',
-    menu: 'grafo',
-    title: 'Presupuesto',
-    summary: 'Cuánto puede gastar una revisión hecha con revisores.',
+    id: 'registro',
+    menu: 'general',
+    title: 'Registro de modelos',
+    summary:
+      'Proveedores y el modelo de cada rol. Cada ficha de Nodos elige dentro de este registro. ' +
+      'La clave de un proveedor es una referencia a un secreto, no la clave.',
   },
   {
-    id: 'verificador',
+    id: 'politica',
+    menu: 'general',
+    title: 'Alcance y autonomía',
+    summary:
+      'Qué ficheros entran y hasta dónde llega la revisión sin una persona. ' +
+      'Si la política trae un umbral de severidad, manda ella.',
+  },
+  {
+    id: 'vida',
+    menu: 'general',
+    title: 'Vida de una revisión',
+    summary:
+      'Cuánto se reintenta una revisión, cuánto se espera a una persona y cuánto se guarda. ' +
+      'La caducidad de una cancelación tiene que cubrir la espera de la decisión.',
+  },
+  {
+    id: 'claude',
+    menu: 'general',
+    title: 'Claude',
+    summary:
+      'Techo y sesión del motor Claude. Si el techo se agota, el trabajo espera y no se reintenta. ' +
+      'La conexión del runner está en Despliegue.',
+  },
+  {
+    id: 'sin_clasificar',
+    menu: 'general',
+    title: 'Sin clasificar',
+    summary: 'Parámetros que esta versión aún no nombra. Siguen en el formulario.',
+  },
+  {
+    id: 'lotes',
     menu: 'grafo',
-    title: 'Verificación',
-    summary: 'Qué hallazgos se comprueban antes de aceptarlos.',
+    title: 'Lotes y coste',
+    summary: 'Cómo se parte el diff y cuánto puede gastar una revisión hecha con revisores.',
   },
   {
     id: 'lectura',
     menu: 'grafo',
     title: 'Lectura del código',
-    summary: 'Cómo leen el repositorio los revisores mientras revisan.',
+    summary:
+      'Cómo leen el repositorio los revisores mientras revisan. ' +
+      'Las copias abiertas viven en Despliegue, en Sandbox.',
   },
   {
-    id: 'politica',
+    id: 'verificador',
     menu: 'grafo',
-    title: 'Alcance y autonomía',
-    summary: 'Qué ficheros entran y hasta dónde llega la revisión sin una persona.',
+    title: 'Verificador',
+    summary: 'Qué hallazgos se comprueban antes de aceptarlos, los más graves primero.',
   },
   {
-    id: 'fixer',
+    id: 'parches',
     menu: 'grafo',
-    title: 'Fixer',
-    summary: 'Formato, tamaño e intentos de un parche. Se aplican al siguiente trabajo, sin reiniciar.',
+    title: 'Parches',
+    summary:
+      'Formato, tamaño y cierre de un parche. La imagen y el orden de las comprobaciones salen del perfil ' +
+      'cuando está publicado. Se aplican al siguiente trabajo, sin reiniciar.',
   },
   {
     id: 'reintentos',
     menu: 'grafo',
     title: 'Reintentos',
-    summary: 'Reintento de un paso del grafo ante un fallo pasajero, sin sacar la revisión de la cola.',
+    summary:
+      'Reintento de un paso del grafo, y de un lote si el proveedor corta la respuesta, ' +
+      'sin sacar la revisión de la cola.',
   },
   {
-    id: 'otros',
-    menu: 'grafo',
-    title: 'Otros parámetros',
-    summary: 'Parámetros que esta versión aún no nombra. Siguen en el formulario.',
+    id: 'servidores',
+    menu: 'parametros',
+    title: 'Servidores',
+    summary: 'Estado de cada contenedor y para qué sirve. Desde aquí no se encienden ni se paran.',
+    always: true,
   },
   {
     id: 'entorno',
@@ -133,42 +156,44 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'repositorio',
     menu: 'parametros',
     title: 'Repositorio',
-    summary: 'Qué repositorio se revisa y con qué herramienta se lee.',
+    summary: 'Qué repositorio se revisa y con qué herramienta se lee. Solo se muestra el proveedor activo.',
     always: true,
   },
   {
     id: 'panel',
     menu: 'parametros',
     title: 'Panel',
-    summary: 'Sesión, seguimiento de una revisión y lectura de los contenedores.',
+    summary: 'Quién publica, y el seguimiento del paso y del razonamiento.',
     always: true,
   },
   {
     id: 'teams',
     menu: 'parametros',
     title: 'Teams',
-    summary: 'Canal y bot. El interruptor está en General, en Integraciones.',
+    summary: 'Canal, bot e interruptor de los avisos. Solo se enciende si el despliegue tiene los secretos.',
     always: true,
   },
   {
     id: 'runner',
     menu: 'parametros',
     title: 'Runner de Claude',
-    summary: 'Proceso, pasarela y accesos. El motor y los límites están en General.',
+    summary: 'Proceso, pasarela y accesos. El tiempo, los turnos y la sesión están en Revisión, en Claude.',
     always: true,
   },
   {
     id: 'sandbox',
     menu: 'parametros',
     title: 'Sandbox',
-    summary: 'Dónde se verifican los parches. El interruptor está en General, en Integraciones.',
+    summary:
+      'Dónde se verifican los parches y cuántas copias de lectura quedan abiertas. ' +
+      'El ritmo es el del worker de parches.',
     always: true,
   },
   {
     id: 'ingesta',
     menu: 'parametros',
     title: 'Ingesta',
-    summary: 'Artefactos del CI, plazos del parche y token de decisión.',
+    summary: 'Artefactos del CI y token de decisión. Los plazos de un parche están en Grafo, en Parches.',
     always: true,
   },
 ]
@@ -187,7 +212,7 @@ export interface Bounds {
 export interface ParameterSpec {
   label: string
   help: string
-  section: Exclude<SectionId, 'otros'>
+  section: Exclude<SectionId, 'sin_clasificar'>
   /** Bloque dentro de la sección, cuando mezcla trabajos distintos. */
   group?: string
   options?: readonly Choice[]
@@ -197,6 +222,8 @@ export interface ParameterSpec {
   canDisable?: boolean
   integer?: boolean
   engine?: 'llm' | 'claude'
+  /** Solo se lista con ese proveedor. El otro sigue en el formulario. */
+  provider?: VcsProvider
   /** Las opciones salen del anuncio del worker, no de esta lista. */
   dynamic?: boolean
   /** Lo pinta la ficha del nodo, no una fila suelta. */
@@ -220,42 +247,84 @@ const NEXT = ' Cuenta en el siguiente trabajo.'
 
 const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
   log_level: field('Nivel de log', 'entorno', 'Cuánto detalle escriben los procesos.' + STARTUP),
-  twg_bin: field('Comando de twg', 'repositorio', 'Binario que lee el repositorio.' + STARTUP),
-  twg_timeout_s: field('Tiempo máximo de twg', 'repositorio', 'Segundos antes de cortar una llamada que no vuelve.' + NEXT),
-  bitbucket_workspace: field('Espacio de Bitbucket', 'repositorio', 'Espacio del repositorio que se revisa.' + STARTUP),
-  bitbucket_repo: field('Repositorio de Bitbucket', 'repositorio', 'Repositorio de Bitbucket que se revisa.' + STARTUP),
-  twg_site: field('Sitio de Atlassian', 'repositorio', 'Sitio del usuario de servicio.' + STARTUP),
-  twg_user: field('Usuario de servicio', 'repositorio', 'Usuario con el que twg entra.' + STARTUP),
-  github_owner: field('Cuenta de GitHub', 'repositorio', 'Cuenta del repositorio que se revisa.' + STARTUP),
-  github_repo: field('Repositorio de GitHub', 'repositorio', 'Repositorio de GitHub que se revisa.' + STARTUP),
-  github_api_url: field('API de GitHub', 'repositorio', 'Dirección de la API. Se cambia en GitHub Enterprise.' + STARTUP),
-  panel_public_url: field('Enlace público', 'panel', 'Lo llevan los avisos. Vacío: el aviso sale sin enlace.' + NEXT),
-  panel_session_user: field('Quién publica', 'panel', 'Nombre que queda como autor de lo publicado.' + NEXT),
+  twg_bin: field('Comando de twg', 'repositorio', 'Binario que lee el repositorio.' + STARTUP, {
+    group: 'Llamadas',
+    provider: 'twg',
+  }),
+  twg_timeout_s: field('Tiempo máximo de twg', 'repositorio', 'Segundos antes de cortar una llamada que no vuelve.' + NEXT, {
+    group: 'Llamadas',
+    provider: 'twg',
+  }),
+  bitbucket_workspace: field('Espacio de Bitbucket', 'repositorio', 'Espacio del repositorio que se revisa.' + STARTUP, {
+    group: 'Bitbucket',
+    provider: 'twg',
+  }),
+  bitbucket_repo: field('Repositorio de Bitbucket', 'repositorio', 'Repositorio de Bitbucket que se revisa.' + STARTUP, {
+    group: 'Bitbucket',
+    provider: 'twg',
+  }),
+  twg_site: field('Sitio de Atlassian', 'repositorio', 'Sitio del usuario de servicio.' + STARTUP, {
+    group: 'Bitbucket',
+    provider: 'twg',
+  }),
+  twg_user: field('Usuario de servicio', 'repositorio', 'Usuario con el que twg entra.' + STARTUP, {
+    group: 'Bitbucket',
+    provider: 'twg',
+  }),
+  github_owner: field('Cuenta de GitHub', 'repositorio', 'Cuenta del repositorio que se revisa.' + STARTUP, {
+    group: 'GitHub',
+    provider: 'github',
+  }),
+  github_repo: field('Repositorio de GitHub', 'repositorio', 'Repositorio de GitHub que se revisa.' + STARTUP, {
+    group: 'GitHub',
+    provider: 'github',
+  }),
+  github_api_url: field('API de GitHub', 'repositorio', 'Dirección de la API. Se cambia en GitHub Enterprise.' + STARTUP, {
+    group: 'GitHub',
+    provider: 'github',
+  }),
+  panel_public_url: field('Enlace público', 'panel', 'Lo llevan los avisos. Vacío: el aviso sale sin enlace.' + NEXT, {
+    group: 'Quién publica',
+  }),
+  panel_session_user: field('Quién publica', 'panel', 'Nombre que queda como autor de lo publicado.' + NEXT, {
+    group: 'Quién publica',
+  }),
   panel_session_role: field('Rol de la sesión', 'panel', 'lector mira. operador publica.' + NEXT, {
+    group: 'Quién publica',
     options: [
       { value: 'lector', label: 'Lector' },
       { value: 'operador', label: 'Operador' },
     ],
   }),
-  progress_enabled: field('Progreso en vivo', 'panel', 'Anota el paso en curso para que el panel lo enseñe.' + STARTUP),
-  progress_ttl_s: field('Caducidad del progreso', 'panel', 'Segundos que un paso en curso cuenta como vivo.' + NEXT),
-  progress_key: field('Clave de progreso', 'panel', 'Dónde se guarda ese paso en Redis.' + STARTUP),
+  progress_enabled: field('Progreso en vivo', 'panel', 'Anota el paso en curso para que el panel lo enseñe.' + STARTUP, {
+    group: 'Seguimiento',
+  }),
+  progress_ttl_s: field('Caducidad del progreso', 'panel', 'Segundos que un paso en curso cuenta como vivo.' + NEXT, {
+    group: 'Seguimiento',
+  }),
+  progress_key: field('Clave de progreso', 'panel', 'Dónde se guarda ese paso en Redis.' + STARTUP, {
+    group: 'Seguimiento',
+  }),
   cancel_ttl_s: field(
     'Caducidad de una cancelación',
-    'panel',
-    'Segundos que una revisión cancelada sigue rechazando un trabajo rezagado.' + NEXT,
+    'vida',
+    'Segundos que una revisión cancelada sigue rechazando un trabajo rezagado. Tiene que cubrir la espera de una decisión.' +
+      NEXT,
   ),
   reasoning_stream_enabled: field(
     'Razonamiento en vivo',
     'panel',
     'El panel enseña lo que el modelo va pensando.' + STARTUP,
+    { group: 'Seguimiento' },
   ),
-  reasoning_ttl_s: field('Caducidad del razonamiento', 'panel', 'Segundos que se guarda ese texto.' + NEXT),
+  reasoning_ttl_s: field('Caducidad del razonamiento', 'panel', 'Segundos que se guarda ese texto.' + NEXT, {
+    group: 'Seguimiento',
+  }),
   reasoning_max_bytes: field(
     'Tope del razonamiento',
     'panel',
     'Bytes de razonamiento que se guardan por revisión.' + NEXT,
-    { integer: true },
+    { group: 'Seguimiento', integer: true },
   ),
   tooling_output_template: field(
     'Ruta del artefacto',
@@ -276,13 +345,21 @@ const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
   ),
   ingest_ttl_ready_s: field('Espera con artefacto', 'ingesta', 'Segundos que se espera un artefacto ya anunciado.' + NEXT),
   ingest_ttl_pending_s: field('Espera sin artefacto', 'ingesta', 'Segundos que se espera un artefacto que aún no llegó.' + NEXT),
-  fix_verify_ttl_s: field('Espera de una verificación', 'ingesta', 'Pasada, el parche queda sin verificar.' + NEXT),
+  fix_verify_ttl_s: field(
+    'Espera de una verificación',
+    'parches',
+    'Pasada, el parche queda sin verificar.' + NEXT,
+    { group: 'Si no se cierra', engine: 'llm' },
+  ),
   fix_wait_max_age_s: field(
     'Retención de un parche en espera',
-    'ingesta',
+    'parches',
     'Segundos que se guarda un parche cuya revisión ya se publicó.' + NEXT,
+    { group: 'Si no se cierra', engine: 'llm' },
   ),
-  panel_enabled: field('Panel declarado', 'panel', 'En producción exige el secreto de sesión.' + STARTUP),
+  panel_enabled: field('Panel declarado', 'panel', 'En producción exige el secreto de sesión.' + STARTUP, {
+    group: 'Quién publica',
+  }),
   teams_channel_id: field(
     'Canal de Teams',
     'teams',
@@ -293,48 +370,62 @@ const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
     'Líneas de la consola',
     'sandbox',
     'Cuántas líneas de una verificación se guardan para enseñarlas.' + NEXT,
-    { integer: true },
+    { group: 'Verificación', integer: true },
   ),
-  sandbox_docker_bin: field('Comando de Docker', 'sandbox', 'Binario que usa el runner del sandbox.' + NEXT),
+  sandbox_docker_bin: field('Comando de Docker', 'sandbox', 'Binario que usa el runner del sandbox.' + NEXT, {
+    group: 'Verificación',
+  }),
   sandbox_timeout_s: field(
     'Tiempo máximo del sandbox',
     'sandbox',
     'Segundos si el perfil no pone los suyos. Cuenta en la siguiente verificación.',
+    { group: 'Verificación' },
   ),
   sandbox_workspace_ttl_s: field(
     'Vida de una copia',
     'sandbox',
     'Segundos que una copia de lectura sigue abierta. Cuenta en la siguiente apertura.',
+    { group: 'Copias de lectura' },
   ),
   sandbox_max_workspaces: field('Copias abiertas', 'sandbox', 'Cuántas copias de lectura puede haber a la vez.' + NEXT, {
+    group: 'Copias de lectura',
     integer: true,
   }),
   sandbox_registry_host: field(
     'Registro de imágenes',
     'sandbox',
     'Host para el que vale el token. Cuenta en la siguiente verificación.',
+    { group: 'Verificación' },
   ),
   sandbox_registry_user: field(
     'Usuario del registro',
     'sandbox',
     'Vacío: no se hace login. Cuenta en la siguiente verificación.',
+    { group: 'Verificación' },
   ),
   fix_recipes: field(
     'Comprobaciones del parche',
-    'sandbox',
+    'parches',
     'Nombres, en orden, cuando el perfil no las declara.' + NEXT,
+    { group: 'Entrega', engine: 'llm' },
   ),
-  fix_poll_s: field('Ritmo del worker de parches', 'ingesta', 'Segundos entre lecturas de la cola de parches.' + NEXT),
-  fix_sweep_s: field('Barrido del worker', 'ingesta', 'Segundos entre barridos de la cola y las pausas.' + NEXT),
+  fix_poll_s: field('Ritmo del worker de parches', 'sandbox', 'Segundos entre lecturas de la cola de parches.' + NEXT, {
+    group: 'Cola de parches',
+  }),
+  fix_sweep_s: field('Barrido del worker', 'sandbox', 'Segundos entre barridos de la cola y las pausas.' + NEXT, {
+    group: 'Cola de parches',
+  }),
   claude_gateway_model: field(
     'Modelo de sondeo',
-    'runner',
+    'claude',
     'Con el que se pregunta si la pasarela responde. No elige el modelo de una revisión.',
+    { group: 'Sesión y pasarela', engine: 'claude' },
   ),
   claude_session_ttl_s: field(
     'Caducidad de la sesión',
-    'runner',
+    'claude',
     'Segundos. 0: no caduca por tiempo. Cuenta la próxima vez que se guarda la sesión.',
+    { group: 'Sesión y pasarela', engine: 'claude' },
   ),
 }
 
@@ -387,6 +478,8 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   claude_timeout_s: {
     label: 'Tiempo máximo',
     section: 'claude',
+    group: 'Techo',
+    engine: 'claude',
     bounds: { min: 1, max: 21600 },
     help:
       'Segundos de pared del proceso de Claude y de la descarga del código. Entre 1 y 21600. ' +
@@ -395,6 +488,8 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   claude_max_turns: {
     label: 'Turnos máximos',
     section: 'claude',
+    group: 'Techo',
+    engine: 'claude',
     integer: true,
     canDisable: true,
     bounds: { min: 1, max: 2000 },
@@ -405,6 +500,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   max_autonomy: {
     label: 'Techo de autonomía',
     section: 'politica',
+    group: 'Hasta dónde',
     options: [
       { value: 'report', label: 'Solo informar' },
       { value: 'fix_with_approval', label: 'Corregir con aprobación' },
@@ -417,19 +513,24 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   scope_ignore: {
     label: 'Ficheros que no se revisan',
     section: 'politica',
+    group: 'Qué entra',
     help:
       'Patrones extra, separados por comas, de ficheros que quedan fuera. ' +
       'Se suman a los que ya se ignoran: lockfiles, generados y vendor.',
   },
   llm_max_findings: {
     label: 'Hallazgos por revisor',
-    section: 'presupuesto',
+    section: 'lotes',
+    group: 'Topes',
+    engine: 'llm',
     integer: true,
     help: 'Cuántos hallazgos puede emitir como máximo cada revisor en una revisión.',
   },
   llm_budget_tokens_per_pr: {
     label: 'Presupuesto de tokens',
-    section: 'presupuesto',
+    section: 'lotes',
+    group: 'Topes',
+    engine: 'llm',
     integer: true,
     help:
       'Tokens que pueden gastar, en total, los revisores, el verificador y quien propone el parche. ' +
@@ -437,13 +538,17 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   llm_batch_max_chars: {
     label: 'Tamaño de cada lote',
-    section: 'presupuesto',
+    section: 'lotes',
+    group: 'Cómo se parte el diff',
+    engine: 'llm',
     integer: true,
     help: 'Caracteres de diff de un lote. Un fichero que no cabe se parte por bloques.',
   },
   llm_batch_retries: {
     label: 'Reintentos de un lote',
-    section: 'presupuesto',
+    section: 'reintentos',
+    group: 'De un lote',
+    engine: 'llm',
     integer: true,
     help:
       'Veces que se repite un lote si el proveedor corta la respuesta, la deja vacía o no devuelve JSON. ' +
@@ -451,7 +556,9 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   llm_context_max_chars: {
     label: 'Contexto por lote',
-    section: 'presupuesto',
+    section: 'lotes',
+    group: 'Cómo se parte el diff',
+    engine: 'llm',
     integer: true,
     help:
       'Tamaño máximo del contexto que acompaña a un lote: el fichero completo y los documentos del perfil. ' +
@@ -460,24 +567,28 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   verifier_max_findings: {
     label: 'Hallazgos que se verifican',
     section: 'verificador',
+    engine: 'llm',
     integer: true,
     help: 'Cuántos hallazgos pasan por el verificador, los más graves primero. El resto queda sin verificar.',
   },
   verifier_max_tool_calls: {
     label: 'Consultas por hallazgo',
     section: 'verificador',
+    engine: 'llm',
     integer: true,
     help: 'Cuántas veces puede consultar herramientas el verificador por cada hallazgo.',
   },
   verifier_max_context_bytes: {
     label: 'Contexto por hallazgo',
     section: 'verificador',
+    engine: 'llm',
     integer: true,
     help: 'Bytes de contexto que puede pedir el verificador por cada hallazgo.',
   },
   verifier_require_verified_for: {
     label: 'Severidades que exigen verificación',
     section: 'verificador',
+    engine: 'llm',
     tokens: [
       { value: 'P0', label: 'P0 · bloqueante' },
       { value: 'P1', label: 'P1 · alta' },
@@ -486,12 +597,13 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     ],
     help:
       'Qué severidades exigen un veredicto positivo para publicarse. ' +
-      'Si el fichero de política ya lo declara, manda ese fichero.',
+      'Si la política de autonomía declara el umbral, manda esa política.',
   },
   review_tools_roles: {
     label: 'Quién puede leer el repositorio',
     section: 'lectura',
-    group: 'Qué se pide',
+    group: 'Qué puede hacer',
+    engine: 'llm',
     tokens: NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm').map(
       (spec) => ({ value: spec.id, label: spec.title }),
     ),
@@ -503,6 +615,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     label: 'Turnos de lectura',
     section: 'lectura',
     group: 'Cupo',
+    engine: 'llm',
     integer: true,
     help: 'Turnos de lectura por lote. No cuenta el turno final, que cierra la respuesta.',
   },
@@ -510,6 +623,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     label: 'Lecturas por lote',
     section: 'lectura',
     group: 'Cupo',
+    engine: 'llm',
     integer: true,
     help: 'Cuántas lecturas o búsquedas se atienden por lote.',
   },
@@ -517,13 +631,15 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     label: 'Volumen de lectura',
     section: 'lectura',
     group: 'Cupo',
+    engine: 'llm',
     integer: true,
     help: 'Cuántos bytes de fichero se sirven en un lote. Al llegar al tope, esa revisión no lee más en el lote.',
   },
   review_tools_grep_mode: {
     label: 'Tipo de búsqueda',
     section: 'lectura',
-    group: 'Qué se pide',
+    group: 'Qué puede hacer',
+    engine: 'llm',
     options: [
       { value: 'literal', label: 'Texto literal' },
       { value: 'regex', label: 'Expresión regular' },
@@ -535,7 +651,8 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_read_outline: {
     label: 'Esquema del fichero',
     section: 'lectura',
-    group: 'Qué se pide',
+    group: 'Qué puede hacer',
+    engine: 'llm',
     help:
       'Permite pedir el esquema de un fichero en lugar del texto completo. ' +
       'Apagado, esa petición se sirve completa y se avisa.',
@@ -543,25 +660,29 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   review_tools_read_state: {
     label: 'Recordar lo ya leído',
     section: 'lectura',
-    group: 'Qué se pide',
+    group: 'Qué puede hacer',
+    engine: 'llm',
     help: 'Incluye en el encargo la lista de lo que ya se leyó en esta revisión.',
   },
   review_tools_truncation_notice: {
     label: 'Avisar si el fichero se corta',
     section: 'lectura',
-    group: 'Qué se pide',
+    group: 'Qué puede hacer',
+    engine: 'llm',
     help: 'Si un fichero se corta por tamaño, el aviso dice cuánto ocupa de verdad.',
   },
   review_tools_strict_calls: {
     label: 'El exceso es un error',
     section: 'lectura',
-    group: 'Qué se pide',
+    group: 'Qué puede hacer',
+    engine: 'llm',
     help: 'Una petición que no se atiende es un error. Apagado, se descarta y se avisa.',
   },
   review_tools_calls_per_turn: {
     label: 'Lecturas por turno',
     section: 'lectura',
     group: 'Cupo',
+    engine: 'llm',
     integer: true,
     help: 'Cuántas peticiones se atienden en un mismo turno.',
   },
@@ -569,37 +690,43 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     label: 'Precargar el contexto',
     section: 'lectura',
     group: 'Qué se reutiliza',
+    engine: 'llm',
     help: 'Carga el contexto antes del bucle. Apagado, el modelo tiene que leerlo y gasta turnos.',
   },
   review_tools_io_cache: {
     label: 'Reutilizar lecturas',
     section: 'lectura',
     group: 'Qué se reutiliza',
+    engine: 'llm',
     help: 'Reutiliza en la misma revisión una lectura ya hecha. Ahorra accesos al repositorio, no tokens.',
   },
   teams_enabled: {
-    label: 'Canal de Teams',
-    section: 'integraciones',
+    label: 'Avisos por Teams',
+    section: 'teams',
     help:
       'Avisos y decisiones por Teams. Solo se puede encender si el despliegue tiene los secretos del bot.',
   },
   sandbox_enabled: {
     label: 'Verificar parches en el sandbox',
-    section: 'integraciones',
+    section: 'sandbox',
+    group: 'Verificación',
     help:
       'Comprueba cada parche en el sandbox antes de entregarlo. Apagado, el parche sale sin verificar. ' +
       'Un parche que ya se está verificando termina.',
   },
   llm_reviewer_enabled: {
     label: 'Revisores con modelo',
-    section: 'integraciones',
+    section: 'motor',
+    engine: 'llm',
     help:
       'Revisores, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
       'Cuenta para las revisiones nuevas.',
   },
   fix_delivery: {
     label: 'Formato del parche',
-    section: 'fixer',
+    section: 'parches',
+    group: 'Entrega',
+    engine: 'llm',
     options: [
       { value: 'diff', label: 'Bloque de diff' },
       { value: 'suggestion', label: 'Sugerencia aplicable' },
@@ -608,30 +735,32 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   max_fix_lines: {
     label: 'Líneas por parche',
-    section: 'fixer',
+    section: 'parches',
+    group: 'Entrega',
+    engine: 'llm',
     integer: true,
     bounds: { min: 1, max: 10000 },
     help: 'Cuántas líneas puede tocar como mucho un parche propuesto.',
   },
   max_fix_attempts_job: {
     label: 'Intentos de verificar un parche',
-    section: 'fixer',
+    section: 'parches',
+    group: 'Si no se cierra',
+    engine: 'llm',
     integer: true,
     bounds: { min: 1, max: 100 },
     help: 'Intentos ante un fallo pasajero del sandbox antes de dar la verificación por perdida.',
   },
   max_review_attempts: {
     label: 'Intentos de una revisión',
-    section: 'motor',
-    group: 'La revisión',
+    section: 'vida',
     integer: true,
     bounds: { min: 1, max: 100 },
     help: 'Intentos ante un fallo pasajero del repositorio o de Teams antes de apartar la revisión.',
   },
   decision_ttl_s: {
     label: 'Espera de una decisión',
-    section: 'motor',
-    group: 'La revisión',
+    section: 'vida',
     bounds: { min: 60, max: 31536000 },
     help:
       'Segundos que una revisión espera a una persona. Pasados, se publica sin decisión. ' +
@@ -639,14 +768,14 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   },
   checkpoint_retention_days: {
     label: 'Días que se guarda una revisión',
-    section: 'motor',
-    group: 'La revisión',
+    section: 'vida',
     bounds: { min: 1, max: 3650 },
     help: 'Días que se guardan el detalle y el histórico de una revisión terminada. Una pausa no se borra.',
   },
   node_retry_max_attempts: {
     label: 'Intentos de un paso',
     section: 'reintentos',
+    group: 'De un paso',
     integer: true,
     bounds: { min: 1, max: 20 },
     help: 'Intentos de un paso ante un fallo pasajero, sin sacar la revisión de la cola. 1 no reintenta.',
@@ -654,12 +783,14 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   node_retry_initial_interval_s: {
     label: 'Primera espera entre intentos',
     section: 'reintentos',
+    group: 'De un paso',
     bounds: { min: 0, max: 600 },
     help: 'Segundos antes del primer reintento de un paso.',
   },
   node_retry_backoff_factor: {
     label: 'Crecimiento de la espera',
     section: 'reintentos',
+    group: 'De un paso',
     bounds: { min: 1, max: 10 },
     help: 'Factor por el que crece la espera entre reintentos de un paso.',
   },
@@ -671,9 +802,34 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Documento de revisor de cada nodo que llama a un modelo. ' +
       'El sistema y el prompt que recibe el modelo no se editan aquí: el código les añade el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
   },
+  models_registry: {
+    label: 'Registro de modelos',
+    section: 'registro',
+    help:
+      'Proveedores, modelos y el modelo de cada rol. La clave de un proveedor es una referencia a un secreto ' +
+      'del entorno, nunca la clave en claro.',
+  },
+  autonomy_policy: {
+    label: 'Política de autonomía',
+    section: 'politica',
+    group: 'Hasta dónde',
+    help:
+      'Acción por defecto, umbral de severidad, reglas en orden y guardas de los parches. ' +
+      'El techo de esta sección limita hasta dónde puede llegar esa política.',
+  },
+  repo_profile: {
+    label: 'Perfil del repositorio',
+    section: 'parches',
+    group: 'Perfil',
+    engine: 'llm',
+    help:
+      'Imagen del CI, preparación, comprobaciones y documentos de contexto. Las órdenes corren en el sandbox. ' +
+      'Si está publicado, manda sobre las comprobaciones sueltas.',
+  },
   node_retry_max_interval_s: {
     label: 'Espera máxima entre intentos',
     section: 'reintentos',
+    group: 'De un paso',
     bounds: { min: 0, max: 3600 },
     help: 'Segundos de espera, como mucho, entre dos reintentos de un paso.',
   },
@@ -717,6 +873,7 @@ export interface ParameterRow {
   canDisable: boolean
   integer: boolean
   engine?: 'llm' | 'claude'
+  provider?: VcsProvider
   dynamic: boolean
   composite: boolean
 }
@@ -745,7 +902,7 @@ export function rowsFrom(initial: Readonly<Record<string, unknown>>): ParameterR
     })
     .map((name) => {
       const spec = parameterSpec(name)
-      const section = spec?.section ?? 'otros'
+      const section = spec?.section ?? 'sin_clasificar'
       const initialValue = initial[name]
       const kind = controlKind(initialValue, spec)
       return {
@@ -762,6 +919,7 @@ export function rowsFrom(initial: Readonly<Record<string, unknown>>): ParameterR
         canDisable: spec?.canDisable === true,
         integer: spec?.integer === true || (kind === 'number' && spec?.bounds === undefined),
         engine: spec?.engine,
+        provider: spec?.provider,
         dynamic: spec?.dynamic === true,
         composite: spec?.composite === true,
       }
@@ -798,4 +956,9 @@ export function selectedEngine(values: Readonly<Record<string, string | boolean>
 
 export function belongsToEngine(row: ParameterRow, engine: 'llm' | 'claude'): boolean {
   return row.engine === undefined || row.engine === engine
+}
+
+/** Sin proveedor anunciado se enseñan los dos: esconder uno dejaría un formulario a medias. */
+export function belongsToProvider(row: ParameterRow, provider: VcsProvider | null): boolean {
+  return provider === null || row.provider === undefined || row.provider === provider
 }

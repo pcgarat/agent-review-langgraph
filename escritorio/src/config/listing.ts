@@ -1,4 +1,12 @@
-import { belongsToEngine, SECTIONS, sectionSpec, type ParameterRow, type SectionId } from '@/config/catalog'
+import {
+  belongsToEngine,
+  belongsToProvider,
+  SECTIONS,
+  sectionSpec,
+  type ParameterRow,
+  type SectionId,
+  type VcsProvider,
+} from '@/config/catalog'
 
 export interface ListedRow extends ParameterRow {
   /** Coincide con la búsqueda pero pertenece al otro motor. */
@@ -7,20 +15,27 @@ export interface ListedRow extends ParameterRow {
 
 export function listRows(
   rows: readonly ParameterRow[],
-  options: { section: SectionId; query: string; engine: 'llm' | 'claude' },
+  options: {
+    section: SectionId
+    query: string
+    engine: 'llm' | 'claude'
+    provider?: VcsProvider | null
+  },
 ): { items: ListedRow[]; searching: boolean } {
   const query = options.query.trim().toLowerCase()
+  const provider = options.provider ?? null
+  const visible = rows.filter((row) => belongsToProvider(row, provider))
   if (query !== '') {
     return {
       searching: true,
-      items: rows
+      items: visible
         .filter((row) => matches(row, query))
         .map((row) => ({ ...row, otherEngine: !belongsToEngine(row, options.engine) })),
     }
   }
   return {
     searching: false,
-    items: rows
+    items: visible
       .filter((row) => row.section === options.section && belongsToEngine(row, options.engine))
       .map((row) => ({ ...row, otherEngine: false })),
   }
@@ -43,10 +58,28 @@ export interface SettingGroup {
 
 /** Orden de los rótulos. Un bloque sin nombre va delante: la cabecera de la sección ya lo dice. */
 const GROUP_ORDER = [
+  'Qué puede hacer',
   'Cupo',
-  'Qué se pide',
   'Qué se reutiliza',
-  'La revisión',
+  'Cómo se parte el diff',
+  'Topes',
+  'Entrega',
+  'Si no se cierra',
+  'Perfil',
+  'De un paso',
+  'De un lote',
+  'Qué entra',
+  'Hasta dónde',
+  'Techo',
+  'Sesión y pasarela',
+  'Quién publica',
+  'Seguimiento',
+  'Verificación',
+  'Copias de lectura',
+  'Cola de parches',
+  'Bitbucket',
+  'Llamadas',
+  'GitHub',
 ]
 
 /**
@@ -89,10 +122,11 @@ function groupRank(name: string): number {
 export function sectionCounts(
   rows: readonly ParameterRow[],
   engine: 'llm' | 'claude',
+  provider: VcsProvider | null = null,
 ): Partial<Record<SectionId, number>> {
   const counts: Partial<Record<SectionId, number>> = {}
   for (const row of rows) {
-    if (!belongsToEngine(row, engine)) continue
+    if (!belongsToEngine(row, engine) || !belongsToProvider(row, provider)) continue
     counts[row.section] = (counts[row.section] ?? 0) + 1
   }
   return counts

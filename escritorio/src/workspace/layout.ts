@@ -4,8 +4,8 @@ import { MENUS, type MenuId } from '@/config/catalog'
 import { KNOWN_COMPONENTS } from '@/workspace/registry'
 import type { PanelParams } from '@/workspace/registry'
 
-/** 3: la navegación pasa de una pestaña «Secciones» a General, Grafo y Parámetros. */
-export const LAYOUT_SCHEMA_VERSION = 3
+/** 4: las pestañas pasan a Revisión, Grafo y Despliegue. Una disposición anterior conserva los títulos viejos. */
+export const LAYOUT_SCHEMA_VERSION = 4
 export const LAYOUT_STORAGE_KEY = 'escritorio.layout'
 
 export const NAV_IDS = ['general', 'grafo', 'parametros'] as const satisfies readonly MenuId[]
@@ -42,7 +42,7 @@ export function applyDefaultLayout(api: DockviewApi): void {
   api.getPanel('settings')?.api.setActive()
 }
 
-/** Deja General, Grafo y Parámetros en ese orden, en el mismo grupo. */
+/** Deja Revisión, Grafo y Despliegue en ese orden, en el mismo grupo. */
 export function ensureNav(api: DockviewApi): void {
   let anchor = NAV_IDS.find((id) => api.getPanel(id) !== undefined)
   for (const [index, id] of NAV_IDS.entries()) {

@@ -1,4 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
+
 import { ConfigProvider } from 'antd'
 
 import { rowsFrom } from '@/config/catalog'
@@ -87,5 +95,31 @@ describe('fila de parámetro', () => {
     expect(changes).toEqual(['P0,P1,P2'])
     fireEvent.click(screen.getByRole('switch', { name: 'P0 · bloqueante' }))
     expect(changes).toEqual(['P0,P1,P2', 'P1'])
+  })
+
+  it('un documento publicado no se pinta como objeto', () => {
+    const row = rowsFrom(exampleDocument.initial).find((item) => item.name === 'models_registry')!
+    const initial = exampleDocument.initial.models_registry
+    render(
+      <ConfigProvider>
+        <SettingRow
+          row={row}
+          value={JSON.stringify(initial, null, 2)}
+          initial={initial}
+          changed={false}
+          awayFromPublished={false}
+          awayFromFactory={false}
+          disabled={false}
+          error={null}
+          otherEngine={false}
+          onChange={() => undefined}
+          onRestore={() => undefined}
+          onFactory={() => undefined}
+          onBlur={() => undefined}
+        />
+      </ConfigProvider>,
+    )
+    expect(screen.getByText(/Publicado:/)).not.toHaveTextContent('[object Object]')
+    expect(screen.getByText(/Publicado:/)).toHaveTextContent('providers')
   })
 })

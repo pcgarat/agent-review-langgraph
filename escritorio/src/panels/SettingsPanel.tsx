@@ -3,7 +3,7 @@ import { SearchOutlined } from '@ant-design/icons'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
-import { deploymentItems } from '@/config/deployment'
+import { deploymentItems, selectedProvider } from '@/config/deployment'
 import { engineChoices, withCurrent } from '@/config/choices'
 import { isPristine } from '@/config/draft'
 import { listRows, settingGroups } from '@/config/listing'
@@ -48,15 +48,18 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
   }
 
   const engine = selectedEngine(workspace.values)
+  const deployment = workspace.document.deployment ?? { announced: false, items: [] }
+  const provider = selectedProvider(deployment.items)
   const { items, searching } = listRows(workspace.rows, {
     section: workspace.section,
     query: workspace.query,
     engine,
+    provider,
   })
-  const deployment = workspace.document.deployment ?? { announced: false, items: [] }
   const deployItems = deploymentItems(deployment.items, {
     section: workspace.section,
     query: workspace.query,
+    provider,
   }).items
   const section = sectionSpec(workspace.section)
   const nodes = nodeRows(items)
@@ -206,7 +209,7 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             )
           })
         )}
-        {(searching || section.menu === 'parametros') && deployItems.length > 0 ? (
+        {deployItems.length > 0 ? (
           <DeploymentSection items={deployItems} announced={deployment.announced} searching={searching} />
         ) : null}
           </>

@@ -2,10 +2,11 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-05
+- **Matiz (2026-12-06):** Servidores pasó a la pestaña Despliegue. La decisión no cambia.
 
 ## Contexto
 
-La sección Servidores de General tiene que enseñar el estado de cada contenedor
+La sección Servidores tiene que enseñar el estado de cada contenedor
 del stack y, al lado, qué hace. `docker ps` es la fuente: un `GET /healthz` no
 ve al worker ni al `fix-worker` (no escuchan), ni al sidecar de egress, ni al
 contenedor de un solo uso que ya terminó.

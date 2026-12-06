@@ -12,4 +12,4 @@
 
 ## S2 — Comprobación humana
 
-- [ ] **C6** *(humana)* Con `make up`, abrir General → Servidores y ver cada contenedor con su estado. Parar uno y comprobar que la fila cambia sin recargar a mano.
+- [ ] **C6** *(humana)* Con `make up`, abrir Despliegue → Servidores y ver cada contenedor con su estado. Parar uno y comprobar que la fila cambia sin recargar a mano.

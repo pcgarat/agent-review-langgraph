@@ -1,4 +1,4 @@
-import { sectionSpec, type SectionId } from '@/config/catalog'
+import { sectionSpec, type SectionId, type VcsProvider } from '@/config/catalog'
 import type { DeploymentItem } from '@/api/types'
 
 export interface DeploymentBlock {
@@ -17,21 +17,36 @@ const KNOWN: ReadonlySet<string> = new Set<SectionId>([
   'ingesta',
 ])
 
+/** El proveedor lo anuncia el worker. Sin anuncio, se enseñan los dos bloques. */
+export function selectedProvider(items: readonly DeploymentItem[]): VcsProvider | null {
+  const slot = items.find((item) => item.name === 'vcs_provider' && item.kind === 'value')
+  if (slot?.value === 'twg' || slot?.value === 'github') return slot.value
+  return null
+}
+
 export function deploymentItems(
   items: readonly DeploymentItem[],
-  options: { section: SectionId; query: string },
+  options: { section: SectionId; query: string; provider?: VcsProvider | null },
 ): { items: DeploymentItem[]; searching: boolean } {
   const query = options.query.trim().toLowerCase()
+  const provider = options.provider ?? null
+  const visible = items.filter((item) => matchesProvider(item, provider))
   if (query !== '') {
     return {
       searching: true,
-      items: items.filter((item) => matches(item, query)),
+      items: visible.filter((item) => matches(item, query)),
     }
   }
   return {
     searching: false,
-    items: items.filter((item) => item.section === options.section),
+    items: visible.filter((item) => item.section === options.section),
   }
+}
+
+function matchesProvider(item: DeploymentItem, provider: VcsProvider | null): boolean {
+  if (provider === 'twg' && item.group === 'GitHub') return false
+  if (provider === 'github' && item.group === 'Bitbucket') return false
+  return true
 }
 
 /** Conserva el orden del anuncio. En una búsqueda el rótulo dice la sección. */
@@ -50,10 +65,13 @@ export function deploymentBlocks(items: readonly DeploymentItem[], searching: bo
   return blocks
 }
 
-export function countBySection(items: readonly DeploymentItem[]): Partial<Record<SectionId, number>> {
+export function countBySection(
+  items: readonly DeploymentItem[],
+  provider: VcsProvider | null = null,
+): Partial<Record<SectionId, number>> {
   const counts: Partial<Record<SectionId, number>> = {}
   for (const item of items) {
-    if (!KNOWN.has(item.section)) continue
+    if (!KNOWN.has(item.section) || !matchesProvider(item, provider)) continue
     const section = item.section as SectionId
     counts[section] = (counts[section] ?? 0) + 1
   }

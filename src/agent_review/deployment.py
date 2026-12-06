@@ -1,4 +1,4 @@
-"""Lo que sigue en el entorno, para el menú Parámetros.
+"""Lo que sigue en el entorno, para el menú Despliegue.
 
 Los diales de esas secciones se editan y viven en Postgres. Aquí queda lo que
 no puede salir del arranque: secretos, Postgres, Redis, puertos y las rutas que

@@ -1,15 +1,16 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-06 | Creado: 2026-12-05
 
 # Estado de los contenedores en Servidores
 
 > **Estado:** implementada
 
-La sección Servidores de General, en el escritorio, estaba vacía. Tiene que
-enseñar el estado de cada contenedor del stack y, a la derecha, qué hace.
+La sección Servidores, en el escritorio, estaba vacía. Tiene que enseñar el
+estado de cada contenedor del stack y, a la derecha, qué hace. Desde el
+2026-12-06 está en Despliegue, no en la pestaña de la revisión.
 
 ## Objetivo
 
-Un operador abre General → Servidores y ve todos los servicios de
+Un operador abre Despliegue → Servidores y ve todos los servicios de
 `docker-compose.yml`: el nombre, si están en marcha, arrancando, parados o
 hechos, y una frase con la función del contenedor. La frase se lee sin pasar
 el ratón. En estrecho baja debajo del estado y sigue visible.

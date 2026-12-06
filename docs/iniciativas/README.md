@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-11
+Última modificación: 2026-12-06 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -30,7 +30,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 | 042 | [Revisión en profundidad](042-revision-en-profundidad/spec.md) | borrador | 🟠 Una persona, un bucle: índice del cambio, diff bajo demanda y checkpoint por turno | 014 · 024 A · enmienda el payload de 041 · sin plan hasta que se apruebe la spec |
 | 043 | [Usuarios del panel](043-usuarios-del-panel/spec.md) | borrador | 🟠 Nombre y contraseña en vez del token compartido; la primera visita crea al operador | Sin plan hasta que se apruebe la spec |
 | 044 | [La ficha enseña el documento de la persona](044-persona-en-la-ficha/spec.md) | implementada | ✅ Cada ficha edita el markdown del rol; el modelo sigue con el sistema y el prompt ya publicados ([ADR-0050](../adr/0050-la-ficha-edita-la-persona.md)) | 041 |
-| 045 | [Estado de los contenedores en Servidores](045-estado-de-los-contenedores/spec.md) | implementada | ✅ General → Servidores lista cada contenedor, con el estado y qué hace. El socket no entra en `web` ([ADR-0051](../adr/0051-el-panel-no-monta-el-socket.md)) · [plan](045-estado-de-los-contenedores/plan.md) · [todo](045-estado-de-los-contenedores/todo.md) | 038 · queda C6 *(humana)*: verlo con `make up` |
+| 045 | [Estado de los contenedores en Servidores](045-estado-de-los-contenedores/spec.md) | implementada | ✅ Despliegue → Servidores lista cada contenedor, con el estado y qué hace. El socket no entra en `web` ([ADR-0051](../adr/0051-el-panel-no-monta-el-socket.md)) · [plan](045-estado-de-los-contenedores/plan.md) · [todo](045-estado-de-los-contenedores/todo.md) | 038 · queda C6 *(humana)*: verlo con `make up` |
 
 ## Pendientes humanos o externos
 

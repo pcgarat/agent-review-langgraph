@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-04
+Última modificación: 2026-12-06 | Creado: 2026-12-04
 
 # Escritorio de configuración
 
@@ -47,19 +47,23 @@ Salir. Debajo, Dockview. Abajo, una barra de estado con la conexión, la
 revisión, lo pendiente y el rol.
 
 Configuración abre la ficha a la derecha y, a la izquierda, tres pestañas:
-General, Grafo y Parámetros. No se cierran. General reúne Servidores, Motor,
-Límites de Claude e Integraciones. Motor incluye el bloque «La revisión»
-(intentos, espera de una decisión y retención). Grafo conserva Nodos,
-Presupuesto, Verificación, Lectura, Alcance, Fixer, Reintentos y Otros.
-Fixer agrupa el formato, el tamaño y los intentos de un parche. Parámetros
-agrupa lo que no es el grafo.
+Revisión, Grafo y Despliegue. No se cierran. Revisión decide cómo es una
+revisión: Motor, Nodos, Registro de modelos, Alcance y autonomía, Vida de una
+revisión y Claude. Grafo se queda con la mecánica del motor de revisores:
+Lotes y coste, Lectura, Verificador, Parches y Reintentos. Despliegue junta
+cada servicio (Servidores, Entorno, Repositorio, Panel, Teams, Runner, Sandbox
+e Ingesta) con su interruptor, sus números y sus secretos.
 Lo que se puede publicar vive en Postgres (migración `0012`); un secreto o
 una ruta que fija el arranque sigue en el entorno y no se edita. Enmienda del
-2026-12-05: antes era una sola pestaña «Secciones» y Parámetros estaba vacío;
-una disposición guardada con esa versión se descarta. El mismo día,
-Integraciones pasa a General, «La revisión» entra en Motor, el reintento de
-un paso pasa a Reintentos y el parche pasa a Fixer. Operación desaparece del
-menú.
+2026-12-05: antes era una sola pestaña «Secciones» y la tercera pestaña estaba
+vacía; una disposición guardada con esa versión se descarta. El mismo día,
+Integraciones pasa a la primera pestaña, «La revisión» entra en Motor, el
+reintento de un paso pasa a Reintentos y el parche pasa a su propia sección.
+Operación desaparece del menú. Enmienda del 2026-12-06: las pestañas pasan a
+llamarse Revisión, Grafo y Despliegue. Cada interruptor se sienta con su
+servicio, la vida de una revisión sale de Motor, el grafo de Claude deja de
+enseñar la mecánica de los revisores y los tres diales documento tienen
+sección. La disposición guardada pasa a la versión 4.
 
 Servidores no es un formulario. Lista cada contenedor del stack: el estado y,
 a la derecha, qué hace ([045](../045-estado-de-los-contenedores/spec.md),
