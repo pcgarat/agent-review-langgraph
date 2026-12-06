@@ -8,8 +8,8 @@ const PERSONA_PROMPTS = Object.fromEntries(
     spec.id,
     {
       system: `Revisor de ${spec.title.toLowerCase()}.`,
+      lens: `Caza lo que toca a ${spec.title.toLowerCase()}.`,
       instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
-      persona: PERSONA_TEXTS[spec.id],
     },
   ]),
 )
@@ -63,6 +63,7 @@ const FACTORY: Record<string, unknown> = {
   github_repo: 'app',
   fix_delivery: 'diff',
   max_fix_lines: 30,
+  fixer_window_lines: 400,
   max_fix_attempts_job: 3,
   fix_recipes: 'typecheck,arch',
   fix_verify_ttl_s: 7200,

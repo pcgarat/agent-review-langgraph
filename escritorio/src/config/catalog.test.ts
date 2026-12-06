@@ -51,7 +51,7 @@ describe('catálogo', () => {
   })
 
   it('nombra los diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(104)
+    expect(Object.keys(PARAMETERS)).toHaveLength(105)
   })
 
   it('junta cada interruptor con su servicio y la vida de una revisión aparte del motor', () => {
@@ -142,11 +142,12 @@ describe('catálogo', () => {
       rowsFrom({
         fix_delivery: 'diff',
         max_fix_lines: 80,
+        fixer_window_lines: 400,
         max_fix_attempts_job: 2,
       }),
       { section: 'parches', query: '', engine: 'llm' },
     ).items
-    expect(parches.map((row) => row.sectionTitle)).toEqual(['Parches', 'Parches', 'Parches'])
+    expect(parches.map((row) => row.sectionTitle)).toEqual(['Parches', 'Parches', 'Parches', 'Parches'])
     expect(settingGroups(parches, false).map((group) => group.title)).toEqual(['Entrega', 'Si no se cierra'])
     expect(parches.length).toBeLessThanOrEqual(7)
 

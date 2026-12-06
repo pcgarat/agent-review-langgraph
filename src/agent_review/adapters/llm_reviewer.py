@@ -29,6 +29,7 @@ from agent_review.domain.contracts import ContractError, validate_finding
 from agent_review.domain.models import (
     ContextScope,
     Finding,
+    FindingReadings,
     ReviewContext,
     ReviewCoverage,
     ReviewerResult,
@@ -38,7 +39,12 @@ from agent_review.domain.models import (
     Verification,
 )
 from agent_review.errors import is_transient
-from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, REVIEWER_SYSTEM, fill_max_findings
+from agent_review.node_prompts import (
+    REVIEWER_INSTRUCTIONS,
+    REVIEWER_SYSTEM,
+    assemble_persona_system,
+    fill_max_findings,
+)
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
@@ -221,6 +227,7 @@ class LlmReviewer:
         max_tokens: int = 4096,
         budget: BudgetPort | None = None,
         budget_limit: int | None = None,
+        budget_total: int | None = None,
         batch_max_chars: int = DEFAULT_BATCH_MAX_CHARS,
         context_max_chars: int = DEFAULT_CONTEXT_MAX_CHARS,
         reasoning_sink: ReasoningSink | None = None,
@@ -231,10 +238,13 @@ class LlmReviewer:
         tool_options: ReviewToolsOptions | None = None,
         system: str | None = None,
         instructions: str | None = None,
+        lens: str = "",
     ) -> None:
         self.name = name
         self._llm = llm
-        self._system = REVIEWER_SYSTEM if system is None else system
+        # Sistema = `system` publicado + lente (048 D5). El bucle añade el
+        # protocolo de herramientas detrás.
+        self._system = assemble_persona_system(REVIEWER_SYSTEM if system is None else system, lens)
         self._instructions = REVIEWER_INSTRUCTIONS if instructions is None else instructions
         self._max_findings = max_findings
         self._max_tokens = max_tokens
@@ -254,6 +264,10 @@ class LlmReviewer:
         # es el unico tope (comportamiento compartido).
         self._budget = budget
         self._budget_limit = budget_limit
+        # Con el total, el tope blando se reparte entre las personas que admitió la
+        # puerta en esta review (048 D2), no entre las que tienen modelo.
+        self._budget_total = budget_total
+        self._mounted_limit = budget_limit
         # Opt-in del bucle de herramientas (014 H1/H4): sin fabrica, una llamada por
         # lote como en 008. Con fabrica, RH4 cablea `run_tool_loop` por lote.
         self._reader_factory = reader_factory
@@ -291,10 +305,24 @@ class LlmReviewer:
         self._operations: dict[str, int] = {}
         # Rutas de L1 omitidas por tope en esta review (cobertura / diagnostico).
         self.context_omitted: list[str] = []
+        # Ficheros que fueron enteros en el bloque CONTEXT de esta review: el
+        # revisor los tenia delante, asi que una cita suya no es «sin leer» (048 D6).
+        self._l1_served: set[str] = set()
 
     # Revisa por lotes y declara lo que no lee (012): si la persona cae entera, el
     # nodo marca sus ficheros como `failed` en vez de callar.
     declares_coverage = True
+
+    def _limit_for(self, context: ReviewContext | None) -> int | None:
+        """Tope blando de esta review: `2 × total / admitidas` (017 B10, 048 D2).
+
+        Sin total o sin el número de admitidas (un hilo de antes de 048), el del
+        montaje, que reparte entre las personas con modelo.
+        """
+        peers = context.llm_peers if context is not None else 0
+        if self._budget_total is None or peers <= 0:
+            return self._mounted_limit
+        return 2 * self._budget_total // peers
 
     @property
     def io_cache_hits(self) -> int:
@@ -335,6 +363,8 @@ class LlmReviewer:
         self.budget_exhausted = False
         self.tokens_used = 0
         self.context_omitted = []
+        self._l1_served = set()
+        self._budget_limit = self._limit_for(context)
         self._last_loop = None
         # Una review no valida citas de la anterior (S1): el registro es por review.
         self._readings.clear()
@@ -353,6 +383,7 @@ class LlmReviewer:
         # no, sale con el motivo del primero que falto (021 R16).
         missing: dict[str, SkipReason] = dict.fromkeys(too_large, SkipReason.TOO_LARGE)
         findings: list[Finding] = []
+        finding_readings: dict[str, FindingReadings] = {}
         tool_usage = ToolUsage() if self._reader_factory is not None else None
         total = len(batches)
         # Cola de lotes: un lote que el modelo no cierra se parte por la mitad y sus
@@ -396,11 +427,19 @@ class LlmReviewer:
                 continue
             files = parse_unified_diff(text)
             served = self._last_loop.readings if self._last_loop is not None else None
-            kept = [
-                f
-                for f in (_to_finding(e, files, readings=served) for e in entries)
-                if f is not None
-            ]
+            kept: list[Finding] = []
+            for entry in entries:
+                finding = _to_finding(entry, files, readings=served)
+                if finding is None:
+                    continue
+                kept.append(finding)
+                finding_readings[finding.id] = _finding_readings(
+                    entry,
+                    files[finding.file],
+                    finding.file,
+                    readings=served,
+                    l1_served=self._l1_served,
+                )
             if tool_usage is not None and self._last_loop is not None:
                 tool_usage = _accumulate_usage(tool_usage, self._last_loop)
             if entries and not kept:
@@ -421,8 +460,15 @@ class LlmReviewer:
             )
         reviewed = [path for path in order if path not in missing]
         skipped = {path: missing[path] for path in order if path in missing}
+        capped = self._cap(findings)
+        kept_ids = {finding.id for finding in capped}
         return ReviewerResult(
-            findings=self._cap(findings),
+            findings=capped,
+            finding_readings={
+                key: value
+                for key, value in finding_readings.items()
+                if key in kept_ids and (value.served or value.unread_cited)
+            },
             budget_exhausted=self.budget_exhausted,
             tokens_used=self.tokens_used,
             coverage=ReviewCoverage(
@@ -554,6 +600,12 @@ class LlmReviewer:
             if precache
             else ("", [])
         )
+        if l1 and self._context is not None:
+            self._l1_served.update(
+                path
+                for path in paths or ()
+                if path in self._context.contents and path not in omitted
+            )
         if omitted:
             for path in omitted:
                 if path not in self.context_omitted:
@@ -837,6 +889,64 @@ def _filter_served_evidence(evidence: list[str], readings: ReadingRegistry) -> l
             continue
         kept.append(item)
     return kept
+
+
+# Cita `ruta:línea` dentro de un texto libre (el `failure_scenario`). La ruta lleva
+# un punto o una barra, para no leer «P0:1» ni una hora como una cita.
+_FREE_CITATION = re.compile(r"(?<![\w/.-])(?P<path>[\w.-]*[./][\w./-]*\w):(?P<line>\d+)")
+
+
+def _finding_readings(
+    entry: dict[str, Any],
+    file_diff: FileDiff,
+    key: str,
+    *,
+    readings: ReadingRegistry | None,
+    l1_served: set[str],
+) -> FindingReadings:
+    """Lo que el revisor leyó y lo que citó sin leer, de un hallazgo (048 D6).
+
+    `served`: las lecturas que cubren las citas de la evidencia, o el fichero
+    entero si estaba en CONTEXT. `unread_cited`: las citas `ruta:línea` del
+    `failure_scenario` y de la evidencia que no estaban servidas. Una línea del
+    hunk del propio hallazgo no cuenta como sin leer: el verificador la recibe.
+    """
+    evidence = [str(item).strip() for item in _as_list(entry.get("evidence")) if str(item).strip()]
+    scenario = str(entry.get("failure_scenario") or "")
+    cited = [(citation_path(item), citation_line(item)) for item in evidence if citation_path(item)]
+    cited += [(match["path"], int(match["line"])) for match in _FREE_CITATION.finditer(scenario)]
+    visible = {*file_diff.added, *file_diff.context}
+    served: list[str] = []
+    unread: list[str] = []
+    for path, line in cited:
+        if path == key and line in visible:
+            continue
+        label = _covering_reading(readings, path, line)
+        if label is None and path in l1_served:
+            label = path
+        if label is None:
+            unread.append(f"{path}:{line}" if line is not None else path)
+        else:
+            served.append(label)
+    return FindingReadings(
+        served=list(dict.fromkeys(served)), unread_cited=list(dict.fromkeys(unread))
+    )
+
+
+def _covering_reading(readings: ReadingRegistry | None, path: str, line: int | None) -> str | None:
+    """`ruta` (lectura entera) o `ruta:inicio-fin` de la lectura que cubre la cita."""
+    if readings is None or not readings.serves(path, line=line):
+        return None
+    for reading in readings:
+        if reading.path != path or reading.ref != "head":
+            continue
+        if reading.kind == "full":
+            return path
+        if reading.kind == "range":
+            for low, high in reading.ranges:
+                if line is None or low <= line <= high:
+                    return f"{path}:{low}-{high}"
+    return path
 
 
 def _to_finding(

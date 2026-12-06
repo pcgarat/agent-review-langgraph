@@ -24,6 +24,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple, Pend
 from agent_review.checkpointer import pause_kind_of
 from agent_review.domain.models import DiscardedFinding
 from agent_review.domain.trace import PauseKindName, ReviewTrace, TraceNode, TraceState
+from agent_review.gate import persona_lines
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,14 @@ def notes_from_values(values: dict[str, Any]) -> list[str]:
             if label == "ignored":
                 continue
             lines.append(f"Sin revisar {path}: {label}.")
+    admitted = values.get("admitted_personas")
+    declined = values.get("declined_personas")
+    lines.extend(
+        persona_lines(
+            admitted if isinstance(admitted, dict) else None,
+            declined if isinstance(declined, list) else None,
+        )
+    )
     exhausted = values.get("budget_exhausted") or []
     if exhausted:
         names = ", ".join(sorted(str(item) for item in exhausted))

@@ -1668,3 +1668,74 @@ def test_un_lote_cuyas_entradas_se_descartan_no_cuenta_como_revisado() -> None:
     assert result.coverage.reviewed == []
     assert TRANSFER in result.coverage.skipped
     assert set(result.coverage.skipped.values()) == {SkipReason.FAILED}
+
+
+# --- 048: la lente viaja, lecturas por hallazgo y tope con las admitidas ----------
+
+
+def test_el_sistema_es_system_lente_y_protocolo_en_ese_orden(tmp_path: Path) -> None:
+    from agent_review.ports.context import ContextLimits
+
+    llm = FakeLlm(_response())
+    LlmReviewer(
+        llm=llm,
+        system="SISTEMA DEL ROL",
+        lens="LENTE PUBLICADA",
+        instructions='Devuelve {"findings": []} {max_findings} "title" "why_it_matters" "file"',
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(),
+    ).review(repo="r", pr_id=1, diff=DIFF, head_sha="h")
+    system, prompt, _ = llm.calls[0]
+    assert system.index("SISTEMA DEL ROL") < system.index("LENTE PUBLICADA")
+    assert system.index("LENTE PUBLICADA") < system.index("SOLO LECTURA")
+    assert "LENTE PUBLICADA" not in prompt
+
+    plain = FakeLlm(_response())
+    LlmReviewer(llm=plain, system="S", lens="L").review(repo="r", pr_id=1, diff=DIFF)
+    assert plain.calls[0][0] == "S\n\nL"
+
+
+def test_el_revisor_declara_lo_que_cito_sin_leer() -> None:
+    entry = _finding_json(
+        severity="P1",
+        failure_scenario=(
+            f"saldo 0 -> src/Wallet/Balance.php:42 -> retira sin fondos; ver tambien {TRANSFER}:14"
+        ),
+    )
+    result = LlmReviewer(llm=FakeLlm(_response(entry))).review(repo="r", pr_id=1, diff=DIFF)
+    assert len(result.findings) == 1
+    readings = result.finding_readings[result.findings[0].id]
+    # La línea del hunk del propio hallazgo no cuenta: el verificador la recibe.
+    assert readings.unread_cited == ["src/Wallet/Balance.php:42"]
+
+
+def test_lo_leido_con_herramientas_va_en_served(tmp_path: Path) -> None:
+    from agent_review.adapters.diff_parser import parse_unified_diff
+    from agent_review.adapters.llm_reviewer import _finding_readings
+    from agent_review.ports.context import Reading, ReadingRegistry
+
+    files = parse_unified_diff(DIFF)
+    registry = ReadingRegistry(
+        [Reading(path="src/a.py", kind="range", ranges=((10, 20),)), Reading(path="src/b.py")]
+    )
+    readings = _finding_readings(
+        {
+            "evidence": [f"{TRANSFER}:14 throw", "src/a.py:12 x", "src/c.py:3 y"],
+            "failure_scenario": "estado -> src/b.py:7 -> fallo",
+        },
+        files[TRANSFER],
+        TRANSFER,
+        readings=registry,
+        l1_served=set(),
+    )
+    assert readings.served == ["src/a.py:10-20", "src/b.py"]
+    assert readings.unread_cited == ["src/c.py:3"]
+
+
+def test_el_tope_blando_se_reparte_entre_las_admitidas() -> None:
+    from agent_review.domain.models import ReviewContext
+
+    reviewer = LlmReviewer(llm=FakeLlm(_response()), budget_limit=100, budget_total=900)
+    assert reviewer._limit_for(ReviewContext(llm_peers=3)) == 600
+    assert reviewer._limit_for(ReviewContext()) == 100
+    assert reviewer._limit_for(None) == 100

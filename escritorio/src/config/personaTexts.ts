@@ -14,18 +14,20 @@ import reliability from '../../../image/claude/skills/ce-code-review/references/
 import security from '../../../image/claude/skills/ce-code-review/references/personas/security-reviewer.md?raw'
 import swiftIos from '../../../image/claude/skills/ce-code-review/references/personas/swift-ios-reviewer.md?raw'
 import testing from '../../../image/claude/skills/ce-code-review/references/personas/testing-reviewer.md?raw'
-import arch from '../../../src/agent_review/personas/arch.md?raw'
 import cli from '../../../src/agent_review/personas/cli.md?raw'
 import fixer from '../../../src/agent_review/personas/fixer.md?raw'
 import verifier from '../../../src/agent_review/personas/verifier.md?raw'
 
 import type { NodeId } from '@/config/nodes'
 
-/** El mismo markdown que la fábrica del servidor. El ejemplo no inventa un prompt corto. */
-export const PERSONA_TEXTS: Record<NodeId, string> = {
+/**
+ * Markdown de cada rol. El de las personas es el de la skill `ce-code-review`: la ayuda lo
+ * enseña en solo lectura y el modelo `llm` no lo recibe (048 D5). `arch` no está en la skill.
+ * El del verificador, el corrector y `cli` es la fábrica de su ficha.
+ */
+export const PERSONA_TEXTS: Partial<Record<NodeId, string>> = {
   correctness,
   security,
-  arch,
   project_standards: projectStandards,
   testing,
   maintainability,

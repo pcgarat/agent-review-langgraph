@@ -199,6 +199,7 @@ def run_tool_loop(
     max_tokens: int = 4096,
     on_reasoning: Callable[[str], None] | None = None,
     readings: ReadingRegistry | None = None,
+    accept_final: Callable[[dict[str, Any], LoopResult], str | None] | None = None,
 ) -> LoopResult:
     """Bucle *ReAct* en JSON sobre `LlmPort` (016 W2, §5.2).
 
@@ -220,6 +221,11 @@ def run_tool_loop(
 
     `readings` (023 S1): registro compartido con el revisor. Con uno, lo leido en
     lotes anteriores sigue probando citas; sin el, el bucle usa el suyo.
+
+    `accept_final` (048 D6, el gancho de 042 D3): se consulta con cada objeto
+    final mientras quede cupo. Un texto rechaza el cierre: el bucle lo añade al
+    mensaje y sigue, gastando un turno. Sin cupo, o en el turno final forzado, el
+    objeto final se acepta tal cual y quien llama decide qué hacer con él.
     """
     full_system = system + _BASE_SYSTEM
     options = options or ReviewToolsOptions()
@@ -340,6 +346,15 @@ def run_tool_loop(
             continue
 
         if is_final(data):
+            refusal = (
+                accept_final(data, result)
+                if accept_final is not None and not force_final and not _exhausted(result, limits)
+                else None
+            )
+            if refusal:
+                result.notes.append(f"cierre rechazado: {refusal}")
+                conversation = turn_prompt + _refused(refusal)
+                continue
             result.text = reply.text
             result.data = data
             return result
@@ -724,6 +739,13 @@ def _budget_bytes(
         )
     lines.append("</tool_result>")
     return "\n".join(lines)
+
+
+def _refused(reason: str) -> str:
+    return (
+        f"\n\nTu objeto final no se acepta todavia: {reason} Pide las herramientas "
+        "que faltan y vuelve a cerrar."
+    )
 
 
 def _tool_error(message: str) -> str:

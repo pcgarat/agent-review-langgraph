@@ -2,23 +2,71 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from agent_review.domain.models import Finding, FixResult, ProposedPatch
 from agent_review.fix.patch import build_patch
 from agent_review.node_prompts import FIXER_INSTRUCTIONS, FIXER_SYSTEM
+from agent_review.outline import outline_text
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.llm import LlmPort, LlmReply
 
 logger = logging.getLogger(__name__)
 
-_MAX_SOURCE_CHARS = 60_000
+# Tope de la ventana (048 D7). Lo reparte por igual entre sus líneas: una que no
+# cabe en su parte se corta y se anuncia, y la del hallazgo nunca se queda fuera.
+_MAX_WINDOW_CHARS = 60_000
+_MAX_OUTLINE_CHARS = 20_000
+DEFAULT_WINDOW_LINES = 400
 _MAX_TOKENS = 2048
 _CHARS_PER_TOKEN = 4
 
 
 def _estimate_tokens(text: str) -> int:
     return len(text) // _CHARS_PER_TOKEN
+
+
+@dataclass(frozen=True)
+class FixWindow:
+    """Tramo del fichero que ve el corrector: `start`–`end`, 1-based e inclusivo."""
+
+    start: int
+    end: int
+    text: str
+    total_lines: int
+
+    @property
+    def whole_file(self) -> bool:
+        return self.start <= 1 and self.end >= self.total_lines
+
+
+def fix_window(source: str, line: int, window_lines: int = DEFAULT_WINDOW_LINES) -> FixWindow:
+    """Ventana de `window_lines` líneas alrededor de `line`, numerada (048 D7).
+
+    Cerca del principio o del final se desplaza en vez de encogerse. Cada línea
+    lleva delante su número absoluto en el fichero, como `number_diff`.
+    """
+    lines = source.splitlines()
+    total = len(lines)
+    size = max(1, window_lines)
+    if total <= size:
+        start, end = 1, total
+    else:
+        anchor = min(max(1, line), total)
+        start = max(1, anchor - size // 2)
+        end = start + size - 1
+        if end > total:
+            end = total
+            start = total - size + 1
+    shown = lines[start - 1 : end]
+    budget = _MAX_WINDOW_CHARS // max(1, len(shown))
+    numbered: list[str] = []
+    for offset, text in enumerate(shown):
+        if len(text) > budget:
+            text = f"{text[:budget]} …[línea cortada: {len(text)} caracteres]"
+        numbered.append(f"{start + offset:>6} {text}")
+    return FixWindow(start=start, end=end, text="\n".join(numbered), total_lines=total)
 
 
 class LlmFixer:
@@ -38,8 +86,10 @@ class LlmFixer:
         max_fix_lines: int = 30,
         system: str | None = None,
         instructions: str | None = None,
+        window_lines: int = DEFAULT_WINDOW_LINES,
     ) -> None:
         self._llm = llm
+        self._window_lines = max(1, window_lines)
         self._max_tokens = max_tokens
         self._system = FIXER_SYSTEM if system is None else system
         self._instructions = FIXER_INSTRUCTIONS if instructions is None else instructions
@@ -61,7 +111,8 @@ class LlmFixer:
         previous: FixResult | None,
         review_key: str = "",
     ) -> ProposedPatch:
-        prompt = self._prompt(finding, source, previous)
+        window = fix_window(source, finding.line, self._window_lines)
+        prompt = self._prompt(finding, source, previous, window)
         estimated = _estimate_tokens(self._system) + _estimate_tokens(prompt) + self._max_tokens
         self.last_estimated_tokens = estimated
         if not reserve_tokens(self._budget, review_key, estimated):
@@ -83,9 +134,16 @@ class LlmFixer:
             self._budget.commit(review_key, estimated, reply.total_tokens)
         self.tokens_used += reply.total_tokens
         self.last_usage = reply
-        return self._to_patch(reply.text, finding, source)
+        return self._to_patch(reply.text, finding, source, window)
 
-    def _prompt(self, finding: Finding, source: str, previous: FixResult | None) -> str:
+    def _prompt(
+        self,
+        finding: Finding,
+        source: str,
+        previous: FixResult | None,
+        window: FixWindow | None = None,
+    ) -> str:
+        window = window or fix_window(source, finding.line, self._window_lines)
         parts = [
             self._instructions,
             f"FICHERO: {finding.file}",
@@ -97,7 +155,13 @@ class LlmFixer:
             parts.append(f"PISTA (de la persona que reviso): {finding.suggested_fix}")
         if previous is not None:
             parts.append(self._previous_context(previous))
-        parts.append(f"CONTENIDO DEL FICHERO:\n{source[:_MAX_SOURCE_CHARS]}")
+        parts.append(
+            f"VENTANA (lineas {window.start}-{window.end} de {window.total_lines}):\n{window.text}"
+        )
+        if not window.whole_file:
+            index = outline_text(finding.file, source)
+            if index:
+                parts.append(f"OUTLINE (simbolos del fichero):\n{index[:_MAX_OUTLINE_CHARS]}")
         return "\n\n".join(parts)
 
     def _previous_context(self, previous: FixResult) -> str:
@@ -115,7 +179,9 @@ class LlmFixer:
                 details.append(f"{check.recipe} (exit {check.exit_code}):\n{tail}")
         return "\n".join(details)
 
-    def _to_patch(self, raw: str, finding: Finding, source: str) -> ProposedPatch:
+    def _to_patch(
+        self, raw: str, finding: Finding, source: str, window: FixWindow | None = None
+    ) -> ProposedPatch:
         data = _parse_json(raw)
         if not isinstance(data, dict):
             raise FixNotProposed("el modelo no devolvio un objeto JSON")
@@ -133,6 +199,10 @@ class LlmFixer:
             raise FixNotProposed("falta el texto `replacement`")
         if start > len(source.splitlines()):
             raise FixNotProposed("el rango empieza mas alla del final del fichero")
+        if window is not None and (start < window.start or end > window.end):
+            raise FixNotProposed(
+                f"el rango {start}-{end} cae fuera de la ventana {window.start}-{window.end}"
+            )
         return build_patch(
             finding, source=source, start_line=start, end_line=end, replacement=replacement
         )

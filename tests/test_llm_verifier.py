@@ -304,3 +304,102 @@ def test_open_reader_recibe_base_sha_y_diff(tmp_path: Path) -> None:
         _finding(), repo="r", head_sha="abc", base_sha="base1", diff=DIFF
     )
     assert seen == [("r", "abc", "base1", DIFF)]
+
+
+# --- 048 D6: lo que el revisor no leyó -------------------------------------------
+
+
+def _readings(*unread: str, served: tuple[str, ...] = ()) -> Any:
+    from agent_review.domain.models import FindingReadings
+
+    return FindingReadings(served=list(served), unread_cited=list(unread))
+
+
+def _confirmed(**fields: Any) -> str:
+    return _verdict(
+        verdict="confirmed",
+        failure_scenario=f"estado -> {APP}:3 -> bucle sin fin",
+        **fields,
+    )
+
+
+def test_el_prompt_lleva_served_y_unread_cited(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_verdict())
+    LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
+        _finding(),
+        repo="r",
+        head_sha="abc",
+        diff=DIFF,
+        readings=_readings("README.md:1", served=(f"{APP}:1-4",)),
+    )
+    prompt = llm.calls[0]["prompt"]
+    payload = json.loads(prompt.split("Hallazgo a verificar:\n", 1)[1])
+    assert payload["served"] == [f"{APP}:1-4"]
+    assert payload["unread_cited"] == ["README.md:1"]
+
+
+def test_sin_lecturas_las_listas_van_vacias(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_verdict())
+    LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF
+    )
+    payload = json.loads(llm.calls[0]["prompt"].split("Hallazgo a verificar:\n", 1)[1])
+    assert payload["served"] == []
+    assert payload["unread_cited"] == []
+
+
+def test_confirmed_sin_leer_lo_citado_no_se_acepta_y_el_turno_sigue(tmp_path: Path) -> None:
+    llm = ScriptedLlm(
+        _confirmed(),
+        _tools({"tool": "read_file", "path": "README.md"}),
+        _confirmed(),
+    )
+    result = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("README.md:1")
+    )
+    assert "README.md" in llm.calls[1]["prompt"]
+    assert "no se acepta todavia" in llm.calls[1]["prompt"]
+    assert result.verdict is Verdict.CONFIRMED
+    assert "README.md" in result.files_read
+
+
+def test_con_el_cupo_agotado_queda_unproven_y_nombra_la_ruta(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_confirmed())
+    result = LlmVerifier(
+        llm, build_fixture_reader(tmp_path), limits=ContextLimits(max_turns=1)
+    ).verify(_finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("README.md:1"))
+    assert result.verdict is Verdict.UNPROVEN
+    assert "`README.md`" in result.reason
+
+
+def test_una_ruta_citada_que_no_existe_cierra_sin_llamar(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_confirmed())
+    result = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("src/inventado.py:9")
+    )
+    assert result.verdict is Verdict.UNPROVEN
+    assert "src/inventado.py" in result.reason
+    assert llm.calls == []
+
+
+def test_refuted_se_acepta_sin_leer_lo_citado(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_verdict(verdict="refuted"))
+    result = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("README.md:1")
+    )
+    assert result.verdict is Verdict.REFUTED
+    assert len(llm.calls) == 1
+
+
+def test_citar_una_linea_del_hunk_vale_como_cita_servida(tmp_path: Path) -> None:
+    from agent_review.graph.build import _adjudicate
+
+    llm = ScriptedLlm(_confirmed(evidence=[f"{APP}:3 needle = 1"]))
+    raw = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF
+    )
+    assert raw.files_read == []
+    assert raw.diff_ranges == {APP: [(1, 4)]}
+    assert _adjudicate(raw).verdict is Verdict.CONFIRMED
+    outside = raw.model_copy(update={"evidence": [f"{APP}:9 otra"]})
+    assert _adjudicate(outside).verdict is Verdict.UNPROVEN

@@ -34,7 +34,7 @@ DEFAULT_IGNORE_PATTERNS = (
 )
 
 # Clases de fichero por defecto (012 C4/C5, spec §5.4). `code` es el resto. Un
-# patron `**/x` casa tambien `x` en la raiz (ver `_class_matches`). El perfil del
+# patron `**/x` casa tambien `x` en la raiz (ver `class_matches`). El perfil del
 # repo las amplia con `scope.classes`; nunca las sustituye.
 DEFAULT_FILE_CLASSES: dict[FileClass, tuple[str, ...]] = {
     FileClass.TEST: ("**/tests/**", "**/test_*.py", "**/*Test.php"),
@@ -83,12 +83,12 @@ def classify(path: str, classes: Mapping[FileClass, tuple[str, ...]] | None = No
     table = DEFAULT_FILE_CLASSES if classes is None else classes
     clean = path.removeprefix("./")
     for file_class in _CLASS_ORDER:
-        if any(_class_matches(clean, pattern) for pattern in table.get(file_class, ())):
+        if any(class_matches(clean, pattern) for pattern in table.get(file_class, ())):
             return file_class
     return FileClass.CODE
 
 
-def _class_matches(path: str, pattern: str) -> bool:
+def class_matches(path: str, pattern: str) -> bool:
     # `**/x` en `path_matches` exige un directorio delante; para clasificar, un
     # `docker-compose.yml` o un `config/` en la raiz cuentan igual.
     if path_matches(path, pattern):

@@ -46,8 +46,10 @@ docs/
 - Skills de agentes (`.agents/skills/**`).
 - Copia de la skill del runner (`image/claude/skills/**`). No se edita: la imagen
   la vuelca tal cual.
-- Documentos de fábrica de un rol (`src/agent_review/personas/*.md`). No son
-  documentación: «Restaurar valores» lee esos bytes. No llevan cabecera de fecha.
+- Documentos de fábrica del verificador, el corrector y `cli`
+  (`src/agent_review/personas/*.md`). No son documentación: «Restaurar valores»
+  lee esos bytes. No llevan cabecera de fecha. Las personas del fan-out no tienen
+  fichero: su lente de fábrica está en `reviewer_prompts.py`.
 
 **Prohibido:**
 

@@ -3,21 +3,32 @@
 De fábrica son los que estaban escritos en los adaptadores. El dial
 `node_prompts` los publica; el código sigue añadiendo el payload (diff,
 hallazgo, fichero) y el protocolo de herramientas.
+
+Una persona tiene `system`, `lens` e `instructions` (048 D5): el sistema que
+recibe el modelo es `system` + lente, y las instrucciones son solo el contrato
+JSON. El verificador, el corrector y `cli` siguen con `persona`, el documento
+que enseña su ficha y que el modelo no recibe (044).
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any
 
 from agent_review.persona_files import persona_texts
 from agent_review.reviewer_prompts import PERSONA_ROLES, persona_bodies
 
+logger = logging.getLogger(__name__)
+
 ROLES = (*PERSONA_ROLES, "verifier", "fixer", "cli")
+# Roles cuya ficha edita un documento que el modelo no recibe (044).
+DOCUMENT_ROLES = ("verifier", "fixer", "cli")
 
 MAX_SYSTEM_CHARS = 8_000
 MAX_INSTRUCTIONS_CHARS = 12_000
-# El más largo de la skill ronda los 19 000. El tope deja margen para editarlo.
+MAX_LENS_CHARS = 12_000
+# El más largo de los documentos ronda los 19 000. El tope deja margen.
 MAX_PERSONA_CHARS = 32_000
 
 # Frase que el runner añade detrás de lo publicado. No se puede quitar editando
@@ -87,8 +98,9 @@ Para pedir herramientas responde {"tools": [{"tool": "read_file", "path": "..."}
 
 FIXER_SYSTEM = (
     "Eres un ingeniero que aplica un arreglo puntual sobre un fichero. Recibes un "
-    "hallazgo y el contenido completo del fichero en su version revisada. "
-    "Respondes SOLO con JSON valido, sin texto alrededor."
+    "hallazgo y una ventana del fichero en su version revisada, con el numero de "
+    "linea delante de cada linea. Respondes SOLO con JSON valido, sin texto "
+    "alrededor."
 )
 
 FIXER_INSTRUCTIONS = """\
@@ -99,8 +111,10 @@ Devuelve:
   "replacement": "el texto nuevo de esas lineas (puede ser multilinea)"
 }
 Reglas: cambia lo minimo para resolver el hallazgo; no reescribas el fichero; el
-rango debe ser un fragmento contiguo pequeno; `replacement` usa la indentacion del
-fichero. Si no hay un cambio defendible, devuelve {"start_line": 0}.
+rango debe ser un fragmento contiguo pequeno dentro de la VENTANA; usa los numeros
+que llevan delante las lineas, no los cuentes; `replacement` no lleva esos numeros
+y usa la indentacion del fichero. Si no hay un cambio defendible, devuelve
+{"start_line": 0}.
 """
 
 CLI_INSTRUCTIONS = "/ce-code-review mode:agent base:{base_sha}"
@@ -129,8 +143,8 @@ def _factory_bodies() -> dict[str, dict[str, str]]:
     for role, (system, lens) in persona_bodies().items():
         bodies[role] = {
             "system": system,
-            "instructions": f"{lens}\n{REVIEWER_INSTRUCTIONS}",
-            "persona": texts[role],
+            "lens": lens,
+            "instructions": REVIEWER_INSTRUCTIONS,
         }
     bodies["verifier"] = {
         "system": VERIFIER_SYSTEM,
@@ -163,13 +177,17 @@ def complete_node_prompts(document: Mapping[str, Any]) -> dict[str, Any]:
 
     Un rol editado se conserva. Uno que no está (una persona añadida después de
     la última publicación) entra con el texto de fábrica, que es el que usa el
-    revisor y el que «Restaurar valores» vuelve a poner.
+    revisor y el que «Restaurar valores» vuelve a poner. Una persona de antes de
+    `0015` (por ejemplo, restaurada del historial) pasa por
+    `upgrade_persona_body`: su lente sale de `instructions`.
     """
     seed = factory_document()
     completed: dict[str, Any] = {}
     for role, body in seed.items():
         current = document.get(role)
         if isinstance(current, Mapping):
+            if role in PERSONA_ROLES:
+                current, _ = upgrade_persona_body(role, current)
             merged = dict(body)
             merged.update(current)
             completed[role] = merged
@@ -195,15 +213,68 @@ def validate_node_prompts(document: Mapping[str, Any]) -> dict[str, dict[str, st
 def role_body(document: Mapping[str, Any], role: str) -> dict[str, str]:
     """Textos de un rol. Si el documento no trae el rol, el de fábrica.
 
-    `persona` no entra en la llamada. Si falta o está en blanco —un documento
-    de antes de `0011`, o uno restaurado del historial— se rellena con el
-    fichero. El montaje no puede caer por un campo que el modelo no lee.
-    Publicar sigue rechazando esa persona vacía.
+    En el verificador, el corrector y `cli`, `persona` no entra en la llamada. Si
+    falta o está en blanco —un documento de antes de `0011`, o uno restaurado del
+    historial— se rellena con el fichero. En una persona, un documento de antes de
+    `0015` se convierte con `upgrade_persona_body`. El montaje no puede caer por
+    eso; publicar sigue rechazando una lente o una persona vacías.
     """
     body = document.get(role)
     if not isinstance(body, Mapping):
         return dict(_FACTORY_BODIES[role])
+    if role in PERSONA_ROLES:
+        body, _ = upgrade_persona_body(role, body)
     return _role(role, body, fill_missing_persona=True)
+
+
+def assemble_persona_system(system: str, lens: str) -> str:
+    """Sistema de una persona: `system` publicado y, detrás, su lente (048 D5).
+
+    El protocolo de herramientas lo añade el bucle detrás de esto.
+    """
+    lens = lens.strip()
+    return f"{system}\n\n{lens}" if lens else system
+
+
+def upgrade_persona_body(role: str, body: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Persona de antes de `0015` a la forma de 048 D5. Devuelve `(cuerpo, limpio)`.
+
+    `persona` se quita: nunca se envió, y no se convierte en lente. Si ya hay
+    `lens`, no se toca nada más. Si no, y `instructions` termina con el contrato
+    de fábrica, lo de delante pasa a `lens` e `instructions` se queda con el
+    contrato; la lente de fábrica de `0009` se sustituye por la de hoy. Si no
+    termina con el contrato, `lens` toma la fábrica e `instructions` se conserva:
+    `limpio` es `False` para que quien migra lo registre.
+    """
+    upgraded = {key: value for key, value in body.items() if key != "persona"}
+    lens = upgraded.get("lens")
+    if isinstance(lens, str) and lens.strip():
+        return upgraded, True
+    factory = _FACTORY_BODIES[role]["lens"]
+    instructions = upgraded.get("instructions")
+    if not isinstance(instructions, str) or not instructions.endswith(REVIEWER_INSTRUCTIONS):
+        upgraded["lens"] = factory
+        return upgraded, not isinstance(instructions, str)
+    prefix = instructions[: -len(REVIEWER_INSTRUCTIONS)].rstrip("\n")
+    if not prefix.strip() or prefix == _legacy_lens(role):
+        upgraded["lens"] = factory
+    else:
+        upgraded["lens"] = prefix
+    upgraded["instructions"] = REVIEWER_INSTRUCTIONS
+    return upgraded, True
+
+
+def _legacy_lens(role: str) -> str | None:
+    """Lente de fábrica que `0009` sembró delante del contrato, o `None`."""
+    from agent_review.migrations import NODE_PROMPTS_SEED
+
+    seed = NODE_PROMPTS_SEED.get(role)
+    if not isinstance(seed, Mapping):
+        return None
+    instructions = seed.get("instructions")
+    if not isinstance(instructions, str) or not instructions.endswith(REVIEWER_INSTRUCTIONS):
+        return None
+    return instructions[: -len(REVIEWER_INSTRUCTIONS)].rstrip("\n")
 
 
 def fill_max_findings(instructions: str, max_findings: int) -> str:
@@ -225,7 +296,9 @@ def assemble_cli(base_sha: str, instructions: str | None = None) -> str:
 def _role(role: str, body: object, *, fill_missing_persona: bool = False) -> dict[str, str]:
     if not isinstance(body, Mapping):
         raise NodePromptError(f"{role}: se espera un objeto")
-    persona = _persona(role, body, fill_missing=fill_missing_persona)
+    persona = (
+        "" if role in PERSONA_ROLES else _persona(role, body, fill_missing=fill_missing_persona)
+    )
     if role == "cli":
         extra = sorted(set(body) - {"instructions", "persona"})
         if extra:
@@ -233,6 +306,15 @@ def _role(role: str, body: object, *, fill_missing_persona: bool = False) -> dic
         instructions = _text(role, body, "instructions")
         _markers(role, instructions)
         return {"instructions": instructions, "persona": persona}
+    if role in PERSONA_ROLES:
+        extra = sorted(set(body) - {"system", "lens", "instructions"})
+        if extra:
+            raise NodePromptError(f"{role}: clave desconocida {extra[0]}")
+        system = _text(role, body, "system")
+        lens = _lens(role, body, fill_missing=fill_missing_persona)
+        instructions = _text(role, body, "instructions")
+        _markers(role, instructions)
+        return {"system": system, "lens": lens, "instructions": instructions}
     extra = sorted(set(body) - {"system", "instructions", "persona"})
     if extra:
         raise NodePromptError(f"{role}: clave desconocida {extra[0]}")
@@ -250,6 +332,17 @@ def _persona(role: str, body: Mapping[str, Any], *, fill_missing: bool = False) 
         raise NodePromptError(f"{role}: persona está vacío")
     if len(value) > MAX_PERSONA_CHARS:
         raise NodePromptError(f"{role}: persona supera los {MAX_PERSONA_CHARS} caracteres")
+    return value
+
+
+def _lens(role: str, body: Mapping[str, Any], *, fill_missing: bool = False) -> str:
+    value = body.get("lens")
+    if not isinstance(value, str) or not value.strip():
+        if fill_missing:
+            return _FACTORY_BODIES[role]["lens"]
+        raise NodePromptError(f"{role}: lens está vacío")
+    if len(value) > MAX_LENS_CHARS:
+        raise NodePromptError(f"{role}: lens supera los {MAX_LENS_CHARS} caracteres")
     return value
 
 

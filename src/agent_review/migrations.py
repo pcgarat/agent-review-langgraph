@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from agent_review.reviewer_prompts import PERSONA_ROLES
+
+logger = logging.getLogger(__name__)
 
 # Cerrojo consultivo de las migraciones. Distinto del de publicar (`config_store`).
 _MIGRATIONS_LOCK = 0x0260_0002
@@ -1596,9 +1599,7 @@ CREATE TABLE panel_users (
 )
 """
     )
-    conn.execute(
-        "CREATE UNIQUE INDEX panel_users_username_lower ON panel_users (username)"
-    )
+    conn.execute("CREATE UNIQUE INDEX panel_users_username_lower ON panel_users (username)")
     conn.execute(
         """
 CREATE TABLE panel_sessions (
@@ -1612,6 +1613,51 @@ CREATE TABLE panel_sessions (
     # Los diales viejos se quedan en el documento. `apply_document` no los aplica
     # (no están en el catálogo) y un `web` de la imagen anterior sigue leyendo el
     # rol. Borrarlos aquí, con ese proceso aún en marcha, lo pasaría a operador.
+
+
+# Ventana del corrector de fábrica (048 D7). Escrita aquí: la migración no lee el
+# default vivo del código, que puede cambiar después.
+FIXER_WINDOW_LINES_SEED = 400
+
+
+def lens_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0015`: la lente de cada persona en `lens` (048 D5).
+
+    Si `instructions` termina con el contrato de fábrica, lo de delante pasa a
+    `lens` y la lente de fábrica de `0009` se sustituye por la de hoy. Si no,
+    `lens` toma la fábrica, `instructions` se conserva y queda en el log. La
+    clave `persona` sale de las personas: nunca se envió y no se convierte en
+    lente; sigue en el historial. El verificador, el corrector y `cli` no se
+    tocan. También deja `fixer_window_lines` (048 D7).
+
+    La imagen anterior rechaza `lens`. Su `web` y su `worker` no pueden seguir en
+    marcha cuando esta revisión se escribe.
+    """
+    from agent_review.node_prompts import upgrade_persona_body
+
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    prompts: dict[str, object] = dict(raw) if isinstance(raw, Mapping) else {}
+    for role in PERSONA_ROLES:
+        current = prompts.get(role)
+        if not isinstance(current, Mapping):
+            continue
+        body, clean = upgrade_persona_body(role, current)
+        if not clean:
+            logger.warning(
+                "migracion-0015: las instrucciones de %s no terminan con el contrato de "
+                "fábrica; se conservan y la lente toma la de fábrica",
+                role,
+            )
+        prompts[role] = body
+    if prompts:
+        document["node_prompts"] = prompts
+    document.setdefault("fixer_window_lines", FIXER_WINDOW_LINES_SEED)
+    return document
+
+
+def _lens_in_node_prompts(conn: Any) -> None:
+    _write_revision(conn, lens_document, "migracion-0015")
 
 
 MIGRATIONS: tuple[Migration, ...] = (
@@ -1629,6 +1675,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(12, "parametros_de_arranque", _parameters),
     Migration(13, "parametros_de_runtime", _runtime),
     Migration(14, "usuarios_del_panel", _panel_users),
+    Migration(15, "lente_de_cada_persona", _lens_in_node_prompts),
 )
 
 

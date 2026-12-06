@@ -73,6 +73,7 @@ _CATALOG = {
     "llm_reviewer_enabled",
     "fix_delivery",
     "max_fix_lines",
+    "fixer_window_lines",
     "max_fix_attempts_job",
     "max_review_attempts",
     "decision_ttl_s",

@@ -29,6 +29,7 @@ from agent_review.migrations import (
     SEED_VALUES,
     apply_migrations,
     effective_max_autonomy,
+    lens_document,
     max_autonomy_document,
     operation_document,
     parameters_document,
@@ -65,8 +66,10 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = operation_document(max_autonomy_document(seeded_document(None)))
     for name, (_version, seed) in _DOCUMENTS.items():
         migrated = with_document(name, seed)(migrated)
-    migrated = runtime_document(
-        parameters_document(persona_briefs_document(reviewer_roles_document(migrated)))
+    migrated = lens_document(
+        runtime_document(
+            parameters_document(persona_briefs_document(reviewer_roles_document(migrated)))
+        )
     )
     assert set(migrated) == names
     # `0002` siembra los escalares; cada dial documento, su propia migración.
@@ -92,9 +95,10 @@ def test_operacion_trae_los_valores_del_entorno_de_desarrollo() -> None:
         "node_retry_max_interval_s": 8.0,
         "llm_reviewer_enabled": True,
     }
-    # El perfil del repo también es de «Operación», pero lo siembra `0007`.
+    # El perfil del repo también es de «Operación», pero lo siembra `0007`, y la
+    # ventana del corrector, `0015`.
     names = {item.name for item in catalog() if item.section == "Operación"}
-    assert set(OPERATION_VALUES) == names - set(_DOCUMENTS)
+    assert set(OPERATION_VALUES) == names - set(_DOCUMENTS) - {"fixer_window_lines"}
     effective = apply_document(Settings(_env_file=None), operation_document(dict(SEED_VALUES)))
     assert effective.llm_reviewer_enabled is True
     assert effective.review_engine == "claude"
@@ -152,8 +156,9 @@ def test_0009_sustituye_el_texto_compartido_y_conserva_una_edicion() -> None:
     )
     prompts = document["node_prompts"]
     assert isinstance(prompts, dict)
-    seed = factory_document()
-    assert prompts["correctness"]["system"] == seed["correctness"]["system"]
+    # 0009 escribe la semilla congelada; la lente sale de `instructions` en 0015.
+    seed = NODE_PROMPTS_SEED
+    assert prompts["correctness"]["system"] == factory_document()["correctness"]["system"]
     assert prompts["correctness"]["instructions"] == seed["correctness"]["instructions"]
     assert "persona" not in prompts["correctness"]
     assert prompts["arch"]["system"] == seed["arch"]["system"]
@@ -445,3 +450,36 @@ def test_el_almacen_migra_al_arrancar(conn: Any) -> None:
     assert publication.overrides["models_registry"]["bindings"]["verifier"] == "gemma4"
     assert publication.overrides["max_autonomy"] == "report"
     assert publication.overrides["llm_reviewer_enabled"] is True
+
+
+def test_0015_saca_la_lente_de_las_instrucciones_y_quita_la_persona() -> None:
+    from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, factory_document
+
+    base = persona_briefs_document(reviewer_roles_document({"node_prompts": NODE_PROMPTS_SEED}))
+    prompts = base["node_prompts"]
+    assert isinstance(prompts, dict)
+    edited = dict(prompts["security"])
+    edited["instructions"] = f"Caza solo inyección.\n{REVIEWER_INSTRUCTIONS}"
+    loose = dict(prompts["testing"])
+    loose["instructions"] = 'Devuelve {"findings": []} como máximo {max_findings}.'
+    prompts = {**prompts, "security": edited, "testing": loose}
+    migrated = lens_document({"node_prompts": prompts, "llm_max_findings": 7})
+    seed = factory_document()
+    result = migrated["node_prompts"]
+    assert isinstance(result, dict)
+    # Fábrica de 0009: lente nueva, sin la salida anticipada.
+    assert result["correctness"]["lens"] == seed["correctness"]["lens"]
+    assert result["correctness"]["instructions"] == REVIEWER_INSTRUCTIONS
+    assert result["data_migration"]["lens"] == seed["data_migration"]["lens"]
+    # Editada y con el contrato: el prefijo es la lente.
+    assert result["security"]["lens"] == "Caza solo inyección."
+    assert result["security"]["instructions"] == REVIEWER_INSTRUCTIONS
+    # Sin el contrato: se conserva y la lente es la de fábrica.
+    assert result["testing"]["instructions"] == loose["instructions"]
+    assert result["testing"]["lens"] == seed["testing"]["lens"]
+    for role in ("correctness", "security", "testing", "arch"):
+        assert "persona" not in result[role]
+    assert result["fixer"] == prompts["fixer"]
+    assert migrated["llm_max_findings"] == 7
+    assert migrated["fixer_window_lines"] == 400
+    Settings(_env_file=None, node_prompts=result)

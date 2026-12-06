@@ -1831,3 +1831,98 @@ def test_la_lista_plegable_de_docs_acompana_a_una_review_parcial() -> None:
     assert "1 de código: `src/a.py` (fallo del modelo)" in body
     assert "<details><summary>Sin revisar (no cambia el resultado)</summary>" in body
     assert "de documentación: `docs/guia.md` (demasiado grande para un lote)" in body
+
+
+# --- 048 D2 y D6: puerta de entrada y lecturas por hallazgo ------------------------
+
+
+class _RecordingReviewer(StaticReviewer):
+    def __init__(self, name: str, findings: list[Finding], readings=None) -> None:
+        super().__init__(name, findings)
+        self.contexts: list[object] = []
+        self._readings = readings or {}
+
+    def review(self, **kwargs) -> ReviewerResult:  # type: ignore[override]
+        self.contexts.append(kwargs.get("context"))
+        result = super().review(**kwargs)
+        return result.model_copy(update={"finding_readings": dict(self._readings)})
+
+
+def test_la_puerta_solo_manda_a_las_personas_con_superficie() -> None:
+    vcs = FakeVcs(anchors={"src/foo.py": InlineAnchor(path="src/foo.py", line=3)})
+    correctness = _RecordingReviewer("correctness", [make_finding(file="src/foo.py")])
+    testing = _RecordingReviewer("testing", [])
+    swift = _RecordingReviewer("swift_ios", [])
+    static = _RecordingReviewer("phpstan", [])
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(
+        vcs=vcs, reviewers=[correctness, testing, swift, static], policy=policy
+    ).compile()
+
+    result = graph.invoke(
+        {"request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"}, "findings": []}
+    )
+
+    assert result["admitted_personas"] == {
+        "correctness": "entra siempre",
+        "testing": "hay ficheros de código",
+    }
+    assert result["declined_personas"] == ["swift_ios"]
+    assert swift.contexts == []
+    assert len(static.contexts) == 1, "la persona estática no pasa por la puerta"
+    assert getattr(correctness.contexts[0], "llm_peers", None) == 2
+    summary = vcs.comments[-1][2]
+    assert "### Personas" in summary
+    assert "Entró testing: hay ficheros de código." in summary
+    assert "Con modelo y sin superficie en este cambio: swift_ios." in summary
+    assert "Entró correctness" not in summary
+
+
+def test_si_nadie_entra_la_review_sigue_hasta_publicar() -> None:
+    vcs = FakeVcs(diff="diff --git a/package-lock.json b/package-lock.json\n+{}\n")
+    testing = _RecordingReviewer("testing", [])
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(vcs=vcs, reviewers=[testing], policy=policy).compile()
+    result = graph.invoke(
+        {"request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"}, "findings": []}
+    )
+    assert result["admitted_personas"] == {}
+    assert testing.contexts == []
+    assert result["merged"] == []
+    assert result["decisions"] == [], "el grafo llega a la política sin ninguna rama"
+
+
+def test_el_merge_une_las_lecturas_y_el_verificador_las_recibe() -> None:
+    from agent_review.domain.models import FindingReadings, Verdict, VerificationResult
+
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    first = make_finding().model_copy(update={"id": "a", "severity": Severity.P1})
+    second = make_finding().model_copy(update={"id": "b", "severity": Severity.P1})
+    reviewers: list[ReviewerPort] = [
+        _RecordingReviewer(
+            "correctness", [first], {"a": FindingReadings(unread_cited=["src/x.py:4"])}
+        ),
+        _RecordingReviewer("security", [second], {"b": FindingReadings(served=["src/y.py:1-9"])}),
+    ]
+    seen: list[object] = []
+
+    class _Verifier:
+        name = "verifier"
+
+        def verify(self, finding: Finding, **kwargs) -> VerificationResult:
+            seen.append(kwargs.get("readings"))
+            return VerificationResult(
+                finding_id=finding.id, verdict=Verdict.UNPROVEN, reason="sin cupo"
+            )
+
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy, verifier=_Verifier()).compile()
+    result = graph.invoke(
+        {"request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"}, "findings": []}
+    )
+    assert len(result["merged"]) == 1
+    merged_id = result["merged"][0].id
+    joined = result["finding_readings"][merged_id]
+    assert joined.unread_cited == ["src/x.py:4"]
+    assert joined.served == ["src/y.py:1-9"]
+    assert seen == [joined]

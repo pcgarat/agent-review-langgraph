@@ -166,14 +166,18 @@ flowchart LR
 
 El sistema y el prefijo del prompt no salen del adaptador: salen del dial
 `node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
-[041](iniciativas/041-instrucciones-por-nodo/spec.md)). El mismo dial guarda el
-documento de persona, que la ficha edita y el adaptador no envía
+[041](iniciativas/041-instrucciones-por-nodo/spec.md)). En una persona del
+fan-out, el mismo dial guarda su **lente** (`lens`), que la ficha edita y que viaja
+en el sistema: `system`, una línea en blanco y la lente
+([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Su prompt es solo el contrato
+JSON. El verificador, el corrector y `cli` guardan en cambio un documento,
+`persona`, que la ficha edita y el adaptador no envía
 ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). El adaptador sustituye el
 tope de hallazgos y añade el diff, el hallazgo o el fichero. Si el rol usa el bucle
-de lectura, concatena el protocolo de herramientas detrás del sistema publicado. El
-CLI recibe su texto en `POST /run` y el runner le añade la frase que prohíbe un peer
-externo. De fábrica el ensamblado es el de antes, así que una grabación de *replay*
-sigue casando hasta que se publica otro sistema o prompt. El recorrido de cada llamada está en
+de lectura, concatena el protocolo de herramientas detrás del sistema (en una
+persona, detrás de la lente). El CLI recibe su texto en `POST /run` y el runner le
+añade la frase que prohíbe un peer externo. Una grabación de *replay* casa mientras
+no cambien el sistema, la lente o el prompt. El recorrido de cada llamada está en
 la página de ayuda de la ficha, en el escritorio.
 
 El `LlmPort` devuelve un `LlmReply` con el `usage` real del proveedor
@@ -192,7 +196,7 @@ hallazgos silenciosos.
 ```mermaid
 flowchart TD
     START([START]) --> scope
-    scope["scope<br/>diff · filtro de ruido · prioridad · cobertura"] -->|"Send ×N"| reviewer
+    scope["scope<br/>diff · filtro de ruido · prioridad · cobertura<br/>puerta de entrada"] -->|"Send × admitida"| reviewer
     reviewer["reviewer<br/>fan-out: un rol por rama<br/>(standards · correctness · security…)<br/>modelo según el registro"] --> merge
     merge["merge<br/>(fichero, línea, título) + fusión entre personas<br/>estampa grounded_findings"] --> verify
     verify["verify<br/>L2 adversarial (009)<br/>paso directo sin binding verifier"] --> policy
@@ -213,14 +217,14 @@ flowchart TD
 
 | Nodo | Reintento de nodo | Qué hace |
 |---|---|---|
-| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Vacía `findings` y `source_status`; fija `budget_total`. |
-| `reviewer` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. Escribe `findings`, `finding_sources`, `source_status`, `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `llm_context_max_chars` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al final del *prompt*, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Con herramientas ([014](iniciativas/014-revisor-con-herramientas/spec.md)), los roles del dial `review_tools_roles` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
-| `merge` | No (puro) | [ADR-0014](adr/0014-criterio-de-merge-entre-personas.md). Estampa `grounded_findings` (ids cuyo grupo fusionó a una persona con `grounded=True`, p. ej. `ToolingReviewer`). |
-| `verify` | Sí (llamada externa) | Segundo juicio adversarial ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)): con binding `verifier` y presupuesto compartido de la review, verifica candidatos no grounded cuya severidad esté en `require_verified_for` (del `severity_gate` de la política si existe; si no, `verifier_require_verified_for`), hasta `verifier_max_findings`. Escribe `verifications` y estampa `verification` / `failure_scenario` en `merged` sin tocar `severity`. Sin puerto: paso directo. |
+| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Pasa la **puerta de entrada** (`agent_review.gate`, [048](iniciativas/048-lente-sobre-el-cambio-entero/spec.md) D2): entre las personas con modelo, admite las que tienen superficie en el cambio por clase de fichero, patrón de ruta o churn, más los patrones de `scope.surfaces` del perfil; los ficheros de criterios (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS*`) los pregunta al VCS en `head`. Escribe `admitted_personas` (rol → motivo) y `declined_personas`, y deja en `ReviewContext.llm_peers` cuántas con modelo entraron. Vacía `findings` y `source_status`; fija `budget_total`. `dispatch` manda un `Send` por persona admitida; un hilo de antes, sin `admitted_personas`, manda a todas. |
+| `reviewer` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. El sistema de una persona es su `system` y su lente; el tope blando es `2 × total / llm_peers`. Escribe `findings`, `finding_sources`, `source_status`, `finding_readings` (por hallazgo, lo que la persona leyó —en `CONTEXT` o con herramientas— y lo que citó sin leer; una cita en el propio hunk no cuenta como no leída), `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `llm_context_max_chars` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al final del *prompt*, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Con herramientas (014), los roles del dial `review_tools_roles` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
+| `merge` | No (puro) | [ADR-0014](adr/0014-criterio-de-merge-entre-personas.md). Estampa `grounded_findings` (ids cuyo grupo fusionó a una persona con `grounded=True`, p. ej. `ToolingReviewer`). Une las `finding_readings` de cada grupo bajo el id de su representante. |
+| `verify` | Sí (llamada externa) | Segundo juicio adversarial ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)): con binding `verifier` y presupuesto compartido de la review, verifica candidatos no grounded cuya severidad esté en `require_verified_for` (del `severity_gate` de la política si existe; si no, `verifier_require_verified_for`), hasta `verifier_max_findings`. Le pasa las `finding_readings` del hallazgo (048 D6): antes de llamar pide cada ruta citada sin leer y, si una no existe, el veredicto es `unproven` sin gastar la llamada; un `confirmed` que no las ha leído se rechaza y el bucle sigue, y si se agota baja a `unproven`. El hunk que ya recibe cuenta como leído (`diff_ranges`). Escribe `verifications` y estampa `verification` / `failure_scenario` en `merged` sin tocar `severity`. Sin puerto: paso directo. |
 | `policy` | No (puro) | Gate de severidad ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) y luego reglas: una `Decision` por hallazgo con severidad efectiva, `matched_rule` y `policy_version`. |
 | `hitl` | **Nunca** | Sin pendientes o con `human_decisions` ya presente, sigue. Si no, `interrupt`. Si la decisión está incompleta o es ilegible, vuelve a pausar. |
-| `fix_dispatch` | Sí | Selección → bloqueo de seguridad → fixer → validación **local**. Deja `PENDING` (con el `VerifyJob`) o terminal, sin tocar el sandbox. |
-| `publish` | Sí | [ADR-0006](adr/0006-publicacion-inline-primero-resumen-al-final.md). Escribe `published` e `inlined_count`. Un `PENDING` se rotula "en verificación". Con código o configuración sin leer, la review es **parcial**: cabecera, marca `:partial` y se publica aunque no haya hallazgos. |
+| `fix_dispatch` | Sí | Selección → bloqueo de seguridad → fixer → validación **local**. El fixer recibe una ventana numerada de `fixer_window_lines` líneas alrededor del hallazgo (y el índice de símbolos si el fichero no cabe); un rango fuera de la ventana no se propone (048 D7). Deja `PENDING` (con el `VerifyJob`) o terminal, sin tocar el sandbox. |
+| `publish` | Sí | [ADR-0006](adr/0006-publicacion-inline-primero-resumen-al-final.md). Escribe `published` e `inlined_count`. Un `PENDING` se rotula "en verificación". Con código o configuración sin leer, la review es **parcial**: cabecera, marca `:partial` y se publica aunque no haya hallazgos. El resumen lleva un bloque «Personas»: quién entró por la puerta y por qué (salvo las que entran siempre) y quién tenía modelo y no tenía superficie; el Log del panel enseña las mismas líneas. |
 | `fix_wait` | **Nunca** | `interrupt(FixWaitRequest)` si hay `PENDING`; al reanudar aplica la `FixResolutions`. Re-propone si un `FAILED` tiene intentos; si no, sigue. |
 | `publish_fix` | Sí | Publica el resultado terminal como comentario de seguimiento (marca `:fix`, una vez). |
 | `notify_fix` | Sí | Aviso compacto del resultado del fix, a la outbox del canal. |
@@ -313,6 +317,8 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `findings` | `operator.add` | Lo escriben las personas en paralelo |
 | `discarded` | `operator.add` | Hallazgos que la persona `claude` tiró antes del merge, con `stage` (`contract` o `l0`) y motivo (034). El motor `llm` no lo escribe |
 | `finding_sources`, `source_status`, `fixes` | Merge de dict | Por `finding_id` o por persona |
+| `finding_readings` | Merge de dict | `FindingReadings` (`served`, `unread_cited`) por `finding_id` (048 D6). Lo escribe cada persona; `merge` lo une por grupo y `verify` lo lee |
+| `admitted_personas`, `declined_personas` | Sustituye | Lo escribe la puerta de entrada de `scope` (048 D2): rol → motivo, y las que tenían modelo y no superficie. Un hilo de antes no los tiene |
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
 | `tokens_spent` | Suma de dict | Tokens confirmados por persona: el gasto real de la review |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
@@ -625,9 +631,14 @@ documento y selector de `max_autonomy`), y el cierre.
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña hermana de Configuración
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
-[044](iniciativas/044-persona-en-la-ficha/spec.md) está implementada: la ficha edita
-el documento de persona y deja quietos el sistema y el prompt
-([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
+[044](iniciativas/044-persona-en-la-ficha/spec.md) está implementada: la ficha del
+verificador, del corrector y de `cli` edita su documento de persona y deja quietos el
+sistema y el prompt ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
+[048](iniciativas/048-lente-sobre-el-cambio-entero/spec.md) está implementada: la lente
+de cada persona viaja y la ficha la edita
+([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)), la puerta de entrada de `scope` elige
+qué personas con modelo entran, el verificador recibe lo que el revisor leyó y citó, y el
+corrector, una ventana numerada. Queda la comprobación humana del despliegue.
 [047](iniciativas/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen

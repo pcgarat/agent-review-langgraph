@@ -83,6 +83,31 @@ class VerificationResult(BaseModel):
     evidence: list[str] = Field(default_factory=list)
     files_read: list[str] = Field(default_factory=list)
     reason: str = ""
+    # Tramos del hunk que el verificador recibió con el hallazgo, por ruta (048
+    # D6): una cita en esas líneas cuenta como servida aunque no leyera el fichero.
+    diff_ranges: dict[str, list[tuple[int, int]]] = Field(default_factory=dict)
+
+
+class FindingReadings(BaseModel):
+    """Lo que el revisor leyó y lo que citó sin leer, de un hallazgo (048 D6).
+
+    `served` son las lecturas que sostienen la evidencia (`ruta:inicio-fin`, o la
+    ruta sola si se leyó entera). `unread_cited` son las citas `ruta:línea` del
+    `failure_scenario` y de la evidencia que el revisor no tenía servidas. El
+    verificador tiene que leer esas rutas antes de confirmar. Viaja en el estado
+    (`finding_readings`) y no en el `Finding`, que tiene esquema espejo en
+    `contracts/findings-schema.json`.
+    """
+
+    served: list[str] = Field(default_factory=list)
+    unread_cited: list[str] = Field(default_factory=list)
+
+    def union(self, other: FindingReadings) -> FindingReadings:
+        """Las dos listas sin repetir, en orden de llegada (el merge de un grupo)."""
+        return FindingReadings(
+            served=list(dict.fromkeys([*self.served, *other.served])),
+            unread_cited=list(dict.fromkeys([*self.unread_cited, *other.unread_cited])),
+        )
 
 
 class ContextScope(StrEnum):
@@ -275,6 +300,9 @@ class ReviewContext(BaseModel):
     base_sha: str = ""
     contents: dict[str, str] = Field(default_factory=dict)
     docs: dict[str, str] = Field(default_factory=dict)
+    # Personas con modelo que admitió la puerta en esta review (048 D2). El tope
+    # blando por persona (017 B10) se reparte entre ellas. 0: sin dato.
+    llm_peers: int = 0
 
 
 class ToolUsage(BaseModel):
@@ -328,6 +356,8 @@ class ReviewerResult(BaseModel):
     coverage: ReviewCoverage | None = None
     tool_usage: ToolUsage | None = None
     discarded: list[DiscardedFinding] = Field(default_factory=list)
+    # Lecturas por id de hallazgo (048 D6). Solo la puebla el revisor LLM.
+    finding_readings: dict[str, FindingReadings] = Field(default_factory=dict)
 
 
 class PublicationMode(StrEnum):

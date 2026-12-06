@@ -792,9 +792,7 @@ def test_la_descarga_de_claude_es_el_fichero_entero_y_exige_sesion(
     activity.append("q" * 25_000)
     activity.finish()
     key = f"acme/app:9:{sha}"
-    assert (
-        TestClient(app).get(f"/api/reviews/{key}/claude/download").status_code == 401
-    )
+    assert TestClient(app).get(f"/api/reviews/{key}/claude/download").status_code == 401
     headers = {"X-Panel-Session": sesion_id("leo")}
     downloaded = client.get(f"/api/reviews/{key}/claude/download", headers=headers)
     assert downloaded.status_code == 200

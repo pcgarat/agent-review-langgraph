@@ -4,11 +4,12 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from agent_review.adapters.tool_loop import LoopResult, run_tool_loop
-from agent_review.domain.models import Finding, Verdict, VerificationResult
+from agent_review.adapters.diff_parser import parse_unified_diff
+from agent_review.adapters.tool_loop import LoopResult, citation_path, run_tool_loop
+from agent_review.domain.models import Finding, FindingReadings, Verdict, VerificationResult
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.ports.budget import BudgetPort
-from agent_review.ports.context import ContextLimits, ContextReaderPort
+from agent_review.ports.context import ContextLimits, ContextReaderPort, ToolError
 from agent_review.ports.llm import LlmPort
 from agent_review.scope import split_diff
 
@@ -66,7 +67,14 @@ class LlmVerifier:
         base_sha: str = "",
         diff: str = "",
         review_key: str = "",
+        readings: FindingReadings | None = None,
     ) -> VerificationResult:
+        """`readings` (048 D6): lo que el revisor leyó y lo que citó sin leer.
+
+        Una ruta de `unread_cited` que no existe en `head` cierra en el acto con
+        `unproven`. Un `confirmed` sin haber leído esas rutas se rechaza mientras
+        quede cupo; agotado, se guarda `unproven` y el motivo nombra la ruta.
+        """
         if self._open_reader is not None:
             reader: ContextReaderPort = self._open_reader(repo, head_sha, base_sha, diff)
         else:
@@ -74,18 +82,53 @@ class LlmVerifier:
             if fixed is None:
                 raise RuntimeError("LlmVerifier sin reader ni open_reader")
             reader = fixed
+        readings = readings or FindingReadings()
+        unread = _unread_paths(readings)
+        hunk = _hunk_for(finding.file, diff) if diff else ""
+        ranges = {finding.file: _hunk_ranges(hunk)} if hunk else {}
+        missing = next((path for path in unread if not _exists(reader, path)), None)
+        if missing is not None:
+            return VerificationResult(
+                finding_id=_finding_id(finding),
+                verdict=Verdict.UNPROVEN,
+                reason=f"la ruta citada `{missing}` no existe en head",
+                diff_ranges=ranges,
+            )
+
+        def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
+            if str(data.get("verdict", "")).strip().lower() != Verdict.CONFIRMED.value:
+                return None
+            pending = _not_read(unread, loop)
+            if not pending:
+                return None
+            return (
+                "para confirmar tienes que leer lo que el revisor cito sin leer: "
+                + ", ".join(pending)
+                + "."
+            )
+
         loop = run_tool_loop(
             self._llm,
             system=self._system,
-            prompt=_build_prompt(finding, diff, self._instructions),
+            prompt=_build_prompt(finding, diff, self._instructions, readings),
             reader=reader,
             limits=self._limits,
             is_final=_is_verdict,
             budget=self._budget,
             review_key=review_key,
             max_tokens=self._max_tokens,
+            accept_final=accept if unread else None,
         )
-        return _to_result(finding, loop)
+        result = _to_result(finding, loop).model_copy(update={"diff_ranges": ranges})
+        pending = _not_read(unread, loop)
+        if result.verdict is Verdict.CONFIRMED and pending:
+            note = "no leyó " + ", ".join(f"`{path}`" for path in pending)
+            note += ", que el revisor citó sin leer"
+            reason = f"{result.reason}; {note}" if result.reason else note
+            return result.model_copy(
+                update={"verdict": Verdict.UNPROVEN, "reason": reason, "failure_scenario": None}
+            )
+        return result
 
 
 def _is_verdict(data: dict[str, Any]) -> bool:
@@ -95,9 +138,49 @@ def _is_verdict(data: dict[str, Any]) -> bool:
     return str(data.get("verdict", "")).strip().lower() in _VERDICTS
 
 
-def _build_prompt(finding: Finding, diff: str, instructions: str = VERIFIER_INSTRUCTIONS) -> str:
+def _unread_paths(readings: FindingReadings) -> list[str]:
+    """Rutas distintas de `unread_cited`, en su orden."""
+    paths = (citation_path(item) or item.strip() for item in readings.unread_cited)
+    return list(dict.fromkeys(path for path in paths if path))
+
+
+def _not_read(paths: list[str], loop: LoopResult) -> list[str]:
+    read = set(loop.readings.files_read())
+    return [path for path in paths if path not in read]
+
+
+def _exists(reader: ContextReaderPort, path: str) -> bool:
+    """¿Existe `path` en `head`? Una ruta vetada o insegura cuenta como que no."""
+    try:
+        return reader.read_file(path, start=1, end=1) is not None
+    except ToolError:
+        return False
+
+
+def _hunk_ranges(hunk: str) -> list[tuple[int, int]]:
+    """Tramos de líneas del lado nuevo que trae el hunk (añadidas y contexto)."""
+    lines: set[int] = set()
+    for file_diff in parse_unified_diff(hunk).values():
+        lines.update(file_diff.added)
+        lines.update(file_diff.context)
+    ranges: list[tuple[int, int]] = []
+    for line in sorted(lines):
+        if ranges and line == ranges[-1][1] + 1:
+            ranges[-1] = (ranges[-1][0], line)
+        else:
+            ranges.append((line, line))
+    return ranges
+
+
+def _build_prompt(
+    finding: Finding,
+    diff: str,
+    instructions: str = VERIFIER_INSTRUCTIONS,
+    readings: FindingReadings | None = None,
+) -> str:
     files = [path for path, _ in split_diff(diff)] if diff else []
     hunk = _hunk_for(finding.file, diff) if diff else ""
+    readings = readings or FindingReadings()
     payload = {
         "finding": {
             "id": finding.id,
@@ -111,7 +194,16 @@ def _build_prompt(finding: Finding, diff: str, instructions: str = VERIFIER_INST
         },
         "diff_files": files,
         "hunk": hunk or "(sin hunk del fichero en el diff)",
+        # 048 D6: lo que el revisor leyó (`served`) y lo que citó sin leer
+        # (`unread_cited`). Para confirmar hay que leer las rutas de la segunda.
+        "served": list(readings.served),
+        "unread_cited": list(readings.unread_cited),
     }
+    if readings.unread_cited:
+        payload["unread_cited_note"] = (
+            "El revisor cito estas rutas sin leerlas. Leelas antes de confirmar; "
+            "un refuted no lo exige."
+        )
     return (
         f"{instructions}\n\n"
         "Hallazgo a verificar:\n"
