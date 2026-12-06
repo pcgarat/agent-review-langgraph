@@ -9,8 +9,9 @@ import {
   themeLight,
 } from 'dockview-react'
 
-import { menuOf } from '@/config/catalog'
+import { menuOf, type SectionId } from '@/config/catalog'
 import { useWorkspace } from '@/config/workspace'
+import { PendingChanges } from '@/panels/PendingChanges'
 import { PanelErrorBoundary } from '@/layout/PanelErrorBoundary'
 import { FocusProvider, type Area } from '@/layout/ui'
 import { useDockviewThemeVars } from '@/layout/useDockviewTheme'
@@ -21,11 +22,13 @@ import { panelComponents } from '@/workspace/registry'
 import {
   applyDefaultLayout,
   ensureNav,
+  holdNavWidth,
   panelCloses,
   restoreLayout,
   saveLayout,
   showConfiguration,
   showDesk,
+  showSection,
 } from '@/workspace/layout'
 
 interface AppShellProps {
@@ -110,6 +113,12 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
   )
 
   useEffect(() => {
+    if (api === null) return
+    const frame = window.requestAnimationFrame(() => holdNavWidth(api))
+    return () => window.cancelAnimationFrame(frame)
+  }, [api, workspace.changes.length])
+
+  useEffect(() => {
     if (workspace.changes.length === 0) return
     const onLeave = (event: BeforeUnloadEvent) => {
       event.preventDefault()
@@ -174,13 +183,16 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
             </Flex>
           </Layout.Header>
           <Layout.Content className="workspace__dock">
-            <DockviewReact
-              theme={dockviewTheme}
-              components={components}
-              tabComponents={tabComponents}
-              defaultTabComponent={WorkspaceTab}
-              onReady={handleReady}
-            />
+            <div className="workspace__dock-main">
+              <DockviewReact
+                theme={dockviewTheme}
+                components={components}
+                tabComponents={tabComponents}
+                defaultTabComponent={WorkspaceTab}
+                onReady={handleReady}
+              />
+            </div>
+            <PendingChanges onReveal={(section) => revealChange(api, workspace, section)} />
           </Layout.Content>
           <footer className="status-bar">
             <span>{workspace.mode === 'example' ? 'Ejemplo, sin servidor' : 'Conectado'}</span>
@@ -198,6 +210,16 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
       </div>
     </FocusProvider>
   )
+}
+
+function revealChange(
+  api: DockviewApi | null,
+  workspace: { setQuery: (query: string) => void; setSection: (section: SectionId) => void },
+  section: SectionId,
+): void {
+  if (api !== null && showSection(api, section) === 'pinned') return
+  workspace.setQuery('')
+  workspace.setSection(section)
 }
 
 export function ShellSkeleton() {

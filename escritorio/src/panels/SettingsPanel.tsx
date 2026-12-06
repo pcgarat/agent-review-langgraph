@@ -17,9 +17,10 @@ import { useSession } from '@/session/session'
 import type { PanelParams } from '@/workspace/registry'
 import { openNodeHelp } from '@/workspace/nodeHelp'
 
-export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelParams>) {
+export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps<PanelParams>) {
   const workspace = useWorkspace()
   const { isOperador } = useSession()
+  const pinned = params?.panel === 'settings' ? params.section : undefined
 
   if (workspace.status === 'loading') {
     return (
@@ -51,18 +52,19 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
   const engine = selectedEngine(workspace.values)
   const deployment = workspace.document.deployment ?? { announced: false, items: [] }
   const provider = selectedProvider(deployment.items)
+  const sectionId = pinned ?? workspace.section
   const { items, searching } = listRows(workspace.rows, {
-    section: workspace.section,
+    section: sectionId,
     query: workspace.query,
     engine,
     provider,
   })
   const deployItems = deploymentItems(deployment.items, {
-    section: workspace.section,
+    section: sectionId,
     query: workspace.query,
     provider,
   }).items
-  const section = sectionSpec(workspace.section)
+  const section = sectionSpec(sectionId)
   const nodes = nodeRows(items)
   const generic = items.filter((row) => !row.composite && !nodes.some((node) => node.name === row.name))
   return (
@@ -77,24 +79,6 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
           value={workspace.query}
           onChange={(event) => workspace.setQuery(event.target.value)}
         />
-        <Typography.Text type="secondary">
-          {workspace.changes.length === 0
-            ? 'Nada pendiente'
-            : `${workspace.changes.length} sin publicar`}
-        </Typography.Text>
-        <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
-          <Button onClick={workspace.discard} disabled={workspace.changes.length === 0 || workspace.publishing}>
-            Descartar
-          </Button>
-          <Button
-            type="primary"
-            onClick={workspace.publish}
-            disabled={!workspace.canPublish}
-            loading={workspace.publishing}
-          >
-            Publicar
-          </Button>
-        </Flex>
       </Flex>
       <div className="setting-sheet__body">
         {!isOperador ? (
@@ -122,7 +106,7 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             }
           />
         ) : null}
-        {!searching && section.menu === workspace.menu && workspace.section === 'motor' && workspace.document.engines == null ? (
+        {!searching && sectionId === 'motor' && (pinned !== undefined || section.menu === workspace.menu) && workspace.document.engines == null ? (
           <Alert
             type="info"
             showIcon
@@ -131,7 +115,7 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
             description="Puedes ver lo publicado. Al publicar, el servidor dirá si un motor o un modelo no se puede montar."
           />
         ) : null}
-        {!searching && section.menu !== workspace.menu ? (
+        {!searching && pinned === undefined && section.menu !== workspace.menu ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={`${MENUS.find((item) => item.id === workspace.menu)?.title ?? 'Esta pestaña'} todavía no tiene secciones.`}
@@ -148,9 +132,9 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
               : section.summary}
           </Typography.Paragraph>
         </header>
-        {!searching && workspace.section === 'servidores' ? (
+        {!searching && sectionId === 'servidores' ? (
           <ServersSection />
-        ) : !searching && workspace.section === 'credenciales' ? (
+        ) : !searching && sectionId === 'credenciales' ? (
           <CredentialsSection />
         ) : (
           <>
@@ -220,9 +204,9 @@ export function SettingsPanel({ api, containerApi }: IDockviewPanelProps<PanelPa
           </>
         )}
         <Typography.Paragraph type="secondary" className="setting-sheet__note">
-          {!searching && workspace.section === 'servidores'
+          {!searching && sectionId === 'servidores'
             ? 'El estado se lee de Docker. El operador puede reiniciar los procesos que vuelven solos.'
-            : !searching && workspace.section === 'credenciales'
+            : !searching && sectionId === 'credenciales'
               ? 'Guardar no publica estos valores. Un campo vacío no borra nada. El token de Bitbucket, mientras esté sustituido, gana al del arranque.'
             : !searching && section.menu === 'parametros'
               ? 'Publicar guarda estos parámetros. Un secreto sigue en el entorno y solo dice si está puesto. Lo que dice «al volver a arrancar» no cambia el proceso que ya está en marcha.'

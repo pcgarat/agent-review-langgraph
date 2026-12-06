@@ -65,7 +65,11 @@ Operación desaparece del menú. Enmienda del 2026-12-06: las pestañas pasan a
 llamarse Revisión, Grafo y Despliegue. Cada interruptor se sienta con su
 servicio, la vida de una revisión sale de Motor, el grafo de Claude deja de
 enseñar la mecánica de los revisores y los tres diales documento tienen
-sección. La disposición guardada pasa a la versión 4.
+sección. La disposición guardada pasa a la versión 4. El mismo día, lo que
+está sin publicar se lista en un panel a la derecha, con Descartar, Publicar
+y un Deshacer por cambio. Ese panel no se guarda en la disposición. El botón
+derecho sobre una sección abre «Abrir en pestaña nueva» en el grupo de
+Configuración, sin sustituir las pestañas que ya se ven.
 
 Servidores no es un formulario. Lista cada contenedor del stack: el estado y,
 a la derecha, qué hace ([045](../045-estado-de-los-contenedores/spec.md),
@@ -82,8 +86,16 @@ propio error boundary.
 
 El borrador vive en el cliente mientras la ficha está abierta y no se guarda al
 salir: al volver se ve lo publicado. Restaurar vuelve un campo al valor de arranque.
-Descartar tira el borrador. Publicar es la única acción primaria
-(`Ctrl`/`Cmd`+`S`). Un lector ve la ficha y no puede editarla.
+Mientras haya algo distinto de lo publicado, un panel a la derecha lista cada
+cambio con el valor publicado y el nuevo, y un Deshacer que vuelve solo ese
+campo. Descartar tira el borrador entero y Publicar es la única acción primaria
+(`Ctrl`/`Cmd`+`S`); los dos botones están en ese panel. Un lector ve la ficha y
+no puede editarla.
+
+El botón derecho sobre el título de una sección ofrece «Abrir en pestaña nueva».
+La sección se abre como otra pestaña del grupo de Configuración y la ficha que
+sigue al menú conserva lo que ya mostraba. Si esa sección ya está en una
+pestaña, se muestra esa en vez de abrir otra.
 
 `?ejemplo=1`, o el enlace de la pantalla de entrada, pinta un documento falso y
 no llama al servidor. Sirve para ver la ficha con el servicio parado.

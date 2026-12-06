@@ -5,10 +5,13 @@ import {
   LAYOUT_SCHEMA_VERSION,
   LAYOUT_STORAGE_KEY,
   flushSaveLayout,
+  holdNavWidth,
+  openSectionTab,
   panelCloses,
   restoreLayout,
   saveLayout,
   scheduleSaveLayout,
+  showSection,
 } from '@/workspace/layout'
 
 const dock = {
@@ -149,5 +152,79 @@ describe('disposición guardada', () => {
     saveLayout(asDock(second))
     vi.advanceTimersByTime(1000)
     expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').dockview).toEqual(fresh)
+  })
+})
+
+describe('pestaña de una sección', () => {
+  it('la abre en el grupo de Configuración y, si ya está, solo la muestra', () => {
+    const added: unknown[] = []
+    const active: string[] = []
+    const panels = new Map<string, { id: string; api: { setActive: () => void; setConstraints: () => void } }>()
+    const remember = (id: string) => {
+      const panel = {
+        id,
+        api: {
+          setActive: () => active.push(id),
+          setConstraints: () => undefined,
+        },
+      }
+      panels.set(id, panel)
+      return panel
+    }
+    for (const id of ['general', 'grafo', 'parametros', 'settings']) remember(id)
+    const api = {
+      getPanel: (id: string) => panels.get(id),
+      addPanel: (options: { id: string }) => {
+        added.push(options)
+        remember(options.id)
+      },
+      hasMaximizedGroup: () => false,
+      exitMaximizedGroup: () => undefined,
+    }
+    openSectionTab(asDock(api as never), 'motor')
+    expect(added).toEqual([
+      expect.objectContaining({
+        id: 'settings-motor',
+        component: 'settings',
+        title: 'Motor',
+        params: { panel: 'settings', section: 'motor' },
+        position: { referencePanel: 'settings', direction: 'within' },
+      }),
+    ])
+    openSectionTab(asDock(api as never), 'motor')
+    expect(added).toHaveLength(1)
+    expect(active).toEqual(['settings-motor'])
+    expect(showSection(asDock(api as never), 'motor')).toBe('pinned')
+    expect(active).toEqual(['settings-motor', 'settings-motor'])
+  })
+
+  it('sin ficha abierta, la sección nueva queda a la derecha de la navegación', () => {
+    const added: unknown[] = []
+    const api = {
+      getPanel: () => undefined,
+      addPanel: (options: unknown) => added.push(options),
+    }
+    openSectionTab(asDock(api as never), 'nodos')
+    expect(added).toEqual([
+      expect.objectContaining({
+        id: 'settings-nodos',
+        position: { referencePanel: 'general', direction: 'right' },
+      }),
+    ])
+  })
+
+  it('si la navegación se encogió, recupera el ancho de las tres pestañas', () => {
+    const sizes: number[] = []
+    const api = {
+      getPanel: (id: string) => ({
+        api: {
+          width: id === 'general' ? 200 : 440,
+          setConstraints: () => undefined,
+          setSize: ({ width }: { width: number }) => sizes.push(width),
+        },
+      }),
+    }
+    holdNavWidth(asDock(api as never))
+    expect(sizes).toEqual([440])
   })
 })

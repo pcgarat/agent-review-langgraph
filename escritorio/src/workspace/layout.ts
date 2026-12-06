@@ -1,6 +1,6 @@
 import type { AddPanelOptions, DockviewApi, SerializedDockview } from 'dockview-react'
 
-import { MENUS, type MenuId } from '@/config/catalog'
+import { MENUS, sectionSpec, type MenuId, type SectionId } from '@/config/catalog'
 import { KNOWN_COMPONENTS } from '@/workspace/registry'
 import type { PanelParams } from '@/workspace/registry'
 
@@ -10,7 +10,7 @@ export const LAYOUT_STORAGE_KEY = 'escritorio.layout'
 
 export const NAV_IDS = ['general', 'grafo', 'parametros'] as const satisfies readonly MenuId[]
 
-const NAV_WIDTH = { minimumWidth: 360, maximumWidth: 480 }
+const NAV_WIDTH = { minimumWidth: 440, maximumWidth: 520 }
 
 /** Las tres pestañas de navegación no se cierran: sin ellas no se llega a las secciones. */
 export function panelCloses(id: string): boolean {
@@ -37,7 +37,7 @@ export function applyDefaultLayout(api: DockviewApi): void {
   api.clear()
   ensureNav(api)
   api.addPanel(settingsPanel)
-  api.getPanel('general')?.api.setSize({ width: 380 })
+  api.getPanel('general')?.api.setSize({ width: NAV_WIDTH.minimumWidth })
   api.getPanel('general')?.api.setActive()
   api.getPanel('settings')?.api.setActive()
 }
@@ -73,6 +73,15 @@ export function ensureNav(api: DockviewApi): void {
 /** La lista no debe estrecharse hasta cortar los nombres ni las tres pestañas. */
 export function pinNav(api: DockviewApi): void {
   for (const id of NAV_IDS) api.getPanel(id)?.api.setConstraints(NAV_WIDTH)
+}
+
+/** Tras encoger el dock (el panel de cambios), vuelve a reservar el ancho de las tres pestañas. */
+export function holdNavWidth(api: DockviewApi): void {
+  pinNav(api)
+  const nav = api.getPanel(NAV_IDS[0])
+  if (nav !== undefined && nav.api.width < NAV_WIDTH.minimumWidth) {
+    nav.api.setSize({ width: NAV_WIDTH.minimumWidth })
+  }
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -201,4 +210,42 @@ export function showDesk(api: DockviewApi): void {
   })
   const panel = api.getPanel('desk')
   if (panel) panel.api.maximize()
+}
+
+export function sectionTabId(section: SectionId): string {
+  return `settings-${section}`
+}
+
+/**
+ * Añade la sección como pestaña del grupo de Configuración. No toca la ficha
+ * que sigue al menú: esa conserva la sección que ya estaba mostrando.
+ */
+export function openSectionTab(api: DockviewApi, section: SectionId): void {
+  const id = sectionTabId(section)
+  const existing = api.getPanel(id)
+  if (existing) {
+    existing.api.setActive()
+    return
+  }
+  const reference = api.getPanel('settings') ?? api.getPanel('desk')
+  api.addPanel({
+    id,
+    component: 'settings',
+    title: sectionSpec(section).title,
+    params: { panel: 'settings', section },
+    position: reference
+      ? { referencePanel: reference.id, direction: 'within' }
+      : { referencePanel: 'general', direction: 'right' },
+  })
+}
+
+/** La pestaña de esa sección, si ya está abierta. Si no, la ficha principal. */
+export function showSection(api: DockviewApi, section: SectionId): 'pinned' | 'main' {
+  const pinned = api.getPanel(sectionTabId(section))
+  if (pinned) {
+    pinned.api.setActive()
+    return 'pinned'
+  }
+  showConfiguration(api)
+  return 'main'
 }

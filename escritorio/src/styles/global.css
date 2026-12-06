@@ -43,7 +43,15 @@ body {
 .workspace__dock.ant-layout-content {
   flex: 1;
   min-height: 0;
-  position: relative;
+  display: flex;
+  flex-direction: row;
+}
+
+.workspace__dock-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
 }
 
 .status-bar {
@@ -74,6 +82,11 @@ body {
   flex-direction: column;
   gap: 2px;
   padding: 8px;
+}
+
+.section-nav .ant-dropdown-trigger {
+  display: flex;
+  width: 100%;
 }
 
 .section-button {
@@ -116,6 +129,113 @@ body {
 
 .section-item__count {
   color: var(--ant-color-text-tertiary);
+}
+
+.pending-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 20rem;
+  width: 20rem;
+  max-width: 34%;
+  min-width: 16rem;
+  min-height: 0;
+  border-left: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-bg-elevated);
+}
+
+.pending-panel__bar {
+  padding: 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.pending-panel__actions {
+  margin-top: 12px;
+}
+
+.pending-panel__actions .ant-btn-primary {
+  margin-inline-start: auto;
+}
+
+.pending-panel__actions .ant-btn {
+  min-height: 36px;
+}
+
+.pending-panel__list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 12px 16px;
+}
+
+.pending-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pending-change {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.pending-change__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pending-change__jump {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ant-color-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.pending-change__jump:hover {
+  color: var(--ant-color-primary);
+}
+
+.pending-change__jump:focus-visible,
+.pending-change .ant-btn:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 1px;
+}
+
+.pending-change .ant-btn {
+  min-height: 32px;
+  flex: none;
+}
+
+.pending-change__where {
+  display: block;
+  font-size: 12px;
+}
+
+.pending-change__values {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 8px 0 0;
+}
+
+.pending-change__values dt {
+  margin: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+}
+
+.pending-change__values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .setting-sheet {
