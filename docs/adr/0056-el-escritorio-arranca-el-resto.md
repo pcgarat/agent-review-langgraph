@@ -48,7 +48,7 @@ inicializa vacío y las migraciones siembran diales de fábrica. El volumen
    se generan al guardar si faltan. La primera vez, si el fichero no existe,
    se importa lo que se pueda descifrar de `secrets/dev.env`. `web` lee de ese
    fichero, en cada uso, `CLAUDE_CHECK_TOKEN` y `SANDBOX_CONSOLE_TOKEN`.
-   *Precisión (2026-12-07, [051](../iniciativas/051-arranque-sin-sudo/spec.md)):*
+   *Precisión (2026-12-07, [051](../iniciativas/archivo/051-arranque-sin-sudo/spec.md)):*
    `web` monta la carpeta `./data`, no el fichero, y al arrancar crea
    `stack.env` si falta, con los valores de fábrica, en 0600 y del dueño de la
    carpeta. Así un `docker compose up` sin `make up` no deja una carpeta de root

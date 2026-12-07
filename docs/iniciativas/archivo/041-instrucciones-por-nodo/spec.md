@@ -1,8 +1,12 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Instrucciones de cada nodo con modelo
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. El dial `node_prompts` guarda sistema y prompt por rol
+> ([ADR-0047](../../../adr/0047-instrucciones-por-nodo.md)). N7 se cerró sin
+> hacerla: esa pantalla ya no existe.
 >
 > **Enmienda 2026-12-05.** La ficha de cada rol lleva un switch a la izquierda del
 > título. Sin modelo efectivo el switch está apagado y deshabilitado, la ficha
@@ -14,7 +18,7 @@
 > título del nodo.
 >
 > **Enmienda 2026-12-05.** Las personas de `ce-code-review` entran en el mismo
-> fan-out y en las mismas fichas ([ADR-0048](../../adr/0048-personas-de-ce-code-review.md)).
+> fan-out y en las mismas fichas ([ADR-0048](../../../adr/0048-personas-de-ce-code-review.md)).
 > `arch` se queda. «Restaurar valores» de cada ficha vuelve al texto de fábrica
 > que siembra la migración `0009`.
 
@@ -31,7 +35,7 @@ constantes de los adaptadores y las tres personas reciben el mismo.
 El operador publica, por rol, el sistema y el prefijo del prompt. La siguiente
 vez que el worker toma un trabajo, el nodo llama al modelo con ese texto. Con
 el valor de fábrica, el texto ensamblado es el de hoy, byte a byte, para que
-una grabación de *replay* siga casando ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)).
+una grabación de *replay* siga casando ([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)).
 
 ## No-objetivos
 
@@ -50,7 +54,7 @@ una grabación de *replay* siga casando ([ADR-0017](../../adr/0017-replay-determ
   por `POST /config` si alguien se lo manda; pintarlo es otra iniciativa.
 - No se reescribe una llamada que ya salió. El cambio entra al tomar el
   siguiente trabajo, igual que el resto de diales
-  ([040](../040-la-interfaz-manda/spec.md) D3). El motor y los modelos de un hilo
+  ([040](../../040-la-interfaz-manda/spec.md) D3). El motor y los modelos de un hilo
   ya empezado siguen fijos (040 D4): esta iniciativa no los mueve de esa
   excepción.
 
@@ -100,7 +104,7 @@ Ensamblado, con el valor de fábrica:
 
 Un reintento de lote sigue añadiendo el aviso de «responde ya» que hay hoy. Eso no forma parte del documento.
 
-> **Enmienda 2026-12-05, pendiente de [042](../042-revision-en-profundidad/spec.md).**
+> **Enmienda 2026-12-05, pendiente de [042](../../042-revision-en-profundidad/spec.md).**
 > Cuando 042 se implemente, el payload de las personas pasa a ser el índice del
 > cambio y el glosario, `{max_findings}` deja de ser marcador obligatorio y el
 > sistema de fábrica de cada persona nombra su rol. Hasta entonces vale la tabla

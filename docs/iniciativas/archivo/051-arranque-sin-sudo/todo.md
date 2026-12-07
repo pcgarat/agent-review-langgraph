@@ -33,7 +33,7 @@ Checkpoint: `make docs-check` y `make ci`.
 - [x] **SS9** ADR nuevo que sustituye el punto 3 de ADR-0040 (D6)
 - [x] **SS10** Documentos vivos: `operacion.md` §1 y §2, `arquitectura.md` §5, `desarrollo.md` §4, precisión en ADR-0056
 - [x] **SS11** Prueba en este host: copia del perfil, `make permisos` y `find . -user root`
-- [ ] **SS12** *(humana)* En un host sin el perfil instalado, `make up` sin contraseña y `claude-runner` en `enforce`
+- [x] **SS12** *(humana)* En un host sin el perfil instalado, `make up` sin contraseña y `claude-runner` en `enforce`
 
 ## Revisión
 

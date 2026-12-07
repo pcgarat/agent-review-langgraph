@@ -71,8 +71,11 @@ const STAGE: Record<DiscardedFinding['stage'], string> = {
   l0: 'L0',
 }
 
-/** Qué se tiró y por qué. Cerrado: un motivo de contrato puede ser largo (034 CP6). */
-function DiscardedList({ items }: { items: readonly DiscardedFinding[] }) {
+/**
+ * Qué se tiró y por qué. Cerrado: un motivo de contrato puede ser largo (034 CP6).
+ * También lo pinta `TracePanel` en los pasos del CLI de Claude.
+ */
+export function DiscardedList({ items }: { items: readonly DiscardedFinding[] }) {
   return (
     <details className="step-discarded">
       <summary>

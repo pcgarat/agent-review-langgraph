@@ -1,8 +1,13 @@
-Última modificación: 2026-12-04 | Creado: 2026-12-03
+Última modificación: 2026-12-07 | Creado: 2026-12-03
 
 # El motor y el modelo de la review se eligen desde el panel
 
-> **Estado:** implementada ([ADR-0042](../../adr/0042-motor-y-modelo-por-review.md))
+> **Estado:** implementada ([ADR-0042](../../../adr/0042-motor-y-modelo-por-review.md))
+>
+> **Implementada:** 2026-12-07. El motor y los modelos de cada rol son diales de `/config` y cada review
+> fija los suyos al empezar
+> ([ADR-0042](../../../adr/0042-motor-y-modelo-por-review.md)). ME21 se
+> comprobó con `make up` y los dos motores.
 >
 > **Entrega objetivo:** un operador elige en `/config` el **motor** de las reviews
 > siguientes (`llm`, el grafo de personas, o `claude`, la skill en `claude-runner`)
@@ -19,7 +24,7 @@
 > **Enmienda 2026-12-04:** la spec pasa a cubrir también los modelos (D11–D17). El
 > 2026-12-03 se eligió `deepseek-v4-flash` en `/claude` esperando que la review
 > corriera con el grafo de personas, y corrió con Claude Code llamando a deepseek
-> (lo que decide [ADR-0037](../../adr/0037-la-skill-con-un-backend-ajeno.md)). Motor
+> (lo que decide [ADR-0037](../../../adr/0037-la-skill-con-un-backend-ajeno.md)). Motor
 > y modelo se eligen juntos en un mismo sitio; el selector de destino de `/claude`
 > se retira (D15). `plan.md` y `todo.md` se rehicieron al aprobarla.
 
@@ -28,7 +33,7 @@
 ## 1. Objetivo
 
 Hoy el motor es `REVIEW_ENGINE`, leído al arrancar
-([ADR-0028](../../adr/0028-cli-claude-fuera-del-worker.md) §4: «No hay interruptor
+([ADR-0028](../../../adr/0028-cli-claude-fuera-del-worker.md) §4: «No hay interruptor
 por PR»). Para pasar de un motor a otro hay que editar el entorno y reiniciar el
 worker, y el panel usa ese mismo valor del proceso para decidir cómo pinta todas
 las reviews, también las que corrieron con el otro motor.
@@ -44,7 +49,7 @@ El modelo está repartido en dos sitios que no se ven entre sí:
 Ninguna review guarda con qué modelo corrió.
 
 Desde que existe el catálogo de diales
-([ADR-0031](../../adr/0031-configuracion-desde-el-panel.md)), el worker ya monta el
+([ADR-0031](../../../adr/0031-configuracion-desde-el-panel.md)), el worker ya monta el
 grafo de cada review con una foto de la configuración publicada
 (`prepare_review` → `build_runtime(effective, …)` en `worker/main.py`). Motor y
 modelo son los únicos valores de ese grafo que siguen fuera de esa foto.

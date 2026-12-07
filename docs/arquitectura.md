@@ -146,7 +146,7 @@ Al arrancar, el worker contrasta los modelos bindeados contra `GET /v1/models` a
 de procesar el primer job.
 
 El panel puede cambiar el modelo de cada rol para las reviews siguientes
-([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)): los diales
+([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)): los diales
 `llm_model_<rol>` de `/config` valen vacío (el `binding` del registro), `off` (el rol no
 corre) o un modelo del registro. Al montar cada review, `resolve_bindings` aplica los
 diales sobre el registro y `ModelRegistry.with_bindings` construye el registro de esa
@@ -167,7 +167,7 @@ flowchart LR
 
 El sistema y el prefijo del prompt no salen del adaptador: salen del dial
 `node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
-[041](iniciativas/041-instrucciones-por-nodo/spec.md)). En una persona del
+[041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md)). En una persona del
 fan-out, el mismo dial guarda su **lente** (`lens`), que la ficha edita y que viaja
 en el sistema: `system`, una línea en blanco y la lente
 ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Su prompt es solo el contrato
@@ -254,8 +254,9 @@ validado del modelo del CLI de la review (`<sha>@<modelo>.json`; sin modelo,
 `<sha>.json`) y tira con L0 la cita que no está en el diff. Escribe en `discarded`
 cada hallazgo tirado, con su filtro y su motivo: los de L0 y los que el worker
 rechazó por contrato al adaptar el objeto `mode:agent`, que deja en
-`<sha>.discarded.json` junto al artefacto. La tarjeta «Pasos» los cuenta
-([034](iniciativas/034-cifras-de-cada-paso/spec.md)). El sello marca cada
+`<sha>.discarded.json` junto al artefacto. La ficha los cuenta en cada paso:
+en la tarjeta «Pasos» y, si la review tiene commit, en «Pasos del CLI»
+([034](iniciativas/archivo/034-cifras-de-cada-paso/spec.md)). El sello marca cada
 hallazgo que pasó con acción `publish` y `publication=full`; no ejecuta la
 política. `dropped` no se publica (ni inline ni resumen) y no es `rejected`.
 Con `silence_without_choice`, solo un `approved` se publica. `dropped`,
@@ -284,7 +285,7 @@ enlace al panel y el segundo no. Una reanudación que ya trae `decision` o
 `0600` que el worker no abre y no caduca por tiempo: si el CLI cae sin motivo
 clasificado, el runner prueba el token con una llamada real y, si no vale, retira
 la sesión y responde `409` (`ClaudeSessionRejected`); el job se aparca como
-`session` sin gastar intento ([037](iniciativas/037-arranque-en-una-orden/spec.md)
+`session` sin gastar intento ([037](iniciativas/archivo/037-arranque-en-una-orden/spec.md)
 D7). El job que agota el cupo parkea con `reason`
 `quota`, no entra al grafo y no se reintenta. Mientras dura el aviso (900 s),
 los jobs siguientes salen a la misma lista con `reason` `quota-wait` y vuelven
@@ -597,7 +598,7 @@ fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
-[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
+[036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
 de `/config`). El gateway (`nan-gateway`)
 traduce los dos modelos del clúster; su egress solo llega a
 `api.nan.builders` y un 429, agotados tres reintentos, espera como
@@ -605,16 +606,16 @@ traduce los dos modelos del clúster; su egress solo llega a
 ([ADR-0038](adr/0038-el-cluster-se-espera.md))
 ([ADR-0037](adr/0037-la-skill-con-un-backend-ajeno.md)). El *gold
 set* no entra: sigue midiendo solo el motor `llm`.
-[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) está implementada: el
+[036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md) está implementada: el
 motor y el modelo de cada rol son diales de `/config`, cada review fija los suyos al
 empezar y el worker anuncia lo que puede montar
 ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
-[037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada. El arranque
+[037](iniciativas/archivo/037-arranque-en-una-orden/spec.md) está implementada. El arranque
 entero de aquel Compose lo sustituye
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
 escritorio y el perfil `stack` se arranca desde él
 ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)).
-[051](iniciativas/051-arranque-sin-sudo/spec.md) quita el sudo: el perfil
+[051](iniciativas/archivo/051-arranque-sin-sudo/spec.md) quita el sudo: el perfil
 AppArmor se carga desde un contenedor
 ([ADR-0057](adr/0057-apparmor-sin-sudo.md)) y `make permisos` devuelve lo que
 es de root en `var/` y `data/`. La sesión de Claude
@@ -623,10 +624,10 @@ vale hasta que su token falla
 El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
 no sustituye a la SPA. `web` sigue sirviendo `frontend/`, y se abre en desarrollo
 con `make escritorio-dev`.
-[045](iniciativas/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
+[045](iniciativas/archivo/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
-[046](iniciativas/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
+[046](iniciativas/archivo/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
 filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
 [043](iniciativas/archivo/043-usuarios-del-panel/spec.md) está implementada: la entrada es
 usuario y contraseña, y la cookie es un id de sesión
@@ -641,7 +642,7 @@ la política, el registro de modelos, el perfil del repo y los ajustes de «Oper
 (interruptores incluidos) son diales sembrados por las migraciones `0003`–`0007`
 ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Falta B5, el escritorio (editor YAML de los diales
 documento y selector de `max_autonomy`), y el cierre.
-[041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
+[041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
@@ -653,7 +654,7 @@ de cada persona viaja y la ficha la edita
 ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)), la puerta de entrada de `scope` elige
 qué personas con modelo entran, el verificador recibe lo que el revisor leyó y citó, y el
 corrector, una ventana numerada.
-[047](iniciativas/047-credenciales-que-caducan/spec.md) está implementada: la sesión
+[047](iniciativas/archivo/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen
 ([ADR-0054](adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)).
@@ -690,7 +691,7 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D26 | **El `usage` agregado del bucle está mal atribuido** | **Resuelta (024 S1/S4).** `LoopResult` acumula `prompt_tokens`, `completion_tokens`, `reasoning_tokens` y `cached_tokens` (este último por turno, `None` si alguno no lo reporta) además de `usage`, que sigue siendo la suma para el presupuesto. `_call_with_tools` devuelve un `LlmReply` con esos contadores separados, no el total metido en *completion*; `LlmReply.cached_tokens` es `None` cuando el proveedor no lo reporta (tres dialectos normalizados en `openai_llm`), la grabación lo guarda y devuelve, y el informe de 006 publica `cache` (`cached_tokens / prompt_tokens`) por review y por lote. |
 | D27 | **La conversación no lleva la respuesta del modelo** | `run_tool_loop` acumula en `conversation` solo los bloques `<tool_result>`: en el turno siguiente el modelo ve los resultados sin su propia petición. No hay evidencia de que le haga repetir lecturas (22 rutas se piden en más de una llamada, `domain/models.py` en 5), pero la conversación está mal formada. Se cierra en 024 (E5, eco del *assistant*), que declara su coste en *prompt*. |
 | D28 | **La grabación pierde el orden de ejecución** | **Resuelta (023 T3).** `Recording` guarda `order`: la lista de llamadas en el orden en que ocurrieron, cada una con `seq`, `call_id`, `batch_index` y `turn`; `calls` queda como índice por *fingerprint* (la primera ocurrencia) y el *replay* consume una llamada por vez, así que dos turnos con el mismo *prompt* ya no se colapsan. `batch_index`/`turn` los aporta `BatchTracker`, que escucha el `start` que el revisor ya emite por lote. Una grabación anterior al formato (sin `order`) se reproduce por *fingerprint* y `measurable_by_batch` es `False`: no se le inventa el orden. |
-| D31 | **Diales documento sin editor** | Los diales `autonomy_policy`, `models_registry` y `repo_profile` solo se pueden cambiar con `POST /config` a mano: el escritorio y la pantalla `/config` los enseñan en solo lectura. El editor YAML con el error de línea es IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md) (B5). `node_prompts` no entra: el escritorio lo edita en Nodos ([041](iniciativas/041-instrucciones-por-nodo/spec.md)). |
+| D31 | **Diales documento sin editor** | Los diales `autonomy_policy`, `models_registry` y `repo_profile` solo se pueden cambiar con `POST /config` a mano: el escritorio y la pantalla `/config` los enseñan en solo lectura. El editor YAML con el error de línea es IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md) (B5). `node_prompts` no entra: el escritorio lo edita en Nodos ([041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md)). |
 | D32 | **`cancel_ttl_s` puede quedarse por debajo de `decision_ttl_s`** | La marca de cancelación (`CANCEL_TTL_S`, entorno) debe vivir más que el plazo más largo en que llega un job rezagado, que es el TTL de decisión. Ese TTL es ahora un dial (`decision_ttl_s`) y nada impide publicarlo por encima de `CANCEL_TTL_S` (7 días): la marca caducaría antes y una decisión tardía de una review cancelada la volvería a ejecutar. Sin tarea. |
 | D33 | **Interruptor publicado `true` sin su integración** | El `400` de `POST /config` solo mira un interruptor que **cambia**. Uno que ya estaba en `true` se conserva aunque el despliegue no tenga la integración: lo sembró así una migración (`0004` deja `llm_reviewer_enabled=true`, el valor de `secrets/dev.env`) o se quitaron los secretos después de publicarlo. La pantalla lo enseña encendido. El worker no monta Teams ni el sandbox sin integración, así que esos se comportan como apagados; con el LLM sin clave, las personas llaman al proveedor sin credencial y sus lotes fallan. Sin tarea. |
 | D30 | **La grabación perdía los intentos fallidos** | **Resuelta (023 C0c).** Una llamada que el puerto lanzaba (`LlmTruncatedError` por agotar `max_tokens`, `LlmTransientError` por un corte) no dejaba entrada, así que el *replay* se saltaba un turno que en vivo ocurrió y abortaba por *fingerprint*: una corrida con un solo reintento era irreproducible. `record_call` acepta ahora `error`, `RecordedCall` lo guarda (`tipo: mensaje`) y `ReplayLlm` levanta el mismo tipo con el mismo mensaje. Los tokens de un intento fallido no se graban porque el puerto no los reporta. |

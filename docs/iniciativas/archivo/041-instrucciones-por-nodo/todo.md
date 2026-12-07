@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Tareas: instrucciones de cada nodo con modelo
 
@@ -22,6 +22,6 @@ Checkpoint: `npm test` y `tsc` en verde.
 Checkpoint: `make docs-check` en verde.
 
 - [x] **N6** ADR-0047, `CONTEXT.md`, `docs/operacion.md` y `docs/arquitectura.md`.
-- [ ] **N7** *(humana)* Con el escritorio abierto, publicar un sistema distinto para
+- [x] **N7** *(humana)* *(cerrada sin hacerla el 2026-12-07: la ficha ya no edita el sistema; la sustituye LN18 de la 048)* Con el escritorio abierto, publicar un sistema distinto para
   `security` y comprobar que la siguiente review de personas lo usa solo en esa
   persona. Abrir la ayuda de Claude y leer el recorrido.

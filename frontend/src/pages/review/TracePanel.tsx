@@ -5,6 +5,8 @@ import type { ReviewTrace } from '@/api/types/review'
 import { formatDateTime } from '@/pages/dashboard/format'
 
 import { stepLabel } from './claude'
+import { summaryCaption } from './steps'
+import { DiscardedList } from './StepsPanel'
 import { deriveTimeline, formatDuration, spanTitle } from './trace'
 
 interface TracePanelProps {
@@ -22,6 +24,10 @@ interface TracePanelProps {
  * contrato no trae duraciones, así que cada tramo se mide entre sellos de cierre
  * (ver `deriveTimeline`). El sello de cada fila es el momento en que ese nodo
  * terminó, no en el que empezó.
+ *
+ * Con el motor `claude`, cada paso dice además lo que hizo con los hallazgos
+ * (034): cuántos devolvió la skill, cuántos se descartaron y por qué. Con `llm`
+ * eso ya lo enseña `StepsPanel` y aquí no se repite.
  */
 export function TracePanel({ trace, claudeSteps, cliModel }: TracePanelProps) {
   const timeline = useMemo(() => deriveTimeline(trace), [trace])
@@ -67,6 +73,12 @@ export function TracePanel({ trace, claudeSteps, cliModel }: TracePanelProps) {
                     cerrado a las {formatDateTime(node.started_at)}
                     {node.writes.length > 0 ? ` · escribe ${node.writes.join(', ')}` : ''}
                   </p>
+                  {claudeSteps && node.summary ? (
+                    <CountsCaption caption={summaryCaption(node.name, node.summary)} />
+                  ) : null}
+                  {claudeSteps && node.discarded.length > 0 ? (
+                    <DiscardedList items={node.discarded} />
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -94,4 +106,8 @@ export function TracePanel({ trace, claudeSteps, cliModel }: TracePanelProps) {
       </CCardBody>
     </CCard>
   )
+}
+
+function CountsCaption({ caption }: { caption: string | null }) {
+  return caption === null ? null : <p className="step-caption mb-1">{caption}</p>
 }

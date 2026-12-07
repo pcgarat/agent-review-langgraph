@@ -12,7 +12,7 @@ Sustituye el punto 3 de [ADR-0040](0040-perfil-apparmor-del-runner.md) (el
 perfil de `claude-runner`: lo copiaba a `/etc/apparmor.d/` y lo cargaba con
 `apparmor_parser -r`. Quien está en el grupo `docker` ya puede hacer como root
 todo lo que hacía ese `sudo`, así que la contraseña no protegía nada: solo
-cortaba el arranque ([051](../iniciativas/051-arranque-sin-sudo/spec.md)).
+cortaba el arranque ([051](../iniciativas/archivo/051-arranque-sin-sudo/spec.md)).
 
 Se probó en Ubuntu 24.04 con Docker 29: un contenedor con solo `MAC_ADMIN` y
 `apparmor=unconfined`, con `/sys/kernel/security` y `/etc/apparmor.d` del host

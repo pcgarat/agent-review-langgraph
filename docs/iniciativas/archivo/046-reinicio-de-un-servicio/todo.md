@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Todo: reinicio de un servicio
 
@@ -21,5 +21,5 @@
 
 ## R4 — Comprobarlo en marcha
 
-- [ ] **R4** *(humana)* Con `make up`, reiniciar el worker desde Servidores y
+- [x] **R4** *(humana)* Con `make up`, reiniciar el worker desde Servidores y
   ver que vuelve. No tocar Postgres ni el panel.

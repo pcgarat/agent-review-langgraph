@@ -3,6 +3,10 @@
 # Credenciales que caducan, en el escritorio
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. Despliegue → Credenciales sustituye la sesión de Claude y `TWG_BBC_TOKEN`
+> en caliente ([ADR-0054](../../../adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)).
+> CR9 se comprobó con `make up`.
 
 El token de Claude y el de twg caducan. Hoy el primero se pega en la SPA
 (`/claude`) y el segundo se rota con `make env-edit` y recreando contenedores.
@@ -37,16 +41,16 @@ dos vuelve en la respuesta ni entra en Postgres.
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | Credenciales no es un dial y no entra en Publicar. Cada una tiene su acción. | [ADR-0031](../../adr/0031-configuracion-desde-el-panel.md) ya descartó volcar el `.env`. Un secreto en `panel_config` queda en el historial. Enmienda el no-objetivo de 038 solo para estas dos. |
+| D1 | Credenciales no es un dial y no entra en Publicar. Cada una tiene su acción. | [ADR-0031](../../../adr/0031-configuracion-desde-el-panel.md) ya descartó volcar el `.env`. Un secreto en `panel_config` queda en el historial. Enmienda el no-objetivo de 038 solo para estas dos. |
 | D2 | La sesión de Claude reutiliza el fichero y el `POST` que ya existen. Se añade `GET /api/claude/session` con `{active}` y sin token. | El runner ya retira el fichero cuando una llamada real falla. «Guardada» es que el fichero sigue; no se promete que el token valga. |
 | D3 | `TWG_BBC_TOKEN` vive, si se sustituye, en un fichero `0600` de un volumen. Lo escriben el panel; lo leen el worker y `claude-runner` en cada uso. Sin fichero, vale el entorno. | `get_settings()` está cacheado y `twg` hereda el entorno del proceso. Releer el fichero al lanzar el CLI y al hacer el fetch es lo que hace que el cambio cuente sin recrear. |
 | D4 | El fichero gana al entorno mientras exista, también después de un `make env-edit`. Quitarlo es una acción aparte, «Volver al del arranque», y no toca el entorno. | Si el cifrado mandara en silencio, el operador creería que rotó y el proceso seguiría con el fichero. |
 | D5 | Antes de escribir el de twg se hace el mismo `GET` al repositorio que ya usa `probar_bitbucket` cuando no hay CLI. El workspace y el repo son los diales publicados. Si faltan o el token no vale, no se escribe nada. | `web` no tiene el binario `twg` y no debe ganarlo. Guardar a ciegas deja el proceso con un token malo. |
-| D6 | `CLAUDE_GIT_TOKEN`, si está puesto, sigue ganando al token de twg. | Es el override de solo lectura del fetch ([ADR-0032](../../adr/0032-clonado-claude-con-el-token-de-vcs.md)). Esta ficha no lo cambia. |
+| D6 | `CLAUDE_GIT_TOKEN`, si está puesto, sigue ganando al token de twg. | Es el override de solo lectura del fetch ([ADR-0032](../../../adr/0032-clonado-claude-con-el-token-de-vcs.md)). Esta ficha no lo cambia. |
 | D7 | Un lector ve el estado y no los campos. Guardar y volver al arranque exigen operador. | Es el mismo corte que `/claude`. |
 | D8 | Con `vcs_provider` github, la fila de twg no se muestra. | Este corte no rota `GITHUB_TOKEN`. |
 
-[ADR-0054](../../adr/0054-el-token-de-twg-se-sustituye-en-caliente.md) deja
+[ADR-0054](../../../adr/0054-el-token-de-twg-se-sustituye-en-caliente.md) deja
 constancia de D1 y D3: esta credencial no es un dial, no entra en Postgres y el
 entorno queda como arranque.
 

@@ -2,7 +2,14 @@
 
 # Cada paso dice cuántos hallazgos entraron, salieron y por qué
 
-> **Estado:** aprobada
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. Cada paso de la ficha cuenta lo que devolvió la
+> skill, lo que descartaron el contrato y L0, con motivo, lo que quedó tras juntar
+> y lo que se publicó: en la tarjeta «Pasos» (`StepsPanel.tsx`) y, en una review
+> de Claude con commit, en «Pasos del CLI» (`TracePanel.tsx`, CF12). El contrato
+> está en [arquitectura §3–5](../../../arquitectura.md). CF11 se comprobó con una
+> review de Claude.
 >
 > **Entrega objetivo:** en la tarjeta «Pasos» de la ficha, cada paso del motor
 > `claude` dice, en vez de un texto fijo, qué hizo con los hallazgos: cuántos
@@ -45,7 +52,7 @@ hallazgo era y por qué cayó.
 - **No se cambia ningún filtro.** Qué se descarta lo deciden el contrato y L0.
   Aquí solo se cuenta.
 - **No se interpreta la transcripción del CLI.** Las cifras salen del adaptador
-  y del grafo, no del JSONL ([033](../archivo/033-transcripcion-legible-del-cli/spec.md)).
+  y del grafo, no del JSONL ([033](../033-transcripcion-legible-del-cli/spec.md)).
 
 ## 3. Decisiones
 

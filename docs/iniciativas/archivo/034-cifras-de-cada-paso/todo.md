@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-29
+Última modificación: 2026-12-07 | Creado: 2026-10-29
 
 # Todo: cada paso dice cuántos hallazgos entraron, salieron y por qué
 
@@ -23,12 +23,13 @@ Checkpoint: la traza de un grafo en memoria lleva las cifras; un checkpoint viej
 
 - [x] **CF8** Tipos de `TraceNode` y texto de cada paso en `steps.ts`
 - [x] **CF9** Descartes en un `<details>` en `StepsPanel.tsx`
+- [x] **CF12** Las cifras y los descartes también en «Pasos del CLI» (`TracePanel.tsx`): la ficha de una review de Claude con commit no monta `StepsPanel`
 
 Checkpoint: `make frontend-check` en verde.
 
 ## Bloque D — docs y cierre
 
 - [x] **CF10** `docs/arquitectura.md` §3–4 y `CONTEXT.md` si hace falta
-- [ ] **CF11** Desplegar y comprobar con la PR 27
+- [x] **CF11** Desplegar y comprobar con la PR 27
 
 Checkpoint: `make ci` en verde.

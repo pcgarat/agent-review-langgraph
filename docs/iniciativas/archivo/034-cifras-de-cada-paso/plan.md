@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-29
+Última modificación: 2026-12-07 | Creado: 2026-10-29
 
 # Plan: cada paso dice cuántos hallazgos entraron, salieron y por qué
 
