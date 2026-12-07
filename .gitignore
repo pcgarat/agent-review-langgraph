@@ -44,3 +44,6 @@ bin/twg
 # Excepcion: .claude/rules/ son enlaces RELATIVOS a .agents/rules (portables).
 .claude/*
 !.claude/rules/
+
+# Checkouts aislados (`git worktree`). No se versionan.
+.worktrees/

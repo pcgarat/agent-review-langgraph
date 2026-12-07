@@ -32,6 +32,16 @@ def test_cada_bloque_cabe_en_una_mirada() -> None:
     counts: Counter[tuple[str, str]] = Counter((slot.section, slot.group) for slot in CATALOG)
     assert counts.most_common(1)[0][1] <= MAX_PER_GROUP
     assert {slot.section for slot in CATALOG} == set(SECTION_ORDER)
+    previous: tuple[str, str] | None = None
+    closed: set[tuple[str, str]] = set()
+    for slot in CATALOG:
+        key = (slot.section, slot.group)
+        if key == previous:
+            continue
+        assert key not in closed, f"el bloque {key} queda partido en el catálogo"
+        if previous is not None:
+            closed.add(previous)
+        previous = key
 
 
 def test_un_secreto_no_viaja_y_la_url_pierde_la_contrasena(monkeypatch) -> None:

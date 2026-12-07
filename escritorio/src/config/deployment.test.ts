@@ -2,6 +2,10 @@ import { exampleDocument } from '@/config/fixture'
 import { deploymentBlocks, deploymentItems, selectedProvider } from '@/config/deployment'
 import type { DeploymentItem } from '@/api/types'
 
+function row(name: string, section: string, group: string): DeploymentItem {
+  return { name, label: name, help: '', section, group, kind: 'value', value: '' }
+}
+
 describe('parámetros del entorno', () => {
   const items = exampleDocument.deployment?.items ?? []
 
@@ -36,6 +40,23 @@ describe('parámetros del entorno', () => {
     expect(
       deploymentItems(all, { section: 'repositorio', query: '', provider: 'twg' }).items.map((item) => item.name),
     ).toEqual(['vcs_provider', 'twg_bbc_token'])
+  })
+
+  it('un grupo anunciado a trozos es una sola tarjeta', () => {
+    const split: DeploymentItem[] = [
+      row('claude_runner_port', 'runner', 'Proceso'),
+      row('claude_gateway_token', 'runner', 'Pasarela'),
+      row('claude_runner_token', 'runner', 'Acceso'),
+      row('claude_bin', 'runner', 'Proceso'),
+      row('claude_gateway_url', 'runner', 'Pasarela'),
+    ]
+    const blocks = deploymentBlocks(split, false)
+    expect(blocks.map((block) => block.key)).toEqual(['runner:Proceso', 'runner:Pasarela', 'runner:Acceso'])
+    expect(blocks.map((block) => block.items.map((item) => item.name))).toEqual([
+      ['claude_runner_port', 'claude_bin'],
+      ['claude_gateway_token', 'claude_gateway_url'],
+      ['claude_runner_token'],
+    ])
   })
 
   it('un bloque no pasa de siete filas', () => {

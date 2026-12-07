@@ -49,18 +49,25 @@ function matchesProvider(item: DeploymentItem, provider: VcsProvider | null): bo
   return true
 }
 
-/** Conserva el orden del anuncio. En una búsqueda el rótulo dice la sección. */
+/**
+ * Conserva el orden del anuncio. En una búsqueda el rótulo dice la sección.
+ *
+ * Un grupo se junta aunque el anuncio lo parta. Si no, dos tarjetas compartirían
+ * la clave `sección:grupo` y React no desmonta la segunda al cambiar de sección.
+ */
 export function deploymentBlocks(items: readonly DeploymentItem[], searching: boolean): DeploymentBlock[] {
   const blocks: DeploymentBlock[] = []
+  const byKey = new Map<string, DeploymentBlock>()
   for (const item of items) {
-    const title = blockTitle(item, searching)
     const key = `${item.section}:${item.group}`
-    const last = blocks[blocks.length - 1]
-    if (last !== undefined && last.key === key) {
-      last.items.push(item)
-    } else {
-      blocks.push({ key, title, items: [item] })
+    const existing = byKey.get(key)
+    if (existing !== undefined) {
+      existing.items.push(item)
+      continue
     }
+    const block: DeploymentBlock = { key, title: blockTitle(item, searching), items: [item] }
+    byKey.set(key, block)
+    blocks.push(block)
   }
   return blocks
 }

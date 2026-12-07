@@ -83,7 +83,7 @@ class Slot:
 
 
 # El orden de esta tupla es el orden de la ficha. Un bloque no pasa de
-# `MAX_PER_GROUP` filas: lo comprueba el test.
+# `MAX_PER_GROUP` filas y sus filas van seguidas: lo comprueba el test.
 CATALOG: tuple[Slot, ...] = (
     Slot(
         "vcs_provider",
@@ -258,6 +258,34 @@ CATALOG: tuple[Slot, ...] = (
         "Dónde llama el worker antes de revisar con Claude.",
     ),
     Slot(
+        "claude_bin",
+        "runner",
+        "Proceso",
+        "Comando",
+        "Binario del CLI. Compose lo fija en el runner, que no consulta la base.",
+    ),
+    Slot(
+        "claude_artifact_root",
+        "runner",
+        "Proceso",
+        "Artefactos",
+        "Ruta del JSON ya validado. Compose la cambia dentro del contenedor.",
+    ),
+    Slot(
+        "claude_workspace_root",
+        "runner",
+        "Proceso",
+        "Copia de trabajo",
+        "Árbol del runner. La ruta de dentro del contenedor no es la del fichero.",
+    ),
+    Slot(
+        "claude_session_path",
+        "runner",
+        "Proceso",
+        "Fichero de sesión",
+        "Lo montan el panel y el runner. La ruta la fija Compose.",
+    ),
+    Slot(
         "claude_gateway_token",
         "runner",
         "Pasarela",
@@ -271,6 +299,20 @@ CATALOG: tuple[Slot, ...] = (
         "Clave del clúster",
         "Compose la quita del worker. La tiene la pasarela, no este proceso.",
         env="NAN_API_KEY",
+    ),
+    Slot(
+        "claude_gateway_url",
+        "runner",
+        "Pasarela",
+        "Dirección",
+        "Pasarela del clúster. La lee el runner, que no consulta la base.",
+    ),
+    Slot(
+        "claude_gateway_token_file",
+        "runner",
+        "Pasarela",
+        "Fichero del token",
+        "Compose lo deja en /run/gateway/token. No es un valor de la base.",
     ),
     Slot(
         "claude_runner_token",
@@ -341,48 +383,6 @@ CATALOG: tuple[Slot, ...] = (
         "Decisión",
         "Token de decisión",
         "Autoriza una decisión por la API. El valor no se muestra.",
-    ),
-    Slot(
-        "claude_bin",
-        "runner",
-        "Proceso",
-        "Comando",
-        "Binario del CLI. Compose lo fija en el runner, que no consulta la base.",
-    ),
-    Slot(
-        "claude_artifact_root",
-        "runner",
-        "Proceso",
-        "Artefactos",
-        "Ruta del JSON ya validado. Compose la cambia dentro del contenedor.",
-    ),
-    Slot(
-        "claude_workspace_root",
-        "runner",
-        "Proceso",
-        "Copia de trabajo",
-        "Árbol del runner. La ruta de dentro del contenedor no es la del fichero.",
-    ),
-    Slot(
-        "claude_session_path",
-        "runner",
-        "Proceso",
-        "Fichero de sesión",
-        "Lo montan el panel y el runner. La ruta la fija Compose.",
-    ),
-    Slot(
-        "claude_gateway_url",
-        "runner",
-        "Pasarela",
-        "Dirección",
-        "Pasarela del clúster. La lee el runner, que no consulta la base.",
-    ),
-    Slot(
-        "claude_gateway_token_file",
-        "runner",
-        "Pasarela",
-        "Fichero del token",
-        "Compose lo deja en /run/gateway/token. No es un valor de la base.",
     ),
 )
 
