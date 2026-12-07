@@ -14,12 +14,11 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 **Estado:** spec en borrador. Sin plan ni tareas.
 
-Por encima de un lote, el código reduce el diff (movimientos, renombrados y
-solo espacios), lo parte en tramos y cada persona revisa los tramos de su
-superficie. Una pasada aparte mira las costuras y el siguiente push solo
-revisa lo que cambió. Va primero B0: leer el diff de un PR de más de 20 000
-líneas, que GitHub no sirve (PR 83). Después, la reducción y el mapa, sin
-modelo.
+Por encima de un lote, el código reduce el diff, lo parte en tramos y cada
+persona revisa los tramos de su superficie. Una pasada aparte mira las costuras
+y el siguiente push solo revisa lo que cambió. Va primero leer el diff de un PR
+de más de 20 000 líneas, que GitHub no sirve (PR 83). Después, la reducción y
+el mapa, sin modelo.
 [spec](060-revision-por-tramos/spec.md).
 
 ### 059 — El grafo llm replica la skill
