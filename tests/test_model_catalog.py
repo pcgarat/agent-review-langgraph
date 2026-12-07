@@ -144,6 +144,53 @@ def test_un_fallo_no_se_reintenta_durante_60_s() -> None:
     assert cliente.calls == 2
 
 
+def test_un_puerto_ilegible_no_apaga_el_resto() -> None:
+    body = {
+        "nan": _FIXTURE_BODY["nan"],
+        "fuera": {"api": "https://host:99999/v1", "models": {"x": {"limit": {"context": 1}}}},
+        "letra": {"api": "https://host:abc/v1", "models": {"y": {"limit": {"context": 1}}}},
+    }
+    catalogo, cliente, reloj = _catalogo(body)
+
+    ids = {item.model_id for item in catalogo.suggestions(_NAN)}
+    assert "deepseek-v4-flash" in ids
+    assert catalogo.read_at is not None
+    assert catalogo.suggestions("https://host:99999/v1") == []
+    assert catalogo.knows("https://host:99999/v1") is False
+    assert catalogo.suggestions("https://host:abc/v1") == []
+    assert catalogo.knows("https://otro:no/v1") is False
+    reloj.ahora += timedelta(seconds=30)
+    catalogo.suggestions(_NAN)
+    assert cliente.calls == 1
+
+
+def test_dos_proveedores_con_la_misma_url_se_unen() -> None:
+    shared = "https://api.llmgateway.io/v1"
+    body = {
+        "primero": {
+            "api": shared,
+            "models": {
+                "alfa": {"limit": {"context": 10, "output": 2}},
+                "compartido": {"limit": {"context": 1, "output": 1}},
+            },
+        },
+        "segundo": {
+            "api": f"{shared}/",
+            "models": {
+                "beta": {"limit": {"context": 20, "output": 3}},
+                "compartido": {"limit": {"context": 99, "output": 99}},
+            },
+        },
+    }
+    catalogo, _cliente, _reloj = _catalogo(body)
+
+    found = {item.model_id: item for item in catalogo.suggestions(shared)}
+    assert set(found) == {"alfa", "beta", "compartido"}
+    assert found["compartido"].context_window == 1
+    assert found["beta"].max_output_tokens == 3
+    assert catalogo.knows(shared) is True
+
+
 def test_un_json_invalido_o_que_no_es_objeto_deja_el_catalogo_apagado() -> None:
     invalido, llamadas, _reloj = _catalogo(body="{")
     assert invalido.suggestions(_NAN) == []

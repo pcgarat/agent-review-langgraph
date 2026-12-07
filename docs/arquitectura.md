@@ -228,7 +228,11 @@ hallazgos silenciosos.
 `ModelCatalog` (`catalog/ports.py`); `ModelsDevCatalog` es el único que conoce
 el JSON. Empareja el `base_url` del registro —sin barra final, host en
 minúsculas y sin el puerto por defecto del esquema— y el modelo por
-`api_model`. Cachea 24 h en el proceso y, si la fuente falla, espera 60 s
+`api_model`. Una `api` con puerto ilegible se omite y no anula la lectura;
+un `base_url` del registro que no se puede normalizar es una URL desconocida,
+no un error de la ruta. Si la fuente repite una URL, se unen los modelos y,
+en un id repetido, se queda el primero. Cachea 24 h en el proceso y, si la
+fuente falla, espera 60 s
 antes de reintentar: la respuesta sigue siendo `200` con `available: false`.
 No escribe el registro. El worker no lo importa, y lo publicado sigue mandando
 en cada review

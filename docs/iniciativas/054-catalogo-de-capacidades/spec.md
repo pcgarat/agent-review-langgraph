@@ -21,6 +21,12 @@
 > con `catalog: null` lleva `reason`. La normalización también quita el puerto
 > por defecto del esquema (`:443`, `:80`). El puerto se documenta en
 > arquitectura §2: el §3 es el grafo, y el catálogo no forma parte de una review.
+>
+> **Enmienda (2026-12-07, revisión).** Un puerto ilegible (`:99999`, `:abc`) no
+> es un fallo de la fuente ni un `500`: esa `api` se omite y un `base_url` del
+> registro que no se puede normalizar sale como URL desconocida, con el resto
+> del documento intacto. Si dos proveedores de la fuente comparten `api`, se
+> unen los modelos; en un `model_id` repetido se queda el primero.
 
 El proveedor de la siembra (`nan.builders`) no publica las capacidades de sus
 modelos donde el sistema pueda leerlas:
@@ -115,7 +121,9 @@ desincronizar.
 2. `GET` con `httpx`, `timeout=5`.
 3. Localiza el proveedor por `providers[*].api` normalizado (sin barra final,
    con el host en minúsculas y sin el puerto por defecto del esquema) contra el
-   `base_url` recibido. El documento es un objeto por proveedor, no una lista.
+   `base_url` recibido. Una `api` con puerto ilegible se omite. Si dos
+   proveedores comparten la URL, se unen los modelos y, en un id repetido, se
+   queda el primero. El documento es un objeto por proveedor, no una lista.
 4. Traduce cada modelo a `CatalogEntry`; un modelo sin `limit.context` ni
    `limit.output` se omite.
 5. Un fallo (timeout, 5xx, JSON inválido) deja `read_at` en `None`; no se

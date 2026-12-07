@@ -167,3 +167,49 @@ def test_si_el_almacen_no_contesta_es_503(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(app.state, "config_store", _Caido(), raising=False)
 
     assert authed.get("/api/models/catalog").status_code == 503
+
+
+def test_un_puerto_ilegible_del_registro_deja_el_resto(
+    store: MemoryConfigStore, fuente: tuple[ModelsDevCatalog, _Cliente]
+) -> None:
+    registry = json.loads(json.dumps(_REGISTRY))
+    registry["providers"]["propio"]["base_url"] = "https://gateway.interno:99999/v1"
+    store.publish(expected=0, overrides={"models_registry": registry}, actor="ana")
+    _catalogo, cliente = fuente
+
+    response = authed.get("/api/models/catalog")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    nan = {row["model"]: row for row in body["providers"]["nan"]}
+    assert nan["deepseek-v4-flash-revisor"]["catalog"]["context_window"] == 1000000
+    propio = body["providers"]["propio"][0]
+    assert propio["catalog"] is None
+    assert propio["reason"] == REASON_UNKNOWN_URL
+    assert cliente.calls == 1
+
+
+def test_un_registro_invalido_es_503(store: MemoryConfigStore) -> None:
+    store.publish(
+        expected=0,
+        overrides={
+            "models_registry": {
+                "version": 1,
+                "providers": {
+                    "nan": {
+                        "protocol": "openai",
+                        "base_url": "https://api.nan.builders/v1",
+                        "api_key": "${LLM_API_KEY}",
+                    }
+                },
+                "models": {"huerfano": {"provider": "no-existe"}},
+            }
+        },
+        actor="ana",
+    )
+
+    response = authed.get("/api/models/catalog")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "el registro de modelos publicado no se puede leer"

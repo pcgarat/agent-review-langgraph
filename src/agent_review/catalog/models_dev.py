@@ -48,7 +48,10 @@ def index_providers(payload: object) -> dict[str, list[CatalogEntry]]:
     """Índice `base_url` normalizado → modelos con algún límite.
 
     Un proveedor sin modelos utilizables queda con lista vacía: se conoce la
-    URL. Un documento que no es un objeto es un fallo de la fuente.
+    URL. Una `api` que no se puede normalizar (puerto ilegible) se omite: no
+    es un fallo de la fuente. Si la misma URL aparece dos veces, se unen los
+    modelos y, si el id choca, se queda el primero. Un documento que no es un
+    objeto sí es un fallo de la fuente.
     """
     if not isinstance(payload, dict):
         raise ValueError("models.dev no devolvió un objeto")
@@ -59,11 +62,32 @@ def index_providers(payload: object) -> dict[str, list[CatalogEntry]]:
         api = provider.get("api")
         if not isinstance(api, str) or api.strip() == "":
             continue
-        key = normalize_base_url(api)
-        if key in index:
+        key = _index_key(api)
+        if key is None:
             continue
-        index[key] = _entries(provider.get("models"))
+        entries = _entries(provider.get("models"))
+        if key in index:
+            index[key] = _union(index[key], entries)
+        else:
+            index[key] = entries
     return index
+
+
+def _index_key(url: str) -> str | None:
+    """Clave de emparejamiento, o `None` si el puerto no se puede leer.
+
+    `urlsplit().port` lanza `ValueError` con un puerto fuera de rango o no
+    numérico. Esa URL no es una fuente caída: quien pregunta no la conoce.
+    """
+    try:
+        return normalize_base_url(url)
+    except ValueError:
+        return None
+
+
+def _union(current: list[CatalogEntry], incoming: list[CatalogEntry]) -> list[CatalogEntry]:
+    seen = {entry.model_id for entry in current}
+    return [*current, *[entry for entry in incoming if entry.model_id not in seen]]
 
 
 class ModelsDevCatalog:
@@ -88,15 +112,17 @@ class ModelsDevCatalog:
 
     def suggestions(self, base_url: str) -> list[CatalogEntry]:
         index = self._index_of()
-        if index is None:
+        key = _index_key(base_url)
+        if index is None or key is None:
             return []
-        return list(index.get(normalize_base_url(base_url), []))
+        return list(index.get(key, []))
 
     def knows(self, base_url: str) -> bool:
         index = self._index_of()
-        if index is None:
+        key = _index_key(base_url)
+        if index is None or key is None:
             return False
-        return normalize_base_url(base_url) in index
+        return key in index
 
     def _index_of(self) -> dict[str, list[CatalogEntry]] | None:
         # Una sola descarga aunque lleguen dos peticiones a la vez: la segunda
