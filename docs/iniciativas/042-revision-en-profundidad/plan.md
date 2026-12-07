@@ -41,6 +41,12 @@ comportamiento ya está en el código, no antes.
   `DIFF` y de `CONTEXT` si lo hay. Lo reciben el camino con herramientas y el
   camino sin ellas.
 
+  *Enmienda 2026-12-07:* la espera de un fichero troceado vale para la lista de
+  ficheros, no para sus hallazgos. Un hallazgo anclado entra salvo que su
+  fichero esté en `missing`, aunque otro trozo de ese fichero siga pendiente.
+  La primera implementación los ataba a la lista y el cuaderno perdía el
+  hallazgo del primer trozo hasta que cerraban todos.
+
 - **Paginador, también puro.** `agent_review/diff_page.py` parte el diff de un
   fichero del diff de la review. No entra en `ContextReaderPort`. Reutiliza el
   corte por hunks que ya usa el lote: una página no parte un hunk salvo que el

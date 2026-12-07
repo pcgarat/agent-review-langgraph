@@ -1809,6 +1809,21 @@ def test_el_cuaderno_llega_desde_el_segundo_lote_y_el_cero_lo_apaga() -> None:
     assert "CUADERNO" not in muted.calls[1][1]
 
 
+def test_el_cuaderno_de_un_fichero_troceado_lleva_su_hallazgo_sin_listarlo() -> None:
+    hunks = "".join(f"@@ -{n},0 +{n},2 @@\n+a {n}\n+b {n}\n" for n in (10, 50))
+    block = "diff --git a/big.py b/big.py\n--- a/big.py\n+++ b/big.py\n" + hunks
+    finding = _finding_json(
+        file="big.py", line=10, title="Fallo del primer trozo", evidence=["big.py:10 a 10"]
+    )
+    llm = _ScriptedLlm([_response(finding), _response()])
+    LlmReviewer(llm=llm, batch_max_chars=len(block) - 5).review(repo="r", pr_id=1, diff=block)
+
+    assert len(llm.calls) == 2
+    notebook = llm.calls[1][1].split("CUADERNO", 1)[1]
+    assert "- [P2] big.py:10 Fallo del primer trozo" in notebook
+    assert "Ficheros ya revisados" not in notebook
+
+
 def test_read_diff_solo_se_anuncia_con_bucle_y_cupo(tmp_path: Path) -> None:
     from agent_review.ports.context import ContextLimits
 
