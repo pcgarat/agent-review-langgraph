@@ -31,6 +31,20 @@ interface EditedForm {
   dirty: boolean
 }
 
+/**
+ * ¿Manda el borrador sobre el documento leído?
+ *
+ * Uno con cambios manda mientras no haya una revisión más nueva. Lo recién
+ * publicado solo manda hasta que la recarga trae su revisión: a partir de ahí se
+ * pinta el documento, que es lo que el servidor guardó. Si no, un dial documento
+ * publicado como YAML seguiría enseñando ese texto, distinto del JSON del
+ * documento, y contaría como cambio pendiente para siempre.
+ */
+function draftWins(edited: EditedForm | null, revision: number): edited is EditedForm {
+  if (edited === null) return false
+  return edited.dirty ? edited.revision >= revision : edited.revision > revision
+}
+
 export function ConfigPage() {
   const refetchInterval = useRefetchInterval()
   const { data, isPending, isError, error, refetch, isFetching } = useConfigQuery({ refetchInterval })
@@ -43,12 +57,12 @@ export function ConfigPage() {
 
   const document = data
 
-  // El borrador manda mientras no haya uno más nuevo que el documento leído. Se
-  // conserva el de la revisión recién guardada hasta que la recarga la confirme,
-  // para no enseñar durante un instante los valores que se acaban de sustituir.
+  // Se conserva el borrador de la revisión recién guardada hasta que la recarga la
+  // confirme, para no enseñar durante un instante los valores que se acaban de
+  // sustituir.
   const values = useMemo(() => {
     if (document === undefined) return {}
-    if (edited !== null && edited.revision >= document.revision) return edited.values
+    if (draftWins(edited, document.revision)) return edited.values
     return seedForm(document).values
   }, [document, edited])
 
@@ -64,11 +78,12 @@ export function ConfigPage() {
     (name: string, value: string | boolean) => {
       if (document === undefined) return
       setFailure(null)
+      // El error del servidor es de su dial: editar otro no lo arregla.
+      setRejected((current) => (current?.name === name ? null : current))
       setEdited((current) => {
-        const base =
-          current !== null && current.revision >= document.revision
-            ? current.values
-            : seedForm(document).values
+        const base = draftWins(current, document.revision)
+          ? current.values
+          : seedForm(document).values
         return { revision: document.revision, values: { ...base, [name]: value }, dirty: true }
       })
     },
@@ -105,6 +120,7 @@ export function ConfigPage() {
         // recarga de la caché confirme lo mismo, sin un parpadeo a los valores viejos.
         setEdited({ revision: result.revision, values, dirty: false })
         setFailure(null)
+        setRejected(null)
       },
       onError: (error) => {
         const described = describeSaveFailure(error)
@@ -196,6 +212,7 @@ export function ConfigPage() {
             onClick={() => {
               setEdited(null)
               setFailure(null)
+              setRejected(null)
             }}
           >
             Descartar cambios

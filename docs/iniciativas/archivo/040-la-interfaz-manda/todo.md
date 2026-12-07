@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Tareas: lo que se publica en la interfaz manda sobre todo
 
@@ -68,8 +68,9 @@ Checkpoint: `make ci` y `make docs-check` en verde.
   [ADR-0045](../../../adr/0045-lo-publicado-manda-en-cada-tramo.md) (D1, D3, D4) y
   [ADR-0046](../../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md) (D2,
   D5, D7–D10), con ADR-0003, ADR-0013, ADR-0015 y ADR-0031 marcados en lo que
-  sustituyen. El editor YAML está contado en `docs/arquitectura.md` §7 y la deuda
-  D31 se retira; la spec pasa a `implementada`.
+  sustituyen. El editor YAML está contado en `docs/operacion.md` y
+  `docs/desarrollo.md`, y la deuda D31 se retira de `docs/arquitectura.md` §7; la
+  spec pasa a `implementada`.
 - [x] **IM19** *(humana)* `make up` sobre el Postgres de desarrollo: las migraciones
   conservan lo de hoy, el escritorio enseña las secciones nuevas y publicar
   `max_autonomy` o un YAML cambia la siguiente review sin reiniciar.

@@ -331,8 +331,9 @@ Cuatro diales tienen por valor un objeto, no un escalar (`DocumentDial`,
 objeto; el servidor los valida con el mismo cargador que usa el worker y guarda el
 objeto. Uno inválido responde `400` con el campo y, si el YAML no parsea, la línea.
 `autonomy_policy`, `models_registry` y `repo_profile` se editan como YAML en el
-escritorio (`YamlField`) y en la pantalla `/config` (`DialControl`), y el error de
-línea del `400` se marca en el propio texto.
+escritorio (`YamlField`) y en la pantalla `/config` (`DialControl`). El mensaje
+del `400`, con la línea, se pinta bajo el campo del dial; el escritorio lleva
+además a su sección.
 `node_prompts` se edita en el escritorio, sección Nodos: la lente en las
 personas y el documento de persona en el verificador, el corrector y `cli`. El
 sistema y el prompt que recibe el modelo viajan en el mismo objeto y la ficha no

@@ -631,8 +631,7 @@ del despliegue, cada tramo de una review monta lo publicado salvo motor y modelo
 ([ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)), y el techo de autonomía,
 la política, el registro de modelos, el perfil del repo y los ajustes de «Operación»
 (interruptores incluidos) son diales sembrados por las migraciones `0003`–`0007`
-([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). Falta B5, el escritorio (editor YAML de los diales
-documento y selector de `max_autonomy`), y el cierre.
+([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
 [041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo

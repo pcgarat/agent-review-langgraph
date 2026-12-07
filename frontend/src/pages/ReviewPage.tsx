@@ -63,7 +63,7 @@ export function ReviewPage({ reviewKey }: { reviewKey: string }) {
   const driftLine =
     drift !== null && drift !== '' ? (
       <CAlert color="warning" data-testid="review-drift" className="py-2">
-        <strong>{drift}</strong>
+        <strong>{withCode(drift)}</strong>
         <span className="d-block small">
           Un hilo ya empezado conserva el motor y los modelos con los que arrancó.
         </span>
@@ -238,4 +238,15 @@ function ReviewSide({ children }: { children: ReactNode }) {
       {children}
     </div>
   )
+}
+
+/**
+ * El aviso del servidor marca los nombres con comillas invertidas
+ * (`review_detail.pinned_drift`); aquí se pintan como `<code>` en vez de dejar
+ * las comillas a la vista.
+ */
+function withCode(text: string): ReactNode[] {
+  return text
+    .split(/`([^`]+)`/)
+    .map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part))
 }

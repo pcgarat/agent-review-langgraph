@@ -201,9 +201,10 @@ describe('ficha de review', () => {
     })
     renderReview()
 
-    expect(await screen.findByTestId('review-drift')).toHaveTextContent(
-      'lo publicado es `claude`',
-    )
+    const drift = await screen.findByTestId('review-drift')
+    expect(drift).toHaveTextContent('lo publicado es claude')
+    expect(drift).not.toHaveTextContent('`')
+    expect(within(drift).getByText('claude').tagName).toBe('CODE')
   })
 
   it('sin deriva de motor no enseña el aviso', async () => {

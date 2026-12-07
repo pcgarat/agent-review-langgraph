@@ -35,6 +35,20 @@ interface EditedForm {
   dirty: boolean
 }
 
+/**
+ * ¿Manda el borrador sobre el documento leído?
+ *
+ * Uno con cambios manda mientras no haya una revisión más nueva. Lo recién
+ * publicado solo manda hasta que la relectura trae su revisión: a partir de ahí se
+ * pinta el documento. Si no, un dial documento publicado como YAML seguiría
+ * enseñando ese texto, distinto del JSON del documento, y contaría como cambio
+ * pendiente para siempre.
+ */
+function draftWins(edited: EditedForm | null, revision: number): edited is EditedForm {
+  if (edited === null) return false
+  return edited.dirty ? edited.revision >= revision : edited.revision > revision
+}
+
 interface WorkspaceValue {
   mode: 'live' | 'example'
   status: 'loading' | 'ready' | 'error'
@@ -126,7 +140,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
 
   const values = useMemo(() => {
     if (document === null) return {}
-    if (edited !== null && edited.revision >= document.revision) return edited.values
+    if (draftWins(edited, document.revision)) return edited.values
     return seedForm(document, rows).values
   }, [document, edited, rows])
 
@@ -138,7 +152,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
 
   const baseForm = useCallback((): FormState => {
     if (document === null) return { revision: 0, values: {} }
-    if (edited !== null && edited.revision >= document.revision) {
+    if (draftWins(edited, document.revision)) {
       return { revision: edited.revision, values: edited.values }
     }
     return seedForm(document, rows)
@@ -148,12 +162,12 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     (name: string, value: DraftValue) => {
       if (document === null) return
       setFailure(null)
-      setRejected(null)
+      // El error del servidor es de su dial: editar otro no lo arregla.
+      setRejected((current) => (current?.name === name ? null : current))
       setEdited((current) => {
-        const base =
-          current !== null && current.revision >= document.revision
-            ? current.values
-            : seedForm(document, rows).values
+        const base = draftWins(current, document.revision)
+          ? current.values
+          : seedForm(document, rows).values
         return { revision: document.revision, values: { ...base, [name]: value }, dirty: true }
       })
     },
@@ -238,6 +252,22 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     }
 
     if (mode === 'example') {
+      // Sin servidor no hay quien lea el YAML: el ejemplo solo publica JSON, que
+      // es como lo pinta. Guardarlo como texto cambiaría el tipo del dial.
+      const unreadable = rows.find(
+        (row) => row.kind === 'document' && typeof documentValue(form.values[row.name]) === 'string',
+      )
+      if (unreadable !== undefined) {
+        setSection(unreadable.section)
+        setQuery('')
+        setFailure({
+          title: 'El ejemplo solo publica JSON',
+          body: `«${unreadable.label}» no es JSON. Sin servidor no se valida YAML; conéctate para publicarlo.`,
+          reload: false,
+        })
+        globalThis.document.getElementById(`param-${unreadable.name}`)?.focus()
+        return
+      }
       setEdited({ revision: document.revision + 1, values: form.values, dirty: false })
       setDocument({
         ...document,
@@ -248,6 +278,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
         updated_at: new Date().toISOString(),
       })
       setFailure(null)
+      setRejected(null)
       setAttempted(false)
       void message.success('Publicado en este ejemplo. El servidor no ha cambiado.')
       return
@@ -259,6 +290,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       .then(async (result) => {
         setEdited({ revision: result.revision, values: form.values, dirty: false })
         setFailure(null)
+        setRejected(null)
         setAttempted(false)
         void message.success('Publicado. Las próximas revisiones usarán esta versión.')
         try {
@@ -274,7 +306,16 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       .catch((error: unknown) => {
         const described = describeSaveFailure(error)
         setFailure(described)
-        setRejected(rejectedField(error))
+        const blamed = rejectedField(error)
+        setRejected(blamed)
+        // Como con un error local: se lleva a la persona a la fila culpada, que
+        // puede estar en otra sección.
+        const row = blamed === null ? undefined : rows.find((item) => item.name === blamed.name)
+        if (row !== undefined) {
+          setSection(row.section)
+          setQuery('')
+          globalThis.document.getElementById(`param-${row.name}`)?.focus()
+        }
         if (error instanceof ApiError && error.status === 409) setEdited(null)
       })
       .finally(() => setPublishing(false))

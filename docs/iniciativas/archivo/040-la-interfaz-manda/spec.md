@@ -159,7 +159,8 @@ Lo que B2–B4 decidieron y la spec no decía. Lo recoge
 - **2026-12-07, IM16 es un editor validado en el servidor.** `YamlField` publica el
   texto tal cual. La validación sigue siendo la de `panel_config._coerce_document`,
   que responde `400` con `field` y la línea («YAML inválido (línea 7): …»). El
-  escritorio lee esa línea del mensaje y la marca; no duplica el parser.
+  escritorio lee esa línea del mensaje y la enseña bajo el campo; no duplica el
+  parser.
 - **2026-12-07, IM17 usa el aviso que ya calculaba el servidor.** `pinned_drift`
   existía en `ReviewDetail` desde B1 y ninguna vista lo pintaba. La ficha de la SPA
   lo enseña en una alerta. El escritorio no tiene ficha de review y no cambia.

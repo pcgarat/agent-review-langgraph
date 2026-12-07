@@ -17,7 +17,7 @@ interface YamlFieldProps {
  *
  * El servidor valida el documento con el mismo cargador que lee el fichero
  * (`panel_config._coerce_document`), así que aquí no se duplica la validación:
- * solo se lee el número para señalarlo.
+ * solo se lee el número para enseñarlo bajo el campo.
  */
 export function yamlErrorLine(message: string | null): number | null {
   if (message === null) return null
@@ -29,7 +29,7 @@ export function yamlErrorLine(message: string | null): number | null {
  * Editor de un dial documento (040 D7, IM16).
  *
  * Publica el YAML tal como se escribe: el servidor lo valida y responde `400`
- * con la línea. La franja marca esa línea para no obligar a contarla a ojo.
+ * con la línea, que se enseña bajo el campo.
  */
 export function YamlField({
   id,

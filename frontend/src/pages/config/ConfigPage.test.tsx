@@ -464,3 +464,106 @@ describe('ConfigPage: motor y modelos (036)', () => {
     expect(claude).toBeDisabled()
   })
 })
+
+describe('ConfigPage: error de un dial y diales documento (040 IM16)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const REJECTED = () =>
+    Promise.resolve(
+      jsonResponse(
+        { detail: { detail: 'llm_batch_retries: se espera un entero', field: 'llm_batch_retries' } },
+        400,
+      ),
+    )
+
+  it('el error del 400 se va al corregir su dial, no al tocar otro', async () => {
+    stubFetch(REJECTED)
+    renderConfig()
+    const user = userEvent.setup()
+
+    const findings = within(await dial('llm_max_findings')).getByRole('spinbutton')
+    await user.clear(findings)
+    await user.type(findings, '7')
+    await user.click(await screen.findByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByTestId('dial-llm_batch_retries-error')).toBeInTheDocument()
+
+    // Otro dial no arregla el rechazado.
+    await user.type(findings, '1')
+    expect(screen.getByTestId('dial-llm_batch_retries-error')).toBeInTheDocument()
+
+    const retries = within(await dial('llm_batch_retries')).getByRole('spinbutton')
+    await user.clear(retries)
+    await user.type(retries, '3')
+    expect(screen.queryByTestId('dial-llm_batch_retries-error')).not.toBeInTheDocument()
+  })
+
+  it('el error del 400 se va al guardar bien y al descartar', async () => {
+    let answer = REJECTED
+    stubFetch(() => answer())
+    renderConfig()
+    const user = userEvent.setup()
+
+    const findings = within(await dial('llm_max_findings')).getByRole('spinbutton')
+    await user.clear(findings)
+    await user.type(findings, '7')
+    await user.click(await screen.findByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByTestId('dial-llm_batch_retries-error')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Descartar cambios' }))
+    expect(screen.queryByTestId('dial-llm_batch_retries-error')).not.toBeInTheDocument()
+
+    await user.clear(findings)
+    await user.type(findings, '7')
+    await user.click(await screen.findByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByTestId('dial-llm_batch_retries-error')).toBeInTheDocument()
+
+    answer = () => Promise.resolve(jsonResponse({ revision: 4 }))
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByText('Configuración publicada')).toBeInTheDocument()
+    expect(screen.queryByTestId('dial-llm_batch_retries-error')).not.toBeInTheDocument()
+  })
+
+  it('un dial documento publicado como YAML no queda como cambio pendiente', async () => {
+    const before = {
+      ...CONFIG_DOCUMENT,
+      initial: { ...CONFIG_DOCUMENT.initial, repo_profile: { image: 'base' } },
+    }
+    const after = {
+      ...before,
+      revision: 4,
+      values: { ...before.values, repo_profile: { image: 'ci' } },
+    }
+    let published = false
+    const fetchMock = stubFetch(
+      () => {
+        published = true
+        return Promise.resolve(jsonResponse({ revision: 4 }))
+      },
+      () => Promise.resolve(jsonResponse(published ? after : before)),
+    )
+    renderConfig()
+    const user = userEvent.setup()
+
+    const profile = within(await dial('repo_profile')).getByRole('textbox')
+    await user.clear(profile)
+    await user.type(profile, 'image: ci')
+    await user.click(await screen.findByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(posts(fetchMock)).toHaveLength(1))
+
+    // La relectura trae el objeto guardado: se pinta como lo publicado, sin cambio.
+    await waitFor(() =>
+      expect(within(screen.getByTestId('dial-repo_profile')).getByRole('textbox')).toHaveValue(
+        JSON.stringify({ image: 'ci' }, null, 2),
+      ),
+    )
+    expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
+
+    // Tocar otro dial no arrastra el documento como pendiente.
+    const findings = within(await dial('llm_max_findings')).getByRole('spinbutton')
+    await user.clear(findings)
+    await user.type(findings, '7')
+    expect(await screen.findByText(/1 dial cambiado/)).toBeInTheDocument()
+  })
+})
