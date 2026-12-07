@@ -5,6 +5,8 @@ from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
+from agent_review.globs import normalize_path
+
 _DIFF_HEADER = re.compile(r"^diff --git a/(?P<a>.+?) b/(?P<b>.+)$")
 _HUNK_HEADER = re.compile(
     r"^@@ -(?P<old_start>\d+)(?:,(?P<old_count>\d+))? "
@@ -114,7 +116,7 @@ def file_key(files: Collection[str], path: str) -> str | None:
     """
     if path in files:
         return path
-    normalized = path.lstrip("./")
+    normalized = normalize_path(path)
     if normalized in files:
         return normalized
     target = PurePosixPath(normalized).name

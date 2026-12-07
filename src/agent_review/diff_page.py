@@ -15,6 +15,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from agent_review.adapters.diff_parser import file_key, number_diff, parse_unified_diff
+from agent_review.globs import normalize_path
 from agent_review.ports.context import Reading, ReadingRegistry
 from agent_review.scope import split_diff
 
@@ -99,8 +100,8 @@ def resolve_diff_path(paths: Collection[str], path: str) -> tuple[str | None, st
     raw = path.strip()
     if not raw:
         return None, "ruta fuera del diff"
-    if file_key(paths, raw) is not None and _basename_matches(paths, raw) <= 1:
-        resolved = file_key(paths, raw)
+    resolved = file_key(paths, raw)
+    if resolved is not None:
         return resolved, ""
     if _basename_matches(paths, raw) > 1:
         return None, "ruta ambigua"
@@ -194,9 +195,10 @@ def _page_number(value: object) -> int | None:
 
 
 def _basename_matches(paths: Collection[str], path: str) -> int:
-    if path in paths or path.lstrip("./") in paths:
+    normalized = normalize_path(path)
+    if path in paths or normalized in paths:
         return 1
-    target = PurePosixPath(path.lstrip("./")).name
+    target = PurePosixPath(normalized).name
     return sum(1 for candidate in paths if PurePosixPath(candidate).name == target)
 
 

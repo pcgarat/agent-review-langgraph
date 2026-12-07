@@ -107,3 +107,9 @@ def test_un_error_de_ruta_no_registra_lectura_ni_gasta() -> None:
     served = pages({"path": "src/a.py", "page": "1"})
     assert "página 1/1" in served
     assert readings.files_read() == ["src/a.py"]
+
+
+def test_resolve_no_confunde_dotfile_y_quita_el_prefijo_punto_barra() -> None:
+    assert resolve_diff_path(["env"], ".env") == (None, "ruta fuera del diff")
+    assert resolve_diff_path(["env", ".env"], ".env") == (".env", "")
+    assert resolve_diff_path(["a.py"], "./a.py") == ("a.py", "")
