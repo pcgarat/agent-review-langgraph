@@ -169,11 +169,21 @@ export function graphSteps(
       .reduce((sum, node) => sum + node.branches, 0)
     const node = lastRun.get(name)
     const counted = phase === 'done' && node?.summary ? summaryCaption(name, node.summary) : null
+    const capped = phase === 'done' ? (node?.summary?.capped ?? 0) : 0
+    const cap =
+      capped > 0
+        ? count(
+            capped,
+            'llamada recortada por el techo de salida',
+            'llamadas recortadas por el techo de salida',
+          )
+        : null
+    const base = counted ?? caption(spec, name, phase, branches)
     return {
       name,
       title: spec?.title ?? name,
       phase,
-      caption: counted ?? caption(spec, name, phase, branches),
+      caption: cap ? `${base} · ${cap}` : base,
       discarded: phase === 'done' ? (node?.discarded ?? []) : [],
       models: stepModels(name, choice),
     }
@@ -197,6 +207,7 @@ export function summaryCaption(name: string, summary: Record<string, number>): s
       return parts.join(' · ')
     }
     case 'reviewer': {
+      if (!('returned' in summary)) return null
       if (n('returned') === 0) return 'La skill no devolvió hallazgos'
       const parts = [`La skill devolvió ${n('returned')}`]
       if (n('contract') > 0) {

@@ -60,6 +60,7 @@ from agent_review.ports.llm import (
     LlmPort,
     LlmReply,
     LlmTransientError,
+    LlmTruncatedError,
 )
 from agent_review.ports.reasoning import (
     ReasoningEvent,
@@ -68,6 +69,7 @@ from agent_review.ports.reasoning import (
     emit_safely,
 )
 from agent_review.scope import split_diff
+from agent_review.tokens import estimate_tokens
 from agent_review.verification.l0 import L0Disposition, cite_text, evaluate_l0
 
 logger = logging.getLogger(__name__)
@@ -97,12 +99,6 @@ _RETRY_HINT = (
 )
 _SEVERITY_RANK = {Severity.P0: 0, Severity.P1: 1, Severity.P2: 2, Severity.P3: 3}
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
-# Estimacion conservadora de tokens: ~4 caracteres por token en texto de codigo.
-_CHARS_PER_TOKEN = 4
-
-
-def _estimate_tokens(text: str) -> int:
-    return len(text) // _CHARS_PER_TOKEN
 
 
 def pack_l1_context(
@@ -324,6 +320,7 @@ class LlmReviewer:
         # El **hecho** lo consume 012 para la cobertura; aqui solo se declara.
         self.budget_exhausted = False
         self.tokens_used = 0
+        self.output_capped = 0
         self._context: ReviewContext | None = None
         # Ancla del lote al repo/commit/diff (014): el bucle abre el lector con ellos.
         self._repo = ""
@@ -402,6 +399,7 @@ class LlmReviewer:
         # son **por review**, no acumulados en el objeto (017 B4).
         self.budget_exhausted = False
         self.tokens_used = 0
+        self.output_capped = 0
         self.context_omitted = []
         self._l1_served = set()
         self._budget_limit = self._limit_for(context)
@@ -532,6 +530,7 @@ class LlmReviewer:
             },
             budget_exhausted=self.budget_exhausted,
             tokens_used=self.tokens_used,
+            output_capped=self.output_capped,
             coverage=ReviewCoverage(
                 reviewed=reviewed,
                 skipped=skipped,
@@ -747,7 +746,7 @@ class LlmReviewer:
             raise RuntimeError("LlmReviewer._call_with_tools sin reader_factory")
         limits = self._tool_limits or ContextLimits()
         # Estimacion de un turno: el tope blando (B10) corta antes de abrir el bucle.
-        estimated = _estimate_tokens(self._system) + _estimate_tokens(prompt) + self._max_tokens
+        estimated = estimate_tokens(self._system, prompt) + self._max_tokens
         self.last_estimated_tokens = estimated
         if self._budget_limit is not None and self.tokens_used + estimated > self._budget_limit:
             logger.warning(
@@ -798,6 +797,7 @@ class LlmReviewer:
             return None
         self._last_loop = loop
         self.tokens_used += loop.usage
+        self.output_capped += loop.output_capped
         for operation, count in loop.operations.items():
             self._operations[operation] = self._operations.get(operation, 0) + count
         # Preferir el objeto final parseado: el texto crudo puede traer prosa alrededor.
@@ -827,7 +827,7 @@ class LlmReviewer:
         on_reasoning: Callable[[str], None] | None,
     ) -> LlmReply | None:
         """Una `complete` por lote (camino 008, sin herramientas)."""
-        estimated = _estimate_tokens(self._system) + _estimate_tokens(prompt) + self._max_tokens
+        estimated = estimate_tokens(self._system, prompt) + self._max_tokens
         self.last_estimated_tokens = estimated
         # Tope blando por persona (B10), sobre lo **acumulado** entre lotes: acota lo
         # que una persona con muchos lotes puede comerse del presupuesto compartido.
@@ -884,6 +884,8 @@ class LlmReviewer:
             # nodo sin nada que reintentar.
             if is_transient(exc):
                 raise
+            if isinstance(exc, LlmTruncatedError) and exc.capped_from is not None:
+                self.output_capped += 1
             self._last_error = f"el modelo fallo: {exc}"
             if isinstance(exc, LlmError):
                 logger.warning("correctness: el modelo fallo (%s); lote no revisado", exc)
@@ -894,6 +896,8 @@ class LlmReviewer:
         if self._budget is not None and review_key:
             self._budget.commit(review_key, estimated, reply.total_tokens)
         self.tokens_used += reply.total_tokens
+        if reply.capped_from is not None:
+            self.output_capped += 1
         self.last_usage = reply
         return reply
 

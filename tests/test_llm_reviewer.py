@@ -18,7 +18,7 @@ from agent_review.domain.models import (
 from agent_review.errors import TransientError
 from agent_review.graph.build import build_graph
 from agent_review.policy.engine import PolicyEngine
-from agent_review.ports.llm import LlmReply
+from agent_review.ports.llm import LlmReply, LlmTruncatedError
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -34,11 +34,13 @@ class FakeLlm:
         raises: Exception | None = None,
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
+        capped_from: int | None = None,
     ) -> None:
         self._response = response
         self._raises = raises
         self._prompt_tokens = prompt_tokens
         self._completion_tokens = completion_tokens
+        self._capped_from = capped_from
         self.calls: list[tuple[str, str, int]] = []
         self.json_modes: list[str | None] = []
 
@@ -60,6 +62,7 @@ class FakeLlm:
             text=self._response,
             prompt_tokens=self._prompt_tokens,
             completion_tokens=self._completion_tokens,
+            capped_from=self._capped_from,
         )
 
 
@@ -224,6 +227,46 @@ def test_el_gasto_real_ajusta_la_reserva() -> None:
     assert reviewer.tokens_used == 10
     assert budget.spent("r:1") == 10, "el contador confirma el gasto real, no la estimacion"
     assert budget.reserved("r:1") == 0, "la reserva se ajusta al confirmar"
+
+
+def test_un_truncado_recortado_cuenta_aunque_el_lote_no_vuelva() -> None:
+    llm = FakeLlm(raises=LlmTruncatedError("agoto max_tokens sin contenido", capped_from=4096))
+    reviewer = LlmReviewer(llm=llm)
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF, review_key="r:1")
+    assert result.findings == []
+    assert result.output_capped == 1
+
+    sin_recorte = FakeLlm(raises=LlmTruncatedError("agoto max_tokens sin contenido"))
+    otra = LlmReviewer(llm=sin_recorte)
+    assert otra.review(repo="r", pr_id=1, diff=DIFF, review_key="r:1").output_capped == 0
+
+
+def test_con_herramientas_un_truncado_recortado_llega_al_resultado(tmp_path: Path) -> None:
+    from agent_review.ports.context import ContextLimits
+
+    llm = _ScriptedToolsLlmConFallos(
+        LlmTruncatedError("agoto max_tokens sin contenido", capped_from=4096),
+        _response(_finding_json()),
+    )
+    reviewer = LlmReviewer(
+        llm=llm,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(),
+    )
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF, head_sha="h", review_key="rk")
+    assert len(result.findings) == 1
+    assert result.output_capped == 1
+
+
+def test_una_respuesta_recortada_se_cuenta_y_cero_no() -> None:
+    recortada = FakeLlm(_response(_finding_json()), capped_from=4096)
+    reviewer = LlmReviewer(llm=recortada)
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF, review_key="r:1")
+    assert result.output_capped == 1
+
+    limpia = FakeLlm(_response(_finding_json()))
+    otra = LlmReviewer(llm=limpia)
+    assert otra.review(repo="r", pr_id=1, diff=DIFF, review_key="r:1").output_capped == 0
 
 
 def test_los_hechos_no_se_arrastran_entre_reviews() -> None:

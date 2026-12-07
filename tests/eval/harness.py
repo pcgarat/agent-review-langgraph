@@ -31,6 +31,7 @@ from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, 
 from agent_review.ports.llm import (
     FingerprintMismatch,
     JsonMode,
+    LlmContextWindowError,
     LlmError,
     LlmPort,
     LlmReply,
@@ -667,7 +668,9 @@ def prompt_fingerprint(
     de hallazgos generan el mismo prompt (E4 de la spec): sin el, regrabar un rol
     invalidaria los demas o pasaria por valido sin serlo. El esquema entra porque
     cambiarlo cambia lo que el modelo devolveria: replay de la respuesta vieja
-    mediria el pasado.
+    mediria el pasado. El recorte (`capped_from`) no entra: la huella es el
+    `max_tokens` que pidio el llamador, y una grabacion anterior tiene que seguir
+    casando.
     """
     schema = json.dumps(response_schema, sort_keys=True) if response_schema is not None else ""
     mode = json_mode or ""
@@ -754,6 +757,9 @@ class RecordedCall:
     reasoning_tokens: int = 0
     cached_tokens: int | None = None
     finish_reason: str = ""
+    # `max_tokens` pedido cuando el techo recorto la salida. `None` no se
+    # serializa: una grabacion sin recorte no gana la clave y no cambia de bytes.
+    capped_from: int | None = None
     # Un intento que **fallo** tambien ocupa su sitio: sin el, el replay se salta
     # una llamada que en vivo ocurrio y aborta por fingerprint (T0c). Se guarda
     # el tipo y el mensaje, y `ReplayLlm` levanta el mismo error.
@@ -761,7 +767,7 @@ class RecordedCall:
 
     def entry(self) -> dict[str, Any]:
         """La respuesta en el formato del indice heredado (`calls`)."""
-        return {
+        payload = {
             "role": self.role,
             "text": self.text,
             "prompt_tokens": self.prompt_tokens,
@@ -771,6 +777,9 @@ class RecordedCall:
             "finish_reason": self.finish_reason,
             "error": self.error,
         }
+        if self.capped_from is not None:
+            payload["capped_from"] = self.capped_from
+        return payload
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -857,6 +866,7 @@ def _recorded_call(raw: Mapping[str, Any]) -> RecordedCall:
         cached_tokens=(int(raw["cached_tokens"]) if raw.get("cached_tokens") is not None else None),
         finish_reason=str(raw.get("finish_reason", "")),
         error=str(raw.get("error", "")),
+        capped_from=(int(raw["capped_from"]) if raw.get("capped_from") is not None else None),
     )
 
 
@@ -958,7 +968,13 @@ class ReplayLlm:
         if reproducido:
             # El intento fallo en vivo y la grabacion lo conserva: se levanta el
             # mismo tipo de error para que el reintento del lote ocurra igual.
-            raise _recorded_error(reproducido)
+            # El recorte viaja en la entrada, no en el mensaje: una grabacion
+            # vieja no tiene la clave y el error sale sin `capped_from`.
+            raw_cap = entry.get("capped_from")
+            raise _recorded_error(
+                reproducido,
+                capped_from=int(raw_cap) if raw_cap is not None else None,
+            )
         reply = LlmReply(
             text=str(entry["text"]),
             prompt_tokens=int(entry.get("prompt_tokens", 0)),
@@ -968,6 +984,9 @@ class ReplayLlm:
                 int(entry["cached_tokens"]) if entry.get("cached_tokens") is not None else None
             ),
             finish_reason=str(entry.get("finish_reason", "")),
+            capped_from=(
+                int(entry["capped_from"]) if entry.get("capped_from") is not None else None
+            ),
         )
         self.total_tokens += reply.total_tokens
         self.usage.add(reply)
@@ -1038,6 +1057,9 @@ def record_call(
         response_schema=response_schema,
     )
     registro = f"{type(error).__name__}: {error}" if error is not None else ""
+    capped_from = None if reply is None else reply.capped_from
+    if capped_from is None and isinstance(error, LlmTruncatedError):
+        capped_from = error.capped_from
     entry = {
         "role": role,
         "text": "" if reply is None else reply.text,
@@ -1048,6 +1070,8 @@ def record_call(
         "finish_reason": "" if reply is None else reply.finish_reason,
         "error": registro,
     }
+    if capped_from is not None:
+        entry["capped_from"] = capped_from
     # El indice conserva la primera ocurrencia del prompt; las repeticiones viven
     # en `order`, que es la verdad (E0e).
     if recording.order is None:
@@ -1072,6 +1096,7 @@ def record_call(
             cached_tokens=entry["cached_tokens"],
             finish_reason=entry["finish_reason"],
             error=registro,
+            capped_from=capped_from,
         )
     )
     return fingerprint
@@ -1081,14 +1106,19 @@ _ERRORS: dict[str, type[LlmError]] = {
     "LlmError": LlmError,
     "LlmTransientError": LlmTransientError,
     "LlmTruncatedError": LlmTruncatedError,
+    "LlmContextWindowError": LlmContextWindowError,
     "FingerprintMismatch": FingerprintMismatch,
 }
 
 
-def _recorded_error(raw: str) -> LlmError:
+def _recorded_error(raw: str, *, capped_from: int | None = None) -> LlmError:
     """El error de una llamada grabada, reconstruido por su tipo."""
     name, _, message = raw.partition(": ")
-    return _ERRORS.get(name, LlmError)(message or raw)
+    kind = _ERRORS.get(name, LlmError)
+    text = message or raw
+    if kind is LlmTruncatedError:
+        return LlmTruncatedError(text, capped_from=capped_from)
+    return kind(text)
 
 
 def fingerprints_by_role(recording: Recording) -> dict[str, str]:

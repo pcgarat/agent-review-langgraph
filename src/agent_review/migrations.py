@@ -1660,6 +1660,139 @@ def _lens_in_node_prompts(conn: Any) -> None:
     _write_revision(conn, lens_document, "migracion-0015")
 
 
+# Techos de salida por `api_model` (049 D5), consultados el 2026-12-07. Escritos
+# aquí: la migración no los lee de `MODELS_REGISTRY_SEED` ni de un catálogo. La
+# fábrica de `models_registry` reutiliza esta tabla.
+OUTPUT_CAPS: Mapping[str, Mapping[str, int | str]] = {
+    "deepseek-v4-flash": {"max_output_tokens": 393216, "output_budget_param": "max_tokens"},
+    "glm5.3": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "glm5.3-flash": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "qwen3.8-flash": {
+        "max_output_tokens": 131072,
+        "output_budget_param": "max_completion_tokens",
+    },
+    "mimo-v2.6-flash": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "qwen3.6": {"max_output_tokens": 65536, "output_budget_param": "max_tokens"},
+    "gemma4": {"max_output_tokens": 32768, "output_budget_param": "max_tokens"},
+}
+
+
+def output_caps_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0016`: techo y parámetro de salida donde faltan.
+
+    Casa por `api_model` si el modelo lo declara; si no, por la clave del
+    registro. Cada clave se rellena por separado: un valor ya escrito no se
+    pisa. Un modelo fuera de la tabla no se toca. Sin `models_registry`, o si
+    `models` no es un mapa, el documento vuelve igual.
+
+    Si el relleno deja de cargar un registro que antes cargaba (`ModelsConfig`:
+    suelo por encima del techo, o `max_completion_tokens` sin suelo y con
+    razonamiento distinto de `none`), ese modelo se deja como estaba y se
+    anota su nombre. El resto del documento sigue.
+    """
+    document = dict(published or {})
+    raw = document.get("models_registry")
+    if not isinstance(raw, Mapping):
+        return document
+    models_raw = raw.get("models")
+    if not isinstance(models_raw, Mapping):
+        return document
+    models: dict[object, object] = {}
+    for key, spec in models_raw.items():
+        if not isinstance(spec, Mapping):
+            models[key] = spec
+            continue
+        body = dict(spec)
+        declared = body.get("api_model")
+        lookup = declared if isinstance(declared, str) and declared else key
+        caps = OUTPUT_CAPS.get(lookup) if isinstance(lookup, str) else None
+        written: list[str] = []
+        if caps is not None:
+            for field, value in caps.items():
+                if field not in body:
+                    body[field] = value
+                    written.append(field)
+        if written and _caps_would_unload(raw, models_raw, models, key, body, spec):
+            for field in written:
+                body.pop(field, None)
+            logger.warning(
+                "migracion-0016: %s se deja como estaba; el techo de salida "
+                "dejaría de cargar el registro",
+                key,
+            )
+        models[key] = body
+    registry = dict(raw)
+    registry["models"] = models
+    document["models_registry"] = registry
+    return document
+
+
+def _caps_would_unload(
+    raw: Mapping[str, object],
+    models_raw: Mapping[object, object],
+    decided: Mapping[object, object],
+    key: object,
+    body: Mapping[str, object],
+    original: Mapping[str, object],
+) -> bool:
+    """¿El relleno de `key` tumba un registro que sin ese relleno carga?"""
+    trial = dict(raw)
+    trial["models"] = _models_snapshot(models_raw, decided, key, body)
+    if _registry_loads(trial):
+        return False
+    prior = dict(raw)
+    prior["models"] = _models_snapshot(models_raw, decided, key, dict(original))
+    return _registry_loads(prior)
+
+
+def _models_snapshot(
+    models_raw: Mapping[object, object],
+    decided: Mapping[object, object],
+    key: object,
+    body: Mapping[str, object],
+) -> dict[object, object]:
+    snapshot: dict[object, object] = {}
+    for name, spec in models_raw.items():
+        if name == key:
+            snapshot[name] = body
+        elif name in decided:
+            snapshot[name] = decided[name]
+        else:
+            snapshot[name] = spec
+    return snapshot
+
+
+def _registry_loads(registry: Mapping[str, object]) -> bool:
+    """El contrato vivo de `ModelsConfig`, no una copia de sus reglas.
+
+    La fábrica de «Restaurar valores» usa esta misma función: si el contrato
+    cambia, el relleno no puede publicar un registro que el validador rechaza.
+    """
+    from pydantic import ValidationError
+
+    from agent_review.models_config import ModelsConfig
+
+    try:
+        ModelsConfig.model_validate(registry)
+    except ValidationError:
+        return False
+    return True
+
+
+def models_registry_factory() -> dict[str, Any]:
+    """Registro de fábrica: la siembra de `0006` con la tabla de `0016`."""
+    registry = output_caps_document({"models_registry": seed_copy(MODELS_REGISTRY_SEED)})[
+        "models_registry"
+    ]
+    if not isinstance(registry, dict):
+        raise RuntimeError("la fábrica de models_registry no es un objeto")
+    return registry
+
+
+def _output_caps(conn: Any) -> None:
+    _write_revision(conn, output_caps_document, "migracion-0016")
+
+
 # Contrato de fábrica el día de `0018` (042 D5/D6). Copias congeladas: la
 # migración no lee el constante vivo, que puede cambiar después.
 _INSTRUCTIONS_BEFORE_0018 = """\
@@ -1777,6 +1910,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(13, "parametros_de_runtime", _runtime),
     Migration(14, "usuarios_del_panel", _panel_users),
     Migration(15, "lente_de_cada_persona", _lens_in_node_prompts),
+    Migration(16, "techo_de_salida", _output_caps),
     Migration(18, "instrucciones_sin_tope", _instructions_without_cap),
 )
 

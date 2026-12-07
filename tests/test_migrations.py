@@ -8,8 +8,10 @@ base de pruebas no debe ser la de desarrollo.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
+from collections.abc import Mapping
 from typing import Any
 
 import pytest
@@ -22,6 +24,7 @@ from agent_review.migrations import (
     NODE_PROMPTS_SEED,
     OPERATION_ACTOR,
     OPERATION_VALUES,
+    OUTPUT_CAPS,
     PARAMETER_VALUES,
     REPO_PROFILE_SEED,
     RUNTIME_VALUES,
@@ -33,14 +36,23 @@ from agent_review.migrations import (
     lens_document,
     max_autonomy_document,
     operation_document,
+    output_caps_document,
     parameters_document,
     persona_briefs_document,
     reviewer_roles_document,
     runtime_document,
+    seed_copy,
     seeded_document,
     with_document,
 )
-from agent_review.panel_config import apply_document, catalog, document_dials, document_for
+from agent_review.models_config import ModelsConfigError, load_models_config
+from agent_review.panel_config import (
+    apply_document,
+    catalog,
+    document_dials,
+    document_for,
+    factory_values,
+)
 from agent_review.settings import Settings
 
 _URL = os.environ.get("PANEL_CONFIG_TEST_DATABASE_URL", "").strip()
@@ -84,7 +96,10 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
             )
         )
     )
-    assert set(migrated) == names
+    migrated = output_caps_document(migrated)
+    # Si falta en el documento publicado, `initial_values` usa el default del código
+    # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
+    assert set(migrated) == names - {"llm_context_safety_margin"}
     # `0002` siembra los escalares; cada dial documento, su propia migración.
     assert document_dials() == set(_DOCUMENTS)
     # Cada valor pasa la validación de su campo.
@@ -197,12 +212,23 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
         if name == "node_prompts":
             assert document[name] == factory_document()
             continue
-        assert document[name] == json.loads(json.dumps(seed))
+        bare = json.loads(json.dumps(seed))
+        assert document[name] == bare
+        if name == "models_registry":
+            assert "max_output_tokens" not in bare["models"]["gemma4"]
+            assert "output_budget_param" not in bare["models"]["gemma4"]
     # El de fábrica de cada dial es lo que siembra su migración. `node_prompts`
     # suma la persona, que se lee del fichero y no está en la semilla de `0008`.
+    # `models_registry` suma la tabla de `0016`: la semilla de `0006` no la trae.
     for name, (_, seed) in _DOCUMENTS.items():
         if name == "node_prompts":
             assert getattr(settings, name) == factory_document()
+            continue
+        if name == "models_registry":
+            bare = json.loads(json.dumps(seed))
+            factory = output_caps_document({"models_registry": bare})["models_registry"]
+            assert getattr(settings, name) == factory
+            assert factory != bare
             continue
         assert getattr(settings, name) == seed
     assert "max_autonomy" not in AUTONOMY_POLICY_SEED
@@ -267,6 +293,200 @@ def test_las_versiones_son_unicas_y_crecientes() -> None:
     versions = [migration.version for migration in MIGRATIONS]
     assert versions == sorted(set(versions))
     assert versions[0] == 1
+
+
+# Números de la tabla de 049 D5. La migración los escribe; el test no los lee de ella
+# para comprobar que son estos y no otros.
+_TABLA_DE_SALIDA = {
+    "deepseek-v4-flash": {"max_output_tokens": 393216, "output_budget_param": "max_tokens"},
+    "glm5.3": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "glm5.3-flash": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "qwen3.8-flash": {
+        "max_output_tokens": 131072,
+        "output_budget_param": "max_completion_tokens",
+    },
+    "mimo-v2.6-flash": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "qwen3.6": {"max_output_tokens": 65536, "output_budget_param": "max_tokens"},
+    "gemma4": {"max_output_tokens": 32768, "output_budget_param": "max_tokens"},
+}
+
+
+def test_0006_no_escribe_los_techos_de_salida() -> None:
+    import inspect
+
+    from agent_review.migrations import _seed_models_registry
+
+    for spec in MODELS_REGISTRY_SEED["models"].values():
+        assert "max_output_tokens" not in spec
+        assert "output_budget_param" not in spec
+    source = inspect.getsource(_seed_models_registry)
+    assert "MODELS_REGISTRY_SEED" in source
+    assert "OUTPUT_CAPS" not in source
+    assert "max_output_tokens" not in source
+    assert "output_budget_param" not in source
+    names = {migration.version: migration.name for migration in MIGRATIONS}
+    assert names[16] == "techo_de_salida"
+    assert 17 not in names
+    assert names[18] == "instrucciones_sin_tope"
+    assert OUTPUT_CAPS == _TABLA_DE_SALIDA
+
+
+def test_0016_rellena_la_tabla_sin_pisar_ni_tocar_lo_ajeno() -> None:
+    published = {"models_registry": seed_copy(MODELS_REGISTRY_SEED), "review_engine": "claude"}
+    once = output_caps_document(published)
+    assert output_caps_document(once) == once
+    assert published["review_engine"] == "claude"
+    assert "max_output_tokens" not in published["models_registry"]["models"]["gemma4"]
+    assert "max_output_tokens" not in MODELS_REGISTRY_SEED["models"]["gemma4"]
+    registry = once["models_registry"]
+    assert isinstance(registry, dict)
+    models = registry["models"]
+    assert isinstance(models, dict)
+    for key, spec in models.items():
+        assert isinstance(spec, dict)
+        lookup = spec.get("api_model") or key
+        caps = _TABLA_DE_SALIDA[lookup]
+        assert spec["max_output_tokens"] == caps["max_output_tokens"]
+        assert spec["output_budget_param"] == caps["output_budget_param"]
+    revisor = models["deepseek-v4-flash-revisor"]
+    assert revisor["output_budget_param"] == "max_tokens"
+    assert revisor["max_output_tokens"] == 393216
+    assert models["qwen3.8-flash"]["output_budget_param"] == "max_completion_tokens"
+    assert models["qwen3.8-flash"]["max_output_tokens"] == 131072
+    assert models["gemma4"]["max_output_tokens"] == 32768
+    assert models["gemma4"]["output_budget_param"] == "max_tokens"
+    assert once["review_engine"] == "claude"
+
+    edited = seed_copy(MODELS_REGISTRY_SEED)
+    edited["models"]["gemma4"]["max_output_tokens"] = 111
+    edited["models"]["qwen3.6"]["output_budget_param"] = "max_completion_tokens"
+    edited["models"]["custom"] = {"provider": "nan", "kind": "chat", "api_model": "otro"}
+    result = output_caps_document({"models_registry": edited, "nota": "queda"})
+    registry = result["models_registry"]
+    assert isinstance(registry, dict)
+    result_models = registry["models"]
+    assert isinstance(result_models, dict)
+    gemma = result_models["gemma4"]
+    assert gemma["max_output_tokens"] == 111
+    assert gemma["output_budget_param"] == "max_tokens"
+    qwen = result_models["qwen3.6"]
+    assert qwen["output_budget_param"] == "max_completion_tokens"
+    assert qwen["max_output_tokens"] == 65536
+    assert "max_output_tokens" not in result_models["custom"]
+    assert "output_budget_param" not in result_models["custom"]
+    assert result["nota"] == "queda"
+    assert output_caps_document(result) == result
+
+    # La clave del registro no gana si `api_model` apunta fuera de la tabla.
+    declared = seed_copy(MODELS_REGISTRY_SEED)
+    declared["models"]["gemma4"]["api_model"] = "otro"
+    declared_doc = output_caps_document({"models_registry": declared})
+    declared_registry = declared_doc["models_registry"]
+    assert isinstance(declared_registry, dict)
+    declared_models = declared_registry["models"]
+    assert isinstance(declared_models, dict)
+    assert "max_output_tokens" not in declared_models["gemma4"]
+    assert "output_budget_param" not in declared_models["gemma4"]
+
+    assert output_caps_document({"review_engine": "llm"}) == {"review_engine": "llm"}
+    assert output_caps_document(None) == {}
+    untouched = {"models_registry": {"version": 1, "models": ["no-es-un-mapa"]}}
+    assert output_caps_document(untouched) == untouched
+
+
+def test_0016_deja_como_estaba_un_modelo_que_dejaria_de_cargar(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    published = seed_copy(MODELS_REGISTRY_SEED)
+    published["models"]["alias-qwen"] = {
+        "provider": "nan",
+        "kind": "chat",
+        "api_model": "qwen3.8-flash",
+        "params": {"reasoning_effort": "medium"},
+    }
+    published["models"]["gemma4"]["reasoning_min_max_tokens"] = 40000
+    published["models"]["gemma4"]["output_budget_param"] = "max_tokens"
+    published["providers"]["otro"] = {
+        "protocol": "openai",
+        "base_url": "https://example.test/v1",
+        "defaults": {"reasoning_effort": "low"},
+    }
+    published["models"]["qwen-por-defecto"] = {
+        "provider": "otro",
+        "kind": "chat",
+        "api_model": "qwen3.8-flash",
+    }
+    forzado = seed_copy(published)
+    forzado["models"]["alias-qwen"]["max_output_tokens"] = 131072
+    forzado["models"]["alias-qwen"]["output_budget_param"] = "max_completion_tokens"
+    with pytest.raises(ModelsConfigError, match="alias-qwen"):
+        load_models_config(forzado)
+
+    with caplog.at_level(logging.WARNING):
+        result = output_caps_document({"models_registry": published})
+    assert output_caps_document(result) == result
+    registry = result["models_registry"]
+    assert isinstance(registry, dict)
+    models = registry["models"]
+    assert isinstance(models, dict)
+    alias = models["alias-qwen"]
+    assert "max_output_tokens" not in alias
+    assert "output_budget_param" not in alias
+    gemma = models["gemma4"]
+    assert "max_output_tokens" not in gemma
+    assert gemma["output_budget_param"] == "max_tokens"
+    por_defecto = models["qwen-por-defecto"]
+    assert "max_output_tokens" not in por_defecto
+    assert "output_budget_param" not in por_defecto
+    assert models["qwen3.8-flash"]["output_budget_param"] == "max_completion_tokens"
+    assert models["deepseek-v4-flash"]["max_output_tokens"] == 393216
+    loaded = load_models_config(registry)
+    assert loaded.models["alias-qwen"].max_output_tokens is None
+    assert loaded.models["gemma4"].max_output_tokens is None
+    for name in ("alias-qwen", "gemma4", "qwen-por-defecto"):
+        assert name in caplog.text
+
+
+def test_la_fabrica_del_registro_es_la_siembra_con_la_tabla() -> None:
+    bare = json.loads(json.dumps(dict(MODELS_REGISTRY_SEED)))
+    expected = output_caps_document({"models_registry": seed_copy(MODELS_REGISTRY_SEED)})[
+        "models_registry"
+    ]
+    factory = factory_values()["models_registry"]
+    assert factory == expected
+    assert factory != bare
+    assert isinstance(factory, dict)
+    models = factory["models"]
+    assert isinstance(models, dict)
+    for api_model, caps in _TABLA_DE_SALIDA.items():
+        spec = models[api_model]
+        assert spec["max_output_tokens"] == caps["max_output_tokens"]
+        assert spec["output_budget_param"] == caps["output_budget_param"]
+        assert caps == OUTPUT_CAPS[api_model]
+    settings = Settings(_env_file=None)
+    assert settings.models_registry == factory
+    default_factory = Settings.model_fields["models_registry"].default_factory
+    assert default_factory is not None
+    assert default_factory() == factory
+
+
+def _techos(overrides: Mapping[str, Any]) -> dict[str, dict[str, object]]:
+    registry = overrides["models_registry"]
+    assert isinstance(registry, dict)
+    models = registry["models"]
+    assert isinstance(models, dict)
+    found: dict[str, dict[str, object]] = {}
+    for key, spec in models.items():
+        assert isinstance(spec, dict)
+        declared = spec.get("api_model")
+        lookup = declared if isinstance(declared, str) and declared else key
+        if lookup not in OUTPUT_CAPS:
+            continue
+        found[key] = {
+            "max_output_tokens": spec["max_output_tokens"],
+            "output_budget_param": spec["output_budget_param"],
+        }
+    return found
 
 
 # --- Con Postgres --------------------------------------------------------------------
@@ -388,7 +608,13 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
             )["node_prompts"]
             assert row["overrides"][name] == expected
             continue
-        assert row["overrides"][name] == json.loads(json.dumps(seed))
+        bare = json.loads(json.dumps(seed))
+        if name == "models_registry":
+            expected = output_caps_document({"models_registry": bare})["models_registry"]
+            assert row["overrides"][name] == expected
+            assert expected != bare
+            continue
+        assert row["overrides"][name] == bare
     actors = [
         item["actor"]
         for item in conn.execute("SELECT actor FROM panel_config_history ORDER BY revision")
@@ -475,6 +701,45 @@ def test_el_almacen_migra_al_arrancar(conn: Any) -> None:
     assert publication.overrides["models_registry"]["bindings"]["verifier"] == "gemma4"
     assert publication.overrides["max_autonomy"] == "report"
     assert publication.overrides["llm_reviewer_enabled"] is True
+
+
+@_pg
+def test_0016_una_base_nueva_y_una_ya_migrada_dejan_el_mismo_techo(conn: Any) -> None:
+    apply_migrations(conn)
+    fresh = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()
+    fresh_caps = _techos(fresh["overrides"])
+
+    conn.execute(
+        "DROP TABLE IF EXISTS panel_sessions, panel_users, "
+        "panel_config, panel_config_history, schema_migrations"
+    )
+    without = tuple(migration for migration in MIGRATIONS if migration.version != 16)
+    assert apply_migrations(conn, without) == [version for version in _VERSIONS if version != 16]
+    assert apply_migrations(conn) == [16]
+    late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()
+    late_caps = _techos(late["overrides"])
+
+    assert fresh_caps == late_caps
+    assert set(fresh_caps) == {
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-revisor",
+        "glm5.3",
+        "glm5.3-flash",
+        "qwen3.8-flash",
+        "mimo-v2.6-flash",
+        "qwen3.6",
+        "gemma4",
+    }
+    assert fresh_caps["deepseek-v4-flash-revisor"] == {
+        "max_output_tokens": 393216,
+        "output_budget_param": "max_tokens",
+    }
+    assert fresh_caps["qwen3.8-flash"]["output_budget_param"] == "max_completion_tokens"
+    for key, caps in fresh_caps.items():
+        declared = key
+        if key == "deepseek-v4-flash-revisor":
+            declared = "deepseek-v4-flash"
+        assert caps == dict(OUTPUT_CAPS[declared])
 
 
 def test_0018_sustituye_solo_el_contrato_de_fabrica_y_siembra_los_diales() -> None:

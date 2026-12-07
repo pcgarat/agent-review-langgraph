@@ -55,9 +55,18 @@ class ModelRegistry:
     modelo.
     """
 
-    def __init__(self, config: ModelsConfig, *, env: dict[str, str]) -> None:
+    def __init__(
+        self,
+        config: ModelsConfig,
+        *,
+        env: dict[str, str],
+        safety_margin: float = 0.10,
+    ) -> None:
         self._config = config
         self._env = env
+        # El dial `llm_context_safety_margin`. El adaptador no lee `Settings`:
+        # quien construye el registro se lo pasa, y cada puerto lo hereda.
+        self._safety_margin = safety_margin
         # Cache por modelo: dos roles con el mismo modelo comparten instancia, de
         # modo que el `last_estimated_tokens` de un puerto no se duplica sin motivo.
         self._ports: dict[str, LlmPort] = {}
@@ -71,9 +80,14 @@ class ModelRegistry:
         `gated=False` monta el registro sin mirar el interruptor: es un dial (040
         D9) y el worker lo aplica en cada review, no al arrancar.
         """
+        margin = settings.llm_context_safety_margin
         if gated and not settings.llm_reviewer_enabled:
-            return cls(ModelsConfig(), env=env_for(settings))
-        return cls(load_models_config(settings.models_registry), env=env_for(settings))
+            return cls(ModelsConfig(), env=env_for(settings), safety_margin=margin)
+        return cls(
+            load_models_config(settings.models_registry),
+            env=env_for(settings),
+            safety_margin=margin,
+        )
 
     def with_bindings(self, bindings: Mapping[str, str | None]) -> ModelRegistry:
         """Registro de una review con otros `bindings` (036 D12).
@@ -93,7 +107,7 @@ class ModelRegistry:
             )
         except ValidationError as exc:
             raise ModelsConfigError(_first_error(exc)) from exc
-        view = ModelRegistry(config, env=self._env)
+        view = ModelRegistry(config, env=self._env, safety_margin=self._safety_margin)
         view._ports = self._ports
         return view
 
@@ -125,6 +139,10 @@ class ModelRegistry:
             defaults=self._config.params_of(model_name),
             json_mode=model.json_mode,
             reasoning_min_max_tokens=model.reasoning_min_max_tokens,
+            context_window=model.context_window,
+            max_output_tokens=model.max_output_tokens,
+            output_budget_param=model.output_budget_param,
+            safety_margin=self._safety_margin,
         )
 
     def probe(self, *, client: Any | None = None) -> list[Problem]:
@@ -221,8 +239,20 @@ class RegistryProvider:
         self._registry: ModelRegistry | None = None
 
     def for_settings(self, settings: Settings) -> ModelRegistry:
-        """Registro de unos `Settings` efectivos; el mismo objeto si no cambió."""
-        key = json.dumps(settings.models_registry, sort_keys=True, default=str)
+        """Registro de unos `Settings` efectivos; el mismo objeto si no cambió.
+
+        La identidad incluye el documento y el margen: el margen va en cada
+        puerto al construirlo, así que un cambio del dial no puede reutilizar
+        los puertos del margen anterior.
+        """
+        key = json.dumps(
+            {
+                "models_registry": settings.models_registry,
+                "llm_context_safety_margin": settings.llm_context_safety_margin,
+            },
+            sort_keys=True,
+            default=str,
+        )
         with self._lock:
             if self._registry is not None and key == self._key:
                 return self._registry

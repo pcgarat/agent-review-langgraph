@@ -3,20 +3,26 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
 from agent_review.errors import is_transient
 from agent_review.ports.llm import (
     JsonMode,
+    LlmContextWindowError,
     LlmError,
     LlmReply,
     LlmTransientError,
     LlmTruncatedError,
 )
+from agent_review.tokens import estimate_tokens
 
 logger = logging.getLogger(__name__)
+
+# El presupuesto de salida viaja en una sola clave. `defaults` no puede meter la
+# otra ni pisar la elegida: un proveedor que recibe las dos rechaza la peticion.
+_OUTPUT_BUDGET_KEYS = frozenset({"max_tokens", "max_completion_tokens"})
 
 
 class OpenAiCompatibleLlm:
@@ -30,6 +36,11 @@ class OpenAiCompatibleLlm:
     El modelo declara sus capacidades en el registro (`json_mode`, y los
     `defaults` del proveedor: `temperature`, `reasoning_effort`...). El adaptador
     **no** adivina: pide al modelo lo que el modelo declara saber hacer.
+
+    La ventana, el techo de salida, el nombre del parametro y el margen llegan
+    por el constructor. Quien monta el adaptador desde el registro pasa el dial;
+    el adaptador no lee `Settings`. El margen por defecto es `0.0`: un doble de
+    test sin margen no cambia de golpe.
     """
 
     def __init__(
@@ -42,6 +53,10 @@ class OpenAiCompatibleLlm:
         defaults: dict[str, Any] | None = None,
         json_mode: JsonMode | None = None,
         reasoning_min_max_tokens: int | None = None,
+        context_window: int | None = None,
+        max_output_tokens: int | None = None,
+        output_budget_param: Literal["max_tokens", "max_completion_tokens"] = "max_tokens",
+        safety_margin: float = 0.0,
         client: httpx.Client | None = None,
     ) -> None:
         if not model:
@@ -54,6 +69,10 @@ class OpenAiCompatibleLlm:
         # Capacidad declarada del modelo; solo se envia si el modelo la soporta.
         self._json_mode = json_mode
         self._reasoning_min_max_tokens = reasoning_min_max_tokens
+        self._context_window = context_window
+        self._max_output_tokens = max_output_tokens
+        self._output_budget_param = output_budget_param
+        self._safety_margin = safety_margin
         self._client = client
 
     def complete(
@@ -67,34 +86,74 @@ class OpenAiCompatibleLlm:
         on_reasoning: Callable[[str], None] | None = None,
     ) -> LlmReply:
         effective_json = self._effective_json_mode(json_mode, response_schema)
-        effective_max = self._effective_max_tokens(max_tokens)
         # `json_object` exige que el prompt mencione la palabra JSON, o el proveedor
-        # lo rechaza con 400. Se anade al prompt, no a la respuesta.
+        # lo rechaza con 400. Se anade al prompt, no a la respuesta, y entra en la
+        # estimacion de la ventana.
         if effective_json == "json_object" and "JSON" not in prompt:
             prompt = f"{prompt}\n\nResponde con JSON valido."
+        # Orden fijo: realce, techo, ventana, POST.
+        candidate = self._effective_max_tokens(max_tokens)
+        effective = candidate
+        capped_from: int | None = None
+        if self._max_output_tokens is not None and candidate > self._max_output_tokens:
+            effective = self._max_output_tokens
+            capped_from = max_tokens
+        estimated = estimate_tokens(system, prompt)
+        if self._context_window is not None:
+            compared = estimated * (1 + self._safety_margin) + effective
+            if compared > self._context_window:
+                raise LlmContextWindowError(
+                    f"el prompt no cabe en la ventana declarada del modelo {self._model}: "
+                    f"estimado={estimated} context_window={self._context_window} "
+                    f"deficit={compared - self._context_window} "
+                    f"(llm_batch_max_chars, llm_context_max_chars o modelo con mas ventana)"
+                )
+        if capped_from is not None:
+            logger.info(
+                "llm.output_capped modelo=%s pedido=%s efectivo=%s techo=%s",
+                self._model,
+                max_tokens,
+                effective,
+                self._max_output_tokens,
+            )
+        budget_key = (
+            "max_completion_tokens"
+            if self._output_budget_param == "max_completion_tokens"
+            else "max_tokens"
+        )
         payload: dict[str, Any] = {
             "model": self._model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
-            "max_tokens": effective_max,
+            budget_key: effective,
             # Siempre en streaming (021 R8): una llamada que razona minutos no se
             # queda muda, y el gateway no la corta a los ~116 s con un 408. Si el
             # proveedor ignora `stream`, se lee la respuesta normal (`_read`).
             "stream": True,
             "stream_options": {"include_usage": True},
         }
-        # Los defaults del registro primero; lo explicito del payload manda.
+        # Los defaults del registro; el presupuesto elegido no se pisa ni se duplica.
         for key, value in self._defaults.items():
-            if key not in payload:
-                payload[key] = value
+            if key in _OUTPUT_BUDGET_KEYS or key in payload:
+                continue
+            payload[key] = value
         if "temperature" not in payload:
             payload["temperature"] = 0
         if effective_json is not None:
             payload["response_format"] = self._response_format(effective_json, response_schema)
 
         text, reasoning, usage, finish_reason = self._post(payload, on_reasoning)
+        prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
+        if prompt_tokens > 0:
+            logger.info(
+                "llm.tokens chars_por_token=%.4f modelo=%s estimado=%s prompt_tokens=%s",
+                (len(system) + len(prompt)) / prompt_tokens,
+                self._model,
+                estimated,
+                prompt_tokens,
+            )
         if finish_reason == "length" and not text.strip():
             # Un razonador agota el presupuesto en `reasoning_content` y devuelve
             # `content: null` con 200 OK. Tratarlo como 0 hallazgos publicaria una
@@ -102,12 +161,13 @@ class OpenAiCompatibleLlm:
             # llamada, no del proveedor: `LlmTruncatedError` deja que el bucle de
             # herramientas pierda solo ese turno en vez del lote entero.
             raise LlmTruncatedError(
-                f"el modelo {self._model!r} agoto max_tokens={effective_max} sin contenido "
-                f"(finish_reason=length)"
+                f"el modelo {self._model!r} agoto max_tokens={effective} sin contenido "
+                f"(finish_reason=length)",
+                capped_from=capped_from,
             )
         return LlmReply(
             text=text,
-            prompt_tokens=int(usage.get("prompt_tokens", 0) or 0),
+            prompt_tokens=prompt_tokens,
             completion_tokens=int(usage.get("completion_tokens", 0) or 0),
             reasoning_tokens=int(
                 (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0) or 0
@@ -115,6 +175,7 @@ class OpenAiCompatibleLlm:
             cached_tokens=_cached_tokens(usage),
             finish_reason=str(finish_reason or ""),
             reasoning=reasoning,
+            capped_from=capped_from,
         )
 
     def _effective_json_mode(
@@ -143,8 +204,9 @@ class OpenAiCompatibleLlm:
         return mode
 
     def _effective_max_tokens(self, max_tokens: int) -> int:
-        """Techo real: si el modelo razona por defecto, la API puede subirlo.
+        """Suelo de razonamiento: si el modelo lo declara y el pedido queda por debajo, sube.
 
+        El techo de salida (`max_output_tokens`) se aplica despues, en `complete`.
         Se declara en el registro (`reasoning_min_max_tokens`) para que la
         estimacion de coste no mienta cuando el proveedor sube el limite.
         """

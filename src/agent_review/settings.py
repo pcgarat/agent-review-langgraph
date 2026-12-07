@@ -168,6 +168,13 @@ def _node_prompts_default() -> dict[str, Any]:
     return factory_document()
 
 
+def _models_registry_default() -> dict[str, Any]:
+    """Fábrica viva: la siembra de 0006 con los techos de salida de 0016."""
+    from agent_review.migrations import models_registry_factory
+
+    return models_registry_factory()
+
+
 def _seed(name: str) -> Callable[[], dict[str, Any]]:
     """Valor de fábrica de un dial documento: lo que siembra su migración (040 D7)."""
 
@@ -1013,7 +1020,7 @@ class Settings(BaseSettings):
             "del entorno, nunca la clave.",
             loader="agent_review.models_config:validate_registry_document",
         ),
-    ] = Field(default_factory=_seed("MODELS_REGISTRY_SEED"))
+    ] = Field(default_factory=_models_registry_default)
     # Sistema y prefijo del prompt de cada rol (041). El payload y el protocolo
     # de herramientas los añade el código detrás de este texto.
     node_prompts: Annotated[
@@ -1082,6 +1089,14 @@ class Settings(BaseSettings):
             "por lote. El diff no se recorta.",
         ),
     ] = 40000
+    llm_context_safety_margin: Annotated[
+        float,
+        Dial(
+            "Presupuesto y lotes",
+            "Margen sobre la estimación de tokens al comprobar si el prompt cabe en la "
+            "ventana del modelo. 0 compara el estimado crudo.",
+        ),
+    ] = Field(default=0.10, ge=0, le=1)
 
     # Verificador adversarial L2 (009 V8/V11): topes por review y por bucle.
     # Sin binding `verifier` el nodo es paso directo y estos ajustes no se usan.

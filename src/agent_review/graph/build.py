@@ -140,6 +140,9 @@ class ReviewState(TypedDict, total=False):
     budget_exhausted: Annotated[set[str], operator.or_]
     # Tokens confirmados por persona. Reducer de suma: el gasto total de la review.
     tokens_spent: Annotated[dict[str, int], _merge_tokens]
+    # Llamadas recortadas por el techo de salida, por persona (049 D8). El mismo
+    # reducer: cada rama escribe la suya y un reintento suma. Cero no se escribe.
+    output_capped: Annotated[dict[str, int], _merge_tokens]
     # Foto de los diales del panel (027). El worker la escribe al empezar la review.
     # Un hilo anterior no la tiene: se monta con `Settings`.
     dial_snapshot: dict[str, object]
@@ -977,6 +980,8 @@ def build_graph(
             update["budget_exhausted"] = {reviewer.name}
         if result.tokens_used:
             update["tokens_spent"] = {reviewer.name: result.tokens_used}
+        if result.output_capped:
+            update["output_capped"] = {reviewer.name: result.output_capped}
         if result.tool_usage is not None:
             update["tool_usage"] = {reviewer.name: result.tool_usage}
         return update

@@ -297,6 +297,17 @@ def test_un_turno_truncado_no_tumba_el_lote(tmp_path: Path) -> None:
     assert "final" in llm.calls[-1]["prompt"].lower()
 
 
+def test_un_truncado_recortado_cuenta_aunque_el_final_tambien_cierre(tmp_path: Path) -> None:
+    class CappedTruncating(ScriptedLlm):
+        def complete(self, **kwargs: Any) -> LlmReply:  # type: ignore[override]
+            self.calls.append(kwargs)
+            raise LlmTruncatedError("agoto max_tokens sin contenido", capped_from=4096)
+
+    result = _run(CappedTruncating(), build_fixture_reader(tmp_path))
+    assert result.data is None
+    assert result.output_capped == 2
+
+
 def test_un_turno_truncado_reiterado_cierra(tmp_path: Path) -> None:
     class AlwaysTruncating(ScriptedLlm):
         def complete(self, **kwargs: Any) -> LlmReply:  # type: ignore[override]

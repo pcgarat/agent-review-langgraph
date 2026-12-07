@@ -40,7 +40,12 @@ from harness import (
 
 from agent_review.domain.models import AutofixClass, Finding, Owner, Severity, SkipReason
 from agent_review.policy.engine import PolicyEngine
-from agent_review.ports.llm import LlmError, LlmReply, LlmTruncatedError
+from agent_review.ports.llm import (
+    LlmContextWindowError,
+    LlmError,
+    LlmReply,
+    LlmTruncatedError,
+)
 
 
 def _write_case(root: Path, labels: dict) -> Path:
@@ -947,6 +952,141 @@ def test_una_grabacion_sin_el_campo_es_no_medido_y_sigue_casando(tmp_path: Path)
     assert reply.cached_tokens is None
 
 
+def test_replay_devuelve_el_recorte_grabado(tmp_path: Path) -> None:
+    case = _case()
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    record_call(
+        recording,
+        role="correctness",
+        system="S",
+        prompt="DIFF:\nx",
+        max_tokens=4096,
+        reply=LlmReply(
+            text='{"findings": []}', prompt_tokens=10, completion_tokens=20, capped_from=4096
+        ),
+    )
+    path = tmp_path / "recorded.json"
+    path.write_text(recording.dump(), encoding="utf-8")
+
+    loaded = Recording.load(path)
+    reply = ReplayLlm(loaded, case, role="correctness").complete(
+        system="S", prompt="DIFF:\nx", max_tokens=4096
+    )
+
+    assert loaded.order is not None
+    assert loaded.order[0].capped_from == 4096
+    assert reply.capped_from == 4096
+
+
+def test_replay_sin_recorte_devuelve_none_y_no_escribe_la_clave() -> None:
+    case = _case()
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    record_call(
+        recording,
+        role="correctness",
+        system="S",
+        prompt="DIFF:\nx",
+        max_tokens=4096,
+        reply=LlmReply(text='{"findings": []}', prompt_tokens=10, completion_tokens=20),
+    )
+
+    reply = ReplayLlm(recording, case, role="correctness").complete(
+        system="S", prompt="DIFF:\nx", max_tokens=4096
+    )
+
+    assert reply.capped_from is None
+    assert recording.order is not None
+    assert "capped_from" not in recording.order[0].to_json()
+    assert "capped_from" not in recording.dump()
+
+
+def test_capped_from_no_cambia_la_huella_del_prompt() -> None:
+    case = _case()
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    pedido = prompt_fingerprint(role="correctness", system="S", prompt="DIFF:\nx", max_tokens=4096)
+    con_recorte = record_call(
+        recording,
+        role="correctness",
+        system="S",
+        prompt="DIFF:\nx",
+        max_tokens=4096,
+        reply=LlmReply(text='{"findings": []}', capped_from=4096),
+    )
+    sin_recorte = record_call(
+        recording,
+        role="correctness",
+        system="S",
+        prompt="DIFF:\nx",
+        max_tokens=4096,
+        reply=LlmReply(text='{"findings": []}'),
+    )
+
+    assert con_recorte == sin_recorte == pedido
+
+
+def test_una_entrada_vieja_sin_capped_from_se_carga_como_none(tmp_path: Path) -> None:
+    case = _case()
+    fingerprint = prompt_fingerprint(
+        role="correctness", system="S", prompt="DIFF:\nx", max_tokens=4096
+    )
+    path = tmp_path / "vieja.json"
+    path.write_text(
+        json.dumps(
+            {
+                "case": case.name,
+                "case_fingerprint": case_fingerprint(case),
+                "calls": {fingerprint: 0},
+                "order": [
+                    {
+                        "seq": 1,
+                        "call_id": 0,
+                        "fingerprint": fingerprint,
+                        "batch_index": None,
+                        "turn": None,
+                        "role": "correctness",
+                        "text": '{"findings": []}',
+                        "prompt_tokens": 10,
+                        "completion_tokens": 20,
+                        "reasoning_tokens": 0,
+                        "cached_tokens": None,
+                        "finish_reason": "",
+                        "error": "",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = Recording.load(path)
+    reply = ReplayLlm(loaded, case, role="correctness").complete(
+        system="S", prompt="DIFF:\nx", max_tokens=4096
+    )
+
+    assert loaded.order is not None
+    assert loaded.order[0].capped_from is None
+    assert reply.capped_from is None
+
+
+def test_un_fallo_de_ventana_grabado_se_reproduce_con_la_misma_clase() -> None:
+    case = _case()
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    record_call(
+        recording,
+        role="correctness",
+        system="S",
+        prompt="DIFF:\nx",
+        max_tokens=4096,
+        reply=None,
+        error=LlmContextWindowError("el prompt no cabe"),
+    )
+
+    with pytest.raises(LlmContextWindowError, match="no cabe"):
+        ReplayLlm(recording, case, role="correctness").complete(
+            system="S", prompt="DIFF:\nx", max_tokens=4096
+        )
+
+
 def test_s_no_cambia_el_fingerprint_de_un_prompt_conocido() -> None:
     # 024 S5: S no toca `system`, `prompt`, `max_tokens` ni el contrato. Si este
     # sha cambia, la grabacion de `pr_3` deja de casar: es un bug de S.
@@ -1078,6 +1218,32 @@ def test_la_grabacion_conserva_el_orden_y_no_colapsa_prompts_iguales(tmp_path: P
     assert (primera.text, segunda.text) == ('{"turno": 1}', '{"turno": 2}')
     with pytest.raises(FingerprintMismatch, match="ya se consumio"):
         llm.complete(system="S", prompt="DIFF:\nx", max_tokens=4096)
+
+
+def test_un_truncado_recortado_se_graba_y_el_replay_lo_levanta(tmp_path: Path) -> None:
+    case = _case()
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    record_call(
+        recording,
+        role="correctness",
+        system="S",
+        prompt="DIFF:\nx",
+        max_tokens=4096,
+        reply=None,
+        error=LlmTruncatedError("agoto max_tokens sin contenido", capped_from=4096),
+        batch_index=0,
+        turn=0,
+    )
+    path = tmp_path / "recorded.json"
+    path.write_text(recording.dump(), encoding="utf-8")
+
+    loaded = Recording.load(path)
+    assert loaded.order is not None
+    assert loaded.order[0].capped_from == 4096
+    llm = ReplayLlm(loaded, case, role="correctness")
+    with pytest.raises(LlmTruncatedError, match="max_tokens") as caught:
+        llm.complete(system="S", prompt="DIFF:\nx", max_tokens=4096)
+    assert caught.value.capped_from == 4096
 
 
 def test_un_intento_que_fallo_se_graba_y_el_replay_lo_vuelve_a_levantar(

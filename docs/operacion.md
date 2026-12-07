@@ -341,6 +341,7 @@ producción el `web` y el worker no arrancan.
 | Presupuesto y lotes | `llm_batch_max_chars` | `20000` | Tamaño de un lote en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large` |
 | Presupuesto y lotes | `llm_batch_retries` | `2` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al diff del lote. El cuaderno, si lo hay, sigue detrás. Agotados, el lote sale `failed` y la review sigue |
 | Presupuesto y lotes | `llm_context_max_chars` | `40000` | Tope del bloque L1 (fichero completo + `context_docs` del perfil) por lote; el diff no se recorta |
+| Presupuesto y lotes | `llm_context_safety_margin` | `0.10` | Margen sobre la estimación de tokens al comprobar si el prompt cabe en la ventana declarada del modelo. 0 compara el estimado crudo. No se lee del entorno |
 | Verificador | `verifier_max_findings` | `5` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada |
 | Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `8`, `60000` | Topes del bucle *ReAct* por hallazgo |
 | Verificador | `verifier_require_verified_for` | `P0,P1` | Respaldo si `autonomy_policy` no declara `severity_gate.require_verified_for` |

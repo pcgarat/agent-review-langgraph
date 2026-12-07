@@ -175,3 +175,65 @@ def test_verifier_con_el_mismo_modelo_que_un_revisor_falla(tmp_path: Path) -> No
     text = _VALID + "  verifier: modelo-a\n"
     with pytest.raises(ModelsConfigError, match="sello de goma"):
         load_models_config(_write(tmp_path, text))
+
+
+def test_sin_techo_ni_parametro_se_envia_max_tokens(tmp_path: Path) -> None:
+    config = load_models_config(_write(tmp_path, _VALID))
+    model = config.models["modelo-a"]
+    assert model.max_output_tokens is None
+    assert model.output_budget_param == "max_tokens"
+
+
+def test_el_techo_y_el_parametro_se_declaran(tmp_path: Path) -> None:
+    text = _VALID.replace(
+        "    context_window: 1048576\n",
+        "    context_window: 1048576\n"
+        "    max_output_tokens: 4096\n"
+        "    output_budget_param: max_completion_tokens\n"
+        "    reasoning_min_max_tokens: 4096\n",
+    )
+    config = load_models_config(_write(tmp_path, text))
+    model = config.models["modelo-a"]
+    assert model.max_output_tokens == 4096
+    assert model.output_budget_param == "max_completion_tokens"
+    assert model.reasoning_min_max_tokens == 4096
+
+
+def test_el_realce_por_encima_del_techo_no_se_publica(tmp_path: Path) -> None:
+    text = _VALID.replace(
+        "    context_window: 1048576\n",
+        "    context_window: 1048576\n"
+        "    max_output_tokens: 1000\n"
+        "    reasoning_min_max_tokens: 2000\n",
+    )
+    with pytest.raises(ModelsConfigError, match="modelo-a") as exc:
+        load_models_config(_write(tmp_path, text))
+    message = str(exc.value)
+    assert "reasoning_min_max_tokens=2000" in message
+    assert "max_output_tokens=1000" in message
+
+
+def test_max_completion_tokens_con_razonamiento_exige_el_realce(tmp_path: Path) -> None:
+    text = _VALID.replace(
+        "    json_mode: json_schema\n",
+        "    json_mode: json_schema\n"
+        "    output_budget_param: max_completion_tokens\n"
+        "    params:\n"
+        "      reasoning_effort: high\n",
+    )
+    with pytest.raises(ModelsConfigError, match="modelo-b") as exc:
+        load_models_config(_write(tmp_path, text))
+    message = str(exc.value)
+    assert "max_completion_tokens" in message
+    assert "high" in message
+    assert "reasoning_min_max_tokens" in message
+
+
+def test_max_completion_tokens_con_effort_none_no_exige_el_realce(tmp_path: Path) -> None:
+    text = _VALID.replace(
+        "    json_mode: json_schema\n",
+        "    json_mode: json_schema\n    output_budget_param: max_completion_tokens\n",
+    )
+    config = load_models_config(_write(tmp_path, text))
+    assert config.models["modelo-b"].output_budget_param == "max_completion_tokens"
+    assert config.models["modelo-b"].reasoning_min_max_tokens is None
