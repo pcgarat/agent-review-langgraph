@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Tareas: credenciales que caducan
 
@@ -21,4 +21,4 @@
 
 ## S4 — Comprobación humana
 
-- [ ] **CR9** *(humana)* Con `make up`, guardar un token de Claude y ver que una sesión rechazada no pisa la anterior. Guardar un `TWG_BBC_TOKEN` válido y comprobar que la siguiente llamada lo usa sin recrear el worker. «Volver al del arranque» deja otra vez el del entorno.
+- [x] **CR9** *(humana)* Con `make up`, guardar un token de Claude y ver que una sesión rechazada no pisa la anterior. Guardar un `TWG_BBC_TOKEN` válido y comprobar que la siguiente llamada lo usa sin recrear el worker. «Volver al del arranque» deja otra vez el del entorno.

@@ -653,7 +653,7 @@ de cada persona viaja y la ficha la edita
 ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)), la puerta de entrada de `scope` elige
 qué personas con modelo entran, el verificador recibe lo que el revisor leyó y citó, y el
 corrector, una ventana numerada.
-[047](iniciativas/047-credenciales-que-caducan/spec.md) está implementada: la sesión
+[047](iniciativas/archivo/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen
 ([ADR-0054](adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)).
