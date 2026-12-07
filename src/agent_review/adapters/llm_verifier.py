@@ -8,6 +8,7 @@ from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tool_loop import LoopResult, citation_path, run_tool_loop
 from agent_review.domain.models import Finding, FindingReadings, Verdict, VerificationResult
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
+from agent_review.output_budgets import VERIFIER_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort
 from agent_review.ports.context import (
     ContextLimits,
@@ -47,7 +48,7 @@ class LlmVerifier:
         limits: ContextLimits | None = None,
         budget: BudgetPort | None = None,
         name: str = "verifier",
-        max_tokens: int = 4096,
+        max_tokens: int = VERIFIER_MAX_TOKENS,
         system: str | None = None,
         instructions: str | None = None,
     ) -> None:

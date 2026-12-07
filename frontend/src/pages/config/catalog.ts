@@ -347,7 +347,7 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
   models_registry: {
     section: 'Motor',
     help:
-      'Registro de modelos: proveedores, modelos con sus capacidades y el modelo de cada rol. ' +
+      'Registro de modelos: proveedores y modelos, con sus capacidades. El modelo de cada rol es el dial de Nodos. ' +
       'La clave de un proveedor es una referencia ${VAR} a un secreto del entorno, nunca la clave.',
   },
   node_prompts: {

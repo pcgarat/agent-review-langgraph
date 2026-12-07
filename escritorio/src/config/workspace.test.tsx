@@ -18,6 +18,7 @@ function Harness() {
       <div data-testid="failure">{workspace.failure?.title ?? ''}</div>
       <div data-testid="profile-issue">{profile === undefined ? '' : (workspace.issue(profile) ?? '')}</div>
       <div data-testid="profile-value">{String(workspace.values.repo_profile ?? '')}</div>
+      <div data-testid="findings">{String(workspace.values.llm_max_findings ?? '')}</div>
       <button type="button" onClick={() => workspace.update('repo_profile', 'checks: [lint]')}>
         Perfil YAML
       </button>
@@ -122,5 +123,40 @@ describe('espacio de trabajo: diales documento', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Perfil JSON' }))
     expect(screen.getByTestId('profile-issue')).toHaveTextContent(/^$/)
+  })
+
+  it('un 409 sustituye el borrador por lo publicado', async () => {
+    const published = {
+      ...exampleDocument,
+      revision: 9,
+      initial: { ...exampleDocument.initial, llm_max_findings: 7 },
+      values: { ...exampleDocument.values, llm_max_findings: 7 },
+    }
+    let posted = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/api/session') return Promise.resolve(json({ user: 'ana', role: 'operador' }))
+        if (url === '/config' && init?.method === 'POST') {
+          posted = true
+          return Promise.resolve(json({ detail: { detail: 'otra versión', revision: 9 } }, 409))
+        }
+        if (posted) return Promise.resolve(json(published))
+        return Promise.resolve(json(exampleDocument))
+      }),
+    )
+    renderWorkspace('live')
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    expect(screen.getByTestId('findings')).toHaveTextContent('3')
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+
+    await waitFor(() => expect(screen.getByTestId('findings')).toHaveTextContent('7'))
+    expect(screen.getByTestId('failure')).toHaveTextContent('Alguien publicó antes')
+    expect(screen.getByTestId('changes')).toHaveTextContent(/^$/)
   })
 })

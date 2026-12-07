@@ -10,6 +10,7 @@ import { isPristine } from '@/config/draft'
 import { listRows, settingGroups } from '@/config/listing'
 import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
+import { RegistrySection } from '@/panels/RegistrySection'
 import { DeploymentSection } from '@/panels/DeploymentSection'
 import { CredentialsSection } from '@/panels/CredentialsSection'
 import { ProviderBlock } from '@/panels/ProviderBlock'
@@ -86,6 +87,7 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
   )
   const section = sectionSpec(sectionId)
   const nodes = nodeRows(items)
+  const registry = items.filter((row) => row.name === 'models_registry')
   const generic = items.filter((row) => !row.composite && !nodes.some((node) => node.name === row.name))
   return (
     <div className="setting-sheet">
@@ -174,6 +176,16 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
         {!searching && sectionId === 'repositorio' ? (
           <ProviderBlock announced={announcedProvider} onProvider={setChosenProvider} />
         ) : null}
+        {registry.length > 0 ? (
+          <div className="setting-block">
+            {searching ? (
+              <Typography.Text className="setting-group__label">{sectionSpec('registro').title}</Typography.Text>
+            ) : null}
+            {registry.map((row) => (
+              <RegistrySection key={row.name} row={row} />
+            ))}
+          </div>
+        ) : null}
         {nodes.length > 0 ? (
           <div className="setting-block">
             {searching ? (
@@ -182,7 +194,7 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
             <NodesSection rows={nodes} onHelp={(role) => openNodeHelp(containerApi, api.id, role)} />
           </div>
         ) : null}
-        {generic.length === 0 && nodes.length === 0 && deployItems.length === 0 ? (
+        {generic.length === 0 && nodes.length === 0 && deployItems.length === 0 && registry.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={searching ? 'Ningún parámetro coincide.' : 'Esta sección no tiene parámetros.'}
@@ -246,6 +258,8 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
               ? 'Guardar escribe data/stack.env. Arrancar el resto crea esos contenedores con ese fichero. El valor no vuelve en la respuesta.'
             : !searching && sectionId === 'repositorio'
               ? 'El proveedor y su token se guardan en data/stack.env con su botón. Los diales se publican. Lo que pida reiniciar sale en el panel de cambios.'
+            : !searching && sectionId === 'registro'
+              ? 'Publicar guarda el registro entero. Un modelo nuevo sale en el desplegable de Nodos cuando el worker vuelve a anunciar, como mucho a los 60 s.'
             : !searching && sectionId === 'credenciales'
               ? 'Guardar no publica estos valores. Un campo vacío no borra nada. El token de Bitbucket, mientras esté sustituido, gana al del arranque.'
             : !searching && section.menu === 'parametros'

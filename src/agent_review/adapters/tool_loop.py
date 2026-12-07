@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_review.output_budgets import TOOL_LOOP_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
@@ -206,7 +207,7 @@ def run_tool_loop(
     options: ReviewToolsOptions | None = None,
     budget: BudgetPort | None = None,
     review_key: str = "",
-    max_tokens: int = 4096,
+    max_tokens: int = TOOL_LOOP_MAX_TOKENS,
     on_reasoning: Callable[[str], None] | None = None,
     readings: ReadingRegistry | None = None,
     accept_final: Callable[[dict[str, Any], LoopResult], str | None] | None = None,

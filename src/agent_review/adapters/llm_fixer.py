@@ -9,6 +9,7 @@ from agent_review.domain.models import Finding, FixResult, ProposedPatch
 from agent_review.fix.patch import build_patch
 from agent_review.node_prompts import FIXER_INSTRUCTIONS, FIXER_SYSTEM
 from agent_review.outline import outline_text
+from agent_review.output_budgets import FIXER_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.llm import LlmPort, LlmReply
 from agent_review.tokens import estimate_tokens
@@ -22,7 +23,7 @@ _MAX_WINDOW_CHARS = 60_000
 _CUT_NOTICE_CHARS = 40
 _MAX_OUTLINE_CHARS = 20_000
 DEFAULT_WINDOW_LINES = 400
-_MAX_TOKENS = 2048
+_MAX_TOKENS = FIXER_MAX_TOKENS
 
 
 @dataclass(frozen=True)

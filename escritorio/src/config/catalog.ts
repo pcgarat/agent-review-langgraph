@@ -71,7 +71,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     menu: 'general',
     title: 'Registro de modelos',
     summary:
-      'Proveedores y el modelo de cada rol. Cada ficha de Nodos elige dentro de este registro. ' +
+      'Proveedores y modelos, con sus capacidades. El modelo de cada rol es el dial de Nodos. ' +
       'La clave de un proveedor es una referencia a un secreto, no la clave.',
   },
   {
@@ -872,9 +872,10 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
   models_registry: {
     label: 'Registro de modelos',
     section: 'registro',
+    composite: true,
     help:
-      'Proveedores, modelos y el modelo de cada rol. La clave de un proveedor es una referencia a un secreto ' +
-      'del entorno, nunca la clave en claro.',
+      'Proveedores y modelos, con sus capacidades. El modelo de cada rol es el dial de Nodos. ' +
+      'La clave de un proveedor es una referencia a un secreto del entorno, nunca la clave en claro.',
   },
   autonomy_policy: {
     label: 'Política de autonomía',

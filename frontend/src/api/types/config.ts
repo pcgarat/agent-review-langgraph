@@ -43,4 +43,6 @@ export interface ConfigDocument {
   pins?: DialPin[]
   /** `null` si el worker no ha anunciado en los últimos 180 s. */
   engines?: EnginesAnnouncement | null
+  /** `max_tokens` que piden los adaptadores (056). La SPA no lo pinta. */
+  output_budgets?: Array<{ caller: string; max_tokens: number }>
 }

@@ -303,7 +303,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
           })
         }
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         const described = describeSaveFailure(error)
         setFailure(described)
         const blamed = rejectedField(error)
@@ -316,7 +316,15 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
           setQuery('')
           globalThis.document.getElementById(`param-${row.name}`)?.focus()
         }
-        if (error instanceof ApiError && error.status === 409) setEdited(null)
+        if (error instanceof ApiError && error.status === 409) {
+          try {
+            const next = await api.get<ConfigDocument>('/api/config')
+            setDocument(next)
+            setEdited(null)
+          } catch {
+            // El aviso ya pide recargar. El borrador se queda hasta entonces.
+          }
+        }
       })
       .finally(() => setPublishing(false))
   }, [baseForm, document, isOperador, message, mode, publishing, rows, setSection])
