@@ -3,7 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-05
 
-Spec: [040](../iniciativas/040-la-interfaz-manda/spec.md) (D2, D5, D7–D10). Sustituye,
+Spec: [040](../iniciativas/archivo/040-la-interfaz-manda/spec.md) (D2, D5, D7–D10). Sustituye,
 de [ADR-0031](0031-configuracion-desde-el-panel.md), el techo de autonomía del YAML
 que el panel solo podía bajar; de [ADR-0003](0003-autonomia-como-politica-por-hallazgo.md),
 que el techo global vive en `config/autonomy.yaml`; y de

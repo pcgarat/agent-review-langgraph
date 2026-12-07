@@ -65,11 +65,11 @@ Checkpoint: `make escritorio-check` en verde.
 Checkpoint: `make ci` y `make docs-check` en verde.
 
 - [x] **IM18** Cierre de la documentación. Ya existen
-  [ADR-0045](../../adr/0045-lo-publicado-manda-en-cada-tramo.md) (D1, D3, D4) y
-  [ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md) (D2,
+  [ADR-0045](../../../adr/0045-lo-publicado-manda-en-cada-tramo.md) (D1, D3, D4) y
+  [ADR-0046](../../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md) (D2,
   D5, D7–D10), con ADR-0003, ADR-0013, ADR-0015 y ADR-0031 marcados en lo que
   sustituyen. El editor YAML está contado en `docs/arquitectura.md` §7 y la deuda
   D31 se retira; la spec pasa a `implementada`.
-- [ ] **IM19** *(humana)* `make up` sobre el Postgres de desarrollo: las migraciones
+- [x] **IM19** *(humana)* `make up` sobre el Postgres de desarrollo: las migraciones
   conservan lo de hoy, el escritorio enseña las secciones nuevas y publicar
   `max_autonomy` o un YAML cambia la siguiente review sin reiniciar.

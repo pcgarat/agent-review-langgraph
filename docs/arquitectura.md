@@ -626,7 +626,7 @@ usuario y contraseña, y la cookie es un id de sesión
 [039](iniciativas/archivo/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
 diales solo viven en Postgres, el documento es completo y lo sembró la migración
 `0002` ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
-[040](iniciativas/040-la-interfaz-manda/spec.md) tiene hechos B1–B4: no hay candado
+[040](iniciativas/archivo/040-la-interfaz-manda/spec.md) está implementada: no hay candado
 del despliegue, cada tramo de una review monta lo publicado salvo motor y modelos
 ([ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)), y el techo de autonomía,
 la política, el registro de modelos, el perfil del repo y los ajustes de «Operación»

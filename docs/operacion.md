@@ -330,8 +330,9 @@ Cuatro diales tienen por valor un objeto, no un escalar (`DocumentDial`,
 [ADR-0047](adr/0047-instrucciones-por-nodo.md)). Se publican en `POST /config` como texto YAML o como
 objeto; el servidor los valida con el mismo cargador que usa el worker y guarda el
 objeto. Uno inválido responde `400` con el campo y, si el YAML no parsea, la línea.
-`autonomy_policy`, `models_registry` y `repo_profile` se enseñan en solo lectura: el
-editor YAML es la tarea IM16 de [040](iniciativas/040-la-interfaz-manda/todo.md).
+`autonomy_policy`, `models_registry` y `repo_profile` se editan como YAML en el
+escritorio (`YamlField`) y en la pantalla `/config` (`DialControl`), y el error de
+línea del `400` se marca en el propio texto.
 `node_prompts` se edita en el escritorio, sección Nodos: la lente en las
 personas y el documento de persona en el verificador, el corrector y `cli`. El
 sistema y el prompt que recibe el modelo viajan en el mismo objeto y la ficha no

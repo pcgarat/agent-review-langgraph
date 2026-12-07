@@ -50,7 +50,7 @@ una grabación de *replay* siga casando ([ADR-0017](../../adr/0017-replay-determ
   por `POST /config` si alguien se lo manda; pintarlo es otra iniciativa.
 - No se reescribe una llamada que ya salió. El cambio entra al tomar el
   siguiente trabajo, igual que el resto de diales
-  ([040](../040-la-interfaz-manda/spec.md) D3). El motor y los modelos de un hilo
+  ([040](../archivo/040-la-interfaz-manda/spec.md) D3). El motor y los modelos de un hilo
   ya empezado siguen fijos (040 D4): esta iniciativa no los mueve de esa
   excepción.
 
