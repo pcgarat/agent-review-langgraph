@@ -21,6 +21,7 @@ Checkpoint C1: `pytest` de `test_llm_reviewer` en verde.
 - [x] **RP7** `run_tool_loop` acepta el callable. `_BASE_SYSTEM` no cambia. Con callable, el sistema anuncia `read_diff`. La petición gasta un hueco de `calls_per_turn` y no suma `tool_calls` ni `bytes_served`
 - [x] **RP8** El `LlmReviewer` cierra el cupo, registra el `Reading` `range` y resuelve la ruta con `file_key`. El worker solo pasa el callable si el rol tiene herramientas y el cupo por lote es mayor que 0. Los contadores se reinician por review, y el del lote al empezar cada uno
 - [x] **RP9** Tests: página numerada y «queda más»; ruta fuera del diff sin lectura; la repetición en el mismo lote no reenvía el cuerpo; el cupo agotado nombra cuál; la página no decrementa llamadas ni bytes y no marca el fichero revisado; una evidencia de la página se conserva y un `file` que solo está en la página se tira; el sistema del verificador no menciona `read_diff`
+- [x] **RP15** Un intento fallido del lote devuelve el cupo de `read_diff` y sus `ya servida` (`DiffPages.checkpoint`/`restore` en `_call_with_retries`), sin deshacer las lecturas registradas. Tests: el reintento recibe el cuerpo de la misma página, el cupo de la review no queda quemado y la pista del reintento va tras el diff y antes del cuaderno (enmienda 2026-12-07)
 
 Checkpoint C2: `pytest` de `test_tool_loop`, `test_llm_reviewer` y `test_llm_verifier` en verde.
 

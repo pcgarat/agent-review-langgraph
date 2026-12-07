@@ -7,7 +7,7 @@ from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
-from agent_review.globs import matches_any
+from agent_review.globs import matches_any, normalize_path
 
 # Lado del diff al que se lee un fichero. `head` es el commit revisado; `base`, el
 # destino del PR (para comparar lo que ya estaba antes del cambio).
@@ -82,7 +82,7 @@ def is_denied(path: str, patterns: Sequence[str]) -> bool:
     `.env*`, que por si solo solo casaria el fichero en la raiz del arbol. Un patron
     `**/x/**` casa tambien `x/...` en la raiz: `**/` admite cero directorios.
     """
-    normalized = _normalize(path)
+    normalized = normalize_path(path)
     name = normalized.rsplit("/", 1)[-1]
     expanded = list(patterns) + [p[3:] for p in patterns if p.startswith("**/")]
     return matches_any(normalized, expanded) or matches_any(name, expanded)
@@ -102,18 +102,6 @@ def unsafe_repo_path(path: str) -> bool:
     if "\\" in candidate or "\x00" in candidate or "?" in candidate or "#" in candidate:
         return True
     return any(segment == ".." for segment in candidate.split("/"))
-
-
-def _normalize(path: str) -> str:
-    """Quita los prefijos `./` y `/` de una ruta, nunca el punto de `.env`.
-
-    `str.lstrip("./")` quitaria cada `.` y `/` inicial, de modo que `.env` pasaria
-    a `env` y escaparia del veto `.env*`.
-    """
-    normalized = path
-    while normalized.startswith(("./", "/")):
-        normalized = normalized[2:] if normalized.startswith("./") else normalized[1:]
-    return normalized
 
 
 class ContextLimits(BaseModel):

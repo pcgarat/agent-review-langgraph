@@ -1809,6 +1809,176 @@ def test_el_cuaderno_llega_desde_el_segundo_lote_y_el_cero_lo_apaga() -> None:
     assert "CUADERNO" not in muted.calls[1][1]
 
 
+def test_el_cuaderno_de_un_fichero_troceado_lleva_su_hallazgo_sin_listarlo() -> None:
+    hunks = "".join(f"@@ -{n},0 +{n},2 @@\n+a {n}\n+b {n}\n" for n in (10, 50))
+    block = "diff --git a/big.py b/big.py\n--- a/big.py\n+++ b/big.py\n" + hunks
+    finding = _finding_json(
+        file="big.py", line=10, title="Fallo del primer trozo", evidence=["big.py:10 a 10"]
+    )
+    llm = _ScriptedLlm([_response(finding), _response()])
+    LlmReviewer(llm=llm, batch_max_chars=len(block) - 5).review(repo="r", pr_id=1, diff=block)
+
+    assert len(llm.calls) == 2
+    notebook = llm.calls[1][1].split("CUADERNO", 1)[1]
+    assert "- [P2] big.py:10 Fallo del primer trozo" in notebook
+    assert "Ficheros ya revisados" not in notebook
+
+
+def _anchored(path: str, title: str) -> dict:
+    return _finding_json(file=path, line=1, title=title, evidence=[f"linea 1 de {path}"])
+
+
+def test_el_cuaderno_no_lleva_lo_que_l0_tiro() -> None:
+    first = _file_block("src/a.py", 2)
+    second = _file_block("src/b.py", 2)
+    llm = _ScriptedLlm(
+        [
+            _response(
+                _anchored("src/a.py", "Titulo anclado"),
+                _anchored("src/fuera.py", "Fuera del diff"),
+                _anchored("src/b.py", "De otro lote"),
+            ),
+            _response(),
+        ]
+    )
+    LlmReviewer(llm=llm, batch_max_chars=len(first)).review(repo="r", pr_id=1, diff=first + second)
+
+    notebook = llm.calls[1][1].split("CUADERNO", 1)[1]
+    assert "src/a.py:1 Titulo anclado" in notebook
+    assert "Fuera del diff" not in notebook
+    assert "De otro lote" not in notebook
+
+
+def test_el_cuaderno_no_lista_un_fichero_failed_ni_too_large() -> None:
+    from agent_review.domain.models import SkipReason
+    from agent_review.ports.llm import LlmError
+
+    class _FallaF(_ScriptedLlm):
+        def complete(self, **kwargs) -> LlmReply:
+            if "+linea 1 de src/f.py" in kwargs["prompt"]:
+                self.calls.append((kwargs["system"], kwargs["prompt"], kwargs["max_tokens"]))
+                raise LlmError("400 malo")
+            return super().complete(**kwargs)
+
+    blocks = [_file_block(path, 2) for path in ("src/a.py", "src/f.py", "src/b.py")]
+    enorme = _file_block("src/enorme.py", 200)
+    diff = blocks[0] + blocks[1] + enorme + blocks[2]
+    llm = _FallaF([_response(_anchored("src/a.py", "Titulo anclado")), _response()])
+    result = LlmReviewer(llm=llm, batch_max_chars=len(blocks[0])).review(
+        repo="r", pr_id=1, diff=diff
+    )
+
+    assert result.coverage.skipped == {
+        "src/f.py": SkipReason.FAILED,
+        "src/enorme.py": SkipReason.TOO_LARGE,
+    }
+    notebook = llm.calls[2][1].split("CUADERNO", 1)[1]
+    assert "Ficheros ya revisados: src/a.py" in notebook
+    assert "src/f.py" not in notebook
+    assert "enorme.py" not in notebook
+
+
+def test_el_cuaderno_no_lleva_el_hallazgo_de_un_troceado_que_luego_falla() -> None:
+    from agent_review.domain.models import SkipReason
+    from agent_review.ports.llm import LlmError
+
+    class _FallaSegundoTrozo(_ScriptedLlm):
+        def complete(self, **kwargs) -> LlmReply:
+            if "+a 50" in kwargs["prompt"]:
+                self.calls.append((kwargs["system"], kwargs["prompt"], kwargs["max_tokens"]))
+                raise LlmError("400 malo")
+            return super().complete(**kwargs)
+
+    hunks = "".join(f"@@ -{n},0 +{n},2 @@\n+a {n}\n+b {n}\n" for n in (10, 50))
+    big = "diff --git a/big.py b/big.py\n--- a/big.py\n+++ b/big.py\n" + hunks
+    first = _file_block("src/a.py", 1)
+    last = _file_block("src/c.py", 1)
+    size = len(big) - 1
+    assert max(len(first), len(last)) <= size
+    trozo = _finding_json(
+        file="big.py", line=10, title="Fallo del primer trozo", evidence=["big.py:10 a 10"]
+    )
+    llm = _FallaSegundoTrozo(
+        [_response(_anchored("src/a.py", "Titulo anclado")), _response(trozo), _response()]
+    )
+    result = LlmReviewer(llm=llm, batch_max_chars=size).review(
+        repo="r", pr_id=1, diff=first + big + last
+    )
+
+    assert result.coverage.skipped == {"big.py": SkipReason.FAILED}
+    assert len(llm.calls) == 4
+    assert "Fallo del primer trozo" in llm.calls[2][1].split("CUADERNO", 1)[1]
+    notebook = llm.calls[3][1].split("CUADERNO", 1)[1]
+    assert "src/a.py:1 Titulo anclado" in notebook
+    assert "Ficheros ya revisados: src/a.py" in notebook
+    assert "big.py" not in notebook
+
+
+def test_con_herramientas_el_segundo_lote_lleva_el_cuaderno(tmp_path: Path) -> None:
+    from agent_review.ports.context import ContextLimits
+
+    first = _file_block("src/a.py", 2)
+    second = _file_block("src/b.py", 2)
+    llm = _ScriptedToolsLlm(_response(_anchored("src/a.py", "Titulo anclado")), _response())
+    LlmReviewer(
+        llm=llm,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(),
+        batch_max_chars=len(first),
+    ).review(repo="r", pr_id=1, diff=first + second, head_sha="h")
+
+    assert len(llm.calls) == 2
+    assert "CUADERNO" not in llm.calls[0]["prompt"]
+    prompt = llm.calls[1]["prompt"]
+    assert prompt.index("DIFF:") < prompt.index("CUADERNO (lotes anteriores de esta persona):")
+    assert "- [P2] src/a.py:1 Titulo anclado" in prompt
+    assert "Ficheros ya revisados: src/a.py" in prompt
+
+
+def test_un_lote_partido_no_aporta_nada_al_cuaderno(tmp_path: Path) -> None:
+    from agent_review.ports.context import ContextLimits
+
+    fantasma = _response(_anchored("src/a.py", "Hallazgo fantasma"))[:-3]
+
+    class PorLote:
+        """Corta el JSON con dos ficheros en el lote; con uno, lo cierra."""
+
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def complete(self, **kwargs) -> LlmReply:
+            prompt = kwargs["prompt"]
+            self.prompts.append(prompt)
+            diff = prompt.split("CUADERNO", 1)[0]
+            if diff.count("diff --git") > 1:
+                return LlmReply(text=fantasma, finish_reason="stop")
+            if "+linea 1 de src/z.py" in diff:
+                return LlmReply(text=_response(_anchored("src/z.py", "Hallazgo z")))
+            return LlmReply(text=_response())
+
+    first = _file_block("src/z.py", 3)
+    pair = _file_block("src/a.py", 2) + _file_block("src/b.py", 2)
+    llm = PorLote()
+    result = LlmReviewer(
+        llm=llm,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(),
+        batch_max_chars=len(pair),
+        batch_retries=0,
+    ).review(repo="r", pr_id=1, diff=first + pair, head_sha="h")
+
+    assert set(result.coverage.reviewed) == {"src/z.py", "src/a.py", "src/b.py"}
+    assert any(p.split("CUADERNO", 1)[0].count("diff --git") == 2 for p in llm.prompts)
+    halves = [p for p in llm.prompts if p.split("CUADERNO", 1)[0].count("diff --git") == 1]
+    split_a = next(p for p in halves if "+linea 1 de src/a.py" in p.split("CUADERNO", 1)[0])
+    notebook = split_a.split("CUADERNO", 1)[1]
+    assert "- [P2] src/z.py:1 Hallazgo z" in notebook
+    assert "Ficheros ya revisados: src/z.py" in notebook
+    assert "fantasma" not in notebook
+    assert "src/a.py" not in notebook
+    assert "src/b.py" not in notebook
+
+
 def test_read_diff_solo_se_anuncia_con_bucle_y_cupo(tmp_path: Path) -> None:
     from agent_review.ports.context import ContextLimits
 
@@ -1893,3 +2063,129 @@ def test_la_pagina_no_marca_revisado_y_la_cita_sigue_lo_servido(tmp_path: Path) 
     assert "página 1/" in llm.calls[1]["prompt"]
     assert "ya servida: src/b.py página 1" in llm.calls[2]["prompt"]
     assert "cupo del lote agotado (1 por lote)" in llm.calls[3]["prompt"]
+
+
+class _ScriptedToolsLlmConFallos(_ScriptedToolsLlm):
+    """Como `_ScriptedToolsLlm`; una excepción del guion se lanza en su turno."""
+
+    def __init__(self, *responses: str | Exception) -> None:
+        super().__init__(*(item if isinstance(item, str) else "" for item in responses))
+        self._failures = {
+            index: item for index, item in enumerate(responses) if isinstance(item, Exception)
+        }
+
+    def complete(self, **kwargs) -> LlmReply:
+        failure = self._failures.get(len(self.calls))
+        reply = super().complete(**kwargs)
+        if failure is not None:
+            raise failure
+        return reply
+
+
+def _lote_con_pagina_fuera() -> tuple[str, str]:
+    return _file_block("src/a.py", 2), _file_block("src/b.py", 30)
+
+
+def test_el_reintento_del_lote_vuelve_a_recibir_la_pagina_que_pidio_el_intento_fallido(
+    tmp_path: Path,
+) -> None:
+    from agent_review.ports.context import ContextLimits
+
+    batch, extra = _lote_con_pagina_fuera()
+    prosa = "No encuentro problemas en este lote."
+    llm = _ScriptedToolsLlm(
+        _tools({"tool": "read_diff", "path": "src/b.py", "page": 1}),
+        prosa,
+        prosa,
+        _tools({"tool": "read_diff", "path": "src/b.py", "page": 1}),
+        _response(),
+    )
+    reviewer = LlmReviewer(
+        llm=llm,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(max_turns=6, max_calls=8),
+        batch_max_chars=len(batch),
+        batch_retries=1,
+        diff_page_chars=500,
+        diff_pages_per_batch=1,
+        diff_pages_per_review=4,
+    )
+
+    result = reviewer.review(repo="r", pr_id=1, diff=batch + extra, head_sha="h")
+
+    assert len(llm.calls) == 5
+    assert "página 1/" in llm.calls[1]["prompt"]
+    assert "Responde ya" in llm.calls[3]["prompt"], "el primer intento cerró sin JSON"
+    last = llm.calls[4]["prompt"]
+    assert "página 1/" in last
+    assert "ya servida" not in last
+    assert result.coverage is not None
+    assert result.coverage.reviewed == ["src/a.py"]
+    assert "src/a.py" not in result.coverage.skipped
+
+
+def test_el_intento_fallido_no_quema_el_cupo_de_la_review_y_conserva_la_lectura(
+    tmp_path: Path,
+) -> None:
+    from agent_review.diff_page import paginate_file
+    from agent_review.ports.context import ContextLimits
+    from agent_review.ports.llm import LlmTransientError
+
+    batch, extra = _lote_con_pagina_fuera()
+    pages = paginate_file(extra, 500)
+    assert len(pages) > 1
+    first_line = pages[0].ranges[0][0]
+    llm = _ScriptedToolsLlmConFallos(
+        _tools({"tool": "read_diff", "path": "src/b.py", "page": 1}),
+        LlmTransientError("corte del stream"),
+        _tools({"tool": "read_diff", "path": "src/b.py", "page": 2}),
+        _response(),
+    )
+    reviewer = LlmReviewer(
+        llm=llm,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(max_turns=6, max_calls=8),
+        batch_max_chars=len(batch),
+        batch_retries=1,
+        diff_page_chars=500,
+        diff_pages_per_batch=1,
+        diff_pages_per_review=1,
+    )
+
+    result = reviewer.review(repo="r", pr_id=1, diff=batch + extra, head_sha="h")
+
+    assert len(llm.calls) == 4
+    assert "Responde ya" in llm.calls[2]["prompt"]
+    last = llm.calls[3]["prompt"]
+    assert f"página 2/{len(pages)}" in last
+    assert "cupo" not in last
+    assert reviewer._readings.serves("src/b.py", line=first_line)
+    assert result.coverage is not None
+    assert result.coverage.reviewed == ["src/a.py"]
+
+
+def test_el_reintento_del_segundo_lote_lleva_la_pista_tras_el_diff_y_antes_del_cuaderno() -> None:
+    from agent_review.adapters.llm_reviewer import _RETRY_HINT
+
+    first = _file_block("src/a.py", 2)
+    second = _file_block("src/b.py", 2)
+    finding = _finding_json(
+        file="src/a.py",
+        line=1,
+        title="Titulo anclado",
+        severity="P1",
+        evidence=["linea 1 de src/a.py"],
+    )
+    llm = _ScriptedLlm([_response(finding), "   ", _response()])
+    result = LlmReviewer(llm=llm, batch_max_chars=len(first), batch_retries=1).review(
+        repo="r", pr_id=1, diff=first + second
+    )
+
+    assert len(llm.calls) == 3
+    assert _RETRY_HINT not in llm.calls[1][1]
+    prompt = llm.calls[2][1]
+    hint = prompt.index(_RETRY_HINT)
+    assert prompt.index("DIFF:") < hint < prompt.index("CUADERNO (lotes anteriores")
+    assert prompt[:hint].rstrip().endswith("+linea 2 de src/b.py")
+    assert result.coverage is not None
+    assert result.coverage.skipped == {}

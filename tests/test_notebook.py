@@ -1,6 +1,7 @@
 """Cuaderno de lotes ya cerrados (042 D2)."""
 
-from agent_review.domain.models import AutofixClass, Finding, Owner, Severity
+from agent_review.adapters.llm_reviewer import _notebook_block
+from agent_review.domain.models import AutofixClass, Finding, Owner, Severity, SkipReason
 from agent_review.notebook import render_notebook
 
 _HEADER = "CUADERNO (lotes anteriores de esta persona):"
@@ -61,3 +62,25 @@ def test_lo_que_no_cabe_cae_por_el_final_y_los_ficheros_ceden_antes() -> None:
     squeezed = f"{_HEADER}\nFicheros ya revisados: src/primero.py … y 3 más"
     assert len(squeezed) < len(listed)
     assert render_notebook([], names, len(squeezed)) == squeezed
+
+
+def test_el_bloque_filtra_hallazgos_por_missing_y_ficheros_por_lo_que_sigue_en_juego() -> None:
+    findings = [
+        _finding(Severity.P1, "src/a.py", 1, "cerrado"),
+        _finding(Severity.P2, "src/big.py", 10, "primer-trozo"),
+        _finding(Severity.P0, "src/f.py", 3, "de-un-failed"),
+    ]
+    text = _notebook_block(
+        findings,
+        ["src/a.py", "src/big.py", "src/f.py"],
+        missing={"src/f.py": SkipReason.FAILED, "src/enorme.py": SkipReason.TOO_LARGE},
+        pending=[([("src/big.py", "trozo 2")], 0)],
+        current=["src/c.py"],
+        max_chars=4_000,
+    )
+    assert text == (
+        f"{_HEADER}\n"
+        "- [P1] src/a.py:1 cerrado\n"
+        "- [P2] src/big.py:10 primer-trozo\n"
+        "Ficheros ya revisados: src/a.py"
+    )

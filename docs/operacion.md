@@ -531,7 +531,7 @@ de fábrica, el comportamiento servido es el de hoy. Son de la sección «Bucle 
 | `review_tools_io_cache` | `off` | caché de E/S por review (ahorra E/S, no *prompt*) | cada lote vuelve a leer del repositorio |
 | `review_tools_notebook_chars` | `4000` | caracteres del cuaderno de lotes ya cerrados, al final del mensaje desde el segundo lote. Lo reciben todas las personas | `0` no lo añade |
 | `review_tools_diff_page_chars` | `8000` | caracteres de una página de `read_diff`. Un hunk que no cabe se corta y la línea incompleta no se sirve | una página que no cabe no se sirve |
-| `review_tools_diff_pages_per_batch` | `1` | páginas de `read_diff` que un lote puede servir | `0` no anuncia la herramienta |
+| `review_tools_diff_pages_per_batch` | `1` | páginas de `read_diff` que un lote puede servir. Un intento del lote que falla devuelve lo que gastó y el reintento vuelve a recibir el cuerpo | `0` no anuncia la herramienta |
 | `review_tools_diff_pages_per_review` | `4` | páginas de `read_diff` que una persona puede servir en toda la revisión | al llegar, la siguiente página responde que el cupo de la review está agotado |
 
 Desde 023, todos estos diales **actúan**: el modo de `grep` y las peticiones por turno

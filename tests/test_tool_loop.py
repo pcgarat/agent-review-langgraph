@@ -1033,5 +1033,6 @@ def test_read_diff_ocupa_hueco_y_no_suma_lecturas(tmp_path: Path) -> None:
     assert "página 1/2" in llm.calls[-1]["prompt"]
     assert APP not in llm.calls[-1]["prompt"]
     assert "read_diff" in llm.calls[0]["system"]
+    assert "no gasta el cupo de llamadas ni el de bytes" in llm.calls[0]["system"]
     assert "SOLO LECTURA" in llm.calls[0]["system"]
     assert llm.calls[0]["system"].index("SOLO LECTURA") < llm.calls[0]["system"].index("read_diff")
