@@ -183,6 +183,16 @@ def test_el_web_lee_el_bearer_de_la_consola_del_fichero() -> None:
     assert env["STACK_ENV_FILE"] == "/var/desk/stack.env"
 
 
+def test_el_panel_escucha_en_8090_dentro_de_la_red() -> None:
+    """nginx y `make status` llaman a `web:8090`; `PANEL_PORT` solo mueve el del host."""
+    web = _compose()["services"]["web"]
+    assert web["environment"]["PANEL_PORT"] == "8090"
+    assert web["ports"] == ["${PANEL_PORT:-8090}:8090"]
+    nginx = (_ROOT / "escritorio" / "nginx.conf").read_text(encoding="utf-8")
+    assert "proxy_set_header Host $http_host;" in nginx
+    assert "$host;" not in nginx
+
+
 def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:
     text = _ENV_VERSIONADO.read_text(encoding="utf-8")
     for key in (

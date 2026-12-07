@@ -397,29 +397,72 @@ def test_copia_el_volumen_antiguo_sin_borrarlo(
     monkeypatch.setattr(up, "DIR_PG", destino)
     io = FakeDocker(
         [
+            (r"test -f /to/PG_VERSION", up.Resultado(1)),
             (r"config --format json", up.Resultado(0, json.dumps({"name": "agente"}))),
             (r"volume inspect agente_pg_data", up.Resultado(0)),
             (r"test -f /from/PG_VERSION", up.Resultado(0)),
+            (r"ps -q --filter volume=agente_pg_data", up.Resultado(0, "")),
             (r"cp -a /from", up.Resultado(0)),
         ]
     )
     assert up.copiar_postgres(io) == "Postgres: datos copiados de agente_pg_data a data/postgres"
     texto = " ".join(" ".join(c) for c in io.llamadas)
     assert "chown -R 70:70" in texto
-    assert "volume rm" not in texto
+    assert "ls -A /to" in texto
     assert not io.ejecutado(r"volume rm")
+    orden = [" ".join(c) for c in io.llamadas]
+    parar = next(i for i, c in enumerate(orden) if c == "compose stop postgres")
+    copiar = next(i for i, c in enumerate(orden) if "cp -a /from" in c)
+    assert parar < copiar
+
+
+def test_no_copia_si_el_volumen_sigue_en_uso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(up, "DIR_PG", tmp_path / "postgres")
+    io = FakeDocker(
+        [
+            (r"test -f /to/PG_VERSION", up.Resultado(1)),
+            (r"config --format json", up.Resultado(0, json.dumps({"name": "agente"}))),
+            (r"volume inspect agente_pg_data", up.Resultado(0)),
+            (r"test -f /from/PG_VERSION", up.Resultado(0)),
+            (r"ps -q --filter volume=agente_pg_data", up.Resultado(0, "abc123\n")),
+        ]
+    )
+    with pytest.raises(up.ErrorDeArranque, match="sigue montado"):
+        up.copiar_postgres(io)
+    assert not io.ejecutado(r"cp -a /from")
 
 
 def test_no_copia_si_la_carpeta_ya_tiene_datos(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Se mira desde un contenedor: en el host la carpeta es del uid 70 y 0700."""
     destino = tmp_path / "postgres"
     destino.mkdir()
-    (destino / "PG_VERSION").write_text("16", encoding="utf-8")
+    destino.chmod(0o000)
     monkeypatch.setattr(up, "DIR_PG", destino)
-    io = FakeDocker([])
-    assert "ya tiene datos" in up.copiar_postgres(io)
-    assert io.llamadas == []
+    io = FakeDocker([(r"test -f /to/PG_VERSION", up.Resultado(0))])
+    try:
+        assert "ya tiene datos" in up.copiar_postgres(io)
+    finally:
+        destino.chmod(0o700)
+    assert len(io.llamadas) == 1
+
+
+def test_el_env_conserva_lo_que_lee_compose(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(
+        "# mío\nCOMPOSE_PROJECT_NAME=reviews-dev\nPANEL_PORT=9000\n"
+        "POSTGRES_PASSWORD=vieja\nTWG_BBC_TOKEN=tok\n",
+        encoding="utf-8",
+    )
+    up.asegurar_env(env, "vieja", movidas={"TWG_BBC_TOKEN"})
+    assert env.read_text(encoding="utf-8") == (
+        "# mío\nCOMPOSE_PROJECT_NAME=reviews-dev\nPANEL_PORT=9000\nPOSTGRES_PASSWORD=vieja\n"
+    )
+    up.asegurar_env(env, "vieja")
+    assert up.leer_dotenv(env)["COMPOSE_PROJECT_NAME"] == "reviews-dev"
 
 
 def test_make_up_levanta_el_escritorio_y_no_el_perfil(monkeypatch: pytest.MonkeyPatch) -> None:

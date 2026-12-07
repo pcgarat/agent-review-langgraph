@@ -324,7 +324,9 @@ services:
     command: python -m agent_review.web.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      PANEL_PORT: ${PANEL_PORT:-8090}
+      # Fijo dentro de la red: el escritorio (nginx) y `make status` llaman a
+      # `web:8090`. `PANEL_PORT` del `.env` solo cambia el puerto del host.
+      PANEL_PORT: "8090"
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
       # Proxy de la consola en vivo del sandbox (OP24): el panel reenvia el SSE del
@@ -353,7 +355,7 @@ services:
       - vcs_token:/var/vcs-token
       - ./data/stack.env:/var/desk/stack.env
     ports:
-      - "${PANEL_PORT:-8090}:${PANEL_PORT:-8090}"
+      - "${PANEL_PORT:-8090}:8090"
     depends_on:
       postgres:
         condition: service_healthy

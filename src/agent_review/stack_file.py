@@ -177,6 +177,30 @@ class StackFileError(ValueError):
     """El cuerpo no es un mapa de claves conocidas, o un valor tiene un salto de línea."""
 
 
+def _unquote(raw: str) -> str:
+    """Como Compose: entre comillas dobles deshace `\\\\` y `\\"`; las simples son literales.
+
+    Sin esto, cada guardado volvería a escapar lo que `format_line` ya escapó.
+    """
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        out: list[str] = []
+        body = value[1:-1]
+        i = 0
+        while i < len(body):
+            char = body[i]
+            if char == "\\" and i + 1 < len(body) and body[i + 1] in '\\"':
+                out.append(body[i + 1])
+                i += 2
+                continue
+            out.append(char)
+            i += 1
+        return "".join(out)
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1]
+    return value
+
+
 def parse_dotenv(text: str) -> dict[str, str]:
     found: dict[str, str] = {}
     for line in text.splitlines():
@@ -184,7 +208,7 @@ def parse_dotenv(text: str) -> dict[str, str]:
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key, value = stripped.split("=", 1)
-        found[key.strip()] = value.strip().strip("'").strip('"')
+        found[key.strip()] = _unquote(value)
     return found
 
 
@@ -218,7 +242,8 @@ def describe(path: Path) -> dict[str, object]:
     return {"fields": fields}
 
 
-def _line(key: str, value: str) -> str:
+def format_line(key: str, value: str) -> str:
+    """`CLAVE=valor`, entre comillas dobles y escapado si Compose lo partiría."""
     if "\n" in value or "\r" in value:
         raise StackFileError("un valor no puede ocupar más de una línea")
     if any(char in value for char in " #'\""):
@@ -235,7 +260,7 @@ def write_file(path: Path, values: Mapping[str, str]) -> None:
     ]
     for field in FIELDS:
         if field.name in values:
-            lines.append(_line(field.name, values[field.name]))
+            lines.append(format_line(field.name, values[field.name]))
     text = "\n".join(lines) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

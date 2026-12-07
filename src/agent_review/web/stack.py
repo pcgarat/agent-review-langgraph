@@ -85,7 +85,7 @@ def ask_up(url: str, *, client: httpx.Client | None = None) -> None:
     if target == "":
         raise RestartFailed(502)
     own = client is None
-    http = client or httpx.Client(timeout=300.0)
+    http = client or httpx.Client(timeout=330.0)
     try:
         response = http.post(f"{target}/stack/up")
     except httpx.HTTPError:

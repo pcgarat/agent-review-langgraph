@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-06
+Última modificación: 2026-12-07 | Creado: 2026-12-06
 
 # Tareas: el escritorio arranca el resto
 
@@ -12,6 +12,13 @@
 
 - [x] **A4** `data/stack.env`, `GET`/`POST /api/stack/env` sin devolver valores
 - [x] **A5** `POST /stack/up` con argv fijo y sección Arranque
+
+## Revisión
+
+- [x] **A9** nginx manda el `Host` con puerto y espera 360 s en `/api/stack/up`
+- [x] **A10** El arranque del perfil nombra sus servicios y no hereda el entorno
+- [x] **A11** `make up` mira `PG_VERSION` desde un contenedor, para Postgres antes de copiar y conserva el resto de `.env`
+- [x] **A12** `make status` lee `data/stack.env`; `parse_dotenv` deshace el escape de las comillas
 
 ## Cierre
 

@@ -26,6 +26,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from agent_review.models_config import ModelsConfigError, load_models_config
 from agent_review.settings import Settings, clone_token, integration_present, is_missing
+from agent_review.stack_file import read_file
 
 # `credenciales.py` vive al lado: las pruebas de terceros son las mismas que usa
 # `make up` (037 D4).
@@ -634,14 +635,14 @@ def _panel_rows(settings: Settings, services: list[ServiceInfo], io: LiveIO) -> 
         services,
         "GET",
         _join(_published(services, "web"), "/api/setup"),
-        f"http://web:{settings.panel_port}/api/setup",
+        "http://web:8090/api/setup",
     )
     state = _hit(
         io,
         services,
         "GET",
         _join(_published(services, "web"), "/api/state"),
-        f"http://web:{settings.panel_port}/api/state",
+        "http://web:8090/api/state",
     )
     if setup.status is None:
         rows.append(Row(section, "aviso", "cuentas", f"no alcanzable ({setup.detail})"))
@@ -706,17 +707,13 @@ def exit_code(rows: list[Row]) -> int:
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        return {}
-    found: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, value = stripped.split("=", 1)
-        value = value.strip().strip("'").strip('"')
-        found[key.strip()] = value
-    return found
+    return read_file(path)
+
+
+def _env_files() -> tuple[Path, Path]:
+    """`.env` solo lleva la contraseña de Postgres (048); las credenciales están
+    en `data/stack.env`, que gana si una clave está en los dos."""
+    return (ROOT / ".env", ROOT / "data" / "stack.env")
 
 
 def _load_stack(compose: list[str]) -> list[ServiceInfo]:
@@ -758,8 +755,9 @@ def _load_stack(compose: list[str]) -> list[ServiceInfo]:
 def main() -> int:
     os.chdir(ROOT)
     compose = os.environ.get("COMPOSE", "docker compose").split()
-    dotenv = _read_dotenv(ROOT / ".env")
-    settings = Settings()
+    files = _env_files()
+    dotenv = {key: value for path in files for key, value in _read_dotenv(path).items()}
+    settings = Settings(_env_file=files)
     try:
         services = _load_stack(compose)
     except (RuntimeError, json.JSONDecodeError, OSError) as exc:

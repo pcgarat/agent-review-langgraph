@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-06
+Última modificación: 2026-12-07 | Creado: 2026-12-06
 
 # El escritorio arranca el resto del stack
 
@@ -53,6 +53,15 @@ faltan.
 - `GET /api/stack/env` no incluye valores. `POST /api/stack/up` exige operador.
 - Una segunda `apply_migrations` no cambia `panel_config` ni `panel_users`.
 - `make docs-check` pasa.
+
+## Enmiendas
+
+- **2026-12-07, tras la revisión.** `.env` conserva lo que no está en
+  `data/stack.env` (`COMPOSE_PROJECT_NAME`, `PANEL_PORT`): reducirlo a una
+  clave cambiaba el proyecto de Compose y sus volúmenes. `web` escucha en 8090
+  dentro de la red. El arranque del perfil nombra sus servicios y corre con un
+  entorno mínimo. La copia de `pg_data` para antes `postgres`. Detalle en
+  [ADR-0055](../../adr/0055-el-escritorio-arranca-el-resto.md).
 
 ## Preguntas abiertas
 

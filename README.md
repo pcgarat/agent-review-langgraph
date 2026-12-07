@@ -194,7 +194,7 @@ sin reiniciar. Un interruptor solo se enciende si sus secretos están en
 | Revisores de modelo y arreglos propuestos | `LLM_API_KEY` en Arranque, un binding en el dial `models_registry` y el dial `llm_reviewer_enabled` encendido. |
 | Que una persona decida antes de publicar o de arreglar | Publica el dial `max_autonomy` en `fix_with_approval` o más. La decisión entra por Teams, `agent_review decide` o `POST /reviews/{review_key}/decision`. |
 | Avisos y tarjeta en Teams | La identidad del bot en Arranque y el dial `teams_enabled` encendido. El alta en el tenant sigue pendiente. |
-| Ver la cola y decidir desde el navegador | `make up` y abre `http://localhost:5174` (o el panel en `http://localhost:8090`). La primera visita crea el usuario. |
+| Ver la cola y decidir desde el navegador | `make up` y abre `http://localhost:5174` (o el panel en `http://localhost:8090`, o el `PANEL_PORT` de `.env`). La primera visita crea el usuario. |
 | Revisar con el CLI de Claude | Arranca el resto, publica `review_engine = claude` y pega el token en Credenciales. El checkout reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN`. |
 | Verificar un arreglo en el sandbox | Las cinco condiciones de [`docs/operacion.md`](docs/operacion.md) §2 («Para activar la Fase 3»). Si falta una, el arreglo queda `not_verifiable` y se publica igual. |
 

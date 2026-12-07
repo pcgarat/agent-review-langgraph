@@ -9,9 +9,16 @@ from agent_review.stack_file import (
     describe,
     ensure_file,
     parse_dotenv,
+    read_file,
     write_file,
 )
-from agent_review.stack_launch import StackLaunchError, compose_argv, launch_profile
+from agent_review.stack_launch import (
+    StackLaunchError,
+    compose_argv,
+    compose_env,
+    launch_profile,
+    profile_services,
+)
 
 
 def test_el_resumen_no_lleva_el_valor(tmp_path: Path) -> None:
@@ -46,12 +53,45 @@ def test_guardar_sustituye_y_genera_lo_que_falta(tmp_path: Path) -> None:
     assert parse_dotenv(path.read_text(encoding="utf-8"))["GITHUB_TOKEN"] == ""
 
 
+def test_un_valor_con_comillas_sobrevive_a_varios_guardados(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    raro = 'ab"c\\d #e'
+    apply_updates(path, {"LLM_API_KEY": raro})
+    apply_updates(path, {"GITHUB_TOKEN": "ghp-1"})
+    apply_updates(path, {"TWG_TOKEN": "t"})
+    assert read_file(path)["LLM_API_KEY"] == raro
+    assert parse_dotenv('A=\'x\\"y\'\nB="z"\n') == {"A": 'x\\"y', "B": "z"}
+
+
+def test_compose_no_hereda_el_entorno_del_proceso() -> None:
+    env = compose_env(
+        {"PATH": "/bin", "ENVIRONMENT": "development", "DOCKER_HOST": "unix:///s", "X": "1"},
+        "/repo",
+    )
+    assert env == {"PATH": "/bin", "DOCKER_HOST": "unix:///s", "PWD": "/repo"}
+
+
+def test_solo_se_arrancan_los_servicios_del_perfil() -> None:
+    config = {
+        "services": {
+            "worker": {"profiles": ["stack"]},
+            "web": {},
+            "stack-status": {},
+            "api": {"profiles": ["stack"]},
+            "otro": {"profiles": ["tools"]},
+        }
+    }
+    assert profile_services(config) == ["api", "worker"]
+    assert profile_services({}) == []
+
+
 def test_el_argv_de_arranque_es_fijo() -> None:
     argv = compose_argv(
         compose="docker compose",
         directory="/repo",
         dotenv="/repo/.env",
         stack_file="/repo/data/stack.env",
+        services=["api", "worker"],
     )
     assert argv == [
         "docker",
@@ -67,6 +107,8 @@ def test_el_argv_de_arranque_es_fijo() -> None:
         "up",
         "-d",
         "--no-build",
+        "api",
+        "worker",
     ]
 
 
@@ -84,3 +126,27 @@ def test_sin_directorio_no_llama_a_compose(monkeypatch) -> None:
         assert "secreto" not in str(exc)
     else:
         raise AssertionError("tenía que fallar")
+
+
+def test_arrancar_lee_el_perfil_y_lo_nombra_sin_heredar_el_entorno(monkeypatch) -> None:
+    import json
+    import subprocess
+
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    llamadas: list[tuple[list[str], dict[str, str]]] = []
+
+    def fake(argv, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        llamadas.append((argv, kwargs["env"]))
+        out = ""
+        if "config" in argv:
+            out = json.dumps({"services": {"web": {}, "worker": {"profiles": ["stack"]}}})
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr("agent_review.stack_launch.subprocess.run", fake)
+    launch_profile(compose="docker compose", directory="/repo", dotenv="", stack_file="/repo/s.env")
+    (config, env_config), (up, env_up) = llamadas
+    assert config[-5:] == ["--profile", "stack", "config", "--format", "json"]
+    assert up[-5:] == ["stack", "up", "-d", "--no-build", "worker"]
+    for env in (env_config, env_up):
+        assert env["PWD"] == "/repo"
+        assert "ENVIRONMENT" not in env

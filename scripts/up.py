@@ -31,14 +31,14 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from agent_review import config_store
 from agent_review.settings import is_missing, secret_declarations
-from agent_review.stack_file import decrypt_sops, ensure_file
+from agent_review.stack_file import NAMES, decrypt_sops, ensure_file, format_line, read_file
 from agent_review.teams_bot.threads import CHANNEL_KEY, THREADS_KEY
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -190,16 +190,40 @@ def _esperar(condicion: Callable[[], bool], *, intentos: int, pausa: Callable[[]
     return False
 
 
-def asegurar_env(path: Path, password: str) -> None:
-    """Deja `.env` con una sola clave. Conserva la contraseña si ya había una."""
+def asegurar_env(path: Path, password: str, *, movidas: Collection[str] = ()) -> None:
+    """Fija `POSTGRES_PASSWORD` y quita de `.env` las claves de `movidas`.
+
+    `movidas` son las que ya guarda `data/stack.env`: así un secreto no queda en
+    dos sitios. Todo lo demás se conserva tal cual, con sus comentarios: Compose
+    lee de `.env` claves como `COMPOSE_PROJECT_NAME` o `PANEL_PORT`, y perder la
+    primera cambiaría el proyecto y con él los volúmenes con nombre.
+    """
     if not password:
         password = secrets.token_urlsafe(24)
-    text = (
-        "# Solo lo que hace falta para levantar el escritorio.\n"
-        "# El resto está en data/stack.env y se edita en Despliegue → Arranque.\n"
-        f"POSTGRES_PASSWORD={password}\n"
-    )
-    path.write_text(text, encoding="utf-8")
+    if path.is_file():
+        lineas = path.read_text(encoding="utf-8").splitlines()
+    else:
+        lineas = [
+            "# Lo que necesita el plano de control (Postgres y lo que lea Compose).",
+            "# Las credenciales están en data/stack.env: Despliegue → Arranque.",
+        ]
+    salida: list[str] = []
+    puesta = False
+    for linea in lineas:
+        limpia = linea.strip()
+        if limpia and not limpia.startswith("#") and "=" in limpia:
+            clave = limpia.split("=", 1)[0].strip()
+            if clave == "POSTGRES_PASSWORD":
+                if not puesta:
+                    salida.append(format_line(clave, password))
+                    puesta = True
+                continue
+            if clave in movidas:
+                continue
+        salida.append(linea)
+    if not puesta:
+        salida.append(format_line("POSTGRES_PASSWORD", password))
+    path.write_text("\n".join(salida) + "\n", encoding="utf-8")
     path.chmod(0o600)
 
 
@@ -214,16 +238,34 @@ def asegurar_plano() -> str:
     cifrado = decrypt_sops(ROOT / "secrets" / "dev.env") or {}
     imported = {**cifrado, **{k: v for k, v in actual.items() if k != "POSTGRES_PASSWORD"}}
     frase = ensure_file(FICHERO_STACK, imported or None)
-    asegurar_env(ROOT / ".env", password_de_postgres(actual, cifrado))
+    en_stack = read_file(FICHERO_STACK)
+    movidas = {nombre for nombre in NAMES if not is_missing(en_stack.get(nombre, ""))}
+    asegurar_env(ROOT / ".env", password_de_postgres(actual, cifrado), movidas=movidas)
     return frase
 
 
+def _carpeta_pg_con_datos(io: Docker, destino: str) -> bool:
+    """Se mira desde un contenedor: la imagen deja `data/postgres` en 0700 y del
+    uid 70, y el usuario del host no puede ni hacer `stat` dentro."""
+    return (
+        io.docker(
+            "run", "--rm", "-v", f"{destino}:/to:ro", IMAGEN_PG, "test", "-f", "/to/PG_VERSION"
+        ).code
+        == 0
+    )
+
+
 def copiar_postgres(io: Docker) -> str:
-    """Si `data/postgres` está vacío y queda el volumen `pg_data`, copia sin borrarlo."""
-    if (DIR_PG / "PG_VERSION").is_file():
+    """Si `data/postgres` está vacío y queda el volumen `pg_data`, copia sin borrarlo.
+
+    Antes para `postgres`: copiar ficheros de un clúster en marcha puede dejar
+    páginas y WAL desfasados. Si otro contenedor sigue usando el volumen, no copia.
+    """
+    DIR_PG.mkdir(parents=True, exist_ok=True)
+    destino = str(DIR_PG.resolve())
+    if _carpeta_pg_con_datos(io, destino):
         return "Postgres: la carpeta del host ya tiene datos"
     nombre_proyecto = proyecto(io)
-    DIR_PG.mkdir(parents=True, exist_ok=True)
     volumen = f"{nombre_proyecto}_{VOLUMEN_PG}"
     if not _volumen_existe(io, volumen):
         return "Postgres: no había un volumen antiguo que copiar"
@@ -239,7 +281,13 @@ def copiar_postgres(io: Docker) -> str:
     )
     if tiene.code != 0:
         return "Postgres: el volumen antiguo no tiene datos"
-    destino = str(DIR_PG.resolve())
+    if io.compose("stop", "postgres").code != 0:
+        raise ErrorDeArranque("no se pudo parar postgres antes de copiar sus datos")
+    en_uso = io.docker("ps", "-q", "--filter", f"volume={volumen}")
+    if en_uso.code != 0 or en_uso.stdout.strip():
+        raise ErrorDeArranque(
+            f"{volumen} sigue montado en un contenedor en marcha; páralo y repite `make up`"
+        )
     copia = io.docker(
         "run",
         "--rm",
@@ -250,6 +298,8 @@ def copiar_postgres(io: Docker) -> str:
         IMAGEN_PG,
         "sh",
         "-c",
+        # Nunca sobre una carpeta con algo: sería mezclar dos clústeres.
+        '[ -z "$(ls -A /to)" ] || { echo "data/postgres no está vacío" >&2; exit 3; }; '
         "cp -a /from/. /to/ && chown -R 70:70 /to",
     )
     if copia.code != 0:
@@ -260,16 +310,7 @@ def copiar_postgres(io: Docker) -> str:
 
 
 def leer_dotenv(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        return {}
-    found: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, value = stripped.split("=", 1)
-        found[key.strip()] = value.strip().strip("'").strip('"')
-    return found
+    return read_file(path)
 
 
 # --- Redis (D9) -------------------------------------------------------------------
@@ -843,7 +884,8 @@ def up(
     enfermos = esperar_salud(io)
     _paso(decir, "Listo")
     decir("Escritorio: http://localhost:5174  (la primera visita crea el usuario)")
-    decir("Panel: http://localhost:8090")
+    puerto = leer_dotenv(ROOT / ".env").get("PANEL_PORT") or "8090"
+    decir(f"Panel: http://localhost:{puerto}")
     decir("El resto del stack se arranca en Despliegue → Arranque.")
     if enfermos:
         decir(f"Sin salud todavía: {', '.join(enfermos)}  (make logs S=<servicio>)")

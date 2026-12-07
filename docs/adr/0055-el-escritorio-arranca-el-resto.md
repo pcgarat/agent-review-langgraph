@@ -36,15 +36,23 @@ inicializa vacío y las migraciones siembran diales de fábrica. El volumen
    `docker compose --profile stack up -d --no-build`, usando `.env` y
    `data/stack.env`. `web` reenvía `POST /api/stack/up` (operador y CSRF) y no
    monta el socket. Un `make up` posterior no revive el perfil.
-3. **`.env` solo tiene `POSTGRES_PASSWORD`.** `make up` la conserva o la
-   genera. `data/stack.env` (0600, fuera de git) lleva el resto. El escritorio
+   *Precisión (2026-12-07):* el `up` nombra los servicios del perfil, para no
+   reconciliar el plano de control ni recrear `stack-status`, y Compose corre
+   con un entorno mínimo y `PWD` igual al repo: el entorno del proceso gana a
+   `--env-file`.
+3. **Los secretos salen de `.env`.** `make up` conserva o genera
+   `POSTGRES_PASSWORD` y quita las claves que ya guarda `data/stack.env`.
+   *Precisión (2026-12-07):* el resto de `.env` se conserva; Compose lee de ahí
+   `COMPOSE_PROJECT_NAME` y `PANEL_PORT`. `data/stack.env` (0600, fuera de git) lleva el resto. El escritorio
    dice si cada clave está puesta y no devuelve el valor. Los bearers internos
    se generan al guardar si faltan. La primera vez, si el fichero no existe,
    se importa lo que se pueda descifrar de `secrets/dev.env`. `web` lee de ese
    fichero, en cada uso, `CLAUDE_CHECK_TOKEN` y `SANDBOX_CONSOLE_TOKEN`.
 4. **Postgres usa `./data/postgres`.** No va dentro de `./var`, porque ese
    bind entra en `api` y `worker`. Si la carpeta no tiene `PG_VERSION` y el
-   volumen `pg_data` sí, `make up` copia el volumen y no lo borra. Las
+   volumen `pg_data` sí, `make up` copia el volumen y no lo borra.
+   *Precisión (2026-12-07):* antes para `postgres` y no copia si otro
+   contenedor monta el volumen o si la carpeta tiene algo. Las
    migraciones no se reaplican: `schema_migrations` vive en esa carpeta, y las
    semillas dejan ganar lo ya publicado.
 

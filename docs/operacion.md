@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Operación
 
@@ -31,31 +31,43 @@ y se arranca desde Despliegue → Arranque. Los pasos, en orden:
    Compose y `uv`. `sops`, `age` y la llave avisan si faltan: sin ellos no se
    importa `secrets/dev.env`, y el arranque sigue. Avisa si falta el perfil
    AppArmor.
-2. **Entorno.** Deja `.env` con una sola clave, `POSTGRES_PASSWORD` (la que ya
-   hubiera, o una nueva), en `0600`. Si `data/stack.env` no existe, lo crea: con
-   las claves que pueda descifrar de `secrets/dev.env` y, si no, con las que
-   hubiera en el `.env` anterior, más los bearers internos generados. Si el
-   fichero ya tiene claves, no las rota.
+2. **Entorno.** Si `data/stack.env` no existe, lo crea: con las claves que
+   pueda descifrar de `secrets/dev.env` y, si no, con las que hubiera en el
+   `.env` anterior, más los bearers internos generados. Si el fichero ya tiene
+   claves, no las rota. Después fija `POSTGRES_PASSWORD` en `.env` (la que ya
+   hubiera, o una nueva), en `0600`, y quita de `.env` las claves que ya están
+   en `data/stack.env`. Conserva el resto con sus comentarios: Compose lee de ahí
+   `COMPOSE_PROJECT_NAME` y `PANEL_PORT`, y sin el primero los volúmenes con
+   nombre serían otros.
 3. **AppArmor.** `scripts/apparmor-claude-runner.sh`, para que el perfil `stack`
    pueda arrancar `claude-runner` después.
 4. **Datos de Postgres.** Si `data/postgres` no tiene `PG_VERSION` y el volumen
-   antiguo `pg_data` sí, copia ese volumen a la carpeta y no lo borra.
+   antiguo `pg_data` sí, para `postgres`, comprueba que ningún contenedor en
+   marcha monta el volumen y lo copia a la carpeta, sin borrarlo. Si la carpeta
+   no está vacía, no copia. `PG_VERSION` se mira desde un contenedor: la carpeta
+   es del uid 70 con `0700` y el usuario del host no puede entrar.
 5. **Redis y Postgres** (`scripts/up.py preparar`, más abajo).
 6. **Imágenes.** `docker compose --profile stack build`. No las arranca.
 7. **Contenedores.** `docker compose up -d`: `postgres`, `redis`, `web`,
    `stack-status` y `escritorio`.
 8. **Salud y resumen.** Espera a los que estén en marcha. La URL del escritorio
-   es `http://localhost:5174` y la del panel, `http://localhost:8090`.
+   es `http://localhost:5174` y la del panel, `http://localhost:<PANEL_PORT>`
+   (8090 si `.env` no lo cambia).
 
 Las credenciales de terceros ya no se piden en este arranque. Se escriben en
 Despliegue → Arranque y el botón **Arrancar el resto** ejecuta, desde
-`stack-status`, `docker compose --profile stack up -d --no-build`. Un `make up`
-posterior no revive ese perfil. `uv run python scripts/up.py credenciales` sigue
+`stack-status`, `docker compose --profile stack up -d --no-build` con los
+servicios del perfil por nombre (los lee antes con `config`). Sin nombres,
+Compose reconciliaría también el plano de control y podría recrear
+`stack-status`, que es quien ejecuta la orden. Compose corre con un entorno
+mínimo (`PATH`, `HOME`, `DOCKER_*` y `PWD` igual al directorio del repo): el
+entorno del proceso gana a `--env-file`, y un `ENVIRONMENT` heredado taparía
+el de `data/stack.env`. Un `make up` posterior no revive ese perfil. `uv run python scripts/up.py credenciales` sigue
 existiendo para probar y guardar en el fichero cifrado; `make up` no lo llama.
 
 - `make env` sigue descifrando `secrets/dev.env` a `.env`. `make up` ya no lo
-  usa: reescribe `.env` y deja solo `POSTGRES_PASSWORD`. El entorno del perfil
-  `stack` es `data/stack.env`.
+  usa: fija `POSTGRES_PASSWORD` y quita de `.env` lo que ya guarda
+  `data/stack.env`. El entorno del perfil `stack` es `data/stack.env`.
 - `REQUIRE_TWG=true` como `build-arg` hace que la imagen falle al construirse si
   falta el binario.
 - El build de la SPA del panel entra en la **misma** imagen, en una etapa `panel`
@@ -70,7 +82,8 @@ existiendo para probar y guardar en el fichero cifrado; `make up` no lo llama.
 - `api` y `worker` llevan `restart: unless-stopped` y healthcheck. El del worker es
   el latido `/tmp/reviews-worker-heartbeat`: si tiene más de 60 s, el contenedor se
   considera enfermo.
-- `make status` lista cada servicio,
+- `make status` lee las credenciales de `.env` y de `data/stack.env` (gana el
+  segundo). Lista cada servicio,
   la URL si publica puerto y, si no, la dirección de la red interna. Después recorre
   las variables con las que el agente habla con otros sistemas y marca cuáles están
   configuradas. Un secreto configurado se prueba con una lectura (`GET`, `SELECT 1`,
@@ -152,7 +165,7 @@ panel; el worker no lo monta.
 | `api` | `8000` publicado | `./var` (lectura y escritura) | Deposita los artefactos. `GET /profile/{repo}` lee el perfil publicado de Postgres |
 | `worker` | — | `./var` (solo lectura); volumen `claude_artifacts` en `/var/claude-artifacts`; `vcs_token` en `/var/vcs-token` (lectura) | Necesita `twg` en la imagen si el proveedor es `twg`. `CLAUDE_GIT_TOKEN` llega vacío. No monta `claude_session`. Monta `vcs_token` en solo lectura: si hay fichero, ese token sustituye a `TWG_BBC_TOKEN` en cada llamada a `twg` ([047](iniciativas/047-credenciales-que-caducan/spec.md), [ADR-0054](adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)). `CLAUDE_ARTIFACT_ROOT` apunta al volumen: `./var` es `:ro` y no admite un montaje anidado |
 | `fix-worker` | — | — | Consume la wave y verifica. **Sin** `env_file`: solo recibe las variables que lee (Redis, runner, timeouts). El perfil del repo y los intentos de la wave llegan dentro de cada job, sellados por el worker con lo publicado (040). **Sin** `docker.sock`, credenciales de VCS, Postgres, clave del LLM ni `REVIEWS_DECISION_TOKEN` |
-| `web` | `PANEL_PORT` publicado | volumen `claude_session` en `/var/claude-session` y `vcs_token` en `/var/vcs-token` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Valida al publicarlos los diales documento (política, registro de modelos y perfil) con los mismos cargadores que el worker; no monta `config/`. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600) y, en el volumen `vcs_token`, el token de twg sustituido. No recibe `TWG_BBC_TOKEN`. No recibe diales: los lee de Postgres (039) |
+| `web` | `8090` en la red; en el host, `PANEL_PORT` | volumen `claude_session` en `/var/claude-session` y `vcs_token` en `/var/vcs-token` | Panel de operación: lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Valida al publicarlos los diales documento (política, registro de modelos y perfil) con los mismos cargadores que el worker; no monta `config/`. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600) y, en el volumen `vcs_token`, el token de twg sustituido. No recibe `TWG_BBC_TOKEN`. No recibe diales: los lee de Postgres (039) |
 | `teams-bot` | `3978` solo interno | — | Consume la outbox y sirve `POST /api/messages`. **Sin** `ports` (el ingress/TLS lo publica) ni `env_file`: solo recibe Redis e identidad del bot. **Sin** credenciales de VCS, LLM ni Postgres |
 | `sandbox-runner` | `8099` solo interno | `/run/user/1000/docker.sock` (demonio **rootless** propio) | Se construye con `SANDBOX_RUNNER=true`; recibe `TWG_BBC_TOKEN` vacío. No lee Postgres ni `config/`: el perfil llega en cada `POST /verify` y el veto de rutas, en `POST /workspaces`. Una verificación sin perfil usa el de fábrica y lo avisa en el log; un workspace sin veto, el del código |
 | `claude-runner` | `8098` solo interno | `claude_checkout` en `/var/claude-checkout`; `claude_session` en `/var/claude-session`; `vcs_token` en `/var/vcs-token` (lectura); `gateway_token` en `/run/gateway` (solo lectura) | Imagen de la etapa `claude-runner`: instala siempre el paquete apt `claude-code` y el comando del PATH es `claude` (`CLAUDE_BIN`). Si falta, el proceso no arranca. El resto de servicios usa la etapa `app`, sin el CLI. Checkout de solo lectura y subproceso `claude`, con `DISABLE_UPDATES=1` para no sustituir ese binario. **Sin** `env_file`. Recibe el token de VCS solo para el `fetch` y lo retira del entorno antes de servir; el subproceso `claude` no lo hereda. `CLAUDE_GIT_TOKEN` es un override de solo lectura; vacío, usa `GITHUB_TOKEN` o el fichero de `vcs_token` si existe y, si no, `TWG_BBC_TOKEN`. El worker recibe `CLAUDE_GIT_TOKEN` vacío. `GET /session` responde `{"active", "reason"}`: con Anthropic, si el fichero sigue vigente (lo retira si caducó; `reason` `session`); con el clúster, si el gateway da health (`reason` `gateway`). `POST /session/check` (bearer del runner o `CLAUDE_CHECK_TOKEN`) prueba un token con una llamada real de un turno, sin herramientas y con un estado del CLI aparte, y responde `{"valid", "detail"}`; cuerpo `{"token"}` o vacío para el guardado. No borra nada. Un `POST /run` que cae sin motivo clasificado, con Anthropic, repite esa prueba. Si la prueba rechaza el token, y el fichero sigue guardando ese mismo token, retira la sesión y responde `409` (el worker aparca como `session` sin gastar intento). Un tiempo agotado, una salida sin evento `result`, un 429 o 5xx de la API o el cupo no hablan del token: la sesión se queda y la caída sigue siendo un `502`. Instala también `bubblewrap` y `socat`; si faltan, el proceso no arranca. La config del CLI exige el sandbox, con `enableWeakerNestedSandbox` porque Docker no deja montar un `/proc` nuevo, y la imagen trae la skill `ce-code-review`. El servicio lleva `seccomp=unconfined` y el perfil AppArmor propio `agent-review-claude-runner`: el perfil por defecto de Docker impide el user namespace de `bwrap`, `unconfined` deja que el perfil `bwrap` de Ubuntu le quite las capacidades, y la jaula de `Bash` es ese sandbox ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md), [ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). Espera a `nan-gateway-token`, no a `nan-gateway`: con Anthropic el gateway no hace falta, y con el clúster `GET /session` mira su health antes de cada review |
@@ -170,7 +183,9 @@ panel; el worker no lo monta.
 
 ## 2. Configuración
 
-`.env` solo tiene `POSTGRES_PASSWORD`. El perfil `stack` lee `data/stack.env`,
+`.env` tiene `POSTGRES_PASSWORD` y lo que lea Compose para el plano de control
+(`COMPOSE_PROJECT_NAME`, `PANEL_PORT`); `make up` quita de ahí las claves que ya
+están en `data/stack.env`. El perfil `stack` lee `data/stack.env`,
 que escribe Despliegue → Arranque y no entra en git ni en `panel_config`
 ([ADR-0055](adr/0055-el-escritorio-arranca-el-resto.md)). `secrets/dev.env` sigue
 versionado y cifrado (iniciativa 035): la primera vez que no existe
@@ -207,8 +222,8 @@ AppArmor.
 | HITL | `REVIEWS_DECISION_TOKEN`. El TTL de la decisión y la retención son diales. En el escritorio están en Revisión → Vida de una revisión, junto con la caducidad de una cancelación |
 | Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
 | Progreso y panel (019) | `PROGRESS_ENABLED` (`false`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar el dial `decision_ttl_s`, que no lo comprueba nadie: ver [arquitectura §7](arquitectura.md#7-deuda-y-discrepancias-conocidas)) |
-| Panel (019, 043) | `PANEL_ENABLED` (lo mira el diagnóstico; la entrada es una cuenta, no un secreto), `PANEL_PORT` (8090), `SANDBOX_CONSOLE_BUFFER_LINES` (2000). `SANDBOX_RUNNER_URL` la fija Compose en `http://sandbox-runner:8099`. `SANDBOX_CONSOLE_TOKEN` y `CLAUDE_CHECK_TOKEN` los lee `web` de `data/stack.env` en cada uso; sin el bearer la consola da `404`. Quien entra y su rol viven en Postgres |
-| Contenedores (045) | `STACK_STATUS_URL` (vacío: el panel no pregunta y Servidores dice «Sin lectura»; Compose la fija en `http://stack-status:8097`), `STACK_STATUS_PORT` (8097) y `STACK_STATUS_SOCKET` (`/var/run/docker.sock`). No van en `secrets/dev.env`: no son secretos y el valor de Compose basta |
+| Panel (019, 043) | `PANEL_ENABLED` (lo mira el diagnóstico; la entrada es una cuenta, no un secreto), `PANEL_PORT` (8090): en `.env`, solo el puerto del host; dentro de la red `web` escucha siempre en 8090, que es a donde llaman nginx y `make status`. `SANDBOX_CONSOLE_BUFFER_LINES` (2000). `SANDBOX_RUNNER_URL` la fija Compose en `http://sandbox-runner:8099`. `SANDBOX_CONSOLE_TOKEN` y `CLAUDE_CHECK_TOKEN` los lee `web` de `data/stack.env` en cada uso; sin el bearer la consola da `404`. Quien entra y su rol viven en Postgres |
+| Contenedores (045) | `STACK_STATUS_URL` (vacío: el panel no pregunta y Servidores dice «Sin lectura»; Compose la fija en `http://stack-status:8097`), `STACK_STATUS_PORT` (8097), `STACK_STATUS_SOCKET` (`/var/run/docker.sock`) y `STACK_ENV_FILE` (vacío: `GET`/`POST /api/stack/env` dan `503`; Compose la fija en `/var/desk/stack.env` en `web` y en la ruta del host en `stack-status`). `stack-status` lee además `STACK_COMPOSE_DIR`, `STACK_COMPOSE` y `STACK_DOTENV`, que Compose fija. No van en `secrets/dev.env`: no son secretos y el valor de Compose basta. `ENVIRONMENT` del perfil sale de `data/stack.env`; el de `web` y `stack-status`, de `.env` o del entorno de `make up` |
 | Razonamiento (021) | `REASONING_STREAM_ENABLED` (`false`: el worker escribe en Redis lo que razonan los revisores en cada lote y el panel lo muestra en vivo en el detalle de la review), `REASONING_TTL_S` (864000: 10 días), `REASONING_MAX_BYTES` (10485760: tope aproximado por review) |
 | LLM | `LLM_API_KEY` (la clave que referencia el registro de modelos con `${LLM_API_KEY}`). El interruptor (`llm_reviewer_enabled`), el registro (`models_registry`), los topes, los lotes y el verificador son diales: «Diales» |
 | Fix y sandbox | El interruptor es el dial `sandbox_enabled`. `SANDBOX_RUNNER_URL` (p. ej. `http://sandbox-runner:8099`), `SANDBOX_RUNNER_TOKEN`, `SANDBOX_GIT_TOKEN`, `SANDBOX_REGISTRY_HOST`/`_USER`/`_TOKEN`, `SANDBOX_DOCKER_BIN`, `SANDBOX_TIMEOUT_S` (1200; manda el perfil), `SANDBOX_WORKSPACE_TTL_S` (1800: TTL de un workspace de lectura), `SANDBOX_MAX_WORKSPACES` (4: tope de clones abiertos a la vez), `FIX_RECIPES` (solo si no hay perfil). La entrega, el tope de líneas y los intentos de un parche son diales. En el escritorio, el formato, el tamaño, las comprobaciones y el cierre de un parche están en Grafo → Parches; el interruptor y el runner, en Despliegue → Sandbox. El token del registro solo se entrega a `SANDBOX_REGISTRY_HOST` ([ADR-0049](adr/0049-lo-publicado-no-redirige-un-secreto.md)) |
@@ -483,10 +498,12 @@ make env-check      # invariantes; NO necesita la llave (corre en make ci)
 make env-reencrypt  # recifra con el encrypted_regex de .sops.yaml (tras ampliarlo)
 ```
 
-- **`.env` solo tiene `POSTGRES_PASSWORD`.** `make up` lo reescribe y conserva
-  la contraseña que ya había (en `.env` o, si ahí no está, en el fichero cifrado).
-  El resto del perfil se edita en Despliegue → Arranque. `make env` sigue
-  descifrando el inventario a `.env`; el siguiente `make up` lo reduce otra vez.
+- **Los secretos del perfil no se quedan en `.env`.** `make up` conserva la
+  contraseña de Postgres que ya había (en `.env` o, si ahí no está, en el fichero
+  cifrado) y quita de `.env` las claves que ya guarda `data/stack.env`; lo demás
+  se queda. El resto del perfil se edita en Despliegue → Arranque. `make env`
+  sigue descifrando el inventario a `.env`; el siguiente `make up` lo reduce otra
+  vez.
 - **Rotar un secreto del perfil** es guardarlo en Arranque y pulsar Arrancar el
   resto. `make env-edit` cambia el inventario cifrado, que solo se importa si
   `data/stack.env` aún no existe.
@@ -742,6 +759,9 @@ token, para no lanzar la URL de otro repositorio
 | `POST` | `/config` | `operador` | Publica el formulario entero (027, 039): cuerpo `{"revision", "values", "initial"}`, con `initial` opcional. Guarda el documento completo. Un dial documento llega como texto YAML o como objeto. `400` con `{"detail": {"field"}}` si un valor no encaja (un dial documento inválido dice el problema y, si el YAML no parsea, la línea), si se enciende una integración que el worker no anuncia completa (§2, «Diales») o si un dial de «Motor» que cambia pide algo que el worker no anuncia: el motor `claude` sin runner, un modelo del CLI sin gateway, un modelo que no está en el registro, el verificador con el modelo de una persona o todas las personas apagadas. Si cambia el modelo del CLI o el motor pasa a `llm`, lo aparcado por el destino anterior vuelve a la cola: al pasar al clúster, lo que esperaba sesión o cupo de Anthropic (`session`, `quota-wait`); al volver a `claude`, lo que esperaba al clúster (`gateway`, `cluster-wait`); al pasar a `llm`, todo eso. El job que agotó el cupo (`quota`) se queda; `409` con la revisión vigente si otro guardó antes o si `initial` ya no coincide con lo publicado; `503` si Postgres no responde |
 | `GET` | `/api/reviews/{review_key}/claude/events` | Sesión (`lector` incluido) | SSE de la conversación del CLI: lo ya escrito y cada línea nueva, hasta que la ejecución termina. Cada evento lleva `id:` (el byte donde empieza su línea) y la cabecera `Last-Event-ID` reanuda desde ahí, así que una reconexión no repite lo pintado. `404` si este commit no tiene transcripción: un `200` sin eventos hace que el navegador reintente sin fin. Cierra al llegar `finished_at` o, si el runner murió a mitad, tras 180 s sin una línea nueva. Sin sesión, `401` |
 | `GET` | `/api/reviews/{review_key}/claude/download` | Sesión (`lector` incluido) | El fichero entero de esa conversación, sin corte. `404` si este commit no tiene transcripción |
+| `GET` | `/api/stack/env` | Sesión | Las claves de `data/stack.env` ([ADR-0055](adr/0055-el-escritorio-arranca-el-resto.md)): `{"fields": [{name, title, help, generated, secret, set}]}`. Dice si cada una está puesta; nunca el valor. `503` si `STACK_ENV_FILE` está vacío |
+| `POST` | `/api/stack/env` | `operador` | Sustituye las claves que vengan: `{"values": {"CLAVE": "valor"}}` (o el mapa sin envolver). Una cadena vacía borra; los bearers internos que falten se generan. Devuelve lo mismo que el `GET`. `400` si el cuerpo no es JSON, una clave no es del fichero, un valor no es texto o tiene un salto de línea; `403` para `lector` o un comando que no sea JSON del mismo origen; `503` si no hay fichero o no se puede escribir |
+| `POST` | `/api/stack/up` | `operador` | Pide a `stack-status` que arranque el perfil `stack` (§1). Espera a que `compose up` termine, hasta 300 s; nginx del escritorio espera 360 s en esta ruta. `200 {"started": true}`; `502` si `stack-status` no contesta o Compose falla (sin el stderr); `403` como el anterior |
 | `POST` | `/api/claude/session` | `operador` | Cuerpo `{"token": "…"}`. Lo prueba con `POST /session/check` de `claude-runner` (bearer `CLAUDE_CHECK_TOKEN`): `400` con la pista del CLI si no funciona, `503` si el runner no contesta; en los dos casos no guarda nada. Si funciona, lo guarda en el fichero `0600` y devuelve `{"released": n}` sin el token. Misma defensa CSRF que el resto de comandos. Un formulario que no sea JSON del mismo origen recibe `403` |
 
 #### La SPA y el login
