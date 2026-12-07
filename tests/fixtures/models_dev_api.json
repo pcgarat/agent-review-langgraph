@@ -1,0 +1,51 @@
+{
+  "nan": {
+    "id": "nan",
+    "api": "https://api.nan.builders/v1",
+    "models": {
+      "deepseek-v4-flash": {
+        "id": "deepseek-v4-flash",
+        "reasoning": true,
+        "structured_output": true,
+        "modalities": {"input": ["text", "image"], "output": ["text"]},
+        "limit": {"context": 1000000, "output": 384000}
+      },
+      "qwen3.6": {
+        "reasoning": false,
+        "structured_output": true,
+        "modalities": {"input": ["text"], "output": ["text"]},
+        "limit": {"context": 262144, "output": 65536}
+      },
+      "solo-contexto": {
+        "modalities": {"input": ["text"], "output": ["text"]},
+        "limit": {"context": 8192}
+      },
+      "sin-limites": {
+        "modalities": {"input": ["text"], "output": ["text"]}
+      }
+    }
+  },
+  "voz": {
+    "api": "https://voz.example/v1/",
+    "models": {
+      "habla": {
+        "modalities": {"input": ["text"], "output": ["audio"]},
+        "limit": {"context": 1000, "output": 1000},
+        "reasoning": false,
+        "structured_output": false
+      },
+      "oye": {
+        "modalities": {"input": ["audio"], "output": ["text"]},
+        "limit": {"context": 1000, "output": 500}
+      },
+      "dibuja": {
+        "modalities": {"input": ["text"], "output": ["image"]},
+        "limit": {"context": 100, "output": 1}
+      }
+    }
+  },
+  "roto": {
+    "api": "https://roto.example/v1",
+    "models": "no"
+  }
+}

@@ -2,7 +2,7 @@
 
 # Catálogo de capacidades de modelos
 
-> **Estado:** borrador
+> **Estado:** implementada
 
 > **Origen.** Sale de la spec de la 049 aprobada el 2026-12-07 (D2, D3, D10,
 > D12). Aquella iniciativa mezclaba cómo se construye una petición con de dónde
@@ -12,6 +12,21 @@
 > **Revisión (2026-12-07).** `kind` deja de ser una sugerencia editable (D2):
 > la 056 no tiene campo para él. La caché gana un TTL de error de 60 s (D3):
 > una fuente caída no se reintenta en cada petición.
+>
+> **Enmienda (2026-12-07, implementación).** El puerto gana `knows(base_url)`:
+> `suggestions` sigue devolviendo lista vacía si la URL no casa, y `knows`
+> distingue ese caso de un modelo ausente. `kind` es `ModelKind | None`: salida
+> con texto → `chat` (entrada solo audio → `stt`), salida solo audio → `tts`,
+> y `null` si no encaja. models.dev no separa un embedding de un chat. Una fila
+> con `catalog: null` lleva `reason`. La normalización también quita el puerto
+> por defecto del esquema (`:443`, `:80`). El puerto se documenta en
+> arquitectura §2: el §3 es el grafo, y el catálogo no forma parte de una review.
+>
+> **Enmienda (2026-12-07, revisión).** Un puerto ilegible (`:99999`, `:abc`) no
+> es un fallo de la fuente ni un `500`: esa `api` se omite y un `base_url` del
+> registro que no se puede normalizar sale como URL desconocida, con el resto
+> del documento intacto. Si dos proveedores de la fuente comparten `api`, se
+> unen los modelos; en un `model_id` repetido se queda el primero.
 
 El proveedor de la siembra (`nan.builders`) no publica las capacidades de sus
 modelos donde el sistema pueda leerlas:
@@ -81,7 +96,7 @@ class CatalogEntry(BaseModel):
     model_id: str
     context_window: int | None
     max_output_tokens: int | None
-    kind: ModelKind
+    kind: ModelKind | None
     reasoning: bool | None
     structured_output: bool | None
 
@@ -91,6 +106,8 @@ class ModelCatalog(Protocol):
     read_at: datetime | None
 
     def suggestions(self, base_url: str) -> list[CatalogEntry]: ...
+
+    def knows(self, base_url: str) -> bool: ...
 ```
 
 `available` es `read_at is not None`: no hay un estado aparte que se pueda
@@ -102,8 +119,11 @@ desincronizar.
 
 1. Si la caché tiene menos de 24 h, no hay petición.
 2. `GET` con `httpx`, `timeout=5`.
-3. Localiza el proveedor por `providers[*].api` normalizado (sin barra final y
-   con el host en minúsculas) contra el `base_url` recibido.
+3. Localiza el proveedor por `providers[*].api` normalizado (sin barra final,
+   con el host en minúsculas y sin el puerto por defecto del esquema) contra el
+   `base_url` recibido. Una `api` con puerto ilegible se omite. Si dos
+   proveedores comparten la URL, se unen los modelos y, en un id repetido, se
+   queda el primero. El documento es un objeto por proveedor, no una lista.
 4. Traduce cada modelo a `CatalogEntry`; un modelo sin `limit.context` ni
    `limit.output` se omite.
 5. Un fallo (timeout, 5xx, JSON inválido) deja `read_at` en `None`; no se
@@ -140,10 +160,12 @@ para que el emparejamiento falle y todos los modelos salgan «no conocido».
 }
 ```
 
-Un modelo del registro que el catálogo no conoce sale con `catalog: null` y el
-motivo. Un proveedor cuyo `base_url` no casa con ninguno del catálogo (por
-ejemplo, uno que apunta a un gateway propio) sale con todos sus modelos en
-`catalog: null` y el motivo «el catálogo no conoce este `base_url`».
+Un modelo del registro que el catálogo no conoce sale con `catalog: null` y
+`reason`: «el catálogo no conoce este modelo». Un proveedor cuyo `base_url` no
+casa con ninguno del catálogo (por ejemplo, uno que apunta a un gateway propio)
+sale con todos sus modelos en `catalog: null` y `reason` «el catálogo no conoce
+este base_url». Si la fuente no respondió, el motivo de cada uno es «el
+catálogo no está disponible»: no se afirma que la URL sea desconocida.
 
 ## Riesgos
 
@@ -175,8 +197,9 @@ ejemplo, uno que apunta a un gateway propio) sale con todos sus modelos en
   de la suite hace red.
 - `kind` viaja en la respuesta como dato informativo, pero no lo consume
   ningún botón de la 056 (solo se puede editar a mano).
-- `docs/arquitectura.md` §3 lista el puerto y el adaptador, y `docs/operacion.md`
-  §5 documenta el endpoint con sus dos respuestas.
+- `docs/arquitectura.md` §2 lista el puerto y el adaptador (el §3 es el grafo;
+  el catálogo no entra en una review), y `docs/operacion.md` §5 documenta el
+  endpoint con sus dos respuestas.
 - `make ci` en verde.
 
 ## Preguntas abiertas

@@ -107,6 +107,8 @@ src/agent_review/
 ├── chat_outbox.py Outbox `reviews:notices` + `OutboxChatAdapter` (`ChatPort`)
 ├── models_config.py  Registro declarativo de modelos (dial models_registry): esquema y validacion
 ├── models_registry.py Bindings rol -> modelo, resueltos a LlmPort; RegistryProvider (y `probe`)
+├── catalog/       Puerto ModelCatalog y adaptador de models.dev (054). Lo usa web;
+│                  el worker no importa este paquete
 ├── graph/build.py Grafo, nodos (incl. `verify` L2), merge, render y marcas de dedupe
 │              wrapper.py (seam de nodo, 019 D2: progreso hoy, traza de 018 mañana)
 ├── policy/        PolicyEngine (dial autonomy_policy; techo max_autonomy)
@@ -115,7 +117,7 @@ src/agent_review/
 ├── sandbox_runner/ Servicio de verificación y workspace de lectura (verifier, workspace,
 │                  read_workspace, runtime, recipes)
 ├── web/           Panel de operación: `main` (app y API), `spa` (build de la SPA y su
-│                  *fallback*), `review_detail`/`config_api`/`bandeja`/`commands`,
+│                  *fallback*), `review_detail`/`config_api`/`catalog_api`/`bandeja`/`commands`,
 │                  `read_model` (Redis + checkpointer) y `deps` (inyección)
 ├── api/  worker/  cli.py   Procesos (raíces de composición)
 └── settings.py profile.py errors.py queue.py idempotency.py pending_store.py
@@ -218,6 +220,23 @@ porque un `json_schema` no soportado es un 400 permanente que la `RetryPolicy` n
 recupera. Un `finish_reason: length` con contenido vacío (un razonador que gasta el
 presupuesto en `reasoning_tokens`) se convierte en `LlmError` trazable, no en 0
 hallazgos silenciosos.
+
+### Catálogo de capacidades
+
+`web` lee `https://models.dev/api.json` al servir `GET /api/models/catalog`
+([054](iniciativas/054-catalogo-de-capacidades/spec.md)). El puerto es
+`ModelCatalog` (`catalog/ports.py`); `ModelsDevCatalog` es el único que conoce
+el JSON. Empareja el `base_url` del registro —sin barra final, host en
+minúsculas y sin el puerto por defecto del esquema— y el modelo por
+`api_model`. Una `api` con puerto ilegible se omite y no anula la lectura;
+un `base_url` del registro que no se puede normalizar es una URL desconocida,
+no un error de la ruta. Si la fuente repite una URL, se unen los modelos y,
+en un id repetido, se queda el primero. Cachea 24 h en el proceso y, si la
+fuente falla, espera 60 s
+antes de reintentar: la respuesta sigue siendo `200` con `available: false`.
+No escribe el registro. El worker no lo importa, y lo publicado sigue mandando
+en cada review
+([ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)).
 
 ---
 
@@ -679,6 +698,9 @@ del despliegue, cada tramo de una review monta lo publicado salvo motor y modelo
 la política, el registro de modelos, el perfil del repo y los ajustes de «Operación»
 (interruptores incluidos) son diales sembrados por las migraciones `0003`–`0007`
 ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
+[054](iniciativas/054-catalogo-de-capacidades/spec.md) está implementada: el panel
+sirve las capacidades de models.dev en `GET /api/models/catalog`. No entran en
+una review.
 [041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
