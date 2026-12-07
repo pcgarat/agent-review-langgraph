@@ -616,7 +616,7 @@ Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
 Repositorio abre con el bloque Proveedor (`ProviderBlock`): el selector y el
 token del elegido, que guarda en `data/stack.env`. Los diales de debajo son los
 del proveedor elegido, no solo los del que corre
-([053](iniciativas/053-selector-de-proveedor-vcs/spec.md)). Si hay cambios sin
+([053](iniciativas/archivo/053-selector-de-proveedor-vcs/spec.md)). Si hay cambios sin
 publicar, un panel a la derecha de la pantalla lista cada uno con el valor
 publicado, el nuevo y Deshacer. Descartar y Publicar están en ese panel, que no
 forma parte de la disposición guardada: aparece y desaparece con el borrador.

@@ -632,7 +632,7 @@ filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
 [052](iniciativas/archivo/052-log-del-arranque/spec.md) añade el log del arranque del
 perfil `stack`, en un panel debajo de la ficha
 ([ADR-0058](adr/0058-log-del-arranque.md)).
-[053](iniciativas/053-selector-de-proveedor-vcs/spec.md) añade el selector de
+[053](iniciativas/archivo/053-selector-de-proveedor-vcs/spec.md) está implementada: añade el selector de
 proveedor en Repositorio y el aviso de reinicio del panel de cambios, que calcula
 `web` con `GET /api/stack/pending` ([ADR-0059](adr/0059-reinicio-pendiente-calculado.md)).
 [043](iniciativas/archivo/043-usuarios-del-panel/spec.md) está implementada: la entrada es

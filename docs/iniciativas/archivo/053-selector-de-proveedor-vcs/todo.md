@@ -28,4 +28,4 @@ Checkpoint: `npm test` y `npm run build` en verde.
 
 ## Bloque H: humano
 
-- [ ] **H1** En un stack real: elegir GitHub, guardar, publicar la identidad, pulsar Reiniciar y ver `github` anunciado
+- [x] **H1** En un stack real: elegir GitHub, guardar, publicar la identidad, pulsar Reiniciar y ver `github` anunciado

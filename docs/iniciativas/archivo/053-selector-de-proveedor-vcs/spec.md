@@ -2,7 +2,11 @@
 
 # Selector de proveedor en Repositorio
 
-> **Estado:** aprobada
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. Proveedor y token en Repositorio, `web`
+> `GET /api/stack/pending` y el aviso con reinicio en el panel de cambios. La
+> prueba en un stack real (H1) la dio por hecha el operador al cerrarla.
 >
 > **Aprobada:** 2026-12-07, con las tres propuestas de «Preguntas abiertas» y el
 > aviso de reinicio en el panel de cambios (D9–D12), que pidió quien la aprobó.
@@ -40,13 +44,13 @@ Y en el panel de cambios sin publicar (a la derecha):
 - `vcs_provider` no pasa a ser un dial de Postgres: sigue en el entorno. Lo leen
   al arrancar el worker, la API, el runner de Claude y el sandbox.
 - No hay sustitución en caliente del token de GitHub. La de Bitbucket
-  ([047](../archivo/047-credenciales-que-caducan/spec.md)) se queda en
+  ([047](../047-credenciales-que-caducan/spec.md)) se queda en
   Credenciales, sin cambios.
 - No se prueba el token de GitHub contra la API al guardarlo.
 - Un mismo despliegue no revisa dos proveedores a la vez.
 - `TWG_TOKEN`, `CLAUDE_GIT_TOKEN` y `SANDBOX_GIT_TOKEN` se quedan en Arranque.
 - El botón no reinicia `web`: es el proceso que contesta al botón
-  ([ADR-0052](../../adr/0052-reinicio-de-un-servicio.md)). El aviso dice
+  ([ADR-0052](../../../adr/0052-reinicio-de-un-servicio.md)). El aviso dice
   cómo hacerlo a mano.
 
 ## Decisiones
@@ -62,7 +66,7 @@ Y en el panel de cambios sin publicar (a la derecha):
 | D7 | `POST /api/stack/env` rechaza con `400` un `VCS_PROVIDER` que no sea `twg` ni `github`. Hoy acepta cualquier texto y el stack no arranca. | Mismo conjunto que valida `settings.py` (`_VCS_PROVIDERS`). |
 | D8 | Repositorio tiene dos formas de guardar. Los diales (cuenta, repositorio, API…) se **publican** con el resto de diales. El proveedor y el token se **guardan** en `data/stack.env` con un botón Guardar propio del bloque, como en Arranque. El texto de pie de la sección lo explica. | Son almacenes distintos (Postgres y fichero), y el secreto no puede entrar en el historial de `panel_config`. |
 | D9 | Cada dial que solo cuenta al arrancar declara en `settings.py` qué servicios lo leen (`Dial(..., restart={"worker"})`). `GET /api/config` lo manda como `startup: {dial: [servicios]}`. | Una sola fuente. Con ella, el panel avisa antes de publicar. |
-| D10 | Lo que hay que reiniciar lo calcula el servidor, no la memoria del navegador ([ADR-0059](../../adr/0059-reinicio-pendiente-calculado.md)). Un servicio tiene reinicio pendiente por un **dial** si el valor publicado hoy de un dial que lee no es el que estaba publicado cuando arrancó: un cambio deshecho no pide nada. *(Enmienda 2026-12-07, de la revisión: antes contaba cualquier publicación posterior al arranque que cambiara el dial.)* Lo tiene por el **entorno** si una variable de su contenedor ya no coincide con la que daría Compose hoy, por ejemplo tras guardar `VCS_PROVIDER`. | Sobrevive a recargar la página, a otro operador y a un reinicio hecho a mano. |
+| D10 | Lo que hay que reiniciar lo calcula el servidor, no la memoria del navegador ([ADR-0059](../../../adr/0059-reinicio-pendiente-calculado.md)). Un servicio tiene reinicio pendiente por un **dial** si el valor publicado hoy de un dial que lee no es el que estaba publicado cuando arrancó: un cambio deshecho no pide nada. *(Enmienda 2026-12-07, de la revisión: antes contaba cualquier publicación posterior al arranque que cambiara el dial.)* Lo tiene por el **entorno** si una variable de su contenedor ya no coincide con la que daría Compose hoy, por ejemplo tras guardar `VCS_PROVIDER`. | Sobrevive a recargar la página, a otro operador y a un reinicio hecho a mano. |
 | D11 | El panel de cambios aparece si hay cambios sin publicar **o** reinicios pendientes. Antes de publicar dice «Al publicar habrá que reiniciar: worker». Con algo pendiente dice qué servidores y por qué dato, con un botón **Reiniciar**. | Es lo que se pidió al aprobar la spec. |
 | D12 | El botón hace lo mínimo para cada servicio. Si alguno tiene el entorno cambiado, primero lanza «Arrancar el resto», porque `docker restart` conserva el entorno viejo. `compose up` recrea solo los cambiados. Después reinicia (`POST /api/stack/{servicio}/restart`) los que solo tienen diales y no se recrearon. `web` no se reinicia desde el botón: el aviso da la orden. Solo el operador lo pulsa. | Un dial se relee al reiniciar, pero una variable de entorno solo al recrear. |
 | D13 | `web` y `api` dejan de fijar el repo esperado al arrancar. `web` toma en cada lanzamiento el `VCS_PROVIDER` que anuncia el worker en marcha (sin anuncio, el de `data/stack.env`) y la identidad de lo publicado. *(Enmienda 2026-12-07, de la revisión: con solo el fichero, `web` encolaba una URL de GitHub que el worker, aún en `twg`, rechazaría.)* `api` usa lo publicado en `_verify_repo`. | Hoy `web` no recibe `VCS_PROVIDER` y compara siempre con Bitbucket, y `api` compara con un entorno donde la identidad nunca está. Con GitHub, el lanzamiento desde el panel fallaría. |

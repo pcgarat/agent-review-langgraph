@@ -3,7 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-07
 
-Iniciativa [053](../iniciativas/053-selector-de-proveedor-vcs/spec.md). Amplía
+Iniciativa [053](../iniciativas/archivo/053-selector-de-proveedor-vcs/spec.md). Amplía
 [ADR-0052](0052-reinicio-de-un-servicio.md) (qué se reinicia) y
 [ADR-0056](0056-el-escritorio-arranca-el-resto.md) (arrancar el resto) con la
 pregunta de **cuándo** hace falta.
