@@ -28,9 +28,11 @@ vivos cuentan el sistema que queda. La 056 no se toca.
   `RegistryProvider` incluye los diales de rol además del documento y el
   margen. Si no, un cambio de dial reutilizaría el mapa viejo.
 
-- **Un hilo anterior a 036 usa los diales publicados.** Ya no hay YAML del que
-  heredar. Tras la `0017` esos diales son el modelo con el que corría. La foto
-  de un hilo posterior a 036 sigue mandando (ADR-0042).
+- **Un hilo anterior a 036 usa el último `bindings` del historial.** Ya no hay
+  YAML del que heredar, y un dial que ya tenía valor no era el modelo de ese
+  hilo: la `0017` lo deja quieto. Si el historial ya no trae la clave, se usan
+  los diales publicados. La foto de un hilo posterior a 036 sigue mandando
+  (ADR-0042).
 
 - **Una sola revisión.** `bindings_to_dials` copia y luego borra. Si el
   documento no trae la clave, la migración no escribe. `MODELS_REGISTRY_SEED`

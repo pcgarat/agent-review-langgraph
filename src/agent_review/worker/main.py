@@ -2485,7 +2485,7 @@ def prepare_review(
     del hilo si ya existe; si no, los publicados. Los `Settings` devueltos traen
     ese motor, no el publicado.
     """
-    from agent_review.engines import choice_from_checkpoint, pinned_choice
+    from agent_review.engines import choice_from_checkpoint, legacy_bindings, pinned_choice
     from agent_review.panel_config import apply_document, pinned_snapshot
 
     # Sin lectura no hay review: montar con los defaults publicaría una revisión de
@@ -2501,11 +2501,17 @@ def prepare_review(
     overrides = snapshot.get("overrides")
     document = overrides if isinstance(overrides, dict) else {}
     effective = apply_document(settings, document)
+    prior = (
+        _legacy_bindings(store)
+        if checkpoint is not None and choice_from_checkpoint(checkpoint) is None
+        else None
+    )
     engine, models = pinned_choice(
         checkpoint=checkpoint,
         request_engine=request.engine,
         effective=effective,
         legacy_engine=settings.review_engine,
+        legacy_models=legacy_bindings(prior) if prior is not None else None,
     )
     if (
         engine == "llm"
@@ -2592,6 +2598,20 @@ class WaveAttempts:
 
 def _with_wave_attempts(fix_queue: FixQueue | None, max_attempts: int) -> FixQueue | None:
     return None if fix_queue is None else WaveAttempts(fix_queue, max_attempts)
+
+
+def _legacy_bindings(store: Any) -> tuple[Mapping[str, object], ...] | None:
+    """Documentos del historial, o `None` si el almacén no los puede leer."""
+    history = getattr(store, "history", None)
+    if not callable(history):
+        return None
+    from agent_review.config_store import ConfigReadError
+
+    try:
+        entries = history()
+    except ConfigReadError:
+        return None
+    return tuple(entry.overrides for entry in entries)
 
 
 def _registry_for(
@@ -2751,12 +2771,18 @@ def _review_runtime(
     para que un modelo fijado que ya no está en el registro no lo mande a la DLQ.
     """
     from agent_review.engines import CLI_ROLE
+    from agent_review.panel_config import apply_document
 
     effective, dial_snapshot = prepare_review(settings, store, saver, request, registry=registry)
     _engine, models = _snapshot_choice(dial_snapshot)
     # Los techos del CLI salen de la foto y el worker los manda en la llamada.
     cli_model = models.get(CLI_ROLE) if effective.review_engine == "claude" else None
-    review_registry = _registry_for(registry, effective)
+    # El borrado no hereda el modelo pineado: si ya no está en el registro,
+    # `for_settings` lo instalaría y `port_for` reventaría antes de olvidar el hilo.
+    registry_settings = (
+        apply_document(settings, store.read().overrides) if request.forget else effective
+    )
+    review_registry = _registry_for(registry, registry_settings)
     if effective.review_engine == "llm" and review_registry is not None and not request.forget:
         review_registry = review_registry.for_review(models)
     graph = build_runtime(

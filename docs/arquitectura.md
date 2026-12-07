@@ -186,7 +186,9 @@ la foto del hilo y la misma caché de puertos. Ahí se vuelve a comprobar que el
 modelo existe, que es `chat` y que el verificador no comparte modelo con una
 persona, así que un fallo de esos manda la review a la DLQ con el motivo. La
 migración `0017` copió cada binding a su dial vacío antes de quitar la clave
-del registro.
+del registro. Un hilo anterior a 036, sin modelos en la foto, reanuda con el
+último `bindings` que quede en el historial: un dial que ya tenía valor no era
+el modelo de ese hilo. Si esa fila ya no está, usa los diales publicados.
 
 ```mermaid
 flowchart LR

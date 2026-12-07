@@ -85,6 +85,26 @@ def test_probe_detecta_un_modelo_inexistente(tmp_path: Path) -> None:
     assert problems[0].fatal, "un modelo que no existe es configuracion rota"
 
 
+def test_probe_un_dial_que_no_esta_en_el_registro_es_fatal(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(request.url)
+
+    registry = ModelRegistry.from_settings(
+        _settings(
+            tmp_path,
+            llm_model_correctness="fantasma",
+            llm_model_security="",
+            llm_model_fixer="",
+            llm_model_verifier="",
+        )
+    )
+    problems = registry.probe(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert len(problems) == 1
+    assert "fantasma" in str(problems[0])
+    assert "no esta en el registro" in str(problems[0])
+    assert problems[0].fatal
+
+
 def test_probe_sin_problemas_si_todo_esta(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"id": "modelo-a"}, {"id": "modelo-b"}]})

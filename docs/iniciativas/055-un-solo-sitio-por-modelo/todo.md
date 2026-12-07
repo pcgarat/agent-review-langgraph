@@ -14,7 +14,7 @@ Checkpoint C1: `pytest` de `test_models_config` y `test_models_registry` en verd
 
 ## Bloque 2 — Lectores (checkpoint C2)
 
-- [x] **US3** `engines.py`: `resolve_models` y `pinned_choice` dejan de recibir el YAML. Un hilo anterior a 036 usa los diales publicados. `check_choice` exige al menos una persona con el motor `llm` y ya no lee `bindings`. El anuncio no lleva `bindings`
+- [x] **US3** `engines.py`: `resolve_models` y `pinned_choice` dejan de recibir el YAML. Un hilo anterior a 036 usa el último `bindings` del historial (si no queda, los diales publicados). `check_choice` exige al menos una persona con el motor `llm` y ya no lee `bindings`. El anuncio no lleva `bindings`
 - [x] **US4** El worker sondea los modelos de los diales. Sin ninguno, no sondea y el arranque lo dice. Un rol activo con un modelo que no está en el registro es fatal. `_review_runtime` monta con `for_review`
 - [x] **US5** `pinned_drift` compara con el dial. Vacío es «sin modelo». Desaparece la lectura de `bindings` del anuncio
 - [x] **US6** La SPA etiqueta el vacío como «sin modelo». El escritorio no pinta el modelo heredado. Los tipos del anuncio pierden `bindings`

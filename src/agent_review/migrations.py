@@ -1767,13 +1767,19 @@ def _registry_loads(registry: Mapping[str, object]) -> bool:
 
     La fábrica de «Restaurar valores» usa esta misma función: si el contrato
     cambia, el relleno no puede publicar un registro que el validador rechaza.
+    `bindings` se quita antes de validar: la `0016` corre con la clave todavía
+    en el documento y la `0017` la retira después. Sin eso, el cargador rechaza
+    el ensayo y el estado anterior por la misma clave y el guarda no revierte
+    un techo que, ya sin `bindings`, deja el registro sin cargar.
     """
     from pydantic import ValidationError
 
     from agent_review.models_config import ModelsConfig
 
+    trial = dict(registry)
+    trial.pop("bindings", None)
     try:
-        ModelsConfig.model_validate(registry)
+        ModelsConfig.model_validate(trial)
     except ValidationError:
         return False
     return True

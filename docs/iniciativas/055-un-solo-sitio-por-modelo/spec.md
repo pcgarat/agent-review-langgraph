@@ -17,6 +17,11 @@
 > intermedio, y una segunda revisión solo inflaría `panel_config.revision`.
 > La pregunta abierta se cierra: **Binding** se queda en `CONTEXT.md` con la
 > nota «retirado en 055».
+>
+> **Enmienda 2026-12-07.** Un hilo anterior a 036 no reanuda con el dial
+> publicado. Corría con el binding, y la `0017` no pisa un dial que ya tenía
+> valor. Reanuda con el último `bindings` del historial; si esa fila ya no
+> está, con los diales.
 
 > **Origen.** Sale de la spec de la 049 aprobada el 2026-12-07 (D8, D15). Se
 > separa porque el eje es distinto: la 049 cambia cómo se construye una

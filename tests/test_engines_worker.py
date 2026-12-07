@@ -22,7 +22,7 @@ from agent_review.engines import (
     read_engines,
 )
 from agent_review.models_config import ModelsConfig
-from agent_review.models_registry import ModelRegistry
+from agent_review.models_registry import ModelRegistry, RegistryProvider
 from agent_review.queue import InMemoryReviewQueue
 from agent_review.review_meta_store import InMemoryReviewMetaStore
 from agent_review.settings import Settings
@@ -236,6 +236,39 @@ def test_olvidar_un_hilo_con_un_modelo_retirado_no_va_a_la_dlq(
     assert captured[-1]["registry"].model_for("correctness") == "modelo-a"
 
 
+def test_olvidar_con_el_proveedor_no_monta_el_modelo_pineado(
+    captured: list[dict[str, Any]],
+) -> None:
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0,
+        overrides={"llm_model_correctness": "modelo-a", "llm_model_verifier": "modelo-b"},
+        actor="ana",
+    )
+    snapshot = {
+        "revision": 1,
+        "overrides": {},
+        "engine": "llm",
+        "models": {"correctness": "modelo-retirado", "verifier": "modelo-b"},
+    }
+    mounted = worker._review_runtime(
+        _settings(),
+        store,
+        _pinned_saver(snapshot),
+        _request(forget=True),
+        vcs=None,
+        chat=None,
+        progress=None,
+        registry=RegistryProvider(_settings(), store),
+        cancellation=None,
+        budget_client=None,
+    )
+    registry = captured[-1]["registry"]
+    assert mounted.engine == "llm"
+    assert registry.model_for("correctness") == "modelo-a"
+    assert registry.port_for("correctness") is not None
+
+
 def test_con_el_runner_caido_olvidar_un_hilo_claude_no_va_a_la_dlq() -> None:
     queue = InMemoryReviewQueue()
     request = _request(forget=True)
@@ -418,6 +451,25 @@ def test_el_anuncio_viaja_por_redis_con_ttl() -> None:
 
 def _engines(**runner: bool) -> dict[str, Any]:
     return json.loads(json.dumps(engines_snapshot(_registry(), _Runner(**runner))))
+
+
+def test_con_claude_apagar_los_diales_llm_no_exige_persona() -> None:
+    check_choice(
+        _settings(
+            review_engine="claude",
+            llm_model_correctness="",
+            llm_model_security="",
+            llm_model_verifier="",
+            llm_model_fixer="",
+        ),
+        _engines(),
+        changed={
+            "llm_model_correctness",
+            "llm_model_security",
+            "llm_model_verifier",
+            "llm_model_fixer",
+        },
+    )
 
 
 def test_no_se_publica_claude_si_el_runner_no_esta() -> None:

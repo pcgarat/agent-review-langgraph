@@ -243,7 +243,11 @@ def test_un_documento_que_no_cumple_su_cargador_es_400(store: MemoryConfigStore)
         values[name] = document
         response = client.post("/config", json={"revision": 0, "values": values})
         assert response.status_code == 400, name
-        assert response.json()["detail"]["field"] == name
+        detail = response.json()["detail"]
+        assert detail["field"] == name
+        if name == "models_registry":
+            assert "0017" in detail["detail"]
+            assert "Nodos" in detail["detail"]
     # El techo de autonomía es otro dial: no se cuela por la política.
     values = initial_values(get_settings(), {})
     values["autonomy_policy"] = {**values["autonomy_policy"], "max_autonomy": "fix_auto"}

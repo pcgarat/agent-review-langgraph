@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any, Protocol
@@ -56,19 +56,43 @@ def resolve_models(engine: str, dials: Mapping[str, str]) -> dict[str, str | Non
     return resolve_roles(dials)
 
 
+def legacy_bindings(documents: Sequence[Mapping[str, object]]) -> dict[str, str] | None:
+    """Último mapa `bindings` de una serie de documentos, del más nuevo al más viejo.
+
+    `None` si ninguno lo trae. Un hilo anterior a 036 corría con ese mapa, no con
+    el dial: la `0017` deja quieto un dial que ya tenía valor.
+    """
+    for document in reversed(tuple(documents)):
+        if not isinstance(document, Mapping):
+            continue
+        raw = document.get("models_registry")
+        if not isinstance(raw, Mapping) or "bindings" not in raw:
+            continue
+        bindings = raw.get("bindings")
+        found: dict[str, str] = {}
+        if isinstance(bindings, Mapping):
+            for role, model in bindings.items():
+                if isinstance(role, str) and isinstance(model, str) and model.strip():
+                    found[role] = model.strip()
+        return found
+    return None
+
+
 def pinned_choice(
     *,
     checkpoint: Mapping[str, object] | None,
     request_engine: str,
     effective: Settings,
     legacy_engine: str,
+    legacy_models: Mapping[str, str] | None = None,
 ) -> tuple[str, dict[str, str | None]]:
     """Motor y modelos con los que monta esta review (D2).
 
     - El hilo ya existe y su foto los trae: los del hilo, aunque lo publicado cambie (040 D4).
     - El hilo existe sin ellos (anterior a 036): el motor del entorno del worker,
-      que es con el que corrió, y los modelos de los diales publicados. Tras la
-      0017 esos diales son el modelo que antes vivía en el registro.
+      que es con el que corrió. Los modelos son el último `bindings` del historial
+      (`legacy_models`). Sin esa fila, los diales publicados: tras la `0017` son
+      el modelo que la migración copió a cada dial vacío.
     - Hilo nuevo: el motor que fijó el panel al encolar (D9) o, sin él, el
       publicado; los modelos, siempre los publicados para ese motor.
     """
@@ -76,11 +100,12 @@ def pinned_choice(
         pinned = choice_from_checkpoint(checkpoint)
         if pinned is not None:
             return pinned
-        dials = (
-            {CLI_ROLE: effective.claude_model}
-            if legacy_engine == "claude"
-            else role_dials(effective)
-        )
+        if legacy_engine == "claude":
+            dials: Mapping[str, str] = {CLI_ROLE: effective.claude_model}
+        elif legacy_models is not None:
+            dials = {role: legacy_models.get(role, "") for role in ROLES}
+        else:
+            dials = role_dials(effective)
         return legacy_engine, resolve_models(legacy_engine, dials)
     if request_engine in ENGINES and request_engine != effective.review_engine:
         effective = effective.model_copy(update={"review_engine": request_engine})

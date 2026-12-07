@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from agent_review.config_store import MemoryConfigStore
 from agent_review.domain.models import ReviewRequest
-from agent_review.engines import CLI_ROLE, pinned_choice
+from agent_review.engines import CLI_ROLE, legacy_bindings, pinned_choice
 from agent_review.models_config import (
     ROLES,
     ModelsConfig,
@@ -146,6 +146,12 @@ def test_el_registro_de_la_review_rechaza_un_modelo_que_no_es_chat() -> None:
         registry.for_review({"correctness": "emb"})
 
 
+def test_for_review_rechaza_un_rol_desconocido() -> None:
+    registry = _registry()
+    with pytest.raises(ModelsConfigError, match="rol desconocido"):
+        registry.for_review({"fixerr": "modelo-a"})
+
+
 # --- Fijación -------------------------------------------------------------
 
 
@@ -206,6 +212,63 @@ def test_un_hilo_anterior_a_036_corre_con_el_motor_del_entorno_y_los_diales() ->
     )
     assert engine == "llm"
     assert models["correctness"] == "modelo-c"
+
+
+def test_un_hilo_anterior_a_036_sigue_el_binding_aunque_el_dial_haya_cambiado() -> None:
+    documents = [
+        {"models_registry": {"bindings": {"correctness": "modelo-a", "verifier": "gemma4"}}},
+        {"models_registry": {"version": 1}, "llm_model_correctness": "off"},
+    ]
+    assert legacy_bindings(documents) == {"correctness": "modelo-a", "verifier": "gemma4"}
+    engine, models = pinned_choice(
+        checkpoint={"dial_snapshot": {"revision": 1, "overrides": {}}},
+        request_engine="",
+        effective=_settings(
+            review_engine="llm",
+            llm_model_correctness="off",
+            llm_model_verifier="otro-modelo",
+        ),
+        legacy_engine="llm",
+        legacy_models=legacy_bindings(documents),
+    )
+    assert engine == "llm"
+    assert models["correctness"] == "modelo-a"
+    assert models["verifier"] == "gemma4"
+    assert models["fixer"] is None
+
+
+def test_prepare_review_un_hilo_anterior_a_036_lee_el_binding_del_historial() -> None:
+    from agent_review.worker.main import prepare_review
+
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0,
+        overrides={
+            "review_engine": "llm",
+            "models_registry": {"bindings": {"correctness": "modelo-a", "verifier": "gemma4"}},
+        },
+        actor="migracion-0006",
+    )
+    store.publish(
+        expected=1,
+        overrides={
+            "models_registry": {"version": 1},
+            "llm_model_correctness": "off",
+            "llm_model_verifier": "otro-modelo",
+        },
+        actor="ana",
+    )
+    _effective, snapshot = prepare_review(
+        _settings(review_engine="llm"),
+        store,
+        _Saver({"revision": 1, "overrides": {}}),
+        ReviewRequest(repo="r", pr_id=1, head_sha="a"),
+    )
+    models = snapshot["models"]
+    assert isinstance(models, dict)
+    assert models["correctness"] == "modelo-a"
+    assert models["verifier"] == "gemma4"
+    assert models["fixer"] is None
 
 
 def test_prepare_review_fija_el_motor_del_hilo_aunque_relea_los_diales() -> None:
