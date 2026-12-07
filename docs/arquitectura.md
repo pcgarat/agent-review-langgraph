@@ -607,7 +607,7 @@ empezar y el worker anuncia lo que puede montar
 ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
 [037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada. El arranque
 entero de aquel Compose lo sustituye
-[050](iniciativas/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
+[050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
 escritorio y el perfil `stack` se arranca desde él
 ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). La sesión de Claude
 vale hasta que su token falla

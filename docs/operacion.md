@@ -22,7 +22,7 @@ make logs                         # logs del worker (S=<servicio> para otro)
 ```
 
 `make up` ejecuta `scripts/up.py up`
-([050](iniciativas/050-escritorio-arranca-el-stack/spec.md),
+([050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md),
 [ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). Levanta el escritorio y
 lo que necesita para configurarse. El resto del Compose lleva el perfil `stack`
 y se arranca desde Despliegue → Arranque. Los pasos, en orden:
