@@ -1208,6 +1208,39 @@ class Settings(BaseSettings):
             "Reutiliza lecturas de la misma review. Ahorra lectura del repo, no tokens del prompt.",
         ),
     ] = False
+    # Cuaderno y página de diff (042). El cuaderno lo reciben todas las personas
+    # LLM; la página solo se anuncia si el rol tiene herramientas y el cupo por
+    # lote es mayor que 0. Un 0 apaga esa pieza.
+    review_tools_notebook_chars: Annotated[
+        int,
+        Dial(
+            "Bucle de lectura",
+            "Caracteres del cuaderno de lotes ya cerrados. 0 no lo añade. "
+            "Lo reciben todas las personas, tengan herramientas o no.",
+        ),
+    ] = 4_000
+    review_tools_diff_page_chars: Annotated[
+        int,
+        Dial(
+            "Bucle de lectura",
+            "Caracteres de una página de read_diff. Un hunk que no cabe se corta "
+            "y la línea incompleta no se sirve.",
+        ),
+    ] = 8_000
+    review_tools_diff_pages_per_batch: Annotated[
+        int,
+        Dial(
+            "Bucle de lectura",
+            "Páginas de read_diff que un lote puede servir. 0 no anuncia la herramienta.",
+        ),
+    ] = 1
+    review_tools_diff_pages_per_review: Annotated[
+        int,
+        Dial(
+            "Bucle de lectura",
+            "Páginas de read_diff que una persona puede servir en toda la revisión.",
+        ),
+    ] = 4
 
     @property
     def fix_recipes_list(self) -> list[str]:

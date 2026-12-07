@@ -2,7 +2,7 @@
 
 # Revisión en profundidad
 
-> **Estado:** aprobada
+> **Estado:** implementada
 >
 > **Aprobación 2026-12-07.** Los números de fábrica de la tabla de diales quedan
 > como están. Las tres preguntas abiertas siguen abiertas y no entran en el

@@ -90,6 +90,7 @@ def test_prompt_refuta_y_pide_json(tmp_path: Path) -> None:
 
     system = llm.calls[0]["system"]
     assert "REFUTAR" in system
+    assert "read_diff" not in system
     assert llm.calls[0]["json_mode"] == "json_object"
     prompt = llm.calls[0]["prompt"]
     assert "Hallazgo a verificar:" in prompt

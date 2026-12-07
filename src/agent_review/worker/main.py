@@ -395,6 +395,10 @@ def build_reviewers(
                 reader_factory=reader_factory,
                 tool_limits=limits,
                 tool_options=tool_options,
+                notebook_chars=settings.review_tools_notebook_chars,
+                diff_page_chars=settings.review_tools_diff_page_chars,
+                diff_pages_per_batch=settings.review_tools_diff_pages_per_batch,
+                diff_pages_per_review=settings.review_tools_diff_pages_per_review,
             )
         )
 

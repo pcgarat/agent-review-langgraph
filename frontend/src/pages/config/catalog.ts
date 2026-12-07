@@ -318,6 +318,25 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
     section: 'Bucle de lectura',
     help: 'Reutiliza lecturas de la misma review. Ahorra lectura del repo, no tokens del prompt.',
   },
+  review_tools_notebook_chars: {
+    section: 'Bucle de lectura',
+    help:
+      'Caracteres del cuaderno de lotes ya cerrados. 0 no lo añade. ' +
+      'Lo reciben todas las personas, tengan herramientas o no.',
+  },
+  review_tools_diff_page_chars: {
+    section: 'Bucle de lectura',
+    help:
+      'Caracteres de una página de read_diff. Un hunk que no cabe se corta y la línea incompleta no se sirve.',
+  },
+  review_tools_diff_pages_per_batch: {
+    section: 'Bucle de lectura',
+    help: 'Páginas de read_diff que un lote puede servir. 0 no anuncia la herramienta.',
+  },
+  review_tools_diff_pages_per_review: {
+    section: 'Bucle de lectura',
+    help: 'Páginas de read_diff que una persona puede servir en toda la revisión.',
+  },
   models_registry: {
     section: 'Motor',
     help:

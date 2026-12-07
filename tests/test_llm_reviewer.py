@@ -600,10 +600,12 @@ def test_lotes_de_ficheros_enteros_nunca_cortan_un_fichero() -> None:
 
     assert len(llm.calls) == 2
     for _system, prompt, _max in llm.calls:
+        # El cuaderno nombra ficheros de lotes ya cerrados sin su diff.
+        diff = prompt.split("CUADERNO", 1)[0]
         for i in range(4):
             path = f"src/f{i}.py"
-            if path in prompt:
-                assert f"+linea 20 de {path}" in prompt, "un fichero se corto a mitad"
+            if path in diff:
+                assert f"+linea 20 de {path}" in diff, "un fichero se corto a mitad"
     assert result.coverage is not None
     assert sorted(result.coverage.reviewed) == [f"src/f{i}.py" for i in range(4)]
     assert result.coverage.skipped == {}
@@ -697,7 +699,7 @@ def test_un_error_permanente_que_escapa_del_lote_tampoco_tumba_la_review(monkeyp
     reviewer = LlmReviewer(llm=llm, batch_max_chars=len(blocks[0]), batch_retries=2)
     original = reviewer._call
 
-    def _call(diff, review_key="", *, paths=None, on_reasoning=None):
+    def _call(diff, review_key="", *, paths=None, on_reasoning=None, notebook=""):
         if paths and paths[0] == "src/f0.py":
             raise LlmError("respuesta irreparable")
         return original(diff, review_key, paths=paths, on_reasoning=on_reasoning)
@@ -874,7 +876,7 @@ def test_un_corte_en_un_lote_no_repite_los_anteriores() -> None:
     result = LlmReviewer(llm=llm, batch_max_chars=len(blocks[0])).review(
         repo="r", pr_id=1, diff="".join(blocks)
     )
-    prompts = [prompt for _, prompt, _ in llm.calls]
+    prompts = [prompt.split("CUADERNO", 1)[0] for _, prompt, _ in llm.calls]
     assert [sum("src/f0.py" in p for p in prompts), sum("src/f1.py" in p for p in prompts)] == [
         1,
         2,
@@ -971,6 +973,10 @@ def test_review_tools_settings_defaults_y_lista() -> None:
     assert empty.review_tools_strict_calls is False
     assert empty.review_tools_precache_context is True
     assert empty.review_tools_io_cache is False
+    assert empty.review_tools_notebook_chars == 4_000
+    assert empty.review_tools_diff_page_chars == 8_000
+    assert empty.review_tools_diff_pages_per_batch == 1
+    assert empty.review_tools_diff_pages_per_review == 4
 
     configured = Settings(
         _env_file=None,
@@ -1773,3 +1779,117 @@ def test_el_tope_blando_se_reparte_entre_las_admitidas() -> None:
     assert reviewer._limit_for(ReviewContext(llm_peers=3)) == 600
     assert reviewer._limit_for(ReviewContext()) == 100
     assert reviewer._limit_for(None) == 100
+
+
+def test_el_cuaderno_llega_desde_el_segundo_lote_y_el_cero_lo_apaga() -> None:
+    first = _file_block("src/a.py", 2)
+    second = _file_block("src/b.py", 2)
+    finding = _finding_json(
+        file="src/a.py",
+        line=1,
+        title="Titulo anclado",
+        severity="P1",
+        evidence=["linea 1 de src/a.py"],
+    )
+    llm = _ScriptedLlm([_response(finding), _response()])
+    LlmReviewer(llm=llm, batch_max_chars=len(first)).review(repo="r", pr_id=1, diff=first + second)
+
+    assert "CUADERNO" not in llm.calls[0][1]
+    prompt = llm.calls[1][1]
+    assert prompt.index("DIFF:") < prompt.index("CUADERNO (lotes anteriores de esta persona):")
+    assert "- [P1] src/a.py:1 Titulo anclado" in prompt
+    assert "Ficheros ya revisados: src/a.py" in prompt
+    assert "+linea 1 de src/a.py" not in prompt
+    assert "read_diff" not in llm.calls[1][0]
+
+    muted = _ScriptedLlm([_response(finding), _response()])
+    LlmReviewer(llm=muted, batch_max_chars=len(first), notebook_chars=0).review(
+        repo="r", pr_id=1, diff=first + second
+    )
+    assert "CUADERNO" not in muted.calls[1][1]
+
+
+def test_read_diff_solo_se_anuncia_con_bucle_y_cupo(tmp_path: Path) -> None:
+    from agent_review.ports.context import ContextLimits
+
+    announced = _ScriptedToolsLlm(_response())
+    LlmReviewer(
+        llm=announced,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(),
+        diff_pages_per_batch=1,
+    ).review(repo="r", pr_id=1, diff=DIFF, head_sha="h")
+    assert "read_diff" in announced.calls[0]["system"]
+    assert announced.calls[0]["system"].index("SOLO LECTURA") < announced.calls[0]["system"].index(
+        "read_diff"
+    )
+
+    silent = _ScriptedToolsLlm(_response())
+    LlmReviewer(
+        llm=silent,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(),
+        diff_pages_per_batch=0,
+    ).review(repo="r", pr_id=1, diff=DIFF, head_sha="h")
+    assert "read_diff" not in silent.calls[0]["system"]
+
+
+def test_la_pagina_no_marca_revisado_y_la_cita_sigue_lo_servido(tmp_path: Path) -> None:
+    from agent_review.diff_page import paginate_file
+    from agent_review.domain.models import SkipReason
+    from agent_review.ports.context import ContextLimits
+
+    batch = _file_block("src/a.py", 2)
+    extra = _file_block("src/b.py", 30)
+    pages = paginate_file(extra, 500)
+    served = {line for low, high in pages[0].ranges for line in range(low, high + 1)}
+    missing = next(line for line in range(1, 31) if line not in served)
+    kept_line = min(served)
+    on_page = _finding_json(
+        file="src/b.py",
+        line=kept_line,
+        title="Solo esta en la pagina",
+        evidence=[f"linea {kept_line} de src/b.py"],
+    )
+    anchored = _finding_json(
+        file="src/a.py",
+        line=1,
+        title="Anclado al lote",
+        evidence=[
+            "linea 1 de src/a.py",
+            f"src/b.py:{kept_line} linea {kept_line} de src/b.py",
+            f"src/b.py:{missing} linea {missing} de src/b.py",
+        ],
+    )
+    llm = _ScriptedToolsLlm(
+        _tools({"tool": "read_diff", "path": "src/b.py", "page": 1}),
+        _tools({"tool": "read_diff", "path": "src/b.py", "page": 1}),
+        _tools({"tool": "read_diff", "path": "src/b.py", "page": 2}),
+        _response(on_page, anchored),
+    )
+    reviewer = LlmReviewer(
+        llm=llm,
+        reader_factory=_fixture_factory(tmp_path),
+        tool_limits=ContextLimits(max_turns=6, max_calls=8),
+        batch_max_chars=len(batch),
+        diff_page_chars=500,
+        diff_pages_per_batch=1,
+        diff_pages_per_review=4,
+    )
+    result = reviewer.review(repo="r", pr_id=1, diff=batch + extra, head_sha="h", review_key="rk")
+
+    assert [finding.file for finding in result.findings] == ["src/a.py"]
+    evidence = " ".join(result.findings[0].evidence)
+    assert f"src/b.py:{kept_line}" in evidence
+    assert f"src/b.py:{missing}" not in evidence
+    assert result.coverage.reviewed == ["src/a.py"]
+    assert result.coverage.skipped == {"src/b.py": SkipReason.TOO_LARGE}
+    usage = result.tool_usage
+    assert usage is not None
+    assert usage.tool_calls == 0
+    assert usage.bytes_served == 0
+    assert "src/b.py" in usage.files_read
+    assert reviewer.operation_counts == {}
+    assert "página 1/" in llm.calls[1]["prompt"]
+    assert "ya servida: src/b.py página 1" in llm.calls[2]["prompt"]
+    assert "cupo del lote agotado (1 por lote)" in llm.calls[3]["prompt"]

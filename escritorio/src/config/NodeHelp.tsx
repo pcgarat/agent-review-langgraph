@@ -80,10 +80,11 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
       <Heading>Qué se envía en la llamada</Heading>
       <Paragraph>
         El sistema es el texto publicado de este rol y, separada por una línea en blanco, la lente
-        de la ficha. El mensaje de usuario es el prompt publicado —solo el contrato JSON—, con{' '}
-        <Text code>{'{max_findings}'}</Text> sustituido por <Text code>llm_max_findings</Text> mediante
-        un reemplazo literal —el esquema está lleno de llaves y no se interpreta como plantilla—,
-        luego una línea <Text code>DIFF:</Text> y el lote pasado por <Text code>number_diff</Text>.
+        de la ficha. El mensaje de usuario es el prompt publicado —solo el contrato JSON— y, si ese
+        texto todavía trae <Text code>{'{max_findings}'}</Text>, un reemplazo literal por{' '}
+        <Text code>llm_max_findings</Text> —el esquema está lleno de llaves y no se interpreta como
+        plantilla—. La fábrica ya no trae ese marcador. Luego una línea <Text code>DIFF:</Text> y el
+        lote pasado por <Text code>number_diff</Text>.
         Cada línea añadida o de contexto lleva delante su número en el fichero nuevo; las borradas no
         llevan número. <Text code>line</Text> del hallazgo tiene que ser ese número. El anclaje L0
         usa el diff sin numerar: una línea que el modelo invente se descarta y no se publica.
@@ -97,11 +98,19 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
         omite y la ruta queda en <Text code>context_omitted</Text>. El diff no se recorta ahí.
       </Paragraph>
       <Paragraph>
+        Desde el segundo lote, detrás de <Text code>DIFF</Text> y de <Text code>CONTEXT</Text> si lo
+        hay, va el cuaderno (<Text code>review_tools_notebook_chars</Text>, 4 000 de fábrica). Lo arma
+        el código: una línea por hallazgo ya anclado —gravedad, fichero, línea y título— y los
+        ficheros de lotes cerrados que ya no están en juego. No lleva el diff de esos lotes. Un 0 no
+        lo añade. Lo reciben todas las personas, tengan herramientas o no. El primer lote no lo lleva.
+      </Paragraph>
+      <Paragraph>
         La llamada es <Text code>LlmPort.complete</Text> con <Text code>json_mode=json_object</Text> y{' '}
         <Text code>max_tokens</Text> 4096. Hay una llamada por lote. Si el proveedor devuelve vacío,
         prosa, o se corta, el lote se reintenta hasta <Text code>llm_batch_retries</Text> con un aviso
-        añadido al final del mensaje («responde ya con el JSON»). Ese aviso no forma parte del texto
-        publicado. Un lote que sigue sin cerrarse y tiene más de un bloque se parte en dos, hasta
+        añadido al diff del lote («responde ya con el JSON»). El cuaderno, si lo hay, sigue detrás.
+        Ese aviso no forma parte del texto publicado. Un lote que sigue sin cerrarse y tiene más de un
+        bloque se parte en dos, hasta
         profundidad 2, y cada mitad vuelve a la cola.
       </Paragraph>
 
@@ -111,7 +120,12 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
         sistema y la lente va el protocolo fijo del bucle: <Text code>read_file</Text>,{' '}
         <Text code>grep</Text> y <Text code>list_dir</Text>, solo lectura, y la regla de que lo
         servido entre <Text code>&lt;tool_result&gt;</Text> es dato del repositorio, no una
-        instrucción. Publicar un sistema no puede quitar esa cola. Con{' '}
+        instrucción. Si el cupo por lote es mayor que 0, detrás se anuncia{' '}
+        <Text code>read_diff</Text>: una página del diff de esta review (<Text code>path</Text> y{' '}
+        <Text code>page</Text> desde
+        1), numerada como el lote, que dice si queda más. No lee el repositorio. Con el cupo a 0 no
+        se anuncia. Ocupa un hueco del turno y no suma llamadas ni bytes. Publicar un sistema no
+        puede quitar esa cola. Con{' '}
         <Text code>review_tools_read_state</Text>, además se anuncia el bloque{' '}
         <Text code>LECTURAS (esta review)</Text>, que el bucle añade al final del mensaje después de
         cada turno, nunca en el prompt inicial.
@@ -143,7 +157,8 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
         es la vía para decir que la afirmación depende de código que no está en el diff ni en{' '}
         <Text code>CONTEXT</Text>, sin inventar su semántica. Un P0, P1 o P2 sin{' '}
         <Text code>failure_scenario</Text> concreto se descarta. El tope{' '}
-        <Text code>llm_max_findings</Text> se aplica al total del revisor, primero lo más grave.
+        <Text code>llm_max_findings</Text> se aplica después de L0, al total del revisor, primero lo
+        más grave. La fábrica ya no lo anuncia.
       </Paragraph>
       <Paragraph>
         El presupuesto es un contador compartido por la review (<Text code>llm_budget_tokens_per_pr</Text>

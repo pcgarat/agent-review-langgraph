@@ -711,6 +711,41 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     engine: 'llm',
     help: 'Reutiliza en la misma revisión una lectura ya hecha. Ahorra accesos al repositorio, no tokens.',
   },
+  review_tools_notebook_chars: {
+    label: 'Cuaderno entre lotes',
+    section: 'lectura',
+    group: 'Entre lotes',
+    engine: 'llm',
+    integer: true,
+    help:
+      'Caracteres del cuaderno de lotes ya cerrados. 0 no lo añade. ' +
+      'Lo reciben todas las personas, tengan herramientas o no.',
+  },
+  review_tools_diff_page_chars: {
+    label: 'Página del diff',
+    section: 'lectura',
+    group: 'Entre lotes',
+    engine: 'llm',
+    integer: true,
+    help:
+      'Caracteres de una página de read_diff. Un hunk que no cabe se corta y la línea incompleta no se sirve.',
+  },
+  review_tools_diff_pages_per_batch: {
+    label: 'Páginas por lote',
+    section: 'lectura',
+    group: 'Entre lotes',
+    engine: 'llm',
+    integer: true,
+    help: 'Páginas de read_diff que un lote puede servir. 0 no anuncia la herramienta.',
+  },
+  review_tools_diff_pages_per_review: {
+    label: 'Páginas por revisión',
+    section: 'lectura',
+    group: 'Entre lotes',
+    engine: 'llm',
+    integer: true,
+    help: 'Páginas de read_diff que una persona puede servir en toda la revisión.',
+  },
   teams_enabled: {
     label: 'Avisos por Teams',
     section: 'teams',

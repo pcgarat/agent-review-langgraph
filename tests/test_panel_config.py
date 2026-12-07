@@ -65,6 +65,10 @@ _CATALOG = {
     "review_tools_strict_calls",
     "review_tools_precache_context",
     "review_tools_io_cache",
+    "review_tools_notebook_chars",
+    "review_tools_diff_page_chars",
+    "review_tools_diff_pages_per_batch",
+    "review_tools_diff_pages_per_review",
     "max_autonomy",
     "scope_ignore",
     # Operación (040 D9).

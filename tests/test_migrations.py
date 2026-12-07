@@ -29,6 +29,7 @@ from agent_review.migrations import (
     SEED_VALUES,
     apply_migrations,
     effective_max_autonomy,
+    instructions_without_cap,
     lens_document,
     max_autonomy_document,
     operation_document,
@@ -76,9 +77,11 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = operation_document(max_autonomy_document(seeded_document(None)))
     for name, (_version, seed) in _DOCUMENTS.items():
         migrated = with_document(name, seed)(migrated)
-    migrated = lens_document(
-        runtime_document(
-            parameters_document(persona_briefs_document(reviewer_roles_document(migrated)))
+    migrated = instructions_without_cap(
+        lens_document(
+            runtime_document(
+                parameters_document(persona_briefs_document(reviewer_roles_document(migrated)))
+            )
         )
     )
     assert set(migrated) == names
@@ -472,6 +475,53 @@ def test_el_almacen_migra_al_arrancar(conn: Any) -> None:
     assert publication.overrides["models_registry"]["bindings"]["verifier"] == "gemma4"
     assert publication.overrides["max_autonomy"] == "report"
     assert publication.overrides["llm_reviewer_enabled"] is True
+
+
+def test_0018_sustituye_solo_el_contrato_de_fabrica_y_siembra_los_diales() -> None:
+    from agent_review.migrations import (
+        _INSTRUCTIONS_AFTER_0018,
+        _INSTRUCTIONS_BEFORE_0018,
+        instructions_without_cap,
+    )
+    from agent_review.node_prompts import (
+        REVIEWER_INSTRUCTIONS,
+        REVIEWER_INSTRUCTIONS_BEFORE_0018,
+        factory_document,
+    )
+
+    assert _INSTRUCTIONS_AFTER_0018 == REVIEWER_INSTRUCTIONS
+    assert _INSTRUCTIONS_BEFORE_0018 == REVIEWER_INSTRUCTIONS_BEFORE_0018
+    assert "{max_findings}" not in _INSTRUCTIONS_AFTER_0018
+    factory = factory_document()
+    published = {
+        "node_prompts": {
+            "correctness": {
+                "system": "s",
+                "lens": "l",
+                "instructions": _INSTRUCTIONS_BEFORE_0018,
+            },
+            "security": {
+                "system": "s",
+                "lens": "l",
+                "instructions": "Caza solo inyección.\n" + _INSTRUCTIONS_BEFORE_0018,
+            },
+        },
+        "review_tools_notebook_chars": 12,
+    }
+    migrated = instructions_without_cap(published)
+    prompts = migrated["node_prompts"]
+    assert isinstance(prompts, dict)
+    assert prompts["correctness"]["instructions"] == REVIEWER_INSTRUCTIONS
+    assert prompts["security"]["instructions"].startswith("Caza solo inyección.")
+    assert migrated["review_tools_notebook_chars"] == 12
+    assert migrated["review_tools_diff_page_chars"] == 8000
+    assert migrated["review_tools_diff_pages_per_batch"] == 1
+    assert migrated["review_tools_diff_pages_per_review"] == 4
+    fresh = instructions_without_cap(lens_document({"node_prompts": NODE_PROMPTS_SEED}))
+    fresh_prompts = fresh["node_prompts"]
+    assert isinstance(fresh_prompts, dict)
+    assert fresh_prompts["correctness"]["instructions"] == factory["correctness"]["instructions"]
+    assert fresh_prompts["correctness"]["lens"] == factory["correctness"]["lens"]
 
 
 def test_0015_saca_la_lente_de_las_instrucciones_y_quita_la_persona() -> None:

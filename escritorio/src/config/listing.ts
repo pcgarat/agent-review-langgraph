@@ -61,6 +61,7 @@ const GROUP_ORDER = [
   'Qué puede hacer',
   'Cupo',
   'Qué se reutiliza',
+  'Entre lotes',
   'Cómo se parte el diff',
   'Topes',
   'Entrega',

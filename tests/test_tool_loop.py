@@ -1002,3 +1002,36 @@ def test_read_state_no_crece_sin_limite(tmp_path: Path) -> None:
     prompt = llm.calls[-1]["prompt"]
     assert prompt.count("\n- ") == 20
     assert "5 lecturas anteriores omitidas" in prompt
+
+
+def test_read_diff_ocupa_hueco_y_no_suma_lecturas(tmp_path: Path) -> None:
+    reader = build_fixture_reader(tmp_path)
+    seen: list[dict[str, Any]] = []
+
+    def read_diff(args: dict[str, Any]) -> str:
+        seen.append(args)
+        return "<tool_result>\npágina 1/2\nqueda más\n</tool_result>"
+
+    llm = ScriptedLlm(
+        _tools({"tool": "read_diff", "path": "src/a.py"}, _read(APP)),
+        json.dumps({"findings": []}),
+    )
+    result = run_tool_loop(
+        llm,
+        system="Eres un revisor.",
+        prompt="Revisa.",
+        reader=reader,
+        limits=ContextLimits(calls_per_turn=1, max_calls=4, max_turns=4),
+        is_final=_is_final,
+        review_key="r:1",
+        read_diff=read_diff,
+    )
+    assert seen == [{"tool": "read_diff", "path": "src/a.py"}]
+    assert result.tool_calls == 0
+    assert result.bytes_served == 0
+    assert result.operations == {}
+    assert "página 1/2" in llm.calls[-1]["prompt"]
+    assert APP not in llm.calls[-1]["prompt"]
+    assert "read_diff" in llm.calls[0]["system"]
+    assert "SOLO LECTURA" in llm.calls[0]["system"]
+    assert llm.calls[0]["system"].index("SOLO LECTURA") < llm.calls[0]["system"].index("read_diff")
