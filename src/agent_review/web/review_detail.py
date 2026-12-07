@@ -51,6 +51,20 @@ class ClaudeAvailability(BaseModel):
     download_available: bool
 
 
+class Launch(BaseModel):
+    """Documento del primer tramo: con qué salió la review (058 D6).
+
+    `revision` y `at` son los de ese tramo. `actor` y `overrides` salen de la
+    fila de esa revisión en el historial, no de lo publicado ahora ni del
+    último tramo.
+    """
+
+    revision: int
+    at: str | None = None
+    actor: str
+    overrides: dict[str, object]
+
+
 class DialSegment(BaseModel):
     """Un tramo de la review: una vez que el worker tomó el job (040 D3).
 
@@ -79,11 +93,25 @@ class ReviewDetail(BaseModel):
     040 D4: el motor o los modelos fijados en el hilo difieren de lo publicado
     ahora, y la review termina con los suyos. `None` si coinciden o si la review
     ya no está en cola, en curso, aparcada ni en pausa.
+
+    `launch` es el documento con el que el worker tomó el job la primera vez
+    (058 D6): la fila del historial de la revisión del primer tramo. `None` si
+    aún no hay tramo o si esa revisión ya no está en el historial. No es el
+    documento del último tramo.
+
+    `in_dead` es el de `presence`: true solo si la review está en la DLQ. En
+    cola, en curso, aparcada o en pausa es false. Sin él, un descarte que nunca
+    arrancó y una review en cola traen los dos `trace` nulo.
     """
 
     review_key: str
     trace: ReviewTrace | None = None
     paused: PausedItem | None = None
+    in_dead: bool = False
+    # True si la review sigue en cola, en curso, aparcada o en pausa. Con
+    # `trace` nulo, es lo que distingue la cola de un descarte o de un rastro
+    # que solo tiene notas.
+    tracked: bool = False
     notes: list[str]
     journal: list[str]
     console_available: bool
@@ -97,6 +125,7 @@ class ReviewDetail(BaseModel):
     dial_segments: list[DialSegment] = Field(default_factory=list)
     dial_revision_changed: bool = False
     pinned_drift: str | None = None
+    launch: Launch | None = None
 
 
 # Las dependencias de inyección viven en `web.deps`: `main` incluye este router
@@ -118,7 +147,7 @@ def review_detail(
     checkpointer, sin `notes` ni `journal`, sin descarte en la DLQ y sin estar
     en la cola, en curso, aparcada o en pausa. El cuadro de mando enlaza esas
     reviews antes de que exista un recorrido; la ficha sale con `trace: null`,
-    igual que un descarte que nunca arrancó el grafo.
+    igual que un descarte que nunca arrancó el grafo. `in_dead` los distingue.
     """
     del session  # cualquier rol lee; los comandos son los que exigen `operador`
     ops = model.presence(review_key)
@@ -130,10 +159,13 @@ def review_detail(
     settings = _published(request, get_settings())
     engine, models = review_choice(model, review_key, settings)
     segments = dial_segments(model, review_key)
+    launch = _launch(request, segments)
     return ReviewDetail(
         review_key=review_key,
         trace=trace,
         paused=ops.paused,
+        in_dead=ops.in_dead,
+        tracked=ops.tracked,
         notes=notes,
         journal=journal,
         console_available=console.available() and ops.run_key is not None,
@@ -144,6 +176,7 @@ def review_detail(
         running=ops.running,
         dial_segments=segments,
         dial_revision_changed=len({segment.revision for segment in segments}) > 1,
+        launch=launch,
         # Solo en una review que aún puede correr: en una terminada, el aviso
         # saldría en todo el historial en cuanto se publicara otro motor.
         pinned_drift=(pinned_drift(engine, models, settings) if ops.tracked else None),
@@ -184,6 +217,35 @@ def review_choice(
         engine, models = found
         return str(engine), dict(models)
     return settings.review_engine, {}
+
+
+def _launch(request: Request, segments: list[DialSegment]) -> Launch | None:
+    """Documento del primer tramo. `None` si el worker no lo fijó o la fila ya no está.
+
+    La fecha es la del tramo. El actor y el documento salen de esa revisión en
+    el historial, leída por número: no se recorre `history()`. Un almacén que
+    no contesta deja la ficha sin foto, igual que si la fila no estuviera.
+    """
+    if not segments:
+        return None
+    from agent_review.config_store import ConfigReadError, ConfigStore
+
+    store: ConfigStore | None = getattr(request.app.state, "config_store", None)
+    if store is None:
+        return None
+    first = segments[0]
+    try:
+        entry = store.revision(first.revision)
+    except ConfigReadError:
+        return None
+    if entry is None:
+        return None
+    return Launch(
+        revision=first.revision,
+        at=first.at,
+        actor=entry.actor,
+        overrides=dict(entry.overrides),
+    )
 
 
 def dial_segments(model: object, review_key: str) -> list[DialSegment]:

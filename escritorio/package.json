@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
+    "@xyflow/react": "^13.0.3",
     "antd": "^6.7.2",
     "dockview-react": "^8.11.1",
     "react": "^19.3.1",

@@ -40,6 +40,13 @@ body {
   border-bottom: 1px solid var(--ant-color-border-secondary);
 }
 
+.title-bar__logo {
+  display: block;
+  height: 32px;
+  width: auto;
+  flex: 0 0 auto;
+}
+
 .workspace__dock.ant-layout-content {
   flex: 1;
   min-height: 0;
@@ -479,21 +486,6 @@ body {
 .setting-row__error {
   margin: 4px 0 0;
   color: var(--ant-color-error);
-}
-
-.desk__figures {
-  margin: 8px 0 16px;
-}
-
-.desk__pins {
-  margin: 0 0 12px;
-  padding: 0;
-  list-style: none;
-}
-
-.desk__pins li {
-  padding: 6px 0;
-  border-bottom: 1px solid var(--ant-color-border-secondary);
 }
 
 .sign-in {

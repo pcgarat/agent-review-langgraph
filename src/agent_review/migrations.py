@@ -1220,7 +1220,7 @@ PARAMETER_VALUES: Mapping[str, object] = {
     "github_owner": "pcgarat",
     "github_repo": "agent-review-langgraph",
     "github_api_url": "https://api.github.com",
-    "panel_public_url": "http://localhost:8090",
+    "panel_public_url": "http://localhost:5174",
     "progress_enabled": True,
     "progress_ttl_s": 3600.0,
     "progress_key": "reviews:active",

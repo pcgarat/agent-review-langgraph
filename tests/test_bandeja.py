@@ -239,6 +239,23 @@ def test_get_lista_y_post_responde(client: TestClient) -> None:
     assert again.items == []
 
 
+def test_un_pause_id_de_otra_pausa_no_responde(client: TestClient) -> None:
+    world = _World()
+    with client as http:
+        web_main.app.state.bandeja = world.bandeja
+        response = http.post(
+            f"/api/bandeja/{world.key}/decision",
+            headers={"X-Panel-Session": sesion_id()},
+            json={
+                "pause_id": "pausa-que-ya-no-esta",
+                "items": [{"finding_id": "f1", "outcome": "approved"}],
+            },
+        )
+    assert response.status_code == 409
+    assert "ya no es la que estabas viendo" in response.json()["detail"]
+    assert world.queue.dequeue() is None
+
+
 def test_el_lector_no_responde(client: TestClient) -> None:
     world = _World()
     with client as http:

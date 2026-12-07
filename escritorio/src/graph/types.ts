@@ -1,0 +1,38 @@
+/** Motor de review. Cada uno tiene su mapa; no se mezclan. */
+export type Engine = 'llm' | 'claude'
+
+/** Fase visible de un nodo. Sin traza, todos quedan en `pendiente`. */
+export type Phase = 'pendiente' | 'en curso' | 'en pausa' | 'hecho' | 'saltado'
+
+/**
+ * Recorrido mínimo para pintar fases.
+ * `nodes` son los que ya corrieron; `next` es el punto de parada de LangGraph;
+ * `running` son los que el worker ejecuta ahora. Si `running` falta y el hilo
+ * sigue `in_progress`, el nodo vivo es `next`.
+ */
+export interface GraphTrace {
+  state: 'completed' | 'paused' | 'in_progress'
+  nodes: readonly { readonly name: string }[]
+  next: readonly string[]
+  running?: readonly string[]
+}
+
+export interface ProjectedNode {
+  id: string
+  label: string
+  phase: Phase
+  position: { readonly x: number; readonly y: number }
+  /** Nombres de personas. Solo el revisor los lleva; el resto queda vacío. */
+  personas: readonly string[]
+}
+
+export interface ProjectedEdge {
+  id: string
+  source: string
+  target: string
+}
+
+export interface ProjectedGraph {
+  nodes: readonly ProjectedNode[]
+  edges: readonly ProjectedEdge[]
+}

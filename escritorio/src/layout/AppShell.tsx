@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Dropdown, Flex, Layout, Segmented, Skeleton, Typography } from 'antd'
+import { Button, Dropdown, Flex, Layout, Segmented, Skeleton } from 'antd'
 import {
   DockviewReact,
   type DockviewApi,
@@ -9,6 +9,8 @@ import {
   themeLight,
 } from 'dockview-react'
 
+import logoClaro from '@/assets/logo-claro.png'
+import logo from '@/assets/logo.png'
 import { menuOf, sectionSpec, type SectionId } from '@/config/catalog'
 import { useWorkspace } from '@/config/workspace'
 import { PendingChanges } from '@/panels/PendingChanges'
@@ -21,10 +23,11 @@ import { tabComponents, WorkspaceTab } from '@/layout/WorkspaceTab'
 import { useSession } from '@/session/session'
 import { panelComponents } from '@/workspace/registry'
 import {
-  applyDefaultLayout,
-  ensureNav,
+  ensureCurrentNav,
   holdNavWidth,
+  layoutArea,
   panelCloses,
+  resetActiveLayout,
   restoreLayout,
   saveLayout,
   showConfiguration,
@@ -74,16 +77,16 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     [],
   )
 
-  const syncArea = useCallback((dock: DockviewApi) => {
-    setArea(dock.activePanel?.id === 'desk' ? 'desk' : 'config')
+  const syncArea = useCallback((_dock: DockviewApi) => {
+    setArea(layoutArea())
   }, [])
 
   usePersistentLayout(api, syncArea)
 
   const handleReady = (event: DockviewReadyEvent) => {
     if (event.api.panels.length === 0) restoreLayout(event.api)
-    ensureNav(event.api)
-    if (event.api.activePanel?.id !== 'desk') {
+    ensureCurrentNav(event.api)
+    if (layoutArea() === 'config') {
       const nav = event.api.getPanel(menuOf(workspace.section))
       if (nav && !nav.api.isVisible) {
         nav.api.setActive()
@@ -92,6 +95,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     }
     saveLayout(event.api)
     setApi(event.api)
+    setArea(layoutArea())
   }
 
   useEffect(() => {
@@ -103,7 +107,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
   }, [api, workspace.section])
 
   useEffect(() => {
-    if (api === null || api.activePanel?.id === 'desk') return
+    if (api === null || layoutArea() === 'desk') return
     const panel = api.getPanel(menuOf(workspace.section))
     if (!panel || panel.api.isVisible) return
     const returnFocus = document.activeElement
@@ -155,7 +159,11 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
       <div className="workspace" data-app-theme={dark ? 'dark' : 'light'} style={themeVars}>
         <Layout style={{ height: '100%', background: 'transparent' }}>
           <Layout.Header className="title-bar">
-            <Typography.Text strong>Revisiones</Typography.Text>
+            <img
+              className="title-bar__logo"
+              src={dark ? logo : logoClaro}
+              alt="Agent Code Reviewer"
+            />
             <Segmented
               value={area}
               onChange={(next) => focus(next as Area)}
@@ -173,7 +181,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
                       label: 'Restablecer disposición',
                       onClick: () => {
                         if (api === null) return
-                        applyDefaultLayout(api)
+                        resetActiveLayout(api)
                         saveLayout(api)
                         syncArea(api)
                       },

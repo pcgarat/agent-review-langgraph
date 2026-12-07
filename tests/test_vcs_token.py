@@ -149,17 +149,6 @@ def test_compose_monta_el_volumen_solo_donde_se_usa() -> None:
         assert services[name]["environment"]["TWG_BBC_TOKEN_FILE"] == "/var/vcs-token/twg-bbc-token"
 
 
-@pytest.fixture
-def spa_vacia(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from agent_review.web import spa
-
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    monkeypatch.setattr(spa, "spa_directory", lambda: dist)
-
-
-@pytest.mark.usefixtures("spa_vacia")
 def test_guardar_rechazado_no_crea_el_fichero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -190,7 +179,6 @@ def test_guardar_rechazado_no_crea_el_fichero(
     assert lector.status_code == 403
 
 
-@pytest.mark.usefixtures("spa_vacia")
 def test_guardar_aceptado_y_volver_al_arranque(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

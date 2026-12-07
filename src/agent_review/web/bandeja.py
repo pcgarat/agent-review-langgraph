@@ -130,8 +130,20 @@ class BandejaService:
         actor: str,
         items: list[FindingDecision] | None = None,
         batch: str | None = None,
+        pause_id: str | None = None,
     ) -> SubmitOutcome:
-        """Encola la respuesta. `batch` cubre una pausa de publicacion de un golpe."""
+        """Encola la respuesta. `batch` cubre una pausa de publicacion de un golpe.
+
+        `pause_id`, si viene, tiene que ser la pausa abierta. Si el hilo ya
+        espera otra, no se responde esa.
+        """
+        if pause_id:
+            paused = self.paused.get(review_key)
+            if paused is None or paused.pause_id != pause_id:
+                return SubmitOutcome(
+                    SubmitStatus.NOT_PAUSED,
+                    reason="La pausa ya no es la que estabas viendo",
+                )
         if batch is not None:
             return self.submitter.submit_batch(
                 review_key, actor=actor, batch=batch, origin="bandeja"
@@ -204,9 +216,15 @@ async def decide_bandeja(
     bandeja: Annotated[BandejaService, Depends(get_bandeja)],
 ) -> dict[str, object]:
     """Responde una pregunta. Vale la primera respuesta, tambien si llego por Teams."""
-    items, batch = await _decision_body(request)
+    items, batch, pause_id = await _decision_body(request)
     try:
-        outcome = bandeja.submit(review_key, actor=session.user, items=items, batch=batch)
+        outcome = bandeja.submit(
+            review_key,
+            actor=session.user,
+            items=items,
+            batch=batch,
+            pause_id=pause_id,
+        )
     except Exception as exc:  # noqa: BLE001 - un Redis caido no puede parecer un 200
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     return _effect(outcome, review_key, session.user)
@@ -214,8 +232,11 @@ async def decide_bandeja(
 
 async def _decision_body(
     request: Request,
-) -> tuple[list[FindingDecision] | None, str | None]:
-    """`items` o `batch`, no los dos. Un cuerpo que no encaja es `400`."""
+) -> tuple[list[FindingDecision] | None, str | None, str | None]:
+    """`items` o `batch`, no los dos. Un cuerpo que no encaja es `400`.
+
+    `pause_id` es opcional. Si viene, tiene que ser texto.
+    """
     try:
         raw = await request.json()
     except ValueError as exc:
@@ -226,19 +247,28 @@ async def _decision_body(
     has_batch = "batch" in raw
     if has_items == has_batch:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Hace falta `items` o `batch`")
+    pause_id = _pause_id(raw.get("pause_id"))
     if has_batch:
         batch = raw.get("batch")
         if not isinstance(batch, str) or not batch.strip():
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "El lote no es valido")
-        return None, batch
+        return None, batch, pause_id
     if not isinstance(raw.get("items"), list):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Falta `items`")
     try:
-        return [require_decision_item(item) for item in raw["items"]], None
+        return [require_decision_item(item) for item in raw["items"]], None, pause_id
     except ValueError as exc:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Item de decision invalido: {exc}"
         ) from exc
+
+
+def _pause_id(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "pause_id no es valido")
+    return value
 
 
 def _effect(outcome: SubmitOutcome, review_key: str, actor: str) -> dict[str, object]:

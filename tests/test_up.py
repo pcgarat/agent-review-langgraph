@@ -536,7 +536,7 @@ def test_sin_terminal_el_token_que_no_vale_solo_se_avisa() -> None:
         ]
     )
     linea = up.sesion_claude(io, interactivo=False, pedir=lambda _t: "", decir=lambda _t: None)
-    assert "/claude" in linea
+    assert "Credenciales del escritorio" in linea
     assert not io.ejecutado("claude_session write")
 
 

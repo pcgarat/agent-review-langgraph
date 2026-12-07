@@ -123,7 +123,7 @@ function NodeCard({
   const dial = workspace.values[row.name]
   const shown = spec.engine === 'claude' ? claudeShown(dial) : shownRoleModel(dial)
   const open = shown !== null
-  const options = withShownModel(engineChoices(row, engines) ?? [], shown)
+  const options = withShownModel(engineChoices(row, engines, workspace.values.models_registry) ?? [], shown)
 
   const commit = (next: string) => {
     workspace.update(row.name, next)

@@ -1,16 +1,25 @@
 import type { EnginesAnnouncement } from '@/api/types'
 import type { Choice, ParameterRow } from '@/config/catalog'
 import type { DraftValue } from '@/config/draft'
+import { kindOf, modelNames, readRegistry } from '@/config/registryDocument'
 
 const NO_ANNOUNCEMENT = 'el worker no ha anunciado sus motores'
 
 type Engines = EnginesAnnouncement | null | undefined
 
-/** Opciones de un dial de motor, o `undefined` si este parámetro no lo es. */
-export function engineChoices(row: ParameterRow, engines: Engines): Choice[] | undefined {
+/**
+ * Opciones de un dial de motor, o `undefined` si este parámetro no lo es.
+ * Los modelos de rol salen del registro (`registry`): el anuncio solo añade
+ * los que el worker ya ve y el borrador todavía no.
+ */
+export function engineChoices(
+  row: ParameterRow,
+  engines: Engines,
+  registry?: unknown,
+): Choice[] | undefined {
   if (row.name === 'review_engine') return engineOptions(engines)
   if (row.name === 'claude_model') return cliModelOptions(engines)
-  if (row.name.startsWith('llm_model_')) return roleModelOptions(engines)
+  if (row.name.startsWith('llm_model_')) return roleModelOptions(engines, registry)
   return undefined
 }
 
@@ -42,12 +51,31 @@ function cliModelOptions(engines: Engines): Choice[] {
   })
 }
 
-function roleModelOptions(engines: Engines): Choice[] {
+function roleModelOptions(engines: Engines, registry: unknown): Choice[] {
   return [
     { value: '', label: 'Sin modelo' },
     { value: 'off', label: 'No corre' },
-    ...(engines?.llm?.models ?? []).map((value) => ({ value, label: value })),
+    ...roleModelNames(engines, registry).map((value) => ({ value, label: value })),
   ]
+}
+
+/** Modelos chat del registro, y después los que solo trae el anuncio. */
+function roleModelNames(engines: Engines, registry: unknown): string[] {
+  const announced = (engines?.llm?.models ?? []).filter((value) => value.trim() !== '')
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const value of [...chatModelNames(registry), ...announced]) {
+    if (seen.has(value)) continue
+    seen.add(value)
+    names.push(value)
+  }
+  return names
+}
+
+function chatModelNames(registry: unknown): string[] {
+  const document = readRegistry(registry)
+  if (document === null) return []
+  return modelNames(document).filter((name) => kindOf(document.models[name] ?? {}) === 'chat')
 }
 
 /** Modelo que corre. Vacío y `off` no corren. */

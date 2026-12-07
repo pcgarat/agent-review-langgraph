@@ -1,10 +1,10 @@
 import { StrictMode } from 'react'
 import { cleanup, render } from '@testing-library/react'
 import type { DockviewApi, SerializedDockview } from 'dockview-react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { usePersistentLayout } from '@/layout/usePersistentLayout'
-import { LAYOUT_STORAGE_KEY, flushSaveLayout } from '@/workspace/layout'
+import { LAYOUT_STORAGE_KEY, flushSaveLayout, resetLayoutState } from '@/workspace/layout'
 
 const dock = {
   panels: { settings: { id: 'settings', contentComponent: 'settings' } },
@@ -44,9 +44,15 @@ function Host({ api }: { api: DockviewApi }) {
   return null
 }
 
+beforeEach(() => {
+  resetLayoutState()
+  localStorage.clear()
+})
+
 afterEach(() => {
   cleanup()
   flushSaveLayout()
+  resetLayoutState()
   localStorage.clear()
 })
 
@@ -62,7 +68,7 @@ describe('suscripción de la disposición', () => {
     layout[0]!()
     expect(localStorage.getItem(LAYOUT_STORAGE_KEY)).toBeNull()
     view.unmount()
-    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').dockview).toEqual(dock)
+    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').layouts.config).toEqual(dock)
     expect(layout).toHaveLength(0)
   })
 
@@ -71,6 +77,6 @@ describe('suscripción de la disposición', () => {
     render(<Host api={api} />)
     layout[0]!()
     window.dispatchEvent(new Event('pagehide'))
-    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').dockview).toEqual(dock)
+    expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').layouts.config).toEqual(dock)
   })
 })

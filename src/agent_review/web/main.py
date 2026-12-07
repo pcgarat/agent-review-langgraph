@@ -103,7 +103,6 @@ from agent_review.web.reasoning import reasoning_stream
 from agent_review.web.review_detail import has_transcript
 from agent_review.web.review_detail import router as review_detail_router
 from agent_review.web.runner_client import RunnerConsoleClient, build_runner_client
-from agent_review.web.spa import mount_spa
 from agent_review.web.stack import router as stack_router
 from agent_review.worker.cancel import build_cancellation
 
@@ -410,8 +409,9 @@ def close_session(
 def _published_settings(request: Request) -> Settings:
     """Settings con el documento publicado. Sin lectura, los defaults del proceso.
 
-    `panel_public_url` es un dial: `get_settings()` se queda en
-    `http://localhost:8090` y la cookie saldría siempre sin `Secure`.
+    `panel_public_url` es un dial: el default del proceso es la URL del
+    escritorio (`http://localhost:5174`) y la cookie sale sin `Secure` mientras
+    ese dial no sea https.
     """
     settings = _settings()
     store = getattr(request.app.state, "config_store", None)
@@ -1071,11 +1071,6 @@ app.include_router(catalog_router)
 app.include_router(config_router)
 app.include_router(review_detail_router)
 app.include_router(stack_router)
-
-# La SPA del panel (029, P4/P5) sirve las rutas publicadas. Su comodin va al final:
-# asi no tapa ni un endpoint de `/api` ni el `healthz`, y un 404 de la API sigue
-# siendo un 404. En desarrollo, `make panel-dev` sirve Vite y hace proxy aqui.
-mount_spa(app)
 
 
 def main() -> None:

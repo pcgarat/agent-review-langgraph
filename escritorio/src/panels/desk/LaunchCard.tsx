@@ -1,0 +1,156 @@
+import { useRef, useState, type FormEvent } from 'react'
+import { App, Button, Input, Splitter } from 'antd'
+
+import { api, ApiError } from '@/api/client'
+import { useWorkspace } from '@/config/workspace'
+import { GraphCanvas, type Engine } from '@/graph'
+import { nodeDetail } from '@/panels/desk/nodeDetail'
+import { NodeDetailView } from '@/panels/desk/ReviewSide'
+import { useSession } from '@/session/session'
+
+/** Respuesta de `POST /api/launch`. Aún no hay `review_key`: el worker lee el commit. */
+interface LaunchResult {
+  status: string
+  repo: string
+  pr_id: number
+  pipeline_id: string
+  engine: string
+  actor: string
+}
+
+function publishedEngine(value: unknown): Engine {
+  return value === 'claude' ? 'claude' : 'llm'
+}
+
+function failureReason(caught: unknown): string {
+  if (caught instanceof ApiError) {
+    const body = caught.detail
+    if (typeof body === 'string' && body.trim() !== '') return body
+    if (typeof body === 'object' && body !== null && 'detail' in body) {
+      const detail = body.detail
+      if (typeof detail === 'string' && detail.trim() !== '') return detail
+    }
+  }
+  if (caught instanceof Error && caught.message.trim() !== '' && !caught.message.startsWith('HTTP ')) {
+    return caught.message
+  }
+  return 'No se pudo lanzar la review.'
+}
+
+export function LaunchCard() {
+  const { notification } = App.useApp()
+  const { isOperador } = useSession()
+  const workspace = useWorkspace()
+  const example = workspace.mode === 'example'
+  const published = workspace.document?.initial ?? null
+  const motor = publishedEngine(published?.review_engine)
+  const [url, setUrl] = useState('')
+  const [pending, setPending] = useState(false)
+  const [nodeId, setNodeId] = useState<string | null>(null)
+  // El submit y un segundo clic pueden llegar antes de que el botón se deshabilite.
+  const busy = useRef(false)
+
+  async function send() {
+    if (busy.current) return
+    if (example) {
+      notification.info({ title: 'En el ejemplo no se arranca.' })
+      return
+    }
+    const trimmed = url.trim()
+    if (trimmed === '') return
+    busy.current = true
+    setPending(true)
+    try {
+      const result = await api.post<LaunchResult>('/api/launch', { url: trimmed })
+      setUrl('')
+      notification.success({
+        title: 'Review encolada',
+        description: `${result.repo}#${result.pr_id}`,
+      })
+    } catch (caught) {
+      notification.error({
+        title: 'No se pudo lanzar',
+        description: failureReason(caught),
+        duration: 0,
+      })
+    } finally {
+      busy.current = false
+      setPending(false)
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    void send()
+  }
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        minHeight: 0,
+        overflow: 'hidden',
+      }}
+    >
+      {isOperador ? (
+        <form
+          onSubmit={submit}
+          style={{
+            flex: '0 0 auto',
+            display: 'flex',
+            gap: 8,
+            alignItems: 'center',
+            padding: '8px 12px',
+          }}
+        >
+          <Input
+            aria-label="URL del pull request"
+            type="url"
+            autoComplete="off"
+            placeholder="https://github.com/org/repo/pull/123"
+            value={url}
+            disabled={pending}
+            onChange={(event) => setUrl(event.target.value)}
+            style={{ flex: '1 1 auto', minWidth: 0 }}
+          />
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={pending}
+            disabled={pending || url.trim() === ''}
+            style={{ flex: '0 0 auto' }}
+          >
+            Lanzar review
+          </Button>
+        </form>
+      ) : null}
+      <div style={{ flex: '1 1 auto', minHeight: 0, height: '100%', overflow: 'hidden' }}>
+        {nodeId === null ? (
+          <GraphCanvas motor={motor} onNodeClick={setNodeId} />
+        ) : (
+          <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
+            <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
+              <div style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
+                <GraphCanvas motor={motor} onNodeClick={setNodeId} />
+              </div>
+            </Splitter.Panel>
+            <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
+              <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setNodeId(null)}>
+                Cerrar el plan
+              </Button>
+              <NodeDetailView
+                model={nodeDetail({
+                  nodeId,
+                  detail: { engine: motor },
+                  published,
+                })}
+              />
+            </Splitter.Panel>
+          </Splitter>
+        )}
+      </div>
+    </div>
+  )
+}

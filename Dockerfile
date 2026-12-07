@@ -1,19 +1,6 @@
-# El panel de la SPA (029, P14) se construye en una etapa con Node y se copia ya
-# compilado: la imagen final no lleva Node, ni `node_modules`, ni el codigo de
-# `frontend/`. Es la unica etapa que necesita red para `npm ci`.
-FROM node:22-slim AS panel
-
-WORKDIR /panel
-# Solo el manifiesto y el lock: la capa de dependencias se reutiliza mientras no
-# cambien, aunque el codigo de la SPA cambie en cada commit.
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
-COPY frontend/ ./
-# `npm run build` es `tsc --noEmit && vite build`: sin tipos correctos no hay dist.
-RUN npm run build && test -f dist/index.html
-
-# El escritorio (038, 048) se construye aparte del panel. La imagen que lo
-# sirve es nginx, más abajo: esta etapa solo deja el `dist`.
+# El escritorio es la interfaz. Esta etapa solo deja el `dist`; lo sirve nginx,
+# más abajo. La imagen de la aplicación no lleva Node ni un build de interfaz:
+# `web` sirve la API.
 FROM node:22-slim AS escritorio-build
 
 # La ayuda de cada nodo importa con `?raw` markdown de fuera de `escritorio/`
@@ -61,10 +48,6 @@ COPY src ./src
 # La ficha restaura el markdown de la skill. El worker no lleva la skill
 # entera; solo estos ficheros (ADR-0050).
 COPY image/claude/skills/ce-code-review/references/personas /app/ce-personas
-# El build de la SPA va DENTRO del paquete, antes del `pip install`: asi el wheel
-# lo incluye y `web.spa.bundled_static()` lo encuentra en site-packages. El resto
-# de servicios lleva estos tres ficheros sin usar: no hay un segundo servicio.
-COPY --from=panel /panel/dist ./src/agent_review/web/static
 # El contrato de hallazgo se valida en runtime (`domain/contracts.py`): sin esta
 # copia, la primera review dentro del contenedor falla al validar un `Finding`.
 COPY contracts ./contracts

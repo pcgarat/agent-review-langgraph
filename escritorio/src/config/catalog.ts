@@ -242,7 +242,7 @@ export interface ParameterSpec {
   engine?: 'llm' | 'claude'
   /** Solo se lista con ese proveedor. El otro sigue en el formulario. */
   provider?: VcsProvider
-  /** Las opciones salen del anuncio del worker, no de esta lista. */
+  /** El motor y Claude salen del anuncio. Los modelos de rol, del registro. */
   dynamic?: boolean
   /** Lo pinta la ficha del nodo, no una fila suelta. */
   composite?: boolean

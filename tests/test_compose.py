@@ -197,6 +197,9 @@ def test_el_panel_escucha_en_8090_dentro_de_la_red() -> None:
     nginx = (_ROOT / "escritorio" / "nginx.conf").read_text(encoding="utf-8")
     assert "proxy_set_header Host $http_host;" in nginx
     assert "$host;" not in nginx
+    api = nginx.split("location /api/ {", 1)[1].split("location /config {", 1)[0]
+    assert "proxy_buffering off;" in api
+    assert "proxy_read_timeout 3600s;" in api
 
 
 def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:
@@ -208,40 +211,33 @@ def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:
         assert f"{key}=" in text, f"falta {key} en secrets/dev.env"
 
 
-# --- La imagen y el panel (029, R6) ------------------------------------------------
+# --- La imagen: la app no lleva la interfaz -----------------------------------------
 
 
 def _dockerfile() -> str:
     return (_ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
-def test_el_build_de_la_spa_va_en_una_etapa_con_node_y_la_imagen_final_no_lo_lleva() -> None:
-    """P14: la etapa de Node es solo de build; ningun servicio gana Node."""
+def test_la_imagen_de_la_app_no_construye_frontend_ni_lleva_node() -> None:
+    """El escritorio se compila aparte. La imagen de `web` no lleva interfaz ni Node."""
     text = _dockerfile()
+    assert "frontend/" not in text
+    assert " AS panel" not in text
+    assert "web/static" not in text
     etapas = [
         line.split(" AS ", 1)[1]
         for line in text.splitlines()
         if line.startswith("FROM ") and " AS " in line
     ]
-    assert "panel" in etapas, "falta la etapa que construye frontend/"
-    assert "node:" in text.split("FROM python", 1)[0], "la etapa del panel usa una imagen con node"
-    # La imagen final es `app` (y `claude-runner`, que hereda de ella). Node no
-    # entra en ninguna: si apareciera, el despliegue crece sin usarlo.
+    assert "escritorio-build" in etapas
+    assert "node:" in text.split("FROM python", 1)[0]
     final = text.rsplit("FROM ", 1)[1].splitlines()[0]
     assert final.strip() == "app", "la etapa por defecto tiene que ser la de la app"
-    despues_de_node = text.split("FROM python", 1)[1]
-    assert "FROM node" not in despues_de_node, "node no puede estar por debajo de la app"
-
-
-def test_el_build_de_la_spa_entra_en_el_paquete_del_web() -> None:
-    """`web.spa` busca el build en `web/static`, dentro del wheel (029, P5)."""
-    text = _dockerfile()
-    assert "--from=panel /panel/dist ./src/agent_review/web/static" in text
-    # Antes del `pip install .`: si va despues, el wheel no lo incluye y la imagen
-    # arranca sin panel.
-    assert text.index("--from=panel") < text.index("pip install .")
+    despues = text.split("FROM python", 1)[1]
+    assert "FROM node" not in despues, "node no puede estar por debajo de la app"
     ignored = (_ROOT / ".dockerignore").read_text(encoding="utf-8")
-    for path in ("frontend/node_modules", "frontend/dist"):
+    assert "frontend/" not in ignored
+    for path in ("escritorio/node_modules", "escritorio/dist"):
         assert path in ignored, f"{path} no puede entrar en el contexto de build"
 
 
@@ -500,7 +496,7 @@ def test_el_token_del_gateway_se_crea_una_vez(tmp_path: Path) -> None:
 
 
 def test_los_modelos_del_cluster_son_los_mismos_en_los_tres_sitios() -> None:
-    """Settings, el gateway y el panel nombran los mismos modelos.
+    """Settings, el gateway y el escritorio nombran los mismos modelos.
 
     Añadir uno es tocar los tres: este test dice cuál falta.
     """
@@ -510,12 +506,10 @@ def test_los_modelos_del_cluster_son_los_mismos_en_los_tres_sitios() -> None:
 
     config = yaml.safe_load((_ROOT / "config" / "nan-gateway.yaml").read_text(encoding="utf-8"))
     gateway = {item["model_name"] for item in config["model_list"]}
-    # Desde 036 el panel los ofrece en el dial `claude_model` del catálogo.
-    catalog = (_ROOT / "frontend" / "src" / "pages" / "config" / "catalog.ts").read_text(
-        encoding="utf-8"
-    )
-    found = re.search(r"claude_model: \{.*?options: \[([^\]]*)\]", catalog, re.DOTALL)
-    assert found is not None, "catalog.ts no declara las opciones de claude_model"
+    # El escritorio los ofrece en el desplegable de `claude_model`.
+    choices = (_ROOT / "escritorio" / "src" / "config" / "choices.ts").read_text(encoding="utf-8")
+    found = re.search(r"const known = \[([^\]]*)\]", choices)
+    assert found is not None, "choices.ts no declara los modelos conocidos del CLI"
     panel = set(re.findall(r"'([^']+)'", found.group(1))) - {"claude"}
     assert gateway == set(CLUSTER_MODELS)
     assert panel == set(CLUSTER_MODELS)

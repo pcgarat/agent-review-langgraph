@@ -76,6 +76,8 @@ class ConfigStore(Protocol):
 
     def history(self, *, since: datetime | None = None) -> tuple[HistoryEntry, ...]: ...
 
+    def revision(self, number: int) -> HistoryEntry | None: ...
+
 
 def trim_history(
     entries: Sequence[HistoryEntry], since: datetime | None
@@ -128,6 +130,16 @@ class MemoryConfigStore:
         with self._lock:
             return trim_history(self._history, since)
 
+    def revision(self, number: int) -> HistoryEntry | None:
+        """La fila de esa revisión, o `None` si no se publicó."""
+        with self._lock:
+            for entry in self._history:
+                if entry.revision == number:
+                    return HistoryEntry(
+                        entry.revision, dict(entry.overrides), entry.actor, entry.updated_at
+                    )
+            return None
+
 
 class RememberingStore:
     """Si la lectura falla y ya hubo una, devuelve la última. Si no, propaga."""
@@ -154,6 +166,9 @@ class RememberingStore:
 
     def history(self, *, since: datetime | None = None) -> tuple[HistoryEntry, ...]:
         return self._inner.history(since=since)
+
+    def revision(self, number: int) -> HistoryEntry | None:
+        return self._inner.revision(number)
 
     def close(self) -> None:
         close = getattr(self._inner, "close", None)
@@ -283,6 +298,26 @@ class PostgresConfigStore:
                 row["updated_at"],
             )
             for row in rows
+        )
+
+    def revision(self, number: int) -> HistoryEntry | None:
+        """Una fila de `panel_config_history`. `None` si esa revisión no está."""
+        try:
+            with self._pool.connection() as conn:
+                row: Any = conn.execute(
+                    "SELECT revision, overrides, actor, updated_at FROM panel_config_history "
+                    "WHERE revision = %s",
+                    (number,),
+                ).fetchone()
+        except Exception as exc:
+            raise ConfigReadError("no se pudo leer panel_config_history") from exc
+        if row is None:
+            return None
+        return HistoryEntry(
+            int(row["revision"]),
+            dict(row["overrides"]),
+            str(row["actor"]),
+            row["updated_at"],
         )
 
 

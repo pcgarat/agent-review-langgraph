@@ -1,0 +1,145 @@
+.graph-canvas {
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+}
+
+.graph-canvas .react-flow {
+  width: 100%;
+  height: 100%;
+  background: var(--ant-color-bg-container);
+  --xy-edge-stroke: var(--ant-color-text-tertiary);
+  --xy-edge-stroke-selected: var(--ant-color-primary);
+  --xy-connectionline-stroke: var(--ant-color-text-tertiary);
+  --xy-attribution-background-color: var(--ant-color-bg-elevated);
+  --xy-background-color: var(--ant-color-bg-container);
+  --xy-background-pattern-dots-color: var(--ant-color-border-secondary);
+  --xy-node-color: var(--ant-color-text);
+  --xy-node-border: 1px solid var(--ant-color-border);
+  --xy-node-background-color: transparent;
+  --xy-node-boxshadow-hover: none;
+  --xy-node-boxshadow-selected: none;
+  --xy-handle-background-color: transparent;
+  --xy-handle-border-color: transparent;
+  --xy-selection-background-color: var(--ant-color-primary-bg);
+  --xy-selection-border: 1px dotted var(--ant-color-primary);
+}
+
+.graph-canvas .react-flow__node {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--ant-border-radius);
+}
+
+.graph-canvas .react-flow__handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.graph-canvas .react-flow__attribution {
+  background: var(--ant-color-bg-elevated);
+  color: var(--ant-color-text-tertiary);
+}
+
+.graph-canvas .react-flow__attribution a {
+  color: var(--ant-color-text-tertiary);
+}
+
+.graph-node {
+  width: 200px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+  background: var(--ant-color-bg-container);
+  color: var(--ant-color-text);
+}
+
+.graph-node__name {
+  font-weight: 600;
+}
+
+.graph-node__phase {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--ant-font-size-sm, 12px);
+}
+
+.graph-node__personas {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 96px;
+  overflow: auto;
+}
+
+.graph-node__personas li {
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-secondary);
+  border-radius: var(--ant-border-radius-sm, 4px);
+  padding: 0 6px;
+}
+
+.graph-node[data-phase='pendiente'] {
+  color: var(--ant-color-text-secondary);
+  border-color: var(--ant-color-border-secondary);
+  background: var(--ant-color-fill-quaternary);
+}
+
+.graph-node[data-phase='en curso'] {
+  border-color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  box-shadow: 0 0 0 2px var(--ant-color-primary-border);
+}
+
+.graph-node[data-phase='en pausa'] {
+  border-color: var(--ant-color-warning);
+  background: var(--ant-color-warning-bg);
+  box-shadow: 0 0 0 2px var(--ant-color-warning-border);
+}
+
+.graph-node[data-phase='hecho'] {
+  border-color: var(--ant-color-success);
+  background: var(--ant-color-success-bg);
+}
+
+.graph-node[data-phase='saltado'] {
+  color: var(--ant-color-text-disabled);
+  border-style: dashed;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.graph-canvas .react-flow__node.selected .graph-node,
+.graph-canvas .react-flow__node:focus-visible .graph-node {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.graph-canvas__controls {
+  display: flex;
+  gap: 4px;
+}
+
+.graph-canvas__controls button {
+  font: inherit;
+  cursor: pointer;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-elevated);
+  border: 1px solid var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+  padding: 2px 8px;
+}
+
+.graph-canvas__controls button:hover {
+  border-color: var(--ant-color-primary);
+  color: var(--ant-color-primary);
+}
+
+.graph-canvas__controls button:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}

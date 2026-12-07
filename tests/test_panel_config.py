@@ -443,6 +443,7 @@ def test_los_tramos_de_un_hilo_antiguo_empiezan_por_su_revision_sin_fecha() -> N
     many = {"dial_snapshot": {"segments": [{"revision": n, "at": None} for n in range(80)]}}
     capped = pinned_snapshot(published_revision=99, published={}, checkpoint=many, now=when)
     assert len(capped["segments"]) == MAX_SEGMENTS
+    assert capped["segments"][0]["revision"] == 0
     assert capped["segments"][-1]["revision"] == 99
 
 

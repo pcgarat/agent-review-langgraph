@@ -320,7 +320,8 @@ def snapshot_revision(values: Mapping[str, object] | None) -> int | None:
 
 
 # Tramos que se guardan como mucho: un job aparcado que vuelve a la cola muchas
-# veces no hace crecer la foto sin límite. Se conservan los últimos.
+# veces no hace crecer la foto sin límite. El primero se queda: es el arranque.
+# Del resto se conservan los últimos.
 MAX_SEGMENTS = 50
 
 
@@ -368,10 +369,12 @@ def pinned_snapshot(
     segments = list(snapshot_segments(checkpoint) or [])
     at = (now or datetime.now(UTC)).isoformat()
     segments.append({"revision": published_revision, "at": at})
+    if len(segments) > MAX_SEGMENTS:
+        segments = segments[:1] + segments[1:][-(MAX_SEGMENTS - 1) :]
     return {
         "revision": published_revision,
         "overrides": choose_document(published=published, checkpoint=checkpoint),
-        "segments": segments[-MAX_SEGMENTS:],
+        "segments": segments,
     }
 
 
