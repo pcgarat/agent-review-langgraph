@@ -1,13 +1,14 @@
-"""`GET /api/models/catalog` (iniciativa 054).
+"""`GET /api/models/catalog` (iniciativa 054) y el `POST` del borrador (056).
 
-Junta lo que el registro publicado declara con la sugerencia del catálogo. No
-escribe el registro: publicar sigue siendo el formulario de diales.
+El GET junta lo que el registro publicado declara con la sugerencia del
+catálogo. El POST hace lo mismo con el documento que el formulario está
+editando. Ninguno escribe: publicar sigue siendo el formulario de diales.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
@@ -49,6 +50,24 @@ def models_catalog(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "el registro de modelos publicado no se puede leer",
         ) from exc
+    return catalog_document(config, get_catalog(request))
+
+
+@router.post("/api/models/catalog")
+def models_catalog_preview(
+    session: Annotated[Session, Depends(require_session)],
+    request: Request,
+    body: dict[str, Any],
+) -> dict[str, object]:
+    """Sugerencias del borrador. Misma respuesta que el GET. No escribe."""
+    del session
+    raw = body.get("models_registry")
+    if not isinstance(raw, dict):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "models_registry debe ser un objeto")
+    try:
+        config = load_models_config(raw)
+    except ModelsConfigError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return catalog_document(config, get_catalog(request))
 
 

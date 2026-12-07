@@ -81,6 +81,42 @@ def fuente(monkeypatch: pytest.MonkeyPatch) -> tuple[ModelsDevCatalog, _Cliente]
     return catalogo, cliente
 
 
+def test_el_post_lee_el_borrador_y_no_escribe(
+    store: MemoryConfigStore, fuente: tuple[ModelsDevCatalog, _Cliente]
+) -> None:
+    store.publish(expected=0, overrides={"models_registry": {"version": 1}}, actor="ana")
+    _catalogo, cliente = fuente
+    draft = json.loads(json.dumps(_REGISTRY))
+    draft["models"]["recien-dado-de-alta"] = {
+        "provider": "nan",
+        "api_model": "deepseek-v4-flash",
+    }
+
+    response = authed.post("/api/models/catalog", json={"models_registry": draft})
+
+    assert response.status_code == 200
+    nan = {row["model"]: row for row in response.json()["providers"]["nan"]}
+    assert nan["recien-dado-de-alta"]["catalog"]["context_window"] == 1000000
+    assert nan["recien-dado-de-alta"]["api_model"] == "deepseek-v4-flash"
+    assert store.read().revision == 1
+    assert store.read().overrides["models_registry"] == {"version": 1}
+    assert cliente.calls == 1
+
+
+def test_el_post_rechaza_un_borrador_que_no_carga(
+    store: MemoryConfigStore, fuente: tuple[ModelsDevCatalog, _Cliente]
+) -> None:
+    del store, fuente
+    broken = {"models_registry": {"version": 1, "models": []}}
+    response = authed.post("/api/models/catalog", json=broken)
+    assert response.status_code == 400
+    assert authed.post("/api/models/catalog", json={}).status_code == 400
+    anonymous = TestClient(app).post(
+        "/api/models/catalog", json={"models_registry": {"version": 1}}
+    )
+    assert anonymous.status_code == 401
+
+
 def test_exige_sesion(store: MemoryConfigStore, fuente: tuple[ModelsDevCatalog, _Cliente]) -> None:
     del store, fuente
     assert TestClient(app).get("/api/models/catalog").status_code == 401

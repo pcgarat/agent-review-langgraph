@@ -12,7 +12,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 | # | Iniciativa | Spec | Estado | Depende de / lo que queda |
 |---|---|---|---|---|
-| 056 | [Registro de modelos con formulario](056-registro-de-modelos-con-formulario/spec.md) | borrador | 🟠 Revisión → Registro de modelos pasa de JSON a formulario con un dial por campo; **Cargar del catálogo** rellena contexto, salida máxima y tipo con su fuente y fecha; la ficha enseña los roles que usan el modelo y los que no tienen contexto | 055 archivada · sin plan |
+| 056 | [Registro de modelos con formulario](056-registro-de-modelos-con-formulario/spec.md) | implementada | 🟢 El escritorio edita el registro con fichas. **Cargar del catálogo** rellena contexto y salida máxima sobre el borrador y no toca el tipo. La ficha nombra los roles y marca los `chat` sin ventana. Falta archivar cuando la PR esté en main | [plan](056-registro-de-modelos-con-formulario/plan.md) · [todo](056-registro-de-modelos-con-formulario/todo.md) sin casillas abiertas |
 
 ## Pendientes humanos o externos
 

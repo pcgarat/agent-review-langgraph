@@ -137,10 +137,17 @@ runner al VCS sin tumbar la review).
 
 ### Modelos por rol
 
-El modelo de cada persona y del fixer no vive en el código: se declara por **rol**
-en el registro de modelos, el dial documento `models_registry`, y lo resuelve
-`ModelRegistry` ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
-[ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El worker tiene un único `RegistryProvider`: monta el
+El modelo de cada persona, del verificador y del corrector es el dial
+`llm_model_<rol>`. El registro, el dial documento `models_registry`, declara
+proveedores y modelos con sus capacidades
+([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
+[ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md),
+[ADR-0061](adr/0061-un-solo-sitio-por-modelo.md)). `ModelRegistry` resuelve el
+dial contra ese registro. El escritorio lo edita con un formulario (056).
+`POST /api/models/catalog` sugiere contexto y salida máxima sobre el borrador;
+el `GET` sigue leyendo lo publicado. Los `max_tokens` que piden los adaptadores
+viven en `agent_review.output_budgets` y `GET /api/config` los devuelve como
+`output_budgets`. El worker tiene un único `RegistryProvider`: monta el
 registro de lo publicado y lo rehace cuando cambia ese documento o el margen de
 ventana `llm_context_safety_margin` (va horneado en cada puerto), conservando
 los puertos y su caché si no cambió. Lo monta sin mirar `llm_reviewer_enabled`, que

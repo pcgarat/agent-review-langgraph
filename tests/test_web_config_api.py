@@ -15,6 +15,7 @@ import pytest
 from panel_accounts import AuthedClient, sesion_id
 
 from agent_review.config_store import ConfigReadError, MemoryConfigStore
+from agent_review.output_budgets import output_budgets
 from agent_review.panel_config import initial_values
 from agent_review.settings import get_settings
 from agent_review.web.main import app
@@ -48,6 +49,7 @@ def test_el_documento_vacio_trae_los_defaults_del_codigo(store: MemoryConfigStor
     assert body["values"] == {}
     assert body["initial"]["llm_max_findings"] == 10
     assert body["factory"] == body["initial"]
+    assert body["output_budgets"] == output_budgets()
 
 
 def test_el_inicial_es_lo_publicado_y_fabrica_el_default(store: MemoryConfigStore) -> None:

@@ -48,6 +48,8 @@ export interface ConfigDocument {
   deployment?: DeploymentView
   /** Servicios que solo leen cada dial al arrancar (053 D9). */
   startup?: Record<string, string[]>
+  /** `max_tokens` que piden los adaptadores (056 D4). Sin el campo, la ficha no avisa. */
+  output_budgets?: Array<{ caller: string; max_tokens: number }>
 }
 
 /** Un dato que pide reiniciar: un dial publicado o una variable de `data/stack.env`. */

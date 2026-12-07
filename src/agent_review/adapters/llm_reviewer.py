@@ -47,6 +47,7 @@ from agent_review.node_prompts import (
     fill_max_findings,
 )
 from agent_review.notebook import render_notebook
+from agent_review.output_budgets import PERSONA_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
@@ -247,7 +248,7 @@ class LlmReviewer:
         llm: LlmPort,
         name: str = "correctness",
         max_findings: int = 10,
-        max_tokens: int = 4096,
+        max_tokens: int = PERSONA_MAX_TOKENS,
         budget: BudgetPort | None = None,
         budget_limit: int | None = None,
         budget_total: int | None = None,

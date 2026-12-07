@@ -77,7 +77,27 @@ const FACTORY: Record<string, unknown> = {
   node_retry_initial_interval_s: 0.5,
   node_retry_backoff_factor: 2,
   node_retry_max_interval_s: 8,
-  models_registry: { providers: {}, models: {} },
+  models_registry: {
+    version: 1,
+    providers: {
+      nan: {
+        protocol: 'openai',
+        base_url: 'https://api.nan.builders/v1',
+        api_key: '${LLM_API_KEY}',
+        timeout_s: 60,
+        defaults: { temperature: 0 },
+      },
+    },
+    models: {
+      'deepseek-v4-flash': {
+        provider: 'nan',
+        kind: 'chat',
+        context_window: 1048576,
+        max_output_tokens: 393216,
+      },
+      'sin-ventana': { provider: 'nan', kind: 'chat' },
+    },
+  },
   autonomy_policy: { default_action: 'report', rules: [] },
   repo_profile: { checks: ['typecheck'] },
   node_prompts: {
@@ -136,6 +156,12 @@ export const exampleDocument: ConfigDocument = {
   },
   initial: PUBLISHED,
   factory: FACTORY,
+  output_budgets: [
+    { caller: 'persona', max_tokens: 4096 },
+    { caller: 'bucle', max_tokens: 4096 },
+    { caller: 'verificador', max_tokens: 4096 },
+    { caller: 'corrector', max_tokens: 2048 },
+  ],
   startup: {
     twg_bin: ['worker'],
     bitbucket_workspace: ['worker'],

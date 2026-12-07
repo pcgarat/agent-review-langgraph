@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from agent_review.config_store import ConfigReadError, ConfigStore
 from agent_review.deployment import deployment_for_panel
 from agent_review.models_config import ROLES
+from agent_review.output_budgets import output_budgets
 from agent_review.panel_config import (
     document_dials,
     factory_values,
@@ -77,6 +78,7 @@ def config_document(
         "actor": publication.actor,
         "updated_at": publication.updated_at.isoformat() if publication.updated_at else None,
         "engines": get_engines(request),
+        "output_budgets": output_budgets(),
         # Variables que siguen en el entorno. Sin anuncio del worker no se rellenan
         # con los defaults de este proceso, que no las tiene.
         "deployment": deployment_for_panel(get_deployment(request), settings),
