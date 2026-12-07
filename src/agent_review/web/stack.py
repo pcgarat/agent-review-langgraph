@@ -37,6 +37,7 @@ Reader = Callable[[], StackReport]
 Restarter = Callable[[str], None]
 Launcher = Callable[[], None]
 LogReader = Callable[[int], dict[str, object]]
+PendingFetcher = Callable[[], dict[str, object]]
 
 
 class RestartFailed(Exception):
@@ -131,6 +132,28 @@ def fetch_up_log(url: str, after: int, *, client: httpx.Client | None = None) ->
     return body
 
 
+def fetch_pending(url: str, *, client: httpx.Client | None = None) -> dict[str, object]:
+    """`GET /stack/pending`. Sin URL o sin respuesta, `available: false`."""
+    target = url.strip().rstrip("/")
+    if target == "":
+        return {"available": False, "services": []}
+    own = client is None
+    http = client or httpx.Client(timeout=20.0)
+    try:
+        response = http.get(f"{target}/stack/pending")
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        logger.warning("no se pudo leer qué falta por reiniciar")
+        return {"available": False, "services": []}
+    finally:
+        if own:
+            http.close()
+    if not isinstance(body, dict):
+        return {"available": False, "services": []}
+    return body
+
+
 def get_stack(request: Request) -> StackReport:
     reader: Reader | None = getattr(request.app.state, "stack_reader", None)
     if reader is not None:
@@ -170,6 +193,38 @@ def restart_stack(
         )
         raise HTTPException(status_code=exc.status_code, detail=detail) from exc
     return {"service": service}
+
+
+@router.get("/api/stack/pending")
+def stack_pending(
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Servicios que hay que reiniciar o recrear, y por qué dato (ADR-0059).
+
+    Sin `stack-status`, `available: false` y la lista vacía. Sin historial de
+    diales, solo cuenta el entorno.
+    """
+    del session
+    from agent_review.config_store import ConfigReadError
+    from agent_review.panel_config import startup_readers
+    from agent_review.web.config_api import config_store
+    from agent_review.web.pending import last_changes, pending_restarts
+
+    reader: PendingFetcher | None = getattr(request.app.state, "stack_pending", None)
+    report = reader() if reader is not None else fetch_pending(get_settings().stack_status_url)
+    services = report.get("services")
+    if report.get("available") is not True or not isinstance(services, list):
+        return {"available": False, "services": []}
+    readers = startup_readers()
+    try:
+        history = config_store(request, get_settings()).history()
+    except ConfigReadError:
+        logger.warning("sin historial de diales: el aviso solo mira el entorno")
+        history = ()
+    changes = last_changes(history, list(readers))
+    items = [item for item in services if isinstance(item, dict)]
+    return {"available": True, "services": pending_restarts(items, readers, changes)}
 
 
 def _stack_file() -> Path:

@@ -130,6 +130,18 @@ export const exampleDocument: ConfigDocument = {
   },
   initial: PUBLISHED,
   factory: FACTORY,
+  startup: {
+    twg_bin: ['worker'],
+    bitbucket_workspace: ['worker'],
+    bitbucket_repo: ['worker'],
+    github_owner: ['worker'],
+    github_repo: ['worker'],
+    github_api_url: ['worker'],
+    log_level: ['worker'],
+    progress_enabled: ['worker'],
+    reasoning_stream_enabled: ['worker'],
+    progress_key: ['web', 'worker'],
+  },
   deployment: {
     announced: true,
     items: [

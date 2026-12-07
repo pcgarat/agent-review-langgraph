@@ -5,6 +5,8 @@ import { useState } from 'react'
 import type { SectionId } from '@/config/catalog'
 import { useWorkspace, WorkspaceProvider } from '@/config/workspace'
 import { PendingChanges } from '@/panels/PendingChanges'
+import { api } from '@/api/client'
+import { refreshPending, resetPending } from '@/restart/pending'
 import { SessionProvider } from '@/session/session'
 
 function Harness() {
@@ -17,6 +19,9 @@ function Harness() {
       </button>
       <button type="button" onClick={() => workspace.update('llm_budget_tokens_per_pr', '9')}>
         Cambiar presupuesto
+      </button>
+      <button type="button" onClick={() => workspace.update('github_repo', 'otro')}>
+        Cambiar repositorio
       </button>
       <div data-testid="revealed">{revealed ?? ''}</div>
       <PendingChanges onReveal={setRevealed} />
@@ -67,5 +72,44 @@ describe('cambios sin publicar', () => {
     expect(screen.getByTestId('revealed')).toHaveTextContent('lotes')
     fireEvent.click(screen.getByRole('button', { name: 'Descartar' }))
     expect(screen.queryByRole('complementary', { name: 'Cambios sin publicar' })).not.toBeInTheDocument()
+  })
+
+  it('avisa antes de publicar de qué servidor habrá que reiniciar', () => {
+    renderHarness()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar repositorio' }))
+    const panel = screen.getByRole('complementary', { name: 'Cambios sin publicar' })
+    expect(panel).toHaveTextContent('Al publicar habrá que reiniciar')
+    expect(panel).toHaveTextContent('worker: Repositorio de GitHub')
+  })
+
+  it('sin cambios, sigue a la vista mientras hay un reinicio pendiente', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      available: true,
+      services: [
+        {
+          name: 'worker',
+          action: 'recreate',
+          restartable: true,
+          reasons: [
+            { kind: 'env', name: 'VCS_PROVIDER' },
+            { kind: 'dial', name: 'github_repo' },
+          ],
+        },
+        { name: 'web', action: 'restart', restartable: false, reasons: [{ kind: 'dial', name: 'progress_key' }] },
+      ],
+    })
+    await refreshPending()
+    try {
+      renderHarness()
+      const panel = screen.getByRole('complementary', { name: 'Cambios sin publicar' })
+      expect(panel).toHaveTextContent('Reinicio pendiente')
+      expect(panel).toHaveTextContent('worker: Proveedor, Repositorio de GitHub (se vuelve a crear)')
+      expect(panel).toHaveTextContent('docker compose restart web')
+      expect(screen.getByRole('button', { name: 'Reiniciar' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'Publicar' })).not.toBeInTheDocument()
+    } finally {
+      vi.restoreAllMocks()
+      resetPending()
+    }
   })
 })

@@ -278,7 +278,8 @@ async def tooling_webhook(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"tool no esperada: {tool}")
     if not isinstance(payload, str) or not payload.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El payload del artefacto esta vacio")
-    _verify_repo(settings, review_request.repo)
+    # La identidad del repo es un dial: sin lo publicado, `configured_repo` es "" (053 D13).
+    _verify_repo(_published(settings), review_request.repo)
 
     store = build_store(settings)
     ingest_key = review_request.ingest_key(tool)

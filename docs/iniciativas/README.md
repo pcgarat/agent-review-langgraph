@@ -14,6 +14,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 |---|---|---|---|---|
 | 024 | [Contexto conversacional del bucle](024-contexto-conversacional-del-bucle/spec.md) | aprobada | 🟠 El puerto pasa a mensajes. La medida de caché ya está; partir la review en fases quedó cerrado · [plan](024-contexto-conversacional-del-bucle/plan.md) · [todo](024-contexto-conversacional-del-bucle/todo.md) | S1–S5 hechas · queda el bloque A (A1–A6) · B cerrado el 2026-12-06 |
 | 042 | [Revisión en profundidad](042-revision-en-profundidad/spec.md) | borrador | 🟠 Una persona, un bucle: índice del cambio, diff bajo demanda, cobertura obligatoria, dos cupos (páginas y contexto) y checkpoint por turno | 024 A · enmienda el payload de 041 · recoge la apertura, el cupo y el alcance de [048](archivo/048-lente-sobre-el-cambio-entero/spec.md) (enmienda 2026-12-06) · sin plan hasta que se apruebe la spec |
+| 053 | [Selector de proveedor en Repositorio](053-selector-de-proveedor-vcs/spec.md) | aprobada | 🟠 Elegir Bitbucket o GitHub en Despliegue → Repositorio con sus diales y su token, y avisar en el panel de cambios de qué servidor hay que reiniciar ([ADR-0059](../adr/0059-reinicio-pendiente-calculado.md)) · [plan](053-selector-de-proveedor-vcs/plan.md) · [todo](053-selector-de-proveedor-vcs/todo.md) | S, E y D hechos · queda H1: probarlo en un stack real |
 
 ## Pendientes humanos o externos
 
@@ -23,6 +24,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **053** (la 049 está abierta en su rama). La Fase 4 (autonomía por política, Jira, memoria,
+Siguiente número libre: **054** (la 049 está abierta en su rama). La Fase 4 (autonomía por política, Jira, memoria,
 métricas) está esbozada en la [spec de 001 §13](archivo/001-diseno-base/spec.md) y
 aún no tiene iniciativa.

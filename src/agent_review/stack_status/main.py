@@ -12,8 +12,15 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 
 from agent_review.settings import get_settings
-from agent_review.stack_launch import LAUNCH_LOG, LaunchLog, StackLaunchError, launch_profile
+from agent_review.stack_launch import (
+    LAUNCH_LOG,
+    LaunchLog,
+    StackLaunchError,
+    launch_profile,
+    read_compose_config,
+)
 from agent_review.stack_status.docker import read_project, restart_service
+from agent_review.stack_status.pending import PendingReport, ServicePending, read_pending
 from agent_review.stack_status.report import (
     RESTARTABLE_SERVICES,
     ContainerMissing,
@@ -28,6 +35,7 @@ logger = logging.getLogger(__name__)
 Reader = Callable[[], list[ContainerView]]
 Restarter = Callable[[str], None]
 Launcher = Callable[[LaunchLog], None]
+PendingReader = Callable[[], list[ServicePending]]
 
 
 def create_app(
@@ -35,6 +43,7 @@ def create_app(
     restarter: Restarter | None = None,
     launcher: Launcher | None = None,
     launch_log: LaunchLog | None = None,
+    pending_reader: PendingReader | None = None,
 ) -> FastAPI:
     app = FastAPI()
     log = launch_log if launch_log is not None else LAUNCH_LOG
@@ -49,6 +58,11 @@ def create_app(
             restarter(service)
             return
         restart_service(get_settings().stack_status_socket, service)
+
+    def pending() -> list[ServicePending]:
+        if pending_reader is not None:
+            return pending_reader()
+        return read_pending(get_settings().stack_status_socket, read_compose_config())
 
     def launch() -> None:
         if launcher is not None:
@@ -67,6 +81,15 @@ def create_app(
         except DockerUnreadable:
             logger.warning("no se pudo leer Docker", exc_info=True)
             return StackReport(available=False, services=[])
+
+    @app.get("/stack/pending")
+    def stack_pending() -> PendingReport:
+        """Arranque y variables desfasadas de cada servicio (ADR-0059). Sin valores."""
+        try:
+            return PendingReport(available=True, services=pending())
+        except (DockerUnreadable, StackLaunchError):
+            logger.warning("no se pudo calcular qué falta por reiniciar", exc_info=True)
+            return PendingReport(available=False)
 
     @app.post("/stack/{service}/restart")
     def restart_one(service: str) -> dict[str, str]:

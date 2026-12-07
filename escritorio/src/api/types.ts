@@ -47,6 +47,48 @@ export interface ConfigDocument {
   engines?: EnginesAnnouncement | null
   /** Variables que siguen en el entorno. Sin anuncio, `items` va vacío. */
   deployment?: DeploymentView
+  /** Servicios que solo leen cada dial al arrancar (053 D9). */
+  startup?: Record<string, string[]>
+}
+
+/** Un dato que pide reiniciar: un dial publicado o una variable de `data/stack.env`. */
+export interface PendingReason {
+  kind: 'dial' | 'env'
+  name: string
+}
+
+/** Contrato de `GET /api/stack/pending` (ADR-0059). Nunca lleva un valor. */
+export interface PendingService {
+  name: string
+  /** `recreate`: el entorno cambió y solo `compose up` lo aplica. */
+  action: 'restart' | 'recreate'
+  /** `web` no se reinicia desde el panel. */
+  restartable: boolean
+  reasons: PendingReason[]
+}
+
+export interface PendingView {
+  available: boolean
+  services: PendingService[]
+}
+
+/** Una clave de `data/stack.env` (`GET /api/stack/env`). */
+export interface StackField {
+  name: string
+  title: string
+  help: string
+  /** Sección que la pinta. Sin ella, Arranque. */
+  section?: 'arranque' | 'repositorio'
+  generated: boolean
+  secret: boolean
+  set: boolean
+  /** Solo si no es secreta. */
+  value?: string
+  choices?: string[]
+}
+
+export interface StackEnv {
+  fields: StackField[]
 }
 
 export interface DeploymentItem {

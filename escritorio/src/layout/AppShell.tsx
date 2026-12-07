@@ -12,6 +12,7 @@ import {
 import { menuOf, sectionSpec, type SectionId } from '@/config/catalog'
 import { useWorkspace } from '@/config/workspace'
 import { PendingChanges } from '@/panels/PendingChanges'
+import { openStackLog } from '@/workspace/stackLog'
 import { PanelErrorBoundary } from '@/layout/PanelErrorBoundary'
 import { FocusProvider, type Area } from '@/layout/ui'
 import { useDockviewThemeVars } from '@/layout/useDockviewTheme'
@@ -200,7 +201,12 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
                 onReady={handleReady}
               />
             </div>
-            <PendingChanges onReveal={(section) => revealChange(api, workspace, section)} />
+            <PendingChanges
+              onReveal={(section) => revealChange(api, workspace, section)}
+              onOpenLog={() => {
+                if (api !== null) openStackLog(api, 'settings')
+              }}
+            />
           </Layout.Content>
           <footer className="status-bar">
             <span>{workspace.mode === 'example' ? 'Ejemplo, sin servidor' : 'Conectado'}</span>

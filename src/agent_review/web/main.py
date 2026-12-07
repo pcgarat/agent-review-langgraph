@@ -229,16 +229,37 @@ def get_launcher(request: Request) -> LaunchService:
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "Lanzar una review necesita Redis, que no esta disponible",
             )
-        store = getattr(request.app.state, "config_store", None)
-        if store is not None:
-            from agent_review.config_store import ConfigReadError
-            from agent_review.panel_config import apply_document
-
-            with suppress(ConfigReadError):
-                settings = apply_document(settings, store.read().overrides)
-        launcher = LaunchService(queue, expected_repo=settings.configured_repo())
+        owner = request.app
+        launcher = LaunchService(queue, expected_repo=lambda: launch_repo(owner))
         request.app.state.launcher = launcher
     return launcher
+
+
+def launch_repo(owner: FastAPI) -> str:
+    """Repo que admite un lanzamiento, leído en cada uso (053 D13).
+
+    `web` no recibe `VCS_PROVIDER` por entorno: lo lee de `data/stack.env`, como
+    los bearers. La identidad es un dial y sale de lo publicado.
+    """
+    settings = _settings()
+    raw = settings.stack_env_file.strip()
+    if raw:
+        from agent_review.stack_file import value_of
+
+        try:
+            provider = value_of(Path(raw), "VCS_PROVIDER").strip().lower()
+        except OSError:
+            provider = ""
+        if provider in {"twg", "github"}:
+            settings = settings.model_copy(update={"vcs_provider": provider})
+    store = getattr(owner.state, "config_store", None)
+    if store is not None:
+        from agent_review.config_store import ConfigReadError
+        from agent_review.panel_config import apply_document
+
+        with suppress(ConfigReadError):
+            settings = apply_document(settings, store.read().overrides)
+    return settings.configured_repo()
 
 
 def get_commands(request: Request) -> CommandService:
