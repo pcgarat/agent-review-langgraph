@@ -218,6 +218,7 @@ def test_la_ficha_con_todo_poblado_incluye_canales_y_claude(
         "review_key",
         "trace",
         "paused",
+        "in_dead",
         "notes",
         "journal",
         "console_available",
@@ -229,6 +230,7 @@ def test_la_ficha_con_todo_poblado_incluye_canales_y_claude(
         "dial_segments",
         "dial_revision_changed",
         "pinned_drift",
+        "launch",
     }
     assert body["paused"]["kind"] == "fix"
     assert body["console_available"] is True
@@ -401,6 +403,37 @@ def test_un_descarte_sin_traza_es_200_con_trace_nulo(model: FakeReadModel) -> No
     body = response.json()
     assert body["trace"] is None
     assert body["notes"] == [] and body["journal"] == []
+
+
+def test_la_ficha_dice_si_la_review_esta_en_descartes(model: FakeReadModel) -> None:
+    """Un descarte y una review en cola o en curso no se ven iguales."""
+    model.panel_state.dead = [
+        DeadLetterItem(
+            review_key=_DEAD_KEY,
+            attempts=3,
+            reason="twg caido",
+            discarded_at=_MOMENT,
+            error="RuntimeError: twg caido",
+        )
+    ]
+    model.panel_state.queue = [QueueItem(review_key=_REVIEW_KEY)]
+    model.panel_state.active = [
+        ActiveReview(
+            review_key=_FIX_KEY,
+            nodes=[ActiveNode(node="scope", started_at=_MOMENT)],
+        )
+    ]
+
+    dead = client.get(f"/api/reviews/{_DEAD_KEY}")
+    queued = client.get(f"/api/reviews/{_REVIEW_KEY}")
+    running = client.get(f"/api/reviews/{_FIX_KEY}")
+
+    assert dead.status_code == 200
+    assert queued.status_code == 200
+    assert running.status_code == 200
+    assert dead.json()["in_dead"] is True
+    assert queued.json()["in_dead"] is False
+    assert running.json()["in_dead"] is False
 
 
 def test_la_ficha_exige_sesion() -> None:
@@ -592,6 +625,77 @@ def test_la_ficha_dice_que_revision_uso_cada_tramo(model: FakeReadModel) -> None
         {"revision": 5, "at": "2026-12-05T10:00:00+00:00"},
     ]
     assert body["dial_revision_changed"] is True
+
+
+def test_launch_es_el_documento_del_primer_tramo(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dos tramos: la foto es el documento del primero, no el del último."""
+    model.traces[_REVIEW_KEY] = _trace()
+    store = MemoryConfigStore()
+    first = store.publish(expected=0, overrides={"llm_max_findings": 2}, actor="ana")
+    second = store.publish(
+        expected=first.revision,
+        overrides={"llm_max_findings": 9, "review_engine": "claude"},
+        actor="luis",
+    )
+    model.segments[_REVIEW_KEY] = [
+        {"revision": first.revision, "at": "2026-12-04T09:00:00+00:00"},
+        {"revision": second.revision, "at": "2026-12-05T10:00:00+00:00"},
+    ]
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["launch"] == {
+        "revision": first.revision,
+        "at": "2026-12-04T09:00:00+00:00",
+        "actor": "ana",
+        "overrides": {"llm_max_findings": 2},
+    }
+    assert body["launch"]["overrides"] != second.overrides
+    assert [segment["revision"] for segment in body["dial_segments"]] == [
+        first.revision,
+        second.revision,
+    ]
+
+
+def test_sin_tramo_launch_es_nulo(model: FakeReadModel, monkeypatch: pytest.MonkeyPatch) -> None:
+    """El worker aún no tomó el job: lo publicado ahora no es la foto del arranque."""
+    model.traces[_REVIEW_KEY] = _trace()
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides={"review_engine": "claude"}, actor="ana")
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["launch"] is None
+    assert body["dial_segments"] == []
+    assert body["engine"] == "claude"
+
+
+def test_sin_la_revision_del_primer_tramo_launch_es_nulo(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La fila ya no está: la ficha sigue, sin presentar otro documento como arranque."""
+    model.traces[_REVIEW_KEY] = _trace()
+    model.extra_notes[_REVIEW_KEY] = ["sigue el log"]
+    model.segments[_REVIEW_KEY] = [
+        {"revision": 4, "at": "2026-12-04T09:00:00+00:00"},
+        {"revision": 5, "at": "2026-12-05T10:00:00+00:00"},
+    ]
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides={"llm_max_findings": 2}, actor="ana")
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+    response = client.get(f"/api/reviews/{_REVIEW_KEY}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["launch"] is None
+    assert body["notes"] == ["sigue el log"]
+    assert body["trace"]["state"] == "completed"
+    assert [segment["revision"] for segment in body["dial_segments"]] == [4, 5]
 
 
 def test_sin_foto_la_ficha_no_trae_tramos(model: FakeReadModel) -> None:

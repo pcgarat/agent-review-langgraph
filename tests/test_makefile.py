@@ -6,20 +6,16 @@ _ROOT = Path(__file__).resolve().parents[1]
 _MAKEFILE = _ROOT / "Makefile"
 
 
-def test_ci_incluye_el_panel_cuando_existe_frontend() -> None:
-    """029 R7: un fallo de tipos o del build de la SPA tiene que tumbar `make ci`."""
+def test_ci_comprueba_el_escritorio_y_no_pasa_por_frontend() -> None:
+    """El escritorio tumba `make ci` si falla. `frontend/` ya no entra."""
     text = _MAKEFILE.read_text(encoding="utf-8")
     line = next(line for line in text.splitlines() if line.startswith("ci:"))
-    assert "frontend-ci" in line, "`make ci` no comprueba el panel"
-
-    # Condicionado a que exista `frontend/`: el repo del worker tambien puede
-    # construirse sin la SPA y no puede quedarse sin `ci` por eso.
-    assert "$(if $(FRONTEND_READY),frontend-ci)" in line
-    assert "FRONTEND_READY := $(wildcard $(FRONTEND)/package.json)" in text
-    # El build entra: `tsc` por separado no ve lo que Vite resuelve al empaquetar.
-    objetivo = text.split("frontend-ci:", 1)[1].split("\n\n", 1)[0]
+    assert "frontend-ci" not in text
+    assert "frontend-install" not in text
+    assert "$(if $(ESCRITORIO_READY),escritorio-ci)" in line
+    assert "ESCRITORIO_READY := $(wildcard $(ESCRITORIO)/package.json)" in text
+    objetivo = text.split("escritorio-ci:", 1)[1].split("\n\n", 1)[0]
     assert "npm run build" in objetivo
-    # Los tests de `ci` van por `test-fast`: mismos casos, repartidos en procesos.
     assert "test-fast" in line.split("##!")[0].split(":")[1].split()
 
 
@@ -34,14 +30,15 @@ def test_test_fast_no_entra_en_help_y_ci_no_corre_la_suite_dos_veces() -> None:
     assert "test-fast" in receta and " test " not in receta, "la suite correría dos veces"
 
 
-def test_el_workflow_de_github_repite_la_comprobacion_del_panel() -> None:
-    """El CI de verdad instala Node y corre lo mismo que `make ci` (029, R7)."""
+def test_el_workflow_de_github_comprueba_el_escritorio_y_no_el_frontend() -> None:
+    """El CI instala Node y corre lo mismo que `make escritorio-ci`."""
     workflow = (_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "frontend" not in workflow
     assert "setup-node" in workflow
-    assert "npm ci" in workflow
-    assert "npm run typecheck" in workflow
-    assert "npm run lint" in workflow
-    assert "npm test" in workflow
+    assert "npm ci --prefix escritorio" in workflow
+    assert "npm run typecheck --prefix escritorio" in workflow
+    assert "npm test --prefix escritorio" in workflow
+    assert "npm run build --prefix escritorio" in workflow
 
 
 def _make(*args: str) -> str:

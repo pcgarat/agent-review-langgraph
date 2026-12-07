@@ -12,14 +12,14 @@ tocar nada, lee [`CONTEXT.md`](../CONTEXT.md) y los ADR de la zona que vas a cam
 ```bash
 make help        # lista todos los atajos, agrupados
 make install     # uv sync --extra dev (Python 3.12; el CI fija UV_FROZEN=true)
-make ci          # ruff check + ruff format --check + mypy (strict) + pytest + docs-check (+ frontend-ci)
+make ci          # ruff check + ruff format --check + mypy (strict) + pytest + docs-check (+ escritorio-ci)
 ```
 
 `make ci` ejecuta lo mismo y en el mismo orden que `.github/workflows/ci.yml`. Los
 tests `live` (contra Bitbucket real) quedan excluidos por defecto (`-m 'not live'`);
-`make test-live` los pide en positivo (red y credenciales reales). El panel de la
-SPA entra como `frontend-ci` cuando existe `frontend/`: instala si falta
-`node_modules` y corre tipos, lint, tests y build (029, R7).
+`make test-live` los pide en positivo (red y credenciales reales). El escritorio
+entra como `escritorio-ci` cuando existe `escritorio/`: instala si falta
+`node_modules` y corre tipos, tests y build.
 
 El `Makefile` es el índice de tareas del repo, no solo de calidad. `make help`
 enseña las seis del día a día (`up`, `down`, `status`, `logs`, `test`, `ci`,
@@ -40,7 +40,7 @@ make reset                        # borra las reviews y conserva la configuraci�
 make logs S=api                   # sigue los logs de un servicio (por defecto worker)
 make smoke PR=417                 # smoke Nivel 2 real contra un PR (docs/operacion.md §6)
 make status                       # contenedores, URLs y prueba de credenciales
-make frontend-install             # npm ci del panel (una vez; `ci` lo hace si falta)
+make escritorio-install           # npm ci del escritorio (una vez; `ci` lo hace si falta)
 ```
 
 ### La suite de tests no tarda: espera
@@ -56,9 +56,6 @@ Con la espera fuera, lo que queda se reparte: `make ci` corre los tests con
 `test-fast` (4 procesos, ~11 s; `auto` en 16 núcleos no mejora). Sin `-n` el reloj
 lo marcan los timeouts, no la CPU. El workflow de GitHub sigue con `pytest` a
 secas: allí sobra reloj y el reparto solo añadiría una variable.
-make frontend-check               # tipos, lint y tests de la SPA
-make panel-dev                    # Vite con proxy a un `web` ya levantado
-```
 
 `tests/conftest.py` aísla la suite del host: desactiva el `.env` en `Settings` y
 borra del proceso las variables que el modelo conoce. Los tests parten siempre de los
@@ -142,23 +139,22 @@ omitido hasta que exista su baseline.
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
-| Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y cuentas en vez del token compartido), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (las seis rutas de §3.3 y `/login` sirven el `index.html`; `GET /api/inexistente` sigue siendo `404`), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y la etapa de Node del `Dockerfile`, y `test_makefile` el `ci` con el panel |
+| Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y cuentas en vez del token compartido), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (`GET /api/inexistente` sigue siendo `404` JSON; la raíz de `web` no sirve HTML), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y que la imagen de la app no lleva Node, y `test_makefile` el `ci` con el escritorio |
 | Fix | `test_fix_selection`, `test_fix_validation`, `test_fix_node`, `test_fix_render`, `test_fix_e2e`, `test_llm_fixer` |
 | Handoff (E7) | `test_fix_worker` (verificación e idempotencia del `fix-worker`), `test_queue` (colas `reviews:fixes`), `test_compose` (aislamiento del servicio) |
 | Sandbox | `test_http_sandbox`, `test_sandbox_runner`, `test_sandbox_console` (consola en vivo: `on_line` no altera el `VerifyReport`, `Popen` separa `stdout`/`stderr` y emite al vuelo, buffer circular y SSE, `404` sin `run_key`), `test_compose` |
 | Lectura de contexto (016) | `test_context_ports` (contrato paramétrico de los tres adaptadores, `FixtureContextReader` y el dialecto portable de 023), `test_outline` (índice de símbolos: AST, heurística declarada y fichero no indexable), `test_context_vcs`, `test_context_workspace`, `test_read_workspace` (workspace *bare* del runner y endpoints), `test_context_factory` (elección y degradación), `test_context_cache` (la caché de E/S solo cubre `read_file`), `test_tool_loop` (bucle, topes, citas, registro de lecturas y presupuesto) |
 | Cuaderno y página de diff (042) | `test_notebook` (orden, recorte, lista de ficheros y qué deja entrar `_notebook_block`), `test_diff_page` (corte por hunk, cupos, ruta y numeración de un hunk partido), `test_llm_reviewer` y `test_tool_loop` (el cuaderno desde el segundo lote en los dos caminos, sin lo que L0 tiró, sin ficheros `failed` o `too_large` y sin lo de un lote partido; `read_diff` sin contar como lectura) |
 | Presupuesto (017) | `test_budget` (contrato paramétrico de `InMemoryBudget` y `RedisBudget` sobre `fakeredis`, reserva/confirmación y el consumo desde el bucle), `test_llm_reviewer` y `test_llm_fixer` (reserva, tope blando, corte y devolución en el error), `test_worker` (reparto `2×total/N` en `build_reviewers`), `test_graph` (el hecho del corte en el `ReviewOutcome`) |
-| Razonamiento (021) | `test_reasoning` (sink y lector Redis sobre `fakeredis`: agrupación de trozos, TTL, tope, lotes paralelos, Redis caído), `test_openai_llm` (*streaming*, oyente roto, corte a mitad), `test_llm_reviewer` (diff numerado y eventos por lote), `test_web` (SSE y cierre) y `ReviewPage.test.tsx` (la pestaña, sin `innerHTML`). `streams.test.tsx` cubre la regla de reinicio del stream (`resetOnOpen`): `'clean'` no reinicia tras un corte que el navegador reanuda con `Last-Event-ID`, `'always'` sí porque la consola del sandbox no emite `id:` |
-| Histórico (021) | `test_history` (resumen completa/parcial/incompleta, almacén en memoria y sobre `fakeredis`, poda, Redis caído, el worker anota solo lo que no queda pausado), `test_web` (`/api/history`: filtros, orden y lista vacía) y `HistoryPage.test.tsx` (tabla, filtros en la URL y paginación) |
+| Razonamiento (021) | `test_reasoning` (sink y lector Redis sobre `fakeredis`: agrupación de trozos, TTL, tope, lotes paralelos, Redis caído), `test_openai_llm` (*streaming*, oyente roto, corte a mitad), `test_llm_reviewer` (diff numerado y eventos por lote) y `test_web` (SSE y cierre). En el escritorio, el diario, la consola y el razonamiento son segmentos del mismo panel |
+| Histórico (021) | `test_history` (resumen completa/parcial/incompleta, almacén en memoria y sobre `fakeredis`, poda, Redis caído, el worker anota solo lo que no queda pausado) y `test_web` (`/api/history`: filtros, orden y lista vacía). El escritorio los lista en Reviews |
 | Escritorio (038, 056) | `escritorio/src/**/*.test.ts(x)` con Vitest y Testing Library: catálogo, borrador del formulario, espacio de trabajo (publicar, el `400` de un dial, los diales documento y el `409` que pinta lo recién leído), el registro de modelos (documento, fichas, renombrado y techo) y el orden nombre-control-explicación. `make escritorio-check`, incluido en `make ci` cuando existe `escritorio/package.json` |
 | Contenedores (045, 046) | `test_stack_status` (el resumen de Docker, el socket de mentira, `GET /api/stack`, la degradación, el reinicio del contenedor que corre y el `403`/`404` de quien no puede) y `test_compose` (el socket del host solo en `stack-status`, ya no de solo lectura, y `stack-status` fuera de la red `reviews`). `servers.test.ts` exige una frase por servicio del Compose, en el mismo orden; `ServersSection.test.tsx` comprueba nombre, estado, explicación y que Reiniciar y Logs solo salen en la lista blanca. El log de un contenedor (057): `test_stack_logs` (tramas partidas, TTY, el corte que conserva el final, el secreto tapado fuera del nombre, `follow=0`, el `403` y el `404` sin llamar) y, en el escritorio, `containerLog.test.ts` (el grupo y el `nonce`) y `ContainerLogPanel.test.tsx` (el ejemplo no llama, el corte y **Recargar**). El log del arranque (052): `test_stack_file` (cada paso, la redacción de los valores y de la contraseña de una URL, el secreto que sale en la ruta, el comentario al final de un valor, el `rm -f` solo con la red caducada, el plazo que mata el grupo, `boot` y `now`, el ejecutable que falta) y `test_stack_status` (`GET /stack/up/log`, el `409`, el operador); en el escritorio, `store.test.ts` (el arranque anterior oculto, otro `boot`, el `409`, el reloj de `stack-status`), `StackLogPanel.test.tsx` (la casilla «Seguir el final», también con el log lleno) y `stackLog.test.ts` (el panel va debajo de la ficha). El reinicio pendiente (053): `test_stack_pending` (la hora de Docker, el entorno esperado del perfil y el `$$` de Compose, solo nombres y nunca valores, el cruce con el historial, el cambio deshecho y `GET /api/stack/pending` con Postgres caído), `test_stack_file` (`value` solo de lo no secreto, al lector solo lo que tiene `choices`, y el `400` de un proveedor desconocido), `test_web_launch` y `test_api` (el repo esperado con el proveedor anunciado o el de `data/stack.env`, y la identidad publicada); en el escritorio, `pending.test.ts` (qué se recrea, qué se reinicia y qué queda a mano, la respuesta que llega tarde y el arranque que falla), `PendingChanges.test.tsx` (el aviso antes de publicar y el panel que sigue sin cambios) y `ProviderBlock.test.tsx` |
-| Interfaz en React (029) | `frontend/src/**/*.test.ts(x)` con Vitest y Testing Library: `client.test.ts` (codificación de la `review_key`), `router.test.tsx` (la clave llega entera por splat y la guardia manda al login), `LoginPage.test.tsx` (el token va en el cuerpo JSON, no se envía vacío y un `401` se explica), `claudeTranscript.test.ts` (la actividad del CLI reducida a bloques sobre los recortes reales de `fixtures/`, 033) y un test por pantalla con datos falsos (cuadro de mando con el tiempo de ejecución en vuelo, ficha con el diagrama de pasos y el panel maximizable, bandeja, histórico, configuración y Claude). `make frontend-check`, incluido en `make ci` |
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
 | Modelos | `test_models_config` (contrato del registro, el rechazo de `bindings` y sus referencias `${VAR}`), `test_models_registry` (`for_review`, `probe` y `RegistryProvider`: rehace el registro si cambia lo publicado, un dial de rol o el margen de ventana) |
 | Catálogo de capacidades (054, 056) | `test_model_catalog` (fixture congelado de models.dev: barra final, puerto por defecto, puerto ilegible, URL repetida, caché de 24 h, TTL de error de 60 s, tipos y el worker que no lo importa; sin red) y `test_web_model_catalog` (`GET /api/models/catalog`: sesión, alias, motivos, `available: false`, puerto ilegible del registro y `503` del almacén o del registro inválido; `POST /api/models/catalog` lee el borrador, no escribe y responde `400` si no carga) |
-| Techo de salida y ventana (049) | `test_tokens` (un solo `CHARS_PER_TOKEN`; la firma no acepta el tope), `test_openai_llm` (realce recortado, `max_completion_tokens` solo, ventana, margen a 0, `capped_from`, longitud vacía tras recorte, `llm.tokens`), `test_models_config` y `test_web_config_api` (publicar un techo o un presupuesto incoherente es 400), `test_migrations` (la `0016` no pisa, no toca lo ajeno, deja como estaba un modelo que dejaría de cargar y la fábrica es la siembra más la tabla; la `0006` no lleva las claves), `test_llm_reviewer` y `test_tool_loop` (el recorte de un truncado cuenta en el resultado), `test_eval_harness` (el truncado recortado se graba y el *replay* lo levanta), `test_graph` (el recuento en el canal y en la traza) y `frontend/src/pages/review/steps.test.ts` (la ficha añade el recorte y cero deja el texto de hoy) |
+| Techo de salida y ventana (049) | `test_tokens` (un solo `CHARS_PER_TOKEN`; la firma no acepta el tope), `test_openai_llm` (realce recortado, `max_completion_tokens` solo, ventana, margen a 0, `capped_from`, longitud vacía tras recorte, `llm.tokens`), `test_models_config` y `test_web_config_api` (publicar un techo o un presupuesto incoherente es 400), `test_migrations` (la `0016` no pisa, no toca lo ajeno, deja como estaba un modelo que dejaría de cargar y la fábrica es la siembra más la tabla; la `0006` no lleva las claves), `test_llm_reviewer` y `test_tool_loop` (el recorte de un truncado cuenta en el resultado), `test_eval_harness` (el truncado recortado se graba y el *replay* lo levanta), `test_graph` (el recuento en el canal y en la traza) |
 | Motor y modelos por review (036, 055) | `test_engines` (diales de «Motor», `resolve_roles`, `for_review` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio sin `bindings` y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`), `test_migrations` (la `0017` copia el binding al dial vacío, respeta `off` y quita la clave) |
 | Diales y migraciones (027, 039, 040) | `test_panel_config` (catálogo, documento completo, valor publicado y de fábrica, diales y variables retiradas del entorno ignorados, `max_autonomy` que sube y baja, foto por tramo con motor y modelos del hilo, encender una integración sin secretos o sin anuncio es `400`), `test_web_config_api` (`initial` y `factory` en `/api/config`, `POST /config` guarda el documento entero; los diales documento como objetos, publicados como YAML u objeto, `400` con la línea o con el campo del cargador, una clave del registro que no es referencia), `test_migrations` (la siembra cubre el catálogo y conserva lo publicado; `0003` no sube el techo; cada documento sembrado pasa su validación; con `PANEL_CONFIG_TEST_DATABASE_URL`, una vez, con dos procesos a la vez y cada documento en su revisión), `test_config_store_postgres` (contrato del almacén real, con la misma variable), `test_env_secrets` (`make env-check` rechaza un dial en el fichero) |
 | Diales de «Operación» (040) | `test_diales_operacion` (el bucle relee lo publicado en cada job y cada poda; TTL de pausa, retención, reintentos y entrega publicados; el interruptor del LLM solo afecta a reviews nuevas y el registro se monta igual; la cola sella la wave con los intentos y el `fix-worker` los usa; Teams encendido ahora en la bandeja; `400` al encender una integración sin secretos; lo que el worker anuncia por integración), `test_secrets` (presencia de una integración: sin secretos no se exige, a medias exige el resto), `test_fix_worker` y `test_http_sandbox` (el perfil viaja en la wave y en `POST /verify`) |
@@ -322,9 +318,9 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
 5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en
    `Settings` (sección «Motor», vacío por defecto) y su variable en
    `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
-   En la SPA, añádelo a `DIALS` en `frontend/src/pages/config/catalog.ts` y a
-   `STEP_ROLES` en `frontend/src/pages/review/steps.ts` para que su paso diga el
-   modelo ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)).
+   En el escritorio, nómbralo en `escritorio/src/config/catalog.ts` y, si el nodo
+   enseña el modelo, en `escritorio/src/config/nodes.ts`
+   ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)).
 
 ### Documentos de contexto del perfil (`context_docs`)
 
@@ -506,47 +502,11 @@ El panel (`web/`) es CQRS-lite ([ADR-0020](adr/0020-panel-como-servicio-aparte.m
    revisar) y las líneas de `reviews:journal:<review_key>`, que no se borran al
    terminar.
 
-### La interfaz en React (029)
+### La interfaz
 
-La interfaz del panel vive en `frontend/` (Vite + React 19 + TypeScript estricto,
-sobre el armazón de CoreUI) y es la que sirve el proceso `web`: el HTML servido en el servidor
-(`web/ui.py`) se retiró en el bloque R de la iniciativa. `web` monta el build con
-`StaticFiles` y un *fallback* de `index.html`; la API JSON es el único contrato.
-
-1. **`npm`, no `uv`.** `make frontend-install` (una vez), `make frontend-check`
-   (tipos, lint y tests) y `make frontend-build`. `node_modules/` y
-   `frontend/dist/` no se versionan. `make ci` incluye `frontend-ci` cuando existe
-   `frontend/`, e instala si falta `node_modules`.
-2. **Desarrollo con `make panel-dev`**: Vite en `:5173` con *proxy* de `/api` al
-   `web` en `:8090`. La cookie es del mismo origen también ahí, así que el login
-   funciona sin CORS.
-3. **La sesión se pregunta, no se lee**: la cookie es `HttpOnly` y el rol sale de
-   `GET /api/session` a través de TanStack Query. No hay segunda copia del rol en
-   el cliente; un botón que además comprueba el rol en el servidor no cambia el
-   `403`. Se entra por `/login` (`POST /api/session`) y se sale con `DELETE`.
-4. **Un tipo por contrato de la API** en `src/api/types/`, copiado de los modelos
-   de `web/`. Si un endpoint cambia, ese fichero es el primero que falla en `tsc`.
-5. **La `review_key` va por splat** (`/review/*`): lleva `/` y `:` dentro. En las
-   llamadas se codifica por segmento (`reviewPath`), en la URL del navegador no.
-6. **Nada de `dangerouslySetInnerHTML`.** Los logs y las transcripciones son datos
-   de terceros y se pintan como texto. La única excepción es la prosa del CLI de
-   Claude, que pasa por `react-markdown` sin `rehype-raw` y sin imágenes
-   ([033](iniciativas/archivo/033-transcripcion-legible-del-cli/spec.md), TC6).
-7. **Las rutas del navegador son contrato** (`/`, `/review/*`, `/bandeja`,
-   `/history`, `/config`, `/claude` y `/login`): hay enlaces publicados. El test de
-   `tests/test_web_spa.py` comprueba que cada una sirve el armazón y que el
-   *fallback* no se come los `404` de `/api`. Añadir una ruta de backend nueva no
-   toca nada; añadir una de cliente, sí.
-8. **`web/spa.py` resuelve el build en cada petición**: `web/static` (imagen)
-   primero y `frontend/dist` (checkout) después. Sin build, las rutas del panel
-   responden `503` con el motivo; el resto de la API sigue igual.
-9. **El aspecto es el de la demo de CoreUI**: el armazón (`AppLayout`,
-   `AppSidebar`, `AppHeader`, `AppBreadcrumb`) y `styles/panel.scss` reproducen
-   `DefaultLayout` y `style.scss` de la plantilla. Una pantalla nueva se compone
-   con tarjetas (`CCard`, o `PanelSection` si es una tabla con recuento), tablas
-   con la clase `panel-table` e iconos de `@coreui/icons`; el título va en el
-   `title` de la ruta, que pintan las migas, no en un `h1`. Los colores salen de
-   las variables `--cui-*` para que los dos temas funcionen sin CSS por tema.
+La interfaz es el escritorio. `web` sirve la API JSON y no un build: la raíz
+responde `404` y un endpoint que no existe sigue siendo `404` JSON
+(`tests/test_web_spa.py`). Cómo se extiende el escritorio está más abajo.
 
 ### Un dial nuevo (027, 039, 040)
 
@@ -580,9 +540,8 @@ sobre el armazón de CoreUI) y es la que sirve el proceso `web`: el HTML servido
 `DocumentDial("Sección", "ayuda", loader="módulo:función")`: el cargador recibe un
 `Mapping` y lanza si no arrancaría, y es lo que valida al publicar. Su valor de
 fábrica es `Field(default_factory=_seed("NOMBRE_SEED"))`, una constante escrita en
-`agent_review.migrations` que siembra su propia migración (`with_document`). Los
-clientes lo editan como YAML: el escritorio con `YamlField` y la SPA con
-`DialControl` y su `CFormTextarea`. El servidor valida al publicar con el cargador
+`agent_review.migrations` que siembra su propia migración (`with_document`). El
+escritorio lo edita como YAML, con `YamlField`. El servidor valida al publicar con el cargador
 del dial y responde `400` con `field` y la línea («YAML inválido (línea 7): …»), que
 el cliente pinta bajo el campo de ese dial (040 IM16). El texto viaja sin recortar
 para que esa línea sea la del campo.
@@ -599,9 +558,9 @@ un Postgres desechable, nunca al de desarrollo: los tests borran las tablas.
 
 ### El escritorio (038)
 
-`escritorio/` es otro cliente (Vite, React 19, Ant Design 6, Dockview 8). No
-comparte código con `frontend/`. `web` no lo sirve: en Compose lo hace el
-servicio `escritorio`.
+`escritorio/` es la interfaz (Vite, React 19, Ant Design 6, Dockview 8).
+`web` no lo sirve: en Compose lo hace nginx, el servicio `escritorio`, y
+reenvía `/api` a `web`.
 `make escritorio-install` una vez, `make escritorio-check` (tipos, tests y
 build) y `make escritorio-dev` (Vite en `:5174`, proxy de `/api` y `/config` al
 `web` de `:8090`). Los nombres de los diales viven en
@@ -801,11 +760,10 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **El panel no resuelve el commit de un lanzamiento.** Encola la URL ya parseada;
   el worker lee el SHA antes de invocar el grafo y no lo vuelve a leer en un
   reintento ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)).
-- **Un endpoint que no existe sigue siendo `404`.** El *fallback* de la SPA no
-  captura `/api/*` ni `/healthz`; un HTML con `200` haría creer que el contrato
-  tiene una ruta que no tiene (029, P5). Las rutas del navegador
-  (`/`, `/review/*`, `/bandeja`, `/history`, `/config`, `/claude` y `/login`) sí son
-  contrato: hay enlaces publicados.
+- **Un endpoint que no existe sigue siendo `404`.** `web` no sirve HTML. Un
+  `GET /api/inexistente` es `404` JSON, y lo mismo `/healthz` cuando la ruta no
+  existe: no hay un *fallback* que responda `200` con un `index.html`. La
+  interfaz es el escritorio, en su puerto.
 - **La protección manda sobre la aprobación.**
 - **El fixer nunca ve secretos ni el perfil completo.**
 - **«Sin hallazgos» con una fuente sin cubrir se publica como incompleta**, nunca como

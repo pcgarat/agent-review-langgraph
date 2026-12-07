@@ -23,10 +23,11 @@ import { tabComponents, WorkspaceTab } from '@/layout/WorkspaceTab'
 import { useSession } from '@/session/session'
 import { panelComponents } from '@/workspace/registry'
 import {
-  applyDefaultLayout,
-  ensureNav,
+  ensureCurrentNav,
   holdNavWidth,
+  layoutArea,
   panelCloses,
+  resetActiveLayout,
   restoreLayout,
   saveLayout,
   showConfiguration,
@@ -76,16 +77,16 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     [],
   )
 
-  const syncArea = useCallback((dock: DockviewApi) => {
-    setArea(dock.activePanel?.id === 'desk' ? 'desk' : 'config')
+  const syncArea = useCallback((_dock: DockviewApi) => {
+    setArea(layoutArea())
   }, [])
 
   usePersistentLayout(api, syncArea)
 
   const handleReady = (event: DockviewReadyEvent) => {
     if (event.api.panels.length === 0) restoreLayout(event.api)
-    ensureNav(event.api)
-    if (event.api.activePanel?.id !== 'desk') {
+    ensureCurrentNav(event.api)
+    if (layoutArea() === 'config') {
       const nav = event.api.getPanel(menuOf(workspace.section))
       if (nav && !nav.api.isVisible) {
         nav.api.setActive()
@@ -94,6 +95,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     }
     saveLayout(event.api)
     setApi(event.api)
+    setArea(layoutArea())
   }
 
   useEffect(() => {
@@ -105,7 +107,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
   }, [api, workspace.section])
 
   useEffect(() => {
-    if (api === null || api.activePanel?.id === 'desk') return
+    if (api === null || layoutArea() === 'desk') return
     const panel = api.getPanel(menuOf(workspace.section))
     if (!panel || panel.api.isVisible) return
     const returnFocus = document.activeElement
@@ -179,7 +181,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
                       label: 'Restablecer disposición',
                       onClick: () => {
                         if (api === null) return
-                        applyDefaultLayout(api)
+                        resetActiveLayout(api)
                         saveLayout(api)
                         syncArea(api)
                       },

@@ -26,7 +26,8 @@ flowchart LR
         FIXW["fix-worker<br/>verifica · nunca publica"]
         BOT["teams-bot<br/>outbox · POST /api/messages"]
         RUNNER["sandbox-runner :8099<br/>(sin puertos publicados)"]
-        WEB["web :8090 · panel<br/>SPA + API JSON"]
+        WEB["web :8090 · API JSON"]
+        DESK["escritorio :5174<br/>interfaz"]
         STACK["stack-status<br/>lista, reinicia y lee el log"]
         REDIS[("redis<br/>cola · DLQ · idempotencia<br/>ingesta · inbox · fixes · outbox")]
         PG[("postgres<br/>checkpoints")]
@@ -38,7 +39,8 @@ flowchart LR
     API --> VAR
     API --> REDIS
     HUMAN -->|"CLI agent_review / POST decision"| API
-    HUMAN -->|"navegador · SPA"| WEB
+    HUMAN -->|"navegador"| DESK
+    DESK -->|"/api · /healthz"| WEB
     WEB -->|"lee estado y encola comandos"| REDIS
     WEB -->|"GET /stack"| STACK
     WEB -->|"recorrido (solo lectura)"| PG
@@ -83,7 +85,7 @@ flowchart LR
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree` ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
-| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). `GET`/`POST /api/stack/env` dicen si cada clave de `data/stack.env` está puesta y la sustituyen; `POST /api/stack/up` pide a `stack-status` que arranque el perfil `stack` ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)); `GET /api/stack/up/log` reenvía al operador el log de ese arranque ([ADR-0058](adr/0058-log-del-arranque.md)). `GET /api/stack/{servicio}/logs` reenvía el log de un contenedor de la lista ([ADR-0060](adr/0060-log-de-cada-contenedor.md)). |
+| `web` (`web/main.py`) | `python -m agent_review.web.main` | API del panel. No sirve interfaz: la interfaz es el escritorio. Lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). Una ruta que no existe, también la raíz, responde `404`: no hay un HTML que capture `/api/*` ni `/healthz` ([058](iniciativas/058-panel-de-control/spec.md), D12). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). `GET`/`POST /api/stack/env` dicen si cada clave de `data/stack.env` está puesta y la sustituyen; `POST /api/stack/up` pide a `stack-status` que arranque el perfil `stack` ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)); `GET /api/stack/up/log` reenvía al operador el log de ese arranque ([ADR-0058](adr/0058-log-del-arranque.md)). `GET /api/stack/{servicio}/logs` reenvía el log de un contenedor de la lista ([ADR-0060](adr/0060-log-de-cada-contenedor.md)). |
 | `escritorio` | nginx | Sirve el build de `escritorio/` en el puerto 5174 y reenvía `/api`, `/config` y `/healthz` a `web`. Arranca con el plano de control. |
 | `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose, reinicia los de la lista blanca, lee su log (`GET /stack/{servicio}/logs`, [ADR-0060](adr/0060-log-de-cada-contenedor.md)) y arranca el perfil `stack` con un argv fijo. Guarda en memoria el log del último arranque, redactado (`GET /stack/up/log`, [ADR-0058](adr/0058-log-del-arranque.md)). `GET /stack/pending` da la hora de arranque de cada contenedor y los nombres de las variables que ya no coinciden con `compose config` ([ADR-0059](adr/0059-reinicio-pendiente-calculado.md)). Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio). No publica puertos ni recibe secretos, y no está en la red `reviews`: solo comparte la red `stack` con `web`. No reenvía la API de Docker. |
 | CLI (`cli.py`) | `agent_review list` / `agent_review decide` | Lista las pausas y encola decisiones. No toca el grafo ni el PR. El **panel** ([022](iniciativas/archivo/022-decision-humana-en-el-panel/spec.md)) decide por su propio endpoint, con la misma `build_decision`. La **bandeja** ([026](iniciativas/archivo/026-bandeja-de-decisiones/spec.md)) es la lista de esas preguntas y comparte el sello con Teams y con el detalle. |
@@ -116,17 +118,16 @@ src/agent_review/
 ├── fixworker/     Servicio de fixes (consume la wave, verifica, reanuda)
 ├── sandbox_runner/ Servicio de verificación y workspace de lectura (verifier, workspace,
 │                  read_workspace, runtime, recipes)
-├── web/           Panel de operación: `main` (app y API), `spa` (build de la SPA y su
-│                  *fallback*), `review_detail`/`config_api`/`catalog_api`/`bandeja`/`commands`,
-│                  `read_model` (Redis + checkpointer) y `deps` (inyección)
+├── web/           API del panel: `main` (app), `review_detail`/`config_api`/`catalog_api`/
+│                  `bandeja`/`commands`, `read_model` (Redis + checkpointer) y `deps` (inyección)
 ├── api/  worker/  cli.py   Procesos (raíces de composición)
 └── settings.py profile.py errors.py queue.py idempotency.py pending_store.py
     paused_store.py checkpointer.py scope.py decision.py trace.py
 ```
 
-La interfaz no vive en Python: es una SPA en `frontend/` (Vite, React y TypeScript
-estricto sobre CoreUI) cuyo build se sirve desde `web` y que consume la misma API
-JSON. El servidor no sabe cómo se pinta una review.
+La interfaz no vive en Python: es el escritorio (`escritorio/`, Vite, React y
+TypeScript). Nginx lo sirve en el puerto 5174 y reenvía `/api` a `web`. `web`
+sirve la API y no ese build. El servidor no sabe cómo se pinta una review.
 
 Patrones: **Ports & Adapters** (el grafo no conoce proveedores), **policy-as-data**
 (los diales documento `autonomy_policy` y `models_registry`), **Strategy** (`FixerPort`, `DeliveryFormatter`,
@@ -681,9 +682,11 @@ AppArmor se carga desde un contenedor
 es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
-El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
-no sustituye a la SPA. `web` sigue sirviendo `frontend/`, y se abre en desarrollo
-con `make escritorio-dev`.
+El escritorio (`escritorio/`) es la interfaz: publica los diales y sigue las
+reviews. `web` sirve la API y no un build de interfaz. Se abre en desarrollo
+con `make escritorio-dev`. La retirada de la SPA es la
+[058](iniciativas/058-panel-de-control/spec.md): la spec sigue aprobada y las
+tareas están hechas. El cierre de la iniciativa es otro paso.
 [045](iniciativas/archivo/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).

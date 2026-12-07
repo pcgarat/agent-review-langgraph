@@ -14,10 +14,8 @@ __pycache__
 # imagen, y el `.env` materializado se inyecta por entorno, no por contexto.
 secrets
 docs
-# Frontend del panel (029): el build se hace en su propia etapa con el codigo
-# fuente. Copiar `node_modules` o `dist` del host solo hace la imagen impredecible.
-frontend/node_modules
-frontend/dist
+# Escritorio: el build se hace en su propia etapa con el codigo fuente.
+# Copiar `node_modules` o `dist` del host solo hace la imagen impredecible.
 escritorio/node_modules
 escritorio/dist
 data

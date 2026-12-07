@@ -1,0 +1,186 @@
+import { nodeDetail } from '@/panels/desk/nodeDetail'
+import type { ReviewSessionDetail } from '@/panels/desk/reviewSession'
+
+const format = new Intl.NumberFormat('es-ES').format
+
+const PUBLISHED: Record<string, unknown> = {
+  review_tools_roles: 'correctness',
+  review_tools_max_turns: 4,
+  review_tools_max_calls: 8,
+  review_tools_max_bytes: 60_000,
+  review_tools_calls_per_turn: 3,
+  review_tools_diff_pages_per_batch: 1,
+}
+
+const DONE: ReviewSessionDetail = {
+  engine: 'llm',
+  launch: null,
+  running: [],
+  trace: {
+    state: 'completed',
+    next: [],
+    nodes: [
+      { name: 'scope', summary: { files: 2, ignored: 1 } },
+      {
+        name: 'reviewer',
+        summary: { returned: 3, contract: 1, l0: 0, kept: 2, capped: 1 },
+        discarded: [{ stage: 'contract', id: 'f1', title: 'Roto', reason: 'no ancla' }],
+        readings: { turns: 2, tool_calls: 4, bytes_served: 1000, files_read: ['src/a.py'] },
+        spend: { tokens: 1500, limit: 20_000 },
+      },
+    ],
+  },
+}
+
+const NOT_STARTED: ReviewSessionDetail = {
+  engine: 'llm',
+  launch: {
+    overrides: {
+      review_tools_roles: 'correctness, security',
+      review_tools_max_turns: 7,
+      review_tools_max_calls: 8,
+      review_tools_max_bytes: 60_000,
+      review_tools_calls_per_turn: 3,
+      review_tools_diff_pages_per_batch: 1,
+    },
+  },
+  trace: { state: 'in_progress', nodes: [], next: ['scope'] },
+  running: [],
+}
+
+describe('detalle de un nodo', () => {
+  it('un nodo hecho enseña cifras, lecturas y gasto', () => {
+    const reviewer = nodeDetail({
+      nodeId: 'reviewer',
+      detail: DONE,
+      published: PUBLISHED,
+      personas: ['correctness', 'security'],
+    })
+    expect(reviewer).toMatchObject({
+      kind: 'done',
+      title: 'Revisor',
+      personas: ['correctness', 'security'],
+      cifras:
+        'La skill devolvió 3 · 1 descartado por contrato · 2 entran · 1 llamada recortada por el techo de salida',
+      lecturas: `2 turnos · 4 lecturas · ${format(1000)} bytes · src/a.py`,
+      gasto: `${format(1500)} tokens de ${format(20_000)}`,
+    })
+    if (reviewer.kind !== 'done') return
+    expect(reviewer.discarded.map((item) => item.text)).toEqual(['#f1 · Roto — contrato: no ancla'])
+
+    const scope = nodeDetail({
+      nodeId: 'scope',
+      detail: DONE,
+      published: PUBLISHED,
+      personas: ['correctness'],
+    })
+    expect(scope).toMatchObject({
+      kind: 'done',
+      title: 'Alcance',
+      personas: [],
+      cifras: '2 ficheros en el diff · 1 ignorado',
+      lecturas: 'La traza no trae lecturas.',
+      gasto: 'La traza no trae el gasto.',
+    })
+  })
+
+  it('acepta el uso y el gasto con los nombres del dominio', () => {
+    const detail: ReviewSessionDetail = {
+      engine: 'llm',
+      trace: {
+        state: 'completed',
+        next: [],
+        nodes: [
+          {
+            name: 'reviewer',
+            summary: { returned: 1, contract: 0, l0: 0, kept: 1 },
+            tool_usage: {
+              correctness: { turns: 1, tool_calls: 2, bytes_served: 10, files_read: ['a.py'] },
+            },
+            tokens_spent: { correctness: 10, security: 5 },
+          },
+        ],
+      },
+    }
+    const model = nodeDetail({ nodeId: 'reviewer', detail, published: null })
+    expect(model).toMatchObject({
+      kind: 'done',
+      lecturas: `1 turno · 2 lecturas · ${format(10)} bytes · a.py`,
+      gasto: `${format(15)} tokens`,
+    })
+  })
+
+  it('un nodo pendiente que no lee no gana herramientas', () => {
+    const scope = nodeDetail({
+      nodeId: 'scope',
+      detail: NOT_STARTED,
+      published: PUBLISHED,
+      personas: ['correctness'],
+    })
+    expect(scope).toMatchObject({ kind: 'plan', title: 'Alcance', reads: false, personas: [] })
+    expect(JSON.stringify(scope)).not.toContain('read_file')
+
+    const quiet: ReviewSessionDetail = {
+      ...NOT_STARTED,
+      launch: { overrides: { review_tools_roles: '' } },
+    }
+    const reviewer = nodeDetail({ nodeId: 'reviewer', detail: quiet, published: PUBLISHED })
+    expect(reviewer).toMatchObject({ kind: 'plan', title: 'Revisor', reads: false })
+    expect(JSON.stringify(reviewer)).not.toContain('read_file')
+  })
+
+  it('el revisor con bucle enseña herramientas y los topes del launch', () => {
+    const model = nodeDetail({
+      nodeId: 'reviewer',
+      detail: NOT_STARTED,
+      published: PUBLISHED,
+      personas: ['correctness'],
+    })
+    expect(model).toMatchObject({
+      kind: 'plan',
+      title: 'Revisor',
+      personas: ['correctness'],
+      reads: true,
+      tools: ['read_file', 'grep', 'list_dir', 'read_diff'],
+    })
+    if (model.kind !== 'plan' || !model.reads) return
+    expect(model.limits).toContainEqual({ label: 'Turnos de lectura', value: format(7) })
+    expect(model.limits).toContainEqual({ label: 'Volumen de lectura', value: format(60_000) })
+  })
+
+  it('sin launch los topes salen de lo publicado', () => {
+    const detail: ReviewSessionDetail = { ...NOT_STARTED, launch: null }
+    const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
+    if (model.kind !== 'plan' || !model.reads) throw new Error('el revisor debería leer')
+    expect(model.limits).toContainEqual({ label: 'Turnos de lectura', value: format(4) })
+  })
+
+  it('con el cupo de páginas a cero no anuncia read_diff', () => {
+    const detail: ReviewSessionDetail = {
+      ...NOT_STARTED,
+      launch: {
+        overrides: {
+          review_tools_roles: 'correctness',
+          review_tools_diff_pages_per_batch: 0,
+          review_tools_max_turns: 4,
+        },
+      },
+    }
+    const model = nodeDetail({ nodeId: 'reviewer', detail, published: null })
+    if (model.kind !== 'plan' || !model.reads) throw new Error('el revisor debería leer')
+    expect(model.tools).toEqual(['read_file', 'grep', 'list_dir'])
+    expect(model.tools).not.toContain('read_diff')
+  })
+
+  it('el revisor de claude no hereda el bucle de lectura', () => {
+    const detail: ReviewSessionDetail = { ...NOT_STARTED, engine: 'claude' }
+    const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
+    expect(model).toMatchObject({ kind: 'plan', reads: false })
+    expect(JSON.stringify(model)).not.toContain('read_file')
+  })
+
+  it('un nodo que la review terminada no tocó no se ejecutó', () => {
+    const model = nodeDetail({ nodeId: 'notify', detail: DONE, published: null })
+    expect(model).toMatchObject({ kind: 'skipped', title: 'Aviso' })
+  })
+})

@@ -1,0 +1,147 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiError } from '@/api/client'
+import { LaunchCard } from '@/panels/desk/LaunchCard'
+
+const harness = vi.hoisted(() => ({
+  isOperador: true,
+  engine: 'llm' as 'llm' | 'claude',
+  post: vi.fn(),
+}))
+
+vi.mock('@/api/client', async () => {
+  const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
+  return {
+    ...actual,
+    api: {
+      get: vi.fn(),
+      del: vi.fn(),
+      post: (...args: unknown[]) => harness.post(...args),
+    },
+  }
+})
+
+vi.mock('@/session/session', () => ({
+  useSession: () => ({ isOperador: harness.isOperador }),
+}))
+
+vi.mock('@/config/workspace', () => ({
+  useWorkspace: () => ({
+    document: { initial: { review_engine: harness.engine } },
+  }),
+}))
+
+vi.mock('@/graph', () => ({
+  GraphCanvas: ({ motor, traza }: { motor: string; traza?: unknown }) => (
+    <div data-testid="graph-canvas" data-motor={motor} data-traza={traza == null ? 'absent' : 'present'} />
+  ),
+}))
+
+function renderCard() {
+  return render(
+    <ConfigProvider>
+      <App>
+        <LaunchCard />
+      </App>
+    </ConfigProvider>,
+  )
+}
+
+function fillUrl(value = 'https://github.com/acme/widget/pull/42') {
+  fireEvent.change(screen.getByRole('textbox', { name: 'URL del pull request' }), {
+    target: { value },
+  })
+}
+
+describe('ficha de Lanzar', () => {
+  beforeEach(() => {
+    harness.isOperador = true
+    harness.engine = 'llm'
+    harness.post.mockReset()
+  })
+
+  it('el lector no ve el campo ni el botón, y sí el grafo', () => {
+    harness.isOperador = false
+    harness.engine = 'claude'
+    renderCard()
+    expect(screen.queryByRole('button', { name: 'Lanzar review' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'URL del pull request' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('graph-canvas')).toHaveAttribute('data-motor', 'claude')
+  })
+
+  it('el operador no lanza dos veces mientras el envío está en curso', () => {
+    harness.post.mockImplementation(() => new Promise(() => undefined))
+    renderCard()
+    fillUrl()
+    const button = screen.getByRole('button', { name: 'Lanzar review' })
+    expect(button).toHaveClass('ant-btn-primary')
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(harness.post).toHaveBeenCalledTimes(1)
+    expect(harness.post).toHaveBeenCalledWith('/api/launch', {
+      url: 'https://github.com/acme/widget/pull/42',
+    })
+    const sending = screen.getByRole('button', { name: /Lanzar review/ })
+    expect(sending).toBeDisabled()
+    expect(sending).toHaveClass('ant-btn-loading')
+  })
+
+  it('el grafo recibe el motor publicado y no lleva traza', () => {
+    harness.engine = 'claude'
+    const view = renderCard()
+    const canvas = screen.getByTestId('graph-canvas')
+    expect(canvas).toHaveAttribute('data-motor', 'claude')
+    expect(canvas).toHaveAttribute('data-traza', 'absent')
+    expect(canvas.parentElement).toHaveStyle({ minHeight: '0', height: '100%' })
+    expect(canvas.parentElement?.parentElement).toHaveStyle({
+      display: 'flex',
+      minHeight: '0',
+      height: '100%',
+    })
+    view.unmount()
+
+    harness.engine = 'llm'
+    renderCard()
+    expect(screen.getByTestId('graph-canvas')).toHaveAttribute('data-motor', 'llm')
+    expect(screen.getByTestId('graph-canvas')).toHaveAttribute('data-traza', 'absent')
+  })
+
+  it('al encolar, el aviso dice el repositorio y el número', async () => {
+    harness.post.mockResolvedValue({
+      status: 'encolada',
+      repo: 'acme/widget',
+      pr_id: 42,
+      pipeline_id: 'pipe-1',
+      engine: 'llm',
+      actor: 'ana',
+    })
+    renderCard()
+    fillUrl()
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar review' }))
+    expect(await screen.findByText('acme/widget#42')).toBeInTheDocument()
+    expect(screen.getByText('Review encolada')).toBeInTheDocument()
+  })
+
+  it('si falla, el aviso dice el motivo y no se cierra solo', async () => {
+    vi.useFakeTimers()
+    try {
+      harness.post.mockRejectedValue(new ApiError(400, { detail: 'La URL no es un pull request' }))
+      renderCard()
+      fillUrl()
+      fireEvent.click(screen.getByRole('button', { name: 'Lanzar review' }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(screen.getByText('La URL no es un pull request')).toBeInTheDocument()
+      expect(screen.getByText('No se pudo lanzar')).toBeInTheDocument()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      expect(screen.getByText('La URL no es un pull request')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

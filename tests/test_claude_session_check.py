@@ -482,16 +482,6 @@ def test_el_worker_aparca_como_sesion_sin_gastar_intento(tmp_path: Path) -> None
 # --- panel: comprueba antes de guardar ---------------------------------------------
 
 
-@pytest.fixture
-def spa_vacia(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from agent_review.web import spa
-
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    monkeypatch.setattr(spa, "spa_directory", lambda: dist)
-
-
 def _guardar(login: ClaudeLogin, token: str) -> httpx.Response:
     with TestClient(app) as client:
         app.state.claude_login = login
@@ -502,7 +492,6 @@ def _guardar(login: ClaudeLogin, token: str) -> httpx.Response:
         )
 
 
-@pytest.mark.usefixtures("spa_vacia")
 def test_el_panel_no_guarda_un_token_que_no_funciona(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -523,7 +512,6 @@ def test_el_panel_no_guarda_un_token_que_no_funciona(
     assert _TOKEN not in caplog.text
 
 
-@pytest.mark.usefixtures("spa_vacia")
 def test_el_panel_sin_runner_no_guarda_a_ciegas(tmp_path: Path) -> None:
     def caido(token: str) -> tuple[bool, str]:
         raise ClaudeCheckUnavailable("connection refused")
@@ -536,7 +524,6 @@ def test_el_panel_sin_runner_no_guarda_a_ciegas(tmp_path: Path) -> None:
     assert not (tmp_path / "session.json").exists()
 
 
-@pytest.mark.usefixtures("spa_vacia")
 def test_get_sesion_dice_si_hay_fichero_y_no_el_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -555,7 +542,6 @@ def test_get_sesion_dice_si_hay_fichero_y_no_el_token(
     assert vacia.json() == {"active": False}
 
 
-@pytest.mark.usefixtures("spa_vacia")
 def test_el_panel_guarda_el_token_que_funciona(tmp_path: Path) -> None:
     vistos: list[str] = []
 

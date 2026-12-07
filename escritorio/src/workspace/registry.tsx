@@ -3,7 +3,12 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import type { MenuId, SectionId } from '@/config/catalog'
 import type { NodeId } from '@/config/nodes'
-import { DeskPanel } from '@/panels/DeskPanel'
+import { BandejaNav } from '@/panels/desk/BandejaNav'
+import { DecisionCard } from '@/panels/desk/DecisionCard'
+import { LaunchCard } from '@/panels/desk/LaunchCard'
+import { LaunchNav } from '@/panels/desk/LaunchNav'
+import { ReviewCard } from '@/panels/desk/ReviewCard'
+import { ReviewsNav } from '@/panels/desk/ReviewsNav'
 import { NodeHelpPanel } from '@/panels/NodeHelpPanel'
 import { ContainerLogPanel } from '@/panels/ContainerLogPanel'
 import { SectionNav } from '@/panels/SectionNav'
@@ -12,7 +17,7 @@ import { StackLogPanel } from '@/panels/StackLogPanel'
 
 export type PanelParams =
   | {
-      panel: MenuId | 'settings' | 'desk'
+      panel: MenuId | 'settings'
       menu?: MenuId
       /** Sección fija de una pestaña abierta aparte. Sin ella, la ficha sigue al menú. */
       section?: SectionId
@@ -20,11 +25,22 @@ export type PanelParams =
   | { panel: 'nodeHelp'; role: NodeId }
   | { panel: 'stackLog' }
   | { panel: 'containerLog'; service: string; nonce: number }
+  | { panel: 'lanzar' | 'reviews' | 'bandeja' | 'launch' | 'decision' }
+  | {
+      panel: 'review'
+      /** Clave de la pestaña extra `review:<clave>`. La ficha principal no la lleva. */
+      reviewKey?: string
+    }
 
 export const panelComponents = {
   sectionNav: SectionNav as FC<IDockviewPanelProps<PanelParams>>,
   settings: SettingsPanel as FC<IDockviewPanelProps<PanelParams>>,
-  desk: DeskPanel as FC<IDockviewPanelProps<PanelParams>>,
+  launchNav: LaunchNav as FC<IDockviewPanelProps<PanelParams>>,
+  reviewsNav: ReviewsNav as FC<IDockviewPanelProps<PanelParams>>,
+  bandejaNav: BandejaNav as FC<IDockviewPanelProps<PanelParams>>,
+  launch: LaunchCard as FC<IDockviewPanelProps<PanelParams>>,
+  review: ReviewCard as FC<IDockviewPanelProps<PanelParams>>,
+  decision: DecisionCard as FC<IDockviewPanelProps<PanelParams>>,
   nodeHelp: NodeHelpPanel as FC<IDockviewPanelProps<PanelParams>>,
   stackLog: StackLogPanel as FC<IDockviewPanelProps<PanelParams>>,
   containerLog: ContainerLogPanel as FC<IDockviewPanelProps<PanelParams>>,

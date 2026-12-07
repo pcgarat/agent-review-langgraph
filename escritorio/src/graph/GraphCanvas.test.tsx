@@ -1,0 +1,124 @@
+import { readFileSync } from 'node:fs'
+
+import { fireEvent, render, screen } from '@testing-library/react'
+import { ConfigProvider } from 'antd'
+
+import { GraphCanvas, type GraphCanvasProps } from '@/graph/GraphCanvas'
+
+class DOMMatrixReadOnlyStub {
+  m22: number
+
+  constructor(transform?: string) {
+    this.m22 = transform === 'none' ? 1 : 1
+  }
+}
+
+globalThis.DOMMatrixReadOnly = DOMMatrixReadOnlyStub as unknown as typeof DOMMatrixReadOnly
+
+class ResizeObserverStub implements ResizeObserver {
+  constructor(private readonly notify: ResizeObserverCallback) {}
+
+  observe(target: Element) {
+    this.notify(
+      [
+        {
+          target,
+          contentRect: new DOMRect(0, 0, 800, 600),
+          borderBoxSize: [{ inlineSize: 800, blockSize: 600 }],
+          contentBoxSize: [{ inlineSize: 800, blockSize: 600 }],
+          devicePixelContentBoxSize: [{ inlineSize: 800, blockSize: 600 }],
+        },
+      ],
+      this,
+    )
+  }
+
+  unobserve() {}
+
+  disconnect() {}
+}
+
+globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
+
+function renderCanvas(props: Partial<GraphCanvasProps> = {}) {
+  return render(
+    <ConfigProvider>
+      <div style={{ width: 800, height: 600 }}>
+        <GraphCanvas motor="llm" {...props} />
+      </div>
+    </ConfigProvider>,
+  )
+}
+
+describe('lienzo del grafo', () => {
+  it('no deja arrastrar los nodos y sí los deja elegir', () => {
+    renderCanvas()
+    const nodes = document.querySelectorAll('.react-flow__node')
+    expect(nodes.length).toBe(12)
+    for (const node of nodes) {
+      expect(node.className).not.toMatch(/\bdraggable\b/)
+      expect(node.className).toMatch(/\bselectable\b/)
+      expect(node).toHaveAttribute('tabindex', '0')
+    }
+  })
+
+  it('ofrece acercar, alejar y encajar', () => {
+    renderCanvas()
+    fireEvent.click(screen.getByRole('button', { name: 'Acercar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Alejar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Encajar' }))
+    expect(screen.getByRole('button', { name: 'Acercar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Alejar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Encajar' })).toBeEnabled()
+  })
+
+  it('avisa qué nodo se elige con el teclado', () => {
+    const onNodeClick = vi.fn()
+    renderCanvas({ onNodeClick })
+    fireEvent.keyDown(screen.getByLabelText('Alcance, pendiente'), { key: 'Enter' })
+    expect(onNodeClick).toHaveBeenCalledWith('scope')
+  })
+
+  it('avisa qué nodo se elige con el puntero', () => {
+    const onNodeClick = vi.fn()
+    renderCanvas({ onNodeClick })
+    fireEvent.click(screen.getByLabelText('Alcance, pendiente'))
+    expect(onNodeClick).toHaveBeenCalledWith('scope')
+  })
+
+  it('pinta la fase que dice la traza y los nombres del revisor', () => {
+    renderCanvas({
+      traza: {
+        state: 'in_progress',
+        nodes: [{ name: 'scope' }],
+        next: ['reviewer'],
+        running: ['reviewer'],
+      },
+      personas: ['correctness', 'security'],
+    })
+    expect(screen.getByLabelText('Alcance, hecho')).toBeInTheDocument()
+    expect(screen.getByLabelText('Revisor, en curso')).toBeInTheDocument()
+    expect(screen.getByText('correctness')).toBeInTheDocument()
+    expect(screen.getByText('security')).toBeInTheDocument()
+  })
+
+  it('el motor claude no dibuja verificación ni arreglos', () => {
+    renderCanvas({ motor: 'claude' })
+    expect(screen.queryByText('Verificación')).not.toBeInTheDocument()
+    expect(screen.queryByText('Arreglos')).not.toBeInTheDocument()
+    expect(screen.getByText('Sello')).toBeInTheDocument()
+    expect(document.querySelectorAll('.react-flow__node').length).toBe(7)
+  })
+
+  it('el contenedor puede encogerse y no escribe color en hexadecimal', () => {
+    renderCanvas()
+    const root = document.querySelector('.graph-canvas')
+    expect(root).toHaveStyle({ minHeight: '0', height: '100%' })
+    const css = readFileSync('src/graph/graph.css', 'utf8')
+    const source = readFileSync('src/graph/GraphCanvas.tsx', 'utf8')
+    expect(css).toMatch(/min-height:\s*0/)
+    expect(css).toMatch(/height:\s*100%/)
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
+    expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}/)
+  })
+})

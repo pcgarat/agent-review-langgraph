@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AppstoreOutlined,
+  AuditOutlined,
   CloseOutlined,
-  ControlOutlined,
+  FileSearchOutlined,
+  InboxOutlined,
   NodeIndexOutlined,
   QuestionCircleOutlined,
+  RocketOutlined,
   SettingOutlined,
   SlidersOutlined,
+  UnorderedListOutlined,
 } from '@ant-design/icons'
 import type { IDockviewPanelHeaderProps } from 'dockview-react'
 
@@ -19,7 +23,12 @@ const ICONS: Record<string, ReactNode> = {
   grafo: <NodeIndexOutlined />,
   parametros: <SlidersOutlined />,
   settings: <SettingOutlined />,
-  desk: <ControlOutlined />,
+  lanzar: <RocketOutlined />,
+  reviews: <UnorderedListOutlined />,
+  bandeja: <InboxOutlined />,
+  launch: <RocketOutlined />,
+  review: <FileSearchOutlined />,
+  decision: <AuditOutlined />,
   nodeHelp: <QuestionCircleOutlined />,
 }
 
@@ -58,7 +67,7 @@ export function WorkspaceTab({ api }: IDockviewPanelHeaderProps) {
   return (
     <div ref={root} className="dv-default-tab" data-active={isActive} data-panel-id={api.id}>
       <span className="dv-default-tab-content tab-title">
-        <span aria-hidden>{ICONS[api.id] ?? <SettingOutlined />}</span>
+        <span aria-hidden>{ICONS[api.id.startsWith('review:') ? 'review' : api.id] ?? <SettingOutlined />}</span>
         {label}
       </span>
       {closable ? (

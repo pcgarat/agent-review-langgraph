@@ -1,0 +1,135 @@
+.reviews-nav {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.reviews-nav__head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+
+.reviews-nav__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reviews-nav__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: none;
+  border-radius: var(--ant-border-radius);
+  background: transparent;
+  color: var(--ant-color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.reviews-nav__filter:hover {
+  background: var(--ant-color-fill-secondary);
+}
+
+.reviews-nav__filter[aria-pressed='true'],
+.reviews-nav__filter[aria-pressed='true']:hover {
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary);
+}
+
+.reviews-nav__filter:focus-visible,
+.reviews-nav__row:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 1px;
+}
+
+.reviews-nav__count {
+  color: var(--ant-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.reviews-nav__filter[aria-pressed='true'] .reviews-nav__count {
+  color: var(--ant-color-primary);
+}
+
+.reviews-nav__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px 16px;
+}
+
+.reviews-nav__heading {
+  margin: 12px 0 4px;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reviews-nav__heading:first-child {
+  margin-top: 0;
+}
+
+.reviews-nav__empty {
+  margin: 0 0 8px;
+}
+
+.reviews-nav__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reviews-nav__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--ant-border-radius);
+  background: transparent;
+  color: var(--ant-color-text);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.reviews-nav__row:hover {
+  background: var(--ant-color-fill-secondary);
+}
+
+.reviews-nav__key {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reviews-nav__status,
+.reviews-nav__engine {
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+
+.reviews-nav__row--skeleton {
+  cursor: default;
+}
+
+.reviews-nav__row--skeleton:hover {
+  background: transparent;
+}
+
+.reviews-nav__row--skeleton .ant-skeleton-input {
+  min-width: 0;
+  width: 100%;
+}

@@ -7,8 +7,8 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
-	frontend-ci eval apparmor twg-credentials env env-edit env-check env-reencrypt \
-	frontend-install frontend-check frontend-build panel-dev permisos \
+	eval apparmor twg-credentials env env-edit env-check env-reencrypt \
+	permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
 
@@ -81,45 +81,22 @@ test-live: ## Tests marcados `live` (red y credenciales reales)
 docs-check: ## Comprueba estructura, cabeceras y enlaces de la documentacion
 	$(UV) run --extra $(EXTRAS) python scripts/check_docs.py
 
-# Mismo orden y comandos que .github/workflows/ci.yml. El panel entra como una
-# comprobacion mas cuando existe `frontend/`: si los tipos, los tests o el build de
-# la SPA fallan, el `ci` falla aunque Python este verde (029, R7). Incluye el build
-# porque `tsc --noEmit` por separado no ve lo que ve Vite al empaquetar.
+# Mismo orden y comandos que .github/workflows/ci.yml. El escritorio entra como
+# una comprobacion mas cuando existe `escritorio/`: si los tipos, los tests o el
+# build fallan, el `ci` falla aunque Python este verde. Incluye el build porque
+# `tsc --noEmit` por separado no ve lo que ve Vite al empaquetar.
 #
 # Los tests van por `test-fast`: mismos casos y mismos veredictos, repartidos en
 # procesos. El workflow de GitHub corre `pytest` a secas, que alli sobra reloj;
 # lo que el contrato fija son los comandos, no el reparto.
 #
-# `npm ci` necesita `node_modules`, que no se versiona. Se instala solo si falta:
-# en una maquina sin `make frontend-install` el `ci` instala y sigue, en vez de
-# fallar por un directorio que el repo no guarda.
-FRONTEND ?= frontend
-FRONTEND_READY := $(wildcard $(FRONTEND)/package.json)
+# `npm ci` necesita `node_modules`, que no se versiona. Se instala solo si falta.
 ESCRITORIO ?= escritorio
 ESCRITORIO_READY := $(wildcard $(ESCRITORIO)/package.json)
 
-ci: lint format-check typecheck test-fast docs-check env-check $(if $(FRONTEND_READY),frontend-ci) $(if $(ESCRITORIO_READY),escritorio-ci) ##! Lint, formato, tipos, tests, docs, entorno y panel (igual que el CI)
+ci: lint format-check typecheck test-fast docs-check env-check $(if $(ESCRITORIO_READY),escritorio-ci) ##! Lint, formato, tipos, tests, docs, entorno y escritorio (igual que el CI)
 
-frontend-ci: ## Instala si falta y comprueba el panel (tipos, lint, tests y build)
-	@test -d $(FRONTEND)/node_modules || (cd $(FRONTEND) && npm ci)
-	cd $(FRONTEND) && npm run typecheck && npm run lint && npm test && npm run build
-
-##@ Frontend del panel (iniciativa 029)
-
-# El panel en React vive en `frontend/`. `node_modules` y `dist` no se versionan.
-frontend-install: ## Instala las dependencias del panel (npm ci)
-	cd $(FRONTEND) && npm ci
-
-frontend-check: ## Tipos, lint y tests del panel
-	cd $(FRONTEND) && npm run typecheck && npm run lint && npm test
-
-frontend-build: ## Build de produccion del panel
-	cd $(FRONTEND) && npm run build
-
-panel-dev: ## Vite en :5173 con proxy a un `web` ya levantado en :8090
-	cd $(FRONTEND) && npm run dev
-
-##@ Escritorio de configuracion (iniciativa 038)
+##@ Escritorio (iniciativa 038)
 
 escritorio-ci: ## Instala si falta y comprueba el escritorio (tipos, tests y build)
 	@test -d $(ESCRITORIO)/node_modules || (cd $(ESCRITORIO) && npm ci)
