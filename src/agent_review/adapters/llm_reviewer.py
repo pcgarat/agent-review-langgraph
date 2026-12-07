@@ -60,6 +60,7 @@ from agent_review.ports.llm import (
     LlmPort,
     LlmReply,
     LlmTransientError,
+    LlmTruncatedError,
 )
 from agent_review.ports.reasoning import (
     ReasoningEvent,
@@ -883,6 +884,8 @@ class LlmReviewer:
             # nodo sin nada que reintentar.
             if is_transient(exc):
                 raise
+            if isinstance(exc, LlmTruncatedError) and exc.capped_from is not None:
+                self.output_capped += 1
             self._last_error = f"el modelo fallo: {exc}"
             if isinstance(exc, LlmError):
                 logger.warning("correctness: el modelo fallo (%s); lote no revisado", exc)

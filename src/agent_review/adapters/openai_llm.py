@@ -162,7 +162,8 @@ class OpenAiCompatibleLlm:
             # herramientas pierda solo ese turno en vez del lote entero.
             raise LlmTruncatedError(
                 f"el modelo {self._model!r} agoto max_tokens={effective} sin contenido "
-                f"(finish_reason=length)"
+                f"(finish_reason=length)",
+                capped_from=capped_from,
             )
         return LlmReply(
             text=text,

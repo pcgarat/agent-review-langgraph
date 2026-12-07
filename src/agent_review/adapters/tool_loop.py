@@ -298,6 +298,8 @@ def run_tool_loop(
                 )
         except LlmTruncatedError as exc:
             release_tokens(budget, review_key, held_tokens)
+            if exc.capped_from is not None:
+                result.output_capped += 1
             if force_final or result.forced_by_truncation:
                 # Se pidio el final (o ya se rescato una vez) y volvio a truncarse:
                 # se cierra con lo que el bucle haya reunido, sin dar el lote por

@@ -56,9 +56,11 @@ cuando el comportamiento ya está en el código, no antes.
 
 - **`content: null` ya es el caso de hoy.** El adaptador trata
   `finish_reason == "length"` con texto vacío como `LlmTruncatedError`. Se
-  mantiene. Si hay texto, se devuelve `LlmReply` con `capped_from` y el lote
-  se parsea. No se amplía el error a un `content` que sea cadena vacía distinta
-  de la que ya se mira con `not text.strip()`.
+  mantiene, y el error lleva `capped_from` cuando el techo recortó: no hay
+  `LlmReply` que lo transporte. Quien llama lo suma igual, y la grabación lo
+  guarda en la entrada de error. Si hay texto, se devuelve `LlmReply` con
+  `capped_from` y el lote se parsea. No se amplía el error a un `content`
+  que sea cadena vacía distinta de la que ya se mira con `not text.strip()`.
 
 - **La siembra histórica no gana las claves.** `MODELS_REGISTRY_SEED` sigue
   como la carga de la `0006`. «Restaurar valores» deja de ser esa constante:
@@ -68,7 +70,9 @@ cuando el comportamiento ya está en el código, no antes.
   rellena la clave que falta. El revisor `deepseek-v4-flash-revisor` casa por
   su `api_model` y recibe `max_tokens`, no `max_completion_tokens`. Con el
   `reasoning_effort: none` del proveedor, la `0016` no dispara la regla de
-  publicar de D6.
+  publicar de D6. Si el relleno tumba un registro que antes cargaba, ese
+  modelo se deja como estaba y se anota su nombre: la comprobación es el
+  validador vivo, no una copia de sus reglas.
 
 - **La ficha no reutiliza las cifras de la 034.** Esas claves (`returned`,
   `contract`, `l0`, `kept`) significan hallazgos y, en el revisor del motor

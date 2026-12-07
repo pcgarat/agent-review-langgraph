@@ -644,8 +644,31 @@ def test_longitud_sin_texto_sigue_siendo_truncado() -> None:
         )
 
     llm = OpenAiCompatibleLlm(api_key="k", model="m", client=_client(handler))
-    with pytest.raises(LlmTruncatedError, match="finish_reason=length"):
+    with pytest.raises(LlmTruncatedError, match="finish_reason=length") as caught:
         llm.complete(system="s", prompt="p", max_tokens=64)
+    assert caught.value.capped_from is None
+
+
+def test_longitud_vacia_tras_recorte_conserva_el_pedido() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["max_tokens"] == 32
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": None, "reasoning_content": "..."},
+                        "finish_reason": "length",
+                    }
+                ]
+            },
+        )
+
+    llm = OpenAiCompatibleLlm(api_key="k", model="m", client=_client(handler), max_output_tokens=32)
+    with pytest.raises(LlmTruncatedError, match="finish_reason=length") as caught:
+        llm.complete(system="s", prompt="p", max_tokens=100)
+    assert caught.value.capped_from == 100
 
 
 def test_el_usage_deja_el_cociente_de_caracteres(caplog: pytest.LogCaptureFixture) -> None:

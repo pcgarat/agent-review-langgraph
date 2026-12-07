@@ -1684,6 +1684,11 @@ def output_caps_document(published: Mapping[str, object] | None) -> dict[str, ob
     registro. Cada clave se rellena por separado: un valor ya escrito no se
     pisa. Un modelo fuera de la tabla no se toca. Sin `models_registry`, o si
     `models` no es un mapa, el documento vuelve igual.
+
+    Si el relleno deja de cargar un registro que antes cargaba (`ModelsConfig`:
+    suelo por encima del techo, o `max_completion_tokens` sin suelo y con
+    razonamiento distinto de `none`), ese modelo se deja como estaba y se
+    anota su nombre. El resto del documento sigue.
     """
     document = dict(published or {})
     raw = document.get("models_registry")
@@ -1701,14 +1706,77 @@ def output_caps_document(published: Mapping[str, object] | None) -> dict[str, ob
         declared = body.get("api_model")
         lookup = declared if isinstance(declared, str) and declared else key
         caps = OUTPUT_CAPS.get(lookup) if isinstance(lookup, str) else None
+        written: list[str] = []
         if caps is not None:
             for field, value in caps.items():
-                body.setdefault(field, value)
+                if field not in body:
+                    body[field] = value
+                    written.append(field)
+        if written and _caps_would_unload(raw, models_raw, models, key, body, spec):
+            for field in written:
+                body.pop(field, None)
+            logger.warning(
+                "migracion-0016: %s se deja como estaba; el techo de salida "
+                "dejaría de cargar el registro",
+                key,
+            )
         models[key] = body
     registry = dict(raw)
     registry["models"] = models
     document["models_registry"] = registry
     return document
+
+
+def _caps_would_unload(
+    raw: Mapping[str, object],
+    models_raw: Mapping[object, object],
+    decided: Mapping[object, object],
+    key: object,
+    body: Mapping[str, object],
+    original: Mapping[str, object],
+) -> bool:
+    """¿El relleno de `key` tumba un registro que sin ese relleno carga?"""
+    trial = dict(raw)
+    trial["models"] = _models_snapshot(models_raw, decided, key, body)
+    if _registry_loads(trial):
+        return False
+    prior = dict(raw)
+    prior["models"] = _models_snapshot(models_raw, decided, key, dict(original))
+    return _registry_loads(prior)
+
+
+def _models_snapshot(
+    models_raw: Mapping[object, object],
+    decided: Mapping[object, object],
+    key: object,
+    body: Mapping[str, object],
+) -> dict[object, object]:
+    snapshot: dict[object, object] = {}
+    for name, spec in models_raw.items():
+        if name == key:
+            snapshot[name] = body
+        elif name in decided:
+            snapshot[name] = decided[name]
+        else:
+            snapshot[name] = spec
+    return snapshot
+
+
+def _registry_loads(registry: Mapping[str, object]) -> bool:
+    """El contrato vivo de `ModelsConfig`, no una copia de sus reglas.
+
+    La fábrica de «Restaurar valores» usa esta misma función: si el contrato
+    cambia, el relleno no puede publicar un registro que el validador rechaza.
+    """
+    from pydantic import ValidationError
+
+    from agent_review.models_config import ModelsConfig
+
+    try:
+        ModelsConfig.model_validate(registry)
+    except ValidationError:
+        return False
+    return True
 
 
 def models_registry_factory() -> dict[str, Any]:

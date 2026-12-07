@@ -1220,6 +1220,32 @@ def test_la_grabacion_conserva_el_orden_y_no_colapsa_prompts_iguales(tmp_path: P
         llm.complete(system="S", prompt="DIFF:\nx", max_tokens=4096)
 
 
+def test_un_truncado_recortado_se_graba_y_el_replay_lo_levanta(tmp_path: Path) -> None:
+    case = _case()
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    record_call(
+        recording,
+        role="correctness",
+        system="S",
+        prompt="DIFF:\nx",
+        max_tokens=4096,
+        reply=None,
+        error=LlmTruncatedError("agoto max_tokens sin contenido", capped_from=4096),
+        batch_index=0,
+        turn=0,
+    )
+    path = tmp_path / "recorded.json"
+    path.write_text(recording.dump(), encoding="utf-8")
+
+    loaded = Recording.load(path)
+    assert loaded.order is not None
+    assert loaded.order[0].capped_from == 4096
+    llm = ReplayLlm(loaded, case, role="correctness")
+    with pytest.raises(LlmTruncatedError, match="max_tokens") as caught:
+        llm.complete(system="S", prompt="DIFF:\nx", max_tokens=4096)
+    assert caught.value.capped_from == 4096
+
+
 def test_un_intento_que_fallo_se_graba_y_el_replay_lo_vuelve_a_levantar(
     tmp_path: Path,
 ) -> None:

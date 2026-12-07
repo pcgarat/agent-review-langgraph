@@ -8,6 +8,7 @@ base de pruebas no debe ser la de desarrollo.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from collections.abc import Mapping
@@ -44,6 +45,7 @@ from agent_review.migrations import (
     seeded_document,
     with_document,
 )
+from agent_review.models_config import ModelsConfigError, load_models_config
 from agent_review.panel_config import (
     apply_document,
     catalog,
@@ -390,6 +392,59 @@ def test_0016_rellena_la_tabla_sin_pisar_ni_tocar_lo_ajeno() -> None:
     assert output_caps_document(None) == {}
     untouched = {"models_registry": {"version": 1, "models": ["no-es-un-mapa"]}}
     assert output_caps_document(untouched) == untouched
+
+
+def test_0016_deja_como_estaba_un_modelo_que_dejaria_de_cargar(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    published = seed_copy(MODELS_REGISTRY_SEED)
+    published["models"]["alias-qwen"] = {
+        "provider": "nan",
+        "kind": "chat",
+        "api_model": "qwen3.8-flash",
+        "params": {"reasoning_effort": "medium"},
+    }
+    published["models"]["gemma4"]["reasoning_min_max_tokens"] = 40000
+    published["models"]["gemma4"]["output_budget_param"] = "max_tokens"
+    published["providers"]["otro"] = {
+        "protocol": "openai",
+        "base_url": "https://example.test/v1",
+        "defaults": {"reasoning_effort": "low"},
+    }
+    published["models"]["qwen-por-defecto"] = {
+        "provider": "otro",
+        "kind": "chat",
+        "api_model": "qwen3.8-flash",
+    }
+    forzado = seed_copy(published)
+    forzado["models"]["alias-qwen"]["max_output_tokens"] = 131072
+    forzado["models"]["alias-qwen"]["output_budget_param"] = "max_completion_tokens"
+    with pytest.raises(ModelsConfigError, match="alias-qwen"):
+        load_models_config(forzado)
+
+    with caplog.at_level(logging.WARNING):
+        result = output_caps_document({"models_registry": published})
+    assert output_caps_document(result) == result
+    registry = result["models_registry"]
+    assert isinstance(registry, dict)
+    models = registry["models"]
+    assert isinstance(models, dict)
+    alias = models["alias-qwen"]
+    assert "max_output_tokens" not in alias
+    assert "output_budget_param" not in alias
+    gemma = models["gemma4"]
+    assert "max_output_tokens" not in gemma
+    assert gemma["output_budget_param"] == "max_tokens"
+    por_defecto = models["qwen-por-defecto"]
+    assert "max_output_tokens" not in por_defecto
+    assert "output_budget_param" not in por_defecto
+    assert models["qwen3.8-flash"]["output_budget_param"] == "max_completion_tokens"
+    assert models["deepseek-v4-flash"]["max_output_tokens"] == 393216
+    loaded = load_models_config(registry)
+    assert loaded.models["alias-qwen"].max_output_tokens is None
+    assert loaded.models["gemma4"].max_output_tokens is None
+    for name in ("alias-qwen", "gemma4", "qwen-por-defecto"):
+        assert name in caplog.text
 
 
 def test_la_fabrica_del_registro_es_la_siembra_con_la_tabla() -> None:

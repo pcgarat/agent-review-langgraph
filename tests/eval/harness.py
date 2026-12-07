@@ -968,7 +968,13 @@ class ReplayLlm:
         if reproducido:
             # El intento fallo en vivo y la grabacion lo conserva: se levanta el
             # mismo tipo de error para que el reintento del lote ocurra igual.
-            raise _recorded_error(reproducido)
+            # El recorte viaja en la entrada, no en el mensaje: una grabacion
+            # vieja no tiene la clave y el error sale sin `capped_from`.
+            raw_cap = entry.get("capped_from")
+            raise _recorded_error(
+                reproducido,
+                capped_from=int(raw_cap) if raw_cap is not None else None,
+            )
         reply = LlmReply(
             text=str(entry["text"]),
             prompt_tokens=int(entry.get("prompt_tokens", 0)),
@@ -1052,6 +1058,8 @@ def record_call(
     )
     registro = f"{type(error).__name__}: {error}" if error is not None else ""
     capped_from = None if reply is None else reply.capped_from
+    if capped_from is None and isinstance(error, LlmTruncatedError):
+        capped_from = error.capped_from
     entry = {
         "role": role,
         "text": "" if reply is None else reply.text,
@@ -1103,10 +1111,14 @@ _ERRORS: dict[str, type[LlmError]] = {
 }
 
 
-def _recorded_error(raw: str) -> LlmError:
+def _recorded_error(raw: str, *, capped_from: int | None = None) -> LlmError:
     """El error de una llamada grabada, reconstruido por su tipo."""
     name, _, message = raw.partition(": ")
-    return _ERRORS.get(name, LlmError)(message or raw)
+    kind = _ERRORS.get(name, LlmError)
+    text = message or raw
+    if kind is LlmTruncatedError:
+        return LlmTruncatedError(text, capped_from=capped_from)
+    return kind(text)
 
 
 def fingerprints_by_role(recording: Recording) -> dict[str, str]:

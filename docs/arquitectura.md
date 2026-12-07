@@ -159,11 +159,17 @@ presupuesto suma el tope de salida fuera de esa función. El número viaja en
 `output_budget_param`: `max_tokens`, o `max_completion_tokens` cuando el
 razonamiento sale del mismo presupuesto. Un recorte deja
 `LlmReply.capped_from` (el `max_tokens` que pidió quien llamó) y la línea de
-log `llm.output_capped`. Cada respuesta con `prompt_tokens` deja `llm.tokens`
-con el cociente caracteres/`prompt_tokens`. La migración `0016` rellena techo y
-parámetro en los modelos de la siembra donde falta la clave, sin pisar un valor
-ya escrito y sin editar la `0006`. «Restaurar valores» del registro es la
-siembra más esa tabla. Si el paso `reviewer` recortó alguna llamada, la tarjeta
+log `llm.output_capped`. Si la respuesta vuelve vacía con `finish_reason=length`,
+el mismo valor viaja en `LlmTruncatedError.capped_from`: no hay `LlmReply` que
+lo lleve. El revisor y el bucle lo cuentan igual, y la grabación lo guarda en
+la entrada de error para que el *replay* lo levante. Cada respuesta con
+`prompt_tokens` deja `llm.tokens` con el cociente caracteres/`prompt_tokens`.
+La migración `0016` rellena techo y parámetro en los modelos de la siembra
+donde falta la clave, sin pisar un valor ya escrito y sin editar la `0006`.
+Si ese relleno deja de cargar un registro que antes cargaba, ese modelo se
+deja como estaba y se anota su nombre; el resto del documento sigue.
+«Restaurar valores» del registro es la siembra más esa tabla, con la misma
+comprobación. Si el paso `reviewer` recortó alguna llamada, la tarjeta
 «Pasos» lo añade al texto del nodo; cero lo deja como estaba. El revisor de
 Claude no escribe ese recuento, y no entra en las cifras de hallazgos de la
 [034](iniciativas/archivo/034-cifras-de-cada-paso/spec.md).

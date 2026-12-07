@@ -33,7 +33,18 @@ class LlmTruncatedError(LlmError):
     (un razonador que se come el turno en `reasoning_content` y devuelve
     `content: null` con 200 OK). El bucle de herramientas lo trata como un turno
     perdido —pide el objeto final— en vez de dar el lote entero por caido.
+
+    `capped_from` es el `max_tokens` que pidio el llamador cuando el techo de
+    salida recorto antes del POST. `None` si no hubo recorte: el corte vacio
+    no puede llevar el rastro en `LlmReply`, porque la respuesta no llega a
+    construirse.
     """
+
+    capped_from: int | None
+
+    def __init__(self, message: str = "", *, capped_from: int | None = None) -> None:
+        super().__init__(message)
+        self.capped_from = capped_from
 
 
 class LlmContextWindowError(LlmError):
