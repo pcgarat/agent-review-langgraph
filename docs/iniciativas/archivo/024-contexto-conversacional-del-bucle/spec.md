@@ -2,18 +2,17 @@
 
 # Contexto conversacional del bucle de herramientas
 
-> **Estado:** aprobada
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-07, en el alcance que quedó. El bloque S está en
+> `main` (`a91886b`): `cached_tokens` en `LlmReply`, en el bucle y en el informe
+> de eval. El bloque B no se abre. El bloque A no se implementa, ni aquí ni en
+> una iniciativa nueva: la lista de mensajes es el primer entregable de
+> [042](../../042-revision-en-profundidad/spec.md).
 >
 > **Enmienda 2026-12-06.** Se retiraron 014 y 023. El bucle y el puerto de
-> lectura ya están en el código; la matriz de corridas no se va a hacer. Aquí
-> queda el puerto de mensajes (bloque A). La parte B, partir la review en fases,
-> queda cerrada: [042](../042-revision-en-profundidad/spec.md) mantiene un solo
-> bucle. No espera a ninguna corrida.
->
-> **Entrega objetivo:** que el bucle de herramientas deje de reconstruir la
-> conversación como un único `prompt` y pase a mantener una **lista de mensajes**.
-> La medida de `cached_tokens` ya está. Partir la review en `plan` → `read` →
-> `review` queda fuera: 042 mantiene un solo bucle.
+> lectura ya estaban en el código. La corrida de comparación no se hizo. La
+> parte B, partir la review en fases, queda cerrada: 042 mantiene un solo bucle.
 
 ---
 
@@ -28,7 +27,7 @@ La medición del PR #3 (2026-10-17) deja el problema a la vista: 72 llamadas al
 modelo, 52 de ellas con herramientas, **744k tokens de *prompt*** frente a 417k de
 *completion*. El material único de cada lote (diff + L1) es una fracción pequeña;
 **≈91 % del *prompt* es reenvío** de lo ya enviado, porque
-[`run_tool_loop`](../../../src/agent_review/adapters/tool_loop.py) hace
+[`run_tool_loop`](../../../../src/agent_review/adapters/tool_loop.py) hace
 `conversation = turn_prompt + _serve_tools(...)` y manda la transcripción entera
 como un solo `prompt` de usuario.
 
@@ -66,7 +65,7 @@ arrastraría el mismo reenvío que intenta eliminar.
   `tool` ni `tool_call_id`.
 - **Especializar el *system prompt* por rol (D20).** Sigue siendo su propia
   iniciativa; 024 no cambia el texto del *prompt*, solo su forma.
-- **Cambiar el presupuesto de tokens** ([ADR-0019](../../adr/0019-presupuesto-de-tokens-por-review.md)).
+- **Cambiar el presupuesto de tokens** ([ADR-0019](../../../adr/0019-presupuesto-de-tokens-por-review.md)).
   Se mide el caché; no se descuenta del contador.
 - **Tocar el anclaje, L0, el merge o la política.** Si B se especifica, los toca;
   por eso B no se implementa aquí.
@@ -76,7 +75,7 @@ arrastraría el mismo reenvío que intenta eliminar.
 ### 3.1 La medida (regrabación del PR #3, 2026-10-17)
 
 Caso `pr_3`, modelo `deepseek-v4-flash-revisor`, grabación
-[`recorded_tools.json`](../../../tests/eval/pr_3/recorded_tools.json). Los totales
+[`recorded_tools.json`](../../../../tests/eval/pr_3/recorded_tools.json). Los totales
 salen de sumar `prompt_tokens`, `completion_tokens` y `reasoning_tokens` de las 72
 llamadas grabadas (cada llamada al puerto se graba con su `usage` real):
 
@@ -189,9 +188,9 @@ Solapan en dos puntos y así se reparten:
 | E5 | El bucle mantiene `messages[]` y **solo añade**: el *assistant* con el texto crudo de la respuesta y un *user* con el bloque de `<tool_result>` | El prefijo debe ser byte-estable para que el proveedor lo cachee; re-serializar el JSON cambia espacios y lo rompe |
 | E6 | Nada mutable en la cabeza: `_FORCE_FINAL`, `_CORRECTIVE` y el bloque `LECTURAS` de 023 van **al final** | Cualquier byte que cambie al principio invalida el prefijo completo; el estado de lecturas es justo el que cambia cada turno |
 | E7 | Mensajes **no reduce por sí solo** los tokens enviados: añade el eco del *assistant* y reduce la recomputación solo *si el proveedor cachea*; su otro valor es habilitar B | No vender humo: el mismo texto sigue viajando, más la respuesta del modelo que hoy no se reenvía. Lo que cambia es quién procesa el prefijo y cómo se factura |
-| E8 | La reserva de presupuesto suma los mensajes; el contador sigue contando tokens **crudos**, también los cacheados | [ADR-0019](../../adr/0019-presupuesto-de-tokens-por-review.md) no cambia aquí. Si el proveedor descuenta, el presupuesto queda conservador: es preferible a que mienta hacia abajo |
+| E8 | La reserva de presupuesto suma los mensajes; el contador sigue contando tokens **crudos**, también los cacheados | [ADR-0019](../../../adr/0019-presupuesto-de-tokens-por-review.md) no cambia aquí. Si el proveedor descuenta, el presupuesto queda conservador: es preferible a que mienta hacia abajo |
 | E9 | `LoopResult` y `LlmReply` separan `prompt_tokens`, `completion_tokens`, `reasoning_tokens` y `cached_tokens` | Hoy `_call_with_tools` devuelve `prompt_tokens=0` y el total como *completion*. El defecto es latente (`last_usage` no tiene lector y la grabación sí guarda el `usage` real por llamada), pero una medida de caché necesita el agregado con los contadores separados; se arregla al tocar el puerto, no antes |
-| E10 | Fingerprint **v3** sobre el rol + la lista ordenada de mensajes + `max_tokens` + el contrato de salida; regrabación obligatoria del *gold set* | [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md): cambia lo que recibe el modelo. Con D23 sin arreglar, el fallo se leería como recall 0 |
+| E10 | Fingerprint **v3** sobre el rol + la lista ordenada de mensajes + `max_tokens` + el contrato de salida; regrabación obligatoria del *gold set* | [ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md): cambia lo que recibe el modelo. Con D23 sin arreglar, el fallo se leería como recall 0 |
 | E11 | **Sin flag** de compatibilidad para la forma del puerto; la comparación es antes/después con dos grabaciones | Un flag duplicaría caminos, fingerprints y matrices de medida. Esto es un cambio de contrato, no una palanca |
 | E12 | **B no se implementa en 024.** Se documenta el boceto y se especifica aparte si el informe lo justifica | Cambia la metodología de la review y toca merge, anclaje, replay y cobertura; aprobarlo dentro de 024 sería colar un rediseño en un cambio de puerto |
 | E13 | B exige **≥2 casos** de *gold set* y matcher estable (023 K0) | Con un caso y el matcher anclado a redacción, el recall de la variante con herramientas (0.125) no es fiable; el *baseline* sin herramientas da 0.375. Son **dos configuraciones distintas** (72 frente a 19 llamadas), no un número contradictorio: el descenso 0.375 → 0.125 es precisamente el problema que 023 mide |
@@ -225,7 +224,7 @@ class LlmPort(Protocol):
 
 No hay rol `tool`: sin *function calling* nativo, un `tool` sin `tool_call_id` es un
 mensaje inválido para medio ecosistema. El resultado va en un `user` delimitado con
-`<tool_result>`, como hoy ([016 W4](../archivo/016-lector-de-contexto/spec.md)).
+`<tool_result>`, como hoy ([016 W4](../016-lector-de-contexto/spec.md)).
 
 `as_messages` existe para el `LlmFixer` y el verificador, que siguen teniendo dos
 strings; no es una segunda API del puerto, es una función pura.
@@ -303,7 +302,7 @@ casos A sigue siendo el prerrequisito de B.
 | `commit(review_key, held, reply.total_tokens)` | igual: `prompt + completion` crudos |
 
 No se descuenta el caché. Si el proveedor factura menos, el presupuesto será más
-estricto que la factura; cambiarlo exige enmendar [ADR-0019](../../adr/0019-presupuesto-de-tokens-por-review.md)
+estricto que la factura; cambiarlo exige enmendar [ADR-0019](../../../adr/0019-presupuesto-de-tokens-por-review.md)
 y decidir si un token cacheado «cuesta» 0, 0,1 o 1. Queda como pregunta abierta.
 
 ### 5.6 B: el boceto y por qué no entra
@@ -404,9 +403,9 @@ ese *baseline*.
    semántica de `grep`, `read_file` ni `list_dir` (regresión).
 10. La decisión sobre B queda **escrita** en esta spec: se abre iniciativa o se
     cierra 024 sin ella, con el número delante. `make ci` y `make docs-check` en
-    verde y documentos vivos al día ([`arquitectura.md`](../../arquitectura.md) §3–4,
-    [`operacion.md`](../../operacion.md) §2 si hay variables nuevas,
-    [`desarrollo.md`](../../desarrollo.md) §3 y [`CONTEXT.md`](../../../CONTEXT.md)
+    verde y documentos vivos al día ([`arquitectura.md`](../../../arquitectura.md) §3–4,
+    [`operacion.md`](../../../operacion.md) §2 si hay variables nuevas,
+    [`desarrollo.md`](../../../desarrollo.md) §3 y [`CONTEXT.md`](../../../../CONTEXT.md)
     con «mensaje», «prefijo cacheable» y «tokens cacheados»).
 
 ## 8. Preguntas abiertas
@@ -439,7 +438,7 @@ ese *baseline*.
 - **Q7 — ¿ADR?** El cambio de puerto y el fingerprint v3 son una decisión de diseño
   con alternativas (mensajes frente a string, una API frente a dos): nace un
   **ADR nuevo al implementar**, que sustituya o enmiende lo que
-  [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md) dice del
+  [ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md) dice del
   *prompt* como string. **No se fija número aquí**: se toma el siguiente libre al
   escribir el fichero (regla `documentacion` §2). Los ADR de 023 (matcher y dialecto
   de `grep`) van antes por el orden de sus bloques, pero eso es una previsión, no

@@ -7,9 +7,9 @@ Este plan fija el orden y por qué el orden es ese.
 
 ## Overview
 
-> **Enmienda 2026-12-06.** 023 se retiró. El bloque S ya está medido en el
-> código. A no espera a K3 ni a una corrida compartida. R y la decisión B
-> quedan cerrados: no hay regrabación de comparación y no se parte la review.
+> **Cierre 2026-12-07.** La iniciativa se archiva con el bloque S en `main`.
+> LB, A, R y B no se hacen. La lista de mensajes es el primer entregable de
+> [042](../../042-revision-en-profundidad/spec.md), no una iniciativa nueva.
 
 Cuatro bloques, en el orden en que se escribieron. El primero **no cambia lo
 que recibe el modelo**.
@@ -140,11 +140,11 @@ de conversación y deja de ser comparable (E14).
 - 023: base de medida (K0), flags y
   clasificación *replay*/*live*. **024 S se adelanta a su M1** para no pagar dos
   veces; **024 A espera a su K3**.
-- [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md): el *replay* por
+- [ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md): el *replay* por
   *fingerprint* que la v3 extiende a la lista de mensajes.
-- [ADR-0019](../../adr/0019-presupuesto-de-tokens-por-review.md): el presupuesto que
+- [ADR-0019](../../../adr/0019-presupuesto-de-tokens-por-review.md): el presupuesto que
   no se descuenta por caché hasta que se enmiende (Q3 de la spec).
-- [006](../archivo/006-eval-de-la-review/spec.md): el informe que gana la columna de
+- [006](../006-eval-de-la-review/spec.md): el informe que gana la columna de
   caché y el *baseline* con el que se compara.
-- [016](../archivo/016-lector-de-contexto/spec.md): el *ReAct* en JSON que se
+- [016](../016-lector-de-contexto/spec.md): el *ReAct* en JSON que se
   conserva; no hay rol `tool`.

@@ -3,8 +3,10 @@
 # Todo: Contexto conversacional del bucle
 
 Checklist accionable. El diseño está en [`spec.md`](spec.md); el orden, en
-[`plan.md`](plan.md). **Enmienda 2026-12-06:** 023 se retiró. S está hecho. A
-se empieza sin corrida previa. R, B y la regrabación de comparación no se hacen.
+[`plan.md`](plan.md). **Cierre 2026-12-07:** S está hecho y en `main`. LB, A,
+R, B y D se cierran sin hacerlos. La lista de mensajes no abre otra iniciativa:
+es el primer entregable de
+[042](../../042-revision-en-profundidad/spec.md).
 
 ## Bloque S — Medida del caché (checkpoint S-K)
 
@@ -77,7 +79,7 @@ se empieza sin corrida previa. R, B y la regrabación de comparación no se hace
 
 ## Bloque LB — Corrida *live* base, compartida con 023 (checkpoint LB-K)
 
-- [ ] **LB1** Una sola corrida de pago para las dos iniciativas
+- [x] **LB1** *(cerrada sin hacerla el 2026-12-07)* Una sola corrida de pago para las dos iniciativas
   - Requisito: 023 F1 hecho (el *prompt* de capacidades y **una única** grabación
     de referencia). Esa corrida sirve a la vez como base de 023 y como medida de
     caché de 024; no se apoya en que el *prompt* sea el de hoy, porque 023 E11 lo
@@ -94,26 +96,26 @@ se empieza sin corrida previa. R, B y la regrabación de comparación no se hace
 
 ### Checkpoint LB-K
 
-- [ ] El número de caché del caso está anotado aquí y en 023.
-- [ ] El *recall* de esa corrida es el *baseline* de 023 con flags en default.
-- [ ] Queda escrito si el caché existe, no existe o no se puede medir.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  El número de caché del caso está anotado aquí y en 023.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  El *recall* de esa corrida es el *baseline* de 023 con flags en default.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  Queda escrito si el caché existe, no existe o no se puede medir.
 
 ## Bloque A — Puerto con mensajes (checkpoint A-K)
 
 **No se empieza sin K3 de 023** (E14): mover el puerto invalida la grabación y
 rompería la comparabilidad del informe por flag.
 
-- [ ] **A1** ADR del puerto conversacional
+- [x] **A1** *(cerrada sin hacerla el 2026-12-07)* ADR del puerto conversacional
   - ADR nuevo con el **siguiente número libre cuando se escriba**, no ahora (regla
     `documentacion` §2: el número se asigna al crear el fichero). Previsto ~0027
     por el orden de 023 (su T1 va antes); si al llegar no está libre, se usa el que
     toque sin tocar este documento. Alternativas: `messages` frente a string con
     marcas; una API frente a dos; rol `tool` frente a `<tool_result>` en `user`.
-  - Enmienda con fecha lo que [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)
+  - Enmienda con fecha lo que [ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)
     dice del *prompt* como string.
   - Ficheros: `docs/adr/`, `docs/adr/README.md`.
 
-- [ ] **A2** `LlmMessage` y `as_messages`
+- [x] **A2** *(cerrada sin hacerla el 2026-12-07)* `LlmMessage` y `as_messages`
   - `ports/llm.py`: `LlmMessage(role, content)` con `Literal["system", "user",
     "assistant"]`; `as_messages(system, prompt)` como función pura.
   - `ports/llm.py`: `complete(*, messages, max_tokens, ...)`; se retiran `system` y
@@ -121,7 +123,7 @@ rompería la comparabilidad del informe por flag.
   - Verifica: test de contrato del puerto; `mypy` en verde.
   - Ficheros: `ports/llm.py`.
 
-- [ ] **A3** Llamantes
+- [x] **A3** *(cerrada sin hacerla el 2026-12-07)* Llamantes
   - `adapters/openai_llm.py`: construye `payload["messages"]` desde la lista.
   - `adapters/llm_reviewer.py`, `adapters/llm_fixer.py`, `adapters/llm_verifier.py`
     y los dobles de test: usan `as_messages` mientras no tengan conversación propia.
@@ -129,7 +131,7 @@ rompería la comparabilidad del informe por flag.
     `tests/test_llm_verifier.py`, `tests/test_openai_llm.py`.
   - Ficheros: adaptadores y tests.
 
-- [ ] **A4** El bucle acumula en vez de reconstruir
+- [x] **A4** *(cerrada sin hacerla el 2026-12-07)* El bucle acumula en vez de reconstruir
   - `adapters/tool_loop.py`: `messages = [system, user]`; en cada turno se **añade**
     el `assistant` con el texto **crudo** (nunca `json.dumps`) y un `user` con el
     bloque de `<tool_result>`.
@@ -142,7 +144,7 @@ rompería la comparabilidad del informe por flag.
   - Verifica: `tests/test_tool_loop.py`.
   - Ficheros: `adapters/tool_loop.py`, `ports/context.py` si el tope entra ahí.
 
-- [ ] **A5** `fingerprint` v3
+- [x] **A5** *(cerrada sin hacerla el 2026-12-07)* `fingerprint` v3
   - `tests/eval/harness.py`: hash sobre rol + lista ordenada de **estructuras**
     (`role`, `content` por mensaje) + `max_tokens` + contrato de salida. **No**
     hashear la concatenación: `["ab","c"]` y `["a","bc"]` colisionarían.
@@ -152,7 +154,7 @@ rompería la comparabilidad del informe por flag.
     concatenación y distinta estructura **no** colisionan).
   - Ficheros: `tests/eval/harness.py`.
 
-- [ ] **A6** Regrabación del caso
+- [x] **A6** *(cerrada sin hacerla el 2026-12-07)* Regrabación del caso
   - Regrabar `pr_3` con 023 en su default y la estructura nueva; el diff de
     `recorded_tools.json` es revisable (ADR-0017).
   - Aceptación: el *replay* corre sin `FingerprintMismatch`; ninguna llamada sobra
@@ -162,15 +164,15 @@ rompería la comparabilidad del informe por flag.
 
 ### Checkpoint A-K
 
-- [ ] El puerto solo acepta `messages`; ningún llamante pasa strings sueltos.
-- [ ] El prefijo es byte a byte estable entre turnos, con avisos y estado al final.
-- [ ] `_FORCE_FINAL`/`_CORRECTIVE` no se acumulan.
-- [ ] El *fingerprint* v3 rechaza v2 y no colisiona por concatenación.
-- [ ] `make ci` en verde.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  El puerto solo acepta `messages`; ningún llamante pasa strings sueltos.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  El prefijo es byte a byte estable entre turnos, con avisos y estado al final.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  `_FORCE_FINAL`/`_CORRECTIVE` no se acumulan.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  El *fingerprint* v3 rechaza v2 y no colisiona por concatenación.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  `make ci` en verde.
 
 ## Bloque R — Informe antes/después y decisión sobre B (checkpoint R-K)
 
-- [ ] **R1** Informe comparado
+- [x] **R1** *(cerrada sin hacerla el 2026-12-07)* Informe comparado
   - Sobre las dos grabaciones (la de LB y la de A6): *prompt*, *completion*,
     razonamiento, `cached_tokens / prompt_tokens` y recall.
   - Declarar el delta del eco del *assistant*: si **sube** el *prompt*, se dice (E7
@@ -178,7 +180,7 @@ rompería la comparabilidad del informe por flag.
   - Anotar el número aquí o en la spec.
   - Verifica: `make eval-tools`, informe anotado.
 
-- [ ] **B1** Decisión escrita sobre B
+- [x] **B1** *(cerrada sin hacerla el 2026-12-07)* Decisión escrita sobre B
   - Con el informe delante: o se abre iniciativa propia para
     `plan`/`read`/`review`, o se cierra 024 sin ella. La regla de §5.6 de la spec
     exige **≥2 casos** de *gold set* y matcher estable (023 K0).
@@ -188,12 +190,12 @@ rompería la comparabilidad del informe por flag.
 
 ### Checkpoint R-K
 
-- [ ] Informe antes/después con caché y razonamiento anotado.
-- [ ] Decisión sobre B escrita con su número.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  Informe antes/después con caché y razonamiento anotado.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  Decisión sobre B escrita con su número.
 
 ## Bloque D — Docs y cierre (checkpoint D-K)
 
-- [ ] **D1** Documentos vivos
+- [x] **D1** *(cerrada sin hacerla el 2026-12-07)* Documentos vivos
   - `arquitectura.md` §3–§4: el bucle mantiene mensajes; §7: D26 y D27 resueltas.
   - `desarrollo.md` §3: el puerto con mensajes y `as_messages`.
   - `CONTEXT.md`: «mensaje», «prefijo cacheable», «tokens cacheados»; «no medido»
@@ -205,4 +207,4 @@ rompería la comparabilidad del informe por flag.
 
 ### Checkpoint D-K
 
-- [ ] Docs al día; `make ci` y `make docs-check` en verde; iniciativa cerrable.
+- [x] *(cerrada sin hacerla el 2026-12-07)*  Docs al día; `make ci` y `make docs-check` en verde; iniciativa cerrable.
