@@ -382,7 +382,10 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `finding_readings` | Merge de dict | `FindingReadings` (`served`, `unread_cited`) por `finding_id` (048 D6). Lo escribe cada persona; `merge` lo une por grupo y `verify` lo lee |
 | `admitted_personas`, `declined_personas` | Sustituye | Lo escribe la puerta de entrada de `scope` (048 D2): rol → motivo, y las que tenían modelo y no superficie. Un hilo de antes no los tiene |
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
-| `tokens_spent` | Suma de dict | Tokens confirmados por persona: el gasto real de la review |
+| `tokens_spent` | Suma de dict | Tokens confirmados por persona, más el verificador: el gasto del presupuesto de la review. El fix no entra: tiene otro contador |
+| `node_tokens` | Suma de dict | Tokens confirmados por nodo (`reviewer`, `verify`, `fix_dispatch`). El fan-out suma en `reviewer`. Cero no se escribe. Lo lee el recorrido; un hilo anterior no lo tiene y la ficha suma `tokens_spent` |
+| `pr_url`, `source_branch` | Sustituye | URL y rama de origen, leídas en `scope`. Vacías en un hilo anterior |
+| `graph_shape` | Sustituye | Nodos y aristas compilados al construir el grafo. `scope` los copia. La ficha pinta esa forma; un nodo que esta ejecución no llamó se ve apagado ([ADR-0062](adr/0062-ficha-de-la-review.md)) |
 | `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
@@ -662,6 +665,9 @@ su espina. Hasta que se apruebe, las personas siguen con la lente corta.
 [060](iniciativas/060-revision-por-tramos/spec.md), también en borrador, propone
 revisar las PR grandes por tramos; hoy cada persona recorre el diff entero en
 lotes.
+[061](iniciativas/061-ficha-de-la-review/spec.md) está implementada: la ficha
+enseña el gasto y la salida, y el grafo es el del arranque
+([ADR-0062](adr/0062-ficha-de-la-review.md)).
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
@@ -689,7 +695,10 @@ es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
-reviews (Lanzar, Reviews, Bandeja y el grafo). `web` sirve la API y no un build
+reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
+enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
+ejecución; con un nodo elegido, solo lo de ese nodo y su salida. El grafo es el
+que `scope` guardó en `graph_shape`. `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
 se retiró y el escritorio cubre ese puesto.

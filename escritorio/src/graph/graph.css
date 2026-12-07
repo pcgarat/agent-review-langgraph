@@ -107,10 +107,18 @@
   background: var(--ant-color-success-bg);
 }
 
-.graph-node[data-phase='saltado'] {
-  color: var(--ant-color-text-disabled);
-  border-style: dashed;
-  background: var(--ant-color-fill-quaternary);
+.graph-node[data-phase='saltado'],
+.graph-node[data-phase='apagado'] {
+  color: var(--ant-color-fill);
+  border-color: var(--ant-color-fill-secondary);
+  background: var(--ant-color-bg-container);
+}
+
+.graph-node[data-phase='apagado'] .graph-node__name,
+.graph-node[data-phase='apagado'] .graph-node__phase,
+.graph-node[data-phase='saltado'] .graph-node__name,
+.graph-node[data-phase='saltado'] .graph-node__phase {
+  color: var(--ant-color-text-quaternary);
 }
 
 .graph-canvas .react-flow__node.selected .graph-node,

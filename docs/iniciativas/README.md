@@ -10,6 +10,15 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
+### 061 — La ficha de una review enseña la ejecución
+
+**Estado:** implementada. Pendiente de archivar cuando se mergee.
+
+El panel derecho de una review enseña el gasto y las cifras, o la salida del
+nodo elegido. Los tokens quedan por nodo. El grafo es el del arranque y un
+nodo no llamado se ve apagado.
+[spec](061-ficha-de-la-review/spec.md).
+
 ### 060 — Revisión de PR grandes por tramos
 
 **Estado:** spec en borrador. Sin plan ni tareas.

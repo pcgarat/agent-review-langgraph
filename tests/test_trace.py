@@ -21,9 +21,14 @@ from test_worker import FakeVcs, _CountingReviewer, _escalating_finding, _hitl_g
 from agent_review.checkpointer import build_reader_checkpointer, build_serde
 from agent_review.domain.models import (
     DecisionOutcome,
+    Finding,
     FindingDecision,
     HitlDecision,
     ReviewRequest,
+    Severity,
+    ToolUsage,
+    Verdict,
+    VerificationResult,
 )
 from agent_review.domain.trace import ReviewTrace
 from agent_review.graph.build import ReviewState, build_graph
@@ -98,6 +103,67 @@ def _in_progress() -> tuple[BaseCheckpointSaver[object], ReviewRequest]:
     with pytest.raises(RuntimeError):
         process_request(graph, request)
     return _saver_of(graph), request
+
+
+def test_el_gasto_la_forma_y_el_pr_quedan_en_el_recorrido() -> None:
+    """Cada nodo guarda sus tokens y la ficha pinta el grafo de aquel arranque."""
+
+    class _Priced(_CountingReviewer):
+        def review(self, **kwargs: object):  # type: ignore[no-untyped-def]
+            result = super().review(**kwargs)
+            return result.model_copy(update={"tokens_used": 42})
+
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="gasto")
+    graph = _hitl_graph(FakeVcs(), _Priced(_escalating_finding()))
+    process_request(graph, request)
+    trace = read_trace(graph.checkpointer, request.thread_id)
+
+    assert trace is not None
+    assert trace.pr_url == "https://example.test/pr"
+    assert trace.source_branch == "f"
+    assert trace.tokens == 42
+    assert trace.shape.nodes[:3] == ["scope", "reviewer", "merge"]
+    assert ["scope", "reviewer"] in trace.shape.edges
+    reviewer = next(node for node in trace.nodes if node.name == "reviewer")
+    assert reviewer.tokens == 42
+    assert "Naming" in reviewer.output
+    scope = next(node for node in trace.nodes if node.name == "scope")
+    assert "ficheros" in scope.output
+
+
+def test_el_verificador_guarda_sus_tokens_en_el_nodo() -> None:
+    """El verificador gasta del presupuesto de la review y la ficha lo ve en `verify`."""
+
+    class _Verifier:
+        def verify(self, finding: Finding, **kwargs: object) -> VerificationResult:
+            del kwargs
+            self.last_tokens = 11
+            self.last_tool_usage = ToolUsage(
+                turns=1, tool_calls=2, bytes_served=9, files_read=["a.php"]
+            )
+            return VerificationResult(
+                finding_id=finding.id, verdict=Verdict.UNPROVEN, reason="no cuadra"
+            )
+
+    finding = _escalating_finding().model_copy(update={"severity": Severity.P0})
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="verify-tokens")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_CountingReviewer(finding)],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        verifier=_Verifier(),
+    ).compile(checkpointer=_memory_saver())
+    process_request(graph, request)
+    trace = read_trace(graph.checkpointer, request.thread_id)
+
+    assert trace is not None
+    verify = next(node for node in trace.nodes if node.name == "verify")
+    assert verify.tokens == 11
+    assert verify.readings is not None
+    assert verify.readings.turns == 1
+    assert verify.readings.files_read == ["a.php"]
+    assert "no cuadra" in verify.output
+    assert trace.tokens >= 11
 
 
 def test_recorrido_de_un_hilo_completado() -> None:
@@ -350,4 +416,15 @@ def test_el_recorrido_no_viaja_por_el_estado() -> None:
         "next",
         "pause_kind",
         "updated_at",
+        "started_at",
+        "pr_url",
+        "source_branch",
+        "tokens",
+        "token_limit",
+        "findings",
+        "retries",
+        "reads",
+        "shape",
     }
+    assert "GraphShape" not in allowed
+    assert "ReviewReads" not in allowed

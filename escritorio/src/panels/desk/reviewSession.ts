@@ -14,6 +14,10 @@ export interface ReviewSessionNode {
   /** Gasto del nodo, si el GET lo trae. */
   readonly spend?: unknown
   readonly tokens_spent?: unknown
+  /** Tokens de este paso. Cero es un paso que no gastó. */
+  readonly tokens?: number
+  /** Texto de lo que el nodo dejó. */
+  readonly output?: string
 }
 
 export interface ReviewDiscard {
