@@ -46,7 +46,7 @@ numerada, la línea que tiene que cambiar.
 
 - El motor `claude`. El CLI ya recorre el checkout con la skill. La línea de
   invocación y la guarda de peer externo siguen como en
-  [041](../../041-instrucciones-por-nodo/spec.md).
+  [041](../041-instrucciones-por-nodo/spec.md).
 - El bucle de [042](../../042-revision-en-profundidad/spec.md): `read_diff`, el
   índice, la obligación de cobertura, los dos cupos, el subgrafo por turno, L0,
   el tope de hallazgos aplicado después del anclaje, la retirada de los diales de
