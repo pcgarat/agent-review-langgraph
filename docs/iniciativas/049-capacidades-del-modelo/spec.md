@@ -15,6 +15,12 @@
 > se fueron conservan su número de origen entre paréntesis. Al cambiar el
 > contenido de una spec aprobada, el estado vuelve a `borrador`.
 
+> **Revisión (2026-12-07).** Se cierran tres huecos que dejaba la primera
+> redacción: `estimate_tokens` acepta `str | int` (dedicado a `max_tokens`, D3),
+> `OpenAiCompatibleLlm` recibe las capacidades y el margen por constructor
+> (D10), y el truncado con contenido parcial se decide en D11. La tabla de
+> criterios de hecho gana el test de coherencia entre la fábrica y la `0016`.
+
 El registro de modelos (dial `models_registry`,
 [ADR-0015](../../adr/0015-registro-declarativo-de-modelos.md) y
 [ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md))
@@ -91,6 +97,8 @@ tiene cinco huecos, todos dentro de la llamada:
 | D7 | **El preflight lanza `LlmContextWindowError(LlmError)`**, permanente, que nombra el modelo, el estimado, la ventana, el déficit y la palanca que lo arregla (`llm_batch_max_chars`, `llm_context_max_chars` o elegir un modelo con más ventana). No se llama al proveedor. El lote sale `failed` y la review sigue, como con cualquier error permanente de una llamada. | Un 400 del proveedor por contexto llega como error genérico, gasta una llamada y no dice qué hacer. Un error que nombra la palanca se resuelve sin leer código. *(Amplía la D5 de origen, que solo pedía nombrar modelo, estimación y ventana.)* |
 | D8 | **El recorte deja rastro.** `LlmReply` gana `capped_from: int \| None`: el `max_tokens` que pidió el llamador cuando el techo lo recortó. Se graba y el *replay* lo devuelve. El adaptador escribe una línea de log por recorte con modelo, pedido, efectivo y techo, y la ficha del paso lo enseña cuando no es nulo. | «El adaptador lo respeta» no puede significar «el modelo contesta menos y la review empeora en silencio». Con los 4096 de hoy y 32 768 de `gemma4` no se recorta nada; el día que un modelo tenga menos salida que el presupuesto del adaptador, hay que verlo. |
 | D9 | **Se mide el ratio, no se discute.** Cada llamada deja en el log el modelo, el estimado y el `prompt_tokens` real que ya llega en `usage` (`include_usage` está activo), con el cociente. Un informe de `tests/eval` resume la dispersión sobre el `pr_3`. Si la dispersión es alta, el paso siguiente es un ratio por proveedor en el registro, en otra iniciativa. | Convierte una corazonada en un dato y no cuesta una llamada extra: el `usage` ya viaja. Fija con evidencia si 4 es correcto para código y si el margen de D3 debe subir. |
+| D10 | `OpenAiCompatibleLlm` gana `context_window`, `max_output_tokens`, `output_budget_param` y `safety_margin` en el `__init__`. `ModelRegistry._build` los lee de `ModelSpec` y de `settings.llm_context_safety_margin`. El preflight compara `estimated * (1 + safety_margin) + max_tokens_efectivo` contra `context_window`. | El adaptador tiene todo lo que necesita para el preflight; no lee de `Settings` ni de un objeto de configuración externo. El margen vive en `settings.py` como nuevo dial en «Presupuesto y lotes» (D3) y se lee desde `ModelRegistry._build`, no desde el adaptador. |
+| D11 | Si `max_output_tokens` recorta a un valor que produce `finish_reason == "length"` con `content: null`, se lanza `LlmTruncatedError`. Si hay `content`, se devuelve y se marca `LlmReply.capped_from`; el lote se parsea con normalidad. | Con `max_tokens=4096` y `max_output_tokens=32768` no se recorta nada; el día que un modelo tenga menos salida que el presupuesto del adaptador, hay que decidir el comportamiento. Si hay contenido, el lote se procesa; si no, es un error de llamada (como la `LlmTruncatedError` actual). |
 
 ## Diseño
 
@@ -111,8 +119,14 @@ models:
 
 `ModelsConfig` valida, para cada modelo, que `reasoning_min_max_tokens <=
 max_output_tokens` si declara los dos (D2) y la regla de D6.
-`ModelRegistry._build` pasa `context_window`, `max_output_tokens` y
-`output_budget_param` a `OpenAiCompatibleLlm`.
+`ModelRegistry._build` pasa `context_window`, `max_output_tokens`,
+`output_budget_param` y el margen `settings.llm_context_safety_margin` a
+`OpenAiCompatibleLlm` (D10).
+
+`llm_context_safety_margin` es un campo nuevo de `Settings` con su `Dial` en la
+sección «Presupuesto y lotes» (D3). No se lee del entorno ni del `.env`
+(039 D1): vive en Postgres como el resto de diales, y su valor de fábrica es
+`0.10`. El panel lo enseña y se puede poner a `0` para diagnosticar.
 
 ### Adaptador
 
@@ -136,6 +150,11 @@ El orden es fijo: realce de `reasoning_min_max_tokens`, techo
 `max_output_tokens`, comprobación de ventana, `POST`. El nombre del parámetro
 con el que viaja el número lo decide `output_budget_param`.
 
+El preflight corrige el caso de truncado parcial (D11): si el recorte deja
+`finish_reason == "length"` con `content` vacío, lanza `LlmTruncatedError`; si
+hay contenido, devuelve la respuesta y marca `capped_from`. La comprobación de
+ventana **no** se hace cuando el modelo no declara `context_window`.
+
 El recorte no toca el *replay*
 ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)):
 `ReplayLlm` y `RecordingLlm` (`tests/eval/harness.py`) calculan la huella con
@@ -150,8 +169,13 @@ adaptador HTTP. Por la misma razón, la comprobación de ventana no corre en el
 ```python
 CHARS_PER_TOKEN = 4
 
-def estimate_tokens(*parts: str) -> int: ...
+def estimate_tokens(*parts: str | int) -> int: ...
 ```
+
+Cada `str | int` se convierte a `str` antes de medir la longitud:
+`estimate_tokens("sistema", "prompt", 4096)` pasa por `str(4096)`.
+El llamador puede pasar `max_tokens` como entero directamente; no hay que
+hacer `str()` alrededor.
 
 Lo usan el presupuesto (`reserve_tokens`), el preflight de D3 y las cifras de
 cada paso (034). Las tres copias de `_estimate_tokens` de los adaptadores
@@ -226,14 +250,22 @@ una fila con la mediana y la cola del cociente `caracteres/token` del `pr_3`.
   llamar al proveedor, con `LlmContextWindowError` que nombra modelo, estimado,
   ventana, déficit y palanca. Sin `context_window`, no hay comprobación.
 - `llm_context_safety_margin` es un dial de «Presupuesto y lotes» y a `0` el
-  preflight compara el estimado crudo.
+  preflight compara el estimado crudo. El adaptador lo recibe por su
+  constructor (D10), no lo lee de `Settings`.
 - Existe un solo `CHARS_PER_TOKEN` en el código y ningún adaptador define el
-  suyo.
+  suyo. `estimate_tokens` acepta `str | int` y convierte el entero a `str`
+  antes de medir.
 - Un recorte de `max_tokens` devuelve `LlmReply.capped_from` con el valor
   pedido, deja la línea `llm.tokens` con el cociente y sobrevive al *replay*.
+  Con `finish_reason == "length"` y `content` vacío lanza `LlmTruncatedError`;
+  con contenido, el lote se procesa (D11).
 - La migración `0016` añade `max_output_tokens` y `output_budget_param` a los
   modelos de la tabla donde faltan, no pisa un valor declarado y la `0006` no
   cambia. «Restaurar valores» devuelve la siembra con esos campos.
+- **Test de coherencia fábrica/migración:** `seed_copy("MODELS_REGISTRY_SEED")`
+  tiene `context_window` y `max_output_tokens` para todos los modelos de la
+  tabla de la `0016` (los valores pueden diferir, pero los campos existen); la
+  migración y el seed no divergen en qué campos añaden.
 - Las grabaciones del *gold set* se reproducen sin regrabar.
 - `CONTEXT.md` (**Modelo**, **Registro de modelos**) y `docs/arquitectura.md`
   describen el techo de salida y la comprobación de ventana; `docs/operacion.md`

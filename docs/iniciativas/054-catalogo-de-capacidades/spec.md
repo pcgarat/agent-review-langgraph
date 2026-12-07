@@ -9,6 +9,10 @@
 > salen los datos; el catálogo es un proveedor de datos, no un cambio en la
 > llamada. Se separa para poder probarlo solo, sin UI y sin tocar reviews.
 
+> **Revisión (2026-12-07).** `kind` deja de ser una sugerencia editable (D2):
+> la 056 no tiene campo para él. La caché gana un TTL de error de 60 s (D3):
+> una fuente caída no se reintenta en cada petición.
+
 El proveedor de la siembra (`nan.builders`) no publica las capacidades de sus
 modelos donde el sistema pueda leerlas:
 
@@ -63,8 +67,8 @@ modelos donde el sistema pueda leerlas:
 | | Decisión | Por qué |
 |---|---|---|
 | D1 | La fuente de sugerencias es `models.dev/api.json`, detrás de un puerto `ModelCatalog` con un adaptador. Un proveedor del registro se empareja con el del catálogo por `base_url`, sin barra final ni diferencias de mayúsculas en el host. Dentro del proveedor, un modelo se empareja por su nombre en la API (`ModelsConfig.api_model_of`), no por su clave: `deepseek-v4-flash-revisor` recibe la sugerencia de `deepseek-v4-flash`. | Es abierta, sin clave y estructurada. El puerto permite añadir otra fuente (OpenRouter, la de un gateway propio) sin tocar quien la usa. Emparejar por `base_url` evita una tabla de nombres; emparejar por `api_model` cubre los alias del registro (021 R10). La sugerencia no entra en ninguna review: lo publicado manda ([ADR-0045](../../adr/0045-lo-publicado-manda-en-cada-tramo.md)). *(Origen: D2.)* |
-| D2 | Se sugieren `context_window`, `max_output_tokens` y `kind` (de las modalidades). `reasoning` y `structured_output` se muestran como dato informativo, sin traducirlos a campos. | Son hechos numéricos o binarios. Lo demás tiene matices que el catálogo no recoge. *(Origen: D3.)* |
-| D3 | `web` es quien consulta models.dev, con caché en memoria de 24 h y corte a los 5 s. La respuesta es un 200 con `available` y `read_at`; si la fuente falla, `available: false` y el editor sigue editable. Publicar nunca depende de esta llamada. | `web` es quien sirve la API de configuración al escritorio: la sugerencia vive junto al editor y no obliga a un ida y vuelta por Redis con el worker. Un 200 con `available: false` evita que un fallo de red se confunda con un error del panel. *(Origen: D12.)* |
+| D2 | Se sugieren `context_window` y `max_output_tokens`. `kind` (de las modalidades), `reasoning` y `structured_output` se muestran como dato informativo, sin traducirlos a campos editables. **`kind` no se edita con los botones de la 056.** La 056 rellena `kind` con su valor de fábrica (`chat`) y nunca lo toca; solo se puede cambiar a mano. | Son hechos numéricos o binarios. Lo demás tiene matices que el catálogo no recoge. |
+| D3 | `web` es quien consulta models.dev, con caché en memoria de 24 h y corte a los 5 s. La respuesta es un 200 con `available` y `read_at`; si la fuente falla, `available: false` y el editor sigue editable. Publicar nunca depende de esta llamada. Cuando falla, el adaptador espera 60 s antes de volver a intentar (`last_attempt`, TTL de error). Sin fallo, no hay reintentos salvo por expiración de 24 h. | `web` es quien sirve la API de configuración al escritorio: la sugerencia vive junto al editor y no obliga a un ida y vuelta por Redis con el worker. Un 200 con `available: false` evita que un fallo de red se confunda con un error del panel. El TTL de error de 60 s evita saturar la fuente cuando cae; la fecha de lectura lo dice, no se necesita invalidar a mano. |
 | D4 | Si la documentación de nan y el catálogo discrepan, gana la documentación de nan. La interfaz lo dice junto a la sugerencia; no hay corrección automática. | El propio catálogo se reconoce como espejo que actualiza una persona; ya se sabe que va por detrás. *(Origen: D10.)* |
 | D5 | El módulo vive en `src/agent_review/catalog/`: `ports.py` con el protocolo y `models_dev.py` con el adaptador. `models.dev` devuelve un `dict` por proveedor y el adaptador es el único sitio que conoce su forma. | Mismo patrón que el resto de puertos del repo. Si cambia el esquema de models.dev, se toca un fichero. |
 
@@ -103,7 +107,9 @@ desincronizar.
 4. Traduce cada modelo a `CatalogEntry`; un modelo sin `limit.context` ni
    `limit.output` se omite.
 5. Un fallo (timeout, 5xx, JSON inválido) deja `read_at` en `None`; no se
-   propaga.
+   propaga. Se guarda `last_attempt` con la hora del fallo: dentro de los
+   siguientes 60 s no se vuelve a llamar (TTL de error), y la respuesta sigue
+   `available: false`.
 
 La trampa que hay que cubrir con test: models.dev declara el proveedor `nan`
 con `api: https://api.nan.builders/v1`, y la siembra tiene
@@ -161,10 +167,14 @@ ejemplo, uno que apunta a un gateway propio) sale con todos sus modelos en
   veces a la red ni lanzar.
 - Con la fuente caída, la respuesta es 200 con `available: false` y el detalle
   de los modelos con `catalog: null`.
-- Dos peticiones seguidas hacen una sola descarga (caché de 24 h).
+- Dos peticiones seguidas hacen una sola descarga (caché de 24 h). Si la
+  fuente falló, las peticiones dentro de los 60 s siguientes no vuelven a
+  llamar (TTL de error).
 - `GET /api/models/catalog` exige sesión, como el resto de `/api`.
 - El adaptador se prueba contra un fixture congelado de `api.json`; ningún test
   de la suite hace red.
+- `kind` viaja en la respuesta como dato informativo, pero no lo consume
+  ningún botón de la 056 (solo se puede editar a mano).
 - `docs/arquitectura.md` §3 lista el puerto y el adaptador, y `docs/operacion.md`
   §5 documenta el endpoint con sus dos respuestas.
 - `make ci` en verde.

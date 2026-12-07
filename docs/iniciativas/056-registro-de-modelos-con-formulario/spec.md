@@ -45,10 +45,18 @@ modelo copia el YAML a mano desde otra terminal.
 | | Decisión | Por qué |
 |---|---|---|
 | D1 | La sección deja de enseñar JSON y pasa a ser un formulario: una ficha por proveedor y una por modelo, con un dial por campo. Escribe el dial documento `models_registry` entero, como Nodos hace con `node_prompts`. | Es el mismo patrón que ya funciona en Nodos. Un formulario evita el JSON a mano y da un control por dato, con el error del servidor debajo. *(Origen: D7.)* |
-| D2 | Cada ficha de modelo tiene un botón **Cargar del catálogo** y una acción **Cargar lo que falte** que recorre todos los modelos. **Cargar lo que falte** rellena solo `context_window` y `max_output_tokens` vacíos; `kind` siempre tiene valor (`chat` por defecto) y no lo toca. **Cargar del catálogo** rellena los vacíos y, donde el valor declarado difiere de la sugerencia, enseña los dos y pide confirmar antes de sustituirlo. La ficha enseña la fuente y la fecha de la sugerencia. | Es el «cargar los datos al dar de alta» pedido, sin sobrescribir en silencio lo que el operador ya decidió (por ejemplo, el 1 048 576 de `deepseek-v4-flash` frente al 1 000 000 del catálogo). *(Origen: D9.)* |
+| D2 | Cada ficha de modelo tiene un botón **Cargar del catálogo** y una acción **Cargar lo que falte** que recorre todos los modelos. **Cargar lo que falte** rellena solo `context_window` y `max_output_tokens` vacíos. **Cargar del catálogo** rellena los vacíos y, donde el valor declarado difiere de la sugerencia, enseña los dos y pide confirmar antes de sustituirlo. **Ninguno de los dos botones toca `kind`**: el catálogo lo trae como dato informativo, pero no se sugiere para edición (054 D2); el desplegable de la ficha es manual. La ficha enseña la fuente y la fecha de la sugerencia. | Es el «cargar los datos al dar de alta» pedido, sin sobrescribir en silencio lo que el operador ya decidió (por ejemplo, el 1 048 576 de `deepseek-v4-flash` frente al 1 000 000 del catálogo). *(Origen: D9.)* |
 | D3 | **Un modelo `chat` sin `context_window` sale marcado en la ficha**, y un aviso en la cabecera de la sección cuenta cuántos hay. No bloquea publicar. | La 049 deja el preflight como opt-in: sin contexto no hay comprobación. Si el editor no lo señala, la protección la tiene solo quien se acuerde de rellenarlo. |
 | D4 | Un recorte de `max_tokens` (`capped_from` de la 049) también se enseña en la ficha del modelo, junto a su techo. | El operador ve que su presupuesto de adaptador excede lo que el modelo aguanta sin abrir un log. |
-| D5 | El editor es un formulario controlado por un `draft` en memoria; el botón Publicar hace un `POST /config` con el documento entero y el `400` del servidor vuelve bajo el campo que lo causó, cruzando el mensaje por el nombre del modelo y del campo. | Es el patrón de la sección de Nodos. Publicar entero evita fusiones parciales y el `UPDATE` de la 049 ya conserva claves ausentes. |
+| D5 | El editor es un formulario controlado por un `draft` en memoria; el botón Publicar hace un `POST /config` con el documento entero y el `400` del servidor vuelve bajo el campo que lo causó, cruzando el mensaje por el nombre del modelo y del campo. **Publicar entero reemplaza el `models_registry` completo**: el trigger `panel_config_keep_absent_keys` conserva claves ausentes de primer nivel (`overrides || nuevo`), pero un `models_registry` nuevo sustituye el objeto entero, no hace mezcla de campos anidados. | Es el patrón de la sección de Nodos. La protección contra pérdida de datos es la detección de `stale` (409 por revisión o por formulario pintado con otros valores): el operador recarga y ve lo que publicó el otro. No hay fusión parcial de campos. |
+
+> **Corrección (2026-12-07).** La redacción anterior decía que «el `UPDATE` de la
+> 049 ya conserva claves ausentes». Es falso para campos anidados: el trigger
+> fusiona solo claves de primer nivel. Publicar un `models_registry` completo
+> reemplaza el objeto, y un modelo que dos operadores editen a la vez se pierde
+> si el segundo publica sobre un `draft` viejo. El `409` (`StaleForm` o
+> `RevisionConflict`) es la única defensa; por eso la D5 exige que el editor
+> recargue al recibirlo.
 
 ## Diseño
 
@@ -97,12 +105,15 @@ usa en algún rol, su ficha enseña cuáles y enlaza a Nodos.
   como hoy.
 - **Renombrar un modelo deja un rol apuntando a nada.** La confirmación lo
   dice, y el `400` del servidor lo señala si un dial `llm_model_<rol>` apunta a
-  un modelo que ya no existe (`engines.py` ya comprueba los diales contra el
-  registro que se publica).
+  un modelo que ya no existe. Tras la 055 ese `400` es **obligatorio** (los
+  diales son la única fuente): `engines.py` ya comprueba los diales contra el
+  registro que se publica. Debe ser criterio de hecho de la 055, no un
+  comentario de riesgo de la 056.
 - **Publicar entero pisa lo que el borrador no tenga cargado.** El `draft`
-  nace del documento publicado y solo se reescribe al publicar; una pestaña
-  abierta mientras otro operador publica pierde sus cambios. Con un operador
-  por despliegue es aceptable; se dice en la sección.
+  nace del documento publicado y solo se reescribe al publicar. Una pestaña
+  abierta mientras otro operador publica pierde sus cambios; el `409`
+  (`StaleForm` o `RevisionConflict`) lo detecta y el editor recarga. Con un
+  operador por despliegue es aceptable; se dice en la sección.
 - **El catálogo no está.** Si `available: false`, los botones salen
   deshabilitados con el motivo y el editor sigue funcionando.
 
@@ -112,13 +123,19 @@ usa en algún rol, su ficha enseña cuáles y enlaza a Nodos.
   un control por campo y ningún JSON editable a mano.
 - **Cargar lo que falte** rellena solo `context_window` y `max_output_tokens`
   vacíos. **Cargar del catálogo** rellena los vacíos y pide confirmación antes
-  de sustituir un valor declarado distinto. Un alias (`api_model`) recibe la
-  sugerencia de su modelo real. Sin catálogo, los botones están deshabilitados
-  con el motivo.
+  de sustituir un valor declarado distinto. Ninguno de los dos toca `kind` (054
+  D2). Un alias (`api_model`) recibe la sugerencia de su modelo real. Sin
+  catálogo, los botones están deshabilitados con el motivo.
 - Un modelo `chat` sin `context_window` sale marcado y se cuenta en la
   cabecera; publicar sigue funcionando (D3).
-- Un modelo publicado desde el editor aparece en el desplegable de Nodos sin
-  reiniciar.
+- Un `409` (`StaleForm` o `RevisionConflict`) recarga el `draft` del documento
+  publicado y avisa al operador; no se queda un formulario que parece
+  publicado cuando no lo está (D5).
+- Renombrar un modelo que usa algún rol responde `400` si el dial
+  `llm_model_<rol>` sigue apuntando al nombre viejo (regla obligatoria tras la
+  055).
+- Un modelo publicado desde el editor aparece en el desplegable de Nodos tras
+  el reanuncio del worker (hasta 60 s); no es inmediato.
 - La ficha de un modelo que algún rol usa nombra los roles y enlaza a Nodos.
 - Los textos de ayuda de `models_registry` en
   `escritorio/src/config/catalog.ts` y

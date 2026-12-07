@@ -11,6 +11,12 @@
 > porque si no el formulario nace con una ficha de `bindings` que se borra al
 > corte siguiente.
 
+> **Revisión (2026-12-07).** Se cierra la contradicción entre «no mencionar
+> `bindings`» y «se sigue construyendo con `with_bindings`»: `with_bindings`
+> deja de instanciar `ModelsConfig` y lee los diales (D6), y los lectores
+> (`model_for`, `probe`, anuncio) leen los diales publicados (D7). La fábrica
+> del registro pierde `bindings` para que «Restaurar valores» no dé 400.
+
 Hoy el modelo de un rol se puede escribir en dos sitios: el `binding` del
 registro de modelos y el dial `llm_model_<rol>` de Nodos. El del panel gana en
 silencio (`resolve_bindings`), así que Nodos parece heredar del registro cuando
@@ -40,8 +46,8 @@ El alcance, medido en el árbol hoy:
 - **No se añade el editor de Nodos.** El desplegable de cada rol ya existe; solo
   deja de ofrecer «heredar del registro».
 - **No cambia el mecanismo de la review.** El registro de una review se sigue
-  construyendo con `with_bindings(modelos de la review)`: cambia de dónde salen
-  los modelos, no cómo se inyectan.
+  construyendo con `with_bindings(dials)`: cambia de dónde salen los modelos
+  (diales, no `bindings` del YAML), no cómo se inyectan en la review (D6).
 - **No toca las capacidades del modelo.** Son la
   [049](../049-capacidades-del-modelo/spec.md).
 - **No se toca el motor.** Elegir motor (`review_engine`) sigue como está.
@@ -55,6 +61,8 @@ El alcance, medido en el árbol hoy:
 | D3 | **La migración va antes que el rechazo.** El cargador estricto se activa en el mismo commit que la migración, y la migración se aplica antes de que el worker lea el registro. Si un despliegue actualiza solo el worker (sin migrar), el arranque falla con un mensaje que nombra la migración. | Un documento viejo que el cargador nuevo rechaza deja el worker sin arrancar sin decir por qué. El orden importa más que la velocidad. |
 | D4 | El aviso de deriva de `review_detail` compara **siempre con el dial**. Un dial vacío es «sin modelo», no «hereda». Un rol que la review usó y hoy está vacío sale como deriva; un rol que hoy tiene un modelo distinto, también. | Es lo único que el operador puede accionar: cambiar el dial. Comparar con un binding inexistente no se puede arreglar. |
 | D5 | El worker sondea (`probe`) los modelos que nombran los diales publicados, no los de `bindings`. Sin diales con `llm`, no sondea nada, y el arranque lo dice. | `probe` existe para pillar un typo antes de la primera review; con `bindings` desaparece la única lista que tenía. |
+| D6 | **`with_bindings` deja de instanciar `ModelsConfig`.** Recibe `dials: Mapping[str, str | None]` y `providers/models: ModelsConfig` (o `dict`), recorre cada rol por `dials` y devuelve un `dict[str, str | None]` con `None` para los roles vacíos. La validación de independencia del verificador pasa a `engines.py` al publicar (ya hace lo mismo con los diales). | El criterio "ningún fichero menciona `bindings` salvo el cargador y la migración" es incompatible con `ModelsConfig(bindings=...)`. `with_bindings` sigue existiendo pero lee los diales, no el YAML: el mecanismo de la review no cambia, el fuente cambia. |
+| D7 | `ModelRegistry.model_for` lee de `dials` publicados, no de `config.bindings`. `probe` sondea los modelos de `dials`. `engines.py.announced_integrations` lee `dials`. | Los tres lectores (`model_for`, `probe`, `announced_bindings`) pasan a leer `dials` (que son los diales publicados). No hay `bindings` que leer. |
 
 ## Diseño
 
@@ -76,7 +84,9 @@ flowchart LR
 | Hoy | Después |
 |---|---|
 | `resolve_bindings(yaml_bindings, dials)`: un dial vacío hereda del documento | El modelo de cada rol es su dial; vacío u `off` es `None`. La comprobación «queda al menos una persona» se hace siempre con el motor `llm`, no solo si el documento encendía alguna |
-| `ModelsConfig` valida que cada binding existe, es `chat` y que el verificador es independiente | Lo valida `engines.py` al publicar, sobre los diales, como ya hace con lo resuelto; `with_bindings` lo repite al montar la review |
+| `ModelsConfig` valida que cada binding existe, es `chat` y que el verificador es independiente | Lo valida `engines.py` al publicar, sobre los diales, como ya hace con lo resuelto; `with_bindings(dials)` lo repite al montar la review |
+| `with_bindings` instancia `ModelsConfig(bindings=chosen)` | `with_bindings(dials)` recorre los diales y devuelve `{rol: modelo o None}`; no hay `bindings` que instanciar (D6) |
+| `model_for`, `probe` y `announced_bindings` leen `config.bindings` | Leen los diales publicados (D7) |
 | Anuncio de motores: `llm.bindings` | Sale del anuncio; el panel ya tiene los diales |
 | `pinned_drift` compara un dial vacío con el binding anunciado | Compara con el dial: vacío es «sin modelo» (D4) |
 | El worker sondea los modelos de `bindings` al arrancar | Sondea los modelos que nombran los diales publicados (D5) |
@@ -117,10 +127,19 @@ Si el documento vigente ya no tiene `bindings` (un despliegue que viene de una
 - Publicar un `models_registry` con `bindings` responde 400 y nombra Nodos.
 - Un dial vacío no da modelo al rol; `off` sigue apagándolo.
 - «Restaurar valores» en Nodos devuelve los modelos de la siembra.
+- «Restaurar valores» **del registro de modelos** devuelve un documento sin
+  `bindings`; publicarlo no da 400 y no deja el registro en un estado que el
+  cargador rechace. La fábrica (`_seed("MODELS_REGISTRY_SEED")`) ya no trae la
+  clave `bindings`.
+- `with_bindings(dials)` construye el registro de la review a partir de los
+  diales y no de un `ModelsConfig` con `bindings` (D6). `model_for`, `probe` y
+  el anuncio leen los diales publicados (D7).
 - El anuncio de motores no lleva `bindings`, y el aviso de deriva del detalle
   de una review compara con los diales (D4).
 - El worker sondea los modelos de los diales publicados y no arranca con un rol
-  activo apuntando a un modelo inexistente (D5).
+  activo apuntando a un modelo inexistente (D5). Publicar un registro en el que
+  un dial `llm_model_<rol>` apunta a un modelo que ya no existe responde `400`
+  (regla obligatoria tras esta iniciativa).
 - Ningún fichero de `src/` menciona `bindings` salvo el cargador que lo rechaza
   y la migración que lo quitó.
 - Un ADR nuevo recoge D1 y D2, y los ADR que describen `bindings` como parte
