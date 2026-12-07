@@ -254,7 +254,8 @@ validado del modelo del CLI de la review (`<sha>@<modelo>.json`; sin modelo,
 `<sha>.json`) y tira con L0 la cita que no está en el diff. Escribe en `discarded`
 cada hallazgo tirado, con su filtro y su motivo: los de L0 y los que el worker
 rechazó por contrato al adaptar el objeto `mode:agent`, que deja en
-`<sha>.discarded.json` junto al artefacto. La tarjeta «Pasos» los cuenta
+`<sha>.discarded.json` junto al artefacto. La ficha los cuenta en cada paso:
+en la tarjeta «Pasos» y, si la review tiene commit, en «Pasos del CLI»
 ([034](iniciativas/archivo/034-cifras-de-cada-paso/spec.md)). El sello marca cada
 hallazgo que pasó con acción `publish` y `publication=full`; no ejecuta la
 política. `dropped` no se publica (ni inline ni resumen) y no es `rejected`.

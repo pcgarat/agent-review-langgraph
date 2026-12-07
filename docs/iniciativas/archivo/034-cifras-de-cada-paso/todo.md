@@ -23,6 +23,7 @@ Checkpoint: la traza de un grafo en memoria lleva las cifras; un checkpoint viej
 
 - [x] **CF8** Tipos de `TraceNode` y texto de cada paso en `steps.ts`
 - [x] **CF9** Descartes en un `<details>` en `StepsPanel.tsx`
+- [x] **CF12** Las cifras y los descartes también en «Pasos del CLI» (`TracePanel.tsx`): la ficha de una review de Claude con commit no monta `StepsPanel`
 
 Checkpoint: `make frontend-check` en verde.
 

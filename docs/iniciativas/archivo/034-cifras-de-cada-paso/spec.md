@@ -4,10 +4,12 @@
 
 > **Estado:** implementada
 >
-> **Implementada:** 2026-12-07. La tarjeta «Pasos» de la ficha cuenta lo que devolvió la skill, lo que
-> descartaron el contrato y L0, con motivo, lo que quedó tras juntar y lo que se
-> publicó; el contrato está en [arquitectura §3–5](../../../arquitectura.md).
-> CF11 se comprobó con una review de Claude.
+> **Implementada:** 2026-12-07. Cada paso de la ficha cuenta lo que devolvió la
+> skill, lo que descartaron el contrato y L0, con motivo, lo que quedó tras juntar
+> y lo que se publicó: en la tarjeta «Pasos» (`StepsPanel.tsx`) y, en una review
+> de Claude con commit, en «Pasos del CLI» (`TracePanel.tsx`, CF12). El contrato
+> está en [arquitectura §3–5](../../../arquitectura.md). CF11 se comprobó con una
+> review de Claude.
 >
 > **Entrega objetivo:** en la tarjeta «Pasos» de la ficha, cada paso del motor
 > `claude` dice, en vez de un texto fijo, qué hizo con los hallazgos: cuántos
