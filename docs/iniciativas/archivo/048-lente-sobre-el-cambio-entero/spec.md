@@ -52,7 +52,7 @@ numerada, la línea que tiene que cambiar.
   el tope de hallazgos aplicado después del anclaje, la retirada de los diales de
   lote y la caché de E/S.
 - Partir la persona en `plan` / `read` / `review`. Sigue siendo la parte B de
-  [024](../../024-contexto-conversacional-del-bucle/spec.md), y solo con número.
+  [024](../024-contexto-conversacional-del-bucle/spec.md), y solo con número.
 - Un investigador compartido. Cada persona que entra hace su pasada.
 - Un lector de hilos de review anteriores. Por eso `previous_comments` no entra
   con el motor `llm` (ver la tabla de la puerta).
