@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-29
+Última modificación: 2026-12-07 | Creado: 2026-10-29
 
 # Todo: cada paso dice cuántos hallazgos entraron, salieron y por qué
 
@@ -29,6 +29,6 @@ Checkpoint: `make frontend-check` en verde.
 ## Bloque D — docs y cierre
 
 - [x] **CF10** `docs/arquitectura.md` §3–4 y `CONTEXT.md` si hace falta
-- [ ] **CF11** Desplegar y comprobar con la PR 27
+- [x] **CF11** Desplegar y comprobar con la PR 27
 
 Checkpoint: `make ci` en verde.
