@@ -1,4 +1,4 @@
-Última modificación: 2026-10-16 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Todo: Fase 3-E7 (desacople fuerte de la verificación)
 
@@ -204,9 +204,9 @@ entra en esta fase.
 
 ## Precondiciones externas
 
-- [x] **P6** *(Trasladada el 2026-10-16 a [015](../../015-puesta-en-marcha-real/spec.md).)* revisión de seguridad del tema protegido — precondición del smoke real
+- [x] **P6** *(Trasladada el 2026-10-16 a 015.)* revisión de seguridad del tema protegido — precondición del smoke real
       (el runner ejecuta código de PRs de terceros), igual que en Fase 3.
-- [x] **Q1 del spec (Fase 3-E7)** *(Trasladada el 2026-10-16 a [015](../../015-puesta-en-marcha-real/spec.md) como S3.)* forma de la wave (una por wave vs una por
+- [x] **Q1 del spec (Fase 3-E7)** *(Trasladada el 2026-10-16 a 015 como S3.)* forma de la wave (una por wave vs una por
       hallazgo) — se decide con la primera medición real; v1 = una por wave.
 
 ## Notas / límites conocidos

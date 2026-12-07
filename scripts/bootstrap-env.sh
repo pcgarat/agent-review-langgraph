@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bootstrap-env.sh - Comprueba que esta maquina puede arrancar `reviews`.
 #
-# `make up` levanta el escritorio sin la llave de age (048). sops y age siguen
+# `make up` levanta el escritorio sin la llave de age (050). sops y age siguen
 # haciendo falta para importar `secrets/dev.env` la primera vez y para
 # `make env-edit`; si faltan, se avisa y el arranque sigue.
 # Nunca imprime el valor de un secreto.

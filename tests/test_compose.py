@@ -98,7 +98,7 @@ def test_el_servicio_web_es_el_panel() -> None:
 
 
 def test_make_up_solo_levanta_el_plano_de_control() -> None:
-    """048: sin perfil, Compose levanta el escritorio y lo que necesita.
+    """050: sin perfil, Compose levanta el escritorio y lo que necesita.
 
     El resto lleva el perfil `stack` y lo arranca el escritorio.
     """
@@ -175,7 +175,7 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
 
 
 def test_el_web_lee_el_bearer_de_la_consola_del_fichero() -> None:
-    """El token no entra por environment: vive en data/stack.env (048)."""
+    """El token no entra por environment: vive en data/stack.env (050)."""
     env = _compose()["services"]["web"].get("environment", {})
     assert env["SANDBOX_RUNNER_URL"] == "http://sandbox-runner:8099"
     assert "SANDBOX_CONSOLE_TOKEN" not in env

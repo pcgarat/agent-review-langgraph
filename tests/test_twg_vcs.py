@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from agent_review.adapters.twg_vcs import TwgError, TwgVcsAdapter, check_twg
+from agent_review.adapters.twg_vcs import TwgError, TwgNotFound, TwgVcsAdapter, check_twg
+from agent_review.errors import is_transient
 
 
 def test_run_usa_json_puro(monkeypatch) -> None:
@@ -167,3 +168,27 @@ def test_check_twg_version_rota_falla(monkeypatch) -> None:
     monkeypatch.setattr("agent_review.adapters.twg_vcs.subprocess.run", lambda *a, **k: Result())
     with pytest.raises(TwgError, match="fallo"):
         check_twg("twg")
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(404, TwgNotFound), (401, TwgError), (None, TwgError)],
+)
+def test_un_404_declarado_por_twg_es_no_existe(monkeypatch, status, expected) -> None:  # noqa: ANN001
+    # `twg` escribe su error en stdout como JSON con `statusCode`: un 404 es
+    # permanente («no existe»); el resto sigue siendo recuperable.
+    adapter = TwgVcsAdapter(workspace="cqm", repo="emotivoo-v2")
+    error = {"ok": False, "error": {"statusCode": status, "message": "x"}}
+
+    def fake_subprocess(cmd, **kwargs):  # noqa: ANN001, ANN003
+        class Result:
+            returncode = 1
+            stdout = json.dumps(error) if status is not None else "no es json"
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr("agent_review.adapters.twg_vcs.subprocess.run", fake_subprocess)
+    with pytest.raises(expected) as raised:
+        adapter.get_file("", "CLAUDE.md", ref="abc")
+    assert is_transient(raised.value) is (expected is TwgError)

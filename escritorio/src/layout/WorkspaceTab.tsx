@@ -10,6 +10,8 @@ import {
 } from '@ant-design/icons'
 import type { IDockviewPanelHeaderProps } from 'dockview-react'
 
+import { sectionSpec } from '@/config/catalog'
+import { useWorkspace } from '@/config/workspace'
 import { panelCloses } from '@/workspace/layout'
 
 const ICONS: Record<string, ReactNode> = {
@@ -22,10 +24,12 @@ const ICONS: Record<string, ReactNode> = {
 }
 
 export function WorkspaceTab({ api }: IDockviewPanelHeaderProps) {
+  const section = useWorkspace().section
   const [title, setTitle] = useState(api.title)
   const [isActive, setIsActive] = useState(api.isActive)
   const root = useRef<HTMLDivElement>(null)
   const closable = panelCloses(api.id)
+  const followsMenu = api.id === 'settings'
 
   useEffect(() => {
     const subs = [
@@ -49,7 +53,7 @@ export function WorkspaceTab({ api }: IDockviewPanelHeaderProps) {
     return () => tab.removeEventListener('keydown', keep)
   }, [closable])
 
-  const label = title ?? api.id
+  const label = followsMenu ? sectionSpec(section).title : (title ?? api.id)
 
   return (
     <div ref={root} className="dv-default-tab" data-active={isActive} data-panel-id={api.id}>

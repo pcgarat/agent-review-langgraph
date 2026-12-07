@@ -1,4 +1,4 @@
-Última modificación: 2026-12-03 | Creado: 2026-12-03
+Última modificación: 2026-12-07 | Creado: 2026-12-03
 
 # Plan: arranque en una orden, con credenciales comprobadas y estado que sobrevive
 
@@ -28,7 +28,7 @@ cierra la documentación. Spec: [spec.md](spec.md).
   entre preguntar y fallar. Saltar una credencial la deja como estaba y se apunta en
   el resumen final.
 - **`NAN_API_KEY`.** Hoy `SECRETOS_EXTRA` dice que no se versiona porque su valor es
-  la clave quemada de P7 ([015](../015-puesta-en-marcha-real/spec.md)). Una clave
+  la clave quemada de P7 (015). Una clave
   nueva sí se guarda cifrada (D4); el motivo de la excepción se reescribe y P7 queda
   resuelto en cuanto alguien renueve la clave con `make up`.
 - **Postgres (D10).** Antes del `compose up` de la aplicación, `up.py` levanta solo

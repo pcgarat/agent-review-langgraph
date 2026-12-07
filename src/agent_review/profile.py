@@ -10,6 +10,7 @@ import yaml
 
 from agent_review.domain.models import FileClass
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST
+from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -116,20 +117,38 @@ def context_doc_paths(docs: dict[str, Any] | None) -> list[str]:
 
 
 def _scope_problems(scope: object) -> list[str]:
-    """`scope.classes`: clase conocida -> lista de globs (012 C5)."""
+    """`scope.classes` (012 C5) y `scope.surfaces` (048 D2): nombre -> lista de globs."""
     if not isinstance(scope, dict):
         return []
-    problems = [f"scope: clave desconocida {key!r}" for key in scope if key != "classes"]
+    problems = [
+        f"scope: clave desconocida {key!r}" for key in scope if key not in ("classes", "surfaces")
+    ]
     classes = scope.get("classes", {})
     if not isinstance(classes, dict):
-        return [*problems, "scope.classes debe ser un mapa"]
-    known = {item.value for item in FileClass}
-    for name, patterns in classes.items():
-        if name not in known:
-            problems.append(f"scope.classes: clase desconocida {name!r} (validas: {sorted(known)})")
-        elif not isinstance(patterns, list) or any(not isinstance(p, str) for p in patterns):
-            problems.append(f"scope.classes.{name} debe ser una lista de globs")
+        problems.append("scope.classes debe ser un mapa")
+    else:
+        known = {item.value for item in FileClass}
+        for name, patterns in classes.items():
+            if name not in known:
+                problems.append(
+                    f"scope.classes: clase desconocida {name!r} (validas: {sorted(known)})"
+                )
+            elif not _is_globs(patterns):
+                problems.append(f"scope.classes.{name} debe ser una lista de globs")
+    surfaces = scope.get("surfaces", {})
+    if not isinstance(surfaces, dict):
+        problems.append("scope.surfaces debe ser un mapa")
+    else:
+        for role, patterns in surfaces.items():
+            if role not in PERSONA_ROLES:
+                problems.append(f"scope.surfaces: persona desconocida {role!r}")
+            elif not _is_globs(patterns):
+                problems.append(f"scope.surfaces.{role} debe ser una lista de globs")
     return problems
+
+
+def _is_globs(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
 class ProfileError(ValueError):
@@ -253,6 +272,19 @@ def scope_classes(profile: dict[str, Any] | None) -> dict[str, list[str]]:
     if not isinstance(classes, dict) or _scope_problems(scope):
         return {}
     return {str(name): [str(p) for p in patterns] for name, patterns in classes.items()}
+
+
+def scope_surfaces(profile: dict[str, Any] | None) -> dict[str, list[str]]:
+    """Patrones que el perfil añade a la superficie de cada persona (048 D2).
+
+    Amplían la tabla de la puerta; nunca la sustituyen. Lo que no encaja se
+    ignora, como en `scope_classes`.
+    """
+    scope = (profile or {}).get("scope")
+    surfaces = scope.get("surfaces") if isinstance(scope, dict) else None
+    if not isinstance(surfaces, dict) or _scope_problems(scope):
+        return {}
+    return {str(role): [str(p) for p in patterns] for role, patterns in surfaces.items()}
 
 
 def context_denylist(profile: dict[str, Any] | None) -> tuple[str, ...]:

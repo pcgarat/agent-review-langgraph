@@ -711,7 +711,7 @@ def _read_dotenv(path: Path) -> dict[str, str]:
 
 
 def _env_files() -> tuple[Path, Path]:
-    """`.env` solo lleva la contraseña de Postgres (048); las credenciales están
+    """`.env` solo lleva la contraseña de Postgres (050); las credenciales están
     en `data/stack.env`, que gana si una clave está en los dos."""
     return (ROOT / ".env", ROOT / "data" / "stack.env")
 

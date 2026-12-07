@@ -753,6 +753,17 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     bounds: { min: 1, max: 10000 },
     help: 'Cuántas líneas puede tocar como mucho un parche propuesto.',
   },
+  fixer_window_lines: {
+    label: 'Líneas que ve el corrector',
+    section: 'parches',
+    group: 'Entrega',
+    engine: 'llm',
+    integer: true,
+    bounds: { min: 1, max: 10000 },
+    help:
+      'Líneas del fichero, numeradas, que recibe el corrector alrededor del hallazgo. Un rango ' +
+      'fuera de esa ventana no se propone.',
+  },
   max_fix_attempts_job: {
     label: 'Intentos de verificar un parche',
     section: 'parches',

@@ -22,7 +22,7 @@ recortado por el adaptador:
 
 Un aviso de corte calculado con `len(content)` miente siempre que el adaptador ya
 recortó. Y la media verdad es peor que un error: el modelo razona sobre lo que cree
-que vio (E4 y R8 de [023](../iniciativas/023-eficacia-del-bucle-de-lectura/spec.md)).
+que vio (E4 y R8 de 023).
 
 Además, el recorte de líneas está triplicado (`context_fixture`, `context_vcs`,
 `read_workspace`) y ninguno valida `start=0`, negativos ni `end < start`.

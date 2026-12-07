@@ -14,7 +14,7 @@ from context_fakes import APP, BASE, HEAD, README, FakeVcs
 
 from agent_review.adapters.context_vcs import VcsContextReader
 from agent_review.domain.models import AutofixClass, Finding, Owner, Severity
-from agent_review.ports.context import ToolError
+from agent_review.ports.context import ReadUnavailable, ToolError
 
 
 def _text(reader: VcsContextReader, path: str, **kwargs: object) -> str:
@@ -155,15 +155,19 @@ def test_una_ref_desconocida_devuelve_none() -> None:
     assert _text(reader, APP, ref="base") == "import os\n"
 
 
-def test_una_excepcion_del_vcs_no_tumba_la_review(caplog) -> None:
+def test_un_fallo_del_vcs_no_es_un_fichero_ausente(caplog) -> None:
+    # «No se pudo leer» llega al modelo como error de herramienta (no tumba la
+    # review) y no se confunde con «no existe», que es `None` (048 D6).
     class Boom(FakeVcs):
         def get_file(self, repo: str, path: str, *, ref: str) -> str:
             raise RuntimeError("twg no responde")
 
     reader = _reader(Boom())
-    with caplog.at_level(logging.WARNING):
-        assert reader.read_file(APP) is None
+    with caplog.at_level(logging.WARNING), pytest.raises(ReadUnavailable, match="ahora"):
+        reader.read_file(APP)
     assert "no se pudo leer" in caplog.text
+    reader.seed([APP])
+    reader.seed_findings([])
 
 
 def test_un_ref_base_ausente_devuelve_none_sin_excepcion() -> None:

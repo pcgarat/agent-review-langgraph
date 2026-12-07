@@ -54,6 +54,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "claude_timeout_s": (CLAUDE_PANEL_TIMEOUT_MIN_S, CLAUDE_PANEL_TIMEOUT_MAX_S),
     # Operación (040 D9). Un 0 en intentos dejaría el job sin ninguna pasada.
     "max_fix_lines": (1, 10_000),
+    "fixer_window_lines": (1, 10_000),
     "max_fix_attempts_job": (1, 100),
     "max_review_attempts": (1, 100),
     "decision_ttl_s": (60, 365 * 24 * 3600),

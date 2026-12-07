@@ -104,6 +104,7 @@ from agent_review.profile import (
     fix_recipes,
     load_profile,
     scope_classes,
+    scope_surfaces,
 )
 from agent_review.queue import (
     FixQueue,
@@ -383,8 +384,10 @@ def build_reviewers(
                 max_findings=settings.llm_max_findings,
                 system=prompts["system"],
                 instructions=prompts["instructions"],
+                lens=prompts["lens"],
                 budget=budget,
                 budget_limit=limit,
+                budget_total=settings.llm_budget_tokens_per_pr,
                 batch_max_chars=settings.llm_batch_max_chars,
                 context_max_chars=settings.llm_context_max_chars,
                 reasoning_sink=reasoning_sink,
@@ -573,6 +576,7 @@ def build_fixer(
         max_fix_lines=settings.max_fix_lines,
         system=prompts["system"],
         instructions=prompts["instructions"],
+        window_lines=settings.fixer_window_lines,
     )
 
 
@@ -695,6 +699,8 @@ def build_runtime(
         scope_ignore=settings.scope_ignore,
         scope_classes=scope_classes(load_profile(settings)),
         context_doc_paths=context_doc_paths(context_docs(load_profile(settings))),
+        context_docs=context_docs(load_profile(settings)),
+        scope_surfaces=scope_surfaces(load_profile(settings)),
         retry_policy=node_retry_policy(settings),
         verification_enabled=verification_enabled(settings),
         budget_total=settings.llm_budget_tokens_per_pr,
@@ -816,27 +822,19 @@ def ensure_claude_artifact(
         start_progress(progress, request.review_key, "claude")
         started = time.monotonic()
         try:
+            call: dict[str, str] = {}
             if instructions:
-                stdout = runner.run(
-                    repo=request.repo,
-                    pr_id=request.pr_id,
-                    head_sha=request.head_sha,
-                    base_sha=request.base_sha,
-                    max_turns=max_turns,
-                    timeout_s=timeout_s,
-                    model=model,
-                    instructions=instructions,
-                )
-            else:
-                stdout = runner.run(
-                    repo=request.repo,
-                    pr_id=request.pr_id,
-                    head_sha=request.head_sha,
-                    base_sha=request.base_sha,
-                    max_turns=max_turns,
-                    timeout_s=timeout_s,
-                    model=model,
-                )
+                call["instructions"] = instructions
+            stdout = runner.run(
+                repo=request.repo,
+                pr_id=request.pr_id,
+                head_sha=request.head_sha,
+                base_sha=request.base_sha,
+                max_turns=max_turns,
+                timeout_s=timeout_s,
+                model=model,
+                **call,
+            )
         finally:
             finish_progress(progress, request.review_key, "claude")
         elapsed = time.monotonic() - started

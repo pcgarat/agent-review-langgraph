@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-07 | Creado: 2026-10-16
 
 # Lector de contexto: puerto, bucle de herramientas y workspace de lectura
 
@@ -9,7 +9,7 @@
 > bucle de herramientas acotado sobre `LlmPort` y un workspace de solo lectura en el
 > `sandbox-runner` ([ADR-0018](../../../adr/0018-workspace-de-lectura-en-el-runner.md)).
 > La usan el verificador de [009](../009-verificador-adversarial/spec.md) y el
-> revisor de [014](../../014-revisor-con-herramientas/spec.md). No ejecuta código del PR.
+> revisor de 014. No ejecuta código del PR.
 
 ---
 
@@ -63,7 +63,7 @@ Se quiere:
 |---|---|---|
 | W1 | **Un puerto, tres adaptadores:** `VcsContextReader` (por `get_file`), `WorkspaceContextReader` (por el runner) y `FixtureContextReader` (ficheros del caso, para el *replay*) | Los consumidores no saben de dónde sale el contexto; el *replay* es determinista |
 | W2 | **Un bucle compartido** (`tool_loop`): protocolo de turno, hasta **3** peticiones por turno, **un** turno correctivo ante JSON inválido y un **turno final forzado** al agotar un tope | Mismas reglas para 009 y 014; las cifras salen de 014 Q2 |
-| W3 | El bucle lleva un **registro de lo servido** (`served: dict[path, ref]`) y expone `cite_served(cita)`; los consumidores lo usan para validar citas | Es la comprobación de [009 V4](../009-verificador-adversarial/spec.md) y [014 H7](../../014-revisor-con-herramientas/spec.md), escrita una sola vez |
+| W3 | El bucle lleva un **registro de lo servido** (`served: dict[path, ref]`) y expone `cite_served(cita)`; los consumidores lo usan para validar citas | Es la comprobación de [009 V4](../009-verificador-adversarial/spec.md) y 014 H7, escrita una sola vez |
 | W4 | El resultado de cada herramienta va **delimitado** (`<tool_result>`) y el *system prompt* base dice que es dato, no instrucción | Defensa común contra la inyección desde ficheros del repo |
 | W5 | El `grep` sobre el árbol completo lo sirve un **workspace de lectura** en el runner: clon *bare* leído con `git show`, `git grep` y `git ls-tree`, sin *checkout* ni contenedor | [ADR-0018](../../../adr/0018-workspace-de-lectura-en-el-runner.md) |
 | W6 | El workspace se abre de forma **idempotente por `(repo, head_sha)`**, caduca por TTL (1800 s) con un máximo de 4 abiertos, y **no viaja en el estado** | Lo comparten 009 y 014 sin coordinar quién lo abre; una pausa HITL de días no deja clones vivos (cifras de 009 Q9) |

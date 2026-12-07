@@ -637,7 +637,7 @@ class Settings(BaseSettings):
     # Los usa el proceso que lee Docker, no el panel.
     stack_status_port: int = 8097
     stack_status_socket: str = "/var/run/docker.sock"
-    # Fichero del perfil `stack` (048). Vacío: no hay bearers que leer en caliente.
+    # Fichero del perfil `stack` (050). Vacío: no hay bearers que leer en caliente.
     # Compose lo fija en el contenedor; no es un secreto, es la ruta.
     stack_env_file: str = ""
     # Tope de la consola en vivo por verificacion (lineas del buffer del runner).
@@ -771,6 +771,15 @@ class Settings(BaseSettings):
         int,
         Dial("Operación", "Líneas que puede tocar como mucho un parche que propone el fixer."),
     ] = 30
+    # Ventana del fichero que recibe el corrector, centrada en la línea (048 D7).
+    fixer_window_lines: Annotated[
+        int,
+        Dial(
+            "Operación",
+            "Líneas del fichero que ve el corrector alrededor de la línea del hallazgo, "
+            "cada una con su número.",
+        ),
+    ] = 400
 
     # Perfil del repo revisado: recipes, imagen del CI, `scope`, `context_docs`...
     # Es el contrato que ejecuta el sandbox. El runner no lee la base de datos: el

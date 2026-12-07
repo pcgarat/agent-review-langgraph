@@ -1,4 +1,4 @@
-Última modificación: 2026-10-16 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Todo: Fase 3 (fix + verificación)
 
@@ -80,8 +80,8 @@ presente, para que la barrera de ingesta no vuelva a romperse en silencio.
 
 ## Bloque 3 — Cierre
 
-- [x] **F11** *(Trasladada el 2026-10-16 a [015](../../015-puesta-en-marcha-real/spec.md).)* Spike R1 real: elegir el `DeliveryFormatter` según lo que renderice Bitbucket
-- [x] **F12** *(Trasladada el 2026-10-16 a [015](../../015-puesta-en-marcha-real/spec.md).)* E2E con fakes + smoke real — la parte de **fakes** (handoff desacoplado)
+- [x] **F11** *(Trasladada el 2026-10-16 a 015.)* Spike R1 real: elegir el `DeliveryFormatter` según lo que renderice Bitbucket
+- [x] **F12** *(Trasladada el 2026-10-16 a 015.)* E2E con fakes + smoke real — la parte de **fakes** (handoff desacoplado)
   la cubre 004-F23 (`tests/test_fix_e2e.py`); queda el **smoke real** (P6)
 - [x] **F13** README + `docs/fase3-*.md` + `docs/iniciativas/README.md` → los `docs/fase3-*.md` ya no existen: la Fase 3 la describen los documentos vivos (`docs/arquitectura.md` §4.4, `docs/operacion.md` §6) y el índice de iniciativas
 
@@ -91,10 +91,10 @@ presente, para que la barrera de ingesta no vuelva a romperse en silencio.
 
 ## Precondiciones externas
 
-- [x] **P6** *(Trasladada el 2026-10-16 a [015](../../015-puesta-en-marcha-real/spec.md).)* (Q4) revisar la heurística de tema protegido con seguridad — **precondición del runner**: el smoke real no se ejecuta sin cerrarla
+- [x] **P6** *(Trasladada el 2026-10-16 a 015.)* (Q4) revisar la heurística de tema protegido con seguridad — **precondición del runner**: el smoke real no se ejecuta sin cerrarla
 - [x] **Q2** comando de tests dirigidos de `emotivoo-v2` — `bin/phpunit {targets}` ✅
-- [x] **Q3** token de Bitbucket de solo lectura del runner — recibido (2026-10-11); la rotación en el `.env` del host del runner se trasladó el 2026-10-16 a [015](../../015-puesta-en-marcha-real/spec.md) como S6
-- [x] Credencial de prueba para el spike R1 (F11) *(Trasladada el 2026-10-16 a [015](../../015-puesta-en-marcha-real/spec.md) con F11.)*
+- [x] **Q3** token de Bitbucket de solo lectura del runner — recibido (2026-10-11); la rotación en el `.env` del host del runner se trasladó el 2026-10-16 a 015 como S6
+- [x] Credencial de prueba para el spike R1 (F11) *(Trasladada el 2026-10-16 a 015 con F11.)*
 
 ## Notas / límites conocidos
 

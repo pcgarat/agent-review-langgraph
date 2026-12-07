@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -83,7 +83,7 @@ flowchart LR
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree` ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
-| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). `GET`/`POST /api/stack/env` dicen si cada clave de `data/stack.env` está puesta y la sustituyen; `POST /api/stack/up` pide a `stack-status` que arranque el perfil `stack` ([ADR-0055](adr/0055-el-escritorio-arranca-el-resto.md)). |
+| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). `GET`/`POST /api/stack/env` dicen si cada clave de `data/stack.env` está puesta y la sustituyen; `POST /api/stack/up` pide a `stack-status` que arranque el perfil `stack` ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). |
 | `escritorio` | nginx | Sirve el build de `escritorio/` en el puerto 5174 y reenvía `/api`, `/config` y `/healthz` a `web`. Arranca con el plano de control. |
 | `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose, reinicia los de la lista blanca y arranca el perfil `stack` con un argv fijo. Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio). No publica puertos ni recibe secretos, y no está en la red `reviews`: solo comparte la red `stack` con `web`. No reenvía la API de Docker. |
 | CLI (`cli.py`) | `agent_review list` / `agent_review decide` | Lista las pausas y encola decisiones. No toca el grafo ni el PR. El **panel** ([022](iniciativas/archivo/022-decision-humana-en-el-panel/spec.md)) decide por su propio endpoint, con la misma `build_decision`. La **bandeja** ([026](iniciativas/archivo/026-bandeja-de-decisiones/spec.md)) es la lista de esas preguntas y comparte el sello con Teams y con el detalle. |
@@ -167,14 +167,18 @@ flowchart LR
 
 El sistema y el prefijo del prompt no salen del adaptador: salen del dial
 `node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
-[041](iniciativas/041-instrucciones-por-nodo/spec.md)). El mismo dial guarda el
-documento de persona, que la ficha edita y el adaptador no envía
+[041](iniciativas/041-instrucciones-por-nodo/spec.md)). En una persona del
+fan-out, el mismo dial guarda su **lente** (`lens`), que la ficha edita y que viaja
+en el sistema: `system`, una línea en blanco y la lente
+([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Su prompt es solo el contrato
+JSON. El verificador, el corrector y `cli` guardan en cambio un documento,
+`persona`, que la ficha edita y el adaptador no envía
 ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). El adaptador sustituye el
 tope de hallazgos y añade el diff, el hallazgo o el fichero. Si el rol usa el bucle
-de lectura, concatena el protocolo de herramientas detrás del sistema publicado. El
-CLI recibe su texto en `POST /run` y el runner le añade la frase que prohíbe un peer
-externo. De fábrica el ensamblado es el de antes, así que una grabación de *replay*
-sigue casando hasta que se publica otro sistema o prompt. El recorrido de cada llamada está en
+de lectura, concatena el protocolo de herramientas detrás del sistema (en una
+persona, detrás de la lente). El CLI recibe su texto en `POST /run` y el runner le
+añade la frase que prohíbe un peer externo. Una grabación de *replay* casa mientras
+no cambien el sistema, la lente o el prompt. El recorrido de cada llamada está en
 la página de ayuda de la ficha, en el escritorio.
 
 El `LlmPort` devuelve un `LlmReply` con el `usage` real del proveedor
@@ -193,7 +197,7 @@ hallazgos silenciosos.
 ```mermaid
 flowchart TD
     START([START]) --> scope
-    scope["scope<br/>diff · filtro de ruido · prioridad · cobertura"] -->|"Send ×N"| reviewer
+    scope["scope<br/>diff · filtro de ruido · prioridad · cobertura<br/>puerta de entrada"] -->|"Send × admitida"| reviewer
     reviewer["reviewer<br/>fan-out: un rol por rama<br/>(standards · correctness · security…)<br/>modelo según el registro"] --> merge
     merge["merge<br/>(fichero, línea, título) + fusión entre personas<br/>estampa grounded_findings"] --> verify
     verify["verify<br/>L2 adversarial (009)<br/>paso directo sin binding verifier"] --> policy
@@ -214,14 +218,14 @@ flowchart TD
 
 | Nodo | Reintento de nodo | Qué hace |
 |---|---|---|
-| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Vacía `findings` y `source_status`; fija `budget_total`. |
-| `reviewer` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. Escribe `findings`, `finding_sources`, `source_status`, `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `llm_context_max_chars` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al final del *prompt*, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Con herramientas ([014](iniciativas/014-revisor-con-herramientas/spec.md)), los roles del dial `review_tools_roles` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
-| `merge` | No (puro) | [ADR-0014](adr/0014-criterio-de-merge-entre-personas.md). Estampa `grounded_findings` (ids cuyo grupo fusionó a una persona con `grounded=True`, p. ej. `ToolingReviewer`). |
-| `verify` | Sí (llamada externa) | Segundo juicio adversarial ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)): con binding `verifier` y presupuesto compartido de la review, verifica candidatos no grounded cuya severidad esté en `require_verified_for` (del `severity_gate` de la política si existe; si no, `verifier_require_verified_for`), hasta `verifier_max_findings`. Escribe `verifications` y estampa `verification` / `failure_scenario` en `merged` sin tocar `severity`. Sin puerto: paso directo. |
+| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Pasa la **puerta de entrada** (`agent_review.gate`, [048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) D2): entre las personas con modelo, admite las que tienen superficie en el cambio por clase de fichero, patrón de ruta o churn, más los patrones de `scope.surfaces` del perfil; los ficheros de criterios (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS*`) los pregunta al VCS en `head`, en la raíz y en los ocho directorios ancestro más someros (`gate.STANDARDS_MAX_DIRS`); solo un `NotFound` (404) cuenta como «no está». Escribe `admitted_personas` (rol → motivo) y `declined_personas`, y deja en `ReviewContext.llm_peers` cuántas con modelo entraron. Vacía `findings` y `source_status`; fija `budget_total`. `dispatch` manda un `Send` por persona admitida; un hilo de antes, sin `admitted_personas`, manda a todas. |
+| `reviewer` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. El sistema de una persona es su `system` y su lente; el tope blando es `2 × total / llm_peers`. Escribe `findings`, `finding_sources`, `source_status`, `finding_readings` (por hallazgo, lo que la persona leyó —en `CONTEXT` o con herramientas— y lo que citó sin leer; una cita en el propio hunk no cuenta como no leída), `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `llm_context_max_chars` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al final del *prompt*, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Con herramientas (014), los roles del dial `review_tools_roles` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
+| `merge` | No (puro) | [ADR-0014](adr/0014-criterio-de-merge-entre-personas.md). Estampa `grounded_findings` (ids cuyo grupo fusionó a una persona con `grounded=True`, p. ej. `ToolingReviewer`). Une las `finding_readings` de cada grupo bajo el id de su representante. |
+| `verify` | Sí (llamada externa) | Segundo juicio adversarial ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)): con binding `verifier` y presupuesto compartido de la review, verifica candidatos no grounded cuya severidad esté en `require_verified_for` (del `severity_gate` de la política si existe; si no, `verifier_require_verified_for`), hasta `verifier_max_findings`. Le pasa las `finding_readings` del hallazgo (048 D6): antes de llamar pide cada ruta citada sin leer y, si una no existe o está vetada, el veredicto es `unproven` sin gastar la llamada (una que ahora no se pudo leer, `ReadUnavailable`, no cierra nada); un `confirmed` que no las ha leído se rechaza y el bucle sigue, y si se agota baja a `unproven`. El hunk que ya recibe cuenta como leído (`diff_ranges`). Escribe `verifications` y estampa `verification` / `failure_scenario` en `merged` sin tocar `severity`. Sin puerto: paso directo. |
 | `policy` | No (puro) | Gate de severidad ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) y luego reglas: una `Decision` por hallazgo con severidad efectiva, `matched_rule` y `policy_version`. |
 | `hitl` | **Nunca** | Sin pendientes o con `human_decisions` ya presente, sigue. Si no, `interrupt`. Si la decisión está incompleta o es ilegible, vuelve a pausar. |
-| `fix_dispatch` | Sí | Selección → bloqueo de seguridad → fixer → validación **local**. Deja `PENDING` (con el `VerifyJob`) o terminal, sin tocar el sandbox. |
-| `publish` | Sí | [ADR-0006](adr/0006-publicacion-inline-primero-resumen-al-final.md). Escribe `published` e `inlined_count`. Un `PENDING` se rotula "en verificación". Con código o configuración sin leer, la review es **parcial**: cabecera, marca `:partial` y se publica aunque no haya hallazgos. |
+| `fix_dispatch` | Sí | Selección → bloqueo de seguridad → fixer → validación **local**. El fixer recibe una ventana numerada de `fixer_window_lines` líneas alrededor del hallazgo (y el índice de símbolos si el fichero no cabe); si la ventana pasa de 60 000 caracteres se cortan solo sus líneas más largas, y un rango fuera de la ventana o que toque una línea cortada no se propone (048 D7). Deja `PENDING` (con el `VerifyJob`) o terminal, sin tocar el sandbox. |
+| `publish` | Sí | [ADR-0006](adr/0006-publicacion-inline-primero-resumen-al-final.md). Escribe `published` e `inlined_count`. Un `PENDING` se rotula "en verificación". Con código o configuración sin leer, la review es **parcial**: cabecera, marca `:partial` y se publica aunque no haya hallazgos. El resumen lleva un bloque «Personas»: quién entró por la puerta y por qué (salvo las que entran siempre) y quién tenía modelo y no tenía superficie; el Log del panel enseña las mismas líneas. |
 | `fix_wait` | **Nunca** | `interrupt(FixWaitRequest)` si hay `PENDING`; al reanudar aplica la `FixResolutions`. Re-propone si un `FAILED` tiene intentos; si no, sigue. |
 | `publish_fix` | Sí | Publica el resultado terminal como comentario de seguimiento (marca `:fix`, una vez). |
 | `notify_fix` | Sí | Aviso compacto del resultado del fix, a la outbox del canal. |
@@ -314,6 +318,8 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `findings` | `operator.add` | Lo escriben las personas en paralelo |
 | `discarded` | `operator.add` | Hallazgos que la persona `claude` tiró antes del merge, con `stage` (`contract` o `l0`) y motivo (034). El motor `llm` no lo escribe |
 | `finding_sources`, `source_status`, `fixes` | Merge de dict | Por `finding_id` o por persona |
+| `finding_readings` | Merge de dict | `FindingReadings` (`served`, `unread_cited`) por `finding_id` (048 D6). Lo escribe cada persona; `merge` lo une por grupo y `verify` lo lee |
+| `admitted_personas`, `declined_personas` | Sustituye | Lo escribe la puerta de entrada de `scope` (048 D2): rol → motivo, y las que tenían modelo y no superficie. Un hilo de antes no los tiene |
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
 | `tokens_spent` | Suma de dict | Tokens confirmados por persona: el gasto real de la review |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
@@ -572,9 +578,9 @@ suscriptor vivo.
 
 | Fase | Estado | Qué falta |
 |---|---|---|
-| 1 — Report-only | Implementada y probada contra el PR 430 de `emotivoo-v2` | Visto bueno humano del formato (P3); el `POST` del CI es opcional (P1). Ambos en [015](iniciativas/015-puesta-en-marcha-real/spec.md) |
-| 2 — HITL | Implementada (CLI + HTTP, inbox, TTL, poda, reconciliación). Canal Teams: bot + outbox ([013](iniciativas/archivo/013-canal-teams-bidireccional/spec.md), [ADR-0016](adr/0016-bot-de-teams-para-el-canal-de-decision.md)) | Smoke contra infraestructura real (S1) y alta del bot en el tenant (T10), en [015](iniciativas/015-puesta-en-marcha-real/spec.md). Se activa subiendo el dial `max_autonomy` (parámetro de uso; por defecto `report`) |
-| 3 — Fix + verificación | Base pura (F1–F6), runner (F7–F10), **desacople E7** (F14–F28), **L2 adversarial** ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)) y **gate de severidad** ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) hechos | F11 (spike R1 `suggestion`), F12 (smoke real) y P6 (revisión de seguridad; precondición), en [015](iniciativas/015-puesta-en-marcha-real/spec.md) |
+| 1 — Report-only | Implementada y probada contra el PR 430 de `emotivoo-v2` | El visto bueno del formato y el `POST` del CI se retiraron con la 015 |
+| 2 — HITL | Implementada (CLI + HTTP, inbox, TTL, poda, reconciliación). Canal Teams: bot + outbox ([013](iniciativas/archivo/013-canal-teams-bidireccional/spec.md), [ADR-0016](adr/0016-bot-de-teams-para-el-canal-de-decision.md)) | Se activa subiendo el dial `max_autonomy` (parámetro de uso; por defecto `report`). El smoke contra un tenant se retiró con la 015 |
+| 3 — Fix + verificación | Base pura (F1–F6), runner (F7–F10), **desacople E7** (F14–F28), **L2 adversarial** ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)) y **gate de severidad** ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) hechos | El spike de `suggestion`, el smoke real y la revisión de la heurística de tema protegido se retiraron con la 015 |
 | 4 — Autonomía por política | No empezada | `fix_auto`, Jira, memoria de aceptados, métricas, mutation testing |
 
 El estado vivo de cada iniciativa y sus tareas están en
@@ -601,23 +607,23 @@ empezar y el worker anuncia lo que puede montar
 ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
 [037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada. El arranque
 entero de aquel Compose lo sustituye
-[048](iniciativas/048-escritorio-arranca-el-stack/spec.md): `make up` levanta el
+[050](iniciativas/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
 escritorio y el perfil `stack` se arranca desde él
-([ADR-0055](adr/0055-el-escritorio-arranca-el-resto.md)). La sesión de Claude
+([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
-[038](iniciativas/038-escritorio-de-configuracion/spec.md) añade un segundo cliente,
-`escritorio/`, que publica los mismos diales. No sustituye a la SPA: `web` sigue
-sirviendo `frontend/`.
+El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
+no sustituye a la SPA. `web` sigue sirviendo `frontend/`, y se abre en desarrollo
+con `make escritorio-dev`.
 [045](iniciativas/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
 [046](iniciativas/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
 filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
-[043](iniciativas/043-usuarios-del-panel/spec.md) está implementada: la entrada es
+[043](iniciativas/archivo/043-usuarios-del-panel/spec.md) está implementada: la entrada es
 usuario y contraseña, y la cookie es un id de sesión
 ([ADR-0053](adr/0053-usuarios-del-panel.md)).
-[039](iniciativas/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
+[039](iniciativas/archivo/039-diales-solo-en-base-de-datos/spec.md) está implementada: los
 diales solo viven en Postgres, el documento es completo y lo sembró la migración
 `0002` ([ADR-0044](adr/0044-los-diales-viven-en-la-base-de-datos.md)).
 [040](iniciativas/040-la-interfaz-manda/spec.md) tiene hechos B1–B4: no hay candado
@@ -629,11 +635,16 @@ la política, el registro de modelos, el perfil del repo y los ajustes de «Oper
 documento y selector de `max_autonomy`), y el cierre.
 [041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
-el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña hermana de Configuración
+el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
-[044](iniciativas/044-persona-en-la-ficha/spec.md) está implementada: la ficha edita
-el documento de persona y deja quietos el sistema y el prompt
-([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
+[044](iniciativas/archivo/044-persona-en-la-ficha/spec.md) está implementada: la ficha del
+verificador, del corrector y de `cli` edita su documento de persona y deja quietos el
+sistema y el prompt ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
+[048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) está implementada: la lente
+de cada persona viaja y la ficha la edita
+([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)), la puerta de entrada de `scope` elige
+qué personas con modelo entran, el verificador recibe lo que el revisor leyó y citó, y el
+corrector, una ventana numerada.
 [047](iniciativas/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen
@@ -652,15 +663,15 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D3 | **`importmap:install` con red** | Arranca el kernel (código del PR) con red. Es un riesgo asumido ([ADR-0011](adr/0011-sandbox-runner-aislado.md)). |
 | D4 | **Guardas declarativas sin efecto** | `dedupe_by` y `require_tests_pass` no los lee ningún código. |
 | D5 | **Orden de recetas por defecto** | `FIX_RECIPES` (fallback sin perfil) es `typecheck,arch,lint,targeted,tests`; el perfil dice `targeted` primero. |
-| D6 | **Fallbacks a memoria abiertos** | Si Redis no responde al arrancar, la cola de reviews, la de fixes y el inbox de pausas siguen en memoria (API, CLI y worker). El registro de ingesta ya no: con `redis_url` puesta, un ping fallido no escribe en el proceso. Lo aborda [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S4). |
-| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). En producción el `sandbox-runner` no arranca con el token de ejemplo, aunque el sandbox no esté encendido. [015](iniciativas/015-puesta-en-marcha-real/spec.md) (S5) comprueba que el despliegue real corre en `production`. |
+| D6 | **Fallbacks a memoria abiertos** | Si Redis no responde al arrancar, la cola de reviews, la de fixes y el inbox de pausas siguen en memoria (API, CLI y worker). El registro de ingesta ya no: con `redis_url` puesta, un ping fallido no escribe en el proceso. Sigue abierto, sin iniciativa. |
+| D7 | **Firma y tokens desactivados por defecto** | Fuera de `production`, `change-me` desactiva el HMAC y los bearer de decisión y runner (R2). En producción el `sandbox-runner` no arranca con el token de ejemplo, aunque el sandbox no esté encendido. No hay evidencia de un arranque real en `production`. |
 | D8 | **`observe` atómico** | **Resuelta.** `RedisPendingStore.observe` escribe con `WATCH`/`MULTI` y, tras cinco `WatchError`, el error sube. El tope de 5 MB del payload es el del webhook (`MAX_TOOLING_PAYLOAD_BYTES`). |
 | D9 | **Una sola fuente de tooling** | `ToolingReviewer` solo entiende PHPStan; añadir `deptrac` exige tocarlo (P3 de la revisión). |
 | D10 | **Raíces de composición duplicadas** | `build_queue`/`build_paused`/`build_pending` existen en `api`, `worker` y `cli`, con diferencias (por ejemplo, el TTL del inbox). |
 | D11 | **Worker secuencial** | La verificación de ~20 min ya no bloquea la cola: E7 desacopla por el `fix-worker` y un `interrupt`. Queda secuencial solo el resto del grafo (LLM, publicación). |
 | D12 | **Detalles de la API** | `/profile/{repo_name}` ignora el nombre; un `pr_id` no numérico da 500; los handlers `async` hacen I/O bloqueante. |
 | D13 | **Marcas en PRs largos** | `twg prs comment query -n 200`: a partir del comentario 200 el dedupe no ve marcas antiguas. |
-| D14 | **Observabilidad** | **Parcial:** no hay trazas (LangSmith) ni métricas sobre tráfico real; solo logs. El **recorrido** de una review (nodos, orden y punto de parada) se lee del checkpointer con `trace.read_trace` y el **panel** de operación ([019](iniciativas/archivo/019-panel-de-operacion/spec.md)) muestra cola, en vuelo, pausas, descartes y gasto, además de la consola del sandbox en vivo. Las trazas con prompt/`usage`/latencia por llamada las aborda la [018](iniciativas/018-trazas-de-la-review/spec.md) (self-hosted); las métricas agregadas siguen fuera. |
+| D14 | **Observabilidad** | **Parcial:** no hay trazas de prompt, `usage` ni latencia por llamada, ni métricas sobre tráfico real; solo logs. El **recorrido** de una review (nodos, orden y punto de parada) se lee del checkpointer con `trace.read_trace` y el **panel** de operación ([019](iniciativas/archivo/019-panel-de-operacion/spec.md)) muestra cola, en vuelo, pausas, descartes y gasto, además de la consola del sandbox en vivo. Langfuse se retiró con la 018. |
 | D15 | **Pausa degradada huérfana** | Si la pasada degradada pausa y después también pausa la completa, la completa ocupa la entrada del inbox (misma `review_key`). La reconciliación borra el hilo `:partial` superado. Vigilar que no queden hilos `:partial` pausados sin entrada. |
 | D16 | **Heartbeat sin progreso** | **Resuelta (019).** El latido de compose sigue midiendo solo que el proceso vive, pero el worker deja en `reviews:active:<review_key>` el nodo en curso y su `started_at` (hash de progreso, W10) y el **panel** muestra ese nodo con su tiempo de ejecución: se distingue «vivo» de «avanzando». El latido se queda como healthcheck a propósito ([ADR-0020](adr/0020-panel-como-servicio-aparte.md)): no debe depender de Redis. |
 | D19 | **Anclaje por cercanía** | **Resuelto (008 L0):** el `LlmReviewer` ya no recoloca por cercanía; cita de contexto/borrada va al resumen y cita inventada se descarta. `ToolingReviewer` sigue con `best_line` (grounded). |

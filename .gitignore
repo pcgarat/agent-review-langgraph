@@ -1,6 +1,10 @@
 # Entorno
 .env
 .env.local
+# Foto local en claro de la configuración inicial (entorno y diales de
+# migración), secretos incluidos. El importador y el exportador JSON aún no
+# existen; este fichero no se versiona.
+secrets/config-inicial.json
 # Temporales de `scripts/env.py` (`.<fichero>.tmp.XXXX`): el del `.env` va en claro.
 .*.tmp.*
 

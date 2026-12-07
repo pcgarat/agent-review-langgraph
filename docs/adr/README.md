@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -49,7 +49,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0038](0038-el-cluster-se-espera.md) | Un 429 persistente del clúster y un gateway caído aparcan con su motivo y vuelven solos; no van a la DLQ | Aceptado |
 | [0039](0039-secretos-versionados-con-sops.md) | Los secretos viven cifrados en el repo (`secrets/<entorno>.env` con SOPS + age); el CI verifica la clasificación sin la llave | Aceptado |
 | [0040](0040-perfil-apparmor-del-runner.md) | `claude-runner` lleva un perfil AppArmor propio (`make apparmor`) en vez de `unconfined`: en Ubuntu, el perfil `bwrap` del host quitaba las capacidades al sandbox | Aceptado |
-| [0041](0041-el-sistema-arranca-entero.md) | Compose sin perfiles y `make up` como única orden de arranque; cada secreto declara su origen, los internos se generan y los de terceros se prueban y se piden; la sesión de Claude vale hasta que su token falla | Aceptado (el arranque de todo el Compose, por [ADR-0055](0055-el-escritorio-arranca-el-resto.md)) |
+| [0041](0041-el-sistema-arranca-entero.md) | Compose sin perfiles y `make up` como única orden de arranque; cada secreto declara su origen, los internos se generan y los de terceros se prueban y se piden; la sesión de Claude vale hasta que su token falla | Aceptado (el arranque de todo el Compose, por [ADR-0056](0056-el-escritorio-arranca-el-resto.md)) |
 | [0042](0042-motor-y-modelo-por-review.md) | El motor y el modelo de cada rol son diales del panel; cada review fija los suyos al empezar y el worker anuncia lo que puede montar | Aceptado |
 | [0043](0043-canal-de-teams-fijado.md) | `TEAMS_CHANNEL_ID` fija el canal de decisión; vacío, sigue ganando la primera captura de un canal de equipo | Aceptado |
 | [0044](0044-los-diales-viven-en-la-base-de-datos.md) | Los diales no se leen del entorno: Postgres guarda el documento completo y una migración numerada lo siembra; «Restaurar» vuelve a lo publicado y hay «Valor de fábrica» | Aceptado |
@@ -58,12 +58,13 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0047](0047-instrucciones-por-nodo.md) | El sistema y el prefijo del prompt de cada rol se publican desde el panel; el código añade el payload, el protocolo de herramientas y la guarda del CLI | Aceptado |
 | [0048](0048-personas-de-ce-code-review.md) | Las personas de `ce-code-review` entran en el fan-out de `reviewer`; «Restaurar valores» vuelve al texto que siembra la migración | Aceptado |
 | [0049](0049-lo-publicado-no-redirige-un-secreto.md) | Una clave publicada no elige el destino de un secreto ajeno, y un POST no borra diales que el formulario no envía | Aceptado |
-| [0050](0050-la-ficha-edita-la-persona.md) | La ficha edita el documento de la persona; el sistema y el prompt que recibe el modelo no cambian | Aceptado |
+| [0050](0050-la-ficha-edita-la-persona.md) | La ficha edita el documento de la persona; el sistema y el prompt que recibe el modelo no cambian | Aceptado (en las personas, sustituido por [ADR-0055](0055-la-ficha-edita-la-lente.md)) |
 | [0051](0051-el-panel-no-monta-el-socket.md) | El estado de los contenedores lo lee un proceso aparte; el panel no monta el socket de Docker | Aceptado (el punto 4, acotado por [ADR-0052](0052-reinicio-de-un-servicio.md)) |
 | [0052](0052-reinicio-de-un-servicio.md) | Servidores reinicia solo una lista blanca de servicios; lo hace `stack-status`, no el panel | Aceptado |
 | [0053](0053-usuarios-del-panel.md) | La entrada del panel es una cuenta; la cookie es un id de sesión, no un secreto | Aceptado |
 | [0054](0054-el-token-de-twg-se-sustituye-en-caliente.md) | La sesión de Claude y `TWG_BBC_TOKEN` se rotan desde el escritorio; el de twg vive en un fichero que el proceso relee y no entra en Postgres | Aceptado |
-| [0055](0055-el-escritorio-arranca-el-resto.md) | `make up` levanta el escritorio; el perfil `stack` se arranca desde él y sus secretos viven en un fichero, no en Postgres | Aceptado |
+| [0055](0055-la-ficha-edita-la-lente.md) | En las personas, la ficha edita la lente (`lens`) y la lente viaja en el sistema; el markdown de la skill queda en la ayuda, de solo lectura | Aceptado |
+| [0056](0056-el-escritorio-arranca-el-resto.md) | `make up` levanta el escritorio; el perfil `stack` se arranca desde él y sus secretos viven en un fichero, no en Postgres | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

@@ -50,6 +50,7 @@ def _block(path: str, added: int, removed: int = 0) -> str:
 
 def test_churn_cuenta_lineas_sin_cabeceras() -> None:
     assert churn(_block("a.py", 3, 2)) == 5
+    assert churn(_block("a.py", 3, 2) + "\n\n\n") == 5, "una línea vacía no es churn"
 
 
 def test_prioritize_no_recorta_y_ordena_por_clase_y_churn() -> None:

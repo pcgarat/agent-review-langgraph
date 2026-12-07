@@ -3,7 +3,7 @@
 
 Subcomandos:
 
-- ``up``: lo que hace ``make up`` (048). Dependencias, ``.env`` con solo la
+- ``up``: lo que hace ``make up`` (050). Dependencias, ``.env`` con solo la
   contraseña de Postgres, fichero del perfil ``stack``, AppArmor, copia de
   ``pg_data`` si hace falta, Redis y Postgres, build de las imágenes y
   ``docker compose up -d`` del plano de control (escritorio, ``web``, datos).

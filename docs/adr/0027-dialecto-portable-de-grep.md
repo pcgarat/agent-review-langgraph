@@ -10,7 +10,7 @@ búsqueda **literal**. El modelo, sin embargo, escribe patrones con metacaracter
 (46 en la extracción que hizo 023): `settings\.py`, `complete\(|model_for\(`,
 `def _\w+\(`. En modo literal esos patrones no encuentran nada, y como la respuesta
 es una lista vacía el modelo lee «aquí no hay nada»: la peor media verdad posible.
-E2 de [023](../iniciativas/023-eficacia-del-bucle-de-lectura/spec.md) pide un modo
+E2 de 023 pide un modo
 `regex` con default `literal`.
 
 Regex tiene un problema de dialecto. Las cuatro superficies no ejecutan el mismo

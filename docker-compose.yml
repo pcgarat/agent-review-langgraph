@@ -335,7 +335,7 @@ services:
       # Sin URL o sin token, la consola responde `404`.
       SANDBOX_RUNNER_URL: http://sandbox-runner:8099
       # El bearer de la consola y el de comprobación se leen de este fichero
-      # en cada uso. No entran por environment (048).
+      # en cada uso. No entran por environment (050).
       STACK_ENV_FILE: /var/desk/stack.env
       # Los diales viven en Postgres (039, ADR-0044): ni el panel ni el worker los
       # leen del entorno. La política, el registro de modelos y el perfil también

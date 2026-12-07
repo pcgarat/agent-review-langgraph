@@ -4,8 +4,19 @@ import type { NodeId } from '@/config/nodes'
 export interface RoleText {
   system?: string
   instructions?: string
-  /** Documento que enseña la ficha. El modelo no lo recibe. */
+  /** Lente de una persona: viaja en el sistema, detrás de `system` (048 D5). */
+  lens?: string
+  /** Documento del verificador, del corrector y de `cli`. El modelo no lo recibe. */
   persona?: string
+}
+
+/** Lo que edita la ficha: la lente en las personas, el documento en el resto. */
+export type EditedKey = 'lens' | 'persona'
+
+const DOCUMENT_ROLES: readonly NodeId[] = ['verifier', 'fixer', 'cli']
+
+export function editedKey(id: NodeId): EditedKey {
+  return DOCUMENT_ROLES.includes(id) ? 'persona' : 'lens'
 }
 
 export type NodePromptDocument = Partial<Record<NodeId, RoleText>>
@@ -37,18 +48,20 @@ export function shownRoleText(
   return {
     system: current.system ?? seed.system,
     instructions: current.instructions ?? seed.instructions,
-    persona: current.persona ?? seed.persona,
+    ...(editedKey(id) === 'lens'
+      ? { lens: current.lens ?? seed.lens }
+      : { persona: current.persona ?? seed.persona }),
   }
 }
 
-/** «Restaurar valores»: el markdown de fábrica, y el sistema y el prompt que ya se veían. */
-export function restoredRoleText(shown: RoleText, seed: RoleText): RoleText {
-  return { ...shown, persona: seed.persona }
+/** «Restaurar valores»: el texto de fábrica de la ficha, y el sistema y el prompt que ya se veían. */
+export function restoredRoleText(shown: RoleText, seed: RoleText, key: EditedKey): RoleText {
+  return { ...shown, [key]: seed[key] }
 }
 
-/** El botón de restaurar solo se enciende si el markdown publicado no es el fichero. */
-export function personaAway(shown: RoleText, seed: RoleText): boolean {
-  return (shown.persona ?? '') !== (seed.persona ?? '')
+/** El botón de restaurar solo se enciende si lo publicado no es la fábrica. */
+export function editedAway(shown: RoleText, seed: RoleText, key: EditedKey): boolean {
+  return (shown[key] ?? '') !== (seed[key] ?? '')
 }
 
 export function withRoleText(
@@ -56,6 +69,9 @@ export function withRoleText(
   id: NodeId,
   patch: RoleText,
 ): string {
-  const next: NodePromptDocument = { ...(document ?? {}), [id]: { ...roleText(document, id), ...patch } }
+  const body: RoleText = { ...roleText(document, id), ...patch }
+  // Una persona no lleva `persona`: el servidor la rechaza desde 048.
+  if (editedKey(id) === 'lens') delete body.persona
+  const next: NodePromptDocument = { ...(document ?? {}), [id]: body }
   return JSON.stringify(next, null, 2)
 }

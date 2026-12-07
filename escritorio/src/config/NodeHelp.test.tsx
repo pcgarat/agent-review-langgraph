@@ -1,4 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
 import { ConfigProvider } from 'antd'
 
 import { NodeHelp } from '@/config/NodeHelp'
@@ -27,5 +34,35 @@ describe('ayuda de un nodo', () => {
     expect(screen.getByRole('heading', { name: 'Seguridad' })).toBeInTheDocument()
     expect(screen.getByText(/Ese nombre no entra en el prompt/)).toBeInTheDocument()
     expect(screen.getByText(/pack_l1_context/)).toBeInTheDocument()
+  })
+
+  it('enseña la persona de la skill en solo lectura y nada en arquitectura', () => {
+    const { unmount } = render(
+      <ConfigProvider>
+        <NodeHelp role="security" onBack={() => undefined} />
+      </ConfigProvider>,
+    )
+    expect(screen.getByText(/La ficha edita la lente/)).toBeInTheDocument()
+    expect(screen.queryByText(/no el documento de la ficha/)).toBeNull()
+    const skill = screen.getByLabelText('Persona de la skill')
+    expect(skill).toHaveAttribute('readonly')
+    expect((skill as HTMLTextAreaElement).value.length).toBeGreaterThan(100)
+    unmount()
+
+    render(
+      <ConfigProvider>
+        <NodeHelp role="arch" onBack={() => undefined} />
+      </ConfigProvider>,
+    )
+    expect(screen.queryByLabelText('Persona de la skill')).toBeNull()
+  })
+
+  it('cuenta la ventana del corrector', () => {
+    render(
+      <ConfigProvider>
+        <NodeHelp role="fixer" onBack={() => undefined} />
+      </ConfigProvider>,
+    )
+    expect(screen.getAllByText(/fixer_window_lines/).length).toBeGreaterThan(0)
   })
 })

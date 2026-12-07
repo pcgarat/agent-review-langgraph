@@ -17,7 +17,7 @@ COMPOSE ?= docker compose
 
 ##@ Día a día
 
-# El escritorio y lo que necesita (048). El perfil `stack` se arranca desde él.
+# El escritorio y lo que necesita (050). El perfil `stack` se arranca desde él.
 # Python directo, sin tuberías: bootstrap y AppArmor ven la terminal.
 up: ##! Levanta el escritorio y lo que necesita; el resto se arranca desde él
 	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py up

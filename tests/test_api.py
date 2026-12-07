@@ -378,7 +378,7 @@ def test_el_fichero_versionado_declara_todas_las_variables() -> None:
     de cada secreto no se mira aqui: `tests/test_env_secrets.py` ya exige que los
     secretos esten cifrados o vacios, y vacio es un estado legitimo en `dev`.
 
-    `stack_status_*` y `stack_env_file` tampoco entran (ADR-0051, ADR-0055):
+    `stack_status_*` y `stack_env_file` tampoco entran (ADR-0051, ADR-0056):
     Compose las fija y el default del código basta. Meterlas en el fichero
     cifrado obligaría a recifrarlo.
     """

@@ -15,7 +15,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 USERNAME_RE = re.compile(r"^[a-z0-9_-]{3,32}$")
 PASSWORD_MIN = 10
@@ -50,6 +50,7 @@ class User:
 class Accounts(Protocol):
     def setup_required(self) -> bool: ...
 
+    # Las altas reciben el cuerpo JSON tal cual: validan el tipo ellas.
     def create_first(self, username: object, password: object) -> User: ...
 
     def authenticate(self, username: str, password: str) -> User | None: ...
@@ -65,13 +66,6 @@ class Accounts(Protocol):
     def reset_password(self, username: str, password: str) -> bool: ...
 
     def close(self) -> None: ...
-
-
-def _as_dict(row: object) -> dict[str, object] | None:
-    """`dict_row` llega como dict. Un tuple no se lee por nombre."""
-    if not isinstance(row, dict):
-        return None
-    return {str(key): value for key, value in row.items()}
 
 
 def hash_password(password: str) -> str:
@@ -202,12 +196,12 @@ class MemoryAccounts:
             return not self._users
 
     def create_first(self, username: object, password: object) -> User:
-        username = normalize_username(username)
-        password = check_password_shape(password)
+        name = normalize_username(username)
+        secret = check_password_shape(password)
         with self._lock:
             if self._users:
                 raise AccountRejected(409, "Ya hay un usuario")
-            return self._insert(username, password, "operador")
+            return self._insert(name, secret, "operador")
 
     def authenticate(self, username: str, password: str) -> User | None:
         material = _login_material(password)
@@ -251,13 +245,13 @@ class MemoryAccounts:
             self._sessions.pop(session_id, None)
 
     def create_user(self, username: object, password: object, role: object) -> User:
-        username = normalize_username(username)
-        password = check_password_shape(password)
-        role = check_role(role)
+        name = normalize_username(username)
+        secret = check_password_shape(password)
+        checked_role = check_role(role)
         with self._lock:
-            if username in self._users:
+            if name in self._users:
                 raise AccountRejected(409, "Ese nombre ya existe")
-            return self._insert(username, password, role)
+            return self._insert(name, secret, checked_role)
 
     def reset_password(self, username: str, password: str) -> bool:
         username = normalize_username(username)
@@ -332,13 +326,13 @@ class PostgresAccounts:
         return row is None
 
     def create_first(self, username: object, password: object) -> User:
-        username = normalize_username(username)
-        password = check_password_shape(password)
+        name = normalize_username(username)
+        secret = check_password_shape(password)
         with self._pool.connection() as conn, conn.transaction():
             conn.execute("LOCK TABLE panel_users IN EXCLUSIVE MODE")
             if conn.execute("SELECT 1 FROM panel_users LIMIT 1").fetchone() is not None:
                 raise AccountRejected(409, "Ya hay un usuario")
-            return self._insert(conn, username, password, "operador")
+            return self._insert(conn, name, secret, "operador")
 
     def authenticate(self, username: str, password: str) -> User | None:
         material = _login_material(password)
@@ -347,18 +341,13 @@ class PostgresAccounts:
         user: User | None = None
         if USERNAME_RE.fullmatch(key):
             with self._pool.connection() as conn:
-                row = conn.execute(
+                row: Any = conn.execute(
                     "SELECT id, username, password_hash, role FROM panel_users WHERE username = %s",
                     (key,),
                 ).fetchone()
-            found = _as_dict(row)
-            if found is not None:
-                stored = str(found["password_hash"])
-                user = User(
-                    id=int(str(found["id"])),
-                    username=str(found["username"]),
-                    role=str(found["role"]),
-                )
+            if row is not None:
+                stored = str(row["password_hash"])
+                user = User(id=int(row["id"]), username=str(row["username"]), role=str(row["role"]))
         if not password_matches(material, stored) or user is None:
             return None
         if not isinstance(password, str) or not password or len(password) > PASSWORD_MAX:
@@ -379,20 +368,15 @@ class PostgresAccounts:
         if not session_id:
             return None
         with self._pool.connection() as conn:
-            row = conn.execute(
+            row: Any = conn.execute(
                 "SELECT u.id, u.username, u.role FROM panel_sessions s "
                 "JOIN panel_users u ON u.id = s.user_id "
                 "WHERE s.id = %s AND s.expires_at > now()",
                 (session_id,),
             ).fetchone()
-        found = _as_dict(row)
-        if found is None:
+        if row is None:
             return None
-        return User(
-            id=int(str(found["id"])),
-            username=str(found["username"]),
-            role=str(found["role"]),
-        )
+        return User(id=int(row["id"]), username=str(row["username"]), role=str(row["role"]))
 
     def revoke(self, session_id: str) -> None:
         if not session_id:
@@ -401,14 +385,14 @@ class PostgresAccounts:
             conn.execute("DELETE FROM panel_sessions WHERE id = %s", (session_id,))
 
     def create_user(self, username: object, password: object, role: object) -> User:
-        username = normalize_username(username)
-        password = check_password_shape(password)
-        role = check_role(role)
+        name = normalize_username(username)
+        secret = check_password_shape(password)
+        checked_role = check_role(role)
         from psycopg.errors import UniqueViolation
 
         try:
             with self._pool.connection() as conn, conn.transaction():
-                return self._insert(conn, username, password, role)
+                return self._insert(conn, name, secret, checked_role)
         except UniqueViolation as exc:
             raise AccountRejected(409, "Ese nombre ya existe") from exc
 
@@ -416,14 +400,13 @@ class PostgresAccounts:
         username = normalize_username(username)
         password = check_password_shape(password)
         with self._pool.connection() as conn, conn.transaction():
-            row = conn.execute(
+            row: Any = conn.execute(
                 "UPDATE panel_users SET password_hash = %s WHERE username = %s RETURNING id",
                 (hash_password(password), username),
             ).fetchone()
-            found = _as_dict(row)
-            if found is None:
+            if row is None:
                 return False
-            conn.execute("DELETE FROM panel_sessions WHERE user_id = %s", (found["id"],))
+            conn.execute("DELETE FROM panel_sessions WHERE user_id = %s", (row["id"],))
         return True
 
     def _insert(self, conn: object, username: str, password: str, role: str) -> User:

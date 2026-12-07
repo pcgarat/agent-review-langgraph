@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-29
+Última modificación: 2026-12-07 | Creado: 2026-10-29
 
 # Cada paso dice cuántos hallazgos entraron, salieron y por qué
 
@@ -36,9 +36,8 @@ hallazgo era y por qué cayó.
 ## 2. No-objetivos
 
 - **No se tocan el polling, el maximizado ni los pasos de antes del grafo**
-  (`queued`, `claude`). Son V1, V4 y V9 de
-  [031](../031-progreso-en-vivo-del-panel/spec.md). Esta iniciativa concreta
-  solo su V6 («lo que ha hecho» sale del checkpoint), y la amplía con los
+  (`queued`, `claude`). El rediseño del panel que los pedía se retiró con la
+  031. Aquí solo se cuentan los hallazgos de cada paso, y se pueden abrir los
   descartes.
 - **El motor `llm` no cambia** salvo en `scope` y `merge`, que comparte con
   `claude`. Sus nodos propios (`verify`, `policy`, `fix_*`) siguen con el texto

@@ -1,8 +1,7 @@
 """Envoltura de nodo: el único *seam* para observar los nodos del grafo (019 D2).
 
-Nace para el progreso del worker (019 W10) y es el mismo punto donde la
-[018](../../../docs/iniciativas/018-trazas-de-la-review/spec.md) instrumentará sus
-trazas (T3): **un solo** envoltorio sobre el grafo, no dos. Se aplica al registrar
+Nace para el progreso del worker (019 W10). Es **un solo** envoltorio sobre el
+grafo. Se aplica al registrar
 cada nodo en `build_graph`, no editando las funciones de los nodos.
 
 La envoltura es deliberadamente transparente: `functools.wraps` copia la firma del

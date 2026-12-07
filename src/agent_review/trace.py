@@ -1,7 +1,6 @@
 """Recorrido de una review, reconstruido del checkpointer (iniciativa 019, OP1).
 
-Es el «Q7» que la [018](../../../docs/iniciativas/018-trazas-de-la-review/spec.md)
-planteo y que la operacion necesita: **que nodos corrieron, en que orden y donde
+Recorre **que nodos corrieron, en que orden y donde
 esta parada** la review, sin infraestructura nueva. El sustrato ya estaba: el
 checkpointer de Postgres guarda, por paso, que nodo se ejecuto y que dejo escrito.
 
@@ -24,6 +23,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple, Pend
 from agent_review.checkpointer import pause_kind_of
 from agent_review.domain.models import DiscardedFinding
 from agent_review.domain.trace import PauseKindName, ReviewTrace, TraceNode, TraceState
+from agent_review.gate import persona_lines
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,14 @@ def notes_from_values(values: dict[str, Any]) -> list[str]:
             if label == "ignored":
                 continue
             lines.append(f"Sin revisar {path}: {label}.")
+    admitted = values.get("admitted_personas")
+    declined = values.get("declined_personas")
+    lines.extend(
+        persona_lines(
+            admitted if isinstance(admitted, dict) else None,
+            declined if isinstance(declined, list) else None,
+        )
+    )
     exhausted = values.get("budget_exhausted") or []
     if exhausted:
         names = ", ".join(sorted(str(item) for item in exhausted))

@@ -1,8 +1,8 @@
 /** Roles que llaman a un modelo, y el nodo del grafo donde corre cada uno. */
 
 const PERSONA_FIXED =
-  'Detrás de lo que el modelo recibe van el diff numerado y, si cabe en el tope, el bloque CONTEXT. ' +
-  'Si este rol está en el bucle de lectura, al sistema se le concatena el protocolo de herramientas.'
+  'El prompt es el contrato JSON; detrás van el diff numerado y, si cabe en el tope, el bloque CONTEXT. ' +
+  'Si este rol está en el bucle de lectura, detrás de la lente va el protocolo de herramientas.'
 
 export type NodeId =
   | 'correctness'
@@ -75,7 +75,7 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     model: 'llm_model_verifier',
     fixed:
       'Detrás de lo que el modelo recibe, el código pone el encabezado «Hallazgo a verificar:» y el JSON del ' +
-      'hallazgo con el hunk de su fichero. El protocolo de herramientas se concatena siempre ' +
+      'hallazgo con el hunk de su fichero y las rutas que el revisor citó sin leer. El protocolo de herramientas se concatena siempre ' +
       'al sistema. Si hay que refutar, está en el sistema y el prompt ya publicados; esta ficha no los edita.',
   },
   {
@@ -85,7 +85,8 @@ export const NODE_SPECS: readonly NodeSpec[] = [
     engine: 'llm',
     model: 'llm_model_fixer',
     fixed:
-      'Detrás de lo que el modelo recibe van los campos del hallazgo y el contenido del fichero, recortado. ' +
+      'Detrás de lo que el modelo recibe van los campos del hallazgo y una ventana numerada del fichero ' +
+      'alrededor de su línea (fixer_window_lines). ' +
       'No hay herramientas de lectura.',
   },
   {

@@ -23,6 +23,14 @@ class PermanentError(RuntimeError):
     """Fallo no recuperable: reintentarlo lo repite (bug, 4xx, payload invalido)."""
 
 
+class NotFound(PermanentError):
+    """El recurso no existe (un 404): reintentar no lo cambia.
+
+    Quien pregunta si algo existe (la puerta de `project_standards`, el lector de
+    contexto) lo trata como «no está»; cualquier otro fallo es «no se sabe».
+    """
+
+
 # Prefijo de la marca de cancelacion cooperativa (019 W4/W6): la pone el panel
 # (`SET`) y la lee la envoltura de nodo en la frontera de cada nodo. La clave
 # completa es `reviews:cancel:<review_key>`.

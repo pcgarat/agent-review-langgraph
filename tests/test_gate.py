@@ -1,0 +1,185 @@
+"""Puerta de entrada de las personas (048 D2)."""
+
+from __future__ import annotations
+
+import pytest
+
+from agent_review.gate import (
+    STANDARDS_FILES,
+    STANDARDS_MAX_DIRS,
+    admit,
+    persona_lines,
+    standards_candidates,
+)
+from agent_review.scope import merge_ignore_patterns, prioritize_diff
+
+
+def _block(path: str, *added: str, old: str | None = None) -> str:
+    body = "".join(f"+{line}\n" for line in added) or "+x\n"
+    count = max(1, len(added))
+    return (
+        f"diff --git a/{old or path} b/{path}\n"
+        f"--- a/{old or path}\n"
+        f"+++ b/{path}\n"
+        f"@@ -0,0 +1,{count} @@\n"
+        f"{body}"
+    )
+
+
+def _admit(diff: str, roles: list[str], **kwargs: object) -> tuple[dict[str, str], list[str]]:
+    filtered, coverage = prioritize_diff(diff, merge_ignore_patterns(""))
+    result = admit(roles, filtered, coverage, **kwargs)  # type: ignore[arg-type]
+    return result.admitted, result.declined
+
+
+def test_codigo_sin_swift_admite_tres_de_cuatro_con_su_motivo() -> None:
+    diff = _block("src/app/Service.php", "return 1;")
+    admitted, declined = _admit(diff, ["correctness", "security", "testing", "swift_ios"])
+    assert list(admitted) == ["correctness", "security", "testing"]
+    assert admitted["testing"] == "hay ficheros de código"
+    assert declined == ["swift_ios"]
+
+
+@pytest.mark.parametrize(
+    ("path", "role"),
+    [
+        ("migrations/Version20241201.php", "data_migration"),
+        ("app/migrations/Version20241201.php", "data_migration"),
+        ("assets/controllers/hello_controller.js", "julik_frontend_races"),
+        ("front/assets/controllers/hello_controller.js", "julik_frontend_races"),
+        (".claude/settings.json", "agent_native"),
+        ("tools/.claude/settings.json", "agent_native"),
+        ("schema.sql", "data_migration"),
+        ("db/schema.sql", "data_migration"),
+    ],
+)
+def test_los_patrones_casan_en_la_raiz_y_en_un_subdirectorio(path: str, role: str) -> None:
+    admitted, _ = _admit(_block(path), [role])
+    assert role in admitted
+    assert f"`{path}`" in admitted[role]
+
+
+def test_un_fichero_ignorado_no_despierta_a_nadie() -> None:
+    admitted, declined = _admit(
+        _block("package-lock.json"), ["correctness", "julik_frontend_races", "agent_native"]
+    )
+    assert admitted == {}
+    assert declined == ["correctness", "julik_frontend_races", "agent_native"]
+
+
+def test_un_patron_del_perfil_despierta_a_su_rol() -> None:
+    diff = _block("infra/queries/report.dql")
+    admitted, _ = _admit(diff, ["data_migration"])
+    assert admitted == {}
+    admitted, _ = _admit(diff, ["data_migration"], surfaces={"data_migration": ["**/*.dql"]})
+    assert admitted["data_migration"].endswith("(perfil)")
+
+
+def test_un_cambio_solo_de_docs_despierta_a_las_fijas_y_a_criterios() -> None:
+    diff = _block("docs/guia.md", "texto")
+    roles = ["correctness", "testing", "performance", "data_migration", "project_standards"]
+    admitted, declined = _admit(diff, roles, context_docs={"glossary": "CONTEXT.md"})
+    assert list(admitted) == ["correctness", "project_standards"]
+    assert declined == ["testing", "performance", "data_migration"]
+
+
+def test_testing_no_entra_por_un_cambio_solo_de_configuracion() -> None:
+    admitted, _ = _admit(_block("docker-compose.yml", "x: 1"), ["testing", "reliability"])
+    assert list(admitted) == ["reliability"]
+
+
+def test_los_umbrales_de_churn() -> None:
+    small = _block("src/a.py", *["x = 1"] * 49)
+    medium = _block("src/a.py", *["x = 1"] * 50)
+    large = _block("src/a.py", *["x = 1"] * 200)
+    roles = ["adversarial", "maintainability"]
+    assert _admit(small, roles)[0] == {}
+    assert list(_admit(medium, roles)[0]) == ["adversarial"]
+    assert list(_admit(large, roles)[0]) == ["adversarial", "maintainability"]
+
+
+def test_mantenibilidad_entra_si_se_mueve_un_fichero_de_codigo() -> None:
+    moved = _block("src/nuevo/a.py", "x = 1", old="src/viejo/a.py")
+    admitted, _ = _admit(moved, ["maintainability"])
+    assert admitted["maintainability"] == "renombra o mueve `src/nuevo/a.py`"
+
+
+def test_despliegue_exige_migracion_y_ddl_arriesgado() -> None:
+    safe = _block("migrations/V1.sql", "CREATE TABLE t (id int);")
+    risky = _block("migrations/V2.sql", "alter table t drop column x;")
+    assert _admit(safe, ["deployment_verification"])[0] == {}
+    admitted, _ = _admit(risky, ["deployment_verification"])
+    assert "DROP" in admitted["deployment_verification"]
+    no_migration = _block("src/a.py", "sql = 'DROP TABLE x'")
+    assert _admit(no_migration, ["deployment_verification"])[0] == {}
+
+
+def test_previous_comments_no_entra_con_el_motor_llm() -> None:
+    assert _admit(_block("src/a.py"), ["previous_comments"]) == ({}, ["previous_comments"])
+
+
+def test_learnings_entra_con_decisiones_o_extra_del_perfil() -> None:
+    diff = _block("src/a.py")
+    assert _admit(diff, ["learnings"], context_docs={"glossary": "C.md"})[0] == {}
+    admitted, _ = _admit(diff, ["learnings"], context_docs={"decisions": ["docs/adr/"]})
+    assert admitted["learnings"] == "el perfil declara context_docs.decisions"
+
+
+def test_criterios_buscan_en_los_ancestros_y_entran_si_el_vcs_falla() -> None:
+    diff = _block("src/app/Service.php")
+    asked: list[str] = []
+
+    def found_in_src(path: str) -> bool | None:
+        asked.append(path)
+        return path == "src/AGENTS.md"
+
+    admitted, _ = _admit(diff, ["project_standards"], standards_probe=found_in_src)
+    assert admitted["project_standards"] == "existe `src/AGENTS.md` en head"
+    assert asked[0] == "CLAUDE.md"
+    assert "src/app/CLAUDE.md" not in asked
+    assert _admit(diff, ["project_standards"], standards_probe=lambda _p: False)[0] == {}
+    admitted, _ = _admit(diff, ["project_standards"], standards_probe=lambda _p: None)
+    assert "no pudo comprobar" in admitted["project_standards"]
+
+
+def test_candidatos_de_criterios_de_la_raiz_hacia_dentro() -> None:
+    candidates = standards_candidates(["a/b/c.py", "a/d.py"])
+    dirs = list(dict.fromkeys(path.rpartition("/")[0] for path in candidates))
+    assert dirs == ["", "a", "a/b"]
+
+
+def test_los_candidatos_tienen_tope_de_directorios() -> None:
+    # Un repo sin criterios no puede costar un `get_file` por directorio del diff.
+    paths = [f"d{index}/sub/f.py" for index in range(30)]
+    candidates = standards_candidates(paths)
+    assert len(candidates) == STANDARDS_MAX_DIRS * len(STANDARDS_FILES)
+    assert candidates[0] == "CLAUDE.md"
+
+
+def test_la_sonda_decide_en_el_orden_de_los_candidatos() -> None:
+    # Las sondas de un directorio van en paralelo, pero un fallo antes de un
+    # acierto sigue diciendo «no pudo comprobar», como una a una.
+    diff = _block("src/app/Service.php", "return 1;")
+
+    def probe(path: str) -> bool | None:
+        return None if path == "AGENTS.md" else path == "CODING_STANDARDS.md"
+
+    admitted, _ = _admit(diff, ["project_standards"], standards_probe=probe)
+    assert "no pudo comprobar" in admitted["project_standards"]
+
+
+def test_un_diff_vacio_no_admite_a_nadie() -> None:
+    result = admit(["correctness"], "")
+    assert result.admitted == {}
+    assert result.declined == ["correctness"]
+
+
+def test_las_lineas_del_resumen_omiten_las_fijas() -> None:
+    lines = persona_lines(
+        {"correctness": "entra siempre", "testing": "hay ficheros de código"}, ["swift_ios"]
+    )
+    assert lines == [
+        "Entró testing: hay ficheros de código.",
+        "Con modelo y sin superficie en este cambio: swift_ios.",
+    ]
+    assert persona_lines(None, None) == []
