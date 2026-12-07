@@ -40,6 +40,13 @@ body {
   border-bottom: 1px solid var(--ant-color-border-secondary);
 }
 
+.title-bar__logo {
+  display: block;
+  height: 32px;
+  width: auto;
+  flex: 0 0 auto;
+}
+
 .workspace__dock.ant-layout-content {
   flex: 1;
   min-height: 0;

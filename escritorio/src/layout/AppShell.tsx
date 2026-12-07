@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Dropdown, Flex, Layout, Segmented, Skeleton, Typography } from 'antd'
+import { Button, Dropdown, Flex, Layout, Segmented, Skeleton } from 'antd'
 import {
   DockviewReact,
   type DockviewApi,
@@ -9,6 +9,8 @@ import {
   themeLight,
 } from 'dockview-react'
 
+import logoClaro from '@/assets/logo-claro.png'
+import logo from '@/assets/logo.png'
 import { menuOf, sectionSpec, type SectionId } from '@/config/catalog'
 import { useWorkspace } from '@/config/workspace'
 import { PendingChanges } from '@/panels/PendingChanges'
@@ -155,7 +157,11 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
       <div className="workspace" data-app-theme={dark ? 'dark' : 'light'} style={themeVars}>
         <Layout style={{ height: '100%', background: 'transparent' }}>
           <Layout.Header className="title-bar">
-            <Typography.Text strong>Revisiones</Typography.Text>
+            <img
+              className="title-bar__logo"
+              src={dark ? logo : logoClaro}
+              alt="Agent Code Reviewer"
+            />
             <Segmented
               value={area}
               onChange={(next) => focus(next as Area)}
