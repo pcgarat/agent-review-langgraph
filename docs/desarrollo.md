@@ -815,7 +815,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   devuelve desde un contenedor, nunca con `rm` desde el host. Un punto de montaje
   del repo tiene que existir antes de `docker compose up`, o Docker lo crea como
   root: por eso `data/` y `var/` llevan `.gitkeep` y `web` monta `./data`, no
-  `./data/stack.env` ([051](iniciativas/051-arranque-sin-sudo/spec.md)).
+  `./data/stack.env` ([051](iniciativas/archivo/051-arranque-sin-sudo/spec.md)).
   `tests/test_apparmor.py` comprueba que `scripts/` y el `Makefile` no ejecutan
   `sudo`.
 - **Una migración se aplica una vez y no se edita.** `schema_migrations` la anota en

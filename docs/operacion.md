@@ -31,7 +31,7 @@ y se arranca desde Despliegue → Arranque. Los pasos, en orden:
    Compose y `uv`. Tu usuario tiene que estar en el grupo `docker`: es lo único
    que pide sudo, una vez por máquina y fuera del repo. Ninguna orden del
    `Makefile` lo pide
-   ([051](iniciativas/051-arranque-sin-sudo/spec.md)). `sops`, `age` y la llave avisan si faltan: sin ellos no se
+   ([051](iniciativas/archivo/051-arranque-sin-sudo/spec.md)). `sops`, `age` y la llave avisan si faltan: sin ellos no se
    importa `secrets/dev.env`, y el arranque sigue. Avisa si falta el perfil
    AppArmor.
 2. **Entorno.** `data/` y `var/` vienen con el repo (un `.gitkeep`) para que

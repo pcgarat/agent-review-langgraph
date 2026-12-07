@@ -3,10 +3,16 @@
 # Arrancar sin sudo
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. El perfil AppArmor lo instala y lo carga
+> `scripts/apparmor-claude-runner.sh` desde la imagen `image/apparmor/`
+> ([ADR-0057](../../../adr/0057-apparmor-sin-sudo.md)); `stack.env` lo crea
+> `src/agent_review/stack_file.py` (también desde `web`) y `make permisos` está en
+> `scripts/up.py`. La PR #67 entró en `main` y SS12 se comprobó con `make up`.
 
 Hoy `make up` pide `sudo` en una máquina recién clonada y cada vez que cambia
 el perfil AppArmor de `claude-runner`: lo copia a `/etc/apparmor.d/` y lo carga
-con `apparmor_parser` ([ADR-0040](../../adr/0040-perfil-apparmor-del-runner.md)).
+con `apparmor_parser` ([ADR-0040](../../../adr/0040-perfil-apparmor-del-runner.md)).
 Hay otros dos casos en los que hace falta sudo:
 
 - Si alguien ejecuta `docker compose up` sin `make up` antes, Docker crea
@@ -104,7 +110,7 @@ no cambia. El aviso de `bootstrap-env.sh` deja de decir «pide sudo».
   `make permisos` y que `data/` y `var/` vienen con el repo.
 - `docs/operacion.md` §2 y `docs/arquitectura.md` §5: `web` monta `./data` y
   crea `stack.env` si falta.
-- [ADR-0056](../../adr/0056-el-escritorio-arranca-el-resto.md): una precisión
+- [ADR-0056](../../../adr/0056-el-escritorio-arranca-el-resto.md): una precisión
   con fecha sobre quién crea el fichero.
 - `docs/desarrollo.md` §4: el invariante «ninguna orden del Makefile deja
   ficheros de root en el repo».
@@ -131,7 +137,7 @@ no cambia. El aviso de `bootstrap-env.sh` deja de decir «pide sudo».
 - **Un clon anterior a la 051 con `var/` de root** *(añadido el 2026-12-07,
   revisión).* Git no puede escribir `var/.gitkeep` y el `git pull` falla a
   medias, antes de que exista `make permisos`. Se documenta el paso previo en
-  [operación §1](../../operacion.md#1-arranque): devolver `var/` desde un
+  [operación §1](../../../operacion.md#1-arranque): devolver `var/` desde un
   contenedor. No versionar el `.gitkeep` rompería el criterio de un clon nuevo
   con `docker compose up` (`stack-status` monta el repo en solo lectura y no
   puede crear `var/`).

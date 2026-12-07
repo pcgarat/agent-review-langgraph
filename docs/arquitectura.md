@@ -614,7 +614,7 @@ entero de aquel Compose lo sustituye
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
 escritorio y el perfil `stack` se arranca desde él
 ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)).
-[051](iniciativas/051-arranque-sin-sudo/spec.md) quita el sudo: el perfil
+[051](iniciativas/archivo/051-arranque-sin-sudo/spec.md) quita el sudo: el perfil
 AppArmor se carga desde un contenedor
 ([ADR-0057](adr/0057-apparmor-sin-sudo.md)) y `make permisos` devuelve lo que
 es de root en `var/` y `data/`. La sesión de Claude
