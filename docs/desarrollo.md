@@ -296,7 +296,7 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
    En la SPA, añádelo a `DIALS` en `frontend/src/pages/config/catalog.ts` y a
    `STEP_ROLES` en `frontend/src/pages/review/steps.ts` para que su paso diga el
-   modelo ([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)).
+   modelo ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)).
 
 ### Documentos de contexto del perfil (`context_docs`)
 

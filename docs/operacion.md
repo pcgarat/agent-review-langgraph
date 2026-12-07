@@ -624,7 +624,7 @@ encapsula la lista `settings.PLACEHOLDER_VALUES`.
 | `SANDBOX_RUNNER_TOKEN` | Bearer compartido entre el `fix-worker` y el runner | Si el sandbox está presente; siempre para el `fix-worker` y el runner en producción | Agente |
 | `SANDBOX_CONSOLE_TOKEN` | Bearer de **solo lectura** de la consola del runner: lo usa el `web` y solo abre `GET /verify/{run_key}/console`, no `POST /verify` | Para la consola en vivo del panel | Agente |
 | `SANDBOX_GIT_TOKEN` | Token de **solo lectura** del VCS para clonar en el runner (workspace de lectura y clon del fix). El host lo elige `VCS_PROVIDER`: `github.com` o `bitbucket.org`. Vacío, el clon es anónimo: vale para un repo público. No se cae a `GITHUB_TOKEN` ni a `TWG_BBC_TOKEN`, que publican | Si el sandbox está presente | Agente |
-| `CLAUDE_RUNNER_TOKEN` | Bearer entre el worker y `claude-runner` | Siempre en el worker y en `claude-runner`: el worker monta los dos motores ([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) D3). `make up` lo genera | Agente |
+| `CLAUDE_RUNNER_TOKEN` | Bearer entre el worker y `claude-runner` | Siempre en el worker y en `claude-runner`: el worker monta los dos motores ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md) D3). `make up` lo genera | Agente |
 | `CLAUDE_CHECK_TOKEN` | Bearer de **solo** `POST /session/check` de `claude-runner`: lo usa el `web` para probar un token de Claude antes de guardarlo. No abre `POST /run` | Siempre en producción, en `web` y `claude-runner` | Agente |
 | `NAN_API_KEY` | Clave de `api.nan.builders` para `nan-gateway`. Vacía: ese proceso usa `LLM_API_KEY`. No entra en el runner. La API, el worker y el sandbox la reciben vacía aunque esté en el `.env` | No, si `LLM_API_KEY` ya está | Agente |
 | `CLAUDE_GATEWAY_TOKEN` | Override del `master_key` de `nan-gateway`. Vacío: `claude-runner` lee el fichero que crea `nan-gateway-token` (`CLAUDE_GATEWAY_TOKEN_FILE`). No es la clave del clúster. El hijo lo recibe como `ANTHROPIC_AUTH_TOKEN` solo cuando el destino es el clúster | No | Agente |
@@ -652,7 +652,7 @@ El modelo del CLI es el dial `claude_model` de `/config` (`claude`,
 `deepseek-v4-flash` o `glm5.3-flash`). El worker lo manda en cada `POST /run` y
 pregunta `GET /session?model=` por ese mismo modelo; sin `model`, el runner usa
 `claude` (Anthropic). El `backend.json` que guardaba `/claude`
-antes de [036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) se borra al
+antes de [036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md) se borra al
 arrancar el `web`. Con un modelo del clúster el diff deja de ir a Anthropic y va a `api.nan.builders`
 a través de `nan-gateway`. La clave del clúster no entra en el runner. La API,
 el worker y el sandbox cargan el `.env` entero y la dejan vacía, así que tampoco

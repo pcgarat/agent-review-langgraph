@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-03
+Última modificación: 2026-12-07 | Creado: 2026-12-03
 
 # Plan: el motor y el modelo de la review se eligen desde el panel
 

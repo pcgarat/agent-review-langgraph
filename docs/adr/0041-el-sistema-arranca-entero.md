@@ -16,7 +16,7 @@ Arrancar el sistema pedía saber qué perfil de Compose levantar (`panel`,
 `claude`, los dos o ninguno) y en qué orden ejecutar `make bootstrap`,
 `make apparmor` y `make claude`. `make help` listaba 38 objetivos.
 Con el motor elegido desde el panel
-([036](../iniciativas/036-motor-elegido-desde-el-panel/spec.md)), el panel y
+([036](../iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)), el panel y
 `claude-runner` dejan de ser extras: un perfil olvidado deja un motor sin
 servicio, y el fallo aparece en la primera review, no al arrancar.
 

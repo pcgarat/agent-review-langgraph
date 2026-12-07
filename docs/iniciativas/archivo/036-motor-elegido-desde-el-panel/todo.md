@@ -1,4 +1,4 @@
-Última modificación: 2026-12-04 | Creado: 2026-12-03
+Última modificación: 2026-12-07 | Creado: 2026-12-03
 
 # Todo: el motor y el modelo de la review se eligen desde el panel
 
@@ -56,7 +56,7 @@ Checkpoint: `make frontend-check` en verde.
 - [x] **ME18** `CONTEXT.md` (**Motor**, **Modelo**), `docs/operacion.md` §2 (`REVIEW_ENGINE`, `CLAUDE_UPSTREAM`, `CLAUDE_GATEWAY_MODEL`), §3 (`CLAUDE_RUNNER_*` obligatorios en el worker) y §5 (`engine`, `models`, `engines`, `400` de `/config`, `model` en `POST /run`, `/api/claude/backend` retirado, `pipeline_id` del lanzamiento)
 - [x] **ME19** `docs/arquitectura.md` §3–5 (`reviews:worker:engines`, `ReviewMeta`, `dial_snapshot.engine`/`models`, `backend.json` retirado) y `docs/desarrollo.md` §3 (un rol nuevo aparece en el panel) y §4 (invariante: una review conserva su motor y sus modelos)
 - [x] **ME20** Spec a `implementada`; índice de iniciativas y `docs/arquitectura.md` §6
-- [ ] **ME21** *(humana)* Con `make up`: cambiar los diales, lanzar una review con cada motor y con modelos distintos por nodo, y comprobar la ficha de cada una
+- [x] **ME21** *(humana)* Con `make up`: cambiar los diales, lanzar una review con cada motor y con modelos distintos por nodo, y comprobar la ficha de cada una
 
 Checkpoint: `make ci` en verde.
 

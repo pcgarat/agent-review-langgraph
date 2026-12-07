@@ -146,7 +146,7 @@ Al arrancar, el worker contrasta los modelos bindeados contra `GET /v1/models` a
 de procesar el primer job.
 
 El panel puede cambiar el modelo de cada rol para las reviews siguientes
-([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)): los diales
+([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)): los diales
 `llm_model_<rol>` de `/config` valen vacío (el `binding` del registro), `off` (el rol no
 corre) o un modelo del registro. Al montar cada review, `resolve_bindings` aplica los
 diales sobre el registro y `ModelRegistry.with_bindings` construye el registro de esa
@@ -597,7 +597,7 @@ fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
-[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
+[036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
 de `/config`). El gateway (`nan-gateway`)
 traduce los dos modelos del clúster; su egress solo llega a
 `api.nan.builders` y un 429, agotados tres reintentos, espera como
@@ -605,7 +605,7 @@ traduce los dos modelos del clúster; su egress solo llega a
 ([ADR-0038](adr/0038-el-cluster-se-espera.md))
 ([ADR-0037](adr/0037-la-skill-con-un-backend-ajeno.md)). El *gold
 set* no entra: sigue midiendo solo el motor `llm`.
-[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) está implementada: el
+[036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md) está implementada: el
 motor y el modelo de cada rol son diales de `/config`, cada review fija los suyos al
 empezar y el worker anuncia lo que puede montar
 ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).

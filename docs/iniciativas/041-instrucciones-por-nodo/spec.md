@@ -23,7 +23,7 @@ Nodos con cada nodo del grafo que llama a un modelo. En cada uno se elige el
 modelo, se editan las instrucciones de sistema y se edita el prompt.
 
 Hoy el modelo ya se elige (`llm_model_*`, `claude_model`, iniciativa
-[036](../036-motor-elegido-desde-el-panel/spec.md)). El texto no: vive en
+[036](../archivo/036-motor-elegido-desde-el-panel/spec.md)). El texto no: vive en
 constantes de los adaptadores y las tres personas reciben el mismo.
 
 ## Objetivo

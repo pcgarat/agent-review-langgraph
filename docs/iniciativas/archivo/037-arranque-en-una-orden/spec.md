@@ -23,7 +23,7 @@ Problemas observados el 2026-12-02 y el 2026-12-03:
 1. **Demasiadas órdenes.** El `Makefile` tiene 39 objetivos. Solo para arrancar hay
    siete (`bootstrap`, `env`, `apparmor`, `up`, `panel`, `claude`, `panel-claude`), y
    hay que saber qué perfil de Compose (`panel`, `claude`) corresponde a lo que se
-   quiere hacer. Con [036](../../036-motor-elegido-desde-el-panel/spec.md), el motor se
+   quiere hacer. Con [036](../036-motor-elegido-desde-el-panel/spec.md), el motor se
    elige en el panel y el runner de Claude tiene que estar siempre levantado: el
    perfil `claude` deja de tener sentido.
 2. **Nadie comprueba las credenciales antes de arrancar.** `make status`
@@ -52,7 +52,7 @@ Problemas observados el 2026-12-02 y el 2026-12-03:
   contenedores no es un backup del host.
 - **Rotación automática de credenciales de terceros.** Se detecta la que no funciona
   y se pide; no se renueva sola.
-- **Elegir el motor.** Es [036](../../036-motor-elegido-desde-el-panel/spec.md).
+- **Elegir el motor.** Es [036](../036-motor-elegido-desde-el-panel/spec.md).
 
 ## 3. Decisiones
 
