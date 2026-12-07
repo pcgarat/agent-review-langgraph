@@ -247,6 +247,29 @@ describe('ficha de review', () => {
     expect(screen.getByTestId('review-engine')).toHaveTextContent('Motor claude · deepseek-v4-flash')
   })
 
+  it('avisa cuando la review corre con otro motor o modelo que lo publicado (040 D4)', async () => {
+    stubFetch({
+      ...REVIEW,
+      engine: 'llm',
+      models: { correctness: 'modelo-a' },
+      pinned_drift: 'Corre con `llm`; lo publicado es `claude`. Relanza para cambiar.',
+    })
+    renderReview()
+
+    const drift = await screen.findByTestId('review-drift')
+    expect(drift).toHaveTextContent('lo publicado es claude')
+    expect(drift).not.toHaveTextContent('`')
+    expect(within(drift).getByText('claude').tagName).toBe('CODE')
+  })
+
+  it('sin deriva de motor no enseña el aviso', async () => {
+    stubFetch({ ...REVIEW, engine: 'llm', models: {}, pinned_drift: null })
+    renderReview()
+
+    expect(await screen.findByTestId('review-engine')).toBeInTheDocument()
+    expect(screen.queryByTestId('review-drift')).not.toBeInTheDocument()
+  })
+
   it('el log es texto plano: las notas y el journal, sin HTML interpretado', async () => {
     stubFetch({
       ...REVIEW,

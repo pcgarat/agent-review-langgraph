@@ -128,4 +128,12 @@ describe('borrador', () => {
     expect(payload.values.claude_max_turns).toBe('200')
     expect(payload.initial).toBe(doc.initial)
   })
+
+  it('un dial documento viaja sin recortar, para que la línea del 400 cuadre', () => {
+    const doc = document({})
+    doc.initial = { ...doc.initial, repo_profile: { image: 'base' } }
+    const state = { revision: 7, values: { ...seedForm(doc).values, repo_profile: '\n\nimage: ci\n' } }
+
+    expect(savePayload(state, doc).values.repo_profile).toBe('\n\nimage: ci\n')
+  })
 })

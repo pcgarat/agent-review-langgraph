@@ -2,10 +2,16 @@
 
 # Lo que se publica en la interfaz manda sobre todo
 
-> **Estado:** aprobada
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. Lo publicado manda en cada tramo
+> ([ADR-0045](../../../adr/0045-lo-publicado-manda-en-cada-tramo.md)) y el
+> despliegue pasa a diales ([ADR-0046](../../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
+> Los diales documento se editan como YAML en los dos clientes y la ficha avisa
+> cuando una review corre con otro motor o modelo.
 
 La petición del 2026-12-05 dice: «quiero que lo que setee en la interfaz mande por
-encima de todo». Tras [039](../archivo/039-diales-solo-en-base-de-datos/spec.md) el `.env`
+encima de todo». Tras [039](../039-diales-solo-en-base-de-datos/spec.md) el `.env`
 ya no pisa ningún dial, pero quedan cuatro cosas que sí pueden imponerse a lo
 publicado. El operador las ha elegido las cuatro.
 
@@ -14,12 +20,12 @@ publicado. El operador las ha elegido las cuatro.
 Hoy lo publicado en `/config` (o en el escritorio) puede perder frente a:
 
 1. **El candado del despliegue.** `PANEL_CONFIG_LOCK` impide cambiar un dial desde la
-   interfaz (`panel_config.document_for`, [ADR-0044](../../adr/0044-los-diales-viven-en-la-base-de-datos.md) §5).
+   interfaz (`panel_config.document_for`, [ADR-0044](../../../adr/0044-los-diales-viven-en-la-base-de-datos.md) §5).
 2. **El techo de `config/autonomy.yaml`.** `max_autonomy_override` no puede subir por
    encima de `max_autonomy` del YAML (`policy.engine.reject_if_cap_raised`).
 3. **La foto por review.** Una review que se reanuda o se reintenta sin `repin_dials`
    sigue con los valores con los que empezó (`panel_config.choose_document`,
-   [ADR-0031](../../adr/0031-configuracion-desde-el-panel.md), [ADR-0042](../../adr/0042-motor-y-modelo-por-review.md) §2).
+   [ADR-0031](../../../adr/0031-configuracion-desde-el-panel.md), [ADR-0042](../../../adr/0042-motor-y-modelo-por-review.md) §2).
 4. **Ajustes que la interfaz no ve.** Viven en ficheros de despliegue o en el entorno,
    así que no se pueden cambiar desde ella.
 
@@ -30,7 +36,7 @@ paso.
 ## No-objetivos
 
 - Los secretos, las URLs, los puertos y los binarios se quedan en el entorno
-  ([ADR-0013](../../adr/0013-secretos-por-entorno-fail-closed.md)). La interfaz nunca
+  ([ADR-0013](../../../adr/0013-secretos-por-entorno-fail-closed.md)). La interfaz nunca
   los ve.
 - Siguen las validaciones de **tipo y forma** (un entero es un entero, un modelo
   tiene que estar anunciado por el worker, queda al menos una persona encendida). No
@@ -111,7 +117,7 @@ flowchart LR
 ## Enmiendas de la implementación (2026-12-05)
 
 Lo que B2–B4 decidieron y la spec no decía. Lo recoge
-[ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md).
+[ADR-0046](../../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md).
 
 - **La vía `LLM_*` se retira.** `LLM_MODEL` y `LLM_BASE_URL` se ignoran con un aviso,
   como `MODELS_CONFIG`: el registro sale siempre del dial `models_registry`, sin
@@ -140,6 +146,24 @@ Lo que B2–B4 decidieron y la spec no decía. Lo recoge
 - **El escritorio enseña los diales documento en solo lectura hasta B5** (y la
   pantalla `/config` de la SPA, también). Se publican por `POST /config` (YAML u
   objeto); el editor `YamlField` es IM16.
+
+## Enmiendas
+
+- **2026-12-07, IM15 no fusiona secciones.** El escritorio reparte a propósito los
+  diales de Operación en secciones temáticas (Parches, Vida de una revisión,
+  Reintentos, Teams, Sandbox y Motor), mientras la SPA los agrupa en una
+  «Operación» plana. Se deja el reparto fino: fusionarlas escondería cada dial en
+  una lista larga y rompería la navegación por tarea que ya tienen los operadores.
+  Lo que IM15 pedía de verdad —sin estado bloqueado y con `max_autonomy` en un
+  selector— se cumple. La sección «Operación» existe en la SPA.
+- **2026-12-07, IM16 es un editor validado en el servidor.** `YamlField` publica el
+  texto tal cual. La validación sigue siendo la de `panel_config._coerce_document`,
+  que responde `400` con `field` y la línea («YAML inválido (línea 7): …»). El
+  escritorio lee esa línea del mensaje y la enseña bajo el campo; no duplica el
+  parser.
+- **2026-12-07, IM17 usa el aviso que ya calculaba el servidor.** `pinned_drift`
+  existía en `ReviewDetail` desde B1 y ninguna vista lo pintaba. La ficha de la SPA
+  lo enseña en una alerta. El escritorio no tiene ficha de review y no cambia.
 
 ## Preguntas abiertas
 

@@ -392,6 +392,13 @@ body {
   container-type: inline-size;
 }
 
+.yaml-field__line {
+  margin: 4px 0 0;
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--ant-color-error);
+}
+
 .setting-tokens {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

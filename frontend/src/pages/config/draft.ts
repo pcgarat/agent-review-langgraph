@@ -97,16 +97,22 @@ export interface SavePayload {
  * con `400 «falta en el formulario»` cualquier dial del catálogo que no llegue,
  * y el diff contra los iniciales lo hace él.
  *
- * Los números viajan como texto sin recortar: un entero vacío no es `0`, y un
- * `0` publicado en silencio apagaría el presupuesto. El servidor responde `400`
- * nombrando el campo.
+ * Los números viajan como texto: un entero vacío no es `0`, y un `0` publicado
+ * en silencio apagaría el presupuesto. El servidor responde `400` nombrando el
+ * campo.
+ *
+ * Un dial documento va sin recortar: el servidor cuenta la línea del error sobre
+ * el texto que recibe, y quitarle las líneas en blanco del principio le haría
+ * señalar otra línea que la del campo.
  */
 export function savePayload(state: FormState, document: ConfigDocument): SavePayload {
   const values: Record<string, unknown> = {}
   for (const [name, initial] of Object.entries(document.initial)) {
     const kind = dialKind(name, initial)
     const value = state.values[name]
-    values[name] = kind === 'bool' ? value === true : String(value ?? '').trim()
+    if (kind === 'bool') values[name] = value === true
+    else if (kind === 'document') values[name] = String(value ?? '')
+    else values[name] = String(value ?? '').trim()
   }
   return { revision: state.revision, values, initial: document.initial }
 }
@@ -140,6 +146,21 @@ function nestedDetail(error: ApiError): ErrorDetail {
     if (typeof inner === 'string') return { detail: inner }
   }
   return {}
+}
+
+/**
+ * Dial que el servidor culpó en un `400`, con su mensaje.
+ *
+ * `panel_config.ConfigError` lleva `field` y el texto trae la línea del YAML
+ * («YAML inválido (línea 7): …»). Devolverlo aparte deja que el control pinte
+ * el mensaje en su dial (040 IM16).
+ */
+export function rejectedField(error: unknown): { name: string; message: string } | null {
+  if (!(error instanceof ApiError) || error.status !== 400) return null
+  const inner = nestedDetail(error)
+  if (typeof inner.field !== 'string' || inner.field === '') return null
+  const reason = typeof inner.detail === 'string' ? inner.detail : ''
+  return { name: inner.field, message: reason === '' ? 'El servidor rechazó este valor.' : reason }
 }
 
 /**

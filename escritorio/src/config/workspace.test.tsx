@@ -1,0 +1,126 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { exampleDocument } from '@/config/fixture'
+import { useWorkspace, WorkspaceProvider } from '@/config/workspace'
+import { SessionProvider } from '@/session/session'
+
+/** Expone lo que interesa del espacio de trabajo y deja tocarlo con botones. */
+function Harness() {
+  const workspace = useWorkspace()
+  const profile = workspace.rows.find((row) => row.name === 'repo_profile')
+  return (
+    <>
+      <div data-testid="status">{workspace.status}</div>
+      <div data-testid="changes">{workspace.changes.join(',')}</div>
+      <div data-testid="section">{workspace.section}</div>
+      <div data-testid="failure">{workspace.failure?.title ?? ''}</div>
+      <div data-testid="profile-issue">{profile === undefined ? '' : (workspace.issue(profile) ?? '')}</div>
+      <div data-testid="profile-value">{String(workspace.values.repo_profile ?? '')}</div>
+      <button type="button" onClick={() => workspace.update('repo_profile', 'checks: [lint]')}>
+        Perfil YAML
+      </button>
+      <button type="button" onClick={() => workspace.update('repo_profile', '{"checks":["lint"]}')}>
+        Perfil JSON
+      </button>
+      <button type="button" onClick={() => workspace.update('llm_max_findings', '3')}>
+        Cambiar hallazgos
+      </button>
+      <button type="button" onClick={() => workspace.setSection('lotes')}>
+        Ir a lotes
+      </button>
+      <button type="button" onClick={workspace.publish}>
+        Publicar
+      </button>
+    </>
+  )
+}
+
+function renderWorkspace(mode: 'live' | 'example') {
+  return render(
+    <ConfigProvider>
+      <App>
+        <SessionProvider example={mode === 'example'} onLeaveExample={() => undefined}>
+          <WorkspaceProvider mode={mode}>
+            <Harness />
+          </WorkspaceProvider>
+        </SessionProvider>
+      </App>
+    </ConfigProvider>,
+  )
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const pretty = (value: unknown) => JSON.stringify(value, null, 2)
+
+describe('espacio de trabajo: diales documento', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('tras publicar se pinta lo publicado y el documento no queda pendiente', () => {
+    renderWorkspace('example')
+    fireEvent.click(screen.getByRole('button', { name: 'Perfil JSON' }))
+    expect(screen.getByTestId('changes')).toHaveTextContent('repo_profile')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    expect(screen.getByTestId('changes')).toHaveTextContent(/^$/)
+    expect(screen.getByTestId('profile-value').textContent).toBe(pretty({ checks: ['lint'] }))
+
+    // Tocar otro dial no arrastra el documento: su texto ya es el publicado.
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    expect(screen.getByTestId('changes').textContent).toBe('llm_max_findings')
+  })
+
+  it('el ejemplo no publica YAML: no hay servidor que lo lea', () => {
+    renderWorkspace('example')
+    fireEvent.click(screen.getByRole('button', { name: 'Ir a lotes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Perfil YAML' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+
+    expect(screen.getByTestId('failure')).toHaveTextContent('El ejemplo solo publica JSON')
+    expect(screen.getByTestId('section')).toHaveTextContent('parches')
+    // Sigue pendiente y con su texto: nada se ha guardado como cadena.
+    expect(screen.getByTestId('changes')).toHaveTextContent('repo_profile')
+    expect(screen.getByTestId('profile-value')).toHaveTextContent('checks: [lint]')
+  })
+
+  it('el 400 lleva a la fila culpada y solo se borra al editar ese dial', async () => {
+    const message = 'repo_profile: YAML inválido (línea 1): se esperaba un mapa'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/api/session') return Promise.resolve(json({ user: 'ana', role: 'operador' }))
+        if (url === '/config' && init?.method === 'POST') {
+          return Promise.resolve(json({ detail: { detail: message, field: 'repo_profile' } }, 400))
+        }
+        return Promise.resolve(json(exampleDocument))
+      }),
+    )
+    renderWorkspace('live')
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ir a lotes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Perfil YAML' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+
+    await waitFor(() => expect(screen.getByTestId('profile-issue')).toHaveTextContent(message))
+    expect(screen.getByTestId('section')).toHaveTextContent('parches')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    expect(screen.getByTestId('profile-issue')).toHaveTextContent(message)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Perfil JSON' }))
+    expect(screen.getByTestId('profile-issue')).toHaveTextContent(/^$/)
+  })
+})

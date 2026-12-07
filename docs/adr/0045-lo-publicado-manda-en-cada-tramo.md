@@ -3,7 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-05
 
-Spec: [040](../iniciativas/040-la-interfaz-manda/spec.md) (D1, D3, D4). Sustituye
+Spec: [040](../iniciativas/archivo/040-la-interfaz-manda/spec.md) (D1, D3, D4). Sustituye
 [ADR-0044](0044-los-diales-viven-en-la-base-de-datos.md) §5 (el candado), y de
 [ADR-0031](0031-configuracion-desde-el-panel.md) el candado y «un hilo ya empezado usa
 la foto de su checkpoint». Matiza [ADR-0042](0042-motor-y-modelo-por-review.md) §2: el

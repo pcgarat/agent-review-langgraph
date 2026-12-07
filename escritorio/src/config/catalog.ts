@@ -878,7 +878,7 @@ export function sectionsForMenu(
   })
 }
 
-/** `document`: un dial cuyo valor es un objeto (040 D7). Por ahora, solo lectura. */
+/** `document`: un dial cuyo valor es un objeto (040 D7). Se edita como YAML (IM16). */
 export type ControlKind = 'bool' | 'number' | 'text' | 'enum' | 'tokens' | 'document'
 
 export interface ParameterRow {
