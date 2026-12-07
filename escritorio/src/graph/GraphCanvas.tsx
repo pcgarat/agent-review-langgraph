@@ -17,15 +17,19 @@ import {
 import '@xyflow/react/dist/style.css'
 
 import { projectGraph } from '@/graph/project'
-import type { Engine, GraphTrace, Phase, ProjectedGraph } from '@/graph/types'
+import type { Engine, GraphShape, GraphTrace, Phase, ProjectedGraph } from '@/graph/types'
 
 import './graph.css'
 
 export interface GraphCanvasProps {
   motor: Engine
   traza?: GraphTrace | null
-  onNodeClick?: (nodeId: string) => void
+  onNodeClick?: (nodeId: string | null) => void
   personas?: readonly string[]
+  /** Nodos con los que se compiló el grafo. Sin ella, el mapa del motor. */
+  forma?: GraphShape | null
+  /** Nodo que el panel tiene abierto. `null` quita la selección del lienzo. */
+  elegido?: string | null
 }
 
 interface StepData extends Record<string, unknown> {
@@ -126,10 +130,10 @@ function ZoomBar() {
   )
 }
 
-function CanvasBody({ motor, traza, onNodeClick, personas }: GraphCanvasProps) {
+function CanvasBody({ motor, traza, onNodeClick, personas, forma, elegido }: GraphCanvasProps) {
   const projected = useMemo(
-    () => projectGraph(motor, traza, personas),
-    [motor, traza, personas],
+    () => projectGraph(motor, traza, personas, forma),
+    [motor, traza, personas, forma],
   )
   const [nodes, setNodes] = useState(() => toNodes(projected))
   const [edges, setEdges] = useState(() => toEdges(projected))
@@ -179,8 +183,18 @@ function CanvasBody({ motor, traza, onNodeClick, personas }: GraphCanvasProps) {
     })
   }, [])
 
+  useEffect(() => {
+    if (elegido === undefined) return
+    chosen.current = elegido
+    setNodes((current) =>
+      current.map((node) =>
+        node.selected === (node.id === elegido) ? node : { ...node, selected: node.id === elegido },
+      ),
+    )
+  }, [elegido])
+
   const choose = useCallback(
-    (id: string) => {
+    (id: string | null) => {
       if (chosen.current === id) return
       chosen.current = id
       onNodeClick?.(id)
@@ -211,9 +225,11 @@ function CanvasBody({ motor, traza, onNodeClick, personas }: GraphCanvasProps) {
       onlyRenderVisibleElements={false}
       ariaLabelConfig={ariaLabelConfig}
       onNodeClick={(_event, node) => choose(node.id)}
+      onPaneClick={() => choose(null)}
       onSelectionChange={({ nodes: selected }) => {
         const picked = selected[0]
         if (picked) choose(picked.id)
+        else choose(null)
       }}
     >
       <ZoomBar />

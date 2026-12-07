@@ -6,7 +6,13 @@ from typing import Any
 
 from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tool_loop import LoopResult, citation_path, run_tool_loop
-from agent_review.domain.models import Finding, FindingReadings, Verdict, VerificationResult
+from agent_review.domain.models import (
+    Finding,
+    FindingReadings,
+    ToolUsage,
+    Verdict,
+    VerificationResult,
+)
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.output_budgets import VERIFIER_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort
@@ -63,6 +69,9 @@ class LlmVerifier:
         self._max_tokens = max_tokens
         self._system = VERIFIER_SYSTEM if system is None else system
         self._instructions = VERIFIER_INSTRUCTIONS if instructions is None else instructions
+        # La última llamada. El nodo `verify` los suma; cero si no llegó al modelo.
+        self.last_tokens = 0
+        self.last_tool_usage: ToolUsage | None = None
 
     def verify(
         self,
@@ -89,6 +98,8 @@ class LlmVerifier:
             if fixed is None:
                 raise RuntimeError("LlmVerifier sin reader ni open_reader")
             reader = fixed
+        self.last_tokens = 0
+        self.last_tool_usage = None
         readings = readings or FindingReadings()
         unread = _unread_paths(readings)
         hunk = _hunk_for(finding.file, diff) if diff else ""
@@ -125,6 +136,13 @@ class LlmVerifier:
             review_key=review_key,
             max_tokens=self._max_tokens,
             accept_final=accept if unread else None,
+        )
+        self.last_tokens = loop.usage
+        self.last_tool_usage = ToolUsage(
+            turns=loop.turns,
+            tool_calls=loop.tool_calls,
+            bytes_served=loop.bytes_served,
+            files_read=list(loop.readings.files_read()),
         )
         result = _to_result(finding, loop).model_copy(update={"diff_ranges": ranges})
         pending = _not_read(unread, loop)

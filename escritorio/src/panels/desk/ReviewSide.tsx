@@ -24,9 +24,18 @@ export function ReviewSide({
   return (
     <div>
       <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={onPhoto}>
-        Volver a la foto
+        Ver la review
       </Button>
-      <NodeDetailView model={model} />
+      {model.kind === 'plan' ? (
+        <>
+          <Title title={model.title} phase={model.phase} />
+          <Typography.Paragraph>
+            {!model.reads && model.unavailable ? 'No hay datos de este paso.' : 'Aún no hay salida.'}
+          </Typography.Paragraph>
+        </>
+      ) : (
+        <NodeDetailView model={model} />
+      )}
     </div>
   )
 }
@@ -55,7 +64,6 @@ export function NodeDetailView({ model }: { model: NodeDetail }) {
     return (
       <>
         <Title title={model.title} phase={model.phase} />
-        <Personas names={model.personas} />
         <Section title="Cifras">
           <Typography.Paragraph style={{ marginBottom: 0 }}>{model.cifras}</Typography.Paragraph>
           {model.discarded.map((item) => (
@@ -69,6 +77,11 @@ export function NodeDetailView({ model }: { model: NodeDetail }) {
         </Section>
         <Section title="Gasto">
           <Typography.Paragraph style={{ marginBottom: 0 }}>{model.gasto}</Typography.Paragraph>
+        </Section>
+        <Section title="Salida">
+          <Typography.Paragraph style={{ marginBottom: 0, whiteSpace: 'pre-wrap' }}>
+            {model.output.trim() === '' ? 'Este paso no dejó salida.' : model.output}
+          </Typography.Paragraph>
         </Section>
       </>
     )

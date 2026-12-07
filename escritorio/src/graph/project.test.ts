@@ -77,8 +77,8 @@ describe('proyección del grafo', () => {
     expect(got.merge).toBe('en curso')
     expect(got.scope).toBe('hecho')
     expect(got.reviewer).toBe('hecho')
-    expect(got.verify).toBe('pendiente')
-    expect(got.notify).toBe('pendiente')
+    expect(got.verify).toBe('apagado')
+    expect(got.notify).toBe('apagado')
   })
 
   it('sin marca de progreso, el next de una review en curso es el nodo vivo', () => {
@@ -89,7 +89,7 @@ describe('proyección del grafo', () => {
     })
     expect(got.scope).toBe('hecho')
     expect(got.reviewer).toBe('en curso')
-    expect(got.merge).toBe('pendiente')
+    expect(got.merge).toBe('apagado')
   })
 
   it('la pausa gana al nodo que el checkpoint deja en next', () => {
@@ -101,10 +101,10 @@ describe('proyección del grafo', () => {
     })
     expect(got.hitl).toBe('en pausa')
     expect(got.merge).toBe('hecho')
-    expect(got.policy).toBe('pendiente')
+    expect(got.policy).toBe('apagado')
   })
 
-  it('un nodo que no corrió en una review terminada queda saltado', () => {
+  it('un nodo que no corrió queda apagado', () => {
     const got = phases('llm', {
       state: 'completed',
       nodes: [{ name: 'scope' }, { name: 'notify' }],
@@ -112,7 +112,24 @@ describe('proyección del grafo', () => {
     })
     expect(got.scope).toBe('hecho')
     expect(got.notify).toBe('hecho')
-    expect(got.reviewer).toBe('saltado')
+    expect(got.reviewer).toBe('apagado')
+  })
+
+  it('con forma guardada pinta esos nodos y no el mapa de hoy', () => {
+    const projected = projectGraph('llm', null, undefined, {
+      nodes: ['scope', 'reviewer', 'extra'],
+      edges: [
+        ['scope', 'reviewer'],
+        ['reviewer', 'extra'],
+      ],
+    })
+    expect(projected.nodes.map((node) => node.id)).toEqual(['scope', 'reviewer', 'extra'])
+    expect(projected.edges.map((edge) => [edge.source, edge.target])).toEqual([
+      ['scope', 'reviewer'],
+      ['reviewer', 'extra'],
+    ])
+    expect(projected.nodes.find((node) => node.id === 'extra')?.position).toEqual({ x: 280, y: 0 })
+    expect(projected.nodes.find((node) => node.id === 'verify')).toBeUndefined()
   })
 
   it('pone los nombres de personas solo en el revisor', () => {

@@ -125,14 +125,14 @@ describe('detalle de un nodo', () => {
       launch: { overrides: { review_tools_roles: '' } },
     }
     const reviewer = nodeDetail({ nodeId: 'reviewer', detail: quiet, published: PUBLISHED })
-    expect(reviewer).toMatchObject({ kind: 'plan', title: 'Revisor', reads: false })
+    expect(reviewer).toMatchObject({ kind: 'skipped', title: 'Revisor' })
     expect(JSON.stringify(reviewer)).not.toContain('read_file')
   })
 
   it('el revisor con bucle enseña herramientas y los topes del launch', () => {
     const model = nodeDetail({
       nodeId: 'reviewer',
-      detail: NOT_STARTED,
+      detail: { ...NOT_STARTED, trace: null },
       published: PUBLISHED,
       personas: ['correctness'],
     })
@@ -158,13 +158,14 @@ describe('detalle de un nodo', () => {
   it('con traza y sin launch no rellena el plan con lo publicado', () => {
     const detail: ReviewSessionDetail = { ...NOT_STARTED, launch: null }
     const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
-    expect(model).toMatchObject({ kind: 'plan', reads: false, unavailable: true })
+    expect(model).toMatchObject({ kind: 'skipped', title: 'Revisor' })
     expect(JSON.stringify(model)).not.toContain('read_file')
   })
 
   it('con el cupo de páginas a cero no anuncia read_diff', () => {
     const detail: ReviewSessionDetail = {
       ...NOT_STARTED,
+      trace: null,
       launch: {
         overrides: {
           review_tools_roles: 'correctness',
@@ -180,7 +181,7 @@ describe('detalle de un nodo', () => {
   })
 
   it('el revisor de claude no hereda el bucle de lectura', () => {
-    const detail: ReviewSessionDetail = { ...NOT_STARTED, engine: 'claude' }
+    const detail: ReviewSessionDetail = { ...NOT_STARTED, engine: 'claude', trace: null }
     const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
     expect(model).toMatchObject({ kind: 'plan', reads: false })
     expect(JSON.stringify(model)).not.toContain('read_file')

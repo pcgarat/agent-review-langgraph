@@ -3,12 +3,12 @@ import { Alert, Button, Flex, Skeleton, Splitter, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api, ApiError } from '@/api/client'
-import { selectedProvider } from '@/config/deployment'
 import { NODE_SPECS } from '@/config/nodes'
-import { useWorkspace } from '@/config/workspace'
-import { GraphCanvas, type Engine, type GraphTrace } from '@/graph'
-import { Photo, type LaunchSnapshot } from '@/panels/desk/Photo'
+import { GraphCanvas, type Engine, type GraphShape, type GraphTrace } from '@/graph'
+import type { LaunchSnapshot } from '@/panels/desk/Photo'
 import { ReviewCommands, type ReviewCommandDetail } from '@/panels/desk/ReviewCommands'
+import { ReviewFacts } from '@/panels/desk/ReviewFacts'
+import type { ReviewAccount } from '@/panels/desk/reviewFacts'
 import { ReviewLog, type ClaudeChannel } from '@/panels/desk/ReviewLog'
 import { ReviewPauseLink } from '@/panels/desk/ReviewPauseLink'
 import { clearReviewSession, getReviewSession, publishReviewSession } from '@/panels/desk/reviewSession'
@@ -26,10 +26,28 @@ const WHEN = new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: '
 
 interface ReviewTracePayload {
   state: string
-  nodes: { name: string }[]
+  nodes: {
+    name: string
+    summary?: Record<string, number> | null
+    tokens?: number
+    output?: string
+    readings?: unknown
+    tool_usage?: unknown
+    tokens_spent?: unknown
+    discarded?: { stage?: string; id?: string | null; title?: string | null; reason?: string }[]
+  }[]
   next: string[]
   updated_at: string | null
+  started_at?: string | null
   pause_kind?: string | null
+  pr_url?: string
+  source_branch?: string
+  tokens?: number
+  token_limit?: number | null
+  findings?: number
+  retries?: number
+  reads?: ReviewAccount['reads']
+  shape?: GraphShape | null
 }
 
 interface ReviewDetail {
@@ -61,9 +79,6 @@ const column: CSSProperties = {
 
 export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
   const reviewKey = params.panel === 'review' ? params.reviewKey : undefined
-  const document = useWorkspace().document
-  const factory = document?.factory ?? {}
-  const provider = selectedProvider(document?.deployment?.items ?? [])
   const { data, error, pending, retry, reload } = useReviewDetail(reviewKey)
   const [nodeId, setNodeId] = useState<string | null>(null)
   const nodeKey = useRef(reviewKey)
@@ -138,6 +153,8 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
                   <GraphCanvas
                     motor={canvasEngine(data.engine)}
                     traza={graphTrace(data)}
+                    forma={graphShape(data.trace)}
+                    elegido={nodeId}
                     onNodeClick={setNodeId}
                     personas={reviewerPersonas(data.engine, data.models)}
                   />
@@ -146,16 +163,7 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
               <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'hidden' }}>
                 <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
                   {nodeId === null ? (
-                    <Photo
-                      key={reviewKey}
-                      launch={data.launch ?? null}
-                      factory={factory}
-                      dial_segments={data.dial_segments}
-                      engine={data.engine}
-                      provider={provider}
-                      traced={data.trace != null}
-                      in_dead={data.in_dead === true}
-                    />
+                    <ReviewFacts account={accountOf(data)} />
                   ) : (
                     <ReviewSide
                       nodeId={nodeId}
@@ -337,6 +345,29 @@ function failureText(caught: unknown): string {
 
 function canvasEngine(engine: string | undefined): Engine {
   return engine === 'claude' ? 'claude' : 'llm'
+}
+
+function accountOf(detail: ReviewDetail): ReviewAccount | null {
+  const trace = detail.trace
+  if (trace == null) return null
+  return {
+    state: trace.state,
+    started_at: trace.started_at,
+    updated_at: trace.updated_at,
+    pr_url: trace.pr_url,
+    source_branch: trace.source_branch,
+    tokens: trace.tokens,
+    token_limit: trace.token_limit,
+    findings: trace.findings,
+    retries: trace.retries,
+    reads: trace.reads,
+  }
+}
+
+function graphShape(trace: ReviewTracePayload | null): GraphShape | null {
+  const shape = trace?.shape
+  if (shape == null || shape.nodes.length === 0) return null
+  return shape
 }
 
 function graphTrace(detail: ReviewDetail): GraphTrace | null {
