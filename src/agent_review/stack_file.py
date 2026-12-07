@@ -8,6 +8,7 @@ consola.
 
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import subprocess
@@ -16,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_review.settings import is_missing
+
+logger = logging.getLogger(__name__)
 
 # Lo que el perfil interpola o hereda, y el escritorio puede poner.
 # Un dial no está: vive en Postgres y un valor aquí no lo cambiaría.
@@ -252,23 +255,63 @@ def format_line(key: str, value: str) -> str:
     return f"{key}={value}"
 
 
-def write_file(path: Path, values: Mapping[str, str]) -> None:
-    """Escribe en el mismo inode. Un bind de fichero no admite reemplazarlo."""
+# La pone `web` cuando crea el fichero solo con valores de fábrica y bearers
+# nuevos. `make up` la busca para importar lo cifrado igualmente; cualquier
+# guardado posterior la quita (051 D4).
+FACTORY_MARK = (
+    "# Valores de fábrica: lo creó web. `make up` le añade lo cifrado de secrets/."
+    " Si lo editas a mano, borra esta línea."
+)
+
+
+def write_file(path: Path, values: Mapping[str, str], *, factory: bool = False) -> None:
+    """Escribe en el mismo inode: conserva el dueño, aunque escriba `web` como root.
+
+    Si el fichero no existía, se lo da al dueño de la carpeta (051 D4): `web`
+    corre como root y el usuario del host tiene que poder editarlo y borrarlo.
+    """
     lines = [
         "# Entorno del perfil stack. Lo escribe el escritorio.",
         "# No lo versiones: está en .gitignore.",
     ]
+    if factory:
+        lines.append(FACTORY_MARK)
     for field in FIELDS:
         if field.name in values:
             lines.append(format_line(field.name, values[field.name]))
     text = "\n".join(lines) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
+    created = not path.exists()
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, text.encode("utf-8"))
     finally:
         os.close(fd)
     path.chmod(0o600)
+    if created:
+        _give_to_folder_owner(path)
+
+
+def _give_to_folder_owner(path: Path) -> None:
+    """Un fallo no deshace lo escrito: el fichero sirve, solo queda con otro dueño."""
+    folder = path.parent.stat()
+    try:
+        os.chown(path, folder.st_uid, folder.st_gid)
+    except OSError as exc:
+        logger.warning(
+            "%s creado, pero no se pudo dar al dueño de la carpeta (%s:%s): %s",
+            path,
+            folder.st_uid,
+            folder.st_gid,
+            exc,
+        )
+
+
+def is_factory(path: Path) -> bool:
+    """Lo creó `web` y nadie lo ha guardado después."""
+    if not path.is_file():
+        return False
+    return FACTORY_MARK in path.read_text(encoding="utf-8").splitlines()
 
 
 def _with_generated(values: dict[str, str]) -> dict[str, str]:
@@ -281,24 +324,42 @@ def _with_generated(values: dict[str, str]) -> dict[str, str]:
     return values
 
 
-def ensure_file(path: Path, imported: Mapping[str, str] | None = None) -> str:
+def ensure_file(
+    path: Path, imported: Mapping[str, str] | None = None, *, factory: bool = False
+) -> str:
     """Crea el fichero si no tiene claves. No rota lo que ya está.
 
-    Devuelve una frase para el resumen de `make up`.
+    Si lo creó `web` con los valores de fábrica (`FACTORY_MARK`) y llega algo que
+    importar, lo importa encima: así no importa el orden entre
+    `docker compose up` y `make up`. Devuelve una frase para el resumen de `make up`.
     """
+    values: dict[str, str] = {}
+    for name in NAMES:
+        raw = (imported or {}).get(name, "")
+        if raw and not is_missing(raw):
+            values[name] = raw
     current = read_file(path)
     if current:
-        return "Stack: el fichero de entorno ya existe"
-    values: dict[str, str] = {}
-    if imported:
-        for name in NAMES:
-            raw = imported.get(name, "")
-            if raw and not is_missing(raw):
-                values[name] = raw
-    write_file(path, _with_generated(values))
-    if imported:
+        if not is_factory(path):
+            return "Stack: el fichero de entorno ya existe"
+        if not values:
+            return "Stack: el fichero tiene los valores de fábrica de web; nada que importar"
+        write_file(path, _with_generated({**current, **values}))
+        return "Stack: el fichero que creó web se completa con lo que había cifrado"
+    imported_any = bool(values)
+    write_file(path, _with_generated(values), factory=factory and not imported_any)
+    if imported_any:
         return "Stack: fichero creado con lo que había cifrado y bearers nuevos"
     return "Stack: fichero creado con los valores de fábrica y bearers nuevos"
+
+
+def ensure_owned(path: Path) -> str:
+    """`ensure_file` desde `web` al arrancar (051 D4), con la marca de fábrica.
+
+    Por si nadie ejecutó `make up` antes de `docker compose up`. El dueño lo
+    pone `write_file`; la marca deja que un `make up` posterior importe lo cifrado.
+    """
+    return ensure_file(path, factory=True)
 
 
 def apply_updates(path: Path, updates: Mapping[str, object]) -> None:

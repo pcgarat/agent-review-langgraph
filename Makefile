@@ -8,7 +8,7 @@ COMPOSE ?= docker compose
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-live docs-check ci \
 	frontend-ci eval apparmor twg-credentials env env-edit env-check env-reencrypt \
-	frontend-install frontend-check frontend-build panel-dev \
+	frontend-install frontend-check frontend-build panel-dev permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
 
@@ -152,7 +152,7 @@ env-reencrypt: ## Recifra secrets/$(ENV).env con el encrypted_regex de .sops.yam
 # `claude-runner` arranca con el perfil `agent-review-claude-runner` (ADR-0040). En
 # un host con AppArmor, Docker no arranca el contenedor si no esta cargado. Sin
 # AppArmor no hace nada.
-apparmor: ## Instala y carga el perfil AppArmor de claude-runner (pide sudo si falta)
+apparmor: ## Instala y carga el perfil AppArmor de claude-runner desde un contenedor
 	scripts/apparmor-claude-runner.sh
 
 twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
@@ -160,6 +160,10 @@ twg-credentials: ## Copia tu sesion twg al fichero cifrado (solo desarrollo)
 
 reset: env ## Borra las reviews y conserva la configuracion (pide confirmacion)
 	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py reset
+
+# Desde un contenedor, sin contraseña. `data/postgres` sigue siendo del uid 70 (051 D7).
+permisos: ## Devuelve a tu usuario lo que es de root en var/ y data/ (salvo data/postgres)
+	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py permisos
 
 ps: ## Estado de los servicios
 	$(COMPOSE) ps

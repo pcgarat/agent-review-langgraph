@@ -46,7 +46,7 @@ servido que el diff no toca.
   [024](../024-contexto-conversacional-del-bucle/spec.md); aquí no se abre.
 - El bucle del verificador y el del fixer. Solo cambia **qué candidatos** llegan
   al verificador.
-- Especializar el texto largo de cada persona. [041](../041-instrucciones-por-nodo/spec.md)
+- Especializar el texto largo de cada persona. [041](../archivo/041-instrucciones-por-nodo/spec.md)
   ya lo publica. Aquí se enmienda el valor de fábrica y el payload que el código
   añade detrás.
 - Que el modelo calcule el diff leyendo la base y la cabeza. `read_file` en
@@ -140,7 +140,7 @@ iniciativa; un valor viejo se ignora. *(Enmienda 2026-12-06: la tabla sustituye
 El presupuesto de tokens de la review sigue siendo el tope de dinero. Cuando
 no queda, el comportamiento es el de D3: turno final y el resto `budget`.
 
-Enmienda de [041](../041-instrucciones-por-nodo/spec.md) al implementar, no
+Enmienda de [041](../archivo/041-instrucciones-por-nodo/spec.md) al implementar, no
 antes: el bloque fijo de las personas pasa a ser el índice y el glosario; el
 cargador deja de exigir `{max_findings}` en las personas; la página de ayuda
 de una persona deja de explicar lotes. El verificador, el fixer y `cli` no se

@@ -165,6 +165,61 @@ describe('ficha de review', () => {
     expect(screen.getByText('Leer los hallazgos de Claude')).toBeInTheDocument()
   })
 
+  it('con el motor claude cada paso dice lo que devolvió la skill y lo descartado (034)', async () => {
+    const trace = CLAUDE_REVIEW.trace!
+    stubFetch({
+      ...CLAUDE_REVIEW,
+      trace: {
+        ...trace,
+        nodes: trace.nodes.map((node) =>
+          node.name === 'reviewer'
+            ? {
+                ...node,
+                summary: { returned: 1, contract: 0, l0: 1, kept: 0 },
+                discarded: [
+                  {
+                    stage: 'l0' as const,
+                    id: '1',
+                    title: 'Las horas se calculan en minutos',
+                    file: 'frontend/src/pages/dashboard/format.ts',
+                    reason: 'la cita no aparece en el diff',
+                  },
+                ],
+              }
+            : node,
+        ),
+      },
+    })
+    renderReview()
+
+    expect(await screen.findByRole('heading', { name: 'Pasos del CLI' })).toBeInTheDocument()
+    expect(screen.getByText('La skill devolvió 1 · 1 descartado por L0')).toBeInTheDocument()
+    const toggle = screen.getByText('Ver el descartado')
+    expect(toggle.closest('details')).not.toHaveAttribute('open')
+    await userEvent.click(toggle)
+    expect(screen.getByText('#1 · Las horas se calculan en minutos')).toBeVisible()
+    expect(screen.getByText('L0: la cita no aparece en el diff')).toBeVisible()
+  })
+
+  it('con el motor llm el recorrido no repite las cifras de los pasos', async () => {
+    const trace = REVIEW.trace!
+    stubFetch({
+      ...REVIEW,
+      trace: {
+        ...trace,
+        nodes: trace.nodes.map((node) =>
+          node.name === 'reviewer'
+            ? { ...node, summary: { returned: 2, contract: 0, l0: 0, kept: 2 } }
+            : node,
+        ),
+      },
+    })
+    renderReview()
+
+    expect(await screen.findByRole('heading', { name: 'Recorrido' })).toBeInTheDocument()
+    expect(screen.getAllByText('La skill devolvió 2 · 2 entran')).toHaveLength(1)
+  })
+
   it('la ficha dice el motor y el modelo de cada paso (036)', async () => {
     stubFetch({
       ...REVIEW,

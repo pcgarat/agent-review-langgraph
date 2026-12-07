@@ -184,8 +184,11 @@ function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-/** Texto con las cifras del paso (034 §4.1), o `null` si no sabe leerlas. */
-function summaryCaption(name: string, summary: Record<string, number>): string | null {
+/**
+ * Texto con las cifras del paso (034 §4.1), o `null` si no sabe leerlas. Lo usan
+ * los pasos del grafo y los del CLI de Claude.
+ */
+export function summaryCaption(name: string, summary: Record<string, number>): string | null {
   const n = (key: string) => summary[key] ?? 0
   switch (name) {
     case 'scope': {

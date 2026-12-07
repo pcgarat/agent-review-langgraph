@@ -146,7 +146,7 @@ Al arrancar, el worker contrasta los modelos bindeados contra `GET /v1/models` a
 de procesar el primer job.
 
 El panel puede cambiar el modelo de cada rol para las reviews siguientes
-([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)): los diales
+([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)): los diales
 `llm_model_<rol>` de `/config` valen vacío (el `binding` del registro), `off` (el rol no
 corre) o un modelo del registro. Al montar cada review, `resolve_bindings` aplica los
 diales sobre el registro y `ModelRegistry.with_bindings` construye el registro de esa
@@ -167,7 +167,7 @@ flowchart LR
 
 El sistema y el prefijo del prompt no salen del adaptador: salen del dial
 `node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
-[041](iniciativas/041-instrucciones-por-nodo/spec.md)). En una persona del
+[041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md)). En una persona del
 fan-out, el mismo dial guarda su **lente** (`lens`), que la ficha edita y que viaja
 en el sistema: `system`, una línea en blanco y la lente
 ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Su prompt es solo el contrato
@@ -254,8 +254,9 @@ validado del modelo del CLI de la review (`<sha>@<modelo>.json`; sin modelo,
 `<sha>.json`) y tira con L0 la cita que no está en el diff. Escribe en `discarded`
 cada hallazgo tirado, con su filtro y su motivo: los de L0 y los que el worker
 rechazó por contrato al adaptar el objeto `mode:agent`, que deja en
-`<sha>.discarded.json` junto al artefacto. La tarjeta «Pasos» los cuenta
-([034](iniciativas/034-cifras-de-cada-paso/spec.md)). El sello marca cada
+`<sha>.discarded.json` junto al artefacto. La ficha los cuenta en cada paso:
+en la tarjeta «Pasos» y, si la review tiene commit, en «Pasos del CLI»
+([034](iniciativas/archivo/034-cifras-de-cada-paso/spec.md)). El sello marca cada
 hallazgo que pasó con acción `publish` y `publication=full`; no ejecuta la
 política. `dropped` no se publica (ni inline ni resumen) y no es `rejected`.
 Con `silence_without_choice`, solo un `approved` se publica. `dropped`,
@@ -284,7 +285,7 @@ enlace al panel y el segundo no. Una reanudación que ya trae `decision` o
 `0600` que el worker no abre y no caduca por tiempo: si el CLI cae sin motivo
 clasificado, el runner prueba el token con una llamada real y, si no vale, retira
 la sesión y responde `409` (`ClaudeSessionRejected`); el job se aparca como
-`session` sin gastar intento ([037](iniciativas/037-arranque-en-una-orden/spec.md)
+`session` sin gastar intento ([037](iniciativas/archivo/037-arranque-en-una-orden/spec.md)
 D7). El job que agota el cupo parkea con `reason`
 `quota`, no entra al grafo y no se reintenta. Mientras dura el aviso (900 s),
 los jobs siguientes salen a la misma lista con `reason` `quota-wait` y vuelven
@@ -491,6 +492,10 @@ antes de 040) se verifica con el perfil de fábrica y lo avisa.
 Redis guarda en el volumen `redis_data` con AOF. Postgres guarda en
 `./data/postgres`, una carpeta del host: `make down` no la borra y las
 migraciones no reescriben una versión ya aplicada ni una clave ya publicada.
+`data/stack.env` guarda el entorno del perfil `stack`; `web` monta la carpeta
+`./data` y lo crea al arrancar si falta
+([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). `data/` y `var/`
+vienen con el repo para que Docker no las cree como root.
 `make reset` vacía las reviews y
 conserva lo marcado como configuración ([operación §1](operacion.md#1-arranque)).
 
@@ -593,7 +598,7 @@ fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
-[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
+[036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md), el dial `claude_model`
 de `/config`). El gateway (`nan-gateway`)
 traduce los dos modelos del clúster; su egress solo llega a
 `api.nan.builders` y un 429, agotados tres reintentos, espera como
@@ -601,24 +606,28 @@ traduce los dos modelos del clúster; su egress solo llega a
 ([ADR-0038](adr/0038-el-cluster-se-espera.md))
 ([ADR-0037](adr/0037-la-skill-con-un-backend-ajeno.md)). El *gold
 set* no entra: sigue midiendo solo el motor `llm`.
-[036](iniciativas/036-motor-elegido-desde-el-panel/spec.md) está implementada: el
+[036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md) está implementada: el
 motor y el modelo de cada rol son diales de `/config`, cada review fija los suyos al
 empezar y el worker anuncia lo que puede montar
 ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
-[037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada. El arranque
+[037](iniciativas/archivo/037-arranque-en-una-orden/spec.md) está implementada. El arranque
 entero de aquel Compose lo sustituye
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
 escritorio y el perfil `stack` se arranca desde él
-([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). La sesión de Claude
+([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)).
+[051](iniciativas/archivo/051-arranque-sin-sudo/spec.md) quita el sudo: el perfil
+AppArmor se carga desde un contenedor
+([ADR-0057](adr/0057-apparmor-sin-sudo.md)) y `make permisos` devuelve lo que
+es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
 no sustituye a la SPA. `web` sigue sirviendo `frontend/`, y se abre en desarrollo
 con `make escritorio-dev`.
-[045](iniciativas/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
+[045](iniciativas/archivo/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
-[046](iniciativas/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
+[046](iniciativas/archivo/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
 filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
 [043](iniciativas/archivo/043-usuarios-del-panel/spec.md) está implementada: la entrada es
 usuario y contraseña, y la cookie es un id de sesión
@@ -632,7 +641,7 @@ del despliegue, cada tramo de una review monta lo publicado salvo motor y modelo
 la política, el registro de modelos, el perfil del repo y los ajustes de «Operación»
 (interruptores incluidos) son diales sembrados por las migraciones `0003`–`0007`
 ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
-[041](iniciativas/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
+[041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
@@ -644,7 +653,7 @@ de cada persona viaja y la ficha la edita
 ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)), la puerta de entrada de `scope` elige
 qué personas con modelo entran, el verificador recibe lo que el revisor leyó y citó, y el
 corrector, una ventana numerada.
-[047](iniciativas/047-credenciales-que-caducan/spec.md) está implementada: la sesión
+[047](iniciativas/archivo/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen
 ([ADR-0054](adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)).

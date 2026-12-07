@@ -816,3 +816,25 @@ def test_un_aviso_de_reintento_no_cierra_el_lote() -> None:
     chunks = list(reasoning_stream(sink, "rk", block_ms=1, idle_s=10, clock=lambda: next(ticks)))
     # No se cerro por «todos los lotes cerrados» sino por inactividad: hubo keep-alive.
     assert any(chunk.startswith(": sigo aqui") for chunk in chunks)
+
+
+def test_el_panel_crea_stack_env_al_arrancar(tmp_path: Path) -> None:
+    """051 D4: `docker compose up` sin `make up` arranca `web` y deja el fichero."""
+    from agent_review.web.main import ensure_stack_file
+
+    path = tmp_path / "stack.env"
+    ensure_stack_file(Settings(stack_env_file=str(path)))
+    assert path.is_file()
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_si_no_puede_crear_stack_env_el_panel_arranca_igual(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Una carpeta de root en lugar del fichero (Compose antiguo) no tumba `web`."""
+    from agent_review.web.main import ensure_stack_file
+
+    path = tmp_path / "stack.env"
+    path.mkdir()
+    ensure_stack_file(Settings(stack_env_file=str(path)))
+    assert "no se pudo crear" in caplog.text

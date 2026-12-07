@@ -353,7 +353,10 @@ services:
     volumes:
       - claude_session:/var/claude-session
       - vcs_token:/var/vcs-token
-      - ./data/stack.env:/var/desk/stack.env
+      # La carpeta, no el fichero (051 D4): si `stack.env` falta, un bind de
+      # fichero haría que Docker creara una carpeta de root en su lugar. `web`
+      # lo crea al arrancar si no está.
+      - ./data:/var/desk
     ports:
       - "${PANEL_PORT:-8090}:8090"
     depends_on:

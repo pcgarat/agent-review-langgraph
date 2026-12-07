@@ -296,7 +296,7 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
    En la SPA, añádelo a `DIALS` en `frontend/src/pages/config/catalog.ts` y a
    `STEP_ROLES` en `frontend/src/pages/review/steps.ts` para que su paso diga el
-   modelo ([036](iniciativas/036-motor-elegido-desde-el-panel/spec.md)).
+   modelo ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)).
 
 ### Documentos de contexto del perfil (`context_docs`)
 
@@ -586,8 +586,8 @@ grafo no las lee; el valor sigue viajando al publicar. Despliegue junta cada
 servicio con su interruptor, sus números y sus secretos: Servidores (el estado
 de cada contenedor y qué hace, sin diales; el operador reinicia los procesos
 que vuelven solos;
-[045](iniciativas/045-estado-de-los-contenedores/spec.md),
-[046](iniciativas/046-reinicio-de-un-servicio/spec.md)), Arranque (escribe
+[045](iniciativas/archivo/045-estado-de-los-contenedores/spec.md),
+[046](iniciativas/archivo/046-reinicio-de-un-servicio/spec.md)), Arranque (escribe
 `data/stack.env` y arranca el perfil `stack`;
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md)), Entorno,
 Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
@@ -812,6 +812,16 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **Una integración incompleta no se enciende ni arranca a medias.** Con alguno de
   sus secretos declarados, el arranque exige el resto; el panel rechaza encender un
   interruptor si el worker anuncia que le falta algo o no anuncia nada.
+- **Ninguna orden del `Makefile` pide sudo ni deja en el repo algo de root.** Lo
+  que necesita privilegios va en un contenedor de un solo uso (el perfil AppArmor,
+  [ADR-0057](adr/0057-apparmor-sin-sudo.md); `make permisos`; el vaciado de
+  volúmenes de `make reset`), y lo de root en `./var` o `./data` se borra o se
+  devuelve desde un contenedor, nunca con `rm` desde el host. Un punto de montaje
+  del repo tiene que existir antes de `docker compose up`, o Docker lo crea como
+  root: por eso `data/` y `var/` llevan `.gitkeep` y `web` monta `./data`, no
+  `./data/stack.env` ([051](iniciativas/archivo/051-arranque-sin-sudo/spec.md)).
+  `tests/test_apparmor.py` comprueba que `scripts/` y el `Makefile` no ejecutan
+  `sudo`.
 - **Una migración se aplica una vez y no se edita.** `schema_migrations` la anota en
   la misma transacción que la aplica, bajo un cerrojo consultivo.
 - **Un secreto, una declaración.** El contrato de arranque se deriva de `Settings`

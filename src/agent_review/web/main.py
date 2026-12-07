@@ -139,12 +139,30 @@ def published_teams(store: Any, settings: Settings) -> bool:
         return False
 
 
+def ensure_stack_file(settings: Settings) -> None:
+    """Crea `data/stack.env` si falta (051 D4). Un fallo no tumba el panel.
+
+    Sin el fichero, Arranque lo dice y el perfil `stack` no arranca; el resto del
+    panel sirve igual.
+    """
+    raw = settings.stack_env_file.strip()
+    if raw == "":
+        return
+    from agent_review.stack_file import ensure_owned
+
+    try:
+        logger.info(ensure_owned(Path(raw)))
+    except OSError as exc:
+        logger.error("no se pudo crear %s: %s", raw, exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Contrato propio del panel: no recibe credencial de VCS ni clave del LLM (solo
     # lee estado y encola comandos), asi que no se le exige el contrato del worker.
     settings = _settings()
     require_panel_secrets(settings)
+    ensure_stack_file(settings)
     # El almacen se resuelve al arrancar, no en la primera visita a /config: un
     # Postgres obligatorio que no responde tiene que tumbar el proceso, igual que en
     # el worker (ADR-0031).
