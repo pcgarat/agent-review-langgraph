@@ -1,5 +1,6 @@
 """Página de diff (042 D3): corte, cupos y resolución de ruta."""
 
+from agent_review.adapters.diff_parser import number_diff, parse_unified_diff
 from agent_review.diff_page import DiffPages, format_page, paginate_file, resolve_diff_path
 from agent_review.ports.context import ReadingRegistry
 
@@ -54,6 +55,29 @@ def test_la_linea_que_no_cabe_ni_sola_no_entra_en_el_rango() -> None:
     assert served == {1, 3}
     assert any(page.cut and not page.numbered for page in pages)
     assert "x" * 40 not in "\n".join(page.numbered for page in pages)
+
+
+def _numbers(numbered: str) -> dict[str, int]:
+    return {line[7:]: int(line[:6]) for line in numbered.splitlines() if line[:6].strip().isdigit()}
+
+
+def test_un_hunk_partido_numera_como_number_diff_aunque_una_anadida_empiece_por_mas() -> None:
+    added = [f"linea-{index:02d}" for index in range(1, 4)] + ["++x"]
+    added += [f"linea-{index:02d}" for index in range(5, 31)]
+    block = _block("src/a.py", added)
+    numbers = _numbers(number_diff(block))
+    anchored = parse_unified_diff(block)["src/a.py"].added
+
+    pages = paginate_file(block, 300)
+    assert len(pages) > 2
+    assert "+++x" in pages[0].numbered
+    second = pages[1]
+    shown = _numbers(second.numbered)
+    assert shown
+    assert all(numbers[text] == number for text, number in shown.items())
+    served = {line for low, high in second.ranges for line in range(low, high + 1)}
+    assert served == set(shown.values())
+    assert all(anchored[number] == text[1:] for text, number in shown.items())
 
 
 def test_resolve_distingue_ambigua_de_ausente() -> None:

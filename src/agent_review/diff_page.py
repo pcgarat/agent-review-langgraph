@@ -319,6 +319,8 @@ def _hunk_line(old_start: int, old_count: int, new_start: int, new_count: int) -
 
 
 def _deltas(line: str) -> tuple[int, int]:
+    if line.startswith(("+++", "---", "\\")):
+        return 0, 0
     if line.startswith("+"):
         return 0, 1
     if line.startswith("-"):
