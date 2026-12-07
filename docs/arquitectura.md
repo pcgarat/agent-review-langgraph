@@ -224,7 +224,7 @@ hallazgos silenciosos.
 ### Catálogo de capacidades
 
 `web` lee `https://models.dev/api.json` al servir `GET /api/models/catalog`
-([054](iniciativas/054-catalogo-de-capacidades/spec.md)). El puerto es
+([054](iniciativas/archivo/054-catalogo-de-capacidades/spec.md)). El puerto es
 `ModelCatalog` (`catalog/ports.py`); `ModelsDevCatalog` es el único que conoce
 el JSON. Empareja el `base_url` del registro —sin barra final, host en
 minúsculas y sin el puerto por defecto del esquema— y el modelo por
@@ -698,7 +698,7 @@ del despliegue, cada tramo de una review monta lo publicado salvo motor y modelo
 la política, el registro de modelos, el perfil del repo y los ajustes de «Operación»
 (interruptores incluidos) son diales sembrados por las migraciones `0003`–`0007`
 ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
-[054](iniciativas/054-catalogo-de-capacidades/spec.md) está implementada: el panel
+[054](iniciativas/archivo/054-catalogo-de-capacidades/spec.md) está implementada: el panel
 sirve las capacidades de models.dev en `GET /api/models/catalog`. No entran en
 una review.
 [041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y

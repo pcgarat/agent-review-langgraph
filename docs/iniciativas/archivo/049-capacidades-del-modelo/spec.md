@@ -19,7 +19,7 @@
 > propio. Esta iniciativa se queda con lo que protege una llamada ya existente:
 > el techo de salida, la ventana de contexto, el parámetro del presupuesto y el
 > estimador. El catálogo externo pasa a
-> [054](../../054-catalogo-de-capacidades/spec.md), la retirada de `bindings` a
+> [054](../054-catalogo-de-capacidades/spec.md), la retirada de `bindings` a
 > [055](../../055-un-solo-sitio-por-modelo/spec.md) y el formulario del registro a
 > [056](../../056-registro-de-modelos-con-formulario/spec.md). Las decisiones que
 > se fueron conservan su número de origen entre paréntesis. Al cambiar el
@@ -71,7 +71,7 @@ tiene cinco huecos, todos dentro de la llamada:
 ## No-objetivos
 
 - **No se carga nada de un catálogo externo.** El puerto `ModelCatalog` y el
-  adaptador de models.dev son la [054](../../054-catalogo-de-capacidades/spec.md).
+  adaptador de models.dev son la [054](../054-catalogo-de-capacidades/spec.md).
   Aquí el registro publicado es la única fuente.
 - **No hay formulario ni editor.** El escritorio sigue enseñando el registro
   en solo lectura hasta la

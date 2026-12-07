@@ -3,6 +3,11 @@
 # Catálogo de capacidades de modelos
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. El puerto `ModelCatalog` y `ModelsDevCatalog`
+> están en `agent_review/catalog/`. `GET /api/models/catalog` vive en
+> `web/catalog_api.py`. No escribe el registro y el worker no importa el
+> catálogo. PR #80.
 
 > **Origen.** Sale de la spec de la 049 aprobada el 2026-12-07 (D2, D3, D10,
 > D12). Aquella iniciativa mezclaba cómo se construye una petición con de dónde
@@ -64,7 +69,7 @@ modelos donde el sistema pueda leerlas:
 
 - **No hay botón ni ficha en el escritorio.** **Cargar del catálogo** y **Cargar
   lo que falte** son de la
-  [056](../056-registro-de-modelos-con-formulario/spec.md). Aquí se prueba con
+  [056](../../056-registro-de-modelos-con-formulario/spec.md). Aquí se prueba con
   `curl`.
 - **No se escribe en el registro.** Esta iniciativa solo lee y sugiere. La única
   escritura la hace el operador al publicar.
@@ -81,7 +86,7 @@ modelos donde el sistema pueda leerlas:
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | La fuente de sugerencias es `models.dev/api.json`, detrás de un puerto `ModelCatalog` con un adaptador. Un proveedor del registro se empareja con el del catálogo por `base_url`, sin barra final ni diferencias de mayúsculas en el host. Dentro del proveedor, un modelo se empareja por su nombre en la API (`ModelsConfig.api_model_of`), no por su clave: `deepseek-v4-flash-revisor` recibe la sugerencia de `deepseek-v4-flash`. | Es abierta, sin clave y estructurada. El puerto permite añadir otra fuente (OpenRouter, la de un gateway propio) sin tocar quien la usa. Emparejar por `base_url` evita una tabla de nombres; emparejar por `api_model` cubre los alias del registro (021 R10). La sugerencia no entra en ninguna review: lo publicado manda ([ADR-0045](../../adr/0045-lo-publicado-manda-en-cada-tramo.md)). *(Origen: D2.)* |
+| D1 | La fuente de sugerencias es `models.dev/api.json`, detrás de un puerto `ModelCatalog` con un adaptador. Un proveedor del registro se empareja con el del catálogo por `base_url`, sin barra final ni diferencias de mayúsculas en el host. Dentro del proveedor, un modelo se empareja por su nombre en la API (`ModelsConfig.api_model_of`), no por su clave: `deepseek-v4-flash-revisor` recibe la sugerencia de `deepseek-v4-flash`. | Es abierta, sin clave y estructurada. El puerto permite añadir otra fuente (OpenRouter, la de un gateway propio) sin tocar quien la usa. Emparejar por `base_url` evita una tabla de nombres; emparejar por `api_model` cubre los alias del registro (021 R10). La sugerencia no entra en ninguna review: lo publicado manda ([ADR-0045](../../../adr/0045-lo-publicado-manda-en-cada-tramo.md)). *(Origen: D2.)* |
 | D2 | Se sugieren `context_window` y `max_output_tokens`. `kind` (de las modalidades), `reasoning` y `structured_output` se muestran como dato informativo, sin traducirlos a campos editables. **`kind` no se edita con los botones de la 056.** La 056 rellena `kind` con su valor de fábrica (`chat`) y nunca lo toca; solo se puede cambiar a mano. | Son hechos numéricos o binarios. Lo demás tiene matices que el catálogo no recoge. |
 | D3 | `web` es quien consulta models.dev, con caché en memoria de 24 h y corte a los 5 s. La respuesta es un 200 con `available` y `read_at`; si la fuente falla, `available: false` y el editor sigue editable. Publicar nunca depende de esta llamada. Cuando falla, el adaptador espera 60 s antes de volver a intentar (`last_attempt`, TTL de error). Sin fallo, no hay reintentos salvo por expiración de 24 h. | `web` es quien sirve la API de configuración al escritorio: la sugerencia vive junto al editor y no obliga a un ida y vuelta por Redis con el worker. Un 200 con `available: false` evita que un fallo de red se confunda con un error del panel. El TTL de error de 60 s evita saturar la fuente cuando cae; la fecha de lectura lo dice, no se necesita invalidar a mano. |
 | D4 | Si la documentación de nan y el catálogo discrepan, gana la documentación de nan. La interfaz lo dice junto a la sugerencia; no hay corrección automática. | El propio catálogo se reconoce como espejo que actualiza una persona; ya se sabe que va por detrás. *(Origen: D10.)* |
@@ -205,7 +210,7 @@ catálogo no está disponible»: no se afirma que la URL sea desconocida.
 ## Preguntas abiertas
 
 1. **¿El botón vive en la ficha del modelo o en una sección aparte?** Se
-   resuelve en la [056](../056-registro-de-modelos-con-formulario/spec.md), no
+   resuelve en la [056](../../056-registro-de-modelos-con-formulario/spec.md), no
    aquí.
 2. **¿Se ofrece una acción «refrescar» que ignore la caché?** Hoy no: la fecha
    permite saber si es viejo y el operador puede esperar. Si molesta con uso
