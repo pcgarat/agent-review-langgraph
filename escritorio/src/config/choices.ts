@@ -52,8 +52,9 @@ function cliModelOptions(engines: Engines): Choice[] {
 }
 
 function roleModelOptions(engines: Engines, registry: unknown): Choice[] {
+  // Vacío y `off` no corren. El selector ofrece uno: `off`, que es lo que
+  // escribe el interruptor. Un vacío ya publicado se ve igual, ficha apagada.
   return [
-    { value: '', label: 'Sin modelo' },
     { value: 'off', label: 'No corre' },
     ...roleModelNames(engines, registry).map((value) => ({ value, label: value })),
   ]

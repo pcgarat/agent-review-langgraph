@@ -14,15 +14,17 @@ describe('opciones del motor', () => {
     expect(options?.find((option) => option.value === 'llm')?.label).toBe('Revisores del grafo')
   })
 
-  it('un modelo de rol ofrece sin modelo, apagado, el registro y lo que solo anuncia el worker', () => {
+  it('un modelo de rol ofrece un solo apagado, el registro y lo que solo anuncia el worker', () => {
     const row = rows.find((item) => item.name === 'llm_model_security')!
     const options = engineChoices(row, exampleDocument.engines, exampleDocument.initial.models_registry)
     expect(options?.map((option) => option.value)).toEqual([
-      '',
       'off',
       'deepseek-v4-flash',
       'sin-ventana',
       'glm5.3-flash',
+    ])
+    expect(options?.filter((option) => option.value === '' || option.value === 'off')).toEqual([
+      { value: 'off', label: 'No corre' },
     ])
   })
 
@@ -37,7 +39,7 @@ describe('opciones del motor', () => {
       },
     }
     const options = engineChoices(row, null, registry)
-    expect(options?.map((option) => option.value)).toEqual(['', 'off', 'modelo-chat'])
+    expect(options?.map((option) => option.value)).toEqual(['off', 'modelo-chat'])
   })
 
   it('un dial vacío no corre', () => {
