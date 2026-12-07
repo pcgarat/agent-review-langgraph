@@ -63,6 +63,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "node_retry_initial_interval_s": (0, 600),
     "node_retry_backoff_factor": (1, 10),
     "node_retry_max_interval_s": (0, 3600),
+    "llm_context_safety_margin": (0, 1),
 }
 
 # Interruptores de integración (040 D9): encender uno exige que el worker anuncie

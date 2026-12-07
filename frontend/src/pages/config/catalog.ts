@@ -244,6 +244,13 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
       'Tope del bloque de contexto (fichero completo y documentos del perfil) por lote. ' +
       'El diff no se recorta.',
   },
+  llm_context_safety_margin: {
+    section: 'Presupuesto y lotes',
+    help:
+      'Margen sobre la estimación de tokens al comprobar si el prompt cabe en la ' +
+      'ventana del modelo. 0 compara el estimado crudo.',
+    bounds: { min: 0, max: 1, step: 'any' },
+  },
   verifier_max_findings: {
     section: 'Verificador',
     help:

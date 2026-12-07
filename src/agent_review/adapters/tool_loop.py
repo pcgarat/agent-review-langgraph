@@ -22,6 +22,7 @@ from agent_review.ports.context import (
     ToolError,
 )
 from agent_review.ports.llm import LlmPort, LlmTruncatedError
+from agent_review.tokens import estimate_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,6 @@ _STATE_HINT = (
 _STATE_MAX = 20
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
-_CHARS_PER_TOKEN = 4
 
 
 class ReviewToolsOptions(BaseModel):
@@ -134,6 +134,7 @@ class LoopResult(BaseModel):
     tool_calls: int = 0
     bytes_served: int = 0
     usage: int = 0
+    output_capped: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
     reasoning_tokens: int = 0
@@ -254,7 +255,7 @@ def run_tool_loop(
         turn_prompt = conversation + _FORCE_FINAL if force_final else conversation
         # B8: la estimacion se reserva antes de la llamada. Si el modelo falla, el
         # `except` la devuelve para que el reintento del nodo no reserve dos veces.
-        reserved = _estimate_tokens(full_system, turn_prompt) + max_tokens
+        reserved = estimate_tokens(full_system, turn_prompt) + max_tokens
         held = reserve_tokens(budget, review_key, reserved)
         if not held:
             # B7/D21: el `False` de `reserve` es vinculante, aunque `remaining`
@@ -270,7 +271,7 @@ def run_tool_loop(
             # El turno final se hace igualmente, sin reserva efectiva (B4): es la
             # unica llamada que puede exceder el tope, acotada por `max_tokens`
             # (R4). Perderlo tiraria el trabajo de los turnos anteriores.
-            reserved = _estimate_tokens(full_system, turn_prompt) + max_tokens
+            reserved = estimate_tokens(full_system, turn_prompt) + max_tokens
             held = reserve_tokens(budget, review_key, reserved)
         # Lo que se ajusta o se devuelve es solo lo que esta llamada tiene
         # reservado. El pendiente es comun a todas las ramas de la review: devolver
@@ -315,6 +316,8 @@ def run_tool_loop(
             release_tokens(budget, review_key, held_tokens)
             raise
         result.usage += reply.total_tokens
+        if reply.capped_from is not None:
+            result.output_capped += 1
         # Contadores separados (024 E9): la suma no distingue lo que se paga dos
         # veces (razonamiento) ni lo que el proveedor descuenta (cache).
         result.prompt_tokens += reply.prompt_tokens
@@ -786,10 +789,6 @@ def _exhausted(result: LoopResult, limits: ContextLimits) -> bool:
         or result.tool_calls >= limits.max_calls
         or result.bytes_served >= limits.max_bytes
     )
-
-
-def _estimate_tokens(*parts: str) -> int:
-    return sum(len(part) // _CHARS_PER_TOKEN for part in parts)
 
 
 def _parse_object(raw: str) -> dict[str, Any] | None:

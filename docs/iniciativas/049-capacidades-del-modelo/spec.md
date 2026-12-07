@@ -231,7 +231,8 @@ una fila con la mediana y la cola del cociente `caracteres/token` del `pr_3`.
   lectura y no enseña los dos campos nuevos hasta la 056.
 - **`output_budget_param` cambia el nombre del parámetro** en modelos Qwen ya
   en uso. Si la API rechaza `max_completion_tokens` en un despliegue, el primer
-  lote falla: hay que probarlo con una review real antes de cerrar.
+  lote falla. La prueba real del 2026-12-07 con `qwen3.8-flash` quedó bien: nan
+  aceptó `max_completion_tokens`.
 - **El preflight puede rechazar una petición que cabría.** Por eso el margen
   es un dial y por eso el ratio se mide (D9). Con los modelos de nan (262 144
   tokens o más) y los diales actuales (unos 17 000 tokens por llamada) no

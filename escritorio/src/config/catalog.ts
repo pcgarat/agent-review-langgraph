@@ -575,6 +575,16 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Tamaño máximo del contexto que acompaña a un lote: el fichero completo y los documentos del perfil. ' +
       'El diff no se recorta.',
   },
+  llm_context_safety_margin: {
+    label: 'Margen de la ventana',
+    section: 'lotes',
+    group: 'Topes',
+    engine: 'llm',
+    bounds: { min: 0, max: 1 },
+    help:
+      'Margen sobre la estimación de tokens al comprobar si el prompt cabe en la ventana del modelo. ' +
+      '0 compara el estimado crudo.',
+  },
   verifier_max_findings: {
     label: 'Hallazgos que se verifican',
     section: 'verificador',

@@ -139,11 +139,34 @@ El modelo de cada persona y del fixer no vive en el código: se declara por **ro
 en el registro de modelos, el dial documento `models_registry`, y lo resuelve
 `ModelRegistry` ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
 [ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El worker tiene un único `RegistryProvider`: monta el
-registro de lo publicado y lo rehace solo cuando cambia ese documento, conservando
+registro de lo publicado y lo rehace cuando cambia ese documento o el margen de
+ventana `llm_context_safety_margin` (va horneado en cada puerto), conservando
 los puertos y su caché si no cambió. Lo monta sin mirar `llm_reviewer_enabled`, que
 decide en cada review nueva si se usan modelos; un hilo que ya los fijó los conserva.
 Al arrancar, el worker contrasta los modelos bindeados contra `GET /v1/models` antes
 de procesar el primer job.
+
+Antes de cada `POST`, el adaptador aplica un orden fijo: realza `max_tokens` si
+el modelo declara `reasoning_min_max_tokens`, recorta ese candidato a
+`max_output_tokens` si el modelo lo declara, y, solo si hay `context_window`,
+comprueba que `estimate_tokens(system, prompt) × (1 + margen) + tope efectivo`
+cabe. Si no cabe, lanza `LlmContextWindowError` (permanente, subclase de
+`LlmError`) y no llama: el lote sale `failed` por el mismo camino que cualquier
+error permanente de una llamada. El margen es el dial
+`llm_context_safety_margin` (de fábrica `0.10`); a `0` se compara el estimado
+crudo. El estimador es uno, `agent_review.tokens` (4 caracteres por token); el
+presupuesto suma el tope de salida fuera de esa función. El número viaja en
+`output_budget_param`: `max_tokens`, o `max_completion_tokens` cuando el
+razonamiento sale del mismo presupuesto. Un recorte deja
+`LlmReply.capped_from` (el `max_tokens` que pidió quien llamó) y la línea de
+log `llm.output_capped`. Cada respuesta con `prompt_tokens` deja `llm.tokens`
+con el cociente caracteres/`prompt_tokens`. La migración `0016` rellena techo y
+parámetro en los modelos de la siembra donde falta la clave, sin pisar un valor
+ya escrito y sin editar la `0006`. «Restaurar valores» del registro es la
+siembra más esa tabla. Si el paso `reviewer` recortó alguna llamada, la tarjeta
+«Pasos» lo añade al texto del nodo; cero lo deja como estaba. El revisor de
+Claude no escribe ese recuento, y no entra en las cifras de hallazgos de la
+[034](iniciativas/archivo/034-cifras-de-cada-paso/spec.md).
 
 El panel puede cambiar el modelo de cada rol para las reviews siguientes
 ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)): los diales
@@ -323,6 +346,7 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `admitted_personas`, `declined_personas` | Sustituye | Lo escribe la puerta de entrada de `scope` (048 D2): rol → motivo, y las que tenían modelo y no superficie. Un hilo de antes no los tiene |
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
 | `tokens_spent` | Suma de dict | Tokens confirmados por persona: el gasto real de la review |
+| `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
 | `merged`, `decisions` | Sustituye | Si compartieran campo con `findings`, se reacumularían |

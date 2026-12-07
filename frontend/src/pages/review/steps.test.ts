@@ -90,6 +90,39 @@ describe('pasos del grafo', () => {
     expect(steps.find((step) => step.name === 'reviewer')?.discarded).toEqual([descarte])
   })
 
+  it('un recorte se añade al texto de hoy y cero lo deja igual', () => {
+    const node = (summary: Record<string, number> | null) =>
+      graphSteps(
+        trace({
+          state: 'completed',
+          next: [],
+          pause_kind: null,
+          nodes: [
+            {
+              name: 'reviewer',
+              index: 0,
+              started_at: null,
+              writes: [],
+              summary,
+              discarded: [],
+            },
+          ],
+        }),
+        [],
+      ).find((step) => step.name === 'reviewer')
+
+    expect(node({ capped: 2 })?.caption).toBe(
+      'Revisión de las personas terminada · 2 llamadas recortadas por el techo de salida',
+    )
+    expect(node({ returned: 1, contract: 0, l0: 0, kept: 1, capped: 1 })?.caption).toBe(
+      'La skill devolvió 1 · 1 entra · 1 llamada recortada por el techo de salida',
+    )
+    expect(node(null)?.caption).toBe('Revisión de las personas terminada')
+    expect(node({ returned: 0, contract: 0, l0: 0, kept: 0 })?.caption).toBe(
+      'La skill no devolvió hallazgos',
+    )
+  })
+
   it('sin cifras, un paso terminado conserva el texto fijo', () => {
     const scope = graphSteps(REVIEW.trace!, []).find((step) => step.name === 'scope')
     expect(scope).toMatchObject({ caption: 'Diff filtrado y contexto preparado', discarded: [] })

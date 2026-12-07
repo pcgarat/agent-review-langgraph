@@ -115,6 +115,7 @@ class StaticReviewer:
         status: ToolingSourceStatus | None = None,
         budget_exhausted: bool = False,
         tokens_used: int = 0,
+        output_capped: int = 0,
         tool_usage: ToolUsage | None = None,
     ) -> None:
         self.name = name
@@ -122,6 +123,7 @@ class StaticReviewer:
         self._status = status
         self._budget_exhausted = budget_exhausted
         self._tokens_used = tokens_used
+        self._output_capped = output_capped
         self._tool_usage = tool_usage
 
     def review(
@@ -140,6 +142,7 @@ class StaticReviewer:
             tooling_status=self._status,
             budget_exhausted=self._budget_exhausted,
             tokens_used=self._tokens_used,
+            output_capped=self._output_capped,
             tool_usage=self._tool_usage,
         )
 
@@ -766,6 +769,45 @@ def test_el_hecho_del_corte_viaja_al_outcome() -> None:
     assert outcome.tokens_spent == {"correctness": 1234, "security": 10}
     assert outcome.tokens_total == 1244
     assert outcome.tokens_remaining == 8756, "el saldo se deriva del tope y el gasto"
+
+
+def test_el_recorte_se_escribe_solo_si_hubo_y_la_traza_lo_cuelga_del_revisor() -> None:
+    from agent_review.checkpointer import build_serde
+    from agent_review.trace import read_trace
+
+    vcs = FakeVcs(anchors={})
+    reviewers: list[ReviewerPort] = [
+        StaticReviewer("correctness", [], output_capped=2),
+        StaticReviewer("security", [], output_capped=0),
+    ]
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    saver = InMemorySaver(serde=build_serde())
+    graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile(checkpointer=saver)
+    result = graph.invoke(
+        {
+            "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+            "findings": [],
+        },
+        {"configurable": {"thread_id": "recorte"}},
+    )
+    assert result["output_capped"] == {"correctness": 2}
+    trace = read_trace(saver, "recorte")
+    assert trace is not None
+    reviewer = [node for node in trace.nodes if node.name == "reviewer"][-1]
+    assert reviewer.summary == {"capped": 2}
+
+    limpio = build_graph(
+        vcs=FakeVcs(anchors={}),
+        reviewers=[StaticReviewer("correctness", [], output_capped=0)],
+        policy=policy,
+    ).compile()
+    sin_recorte = limpio.invoke(
+        {
+            "request": {"repo": "cqm/emotivoo-v2", "pr_id": 8, "head_sha": "abc"},
+            "findings": [],
+        }
+    )
+    assert not sin_recorte.get("output_capped")
 
 
 def test_sin_tope_no_se_puede_derivar_el_saldo() -> None:

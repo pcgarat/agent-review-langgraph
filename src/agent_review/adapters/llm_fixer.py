@@ -11,6 +11,7 @@ from agent_review.node_prompts import FIXER_INSTRUCTIONS, FIXER_SYSTEM
 from agent_review.outline import outline_text
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.llm import LlmPort, LlmReply
+from agent_review.tokens import estimate_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -22,11 +23,6 @@ _CUT_NOTICE_CHARS = 40
 _MAX_OUTLINE_CHARS = 20_000
 DEFAULT_WINDOW_LINES = 400
 _MAX_TOKENS = 2048
-_CHARS_PER_TOKEN = 4
-
-
-def _estimate_tokens(text: str) -> int:
-    return len(text) // _CHARS_PER_TOKEN
 
 
 @dataclass(frozen=True)
@@ -145,7 +141,7 @@ class LlmFixer:
     ) -> ProposedPatch:
         window = fix_window(source, finding.line, self._window_lines)
         prompt = self._prompt(finding, source, previous, window)
-        estimated = _estimate_tokens(self._system) + _estimate_tokens(prompt) + self._max_tokens
+        estimated = estimate_tokens(self._system, prompt) + self._max_tokens
         self.last_estimated_tokens = estimated
         if not reserve_tokens(self._budget, review_key, estimated):
             raise FixBudgetExceeded(

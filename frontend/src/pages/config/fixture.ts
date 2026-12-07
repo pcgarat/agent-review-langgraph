@@ -22,6 +22,7 @@ export const CONFIG_DOCUMENT: ConfigDocument = {
     llm_batch_max_chars: 20000,
     llm_batch_retries: 2,
     llm_context_max_chars: 40000,
+    llm_context_safety_margin: 0.1,
     verifier_max_findings: 5,
     verifier_max_tool_calls: 8,
     verifier_max_context_bytes: 60000,

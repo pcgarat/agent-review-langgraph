@@ -34,11 +34,13 @@ class FakeLlm:
         raises: Exception | None = None,
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
+        capped_from: int | None = None,
     ) -> None:
         self._response = response
         self._raises = raises
         self._prompt_tokens = prompt_tokens
         self._completion_tokens = completion_tokens
+        self._capped_from = capped_from
         self.calls: list[tuple[str, str, int]] = []
         self.json_modes: list[str | None] = []
 
@@ -60,6 +62,7 @@ class FakeLlm:
             text=self._response,
             prompt_tokens=self._prompt_tokens,
             completion_tokens=self._completion_tokens,
+            capped_from=self._capped_from,
         )
 
 
@@ -224,6 +227,17 @@ def test_el_gasto_real_ajusta_la_reserva() -> None:
     assert reviewer.tokens_used == 10
     assert budget.spent("r:1") == 10, "el contador confirma el gasto real, no la estimacion"
     assert budget.reserved("r:1") == 0, "la reserva se ajusta al confirmar"
+
+
+def test_una_respuesta_recortada_se_cuenta_y_cero_no() -> None:
+    recortada = FakeLlm(_response(_finding_json()), capped_from=4096)
+    reviewer = LlmReviewer(llm=recortada)
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF, review_key="r:1")
+    assert result.output_capped == 1
+
+    limpia = FakeLlm(_response(_finding_json()))
+    otra = LlmReviewer(llm=limpia)
+    assert otra.review(repo="r", pr_id=1, diff=DIFF, review_key="r:1").output_capped == 0
 
 
 def test_los_hechos_no_se_arrastran_entre_reviews() -> None:

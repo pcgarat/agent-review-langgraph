@@ -183,6 +183,7 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
                 )
             )
 
+    _stamp_output_capped(nodes, tuples)
     state, pending = _state_of(tuples, nodes)
     return ReviewTrace(
         review_key=thread_id,
@@ -193,6 +194,30 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
         pause_kind=_pause_kind(tuples[0]) if state == "paused" else None,
         updated_at=_tuple_ts(tuples[0]),
     )
+
+
+def _stamp_output_capped(nodes: list[TraceNode], tuples: list[CheckpointTuple]) -> None:
+    """Cuelga del último nodo `reviewer` cuántas llamadas recortó el techo (049 D8).
+
+    Cada rama escribe su recuento en el canal `output_capped`. Cero no se escribe,
+    y sin recuento la ficha deja el texto de hoy. No entra en las cifras de
+    hallazgos: un `capped` ahí diría que la skill no devolvió nada.
+    """
+    total = 0
+    for tup in tuples:
+        for _task_id, channel, value in tup.pending_writes or []:
+            if channel != "output_capped" or not isinstance(value, dict):
+                continue
+            total += sum(item for item in value.values() if isinstance(item, int))
+    if total <= 0:
+        return
+    for node in reversed(nodes):
+        if node.name != "reviewer":
+            continue
+        summary = dict(node.summary or {})
+        summary["capped"] = total
+        node.summary = summary
+        return
 
 
 def _pause_kind(newest: CheckpointTuple) -> PauseKindName | None:

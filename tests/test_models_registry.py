@@ -209,6 +209,69 @@ def test_el_proveedor_rehace_el_registro_cuando_cambia_lo_publicado(tmp_path: Pa
     assert provider.for_settings(effective) is second
 
 
+_CAPACIDADES = """\
+version: 1
+providers:
+  nan:
+    base_url: https://api.nan.builders/v1
+    api_key: ${LLM_API_KEY}
+    defaults:
+      reasoning_effort: none
+models:
+  modelo-a:
+    provider: nan
+    kind: chat
+    context_window: 8192
+    max_output_tokens: 2048
+    output_budget_param: max_completion_tokens
+  modelo-b: {provider: nan, kind: chat}
+bindings:
+  correctness: modelo-a
+"""
+
+
+def test_el_registro_pasa_ventana_techo_parametro_y_margen(tmp_path: Path) -> None:
+    registry = ModelRegistry.from_settings(
+        _settings(tmp_path, _CAPACIDADES, llm_context_safety_margin=0.25)
+    )
+    port = registry.port_for("correctness")
+    assert port is not None
+    assert port._context_window == 8192  # type: ignore[attr-defined]
+    assert port._max_output_tokens == 2048  # type: ignore[attr-defined]
+    assert port._output_budget_param == "max_completion_tokens"  # type: ignore[attr-defined]
+    assert port._safety_margin == 0.25  # type: ignore[attr-defined]
+
+    view = registry.with_bindings({"security": "modelo-a", "fixer": "modelo-b"})
+    assert view._safety_margin == 0.25
+    assert view.port_for("security") is port
+    fixer = view.port_for("fixer")
+    assert fixer is not None
+    assert fixer._safety_margin == 0.25  # type: ignore[attr-defined]
+    assert fixer._context_window is None  # type: ignore[attr-defined]
+    assert fixer._max_output_tokens is None  # type: ignore[attr-defined]
+    assert fixer._output_budget_param == "max_tokens"  # type: ignore[attr-defined]
+
+
+def test_el_registro_construido_a_mano_usa_el_margen_de_fabrica() -> None:
+    from agent_review.models_config import ModelsConfig
+
+    assert ModelRegistry(ModelsConfig(), env={})._safety_margin == 0.10
+
+
+def test_un_cambio_del_margen_rehace_el_registro(tmp_path: Path) -> None:
+    from agent_review.models_registry import RegistryProvider
+
+    store = _Store({"models_registry": yaml.safe_load(_CONFIG)})
+    provider = RegistryProvider(_settings(tmp_path), store)
+    first = provider.current()
+    assert first._safety_margin == 0.10
+    store.revision = 2
+    store.overrides = {**store.overrides, "llm_context_safety_margin": 0.0}
+    second = provider.current()
+    assert second is not first
+    assert second._safety_margin == 0.0
+
+
 def test_sin_lectura_el_proveedor_sigue_con_el_ultimo_registro(tmp_path: Path) -> None:
     from agent_review.config_store import ConfigReadError
     from agent_review.models_registry import RegistryProvider

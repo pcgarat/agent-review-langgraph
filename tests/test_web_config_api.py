@@ -268,6 +268,44 @@ def test_una_clave_del_registro_que_no_resuelve_es_400(store: MemoryConfigStore)
     assert store.read().revision == 0
 
 
+def test_publicar_un_techo_o_un_presupuesto_incoherente_es_400(store: MemoryConfigStore) -> None:
+    """049 D2 y D6: el mensaje nombra el modelo y los valores."""
+    values = initial_values(get_settings(), {})
+    registry = values["models_registry"]
+    assert isinstance(registry, dict)
+    models = {name: dict(spec) for name, spec in registry["models"].items()}
+    models["gemma4"] = {
+        **models["gemma4"],
+        "max_output_tokens": 1000,
+        "reasoning_min_max_tokens": 2000,
+    }
+    values["models_registry"] = {**registry, "models": models}
+    response = client.post("/config", json={"revision": 0, "values": values})
+    assert response.status_code == 400
+    detail = response.json()["detail"]["detail"]
+    assert "gemma4" in detail
+    assert "2000" in detail
+    assert "1000" in detail
+
+    values = initial_values(get_settings(), {})
+    registry = values["models_registry"]
+    assert isinstance(registry, dict)
+    models = {name: dict(spec) for name, spec in registry["models"].items()}
+    models["qwen3.8-flash"] = {
+        **models["qwen3.8-flash"],
+        "output_budget_param": "max_completion_tokens",
+        "params": {"reasoning_effort": "high"},
+    }
+    values["models_registry"] = {**registry, "models": models}
+    response = client.post("/config", json={"revision": 0, "values": values})
+    assert response.status_code == 400
+    detail = response.json()["detail"]["detail"]
+    assert "qwen3.8-flash" in detail
+    assert "high" in detail
+    assert "reasoning_min_max_tokens" in detail
+    assert store.read().revision == 0
+
+
 def test_un_modelo_de_rol_se_valida_contra_el_registro_que_se_publica(
     store: MemoryConfigStore,
 ) -> None:

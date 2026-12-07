@@ -36,6 +36,10 @@ class LlmTruncatedError(LlmError):
     """
 
 
+class LlmContextWindowError(LlmError):
+    """El prompt no cabe en la ventana declarada; no se llama al proveedor."""
+
+
 class FingerprintMismatch(LlmError):
     """La grabacion no corresponde al prompt o al caso: hay que regrabar.
 
@@ -67,6 +71,9 @@ class LlmReply:
     # Lo que el modelo razono antes de responder, si el proveedor lo devuelve
     # (021). Es material de operacion: no se publica ni entra en el estado.
     reasoning: str = ""
+    # `max_tokens` que pidio el llamador cuando el techo de salida recorto.
+    # `None` si no hubo recorte.
+    capped_from: int | None = None
 
     @property
     def total_tokens(self) -> int:

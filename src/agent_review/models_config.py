@@ -16,6 +16,10 @@ from agent_review.settings import Settings, is_missing
 # primera review que un binding apunta a un modelo de embeddings.
 ModelKind = Literal["chat", "embedding", "rerank", "tts", "stt"]
 JsonMode = Literal["json_object", "json_schema"]
+# Nombre del parámetro con el que viaja el presupuesto de salida (049 D4).
+# Sin declararlo, `max_tokens`: limita la respuesta visible. `max_completion_tokens`
+# incluye el razonamiento en el mismo tope (los Qwen de nan).
+OutputBudgetParam = Literal["max_tokens", "max_completion_tokens"]
 
 # Roles que el worker puede bindear. Es un conjunto cerrado a proposito: un typo
 # (`fixerr`) no debe degradar a "sin persona" en silencio, sino fallar al arrancar.
@@ -65,6 +69,11 @@ class ModelSpec(BaseModel):
     provider: str
     kind: ModelKind = "chat"
     context_window: int | None = None
+    # Techo de salida del modelo. El adaptador recorta `max_tokens` a este valor,
+    # incluido el realce de `reasoning_min_max_tokens` (049 D2).
+    max_output_tokens: int | None = None
+    # Sin declararlo se envía `max_tokens` (049 D4).
+    output_budget_param: OutputBudgetParam = "max_tokens"
     json_mode: JsonMode | None = None
     # Con razonamiento activo la API puede subir `max_tokens` por su cuenta: si se
     # declara, la estimacion de coste deja de mentir.
@@ -109,7 +118,29 @@ class ModelsConfig(BaseModel):
                     f"{self.models[model_name].kind!r} y no 'chat'"
                 )
         self._check_verifier_independence()
+        self._check_output_budget()
         return self
+
+    def _check_output_budget(self) -> None:
+        """El techo de salida cabe el realce, y el razonamiento no se come el tope (049 D2, D6)."""
+        for name, model in self.models.items():
+            ceiling = model.max_output_tokens
+            floor = model.reasoning_min_max_tokens
+            if ceiling is not None and floor is not None and floor > ceiling:
+                raise ValueError(
+                    f"el modelo {name!r} declara reasoning_min_max_tokens={floor} "
+                    f"por encima de max_output_tokens={ceiling}"
+                )
+            if model.output_budget_param != "max_completion_tokens" or floor is not None:
+                continue
+            effort = self.params_of(name).get("reasoning_effort")
+            if effort == "none":
+                continue
+            shown = "sin declarar" if effort is None else repr(effort)
+            raise ValueError(
+                f"el modelo {name!r} declara output_budget_param=max_completion_tokens "
+                f"con reasoning_effort={shown} y sin reasoning_min_max_tokens"
+            )
 
     def _check_verifier_independence(self) -> None:
         """Fail-fast de 009 V2: `verifier` no puede compartir modelo con un revisor.

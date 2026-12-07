@@ -49,6 +49,7 @@ _CATALOG = {
     "llm_batch_max_chars",
     "llm_batch_retries",
     "llm_context_max_chars",
+    "llm_context_safety_margin",
     "verifier_max_findings",
     "verifier_max_tool_calls",
     "verifier_max_context_bytes",

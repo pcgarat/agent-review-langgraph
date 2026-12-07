@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import httpx
 import pytest
 
 from agent_review.adapters.openai_llm import OpenAiCompatibleLlm
-from agent_review.ports.llm import LlmError
+from agent_review.errors import is_transient
+from agent_review.ports.llm import LlmContextWindowError, LlmError, LlmTruncatedError
+
+_LLM_LOGGER = "agent_review.adapters.openai_llm"
 
 
 def _client(handler) -> httpx.Client:
@@ -416,3 +420,250 @@ def test_sin_streaming_tambien_devuelve_el_razonamiento() -> None:
     llm = OpenAiCompatibleLlm(api_key="k", model="m", client=_client(handler))
     reply = llm.complete(system="s", prompt="p", max_tokens=10, on_reasoning=trozos.append)
     assert (reply.text, reply.reasoning, trozos) == ("391", "17*23=391", ["17*23=391"])
+
+
+def _ok_vacio(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+
+def test_el_realce_tambien_se_recorta_al_techo(caplog: pytest.LogCaptureFixture) -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(_payload(request))
+        return _ok_vacio(request)
+
+    llm = OpenAiCompatibleLlm(
+        api_key="k",
+        model="gemma4",
+        client=_client(handler),
+        reasoning_min_max_tokens=65536,
+        max_output_tokens=32768,
+    )
+    with caplog.at_level(logging.INFO, logger=_LLM_LOGGER):
+        reply = llm.complete(system="s", prompt="p", max_tokens=64)
+
+    assert captured["max_tokens"] == 32768
+    assert "max_completion_tokens" not in captured
+    assert reply.capped_from == 64
+    assert "llm.output_capped modelo=gemma4 pedido=64 efectivo=32768 techo=32768" in caplog.text
+
+
+def test_un_techo_por_encima_del_pedido_no_recorta(caplog: pytest.LogCaptureFixture) -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(_payload(request))
+        return _ok_vacio(request)
+
+    llm = OpenAiCompatibleLlm(
+        api_key="k", model="m", client=_client(handler), max_output_tokens=1000
+    )
+    with caplog.at_level(logging.INFO, logger=_LLM_LOGGER):
+        reply = llm.complete(system="s", prompt="p", max_tokens=64)
+
+    assert captured["max_tokens"] == 64
+    assert reply.capped_from is None
+    assert "llm.output_capped" not in caplog.text
+
+
+def test_max_completion_tokens_viaja_solo() -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(_payload(request))
+        return _ok_vacio(request)
+
+    llm = OpenAiCompatibleLlm(
+        api_key="k",
+        model="qwen",
+        client=_client(handler),
+        defaults={"max_tokens": 999, "temperature": 0},
+        output_budget_param="max_completion_tokens",
+    )
+    llm.complete(system="s", prompt="p", max_tokens=64)
+
+    assert captured["max_completion_tokens"] == 64
+    assert "max_tokens" not in captured
+    assert captured["temperature"] == 0
+
+
+def test_sin_ventana_un_prompt_enorme_se_envia() -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return _ok_vacio(request)
+
+    llm = OpenAiCompatibleLlm(api_key="k", model="m", client=_client(handler))
+    llm.complete(system="s", prompt="x" * 100_000, max_tokens=8)
+    assert called
+
+
+def test_la_ventana_que_no_cabe_no_llama_al_proveedor(caplog: pytest.LogCaptureFixture) -> None:
+    # 40+40 caracteres: estimado 20. Con margen 0.10 y 16 de salida, 22+16=38 > 30.
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return _ok_vacio(request)
+
+    llm = OpenAiCompatibleLlm(
+        api_key="k",
+        model="modelo-ventana",
+        client=_client(handler),
+        context_window=30,
+        safety_margin=0.10,
+    )
+    with (
+        caplog.at_level(logging.INFO, logger=_LLM_LOGGER),
+        pytest.raises(LlmContextWindowError) as exc,
+    ):
+        llm.complete(system="a" * 40, prompt="b" * 40, max_tokens=16)
+
+    err = exc.value
+    deficit = 20 * (1 + 0.10) + 16 - 30
+    message = str(err)
+    assert not called
+    assert isinstance(err, LlmError)
+    assert is_transient(err) is False
+    assert "modelo-ventana" in message
+    assert "estimado=20" in message
+    assert "context_window=30" in message
+    assert f"deficit={deficit}" in message
+    assert "llm_batch_max_chars" in message
+    assert "llm_context_max_chars" in message
+    assert "modelo con mas ventana" in message
+    assert "llm.tokens" not in caplog.text
+    assert "llm.output_capped" not in caplog.text
+
+
+def test_margen_cero_cabe_si_el_crudo_iguala_la_ventana() -> None:
+    # El mismo tamaño con margen 0.10 no cabe (38 > 36); a 0, 20+16 == 36 y se envía.
+    system, prompt = "a" * 40, "b" * 40
+    tight = OpenAiCompatibleLlm(
+        api_key="k",
+        model="modelo-ventana",
+        client=_client(_ok_vacio),
+        context_window=36,
+        safety_margin=0.10,
+    )
+    with pytest.raises(LlmContextWindowError):
+        tight.complete(system=system, prompt=prompt, max_tokens=16)
+
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return _ok_vacio(request)
+
+    exact = OpenAiCompatibleLlm(
+        api_key="k",
+        model="modelo-ventana",
+        client=_client(handler),
+        context_window=36,
+        safety_margin=0.0,
+    )
+    reply = exact.complete(system=system, prompt=prompt, max_tokens=16)
+    assert called
+    assert reply.capped_from is None
+
+
+def test_margen_cero_falla_si_el_crudo_ya_supera() -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return _ok_vacio(request)
+
+    llm = OpenAiCompatibleLlm(
+        api_key="k",
+        model="modelo-ventana",
+        client=_client(handler),
+        context_window=35,
+        safety_margin=0.0,
+    )
+    with pytest.raises(LlmContextWindowError, match="estimado=20"):
+        llm.complete(system="a" * 40, prompt="b" * 40, max_tokens=16)
+    assert not called
+
+
+def test_el_aviso_json_entra_en_la_estimacion_de_la_ventana() -> None:
+    # Sin el aviso, 1+1 == 2 y cabría. El aviso añade tokens y ya no cabe.
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return _ok_vacio(request)
+
+    llm = OpenAiCompatibleLlm(
+        api_key="k",
+        model="m",
+        client=_client(handler),
+        json_mode="json_object",
+        context_window=2,
+        safety_margin=0.0,
+    )
+    with pytest.raises(LlmContextWindowError):
+        llm.complete(system="", prompt="abcd", max_tokens=1)
+    assert not called
+
+
+def test_longitud_con_texto_devuelve_la_respuesta_y_el_recorte() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"findings": []}'}, "finish_reason": "length"}]
+            },
+        )
+
+    llm = OpenAiCompatibleLlm(api_key="k", model="m", client=_client(handler), max_output_tokens=32)
+    reply = llm.complete(system="s", prompt="p", max_tokens=100)
+    assert reply.text == '{"findings": []}'
+    assert reply.capped_from == 100
+
+
+def test_longitud_sin_texto_sigue_siendo_truncado() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": None, "reasoning_content": "..."},
+                        "finish_reason": "length",
+                    }
+                ]
+            },
+        )
+
+    llm = OpenAiCompatibleLlm(api_key="k", model="m", client=_client(handler))
+    with pytest.raises(LlmTruncatedError, match="finish_reason=length"):
+        llm.complete(system="s", prompt="p", max_tokens=64)
+
+
+def test_el_usage_deja_el_cociente_de_caracteres(caplog: pytest.LogCaptureFixture) -> None:
+    system, prompt = "abcd" * 4, "efgh" * 4
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 1},
+            },
+        )
+
+    llm = OpenAiCompatibleLlm(api_key="k", model="gemma4", client=_client(handler))
+    with caplog.at_level(logging.INFO, logger=_LLM_LOGGER):
+        llm.complete(system=system, prompt=prompt, max_tokens=4)
+
+    assert (
+        "llm.tokens chars_por_token=3.2000 modelo=gemma4 estimado=8 prompt_tokens=10" in caplog.text
+    )

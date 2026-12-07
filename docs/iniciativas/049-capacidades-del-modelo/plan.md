@@ -116,9 +116,9 @@ necesita la respuesta que el adaptador ya marca.
 
 ## Riesgos
 
-- **`max_completion_tokens` puede rechazarlo un despliegue.** La spec ya pide
-  una review real antes de cerrar. El test del adaptador solo prueba el
-  payload, no el proveedor.
+- **`max_completion_tokens` puede rechazarlo un despliegue.** El test del
+  adaptador solo prueba el payload. La prueba real con `qwen3.8-flash` quedó
+  bien el 2026-12-07 (CM11).
 - **El preflight puede rechazar una petición que cabría.** El margen es el
   dial y se puede poner a `0`. Con los modelos de la siembra y los diales de
   hoy no salta.
