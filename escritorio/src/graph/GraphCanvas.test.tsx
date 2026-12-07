@@ -102,6 +102,23 @@ describe('lienzo del grafo', () => {
     expect(screen.getByText('security')).toBeInTheDocument()
   })
 
+  it('pinta el tiempo arriba y los tokens con la caché abajo', () => {
+    renderCanvas({
+      traza: {
+        state: 'completed',
+        nodes: [{ name: 'scope' }],
+        next: [],
+      },
+      medidas: {
+        scope: { time: '4 s', tokens: 12, cached: 3 },
+      },
+    })
+    const node = screen.getByLabelText('Alcance, hecho, 4 s, 12 tokens, caché 3')
+    expect(node).toHaveTextContent('4 s')
+    expect(node).toHaveTextContent('12 tokens')
+    expect(node).toHaveTextContent('caché 3')
+  })
+
   it('el motor claude no dibuja verificación ni arreglos', () => {
     renderCanvas({ motor: 'claude' })
     expect(screen.queryByText('Verificación')).not.toBeInTheDocument()

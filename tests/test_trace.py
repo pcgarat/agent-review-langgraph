@@ -187,6 +187,9 @@ def test_recorrido_de_un_hilo_completado() -> None:
     ]
     assert [n.index for n in trace.nodes] == list(range(len(trace.nodes)))
     assert trace.updated_at is not None
+    first = trace.nodes[0]
+    assert first.entered_at is not None and first.started_at is not None
+    assert first.entered_at <= first.started_at
 
 
 def test_recorrido_de_un_hilo_pausado_humano() -> None:

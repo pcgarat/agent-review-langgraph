@@ -6,6 +6,8 @@ import { useSyncExternalStore } from 'react'
  */
 export interface ReviewSessionNode {
   readonly name: string
+  readonly entered_at?: string | null
+  readonly started_at?: string | null
   readonly summary?: Readonly<Record<string, number>> | null
   readonly discarded?: readonly ReviewDiscard[]
   /** Lecturas del bucle, si el GET las trae en el nodo. */
@@ -16,6 +18,8 @@ export interface ReviewSessionNode {
   readonly tokens_spent?: unknown
   /** Tokens de este paso. Cero es un paso que no gastó. */
   readonly tokens?: number
+  readonly cached_tokens?: number | null
+  readonly stream_cuts?: number
   /** Texto de lo que el nodo dejó. */
   readonly output?: string
 }
@@ -38,7 +42,7 @@ export interface ReviewSessionDetail {
   readonly models?: Readonly<Record<string, string | null>>
   readonly launch?: { readonly overrides?: Readonly<Record<string, unknown>> } | null
   readonly trace?: ReviewSessionTrace | null
-  readonly running?: readonly { readonly node: string }[]
+  readonly running?: readonly { readonly node: string; readonly started_at?: string | null }[]
   /** Tramos ya fijados. Sin `launch`, no se sustituyen por lo publicado ahora. */
   readonly dial_segments?: readonly unknown[]
   /** True si la review está en la DLQ. Lo trae el GET; sin él no se reintenta. */

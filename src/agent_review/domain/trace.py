@@ -19,16 +19,20 @@ PauseKindName = Literal["human", "fix"]
 class TraceNode(BaseModel):
     """Un nodo ejecutado del recorrido, reconstruido del checkpointer.
 
-    `started_at` es el instante del checkpoint que dejo el nodo al terminar: con
-    nodos consecutivos da la duracion de cada uno salvo el ultimo, que aun no
-    tiene sucesor. El nodo **en curso ahora** no se deduce de aqui (el
-    checkpointer es historia): lo dice la marca de progreso del worker.
+    `entered_at` es el checkpoint que lo despachó. `started_at` es el que lo
+    cerró: la diferencia es el tiempo del paso. El nodo **en curso ahora** no
+    se deduce de aquí (el checkpointer es historia): lo dice la marca de
+    progreso del worker.
     """
 
     name: str
     # Posicion en el orden real de ejecucion (0 = primer nodo). Es el ordinal del
     # recorrido, no el `step` de LangGraph (que cuenta tambien la entrada).
     index: int
+    # Checkpoint que despachó el nodo: cuándo entró.
+    entered_at: datetime | None = None
+    # Checkpoint que lo cerró. Con `entered_at` da la duración. El nodo en curso
+    # no está aquí: lo dice la marca de progreso del worker.
     started_at: datetime | None = None
     # Claves del estado que escribio el nodo (canales de LangGraph, no valores):
     # suficiente para saber que aporto cada paso sin arrastrar el estado entero.
@@ -41,6 +45,9 @@ class TraceNode(BaseModel):
     # Tokens que este paso escribió (`node_tokens`, o `tokens_spent` en un hilo
     # anterior). Cero es «no gastó» o un hilo de antes sin el canal.
     tokens: int = 0
+    # `None`: este paso no midió la caché. Cero es medido.
+    cached_tokens: int | None = None
+    stream_cuts: int = 0
     # Lecturas del bucle en este paso. `None`: el nodo no escribió `tool_usage`.
     readings: ToolUsage | None = None
     # Texto acotado de lo que el nodo dejó. Vacío si no hay nada que enseñar.

@@ -144,6 +144,10 @@ class ReviewState(TypedDict, total=False):
     # `reviewer`. El fix escribe aquí y no en `tokens_spent`: su presupuesto es
     # otro contador. Cero no se escribe.
     node_tokens: Annotated[dict[str, int], _merge_tokens]
+    # Caché del proveedor por nodo. Ausente: no se midió. Cero es medido.
+    cached_tokens: Annotated[dict[str, int], _merge_tokens]
+    # Cortes de stream que reintentaron un lote, por nodo.
+    stream_cuts: Annotated[dict[str, int], _merge_tokens]
     # URL y rama de origen del PR, leídas en `scope`. Un hilo anterior no las tiene.
     pr_url: str
     source_branch: str
@@ -1076,6 +1080,10 @@ def build_graph(
         if result.tokens_used:
             update["tokens_spent"] = {reviewer.name: result.tokens_used}
             update["node_tokens"] = {"reviewer": result.tokens_used}
+        if result.cached_tokens is not None:
+            update["cached_tokens"] = {"reviewer": result.cached_tokens}
+        if result.stream_cuts:
+            update["stream_cuts"] = {"reviewer": result.stream_cuts}
         if result.output_capped:
             update["output_capped"] = {reviewer.name: result.output_capped}
         if result.tool_usage is not None:
@@ -1115,6 +1123,8 @@ def build_graph(
         spent = 0
         reads = ToolUsage()
         saw_reads = False
+        cached = 0
+        saw_cached = False
 
         request = ReviewRequest.model_validate(state["request"])
         grounded = set(state.get("grounded_findings") or [])
@@ -1174,6 +1184,10 @@ def build_graph(
             results[finding_id] = result
             stamped.append(_apply_verdict(finding, result))
             spent += _call_tokens(verifier)
+            measured = getattr(verifier, "last_cached", None)
+            if isinstance(measured, int):
+                cached += measured
+                saw_cached = True
             piece = getattr(verifier, "last_tool_usage", None)
             if isinstance(piece, ToolUsage):
                 reads = _add_usage(reads, piece)
@@ -1185,6 +1199,8 @@ def build_graph(
             update["tokens_spent"] = {"verify": spent}
         if saw_reads:
             update["tool_usage"] = {"verify": reads}
+        if saw_cached:
+            update["cached_tokens"] = {"verify": cached}
         return update
 
     def apply_policy(state: ReviewState) -> ReviewState:
@@ -1520,6 +1536,10 @@ def build_claude_graph(
         if result.tokens_used:
             update["tokens_spent"] = {reviewer.name: result.tokens_used}
             update["node_tokens"] = {"reviewer": result.tokens_used}
+        if result.cached_tokens is not None:
+            update["cached_tokens"] = {"reviewer": result.cached_tokens}
+        if result.stream_cuts:
+            update["stream_cuts"] = {"reviewer": result.stream_cuts}
         return update
 
     def merge(state: ReviewState) -> ReviewState:

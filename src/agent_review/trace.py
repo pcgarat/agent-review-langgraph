@@ -184,6 +184,7 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
             node = TraceNode(
                 name=name,
                 index=len(nodes) + len(batch),
+                entered_at=_tuple_ts(tuples[index]),
                 started_at=_node_ts(tuples, index),
                 summary=summary,
                 discarded=discarded,
@@ -406,6 +407,8 @@ def _annotate_batch(batch: list[TraceNode], pending: list[PendingWrite] | None) 
         return
     host = batch[-1]
     host.tokens = _tokens_in(pending)
+    host.cached_tokens = _sum_channel(pending, "cached_tokens")
+    host.stream_cuts = _sum_channel(pending, "stream_cuts") or 0
     host.readings = _reads_in(pending)
     host.output = _safe_output(host.name, _grouped(pending))
 
