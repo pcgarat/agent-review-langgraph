@@ -221,7 +221,7 @@ def run_tool_loop(
     `readings` (023 S1): registro compartido con el revisor. Con uno, lo leido en
     lotes anteriores sigue probando citas; sin el, el bucle usa el suyo.
 
-    `accept_final` (048 D6, el gancho de 042 D3): se consulta con cada objeto
+    `accept_final` (048 D6): se consulta con cada objeto
     final mientras quede cupo. Un texto rechaza el cierre: el bucle lo añade al
     mensaje y sigue, gastando un turno. Sin cupo, o en el turno final forzado, el
     objeto final se acepta tal cual y quien llama decide qué hacer con él.

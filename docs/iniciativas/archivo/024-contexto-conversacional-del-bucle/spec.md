@@ -7,8 +7,10 @@
 > **Implementada:** 2026-12-07, en el alcance que quedó. El bloque S está en
 > `main` (`a91886b`): `cached_tokens` en `LlmReply`, en el bucle y en el informe
 > de eval. El bloque B no se abre. El bloque A no se implementa, ni aquí ni en
-> una iniciativa nueva: la lista de mensajes es el primer entregable de
-> [042](../../042-revision-en-profundidad/spec.md).
+> una iniciativa nueva. El 2026-12-07 se apuntó a
+> [042](../../042-revision-en-profundidad/spec.md); al reescribirla ese mismo
+> día, 042 no la recoge. Sigue siendo la deuda D27 de `docs/arquitectura.md`,
+> sin iniciativa.
 >
 > **Enmienda 2026-12-06.** Se retiraron 014 y 023. El bucle y el puerto de
 > lectura ya estaban en el código. La corrida de comparación no se hizo. La
