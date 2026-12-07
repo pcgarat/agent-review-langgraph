@@ -6,7 +6,7 @@
 
 > **Origen.** Es la parte visible de la spec de la 049 aprobada el 2026-12-07
 > (D7, D9, objetivo 1 y 2). Va al final de la partición: nace con las
-> capacidades ya respetadas ([049](../049-capacidades-del-modelo/spec.md)), el
+> capacidades ya respetadas ([049](../archivo/049-capacidades-del-modelo/spec.md)), el
 > catálogo ya servido ([054](../054-catalogo-de-capacidades/spec.md)) y
 > `bindings` ya retirado ([055](../055-un-solo-sitio-por-modelo/spec.md)), así
 > que no pinta una ficha que luego se borra.

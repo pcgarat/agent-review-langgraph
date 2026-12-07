@@ -2,7 +2,13 @@
 
 # Capacidades del modelo, respetadas por el adaptador
 
-> **Estado:** aprobada
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. El estimador único está en `agent_review/tokens.py`
+> y el margen, en el dial `llm_context_safety_margin`. `OpenAiCompatibleLlm`
+> recorta a `max_output_tokens`, comprueba la ventana y manda
+> `output_budget_param`. La `0016` rellena los modelos de la siembra; el recorte
+> queda en `LlmReply.capped_from` y en la tarjeta del paso. PR #79.
 >
 > **Aprobación 2026-12-07.** El plan y las tareas están en [plan.md](plan.md)
 > y [todo.md](todo.md). La tabla de variables de entorno de `operacion.md` §2
@@ -13,9 +19,9 @@
 > propio. Esta iniciativa se queda con lo que protege una llamada ya existente:
 > el techo de salida, la ventana de contexto, el parámetro del presupuesto y el
 > estimador. El catálogo externo pasa a
-> [054](../054-catalogo-de-capacidades/spec.md), la retirada de `bindings` a
-> [055](../055-un-solo-sitio-por-modelo/spec.md) y el formulario del registro a
-> [056](../056-registro-de-modelos-con-formulario/spec.md). Las decisiones que
+> [054](../../054-catalogo-de-capacidades/spec.md), la retirada de `bindings` a
+> [055](../../055-un-solo-sitio-por-modelo/spec.md) y el formulario del registro a
+> [056](../../056-registro-de-modelos-con-formulario/spec.md). Las decisiones que
 > se fueron conservan su número de origen entre paréntesis. Al cambiar el
 > contenido de una spec aprobada, el estado vuelve a `borrador`.
 
@@ -27,8 +33,8 @@
 > entre «Restaurar valores» y la `0016`.
 
 El registro de modelos (dial `models_registry`,
-[ADR-0015](../../adr/0015-registro-declarativo-de-modelos.md) y
-[ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md))
+[ADR-0015](../../../adr/0015-registro-declarativo-de-modelos.md) y
+[ADR-0046](../../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md))
 declara las capacidades de cada modelo porque el proveedor no las publica. Hoy
 tiene cinco huecos, todos dentro de la llamada:
 
@@ -65,20 +71,20 @@ tiene cinco huecos, todos dentro de la llamada:
 ## No-objetivos
 
 - **No se carga nada de un catálogo externo.** El puerto `ModelCatalog` y el
-  adaptador de models.dev son la [054](../054-catalogo-de-capacidades/spec.md).
+  adaptador de models.dev son la [054](../../054-catalogo-de-capacidades/spec.md).
   Aquí el registro publicado es la única fuente.
 - **No hay formulario ni editor.** El escritorio sigue enseñando el registro
   en solo lectura hasta la
-  [056](../056-registro-de-modelos-con-formulario/spec.md). Hasta entonces, un
+  [056](../../056-registro-de-modelos-con-formulario/spec.md). Hasta entonces, un
   modelo nuevo se publica con `POST /config` del panel web, y los de la siembra
   ya vienen rellenos por la migración nueva (D5).
 - **No se retiran los `bindings`.** Es la
-  [055](../055-un-solo-sitio-por-modelo/spec.md); aquí el registro sigue
+  [055](../../055-un-solo-sitio-por-modelo/spec.md); aquí el registro sigue
   declarando el modelo de cada rol.
 - **No se consultan capacidades en cada review.** El registro publicado sigue
   siendo la única fuente: una review no cambia porque cambie un catálogo
   externo, y el *replay* del
-  [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md) no depende
+  [ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md) no depende
   de la red.
 - **No se derivan del contexto los diales de tamaño** (`llm_batch_max_chars`,
   `llm_context_max_chars`, `verifier_max_context_bytes`,
@@ -95,11 +101,11 @@ tiene cinco huecos, todos dentro de la llamada:
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | Las capacidades viven en el registro publicado. Ninguna se consulta al montar una review ni al llamar. | Lo publicado manda ([ADR-0045](../../adr/0045-lo-publicado-manda-en-cada-tramo.md)), el *replay* sigue siendo determinista y una caída de un servicio externo no afecta a ninguna review. *(Origen: D1 de la 049 aprobada.)* |
+| D1 | Las capacidades viven en el registro publicado. Ninguna se consulta al montar una review ni al llamar. | Lo publicado manda ([ADR-0045](../../../adr/0045-lo-publicado-manda-en-cada-tramo.md)), el *replay* sigue siendo determinista y una caída de un servicio externo no afecta a ninguna review. *(Origen: D1 de la 049 aprobada.)* |
 | D2 | `ModelSpec` gana `max_output_tokens: int \| None`. El adaptador recorta el `max_tokens` efectivo, **incluido** el que sube `reasoning_min_max_tokens`, a ese techo. Publicar falla si `reasoning_min_max_tokens` supera `max_output_tokens`. | Un `max_tokens` por encima del máximo hoy depende de que el proveedor lo baje en silencio, y no todos lo hacen. El fallo al publicar sigue la línea del registro: lo roto no llega a una review. El recorte en el adaptador es defensa en profundidad para un `ModelSpec` construido sin pasar por la validación. *(Origen: D4.)* |
 | D3 | **Un solo estimador y un margen declarado.** Se extrae `agent_review/tokens.py` con `CHARS_PER_TOKEN = 4` y `estimate_tokens(*parts)`; las tres copias se borran y todos los llamadores usan ese módulo. Antes del `POST`, el adaptador compara con la ventana `estimate_tokens(...) * (1 + llm_context_safety_margin) + max_tokens_efectivo`. El margen es un dial nuevo (`llm_context_safety_margin`, `0.10`), en «Presupuesto y lotes». Sin `context_window` declarado no hay comprobación. | Tener dos ratios para el mismo concepto es peor que cualquiera de los dos: el número del presupuesto (`reserve_tokens`) y el de la ventana deben ser el mismo. La prudencia va en un dial con nombre, que se ve, se ajusta y se pone a cero para diagnosticar; no en un 3 escondido en un adaptador. Se reutiliza la estimación que ya se calcula para el presupuesto: una cifra por llamada. El margen se aplica solo a la ventana, no al presupuesto: el primero es protección, el segundo es dinero. *(Sustituye a la D5 de origen, que fijaba 3 caracteres por token.)* |
 | D4 | `ModelSpec` gana `output_budget_param: "max_tokens" \| "max_completion_tokens"`. Con `max_completion_tokens`, el adaptador manda ese parámetro en lugar de `max_tokens` y `max_output_tokens` es su techo. Sin declararlo, se envía `max_tokens`. | En los Qwen 3.8 de nan (en la siembra, `qwen3.8-flash`), `max_tokens` limita solo la respuesta visible y el razonamiento va aparte; el tope real del total es `max_completion_tokens`. Es un hecho de la API del proveedor, no una preferencia: se declara. *(Origen: D6.)* |
-| D5 | **Una migración nueva y aditiva** (`0016`) añade `max_output_tokens` y `output_budget_param` a los modelos del `models_registry` publicado cuyo `api_model` está en la tabla de valores de fábrica, y solo donde la clave falta. No pisa un valor declarado ni toca otros modelos. Si el relleno deja de cargar un registro que antes cargaba, ese modelo se deja como estaba y se anota su nombre; el resto del documento sigue. Los valores van escritos en la migración, no leídos de `MODELS_REGISTRY_SEED`. La `0006` no se edita. | Una migración publicada no se edita ([desarrollo.md](../../desarrollo.md) §4). Hoy `MODELS_REGISTRY_SEED` es a la vez la carga de la `0006` y el default de `_seed`; por eso «Restaurar valores» no sigue siendo esa constante, sino la siembra más la tabla de la `0016`, como `node_prompts` separa la fábrica de la semilla histórica. La migración aditiva da los campos a los despliegues nuevos y a los existentes sin reescribir lo que un operador cambió a mano. Cubre `output_budget_param`, que ningún botón puede rellenar. El salto atrás evita que un alias que ayer razonaba mande la review a la DLQ: el contrato de D2 y D6 se comprueba con el validador vivo, el mismo que usa «Restaurar valores». *(Origen: D11. Enmienda 2026-12-07.)* |
+| D5 | **Una migración nueva y aditiva** (`0016`) añade `max_output_tokens` y `output_budget_param` a los modelos del `models_registry` publicado cuyo `api_model` está en la tabla de valores de fábrica, y solo donde la clave falta. No pisa un valor declarado ni toca otros modelos. Si el relleno deja de cargar un registro que antes cargaba, ese modelo se deja como estaba y se anota su nombre; el resto del documento sigue. Los valores van escritos en la migración, no leídos de `MODELS_REGISTRY_SEED`. La `0006` no se edita. | Una migración publicada no se edita ([desarrollo.md](../../../desarrollo.md) §4). Hoy `MODELS_REGISTRY_SEED` es a la vez la carga de la `0006` y el default de `_seed`; por eso «Restaurar valores» no sigue siendo esa constante, sino la siembra más la tabla de la `0016`, como `node_prompts` separa la fábrica de la semilla histórica. La migración aditiva da los campos a los despliegues nuevos y a los existentes sin reescribir lo que un operador cambió a mano. Cubre `output_budget_param`, que ningún botón puede rellenar. El salto atrás evita que un alias que ayer razonaba mande la review a la DLQ: el contrato de D2 y D6 se comprueba con el validador vivo, el mismo que usa «Restaurar valores». *(Origen: D11. Enmienda 2026-12-07.)* |
 | D6 | Publicar falla, además de por D2, si un modelo declara `output_budget_param: max_completion_tokens`, su `reasoning_effort` efectivo (`defaults` del proveedor con `params` encima) es distinto de `none` y no declara `reasoning_min_max_tokens`. | Con `max_completion_tokens` el razonamiento sale del mismo tope que la respuesta: con los 4096 del revisor, un modelo que razona agota el presupuesto y devuelve `LlmTruncatedError`. Hoy no ocurre porque el proveedor de la siembra fija `reasoning_effort: none`; la regla evita que deje de ser verdad en silencio. *(Origen: D14.)* |
 | D7 | **El preflight lanza `LlmContextWindowError(LlmError)`**, permanente, que nombra el modelo, el estimado, la ventana, el déficit y la palanca que lo arregla (`llm_batch_max_chars`, `llm_context_max_chars` o elegir un modelo con más ventana). No se llama al proveedor. El lote sale `failed` y la review sigue, como con cualquier error permanente de una llamada. | Un 400 del proveedor por contexto llega como error genérico, gasta una llamada y no dice qué hacer. Un error que nombra la palanca se resuelve sin leer código. *(Amplía la D5 de origen, que solo pedía nombrar modelo, estimación y ventana.)* |
 | D8 | **El recorte deja rastro.** `LlmReply` gana `capped_from: int \| None`: el `max_tokens` que pidió el llamador cuando el techo lo recortó. Se graba y el *replay* lo devuelve. El adaptador escribe una línea de log por recorte con modelo, pedido, efectivo y techo. La ficha del paso muestra cuántas llamadas de ese paso se recortaron: la tarjeta resume el nodo, no una llamada. | «El adaptador lo respeta» no puede significar «el modelo contesta menos y la review empeora en silencio». Con los 4096 de hoy y 32 768 de `gemma4` no se recorta nada; el día que un modelo tenga menos salida que el presupuesto del adaptador, hay que verlo. |
@@ -166,7 +172,7 @@ el lote se parsea. `capped_from` se marca en todo recorte de
 no llega a construirse.
 
 El recorte no toca el *replay*
-([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)):
+([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)):
 `ReplayLlm` y `RecordingLlm` (`tests/eval/harness.py`) calculan la huella con
 el `max_tokens` que pide el llamador y sustituyen o envuelven el puerto, no el
 adaptador HTTP. Por la misma razón, la comprobación de ventana no corre en el
