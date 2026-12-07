@@ -244,7 +244,7 @@ function CredentialForm({
       <Input.Password
         id={id}
         value={value}
-        autoComplete="off"
+        autoComplete="new-password"
         visibilityToggle={false}
         onChange={(event) => onChange(event.target.value)}
         placeholder="Pegar el token nuevo"

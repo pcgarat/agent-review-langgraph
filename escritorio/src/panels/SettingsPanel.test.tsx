@@ -62,6 +62,11 @@ describe('título de la ficha', () => {
     expect(setTitle).toHaveBeenCalledWith('Nodos')
   })
 
+  it('el buscador no es un campo de usuario para el gestor de contraseñas', () => {
+    renderSheet({ panel: 'settings' }, vi.fn(), 'Configuración')
+    expect(screen.getByLabelText('Buscar parámetro')).toHaveAttribute('autocomplete', 'off')
+  })
+
   it('no renombra una sección abierta en su propia pestaña', () => {
     const setTitle = vi.fn()
     renderSheet({ panel: 'settings', section: 'vida' }, setTitle, 'Vida de una revisión')

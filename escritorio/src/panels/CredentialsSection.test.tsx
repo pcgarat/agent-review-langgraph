@@ -45,6 +45,13 @@ describe('credenciales', () => {
     expect(await screen.findByText('En el ejemplo no se guarda.')).toBeInTheDocument()
   })
 
+  it('el navegador no rellena los tokens con la contraseña guardada', () => {
+    renderBody()
+    for (const field of screen.getAllByPlaceholderText('Pegar el token nuevo')) {
+      expect(field).toHaveAttribute('autocomplete', 'new-password')
+    }
+  })
+
   it('un lector no ve los campos', () => {
     renderBody({ isOperador: false })
     expect(screen.queryByPlaceholderText('Pegar el token nuevo')).toBeNull()

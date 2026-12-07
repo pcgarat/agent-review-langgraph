@@ -82,6 +82,8 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
           allowClear
           style={{ width: 280, maxWidth: '100%' }}
           prefix={<SearchOutlined />}
+          name="buscar-parametro"
+          autoComplete="off"
           placeholder="Nombre o clave"
           aria-label="Buscar parámetro"
           value={workspace.query}

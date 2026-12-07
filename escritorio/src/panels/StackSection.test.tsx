@@ -28,6 +28,11 @@ describe('sección Arranque', () => {
     expect(screen.getByTestId('stack-CLAUDE_RUNNER_TOKEN')).toHaveTextContent('Generado')
   })
 
+  it('el navegador no rellena las claves con la contraseña guardada', () => {
+    renderSection()
+    expect(screen.getByLabelText('Token de Bitbucket')).toHaveAttribute('autocomplete', 'new-password')
+  })
+
   it('en el ejemplo no guarda ni arranca', async () => {
     renderSection()
     fireEvent.change(screen.getByLabelText('Token de Bitbucket'), {

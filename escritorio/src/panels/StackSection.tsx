@@ -155,6 +155,7 @@ export function StackSection() {
               {field.generated ? null : (
                 <Input.Password
                   aria-label={field.title}
+                  autoComplete="new-password"
                   value={draft[field.name] ?? ''}
                   disabled={!isOperador}
                   placeholder={field.set ? 'Dejar en blanco conserva el valor' : 'Sin configurar'}
