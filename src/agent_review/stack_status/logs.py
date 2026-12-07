@@ -97,6 +97,7 @@ def read_logs(
     """Las últimas `tail` líneas del contenedor que enseña la fila, ya redactadas."""
     if service not in LOGGABLE_SERVICES:
         raise RestartRefused(service)
+    redactor = _secrets()
     project, items = _project_containers(sock_path)
     chosen = choose_container(items, project=project, service=service)
     if chosen is None:
@@ -111,7 +112,6 @@ def read_logs(
         f"&tail={tail}"
     )
     body, truncated = http_get_limited(sock_path, path, timeout=timeout, max_bytes=max_bytes)
-    redactor = _secrets()
     keep = (container, service, project)
     lines = [
         line.model_copy(update={"text": redactor.mask(line.text, keep)})
@@ -127,15 +127,28 @@ def read_logs(
 
 
 def _first_frame(body: bytes, *, truncated: bool) -> int | None:
-    if parse_frame(body, 0) is not None:
+    """Primera trama de stdout o stderr.
+
+    Con el cuerpo cortado, stdin no ancla: quitar el primer byte de una
+    cabecera real deja un stream 0 cuyo tamaño cabe en la ventana y, si se
+    acepta, el resto del volcado se tira.
+    """
+    if _anchors(body, 0, stdin=not truncated):
         return 0
     if not truncated:
         return None
     last = len(body) - _HEADER
     for offset in range(1, last + 1):
-        if parse_frame(body, offset) is not None:
+        if _anchors(body, offset, stdin=False):
             return offset
     return None
+
+
+def _anchors(body: bytes, offset: int, *, stdin: bool) -> bool:
+    frame = parse_frame(body, offset)
+    if frame is None:
+        return False
+    return stdin or frame[0] != 0
 
 
 def _text_lines(payload: bytes, stream: Literal["stdout", "stderr"]) -> list[ContainerLogLine]:
@@ -168,18 +181,27 @@ def _container_name(item: object) -> str:
 
 
 def _secrets() -> Redactor:
+    """Secretos de los dos ficheros. Sin un fichero legible, no hay volcado.
+
+    Una ruta puesta que no es un fichero, o las dos vacías, no se salta: si
+    no, el log saldría en claro con un 200.
+    """
     values: dict[str, str] = {}
+    configured = False
     for key in ("STACK_DOTENV", "STACK_ENV_FILE"):
         raw = os.environ.get(key, "").strip()
         if raw == "":
             continue
+        configured = True
         path = Path(raw)
         if not path.is_file():
-            continue
+            raise DockerUnreadable("no se pudo leer el entorno")
         try:
             values.update(read_file(path))
         except (OSError, UnicodeDecodeError) as exc:
             raise DockerUnreadable("no se pudo leer el entorno") from exc
+    if not configured:
+        raise DockerUnreadable("no se pudo leer el entorno")
     return Redactor.from_values(secret_values(values))
 
 

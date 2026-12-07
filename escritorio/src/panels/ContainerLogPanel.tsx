@@ -69,10 +69,7 @@ export function ContainerLogPanel({ params }: IDockviewPanelProps<PanelParams>) 
         if (!cancelled) setReport(next)
       })
       .catch(() => {
-        if (!cancelled) {
-          setReport(null)
-          setError('No se pudo leer el log.')
-        }
+        if (!cancelled) setError('No se pudo leer el log.')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -159,7 +156,7 @@ export function ContainerLogPanel({ params }: IDockviewPanelProps<PanelParams>) 
               <span className="stack-log__text">{line.text}</span>
             </div>
           ))
-        ) : (
+        ) : error !== null ? null : (
           <Typography.Text type="secondary">
             {example && !allowed
               ? 'Este servicio no tiene log desde aquí.'
@@ -167,7 +164,7 @@ export function ContainerLogPanel({ params }: IDockviewPanelProps<PanelParams>) 
                 ? 'El log de un contenedor solo lo ve el rol operador.'
                 : !allowed
                   ? 'Este servicio no tiene log desde aquí.'
-                  : loading
+                  : canRead && (loading || report === null)
                     ? 'Leyendo el log…'
                     : 'El contenedor no ha escrito nada.'}
           </Typography.Text>

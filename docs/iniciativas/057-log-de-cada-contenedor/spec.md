@@ -159,3 +159,10 @@ Ninguna. Resueltas al aprobar (2026-12-07), con lo que recomendaba la spec:
   pestaña abierta sube `nonce` en sus params y no hay almacén.
   `LOGGABLE_SERVICES` y la lista de reinicio coinciden y se nombran aparte.
   La comprobación humana de la caída usa `docker compose stop`, no `make down`.
+- **2026-12-07, al cerrar la revisión.** Una cabecera de stdin no sirve para
+  realinear el corte de 2 MiB: un byte de menos la imita y dejaba `lines`
+  vacío. `lines[].at` es `""` si la línea no trae marca temporal. Si las
+  rutas de `.env` y `data/stack.env` están vacías o no son un fichero, el
+  `GET` responde `502` y no devuelve el volcado. Un fallo de lectura en la
+  pestaña conserva las líneas que ya había y no dice que el contenedor no
+  ha escrito nada.

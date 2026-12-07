@@ -67,6 +67,11 @@ embargo, el dato que más se pide al diagnosticar.
 - **Matiz (2026-12-07, antes de aceptarlo).** La ruta pública es
   `GET /stack/{service}/logs`, no la del demonio. El corte conserva el final
   y realinea las tramas. La redacción es por tramos, no la de `reveal`.
+- **Matiz (2026-12-07).** Al realinear un corte, una cabecera de stdin
+  (stream 0) no cuenta: un byte de menos la imita y vaciaba el volcado.
+  `at` de una línea es `""` cuando el texto no trae marca temporal. Si
+  `STACK_DOTENV` y `STACK_ENV_FILE` no nombran un fichero legible, la ruta
+  responde `502` y no devuelve líneas.
 - La superficie de `stack-status` crece: es el proceso con el socket y ahora
   también vuelca salidas. No se añade `follow` ni elección libre de contenedor.
 

@@ -80,6 +80,16 @@ def test_la_ventana_se_queda_con_el_final(tmp_path: Path) -> None:
     assert got == b"cdef"
 
 
+def test_el_corte_de_un_byte_no_vacia_el_log() -> None:
+    """El tamaño desplazado cabe: con un cuerpo corto, parse_frame lo rechaza y el test no ve el fallo."""
+    frame = _frame(1, f"{_LINE}cae\n")
+    body = (frame * 250)[1:]
+    lines = log_lines(body, truncated=True)
+    assert lines
+    assert all(line.text == "cae" for line in lines)
+    assert len(lines) > 1
+
+
 def test_el_corte_a_mitad_de_cabecera_conserva_la_trama_siguiente() -> None:
     frame = _frame(1, f"{_LINE}cae\n")
     sock = _serve(b"HTTP/1.0 200 OK\r\n\r\n" + (b"x" * 40) + frame)
@@ -162,6 +172,19 @@ def test_read_logs_redacta_y_pide_follow_cero(
     assert report.lines[0].text == "reviews-worker-1 postgresql://•••:•••@db/•••"
     with pytest.raises(RestartRefused):
         read_logs("/tmp/no-hace-falta.sock", "postgres", tail=1)
+
+
+def test_sin_entorno_legible_no_devuelve_el_log(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("STACK_DOTENV", str(tmp_path / "ausente.env"))
+    monkeypatch.delenv("STACK_ENV_FILE", raising=False)
+    with pytest.raises(DockerUnreadable, match="entorno"):
+        read_logs("/tmp/no-se-abre.sock", "worker", tail=1)
+
+    monkeypatch.delenv("STACK_DOTENV", raising=False)
+    with pytest.raises(DockerUnreadable, match="entorno"):
+        read_logs("/tmp/no-se-abre.sock", "worker", tail=1)
 
 
 def test_la_ruta_no_habla_con_el_demonio_si_el_nombre_no_esta() -> None:

@@ -61,6 +61,42 @@ describe('panel del log de un contenedor', () => {
     vi.restoreAllMocks()
   })
 
+  it('un fallo de lectura no dice que el contenedor está en silencio', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/session') return { user: 'ana', role: 'operador' }
+      if (path === '/api/config') throw new Error('sin ficha')
+      throw new Error('caido')
+    })
+    renderPanel({ panel: 'containerLog', service: 'worker', nonce: 0 }, 'live')
+    expect(await screen.findByText('No se pudo leer el log.')).toBeInTheDocument()
+    expect(screen.queryByText('El contenedor no ha escrito nada.')).not.toBeInTheDocument()
+    vi.restoreAllMocks()
+  })
+
+  it('un recargar que falla conserva las líneas', async () => {
+    let fail = false
+    const get = vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/session') return { user: 'ana', role: 'operador' }
+      if (path === '/api/config') throw new Error('sin ficha')
+      if (fail) throw new Error('caido')
+      return {
+        service: 'worker',
+        container: 'reviews-worker-1',
+        at: '2026-12-07T09:12:03.410Z',
+        truncated: false,
+        lines: [{ at: '2026-12-07T09:12:01.230Z', stream: 'stdout', text: 'sigue ahí' }],
+      }
+    })
+    renderPanel({ panel: 'containerLog', service: 'worker', nonce: 0 }, 'live')
+    expect(await screen.findByText('sigue ahí')).toBeInTheDocument()
+    fail = true
+    fireEvent.click(screen.getByRole('button', { name: /Recargar/ }))
+    expect(await screen.findByText('No se pudo leer el log.')).toBeInTheDocument()
+    expect(screen.getByText('sigue ahí')).toBeInTheDocument()
+    expect(get.mock.calls.filter(([path]) => path === '/api/stack/worker/logs').length).toBeGreaterThan(1)
+    vi.restoreAllMocks()
+  })
+
   it('recargar vuelve a pedir', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/api/session') return { user: 'ana', role: 'operador' }
