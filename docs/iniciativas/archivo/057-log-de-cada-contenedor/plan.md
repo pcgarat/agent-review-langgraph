@@ -12,7 +12,7 @@ La llamada al demonio es `GET /containers/{id}/logs`. `web` lo reenvía como
 `GET /api/stack/{servicio}/logs` solo al operador, sin tocar el socket, y
 espera 15 s. El escritorio añade **Logs** junto a **Reiniciar** y una pestaña
 `containerLog` por servicio en el grupo del log del arranque. [Spec](spec.md),
-[ADR-0060](../../adr/0060-log-de-cada-contenedor.md) (nuevo).
+[ADR-0060](../../../adr/0060-log-de-cada-contenedor.md) (nuevo).
 
 ## Decisiones de implementación
 

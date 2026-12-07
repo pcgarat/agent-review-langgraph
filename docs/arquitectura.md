@@ -632,7 +632,7 @@ filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
 [052](iniciativas/archivo/052-log-del-arranque/spec.md) añade el log del arranque del
 perfil `stack`, en un panel debajo de la ficha
 ([ADR-0058](adr/0058-log-del-arranque.md)).
-[057](iniciativas/057-log-de-cada-contenedor/spec.md) está implementada: añade **Logs** en las filas de la lista, una pestaña por servicio en ese mismo grupo, con el volcado redactado
+[057](iniciativas/archivo/057-log-de-cada-contenedor/spec.md) está implementada: añade **Logs** en las filas de la lista, una pestaña por servicio en ese mismo grupo, con el volcado redactado
 ([ADR-0060](adr/0060-log-de-cada-contenedor.md)).
 [053](iniciativas/archivo/053-selector-de-proveedor-vcs/spec.md) está implementada: añade el selector de
 proveedor en Repositorio y el aviso de reinicio del panel de cambios, que calcula
