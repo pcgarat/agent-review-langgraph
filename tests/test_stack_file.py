@@ -71,6 +71,12 @@ def test_un_valor_con_comillas_sobrevive_a_varios_guardados(tmp_path: Path) -> N
     assert parse_dotenv('A=\'x\\"y\'\nB="z"\n') == {"A": 'x\\"y', "B": "z"}
 
 
+def test_un_comentario_al_final_no_forma_parte_del_valor() -> None:
+    """Como Compose: sin comillas, ` #` abre un comentario; con comillas, lo de fuera no cuenta."""
+    texto = "A=abc123  # nota\nB=\"x # y\" # otra\nC='q' # z\nD=a#b\n"
+    assert parse_dotenv(texto) == {"A": "abc123", "B": "x # y", "C": "q", "D": "a#b"}
+
+
 def test_web_crea_el_fichero_si_falta_y_queda_del_dueno_de_la_carpeta(tmp_path: Path) -> None:
     """051 D4: `docker compose up` sin `make up` deja un fichero, no una carpeta."""
     path = tmp_path / "stack.env"
@@ -243,15 +249,25 @@ class _FakePopen:
     lines: list[str] = []
     code = 0
 
+    pid = 0
+
     def __init__(self, argv, **kwargs) -> None:  # noqa: ANN001, ANN003
+        assert kwargs["start_new_session"], "el plazo mata el grupo entero"
         type(self).calls.append((argv, kwargs["env"]))
-        self.stdout = iter(type(self).lines)
+        index = len(type(self).calls) - 1
+        outputs = type(self).outputs
+        self.stdout = iter(outputs[index] if index < len(outputs) else type(self).lines)
+        codes = type(self).codes
+        self._code = codes[index] if index < len(codes) else type(self).code
+
+    outputs: list[list[str]] = []
+    codes: list[int] = []
 
     def wait(self) -> int:
-        return type(self).code
+        return self._code
 
-    def kill(self) -> None:
-        pass
+    def poll(self) -> int | None:
+        return None
 
 
 def _fake_compose(monkeypatch, *, config_out: str, config_err: str = "", up_lines=(), up_code=0):  # noqa: ANN001, ANN202
@@ -268,6 +284,8 @@ def _fake_compose(monkeypatch, *, config_out: str, config_err: str = "", up_line
     _FakePopen.calls = []
     _FakePopen.lines = list(up_lines)
     _FakePopen.code = up_code
+    _FakePopen.outputs = []
+    _FakePopen.codes = []
     monkeypatch.setattr("agent_review.stack_launch.subprocess.run", fake_run)
     monkeypatch.setattr("agent_review.stack_launch.subprocess.Popen", _FakePopen)
     return llamadas
@@ -287,13 +305,48 @@ def test_arrancar_lee_el_perfil_y_lo_nombra_sin_heredar_el_entorno(monkeypatch) 
     (version, env_version), (config_argv, env_config) = llamadas
     assert version == ["docker", "compose", "version"]
     assert config_argv[-5:] == ["--profile", "stack", "config", "--format", "json"]
-    (rm, env_rm), (up, env_up) = _FakePopen.calls
-    assert rm[-4:] == ["stack", "rm", "-f", "worker"]
-    assert "-s" not in rm, "solo los parados: uno en marcha no se toca"
-    assert up[-5:] == ["stack", "up", "-d", "--no-build", "worker"]
-    for env in (env_version, env_config, env_rm, env_up):
+    [(up, env_up)] = _FakePopen.calls
+    assert up[-5:] == ["stack", "up", "-d", "--no-build", "worker"], "sin red caducada no se borra"
+    for env in (env_version, env_config, env_up):
         assert env["PWD"] == "/repo"
         assert "ENVIRONMENT" not in env
+
+
+def test_si_la_red_ya_no_existe_quita_los_parados_y_repite(monkeypatch) -> None:
+    import json
+
+    config = json.dumps({"services": {"worker": {"profiles": ["stack"]}}})
+    _fake_compose(monkeypatch, config_out=config)
+    _FakePopen.outputs = [
+        ["Error response from daemon: network 0f3c not found\n"],
+        [" Container reviews-worker-1  Removed\n"],
+        [" Container reviews-worker-1  Started\n"],
+    ]
+    _FakePopen.codes = [1, 0, 0]
+    log = LaunchLog()
+    launch_profile(
+        compose="docker compose", directory="/repo", dotenv="", stack_file="/repo/s.env", log=log
+    )
+    (up, _), (rm, _), (again, _) = _FakePopen.calls
+    assert up[-5:] == ["stack", "up", "-d", "--no-build", "worker"]
+    assert rm[-4:] == ["stack", "rm", "-f", "worker"]
+    assert "-s" not in rm, "solo los parados: uno en marcha no se toca"
+    assert again == up
+    assert any(text.startswith("Perfil arrancado") for text in _texts(log))
+
+
+def test_un_fallo_que_no_es_de_red_no_borra_nada(monkeypatch) -> None:
+    import json
+
+    config = json.dumps({"services": {"worker": {"profiles": ["stack"]}}})
+    _fake_compose(
+        monkeypatch, config_out=config, up_lines=["Error: pull access denied\n"], up_code=1
+    )
+    with pytest.raises(StackLaunchError):
+        launch_profile(
+            compose="docker compose", directory="/repo", dotenv="", stack_file="/repo/s.env"
+        )
+    assert len(_FakePopen.calls) == 1, "un contenedor caído conserva su salida"
 
 
 def test_el_log_cuenta_cada_paso_y_cada_linea_de_compose(monkeypatch, tmp_path: Path) -> None:
@@ -389,4 +442,81 @@ def test_el_log_redacta_y_se_vacia_en_cada_arranque() -> None:
     assert not log.begin()
     log.end()
     assert log.begin()
-    assert log.snapshot() == {"run": 2, "running": True, "next": 0, "lines": []}
+    snapshot = log.snapshot()
+    assert {key: snapshot[key] for key in ("run", "running", "next", "lines")} == {
+        "run": 2,
+        "running": True,
+        "next": 0,
+        "lines": [],
+    }
+
+
+def test_cada_proceso_tiene_su_boot_y_el_snapshot_lleva_su_hora() -> None:
+    """Tras reiniciar `stack-status`, `run` vuelve a 1: solo `boot` lo distingue."""
+    uno, otro = LaunchLog(), LaunchLog()
+    assert uno.snapshot()["boot"] != otro.snapshot()["boot"]
+    assert uno.snapshot()["boot"] == uno.snapshot()["boot"]
+    assert str(uno.snapshot()["now"]).endswith("Z")
+
+
+def test_un_secreto_que_sale_en_la_ruta_no_se_tapa_y_se_avisa(monkeypatch, tmp_path: Path) -> None:
+    import json
+
+    project = tmp_path / "reviews"
+    project.mkdir()
+    dotenv = project / ".env"
+    dotenv.write_text(
+        "POSTGRES_PASSWORD=reviews\n"
+        "DATABASE_URL=postgresql://app:pw%2Fsecreta-url@db/x\n"
+        "GITHUB_TOKEN=ghp_abcdef # personal\n",
+        encoding="utf-8",
+    )
+    config = json.dumps({"services": {"api": {"profiles": ["stack"]}}})
+    _fake_compose(
+        monkeypatch,
+        config_out=config,
+        up_lines=[
+            " Container reviews-api-1  Started\n",
+            "url postgresql://app:pw%2Fsecreta-url@db y pw/secreta-url\n",
+            "token ghp_abcdef\n",
+        ],
+    )
+    log = LaunchLog()
+    launch_profile(
+        compose="docker compose",
+        directory=str(project),
+        dotenv=str(dotenv),
+        stack_file=str(project / "s.env"),
+        log=log,
+    )
+    texts = _texts(log)
+    joined = "\n".join(texts)
+    assert " Container reviews-api-1  Started" in texts, "el nombre del proyecto se lee"
+    assert any(text.startswith("Ejecuto:") and str(project) in text for text in texts)
+    assert any("Aviso: el valor de POSTGRES_PASSWORD" in text for text in texts)
+    assert "url postgresql://app:•••@db y •••" in texts
+    assert "token •••" in texts, "el comentario no forma parte del token"
+    assert "secreta-url" not in joined
+    assert "ghp_abcdef" not in joined
+
+
+def test_el_plazo_mata_el_grupo_entero_y_no_se_queda_leyendo(monkeypatch) -> None:
+    """Un hijo que hereda la tubería (el plugin de Compose) no alarga el plazo."""
+    import os
+    import time
+
+    from agent_review import stack_launch
+
+    monkeypatch.setattr(stack_launch, "_TIMEOUT_S", 0.5)
+    log = LaunchLog()
+    started = time.monotonic()
+    with pytest.raises(StackLaunchError):
+        stack_launch._stream(
+            ["sh", "-c", "sleep 30 & echo hola; sleep 30"],
+            cwd="/",
+            env={"PATH": os.environ["PATH"]},
+            log=log,
+        )
+    assert time.monotonic() - started < 10
+    assert "hola" in _texts(log)
+    assert any("Sin terminar" in text for text in _texts(log))

@@ -28,13 +28,22 @@ export interface ServerLine {
 }
 
 export interface ServerSnapshot {
+  /** Cambia cada vez que arranca `stack-status`: tras reiniciarlo, `run` vuelve a 1. */
+  boot?: string
   run: number
+  /** Hora de `stack-status` al contestar. Sirve para llevar las líneas del escritorio a su reloj. */
+  now?: string
   running: boolean
   next: number
   lines: ServerLine[]
 }
 
+/** El arranque que se veía antes del clic: sus líneas no son del que se acaba de pedir. */
+type Hidden = 'pending' | { boot: string; run: number } | null
+
 export interface StackLogState {
+  /** Proceso de `stack-status` al que pertenecen `server`. */
+  boot: string | null
   /** Arranque del servidor al que pertenecen `server`. `null`: aún no se ha leído. */
   run: number | null
   running: boolean
@@ -45,12 +54,24 @@ export interface StackLogState {
   local: LogEntry[]
   /** Último fallo al leer el log, para no repetir la misma línea en cada sondeo. */
   readError: string | null
+  /**
+   * Tras pulsar «Arrancar», lo que llegue del arranque anterior no se enseña.
+   * `pending`: aún no se sabe cuál era, y no se enseña nada.
+   */
+  hidden: Hidden
+  /** Milisegundos que el reloj de `stack-status` va por delante del del navegador. */
+  skewMs: number
 }
 
 const MAX_LOCAL = 500
 const MAX_SERVER = 5000
 
+// Un `after` que ningún arranque alcanza: devuelve el estado sin líneas.
+const HEAD_ONLY = 2 ** 31 - 1
+const SKEW_NOISE_MS = 50
+
 const INITIAL: StackLogState = {
+  boot: null,
   run: null,
   running: false,
   launching: false,
@@ -58,6 +79,8 @@ const INITIAL: StackLogState = {
   server: [],
   local: [],
   readError: null,
+  hidden: null,
+  skewMs: 0,
 }
 
 let state: StackLogState = INITIAL
@@ -69,8 +92,30 @@ function set(next: StackLogState): void {
   for (const listener of listeners) listener()
 }
 
+/** La hora en el reloj de `stack-status`, para ordenar las dos fuentes juntas. */
 function now(): string {
-  return new Date().toISOString()
+  return new Date(Date.now() + state.skewMs).toISOString()
+}
+
+/** Desfase entre relojes: la hora del servidor contra el punto medio de la petición. */
+function skewFrom(snapshot: ServerSnapshot, sentAt: number, receivedAt: number): number | null {
+  if (snapshot.now === undefined) return null
+  const server = Date.parse(snapshot.now)
+  if (Number.isNaN(server)) return null
+  return server - (sentAt + receivedAt) / 2
+}
+
+async function fetchSnapshot(after: number): Promise<ServerSnapshot> {
+  const sentAt = Date.now()
+  const snapshot = await api.get<ServerSnapshot>(`/api/stack/up/log?after=${after}`)
+  const skew = skewFrom(snapshot, sentAt, Date.now())
+  // Un cambio de unos milisegundos es ruido de la red: no merece repintar.
+  if (skew !== null && Math.abs(skew - state.skewMs) > SKEW_NOISE_MS) set({ ...state, skewMs: skew })
+  return snapshot
+}
+
+function sameLaunch(snapshot: ServerSnapshot): boolean {
+  return (snapshot.boot ?? '') === state.boot && snapshot.run === state.run
 }
 
 export function getStackLog(): StackLogState {
@@ -94,12 +139,31 @@ export function note(text: string, kind: 'escritorio' | 'error' = 'escritorio'):
 }
 
 /**
- * El escritorio pide un arranque: el log del anterior ya no sirve. `run` y
- * `next` se quedan, así que solo vuelve lo nuevo; si la petición no llega a
- * `stack-status`, no reaparece el arranque viejo.
+ * El escritorio pide un arranque: el log del anterior ya no sirve. Antes de
+ * pedirlo, lee qué arranque tiene `stack-status` y lo oculta. Así un sondeo
+ * que llegue antes que la petición, o una petición que no llegue a
+ * `stack-status`, no enseñan el arranque viejo como si fuera este.
  */
-export function beginLaunch(): void {
-  set({ ...state, launching: true, server: [], local: [], readError: null })
+export async function beginLaunch(): Promise<void> {
+  set({ ...state, launching: true, server: [], local: [], readError: null, hidden: 'pending' })
+  try {
+    const snapshot = await fetchSnapshot(HEAD_ONLY)
+    const boot = snapshot.boot ?? ''
+    // Se sigue leyendo desde su `next`: el arranque oculto no se vuelve a bajar.
+    set({ ...state, boot, run: snapshot.run, next: snapshot.next, hidden: { boot, run: snapshot.run } })
+  } catch {
+    // Sin respuesta, vale lo último que se leyó. La petición dirá el resto.
+    const known = state.boot !== null && state.run !== null
+    set({ ...state, hidden: known ? { boot: state.boot as string, run: state.run as number } : null })
+  }
+}
+
+/**
+ * `stack-status` ya tenía un arranque en curso (409). Es el que hay que ver,
+ * entero: se deja de ocultar y se vuelve a pedir desde el principio.
+ */
+export function showCurrentLaunch(): void {
+  set({ ...state, hidden: null, boot: null, run: null, next: 0, server: [] })
 }
 
 export function endLaunch(): void {
@@ -121,9 +185,16 @@ export function describeStackError(error: unknown): string {
 }
 
 export function applySnapshot(snapshot: ServerSnapshot): void {
-  const fresh = snapshot.run !== state.run
+  const boot = snapshot.boot ?? ''
+  const { hidden } = state
+  if (hidden === 'pending') return
+  if (hidden !== null && boot === hidden.boot && snapshot.run <= hidden.run) {
+    set({ ...state, readError: null })
+    return
+  }
+  const fresh = !sameLaunch(snapshot)
   const incoming = snapshot.lines.map<LogEntry>((line) => ({
-    id: `s${snapshot.run}-${line.seq}`,
+    id: `s${boot}-${snapshot.run}-${line.seq}`,
     at: line.at,
     kind: line.kind,
     text: line.text,
@@ -133,24 +204,28 @@ export function applySnapshot(snapshot: ServerSnapshot): void {
   const server = [...base, ...incoming.filter((entry) => !known.has(entry.id))].slice(-MAX_SERVER)
   set({
     ...state,
+    boot,
     run: snapshot.run,
     running: snapshot.running,
     next: snapshot.next,
     server,
     readError: null,
+    hidden: null,
   })
 }
 
 /**
- * Lee lo nuevo. Si el servidor empezó otro arranque, vuelve a pedir desde el
- * principio: los `seq` del anterior ya no valen.
+ * Lee lo nuevo. Si el servidor empezó otro arranque, o es otro proceso de
+ * `stack-status`, vuelve a pedir desde el principio: los `seq` ya no valen.
+ * Si lo que se ve está vacío pero `next` no, también: faltaría el principio.
  */
 export async function pollStackLog(): Promise<void> {
-  const after = state.run === null ? 0 : state.next
+  const after =
+    state.run === null || (state.server.length === 0 && state.hidden === null) ? 0 : state.next
   try {
-    let snapshot = await api.get<ServerSnapshot>(`/api/stack/up/log?after=${after}`)
-    if (after > 0 && snapshot.run !== state.run) {
-      snapshot = await api.get<ServerSnapshot>('/api/stack/up/log?after=0')
+    let snapshot = await fetchSnapshot(after)
+    if (after > 0 && !sameLaunch(snapshot)) {
+      snapshot = await fetchSnapshot(0)
     }
     applySnapshot(snapshot)
   } catch (error) {
@@ -161,7 +236,10 @@ export async function pollStackLog(): Promise<void> {
   }
 }
 
-/** Las dos fuentes en orden de hora. A igual hora, el orden en que llegaron. */
+/**
+ * Las dos fuentes en orden de hora. Las del escritorio ya van en el reloj de
+ * `stack-status` (`skewMs`). A igual hora, el orden en que llegaron.
+ */
 export function mergedEntries(current: StackLogState): LogEntry[] {
   const all = [...current.server, ...current.local]
   return all

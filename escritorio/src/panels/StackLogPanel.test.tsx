@@ -45,6 +45,23 @@ describe('panel del log del arranque', () => {
     expect(body.scrollTop).toBe(10)
   })
 
+  it('sigue el final aunque el log esté lleno y el número de líneas no cambie', () => {
+    renderPanel()
+    const body = sized(screen.getByRole('log'))
+    const lines = (from: number) =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        seq: from + index,
+        at: '2026-12-07T05:40:01.000Z',
+        kind: 'salida' as const,
+        text: `l${from + index}`,
+      }))
+    act(() => applySnapshot({ run: 1, running: true, next: 5000, lines: lines(1) }))
+    expect(body.scrollTop).toBe(900)
+    body.scrollTop = 10
+    act(() => applySnapshot({ run: 1, running: true, next: 5001, lines: [lines(5001)[0]!] }))
+    expect(body.scrollTop).toBe(900)
+  })
+
   it('pinta cada línea con su tipo', () => {
     renderPanel()
     act(() =>

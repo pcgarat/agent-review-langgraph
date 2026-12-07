@@ -18,16 +18,23 @@ Dos cosas que no son obvias:
 El log del último arranque (:class:`LaunchLog`, ADR-0058) vive en memoria. El
 stdout de `config` no entra: lleva los valores interpolados. Cada línea pasa
 antes por la redacción de los valores de `.env` y `data/stack.env`.
+
+`up` va primero sin borrar nada: un contenedor caído conserva su salida para
+`docker logs`. Solo si Compose dice que la red ya no existe se quitan los
+parados del perfil y se repite (:func:`remove_stopped_argv`).
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
+import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -37,6 +44,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from urllib.parse import unquote, urlsplit
 
 from agent_review.stack_file import FIELDS, read_file
 
@@ -61,12 +69,40 @@ LineKind = Literal["paso", "salida", "error"]
 # línea de Compose: taparlo dejaría el log ilegible.
 _SECRET_FIELDS = {field.name: field.secret for field in FIELDS}
 _SECRET_NAME = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|BEARER", re.I)
+# Lo que dice Compose cuando un contenedor parado apunta a una red recreada.
+_STALE_NETWORK = re.compile(r"network\b.*\bnot found", re.I)
 
 
 def is_secret_key(name: str) -> bool:
     if name in _SECRET_FIELDS:
         return _SECRET_FIELDS[name]
     return _SECRET_NAME.search(name) is not None
+
+
+def _url_password(value: str) -> str:
+    """La contraseña de una URL con credenciales (`postgresql://u:clave@db`). Vacío si no hay."""
+    try:
+        parts = urlsplit(value)
+        password = parts.password if parts.scheme and parts.netloc else None
+    except ValueError:
+        return ""
+    return password or ""
+
+
+def secret_values(values: Mapping[str, str]) -> dict[str, set[str]]:
+    """Valor secreto → claves de las que sale.
+
+    Una clave secreta da su valor. Cualquier clave con una URL con credenciales
+    da la contraseña, tal cual y sin el `%xx`, aunque la clave no sea secreta.
+    """
+    found: dict[str, set[str]] = {}
+    for key, value in values.items():
+        if is_secret_key(key):
+            found.setdefault(value, set()).add(key)
+        password = _url_password(value)
+        for form in {password, unquote(password)} - {""}:
+            found.setdefault(form, set()).add(f"{key} (contraseña de la URL)")
+    return found
 
 
 class StackLaunchError(Exception):
@@ -81,11 +117,18 @@ class LogLine:
     text: str
 
 
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 class LaunchLog:
     """Log del último arranque, compartido entre el `POST` que arranca y el `GET` que lee.
 
     `run` cambia con cada arranque y `seq` vuelve a 1: quien lee con un `run`
-    distinto vuelve a pedir desde el principio.
+    distinto vuelve a pedir desde el principio. `boot` cambia con cada proceso:
+    tras reiniciar `stack-status`, `run` vuelve a contar desde 1 y solo `boot`
+    distingue el arranque nuevo del que ya vio el escritorio. `now` es la hora
+    de este proceso, para que el escritorio ordene sus líneas con este reloj.
     """
 
     def __init__(self, max_lines: int = MAX_LINES) -> None:
@@ -95,6 +138,7 @@ class LaunchLog:
         self._run = 0
         self._running = False
         self._secrets: tuple[str, ...] = ()
+        self._boot = secrets.token_hex(8)
 
     def begin(self) -> bool:
         """Vacía el log y marca el arranque. Falso si ya hay uno en curso."""
@@ -119,13 +163,25 @@ class LaunchLog:
             merged = set(self._secrets) | found
             self._secrets = tuple(sorted(merged, key=len, reverse=True))
 
+    def reveal(self, public: Iterable[str]) -> list[str]:
+        """Deja de tapar los secretos que forman parte de un texto que sale en claro.
+
+        Si la contraseña es `reviews` y el proyecto vive en `…/reviews`, taparla
+        borraría la ruta y el nombre de cada contenedor, y el hueco señalaría el
+        secreto. Devuelve los valores que dejó de tapar.
+        """
+        texts = [text for text in public if text]
+        with self._lock:
+            shown = [secret for secret in self._secrets if any(secret in text for text in texts)]
+            self._secrets = tuple(secret for secret in self._secrets if secret not in shown)
+        return shown
+
     def add(self, kind: LineKind, text: str) -> None:
         with self._lock:
             for secret in self._secrets:
                 text = text.replace(secret, REDACTED)
             self._seq += 1
-            at = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-            self._lines.append(LogLine(self._seq, at, kind, text.rstrip("\r\n")))
+            self._lines.append(LogLine(self._seq, _now(), kind, text.rstrip("\r\n")))
 
     def step(self, text: str) -> None:
         self.add("paso", text)
@@ -137,7 +193,9 @@ class LaunchLog:
         with self._lock:
             lines = [line for line in self._lines if line.seq > after]
             return {
+                "boot": self._boot,
                 "run": self._run,
+                "now": _now(),
                 "running": self._running,
                 "next": self._seq,
                 "lines": [
@@ -178,8 +236,9 @@ def remove_stopped_argv(
 
     Un contenedor parado guarda el id de la red con la que se creó. Si esa red
     se recreó (`make down`/`make up`), Compose no lo recrea porque su
-    configuración no cambió, y `up` falla con «network … not found». Los que
-    están en marcha no se tocan, y los volúmenes se quedan.
+    configuración no cambió, y `up` falla con «network … not found». Solo se
+    usa entonces: borrar siempre perdería la salida de un contenedor caído.
+    Los que están en marcha no se tocan, y los volúmenes se quedan.
     """
     if not services:
         raise StackLaunchError("el perfil no tiene servicios")
@@ -236,8 +295,15 @@ def _run(
     return completed
 
 
-def _stream(argv: list[str], *, cwd: str, env: Mapping[str, str], log: LaunchLog) -> int:
-    """Como `_run`, pero cada línea de stdout y stderr entra en el log según llega."""
+def _stream(
+    argv: list[str], *, cwd: str, env: Mapping[str, str], log: LaunchLog
+) -> tuple[int, list[str]]:
+    """Como `_run`, pero cada línea de stdout y stderr entra en el log según llega.
+
+    Corre en su propio grupo de procesos: al vencer el plazo se mata el grupo
+    entero. Matar solo `docker` dejaría vivo el plugin de Compose, que sigue
+    escribiendo en la tubería y no deja terminar la lectura.
+    """
     log.step(f"Ejecuto: {shlex.join(argv)}")
     started = time.monotonic()
     try:
@@ -249,6 +315,7 @@ def _stream(argv: list[str], *, cwd: str, env: Mapping[str, str], log: LaunchLog
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            start_new_session=True,
         )
     except OSError as exc:
         logger.warning("no se pudo arrancar el perfil stack: %s", type(exc).__name__)
@@ -257,25 +324,32 @@ def _stream(argv: list[str], *, cwd: str, env: Mapping[str, str], log: LaunchLog
     expired = threading.Event()
 
     def kill() -> None:
+        if process.poll() is not None:
+            return
         expired.set()
-        process.kill()
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
 
     timer = threading.Timer(_TIMEOUT_S, kill)
     timer.daemon = True
     timer.start()
     try:
         assert process.stdout is not None
+        output: list[str] = []
         for line in process.stdout:
+            output.append(line)
             log.add("salida", line)
         code = process.wait()
     finally:
         timer.cancel()
     elapsed = time.monotonic() - started
-    if expired.is_set():
+    # Un código negativo es la señal que lo mató. Si terminó por su cuenta
+    # justo cuando vencía el plazo, cuenta su código.
+    if expired.is_set() and code < 0:
         log.error(f"Sin terminar a los {_TIMEOUT_S:.0f} s: se mata el proceso")
         raise StackLaunchError("no se pudo arrancar")
     log.step(f"Terminó con código {code} en {elapsed:.1f} s")
-    return code
+    return code, output
 
 
 def _check_file(log: LaunchLog, label: str, raw: str) -> dict[str, str]:
@@ -305,6 +379,18 @@ def _check_file(log: LaunchLog, label: str, raw: str) -> dict[str, str]:
     return values
 
 
+def _warn_revealed(
+    log: LaunchLog, shown: Sequence[str], hidden: Mapping[str, set[str]], where: str
+) -> None:
+    """Avisa, por el nombre de la clave, de un secreto que no se puede tapar."""
+    for value in shown:
+        keys = ", ".join(sorted(hidden.get(value, ())))
+        log.step(
+            f"Aviso: el valor de {keys} también aparece en {where}. No se tapa para que "
+            "el log se pueda leer. Cámbialo por uno que no salga en otro sitio."
+        )
+
+
 def launch_profile(
     *,
     compose: str | None = None,
@@ -332,12 +418,18 @@ def launch_profile(
         raise StackLaunchError("este proceso no tiene el directorio del proyecto")
     if not Path(project).is_dir():
         log.error(f"{project} no es una carpeta visible desde stack-status (¿falta el bind?)")
+    hidden: dict[str, set[str]] = {}
+    public = [project, Path(project).name, env_file, stack, compose_cmd]
     for label, raw in (
         ("Fichero .env (STACK_DOTENV)", env_file),
         ("Fichero del perfil (STACK_ENV_FILE)", stack),
     ):
         values = _check_file(log, label, raw)
-        log.redact(value for key, value in values.items() if is_secret_key(key))
+        for value, keys in secret_values(values).items():
+            hidden.setdefault(value, set()).update(keys)
+        public.append(values.get("COMPOSE_PROJECT_NAME", ""))
+    log.redact(hidden)
+    _warn_revealed(log, log.reveal(public), hidden, "la ruta o el nombre del proyecto")
 
     env = compose_env(os.environ, project)
     log.step(f"Entorno de Compose (solo nombres): {', '.join(sorted(env))}")
@@ -374,18 +466,26 @@ def launch_profile(
     if not services:
         log.error(f"Ningún servicio del Compose está en el perfil «{PROFILE}»")
     else:
+        _warn_revealed(log, log.reveal(services), hidden, "el nombre de un servicio")
         log.step(f"Servicios del perfil ({len(services)}): {', '.join(services)}")
-    log.step("Quito los contenedores parados del perfil: up los crea con la red de ahora")
-    remove = remove_stopped_argv(
-        compose=compose_cmd, directory=project, dotenv=env_file, stack_file=stack, services=services
-    )
-    removed = _stream(remove, cwd=project, env=env, log=log)
-    if removed != 0:
-        log.error(f"No se pudieron quitar los parados (código {removed}); sigo con up")
     argv = compose_argv(
         compose=compose_cmd, directory=project, dotenv=env_file, stack_file=stack, services=services
     )
-    code = _stream(argv, cwd=project, env=env, log=log)
+    code, output = _stream(argv, cwd=project, env=env, log=log)
+    if code != 0 and any(_STALE_NETWORK.search(line) for line in output):
+        log.step("Un contenedor parado apunta a una red que ya no existe.")
+        log.step("Quito los parados del perfil y repito up: los crea con la red de ahora")
+        remove = remove_stopped_argv(
+            compose=compose_cmd,
+            directory=project,
+            dotenv=env_file,
+            stack_file=stack,
+            services=services,
+        )
+        removed, _ = _stream(remove, cwd=project, env=env, log=log)
+        if removed != 0:
+            log.error(f"No se pudieron quitar los parados (código {removed}); repito up igualmente")
+        code, _ = _stream(argv, cwd=project, env=env, log=log)
     elapsed = time.monotonic() - started
     if code != 0:
         logger.warning("compose del perfil stack salió con %s", code)

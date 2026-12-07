@@ -37,5 +37,7 @@ en un panel de Dockview. [Spec](spec.md), [ADR-0058](../../adr/0058-log-del-arra
 
 ## Riesgos
 
-- El orden entre las líneas del escritorio y las del servidor depende de que
-  los dos relojes coincidan. En local es la misma máquina.
+- El orden entre las líneas del escritorio y las del servidor depende de los
+  dos relojes. El escritorio estima el desfase con el `now` de cada respuesta y
+  escribe sus líneas en el reloj de `stack-status`; el error es la mitad del
+  tiempo de ida y vuelta.

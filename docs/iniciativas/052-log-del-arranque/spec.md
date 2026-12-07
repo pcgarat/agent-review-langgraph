@@ -68,7 +68,9 @@ sequenceDiagram
 
 ```json
 {
+  "boot": "9f2c4a1e07b3d815",
   "run": 3,
+  "now": "2026-12-07T05:40:02.310Z",
   "running": true,
   "next": 42,
   "lines": [
@@ -79,7 +81,10 @@ sequenceDiagram
 ```
 
 `after` ausente devuelve todo el log. Un arranque nuevo cambia `run` y vuelve a
-numerar desde 1. Si el escritorio ve otro `run`, vuelve a pedir desde 0.
+numerar desde 1. `boot` cambia cada vez que arranca `stack-status`, que empieza
+otra vez en `run` 1. Si el escritorio ve otro `boot` u otro `run`, vuelve a
+pedir desde 0. `now` es la hora de `stack-status`: el escritorio pone sus
+propias líneas en ese reloj para ordenarlas con las del servidor.
 
 El panel: barra con la casilla **Seguir el final** (marcada), y debajo el texto
 en monoespaciada, una línea por entrada con la hora y un color por tipo. Al
@@ -130,3 +135,17 @@ Ninguna. Resueltas al aprobar (2026-12-07):
   `nan-gateway-token` estaban parados sobre una red que ya no existía, y `up`
   no los recreaba. El arranque quita antes los contenedores parados del perfil
   (`compose rm -f`, [ADR-0056](../../adr/0056-el-escritorio-arranca-el-resto.md)).
+- **2026-12-07, en la revisión.**
+  - Un secreto que también sale en la ruta o en el nombre del proyecto, o en
+    el de un servicio, no se tapa: con `POSTGRES_PASSWORD=reviews` el log
+    perdía la ruta y el nombre de cada contenedor. El log avisa por el nombre
+    de la clave. También se tapa la contraseña de cualquier URL con
+    credenciales (`DATABASE_URL`).
+  - El lector de `.env` quita los comentarios del final, como Compose.
+  - La respuesta lleva `boot` y `now`.
+  - El escritorio ya no enseña el arranque anterior como si fuera el que acaba
+    de pedir, y con un `409` enseña entero el que ya estaba en curso.
+  - El modal de confirmación se cierra al pulsar.
+  - `compose rm -f` solo corre si `up` falla porque la red ya no existe. Antes
+    corría siempre y se llevaba la salida de un contenedor caído.
+  - Al vencer el plazo se mata el grupo de procesos entero, no solo `docker`.

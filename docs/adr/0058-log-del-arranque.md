@@ -49,6 +49,19 @@ forma de saberlo desde el escritorio.
   `make logs S=stack-status`.
 - `POST /stack/up` conserva el contrato. Lo único nuevo es el `409`.
 
+*Precisión (2026-12-07, en la revisión):*
+
+- Un secreto que también forma parte de la ruta o del nombre del proyecto,
+  o del nombre de un servicio, no se tapa. Taparlo borraba esos textos de
+  cada línea, y el hueco señalaba el secreto. El log avisa con el nombre de
+  la clave, nunca con el valor.
+- Se tapa también la contraseña de cualquier URL con credenciales, aunque el
+  nombre de la clave no parezca secreto (`DATABASE_URL`).
+- La respuesta lleva `boot`, que cambia con cada proceso de `stack-status`, y
+  `now`, su hora. Con `boot`, el escritorio distingue un arranque nuevo tras
+  reiniciar `stack-status`. Con `now`, pone sus propias líneas en el reloj
+  del servidor.
+
 ## Alternativas descartadas
 
 - **Devolver la salida en el cuerpo del `502`.** Solo llega al final, tras

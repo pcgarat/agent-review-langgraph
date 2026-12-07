@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import secrets
 import subprocess
 from collections.abc import Mapping
@@ -184,24 +185,29 @@ def _unquote(raw: str) -> str:
     """Como Compose: entre comillas dobles deshace `\\\\` y `\\"`; las simples son literales.
 
     Sin esto, cada guardado volvería a escapar lo que `format_line` ya escapó.
+    Lo que sigue a la comilla de cierre no cuenta. Sin comillas, un `#` con un
+    espacio delante abre un comentario: `A=abc  # nota` vale `abc`.
     """
     value = raw.strip()
-    if len(value) >= 2 and value[0] == value[-1] == '"':
+    if value.startswith('"'):
         out: list[str] = []
-        body = value[1:-1]
-        i = 0
-        while i < len(body):
-            char = body[i]
-            if char == "\\" and i + 1 < len(body) and body[i + 1] in '\\"':
-                out.append(body[i + 1])
+        i = 1
+        while i < len(value):
+            char = value[i]
+            if char == "\\" and i + 1 < len(value) and value[i + 1] in '\\"':
+                out.append(value[i + 1])
                 i += 2
                 continue
+            if char == '"':
+                return "".join(out)
             out.append(char)
             i += 1
-        return "".join(out)
-    if len(value) >= 2 and value[0] == value[-1] == "'":
-        return value[1:-1]
-    return value
+        return value
+    if value.startswith("'"):
+        end = value.find("'", 1)
+        return value[1:end] if end != -1 else value
+    comment = re.search(r"\s#", value)
+    return value[: comment.start()].rstrip() if comment else value
 
 
 def parse_dotenv(text: str) -> dict[str, str]:

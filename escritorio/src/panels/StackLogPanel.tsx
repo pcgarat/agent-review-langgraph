@@ -33,6 +33,8 @@ export function StackLogPanel(_props: IDockviewPanelProps<PanelParams>) {
   const [follow, setFollow] = useState(true)
   const body = useRef<HTMLDivElement>(null)
   const entries = useMemo(() => mergedEntries(log), [log])
+  // Con el log lleno el número de líneas ya no cambia: lo que cambia es la última.
+  const lastId = entries.at(-1)?.id
   const canRead = isOperador && !example
   const active = log.running || log.launching
 
@@ -55,7 +57,7 @@ export function StackLogPanel(_props: IDockviewPanelProps<PanelParams>) {
   useLayoutEffect(() => {
     if (!follow || body.current === null) return
     body.current.scrollTop = body.current.scrollHeight
-  }, [follow, entries.length])
+  }, [follow, lastId])
 
   const copy = async () => {
     try {

@@ -70,10 +70,11 @@ y se arranca desde Despliegue → Arranque. Los pasos, en orden:
 Las credenciales de terceros ya no se piden en este arranque. Se escriben en
 Despliegue → Arranque y el botón **Arrancar el resto** ejecuta, desde
 `stack-status`, `docker compose --profile stack up -d --no-build` con los
-servicios del perfil por nombre (los lee antes con `config`). Antes ejecuta
-`compose rm -f` con esos servicios, que solo quita los contenedores parados:
-un contenedor parado conserva el id de una red que `make down`/`make up` pudo
-recrear, y `up` lo arrancaría tal cual («network … not found»). Sin nombres,
+servicios del perfil por nombre (los lee antes con `config`). Si `up` falla
+con «network … not found», ejecuta `compose rm -f` con esos servicios, que
+solo quita los contenedores parados, y repite `up`. Un contenedor parado
+conserva el id de una red que `make down`/`make up` pudo recrear. No se borra
+antes de cada `up` para no perder la salida de un contenedor caído. Sin nombres,
 Compose reconciliaría también el plano de control y podría recrear
 `stack-status`, que es quien ejecuta la orden. Compose corre con un entorno
 mínimo (`PATH`, `HOME`, `DOCKER_*` y `PWD` igual al directorio del repo): el
@@ -85,7 +86,10 @@ encuentra y sus claves (sin valores), el `PATH`, el ejecutable,
 `docker compose version`, cada orden, cada línea de `compose up`, el código de
 salida y la duración. El stdout de `config` no entra porque lleva los valores
 interpolados, y el valor de cada clave secreta de `.env` o `data/stack.env`
-(6 caracteres o más) sale como `•••`. El log vive en la memoria de `stack-status` y guarda solo
+(6 caracteres o más) sale como `•••`, igual que la contraseña de una URL con
+credenciales. Un secreto que también sale en la ruta o en el nombre del
+proyecto, o en el de un servicio, no se tapa y el log lo avisa. Al vencer los
+300 s se mata el grupo de procesos de Compose entero. El log vive en la memoria de `stack-status` y guarda solo
 el último arranque. La imagen de `stack-status` instala `docker-cli`, porque en
 Debian 13 `docker.io` es solo el demonio, y el build falla si falta el cliente. `uv run python scripts/up.py credenciales` sigue
 existiendo para probar y guardar en el fichero cifrado; `make up` no lo llama.
@@ -831,7 +835,7 @@ token, para no lanzar la URL de otro repositorio
 | `GET` | `/api/stack/env` | Sesión | Las claves de `data/stack.env` ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)): `{"fields": [{name, title, help, generated, secret, set}]}`. Dice si cada una está puesta; nunca el valor. `503` si `STACK_ENV_FILE` está vacío |
 | `POST` | `/api/stack/env` | `operador` | Sustituye las claves que vengan: `{"values": {"CLAVE": "valor"}}` (o el mapa sin envolver). Una cadena vacía borra; los bearers internos que falten se generan. Devuelve lo mismo que el `GET`. `400` si el cuerpo no es JSON, una clave no es del fichero, un valor no es texto o tiene un salto de línea; `403` para `lector` o un comando que no sea JSON del mismo origen; `503` si no hay fichero o no se puede escribir |
 | `POST` | `/api/stack/up` | `operador` | Pide a `stack-status` que arranque el perfil `stack` (§1). Espera a que `compose up` termine, hasta 300 s; nginx del escritorio espera 360 s en esta ruta. `200 {"started": true}`; `502` si `stack-status` no contesta o Compose falla (sin el stderr: el detalle está en el log, la fila siguiente); `409` si ya hay un arranque en curso; `403` como el anterior |
-| `GET` | `/api/stack/up/log?after=N` | `operador` | Log del último arranque, escrito y redactado por `stack-status` ([ADR-0058](adr/0058-log-del-arranque.md)): `{"run", "running", "next", "lines": [{seq, at, kind, text}]}`, con `kind` igual a `paso`, `salida` o `error`. `after` (0 por defecto) devuelve solo las líneas con `seq` mayor. `run` cambia con cada arranque y `seq` vuelve a 1. `403` para `lector`; `502` si `stack-status` no contesta |
+| `GET` | `/api/stack/up/log?after=N` | `operador` | Log del último arranque, escrito y redactado por `stack-status` ([ADR-0058](adr/0058-log-del-arranque.md)): `{"boot", "run", "now", "running", "next", "lines": [{seq, at, kind, text}]}`, con `kind` igual a `paso`, `salida` o `error`. `after` (0 por defecto) devuelve solo las líneas con `seq` mayor. `run` cambia con cada arranque y `seq` vuelve a 1. `boot` cambia cada vez que arranca `stack-status`, que empieza otra vez en `run` 1. `now` es la hora de `stack-status`. `403` para `lector`; `502` si `stack-status` no contesta |
 | `POST` | `/api/claude/session` | `operador` | Cuerpo `{"token": "…"}`. Lo prueba con `POST /session/check` de `claude-runner` (bearer `CLAUDE_CHECK_TOKEN`): `400` con la pista del CLI si no funciona, `503` si el runner no contesta; en los dos casos no guarda nada. Si funciona, lo guarda en el fichero `0600` y devuelve `{"released": n}` sin el token. Misma defensa CSRF que el resto de comandos. Un formulario que no sea JSON del mismo origen recibe `403` |
 
 #### La SPA y el login
@@ -1017,7 +1021,7 @@ firma inválida o ausente da `401`.
 | Worker «sano» pero sin avanzar | `twg` lento o una review larga (LLM) | El latido solo mide que el proceso vive; mirar el último `Procesando review`. El sandbox ya no bloquea al worker (E7) |
 | «¿En qué nodo está ahora?» | El progreso del worker (019) | Con `PROGRESS_ENABLED=true`: `redis-cli HGETALL reviews:active:<review_key>` da el nodo en curso, su `started_at` y cuántas ramas del fan-out siguen. En «En vuelo» el panel enseña el tiempo de ejecución derivado de ese `started_at`, no la fecha. Sin marca y con el latido fresco, el worker vive pero no está ejecutando ningún nodo (entre reviews). Un `started_at` muy antiguo con la marca viva delata un nodo colgado, no un worker muerto |
 | «¿Qué está pensando el revisor?» | El razonamiento de los revisores (021) | Con `REASONING_STREAM_ENABLED=true`: pestaña «Razonamiento» del detalle en el panel, o `redis-cli XRANGE reviews:reasoning:<review_key> - +`. Un lote con `fallo` lleva el motivo (sin presupuesto, error del modelo) |
-| El log del arranque tapa el nombre del proyecto con `•••` | Una clave secreta vale lo mismo (en desarrollo, `POSTGRES_PASSWORD=reviews`) | Es la redacción haciendo su trabajo. Con una contraseña distinta, el nombre se ve |
+| El log del arranque dice «Aviso: el valor de POSTGRES_PASSWORD también aparece en la ruta o el nombre del proyecto» | El secreto forma parte de un texto que el log enseña (en desarrollo, `POSTGRES_PASSWORD=reviews`) | No se tapa para que el log se pueda leer. Pon un valor que no salga en otro sitio |
 | «Arrancar el resto» dice «No se pudo arrancar el resto» | Compose falló, `stack-status` no tiene el cliente o un fichero falta | Botón **Log** junto al buscador: la última línea roja dice el paso y el error (por ejemplo, `FileNotFoundError: … 'docker'` si la imagen no trae el cliente; se arregla reconstruyendo `stack-status`). Sin escritorio, `make logs S=stack-status` |
 | El panel no arranca o da `401` en todo | El servicio `web` está parado, o no hay sesión | `make up`, y `make logs S=web` si no arranca. La primera visita crea el usuario en `/login`. Una cookie vieja, la del token, ya no vale |
 | El panel responde `503` con «no está construido» | La imagen se construyó sin la etapa `panel` o el checkout no tiene `frontend/dist` | Reconstruir la imagen (`make up`); en local, `make frontend-build` antes de arrancar el `web` |

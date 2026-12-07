@@ -8,6 +8,7 @@ import {
   note,
   pollStackLog,
   resetStackLog,
+  showCurrentLaunch,
 } from '@/stackLog/store'
 
 function line(seq: number, text: string, kind: 'paso' | 'salida' | 'error' = 'salida') {
@@ -44,13 +45,82 @@ describe('log del arranque', () => {
     ])
   })
 
-  it('un arranque nuevo vacía lo que se veía', () => {
+  it('un arranque nuevo vacía lo que se veía', async () => {
     applySnapshot({ run: 1, running: false, next: 1, lines: [line(1, 'viejo')] })
     note('pido')
-    beginLaunch()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('sin red')))
+    const ready = beginLaunch()
     expect(getStackLog().server).toEqual([])
     expect(getStackLog().local).toEqual([])
     expect(getStackLog().launching).toBe(true)
+    await ready
+  })
+
+  it('al pedir un arranque, lo del anterior no reaparece aunque llegue antes', async () => {
+    const viejo = { boot: 'b1', run: 3, running: false, next: 2, lines: [line(1, 'a'), line(2, 'fallo viejo')] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(200, { ...viejo, lines: [] })))
+    await beginLaunch()
+    expect(getStackLog().next).toBe(2)
+    applySnapshot(viejo)
+    expect(getStackLog().server).toEqual([])
+    applySnapshot({ boot: 'b1', run: 4, running: true, next: 1, lines: [line(1, 'nuevo')] })
+    expect(getStackLog().server.map((entry) => entry.text)).toEqual(['nuevo'])
+    expect(getStackLog().hidden).toBeNull()
+  })
+
+  it('mientras no sabe qué arranque ocultar, no enseña nada', () => {
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => undefined)))
+    void beginLaunch()
+    applySnapshot({ boot: 'b1', run: 3, running: false, next: 1, lines: [line(1, 'viejo')] })
+    expect(getStackLog().server).toEqual([])
+  })
+
+  it('tras reiniciar stack-status, el mismo run de otro proceso es otro arranque', async () => {
+    applySnapshot({ boot: 'b1', run: 1, running: false, next: 200, lines: [line(9, 'viejo')] })
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(respond(200, { boot: 'b2', run: 1, running: true, next: 3, lines: [] }))
+      .mockResolvedValueOnce(
+        respond(200, { boot: 'b2', run: 1, running: true, next: 2, lines: [line(1, 'uno'), line(2, 'dos')] }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    await pollStackLog()
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual([
+      '/api/stack/up/log?after=200',
+      '/api/stack/up/log?after=0',
+    ])
+    expect(getStackLog().server.map((entry) => entry.text)).toEqual(['uno', 'dos'])
+  })
+
+  it('con un 409, enseña entero el arranque que ya estaba en curso', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(respond(200, { boot: 'b1', run: 5, running: true, next: 40, lines: [] })),
+    )
+    await beginLaunch()
+    showCurrentLaunch()
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(respond(200, { boot: 'b1', run: 5, running: true, next: 41, lines: [line(1, 'principio')] }))
+    vi.stubGlobal('fetch', fetch)
+    await pollStackLog()
+    expect(fetch.mock.calls[0]?.[0]).toBe('/api/stack/up/log?after=0')
+    expect(getStackLog().server.map((entry) => entry.text)).toEqual(['principio'])
+  })
+
+  it('las líneas del escritorio van en el reloj de stack-status', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T05:40:00.000Z'))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        respond(200, { boot: 'b1', run: 1, now: '2026-12-07T05:40:02.000Z', running: false, next: 0, lines: [] }),
+      ),
+    )
+    await pollStackLog()
+    note('Pido el arranque')
+    expect(getStackLog().local[0]?.at).toBe('2026-12-07T05:40:02.000Z')
+    vi.useRealTimers()
   })
 
   it('si stack-status empezó otro arranque, vuelve a pedir desde el principio', async () => {

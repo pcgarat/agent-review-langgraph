@@ -17,6 +17,10 @@ Checkpoint: los tests de `stack-status` y del escritorio pasan, y `make ci` est�
 - [x] **L8** `stack-status` con `cap_add: DAC_READ_SEARCH`: sin ella no lee `.env` ni `data/stack.env`
 - [x] **L9** Redactar solo las claves secretas, no todos los valores
 - [x] **L10** Quitar los contenedores parados del perfil antes del `up` (red recreada)
+- [x] **L11** Revisión: un secreto que sale en la ruta o el nombre del proyecto no se tapa y se avisa; se tapa la contraseña de una URL; el `.env` sin comentarios al final
+- [x] **L12** Revisión: `boot` y `now` en el log; el escritorio oculta el arranque anterior, enseña entero el del `409` y ordena con el reloj de `stack-status`
+- [x] **L13** Revisión: el modal se cierra al confirmar y «Seguir el final» sigue con el log lleno
+- [x] **L14** Revisión: `rm -f` solo si `up` falla por la red, y el plazo mata el grupo de procesos
 - [x] **L7** ADR-0058, `operacion.md` §1, §5 y §7, `arquitectura.md`, `desarrollo.md` §2 y `CONTEXT.md`
 
 ## Bloque H: humano
