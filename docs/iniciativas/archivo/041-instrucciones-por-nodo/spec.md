@@ -104,11 +104,14 @@ Ensamblado, con el valor de fábrica:
 
 Un reintento de lote sigue añadiendo el aviso de «responde ya» que hay hoy. Eso no forma parte del documento.
 
-> **Enmienda 2026-12-05, pendiente de [042](../../042-revision-en-profundidad/spec.md).**
-> Cuando 042 se implemente, el payload de las personas pasa a ser el índice del
-> cambio y el glosario, `{max_findings}` deja de ser marcador obligatorio y el
-> sistema de fábrica de cada persona nombra su rol. Hasta entonces vale la tabla
-> de arriba.
+> **Enmienda 2026-12-07.** La nota del 2026-12-05 prometía que, al implementar
+> [042](../../042-revision-en-profundidad/spec.md), el payload pasaría a ser el
+> índice del cambio y el glosario y `{max_findings}` dejaría de ser marcador.
+> Esa spec se reescribió: el payload sigue siendo el de la tabla (diff numerado
+> y `CONTEXT`, más el cuaderno a partir del segundo lote). Lo que 042 cambia del
+> texto, si se aprueba, es quitar `{max_findings}` de los marcadores
+> obligatorios y de la fábrica. Hasta que eso se implemente, vale la tabla de
+> arriba.
 
 `GET /api/config` devuelve `node_prompts` en `values`, `initial` y `factory`, como el resto de diales documento. Un documento inválido responde `400` con el rol y el motivo.
 

@@ -14,16 +14,22 @@
 > de la spec: el markdown de la skill queda en la ayuda del nodo, de solo lectura;
 > `previous_comments` no entra con el motor `llm`; los números de fábrica se
 > quedan como están. La obligación de cobertura (antes D1), los dos cupos (antes
-> D3) y la apertura sin cuerpos (antes D4) pasan a
-> [042](../../042-revision-en-profundidad/spec.md), que sigue en borrador. Aquí queda
-> lo que no depende del bucle de 042: lo que antes era el bloque 1.
+> D3) y la apertura sin cuerpos (antes D4) se entregaron aquel día al borrador de
+> [042](../../042-revision-en-profundidad/spec.md). Aquí queda lo que no dependía
+> de ese bucle: lo que antes era el bloque 1.
+>
+> **Enmienda 2026-12-07.** Lo entregado a 042 aquel día se descartó al reescribir
+> su spec. No hay obligación de recorrer el índice, ni dos cupos, ni apertura sin
+> cuerpos. El detalle está en las alternativas descartadas de esa spec.
 
 La petición del 2026-12-06: cada revisor que entra mira el cambio completo, y cada
 uno lo juzga con una pregunta distinta. Hoy tres cosas bajan el resultado antes de
 que el modelo empiece a leer: el lote, el volcado de contexto igual para todas las
-personas y una ficha que edita un texto que el modelo no recibe. El lote y el
-volcado son del bucle de [042](../../042-revision-en-profundidad/spec.md). Esta
-iniciativa resuelve el resto.
+personas y una ficha que edita un texto que el modelo no recibe. El lote se queda:
+es el tamaño que cabe en el stream. El volcado y la conversación única que iban a
+sustituirlo se descartaron al reescribir
+[042](../../042-revision-en-profundidad/spec.md) el 2026-12-07. Esta iniciativa
+resuelve el resto, que no depende de ese bucle.
 
 Dos textos que esta spec no mezcla:
 
@@ -47,10 +53,9 @@ numerada, la línea que tiene que cambiar.
 - El motor `claude`. El CLI ya recorre el checkout con la skill. La línea de
   invocación y la guarda de peer externo siguen como en
   [041](../041-instrucciones-por-nodo/spec.md).
-- El bucle de [042](../../042-revision-en-profundidad/spec.md): `read_diff`, el
-  índice, la obligación de cobertura, los dos cupos, el subgrafo por turno, L0,
-  el tope de hallazgos aplicado después del anclaje, la retirada de los diales de
-  lote y la caché de E/S.
+- El bucle de [042](../../042-revision-en-profundidad/spec.md): el cuaderno entre
+  lotes, `read_diff` y quitar el tope de hallazgos del prompt. Esta iniciativa
+  corre sobre el revisor con lotes.
 - Partir la persona en `plan` / `read` / `review`. Sigue siendo la parte B de
   [024](../024-contexto-conversacional-del-bucle/spec.md), y solo con número.
 - Un investigador compartido. Cada persona que entra hace su pasada.
@@ -64,14 +69,14 @@ numerada, la línea que tiene que cambiar.
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | La lente dice qué hallazgo emitir y cuál callar. La lente de fábrica pierde las frases que devuelven `{"findings": []}` si el diff «no es de su superficie» y conserva las exclusiones de emisión. La obligación de recorrer el índice entero es de 042 D3. | Esa frase es un filtro que el modelo aplica antes de leer. Quién tiene superficie lo decide la puerta (D2), no el modelo. |
+| D1 | La lente dice qué hallazgo emitir y cuál callar. La lente de fábrica pierde las frases que devuelven `{"findings": []}` si el diff «no es de su superficie» y conserva las exclusiones de emisión. Recorrer el cambio entero no es de esta iniciativa: el borrador de 042 que lo exigía se descartó el 2026-12-07. | Esa frase es un filtro que el modelo aplica antes de leer. Quién tiene superficie lo decide la puerta (D2), no el modelo. |
 | D2 | La puerta corre en `scope`, sobre el diff ya filtrado (un ignorado no despierta a nadie), y solo decide entre las personas que tienen modelo: no enciende a ninguna. La superficie es un dato del rol (clase, patrón de ruta o churn), no una frase del prompt. `scope` escribe en el estado `admitted_personas` (rol → motivo) y `declined_personas` (las que tenían modelo y no entraron), y `dispatch` solo manda a las admitidas. Las personas sin modelo de rol (la estática) no pasan por la puerta. El perfil del repo puede añadir patrones por rol en `scope.surfaces`, igual que `scope.classes` añade clases: amplía, nunca sustituye. El tope blando por persona (017 B10) se calcula con las admitidas. | Despertar a diecisiete personas en un cambio de documentación paga diecisiete pasadas para que catorce devuelvan vacío. Dejar la decisión al modelo es la salida anticipada que D1 quita. Con el tope calculado sobre las encendidas, quien entra recibe menos presupuesto sin motivo. |
 | D5 | En las diecisiete personas, la ficha edita la lente y la lente viaja. **Clave:** `lens`, tope 12 000 caracteres, no vacía. **Montaje:** sistema = `system` + lente + protocolo de herramientas; `instructions` = solo el contrato JSON. «Restaurar valores» deja la lente de fábrica de `reviewer_prompts`. La clave `persona` sale de las diecisiete personas. El markdown de la skill no se envía con el motor `llm` y queda en la ayuda del nodo, de solo lectura. **Migración**, por persona: si `instructions` termina con el contrato de fábrica, lo de delante pasa a `lens` (la lente de fábrica de 0009 se sustituye por la nueva, sin la salida anticipada) e `instructions` se queda con el contrato. Si no termina con él, `lens` toma la fábrica, `instructions` se conserva y la migración lo registra. Una `persona` editada no se convierte en lente, porque nunca se envió: sigue en el historial. **Despliegue:** la imagen anterior rechaza `lens`, como pasó con `persona` en `0011`; su `web` y su `worker` se paran antes de migrar. Hace falta un ADR que sustituya a [ADR-0050](../../../adr/0050-la-ficha-edita-la-persona.md) en las personas: cambian sus decisiones 2, 3 y 4. | Hoy la ficha edita un documento que el worker no envía, y el enfoque que el modelo aplica es otro texto. Editar la persona no cambia la review. Convertir en lente el markdown sembrado por `0011` mandaría desde el primer día hasta 19 000 caracteres (`learnings-researcher.md`) en cada turno de cada persona. La lente va detrás del `system` para que el rol se presente antes de lo que caza. |
-| D6 | El verificador sigue con su bucle y su cupo. Además del hallazgo y el hunk, recibe `served` (ruta y rango de las lecturas que sostienen la evidencia) y `unread_cited` (rutas `file:line` de `failure_scenario` y citas que el anclaje quitó de `evidence` por no estar servidas). Los dos salen de una clave de estado nueva, `finding_readings`, por id de hallazgo, que escribe el nodo `reviewer` como `finding_sources`. El merge une las lecturas del grupo. `Finding` no cambia. El hunk se registra como lectura `diff` del verificador: citar sus líneas vale como cita servida. Un `confirmed` con una ruta de `unread_cited` sin leer y con cupo restante no se acepta y el turno sigue. Una ruta de `unread_cited` que no existe en `head` cierra en el acto con `unproven`, y el motivo la nombra. Si el cupo se agota sin leerla, se guarda `unproven` y el motivo nombra la ruta. Un `refuted` se acepta sin esa lectura. El rechazo de un cierre es un gancho de `run_tool_loop`, el mismo que usará 042 D3. | Sembrar solo el hunk es sembrar la prueba que eligió quien denuncia. Hoy `_filter_served_evidence` borra las citas no servidas antes de crear el hallazgo, y las lecturas del revisor viven en memoria: ni llegan a `verify` ni sobreviven a un checkpoint. `Finding` tiene un esquema espejo en `contracts/findings-schema.json`, que viene de la skill. Sin el cierre inmediato, una ruta inventada gasta todo el cupo. |
+| D6 | El verificador sigue con su bucle y su cupo. Además del hallazgo y el hunk, recibe `served` (ruta y rango de las lecturas que sostienen la evidencia) y `unread_cited` (rutas `file:line` de `failure_scenario` y citas que el anclaje quitó de `evidence` por no estar servidas). Los dos salen de una clave de estado nueva, `finding_readings`, por id de hallazgo, que escribe el nodo `reviewer` como `finding_sources`. El merge une las lecturas del grupo. `Finding` no cambia. El hunk se registra como lectura `diff` del verificador: citar sus líneas vale como cita servida. Un `confirmed` con una ruta de `unread_cited` sin leer y con cupo restante no se acepta y el turno sigue. Una ruta de `unread_cited` que no existe en `head` cierra en el acto con `unproven`, y el motivo la nombra. Si el cupo se agota sin leerla, se guarda `unproven` y el motivo nombra la ruta. Un `refuted` se acepta sin esa lectura. El rechazo de un cierre es un gancho de `run_tool_loop`. | Sembrar solo el hunk es sembrar la prueba que eligió quien denuncia. Hoy `_filter_served_evidence` borra las citas no servidas antes de crear el hallazgo, y las lecturas del revisor viven en memoria: ni llegan a `verify` ni sobreviven a un checkpoint. `Finding` tiene un esquema espejo en `contracts/findings-schema.json`, que viene de la skill. Sin el cierre inmediato, una ruta inventada gasta todo el cupo. |
 | D7 | El corrector recibe una ventana de `fixer_window_lines` líneas (fábrica 400) alrededor de la línea del hallazgo. Cerca del principio o del final se desplaza en vez de encogerse. Cada línea lleva delante su número absoluto en el fichero, como `number_diff`. Tope de 60 000 caracteres en la ventana; una línea que no cabe se corta y se anuncia. Si el fichero es más largo que la ventana y `outline_text` lo sabe indexar, se añade su índice de símbolos. Un rango propuesto fuera de la ventana es `FixNotProposed`. El intento anterior (rango, motivo, cola de los checks) se conserva. No hay herramientas. | `source[:60000]` entrega el principio del fichero, sin numerar. Un hallazgo por debajo del corte llega sin la línea que hay que cambiar. Sin números absolutos, el modelo contaría desde el principio de la ventana y el parche caería en otra línea. |
-| D8 | Esta iniciativa no depende de 024 A ni de 042. Corre sobre el revisor de hoy, con lotes. Lo que antes era su bloque 2 vive en 042. | La cadena 023 K3 → 024 LB1 → 024 A → 042 dejaría esperando arreglos que no dependen de ella, como la ventana del corrector. Dos borradores no pueden mandar a la vez sobre la apertura y el cupo. |
+| D8 | Esta iniciativa no depende de 024 A ni de 042. Corre sobre el revisor de hoy, con lotes. Lo que antes era su bloque 2 se entregó al borrador de 042 y se descartó al reescribirla el 2026-12-07. | La cadena 023 K3 → 024 LB1 → 024 A → 042 dejaría esperando arreglos que no dependen de ella, como la ventana del corrector. Dos borradores no pueden mandar a la vez sobre la apertura y el cupo. |
 
-D3 y D4 de la versión en borrador pasaron a 042 D1, D4, D5 y D6 y no se reutilizan.
+D3 y D4 de la versión en borrador se entregaron al borrador de 042 y allí se descartaron el 2026-12-07. No se reutilizan.
 
 ### Puerta de entrada (D2)
 
@@ -160,7 +165,8 @@ El mensaje de cada llamada de una persona admitida:
 1. Sistema: el `system` publicado, la lente publicada y, si la persona usa el
    bucle de lectura, el protocolo de herramientas que concatena el código.
 2. Prompt: el contrato JSON (`instructions`) y el payload de hoy (diff numerado
-   y, si cabe, `CONTEXT`). El payload lo cambia 042, no esta spec.
+   y, si cabe, `CONTEXT`). El cuaderno que 042 añade a partir del segundo lote
+   no es de esta spec.
 
 Cobertura: se mantiene `ReviewCoverage.combine`. Una persona que no entró no marca
 ficheros. El resumen publicado y el Log del panel enseñan, con `admitted_personas`,
@@ -190,7 +196,7 @@ Dial que esta iniciativa añade:
 |---|---|---|
 | `fixer_window_lines` | `400` | Líneas de la ventana del corrector |
 
-Los diales de los dos cupos están en 042.
+Los diales de los dos cupos no se crearon: el borrador de 042 que los definía se descartó el 2026-12-07.
 
 ## Riesgos
 
@@ -202,8 +208,7 @@ Los diales de los dos cupos están en 042.
   de fábrica solo dan modelo a `correctness`, `fixer` y `verifier`. El ahorro
   aparece cuando el operador enciende personas.
 - **Mandar la lente desde el sistema cambia el fingerprint.** Las grabaciones
-  hechas con la lente en `instructions` no se reproducen. Es el mismo corte que
-  042 acepta para el payload.
+  hechas con la lente en `instructions` no se reproducen.
 - **ADR-0050 queda sustituido en las personas.** Editar la lente pasa a cambiar
   la llamada. Una `persona` editada no viaja: queda en el historial y el operador
   tiene que llevar a la lente lo que quiera conservar.
@@ -213,8 +218,9 @@ Los diales de los dos cupos están en 042.
 - **`confirmed` que baja a `unproven` esconde un verificador sin cupo.** El
   motivo tiene que nombrar la ruta no leída, para que la tarjeta no lo lea como
   «el hallazgo era flojo».
-- **Sin la obligación de cobertura de 042, la lente sin salida anticipada puede
-  devolver vacío igual.** Quitar la frase no obliga a leer. Lo que cambia es que
+- **Sin una obligación de recorrer el cambio entero, la lente sin salida
+  anticipada puede devolver vacío igual.** El borrador de 042 que la exigía se
+  descartó el 2026-12-07. Quitar la frase no obliga a leer. Lo que cambia es que
   la puerta ya no deja entrar a quien no tiene superficie, así que el vacío de
   quien entra es una respuesta, no un filtro de entrada.
 
@@ -264,8 +270,8 @@ Documentación:
 - `src/agent_review/personas/fixer.md` y `verifier.md` describen lo que reciben.
   `arch.md` sale de la fábrica de la ficha y la excepción de
   `.agents/rules/documentacion.md` §1 se ajusta.
-- 042 queda enmendada en D1, D3, D4, D5, D6 y en el alcance (hecho al aprobar
-  esta spec).
+- 042 quedó enmendada al aprobar esta spec. El 2026-12-07 esa enmienda se
+  sustituyó: ver la nota de estado de 042.
 
 ## Preguntas abiertas
 

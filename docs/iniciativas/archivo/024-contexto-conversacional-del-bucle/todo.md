@@ -4,9 +4,9 @@
 
 Checklist accionable. El diseño está en [`spec.md`](spec.md); el orden, en
 [`plan.md`](plan.md). **Cierre 2026-12-07:** S está hecho y en `main`. LB, A,
-R, B y D se cierran sin hacerlos. La lista de mensajes no abre otra iniciativa:
-es el primer entregable de
-[042](../../042-revision-en-profundidad/spec.md).
+R, B y D se cierran sin hacerlos. La lista de mensajes no abre otra iniciativa.
+Se apuntó a [042](../../042-revision-en-profundidad/spec.md) y, al reescribirla
+el 2026-12-07, salió de esa spec. Queda en la deuda D27 de `docs/arquitectura.md`.
 
 ## Bloque S — Medida del caché (checkpoint S-K)
 
