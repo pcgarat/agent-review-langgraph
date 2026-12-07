@@ -99,8 +99,16 @@ const FACTORY: Record<string, unknown> = {
   },
 }
 
-/** Lo publicado en el ejemplo: el documento completo, con un dial cambiado. */
-const PUBLISHED: Record<string, unknown> = { ...FACTORY, llm_max_findings: 12 }
+/** Lo publicado en el ejemplo: el documento completo, con un dial cambiado.
+
+Seguridad tiene modelo en su dial. Un dial vacío ya no hereda del registro,
+así que la ficha solo se abre si el dial nombra un modelo.
+*/
+const PUBLISHED: Record<string, unknown> = {
+  ...FACTORY,
+  llm_max_findings: 12,
+  llm_model_security: 'deepseek-v4-flash',
+}
 
 /** Documento de ejemplo para ver la ficha sin el servicio. Publicar no sale de la página. */
 export const exampleDocument: ConfigDocument = {
