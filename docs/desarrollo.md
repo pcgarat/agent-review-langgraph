@@ -33,7 +33,7 @@ make env-edit                     # edita el fichero cifrado (descifra, $EDITOR,
 make env-check                    # invariantes de los ficheros de entorno (sin llave)
 make env-reencrypt                # recifra tras ampliar `encrypted_regex` de .sops.yaml
 make up                           # el sistema entero; prueba y pide las credenciales (037)
-make down                         # lo para sin borrar datos
+make down                         # lo para, con el Vite del escritorio, sin borrar datos
 make reset                        # borra las reviews y conserva la configuración
 make logs S=api                   # sigue los logs de un servicio (por defecto worker)
 make smoke PR=417                 # smoke Nivel 2 real contra un PR (docs/operacion.md §6)
