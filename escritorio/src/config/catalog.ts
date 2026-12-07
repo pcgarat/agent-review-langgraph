@@ -167,7 +167,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'repositorio',
     menu: 'parametros',
     title: 'Repositorio',
-    summary: 'Qué repositorio se revisa y con qué herramienta se lee. Solo se muestra el proveedor activo.',
+    summary: 'Qué repositorio se revisa, de qué proveedor y con qué token. Se ven los diales del proveedor elegido.',
     always: true,
   },
   {
@@ -211,7 +211,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     id: 'credenciales',
     menu: 'parametros',
     title: 'Credenciales',
-    summary: 'Sesión de Claude y token de Bitbucket. No se publican con el resto.',
+    summary: 'Sesión de Claude y sustitución en caliente del token de Bitbucket. No se publican con el resto.',
     always: true,
   },
 ]

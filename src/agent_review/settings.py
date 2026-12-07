@@ -129,10 +129,14 @@ class Dial:
 
     Un dial no se lee del entorno ni del `.env` (039 D1): su valor es el de la
     base de datos y, si falta ahí, el default del código.
+
+    `restart` son los servicios de Compose que solo lo leen al arrancar (053 D9,
+    ADR-0059). Vacío: lo relee quien lo usa, o nadie lo lee al arrancar.
     """
 
     section: str
     help: str
+    restart: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -151,6 +155,10 @@ class DocumentDial(Dial):
 
         module, _, function = self.loader.partition(":")
         return getattr(import_module(module), function)(document)
+
+
+# Lectores de un dial de arranque (053 D9). `web` no se reinicia desde el panel.
+_WORKER = frozenset({"worker"})
 
 
 def _node_prompts_default() -> dict[str, Any]:
@@ -266,7 +274,7 @@ class Settings(BaseSettings):
 
     twg_bin: Annotated[
         str,
-        Dial("Repositorio", "Binario de twg. Cuenta al volver a arrancar."),
+        Dial("Repositorio", "Binario de twg. Cuenta al volver a arrancar.", restart=_WORKER),
     ] = "twg"
 
     # Proveedor de VCS del despliegue: `twg` (Bitbucket via el CLI de Atlassian)
@@ -458,10 +466,16 @@ class Settings(BaseSettings):
     ] = "http://localhost:8090"
 
     bitbucket_workspace: Annotated[
-        str, Dial("Repositorio", "Espacio de Bitbucket. Cuenta al volver a arrancar.")
+        str,
+        Dial("Repositorio", "Espacio de Bitbucket. Cuenta al volver a arrancar.", restart=_WORKER),
     ] = ""
     bitbucket_repo: Annotated[
-        str, Dial("Repositorio", "Repositorio de Bitbucket. Cuenta al volver a arrancar.")
+        str,
+        Dial(
+            "Repositorio",
+            "Repositorio de Bitbucket. Cuenta al volver a arrancar.",
+            restart=_WORKER,
+        ),
     ] = ""
     # Credencial de servicio de twg para `twg bb` (Bitbucket). Es un API token
     # scoped de un actor de servicio, no el OAuth de una persona: no caduca cada
@@ -492,10 +506,11 @@ class Settings(BaseSettings):
     # del repo revisado (equivalente a BITBUCKET_WORKSPACE/BITBUCKET_REPO). El
     # token es un PAT fine-grained con `pull_requests: write` + `contents: read`.
     github_owner: Annotated[
-        str, Dial("Repositorio", "Cuenta de GitHub. Cuenta al volver a arrancar.")
+        str, Dial("Repositorio", "Cuenta de GitHub. Cuenta al volver a arrancar.", restart=_WORKER)
     ] = ""
     github_repo: Annotated[
-        str, Dial("Repositorio", "Repositorio de GitHub. Cuenta al volver a arrancar.")
+        str,
+        Dial("Repositorio", "Repositorio de GitHub. Cuenta al volver a arrancar.", restart=_WORKER),
     ] = ""
     github_token: Annotated[
         str,
@@ -503,7 +518,12 @@ class Settings(BaseSettings):
     ] = ""
     # Base de la API. Se cambia para GitHub Enterprise Server.
     github_api_url: Annotated[
-        str, Dial("Repositorio", "Dirección de la API de GitHub. Cuenta al volver a arrancar.")
+        str,
+        Dial(
+            "Repositorio",
+            "Dirección de la API de GitHub. Cuenta al volver a arrancar.",
+            restart=_WORKER,
+        ),
     ] = "https://api.github.com"
 
     # Interruptor del canal de Teams (040 D9). Con `true`, el worker encola los
@@ -574,7 +594,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://reviews:reviews@localhost:5432/reviews"
 
     log_level: Annotated[
-        str, Dial("Entorno", "Detalle de los logs. Cuenta al volver a arrancar.")
+        str, Dial("Entorno", "Detalle de los logs. Cuenta al volver a arrancar.", restart=_WORKER)
     ] = "INFO"
 
     # Progreso del worker (iniciativa 019, W10): cierra D16 («el latido mide vida,
@@ -583,7 +603,11 @@ class Settings(BaseSettings):
     # igual que antes: `NullProgress`, sin tocar Redis por progreso (W2).
     progress_enabled: Annotated[
         bool,
-        Dial("Panel", "Anota el paso en curso para el panel. Cuenta al volver a arrancar."),
+        Dial(
+            "Panel",
+            "Anota el paso en curso para el panel. Cuenta al volver a arrancar.",
+            restart=_WORKER,
+        ),
     ] = False
     # TTL de la marca de progreso: por encima del peor caso de un nodo con
     # reintentos. Una marca caducada no se confunde con un trabajo vivo.
@@ -596,7 +620,11 @@ class Settings(BaseSettings):
     # un tope aproximado de `reasoning_max_bytes` (10 MB) por review.
     reasoning_stream_enabled: Annotated[
         bool,
-        Dial("Panel", "El panel enseña lo que el modelo piensa. Cuenta al volver a arrancar."),
+        Dial(
+            "Panel",
+            "El panel enseña lo que el modelo piensa. Cuenta al volver a arrancar.",
+            restart=_WORKER,
+        ),
     ] = False
     reasoning_ttl_s: Annotated[
         float, Dial("Panel", "Segundos que se guarda el razonamiento de una revisión.")
@@ -615,7 +643,12 @@ class Settings(BaseSettings):
     ] = 7 * 24 * 3600.0
     # Clave del hash de progreso (019 §5.2). Un campo por nodo en curso.
     progress_key: Annotated[
-        str, Dial("Panel", "Clave de Redis donde se guarda el paso en curso.")
+        str,
+        Dial(
+            "Panel",
+            "Clave de Redis donde se guarda el paso en curso. Cuenta al volver a arrancar.",
+            restart=frozenset({"worker", "web"}),
+        ),
     ] = "reviews:active"
 
     # Panel de operacion (iniciativa 019). El servicio `web` arranca con el resto

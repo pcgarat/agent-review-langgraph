@@ -1,9 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Empty, Flex, Input, Skeleton, Tooltip, Typography } from 'antd'
 import { FileTextOutlined, SearchOutlined } from '@ant-design/icons'
 import type { IDockviewPanelProps } from 'dockview-react'
 
-import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
+import { MENUS, sectionSpec, selectedEngine, type VcsProvider } from '@/config/catalog'
 import { deploymentItems, selectedProvider } from '@/config/deployment'
 import { engineChoices, withCurrent } from '@/config/choices'
 import { isPristine } from '@/config/draft'
@@ -12,6 +12,7 @@ import { useWorkspace } from '@/config/workspace'
 import { nodeRows, NodesSection } from '@/panels/NodesSection'
 import { DeploymentSection } from '@/panels/DeploymentSection'
 import { CredentialsSection } from '@/panels/CredentialsSection'
+import { ProviderBlock } from '@/panels/ProviderBlock'
 import { ServersSection } from '@/panels/ServersSection'
 import { StackSection } from '@/panels/StackSection'
 import { SettingRow } from '@/panels/SettingRow'
@@ -20,10 +21,14 @@ import type { PanelParams } from '@/workspace/registry'
 import { openNodeHelp } from '@/workspace/nodeHelp'
 import { openStackLog } from '@/workspace/stackLog'
 
+const PROVIDER_ITEMS: ReadonlySet<string> = new Set(['vcs_provider', 'github_token', 'twg_bbc_token'])
+
 export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps<PanelParams>) {
   const workspace = useWorkspace()
   const { isOperador } = useSession()
   const pinned = params?.panel === 'settings' ? params.section : undefined
+  // Lo elige el bloque Proveedor (053 D2): lo guardado, o lo que se está eligiendo.
+  const [chosenProvider, setChosenProvider] = useState<VcsProvider | null>(null)
 
   useEffect(() => {
     if (pinned !== undefined) return
@@ -60,7 +65,8 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
 
   const engine = selectedEngine(workspace.values)
   const deployment = workspace.document.deployment ?? { announced: false, items: [] }
-  const provider = selectedProvider(deployment.items)
+  const announcedProvider = selectedProvider(deployment.items)
+  const provider = chosenProvider ?? announcedProvider
   const sectionId = pinned ?? workspace.section
   const { items, searching } = listRows(workspace.rows, {
     section: sectionId,
@@ -72,7 +78,12 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
     section: sectionId,
     query: workspace.query,
     provider,
-  }).items
+  }).items.filter(
+    // El bloque Proveedor ya los enseña (053 D5): lo guardado y lo que está en marcha.
+    // Solo si leyó data/stack.env; si no, la ficha es lo único que queda.
+    (item) =>
+      searching || sectionId !== 'repositorio' || chosenProvider === null || !PROVIDER_ITEMS.has(item.name),
+  )
   const section = sectionSpec(sectionId)
   const nodes = nodeRows(items)
   const generic = items.filter((row) => !row.composite && !nodes.some((node) => node.name === row.name))
@@ -160,6 +171,9 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
           <CredentialsSection />
         ) : (
           <>
+        {!searching && sectionId === 'repositorio' ? (
+          <ProviderBlock announced={announcedProvider} onProvider={setChosenProvider} />
+        ) : null}
         {nodes.length > 0 ? (
           <div className="setting-block">
             {searching ? (
@@ -230,6 +244,8 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
             ? 'El estado se lee de Docker. El operador puede reiniciar los procesos que vuelven solos.'
             : !searching && sectionId === 'arranque'
               ? 'Guardar escribe data/stack.env. Arrancar el resto crea esos contenedores con ese fichero. El valor no vuelve en la respuesta.'
+            : !searching && sectionId === 'repositorio'
+              ? 'El proveedor y su token se guardan en data/stack.env con su botón. Los diales se publican. Lo que pida reiniciar sale en el panel de cambios.'
             : !searching && sectionId === 'credenciales'
               ? 'Guardar no publica estos valores. Un campo vacío no borra nada. El token de Bitbucket, mientras esté sustituido, gana al del arranque.'
             : !searching && section.menu === 'parametros'

@@ -391,6 +391,55 @@ def _warn_revealed(
         )
 
 
+def read_compose_config(
+    *,
+    compose: str | None = None,
+    directory: str | None = None,
+    dotenv: str | None = None,
+    stack_file: str | None = None,
+) -> dict[str, object]:
+    """`config --format json` con los mismos ficheros y entorno que el arranque.
+
+    La salida lleva los valores interpolados: quien la pida no la registra ni
+    la devuelve (ADR-0059). Lanza `StackLaunchError` si Compose no la da.
+    """
+    compose_cmd = (compose if compose is not None else os.environ.get("STACK_COMPOSE", "")).strip()
+    project = (
+        directory if directory is not None else os.environ.get("STACK_COMPOSE_DIR", "")
+    ).strip()
+    env_file = (dotenv if dotenv is not None else os.environ.get("STACK_DOTENV", "")).strip()
+    stack = (stack_file if stack_file is not None else os.environ.get("STACK_ENV_FILE", "")).strip()
+    if project == "" or stack == "":
+        raise StackLaunchError("este proceso no tiene el directorio del proyecto")
+    base = base_argv(
+        compose=compose_cmd or "docker compose",
+        directory=project,
+        dotenv=env_file,
+        stack_file=stack,
+    )
+    try:
+        completed = subprocess.run(
+            [*base, "config", "--format", "json"],
+            cwd=project,
+            env=compose_env(os.environ, project),
+            capture_output=True,
+            text=True,
+            timeout=60.0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise StackLaunchError("no se pudo leer el Compose") from exc
+    if completed.returncode != 0:
+        raise StackLaunchError("no se pudo leer el Compose")
+    try:
+        config = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise StackLaunchError("no se pudo leer el Compose") from exc
+    if not isinstance(config, dict):
+        raise StackLaunchError("no se pudo leer el Compose")
+    return config
+
+
 def launch_profile(
     *,
     compose: str | None = None,

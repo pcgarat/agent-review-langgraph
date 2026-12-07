@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -74,7 +74,26 @@ class ConfigStore(Protocol):
         self, *, expected: int, overrides: Mapping[str, object], actor: str
     ) -> Publication: ...
 
-    def history(self) -> tuple[HistoryEntry, ...]: ...
+    def history(self, *, since: datetime | None = None) -> tuple[HistoryEntry, ...]: ...
+
+
+def trim_history(
+    entries: Sequence[HistoryEntry], since: datetime | None
+) -> tuple[HistoryEntry, ...]:
+    """Lo que devuelve `history(since=...)`: la última revisión publicada en
+    `since` o antes, que da el valor vigente en ese instante, y las posteriores."""
+    ordered = sorted(entries, key=lambda item: item.revision)
+    if since is None:
+        return tuple(ordered)
+    start = 0
+    for index, entry in enumerate(ordered):
+        if _aware(entry.updated_at) <= _aware(since):
+            start = index
+    return tuple(ordered[start:])
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 class MemoryConfigStore:
@@ -105,9 +124,9 @@ class MemoryConfigStore:
             )
             return Publication(self._revision, dict(self._overrides), self._actor, self._updated_at)
 
-    def history(self) -> tuple[HistoryEntry, ...]:
+    def history(self, *, since: datetime | None = None) -> tuple[HistoryEntry, ...]:
         with self._lock:
-            return tuple(self._history)
+            return trim_history(self._history, since)
 
 
 class RememberingStore:
@@ -133,8 +152,8 @@ class RememberingStore:
         self._last = current
         return current
 
-    def history(self) -> tuple[HistoryEntry, ...]:
-        return self._inner.history()
+    def history(self, *, since: datetime | None = None) -> tuple[HistoryEntry, ...]:
+        return self._inner.history(since=since)
 
     def close(self) -> None:
         close = getattr(self._inner, "close", None)
@@ -237,12 +256,25 @@ class PostgresConfigStore:
         written: Any = conn.execute("SELECT updated_at FROM panel_config WHERE id = 1").fetchone()
         return revision, written["updated_at"], merged
 
-    def history(self) -> tuple[HistoryEntry, ...]:
-        with self._pool.connection() as conn:
-            rows: Any = conn.execute(
+    def history(self, *, since: datetime | None = None) -> tuple[HistoryEntry, ...]:
+        """Todo el historial, o desde la última revisión publicada en `since` o antes."""
+        query = (
+            "SELECT revision, overrides, actor, updated_at FROM panel_config_history "
+            "ORDER BY revision"
+        )
+        params: tuple[object, ...] = ()
+        if since is not None:
+            query = (
                 "SELECT revision, overrides, actor, updated_at FROM panel_config_history "
-                "ORDER BY revision"
-            ).fetchall()
+                "WHERE revision >= COALESCE((SELECT max(revision) FROM panel_config_history "
+                "WHERE updated_at <= %s), 0) ORDER BY revision"
+            )
+            params = (since,)
+        try:
+            with self._pool.connection() as conn:
+                rows: Any = conn.execute(query, params).fetchall()
+        except Exception as exc:
+            raise ConfigReadError("no se pudo leer panel_config_history") from exc
         return tuple(
             HistoryEntry(
                 int(row["revision"]),

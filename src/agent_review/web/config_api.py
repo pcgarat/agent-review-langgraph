@@ -17,7 +17,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from agent_review.config_store import ConfigReadError, ConfigStore
 from agent_review.deployment import deployment_for_panel
 from agent_review.models_config import ROLES
-from agent_review.panel_config import document_dials, factory_values, initial_values
+from agent_review.panel_config import (
+    document_dials,
+    factory_values,
+    initial_values,
+    startup_readers,
+)
 from agent_review.settings import CLUSTER_MODELS, Settings, get_settings
 from agent_review.web.auth import Session, require_command_session, require_session
 from agent_review.web.deps import get_deployment, get_engines, get_read_model
@@ -67,6 +72,8 @@ def config_document(
         "initial": initial_values(settings, publication.overrides),
         "factory": factory_values(),
         "documents": sorted(document_dials()),
+        # Quién lee cada dial solo al arrancar (053 D9): el aviso de reinicio.
+        "startup": startup_readers(),
         "actor": publication.actor,
         "updated_at": publication.updated_at.isoformat() if publication.updated_at else None,
         "engines": get_engines(request),

@@ -12,6 +12,7 @@ otra vez. El pipeline del CI, si corre, sigue siendo otra ejecucion (ADR-0005).
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from agent_review.domain.models import ReviewRequest
 from agent_review.pr_url import PullRequestUrlError, parse_pull_request_url
@@ -31,9 +32,11 @@ class LaunchError(Exception):
 class LaunchService:
     """Encola el lanzamiento. El SHA lo pone el worker."""
 
-    def __init__(self, queue: ReviewQueue, *, expected_repo: str) -> None:
+    def __init__(self, queue: ReviewQueue, *, expected_repo: str | Callable[[], str]) -> None:
+        """`expected_repo` puede ser una función: se pregunta en cada lanzamiento,
+        porque el proveedor y la identidad cambian sin reiniciar el panel (053 D13)."""
         self._queue = queue
-        self._expected = expected_repo.strip()
+        self._expected_repo = expected_repo
 
     def launch(self, url: str, *, actor: str, engine: str = "llm") -> ReviewRequest:
         if engine not in PANEL_PIPELINE_IDS:
@@ -43,12 +46,14 @@ class LaunchService:
         except PullRequestUrlError as exc:
             raise LaunchError(str(exc)) from exc
         repo = parsed.repo
-        if self._expected:
-            if repo.casefold() != self._expected.casefold():
+        source = self._expected_repo
+        expected = (source() if callable(source) else source).strip()
+        if expected:
+            if repo.casefold() != expected.casefold():
                 raise LaunchError(
-                    f"Repo {repo!r} no admitido: este despliegue solo revisa {self._expected}"
+                    f"Repo {repo!r} no admitido: este despliegue solo revisa {expected}"
                 )
-            repo = self._expected
+            repo = expected
         request = ReviewRequest(
             repo=repo,
             pr_id=parsed.pr_id,

@@ -686,3 +686,16 @@ def test_fix_delivery_solo_admite_sus_formatos() -> None:
         _doc(settings, _form(settings, fix_delivery="zip"))
     document = _doc(settings, _form(settings, fix_delivery="suggestion"))
     assert apply_document(settings, document).fix_delivery == "suggestion"
+
+
+def test_los_lectores_de_arranque_se_pueden_reiniciar_o_son_web() -> None:
+    """053 D9: un lector que el panel no conoce dejaría un aviso sin botón."""
+    from agent_review.panel_config import startup_readers
+    from agent_review.stack_status.report import RESTARTABLE_SERVICES
+
+    readers = startup_readers()
+    assert readers["github_repo"] == ["worker"]
+    assert readers["progress_key"] == ["web", "worker"]
+    assert "twg_user" not in readers  # nadie lo lee al arrancar (D34)
+    for services in readers.values():
+        assert set(services) <= RESTARTABLE_SERVICES | {"web"}

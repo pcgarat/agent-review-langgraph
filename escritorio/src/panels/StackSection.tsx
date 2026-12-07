@@ -1,37 +1,55 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Flex, Input, Skeleton, Tag, Typography } from 'antd'
 
-import { api, ApiError } from '@/api/client'
-import {
-  beginLaunch,
-  describeStackError,
-  endLaunch,
-  note,
-  pollStackLog,
-  showCurrentLaunch,
-} from '@/stackLog/store'
+import { api } from '@/api/client'
+import type { StackEnv, StackField } from '@/api/types'
 import { useWorkspace } from '@/config/workspace'
+import { refreshPending } from '@/restart/pending'
+import { launchStack } from '@/stackLog/launch'
 import { useSession } from '@/session/session'
 
-export interface StackField {
-  name: string
-  title: string
-  help: string
-  generated: boolean
-  secret: boolean
-  set: boolean
+export type { StackEnv, StackField } from '@/api/types'
+
+/** La sección de un campo. Sin `section`, Arranque. */
+export function fieldSection(field: StackField): 'arranque' | 'repositorio' {
+  return field.section ?? 'arranque'
 }
 
-export interface StackEnv {
-  fields: StackField[]
-}
-
-const EXAMPLE: StackEnv = {
+export const EXAMPLE_STACK_ENV: StackEnv = {
   fields: [
+    {
+      name: 'VCS_PROVIDER',
+      title: 'Proveedor',
+      help: 'Bitbucket (twg) o GitHub.',
+      section: 'repositorio',
+      generated: false,
+      secret: false,
+      set: true,
+      value: 'twg',
+      choices: ['twg', 'github'],
+    },
     {
       name: 'TWG_BBC_TOKEN',
       title: 'Token de Bitbucket',
       help: 'API token de twg.',
+      section: 'repositorio',
+      generated: false,
+      secret: true,
+      set: false,
+    },
+    {
+      name: 'GITHUB_TOKEN',
+      title: 'Token de GitHub',
+      help: 'PAT fine-grained.',
+      section: 'repositorio',
+      generated: false,
+      secret: true,
+      set: false,
+    },
+    {
+      name: 'LLM_API_KEY',
+      title: 'Clave del modelo',
+      help: 'La que referencia el registro de modelos.',
       generated: false,
       secret: true,
       set: false,
@@ -48,6 +66,7 @@ const EXAMPLE: StackEnv = {
 }
 
 export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
+  const EXAMPLE = EXAMPLE_STACK_ENV
   const example = useWorkspace().mode === 'example'
   const { isOperador } = useSession()
   const { message, modal } = App.useApp()
@@ -88,6 +107,7 @@ export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
       setEnv(await api.post<StackEnv>('/api/stack/env', { values }))
       setDraft({})
       message.success('Guardado. Arrancar el resto usa estos valores.')
+      void refreshPending()
     } catch {
       message.error('No se pudo guardar.')
     } finally {
@@ -97,29 +117,13 @@ export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
 
   const launch = useCallback(async () => {
     setBusy('up')
-    // `beginLaunch` vacía el log antes de abrir el panel; luego lee qué arranque ocultar.
-    const ready = beginLaunch()
-    onLaunch?.()
-    await ready
-    note('Pido el arranque: POST /api/stack/up')
-    const started = performance.now()
-    const seconds = () => ((performance.now() - started) / 1000).toFixed(1)
     try {
-      await api.post('/api/stack/up', {})
-      note(`El servidor respondió 200 en ${seconds()} s: perfil arrancado`)
-      message.success('El resto se está arrancando.')
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        showCurrentLaunch()
-        note('Ya había un arranque en curso: el log enseña ese.', 'error')
-        message.warning('Ya hay un arranque en curso. El log lo enseña.')
-      } else {
-        note(`El arranque falló tras ${seconds()} s. ${describeStackError(error)}`, 'error')
-        message.error('No se pudo arrancar el resto. El detalle está en el log.')
-      }
+      const outcome = await launchStack(onLaunch)
+      if (outcome === 'ok') message.success('El resto se está arrancando.')
+      else if (outcome === 'busy') message.warning('Ya hay un arranque en curso. El log lo enseña.')
+      else message.error('No se pudo arrancar el resto. El detalle está en el log.')
     } finally {
-      endLaunch()
-      void pollStackLog()
+      void refreshPending()
       setBusy(null)
     }
   }, [message, onLaunch])
@@ -170,7 +174,7 @@ export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
           Arrancar el resto
         </Button>
       </Flex>
-      {env.fields.map((field) => (
+      {env.fields.filter((field) => fieldSection(field) === 'arranque').map((field) => (
         <article key={field.name} className="setting-row" data-testid={`stack-${field.name}`}>
           <div className="setting-row__name">
             <span className="setting-row__label">{field.title}</span>

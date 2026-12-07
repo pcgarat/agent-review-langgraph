@@ -791,3 +791,22 @@ def test_build_pending_con_url_sigue_en_redis_si_no_responde(
     assert isinstance(store, RedisPendingStore)
     assert main._fallback_pending is None
     assert "sigue en Redis" in caplog.text
+
+
+def test_verify_repo_usa_la_identidad_publicada(monkeypatch) -> None:
+    """053 D13: la identidad es un dial; el entorno no la tiene."""
+    from agent_review.config_store import MemoryConfigStore
+
+    _reset_fallbacks()
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0,
+        overrides={"bitbucket_workspace": "cqm", "bitbucket_repo": "emotivoo-v2"},
+        actor="op",
+    )
+    monkeypatch.setattr(main, "_config_store", store)
+    monkeypatch.setattr(main._settings(), "bitbucket_workspace", "")
+    monkeypatch.setattr(main._settings(), "bitbucket_repo", "")
+
+    other = client.post("/webhook/tooling", json=_payload(repo="cqm/otro-repo"))
+    assert other.status_code == 400

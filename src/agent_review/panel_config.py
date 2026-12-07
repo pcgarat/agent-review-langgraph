@@ -121,6 +121,20 @@ def catalog() -> tuple[DialField, ...]:
     return tuple(found)
 
 
+def startup_readers() -> dict[str, list[str]]:
+    """Servicios que solo leen cada dial al arrancar (053 D9, ADR-0059).
+
+    Solo salen los diales con algún lector. El escritorio lo usa para avisar
+    antes de publicar, y `web` para saber qué reinicio queda pendiente.
+    """
+    found: dict[str, list[str]] = {}
+    for name, info in Settings.model_fields.items():
+        dial = _meta(info, Dial)
+        if dial is not None and dial.restart:
+            found[name] = sorted(dial.restart)
+    return found
+
+
 def factory_values() -> dict[str, object]:
     """Default del código de cada dial: el «Valor de fábrica» (039 D5).
 

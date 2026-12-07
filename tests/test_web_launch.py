@@ -191,3 +191,53 @@ def test_un_motor_desconocido_no_se_lanza() -> None:
     with pytest.raises(LaunchError, match="Motor"):
         service.launch(_URL, actor="ana", engine="otro")
     assert queue.dequeue() is None
+
+
+def test_el_repo_esperado_se_pregunta_en_cada_lanzamiento() -> None:
+    queue = InMemoryReviewQueue()
+    current = {"repo": "cqm/otro"}
+    service = LaunchService(queue, expected_repo=lambda: current["repo"])
+    with pytest.raises(LaunchError, match="no admitido"):
+        service.launch(_URL, actor="op")
+    current["repo"] = "cqm/emotivoo-v2"
+    assert service.launch(_URL, actor="op").repo == "cqm/emotivoo-v2"
+
+
+def test_launch_repo_lee_el_proveedor_de_stack_env(tmp_path, monkeypatch) -> None:
+    """053 D13: `web` no recibe VCS_PROVIDER; manda el anunciado y, sin él, el fichero."""
+    from types import SimpleNamespace
+
+    from agent_review.config_store import MemoryConfigStore
+
+    stack = tmp_path / "stack.env"
+    stack.write_text("VCS_PROVIDER=github\n", encoding="utf-8")
+    settings = web_main._settings().model_copy(
+        update={"stack_env_file": str(stack), "vcs_provider": "twg"}
+    )
+    monkeypatch.setattr(web_main, "_settings", lambda: settings)
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0,
+        overrides={
+            "github_owner": "cqm",
+            "github_repo": "reviews",
+            "bitbucket_workspace": "cqm",
+            "bitbucket_repo": "emotivoo-v2",
+        },
+        actor="op",
+    )
+    announced: dict[str, object] | None = None
+    owner = SimpleNamespace(
+        state=SimpleNamespace(config_store=store, deployment_reader=lambda: announced)
+    )
+    assert web_main.launch_repo(owner) == "cqm/reviews"  # type: ignore[arg-type]
+    stack.write_text("VCS_PROVIDER=twg\n", encoding="utf-8")
+    assert web_main.launch_repo(owner) == "cqm/emotivoo-v2"  # type: ignore[arg-type]
+
+    # Con anuncio manda el worker en marcha: lo guardado cuenta al recrearlo.
+    stack.write_text("VCS_PROVIDER=github\n", encoding="utf-8")
+    announced = {
+        "announced": True,
+        "items": [{"name": "vcs_provider", "kind": "value", "value": "twg"}],
+    }
+    assert web_main.launch_repo(owner) == "cqm/emotivoo-v2"  # type: ignore[arg-type]

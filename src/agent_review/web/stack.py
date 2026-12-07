@@ -37,6 +37,7 @@ Reader = Callable[[], StackReport]
 Restarter = Callable[[str], None]
 Launcher = Callable[[], None]
 LogReader = Callable[[int], dict[str, object]]
+PendingFetcher = Callable[[], dict[str, object]]
 
 
 class RestartFailed(Exception):
@@ -131,6 +132,28 @@ def fetch_up_log(url: str, after: int, *, client: httpx.Client | None = None) ->
     return body
 
 
+def fetch_pending(url: str, *, client: httpx.Client | None = None) -> dict[str, object]:
+    """`GET /stack/pending`. Sin URL o sin respuesta, `available: false`."""
+    target = url.strip().rstrip("/")
+    if target == "":
+        return {"available": False, "services": []}
+    own = client is None
+    http = client or httpx.Client(timeout=20.0)
+    try:
+        response = http.get(f"{target}/stack/pending")
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        logger.warning("no se pudo leer qué falta por reiniciar")
+        return {"available": False, "services": []}
+    finally:
+        if own:
+            http.close()
+    if not isinstance(body, dict):
+        return {"available": False, "services": []}
+    return body
+
+
 def get_stack(request: Request) -> StackReport:
     reader: Reader | None = getattr(request.app.state, "stack_reader", None)
     if reader is not None:
@@ -172,6 +195,37 @@ def restart_stack(
     return {"service": service}
 
 
+@router.get("/api/stack/pending")
+def stack_pending(
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Servicios que hay que reiniciar o recrear, y por qué dato (ADR-0059).
+
+    Sin `stack-status`, `available: false` y la lista vacía. Sin historial de
+    diales (Postgres caído o sin almacén), solo cuenta el entorno.
+    """
+    del session
+    from agent_review.panel_config import startup_readers
+    from agent_review.web.config_api import config_store
+    from agent_review.web.pending import oldest_start, pending_restarts
+
+    reader: PendingFetcher | None = getattr(request.app.state, "stack_pending", None)
+    report = reader() if reader is not None else fetch_pending(get_settings().stack_status_url)
+    services = report.get("services")
+    if report.get("available") is not True or not isinstance(services, list):
+        return {"available": False, "services": []}
+    readers = startup_readers()
+    items = [item for item in services if isinstance(item, dict)]
+    try:
+        # `ConfigReadError` es un `RuntimeError`, como el de no tener almacén en producción.
+        history = config_store(request, get_settings()).history(since=oldest_start(items))
+    except RuntimeError:
+        logger.warning("sin historial de diales: el aviso solo mira el entorno", exc_info=True)
+        history = ()
+    return {"available": True, "services": pending_restarts(items, readers, history)}
+
+
 def _stack_file() -> Path:
     raw = get_settings().stack_env_file.strip()
     if raw == "":
@@ -181,9 +235,12 @@ def _stack_file() -> Path:
 
 @router.get("/api/stack/env")
 def stack_env(session: Annotated[Session, Depends(require_session)]) -> dict[str, object]:
-    """Si cada clave está puesta. No devuelve valores."""
-    del session
-    return describe(_stack_file())
+    """Si cada clave está puesta, y el valor de las que no son secretas (053 D6).
+
+    Un lector solo recibe el valor de las claves con valores fijos
+    (`VCS_PROVIDER`), que necesita el selector; el resto, solo si está puesta.
+    """
+    return describe(_stack_file(), reveal=session.can_command())
 
 
 @router.post("/api/stack/env")

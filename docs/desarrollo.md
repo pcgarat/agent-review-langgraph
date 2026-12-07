@@ -151,7 +151,7 @@ omitido hasta que exista su baseline.
 | Razonamiento (021) | `test_reasoning` (sink y lector Redis sobre `fakeredis`: agrupación de trozos, TTL, tope, lotes paralelos, Redis caído), `test_openai_llm` (*streaming*, oyente roto, corte a mitad), `test_llm_reviewer` (diff numerado y eventos por lote), `test_web` (SSE y cierre) y `ReviewPage.test.tsx` (la pestaña, sin `innerHTML`). `streams.test.tsx` cubre la regla de reinicio del stream (`resetOnOpen`): `'clean'` no reinicia tras un corte que el navegador reanuda con `Last-Event-ID`, `'always'` sí porque la consola del sandbox no emite `id:` |
 | Histórico (021) | `test_history` (resumen completa/parcial/incompleta, almacén en memoria y sobre `fakeredis`, poda, Redis caído, el worker anota solo lo que no queda pausado), `test_web` (`/api/history`: filtros, orden y lista vacía) y `HistoryPage.test.tsx` (tabla, filtros en la URL y paginación) |
 | Escritorio (038) | `escritorio/src/**/*.test.ts(x)` con Vitest y Testing Library: catálogo, borrador del formulario, espacio de trabajo (publicar, el `400` de un dial y los diales documento), opciones del motor y el orden nombre-control-explicación. `make escritorio-check`, incluido en `make ci` cuando existe `escritorio/package.json` |
-| Contenedores (045, 046) | `test_stack_status` (el resumen de Docker, el socket de mentira, `GET /api/stack`, la degradación, el reinicio del contenedor que corre y el `403`/`404` de quien no puede) y `test_compose` (el socket del host solo en `stack-status`, ya no de solo lectura, y `stack-status` fuera de la red `reviews`). `servers.test.ts` exige una frase por servicio del Compose, en el mismo orden; `ServersSection.test.tsx` comprueba nombre, estado, explicación y que Reiniciar solo sale en la lista blanca. El log del arranque (052): `test_stack_file` (cada paso, la redacción de los valores y de la contraseña de una URL, el secreto que sale en la ruta, el comentario al final de un valor, el `rm -f` solo con la red caducada, el plazo que mata el grupo, `boot` y `now`, el ejecutable que falta) y `test_stack_status` (`GET /stack/up/log`, el `409`, el operador); en el escritorio, `store.test.ts` (el arranque anterior oculto, otro `boot`, el `409`, el reloj de `stack-status`), `StackLogPanel.test.tsx` (la casilla «Seguir el final», también con el log lleno) y `stackLog.test.ts` (el panel va debajo de la ficha) |
+| Contenedores (045, 046) | `test_stack_status` (el resumen de Docker, el socket de mentira, `GET /api/stack`, la degradación, el reinicio del contenedor que corre y el `403`/`404` de quien no puede) y `test_compose` (el socket del host solo en `stack-status`, ya no de solo lectura, y `stack-status` fuera de la red `reviews`). `servers.test.ts` exige una frase por servicio del Compose, en el mismo orden; `ServersSection.test.tsx` comprueba nombre, estado, explicación y que Reiniciar solo sale en la lista blanca. El log del arranque (052): `test_stack_file` (cada paso, la redacción de los valores y de la contraseña de una URL, el secreto que sale en la ruta, el comentario al final de un valor, el `rm -f` solo con la red caducada, el plazo que mata el grupo, `boot` y `now`, el ejecutable que falta) y `test_stack_status` (`GET /stack/up/log`, el `409`, el operador); en el escritorio, `store.test.ts` (el arranque anterior oculto, otro `boot`, el `409`, el reloj de `stack-status`), `StackLogPanel.test.tsx` (la casilla «Seguir el final», también con el log lleno) y `stackLog.test.ts` (el panel va debajo de la ficha). El reinicio pendiente (053): `test_stack_pending` (la hora de Docker, el entorno esperado del perfil y el `$$` de Compose, solo nombres y nunca valores, el cruce con el historial, el cambio deshecho y `GET /api/stack/pending` con Postgres caído), `test_stack_file` (`value` solo de lo no secreto, al lector solo lo que tiene `choices`, y el `400` de un proveedor desconocido), `test_web_launch` y `test_api` (el repo esperado con el proveedor anunciado o el de `data/stack.env`, y la identidad publicada); en el escritorio, `pending.test.ts` (qué se recrea, qué se reinicia y qué queda a mano, la respuesta que llega tarde y el arranque que falla), `PendingChanges.test.tsx` (el aviso antes de publicar y el panel que sigue sin cambios) y `ProviderBlock.test.tsx` |
 | Interfaz en React (029) | `frontend/src/**/*.test.ts(x)` con Vitest y Testing Library: `client.test.ts` (codificación de la `review_key`), `router.test.tsx` (la clave llega entera por splat y la guardia manda al login), `LoginPage.test.tsx` (el token va en el cuerpo JSON, no se envía vacío y un `401` se explica), `claudeTranscript.test.ts` (la actividad del CLI reducida a bloques sobre los recortes reales de `fixtures/`, 033) y un test por pantalla con datos falsos (cuadro de mando con el tiempo de ejecución en vuelo, ficha con el diagrama de pasos y el panel maximizable, bandeja, histórico, configuración y Claude). `make frontend-check`, incluido en `make ci` |
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
@@ -558,6 +558,11 @@ sobre el armazón de CoreUI) y es la que sirve el proceso `web`: el HTML servido
    `settings.INTEGRATION_SWITCHES` con las condiciones de `_FEATURES` cuyos secretos
    necesita: el worker anunciará lo que falta y el panel no lo dejará encender
    incompleto.
+6. Si un proceso solo lo lee al arrancar («Cuenta al volver a arrancar»), declara
+   qué servicios lo leen: `Dial(..., restart=frozenset({"worker"}))`. Sin eso, el
+   panel de cambios no avisará de que hay que reiniciarlos
+   ([ADR-0059](adr/0059-reinicio-pendiente-calculado.md)). El servicio tiene que
+   estar en `RESTARTABLE_SERVICES` o ser `web`; un test lo exige.
 
 **Un dial documento** (un objeto, no un escalar) se declara con
 `DocumentDial("Sección", "ayuda", loader="módulo:función")`: el cargador recibe un
@@ -608,18 +613,26 @@ que vuelven solos;
 `data/stack.env` y arranca el perfil `stack`;
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md)), Entorno,
 Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
-Repositorio enseña solo el proveedor activo. Si hay cambios sin publicar, un panel a la
-derecha de la pantalla lista cada uno con el valor publicado, el nuevo y
-Deshacer. Descartar y Publicar están en ese panel, que no forma parte de la
-disposición guardada: aparece y desaparece con el borrador. La ficha que sigue
+Repositorio abre con el bloque Proveedor (`ProviderBlock`): el selector y el
+token del elegido, que guarda en `data/stack.env`. Los diales de debajo son los
+del proveedor elegido, no solo los del que corre
+([053](iniciativas/053-selector-de-proveedor-vcs/spec.md)). Si hay cambios sin
+publicar, un panel a la derecha de la pantalla lista cada uno con el valor
+publicado, el nuevo y Deshacer. Descartar y Publicar están en ese panel, que no
+forma parte de la disposición guardada: aparece y desaparece con el borrador.
+Ese panel también avisa de qué servidores habrá que reiniciar (con `startup`
+del documento) y, una vez publicado o guardado, sigue a la vista con el aviso y
+el botón Reiniciar mientras `GET /api/stack/pending` diga que falta algo
+(`src/restart/pending.ts`). La ficha que sigue
 al menú se titula con la sección que muestra y cambia de nombre al elegir otra.
 El botón derecho sobre una sección abre «Abrir en pestaña nueva»: esa sección
 queda en otra pestaña del mismo grupo, con su nombre, y no sustituye a las que
 ya están. Si esa sección ya tiene pestaña, se muestra esa.
 Lo que el worker o el panel pueden leer de Postgres se edita y se publica
 (migración `0012`). Una clave del perfil `stack` se añade en `FIELDS` de
-`src/agent_review/stack_file.py`: Arranque la enseña y `data/stack.env` la
-guarda. La fila no muestra el valor. Un dial no va en ese fichero. La
+`src/agent_review/stack_file.py`: Arranque la enseña (o la sección que diga su
+`section`) y `data/stack.env` la guarda. La fila no muestra el valor de un
+secreto; `choices` limita los valores que se aceptan. Un dial no va en ese fichero. La
 disposición guardada es la versión 4; una anterior se descarta.
 
 ### Un lector de contexto nuevo

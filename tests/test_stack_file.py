@@ -9,6 +9,7 @@ import pytest
 
 from agent_review import stack_file
 from agent_review.stack_file import (
+    StackFileError,
     apply_updates,
     describe,
     ensure_file,
@@ -38,6 +39,33 @@ def test_el_resumen_no_lleva_el_valor(tmp_path: Path) -> None:
     assert fields["GITHUB_TOKEN"]["set"] is False
     assert "secreto-real" not in str(view)
     assert path.stat().st_mode & 0o777 == 0o600
+    # 053 D6: lo que no es secreto sí viaja, con su sección y sus opciones.
+    assert fields["VCS_PROVIDER"]["value"] == "twg"
+    assert fields["VCS_PROVIDER"]["section"] == "repositorio"
+    assert fields["VCS_PROVIDER"]["choices"] == ["twg", "github"]
+    assert "value" not in fields["TWG_BBC_TOKEN"]
+    assert all("value" not in item for item in view["fields"] if item["secret"])  # type: ignore[index]
+
+
+def test_un_lector_solo_ve_el_valor_de_lo_que_tiene_opciones(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    write_file(path, {"VCS_PROVIDER": "github", "CLAUDE_RUNNER_URL": "http://interno:8098"})
+    view = describe(path, reveal=False)
+    fields = {item["name"]: item for item in view["fields"]}  # type: ignore[index]
+    assert fields["VCS_PROVIDER"]["value"] == "github"
+    assert "value" not in fields["CLAUDE_RUNNER_URL"]
+    assert fields["CLAUDE_RUNNER_URL"]["set"] is True
+    assert "interno" not in str(view)
+
+
+def test_un_proveedor_desconocido_no_se_guarda(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    write_file(path, {"VCS_PROVIDER": "twg"})
+    with pytest.raises(StackFileError, match="VCS_PROVIDER"):
+        apply_updates(path, {"VCS_PROVIDER": "bitbucket"})
+    assert read_file(path)["VCS_PROVIDER"] == "twg"
+    apply_updates(path, {"VCS_PROVIDER": "github"})
+    assert read_file(path)["VCS_PROVIDER"] == "github"
 
 
 def test_una_segunda_creacion_no_rota_el_bearer(tmp_path: Path) -> None:

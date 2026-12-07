@@ -32,19 +32,26 @@ class StackField:
     help: str
     generated: bool = False
     secret: bool = True
+    # Sección del escritorio que lo pinta (053 D5): `arranque` o `repositorio`.
+    section: str = "arranque"
+    # Valores admitidos. Vacío: cualquier línea.
+    choices: tuple[str, ...] = ()
 
 
 FIELDS: tuple[StackField, ...] = (
     StackField(
         "VCS_PROVIDER",
         "Proveedor",
-        "twg o github. Lo leen el worker y el runner al arrancar.",
+        "Bitbucket (twg) o GitHub. Cuenta al volver a crear los contenedores.",
         secret=False,
+        section="repositorio",
+        choices=("twg", "github"),
     ),
     StackField(
         "TWG_BBC_TOKEN",
         "Token de Bitbucket",
         "API token de twg. Si Credenciales lo sustituye, ese fichero gana en caliente.",
+        section="repositorio",
     ),
     StackField(
         "TWG_TOKEN",
@@ -54,7 +61,8 @@ FIELDS: tuple[StackField, ...] = (
     StackField(
         "GITHUB_TOKEN",
         "Token de GitHub",
-        "PAT del repositorio cuando el proveedor es github.",
+        "PAT fine-grained: pull_requests write y contents read.",
+        section="repositorio",
     ),
     StackField(
         "CLAUDE_GIT_TOKEN",
@@ -165,6 +173,7 @@ FIELDS: tuple[StackField, ...] = (
 )
 
 NAMES = frozenset(field.name for field in FIELDS)
+_CHOICES = {field.name: field.choices for field in FIELDS if field.choices}
 
 DEFAULTS: dict[str, str] = {
     "VCS_PROVIDER": "twg",
@@ -234,20 +243,32 @@ def value_of(path: Path, name: str) -> str:
     return read_file(path).get(name, "")
 
 
-def describe(path: Path) -> dict[str, object]:
-    """Lo que puede ver el navegador: si cada clave está puesta, nunca el valor."""
+def describe(path: Path, *, reveal: bool = True) -> dict[str, object]:
+    """Lo que puede ver el navegador: si cada clave está puesta.
+
+    El valor solo sale si la clave no es secreta (053 D6): el selector de
+    proveedor tiene que saber qué hay guardado. Con `reveal` falso (un lector)
+    solo sale el de las claves con valores fijos, como `VCS_PROVIDER`: las
+    direcciones internas se quedan en el servidor.
+    """
     current = read_file(path)
-    fields = [
-        {
+    fields: list[dict[str, object]] = []
+    for field in FIELDS:
+        raw = current.get(field.name, "")
+        item: dict[str, object] = {
             "name": field.name,
             "title": field.title,
             "help": field.help,
+            "section": field.section,
             "generated": field.generated,
             "secret": field.secret,
-            "set": not is_missing(current.get(field.name, "")),
+            "set": not is_missing(raw),
         }
-        for field in FIELDS
-    ]
+        if not field.secret and (reveal or field.choices):
+            item["value"] = raw
+        if field.choices:
+            item["choices"] = list(field.choices)
+        fields.append(item)
     return {"fields": fields}
 
 
@@ -378,7 +399,11 @@ def apply_updates(path: Path, updates: Mapping[str, object]) -> None:
             raise StackFileError("cada valor es un texto")
         if "\n" in raw or "\r" in raw:
             raise StackFileError("un valor no puede ocupar más de una línea")
-        current[key] = raw.strip()
+        value = raw.strip()
+        choices = _CHOICES.get(key, ())
+        if choices and value != "" and value not in choices:
+            raise StackFileError(f"{key} tiene que ser uno de: {', '.join(choices)}")
+        current[key] = value
     write_file(path, _with_generated(current))
 
 

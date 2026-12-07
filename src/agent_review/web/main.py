@@ -229,16 +229,66 @@ def get_launcher(request: Request) -> LaunchService:
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "Lanzar una review necesita Redis, que no esta disponible",
             )
-        store = getattr(request.app.state, "config_store", None)
-        if store is not None:
-            from agent_review.config_store import ConfigReadError
-            from agent_review.panel_config import apply_document
-
-            with suppress(ConfigReadError):
-                settings = apply_document(settings, store.read().overrides)
-        launcher = LaunchService(queue, expected_repo=settings.configured_repo())
+        owner = request.app
+        launcher = LaunchService(queue, expected_repo=lambda: launch_repo(owner))
         request.app.state.launcher = launcher
     return launcher
+
+
+def launch_repo(owner: FastAPI) -> str:
+    """Repo que admite un lanzamiento, leído en cada uso (053 D13).
+
+    `web` no recibe `VCS_PROVIDER` por entorno. Manda el que anuncia el worker en
+    marcha, que es quien revisará: lo guardado en `data/stack.env` no cuenta hasta
+    recrearlo. Sin anuncio, se lee el fichero, como los bearers. La identidad es
+    un dial y sale de lo publicado.
+    """
+    settings = _settings()
+    provider = _running_provider(owner) or _saved_provider(settings)
+    if provider:
+        settings = settings.model_copy(update={"vcs_provider": provider})
+    store = getattr(owner.state, "config_store", None)
+    if store is not None:
+        from agent_review.config_store import ConfigReadError
+        from agent_review.panel_config import apply_document
+
+        with suppress(ConfigReadError):
+            settings = apply_document(settings, store.read().overrides)
+    return settings.configured_repo()
+
+
+_PROVIDERS = frozenset({"twg", "github"})
+
+
+def _running_provider(owner: FastAPI) -> str:
+    """`vcs_provider` del anuncio del worker, o "" si no lo hay."""
+    from agent_review.web.deps import build_deployment_reader
+
+    reader = getattr(owner.state, "deployment_reader", None)
+    if reader is None:
+        reader = build_deployment_reader(_settings())
+        owner.state.deployment_reader = reader
+    snapshot = reader()
+    items = snapshot.get("items") if isinstance(snapshot, dict) else None
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and item.get("name") == "vcs_provider":
+            value = str(item.get("value", "")).strip().lower()
+            return value if value in _PROVIDERS else ""
+    return ""
+
+
+def _saved_provider(settings: Settings) -> str:
+    """`VCS_PROVIDER` de `data/stack.env`, o "" si no se puede leer."""
+    raw = settings.stack_env_file.strip()
+    if not raw:
+        return ""
+    from agent_review.stack_file import value_of
+
+    try:
+        provider = value_of(Path(raw), "VCS_PROVIDER").strip().lower()
+    except OSError:
+        return ""
+    return provider if provider in _PROVIDERS else ""
 
 
 def get_commands(request: Request) -> CommandService:
