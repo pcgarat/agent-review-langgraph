@@ -259,7 +259,7 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
             : !searching && sectionId === 'repositorio'
               ? 'El proveedor y su token se guardan en data/stack.env con su botón. Los diales se publican. Lo que pida reiniciar sale en el panel de cambios.'
             : !searching && sectionId === 'registro'
-              ? 'Publicar guarda el registro entero. Un modelo nuevo sale en el desplegable de Nodos cuando el worker vuelve a anunciar, como mucho a los 60 s.'
+              ? 'Publicar guarda el registro entero. Un modelo de chat sale en el desplegable de Nodos en cuanto está en el registro, aunque el worker no haya anunciado.'
             : !searching && sectionId === 'credenciales'
               ? 'Guardar no publica estos valores. Un campo vacío no borra nada. El token de Bitbucket, mientras esté sustituido, gana al del arranque.'
             : !searching && section.menu === 'parametros'
@@ -275,7 +275,7 @@ function choicesFor(
   row: Parameters<typeof engineChoices>[0],
   workspace: ReturnType<typeof useWorkspace>,
 ) {
-  const dynamic = engineChoices(row, workspace.document?.engines)
+  const dynamic = engineChoices(row, workspace.document?.engines, workspace.values.models_registry)
   const options = dynamic ?? row.options
   if (options === undefined) return undefined
   return withCurrent(options, workspace.values[row.name], workspace.document?.initial[row.name])
