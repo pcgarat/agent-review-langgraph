@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -39,11 +40,27 @@ class StackReport(BaseModel):
     services: list[ContainerView] = Field(default_factory=list)
 
 
+class ContainerLogLine(BaseModel):
+    at: str
+    stream: Literal["stdout", "stderr"]
+    text: str
+
+
+class ContainerLogReport(BaseModel):
+    service: str
+    container: str
+    at: str
+    truncated: bool
+    lines: list[ContainerLogLine] = Field(default_factory=list)
+
+
 # Los que vuelven solos. No están el panel, los datos, el gateway ni el de un solo uso
 # (ADR-0052). `stack-status` tampoco: reiniciarse a sí mismo cortaría la petición.
 RESTARTABLE_SERVICES = frozenset(
     {"api", "worker", "fix-worker", "sandbox-runner", "claude-runner", "teams-bot"}
 )
+# Mismo conjunto hoy, otro nombre: leer el log no es reiniciar (ADR-0060).
+LOGGABLE_SERVICES = RESTARTABLE_SERVICES
 
 
 class DockerUnreadable(Exception):

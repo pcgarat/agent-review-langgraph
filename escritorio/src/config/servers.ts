@@ -85,7 +85,7 @@ export const SERVERS: readonly ServerSpec[] = [
     name: 'stack-status',
     title: 'Lectura de Docker',
     help:
-      'Mira el estado de cada contenedor, reinicia los de la lista y arranca el resto del stack cuando el operador lo pide. No toca el panel ni los datos.',
+      'Mira el estado de cada contenedor, reinicia los de la lista, deja leer su log y arranca el resto del stack cuando el operador lo pide. No toca el panel ni los datos.',
   },
 ]
 
@@ -98,6 +98,9 @@ export const RESTARTABLE: ReadonlySet<string> = new Set([
   'claude-runner',
   'teams-bot',
 ])
+
+/** Mismo conjunto que reiniciar, otro nombre: leer el log no es reiniciar (ADR-0060). */
+export const LOGGABLE: ReadonlySet<string> = RESTARTABLE
 
 const UNKNOWN_HELP = 'Esta versión no describe este contenedor. Sigue en la lista porque Docker lo tiene en el proyecto.'
 

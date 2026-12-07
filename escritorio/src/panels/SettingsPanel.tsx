@@ -164,7 +164,7 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
           </Typography.Paragraph>
         </header>
         {!searching && sectionId === 'servidores' ? (
-          <ServersSection />
+          <ServersSection dockview={containerApi} referencePanel={api.id} />
         ) : !searching && sectionId === 'arranque' ? (
           <StackSection onLaunch={() => openStackLog(containerApi, api.id)} />
         ) : !searching && sectionId === 'credenciales' ? (

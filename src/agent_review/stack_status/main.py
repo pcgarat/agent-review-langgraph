@@ -20,9 +20,12 @@ from agent_review.stack_launch import (
     read_compose_config,
 )
 from agent_review.stack_status.docker import read_project, restart_service
+from agent_review.stack_status.logs import read_logs
 from agent_review.stack_status.pending import PendingReport, ServicePending, read_pending
 from agent_review.stack_status.report import (
+    LOGGABLE_SERVICES,
     RESTARTABLE_SERVICES,
+    ContainerLogReport,
     ContainerMissing,
     ContainerView,
     DockerUnreadable,
@@ -36,6 +39,7 @@ Reader = Callable[[], list[ContainerView]]
 Restarter = Callable[[str], None]
 Launcher = Callable[[LaunchLog], None]
 PendingReader = Callable[[], list[ServicePending]]
+LogReader = Callable[[str, int], ContainerLogReport]
 
 
 def create_app(
@@ -44,6 +48,7 @@ def create_app(
     launcher: Launcher | None = None,
     launch_log: LaunchLog | None = None,
     pending_reader: PendingReader | None = None,
+    log_reader: LogReader | None = None,
 ) -> FastAPI:
     app = FastAPI()
     log = launch_log if launch_log is not None else LAUNCH_LOG
@@ -69,6 +74,11 @@ def create_app(
             launcher(log)
             return
         launch_profile(log=log)
+
+    def logs(service: str, tail: int) -> ContainerLogReport:
+        if log_reader is not None:
+            return log_reader(service, tail)
+        return read_logs(get_settings().stack_status_socket, service, tail=tail)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -105,6 +115,23 @@ def create_app(
             logger.warning("no se pudo reiniciar %s", service, exc_info=True)
             raise HTTPException(status_code=502, detail="no se pudo reiniciar") from exc
         return {"service": service}
+
+    @app.get("/stack/{service}/logs")
+    def stack_logs(
+        service: str, tail: int = Query(default=2000, ge=1, le=5000)
+    ) -> ContainerLogReport:
+        """Últimas líneas del contenedor de ese servicio, ya redactadas (ADR-0060)."""
+        if service not in LOGGABLE_SERVICES:
+            raise HTTPException(status_code=404, detail="ese servicio no tiene log desde aquí")
+        try:
+            return logs(service, tail)
+        except ContainerMissing as exc:
+            raise HTTPException(
+                status_code=404, detail="ese servicio no está en este proyecto"
+            ) from exc
+        except DockerUnreadable as exc:
+            logger.warning("no se pudo leer el log de %s", service, exc_info=True)
+            raise HTTPException(status_code=502, detail="no se pudo leer el log") from exc
 
     @app.post("/stack/up")
     def stack_up() -> dict[str, bool]:

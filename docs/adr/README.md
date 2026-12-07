@@ -68,6 +68,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0057](0057-apparmor-sin-sudo.md) | El perfil AppArmor de `claude-runner` se instala y se carga desde un contenedor con solo `MAC_ADMIN`; `make up` no pide sudo | Aceptado |
 | [0058](0058-log-del-arranque.md) | El arranque del perfil `stack` deja en `stack-status` un log redactado de cada paso que el operador ve en el escritorio | Aceptado |
 | [0059](0059-reinicio-pendiente-calculado.md) | El servidor calcula qué servicio hay que reiniciar o recrear tras publicar un dial de arranque o guardar `data/stack.env` | Aceptado |
+| [0060](0060-log-de-cada-contenedor.md) | Cada contenedor de la lista blanca deja leer su log desde Servidores, redactado y solo para el operador | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

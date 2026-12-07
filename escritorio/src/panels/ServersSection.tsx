@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Flex, Skeleton, Tag, Typography } from 'antd'
+import type { DockviewApi } from 'dockview-react'
 
 import { api } from '@/api/client'
 import {
   EXAMPLE_REPORT,
+  LOGGABLE,
   RESTARTABLE,
   serverRows,
   type ServerRow,
@@ -12,8 +14,20 @@ import {
 } from '@/config/servers'
 import { useWorkspace } from '@/config/workspace'
 import { useSession } from '@/session/session'
+import { openContainerLog } from '@/workspace/containerLog'
 
 const POLL_MS = 15_000
+
+function canReadLogs(
+  name: string,
+  options: { example: boolean; isOperador: boolean; report: StackReport | null },
+): boolean {
+  if (!options.isOperador || !LOGGABLE.has(name)) return false
+  if (options.example) return true
+  return (
+    options.report?.available === true && options.report.services.some((item) => item.name === name)
+  )
+}
 
 function canRestart(
   name: string,
@@ -33,7 +47,13 @@ const TONE: Record<ServerTone, string> = {
   muted: 'default',
 }
 
-export function ServersSection() {
+export function ServersSection({
+  dockview,
+  referencePanel,
+}: {
+  dockview?: DockviewApi
+  referencePanel?: string
+}) {
   const example = useWorkspace().mode === 'example'
   const { isOperador } = useSession()
   const { message, modal } = App.useApp()
@@ -143,6 +163,19 @@ export function ServersSection() {
           <div className="setting-row__control">
             <Flex align="center" gap={8} wrap>
               <Tag color={TONE[row.tone]}>{row.status}</Tag>
+              {canReadLogs(row.name, { example, isOperador, report }) ? (
+                <Button
+                  size="small"
+                  aria-label={`Logs de ${row.title}`}
+                  onClick={() => {
+                    if (dockview !== undefined && referencePanel !== undefined) {
+                      openContainerLog(dockview, row.name, referencePanel)
+                    }
+                  }}
+                >
+                  Logs
+                </Button>
+              ) : null}
               {canRestart(row.name, { example, isOperador, report }) ? (
                 <Button
                   size="small"
