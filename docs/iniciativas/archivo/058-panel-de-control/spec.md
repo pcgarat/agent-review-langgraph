@@ -2,9 +2,13 @@
 
 # Panel de control en el escritorio
 
-> **Estado:** aprobada
+> **Estado:** implementada
 >
 > **Aprobada:** 2026-12-07. El plan y las tareas están en `plan.md` y `todo.md`.
+>
+> **Implementada:** 2026-12-07. El puesto vive en `escritorio/src/panels/desk/` y
+> `escritorio/src/graph/`. `web` sirve la API y ya no monta la SPA. La PR #83
+> está en `main`.
 >
 > **Enmienda (2026-12-07):** el formulario de Lanzar va en la ficha, encima del
 > grafo. La pestaña izquierda abre esa ficha y no contiene el formulario.
@@ -43,7 +47,7 @@ decidir son del operador, como en la SPA.
   techo de gasto se cambian en Configuración.
 - **Cambiar qué diales aplica el worker.** Cada tramo sigue montando lo
   publicado, salvo el motor y los modelos del hilo
-  ([ADR-0045](../../adr/0045-lo-publicado-manda-en-cada-tramo.md)). Esta
+  ([ADR-0045](../../../adr/0045-lo-publicado-manda-en-cada-tramo.md)). Esta
   iniciativa enseña la foto; no congela la ejecución en el instante del clic.
 - **Más pestañas a la izquierda.** Cola, en marcha, pausas, aparcadas,
   descartes y terminadas son filtros del listado de Reviews.
@@ -53,9 +57,9 @@ decidir son del operador, como en la SPA.
   Configuración. Si al retirar la SPA falta un gesto que solo ella tenía, se
   cubre aquí; no se abre otra pantalla.
 - **Métricas de negocio** (precisión, recall, aceptación). Siguen fuera, como
-  en [019](../archivo/019-panel-de-operacion/spec.md).
+  en [019](../019-panel-de-operacion/spec.md).
 - **Otro contrato de escritura.** El escritorio lee y encola, igual que la SPA
-  ([ADR-0020](../../adr/0020-panel-como-servicio-aparte.md)).
+  ([ADR-0020](../../../adr/0020-panel-como-servicio-aparte.md)).
 
 ## 3. Decisiones
 
@@ -64,7 +68,7 @@ decidir son del operador, como en la SPA.
 | D1 | El modo Panel de control sustituye al hueco actual (`desk`). Las pestañas de la izquierda son Lanzar, Reviews y Bandeja, en el mismo grupo en el que hoy están Revisión, Grafo y Despliegue. Cambiar de modo oculta un grupo y muestra el otro. La ficha de la derecha cambia con el modo. | Es el puesto que se pidió. Un segundo dock, o dejar las pestañas de configuración visibles, mezcla editar diales con seguir una review. |
 | D2 | Elegir una review en el listado la abre en la ficha principal y sustituye la anterior. El botón derecho, y el mismo gesto de teclado que en las secciones de Configuración, ofrece **Abrir en pestaña nueva**. Esa pestaña es la review entera. | Así funciona ya una sección de Configuración (`Abrir en pestaña nueva` en `SectionNav`). Una pestaña que fuera solo el grafo obligaría a compartir la foto y el log entre dos reviews. |
 | D3 | Dentro de la pestaña de una review no hay otro Dockview. El reparto es un `Splitter` de Ant Design: grafo, ficha del nodo o foto, y el panel del log. | Dockview anidado pelea con el arrastre del puesto. El log y la foto son regiones de una review, no ventanas del escritorio. |
-| D4 | El grafo se pinta con `@xyflow/react` (React Flow, la librería de [reactflow.dev](https://reactflow.dev/)). Los nodos no se arrastran ni se conectan. Las posiciones salen de un mapa fijo por motor (`llm` y `claude`), no de un algoritmo de layout. Hay botones de acercar, alejar y encajar. Un nodo se elige con puntero o con teclado. | Se pidió esa librería para dibujar, no para editar. Los dos grafos ya están fijados en [arquitectura §3](../../arquitectura.md). Un layout automático añade otra dependencia para diez nodos y mueve el dibujo en cada refresco. |
+| D4 | El grafo se pinta con `@xyflow/react` (React Flow, la librería de [reactflow.dev](https://reactflow.dev/)). Los nodos no se arrastran ni se conectan. Las posiciones salen de un mapa fijo por motor (`llm` y `claude`), no de un algoritmo de layout. Hay botones de acercar, alejar y encajar. Un nodo se elige con puntero o con teclado. | Se pidió esa librería para dibujar, no para editar. Los dos grafos ya están fijados en [arquitectura §3](../../../arquitectura.md). Un layout automático añade otra dependencia para diez nodos y mueve el dibujo en cada refresco. |
 | D5 | En Lanzar el grafo es el del motor publicado. El nodo revisor nombra las personas que tienen modelo. No dibuja una caja por persona: la puerta de entrada aún no ha visto el diff. Cuando la review ya corrió, el detalle del nodo dice cuáles entraron y cuáles no. | En el lanzamiento no existe el diff. Inventar el fan-out sería mentir. |
 | D6 | La foto de parámetros es el documento de la primera revisión que el worker escribió en `dial_snapshot.segments`, leído de `panel_config_history`. Si todavía no hay foto (sigue en cola), la ficha dice que saldrá con lo publicado ahora, y ese texto cambia si se publica antes de que el worker la tome. Si hubo tramos posteriores, la ficha lo dice con los `dial_segments` que ya devuelve la API, sin presentar el documento del último tramo como si fuera el del arranque. | `dial_snapshot.overrides` es el documento del último tramo, no el del arranque. Enseñarlo como «cómo se lanzó» miente en cuanto se publica otra cosa. El historial de revisiones ya guarda cada documento. El clic de Lanzar no es el arranque: el worker fija motor y modelos al tomar el job. |
 | D7 | La foto muestra la revisión, el motor, los modelos y los diales agrupados como en Configuración. Los que coinciden con fábrica van cerrados, con su número. El panel está abierto; no hace falta que cada dial quepa en la primera pantalla. | «Todos los parámetros a la vista» como formulario desplegado tapa el grafo. El grupo cerrado se puede abrir; el dato no se esconde. |
@@ -143,7 +147,7 @@ refresco falla.
 ### 4.3 El grafo
 
 Hay dos mapas, uno por motor, tomados de los grafos de
-[arquitectura §3](../../arquitectura.md). El de `claude` no dibuja `verify`,
+[arquitectura §3](../../../arquitectura.md). El de `claude` no dibuja `verify`,
 `policy` ni los nodos de fix. El de `llm` sí.
 
 Cada nodo dice su nombre y su fase: pendiente, en curso, en pausa, hecho o
