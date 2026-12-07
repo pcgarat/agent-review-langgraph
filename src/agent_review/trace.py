@@ -21,8 +21,15 @@ from typing import Any
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple, PendingWrite
 
 from agent_review.checkpointer import pause_kind_of
-from agent_review.domain.models import DiscardedFinding
-from agent_review.domain.trace import PauseKindName, ReviewTrace, TraceNode, TraceState
+from agent_review.domain.models import DiscardedFinding, ToolUsage
+from agent_review.domain.trace import (
+    GraphShape,
+    PauseKindName,
+    ReviewReads,
+    ReviewTrace,
+    TraceNode,
+    TraceState,
+)
 from agent_review.gate import persona_lines
 
 logger = logging.getLogger(__name__)
@@ -167,24 +174,29 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
         targets = _edge_targets(tuples[index].pending_writes)
         # La tarea corre desde el checkpoint siguiente y sus escrituras quedan en el.
         ran_from = tuples[index - 1]
+        batch: list[TraceNode] = []
         for name in targets:
             summary, discarded = (
                 _summarize(name, ran_from, reviewer=_send_reviewer(tuples[index].pending_writes))
                 if len(targets) == 1
                 else (None, [])
             )
-            nodes.append(
-                TraceNode(
-                    name=name,
-                    index=len(nodes),
-                    started_at=_node_ts(tuples, index),
-                    summary=summary,
-                    discarded=discarded,
-                )
+            node = TraceNode(
+                name=name,
+                index=len(nodes) + len(batch),
+                entered_at=_tuple_ts(tuples[index]),
+                started_at=_node_ts(tuples, index),
+                summary=summary,
+                discarded=discarded,
             )
+            batch.append(node)
+        _annotate_batch(batch, ran_from.pending_writes)
+        nodes.extend(batch)
 
     _stamp_output_capped(nodes, tuples)
     state, pending = _state_of(tuples, nodes)
+    values = tuples[0].checkpoint.get("channel_values") or {}
+    account = _account(values, nodes)
     return ReviewTrace(
         review_key=thread_id,
         thread_id=thread_id,
@@ -193,6 +205,8 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
         next=pending,
         pause_kind=_pause_kind(tuples[0]) if state == "paused" else None,
         updated_at=_tuple_ts(tuples[0]),
+        started_at=_tuple_ts(tuples[-1]),
+        **account,
     )
 
 
@@ -378,6 +392,327 @@ def _node_ts(tuples: list[CheckpointTuple], from_index: int) -> datetime | None:
     """
     successor = from_index - 1 if from_index > 0 else 0
     return _tuple_ts(tuples[successor])
+
+
+_OUTPUT_LIMIT = 4000
+
+
+def _annotate_batch(batch: list[TraceNode], pending: list[PendingWrite] | None) -> None:
+    """Cuelga del último nodo del paso el gasto, las lecturas y la salida.
+
+    Un fan-out deja varias visitas con el mismo nombre y las escrituras juntas.
+    El total va en la última: quien suma por nombre no lo cuenta dos veces.
+    """
+    if not batch:
+        return
+    host = batch[-1]
+    host.tokens = _tokens_in(pending)
+    host.cached_tokens = _sum_channel(pending, "cached_tokens")
+    host.stream_cuts = _sum_channel(pending, "stream_cuts") or 0
+    host.readings = _reads_in(pending)
+    host.output = _safe_output(host.name, _grouped(pending))
+
+
+def _tokens_in(pending: list[PendingWrite] | None) -> int:
+    """`node_tokens` de este paso; si el hilo es anterior, `tokens_spent`."""
+    node = _sum_channel(pending, "node_tokens")
+    if node is not None:
+        return node
+    return _sum_channel(pending, "tokens_spent") or 0
+
+
+def _sum_channel(pending: list[PendingWrite] | None, channel: str) -> int | None:
+    seen = False
+    total = 0
+    for _task_id, name, value in pending or []:
+        if name != channel or not isinstance(value, dict):
+            continue
+        seen = True
+        for item in value.values():
+            if isinstance(item, int):
+                total += item
+    return total if seen else None
+
+
+def _reads_in(pending: list[PendingWrite] | None) -> ToolUsage | None:
+    acc: ToolUsage | None = None
+    for _task_id, channel, value in pending or []:
+        if channel != "tool_usage" or not isinstance(value, dict):
+            continue
+        for item in value.values():
+            usage = _as_usage(item)
+            if usage is None:
+                continue
+            acc = usage if acc is None else _add_usage(acc, usage)
+    return acc
+
+
+def _as_usage(value: Any) -> ToolUsage | None:
+    if isinstance(value, ToolUsage):
+        return value
+    if not isinstance(value, dict):
+        return None
+    try:
+        return ToolUsage.model_validate(value)
+    except Exception:
+        return None
+
+
+def _add_usage(left: ToolUsage, right: ToolUsage) -> ToolUsage:
+    files = list(left.files_read)
+    for path in right.files_read:
+        if path not in files:
+            files.append(path)
+    return ToolUsage(
+        turns=left.turns + right.turns,
+        tool_calls=left.tool_calls + right.tool_calls,
+        bytes_served=left.bytes_served + right.bytes_served,
+        files_read=files,
+    )
+
+
+def _grouped(pending: list[PendingWrite] | None) -> dict[str, list[Any]]:
+    grouped: dict[str, list[Any]] = {}
+    for _task_id, channel, value in pending or []:
+        if not isinstance(channel, str) or channel.startswith(("__", "branch:")):
+            continue
+        grouped.setdefault(channel, []).append(value)
+    return grouped
+
+
+def _safe_output(name: str, grouped: dict[str, list[Any]]) -> str:
+    try:
+        return _clip(_output_of(name, grouped))
+    except Exception:
+        logger.debug("No se pudo leer la salida de %s", name, exc_info=True)
+        return ""
+
+
+def _clip(text: str) -> str:
+    text = text.strip()
+    if len(text) <= _OUTPUT_LIMIT:
+        return text
+    return text[: _OUTPUT_LIMIT - 1].rstrip() + "…"
+
+
+def _output_of(name: str, grouped: dict[str, list[Any]]) -> str:
+    if name == "scope":
+        return _scope_output(grouped)
+    if name in {"reviewer", "merge"}:
+        key = "findings" if name == "reviewer" else "merged"
+        lines = [_finding_line(item) for item in _as_list(grouped, key)]
+        lines.extend(_discard_line(item) for item in _as_list(grouped, "discarded"))
+        return "\n".join(line for line in lines if line)
+    if name == "verify":
+        lines = [_verdict_line(item) for item in _as_list(grouped, "verifications")]
+        return "\n".join(line for line in lines if line)
+    if name in {"policy", "stamp"}:
+        lines = [_decision_line(item) for item in _as_list(grouped, "decisions")]
+        return "\n".join(line for line in lines if line)
+    if name == "hitl":
+        return _hitl_output(grouped)
+    if name == "publish":
+        return _publish_output(grouped)
+    if name in {"fix_dispatch", "fix_wait", "publish_fix"}:
+        return _fix_output(grouped)
+    return ""
+
+
+def _scope_output(grouped: dict[str, list[Any]]) -> str:
+    coverage = _last(grouped, "coverage")
+    total = _field(coverage, "files_total")
+    skipped = _field(coverage, "skipped")
+    ignored = 0
+    if isinstance(skipped, dict):
+        ignored = sum(1 for reason in skipped.values() if _label(reason) == "ignored")
+    lines: list[str] = []
+    if isinstance(total, int):
+        lines.append(f"{total} ficheros en el diff · {ignored} ignorados")
+    admitted = _last(grouped, "admitted_personas")
+    if isinstance(admitted, dict) and admitted:
+        lines.append("Entran: " + ", ".join(str(name) for name in admitted))
+    declined = _last(grouped, "declined_personas")
+    if isinstance(declined, list) and declined:
+        lines.append("No entran: " + ", ".join(str(name) for name in declined))
+    return "\n".join(lines)
+
+
+def _finding_line(item: Any) -> str:
+    title = _text(_field(item, "title")) or "Sin título"
+    severity = _label(_field(item, "severity"))
+    file = _text(_field(item, "file"))
+    line = _field(item, "line")
+    where = f"{file}:{line}" if file and line not in (None, "") else file
+    head = f"[{severity}] {title}" if severity and severity != "None" else title
+    return f"- {head}" + (f" ({where})" if where else "")
+
+
+def _discard_line(item: Any) -> str:
+    title = _text(_field(item, "title")) or "Sin título"
+    stage = _text(_field(item, "stage"))
+    reason = _text(_field(item, "reason"))
+    head = f"- descartado ({stage}): {title}" if stage else f"- descartado: {title}"
+    return f"{head} — {reason}" if reason else head
+
+
+def _verdict_line(item: Any) -> str:
+    finding_id = _text(_field(item, "finding_id")) or "hallazgo"
+    verdict = _label(_field(item, "verdict"))
+    reason = _text(_field(item, "reason"))
+    head = f"- {finding_id}: {verdict}" if verdict else f"- {finding_id}"
+    return f"{head} — {reason}" if reason else head
+
+
+def _decision_line(item: Any) -> str:
+    finding_id = _text(_field(item, "finding_id")) or "hallazgo"
+    action = _label(_field(item, "action"))
+    reason = _text(_field(item, "reason"))
+    head = f"- {finding_id}: {action}" if action else f"- {finding_id}"
+    return f"{head} — {reason}" if reason else head
+
+
+def _hitl_output(grouped: dict[str, list[Any]]) -> str:
+    human = _last(grouped, "human_decisions")
+    if human is None:
+        return ""
+    actor = _text(_field(human, "actor"))
+    lines = [f"Decidió {actor}."] if actor else []
+    items = _field(human, "items") or []
+    if isinstance(items, list):
+        for item in items:
+            finding_id = _text(_field(item, "finding_id")) or "hallazgo"
+            outcome = _label(_field(item, "outcome"))
+            lines.append(f"- {finding_id}: {outcome}" if outcome else f"- {finding_id}")
+    return "\n".join(lines)
+
+
+def _publish_output(grouped: dict[str, list[Any]]) -> str:
+    published = _last(grouped, "published")
+    inline = _last(grouped, "inlined_count")
+    if published is True:
+        if isinstance(inline, int) and inline > 0:
+            return f"Comentario en el PR · {inline} en línea"
+        return "Comentario en el PR"
+    if published is False:
+        return "No se escribió en el PR."
+    return ""
+
+
+def _fix_output(grouped: dict[str, list[Any]]) -> str:
+    lines: list[str] = []
+    for value in grouped.get("fixes", []):
+        if not isinstance(value, dict):
+            continue
+        for finding_id, result in value.items():
+            status = _label(_field(result, "status"))
+            lines.append(f"- {finding_id}: {status}" if status else f"- {finding_id}")
+    return "\n".join(lines)
+
+
+def _as_list(grouped: dict[str, list[Any]], key: str) -> list[Any]:
+    out: list[Any] = []
+    for value in grouped.get(key, []):
+        if isinstance(value, list):
+            out.extend(value)
+        elif isinstance(value, dict):
+            out.extend(value.values())
+        elif value is not None:
+            out.append(value)
+    return out
+
+
+def _last(grouped: dict[str, list[Any]], key: str) -> Any:
+    values = grouped.get(key) or []
+    return values[-1] if values else None
+
+
+def _account(values: dict[str, Any], nodes: list[TraceNode]) -> dict[str, Any]:
+    return {
+        "pr_url": _text(values.get("pr_url")),
+        "source_branch": _text(values.get("source_branch")),
+        "tokens": _review_tokens(values, nodes),
+        "token_limit": _limit(values.get("budget_total")),
+        "findings": _finding_count(values),
+        "retries": _retries(values, nodes),
+        "reads": _review_reads(values.get("tool_usage")),
+        "shape": _shape(values.get("graph_shape")),
+    }
+
+
+def _review_tokens(values: dict[str, Any], nodes: list[TraceNode]) -> int:
+    if "node_tokens" in values:
+        return _sum_dict(values.get("node_tokens"))
+    if "tokens_spent" in values:
+        return _sum_dict(values.get("tokens_spent"))
+    return sum(node.tokens for node in nodes)
+
+
+def _limit(raw: Any) -> int | None:
+    return raw if isinstance(raw, int) else None
+
+
+def _sum_dict(raw: Any) -> int:
+    if not isinstance(raw, dict):
+        return 0
+    return sum(item for item in raw.values() if isinstance(item, int))
+
+
+def _finding_count(values: dict[str, Any]) -> int:
+    merged = values.get("merged")
+    if isinstance(merged, list):
+        return len(merged)
+    findings = values.get("findings")
+    return len(findings) if isinstance(findings, list) else 0
+
+
+def _retries(values: dict[str, Any], nodes: list[TraceNode]) -> int:
+    request = values.get("request")
+    attempts = _field(request, "attempts") if request is not None else 0
+    if not isinstance(attempts, int):
+        attempts = 0
+    counts: dict[str, int] = {}
+    for node in nodes:
+        counts[node.name] = counts.get(node.name, 0) + 1
+    extra = sum(count - 1 for count in counts.values() if count > 1)
+    return attempts + extra
+
+
+def _review_reads(raw: Any) -> ReviewReads:
+    if not isinstance(raw, dict):
+        return ReviewReads()
+    turns = calls = nbytes = 0
+    files: list[str] = []
+    for value in raw.values():
+        usage = _as_usage(value)
+        if usage is None:
+            continue
+        turns += usage.turns
+        calls += usage.tool_calls
+        nbytes += usage.bytes_served
+        for path in usage.files_read:
+            if path not in files:
+                files.append(path)
+    return ReviewReads(turns=turns, calls=calls, bytes=nbytes, files=files)
+
+
+def _shape(raw: Any) -> GraphShape:
+    if not isinstance(raw, dict):
+        return GraphShape()
+    nodes = [item for item in raw.get("nodes") or [] if isinstance(item, str)]
+    edges: list[list[str]] = []
+    for edge in raw.get("edges") or []:
+        if (
+            isinstance(edge, (list, tuple))
+            and len(edge) == 2
+            and isinstance(edge[0], str)
+            and isinstance(edge[1], str)
+        ):
+            edges.append([edge[0], edge[1]])
+    return GraphShape(nodes=nodes, edges=edges)
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _tuple_ts(tup: CheckpointTuple) -> datetime | None:

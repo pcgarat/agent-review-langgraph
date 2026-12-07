@@ -328,6 +328,8 @@ class LlmReviewer:
         self.budget_exhausted = False
         self.tokens_used = 0
         self.output_capped = 0
+        self.cached_tokens: int | None = 0
+        self.stream_cuts = 0
         self._context: ReviewContext | None = None
         # Ancla del lote al repo/commit/diff (014): el bucle abre el lector con ellos.
         self._repo = ""
@@ -407,6 +409,8 @@ class LlmReviewer:
         self.budget_exhausted = False
         self.tokens_used = 0
         self.output_capped = 0
+        self.cached_tokens = 0
+        self.stream_cuts = 0
         self.context_omitted = []
         self._residual = []
         self._gaps = []
@@ -539,6 +543,8 @@ class LlmReviewer:
             },
             budget_exhausted=self.budget_exhausted,
             tokens_used=self.tokens_used,
+            cached_tokens=self.cached_tokens,
+            stream_cuts=self.stream_cuts,
             output_capped=self.output_capped,
             residual_risks=list(self._residual),
             testing_gaps=list(self._gaps),
@@ -599,6 +605,7 @@ class LlmReviewer:
                     logger.warning("correctness: %s; el lote sale failed", self._last_error)
                     return None
                 if attempt < self._batch_retries:
+                    self.stream_cuts += 1
                     retry = f"{attempt + 1}/{self._batch_retries}"
                     event(
                         "error",
@@ -627,13 +634,24 @@ class LlmReviewer:
         text: str = "",
         meta: dict[str, Any] | None = None,
     ) -> None:
+        body = dict(meta or {})
+        body.setdefault("node", "reviewer")
         emit_safely(
             self._reasoning_sink,
             review_key,
             ReasoningEvent(
-                kind=kind, role=self.name, batch=batch, total=total, text=text, meta=meta or {}
+                kind=kind, role=self.name, batch=batch, total=total, text=text, meta=body
             ),
         )
+
+    def _note_cached(self, cached: int | None) -> None:
+        """Suma la caché. Un turno que no la reporta anula el total del paso."""
+        if self.cached_tokens is None:
+            return
+        if cached is None:
+            self.cached_tokens = None
+            return
+        self.cached_tokens += cached
 
     def _listener(self, event: Callable[..., None]) -> Callable[[str], None] | None:
         """El oyente del modelo, solo si alguien escucha (021 R2)."""
@@ -829,6 +847,7 @@ class LlmReviewer:
             return None
         self._last_loop = loop
         self.tokens_used += loop.usage
+        self._note_cached(loop.cached_tokens)
         self.output_capped += loop.output_capped
         for operation, count in loop.operations.items():
             self._operations[operation] = self._operations.get(operation, 0) + count
@@ -928,6 +947,7 @@ class LlmReviewer:
         if self._budget is not None and review_key:
             self._budget.commit(review_key, estimated, reply.total_tokens)
         self.tokens_used += reply.total_tokens
+        self._note_cached(reply.cached_tokens)
         if reply.capped_from is not None:
             self.output_capped += 1
         self.last_usage = reply

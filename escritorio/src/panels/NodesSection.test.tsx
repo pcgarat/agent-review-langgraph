@@ -56,6 +56,13 @@ describe('fichas de nodo', () => {
     expect(screen.queryByText(/Publicado:/)).toBeNull()
   })
 
+  it('el selector de una ficha apagada ofrece una sola forma de no correr', () => {
+    renderNodes()
+    fireEvent.mouseDown(screen.getByLabelText('Modelo de Arquitectura'))
+    expect(screen.getByRole('option', { name: 'No corre' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Sin modelo' })).not.toBeInTheDocument()
+  })
+
   it('apagar el switch colapsa el nodo y deja el cambio pendiente en la ficha', () => {
     renderNodes()
     fireEvent.click(screen.getByRole('switch', { name: 'Participación de Seguridad' }))

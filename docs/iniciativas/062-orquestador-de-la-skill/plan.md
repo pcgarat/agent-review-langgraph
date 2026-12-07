@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-08 | Creado: 2026-12-07
 
 # Plan: el orquestador de la skill
 
@@ -10,7 +10,7 @@ hay ninguna llamada nueva y el roster es el de la puerta de entrada.
 
 Depende del bloque 1 de la [059](../059-capas-del-prompt/plan.md): los tres
 pasos y la norma del verificador salen del mismo ensamblador y del mismo
-manifiesto. No depende de la 061.
+manifiesto. No depende de la 063.
 
 El grafo `claude` no se toca.
 

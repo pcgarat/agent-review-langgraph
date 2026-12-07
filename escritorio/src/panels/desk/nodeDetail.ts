@@ -45,6 +45,8 @@ export type NodeDetail =
       discarded: readonly DiscardLine[]
       lecturas: string
       gasto: string
+      output: string
+      ajuste: readonly string[]
     }
   | {
       kind: 'plan'
@@ -77,7 +79,9 @@ export function nodeDetail(input: NodeDetailInput): NodeDetail {
   const projected = projectGraph(engine, graphTrace(detail), input.personas ?? [])
   const node = projected.nodes.find((item) => item.id === input.nodeId)
   if (node === undefined) return { kind: 'missing', title: input.nodeId }
-  if (node.phase === 'saltado') return { kind: 'skipped', title: node.label, phase: node.phase }
+  if (node.phase === 'saltado' || node.phase === 'apagado') {
+    return { kind: 'skipped', title: node.label, phase: node.phase }
+  }
   if (node.phase === 'hecho') return doneOf(node, lastNode(detail, node.id))
   const dials = dialsOf(detail, input.published)
   if (dials == null && alreadyStarted(detail)) {
@@ -103,7 +107,24 @@ function doneOf(node: ProjectedNode, ran: ReviewSessionNode | null): NodeDetail 
     discarded: discardedOf(ran),
     lecturas: lecturasText(collectReadings(ran)),
     gasto: gastoText(collectSpend(ran)),
+    output: typeof ran?.output === 'string' ? ran.output : '',
+    ajuste: ajusteOf(ran),
   }
+}
+
+function ajusteOf(ran: ReviewSessionNode | null): string[] {
+  if (ran == null) return []
+  const lines: string[] = []
+  if (typeof ran.cached_tokens === 'number') {
+    lines.push(`Caché ${NUMBER.format(ran.cached_tokens)} tokens`)
+  } else if ((ran.tokens ?? 0) > 0) {
+    lines.push('Caché no medida')
+  }
+  const cuts = ran.stream_cuts ?? 0
+  if (cuts > 0) {
+    lines.push(`${NUMBER.format(cuts)} ${cuts === 1 ? 'corte de stream' : 'cortes de stream'}`)
+  }
+  return lines
 }
 
 function planOf(
@@ -327,6 +348,9 @@ function gastoText(spend: { tokens: number; limit: number | null } | null): stri
 
 function collectSpend(node: ReviewSessionNode | null): { tokens: number; limit: number | null } | null {
   if (node == null) return null
+  if (typeof node.tokens === 'number' && Number.isFinite(node.tokens)) {
+    return { tokens: node.tokens, limit: null }
+  }
   const spend = node.spend
   if (spend != null && typeof spend === 'object' && !Array.isArray(spend)) {
     const record = spend as Record<string, unknown>

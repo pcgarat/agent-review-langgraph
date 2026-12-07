@@ -1,8 +1,17 @@
 /** Motor de review. Cada uno tiene su mapa; no se mezclan. */
 export type Engine = 'llm' | 'claude'
 
-/** Fase visible de un nodo. Sin traza, todos quedan en `pendiente`. */
-export type Phase = 'pendiente' | 'en curso' | 'en pausa' | 'hecho' | 'saltado'
+/**
+ * Fase visible de un nodo. Sin traza, todos quedan en `pendiente`.
+ * `apagado`: el grafo lo tenía y esta ejecución no lo llamó.
+ */
+export type Phase = 'pendiente' | 'en curso' | 'en pausa' | 'hecho' | 'saltado' | 'apagado'
+
+/** Nodos y aristas con los que se compiló el grafo al arrancar. */
+export interface GraphShape {
+  nodes: readonly string[]
+  edges: readonly (readonly string[])[]
+}
 
 /**
  * Recorrido mínimo para pintar fases.

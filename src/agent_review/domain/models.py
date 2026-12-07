@@ -353,6 +353,10 @@ class ReviewerResult(BaseModel):
     tooling_status: ToolingSourceStatus | None = None
     budget_exhausted: bool = False
     tokens_used: int = 0
+    # Caché del proveedor en este paso. `None`: algún turno no lo reportó.
+    cached_tokens: int | None = None
+    # Cortes de stream que provocaron otro intento del lote.
+    stream_cuts: int = 0
     # Llamadas cuyo `max_tokens` recortó el techo del modelo (049 D8). Cero no se
     # escribe: la ficha deja el texto de hoy.
     output_capped: int = 0

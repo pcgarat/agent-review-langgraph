@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Segmented } from 'antd'
 
+import { nodeLogText, reasoningNode } from '@/panels/desk/nodeLog'
 import { useReviewSession } from '@/panels/desk/reviewSession'
 
 type SegmentId = 'diario' | 'consola' | 'razonamiento' | 'transcripcion'
@@ -19,6 +20,8 @@ export interface ReviewLogProps {
   /** Objeto `claude` del detalle. El segmento existe si hay canal de transcripción. */
   claude?: ClaudeChannel | null
   reviewKey?: string
+  /** Nodo elegido en el grafo. Razonamiento enseña solo el suyo. */
+  nodeId?: string | null
 }
 
 interface SessionFields {
@@ -95,7 +98,7 @@ function ReviewLogView({ published, ...props }: ReviewLogProps & { published: un
       {active === 'diario' ? <Diary notes={model.notes} journal={model.journal} /> : null}
       {active === 'consola' ? <ConsoleChannel endpoint={endpoint(model.base, 'console')} /> : null}
       {active === 'razonamiento' ? (
-        <ReasoningChannel endpoint={endpoint(model.base, 'reasoning')} />
+        <ReasoningChannel endpoint={endpoint(model.base, 'reasoning')} nodeId={props.nodeId ?? null} />
       ) : null}
       {active === 'transcripcion' ? (
         <ClaudeChannel
@@ -108,7 +111,11 @@ function ReviewLogView({ published, ...props }: ReviewLogProps & { published: un
 }
 
 function Diary({ notes, journal }: { notes: readonly string[]; journal: readonly string[] }) {
-  const text = diaryText(notes, journal)
+  const session = useReviewSession()
+  const trace = session?.detail.trace
+  const steps = nodeLogText(trace?.nodes ?? [], session?.detail.running ?? [])
+  const notesText = diaryText(notes, journal)
+  const text = [steps, notesText].filter((part) => part !== '').join('\n\n')
   return (
     <section aria-label="Diario" style={{ minHeight: 0, padding: '8px 12px' }}>
       <pre style={preStyle}>{text === '' ? 'No hay anotaciones de esta review.' : text}</pre>
@@ -143,6 +150,7 @@ function ConsoleChannel({ endpoint: url }: { endpoint: string | null }) {
 
 interface ReasoningBlock {
   key: string
+  node: string
   role: string
   batch: number
   total: number
@@ -152,12 +160,13 @@ interface ReasoningBlock {
   failed: boolean
 }
 
-function ReasoningChannel({ endpoint: url }: { endpoint: string | null }) {
+function ReasoningChannel({ endpoint: url, nodeId }: { endpoint: string | null; nodeId: string | null }) {
   const [blocks, setBlocks] = useState<ReasoningBlock[]>([])
   const onEvent = useCallback((name: string, data: string) => {
     const event = asRecord(parseJson(data))
     if (event === null) return
     const role = textOf(event.role)
+    const node = reasoningNode(role, asRecord(event.meta)?.node)
     const batch = typeof event.batch === 'number' ? event.batch : 0
     const total = typeof event.total === 'number' ? event.total : 0
     const key = `${role}/${batch}`
@@ -167,6 +176,7 @@ function ReasoningChannel({ endpoint: url }: { endpoint: string | null }) {
         if (index === -1) {
           const fresh: ReasoningBlock = {
             key,
+            node,
             role,
             batch,
             total,
@@ -216,15 +226,21 @@ function ReasoningChannel({ endpoint: url }: { endpoint: string | null }) {
     onReset,
   })
 
+  const visible = nodeId === null || nodeId === '' ? blocks : blocks.filter((block) => block.node === nodeId)
+
   return (
     <Channel label="Razonamiento" status={streamStatusText(status, REASONING_SUBJECT)}>
       {blocks.length === 0 ? (
         <p style={{ margin: 0, color: 'var(--ant-color-text-secondary)' }}>
           Todavía no hay razonamiento de los revisores.
         </p>
+      ) : visible.length === 0 ? (
+        <p style={{ margin: 0, color: 'var(--ant-color-text-secondary)' }}>
+          Este nodo no dejó razonamiento.
+        </p>
       ) : (
         <div data-testid="review-reasoning">
-          {blocks.map((block) => (
+          {visible.map((block) => (
             <section key={block.key} style={{ marginBottom: 12 }}>
               <p style={{ margin: '0 0 4px' }}>
                 <strong>

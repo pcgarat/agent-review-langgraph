@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from agent_review.domain.models import DiscardedFinding
+from agent_review.domain.models import DiscardedFinding, ToolUsage
 
 # Estado del hilo reconstruido del checkpointer: no queda nada por ejecutar
 # (`completed`), espera a una persona o a una wave de fix (`paused`) o quedo a
@@ -19,16 +19,20 @@ PauseKindName = Literal["human", "fix"]
 class TraceNode(BaseModel):
     """Un nodo ejecutado del recorrido, reconstruido del checkpointer.
 
-    `started_at` es el instante del checkpoint que dejo el nodo al terminar: con
-    nodos consecutivos da la duracion de cada uno salvo el ultimo, que aun no
-    tiene sucesor. El nodo **en curso ahora** no se deduce de aqui (el
-    checkpointer es historia): lo dice la marca de progreso del worker.
+    `entered_at` es el checkpoint que lo despachó. `started_at` es el que lo
+    cerró: la diferencia es el tiempo del paso. El nodo **en curso ahora** no
+    se deduce de aquí (el checkpointer es historia): lo dice la marca de
+    progreso del worker.
     """
 
     name: str
     # Posicion en el orden real de ejecucion (0 = primer nodo). Es el ordinal del
     # recorrido, no el `step` de LangGraph (que cuenta tambien la entrada).
     index: int
+    # Checkpoint que despachó el nodo: cuándo entró.
+    entered_at: datetime | None = None
+    # Checkpoint que lo cerró. Con `entered_at` da la duración. El nodo en curso
+    # no está aquí: lo dice la marca de progreso del worker.
     started_at: datetime | None = None
     # Claves del estado que escribio el nodo (canales de LangGraph, no valores):
     # suficiente para saber que aporto cada paso sin arrastrar el estado entero.
@@ -38,6 +42,36 @@ class TraceNode(BaseModel):
     summary: dict[str, int] | None = None
     # Hallazgos que el nodo tiró y por qué. Solo `persona` del motor claude.
     discarded: list[DiscardedFinding] = Field(default_factory=list)
+    # Tokens que este paso escribió (`node_tokens`, o `tokens_spent` en un hilo
+    # anterior). Cero es «no gastó» o un hilo de antes sin el canal.
+    tokens: int = 0
+    # `None`: este paso no midió la caché. Cero es medido.
+    cached_tokens: int | None = None
+    stream_cuts: int = 0
+    # Lecturas del bucle en este paso. `None`: el nodo no escribió `tool_usage`.
+    readings: ToolUsage | None = None
+    # Texto acotado de lo que el nodo dejó. Vacío si no hay nada que enseñar.
+    output: str = ""
+
+
+class GraphShape(BaseModel):
+    """Nodos y aristas con los que se compiló el grafo al arrancar la review.
+
+    Viaja en el estado (`graph_shape`) para que un despliegue posterior no
+    redibuje el recorrido con el mapa de hoy. `edges` son pares `[origen, destino]`.
+    """
+
+    nodes: list[str] = Field(default_factory=list)
+    edges: list[list[str]] = Field(default_factory=list)
+
+
+class ReviewReads(BaseModel):
+    """Lecturas de toda la review, sumadas del `tool_usage` final."""
+
+    turns: int = 0
+    calls: int = 0
+    bytes: int = 0
+    files: list[str] = Field(default_factory=list)
 
 
 class ReviewTrace(BaseModel):
@@ -60,3 +94,23 @@ class ReviewTrace(BaseModel):
     pause_kind: PauseKindName | None = None
     # Instante del ultimo checkpoint: la ultima actividad conocida del hilo.
     updated_at: datetime | None = None
+    # Instante del checkpoint de entrada: cuándo empezó el hilo.
+    started_at: datetime | None = None
+    # URL y rama de origen, escritas por `scope` al leer el PR. Vacías en un
+    # hilo anterior a esta foto.
+    pr_url: str = ""
+    source_branch: str = ""
+    # Gasto de la review: suma de `node_tokens` (incluye el fix) o, si ese canal
+    # no existe, la de `tokens_spent`.
+    tokens: int = 0
+    # Tope del contador de la review (`budget_total`). El fix tiene el suyo y no
+    # entra aquí. `None` si el grafo no conocía el tope.
+    token_limit: int | None = None
+    # Hallazgos tras el merge, o los del fan-out si el merge aún no escribió.
+    findings: int = 0
+    # Reintentos del job (`request.attempts`) más las visitas de más de un nodo
+    # (el bucle del fix). El `RetryPolicy` no deja una visita nueva.
+    retries: int = 0
+    reads: ReviewReads = Field(default_factory=ReviewReads)
+    # Vacío en un hilo que no guardó la forma: el escritorio usa el mapa del motor.
+    shape: GraphShape = Field(default_factory=GraphShape)

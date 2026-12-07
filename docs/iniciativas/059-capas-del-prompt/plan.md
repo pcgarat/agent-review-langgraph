@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-08 | Creado: 2026-12-07
 
 # Plan: capas del prompt y hoja de persona
 
@@ -8,7 +8,7 @@ Cada persona del motor `llm` deja de recibir la lente corta y pasa a recibir
 la hoja de la skill, partida en capas con dueño y canal
 ([spec](spec.md)). El orquestador y las herramientas git no entran: son la
 [062](../062-orquestador-de-la-skill/spec.md) y la
-[061](../061-herramientas-de-lectura-git/spec.md). El verificador, el
+[063](../063-herramientas-de-lectura-git/spec.md). El verificador, el
 corrector y `cli` no cambian de prompt; solo su ficha pierde el documento que
 no viajaba.
 
@@ -98,7 +98,7 @@ ella la spec no pasa a `implementada`.
   ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)). Un test
   lo fija: cambiar un byte de un fichero de `references/` que la persona usa
   cambia la huella. No se añade un hash paralelo.
-- **ADR-0062.** Recoge D1, D2, D4, D7 y D9. Sustituye a ADR-0055 y a lo que
+- **ADR-0063.** Recoge D1, D2, D4, D7 y D9. Sustituye a ADR-0055 y a lo que
   queda vigente de ADR-0050. ADR-0047 sigue: el panel publica el texto; lo que
   cambia es qué capas son del dial. ADR-0033 no se toca.
 - **Medida antes de mergear.** En la rama, sobre el *gold set* de la 006 y las
@@ -149,10 +149,10 @@ flowchart LR
    ficha del escritorio.
 4. La regla del ancla 50 y la cobertura del resumen. Solo dependen del bloque
    2 y pueden ir en paralelo al 3.
-5. ADR-0062 y documentos vivos.
+5. ADR-0063 y documentos vivos.
 6. Medida en la rama. Solo entonces la spec puede pasar a `implementada`.
 
-La 061 y la 062 dependen del bloque 1: la 061 cambia lo que dicen A3 y A4 al
+La 063 y la 062 dependen del bloque 1: la 063 cambia lo que dicen A3 y A4 al
 anunciar herramientas nuevas, y la 062 reutiliza el extractor y el manifiesto.
 
 ## Checkpoints

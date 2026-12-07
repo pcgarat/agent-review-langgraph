@@ -1,6 +1,6 @@
 # ADR-0050 — La ficha edita el documento de la persona
 
-- **Estado:** Sustituido por [ADR-0062](0062-la-hoja-por-capas.md). Las decisiones 2, 3 y 4 en las personas ya las había sustituido [ADR-0055](0055-la-ficha-edita-la-lente.md), a su vez sustituido por ADR-0062. Lo que quedaba —el documento `persona` del verificador, el corrector y `cli`— también lo sustituye ADR-0062: su ficha ya no edita un texto que el modelo no recibe.
+- **Estado:** Sustituido por [ADR-0063](0063-la-hoja-por-capas.md). Las decisiones 2, 3 y 4 en las personas ya las había sustituido [ADR-0055](0055-la-ficha-edita-la-lente.md), a su vez sustituido por ADR-0063. Lo que quedaba —el documento `persona` del verificador, el corrector y `cli`— también lo sustituye ADR-0063: su ficha ya no edita un texto que el modelo no recibe.
 - **Fecha:** 2026-12-05
 
 ## Contexto

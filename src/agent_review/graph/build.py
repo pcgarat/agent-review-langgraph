@@ -140,6 +140,20 @@ class ReviewState(TypedDict, total=False):
     budget_exhausted: Annotated[set[str], operator.or_]
     # Tokens confirmados por persona. Reducer de suma: el gasto total de la review.
     tokens_spent: Annotated[dict[str, int], _merge_tokens]
+    # Tokens confirmados por nodo del grafo. El fan-out suma en la clave
+    # `reviewer`. El fix escribe aquí y no en `tokens_spent`: su presupuesto es
+    # otro contador. Cero no se escribe.
+    node_tokens: Annotated[dict[str, int], _merge_tokens]
+    # Caché del proveedor por nodo. Ausente: no se midió. Cero es medido.
+    cached_tokens: Annotated[dict[str, int], _merge_tokens]
+    # Cortes de stream que reintentaron un lote, por nodo.
+    stream_cuts: Annotated[dict[str, int], _merge_tokens]
+    # URL y rama de origen del PR, leídas en `scope`. Un hilo anterior no las tiene.
+    pr_url: str
+    source_branch: str
+    # Nodos y aristas compilados al construir el grafo. `scope` los copia para
+    # que la ficha pinte esa forma y no la del código de un despliegue posterior.
+    graph_shape: dict[str, object]
     # Llamadas recortadas por el techo de salida, por persona (049 D8). El mismo
     # reducer: cada rama escribe la suya y un reintento suma. Cero no se escribe.
     output_capped: Annotated[dict[str, int], _merge_tokens]
@@ -236,6 +250,85 @@ def _merge_status(
     right: dict[str, ToolingSourceStatus] | None,
 ) -> dict[str, ToolingSourceStatus]:
     return {**(left or {}), **(right or {})}
+
+
+_GRAPH_ENDS = frozenset({"__start__", "__end__"})
+
+
+def graph_shape_of(graph: Any) -> dict[str, object]:
+    """Nodos y aristas del grafo ya montado, sin `START` ni `END`.
+
+    Las aristas condicionales salen de `branches` (el `Send` de `scope` y el
+    retorno de `fix_wait`). El orden de los nodos es el de `add_node`.
+    """
+    nodes = [name for name in graph.nodes if name not in _GRAPH_ENDS]
+    edges: list[list[str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(src: object, dst: object) -> None:
+        if not isinstance(src, str) or not isinstance(dst, str):
+            return
+        if src in _GRAPH_ENDS or dst in _GRAPH_ENDS:
+            return
+        key = (src, dst)
+        if key in seen:
+            return
+        seen.add(key)
+        edges.append([src, dst])
+
+    for src, dst in graph.edges:
+        add(src, dst)
+    for src, branches in graph.branches.items():
+        for spec in branches.values():
+            ends = getattr(spec, "ends", None) or {}
+            for dst in ends.values():
+                add(src, dst)
+    return {"nodes": nodes, "edges": edges}
+
+
+def _launch_facts(
+    vcs: VcsPort, request: ReviewRequest, shape: Mapping[str, object]
+) -> tuple[str, str, dict[str, object]]:
+    """URL, rama y forma del grafo que `scope` deja en el estado."""
+    pr = vcs.get_pull_request(request.repo, request.pr_id)
+    raw_nodes = shape.get("nodes")
+    nodes = (
+        [item for item in raw_nodes if isinstance(item, str)] if isinstance(raw_nodes, list) else []
+    )
+    raw_edges = shape.get("edges")
+    edges: list[list[str]] = []
+    if isinstance(raw_edges, list):
+        for edge in raw_edges:
+            if (
+                isinstance(edge, (list, tuple))
+                and len(edge) == 2
+                and isinstance(edge[0], str)
+                and isinstance(edge[1], str)
+            ):
+                edges.append([edge[0], edge[1]])
+    graph_shape: dict[str, object] = {"nodes": nodes, "edges": edges}
+    return pr.url or "", pr.source_branch or "", graph_shape
+
+
+def _fixer_tokens(fixer: object) -> int:
+    """Contador acumulado del fixer, o 0 si el puerto no lo lleva."""
+    value = getattr(fixer, "tokens_used", 0)
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+def _call_tokens(port: object) -> int:
+    """Tokens de la última llamada, si el puerto los dejó en `last_tokens`."""
+    value = getattr(port, "last_tokens", 0)
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+def _add_usage(left: ToolUsage, right: ToolUsage) -> ToolUsage:
+    return ToolUsage(
+        turns=left.turns + right.turns,
+        tool_calls=left.tool_calls + right.tool_calls,
+        bytes_served=left.bytes_served + right.bytes_served,
+        files_read=list(dict.fromkeys([*left.files_read, *right.files_read])),
+    )
 
 
 def _merge_tokens(left: dict[str, int] | None, right: dict[str, int] | None) -> dict[str, int]:
@@ -870,6 +963,8 @@ def build_graph(
     gated = [reviewer.name for reviewer in reviewers if reviewer.name in PERSONA_ROLES]
     profile_docs = dict(context_docs or {})
     surfaces = {role: list(patterns) for role, patterns in (scope_surfaces or {}).items()}
+    # Se rellena al terminar de cablear el grafo. `scope` lo lee al correr, no al definirse.
+    shape: dict[str, object] = {"nodes": [], "edges": []}
 
     def scope(state: ReviewState) -> ReviewState:
         request = ReviewRequest.model_validate(state["request"])
@@ -903,6 +998,7 @@ def build_graph(
         # Las recetas y targets se fijan aqui (una vez por review, del perfil) y
         # viajan en el estado: `build_fix_wait` los necesita para armar la wave sin
         # conocer la configuracion.
+        pr_url, source_branch, graph_shape = _launch_facts(vcs, request, shape)
         return {
             "request": request,
             "diff": diff,
@@ -915,6 +1011,9 @@ def build_graph(
             "coverage": coverage,
             "admitted_personas": dict(gate.admitted),
             "declined_personas": list(gate.declined),
+            "pr_url": pr_url,
+            "source_branch": source_branch,
+            "graph_shape": graph_shape,
         }
 
     def dispatch(state: ReviewState) -> list[Send]:
@@ -990,6 +1089,11 @@ def build_graph(
             update["budget_exhausted"] = {reviewer.name}
         if result.tokens_used:
             update["tokens_spent"] = {reviewer.name: result.tokens_used}
+            update["node_tokens"] = {"reviewer": result.tokens_used}
+        if result.cached_tokens is not None:
+            update["cached_tokens"] = {"reviewer": result.cached_tokens}
+        if result.stream_cuts:
+            update["stream_cuts"] = {"reviewer": result.stream_cuts}
         if result.output_capped:
             update["output_capped"] = {reviewer.name: result.output_capped}
         if result.tool_usage is not None:
@@ -1033,6 +1137,11 @@ def build_graph(
         existing = dict(state.get("verifications") or {})
         if verifier is None:
             return {"verifications": existing}
+        spent = 0
+        reads = ToolUsage()
+        saw_reads = False
+        cached = 0
+        saw_cached = False
 
         request = ReviewRequest.model_validate(state["request"])
         grounded = set(state.get("grounded_findings") or [])
@@ -1091,7 +1200,25 @@ def build_graph(
             result = _adjudicate(raw)
             results[finding_id] = result
             stamped.append(_apply_verdict(finding, result))
-        return {"verifications": results, "merged": stamped}
+            spent += _call_tokens(verifier)
+            measured = getattr(verifier, "last_cached", None)
+            if isinstance(measured, int):
+                cached += measured
+                saw_cached = True
+            piece = getattr(verifier, "last_tool_usage", None)
+            if isinstance(piece, ToolUsage):
+                reads = _add_usage(reads, piece)
+                saw_reads = True
+        update: ReviewState = {"verifications": results, "merged": stamped}
+        if spent:
+            update["node_tokens"] = {"verify": spent}
+            # El verificador gasta del presupuesto de la review, no del fix.
+            update["tokens_spent"] = {"verify": spent}
+        if saw_reads:
+            update["tool_usage"] = {"verify": reads}
+        if saw_cached:
+            update["cached_tokens"] = {"verify": cached}
+        return update
 
     def apply_policy(state: ReviewState) -> ReviewState:
         decisions: list[Decision] = []
@@ -1148,6 +1275,7 @@ def build_graph(
         candidatos: el grafo de Fase 2 queda igual.
         """
         request = ReviewRequest.model_validate(state["request"])
+        before = _fixer_tokens(fixer)
         fixes = dispatch_fixes(
             request=request,
             findings=_merged(state),
@@ -1169,7 +1297,13 @@ def build_graph(
                 pending,
                 request.review_key,
             )
-        return {"fixes": fixes} if fixes else {}
+        spent = max(0, _fixer_tokens(fixer) - before)
+        update: ReviewState = {"fixes": fixes} if fixes else {}
+        if spent:
+            # El fix tiene su propio contador: entra en el nodo, no en el presupuesto
+            # de la review (`tokens_spent`).
+            update["node_tokens"] = {"fix_dispatch": spent}
+        return update
 
     def fix_wait(state: ReviewState) -> ReviewState:
         """Pausa durable esperando la wave; al reanudar, aplica la resolucion.
@@ -1309,6 +1443,7 @@ def build_graph(
     graph.add_edge("publish_fix", "notify_fix")
     graph.add_edge("notify_fix", "notify")
     graph.add_edge("notify", END)
+    shape.update(graph_shape_of(graph))
 
     return graph
 
@@ -1347,17 +1482,22 @@ def build_claude_graph(
     grounded_personas = frozenset(
         reviewer.name for reviewer in reviewers if getattr(reviewer, "grounded", False)
     )
+    shape: dict[str, object] = {"nodes": [], "edges": []}
 
     def scope(state: ReviewState) -> ReviewState:
         request = ReviewRequest.model_validate(state["request"])
         diff = vcs.get_diff(request.repo, request.pr_id)
         diff, coverage = prioritize_diff(diff, merge_ignore_patterns(scope_ignore), classes)
+        pr_url, source_branch, graph_shape = _launch_facts(vcs, request, shape)
         return {
             "request": request,
             "diff": diff,
             "findings": [],
             "source_status": {},
             "coverage": coverage,
+            "pr_url": pr_url,
+            "source_branch": source_branch,
+            "graph_shape": graph_shape,
         }
 
     def dispatch(state: ReviewState) -> list[Send]:
@@ -1410,6 +1550,13 @@ def build_claude_graph(
             update["source_status"] = {reviewer.name: result.tooling_status}
         if result.discarded:
             update["discarded"] = result.discarded
+        if result.tokens_used:
+            update["tokens_spent"] = {reviewer.name: result.tokens_used}
+            update["node_tokens"] = {"reviewer": result.tokens_used}
+        if result.cached_tokens is not None:
+            update["cached_tokens"] = {"reviewer": result.cached_tokens}
+        if result.stream_cuts:
+            update["stream_cuts"] = {"reviewer": result.stream_cuts}
         return update
 
     def merge(state: ReviewState) -> ReviewState:
@@ -1474,6 +1621,7 @@ def build_claude_graph(
     graph.add_edge("hitl", "publish")
     graph.add_edge("publish", "notify")
     graph.add_edge("notify", END)
+    shape.update(graph_shape_of(graph))
     return graph
 
 

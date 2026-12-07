@@ -10,6 +10,15 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
+### 061 — La ficha de una review enseña la ejecución
+
+**Estado:** implementada. Pendiente de archivar cuando se mergee.
+
+El panel derecho de una review enseña el gasto y las cifras, o la salida del
+nodo elegido. Los tokens quedan por nodo. El grafo es el del arranque y un
+nodo no llamado se ve apagado.
+[spec](061-ficha-de-la-review/spec.md).
+
 ### 060 — Revisión de PR grandes por tramos
 
 **Estado:** spec en borrador. Sin plan ni tareas.
@@ -32,16 +41,16 @@ verificador de hoy, con la política de temas protegidos. Sin `report` ni peer
 externo. Depende del bloque 1 de la 059.
 [spec](062-orquestador-de-la-skill/spec.md).
 
-### 061 — Herramientas de lectura git para las personas
+### 063 — Herramientas de lectura git para las personas
 
-**Estado:** spec aprobada, con [plan](061-herramientas-de-lectura-git/plan.md) y
-[tareas](061-herramientas-de-lectura-git/todo.md). Ninguna cerrada (0/10).
+**Estado:** spec aprobada, con [plan](063-herramientas-de-lectura-git/plan.md) y
+[tareas](063-herramientas-de-lectura-git/todo.md). Ninguna cerrada (0/10).
 
 `git_blame`, `git_log` y `git_show` sobre el clon de lectura del
 `sandbox-runner`, con argv cerrado y la historia hasta el merge-base. Sin
 `glob` ni `git_diff` nuevos: `list_dir` y `read_diff` ya los cubren. No
 depende de la 059.
-[spec](061-herramientas-de-lectura-git/spec.md).
+[spec](063-herramientas-de-lectura-git/spec.md).
 
 ### 059 — Capas del prompt y hoja de persona de la skill
 
@@ -52,7 +61,7 @@ Todo texto que recibe un modelo está en una capa con dueño y canal. Lo que
 edita la ficha viaja. Cada persona recibe la hoja de `ce-code-review` (su
 markdown, la calibración, las reglas de alcance y el contrato con parches con
 ancla) y el parser acepta el esquema de la skill más `failure_scenario`. El
-2026-12-07 se partió en esta, la 061 y la 062.
+2026-12-07 se partió en esta, la 063 y la 062.
 [spec](059-capas-del-prompt/spec.md) · [plan](059-capas-del-prompt/plan.md) ·
 [todo](059-capas-del-prompt/todo.md).
 
@@ -64,6 +73,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **063**. La Fase 4
+Siguiente número libre: **064**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

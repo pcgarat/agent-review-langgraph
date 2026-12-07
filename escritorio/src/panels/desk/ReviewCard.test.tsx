@@ -3,6 +3,17 @@ import { App, ConfigProvider } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { beforeEach, vi } from 'vitest'
 
+vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener: () => undefined,
+  removeListener: () => undefined,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  dispatchEvent: () => false,
+}))
+
 import { ReviewCard } from '@/panels/desk/ReviewCard'
 import { clearReviewSession, getReviewSession, publishReviewSession } from '@/panels/desk/reviewSession'
 import type { PanelParams } from '@/workspace/registry'
@@ -86,7 +97,9 @@ describe('ficha de una review', () => {
       expect(harness.get).toHaveBeenCalledWith('/api/reviews/acme/widget%3A428%3Aabc123')
     })
     expect(await screen.findByText('acme/widget:428:abc123')).toBeInTheDocument()
-    expect(await screen.findByText('No hay foto del arranque.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'La review' })).toBeInTheDocument()
+    expect(screen.getByText('Sin gasto registrado')).toBeInTheDocument()
+    expect(screen.queryByText('No hay foto del arranque.')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Diario')).toHaveTextContent('nota de la review')
     expect(screen.getByLabelText('Diario')).toHaveTextContent('anotación del worker')
   })

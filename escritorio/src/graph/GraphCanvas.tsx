@@ -16,22 +16,32 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 
+import type { NodeMeasure } from '@/graph/nodeMeasures'
 import { projectGraph } from '@/graph/project'
-import type { Engine, GraphTrace, Phase, ProjectedGraph } from '@/graph/types'
+import type { Engine, GraphShape, GraphTrace, Phase, ProjectedGraph } from '@/graph/types'
 
 import './graph.css'
 
 export interface GraphCanvasProps {
   motor: Engine
   traza?: GraphTrace | null
-  onNodeClick?: (nodeId: string) => void
+  onNodeClick?: (nodeId: string | null) => void
   personas?: readonly string[]
+  /** Nodos con los que se compiló el grafo. Sin ella, el mapa del motor. */
+  forma?: GraphShape | null
+  /** Nodo que el panel tiene abierto. `null` quita la selección del lienzo. */
+  elegido?: string | null
+  /** Tiempo, tokens y caché de los nodos que ya corrieron. */
+  medidas?: Readonly<Record<string, NodeMeasure>>
 }
 
 interface StepData extends Record<string, unknown> {
   label: string
   phase: Phase
   personas: string[]
+  time: string
+  tokens: string
+  cached: string
 }
 
 type StepNode = Node<StepData, 'step'>
@@ -50,6 +60,7 @@ function StepView({ id, data }: NodeProps<StepNode>) {
   return (
     <div className="graph-node" data-phase={data.phase}>
       <Handle type="target" position={Position.Top} id="in" isConnectable={false} />
+      {data.time !== '' ? <div className="graph-node__time">{data.time}</div> : null}
       <div className="graph-node__name">{data.label}</div>
       <div className="graph-node__phase">{data.phase}</div>
       {data.personas.length > 0 ? (
@@ -58,6 +69,12 @@ function StepView({ id, data }: NodeProps<StepNode>) {
             <li key={name}>{name}</li>
           ))}
         </ul>
+      ) : null}
+      {data.tokens !== '' ? (
+        <div className="graph-node__spend">
+          <span>{data.tokens}</span>
+          <span>{data.cached}</span>
+        </div>
       ) : null}
       <Handle type="source" position={Position.Bottom} id="out" isConnectable={false} />
       {id === 'fix_dispatch' ? (
@@ -70,7 +87,10 @@ function StepView({ id, data }: NodeProps<StepNode>) {
   )
 }
 
-function toNodes(projected: ProjectedGraph): StepNode[] {
+function toNodes(
+  projected: ProjectedGraph,
+  medidas: Readonly<Record<string, NodeMeasure>> | undefined,
+): StepNode[] {
   return projected.nodes.map((node) => ({
     id: node.id,
     type: 'step',
@@ -79,13 +99,14 @@ function toNodes(projected: ProjectedGraph): StepNode[] {
       label: node.label,
       phase: node.phase,
       personas: [...node.personas],
+      ...badgeOf(medidas?.[node.id]),
     },
     draggable: false,
     connectable: false,
     selectable: true,
     focusable: true,
     deletable: false,
-    ariaLabel: `${node.label}, ${node.phase}`,
+    ariaLabel: badgeLabel(node.label, node.phase, medidas?.[node.id]),
     initialWidth: 200,
   }))
 }
@@ -126,24 +147,36 @@ function ZoomBar() {
   )
 }
 
-function CanvasBody({ motor, traza, onNodeClick, personas }: GraphCanvasProps) {
+function badgeOf(measure: NodeMeasure | undefined): { time: string; tokens: string; cached: string } {
+  if (measure === undefined) return { time: '', tokens: '', cached: '' }
+  const tokens = measure.tokens === 1 ? '1 token' : `${measure.tokens.toLocaleString('es-ES')} tokens`
+  const cached = measure.cached === null ? 'caché —' : `caché ${measure.cached.toLocaleString('es-ES')}`
+  return { time: measure.time, tokens, cached }
+}
+
+function badgeLabel(label: string, phase: Phase, measure: NodeMeasure | undefined): string {
+  const badge = badgeOf(measure)
+  return [label, phase, badge.time, badge.tokens, badge.cached].filter((part) => part !== '').join(', ')
+}
+
+function CanvasBody({ motor, traza, onNodeClick, personas, forma, elegido, medidas }: GraphCanvasProps) {
   const projected = useMemo(
-    () => projectGraph(motor, traza, personas),
-    [motor, traza, personas],
+    () => projectGraph(motor, traza, personas, forma),
+    [motor, traza, personas, forma],
   )
-  const [nodes, setNodes] = useState(() => toNodes(projected))
+  const [nodes, setNodes] = useState(() => toNodes(projected, medidas))
   const [edges, setEdges] = useState(() => toEdges(projected))
   const chosen = useRef<string | null>(null)
 
   useEffect(() => {
     setNodes((current) => {
       const selected = new Set(current.filter((node) => node.selected).map((node) => node.id))
-      return toNodes(projected).map((node) =>
+      return toNodes(projected, medidas).map((node) =>
         selected.has(node.id) ? { ...node, selected: true } : node,
       )
     })
     setEdges(toEdges(projected))
-  }, [projected])
+  }, [projected, medidas])
 
   const onNodesChange = useCallback<OnNodesChange<StepNode>>((changes) => {
     setNodes((current) => {
@@ -179,8 +212,18 @@ function CanvasBody({ motor, traza, onNodeClick, personas }: GraphCanvasProps) {
     })
   }, [])
 
+  useEffect(() => {
+    if (elegido === undefined) return
+    chosen.current = elegido
+    setNodes((current) =>
+      current.map((node) =>
+        node.selected === (node.id === elegido) ? node : { ...node, selected: node.id === elegido },
+      ),
+    )
+  }, [elegido])
+
   const choose = useCallback(
-    (id: string) => {
+    (id: string | null) => {
       if (chosen.current === id) return
       chosen.current = id
       onNodeClick?.(id)
@@ -211,9 +254,11 @@ function CanvasBody({ motor, traza, onNodeClick, personas }: GraphCanvasProps) {
       onlyRenderVisibleElements={false}
       ariaLabelConfig={ariaLabelConfig}
       onNodeClick={(_event, node) => choose(node.id)}
+      onPaneClick={() => choose(null)}
       onSelectionChange={({ nodes: selected }) => {
         const picked = selected[0]
         if (picked) choose(picked.id)
+        else choose(null)
       }}
     >
       <ZoomBar />

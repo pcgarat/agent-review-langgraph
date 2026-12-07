@@ -211,7 +211,7 @@ flowchart LR
 El texto que publica el panel sale del dial `node_prompts`
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
 [041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md),
-[ADR-0062](adr/0062-la-hoja-por-capas.md)). En una persona del fan-out el dial
+[ADR-0063](adr/0063-la-hoja-por-capas.md)). En una persona del fan-out el dial
 solo guarda la **guía** (`guide`). `assemble_prompt` arma las seis capas y el
 worker las concatena por canal: el sistema es la guía, las normas comunes, el
 contrato y, si el rol usa el bucle, el protocolo de herramientas; el usuario es
@@ -385,7 +385,12 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `finding_readings` | Merge de dict | `FindingReadings` (`served`, `unread_cited`) por `finding_id` (048 D6). Lo escribe cada persona; `merge` lo une por grupo y `verify` lo lee |
 | `admitted_personas`, `declined_personas` | Sustituye | Lo escribe la puerta de entrada de `scope` (048 D2): rol → motivo, y las que tenían modelo y no superficie. Un hilo de antes no los tiene |
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
-| `tokens_spent` | Suma de dict | Tokens confirmados por persona: el gasto real de la review |
+| `tokens_spent` | Suma de dict | Tokens confirmados por persona, más el verificador: el gasto del presupuesto de la review. El fix no entra: tiene otro contador |
+| `node_tokens` | Suma de dict | Tokens confirmados por nodo (`reviewer`, `verify`, `fix_dispatch`). El fan-out suma en `reviewer`. Cero no se escribe. Lo lee el recorrido; un hilo anterior no lo tiene y la ficha suma `tokens_spent` |
+| `cached_tokens` | Suma de dict | Caché del proveedor por nodo. No se escribe si algún turno no la reportó. Cero es medido |
+| `stream_cuts` | Suma de dict | Cortes de stream que reintentaron un lote, por nodo. Cero no se escribe |
+| `pr_url`, `source_branch` | Sustituye | URL y rama de origen, leídas en `scope`. Vacías en un hilo anterior |
+| `graph_shape` | Sustituye | Nodos y aristas compilados al construir el grafo. `scope` los copia. La ficha pinta esa forma; un nodo que esta ejecución no llamó se ve apagado ([ADR-0062](adr/0062-ficha-de-la-review.md)) |
 | `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
@@ -662,15 +667,18 @@ fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
 [059](iniciativas/059-capas-del-prompt/spec.md) está en curso: cada persona del
 motor `llm` recibe la hoja de la skill por capas y la ficha edita la guía
-([ADR-0062](adr/0062-la-hoja-por-capas.md)). Falta la medida sobre el *gold set*
+([ADR-0063](adr/0063-la-hoja-por-capas.md)). Falta la medida sobre el *gold set*
 antes de darla por implementada.
-[061](iniciativas/061-herramientas-de-lectura-git/spec.md) y
+[063](iniciativas/063-herramientas-de-lectura-git/spec.md) y
 [062](iniciativas/062-orquestador-de-la-skill/spec.md) también están aprobadas,
 con plan y sin código: herramientas git de lectura, y la espina del
 orquestador.
 [060](iniciativas/060-revision-por-tramos/spec.md), en borrador, propone
 revisar las PR grandes por tramos; hoy cada persona recorre el diff entero en
 lotes.
+[061](iniciativas/061-ficha-de-la-review/spec.md) está implementada: la ficha
+enseña el gasto y la salida, y el grafo es el del arranque
+([ADR-0062](adr/0062-ficha-de-la-review.md)).
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
@@ -698,7 +706,10 @@ es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
-reviews (Lanzar, Reviews, Bandeja y el grafo). `web` sirve la API y no un build
+reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
+enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
+ejecución; con un nodo elegido, solo lo de ese nodo y su salida. El grafo es el
+que `scope` guardó en `graph_shape`. `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
 se retiró y el escritorio cubre ese puesto.
@@ -740,14 +751,14 @@ el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
 [044](iniciativas/archivo/044-persona-en-la-ficha/spec.md) está implementada y
-[ADR-0062](adr/0062-la-hoja-por-capas.md) sustituye el documento `persona`: el
+[ADR-0063](adr/0063-la-hoja-por-capas.md) sustituye el documento `persona`: el
 verificador, el corrector y `cli` ya no lo tienen en el dial, y su markdown está
 en la ayuda.
 [048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) está implementada:
 la puerta de entrada de `scope` elige qué personas con modelo entran, el
 verificador recibe lo que el revisor leyó y citó, y el corrector, una ventana
 numerada. La lente que aquella ficha editaba la sustituye la guía
-([ADR-0062](adr/0062-la-hoja-por-capas.md)).
+([ADR-0063](adr/0063-la-hoja-por-capas.md)).
 [047](iniciativas/archivo/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen

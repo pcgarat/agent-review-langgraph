@@ -43,7 +43,7 @@ Checkpoint: un 50 en P2 sale en el resumen y no en línea; un 50 en P0 sale en l
 
 ## Bloque 5: decisiones y documentos
 
-- [x] **CP18** ADR-0062. Sustituye a ADR-0055 y al resto vigente de ADR-0050; ADR-0047 y ADR-0033 siguen
+- [x] **CP18** ADR-0063. Sustituye a ADR-0055 y al resto vigente de ADR-0050; ADR-0047 y ADR-0033 siguen
 - [x] **CP19** `CONTEXT.md` (capa del prompt, guía, normas comunes, contrato de salida, extracto, parche con ancla, vista del ensamblado; rol sin `persona`)
 - [x] **CP20** `docs/arquitectura.md` (ensamblado y dial), `docs/operacion.md` §1 (imagen), §2 (`node_prompts`) y §5 (endpoint de la vista), y `docs/desarrollo.md` §3 (cómo añadir una persona) y §4 (invariante «lo que la ficha edita, viaja»)
 
