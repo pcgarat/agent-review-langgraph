@@ -22,7 +22,7 @@ from agent_review.engines import (
     read_engines,
 )
 from agent_review.models_config import ModelsConfig
-from agent_review.models_registry import ModelRegistry
+from agent_review.models_registry import ModelRegistry, RegistryProvider
 from agent_review.queue import InMemoryReviewQueue
 from agent_review.review_meta_store import InMemoryReviewMetaStore
 from agent_review.settings import Settings
@@ -37,12 +37,11 @@ _CONFIG = ModelsConfig(
         "modelo-b": {"provider": "nan"},
         "modelo-c": {"provider": "nan"},
     },
-    bindings={"correctness": "modelo-a", "verifier": "modelo-b"},
 )
 
 
 def _registry() -> ModelRegistry:
-    return ModelRegistry(_CONFIG, env={})
+    return ModelRegistry(_CONFIG, env={}, roles={"correctness": "modelo-a", "verifier": "modelo-b"})
 
 
 def _request(head_sha: str = "abc", **extra: object) -> ReviewRequest:
@@ -56,6 +55,10 @@ def _settings(**overrides: object) -> Settings:
     """
     values: dict[str, object] = {"llm_reviewer_enabled": True, **overrides}
     values.setdefault("models_registry", _CONFIG.model_dump(mode="json"))
+    # El de fábrica apunta a la siembra, que este registro de prueba no tiene.
+    values.setdefault("llm_model_correctness", "modelo-a")
+    values.setdefault("llm_model_verifier", "modelo-b")
+    values.setdefault("llm_model_fixer", "")
     return Settings(_env_file=None, database_url="", **values)
 
 
@@ -233,6 +236,39 @@ def test_olvidar_un_hilo_con_un_modelo_retirado_no_va_a_la_dlq(
     assert captured[-1]["registry"].model_for("correctness") == "modelo-a"
 
 
+def test_olvidar_con_el_proveedor_no_monta_el_modelo_pineado(
+    captured: list[dict[str, Any]],
+) -> None:
+    store = MemoryConfigStore()
+    store.publish(
+        expected=0,
+        overrides={"llm_model_correctness": "modelo-a", "llm_model_verifier": "modelo-b"},
+        actor="ana",
+    )
+    snapshot = {
+        "revision": 1,
+        "overrides": {},
+        "engine": "llm",
+        "models": {"correctness": "modelo-retirado", "verifier": "modelo-b"},
+    }
+    mounted = worker._review_runtime(
+        _settings(),
+        store,
+        _pinned_saver(snapshot),
+        _request(forget=True),
+        vcs=None,
+        chat=None,
+        progress=None,
+        registry=RegistryProvider(_settings(), store),
+        cancellation=None,
+        budget_client=None,
+    )
+    registry = captured[-1]["registry"]
+    assert mounted.engine == "llm"
+    assert registry.model_for("correctness") == "modelo-a"
+    assert registry.port_for("correctness") is not None
+
+
 def test_con_el_runner_caido_olvidar_un_hilo_claude_no_va_a_la_dlq() -> None:
     queue = InMemoryReviewQueue()
     request = _request(forget=True)
@@ -372,8 +408,7 @@ def test_el_anuncio_lista_los_modelos_de_cada_motor() -> None:
     claude = snapshot["claude"]
     assert isinstance(llm, dict) and isinstance(claude, dict)
     assert llm["models"] == ["modelo-a", "modelo-b", "modelo-c"]
-    assert llm["bindings"]["correctness"] == "modelo-a"
-    assert llm["bindings"]["security"] is None
+    assert "bindings" not in llm
     assert claude["available"] is True
     assert claude["models"]["claude"]["available"] is True
     assert "sin sesión" in claude["models"]["claude"]["warning"]
@@ -418,6 +453,25 @@ def _engines(**runner: bool) -> dict[str, Any]:
     return json.loads(json.dumps(engines_snapshot(_registry(), _Runner(**runner))))
 
 
+def test_con_claude_apagar_los_diales_llm_no_exige_persona() -> None:
+    check_choice(
+        _settings(
+            review_engine="claude",
+            llm_model_correctness="",
+            llm_model_security="",
+            llm_model_verifier="",
+            llm_model_fixer="",
+        ),
+        _engines(),
+        changed={
+            "llm_model_correctness",
+            "llm_model_security",
+            "llm_model_verifier",
+            "llm_model_fixer",
+        },
+    )
+
+
 def test_no_se_publica_claude_si_el_runner_no_esta() -> None:
     with pytest.raises(ChoiceError) as error:
         check_choice(
@@ -454,7 +508,9 @@ def test_un_modelo_que_no_esta_en_el_registro_no_se_publica() -> None:
 def test_el_verificador_no_puede_ser_el_modelo_de_una_persona() -> None:
     with pytest.raises(ChoiceError) as error:
         check_choice(
-            _settings(llm_model_security="modelo-b"), _engines(), changed={"llm_model_security"}
+            _settings(llm_model_security="modelo-b", llm_model_verifier="modelo-b"),
+            _engines(),
+            changed={"llm_model_security", "llm_model_verifier"},
         )
     assert error.value.field == "llm_model_verifier"
 
@@ -469,20 +525,26 @@ def test_apagar_todas_las_personas_no_se_publica() -> None:
 # --- Diales documento al montar (040 D7) ----------------------------------------
 
 
-def test_el_registro_de_cada_review_sale_de_lo_publicado(
+def test_el_modelo_de_cada_review_sale_del_dial(
     captured: list[dict[str, Any]],
 ) -> None:
-    """Un único proveedor del registro: publicar otro registro llega al siguiente job."""
+    """Publicar otro dial llega al siguiente job. El registro no elige el modelo."""
     from agent_review.models_registry import RegistryProvider
 
+    dials = {
+        "llm_reviewer_enabled": True,
+        "llm_model_correctness": "modelo-a",
+        "llm_model_fixer": "",
+        "llm_model_verifier": "",
+    }
     store = MemoryConfigStore()
-    registries = RegistryProvider(_settings(llm_reviewer_enabled=True), store)
+    registries = RegistryProvider(_settings(**dials), store)
     published = _CONFIG.model_dump(mode="json")
-    store.publish(expected=0, overrides={"models_registry": published}, actor="ana")
+    store.publish(expected=0, overrides={"models_registry": published, **dials}, actor="ana")
 
     def _mount_with_provider(request: ReviewRequest) -> Any:
         return worker._review_runtime(
-            _settings(llm_reviewer_enabled=True),
+            _settings(**dials),
             store,
             None,
             request,
@@ -497,8 +559,8 @@ def test_el_registro_de_cada_review_sale_de_lo_publicado(
     _mount_with_provider(_request("uno"))
     assert captured[0]["registry"].model_for("correctness") == "modelo-a"
 
-    otro = {**published, "bindings": {"correctness": "modelo-c", "verifier": "modelo-b"}}
-    store.publish(expected=1, overrides={"models_registry": otro}, actor="ana")
+    dials["llm_model_correctness"] = "modelo-c"
+    store.publish(expected=1, overrides={"models_registry": published, **dials}, actor="ana")
     _mount_with_provider(_request("dos"))
     assert captured[1]["registry"].model_for("correctness") == "modelo-c"
     assert registries.current().model_for("correctness") == "modelo-c"

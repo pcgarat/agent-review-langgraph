@@ -1,6 +1,6 @@
 # ADR-0046 — La política, los modelos, el perfil y la operación son diales
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (los `bindings` del dial `models_registry` en el punto 2, sustituidos el 2026-12-07 por [ADR-0061](0061-un-solo-sitio-por-modelo.md): el modelo de cada rol es su dial)
 - **Fecha:** 2026-12-05
 
 Spec: [040](../iniciativas/archivo/040-la-interfaz-manda/spec.md) (D2, D5, D7–D10). Sustituye,

@@ -77,7 +77,7 @@ const FACTORY: Record<string, unknown> = {
   node_retry_initial_interval_s: 0.5,
   node_retry_backoff_factor: 2,
   node_retry_max_interval_s: 8,
-  models_registry: { providers: {}, models: {}, bindings: {} },
+  models_registry: { providers: {}, models: {} },
   autonomy_policy: { default_action: 'report', rules: [] },
   repo_profile: { checks: ['typecheck'] },
   node_prompts: {
@@ -114,13 +114,6 @@ export const exampleDocument: ConfigDocument = {
       available: true,
       reason: '',
       models: ['deepseek-v4-flash', 'glm5.3-flash'],
-      bindings: {
-        correctness: 'deepseek-v4-flash',
-        security: 'deepseek-v4-flash',
-        arch: null,
-        verifier: 'glm5.3-flash',
-        fixer: 'deepseek-v4-flash',
-      },
     },
     claude: {
       available: true,

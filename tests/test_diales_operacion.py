@@ -35,7 +35,6 @@ worker = importlib.import_module("agent_review.worker.main")
 _CONFIG = ModelsConfig(
     providers={"nan": {"base_url": "https://x/v1", "api_key": "k"}},
     models={"modelo-a": {"provider": "nan"}},
-    bindings={"correctness": "modelo-a"},
 )
 
 
@@ -143,14 +142,18 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 def _mount(store: MemoryConfigStore, request: ReviewRequest) -> Any:
     return worker._review_runtime(
-        _settings(),
+        _settings(
+            llm_model_correctness="modelo-a",
+            llm_model_fixer="",
+            llm_model_verifier="",
+        ),
         store,
         None,
         request,
         vcs=None,
         chat=None,
         progress=None,
-        registry=ModelRegistry(_CONFIG, env={}),
+        registry=ModelRegistry(_CONFIG, env={}, roles={"correctness": "modelo-a"}),
         cancellation=None,
         budget_client=None,
     )
@@ -193,8 +196,10 @@ def test_el_worker_monta_el_registro_aunque_el_dial_este_apagado() -> None:
     settings = _settings(llm_api_key="sk-real")
     assert settings.llm_reviewer_enabled is False
     assert worker.build_registry(settings).model_for("correctness") is None
-    expected = settings.models_registry["bindings"]["correctness"]
-    assert worker.build_registry(settings, gated=False).model_for("correctness") == expected
+    assert (
+        worker.build_registry(settings, gated=False).model_for("correctness")
+        == settings.llm_model_correctness
+    )
 
 
 # --- Intentos de la wave: viajan en el job hasta el worker de fixes --------------

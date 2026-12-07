@@ -2,7 +2,26 @@
 
 # Un solo sitio para el modelo de cada rol
 
-> **Estado:** borrador
+> **Estado:** aprobada
+>
+> **Aprobación 2026-12-07.** El plan y las tareas están en [plan.md](plan.md)
+> y [todo.md](todo.md). Al aprobarla se corrige D6: `with_bindings` no puede
+> seguir en `src/` si ningún fichero puede mencionar `bindings`, y devolver un
+> `dict` no construye el registro de la review. El método pasa a
+> `ModelRegistry.for_review` y sigue devolviendo un `ModelRegistry`. `model_for`
+> lee el mapa de **esa** instancia: el registro base lo llena con los diales
+> publicados y el de la review, con la foto del hilo (ADR-0042). La siembra de
+> `0006` conserva `bindings` porque una migración publicada no se edita;
+> «Restaurar valores» usa `models_registry_factory()`, sin la clave. La copia
+> y el borrado van en **una** revisión: la transacción ya impide ver el estado
+> intermedio, y una segunda revisión solo inflaría `panel_config.revision`.
+> La pregunta abierta se cierra: **Binding** se queda en `CONTEXT.md` con la
+> nota «retirado en 055».
+>
+> **Enmienda 2026-12-07.** Un hilo anterior a 036 no reanuda con el dial
+> publicado. Corría con el binding, y la `0017` no pisa un dial que ya tenía
+> valor. Reanuda con el último `bindings` del historial; si esa fila ya no
+> está, con los diales.
 
 > **Origen.** Sale de la spec de la 049 aprobada el 2026-12-07 (D8, D15). Se
 > separa porque el eje es distinto: la 049 cambia cómo se construye una
@@ -10,12 +29,6 @@
 > formulario de la [056](../056-registro-de-modelos-con-formulario/spec.md),
 > porque si no el formulario nace con una ficha de `bindings` que se borra al
 > corte siguiente.
-
-> **Revisión (2026-12-07).** Se cierra la contradicción entre «no mencionar
-> `bindings`» y «se sigue construyendo con `with_bindings`»: `with_bindings`
-> deja de instanciar `ModelsConfig` y lee los diales (D6), y los lectores
-> (`model_for`, `probe`, anuncio) leen los diales publicados (D7). La fábrica
-> del registro pierde `bindings` para que «Restaurar valores» no dé 400.
 
 Hoy el modelo de un rol se puede escribir en dos sitios: el `binding` del
 registro de modelos y el dial `llm_model_<rol>` de Nodos. El del panel gana en
@@ -45,9 +58,10 @@ El alcance, medido en el árbol hoy:
 
 - **No se añade el editor de Nodos.** El desplegable de cada rol ya existe; solo
   deja de ofrecer «heredar del registro».
-- **No cambia el mecanismo de la review.** El registro de una review se sigue
-  construyendo con `with_bindings(dials)`: cambia de dónde salen los modelos
-  (diales, no `bindings` del YAML), no cómo se inyectan en la review (D6).
+- **No cambia el mecanismo de la review.** Cada review sigue montando una
+  vista del registro con sus modelos y la misma caché de puertos. El método
+  pasa a llamarse `for_review`: cambia de dónde salen los modelos (diales, no
+  `bindings` del YAML), no cómo se inyectan en la review (D6).
 - **No toca las capacidades del modelo.** Son la
   [049](../archivo/049-capacidades-del-modelo/spec.md).
 - **No se toca el motor.** Elegir motor (`review_engine`) sigue como está.
@@ -56,13 +70,13 @@ El alcance, medido en el árbol hoy:
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | **Se retira `bindings` del registro.** Una migración nueva (la siguiente versión libre tras la [049](../archivo/049-capacidades-del-modelo/spec.md), hoy `0017`) copia cada `bindings[rol]` del `models_registry` publicado a su dial `llm_model_<rol>` si el dial está vacío, y después quita `bindings` del documento. Un dial con valor (un modelo u `off`) se conserva: ya mandaba. Desde entonces, un dial vacío es **rol sin modelo**; `off` se sigue aceptando con el mismo significado, porque lo escriben los *pins* de una review (`panel_config`) y está en revisiones anteriores. `ModelsConfig` rechaza un documento con `bindings`, con un mensaje que manda a Nodos. El valor de fábrica de `llm_model_correctness`, `llm_model_fixer` y `llm_model_verifier` pasa a ser el binding que tenía la siembra (`deepseek-v4-flash-revisor`, `deepseek-v4-flash` y `gemma4`). | Es la única forma de que exista un solo sitio. Copiar a los diales vacíos conserva exactamente el modelo con el que corre hoy cada rol, y respetar los diales con valor no cambia ninguna review. Sin mover la fábrica, «Restaurar valores» en Nodos dejaría la review sin personas. *(Origen: D15.)* |
+| D1 | **Se retira `bindings` del registro.** Una migración nueva (la siguiente versión libre tras la [049](../archivo/049-capacidades-del-modelo/spec.md), hoy `0017`; la `0018` ya está) copia cada `bindings[rol]` del `models_registry` publicado a su dial `llm_model_<rol>` si el dial está vacío, y después quita `bindings` del documento, en **una** revisión y la misma transacción. Un dial con valor (un modelo u `off`) se conserva: ya mandaba. Desde entonces, un dial vacío es **rol sin modelo**; `off` se sigue aceptando con el mismo significado, porque lo escriben los *pins* de una review (`panel_config`) y está en revisiones anteriores. `ModelsConfig` rechaza un documento con `bindings`, con un mensaje que nombra la migración `0017` y manda a Nodos. El valor de fábrica de `llm_model_correctness`, `llm_model_fixer` y `llm_model_verifier` pasa a ser el binding que tenía la siembra (`deepseek-v4-flash-revisor`, `deepseek-v4-flash` y `gemma4`). `MODELS_REGISTRY_SEED` no se toca: la `0006` ya está publicada. `models_registry_factory()` devuelve esa siembra con la tabla de la `0016` y sin `bindings`. | Es la única forma de que exista un solo sitio. Copiar a los diales vacíos conserva exactamente el modelo con el que corre hoy cada rol, y respetar los diales con valor no cambia ninguna review. Sin mover la fábrica de Nodos, «Restaurar valores» dejaría la review sin personas. Editar la siembra de `0006` dejaría una base nueva sin `bindings` que copiar y con los diales vacíos de la `0002`. *(Origen: D15.)* |
 | D2 | **Una sola clave por dato.** Los modelos, sus capacidades, los proveedores y los `params` se editan en el registro porque no tienen otro sitio. El modelo de cada rol solo existe en el dial. La ficha de un modelo (056) enseña qué roles lo usan y enlaza a Nodos. Se recoge en un ADR nuevo. | Hoy hay dos escritores para el mismo dato y el del panel gana en silencio. Un binding sin editor seguiría siendo un segundo sitio: un operador vería «hereda: gemma4» sin poder cambiarlo. *(Origen: D8.)* |
 | D3 | **La migración va antes que el rechazo.** El cargador estricto se activa en el mismo commit que la migración, y la migración se aplica antes de que el worker lea el registro. Si un despliegue actualiza solo el worker (sin migrar), el arranque falla con un mensaje que nombra la migración. | Un documento viejo que el cargador nuevo rechaza deja el worker sin arrancar sin decir por qué. El orden importa más que la velocidad. |
 | D4 | El aviso de deriva de `review_detail` compara **siempre con el dial**. Un dial vacío es «sin modelo», no «hereda». Un rol que la review usó y hoy está vacío sale como deriva; un rol que hoy tiene un modelo distinto, también. | Es lo único que el operador puede accionar: cambiar el dial. Comparar con un binding inexistente no se puede arreglar. |
 | D5 | El worker sondea (`probe`) los modelos que nombran los diales publicados, no los de `bindings`. Sin diales con `llm`, no sondea nada, y el arranque lo dice. | `probe` existe para pillar un typo antes de la primera review; con `bindings` desaparece la única lista que tenía. |
-| D6 | **`with_bindings` deja de instanciar `ModelsConfig`.** Recibe `dials: Mapping[str, str | None]` y `providers/models: ModelsConfig` (o `dict`), recorre cada rol por `dials` y devuelve un `dict[str, str | None]` con `None` para los roles vacíos. La validación de independencia del verificador pasa a `engines.py` al publicar (ya hace lo mismo con los diales). | El criterio "ningún fichero menciona `bindings` salvo el cargador y la migración" es incompatible con `ModelsConfig(bindings=...)`. `with_bindings` sigue existiendo pero lee los diales, no el YAML: el mecanismo de la review no cambia, el fuente cambia. |
-| D7 | `ModelRegistry.model_for` lee de `dials` publicados, no de `config.bindings`. `probe` sondea los modelos de `dials`. `engines.py.announced_integrations` lee `dials`. | Los tres lectores (`model_for`, `probe`, `announced_bindings`) pasan a leer `dials` (que son los diales publicados). No hay `bindings` que leer. |
+| D6 | **`with_bindings` desaparece.** `resolve_roles(dials)` devuelve el mapa `{rol: modelo o None}`: vacío y `off` son `None`, y no consulta el registro. `ModelRegistry.for_review(roles)` devuelve otra instancia con esos roles, los mismos proveedores y modelos y la misma caché de puertos. Ahí se comprueba que el modelo existe, que es `chat` y que el verificador no comparte modelo con una persona. `engines.check_choice` lo repite al publicar, sobre los diales, y exige al menos una persona cuando el motor es `llm`. | El criterio «ningún fichero menciona `bindings`» es incompatible con el identificador `with_bindings` y con `ModelsConfig(bindings=...)`. Devolver un `dict` dejaría la review sin registro. El método nuevo conserva el mecanismo y pierde la palabra. |
+| D7 | `model_for` y `probe` leen el mapa de roles de **esa** instancia. El registro base lo llena `from_settings` con los diales publicados; la clave de caché de `RegistryProvider` incluye esos diales. El registro de una review lo llena `for_review` con la foto del hilo, así que reanudar no sigue un dial publicado después (ADR-0042). El anuncio deja de llevar `bindings`. | Si `model_for` leyera siempre los diales publicados, una review en curso cambiaría de modelo al publicar. El anuncio no necesita el mapa: el panel ya tiene los diales. |
 
 ## Diseño
 
@@ -84,9 +98,9 @@ flowchart LR
 | Hoy | Después |
 |---|---|
 | `resolve_bindings(yaml_bindings, dials)`: un dial vacío hereda del documento | El modelo de cada rol es su dial; vacío u `off` es `None`. La comprobación «queda al menos una persona» se hace siempre con el motor `llm`, no solo si el documento encendía alguna |
-| `ModelsConfig` valida que cada binding existe, es `chat` y que el verificador es independiente | Lo valida `engines.py` al publicar, sobre los diales, como ya hace con lo resuelto; `with_bindings(dials)` lo repite al montar la review |
-| `with_bindings` instancia `ModelsConfig(bindings=chosen)` | `with_bindings(dials)` recorre los diales y devuelve `{rol: modelo o None}`; no hay `bindings` que instanciar (D6) |
-| `model_for`, `probe` y `announced_bindings` leen `config.bindings` | Leen los diales publicados (D7) |
+| `ModelsConfig` valida que cada binding existe, es `chat` y que el verificador es independiente | Lo valida `engines.check_choice` al publicar, sobre los diales; `for_review` lo repite al montar la review |
+| `with_bindings` instancia `ModelsConfig(bindings=chosen)` | `for_review(roles)` devuelve un `ModelRegistry` con ese mapa; no hay `bindings` que instanciar (D6) |
+| `model_for`, `probe` y el anuncio leen `config.bindings` | `model_for` y `probe` leen el mapa de la instancia; el anuncio no lleva `bindings` (D7) |
 | Anuncio de motores: `llm.bindings` | Sale del anuncio; el panel ya tiene los diales |
 | `pinned_drift` compara un dial vacío con el binding anunciado | Compara con el dial: vacío es «sin modelo» (D4) |
 | El worker sondea los modelos de `bindings` al arrancar | Sondea los modelos que nombran los diales publicados (D5) |
@@ -94,15 +108,16 @@ flowchart LR
 
 ### Orden de la migración `0017`
 
-1. Lee el `models_registry` vigente.
-2. Para cada `bindings[rol]`, si el dial `llm_model_<rol>` está vacío, escribe
-   el binding en el documento de diales (una sola revisión, actor
-   `migracion-0017`).
-3. Quita `bindings` del `models_registry` con una revisión nueva.
-4. Nunca al revés: quitar antes de copiar deja los roles sin modelo.
+1. Lee el `models_registry` vigente. Si no trae `bindings`, no escribe nada.
+2. En la misma revisión (actor `migracion-0017`) y dentro de la transacción de
+   las migraciones: para cada `bindings[rol]`, si el dial `llm_model_<rol>`
+   está vacío, copia el modelo; después quita `bindings`.
+3. Nunca al revés dentro de esa función: quitar antes de copiar dejaría los
+   roles sin modelo si alguien parte la función.
 
-Si el documento vigente ya no tiene `bindings` (un despliegue que viene de una
-`0017` previa), la migración no hace nada.
+Una segunda revisión no sobrevive a un fallo que la primera no sobreviva: las
+dos quedarían en la misma transacción. El orden se guarda en el código, no en
+dos números de revisión.
 
 ## Riesgos
 
@@ -129,11 +144,11 @@ Si el documento vigente ya no tiene `bindings` (un despliegue que viene de una
 - «Restaurar valores» en Nodos devuelve los modelos de la siembra.
 - «Restaurar valores» **del registro de modelos** devuelve un documento sin
   `bindings`; publicarlo no da 400 y no deja el registro en un estado que el
-  cargador rechace. La fábrica (`_seed("MODELS_REGISTRY_SEED")`) ya no trae la
-  clave `bindings`.
-- `with_bindings(dials)` construye el registro de la review a partir de los
-  diales y no de un `ModelsConfig` con `bindings` (D6). `model_for`, `probe` y
-  el anuncio leen los diales publicados (D7).
+  cargador rechace. `models_registry_factory()` no trae la clave.
+  `MODELS_REGISTRY_SEED` sí la conserva: es el pasado de la `0006`.
+- `for_review(roles)` construye el registro de la review y no instancia
+  `ModelsConfig` con `bindings` (D6). `model_for` y `probe` leen el mapa de la
+  instancia; el anuncio no lleva `bindings` (D7).
 - El anuncio de motores no lleva `bindings`, y el aviso de deriva del detalle
   de una review compara con los diales (D4).
 - El worker sondea los modelos de los diales publicados y no arranca con un rol
@@ -155,7 +170,4 @@ Si el documento vigente ya no tiene `bindings` (un despliegue que viene de una
 
 ## Preguntas abiertas
 
-1. **¿Se borra la palabra «Binding» de `CONTEXT.md` o se deja con nota
-   histórica?** Propongo dejarla con la nota «retirado en 055» para que el
-   término de las specs viejas se entienda; el glosario es de dominio, y la
-   historia ya está en los ADR.
+Ninguna. **Binding** se queda en `CONTEXT.md` con la nota «retirado en 055».

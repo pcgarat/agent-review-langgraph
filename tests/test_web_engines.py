@@ -24,7 +24,6 @@ _ENGINES: dict[str, Any] = {
         "available": True,
         "reason": "",
         "models": ["modelo-a", "modelo-b"],
-        "bindings": {"correctness": "modelo-a", "verifier": "modelo-b"},
     },
     "claude": {
         "available": True,
@@ -71,7 +70,9 @@ def login(monkeypatch: pytest.MonkeyPatch) -> _Login:
     settings = get_settings()
     monkeypatch.setattr(settings, "review_engine", "llm")
     monkeypatch.setattr(settings, "claude_model", "claude")
-    for role in ("correctness", "security", "arch", "verifier", "fixer"):
+    # `correctness` se queda en el de fábrica: con el motor llm tiene que quedar
+    # una persona. El resto se apaga para que el anuncio de prueba no herede nada.
+    for role in ("security", "arch", "verifier", "fixer"):
         monkeypatch.setattr(settings, f"llm_model_{role}", "")
     return fake
 

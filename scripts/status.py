@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from agent_review.models_config import ModelsConfigError, load_models_config
+from agent_review.models_config import ModelsConfigError, load_models_config, role_dials
 from agent_review.settings import Settings, clone_token, integration_present, is_missing
 from agent_review.stack_file import read_file
 
@@ -439,11 +439,15 @@ def _llm_rows(settings: Settings, io: LiveIO) -> list[Row]:
     if not integration_present(settings, "llm_reviewer_enabled"):
         return [Row(section, "omitido", "LLM_REVIEWER_ENABLED", "sin secretos de modelos")]
     try:
-        config = load_models_config(settings.models_registry)
+        load_models_config(settings.models_registry)
     except ModelsConfigError as exc:
         return [Row(section, "fallo", "models_registry", str(exc).splitlines()[0][:180])]
-    bindings = ", ".join(f"{role}={model}" for role, model in config.bindings.items())
-    rows = [_plain(section, "models_registry", bindings or "sin bindings")]
+    roles = ", ".join(
+        f"{role}={model}"
+        for role, model in role_dials(settings).items()
+        if model and model != "off"
+    )
+    rows = [_plain(section, "models_registry", roles or "sin modelo en los diales")]
     for variable, _base, _valor in credenciales.claves_llm(settings):
         rows.append(_row(section, credenciales.probar_llm(settings, io, variable)))
     return rows

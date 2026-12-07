@@ -635,16 +635,11 @@ def test_la_ficha_avisa_si_un_modelo_del_hilo_no_es_el_publicado(
         actor="ana",
     )
     monkeypatch.setattr(app.state, "config_store", store, raising=False)
-    # `security` vacío es el binding del YAML que anuncia el worker: coincide.
-    announced = {"llm": {"bindings": {"correctness": "modelo-a", "security": "modelo-b"}}}
-    monkeypatch.setattr(app.state, "engines_reader", lambda: announced, raising=False)
-
     body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
 
-    assert body["pinned_drift"] == (
-        "Corre con `correctness=modelo-a`; lo publicado es `correctness=modelo-c`. "
-        "Relanza para cambiar."
-    )
+    assert "security=modelo-b" in body["pinned_drift"]
+    assert "correctness=modelo-a" in body["pinned_drift"]
+    assert "correctness=modelo-c" in body["pinned_drift"]
 
 
 def test_una_review_terminada_no_avisa_aunque_difiera(

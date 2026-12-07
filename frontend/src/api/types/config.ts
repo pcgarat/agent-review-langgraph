@@ -22,10 +22,8 @@ export interface EnginesAnnouncement {
   llm: {
     available: boolean
     reason: string
-    /** Modelos de chat de `config/models.yaml`. */
+    /** Modelos de chat del registro publicado. */
     models: string[]
-    /** Modelo de cada rol en el YAML; lo que significa un dial vacío. */
-    bindings: Record<string, string | null>
   }
   claude: {
     available: boolean

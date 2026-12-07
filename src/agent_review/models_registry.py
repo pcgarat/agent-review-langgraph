@@ -7,8 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import ValidationError
-
 from agent_review.adapters.openai_llm import OpenAiCompatibleLlm
 from agent_review.models_config import (
     ModelsConfig,
@@ -47,12 +45,12 @@ class Problem:
 
 
 class ModelRegistry:
-    """Bindings declarativos (rol -> modelo) resueltos a puertos.
+    """Modelos de cada rol resueltos a puertos.
 
-    Sale del dial `models_registry` (040 D7). Quien lo construye en un proceso es
-    `RegistryProvider`, que lo rehace cuando cambia lo publicado. El codigo que
-    construye personas y fixer pide `port_for(rol)` y nunca conoce un nombre de
-    modelo.
+    Sale del dial `models_registry` (040 D7) y el rol, del dial `llm_model_<rol>`
+    (055). Quien lo construye en un proceso es `RegistryProvider`, que lo rehace
+    cuando cambia lo publicado o uno de esos diales. El codigo que construye
+    personas y fixer pide `port_for(rol)` y nunca conoce un nombre de modelo.
     """
 
     def __init__(
@@ -61,12 +59,14 @@ class ModelRegistry:
         *,
         env: dict[str, str],
         safety_margin: float = 0.10,
+        roles: Mapping[str, str] | None = None,
     ) -> None:
         self._config = config
         self._env = env
         # El dial `llm_context_safety_margin`. El adaptador no lee `Settings`:
         # quien construye el registro se lo pasa, y cada puerto lo hereda.
         self._safety_margin = safety_margin
+        self._roles = {role: model for role, model in (roles or {}).items() if model}
         # Cache por modelo: dos roles con el mismo modelo comparten instancia, de
         # modo que el `last_estimated_tokens` de un puerto no se duplica sin motivo.
         self._ports: dict[str, LlmPort] = {}
@@ -78,46 +78,74 @@ class ModelRegistry:
         Respeta la puerta que ya existe: sin `LLM_REVIEWER_ENABLED` no hay registro,
         aunque el dial lo declare (la persona LLM sigue siendo opt-in). Con
         `gated=False` monta el registro sin mirar el interruptor: es un dial (040
-        D9) y el worker lo aplica en cada review, no al arrancar.
+        D9) y el worker lo aplica en cada review, no al arrancar. Los roles salen
+        de los diales, no del documento.
         """
+        from agent_review.models_config import resolve_roles, role_dials
+
         margin = settings.llm_context_safety_margin
         if gated and not settings.llm_reviewer_enabled:
             return cls(ModelsConfig(), env=env_for(settings), safety_margin=margin)
-        return cls(
-            load_models_config(settings.models_registry),
-            env=env_for(settings),
-            safety_margin=margin,
-        )
+        config = load_models_config(settings.models_registry)
+        roles = {
+            role: model for role, model in resolve_roles(role_dials(settings)).items() if model
+        }
+        return cls(config, env=env_for(settings), safety_margin=margin, roles=roles)
 
-    def with_bindings(self, bindings: Mapping[str, str | None]) -> ModelRegistry:
-        """Registro de una review con otros `bindings` (036 D12).
+    def for_review(self, roles: Mapping[str, str | None]) -> ModelRegistry:
+        """Registro de una review con estos roles (055 D6).
 
-        Mismos proveedores y modelos; los `bindings` pasan otra vez por
-        `ModelsConfig`, así que un modelo no declarado, uno que no es `chat` o un
-        verificador con el modelo de una persona fallan igual que al arrancar
-        (`ModelsConfigError`). Comparte la caché de puertos con este registro.
+        Mismos proveedores y modelos. Un modelo no declarado, uno que no es
+        `chat` o un verificador con el modelo de una persona fallan igual que
+        al publicar (`ModelsConfigError`). Comparte la caché de puertos.
         """
-        chosen = {role: model for role, model in bindings.items() if model}
-        try:
-            config = ModelsConfig(
-                version=self._config.version,
-                providers=self._config.providers,
-                models=self._config.models,
-                bindings=chosen,
-            )
-        except ValidationError as exc:
-            raise ModelsConfigError(_first_error(exc)) from exc
-        view = ModelRegistry(config, env=self._env, safety_margin=self._safety_margin)
+        chosen = {role: model for role, model in roles.items() if model}
+        self._check_roles(chosen)
+        view = ModelRegistry(
+            self._config, env=self._env, safety_margin=self._safety_margin, roles=chosen
+        )
         view._ports = self._ports
         return view
+
+    def _check_roles(self, chosen: Mapping[str, str]) -> None:
+        from agent_review.models_config import REVIEW_ROLES, ROLES
+
+        for role, model_name in chosen.items():
+            if role not in ROLES:
+                raise ModelsConfigError(
+                    f"rol desconocido {role!r}; los validos son {sorted(ROLES)}"
+                )
+            if model_name not in self._config.models:
+                raise ModelsConfigError(
+                    f"el rol {role!r} apunta al modelo {model_name!r}, que no esta declarado"
+                )
+            kind = self._config.models[model_name].kind
+            if kind != "chat":
+                raise ModelsConfigError(
+                    f"el rol {role!r} apunta al modelo {model_name!r}, que es {kind!r} y no 'chat'"
+                )
+        verifier_model = chosen.get("verifier")
+        if verifier_model is None:
+            return
+        for role in REVIEW_ROLES:
+            if chosen.get(role) == verifier_model:
+                raise ModelsConfigError(
+                    f"el rol 'verifier' no puede usar el mismo modelo que {role!r} "
+                    f"({verifier_model!r}); haria de sello de goma (009 V2)"
+                )
 
     @property
     def config(self) -> ModelsConfig:
         return self._config
 
+    @property
+    def roles(self) -> Mapping[str, str]:
+        """Rol con modelo. Vacío u `off` no está."""
+        return self._roles
+
     def model_for(self, role: str) -> str | None:
-        """Nombre del modelo bindeado al rol, o `None` si no hay binding."""
-        return self._config.bindings.get(role)
+        """Nombre del modelo del rol, o `None` si no corre."""
+        return self._roles.get(role)
 
     def port_for(self, role: str) -> LlmPort | None:
         """Puerto del modelo bindeado al rol, o `None` si el rol no esta bindeado."""
@@ -154,9 +182,18 @@ class ModelRegistry:
         Se consulta una vez por proveedor, no una vez por modelo.
         """
         problems: list[Problem] = []
-        for provider_name in dict.fromkeys(
-            self._config.models[name].provider for name in self._config.bindings.values()
-        ):
+        missing = [name for name in self._roles.values() if name not in self._config.models]
+        if missing:
+            problems.append(
+                Problem(
+                    "registro",
+                    "el modelo "
+                    + ", ".join(repr(name) for name in missing)
+                    + " no esta en el registro",
+                )
+            )
+        known = [name for name in self._roles.values() if name in self._config.models]
+        for provider_name in dict.fromkeys(self._config.models[name].provider for name in known):
             provider = self._config.providers[provider_name]
             listed, status = self._list_models(provider, client=client)
             if listed is None:
@@ -178,7 +215,7 @@ class ModelRegistry:
                         )
                     )
                 continue
-            for model_name in dict.fromkeys(self._config.bindings.values()):
+            for model_name in dict.fromkeys(known):
                 if self._config.models[model_name].provider != provider_name:
                     continue
                 api_model = self._config.api_model_of(model_name)
@@ -241,14 +278,18 @@ class RegistryProvider:
     def for_settings(self, settings: Settings) -> ModelRegistry:
         """Registro de unos `Settings` efectivos; el mismo objeto si no cambió.
 
-        La identidad incluye el documento y el margen: el margen va en cada
-        puerto al construirlo, así que un cambio del dial no puede reutilizar
-        los puertos del margen anterior.
+        La identidad incluye el documento, el margen y los diales de rol: el
+        margen va en cada puerto al construirlo, y el mapa de roles sale de los
+        diales, así que un cambio de cualquiera de los dos no puede reutilizar
+        el registro anterior.
         """
+        from agent_review.models_config import role_dials
+
         key = json.dumps(
             {
                 "models_registry": settings.models_registry,
                 "llm_context_safety_margin": settings.llm_context_safety_margin,
+                "roles": role_dials(settings),
             },
             sort_keys=True,
             default=str,
@@ -264,8 +305,8 @@ class RegistryProvider:
         if registry.config.models:
             logger.info(
                 "Registro de modelos: %s",
-                ", ".join(f"{role}={model}" for role, model in registry.config.bindings.items())
-                or "sin bindings",
+                ", ".join(f"{role}={model}" for role, model in sorted(registry.roles.items()))
+                or "sin modelo en los diales",
             )
         return registry
 
@@ -284,12 +325,3 @@ class RegistryProvider:
                     if self._registry is not None:
                         return self._registry
         return self.for_settings(effective)
-
-
-def _first_error(exc: ValidationError) -> str:
-    """El mensaje del validador, sin el envoltorio de pydantic."""
-    errors = exc.errors()
-    if not errors:
-        return str(exc)
-    message = str(errors[0].get("msg", exc))
-    return message.removeprefix("Value error, ")

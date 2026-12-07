@@ -31,6 +31,7 @@ from agent_review.migrations import (
     SEED_ACTOR,
     SEED_VALUES,
     apply_migrations,
+    bindings_to_dials,
     effective_max_autonomy,
     instructions_without_cap,
     lens_document,
@@ -200,12 +201,15 @@ def test_0009_sustituye_el_texto_compartido_y_conserva_una_edicion() -> None:
 
 def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
     """El contenido escrito en la migración se publicaría tal cual (040 D7)."""
+    from agent_review.migrations import models_registry_factory
     from agent_review.node_prompts import factory_document
 
     settings = Settings(_env_file=None)
     published = {name: seed for name, (_, seed) in _DOCUMENTS.items()}
     # `0008` no conoce `persona`. Lo que hoy se puede publicar es la fábrica.
     published["node_prompts"] = factory_document()
+    # La siembra de `0006` conserva `bindings`; publicarla da 400 desde la 055.
+    published["models_registry"] = models_registry_factory()
     form = {**{item.name: getattr(settings, item.name) for item in catalog()}, **published}
     document = document_for(settings, form, published=published)
     for name, (_, seed) in _DOCUMENTS.items():
@@ -213,10 +217,13 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
             assert document[name] == factory_document()
             continue
         bare = json.loads(json.dumps(seed))
-        assert document[name] == bare
         if name == "models_registry":
+            assert "bindings" in bare
+            assert document[name] == models_registry_factory()
             assert "max_output_tokens" not in bare["models"]["gemma4"]
             assert "output_budget_param" not in bare["models"]["gemma4"]
+            continue
+        assert document[name] == bare
     # El de fábrica de cada dial es lo que siembra su migración. `node_prompts`
     # suma la persona, que se lee del fichero y no está en la semilla de `0008`.
     # `models_registry` suma la tabla de `0016`: la semilla de `0006` no la trae.
@@ -227,6 +234,7 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
         if name == "models_registry":
             bare = json.loads(json.dumps(seed))
             factory = output_caps_document({"models_registry": bare})["models_registry"]
+            factory.pop("bindings", None)
             assert getattr(settings, name) == factory
             assert factory != bare
             continue
@@ -326,7 +334,7 @@ def test_0006_no_escribe_los_techos_de_salida() -> None:
     assert "output_budget_param" not in source
     names = {migration.version: migration.name for migration in MIGRATIONS}
     assert names[16] == "techo_de_salida"
-    assert 17 not in names
+    assert names[17] == "un_solo_sitio_por_modelo"
     assert names[18] == "instrucciones_sin_tope"
     assert OUTPUT_CAPS == _TABLA_DE_SALIDA
 
@@ -417,6 +425,7 @@ def test_0016_deja_como_estaba_un_modelo_que_dejaria_de_cargar(
         "api_model": "qwen3.8-flash",
     }
     forzado = seed_copy(published)
+    forzado.pop("bindings", None)
     forzado["models"]["alias-qwen"]["max_output_tokens"] = 131072
     forzado["models"]["alias-qwen"]["output_budget_param"] = "max_completion_tokens"
     with pytest.raises(ModelsConfigError, match="alias-qwen"):
@@ -440,7 +449,10 @@ def test_0016_deja_como_estaba_un_modelo_que_dejaria_de_cargar(
     assert "output_budget_param" not in por_defecto
     assert models["qwen3.8-flash"]["output_budget_param"] == "max_completion_tokens"
     assert models["deepseek-v4-flash"]["max_output_tokens"] == 393216
-    loaded = load_models_config(registry)
+    assert "bindings" in registry
+    clean = dict(registry)
+    clean.pop("bindings")
+    loaded = load_models_config(clean)
     assert loaded.models["alias-qwen"].max_output_tokens is None
     assert loaded.models["gemma4"].max_output_tokens is None
     for name in ("alias-qwen", "gemma4", "qwen-por-defecto"):
@@ -452,6 +464,8 @@ def test_la_fabrica_del_registro_es_la_siembra_con_la_tabla() -> None:
     expected = output_caps_document({"models_registry": seed_copy(MODELS_REGISTRY_SEED)})[
         "models_registry"
     ]
+    assert isinstance(expected, dict)
+    expected.pop("bindings", None)
     factory = factory_values()["models_registry"]
     assert factory == expected
     assert factory != bare
@@ -468,6 +482,59 @@ def test_la_fabrica_del_registro_es_la_siembra_con_la_tabla() -> None:
     default_factory = Settings.model_fields["models_registry"].default_factory
     assert default_factory is not None
     assert default_factory() == factory
+
+
+def test_0017_copia_el_binding_al_dial_vacio_y_quita_la_clave() -> None:
+    registry = seed_copy(MODELS_REGISTRY_SEED)
+    published = {
+        "models_registry": registry,
+        "llm_model_correctness": "",
+        "llm_model_fixer": "off",
+        "review_engine": "llm",
+    }
+    once = bindings_to_dials(published)
+    assert bindings_to_dials(once) == once
+    assert once["llm_model_correctness"] == "deepseek-v4-flash-revisor"
+    assert once["llm_model_fixer"] == "off"
+    assert once["llm_model_verifier"] == "gemma4"
+    assert once["review_engine"] == "llm"
+    moved = once["models_registry"]
+    assert isinstance(moved, dict)
+    assert "bindings" not in moved
+    assert "bindings" in registry
+    assert bindings_to_dials({"review_engine": "llm"}) == {"review_engine": "llm"}
+    kept = bindings_to_dials(
+        {
+            "models_registry": seed_copy(MODELS_REGISTRY_SEED),
+            "llm_model_correctness": "ya-fijado",
+        }
+    )
+    assert kept["llm_model_correctness"] == "ya-fijado"
+    assert kept["llm_model_fixer"] == "deepseek-v4-flash"
+    assert kept["llm_model_verifier"] == "gemma4"
+
+
+@_pg
+def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> None:
+    apply_migrations(conn)
+    fresh = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
+    assert "bindings" not in fresh["models_registry"]
+
+    conn.execute(
+        "DROP TABLE IF EXISTS panel_sessions, panel_users, "
+        "panel_config, panel_config_history, schema_migrations"
+    )
+    without = tuple(migration for migration in MIGRATIONS if migration.version != 17)
+    assert apply_migrations(conn, without) == [version for version in _VERSIONS if version != 17]
+    mid = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
+    assert "bindings" in mid["models_registry"]
+    assert apply_migrations(conn) == [17]
+    late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
+    assert "bindings" not in late["models_registry"]
+    for role in ("correctness", "fixer", "verifier"):
+        key = f"llm_model_{role}"
+        assert late[key] == fresh[key]
+        assert late[key]
 
 
 def _techos(overrides: Mapping[str, Any]) -> dict[str, dict[str, object]]:
@@ -611,6 +678,8 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
         bare = json.loads(json.dumps(seed))
         if name == "models_registry":
             expected = output_caps_document({"models_registry": bare})["models_registry"]
+            assert isinstance(expected, dict)
+            expected.pop("bindings", None)
             assert row["overrides"][name] == expected
             assert expected != bare
             continue
@@ -698,7 +767,8 @@ def test_el_almacen_migra_al_arrancar(conn: Any) -> None:
         store.close()
     assert publication.revision == _SEEDS
     assert publication.overrides["review_engine"] == "claude"
-    assert publication.overrides["models_registry"]["bindings"]["verifier"] == "gemma4"
+    assert publication.overrides["llm_model_verifier"] == "gemma4"
+    assert "bindings" not in publication.overrides["models_registry"]
     assert publication.overrides["max_autonomy"] == "report"
     assert publication.overrides["llm_reviewer_enabled"] is True
 

@@ -380,7 +380,6 @@ describe('ConfigPage: motor y modelos (036)', () => {
         available: true,
         reason: '',
         models: ['modelo-a', 'modelo-b'],
-        bindings: { correctness: 'modelo-a', verifier: 'modelo-b' },
       },
       claude: {
         available: true,
@@ -407,7 +406,7 @@ describe('ConfigPage: motor y modelos (036)', () => {
     renderConfig()
     const correctness = await dial('llm_model_correctness')
     const options = within(correctness).getAllByRole('option').map((option) => option.textContent)
-    expect(options).toEqual(['del YAML (modelo-a)', 'off — el rol no corre', 'modelo-a', 'modelo-b'])
+    expect(options).toEqual(['sin modelo', 'off — el rol no corre', 'modelo-a', 'modelo-b'])
     expect(screen.queryByTestId('dial-claude_model')).toBeNull()
   })
 

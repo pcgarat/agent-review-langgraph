@@ -1767,26 +1767,39 @@ def _registry_loads(registry: Mapping[str, object]) -> bool:
 
     La fábrica de «Restaurar valores» usa esta misma función: si el contrato
     cambia, el relleno no puede publicar un registro que el validador rechaza.
+    `bindings` se quita antes de validar: la `0016` corre con la clave todavía
+    en el documento y la `0017` la retira después. Sin eso, el cargador rechaza
+    el ensayo y el estado anterior por la misma clave y el guarda no revierte
+    un techo que, ya sin `bindings`, deja el registro sin cargar.
     """
     from pydantic import ValidationError
 
     from agent_review.models_config import ModelsConfig
 
+    trial = dict(registry)
+    trial.pop("bindings", None)
     try:
-        ModelsConfig.model_validate(registry)
+        ModelsConfig.model_validate(trial)
     except ValidationError:
         return False
     return True
 
 
 def models_registry_factory() -> dict[str, Any]:
-    """Registro de fábrica: la siembra de `0006` con la tabla de `0016`."""
+    """Registro de fábrica: la siembra de `0006` con la tabla de `0016`, sin `bindings`.
+
+    La siembra conserva la clave porque la `0006` ya está publicada y la `0017`
+    la necesita para copiar los diales de una base nueva. «Restaurar valores»
+    publica esto, que el cargador acepta.
+    """
     registry = output_caps_document({"models_registry": seed_copy(MODELS_REGISTRY_SEED)})[
         "models_registry"
     ]
     if not isinstance(registry, dict):
         raise RuntimeError("la fábrica de models_registry no es un objeto")
-    return registry
+    cleaned = dict(registry)
+    cleaned.pop("bindings", None)
+    return cleaned
 
 
 def _output_caps(conn: Any) -> None:
@@ -1894,6 +1907,42 @@ def _instructions_without_cap(conn: Any) -> None:
     _write_revision(conn, instructions_without_cap, "migracion-0018")
 
 
+def bindings_to_dials(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0017`: cada binding vacío pasa a su dial y la clave sale.
+
+    Un dial con valor (modelo u `off`) se conserva. Sin `bindings` el documento
+    no cambia: la migración no escribe.
+    """
+    document = dict(published or {})
+    raw = document.get("models_registry")
+    if not isinstance(raw, Mapping) or "bindings" not in raw:
+        return document
+    bindings = raw.get("bindings")
+    if isinstance(bindings, Mapping):
+        for role, model in bindings.items():
+            if not isinstance(role, str) or not isinstance(model, str) or not model.strip():
+                continue
+            key = f"llm_model_{role}"
+            current = document.get(key, "")
+            if isinstance(current, str) and current.strip():
+                continue
+            document[key] = model.strip()
+    cleaned = dict(raw)
+    cleaned.pop("bindings", None)
+    document["models_registry"] = cleaned
+    return document
+
+
+def _bindings_to_dials(conn: Any) -> None:
+    row: Any = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()
+    published = None if row is None else dict(row["overrides"])
+    if published is None or not isinstance(published.get("models_registry"), Mapping):
+        return
+    if "bindings" not in published["models_registry"]:
+        return
+    _write_revision(conn, bindings_to_dials, "migracion-0017")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -1911,6 +1960,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(14, "usuarios_del_panel", _panel_users),
     Migration(15, "lente_de_cada_persona", _lens_in_node_prompts),
     Migration(16, "techo_de_salida", _output_caps),
+    Migration(17, "un_solo_sitio_por_modelo", _bindings_to_dials),
     Migration(18, "instrucciones_sin_tope", _instructions_without_cap),
 )
 

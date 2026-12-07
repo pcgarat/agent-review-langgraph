@@ -187,7 +187,8 @@ def test_los_diales_documento_se_leen_como_objetos(store: MemoryConfigStore) -> 
         assert isinstance(body["initial"][name], dict)
         assert isinstance(body["factory"][name], dict)
     assert body["factory"]["repo_profile"]["repo"] == "cqm/emotivoo-v2"
-    assert body["factory"]["models_registry"]["bindings"]["verifier"] == "gemma4"
+    assert "bindings" not in body["factory"]["models_registry"]
+    assert body["factory"]["llm_model_verifier"] == "gemma4"
     assert "max_autonomy" not in body["factory"]["autonomy_policy"]
 
 
@@ -235,14 +236,18 @@ def test_un_documento_que_no_cumple_su_cargador_es_400(store: MemoryConfigStore)
     cases = {
         "autonomy_policy": {"rules": [{"when": {"color": "rojo"}, "action": "report"}]},
         "repo_profile": {"verify": ["lint"]},
-        "models_registry": {"bindings": {"correctness": "fantasma"}},
+        "models_registry": {"version": 1, "bindings": {"correctness": "fantasma"}},
     }
     for name, document in cases.items():
         values = initial_values(get_settings(), {})
         values[name] = document
         response = client.post("/config", json={"revision": 0, "values": values})
         assert response.status_code == 400, name
-        assert response.json()["detail"]["field"] == name
+        detail = response.json()["detail"]
+        assert detail["field"] == name
+        if name == "models_registry":
+            assert "0017" in detail["detail"]
+            assert "Nodos" in detail["detail"]
     # El techo de autonomía es otro dial: no se cuela por la política.
     values = initial_values(get_settings(), {})
     values["autonomy_policy"] = {**values["autonomy_policy"], "max_autonomy": "fix_auto"}

@@ -33,9 +33,6 @@ models:
     provider: nan
     kind: chat
     json_mode: json_schema
-bindings:
-  correctness: modelo-a
-  fixer: modelo-b
 """
 
 
@@ -47,7 +44,6 @@ def _write(tmp_path: Path, text: str) -> Path:
 
 def test_registro_valido_se_carga(tmp_path: Path) -> None:
     config = load_models_config(_write(tmp_path, _VALID))
-    assert config.bindings == {"correctness": "modelo-a", "fixer": "modelo-b"}
     assert config.models["modelo-a"].context_window == 1048576
     assert config.models["modelo-a"].json_mode == "json_object"
     assert config.models["modelo-b"].json_mode == "json_schema"
@@ -55,27 +51,11 @@ def test_registro_valido_se_carga(tmp_path: Path) -> None:
     assert config.providers["nan"].defaults["reasoning_effort"] == "none"
 
 
-def test_binding_a_un_modelo_inexistente_falla(tmp_path: Path) -> None:
-    text = _VALID.replace("correctness: modelo-a", "correctness: no-existe")
-    with pytest.raises(ModelsConfigError, match="no esta declarado"):
+def test_un_registro_con_bindings_se_rechaza(tmp_path: Path) -> None:
+    text = _VALID + "bindings:\n  correctness: modelo-a\n"
+    with pytest.raises(ModelsConfigError, match="0017") as exc:
         load_models_config(_write(tmp_path, text))
-
-
-def test_rol_desconocido_falla(tmp_path: Path) -> None:
-    # Un typo (`fixerr`) debe fallar al arrancar, no degradar a "sin persona" en
-    # silencio: es exactamente el fallo que el registro existe para evitar.
-    text = _VALID.replace("fixer: modelo-b", "fixerr: modelo-b")
-    with pytest.raises(ModelsConfigError, match="rol desconocido"):
-        load_models_config(_write(tmp_path, text))
-
-
-def test_binding_a_un_modelo_no_chat_falla(tmp_path: Path) -> None:
-    text = _VALID.replace(
-        "  modelo-b:\n    provider: nan\n    kind: chat",
-        "  modelo-b:\n    provider: nan\n    kind: embedding",
-    )
-    with pytest.raises(ModelsConfigError, match="y no 'chat'"):
-        load_models_config(_write(tmp_path, text))
+    assert "Nodos" in str(exc.value)
 
 
 def test_modelo_con_proveedor_no_declarado_falla(tmp_path: Path) -> None:
@@ -140,7 +120,7 @@ def test_publicar_exige_referencias_a_secretos_del_entorno() -> None:
     import yaml
 
     document = yaml.safe_load(_VALID)
-    assert validate_registry_document(document).bindings["correctness"] == "modelo-a"
+    assert validate_registry_document(document).models["modelo-a"].kind == "chat"
 
     literal = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", "sk-en-claro"))
     with pytest.raises(ModelsConfigError, match="no es una referencia"):
@@ -155,26 +135,6 @@ def test_publicar_exige_referencias_a_secretos_del_entorno() -> None:
             validate_registry_document(leaked)
     sin_clave = yaml.safe_load(_VALID.replace("${LLM_API_KEY}", '""'))
     assert validate_registry_document(sin_clave).providers["nan"].api_key == ""
-
-
-def test_rol_verifier_con_modelo_distinto_valida(tmp_path: Path) -> None:
-    # 009 VF2: sin binding verifier no es error; con modelo distinto de los
-    # revisores, el registro acepta.
-    text = _VALID + "  verifier: modelo-b\n"
-    config = load_models_config(_write(tmp_path, text))
-    assert config.bindings["verifier"] == "modelo-b"
-
-
-def test_sin_binding_verifier_el_registro_valida(tmp_path: Path) -> None:
-    config = load_models_config(_write(tmp_path, _VALID))
-    assert "verifier" not in config.bindings
-
-
-def test_verifier_con_el_mismo_modelo_que_un_revisor_falla(tmp_path: Path) -> None:
-    # 009 V2: mismo modelo que correctness = sello de goma; fail-fast al cargar.
-    text = _VALID + "  verifier: modelo-a\n"
-    with pytest.raises(ModelsConfigError, match="sello de goma"):
-        load_models_config(_write(tmp_path, text))
 
 
 def test_sin_techo_ni_parametro_se_envia_max_tokens(tmp_path: Path) -> None:

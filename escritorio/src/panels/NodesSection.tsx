@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Flex, Input, Select, Switch, Typography } from 'antd'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 
-import { engineChoices, fileModel, shownRoleModel, withShownModel } from '@/config/choices'
+import { engineChoices, shownRoleModel, withShownModel } from '@/config/choices'
 import { isPristine, type DraftValue } from '@/config/draft'
 import { NODE_SPECS, type NodeId, type NodeSpec } from '@/config/nodes'
 import {
@@ -121,14 +121,11 @@ function NodeCard({
   const workspace = useWorkspace()
   const engines = workspace.document?.engines
   const dial = workspace.values[row.name]
-  const inherited = spec.engine === 'llm' ? fileModel(spec.id, engines) : null
-  const shown = spec.engine === 'claude' ? claudeShown(dial) : shownRoleModel(dial, inherited)
+  const shown = spec.engine === 'claude' ? claudeShown(dial) : shownRoleModel(dial)
   const open = shown !== null
   const options = withShownModel(engineChoices(row, engines) ?? [], shown)
 
   const commit = (next: string) => {
-    const current = typeof dial === 'string' ? dial.trim() : ''
-    if (spec.engine === 'llm' && current === '' && next === inherited) return
     workspace.update(row.name, next)
   }
 
