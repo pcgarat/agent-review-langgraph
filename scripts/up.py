@@ -12,6 +12,8 @@ Subcomandos:
   estado. Migra Redis de su volumen anónimo a ``redis_data`` con AOF (D9) y alinea
   la contraseña de Postgres con ``.env`` sin borrar ``data/postgres`` (D10).
 - ``reset``: borra las reviews y conserva la configuración (D11, spec §4.5).
+- ``permisos``: devuelve al dueño del repo lo que es de root en ``var/`` y
+  ``data/``, salvo ``data/postgres`` (051 D7).
 - ``credenciales``: genera los secretos internos que faltan (D5) y prueba los de
   terceros (D4). Con terminal pide los que fallan, los prueba y los guarda cifrados
   en ``secrets/dev.env``; sin terminal los lista y sale con 1 (D6).
@@ -117,7 +119,7 @@ class Docker:
         return self._run(["docker", *args], stdin)
 
     def visible(self, argv: Sequence[str]) -> int:
-        """Orden con la salida y la entrada de la terminal (build, `sudo`)."""
+        """Orden con la salida y la entrada de la terminal (build, AppArmor)."""
         argv = list(argv)
         if argv and argv[0] == "compose":
             argv = [*self._compose, *argv[1:]]
@@ -232,8 +234,34 @@ def password_de_postgres(actual: Mapping[str, str], cifrado: Mapping[str, str]) 
     return actual.get("POSTGRES_PASSWORD", "") or cifrado.get("POSTGRES_PASSWORD", "")
 
 
+def comprobar_carpetas(raiz: Path = ROOT, *, uid: int | None = None) -> None:
+    """Crea `data/` y `var/` si faltan y para si Docker las dejó de root (051 D4).
+
+    Pasa si alguien las borra y ejecuta `docker compose up` sin `make up`: Docker
+    crea el punto de montaje como root. Lo de dentro de `var/` no se mira: ahí
+    escriben como root los servicios del perfil `stack`.
+    """
+    yo = os.getuid() if uid is None else uid
+    for nombre in ("data", "var"):
+        (raiz / nombre).mkdir(exist_ok=True)
+    if yo == 0:
+        return
+    problemas: list[str] = []
+    stack = raiz / "data" / "stack.env"
+    if stack.is_dir():
+        problemas.append("data/stack.env es una carpeta (la creó Docker)")
+    for ruta in (raiz / "data", raiz / "var", stack):
+        if ruta.exists() and ruta.stat().st_uid == 0:
+            problemas.append(f"{ruta.relative_to(raiz)} es de root")
+    if problemas:
+        raise ErrorDeArranque(
+            "; ".join(problemas) + ". Arréglalo con `make permisos` y repite `make up`"
+        )
+
+
 def asegurar_plano() -> str:
     """`.env` mínimo y, si falta, `data/stack.env` a partir de lo cifrado o del `.env` viejo."""
+    comprobar_carpetas()
     actual = leer_dotenv(ROOT / ".env")
     cifrado = decrypt_sops(ROOT / "secrets" / "dev.env") or {}
     imported = {**cifrado, **{k: v for k, v in actual.items() if k != "POSTGRES_PASSWORD"}}
@@ -589,6 +617,61 @@ def reset(io: Docker, nombre_proyecto: str) -> list[str]:
     return hecho
 
 
+# --- permisos (051 D7) -------------------------------------------------------------
+
+
+def permisos(io: Docker, raiz: Path = ROOT) -> list[str]:
+    """Devuelve al dueño de `raiz` lo que es de root en `var/` y `data/`.
+
+    Desde un contenedor, nunca con `rm` ni `chown` desde el host (D5).
+    `data/postgres` se salta: tiene que seguir siendo del uid 70 de la imagen. Una
+    carpeta vacía en lugar de `data/stack.env` (la crea Docker si falta el
+    fichero) se borra. Devuelve una línea por cambio.
+    """
+    dueno = raiz.stat()
+    if dueno.st_uid == 0:
+        raise ErrorDeArranque("la carpeta del repo es de root: no hay a quién devolver nada")
+    carpetas = ("var", "data")
+    for nombre in carpetas:
+        (raiz / nombre).mkdir(exist_ok=True)
+    montajes: list[str] = []
+    for nombre in carpetas:
+        montajes += ["-v", f"{(raiz / nombre).resolve()}:/r/{nombre}"]
+    res = io.docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        *montajes,
+        IMAGEN_REDIS,
+        "sh",
+        "-c",
+        "if [ -d /r/data/stack.env ] && rmdir /r/data/stack.env 2>/dev/null; then "
+        "echo borrada:/r/data/stack.env; fi; "
+        "find /r/var /r/data -path /r/data/postgres -prune -o -user 0 -print "
+        f"-exec chown -h {dueno.st_uid}:{dueno.st_gid} {{}} +",
+    )
+    if res.code != 0:
+        raise ErrorDeArranque(f"no se pudieron devolver los permisos: {res.stderr.strip()[:200]}")
+    hecho: list[str] = []
+    for linea in res.stdout.splitlines():
+        linea = linea.strip()
+        if linea.startswith("borrada:/r/"):
+            hecho.append(f"{linea.removeprefix('borrada:/r/')}: carpeta vacía de Docker, borrada")
+        elif linea.startswith("/r/"):
+            hecho.append(f"{linea.removeprefix('/r/')}: ahora es de {dueno.st_uid}:{dueno.st_gid}")
+    return hecho
+
+
+def _permisos(io: Docker) -> int:
+    hecho = permisos(io)
+    for linea in hecho:
+        print(linea)
+    if not hecho:
+        print("Nada que devolver: var/ y data/ no tienen nada de root (salvo data/postgres).")
+    return 0
+
+
 # --- credenciales (D4–D6) ------------------------------------------------------------
 
 
@@ -920,7 +1003,7 @@ def _reset(io: Docker, entrada: Callable[[str], str] = input) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("comando", choices=("up", "preparar", "reset", "credenciales"))
+    parser.add_argument("comando", choices=("up", "preparar", "reset", "credenciales", "permisos"))
     args = parser.parse_args(argv)
     # Los pasos se intercalan con la salida de docker y de los scripts: sin esto,
     # con la salida redirigida, los títulos llegarían todos al final.
@@ -934,6 +1017,8 @@ def main(argv: list[str] | None = None) -> int:
             return _preparar(io)
         if args.comando == "credenciales":
             return _credenciales()
+        if args.comando == "permisos":
+            return _permisos(io)
         return _reset(io)
     except ErrorDeArranque as exc:
         print(f"error: {exc}", file=sys.stderr)

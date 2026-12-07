@@ -253,7 +253,7 @@ def format_line(key: str, value: str) -> str:
 
 
 def write_file(path: Path, values: Mapping[str, str]) -> None:
-    """Escribe en el mismo inode. Un bind de fichero no admite reemplazarlo."""
+    """Escribe en el mismo inode: conserva el dueño, aunque escriba `web` como root."""
     lines = [
         "# Entorno del perfil stack. Lo escribe el escritorio.",
         "# No lo versiones: está en .gitignore.",
@@ -299,6 +299,21 @@ def ensure_file(path: Path, imported: Mapping[str, str] | None = None) -> str:
     if imported:
         return "Stack: fichero creado con lo que había cifrado y bearers nuevos"
     return "Stack: fichero creado con los valores de fábrica y bearers nuevos"
+
+
+def ensure_owned(path: Path) -> str:
+    """`ensure_file`, y lo que crea queda del dueño de la carpeta (051 D4).
+
+    Lo llama `web` al arrancar, por si nadie ejecutó `make up` antes de
+    `docker compose up`. `web` corre como root: sin el `chown`, el usuario del
+    host no podría editar ni borrar el fichero.
+    """
+    existed = bool(read_file(path))
+    phrase = ensure_file(path)
+    if not existed:
+        folder = path.parent.stat()
+        os.chown(path, folder.st_uid, folder.st_gid)
+    return phrase
 
 
 def apply_updates(path: Path, updates: Mapping[str, object]) -> None:

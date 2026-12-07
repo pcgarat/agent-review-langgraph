@@ -64,7 +64,7 @@ if apparmor_msg="$("${SCRIPT_DIR}/apparmor-claude-runner.sh" --check 2>&1)"; the
   ok "${apparmor_msg#apparmor: }"
 else
   warn "perfil agent-review-claude-runner sin instalar o desactualizado"
-  printf '              lo instala make up en el paso siguiente (pide sudo)\n'
+  printf '              lo instala make up en el paso siguiente, desde un contenedor\n'
 fi
 
 printf -- '\n-- adaptador de Bitbucket --\n'

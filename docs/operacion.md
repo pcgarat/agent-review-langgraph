@@ -28,10 +28,17 @@ lo que necesita para configurarse. El resto del Compose lleva el perfil `stack`
 y se arranca desde Despliegue → Arranque. Los pasos, en orden:
 
 1. **Dependencias.** `scripts/bootstrap-env.sh` exige `docker`, el plugin de
-   Compose y `uv`. `sops`, `age` y la llave avisan si faltan: sin ellos no se
+   Compose y `uv`. Tu usuario tiene que estar en el grupo `docker`: es lo único
+   que pide sudo, una vez por máquina y fuera del repo. Ninguna orden del
+   `Makefile` lo pide
+   ([051](iniciativas/051-arranque-sin-sudo/spec.md)). `sops`, `age` y la llave avisan si faltan: sin ellos no se
    importa `secrets/dev.env`, y el arranque sigue. Avisa si falta el perfil
    AppArmor.
-2. **Entorno.** Si `data/stack.env` no existe, lo crea: con las claves que
+2. **Entorno.** `data/` y `var/` vienen con el repo (un `.gitkeep`) para que
+   Docker no las cree como root al montarlas; si faltan, las crea con tu
+   usuario. Si `data/`, `var/` o `data/stack.env` son de root, o
+   `data/stack.env` es una carpeta, para y propone `make permisos`. Si
+   `data/stack.env` no existe, lo crea: con las claves que
    pueda descifrar de `secrets/dev.env` y, si no, con las que hubiera en el
    `.env` anterior, más los bearers internos generados. Si el fichero ya tiene
    claves, no las rota. Después fija `POSTGRES_PASSWORD` en `.env` (la que ya
@@ -40,7 +47,8 @@ y se arranca desde Despliegue → Arranque. Los pasos, en orden:
    `COMPOSE_PROJECT_NAME` y `PANEL_PORT`, y sin el primero los volúmenes con
    nombre serían otros.
 3. **AppArmor.** `scripts/apparmor-claude-runner.sh`, para que el perfil `stack`
-   pueda arrancar `claude-runner` después.
+   pueda arrancar `claude-runner` después. Sin sudo: si falta, lo carga desde
+   un contenedor (más abajo).
 4. **Datos de Postgres.** Si `data/postgres` no tiene `PG_VERSION` y el volumen
    antiguo `pg_data` sí, para `postgres`, comprueba que ningún contenedor en
    marcha monta el volumen y lo copia a la carpeta, sin borrarlo. Si la carpeta
@@ -109,10 +117,15 @@ gateway y `teams-bot`. Qué motor usa una review lo decide el dial
 
 En un host con AppArmor, `claude-runner` arranca con el perfil
 `agent-review-claude-runner` (versionado en `config/apparmor/`) y Docker no levanta
-el contenedor si no está cargado. `make apparmor` lo instala en
-`/etc/apparmor.d/` y lo carga, y pide `sudo` solo si falta o cambió; sin AppArmor
-no hace nada ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md)). `make up` lo
-ejecuta en el paso 3. Un despliegue sin el Makefile ejecuta
+el contenedor si no está cargado. `make apparmor` lo comprueba desde el host y,
+si falta o cambió, lo instala en `/etc/apparmor.d/` y lo carga desde un
+contenedor de un solo uso con solo `MAC_ADMIN`, sin pedir contraseña. La imagen
+(`agent-review-apparmor:local`, de `image/apparmor/`) se construye ahí mismo la
+primera vez, y para eso necesita red. Si el perfil no compila,
+`/etc/apparmor.d/` no cambia. Con Docker rootless, o si el contenedor falla, el
+script sale con error y dice las dos órdenes de `sudo` que hacen lo mismo. Sin
+AppArmor no hace nada ([ADR-0040](adr/0040-perfil-apparmor-del-runner.md),
+[ADR-0057](adr/0057-apparmor-sin-sudo.md)). `make up` lo ejecuta en el paso 3. Un despliegue sin el Makefile ejecuta
 `scripts/apparmor-claude-runner.sh` antes de `docker compose up`.
 
 `CLAUDE_RUNNER_URL` (el DNS interno `http://claude-runner:8098`) y
@@ -140,6 +153,12 @@ paso 4 copia `pg_data` a `data/postgres` si la carpeta aún no tiene datos:
   coincide, `ALTER ROLE` por el socket local. Las migraciones solo corren si su
   versión no está en `schema_migrations`, que vive en la misma carpeta, y las
   semillas no sustituyen una clave ya publicada.
+
+`make permisos` devuelve a tu usuario, con `chown` desde un contenedor de un
+solo uso, lo que sea de root en `var/` y `data/`, salvo `data/postgres`, que
+sigue siendo del uid 70. Si Docker dejó una carpeta vacía en lugar de
+`data/stack.env`, la borra. Dice qué ha cambiado. Hace falta porque los
+servicios del perfil `stack` corren como root y escriben en `./var`.
 
 `make down` para los contenedores y **no borra** `data/postgres` ni el volumen
 `redis_data`. `make reset` borra las reviews
@@ -223,7 +242,7 @@ AppArmor.
 | Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
 | Progreso y panel (019) | `PROGRESS_ENABLED` (`false`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar el dial `decision_ttl_s`, que no lo comprueba nadie: ver [arquitectura §7](arquitectura.md#7-deuda-y-discrepancias-conocidas)) |
 | Panel (019, 043) | `PANEL_ENABLED` (lo mira el diagnóstico; la entrada es una cuenta, no un secreto), `PANEL_PORT` (8090): en `.env`, solo el puerto del host; dentro de la red `web` escucha siempre en 8090, que es a donde llaman nginx y `make status`. `SANDBOX_CONSOLE_BUFFER_LINES` (2000). `SANDBOX_RUNNER_URL` la fija Compose en `http://sandbox-runner:8099`. `SANDBOX_CONSOLE_TOKEN` y `CLAUDE_CHECK_TOKEN` los lee `web` de `data/stack.env` en cada uso; sin el bearer la consola da `404`. Quien entra y su rol viven en Postgres |
-| Contenedores (045) | `STACK_STATUS_URL` (vacío: el panel no pregunta y Servidores dice «Sin lectura»; Compose la fija en `http://stack-status:8097`), `STACK_STATUS_PORT` (8097), `STACK_STATUS_SOCKET` (`/var/run/docker.sock`) y `STACK_ENV_FILE` (vacío: `GET`/`POST /api/stack/env` dan `503`; Compose la fija en `/var/desk/stack.env` en `web` y en la ruta del host en `stack-status`). `stack-status` lee además `STACK_COMPOSE_DIR`, `STACK_COMPOSE` y `STACK_DOTENV`, que Compose fija. No van en `secrets/dev.env`: no son secretos y el valor de Compose basta. `ENVIRONMENT` del perfil sale de `data/stack.env`; el de `web` y `stack-status`, de `.env` o del entorno de `make up` |
+| Contenedores (045) | `STACK_STATUS_URL` (vacío: el panel no pregunta y Servidores dice «Sin lectura»; Compose la fija en `http://stack-status:8097`), `STACK_STATUS_PORT` (8097), `STACK_STATUS_SOCKET` (`/var/run/docker.sock`) y `STACK_ENV_FILE` (vacío: `GET`/`POST /api/stack/env` dan `503`; Compose la fija en `/var/desk/stack.env` en `web` y en la ruta del host en `stack-status`; `web` monta la carpeta `./data` y, si el fichero falta, lo crea al arrancar, en 0600 y del dueño de la carpeta). `stack-status` lee además `STACK_COMPOSE_DIR`, `STACK_COMPOSE` y `STACK_DOTENV`, que Compose fija. No van en `secrets/dev.env`: no son secretos y el valor de Compose basta. `ENVIRONMENT` del perfil sale de `data/stack.env`; el de `web` y `stack-status`, de `.env` o del entorno de `make up` |
 | Razonamiento (021) | `REASONING_STREAM_ENABLED` (`false`: el worker escribe en Redis lo que razonan los revisores en cada lote y el panel lo muestra en vivo en el detalle de la review), `REASONING_TTL_S` (864000: 10 días), `REASONING_MAX_BYTES` (10485760: tope aproximado por review) |
 | LLM | `LLM_API_KEY` (la clave que referencia el registro de modelos con `${LLM_API_KEY}`). El interruptor (`llm_reviewer_enabled`), el registro (`models_registry`), los topes, los lotes y el verificador son diales: «Diales» |
 | Fix y sandbox | El interruptor es el dial `sandbox_enabled`. `SANDBOX_RUNNER_URL` (p. ej. `http://sandbox-runner:8099`), `SANDBOX_RUNNER_TOKEN`, `SANDBOX_GIT_TOKEN`, `SANDBOX_REGISTRY_HOST`/`_USER`/`_TOKEN`, `SANDBOX_DOCKER_BIN`, `SANDBOX_TIMEOUT_S` (1200; manda el perfil), `SANDBOX_WORKSPACE_TTL_S` (1800: TTL de un workspace de lectura), `SANDBOX_MAX_WORKSPACES` (4: tope de clones abiertos a la vez), `FIX_RECIPES` (solo si no hay perfil). La entrega, el tope de líneas y los intentos de un parche son diales. En el escritorio, el formato, el tamaño, las comprobaciones y el cierre de un parche están en Grafo → Parches; el interruptor y el runner, en Despliegue → Sandbox. El token del registro solo se entrega a `SANDBOX_REGISTRY_HOST` ([ADR-0049](adr/0049-lo-publicado-no-redirige-un-secreto.md)) |

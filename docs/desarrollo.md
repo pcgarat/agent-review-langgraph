@@ -808,6 +808,16 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **Una integración incompleta no se enciende ni arranca a medias.** Con alguno de
   sus secretos declarados, el arranque exige el resto; el panel rechaza encender un
   interruptor si el worker anuncia que le falta algo o no anuncia nada.
+- **Ninguna orden del `Makefile` pide sudo ni deja en el repo algo de root.** Lo
+  que necesita privilegios va en un contenedor de un solo uso (el perfil AppArmor,
+  [ADR-0057](adr/0057-apparmor-sin-sudo.md); `make permisos`; el vaciado de
+  volúmenes de `make reset`), y lo de root en `./var` o `./data` se borra o se
+  devuelve desde un contenedor, nunca con `rm` desde el host. Un punto de montaje
+  del repo tiene que existir antes de `docker compose up`, o Docker lo crea como
+  root: por eso `data/` y `var/` llevan `.gitkeep` y `web` monta `./data`, no
+  `./data/stack.env` ([051](iniciativas/051-arranque-sin-sudo/spec.md)).
+  `tests/test_apparmor.py` comprueba que `scripts/` y el `Makefile` no ejecutan
+  `sudo`.
 - **Una migración se aplica una vez y no se edita.** `schema_migrations` la anota en
   la misma transacción que la aplica, bajo un cerrojo consultivo.
 - **Un secreto, una declaración.** El contrato de arranque se deriva de `Settings`

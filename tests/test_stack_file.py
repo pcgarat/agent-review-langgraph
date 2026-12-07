@@ -8,6 +8,7 @@ from agent_review.stack_file import (
     apply_updates,
     describe,
     ensure_file,
+    ensure_owned,
     parse_dotenv,
     read_file,
     write_file,
@@ -61,6 +62,26 @@ def test_un_valor_con_comillas_sobrevive_a_varios_guardados(tmp_path: Path) -> N
     apply_updates(path, {"TWG_TOKEN": "t"})
     assert read_file(path)["LLM_API_KEY"] == raro
     assert parse_dotenv('A=\'x\\"y\'\nB="z"\n') == {"A": 'x\\"y', "B": "z"}
+
+
+def test_web_crea_el_fichero_si_falta_y_queda_del_dueno_de_la_carpeta(tmp_path: Path) -> None:
+    """051 D4: `docker compose up` sin `make up` deja un fichero, no una carpeta."""
+    path = tmp_path / "stack.env"
+    assert "creado" in ensure_owned(path)
+    assert path.is_file()
+    assert path.stat().st_mode & 0o777 == 0o600
+    fichero, carpeta = path.stat(), tmp_path.stat()
+    assert (fichero.st_uid, fichero.st_gid) == (carpeta.st_uid, carpeta.st_gid)
+    values = read_file(path)
+    assert values["VCS_PROVIDER"] == "twg"
+    assert values["CLAUDE_RUNNER_TOKEN"]
+
+
+def test_web_no_toca_un_fichero_que_ya_existe(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    write_file(path, {"CLAUDE_RUNNER_TOKEN": "fijo"})
+    assert ensure_owned(path) == "Stack: el fichero de entorno ya existe"
+    assert read_file(path) == {"CLAUDE_RUNNER_TOKEN": "fijo"}
 
 
 def test_compose_no_hereda_el_entorno_del_proceso() -> None:

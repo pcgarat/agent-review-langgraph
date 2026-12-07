@@ -48,7 +48,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0037](0037-la-skill-con-un-backend-ajeno.md) | La skill puede hablar con un gateway del clúster; la jaula deja de ser de un solo dominio en ese destino | Aceptado (punto 5 sustituido por [ADR-0038](0038-el-cluster-se-espera.md); el perfil `claude` del punto 2, por [ADR-0041](0041-el-sistema-arranca-entero.md); la elección del destino en `/claude`, por [ADR-0042](0042-motor-y-modelo-por-review.md)) |
 | [0038](0038-el-cluster-se-espera.md) | Un 429 persistente del clúster y un gateway caído aparcan con su motivo y vuelven solos; no van a la DLQ | Aceptado |
 | [0039](0039-secretos-versionados-con-sops.md) | Los secretos viven cifrados en el repo (`secrets/<entorno>.env` con SOPS + age); el CI verifica la clasificación sin la llave | Aceptado |
-| [0040](0040-perfil-apparmor-del-runner.md) | `claude-runner` lleva un perfil AppArmor propio (`make apparmor`) en vez de `unconfined`: en Ubuntu, el perfil `bwrap` del host quitaba las capacidades al sandbox | Aceptado |
+| [0040](0040-perfil-apparmor-del-runner.md) | `claude-runner` lleva un perfil AppArmor propio (`make apparmor`) en vez de `unconfined`: en Ubuntu, el perfil `bwrap` del host quitaba las capacidades al sandbox | Aceptado (el `sudo`, sustituido por [ADR-0057](0057-apparmor-sin-sudo.md)) |
 | [0041](0041-el-sistema-arranca-entero.md) | Compose sin perfiles y `make up` como única orden de arranque; cada secreto declara su origen, los internos se generan y los de terceros se prueban y se piden; la sesión de Claude vale hasta que su token falla | Aceptado (el arranque de todo el Compose, por [ADR-0056](0056-el-escritorio-arranca-el-resto.md)) |
 | [0042](0042-motor-y-modelo-por-review.md) | El motor y el modelo de cada rol son diales del panel; cada review fija los suyos al empezar y el worker anuncia lo que puede montar | Aceptado |
 | [0043](0043-canal-de-teams-fijado.md) | `TEAMS_CHANNEL_ID` fija el canal de decisión; vacío, sigue ganando la primera captura de un canal de equipo | Aceptado |
@@ -65,6 +65,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0054](0054-el-token-de-twg-se-sustituye-en-caliente.md) | La sesión de Claude y `TWG_BBC_TOKEN` se rotan desde el escritorio; el de twg vive en un fichero que el proceso relee y no entra en Postgres | Aceptado |
 | [0055](0055-la-ficha-edita-la-lente.md) | En las personas, la ficha edita la lente (`lens`) y la lente viaja en el sistema; el markdown de la skill queda en la ayuda, de solo lectura | Aceptado |
 | [0056](0056-el-escritorio-arranca-el-resto.md) | `make up` levanta el escritorio; el perfil `stack` se arranca desde él y sus secretos viven en un fichero, no en Postgres | Aceptado |
+| [0057](0057-apparmor-sin-sudo.md) | El perfil AppArmor de `claude-runner` se instala y se carga desde un contenedor con solo `MAC_ADMIN`; `make up` no pide sudo | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

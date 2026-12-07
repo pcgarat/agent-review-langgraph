@@ -1,6 +1,6 @@
 # ADR-0040 — `claude-runner` lleva un perfil AppArmor propio, no `unconfined`
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (punto 3, el `sudo`, sustituido por [ADR-0057](0057-apparmor-sin-sudo.md): el perfil se instala y se carga desde un contenedor con `MAC_ADMIN`)
 - **Fecha:** 2026-12-02
 - **Corrección:** 2026-12-03 — `make claude`, `make panel-claude` y `make bootstrap` ya no existen. `make up` ejecuta el mismo script antes de levantar el sistema, y el perfil hace falta siempre porque `claude-runner` arranca siempre ([ADR-0041](0041-el-sistema-arranca-entero.md)). `make apparmor` se conserva.
 

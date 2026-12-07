@@ -548,3 +548,68 @@ def test_esperar_salud_ignora_los_de_una_vez_y_nombra_los_enfermos() -> None:
     assert up.esperar_salud(FakeDocker([(r"ps -a", enfermo)]), intentos=2, pausa=_sin_pausa) == [
         "web"
     ]
+
+
+# --- sin sudo (051) ----------------------------------------------------------------
+
+
+def test_make_up_crea_data_y_var_si_faltan(tmp_path: Path) -> None:
+    up.comprobar_carpetas(tmp_path, uid=1000)
+    assert (tmp_path / "data").is_dir()
+    assert (tmp_path / "var").is_dir()
+
+
+def test_make_up_para_si_docker_dejo_stack_env_como_carpeta(tmp_path: Path) -> None:
+    (tmp_path / "data" / "stack.env").mkdir(parents=True)
+    with pytest.raises(up.ErrorDeArranque, match="make permisos"):
+        up.comprobar_carpetas(tmp_path, uid=1000)
+
+
+def test_make_up_para_si_data_es_de_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "data").mkdir()
+    real = Path.stat
+
+    def stat(self: Path, **kwargs: object):  # noqa: ANN202
+        resultado = real(self, **kwargs)  # type: ignore[arg-type]
+        if self.name != "data":
+            return resultado
+        campos = list(resultado)
+        campos[4] = 0  # st_uid
+        return type(resultado)(campos)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    with pytest.raises(up.ErrorDeArranque, match=r"data es de root.*make permisos"):
+        up.comprobar_carpetas(tmp_path, uid=1000)
+
+
+def test_permisos_devuelve_desde_un_contenedor_y_salta_postgres(tmp_path: Path) -> None:
+    salida = "borrada:/r/data/stack.env\n/r/var/tooling\n/r/var/tooling/a.json\n"
+    io = FakeDocker([(r"run --rm", up.Resultado(0, salida))])
+    hecho = up.permisos(io, tmp_path)
+    (orden,) = io.llamadas
+    texto = " ".join(orden)
+    dueno = tmp_path.stat()
+    assert f"{tmp_path / 'var'}:/r/var" in texto
+    assert f"{tmp_path / 'data'}:/r/data" in texto
+    assert "-path /r/data/postgres -prune" in texto
+    assert f"chown -h {dueno.st_uid}:{dueno.st_gid}" in texto
+    # Solo una carpeta vacía: rmdir no borra nada con contenido.
+    assert "rmdir /r/data/stack.env" in texto
+    assert not re.search(r"(^|[;&|] *)rm ", orden[-1])
+    assert hecho == [
+        "data/stack.env: carpeta vacía de Docker, borrada",
+        f"var/tooling: ahora es de {dueno.st_uid}:{dueno.st_gid}",
+        f"var/tooling/a.json: ahora es de {dueno.st_uid}:{dueno.st_gid}",
+    ]
+
+
+def test_permisos_crea_las_carpetas_antes_de_montarlas(tmp_path: Path) -> None:
+    """Si faltaran, Docker las crearía como root al montarlas."""
+    up.permisos(FakeDocker([]), tmp_path)
+    assert (tmp_path / "var").is_dir()
+    assert (tmp_path / "data").is_dir()
+
+
+def test_el_makefile_tiene_permisos() -> None:
+    texto = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "python scripts/up.py permisos" in texto

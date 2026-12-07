@@ -113,7 +113,10 @@ def test_make_up_solo_levanta_el_plano_de_control() -> None:
     postgres = services["postgres"]
     assert postgres["volumes"] == ["./data/postgres:/var/lib/postgresql/data"]
     assert "pg_data" not in _compose().get("volumes", {})
-    assert services["web"]["volumes"][-1] == "./data/stack.env:/var/desk/stack.env"
+    # La carpeta, no el fichero (051 D4): un bind de un fichero que falta crea
+    # una carpeta de root en su lugar.
+    assert services["web"]["volumes"][-1] == "./data:/var/desk"
+    assert not any(v.startswith("./data/stack.env") for v in services["web"]["volumes"])
     for name in ("api", "worker", "sandbox-runner"):
         assert services[name]["env_file"] == "data/stack.env"
 

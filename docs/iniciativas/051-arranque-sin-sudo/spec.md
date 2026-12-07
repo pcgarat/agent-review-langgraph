@@ -2,7 +2,7 @@
 
 # Arrancar sin sudo
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 Hoy `make up` pide `sudo` en una máquina recién clonada y cada vez que cambia
 el perfil AppArmor de `claude-runner`: lo copia a `/etc/apparmor.d/` y lo carga
@@ -51,7 +51,7 @@ haya que borrar con sudo, y lo que ya lo es se devuelve al usuario con
 |---|---|---|
 | D1 | `scripts/apparmor-claude-runner.sh` sigue comprobando desde el host, sin privilegios: si el host tiene AppArmor, si `/etc/apparmor.d/agent-review-claude-runner` coincide con el del repo y si el perfil está cargado. Solo si falta algo lanza el contenedor de D2. | La comprobación de hoy no necesita root. Así no se lanza un contenedor con privilegios en cada `make up`. |
 | D2 | El contenedor ejecuta una orden fija: compila el perfil sin cargarlo (`apparmor_parser -Q -K`) y, si compila, lo instala en `/etc/apparmor.d/` con `install -m 644` y lo carga con `apparmor_parser -r`. Lleva `--cap-drop ALL --cap-add MAC_ADMIN --security-opt apparmor=unconfined`, con `/sys/kernel/security` y `/etc/apparmor.d` del host montados y el perfil del repo en solo lectura. No usa `--privileged`. | Hace lo mismo que los dos `sudo` de hoy, con un solo privilegio. Si compilar falla, `/etc/apparmor.d/` no cambia. |
-| D3 | Una sola imagen, construida en local en el paso de imágenes de `make up`: `image/apparmor/Dockerfile`, `ubuntu:24.04` con el paquete `apparmor`. No se adapta a la versión del host. | Si se instalara `apparmor` en cada ejecución, haría falta red y tardaría unos 10 s cada vez. `apparmor_parser` compila contra lo que el kernel declara en `/sys/kernel/security/apparmor/features`, no contra la distribución. Una imagen por versión de Ubuntu no serviría a un host que no sea Ubuntu, y cada imagen habría que mantenerla. La compilación previa de D2 frena un perfil que esta imagen no entienda. *(Decidido el 2026-12-07.)* |
+| D3 | Una sola imagen, construida en local en el paso de imágenes de `make up`: `image/apparmor/Dockerfile`, `ubuntu:24.04` con el paquete `apparmor`. No se adapta a la versión del host. | Si se instalara `apparmor` en cada ejecución, haría falta red y tardaría unos 10 s cada vez. `apparmor_parser` compila contra lo que el kernel declara en `/sys/kernel/security/apparmor/features`, no contra la distribución. Una imagen por versión de Ubuntu no serviría a un host que no sea Ubuntu, y cada imagen habría que mantenerla. La compilación previa de D2 frena un perfil que esta imagen no entienda. *(Decidido el 2026-12-07.)* *Enmienda (2026-12-07, implementación):* la construye `scripts/apparmor-claude-runner.sh` solo cuando tiene que instalar, no el paso de imágenes, para que `make apparmor` funcione solo; Docker la guarda en caché. |
 | D4 | `data/` y `var/` vienen con el repo, con un `.gitkeep` (`.gitignore`: `data/*`, `!data/.gitkeep`, y lo mismo con `var/`). `web` monta la carpeta `./data` en `/var/desk`, no el fichero. Al arrancar, si falta `stack.env`, `web` lo crea con los valores de fábrica y bearers nuevos (la misma `ensure_file` que `make up`), con permisos 0600 y como dueño el de la carpeta. `make up` sigue creando las dos carpetas y el fichero con el usuario del host si faltan. | La carpeta no da error y no hace falta `make up` para crearla. Con un montaje de fichero, si el fichero falta, Docker crea una carpeta de root en su lugar, y Compose solo permite elegir entre eso y un error. Como la carpeta ya existe y es del usuario, Docker no crea nada. *(Decidido el 2026-12-07: «que la cree, que no dé error».)* |
 | D5 | Lo que haya dentro de `./var` o `./data` y sea de root se borra o se devuelve con un contenedor, como ya hace `make reset`, y nunca con un `rm` desde el host. | Los servicios del perfil `stack` corren como root y escriben en `./var`. |
 | D6 | Un ADR nuevo sustituye el punto 3 de ADR-0040 (el `sudo`). ADR-0040 pasa a «Aceptado (punto 3, sustituido por ADR-NNNN)». | Un ADR aceptado no se reescribe. |
@@ -76,9 +76,10 @@ Compose 2.32.4. Se usó una copia del perfil con otro nombre,
 - Al terminar, la copia se descargó (`-R`) y se borró desde otro contenedor.
   El perfil real no cambió: mismo identificador cargado y `claude-runner` en
   marcha.
-- Falta comprobar que, con la imagen ya construida, no hace falta ninguna
-  capacidad más que `MAC_ADMIN`. En la prueba se añadieron las que necesita
-  `apt` para instalar el paquete al vuelo.
+- Con la imagen ya construida basta `MAC_ADMIN`: se cargó una copia con
+  `--cap-drop ALL --cap-add MAC_ADMIN`, `no-new-privileges` y
+  `--network none`, y un perfil roto salió con error sin tocar
+  `/etc/apparmor.d/` *(comprobado el 2026-12-07, en la implementación)*.
 
 ### Flujo de `make up` (paso AppArmor)
 
