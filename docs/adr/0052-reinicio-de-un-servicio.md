@@ -1,6 +1,6 @@
 # ADR-0052 — Reinicio de un servicio desde Servidores
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (arrancar el perfil `stack`, en [ADR-0056](0056-el-escritorio-arranca-el-resto.md); esta lista de reinicio no cambia)
 - **Fecha:** 2026-12-05
 
 ## Contexto

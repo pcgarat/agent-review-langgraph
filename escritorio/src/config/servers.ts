@@ -64,7 +64,12 @@ export const SERVERS: readonly ServerSpec[] = [
   {
     name: 'web',
     title: 'Panel',
-    help: 'Sirve el panel. Lee el estado y publica la configuración; no ejecuta la revisión.',
+    help: 'Sirve el panel y el API del escritorio. Lee el estado y publica la configuración; no ejecuta la revisión.',
+  },
+  {
+    name: 'escritorio',
+    title: 'Escritorio',
+    help: 'La pantalla desde la que se configura y se arranca el resto. Habla con el panel; no ejecuta la revisión.',
   },
   {
     name: 'postgres',
@@ -80,7 +85,7 @@ export const SERVERS: readonly ServerSpec[] = [
     name: 'stack-status',
     title: 'Lectura de Docker',
     help:
-      'Mira el estado de cada contenedor y, si el operador lo pide, reinicia solo los procesos de la lista. No toca el panel ni los datos.',
+      'Mira el estado de cada contenedor, reinicia los de la lista y arranca el resto del stack cuando el operador lo pide. No toca el panel ni los datos.',
   },
 ]
 

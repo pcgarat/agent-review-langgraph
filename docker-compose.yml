@@ -1,11 +1,12 @@
 services:
   api:
+    profiles: ["stack"]
     build: .
     restart: unless-stopped
     command: uvicorn agent_review.api.main:app --host 0.0.0.0 --port 8000
     ports:
       - "8000:8000"
-    env_file: .env
+    env_file: data/stack.env
     environment:
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
       REDIS_URL: redis://redis:6379/0
@@ -29,15 +30,16 @@ services:
       - reviews
 
   worker:
+    profiles: ["stack"]
     build: .
     restart: unless-stopped
     command: python -m agent_review.worker.main
-    env_file: .env
+    env_file: data/stack.env
     environment:
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
       REDIS_URL: redis://redis:6379/0
       # El binario de twg y el enlace del aviso son diales (Parámetros).
-      # Credencial de servicio de twg (Bitbucket/Jira). Llega por `env_file: .env`
+      # Credencial de servicio de twg (Bitbucket/Jira). Llega por `env_file`.
       # como TWG_BBC_TOKEN/TWG_SITE/TWG_USER/TWG_TOKEN: no hay fichero de auth en
       # el contenedor ni montaje del ~/.config/twg del host.
       # La credencial de clonado del motor claude vive en `claude-runner`.
@@ -79,6 +81,7 @@ services:
   # `TWG_*` ni el token de decision, no habla con Postgres y NO publica nada en el
   # PR (un unico escritor: el worker de reviews). Solo necesita Redis y el runner.
   fix-worker:
+    profiles: ["stack"]
     build: .
     restart: unless-stopped
     command: python -m agent_review.fixworker.main
@@ -114,13 +117,14 @@ services:
   # Docker del host (habla con su propio demonio rootless via el CLI `docker`),
   # no publica puertos y solo es alcanzable por el worker en la red interna.
   sandbox-runner:
+    profiles: ["stack"]
     build:
       context: .
       args:
         SANDBOX_RUNNER: "true"
     restart: unless-stopped
     command: python -m agent_review.sandbox_runner.main
-    env_file: .env
+    env_file: data/stack.env
     environment:
       # El runner no revisa nada: no necesita las credenciales de Bitbucket del
       # worker (TWG_*). Solo clona con su token de solo lectura y ejecuta la imagen.
@@ -151,6 +155,7 @@ services:
   # worker publica. El subproceso `claude` tampoco recibe la credencial de
   # clonado (el proceso la usa para el fetch y luego quita el remoto).
   claude-runner:
+    profiles: ["stack"]
     build:
       context: .
       target: claude-runner
@@ -213,6 +218,7 @@ services:
 
   # Una sola vez por volumen. Reiniciar el stack no rota la clave.
   nan-gateway-token:
+    profiles: ["stack"]
     image: alpine:3.20
     restart: "no"
     command: ["sh", "/ensure-gateway-token.sh"]
@@ -227,6 +233,7 @@ services:
   # Sin NET_ADMIN: el cierre de egress lo pone el sidecar, y este proceso no
   # puede levantarlo.
   nan-gateway:
+    profiles: ["stack"]
     image: ghcr.io/berriai/litellm:v1.106.6
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/opt/nan-gateway-entrypoint.sh"]
@@ -256,6 +263,7 @@ services:
 
   # Mismo netns que nan-gateway. NET_ADMIN vive aquí, no en LiteLLM.
   nan-gateway-egress:
+    profiles: ["stack"]
     build:
       context: .
       target: nan-egress
@@ -275,6 +283,7 @@ services:
   # ingress/TLS de operacion, no aqui (T10): sin `ports`, solo alcanzable dentro de
   # la red de compose hasta que el ingress lo publique.
   teams-bot:
+    profiles: ["stack"]
     build: .
     restart: unless-stopped
     command: python -m agent_review.teams_bot.main
@@ -315,15 +324,19 @@ services:
     command: python -m agent_review.web.main
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      PANEL_PORT: ${PANEL_PORT:-8090}
+      # Fijo dentro de la red: el escritorio (nginx) y `make status` llaman a
+      # `web:8090`. `PANEL_PORT` del `.env` solo cambia el puerto del host.
+      PANEL_PORT: "8090"
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
       # Proxy de la consola en vivo del sandbox (OP24): el panel reenvia el SSE del
       # runner con el bearer de **solo lectura** de la consola, que el navegador no
       # recibe. No lleva `SANDBOX_RUNNER_TOKEN`: ese tambien autoriza `POST /verify`.
       # Sin URL o sin token, la consola responde `404`.
-      SANDBOX_RUNNER_URL: ${SANDBOX_RUNNER_URL:-}
-      SANDBOX_CONSOLE_TOKEN: ${SANDBOX_CONSOLE_TOKEN:-}
+      SANDBOX_RUNNER_URL: http://sandbox-runner:8099
+      # El bearer de la consola y el de comprobación se leen de este fichero
+      # en cada uso. No entran por environment (050).
+      STACK_ENV_FILE: /var/desk/stack.env
       # Los diales viven en Postgres (039, ADR-0044): ni el panel ni el worker los
       # leen del entorno. La política, el registro de modelos y el perfil también
       # son diales (040 D7).
@@ -333,7 +346,6 @@ services:
       # El panel prueba un token antes de guardarlo (037 D7) con un bearer que solo
       # abre `POST /session/check`; no lleva `CLAUDE_RUNNER_TOKEN`, que abre `/run`.
       CLAUDE_RUNNER_URL: http://claude-runner:8098
-      CLAUDE_CHECK_TOKEN: ${CLAUDE_CHECK_TOKEN:-}
       # El panel escribe aquí el token de twg sustituido. No recibe el del entorno.
       TWG_BBC_TOKEN_FILE: /var/vcs-token/twg-bbc-token
       # Estado de los contenedores (ADR-0051). El socket no entra en este servicio.
@@ -341,8 +353,9 @@ services:
     volumes:
       - claude_session:/var/claude-session
       - vcs_token:/var/vcs-token
+      - ./data/stack.env:/var/desk/stack.env
     ports:
-      - "${PANEL_PORT:-8090}:${PANEL_PORT:-8090}"
+      - "${PANEL_PORT:-8090}:8090"
     depends_on:
       postgres:
         condition: service_healthy
@@ -360,6 +373,20 @@ services:
       - reviews
       - stack
 
+  # La SPA del escritorio. El API sigue en `web`; nginx solo reenvía.
+  escritorio:
+    build:
+      context: .
+      target: escritorio
+    restart: unless-stopped
+    ports:
+      - "5174:5174"
+    depends_on:
+      web:
+        condition: service_started
+    networks:
+      - reviews
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -375,7 +402,9 @@ services:
       timeout: 5s
       retries: 10
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      # Carpeta del host: `make down` no la borra. No va dentro de `./var`,
+      # porque ese bind entra en `api` y `worker`.
+      - ./data/postgres:/var/lib/postgresql/data
     networks:
       - reviews
 
@@ -399,7 +428,9 @@ services:
   # Lista los contenedores de este proyecto y reinicia los de la lista blanca
   # (ADR-0052). El socket del host no entra en `web`. No reenvía la API de Docker.
   stack-status:
-    build: .
+    build:
+      context: .
+      target: stack-status
     restart: unless-stopped
     command: python -m agent_review.stack_status.main
     read_only: true
@@ -409,12 +440,19 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
+      - /root
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       STACK_STATUS_PORT: "8097"
       STACK_STATUS_SOCKET: /var/run/docker.sock
+      # Misma ruta en el host y aquí: los bind de Compose los resuelve el demonio.
+      STACK_COMPOSE_DIR: ${PWD}
+      STACK_COMPOSE: docker compose
+      STACK_DOTENV: ${PWD}/.env
+      STACK_ENV_FILE: ${PWD}/data/stack.env
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - ${PWD}:${PWD}:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; port=os.environ.get('STACK_STATUS_PORT','8097'); urllib.request.urlopen(f'http://127.0.0.1:{port}/healthz').read()"]
       interval: 30s
@@ -425,7 +463,6 @@ services:
       - stack
 
 volumes:
-  pg_data:
   redis_data:
   claude_artifacts:
   claude_checkout:

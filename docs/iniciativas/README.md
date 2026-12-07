@@ -22,6 +22,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 | 045 | [Estado de los contenedores en Servidores](045-estado-de-los-contenedores/spec.md) | implementada | ✅ Despliegue → Servidores lista cada contenedor, con el estado y qué hace. El socket no entra en `web` ([ADR-0051](../adr/0051-el-panel-no-monta-el-socket.md)) · [plan](045-estado-de-los-contenedores/plan.md) · [todo](045-estado-de-los-contenedores/todo.md) | queda C6 *(humana)*: verlo con `make up` |
 | 046 | [Reinicio de un servicio](046-reinicio-de-un-servicio/spec.md) | implementada | ✅ El operador reinicia, con confirmación, API, worker, arreglos, sandbox, runner de Claude y Teams desde Despliegue → Servidores. Lo hace `stack-status` ([ADR-0052](../adr/0052-reinicio-de-un-servicio.md)) · [plan](046-reinicio-de-un-servicio/plan.md) · [todo](046-reinicio-de-un-servicio/todo.md) | 045 · queda R4 *(humana)*: pulsar Reiniciar con el stack levantado |
 | 047 | [Credenciales que caducan, en el escritorio](047-credenciales-que-caducan/spec.md) | implementada | ✅ Despliegue → Credenciales sustituye la sesión de Claude y `TWG_BBC_TOKEN` sin reiniciar y sin guardarlos en Postgres ([ADR-0054](../adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)) · [plan](047-credenciales-que-caducan/plan.md) · [todo](047-credenciales-que-caducan/todo.md) | queda CR9 *(humana)*: probarlo con `make up` |
+| 050 | [El escritorio arranca el resto del stack](050-escritorio-arranca-el-stack/spec.md) | implementada | ✅ `make up` levanta el escritorio; el perfil `stack` se arranca desde Arranque y sus secretos viven en `data/stack.env` ([ADR-0056](../adr/0056-el-escritorio-arranca-el-resto.md)) · [plan](050-escritorio-arranca-el-stack/plan.md) · [todo](050-escritorio-arranca-el-stack/todo.md) | 045 · 046 · queda A8 *(humana)*: `make up`, guardar una clave y arrancar el resto |
 
 ## Pendientes humanos o externos
 
@@ -31,6 +32,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **049**. La Fase 4 (autonomía por política, Jira, memoria,
+Siguiente número libre: **051** (la 049 está abierta en su rama). La Fase 4 (autonomía por política, Jira, memoria,
 métricas) está esbozada en la [spec de 001 §13](archivo/001-diseno-base/spec.md) y
 aún no tiene iniciativa.

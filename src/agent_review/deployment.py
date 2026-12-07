@@ -46,7 +46,14 @@ KNOB_NAMES = (
 MAX_PER_GROUP = 7
 
 # El worker no las tiene: Compose las pone en el servicio que las usa.
-_FROM_PANEL = frozenset({"stack_status_url", "stack_status_port", "stack_status_socket"})
+_FROM_PANEL = frozenset(
+    {
+        "stack_status_url",
+        "stack_status_port",
+        "stack_status_socket",
+        "stack_env_file",
+    }
+)
 
 # La URL lleva la contraseña. Se enseña el destino, no la credencial.
 _REDACT_URL = frozenset({"redis_url", "database_url"})
@@ -186,6 +193,13 @@ CATALOG: tuple[Slot, ...] = (
         "Contenedores",
         "Socket de Docker",
         "Lo monta el lector, no el panel.",
+    ),
+    Slot(
+        "stack_env_file",
+        "panel",
+        "Contenedores",
+        "Fichero del perfil",
+        "Ruta de data/stack.env. La fija Compose. Las claves se editan en Arranque.",
     ),
     Slot(
         "teams_notices_key",
@@ -406,8 +420,8 @@ def deployment_snapshot(settings: Settings) -> dict[str, object]:
 def deployment_for_panel(raw: Mapping[str, Any] | None, settings: Settings) -> dict[str, object]:
     """Lo que ve el escritorio. Sin anuncio, no rellena con los defaults del panel.
 
-    `stack_status_*` las pone Compose en el panel, no en el worker: si el anuncio
-    trae el campo, se sustituye por el valor de este proceso.
+    `stack_status_*` y `stack_env_file` las pone Compose en el panel, no en el
+    worker: si el anuncio trae el campo, se sustituye por el valor de este proceso.
     """
     if not isinstance(raw, Mapping) or raw.get("announced") is not True:
         return {"announced": False, "items": []}

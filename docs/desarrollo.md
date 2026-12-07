@@ -562,7 +562,8 @@ un Postgres desechable, nunca al de desarrollo: los tests borran las tablas.
 ### El escritorio (038)
 
 `escritorio/` es otro cliente (Vite, React 19, Ant Design 6, Dockview 8). No
-comparte código con `frontend/` y `web` no lo sirve.
+comparte código con `frontend/`. `web` no lo sirve: en Compose lo hace el
+servicio `escritorio`.
 `make escritorio-install` una vez, `make escritorio-check` (tipos, tests y
 build) y `make escritorio-dev` (Vite en `:5174`, proxy de `/api` y `/config` al
 `web` de `:8090`). Los nombres de los diales viven en
@@ -582,7 +583,9 @@ servicio con su interruptor, sus números y sus secretos: Servidores (el estado
 de cada contenedor y qué hace, sin diales; el operador reinicia los procesos
 que vuelven solos;
 [045](iniciativas/045-estado-de-los-contenedores/spec.md),
-[046](iniciativas/046-reinicio-de-un-servicio/spec.md)), Entorno,
+[046](iniciativas/046-reinicio-de-un-servicio/spec.md)), Arranque (escribe
+`data/stack.env` y arranca el perfil `stack`;
+[050](iniciativas/050-escritorio-arranca-el-stack/spec.md)), Entorno,
 Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
 Repositorio enseña solo el proveedor activo. Si hay cambios sin publicar, un panel a la
 derecha de la pantalla lista cada uno con el valor publicado, el nuevo y
@@ -593,10 +596,10 @@ El botón derecho sobre una sección abre «Abrir en pestaña nueva»: esa secci
 queda en otra pestaña del mismo grupo, con su nombre, y no sustituye a las que
 ya están. Si esa sección ya tiene pestaña, se muestra esa.
 Lo que el worker o el panel pueden leer de Postgres se edita y se publica
-(migración `0012`). Un secreto, un puerto, una ruta que fija Compose y lo que
-lee un proceso sin base siguen en el entorno, en solo lectura: la fila de un
-secreto solo dice si está puesto. La disposición guardada es la versión 4; una
-anterior se descarta.
+(migración `0012`). Una clave del perfil `stack` se añade en `FIELDS` de
+`src/agent_review/stack_file.py`: Arranque la enseña y `data/stack.env` la
+guarda. La fila no muestra el valor. Un dial no va en ese fichero. La
+disposición guardada es la versión 4; una anterior se descarta.
 
 ### Un lector de contexto nuevo
 El `ContextReaderPort` (`ports/context.py`) da el repo a un modelo que razona: tres

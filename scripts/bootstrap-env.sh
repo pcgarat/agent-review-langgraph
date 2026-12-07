@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # bootstrap-env.sh - Comprueba que esta maquina puede arrancar `reviews`.
 #
-# Desde la iniciativa 035 el entorno NO se rellena a mano: `secrets/dev.env` esta
-# versionado y cifrado, y `make env` lo materializa en `.env`. Este script solo
-# comprueba que estan las piezas: docker, uv, sops, age y tu llave privada. Es el
-# primer paso de `make up` (037).
+# `make up` levanta el escritorio sin la llave de age (050). sops y age siguen
+# haciendo falta para importar `secrets/dev.env` la primera vez y para
+# `make env-edit`; si faltan, se avisa y el arranque sigue.
 # Nunca imprime el valor de un secreto.
 set -euo pipefail
 
@@ -39,12 +38,12 @@ fi
 printf -- '\n-- python --\n'
 if has_cmd uv; then ok "uv"; else miss "uv"; MISSING=$((MISSING + 1)); fi
 
-printf -- '\n-- secretos (sops + age) --\n'
+printf -- '\n-- secretos (sops + age, solo para importar o editar) --\n'
 if has_cmd sops; then ok "sops ($(sops --version 2>/dev/null | head -n 1))"; else
-  miss "sops"; MISSING=$((MISSING + 1))
+  warn "sops no está: no se importará secrets/dev.env"
 fi
 if has_cmd age; then ok "age ($(age --version 2>/dev/null))"; else
-  miss "age"; MISSING=$((MISSING + 1))
+  warn "age no está: no se importará secrets/dev.env"
 fi
 # Mismas rutas y mismo orden que `_rutas_de_llave` de scripts/env.py: sops cae a
 # la ruta por defecto aunque SOPS_AGE_KEY_FILE apunte a un fichero que no existe.
@@ -55,10 +54,8 @@ elif [ -n "${SOPS_AGE_KEY_FILE:-}" ] && [ -f "$SOPS_AGE_KEY_FILE" ]; then
 elif [ -f "$KEY_DEFAULT" ]; then
   ok "llave de age en ${KEY_DEFAULT} (ruta por defecto de sops: no hace falta exportar nada)"
 else
-  miss "llave de age (se busca en ${SOPS_AGE_KEY_FILE:+${SOPS_AGE_KEY_FILE} y }${KEY_DEFAULT})"
+  warn "sin llave de age: el escritorio arranca y el fichero cifrado no se importa"
   printf '              la ruta por defecto es %s\n' "$KEY_DEFAULT"
-  printf '              copiala ahi, o exporta: export SOPS_AGE_KEY_FILE=<ruta>\n'
-  MISSING=$((MISSING + 1))
 fi
 
 printf -- '\n-- perfil AppArmor de claude-runner --\n'

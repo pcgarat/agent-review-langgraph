@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated
 
 import httpx
@@ -17,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
 
 from agent_review.settings import get_settings
+from agent_review.stack_file import StackFileError, apply_updates, describe
 from agent_review.stack_status.report import RESTARTABLE_SERVICES, StackReport
 from agent_review.web.auth import Session, require_command_session, require_session
 
@@ -26,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 Reader = Callable[[], StackReport]
 Restarter = Callable[[str], None]
+Launcher = Callable[[], None]
 
 
 class RestartFailed(Exception):
@@ -76,6 +79,26 @@ def ask_restart(url: str, service: str, *, client: httpx.Client | None = None) -
         raise RestartFailed(502)
 
 
+def ask_up(url: str, *, client: httpx.Client | None = None) -> None:
+    """Pide el perfil `stack`. 502 si el proceso no contesta o compose falla."""
+    target = url.strip().rstrip("/")
+    if target == "":
+        raise RestartFailed(502)
+    own = client is None
+    http = client or httpx.Client(timeout=330.0)
+    try:
+        response = http.post(f"{target}/stack/up")
+    except httpx.HTTPError:
+        logger.warning("no se pudo pedir el arranque del perfil stack")
+        raise RestartFailed(502) from None
+    finally:
+        if own:
+            http.close()
+    if response.status_code >= 400:
+        logger.warning("stack-status rechazó el arranque: %s", response.status_code)
+        raise RestartFailed(502)
+
+
 def get_stack(request: Request) -> StackReport:
     reader: Reader | None = getattr(request.app.state, "stack_reader", None)
     if reader is not None:
@@ -115,3 +138,64 @@ def restart_stack(
         )
         raise HTTPException(status_code=exc.status_code, detail=detail) from exc
     return {"service": service}
+
+
+def _stack_file() -> Path:
+    raw = get_settings().stack_env_file.strip()
+    if raw == "":
+        raise HTTPException(status_code=503, detail="no hay fichero de entorno del stack")
+    return Path(raw)
+
+
+@router.get("/api/stack/env")
+def stack_env(session: Annotated[Session, Depends(require_session)]) -> dict[str, object]:
+    """Si cada clave está puesta. No devuelve valores."""
+    del session
+    return describe(_stack_file())
+
+
+@router.post("/api/stack/env")
+async def save_stack_env(
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, object]:
+    """Sustituye las claves que vengan. La respuesta no lleva valores."""
+    del session
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="El cuerpo no es JSON") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="El cuerpo no es JSON")
+    values = body.get("values", body)
+    if not isinstance(values, dict):
+        raise HTTPException(status_code=400, detail="El cuerpo no es JSON")
+    path = _stack_file()
+    try:
+        apply_updates(path, values)
+    except StackFileError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OSError as exc:
+        logger.exception("no se pudo escribir el entorno del stack")
+        raise HTTPException(status_code=503, detail="no se pudo guardar") from exc
+    return describe(path)
+
+
+@router.post("/api/stack/up")
+def start_stack(
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, bool]:
+    """Arranca el perfil `stack`. No monta el socket."""
+    del session
+    launcher: Launcher | None = getattr(request.app.state, "stack_launcher", None)
+    try:
+        if launcher is not None:
+            launcher()
+        else:
+            ask_up(get_settings().stack_status_url)
+    except RestartFailed as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail="no se pudo arrancar el resto"
+        ) from exc
+    return {"started": True}

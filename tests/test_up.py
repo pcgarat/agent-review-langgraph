@@ -372,79 +372,136 @@ def _check(valido: bool, detalle: str = "pista") -> up.Resultado:
 def _up(
     io: FakeDocker,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    credenciales: int = 0,
-    interactivo: bool = False,
-    respuestas: list[str] | None = None,
-) -> tuple[int, list[str], list[str]]:
-    monkeypatch.setattr(up.entorno, "materialize", lambda nombre, destino: 0)
+) -> tuple[int, list[str]]:
+    monkeypatch.setattr(up, "asegurar_plano", lambda: "Stack: prueba")
+    monkeypatch.setattr(up, "copiar_postgres", lambda _io: "Postgres: prueba")
     monkeypatch.setattr(up, "_preparar", lambda io_: 0)
     monkeypatch.setattr(up, "esperar_salud", lambda io_: [])
-    monkeypatch.setattr(up, "leer_dotenv", lambda path: {"PANEL_PORT": "8090"})
-    pendientes = list(respuestas or [])
-    preguntas: list[str] = []
     dicho: list[str] = []
-
-    def pedir(texto: str) -> str:
-        preguntas.append(texto)
-        return pendientes.pop(0)
-
-    codigo = up.up(
-        io,
-        interactivo=interactivo,
-        pedir=pedir,
-        decir=dicho.append,
-        credenciales_fn=lambda **kw: credenciales,
-    )
-    return codigo, preguntas, dicho
+    codigo = up.up(io, interactivo=False, decir=dicho.append)
+    return codigo, dicho
 
 
-def test_make_up_sigue_el_orden_de_la_spec(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_la_contrasena_de_postgres_sale_del_env_o_del_cifrado() -> None:
+    vieja = {"POSTGRES_PASSWORD": "vieja"}
+    cifrada = {"POSTGRES_PASSWORD": "cifrada"}
+    assert up.password_de_postgres(vieja, cifrada) == "vieja"
+    assert up.password_de_postgres({}, cifrada) == "cifrada"
+    assert up.password_de_postgres({}, {}) == ""
+
+
+def test_copia_el_volumen_antiguo_sin_borrarlo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destino = tmp_path / "postgres"
+    monkeypatch.setattr(up, "DIR_PG", destino)
     io = FakeDocker(
         [
-            (r"web python -m agent_review.engines destino", up.Resultado(0, "anthropic\n")),
-            (r"claude_session check", _check(True)),
+            (r"test -f /to/PG_VERSION", up.Resultado(1)),
+            (r"config --format json", up.Resultado(0, json.dumps({"name": "agente"}))),
+            (r"volume inspect agente_pg_data", up.Resultado(0)),
+            (r"test -f /from/PG_VERSION", up.Resultado(0)),
+            (r"ps -q --filter volume=agente_pg_data", up.Resultado(0, "")),
+            (r"cp -a /from", up.Resultado(0)),
         ]
     )
-    codigo, preguntas, dicho = _up(io, monkeypatch)
+    assert up.copiar_postgres(io) == "Postgres: datos copiados de agente_pg_data a data/postgres"
+    texto = " ".join(" ".join(c) for c in io.llamadas)
+    assert "chown -R 70:70" in texto
+    assert "ls -A /to" in texto
+    assert not io.ejecutado(r"volume rm")
+    orden = [" ".join(c) for c in io.llamadas]
+    parar = next(i for i, c in enumerate(orden) if c == "compose stop postgres")
+    copiar = next(i for i, c in enumerate(orden) if "cp -a /from" in c)
+    assert parar < copiar
+
+
+def test_no_copia_si_el_volumen_sigue_en_uso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(up, "DIR_PG", tmp_path / "postgres")
+    io = FakeDocker(
+        [
+            (r"test -f /to/PG_VERSION", up.Resultado(1)),
+            (r"config --format json", up.Resultado(0, json.dumps({"name": "agente"}))),
+            (r"volume inspect agente_pg_data", up.Resultado(0)),
+            (r"test -f /from/PG_VERSION", up.Resultado(0)),
+            (r"ps -q --filter volume=agente_pg_data", up.Resultado(0, "abc123\n")),
+        ]
+    )
+    with pytest.raises(up.ErrorDeArranque, match="sigue montado"):
+        up.copiar_postgres(io)
+    assert not io.ejecutado(r"cp -a /from")
+
+
+def test_no_copia_si_la_carpeta_ya_tiene_datos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Se mira desde un contenedor: en el host la carpeta es del uid 70 y 0700."""
+    destino = tmp_path / "postgres"
+    destino.mkdir()
+    destino.chmod(0o000)
+    monkeypatch.setattr(up, "DIR_PG", destino)
+    io = FakeDocker([(r"test -f /to/PG_VERSION", up.Resultado(0))])
+    try:
+        assert "ya tiene datos" in up.copiar_postgres(io)
+    finally:
+        destino.chmod(0o700)
+    assert len(io.llamadas) == 1
+
+
+def test_el_env_conserva_lo_que_lee_compose(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(
+        "# mío\nCOMPOSE_PROJECT_NAME=reviews-dev\nPANEL_PORT=9000\n"
+        "POSTGRES_PASSWORD=vieja\nTWG_BBC_TOKEN=tok\n",
+        encoding="utf-8",
+    )
+    up.asegurar_env(env, "vieja", movidas={"TWG_BBC_TOKEN"})
+    assert env.read_text(encoding="utf-8") == (
+        "# mío\nCOMPOSE_PROJECT_NAME=reviews-dev\nPANEL_PORT=9000\nPOSTGRES_PASSWORD=vieja\n"
+    )
+    up.asegurar_env(env, "vieja")
+    assert up.leer_dotenv(env)["COMPOSE_PROJECT_NAME"] == "reviews-dev"
+
+
+def test_make_up_levanta_el_escritorio_y_no_el_perfil(monkeypatch: pytest.MonkeyPatch) -> None:
+    io = FakeDocker([])
+    codigo, dicho = _up(io, monkeypatch)
     assert codigo == 0
-    assert preguntas == []
     orden = [" ".join(c) for c in io.llamadas]
 
     def indice(patron: str) -> int:
         return next(i for i, c in enumerate(orden) if re.search(patron, c))
 
     assert indice("bootstrap-env.sh") < indice("apparmor-claude-runner.sh")
-    assert indice("apparmor-claude-runner.sh") < indice(r"visible compose up --build -d")
-    assert indice(r"visible compose up --build -d") < indice("claude_session check")
-    assert any("el token guardado funciona" in linea for linea in dicho)
-    assert any("http://localhost:8090" in linea for linea in dicho)
-
-
-def test_si_las_credenciales_fallan_no_se_levanta_nada(monkeypatch: pytest.MonkeyPatch) -> None:
-    io = FakeDocker([])
-    codigo, _, _ = _up(io, monkeypatch, credenciales=1)
-    assert codigo == 1
-    assert not io.ejecutado(r"compose up|apparmor")
+    assert indice("apparmor-claude-runner.sh") < indice(r"visible compose --profile stack build")
+    assert indice(r"visible compose --profile stack build") < indice(r"visible compose up -d")
+    assert not io.ejecutado("claude_session")
+    assert not io.ejecutado(r"up --build")
+    assert any("http://localhost:5174" in linea for linea in dicho)
+    assert any("Arranque" in linea for linea in dicho)
 
 
 def test_sin_dependencias_se_para(monkeypatch: pytest.MonkeyPatch) -> None:
     io = FakeDocker([(r"bootstrap-env.sh", up.Resultado(1))])
     with pytest.raises(up.ErrorDeArranque, match="dependencias"):
         _up(io, monkeypatch)
-    assert not io.ejecutado(r"compose up")
+    assert not io.ejecutado(r"compose up|apparmor")
 
 
-def test_con_el_cluster_no_se_pide_el_token(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_con_el_cluster_no_se_pide_el_token() -> None:
     io = FakeDocker([(r"web python -m agent_review.engines destino", up.Resultado(0, "gateway\n"))])
-    codigo, preguntas, dicho = _up(io, monkeypatch, interactivo=True)
-    assert codigo == 0 and preguntas == []
+    preguntas: list[str] = []
+    linea = up.sesion_claude(
+        io, interactivo=True, pedir=preguntas.append, decir=lambda _texto: None
+    )
+    assert preguntas == []
+    assert "clúster" in linea
     assert not io.ejecutado("claude_session")
 
 
-def test_token_que_no_vale_se_pide_se_prueba_y_se_escribe_por_stdin(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_token_que_no_vale_se_pide_se_prueba_y_se_escribe_por_stdin() -> None:
     def check(argv: tuple[str, ...], stdin: str | None) -> up.Resultado:
         return _check(stdin == "sk-bueno", "401 OAuth access token is invalid")
 
@@ -454,29 +511,32 @@ def test_token_que_no_vale_se_pide_se_prueba_y_se_escribe_por_stdin(
             (r"claude_session check", check),
         ]
     )
-    codigo, preguntas, dicho = _up(
-        io, monkeypatch, interactivo=True, respuestas=["sk-malo", "sk-bueno"]
-    )
-    assert codigo == 0
+    pendientes = ["sk-malo", "sk-bueno"]
+    preguntas: list[str] = []
+    dicho: list[str] = []
+
+    def pedir(texto: str) -> str:
+        preguntas.append(texto)
+        return pendientes.pop(0)
+
+    linea = up.sesion_claude(io, interactivo=True, pedir=pedir, decir=dicho.append)
     assert len(preguntas) == 2
     escrito = [stdin for c, stdin in zip(io.llamadas, io.stdins, strict=True) if "write" in c]
     assert escrito == ["sk-bueno"]
-    # El token no viaja como argumento ni se imprime.
     assert all("sk-bueno" not in " ".join(c) for c in io.llamadas)
-    assert not any("sk-bueno" in linea for linea in dicho)
-    assert any("token nuevo guardado" in linea for linea in dicho)
+    assert not any("sk-bueno" in linea_dicha for linea_dicha in dicho)
+    assert "token nuevo guardado" in linea
 
 
-def test_sin_terminal_el_token_que_no_vale_solo_se_avisa(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sin_terminal_el_token_que_no_vale_solo_se_avisa() -> None:
     io = FakeDocker(
         [
             (r"web python -m agent_review.engines destino", up.Resultado(0, "anthropic\n")),
             (r"claude_session check", _check(False, "no hay token guardado")),
         ]
     )
-    codigo, preguntas, dicho = _up(io, monkeypatch, interactivo=False)
-    assert codigo == 0 and preguntas == []
-    assert any("/claude" in linea for linea in dicho)
+    linea = up.sesion_claude(io, interactivo=False, pedir=lambda _t: "", decir=lambda _t: None)
+    assert "/claude" in linea
     assert not io.ejecutado("claude_session write")
 
 

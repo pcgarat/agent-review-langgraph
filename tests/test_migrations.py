@@ -61,6 +61,16 @@ _DOCUMENTS = {
 }
 
 
+def test_las_semillas_no_pisan_lo_publicado() -> None:
+    """Una clave ya guardada gana a la semilla, y una clave desconocida se queda."""
+    published = {"review_engine": "claude", "log_level": "DEBUG", "nota": "no se borra"}
+    for builder in (seeded_document, parameters_document, runtime_document, operation_document):
+        document = builder(published)
+        assert document["review_engine"] == "claude"
+        assert document["log_level"] == "DEBUG"
+        assert document["nota"] == "no se borra"
+
+
 def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     names = {item.name for item in catalog()}
     migrated = operation_document(max_autonomy_document(seeded_document(None)))
@@ -404,9 +414,21 @@ def test_lo_ya_publicado_se_conserva_en_una_revision_nueva(conn: Any) -> None:
 @_pg
 def test_una_migracion_no_se_aplica_dos_veces(conn: Any) -> None:
     assert apply_migrations(conn) == _VERSIONS
+    conn.execute(
+        "UPDATE panel_config SET overrides = overrides || %s::jsonb WHERE id = 1",
+        (json.dumps({"review_engine": "llm", "nota": "del operador"}),),
+    )
+    conn.execute(
+        "INSERT INTO panel_users (username, password_hash, role, created_at) "
+        "VALUES ('ana', 'hash', 'operador', now())"
+    )
+    antes = conn.execute("SELECT revision, overrides FROM panel_config WHERE id = 1").fetchone()
     assert apply_migrations(conn) == []
-    revision = conn.execute("SELECT revision FROM panel_config").fetchone()["revision"]
-    assert revision == _SEEDS
+    despues = conn.execute("SELECT revision, overrides FROM panel_config WHERE id = 1").fetchone()
+    assert despues["revision"] == antes["revision"] == _SEEDS
+    assert despues["overrides"]["review_engine"] == "llm"
+    assert despues["overrides"]["nota"] == "del operador"
+    assert conn.execute("SELECT count(*) AS n FROM panel_users").fetchone()["n"] == 1
 
 
 @_pg

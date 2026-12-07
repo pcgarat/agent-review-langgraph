@@ -83,8 +83,9 @@ flowchart LR
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree` ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
-| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). |
-| `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose y reinicia los de la lista blanca. Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio). No publica puertos ni recibe secretos, y no está en la red `reviews`: solo comparte la red `stack` con `web`. No reenvía la API de Docker. |
+| `web` (`web/main.py`) | `python -m agent_review.web.main` | Panel de operación. Sirve la **SPA** (`frontend/dist`, en la imagen `web/static`) y la API JSON: lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). El *fallback* de `index.html` no captura `/api/*` ni `/healthz` ([029](iniciativas/archivo/029-panel-en-react/spec.md), P5). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). `GET`/`POST /api/stack/env` dicen si cada clave de `data/stack.env` está puesta y la sustituyen; `POST /api/stack/up` pide a `stack-status` que arranque el perfil `stack` ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). |
+| `escritorio` | nginx | Sirve el build de `escritorio/` en el puerto 5174 y reenvía `/api`, `/config` y `/healthz` a `web`. Arranca con el plano de control. |
+| `stack-status` (`stack_status/`) | `python -m agent_review.stack_status.main` | Lista los contenedores de este Compose, reinicia los de la lista blanca y arranca el perfil `stack` con un argv fijo. Es el único que monta `/var/run/docker.sock` (el sandbox monta otro demonio). No publica puertos ni recibe secretos, y no está en la red `reviews`: solo comparte la red `stack` con `web`. No reenvía la API de Docker. |
 | CLI (`cli.py`) | `agent_review list` / `agent_review decide` | Lista las pausas y encola decisiones. No toca el grafo ni el PR. El **panel** ([022](iniciativas/archivo/022-decision-humana-en-el-panel/spec.md)) decide por su propio endpoint, con la misma `build_decision`. La **bandeja** ([026](iniciativas/archivo/026-bandeja-de-decisiones/spec.md)) es la lista de esas preguntas y comparte el sello con Teams y con el detalle. |
 
 ---
@@ -487,8 +488,10 @@ antes de 040) se verifica con el perfil de fábrica y lo avisa.
 
 ## 5. Claves y almacenes
 
-Redis guarda en el volumen `redis_data` con AOF, y Postgres en `pg_data`: los dos
-sobreviven a recrear y a parar los contenedores. `make reset` vacía las reviews y
+Redis guarda en el volumen `redis_data` con AOF. Postgres guarda en
+`./data/postgres`, una carpeta del host: `make down` no la borra y las
+migraciones no reescriben una versión ya aplicada ni una clave ya publicada.
+`make reset` vacía las reviews y
 conserva lo marcado como configuración ([operación §1](operacion.md#1-arranque)).
 
 | Dónde | Clave | Contenido | TTL |
@@ -602,9 +605,12 @@ set* no entra: sigue midiendo solo el motor `llm`.
 motor y el modelo de cada rol son diales de `/config`, cada review fija los suyos al
 empezar y el worker anuncia lo que puede montar
 ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
-[037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada: Compose no
-tiene perfiles, `make up` levanta el sistema entero con las credenciales probadas, y
-la sesión de Claude vale hasta que su token falla
+[037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada. El arranque
+entero de aquel Compose lo sustituye
+[050](iniciativas/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
+escritorio y el perfil `stack` se arranca desde él
+([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). La sesión de Claude
+vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
 no sustituye a la SPA. `web` sigue sirviendo `frontend/`, y se abre en desarrollo

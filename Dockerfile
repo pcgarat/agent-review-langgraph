@@ -12,6 +12,16 @@ COPY frontend/ ./
 # `npm run build` es `tsc --noEmit && vite build`: sin tipos correctos no hay dist.
 RUN npm run build && test -f dist/index.html
 
+# El escritorio (038, 048) se construye aparte del panel. La imagen que lo
+# sirve es nginx, más abajo: esta etapa solo deja el `dist`.
+FROM node:22-slim AS escritorio-build
+
+WORKDIR /escritorio
+COPY escritorio/package.json escritorio/package-lock.json ./
+RUN npm ci
+COPY escritorio/ ./
+RUN npm run build && test -f dist/index.html
+
 FROM python:3.12-slim AS app
 
 ENV PYTHONUNBUFFERED=1 \
@@ -91,6 +101,22 @@ RUN apk add --no-cache iptables
 COPY scripts/nan-gateway-egress.sh /usr/local/bin/nan-gateway-egress.sh
 RUN chmod 755 /usr/local/bin/nan-gateway-egress.sh
 ENTRYPOINT ["/usr/local/bin/nan-gateway-egress.sh"]
+
+# Lista contenedores y arranca el perfil `stack`. Lleva el CLI de Compose
+# porque el argv es fijo y el socket no entra en `web` (ADR-0055).
+FROM app AS stack-status
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends docker.io ca-certificates curl \
+    && mkdir -p /usr/libexec/docker/cli-plugins \
+    && curl -fsSL https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64 \
+         -o /usr/libexec/docker/cli-plugins/docker-compose \
+    && chmod 755 /usr/libexec/docker/cli-plugins/docker-compose \
+    && rm -rf /var/lib/apt/lists/*
+
+# Sirve el escritorio y reenvía el API a `web`. No es la etapa por defecto.
+FROM nginx:1.27-alpine AS escritorio
+COPY escritorio/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=escritorio-build /escritorio/dist /usr/share/nginx/html
 
 # `docker build` sin --target construye la ultima etapa. Tiene que ser la de
 # la aplicacion, sin el CLI.

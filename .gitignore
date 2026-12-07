@@ -24,6 +24,8 @@ __pycache__/
 
 # Runtime
 var/
+# Postgres del host y el entorno del perfil stack (048). No van dentro de var/.
+data/
 
 # Frontend (029): el build es de la imagen y las dependencias se reinstalan.
 node_modules/

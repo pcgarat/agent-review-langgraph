@@ -22,6 +22,7 @@ describe('catálogo', () => {
     ])
     expect(SECTIONS.filter((section) => section.menu === 'parametros').map((section) => section.id)).toEqual([
       'servidores',
+      'arranque',
       'entorno',
       'repositorio',
       'panel',
@@ -33,6 +34,7 @@ describe('catálogo', () => {
     ])
     expect(sectionsForMenu('parametros', { counts: {}, current: 'motor' }).map((section) => section.id)).toEqual([
       'servidores',
+      'arranque',
       'entorno',
       'repositorio',
       'panel',

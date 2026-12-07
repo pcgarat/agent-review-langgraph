@@ -17,6 +17,7 @@ export const MENUS: readonly { id: MenuId; title: string }[] = [
 ]
 
 export type SectionId =
+  | 'arranque'
   | 'servidores'
   | 'motor'
   | 'nodos'
@@ -145,6 +146,14 @@ export const SECTIONS: readonly SectionSpec[] = [
     title: 'Servidores',
     summary:
       'Estado de cada contenedor y para qué sirve. El operador puede reiniciar los procesos que vuelven solos.',
+    always: true,
+  },
+  {
+    id: 'arranque',
+    menu: 'parametros',
+    title: 'Arranque',
+    summary:
+      'Las claves del resto del stack y el botón que lo levanta. Un secreto no se publica con los diales ni vuelve en la respuesta.',
     always: true,
   },
   {

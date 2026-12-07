@@ -97,16 +97,25 @@ def test_el_servicio_web_es_el_panel() -> None:
     assert web["command"] == "python -m agent_review.web.main"
 
 
-def test_ningun_servicio_tiene_perfil() -> None:
-    """037 D2: `docker compose up` levanta el sistema entero, panel y runner incluidos.
+def test_make_up_solo_levanta_el_plano_de_control() -> None:
+    """050: sin perfil, Compose levanta el escritorio y lo que necesita.
 
-    Qué motor usa el worker lo decide `REVIEW_ENGINE`, no qué contenedores hay.
+    El resto lleva el perfil `stack` y lo arranca el escritorio.
     """
     services = _compose()["services"]
-    con_perfil = sorted(name for name, service in services.items() if service.get("profiles"))
-    assert con_perfil == [], f"servicios que `docker compose up` no levantaria: {con_perfil}"
-    for name in ("web", "claude-runner", "nan-gateway", "nan-gateway-egress"):
-        assert name in services
+    plano = {"escritorio", "web", "postgres", "redis", "stack-status"}
+    con_perfil = {name for name, service in services.items() if service.get("profiles")}
+    assert con_perfil == set(services) - plano
+    for name in sorted(con_perfil):
+        assert services[name]["profiles"] == ["stack"], name
+    for name in plano:
+        assert "profiles" not in services[name], name
+    postgres = services["postgres"]
+    assert postgres["volumes"] == ["./data/postgres:/var/lib/postgresql/data"]
+    assert "pg_data" not in _compose().get("volumes", {})
+    assert services["web"]["volumes"][-1] == "./data/stack.env:/var/desk/stack.env"
+    for name in ("api", "worker", "sandbox-runner"):
+        assert services[name]["env_file"] == "data/stack.env"
 
 
 def test_el_web_depende_de_redis_y_postgres_y_esta_en_la_red() -> None:
@@ -165,11 +174,23 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
     assert "reviews" not in status["networks"]
 
 
-def test_el_web_recibe_la_url_y_el_token_de_solo_lectura_de_la_consola() -> None:
-    """Sin ellos, la consola en vivo del panel siempre responde `404` (OP24)."""
+def test_el_web_lee_el_bearer_de_la_consola_del_fichero() -> None:
+    """El token no entra por environment: vive en data/stack.env (050)."""
     env = _compose()["services"]["web"].get("environment", {})
-    assert "SANDBOX_RUNNER_URL" in env
-    assert "SANDBOX_CONSOLE_TOKEN" in env
+    assert env["SANDBOX_RUNNER_URL"] == "http://sandbox-runner:8099"
+    assert "SANDBOX_CONSOLE_TOKEN" not in env
+    assert "CLAUDE_CHECK_TOKEN" not in env
+    assert env["STACK_ENV_FILE"] == "/var/desk/stack.env"
+
+
+def test_el_panel_escucha_en_8090_dentro_de_la_red() -> None:
+    """nginx y `make status` llaman a `web:8090`; `PANEL_PORT` solo mueve el del host."""
+    web = _compose()["services"]["web"]
+    assert web["environment"]["PANEL_PORT"] == "8090"
+    assert web["ports"] == ["${PANEL_PORT:-8090}:8090"]
+    nginx = (_ROOT / "escritorio" / "nginx.conf").read_text(encoding="utf-8")
+    assert "proxy_set_header Host $http_host;" in nginx
+    assert "$host;" not in nginx
 
 
 def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:

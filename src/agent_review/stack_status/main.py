@@ -12,6 +12,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 
 from agent_review.settings import get_settings
+from agent_review.stack_launch import StackLaunchError, launch_profile
 from agent_review.stack_status.docker import read_project, restart_service
 from agent_review.stack_status.report import (
     RESTARTABLE_SERVICES,
@@ -26,9 +27,14 @@ logger = logging.getLogger(__name__)
 
 Reader = Callable[[], list[ContainerView]]
 Restarter = Callable[[str], None]
+Launcher = Callable[[], None]
 
 
-def create_app(reader: Reader | None = None, restarter: Restarter | None = None) -> FastAPI:
+def create_app(
+    reader: Reader | None = None,
+    restarter: Restarter | None = None,
+    launcher: Launcher | None = None,
+) -> FastAPI:
     app = FastAPI()
 
     def current() -> list[ContainerView]:
@@ -41,6 +47,12 @@ def create_app(reader: Reader | None = None, restarter: Restarter | None = None)
             restarter(service)
             return
         restart_service(get_settings().stack_status_socket, service)
+
+    def launch() -> None:
+        if launcher is not None:
+            launcher()
+            return
+        launch_profile()
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -68,6 +80,14 @@ def create_app(reader: Reader | None = None, restarter: Restarter | None = None)
             logger.warning("no se pudo reiniciar %s", service, exc_info=True)
             raise HTTPException(status_code=502, detail="no se pudo reiniciar") from exc
         return {"service": service}
+
+    @app.post("/stack/up")
+    def stack_up() -> dict[str, bool]:
+        try:
+            launch()
+        except StackLaunchError as exc:
+            raise HTTPException(status_code=502, detail="no se pudo arrancar el resto") from exc
+        return {"started": True}
 
     return app
 
