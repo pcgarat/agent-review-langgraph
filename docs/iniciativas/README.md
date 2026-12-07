@@ -10,7 +10,27 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-Ninguna.
+### 060 — Revisión de PR grandes por tramos
+
+**Estado:** spec en borrador. Sin plan ni tareas.
+
+Por encima de un lote, el código reduce el diff (movimientos, renombrados y
+solo espacios), lo parte en tramos y cada persona revisa los tramos de su
+superficie. Una pasada aparte mira las costuras y el siguiente push solo
+revisa lo que cambió. Va primero B0: leer el diff de un PR de más de 20 000
+líneas, que GitHub no sirve (PR 83). Después, la reducción y el mapa, sin
+modelo.
+[spec](060-revision-por-tramos/spec.md).
+
+### 059 — El grafo llm replica la skill
+
+**Estado:** spec en borrador. Sin plan ni tareas: no se escribe código hasta
+que una persona la apruebe.
+
+El tramo `llm` entre `scope` y `merge` sigue la espina de `ce-code-review`:
+mismos roles, los markdown pegados por el worker y el orquestador en el mismo
+orden. El peer externo no se copia. El merge de código se queda.
+[spec](059-replica-de-la-skill/spec.md).
 
 ## Pendientes humanos o externos
 
@@ -20,6 +40,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **059**. La Fase 4
+Siguiente número libre: **061**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

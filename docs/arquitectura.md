@@ -656,6 +656,12 @@ tarjeta de lote, `claude-runner` y sesión en el panel.
 [028](iniciativas/archivo/028-claude-revisa-con-la-skill/spec.md) también: la skill revisa
 fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
+[059](iniciativas/059-replica-de-la-skill/spec.md) está en borrador y no cambia
+este grafo: propone que el motor `llm` pegue los markdown de la skill y recorra
+su espina. Hasta que se apruebe, las personas siguen con la lente corta.
+[060](iniciativas/060-revision-por-tramos/spec.md), también en borrador, propone
+revisar las PR grandes por tramos; hoy cada persona recorre el diff entero en
+lotes.
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
@@ -773,6 +779,7 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D33 | **Interruptor publicado `true` sin su integración** | El `400` de `POST /config` solo mira un interruptor que **cambia**. Uno que ya estaba en `true` se conserva aunque el despliegue no tenga la integración: lo sembró así una migración (`0004` deja `llm_reviewer_enabled=true`, el valor de `secrets/dev.env`) o se quitaron los secretos después de publicarlo. La pantalla lo enseña encendido. El worker no monta Teams ni el sandbox sin integración, así que esos se comportan como apagados; con el LLM sin clave, las personas llaman al proveedor sin credencial y sus lotes fallan. Sin tarea. |
 | D30 | **La grabación perdía los intentos fallidos** | **Resuelta (023 C0c).** Una llamada que el puerto lanzaba (`LlmTruncatedError` por agotar `max_tokens`, `LlmTransientError` por un corte) no dejaba entrada, así que el *replay* se saltaba un turno que en vivo ocurrió y abortaba por *fingerprint*: una corrida con un solo reintento era irreproducible. `record_call` acepta ahora `error`, `RecordedCall` lo guarda (`tipo: mensaje`) y `ReplayLlm` levanta el mismo tipo con el mismo mensaje. Los tokens de un intento fallido no se graban porque el puerto no los reporta. |
 | D34 | **`twg_site` y `twg_user` no llegan a `twg`** | Son diales (migración `0012`), pero `TwgVcs` pasa al subproceso el entorno del worker, donde ya no están: `twg` usa lo que tenga su propia configuración. Solo la prueba del token de Credenciales lee `twg_user`. Tampoco `web` aplica el dial `log_level`: configura el log con el de fábrica. Descubierto en 053; sin iniciativa. |
+| D35 | **Un PR de más de 20 000 líneas no se revisa en GitHub** | `GithubVcsAdapter.get_diff` pide el diff unificado y GitHub responde 406 por encima de 20 000 líneas. El error es permanente: la review muere en `scope` sin reintento y sin comentario en el PR (PR 83, 2026-12-07). `scope`, el anclaje al publicar y el fix dependen de ese diff. Lo resuelve [060](iniciativas/060-revision-por-tramos/spec.md) B0. |
 
 ---
 
