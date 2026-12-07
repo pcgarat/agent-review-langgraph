@@ -311,8 +311,9 @@ El documento guardado lleva **todos** los diales. La migración `0002` lo sembr�
 2026-12-04 con lo que había publicado y, si no, con el `.env` de entonces; `0003`–`0007`
 añadieron el 2026-12-05 el techo de autonomía, los diales de «Operación» y tres
 diales documento; `0008` sembró los textos de cada rol, `0009` añade las personas
-de `ce-code-review`, `0011` añade la clave `persona` y `0015` saca la lente de
-`instructions` a la clave `lens`. `0010` impide que un `UPDATE` borre claves que el escritor no
+de `ce-code-review`, `0011` añade la clave `persona`, `0015` saca la lente de
+`instructions` a la clave `lens` y `0018` sustituye el contrato de fábrica que aún
+anuncia un tope de hallazgos y siembra los diales del cuaderno y de `read_diff`. `0010` impide que un `UPDATE` borre claves que el escritor no
 envió («Migraciones de la base de datos»). Un dial
 nuevo del código que aún no está en el documento usa su default hasta la siguiente
 publicación. Si la lectura de Postgres falla y este proceso no tiene una lectura
@@ -332,10 +333,10 @@ producción el `web` y el worker no arrancan.
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
 | Política | `autonomy_policy` | el de `0005` | Dial documento: reglas, gate de severidad y guardas («Diales documento») |
 | Política | `scope_ignore` | vacío | Patrones extra, separados por comas, que el alcance ignora |
-| Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona |
+| Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona, aplicados después de L0 (los más graves primero). La fábrica ya no anuncia el tope; si un texto publicado aún trae `{max_findings}`, se sustituye por este número |
 | Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` (§2) |
 | Presupuesto y lotes | `llm_batch_max_chars` | `20000` | Tamaño de un lote en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large` |
-| Presupuesto y lotes | `llm_batch_retries` | `2` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al final del *prompt*. Agotados, el lote sale `failed` y la review sigue |
+| Presupuesto y lotes | `llm_batch_retries` | `2` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al diff del lote. El cuaderno, si lo hay, sigue detrás. Agotados, el lote sale `failed` y la review sigue |
 | Presupuesto y lotes | `llm_context_max_chars` | `40000` | Tope del bloque L1 (fichero completo + `context_docs` del perfil) por lote; el diff no se recorta |
 | Verificador | `verifier_max_findings` | `5` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada |
 | Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `8`, `60000` | Topes del bucle *ReAct* por hallazgo |
@@ -498,6 +499,7 @@ antes de arrancar esta, y el escritorio se publica a la vez.
 | 10 | `conservar_claves_ausentes` | Disparador `BEFORE UPDATE`: un documento que no trae una clave conserva la que ya estaba ([ADR-0049](adr/0049-lo-publicado-no-redirige-un-secreto.md)). Si un POST viejo ya borró los diales documento, restaurar la fila de historial del actor `migracion-0008` (o una posterior que aún los tenga) y borrar las revisiones de `panel_config_history` posteriores |
 | 11 | `persona_en_la_ficha` | Revisión nueva (`migracion-0011`) que añade `persona` a cada rol de `node_prompts` con el markdown de fábrica, si esa clave falta o está vacía. No toca `system` ni `instructions` ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). A diferencia de `0005`–`0009`, lee los ficheros que siguen en el repo: los de la skill y `src/agent_review/personas/`. La imagen anterior no puede seguir en marcha cuando se escribe: rechaza la clave. Un documento de antes de esta migración sigue montándose en esta imagen, porque el lector rellena `persona` desde el fichero |
 | 15 | `lente_de_cada_persona` | Revisión nueva (`migracion-0015`) que, en cada persona, saca la lente de `instructions` a `lens` si `instructions` termina con el contrato de fábrica, cambia la lente de fábrica de `0009` por la de `reviewer_prompts` y quita `persona`. Si `instructions` no termina con el contrato, `lens` toma la fábrica, `instructions` se conserva y lo deja en el log. Una `persona` editada no pasa a lente: queda en el historial. Añade `fixer_window_lines` = 400 ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)) |
+| 18 | `instrucciones_sin_tope` | Revisión nueva (`migracion-0018`) que sustituye `instructions` de una persona solo cuando son idénticas a la fábrica anterior (la que termina en `Como maximo {max_findings} hallazgos.`) por la fábrica sin tope. Un texto editado se conserva. Hace `setdefault` de `review_tools_notebook_chars` = 4000, `review_tools_diff_page_chars` = 8000, `review_tools_diff_pages_per_batch` = 1 y `review_tools_diff_pages_per_review` = 4. Los números están escritos en la migración, no leídos de `Settings` |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
 ficheros y las variables de las que salieron ya no existen. `0011` es la excepción:
@@ -506,9 +508,10 @@ la persona de fábrica sigue siendo el fichero.
 ### Revisor con herramientas (023)
 
 El *prompt* del bucle anuncia **siempre** todas las capacidades del puerto (modos,
-`ref`, `files_only`, `depth`): estos diales deciden el coste y la forma de servir,
-nunca la disponibilidad. Con todos en su valor de fábrica, el comportamiento servido
-es el de hoy. Son de la sección «Bucle de lectura».
+`ref`, `files_only`, `depth`): esos diales deciden el coste y la forma de servir,
+nunca la disponibilidad. `read_diff` no es del puerto: el sistema lo anuncia solo si
+el rol tiene herramientas y el cupo por lote es mayor que 0. Con todos en su valor
+de fábrica, el comportamiento servido es el de hoy. Son de la sección «Bucle de lectura».
 
 | Dial | De fábrica | Qué hace | Apagado ⇒ qué pasa |
 |---|---|---|---|
@@ -523,13 +526,20 @@ es el de hoy. Son de la sección «Bucle de lectura».
 | `review_tools_strict_calls` | `off` | error explícito por petición no atendida | el excedente se descarta con un `AVISO` en el `<tool_result>` |
 | `review_tools_precache_context` | `on` | L1 precargado en el bucle | baja el *prompt* base del lote; el modelo debe leer lo que necesite (cuesta turnos) |
 | `review_tools_io_cache` | `off` | caché de E/S por review (ahorra E/S, no *prompt*) | cada lote vuelve a leer del repositorio |
+| `review_tools_notebook_chars` | `4000` | caracteres del cuaderno de lotes ya cerrados, al final del mensaje desde el segundo lote. Lo reciben todas las personas | `0` no lo añade |
+| `review_tools_diff_page_chars` | `8000` | caracteres de una página de `read_diff`. Un hunk que no cabe se corta y la línea incompleta no se sirve | una página que no cabe no se sirve |
+| `review_tools_diff_pages_per_batch` | `1` | páginas de `read_diff` que un lote puede servir | `0` no anuncia la herramienta |
+| `review_tools_diff_pages_per_review` | `4` | páginas de `read_diff` que una persona puede servir en toda la revisión | al llegar, la siguiente página responde que el cupo de la review está agotado |
 
 Desde 023, todos estos diales **actúan**: el modo de `grep` y las peticiones por turno
 fijan defaults, `review_tools_strict_calls` cambia el descarte por un error explícito, y
 los de lectura, corte, precarga y caché cambian lo servido o el *prompt* con el sentido
 de la tabla. Con `review_tools_grep_mode=literal` (el de fábrica) un `mode="regex"`
 explícito del modelo se atiende igual; el dial solo fija el default. Ninguno cambia lo
-que el *prompt* anuncia que existe. `make eval TOOLS=1` activa el rol `correctness` con
+que el *prompt* anuncia de `read_file`, `grep` y `list_dir`. `read_diff` es aparte: el
+sistema lo anuncia solo si el rol tiene herramientas y `review_tools_diff_pages_per_batch`
+es mayor que 0. No lee el repositorio, no suma `tool_calls` ni `bytes_served` y sí ocupa
+un hueco de `review_tools_calls_per_turn`. `make eval TOOLS=1` activa el rol `correctness` con
 `--tools`, sin tocar lo publicado.
 
 **Para activar la Fase 3** hacen falta las cinco cosas:

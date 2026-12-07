@@ -1660,6 +1660,107 @@ def _lens_in_node_prompts(conn: Any) -> None:
     _write_revision(conn, lens_document, "migracion-0015")
 
 
+# Contrato de fábrica el día de `0018` (042 D5/D6). Copias congeladas: la
+# migración no lee el constante vivo, que puede cambiar después.
+_INSTRUCTIONS_BEFORE_0018 = """\
+Devuelve {"findings": [ ... ]}. Cada hallazgo:
+{
+  "title": "<=100 chars, conciso>",
+  "severity": "P0|P1|P2|P3",
+  "file": "ruta del fichero tal como aparece en el diff",
+  "line": <entero: el numero que lleva delante la linea en el diff>,
+  "why_it_matters": "impacto y modo de fallo, no 'esta mal'",
+  "autofix_class": "gated_auto|manual|advisory",
+  "owner": "downstream-resolver|human|release",
+  "confidence": 0|25|50|75|100,
+  "evidence": ["cita textual de la linea, sin el numero ni el +"],
+  "failure_scenario": "obligatorio en P0/P1/P2: input o estado -> ruta file:line -> \
+resultado incorrecto",
+  "context_scope": "in_diff|outside_diff",
+  "suggested_fix": "opcional, cambio de codigo corto",
+  "protected_subject": "opcional: memory-safety|concurrency|data-loss|\
+authorization-authentication|injection|public-contract|secrets-exposure|cryptography"
+}
+Cada linea anadida o de contexto del diff lleva delante su numero en el fichero
+nuevo; usa ese numero en `line`, no lo cuentes. Las borradas no llevan numero.
+Reglas: no inventes ficheros ni lineas que no esten en el diff; `confidence` solo
+puede ser 0/25/50/75/100; la primera evidencia cita la linea. Un P0, P1 o P2 sin
+`failure_scenario` concreto se descarta: traza el camino del fallo, no opines.
+`context_scope` es `outside_diff` si la afirmacion depende de codigo que no esta en
+el diff (una firma, una configuracion, otro fichero); `in_diff` si basta el diff.
+Como maximo {max_findings} hallazgos.
+"""
+
+_INSTRUCTIONS_AFTER_0018 = """\
+Devuelve {"findings": [ ... ]}. Cada hallazgo:
+{
+  "title": "<=100 chars, conciso>",
+  "severity": "P0|P1|P2|P3",
+  "file": "ruta del fichero tal como aparece en el diff",
+  "line": <entero: el numero que lleva delante la linea en el diff>,
+  "why_it_matters": "impacto y modo de fallo, no 'esta mal'",
+  "autofix_class": "gated_auto|manual|advisory",
+  "owner": "downstream-resolver|human|release",
+  "confidence": 0|25|50|75|100,
+  "evidence": ["cita textual de la linea, sin el numero ni el +"],
+  "failure_scenario": "obligatorio en P0/P1/P2: input o estado -> ruta file:line -> \
+resultado incorrecto",
+  "context_scope": "in_diff|outside_diff",
+  "suggested_fix": "opcional, cambio de codigo corto",
+  "protected_subject": "opcional: memory-safety|concurrency|data-loss|\
+authorization-authentication|injection|public-contract|secrets-exposure|cryptography"
+}
+Cada linea anadida o de contexto del diff lleva delante su numero en el fichero
+nuevo; usa ese numero en `line`, no lo cuentes. Las borradas no llevan numero.
+Reglas: no inventes ficheros ni lineas que no esten en el diff; `confidence` solo
+puede ser 0/25/50/75/100; la primera evidencia cita la linea. Un P0, P1 o P2 sin
+`failure_scenario` concreto se descarta: traza el camino del fallo, no opines.
+`context_scope` es `outside_diff` si la afirmacion depende de codigo que no esta en
+el diff (una firma, una configuracion, otro fichero); `in_diff` si basta el diff.
+La primera evidencia cita una linea anadida de este lote. Si has recibido una
+pagina de otro fichero del cambio o has leido un fichero, una evidencia
+adicional puede citar esa linea. Lo que no has visto no lo inventes: declara
+`context_scope: outside_diff`.
+"""
+
+# Diales que `0018` siembra si el documento aún no los tiene. Escritos aquí, no
+# leídos de Settings.
+_NOTEBOOK_CHARS_0018 = 4000
+_DIFF_PAGE_CHARS_0018 = 8000
+_DIFF_PAGES_PER_BATCH_0018 = 1
+_DIFF_PAGES_PER_REVIEW_0018 = 4
+
+
+def instructions_without_cap(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0018`: el contrato sin tope y los diales del cuaderno.
+
+    Solo sustituye `instructions` cuando es idéntica a la fábrica anterior. Una
+    persona editada se conserva. Los cuatro diales entran con `setdefault`.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    prompts: dict[str, object] = dict(raw) if isinstance(raw, Mapping) else {}
+    for role in PERSONA_ROLES:
+        current = prompts.get(role)
+        if not isinstance(current, Mapping):
+            continue
+        body = dict(current)
+        if body.get("instructions") == _INSTRUCTIONS_BEFORE_0018:
+            body["instructions"] = _INSTRUCTIONS_AFTER_0018
+        prompts[role] = body
+    if prompts:
+        document["node_prompts"] = prompts
+    document.setdefault("review_tools_notebook_chars", _NOTEBOOK_CHARS_0018)
+    document.setdefault("review_tools_diff_page_chars", _DIFF_PAGE_CHARS_0018)
+    document.setdefault("review_tools_diff_pages_per_batch", _DIFF_PAGES_PER_BATCH_0018)
+    document.setdefault("review_tools_diff_pages_per_review", _DIFF_PAGES_PER_REVIEW_0018)
+    return document
+
+
+def _instructions_without_cap(conn: Any) -> None:
+    _write_revision(conn, instructions_without_cap, "migracion-0018")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -1676,6 +1777,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(13, "parametros_de_runtime", _runtime),
     Migration(14, "usuarios_del_panel", _panel_users),
     Migration(15, "lente_de_cada_persona", _lens_in_node_prompts),
+    Migration(18, "instrucciones_sin_tope", _instructions_without_cap),
 )
 
 

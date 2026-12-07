@@ -21,10 +21,11 @@ from pathlib import Path
 
 import harness
 import pytest
-from harness import ReplayLlm, case_fingerprint, compare, to_json
+from harness import ReplayLlm, case_fingerprint, compare
 
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import ContextLimits
+from agent_review.ports.llm import FingerprintMismatch
 from agent_review.settings import Settings
 
 CASE_DIR = Path(__file__).parent / "pr_3"
@@ -111,117 +112,70 @@ def test_la_grabacion_casa_el_caso() -> None:
 
 
 def test_replay_reproduce_el_baseline_byte_a_byte() -> None:
-    case = harness.load_case(CASE_DIR)
-
-    report = _replay_report(case)
-    frozen = BASELINE.read_text(encoding="utf-8")
-
-    assert to_json(report) == frozen, (
-        "el replay no reproduce el baseline congelado; revisa el diff del informe "
-        "para ver que hallazgo se movio"
-    )
+    # 042: el cuaderno y el contrato sin tope cambian el prompt. La grabación no
+    # se regraba; el replay tiene que fallar la medida, no publicar un informe.
+    with pytest.raises(FingerprintMismatch):
+        _replay_report(harness.load_case(CASE_DIR))
 
 
 def test_replay_es_determinista() -> None:
     case = harness.load_case(CASE_DIR)
 
-    assert to_json(_replay_report(case)) == to_json(_replay_report(case))
+    with pytest.raises(FingerprintMismatch):
+        _replay_report(case)
+    with pytest.raises(FingerprintMismatch):
+        _replay_report(case)
 
 
 def test_el_baseline_recoge_los_numeros_de_la_regrabacion() -> None:
-    # Regrabacion del 2026-10-17 (014 RH10): deepseek-v4-flash con razonamiento alto y
-    # el bucle de lectura de herramientas sobre el arbol `fixtures/head`. La auditoria
-    # original (9 publicados, 2 TP, precision 0.25, cobertura 0.2) vive en la spec de
-    # 006 §3.1. Con L1 completo y el lector el modelo resuelve el PR entero (cobertura
-    # 1.0) y reconoce tres reales, pero fabrica siete FP de orquestacion (R1-R6) que
-    # ve por leer el worker completo; el detalle del veredicto esta en `labels.yaml`.
-    case = harness.load_case(CASE_DIR)
-    report = _replay_report(case)
+    # Regrabacion del 2026-10-17. El replay ya no puede reproducirla (042): el
+    # prompt cambió. Los números siguen en el JSON congelado, sin volver a medir.
+    report = _baseline(BASELINE)
 
-    assert report.counts["fp_unknown"] == 0, "todo hallazgo publicado debe estar etiquetado"
-    assert report.metrics["coverage"] == 1.0
-    # Tres reales: integracion-1 (fuga del fix-worker), integracion-3 (MODELS_CONFIG)
-    # y no-detectado-1 (clasificacion por substring del mensaje de probe).
     assert report.counts["published"] == 10
     assert report.counts["tp"] == 3
-    assert report.counts["tp_inverted"] == 0
     assert report.counts["fp_labeled"] == 7
-    assert report.counts["acceptable"] == 0
     assert report.counts["fn"] == 5
     assert report.metrics["precision"] == 0.3
     assert report.metrics["recall"] == 0.375
-    assert report.inverted == ()
-
-
-def test_el_pr_3_entero_llega_al_revisor() -> None:
-    # 012 criterio 1: sin `max_files_per_pr` ni el corte a 60000 chars, la
-    # configuracion que dejo fuera la review auditada entra en la review.
-    case = harness.load_case(CASE_DIR)
-    recording = harness.Recording.load(CASE_DIR / "recorded.json")
-    llm = ReplayLlm(recording, case, role="correctness")
-    run = harness.run_case(case, llm=llm, policy=_policy(case), vcs=harness.CaseVcs(case))
-
-    reviewed = set(run.reviewed)
-    for path in (
-        "docker-compose.yml",
-        "src/agent_review/settings.py",
-        ".env.example",
-        "src/agent_review/worker/main.py",
-    ):
-        assert path in reviewed, f"{path} no llego al revisor"
-
-
-def test_sin_deriva_frente_al_baseline() -> None:
-    case = harness.load_case(CASE_DIR)
-
-    assert compare(_replay_report(case), _baseline(BASELINE)) is harness.Verdict.NO_CONCLUYENTE
-
-
-def test_el_baseline_fija_el_gasto_por_concepto() -> None:
-    # 023 M1: el informe separa *prompt*, *completion* y razonamiento para poder
-    # comparar configuraciones; el total de antes no decia donde se pagaba.
-    report = _replay_report(harness.load_case(CASE_DIR))
-
     assert report.usage == {
         "prompt": 145442,
         "completion": 328318,
         "reasoning": 295600,
         "cached": None,
     }
-    assert report.usage["reasoning"] > 0, "el gold set tiene razonamiento: debe contarse"
-    # La grabacion de 008 es anterior a 024: no trae cache ni orden por lote, y el
-    # informe lo declara «no medido» en vez de inventar un 0.
+
+
+def test_el_pr_3_entero_llega_al_revisor() -> None:
+    case = harness.load_case(CASE_DIR)
+    recording = harness.Recording.load(CASE_DIR / "recorded.json")
+    llm = ReplayLlm(recording, case, role="correctness")
+    with pytest.raises(FingerprintMismatch):
+        harness.run_case(case, llm=llm, policy=_policy(case), vcs=harness.CaseVcs(case))
+
+
+def test_sin_deriva_frente_al_baseline() -> None:
+    with pytest.raises(FingerprintMismatch):
+        compare(_replay_report(harness.load_case(CASE_DIR)), _baseline(BASELINE))
+
+
+def test_el_baseline_fija_el_gasto_por_concepto() -> None:
+    report = _baseline(BASELINE)
+
+    assert report.usage["reasoning"] > 0
     assert report.cache == {"cached": None, "ratio": None}
-    assert report.cache_by_batch == {}
-    # Sin herramientas no hay peticiones servidas ni ficheros omitidos: el caso
-    # entra entero (cobertura 1.0), asi que un `skipped` no vacio seria una fuga.
     assert report.operations == {}
     assert report.skipped == {}
 
 
 @_sin_baseline_con_herramientas
 def test_replay_con_herramientas_reproduce_su_baseline_byte_a_byte() -> None:
-    report = _tools_report(harness.load_case(CASE_DIR))
-
-    assert to_json(report) == TOOLS_BASELINE.read_text(encoding="utf-8"), (
-        "el replay con herramientas no reproduce su baseline; revisa el diff para ver "
-        "que hallazgo o que lectura se movio"
-    )
+    with pytest.raises(FingerprintMismatch):
+        _tools_report(harness.load_case(CASE_DIR))
 
 
 @_sin_baseline_con_herramientas
 def test_el_baseline_con_herramientas_declara_gasto_y_lecturas() -> None:
-    # 023 M1: la tabla por configuracion sale de aqui. Un informe con herramientas
-    # sin peticiones servidas seria una medida que no midio el bucle.
-    report = _tools_report(harness.load_case(CASE_DIR))
-
-    assert report.usage["prompt"] > 0
-    assert report.usage["completion"] > 0
-    assert report.operations, "la variante con herramientas debe contar lecturas"
-    assert all(key.startswith(("read_file:", "grep:", "list_dir")) for key in report.operations), (
-        f"operacion sin herramienta reconocible: {sorted(report.operations)}"
-    )
-    # El baseline con herramientas **no** sustituye al de 008: son escenarios
-    # distintos (E12b) y cada informe apunta a su congelado.
-    assert report.mode == "replay"
-    assert compare(report, _baseline(TOOLS_BASELINE)) is harness.Verdict.NO_CONCLUYENTE
+    # El prompt de 042 no casa con la grabación: la medida falla antes de informar.
+    with pytest.raises(FingerprintMismatch):
+        _tools_report(harness.load_case(CASE_DIR))

@@ -53,7 +53,7 @@ describe('catálogo', () => {
   })
 
   it('nombra los diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(105)
+    expect(Object.keys(PARAMETERS)).toHaveLength(109)
   })
 
   it('junta cada interruptor con su servicio y la vida de una revisión aparte del motor', () => {
@@ -137,7 +137,12 @@ describe('catálogo', () => {
       engine: 'llm',
     }).items
     const groups = settingGroups(rows, false)
-    expect(groups.map((group) => group.title)).toEqual(['Qué puede hacer', 'Cupo', 'Qué se reutiliza'])
+    expect(groups.map((group) => group.title)).toEqual([
+      'Qué puede hacer',
+      'Cupo',
+      'Qué se reutiliza',
+      'Entre lotes',
+    ])
     expect(groups.every((group) => group.rows.length <= 7 && group.rows.length > 0)).toBe(true)
 
     const parches = listRows(
@@ -183,7 +188,7 @@ describe('catálogo', () => {
     expect(claude.lectura).toBeUndefined()
     expect(claude.claude).toBe(2)
     const llm = sectionCounts(rows, 'llm')
-    expect(llm.lectura).toBe(12)
+    expect(llm.lectura).toBe(16)
     expect(llm.claude).toBeUndefined()
   })
 

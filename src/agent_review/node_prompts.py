@@ -44,7 +44,10 @@ REVIEWER_SYSTEM = (
     'semantica. Si no hay hallazgos, devuelve {"findings": []}.'
 )
 
-REVIEWER_INSTRUCTIONS = """\
+# Contrato de fábrica anterior a `0018`. Congelado: `upgrade_persona_body` sigue
+# reconociendo este sufijo para partir la lente de `0009`. `0018` guarda su
+# propia copia y no lee este constante.
+REVIEWER_INSTRUCTIONS_BEFORE_0018 = """\
 Devuelve {"findings": [ ... ]}. Cada hallazgo:
 {
   "title": "<=100 chars, conciso>",
@@ -71,6 +74,38 @@ puede ser 0/25/50/75/100; la primera evidencia cita la linea. Un P0, P1 o P2 sin
 `context_scope` es `outside_diff` si la afirmacion depende de codigo que no esta en
 el diff (una firma, una configuracion, otro fichero); `in_diff` si basta el diff.
 Como maximo {max_findings} hallazgos.
+"""
+
+REVIEWER_INSTRUCTIONS = """\
+Devuelve {"findings": [ ... ]}. Cada hallazgo:
+{
+  "title": "<=100 chars, conciso>",
+  "severity": "P0|P1|P2|P3",
+  "file": "ruta del fichero tal como aparece en el diff",
+  "line": <entero: el numero que lleva delante la linea en el diff>,
+  "why_it_matters": "impacto y modo de fallo, no 'esta mal'",
+  "autofix_class": "gated_auto|manual|advisory",
+  "owner": "downstream-resolver|human|release",
+  "confidence": 0|25|50|75|100,
+  "evidence": ["cita textual de la linea, sin el numero ni el +"],
+  "failure_scenario": "obligatorio en P0/P1/P2: input o estado -> ruta file:line -> \
+resultado incorrecto",
+  "context_scope": "in_diff|outside_diff",
+  "suggested_fix": "opcional, cambio de codigo corto",
+  "protected_subject": "opcional: memory-safety|concurrency|data-loss|\
+authorization-authentication|injection|public-contract|secrets-exposure|cryptography"
+}
+Cada linea anadida o de contexto del diff lleva delante su numero en el fichero
+nuevo; usa ese numero en `line`, no lo cuentes. Las borradas no llevan numero.
+Reglas: no inventes ficheros ni lineas que no esten en el diff; `confidence` solo
+puede ser 0/25/50/75/100; la primera evidencia cita la linea. Un P0, P1 o P2 sin
+`failure_scenario` concreto se descarta: traza el camino del fallo, no opines.
+`context_scope` es `outside_diff` si la afirmacion depende de codigo que no esta en
+el diff (una firma, una configuracion, otro fichero); `in_diff` si basta el diff.
+La primera evidencia cita una linea anadida de este lote. Si has recibido una
+pagina de otro fichero del cambio o has leido un fichero, una evidencia
+adicional puede citar esa linea. Lo que no has visto no lo inventes: declara
+`context_scope: outside_diff`.
 """
 
 VERIFIER_SYSTEM = (
@@ -123,7 +158,6 @@ CLI_INSTRUCTIONS = "/ce-code-review mode:agent base:{base_sha}"
 # cambia `why_it_matters` o `file` publica una review limpia: el lote se descarta
 # entero y el fichero queda como revisado.
 _PERSONA_MARKERS = (
-    "{max_findings}",
     '"findings"',
     '"title"',
     '"why_it_matters"',
@@ -241,10 +275,11 @@ def upgrade_persona_body(role: str, body: Mapping[str, Any]) -> tuple[dict[str, 
 
     `persona` se quita: nunca se envió, y no se convierte en lente. Si ya hay
     `lens`, no se toca nada más. Si no, y `instructions` termina con el contrato
-    de fábrica, lo de delante pasa a `lens` e `instructions` se queda con el
-    contrato; la lente de fábrica de `0009` se sustituye por la de hoy. Si no
-    termina con el contrato, `lens` toma la fábrica e `instructions` se conserva:
-    `limpio` es `False` para que quien migra lo registre.
+    de fábrica (el de hoy o el de antes de `0018`), lo de delante pasa a `lens`
+    e `instructions` se queda con el contrato de hoy; la lente de fábrica de
+    `0009` se sustituye por la de hoy. Si no termina con el contrato, `lens`
+    toma la fábrica e `instructions` se conserva: `limpio` es `False` para que
+    quien migra lo registre.
     """
     upgraded = {key: value for key, value in body.items() if key != "persona"}
     lens = upgraded.get("lens")
@@ -252,10 +287,11 @@ def upgrade_persona_body(role: str, body: Mapping[str, Any]) -> tuple[dict[str, 
         return upgraded, True
     factory = _FACTORY_BODIES[role]["lens"]
     instructions = upgraded.get("instructions")
-    if not isinstance(instructions, str) or not instructions.endswith(REVIEWER_INSTRUCTIONS):
+    suffix = _instruction_suffix(instructions)
+    if suffix is None or not isinstance(instructions, str):
         upgraded["lens"] = factory
         return upgraded, not isinstance(instructions, str)
-    prefix = instructions[: -len(REVIEWER_INSTRUCTIONS)].rstrip("\n")
+    prefix = instructions[: -len(suffix)].rstrip("\n")
     if not prefix.strip() or prefix == _legacy_lens(role):
         upgraded["lens"] = factory
     else:
@@ -272,9 +308,20 @@ def _legacy_lens(role: str) -> str | None:
     if not isinstance(seed, Mapping):
         return None
     instructions = seed.get("instructions")
-    if not isinstance(instructions, str) or not instructions.endswith(REVIEWER_INSTRUCTIONS):
+    old = REVIEWER_INSTRUCTIONS_BEFORE_0018
+    if not isinstance(instructions, str) or not instructions.endswith(old):
         return None
-    return instructions[: -len(REVIEWER_INSTRUCTIONS)].rstrip("\n")
+    return instructions[: -len(old)].rstrip("\n")
+
+
+def _instruction_suffix(instructions: object) -> str | None:
+    """Contrato de fábrica con el que termina `instructions`, el nuevo primero."""
+    if not isinstance(instructions, str):
+        return None
+    for suffix in (REVIEWER_INSTRUCTIONS, REVIEWER_INSTRUCTIONS_BEFORE_0018):
+        if instructions.endswith(suffix):
+            return suffix
+    return None
 
 
 def fill_max_findings(instructions: str, max_findings: int) -> str:

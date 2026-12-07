@@ -25,6 +25,7 @@ from agent_review.adapters.tool_loop import (
     citation_path,
     run_tool_loop,
 )
+from agent_review.diff_page import DiffPages
 from agent_review.domain.contracts import ContractError, validate_finding
 from agent_review.domain.models import (
     ContextScope,
@@ -45,6 +46,7 @@ from agent_review.node_prompts import (
     assemble_persona_system,
     fill_max_findings,
 )
+from agent_review.notebook import render_notebook
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
@@ -180,6 +182,27 @@ def _batches(
     return batches, too_large
 
 
+def _notebook_block(
+    findings: Sequence[Finding],
+    closed_paths: Sequence[str],
+    *,
+    missing: dict[str, SkipReason],
+    pending: Sequence[tuple[list[tuple[str, str]], int]],
+    current: Sequence[str],
+    max_chars: int,
+) -> str:
+    """Cuaderno del lote: lo ya anclado y los ficheros que ya no están en juego."""
+    busy = set(current)
+    for batch, _depth in pending:
+        busy.update(path for path, _block in batch)
+    files = list(
+        dict.fromkeys(path for path in closed_paths if path not in missing and path not in busy)
+    )
+    shown = set(files)
+    kept = [finding for finding in findings if finding.file in shown]
+    return render_notebook(kept, files, max_chars)
+
+
 def _split_block(block: str, max_chars: int) -> list[str] | None:
     """Trozos de hunks completos de un fichero, o `None` si un hunk no cabe solo."""
     lines = block.splitlines(keepends=True)
@@ -239,6 +262,10 @@ class LlmReviewer:
         system: str | None = None,
         instructions: str | None = None,
         lens: str = "",
+        notebook_chars: int = 4_000,
+        diff_page_chars: int = 8_000,
+        diff_pages_per_batch: int = 1,
+        diff_pages_per_review: int = 4,
     ) -> None:
         self.name = name
         self._llm = llm
@@ -275,6 +302,14 @@ class LlmReviewer:
         # Comportamiento del bucle (023 F1): topes y forma de servir van separados.
         # Con `None` rigen los defaults, que son los de hoy.
         self._tool_options = tool_options or ReviewToolsOptions()
+        # Cuaderno (042 D2) y página de diff (042 D3). El cuaderno lo recibe
+        # cualquier persona. La página solo se anuncia si hay bucle y el cupo
+        # por lote es mayor que 0.
+        self._notebook_chars = max(0, notebook_chars)
+        self._diff_page_chars = max(0, diff_page_chars)
+        self._diff_pages_per_batch = max(0, diff_pages_per_batch)
+        self._diff_pages_per_review = max(0, diff_pages_per_review)
+        self._pages: DiffPages | None = None
         # Tokens estimados de la ultima llamada: se expone para poder medir el
         # gasto real por review (C3) sin acoplar el puerto al proveedor. `last_usage`
         # lleva el gasto **real** que reporta el proveedor, que es la fuente de
@@ -373,6 +408,13 @@ class LlmReviewer:
         self._io_cache = {} if self._tool_options.io_cache else None
         self._io_stats = CacheStats()
         self._operations = {}
+        self._pages = DiffPages(
+            diff,
+            page_chars=self._diff_page_chars,
+            per_batch=max(self._diff_pages_per_batch, 1),
+            per_review=self._diff_pages_per_review,
+            readings=self._readings,
+        )
         if not diff.strip():
             return ReviewerResult()
         # `tooling_status` se deja en None: esta persona no depende de un artefacto
@@ -384,6 +426,8 @@ class LlmReviewer:
         # no, sale con el motivo del primero que falto (021 R16).
         missing: dict[str, SkipReason] = dict.fromkeys(too_large, SkipReason.TOO_LARGE)
         findings: list[Finding] = []
+        anchored: list[Finding] = []
+        closed_paths: list[str] = []
         finding_readings: dict[str, FindingReadings] = {}
         tool_usage = ToolUsage() if self._reader_factory is not None else None
         total = len(batches)
@@ -401,7 +445,17 @@ class LlmReviewer:
                 continue
             text = "".join(block for _, block in batch)
             event = functools.partial(self._event, review_key, index, max(total, index))
-            reply = self._call_with_retries(text, review_key, paths, event)
+            if self._pages is not None:
+                self._pages.reset_batch()
+            notebook = _notebook_block(
+                anchored,
+                closed_paths,
+                missing=missing,
+                pending=pending,
+                current=paths,
+                max_chars=self._notebook_chars,
+            )
+            reply = self._call_with_retries(text, review_key, paths, event, notebook)
             entries = None
             if reply is not None:
                 entries = self._entries(reply.text)
@@ -453,6 +507,8 @@ class LlmReviewer:
                     missing.setdefault(path, SkipReason.FAILED)
                 continue
             findings.extend(kept)
+            anchored.extend(kept)
+            closed_paths.extend(paths)
             logger.info(
                 "correctness: lote %d/%d revisado (%d ficheros)",
                 index,
@@ -486,6 +542,7 @@ class LlmReviewer:
         review_key: str,
         paths: list[str],
         event: Callable[..., None],
+        notebook: str = "",
     ) -> LlmReply | None:
         """La llamada de un lote con su reintento propio (021 R14).
 
@@ -504,6 +561,7 @@ class LlmReviewer:
                     review_key,
                     paths=paths,
                     on_reasoning=self._listener(event),
+                    notebook=notebook,
                 )
             except FingerprintMismatch:
                 # Una grabacion caducada no es un corte: reintentarla solo repite el
@@ -577,6 +635,7 @@ class LlmReviewer:
         *,
         paths: Sequence[str] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
+        notebook: str = "",
     ) -> LlmReply | None:
         """Una llamada por lote. `None` y `budget_exhausted` = sin presupuesto; `None`
         sin el = fallo permanente del modelo (el motivo queda en `_last_error`).
@@ -618,6 +677,8 @@ class LlmReviewer:
         prompt = f"{fill_max_findings(self._instructions, self._max_findings)}\n\nDIFF:\n{numbered}"
         if l1:
             prompt = f"{prompt}\n\nCONTEXT:{l1}"
+        if notebook:
+            prompt = f"{prompt}\n\n{notebook}"
         if self._reader_factory is not None:
             reply = self._call_with_tools(prompt, review_key, on_reasoning=on_reasoning)
         else:
@@ -706,6 +767,11 @@ class LlmReviewer:
                 max_tokens=self._max_tokens,
                 on_reasoning=on_reasoning,
                 readings=self._readings,
+                read_diff=(
+                    self._pages
+                    if self._pages is not None and self._diff_pages_per_batch > 0
+                    else None
+                ),
             )
         except FingerprintMismatch:
             # El replay no casa: es un fallo de medida, no una review limpia (D23).

@@ -17,11 +17,14 @@ from agent_review.node_prompts import (
 from agent_review.settings import Settings
 
 
-def test_la_fabrica_del_revisor_sustituye_el_tope_sin_tocar_el_esquema() -> None:
-    filled = fill_max_findings(REVIEWER_INSTRUCTIONS, 10)
-    assert "Como maximo 10 hallazgos." in filled
-    assert "{max_findings}" not in filled
-    assert '{"findings": [ ... ]}' in filled
+def test_la_fabrica_del_revisor_no_anuncia_el_tope() -> None:
+    assert "{max_findings}" not in REVIEWER_INSTRUCTIONS
+    assert "Como maximo" not in REVIEWER_INSTRUCTIONS
+    assert "linea anadida de este lote" in REVIEWER_INSTRUCTIONS
+    assert '{"findings": [ ... ]}' in REVIEWER_INSTRUCTIONS
+    # Un texto publicado que aún trae el marcador sigue sustituyéndose.
+    filled = fill_max_findings("Como maximo {max_findings} hallazgos.", 10)
+    assert filled == "Como maximo 10 hallazgos."
     assert REVIEWER_SYSTEM.startswith("Eres un revisor de codigo senior")
 
 
