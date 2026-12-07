@@ -617,11 +617,13 @@ class LlmReviewer:
         text: str = "",
         meta: dict[str, Any] | None = None,
     ) -> None:
+        body = dict(meta or {})
+        body.setdefault("node", "reviewer")
         emit_safely(
             self._reasoning_sink,
             review_key,
             ReasoningEvent(
-                kind=kind, role=self.name, batch=batch, total=total, text=text, meta=meta or {}
+                kind=kind, role=self.name, batch=batch, total=total, text=text, meta=body
             ),
         )
 

@@ -188,6 +188,7 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
             <ReviewLog
               key={reviewKey}
               reviewKey={reviewKey}
+              nodeId={nodeId}
               notes={data.notes ?? []}
               journal={data.journal ?? []}
               console_available={data.console_available === true}

@@ -184,6 +184,7 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
             node = TraceNode(
                 name=name,
                 index=len(nodes) + len(batch),
+                entered_at=_tuple_ts(tuples[index]),
                 started_at=_node_ts(tuples, index),
                 summary=summary,
                 discarded=discarded,

@@ -848,7 +848,7 @@ def test_el_revisor_emite_el_razonamiento_de_cada_lote_con_su_contexto() -> None
         ("reasoning", 2, 2),
         ("end", 2, 2),
     ]
-    assert events[0].meta == {"files": ["src/f0.py"]}
+    assert events[0].meta == {"files": ["src/f0.py"], "node": "reviewer"}
     assert all(e.role == "correctness" for e in events)
     assert sink.text("rk", batch=1) == "miro el lote"
     assert events[3].meta["findings"] == 0

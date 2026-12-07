@@ -158,6 +158,65 @@ describe('panel del log', () => {
     )
   })
 
+  it('el diario antepone la entrada de cada nodo', () => {
+    publishReviewSession({
+      reviewKey: KEY,
+      detail: {
+        trace: {
+          nodes: [
+            {
+              name: 'scope',
+              entered_at: '2026-12-07T10:00:00.000Z',
+              started_at: '2026-12-07T10:00:04.000Z',
+              tokens: 0,
+              output: '2 ficheros',
+            },
+          ],
+        },
+        running: [],
+      },
+    })
+    renderLog({ notes: ['nota de la sesión'], journal: [] })
+    const diary = screen.getByRole('region', { name: 'Diario' })
+    expect(diary).toHaveTextContent('Alcance')
+    expect(diary).toHaveTextContent('4 s')
+    expect(diary).toHaveTextContent('0 tokens')
+    expect(diary).toHaveTextContent('2 ficheros')
+    expect(diary).toHaveTextContent('nota de la sesión')
+  })
+
+  it('razonamiento enseña todos los nodos y, con uno elegido, solo el suyo', () => {
+    const { rerender } = renderLog({ reasoning_available: true, reviewKey: KEY, nodeId: null })
+    choose('Razonamiento')
+    const source = FakeEventSource.instances[0]
+    act(() => {
+      source?.open()
+      source?.emit('start', { role: 'correctness', batch: 1, total: 1, meta: { node: 'reviewer' } })
+      source?.emit('reasoning', { role: 'correctness', batch: 1, total: 1, text: 'piensa el revisor' })
+      source?.emit('start', { role: 'verifier', batch: 1, total: 1, meta: {} })
+      source?.emit('reasoning', { role: 'verifier', batch: 1, total: 1, text: 'duda el verificador' })
+    })
+    expect(screen.getByTestId('review-reasoning')).toHaveTextContent('piensa el revisor')
+    expect(screen.getByTestId('review-reasoning')).toHaveTextContent('duda el verificador')
+
+    rerender(
+      <ConfigProvider>
+        <ReviewLog reasoning_available reviewKey={KEY} nodeId="reviewer" />
+      </ConfigProvider>,
+    )
+    expect(screen.getByTestId('review-reasoning')).toHaveTextContent('piensa el revisor')
+    expect(screen.getByTestId('review-reasoning')).not.toHaveTextContent('duda el verificador')
+
+    rerender(
+      <ConfigProvider>
+        <ReviewLog reasoning_available reviewKey={KEY} nodeId="scope" />
+      </ConfigProvider>,
+    )
+    expect(screen.getByRole('region', { name: 'Razonamiento' })).toHaveTextContent(
+      'Este nodo no dejó razonamiento.',
+    )
+  })
+
   it('la consola abre el SSE codificado y lo cierra al volver al diario', () => {
     renderLog({ notes: ['nota'], console_available: true, reviewKey: KEY })
     expect(FakeEventSource.instances).toHaveLength(0)
