@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 env:
   # Fuerza la version de Python en todos los comandos uv del job.
