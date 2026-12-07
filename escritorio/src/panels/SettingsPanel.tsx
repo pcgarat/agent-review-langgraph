@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { Alert, Button, Card, Empty, Flex, Input, Skeleton, Typography } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Empty, Flex, Input, Skeleton, Tooltip, Typography } from 'antd'
+import { FileTextOutlined, SearchOutlined } from '@ant-design/icons'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { MENUS, sectionSpec, selectedEngine } from '@/config/catalog'
@@ -18,6 +18,7 @@ import { SettingRow } from '@/panels/SettingRow'
 import { useSession } from '@/session/session'
 import type { PanelParams } from '@/workspace/registry'
 import { openNodeHelp } from '@/workspace/nodeHelp'
+import { openStackLog } from '@/workspace/stackLog'
 
 export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps<PanelParams>) {
   const workspace = useWorkspace()
@@ -89,6 +90,15 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
           value={workspace.query}
           onChange={(event) => workspace.setQuery(event.target.value)}
         />
+        <Tooltip title="Log del arranque de contenedores">
+          <Button
+            icon={<FileTextOutlined />}
+            style={{ marginLeft: 'auto' }}
+            onClick={() => openStackLog(containerApi, api.id)}
+          >
+            Log
+          </Button>
+        </Tooltip>
       </Flex>
       <div className="setting-sheet__body">
         {!isOperador ? (
@@ -145,7 +155,7 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
         {!searching && sectionId === 'servidores' ? (
           <ServersSection />
         ) : !searching && sectionId === 'arranque' ? (
-          <StackSection />
+          <StackSection onLaunch={() => openStackLog(containerApi, api.id)} />
         ) : !searching && sectionId === 'credenciales' ? (
           <CredentialsSection />
         ) : (

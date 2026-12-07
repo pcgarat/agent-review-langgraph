@@ -439,6 +439,10 @@ services:
     read_only: true
     cap_drop:
       - ALL
+    # Root sin capacidades no lee `.env` ni `data/stack.env` (0600 del usuario
+    # del host), y `compose` los necesita. Solo lectura; el socket ya da más.
+    cap_add:
+      - DAC_READ_SEARCH
     security_opt:
       - no-new-privileges:true
     tmpfs:

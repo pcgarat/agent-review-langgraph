@@ -19,9 +19,11 @@ from agent_review.stack_file import (
     write_file,
 )
 from agent_review.stack_launch import (
+    LaunchLog,
     StackLaunchError,
     compose_argv,
     compose_env,
+    is_secret_key,
     launch_profile,
     profile_services,
 )
@@ -234,25 +236,157 @@ def test_sin_directorio_no_llama_a_compose(monkeypatch) -> None:
         raise AssertionError("tenía que fallar")
 
 
-def test_arrancar_lee_el_perfil_y_lo_nombra_sin_heredar_el_entorno(monkeypatch) -> None:
-    import json
+class _FakePopen:
+    """`Popen` de `compose up`: devuelve las líneas dadas y el código."""
+
+    calls: list[tuple[list[str], dict[str, str]]] = []
+    lines: list[str] = []
+    code = 0
+
+    def __init__(self, argv, **kwargs) -> None:  # noqa: ANN001, ANN003
+        type(self).calls.append((argv, kwargs["env"]))
+        self.stdout = iter(type(self).lines)
+
+    def wait(self) -> int:
+        return type(self).code
+
+    def kill(self) -> None:
+        pass
+
+
+def _fake_compose(monkeypatch, *, config_out: str, config_err: str = "", up_lines=(), up_code=0):  # noqa: ANN001, ANN202
     import subprocess
 
-    monkeypatch.setenv("ENVIRONMENT", "development")
     llamadas: list[tuple[list[str], dict[str, str]]] = []
 
-    def fake(argv, **kwargs):  # noqa: ANN001, ANN003, ANN202
+    def fake_run(argv, **kwargs):  # noqa: ANN001, ANN003, ANN202
         llamadas.append((argv, kwargs["env"]))
-        out = ""
         if "config" in argv:
-            out = json.dumps({"services": {"web": {}, "worker": {"profiles": ["stack"]}}})
-        return subprocess.CompletedProcess(argv, 0, out, "")
+            return subprocess.CompletedProcess(argv, 0 if config_out else 1, config_out, config_err)
+        return subprocess.CompletedProcess(argv, 0, "Docker Compose version v2.32.4\n", "")
 
-    monkeypatch.setattr("agent_review.stack_launch.subprocess.run", fake)
+    _FakePopen.calls = []
+    _FakePopen.lines = list(up_lines)
+    _FakePopen.code = up_code
+    monkeypatch.setattr("agent_review.stack_launch.subprocess.run", fake_run)
+    monkeypatch.setattr("agent_review.stack_launch.subprocess.Popen", _FakePopen)
+    return llamadas
+
+
+def _texts(log: LaunchLog) -> list[str]:
+    return [line["text"] for line in log.snapshot()["lines"]]  # type: ignore[index]
+
+
+def test_arrancar_lee_el_perfil_y_lo_nombra_sin_heredar_el_entorno(monkeypatch) -> None:
+    import json
+
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    config = json.dumps({"services": {"web": {}, "worker": {"profiles": ["stack"]}}})
+    llamadas = _fake_compose(monkeypatch, config_out=config)
     launch_profile(compose="docker compose", directory="/repo", dotenv="", stack_file="/repo/s.env")
-    (config, env_config), (up, env_up) = llamadas
-    assert config[-5:] == ["--profile", "stack", "config", "--format", "json"]
+    (version, env_version), (config_argv, env_config) = llamadas
+    assert version == ["docker", "compose", "version"]
+    assert config_argv[-5:] == ["--profile", "stack", "config", "--format", "json"]
+    (rm, env_rm), (up, env_up) = _FakePopen.calls
+    assert rm[-4:] == ["stack", "rm", "-f", "worker"]
+    assert "-s" not in rm, "solo los parados: uno en marcha no se toca"
     assert up[-5:] == ["stack", "up", "-d", "--no-build", "worker"]
-    for env in (env_config, env_up):
+    for env in (env_version, env_config, env_rm, env_up):
         assert env["PWD"] == "/repo"
         assert "ENVIRONMENT" not in env
+
+
+def test_el_log_cuenta_cada_paso_y_cada_linea_de_compose(monkeypatch, tmp_path: Path) -> None:
+    import json
+
+    stack = tmp_path / "stack.env"
+    stack.write_text(
+        "TWG_BBC_TOKEN=token-muy-secreto\nTWG_TOKEN=\nVCS_PROVIDER=github\n", encoding="utf-8"
+    )
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        "COMPOSE_PROJECT_NAME=reviews\nPOSTGRES_PASSWORD=clave-de-postgres\n", encoding="utf-8"
+    )
+    config = json.dumps(
+        {"services": {"api": {"profiles": ["stack"], "environment": {"T": "token-muy-secreto"}}}}
+    )
+    _fake_compose(
+        monkeypatch,
+        config_out=config,
+        up_lines=[
+            " Container reviews-api-1  Creating\n",
+            "Error: auth token-muy-secreto rechazado\n",
+            "postgres://u:clave-de-postgres@db github\n",
+        ],
+        up_code=1,
+    )
+    log = LaunchLog()
+    assert log.begin()
+    with pytest.raises(StackLaunchError):
+        launch_profile(
+            compose="docker compose",
+            directory=str(tmp_path),
+            dotenv=str(dotenv),
+            stack_file=str(stack),
+            log=log,
+        )
+    texts = _texts(log)
+    joined = "\n".join(texts)
+    assert "token-muy-secreto" not in joined
+    assert "Error: auth ••• rechazado" in texts
+    assert "postgres://u:•••@db github" in texts, "VCS_PROVIDER no es secreto"
+    assert "clave-de-postgres" not in joined
+    assert " Container reviews-api-1  Creating" in texts
+    assert "  con valor: TWG_BBC_TOKEN, VCS_PROVIDER" in texts
+    assert "  vacías: TWG_TOKEN" in texts
+    assert "Servicios del perfil (1): api" in texts
+    assert any(text.startswith("Ejecuto: docker compose") and " up -d " in text for text in texts)
+    assert any("código 1" in text for text in texts)
+    kinds = {line["text"]: line["kind"] for line in log.snapshot()["lines"]}  # type: ignore[index]
+    assert kinds[" Container reviews-api-1  Creating"] == "salida"
+    assert kinds[texts[-1]] == "error"
+
+
+def test_el_log_dice_que_falta_el_ejecutable(monkeypatch, tmp_path: Path) -> None:
+    def missing(argv, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        del kwargs
+        raise FileNotFoundError(2, "No such file or directory", argv[0])
+
+    monkeypatch.setattr("agent_review.stack_launch.subprocess.run", missing)
+    log = LaunchLog()
+    with pytest.raises(StackLaunchError):
+        launch_profile(
+            compose="docker compose",
+            directory=str(tmp_path),
+            dotenv=str(tmp_path / ".env"),
+            stack_file=str(tmp_path / "stack.env"),
+            log=log,
+        )
+    joined = "\n".join(_texts(log))
+    assert f"{tmp_path / '.env'} no existe" in joined
+    assert "FileNotFoundError" in joined
+    assert "'docker'" in joined
+
+
+def test_solo_se_redactan_las_claves_secretas() -> None:
+    assert is_secret_key("TWG_BBC_TOKEN")
+    assert is_secret_key("POSTGRES_PASSWORD")
+    assert is_secret_key("LLM_API_KEY")
+    assert not is_secret_key("VCS_PROVIDER")
+    assert not is_secret_key("COMPOSE_PROJECT_NAME")
+    assert not is_secret_key("PANEL_PORT")
+
+
+def test_el_log_redacta_y_se_vacia_en_cada_arranque() -> None:
+    log = LaunchLog(max_lines=3)
+    assert log.begin()
+    log.redact(["corto", "valor-largo", "valor-largo-y-mas"])
+    log.add("salida", "a corto valor-largo-y-mas valor-largo")
+    assert _texts(log) == ["a corto ••• •••"]
+    for index in range(5):
+        log.step(f"paso {index}")
+    assert [line["seq"] for line in log.snapshot()["lines"]] == [4, 5, 6]  # type: ignore[index]
+    assert not log.begin()
+    log.end()
+    assert log.begin()
+    assert log.snapshot() == {"run": 2, "running": True, "next": 0, "lines": []}

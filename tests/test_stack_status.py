@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
 
-from agent_review.stack_launch import StackLaunchError
+from agent_review.stack_launch import LaunchLog, StackLaunchError
 from agent_review.stack_status.docker import http_get, restart_service
 from agent_review.stack_status.main import create_app
 from agent_review.stack_status.report import (
@@ -26,7 +26,7 @@ from agent_review.stack_status.report import (
     views_from,
 )
 from agent_review.web.main import app
-from agent_review.web.stack import RestartFailed, ask_restart, fetch_stack
+from agent_review.web.stack import RestartFailed, ask_restart, ask_up, fetch_stack
 
 _PROJECT = "agent-review"
 
@@ -215,7 +215,8 @@ def test_api_restart_exige_operador_y_no_acepta_el_panel() -> None:
 
 
 def test_stack_up_no_devuelve_el_detalle() -> None:
-    def launcher() -> None:
+    def launcher(log: LaunchLog) -> None:
+        del log
         raise StackLaunchError("token=secreto")
 
     response = TestClient(create_app(launcher=launcher)).post("/stack/up")
@@ -235,6 +236,95 @@ def test_api_stack_up_exige_operador() -> None:
     assert ok.status_code == 200
     assert ok.json() == {"started": True}
     assert asked == ["up"]
+
+
+def test_stack_up_deja_el_log_y_lo_sirve_desde_after() -> None:
+    log = LaunchLog()
+
+    def launcher(current: LaunchLog) -> None:
+        current.step("paso uno")
+        current.add("salida", "Container reviews-api-1  Creating")
+        current.error("FileNotFoundError: docker")
+        raise StackLaunchError("no se pudo arrancar")
+
+    client = TestClient(create_app(launcher=launcher, launch_log=log))
+    assert client.post("/stack/up").status_code == 502
+    body = client.get("/stack/up/log").json()
+    assert body["running"] is False
+    assert body["run"] == 1
+    assert [(line["kind"], line["text"]) for line in body["lines"]] == [
+        ("paso", "paso uno"),
+        ("salida", "Container reviews-api-1  Creating"),
+        ("error", "FileNotFoundError: docker"),
+    ]
+    tail = client.get("/stack/up/log", params={"after": 2}).json()
+    assert [line["seq"] for line in tail["lines"]] == [3]
+    assert tail["next"] == 3
+
+
+def test_stack_up_rechaza_un_segundo_arranque_y_lo_anota() -> None:
+    log = LaunchLog()
+    assert log.begin()
+    client = TestClient(create_app(launcher=lambda _log: None, launch_log=log))
+    response = client.post("/stack/up")
+    assert response.status_code == 409
+    assert "en curso" in client.get("/stack/up/log").json()["lines"][-1]["text"]
+    log.end()
+    assert client.post("/stack/up").status_code == 200
+    assert client.get("/stack/up/log").json()["run"] == 2
+
+
+def test_stack_up_anota_un_fallo_inesperado() -> None:
+    log = LaunchLog()
+
+    def launcher(current: LaunchLog) -> None:
+        del current
+        raise RuntimeError("se rompió")
+
+    client = TestClient(create_app(launcher=launcher, launch_log=log))
+    assert client.post("/stack/up").status_code == 502
+    assert log.snapshot()["running"] is False
+    assert "RuntimeError: se rompió" in client.get("/stack/up/log").text
+
+
+def test_api_stack_up_log_es_del_operador() -> None:
+    client = TestClient(app)
+    assert client.get("/api/stack/up/log").status_code == 401
+    lector = client.get("/api/stack/up/log", headers={"X-Panel-Session": sesion_id("leo")})
+    assert lector.status_code == 403
+    asked: list[int] = []
+
+    def reader(after: int) -> dict[str, object]:
+        asked.append(after)
+        return {"run": 1, "running": False, "next": 0, "lines": []}
+
+    app.state.stack_up_log = reader
+    try:
+        ok = client.get(
+            "/api/stack/up/log", params={"after": 7}, headers={"X-Panel-Session": sesion_id()}
+        )
+    finally:
+        del app.state.stack_up_log
+    assert ok.status_code == 200
+    assert asked == [7]
+
+
+def test_api_stack_up_log_sin_stack_status_da_502() -> None:
+    response = TestClient(app).get("/api/stack/up/log", headers={"X-Panel-Session": sesion_id()})
+    assert response.status_code == 502
+
+
+def test_ask_up_reenvia_el_409() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(409, json={"detail": "ya hay un arranque en curso"})
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as http,
+        pytest.raises(RestartFailed) as caught,
+    ):
+        ask_up("http://stack-status:8097", client=http)
+    assert caught.value.status_code == 409
 
 
 def test_ask_restart_sin_url_no_llama() -> None:

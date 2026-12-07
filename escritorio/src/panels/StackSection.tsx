@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Flex, Input, Skeleton, Tag, Typography } from 'antd'
 
 import { api } from '@/api/client'
+import { beginLaunch, describeStackError, endLaunch, note, pollStackLog } from '@/stackLog/store'
 import { useWorkspace } from '@/config/workspace'
 import { useSession } from '@/session/session'
 
@@ -39,7 +40,7 @@ const EXAMPLE: StackEnv = {
   ],
 }
 
-export function StackSection() {
+export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
   const example = useWorkspace().mode === 'example'
   const { isOperador } = useSession()
   const { message, modal } = App.useApp()
@@ -99,17 +100,26 @@ export function StackSection() {
           return
         }
         setBusy('up')
+        beginLaunch()
+        onLaunch?.()
+        note('Pido el arranque: POST /api/stack/up')
+        const started = performance.now()
+        const seconds = () => ((performance.now() - started) / 1000).toFixed(1)
         try {
           await api.post('/api/stack/up', {})
+          note(`El servidor respondió 200 en ${seconds()} s: perfil arrancado`)
           message.success('El resto se está arrancando.')
-        } catch {
-          message.error('No se pudo arrancar el resto.')
+        } catch (error) {
+          note(`El arranque falló tras ${seconds()} s. ${describeStackError(error)}`, 'error')
+          message.error('No se pudo arrancar el resto. El detalle está en el log.')
         } finally {
+          endLaunch()
+          void pollStackLog()
           setBusy(null)
         }
       },
     })
-  }, [example, message, modal])
+  }, [example, message, modal, onLaunch])
 
   if (loading) {
     return <Skeleton active title paragraph={{ rows: 4 }} />

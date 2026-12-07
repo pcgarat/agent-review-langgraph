@@ -4,6 +4,8 @@
 contesta, la respuesta sigue siendo 200 con `available: false`.
 `POST /api/stack/{servicio}/restart` reinicia uno de la lista blanca
 (ADR-0052). El lector no puede. El cuerpo de Docker no se reenvía.
+`GET /api/stack/up/log` reenvía el log del último arranque, ya redactado
+por `stack-status` (ADR-0058). Solo el operador.
 """
 
 from __future__ import annotations
@@ -14,13 +16,18 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from agent_review.settings import get_settings
 from agent_review.stack_file import StackFileError, apply_updates, describe
 from agent_review.stack_status.report import RESTARTABLE_SERVICES, StackReport
-from agent_review.web.auth import Session, require_command_session, require_session
+from agent_review.web.auth import (
+    Session,
+    require_command_session,
+    require_operador,
+    require_session,
+)
 
 router = APIRouter()
 
@@ -29,6 +36,7 @@ logger = logging.getLogger(__name__)
 Reader = Callable[[], StackReport]
 Restarter = Callable[[str], None]
 Launcher = Callable[[], None]
+LogReader = Callable[[int], dict[str, object]]
 
 
 class RestartFailed(Exception):
@@ -94,9 +102,33 @@ def ask_up(url: str, *, client: httpx.Client | None = None) -> None:
     finally:
         if own:
             http.close()
+    if response.status_code == 409:
+        raise RestartFailed(409)
     if response.status_code >= 400:
         logger.warning("stack-status rechazó el arranque: %s", response.status_code)
         raise RestartFailed(502)
+
+
+def fetch_up_log(url: str, after: int, *, client: httpx.Client | None = None) -> dict[str, object]:
+    """El log del último arranque. 502 si `stack-status` no contesta."""
+    target = url.strip().rstrip("/")
+    if target == "":
+        raise RestartFailed(502)
+    own = client is None
+    http = client or httpx.Client(timeout=5.0)
+    try:
+        response = http.get(f"{target}/stack/up/log", params={"after": after})
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        logger.warning("no se pudo leer el log del arranque")
+        raise RestartFailed(502) from None
+    finally:
+        if own:
+            http.close()
+    if not isinstance(body, dict):
+        raise RestartFailed(502)
+    return body
 
 
 def get_stack(request: Request) -> StackReport:
@@ -195,7 +227,29 @@ def start_stack(
         else:
             ask_up(get_settings().stack_status_url)
     except RestartFailed as exc:
-        raise HTTPException(
-            status_code=exc.status_code, detail="no se pudo arrancar el resto"
-        ) from exc
+        detail = (
+            "ya hay un arranque en curso"
+            if exc.status_code == 409
+            else "no se pudo arrancar el resto"
+        )
+        raise HTTPException(status_code=exc.status_code, detail=detail) from exc
     return {"started": True}
+
+
+@router.get("/api/stack/up/log")
+def stack_up_log(
+    request: Request,
+    session: Annotated[Session, Depends(require_operador)],
+    after: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, object]:
+    """Log del último arranque desde `after`. Lo escribe y lo redacta `stack-status`."""
+    del session
+    reader: LogReader | None = getattr(request.app.state, "stack_up_log", None)
+    try:
+        if reader is not None:
+            return reader(after)
+        return fetch_up_log(get_settings().stack_status_url, after)
+    except RestartFailed as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail="no se pudo leer el log de stack-status"
+        ) from exc

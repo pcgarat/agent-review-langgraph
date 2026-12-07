@@ -164,6 +164,9 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
     assert "ports" not in status
     assert "env_file" not in status
     assert status["read_only"] is True
+    # `.env` y `data/stack.env` son 0600 del usuario del host: sin esto, `config` falla.
+    assert status["cap_drop"] == ["ALL"]
+    assert status["cap_add"] == ["DAC_READ_SEARCH"]
     sock = next(
         volume for volume in status["volumes"] if str(volume).startswith("/var/run/docker.sock:")
     )

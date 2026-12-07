@@ -22,7 +22,9 @@ sandbox ya tiene otro socket, el rootless, y no ve estos contenedores
    lectura. Solo hace `GET`: se inspecciona para saber su proyecto Compose y
    lista los contenedores de ese proyecto. La respuesta es el nombre del
    servicio, el estado, la salud y el código de salida. No salen el comando,
-   los montajes ni el entorno.
+   los montajes ni el entorno. *Precisión (2026-12-07):* el log del arranque
+   del perfil sí enseña al operador las órdenes y los nombres de las variables,
+   sin sus valores ([ADR-0058](0058-log-del-arranque.md)).
 2. `web` no monta el socket. Pregunta `GET /stack` en la red interna
    (`STACK_STATUS_URL`, vacío si no hay a quién preguntar) y publica
    `GET /api/stack` con la sesión del panel. Un lector puede leerlo. Si el

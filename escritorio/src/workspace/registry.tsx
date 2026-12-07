@@ -7,6 +7,7 @@ import { DeskPanel } from '@/panels/DeskPanel'
 import { NodeHelpPanel } from '@/panels/NodeHelpPanel'
 import { SectionNav } from '@/panels/SectionNav'
 import { SettingsPanel } from '@/panels/SettingsPanel'
+import { StackLogPanel } from '@/panels/StackLogPanel'
 
 export type PanelParams =
   | {
@@ -16,12 +17,14 @@ export type PanelParams =
       section?: SectionId
     }
   | { panel: 'nodeHelp'; role: NodeId }
+  | { panel: 'stackLog' }
 
 export const panelComponents = {
   sectionNav: SectionNav as FC<IDockviewPanelProps<PanelParams>>,
   settings: SettingsPanel as FC<IDockviewPanelProps<PanelParams>>,
   desk: DeskPanel as FC<IDockviewPanelProps<PanelParams>>,
   nodeHelp: NodeHelpPanel as FC<IDockviewPanelProps<PanelParams>>,
+  stackLog: StackLogPanel as FC<IDockviewPanelProps<PanelParams>>,
 }
 
 export const KNOWN_COMPONENTS: ReadonlySet<string> = new Set(Object.keys(panelComponents))
