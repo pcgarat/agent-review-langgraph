@@ -102,6 +102,26 @@ export function modelNames(document: RegistryObject): string[] {
   return Object.keys(document.models)
 }
 
+/** URL del proveedor y nombre en la API: lo que cambia la sugerencia del catálogo. */
+export function catalogIdentity(document: RegistryObject): string {
+  const providers = providerNames(document)
+    .map((name) => `${name}:${textField(document.providers[name] ?? {}, 'base_url')}`)
+    .join('|')
+  const models = modelNames(document)
+    .map((name) => {
+      const body = document.models[name] ?? {}
+      return `${name}:${textField(body, 'provider')}:${textField(body, 'api_model')}`
+    })
+    .join('|')
+  return `${providers}#${models}`
+}
+
+export function modelsUsingProvider(document: RegistryObject, provider: string): string[] {
+  return modelNames(document).filter(
+    (name) => textField(document.models[name] ?? {}, 'provider') === provider,
+  )
+}
+
 export function textField(body: Record<string, unknown>, key: string): string {
   const value = body[key]
   return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
@@ -346,10 +366,12 @@ export function budgetsOverCeiling(ceiling: number | null, budgets: readonly Out
 export function blameRegistryError(message: string): { model?: string; provider?: string; field?: string } {
   const model = message.match(/el modelo '([^']+)'/)?.[1]
   const providerField = message.match(/providers\.([^.]+)\.(\w+)/)
-  const field = NAMED_FIELDS.find((name) => message.includes(name))
-  return {
-    model,
-    provider: providerField?.[1],
-    field: providerField?.[2] ?? field,
+  if (providerField !== null) {
+    return { model, provider: providerField[1], field: providerField[2] }
   }
+  const dotted = message.match(/models\.([^.[\s]+)\.(\w+)/)
+  if (dotted !== null) return { model: dotted[1], field: dotted[2] }
+  if (model !== undefined && /proveedor|\bprovider\b/.test(message)) return { model, field: 'provider' }
+  const field = NAMED_FIELDS.find((name) => message.includes(name))
+  return { model, field }
 }

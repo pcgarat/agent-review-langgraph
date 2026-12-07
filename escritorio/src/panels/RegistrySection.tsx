@@ -12,6 +12,7 @@ import {
   budgetParamOf,
   budgetsOverCeiling,
   capDiffs,
+  catalogIdentity,
   chatsWithoutWindow,
   deleteModel,
   deleteProvider,
@@ -21,6 +22,7 @@ import {
   kindOf,
   MODEL_KINDS,
   modelNames,
+  modelsUsingProvider,
   numberField,
   optionalNumber,
   OUTPUT_BUDGET_PARAMS,
@@ -46,6 +48,8 @@ import type { ListedRow } from '@/config/listing'
 import { useSession } from '@/session/session'
 
 const { Paragraph, Text, Title } = Typography
+
+const CATALOG_DEBOUNCE_MS = 400
 
 const CALLER: Record<string, string> = {
   persona: 'las personas',
@@ -117,17 +121,21 @@ export function RegistrySection({ row }: { row: ListedRow }) {
   const raw = workspace.values.models_registry
   const document = readRegistry(raw)
   const broken = document === null
-  const disabled = workspace.publishing || !isOperador || broken
+  const locked = workspace.publishing || !isOperador
+  const disabled = locked || broken
   const issue = workspace.issue(row)
   const blame = issue === null ? null : blameRegistryError(issue)
   const [catalog, setCatalog] = useState<CatalogPayload | null>(null)
   const [catalogFailure, setCatalogFailure] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [rename, setRename] = useState<{ from: string; to: string; roles: RoleUse[] } | null>(null)
-  const [remove, setRemove] = useState<{ kind: 'provider' | 'model'; name: string; roles: RoleUse[] } | null>(
-    null,
-  )
-  const [pending, setPending] = useState<{ name: string; diffs: CapDiff[]; base: RegistryObject } | null>(null)
+  const [remove, setRemove] = useState<{
+    kind: 'provider' | 'model'
+    name: string
+    roles: RoleUse[]
+    models: string[]
+  } | null>(null)
+  const [pending, setPending] = useState<{ name: string; diffs: CapDiff[] } | null>(null)
   const [providerName, setProviderName] = useState('')
   const [modelName, setModelName] = useState('')
   const [modelProvider, setModelProvider] = useState('')
@@ -147,43 +155,46 @@ export function RegistrySection({ row }: { row: ListedRow }) {
     return false
   }
 
+  const documentRef = useRef(document)
+  documentRef.current = document
+  const requestSeq = useRef(0)
   const loadCatalog = async (current: RegistryObject): Promise<CatalogPayload | null> => {
+    const seq = ++requestSeq.current
     setLoading(true)
     try {
       const payload = await api.post<CatalogPayload>('/api/models/catalog', { models_registry: current })
-      setCatalog(payload)
-      setCatalogFailure(null)
+      const latest = documentRef.current
+      const same = latest !== null && catalogIdentity(latest) === catalogIdentity(current)
+      if (seq === requestSeq.current && same) {
+        setCatalog(payload)
+        setCatalogFailure(null)
+      }
       return payload
     } catch (error) {
-      setCatalog(null)
-      setCatalogFailure(catalogErrorText(error))
+      const latest = documentRef.current
+      const same = latest !== null && catalogIdentity(latest) === catalogIdentity(current)
+      if (seq === requestSeq.current && same) {
+        setCatalog(null)
+        setCatalogFailure(catalogErrorText(error))
+      }
       return null
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
   }
 
-  const documentRef = useRef(document)
-  documentRef.current = document
+  const signature = document === null ? '' : catalogIdentity(document)
 
-  const signature =
-    document === null
-      ? ''
-      : providerNames(document)
-          .map((name) => `${name}:${textField(document.providers[name] ?? {}, 'base_url')}`)
-          .join('|') +
-        '#' +
-        modelNames(document)
-          .map((name) => {
-            const body = document.models[name] ?? {}
-            return `${name}:${textField(body, 'provider')}:${textField(body, 'api_model')}`
-          })
-          .join('|')
-
+  // La URL y el nombre en la API se teclean. Sin esta espera hay un POST por
+  // carácter, y una respuesta vieja pintaría la sugerencia de otro modelo.
   useEffect(() => {
-    const current = documentRef.current
-    if (workspace.mode !== 'live' || current === null) return
-    void loadCatalog(current)
+    if (workspace.mode !== 'live' || documentRef.current === null) return
+    const timer = window.setTimeout(() => {
+      const latest = documentRef.current
+      if (latest === null) return
+      void loadCatalog(latest)
+    }, CATALOG_DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
   }, [signature, workspace.mode])
 
   const rows = catalog === null ? new Map<string, CatalogRow>() : indexCatalog(catalog)
@@ -215,26 +226,35 @@ export function RegistrySection({ row }: { row: ListedRow }) {
     return null
   }
 
+  const currentIfSame = (source: RegistryObject): RegistryObject | null => {
+    const current = documentRef.current
+    if (current === null || catalogIdentity(source) !== catalogIdentity(current)) return null
+    return current
+  }
+
   const applyMissing = async () => {
-    if (document === null) return
-    const payload = await loadCatalog(document)
-    if (payload === null || !payload.available) return
+    const source = documentRef.current
+    if (source === null) return
+    const payload = await loadCatalog(source)
+    const current = payload === null || !payload.available ? null : currentIfSame(source)
+    if (payload === null || !payload.available || current === null) return
     const suggestions: Record<string, CapSuggestion | null> = {}
     for (const group of Object.values(payload.providers)) {
       for (const item of group) suggestions[item.model] = suggestionOf(item.catalog)
     }
-    commit(fillEmptyCaps(document, suggestions))
+    commit(fillEmptyCaps(current, suggestions))
   }
 
   const applyOne = async (name: string) => {
-    if (document === null) return
-    const payload = (await loadCatalog(document)) ?? catalog
-    if (payload === null || !payload.available) return
+    const source = documentRef.current
+    if (source === null) return
+    const payload = await loadCatalog(source)
+    const current = payload === null || !payload.available ? null : currentIfSame(source)
+    if (payload === null || !payload.available || current === null || !(name in current.models)) return
     const suggestion = suggestionOf(indexCatalog(payload).get(name)?.catalog ?? null)
-    const diffs = capDiffs(document.models[name] ?? {}, suggestion)
-    const filled = fillEmptyCaps(document, { [name]: suggestion })
-    commit(filled)
-    if (diffs.length > 0) setPending({ name, diffs, base: filled })
+    const diffs = capDiffs(current.models[name] ?? {}, suggestion)
+    commit(fillEmptyCaps(current, { [name]: suggestion }))
+    if (diffs.length > 0) setPending({ name, diffs })
   }
 
   return (
@@ -266,10 +286,10 @@ export function RegistrySection({ row }: { row: ListedRow }) {
         <Button onClick={() => void applyMissing()} disabled={catalogDisabled}>
           Cargar lo que falte
         </Button>
-        <Button onClick={() => workspace.restore(row.name)} disabled={disabled || !awayPublished}>
+        <Button onClick={() => workspace.restore(row.name)} disabled={locked || !awayPublished}>
           Restaurar
         </Button>
-        <Button onClick={() => workspace.toFactory(row.name)} disabled={disabled || !awayFactory}>
+        <Button onClick={() => workspace.toFactory(row.name)} disabled={locked || !awayFactory}>
           Valor de fábrica
         </Button>
         {unavailable !== null ? <Text type="secondary">{unavailable}</Text> : null}
@@ -323,7 +343,18 @@ export function RegistrySection({ row }: { row: ListedRow }) {
                     if (!fail(next)) commit(next)
                   }}
                 />
-                <Button danger disabled={disabled} onClick={() => setRemove({ kind: 'provider', name, roles: [] })}>
+                <Button
+                  danger
+                  disabled={disabled}
+                  onClick={() =>
+                    setRemove({
+                      kind: 'provider',
+                      name,
+                      roles: [],
+                      models: modelsUsingProvider(document, name),
+                    })
+                  }
+                >
                   Borrar proveedor
                 </Button>
               </Card>
@@ -342,25 +373,33 @@ export function RegistrySection({ row }: { row: ListedRow }) {
             const bare = kindOf(body) === 'chat' && numberField(body, 'context_window') === null
             return (
               <Card key={`${name}:${epoch}`} variant="outlined" className="node-card" data-testid={`model-${name}`}>
-                <Labeled label="Clave" error={fieldError({ model: name }, 'provider')}>
+                <Labeled label="Clave">
                   <Input
                     aria-label={`Clave de ${name}`}
                     defaultValue={name}
                     disabled={disabled}
                     onBlur={(event) => {
                       const to = event.target.value
-                      if (to.trim() === name) return
+                      if (to === name) return
+                      if (to.trim() === name) {
+                        setEpoch((current) => current + 1)
+                        return
+                      }
                       const used = rolesUsingModel(name, workspace.values, NODE_SPECS)
                       if (used.length > 0) {
                         setRename({ from: name, to: to.trim(), roles: used })
                         return
                       }
                       const next = renameModel(document, name, to)
-                      if (!fail(next)) commit(next)
+                      if (fail(next)) {
+                        setEpoch((current) => current + 1)
+                        return
+                      }
+                      commit(next)
                     }}
                   />
                 </Labeled>
-                <Labeled label="Proveedor">
+                <Labeled label="Proveedor" error={fieldError({ model: name }, 'provider')}>
                   <Select
                     aria-label={`Proveedor de ${name}`}
                     value={textField(body, 'provider')}
@@ -470,7 +509,7 @@ export function RegistrySection({ row }: { row: ListedRow }) {
                   <Button
                     danger
                     disabled={disabled}
-                    onClick={() => setRemove({ kind: 'model', name, roles })}
+                    onClick={() => setRemove({ kind: 'model', name, roles, models: [] })}
                   >
                     Borrar modelo
                   </Button>
@@ -553,7 +592,12 @@ export function RegistrySection({ row }: { row: ListedRow }) {
             onClick={() => {
               if (document === null || rename === null) return
               const next = renameModel(document, rename.from, rename.to)
-              if (!fail(next)) commit(next)
+              if (fail(next)) {
+                setEpoch((current) => current + 1)
+                setRename(null)
+                return
+              }
+              commit(next)
               setRename(null)
             }}
           >
@@ -565,7 +609,11 @@ export function RegistrySection({ row }: { row: ListedRow }) {
             onClick={() => {
               if (document === null || rename === null) return
               const next = renameModel(document, rename.from, rename.to)
-              if (fail(next)) return
+              if (fail(next)) {
+                setEpoch((current) => current + 1)
+                setRename(null)
+                return
+              }
               commit(next)
               for (const role of rename.roles) workspace.update(role.dial, rename.to)
               setRename(null)
@@ -596,11 +644,7 @@ export function RegistrySection({ row }: { row: ListedRow }) {
         cancelText="Cancelar"
         okButtonProps={{ danger: true }}
       >
-        <Paragraph>
-          {remove?.roles.length
-            ? `${remove.roles.map((item) => item.title).join(', ')} sigue apuntando a ${remove.name}. Publicar responderá 400 hasta que el dial cambie en Nodos.`
-            : `Se quita ${remove?.name ?? ''} del borrador. Publicar es el paso siguiente.`}
-        </Paragraph>
+        <Paragraph>{remove === null ? '' : removeText(remove)}</Paragraph>
       </Modal>
       <Modal
         open={pending !== null}
@@ -608,7 +652,10 @@ export function RegistrySection({ row }: { row: ListedRow }) {
         onCancel={() => setPending(null)}
         onOk={() => {
           if (pending === null) return
-          commit(applyCapDiffs(pending.base, pending.name, pending.diffs))
+          const current = documentRef.current
+          if (current !== null && pending.name in current.models) {
+            commit(applyCapDiffs(current, pending.name, pending.diffs))
+          }
           setPending(null)
         }}
         okText="Sustituir"
@@ -626,6 +673,24 @@ export function RegistrySection({ row }: { row: ListedRow }) {
 
 function emptyRegistry(): RegistryObject {
   return { version: 1, providers: {}, models: {} }
+}
+
+function removeText(target: {
+  kind: 'provider' | 'model'
+  name: string
+  roles: RoleUse[]
+  models: string[]
+}): string {
+  if (target.kind === 'provider' && target.models.length > 0) {
+    const listed = target.models.join(', ')
+    const verb = target.models.length === 1 ? 'sigue apuntando' : 'siguen apuntando'
+    return `${listed} ${verb} a ${target.name}. Publicar responderá 400 hasta que cada modelo elija otro proveedor.`
+  }
+  if (target.roles.length > 0) {
+    const listed = target.roles.map((item) => item.title).join(', ')
+    return `${listed} sigue apuntando a ${target.name}. Publicar responderá 400 hasta que el dial cambie en Nodos.`
+  }
+  return `Se quita ${target.name} del borrador. Publicar es el paso siguiente.`
 }
 
 function Labeled({
@@ -696,31 +761,81 @@ function PairsEditor({
   disabled: boolean
   onCommit: (pairs: Array<[string, string]>) => void
 }) {
+  const [rows, setRows] = useState(pairs)
+  const [rowError, setRowError] = useState<number | null>(null)
   const [draftKey, setDraftKey] = useState('')
   const [draftValue, setDraftValue] = useState('')
+  const [draftError, setDraftError] = useState(false)
+  const incoming = JSON.stringify(pairs)
+  const [seen, setSeen] = useState(incoming)
+  if (seen !== incoming) {
+    setSeen(incoming)
+    setRows(pairs)
+    setRowError(null)
+  }
+
+  const ready = (next: Array<[string, string]>) =>
+    next.every(([key, value]) => key.trim() !== '' && value.trim() !== '')
+
+  const publish = (next: Array<[string, string]>) => {
+    setRows(next)
+    if (ready(next)) onCommit(next)
+  }
+
+  const finish = (index: number) => {
+    const [key, value] = rows[index] ?? ['', '']
+    if (key.trim() === '' && value.trim() === '') {
+      setRowError(null)
+      publish(rows.filter((_, item) => item !== index))
+      return
+    }
+    if (key.trim() === '' || value.trim() === '') {
+      setRowError(index)
+      return
+    }
+    setRowError(null)
+    publish(rows)
+  }
+
   return (
     <div style={{ marginBottom: 12 }}>
       <Text>{label}</Text>
-      {pairs.map(([key, value], index) => (
-        <Flex key={`${key}:${index}`} gap={8} style={{ marginTop: 8 }}>
+      {rows.map(([key, value], index) => (
+        <Flex key={index} gap={8} style={{ marginTop: 8 }}>
           <Input
             aria-label={`${label} clave ${index + 1}`}
             value={key}
             disabled={disabled}
+            status={rowError === index ? 'error' : undefined}
             onChange={(event) => {
-              const next = pairs.map((pair, item) => (item === index ? [event.target.value, pair[1]] : pair))
-              onCommit(next as Array<[string, string]>)
+              const next = rows.map((pair, item) => (item === index ? [event.target.value, pair[1]] : pair))
+              setRows(next as Array<[string, string]>)
             }}
+            onBlur={() => finish(index)}
           />
           <Input
             aria-label={`${label} valor ${index + 1}`}
             value={value}
             disabled={disabled}
+            status={rowError === index ? 'error' : undefined}
             onChange={(event) => {
-              const next = pairs.map((pair, item) => (item === index ? [pair[0], event.target.value] : pair))
-              onCommit(next as Array<[string, string]>)
+              const next = rows.map((pair, item) => (item === index ? [pair[0], event.target.value] : pair))
+              setRows(next as Array<[string, string]>)
             }}
+            onBlur={() => finish(index)}
           />
+          <Button
+            aria-label={`Quitar ${label} ${index + 1}`}
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setRowError(null)
+              publish(rows.filter((_, item) => item !== index))
+            }}
+          >
+            Quitar
+          </Button>
+          {rowError === index ? <Text type="danger">Cada par necesita clave y valor.</Text> : null}
         </Flex>
       ))}
       <Flex gap={8} style={{ marginTop: 8 }}>
@@ -729,6 +844,7 @@ function PairsEditor({
           value={draftKey}
           disabled={disabled}
           placeholder="Clave"
+          status={draftError ? 'error' : undefined}
           onChange={(event) => setDraftKey(event.target.value)}
         />
         <Input
@@ -736,12 +852,18 @@ function PairsEditor({
           value={draftValue}
           disabled={disabled}
           placeholder="Valor"
+          status={draftError ? 'error' : undefined}
           onChange={(event) => setDraftValue(event.target.value)}
         />
         <Button
           disabled={disabled}
           onClick={() => {
-            onCommit([...pairs, [draftKey, draftValue]])
+            if (draftKey.trim() === '' || draftValue.trim() === '') {
+              setDraftError(true)
+              return
+            }
+            setDraftError(false)
+            publish([...rows, [draftKey, draftValue]])
             setDraftKey('')
             setDraftValue('')
           }}
@@ -749,6 +871,7 @@ function PairsEditor({
           Añadir par
         </Button>
       </Flex>
+      {draftError ? <Text type="danger">Cada par necesita clave y valor.</Text> : null}
     </div>
   )
 }

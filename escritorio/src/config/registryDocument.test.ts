@@ -6,6 +6,7 @@ import {
   blameRegistryError,
   budgetsOverCeiling,
   capDiffs,
+  catalogIdentity,
   chatsWithoutWindow,
   fillEmptyCaps,
   kindOf,
@@ -15,6 +16,7 @@ import {
   registryText,
   renameModel,
   rolesUsingModel,
+  modelsUsingProvider,
   setPairs,
 } from '@/config/registryDocument'
 
@@ -143,11 +145,32 @@ describe('sugerencias y marcas', () => {
       blameRegistryError(
         "el registro de modelos no cumple el contrato: el modelo 'embed' declara reasoning_min_max_tokens=9 por encima de max_output_tokens=4",
       ),
-    ).toEqual({ model: 'embed', provider: undefined, field: 'reasoning_min_max_tokens' })
-    expect(blameRegistryError('providers.nan.api_key no es una referencia ${VAR}')).toEqual({
+    ).toEqual({ model: 'embed', field: 'reasoning_min_max_tokens' })
+    expect(
+      blameRegistryError('providers.nan.api_key referencia OTRA, que no es una clave de proveedor'),
+    ).toEqual({
       model: undefined,
       provider: 'nan',
       field: 'api_key',
     })
+    expect(
+      blameRegistryError("el modelo 'embed' referencia el proveedor 'nan', que no esta declarado"),
+    ).toEqual({ model: 'embed', field: 'provider' })
+    expect(blameRegistryError('models.embed.provider\n  Field required')).toEqual({
+      model: 'embed',
+      field: 'provider',
+    })
+    const document = readRegistry(seed)!
+    expect(modelsUsingProvider(document, 'nan')).toEqual([
+      'deepseek-v4-flash',
+      'deepseek-v4-flash-revisor',
+      'embed',
+    ])
+    const moved = readRegistry(JSON.parse(JSON.stringify(seed)) as unknown)!
+    moved.models['deepseek-v4-flash-revisor'] = {
+      ...(moved.models['deepseek-v4-flash-revisor'] ?? {}),
+      api_model: 'otro',
+    }
+    expect(catalogIdentity(moved)).not.toBe(catalogIdentity(document))
   })
 })

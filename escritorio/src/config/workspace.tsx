@@ -321,8 +321,13 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
             const next = await api.get<ConfigDocument>('/api/config')
             setDocument(next)
             setEdited(null)
+            setFailure({
+              title: described.title,
+              body: 'El formulario muestra lo publicado. Los cambios que no habías publicado se han descartado.',
+              reload: false,
+            })
           } catch {
-            // El aviso ya pide recargar. El borrador se queda hasta entonces.
+            // La relectura falló: el aviso pide recargar y el borrador sigue.
           }
         }
       })

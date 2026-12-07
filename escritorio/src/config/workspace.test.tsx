@@ -16,6 +16,8 @@ function Harness() {
       <div data-testid="changes">{workspace.changes.join(',')}</div>
       <div data-testid="section">{workspace.section}</div>
       <div data-testid="failure">{workspace.failure?.title ?? ''}</div>
+      <div data-testid="failure-body">{workspace.failure?.body ?? ''}</div>
+      <div data-testid="failure-reload">{workspace.failure?.reload ? 'si' : ''}</div>
       <div data-testid="profile-issue">{profile === undefined ? '' : (workspace.issue(profile) ?? '')}</div>
       <div data-testid="profile-value">{String(workspace.values.repo_profile ?? '')}</div>
       <div data-testid="findings">{String(workspace.values.llm_max_findings ?? '')}</div>
@@ -157,6 +159,8 @@ describe('espacio de trabajo: diales documento', () => {
 
     await waitFor(() => expect(screen.getByTestId('findings')).toHaveTextContent('7'))
     expect(screen.getByTestId('failure')).toHaveTextContent('Alguien publicó antes')
+    expect(screen.getByTestId('failure-body')).toHaveTextContent('muestra lo publicado')
+    expect(screen.getByTestId('failure-reload')).toHaveTextContent(/^$/)
     expect(screen.getByTestId('changes')).toHaveTextContent(/^$/)
   })
 })
