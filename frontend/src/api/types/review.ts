@@ -45,6 +45,11 @@ export interface ReviewDetail {
   /** Modelo de cada rol con el que corre (`cli` con `claude`); `null`, sin modelo. */
   models?: Record<string, string | null>
   claude: ClaudeAvailability | null
+  /**
+   * Aviso si la review corre con otro motor o modelo que lo publicado (040 D4).
+   * Un hilo empezado conserva los suyos; solo relanzar los cambia.
+   */
+  pinned_drift?: string | null
   /** Nodos que el worker está ejecutando ahora. Vacío si la review no corre. */
   running: ActiveNode[]
 }

@@ -143,6 +143,21 @@ function nestedDetail(error: ApiError): ErrorDetail {
 }
 
 /**
+ * Dial que el servidor culpó en un `400`, con su mensaje.
+ *
+ * `panel_config.ConfigError` lleva `field` y el texto trae la línea del YAML
+ * («YAML inválido (línea 7): …»). Devolverlo aparte deja que el control pinte
+ * el mensaje en su dial (040 IM16).
+ */
+export function rejectedField(error: unknown): { name: string; message: string } | null {
+  if (!(error instanceof ApiError) || error.status !== 400) return null
+  const inner = nestedDetail(error)
+  if (typeof inner.field !== 'string' || inner.field === '') return null
+  const reason = typeof inner.detail === 'string' ? inner.detail : ''
+  return { name: inner.field, message: reason === '' ? 'El servidor rechazó este valor.' : reason }
+}
+
+/**
  * Por qué no se guardó, distinguiendo los dos `409`.
  *
  * `{revision}` es una carrera: otro guardado entró antes y dice cuál manda.

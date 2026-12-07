@@ -55,22 +55,21 @@ Checkpoint: `make test` en verde sin los tres ficheros de `config/`.
 
 Checkpoint: `make escritorio-check` en verde.
 
-- [ ] **IM15** Sin estado bloqueado; sección «Operación»; selector de `max_autonomy`.
-- [ ] **IM16** `YamlField` para los diales documento, con el error de línea del `400`.
-- [ ] **IM17** Aviso en la ficha cuando una review corre con otro motor o modelo que
+- [x] **IM15** Sin estado bloqueado; sección «Operación»; selector de `max_autonomy`.
+- [x] **IM16** `YamlField` para los diales documento, con el error de línea del `400`.
+- [x] **IM17** Aviso en la ficha cuando una review corre con otro motor o modelo que
   lo publicado.
 
 ## B6 — Documentación y cierre
 
 Checkpoint: `make ci` y `make docs-check` en verde.
 
-- [ ] **IM18** Cierre de la documentación. Ya existen
+- [x] **IM18** Cierre de la documentación. Ya existen
   [ADR-0045](../../adr/0045-lo-publicado-manda-en-cada-tramo.md) (D1, D3, D4) y
   [ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md) (D2,
   D5, D7–D10), con ADR-0003, ADR-0013, ADR-0015 y ADR-0031 marcados en lo que
-  sustituyen, y los documentos vivos describen B1–B4. Queda, tras B5, contar el
-  editor YAML del escritorio, quitar sus deudas de `docs/arquitectura.md` §7, pasar
-  la spec a `implementada` y `make ci` en verde.
+  sustituyen. El editor YAML está contado en `docs/arquitectura.md` §7 y la deuda
+  D31 se retira; la spec pasa a `implementada`.
 - [ ] **IM19** *(humana)* `make up` sobre el Postgres de desarrollo: las migraciones
   conservan lo de hoy, el escritorio enseña las secciones nuevas y publicar
   `max_autonomy` o un YAML cambia la siguiente review sin reiniciar.

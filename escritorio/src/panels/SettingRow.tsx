@@ -3,6 +3,14 @@ import { Button, Input, InputNumber, Select, Switch, Tag, Typography } from 'ant
 
 import type { Choice, ParameterRow } from '@/config/catalog'
 import { mergeTokens, type DraftValue } from '@/config/draft'
+import { YamlField } from '@/panels/YamlField'
+
+/** Un documento llega como objeto en `values`; el editor trabaja con texto. */
+function documentText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === null || value === undefined) return ''
+  return JSON.stringify(value, null, 2)
+}
 
 interface SettingRowProps {
   row: ParameterRow
@@ -103,6 +111,7 @@ export function SettingRow({
           labelId={labelId}
           choices={choices}
           placeholder={placeholder}
+          error={error}
           onChange={onChange}
           onBlur={onBlur}
         />
@@ -129,6 +138,7 @@ function Control({
   labelId,
   choices,
   placeholder,
+  error,
   onChange,
   onBlur,
 }: {
@@ -141,6 +151,7 @@ function Control({
   labelId: string
   choices?: readonly Choice[]
   placeholder?: string
+  error: string | null
   onChange: (value: DraftValue) => void
   onBlur: () => void
 }) {
@@ -190,15 +201,15 @@ function Control({
   }
 
   if (row.kind === 'document') {
-    // Solo lectura hasta que llegue el editor YAML (040 B5): se publica tal cual.
     return (
-      <Input.TextArea
+      <YamlField
         id={controlId}
-        value={typeof value === 'string' ? value : ''}
-        readOnly
-        autoSize={{ minRows: 3, maxRows: 16 }}
-        style={{ fontFamily: 'monospace' }}
-        aria-describedby={helpId}
+        value={typeof value === 'string' ? value : documentText(value)}
+        disabled={inactive}
+        helpId={helpId}
+        error={error}
+        onChange={(next) => onChange(next)}
+        onBlur={onBlur}
       />
     )
   }

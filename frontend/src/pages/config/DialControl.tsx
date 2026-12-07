@@ -12,6 +12,8 @@ interface DialControlProps {
   disabled: boolean
   /** Opciones calculadas fuera (anuncio del worker, 036); mandan sobre el catálogo. */
   choices?: readonly DialChoice[]
+  /** Mensaje del `400` del servidor para este dial, si lo hubo (040 IM16). */
+  error?: string | null
   onChange: (value: DraftValue) => void
 }
 
@@ -28,6 +30,7 @@ export function DialControl({
   value,
   disabled,
   choices,
+  error = null,
   onChange,
 }: DialControlProps) {
   const kind = dialKind(name, initial)
@@ -70,14 +73,15 @@ export function DialControl({
 
       <div className="config-dial-control">
         {kind === 'document' ? (
-          // Solo lectura: el editor YAML es de otra tarea (040 B5).
           <CFormTextarea
             id={controlId}
             rows={8}
-            readOnly
+            disabled={disabled}
             className="font-monospace small"
-            value={typeof value === 'string' ? value : ''}
+            value={typeof value === 'string' ? value : documentText(value)}
             aria-describedby={helpId}
+            aria-invalid={error !== null}
+            onChange={(event) => onChange(event.target.value)}
           />
         ) : kind === 'bool' ? (
           <CFormSwitch
@@ -146,6 +150,11 @@ export function DialControl({
       <p id={helpId} className="config-dial-help small text-body-secondary mb-0">
         {spec?.help ?? 'Sin ayuda: esta versión del panel no conoce este dial.'}
       </p>
+      {error !== null ? (
+        <p className="config-dial-error small text-danger mb-0" role="alert" data-testid={`dial-${name}-error`}>
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -154,6 +163,13 @@ export function DialControl({
 function positiveSeed(initial: unknown): string {
   const parsed = Number(initial)
   return Number.isFinite(parsed) && parsed >= 1 ? String(parsed) : '200'
+}
+
+/** Un documento llega como objeto; el editor trabaja con texto. */
+function documentText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === null || value === undefined) return ''
+  return JSON.stringify(value, null, 2)
 }
 
 function formatInitial(initial: unknown): string {

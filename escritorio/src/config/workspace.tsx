@@ -25,7 +25,7 @@ import {
   type FormState,
 } from '@/config/draft'
 import { exampleDocument } from '@/config/fixture'
-import { describeSaveFailure, type SaveFailure } from '@/config/failures'
+import { describeSaveFailure, rejectedField, type SaveFailure } from '@/config/failures'
 import { readStoredSection, storeSection } from '@/config/sectionMemory'
 import { useSession } from '@/session/session'
 
@@ -92,6 +92,8 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
   const [query, setQuery] = useState('')
   const [attempted, setAttempted] = useState(false)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  /** Dial y mensaje del último `400` con `field`: se pinta en su fila. */
+  const [rejected, setRejected] = useState<{ name: string; message: string } | null>(null)
 
   const rows = useMemo(() => (document === null ? [] : rowsFrom(document.initial)), [document])
 
@@ -146,6 +148,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     (name: string, value: DraftValue) => {
       if (document === null) return
       setFailure(null)
+      setRejected(null)
       setEdited((current) => {
         const base =
           current !== null && current.revision >= document.revision
@@ -186,15 +189,19 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
 
   const issue = useCallback(
     (row: ParameterRow) => {
+      // El `400` del servidor nombra el dial: ese mensaje manda en su fila y
+      // trae la línea del YAML cuando el documento no se puede leer (IM16).
+      if (rejected?.name === row.name) return rejected.message
       if (!attempted && !touched.has(row.name)) return null
       return localIssue(row, values[row.name], document?.initial[row.name])
     },
-    [attempted, document, touched, values],
+    [attempted, document, rejected, touched, values],
   )
 
   const discard = useCallback(() => {
     setEdited(null)
     setFailure(null)
+    setRejected(null)
     setAttempted(false)
     setTouched(new Set())
   }, [])
@@ -267,6 +274,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       .catch((error: unknown) => {
         const described = describeSaveFailure(error)
         setFailure(described)
+        setRejected(rejectedField(error))
         if (error instanceof ApiError && error.status === 409) setEdited(null)
       })
       .finally(() => setPublishing(false))

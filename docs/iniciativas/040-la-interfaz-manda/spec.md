@@ -2,7 +2,7 @@
 
 # Lo que se publica en la interfaz manda sobre todo
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 La petición del 2026-12-05 dice: «quiero que lo que setee en la interfaz mande por
 encima de todo». Tras [039](../archivo/039-diales-solo-en-base-de-datos/spec.md) el `.env`
@@ -140,6 +140,23 @@ Lo que B2–B4 decidieron y la spec no decía. Lo recoge
 - **El escritorio enseña los diales documento en solo lectura hasta B5** (y la
   pantalla `/config` de la SPA, también). Se publican por `POST /config` (YAML u
   objeto); el editor `YamlField` es IM16.
+
+## Enmiendas
+
+- **2026-12-07, IM15 no fusiona secciones.** El escritorio reparte a propósito los
+  diales de Operación en secciones temáticas (Parches, Vida de una revisión,
+  Reintentos, Teams, Sandbox y Motor), mientras la SPA los agrupa en una
+  «Operación» plana. Se deja el reparto fino: fusionarlas escondería cada dial en
+  una lista larga y rompería la navegación por tarea que ya tienen los operadores.
+  Lo que IM15 pedía de verdad —sin estado bloqueado y con `max_autonomy` en un
+  selector— se cumple. La sección «Operación» existe en la SPA.
+- **2026-12-07, IM16 es un editor validado en el servidor.** `YamlField` publica el
+  texto tal cual. La validación sigue siendo la de `panel_config._coerce_document`,
+  que responde `400` con `field` y la línea («YAML inválido (línea 7): …»). El
+  escritorio lee esa línea del mensaje y la marca; no duplica el parser.
+- **2026-12-07, IM17 usa el aviso que ya calculaba el servidor.** `pinned_drift`
+  existía en `ReviewDetail` desde B1 y ninguna vista lo pintaba. La ficha de la SPA
+  lo enseña en una alerta. El escritorio no tiene ficha de review y no cambia.
 
 ## Preguntas abiertas
 

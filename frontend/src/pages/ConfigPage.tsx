@@ -14,6 +14,7 @@ import { engineChoices, visibleWithEngine } from './config/engines'
 import {
   changedNames,
   describeSaveFailure,
+  rejectedField,
   savePayload,
   seedForm,
   type Draft,
@@ -37,6 +38,8 @@ export function ConfigPage() {
   const save = useSaveConfig()
   const [edited, setEdited] = useState<EditedForm | null>(null)
   const [failure, setFailure] = useState<SaveFailure | null>(null)
+  /** Dial y mensaje del último `400` con `field`: su control pinta el error (IM16). */
+  const [rejected, setRejected] = useState<{ name: string; message: string } | null>(null)
 
   const document = data
 
@@ -106,6 +109,7 @@ export function ConfigPage() {
       onError: (error) => {
         const described = describeSaveFailure(error)
         setFailure(described)
+        setRejected(rejectedField(error))
         // Un 409 significa que la pantalla se pintó sobre otra cosa: el borrador
         // se descarta para no volver a mandar el mismo formulario obsoleto.
         if (error instanceof ApiError && error.status === 409) setEdited(null)
@@ -167,6 +171,7 @@ export function ConfigPage() {
                       // dejarle editar solo produce un borrador sin salida.
                       disabled={!isOperador || save.isPending}
                       choices={engineChoices(name, document.engines)}
+                      error={rejected?.name === name ? rejected.message : null}
                       onChange={(value) => update(name, value)}
                     />
                   </CCol>

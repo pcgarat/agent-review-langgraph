@@ -547,7 +547,10 @@ sobre el armazón de CoreUI) y es la que sirve el proceso `web`: el HTML servido
 `Mapping` y lanza si no arrancaría, y es lo que valida al publicar. Su valor de
 fábrica es `Field(default_factory=_seed("NOMBRE_SEED"))`, una constante escrita en
 `agent_review.migrations` que siembra su propia migración (`with_document`). Los
-clientes lo enseñan en solo lectura hasta que exista el editor YAML (040 B5).
+clientes lo editan como YAML: el escritorio con `YamlField` y la SPA con
+`DialControl` y su `CFormTextarea`. El servidor valida al publicar con el cargador
+del dial y responde `400` con `field` y la línea («YAML inválido (línea 7): …»), que
+el cliente marca en el texto (040 IM16).
 
 ### Una migración nueva (039)
 

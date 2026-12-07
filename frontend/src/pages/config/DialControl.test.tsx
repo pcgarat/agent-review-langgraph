@@ -66,3 +66,54 @@ describe('DialControl: tope de turnos', () => {
     expect(screen.getByLabelText('Limitar turnos')).not.toBeChecked()
   })
 })
+
+/** El dial documento con su valor en estado, como lo tiene la página. */
+function Policy({ error = null }: { error?: string | null }) {
+  const [value, setValue] = useState<DraftValue>('default_action: report\nrules: []\n')
+  return (
+    <DialControl
+      name="autonomy_policy"
+      initial={{ default_action: 'report', rules: [] }}
+      value={value}
+      disabled={false}
+      error={error}
+      onChange={setValue}
+    />
+  )
+}
+
+describe('DialControl: dial documento (040 IM16)', () => {
+  it('se edita como YAML, no es de solo lectura', async () => {
+    render(<Policy />)
+
+    const field = screen.getByLabelText('autonomy_policy')
+    expect(field).not.toHaveAttribute('readonly')
+
+    await userEvent.clear(field)
+    await userEvent.type(field, 'default_action: fix_auto')
+    expect(field).toHaveValue('default_action: fix_auto')
+  })
+
+  it('pinta el mensaje del 400 en su dial', () => {
+    render(<Policy error="YAML inválido (línea 2): bad" />)
+
+    expect(screen.getByTestId('dial-autonomy_policy-error')).toHaveTextContent(
+      'YAML inválido (línea 2)',
+    )
+    expect(screen.getByLabelText('autonomy_policy')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('un objeto se enseña como YAML legible', () => {
+    render(
+      <DialControl
+        name="repo_profile"
+        initial={{ image: 'ci' }}
+        value={JSON.stringify({ image: 'ci' }, null, 2)}
+        disabled={false}
+        onChange={() => undefined}
+      />,
+    )
+
+    expect(screen.getByLabelText('repo_profile')).toHaveValue('{\n  "image": "ci"\n}')
+  })
+})

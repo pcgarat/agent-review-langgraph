@@ -56,6 +56,20 @@ export function ReviewPage({ reviewKey }: { reviewKey: string }) {
     </div>
   )
 
+  // Lo publicado después de empezar no cambia el motor ni los modelos del hilo
+  // (040 D4): el aviso va en una línea propia, no dentro del encabezado que se
+  // pinta también mientras se carga.
+  const drift = data?.pinned_drift ?? null
+  const driftLine =
+    drift !== null && drift !== '' ? (
+      <CAlert color="warning" data-testid="review-drift" className="py-2">
+        <strong>{drift}</strong>
+        <span className="d-block small">
+          Un hilo ya empezado conserva el motor y los modelos con los que arrancó.
+        </span>
+      </CAlert>
+    ) : null
+
   if (isPending) {
     return (
       <>
@@ -92,6 +106,7 @@ export function ReviewPage({ reviewKey }: { reviewKey: string }) {
   return (
     <>
       {header}
+      {driftLine}
       <ReviewBody detail={data} isOperador={isOperador} />
     </>
   )
