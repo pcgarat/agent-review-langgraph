@@ -20,7 +20,7 @@
 > el techo de salida, la ventana de contexto, el parámetro del presupuesto y el
 > estimador. El catálogo externo pasa a
 > [054](../054-catalogo-de-capacidades/spec.md), la retirada de `bindings` a
-> [055](../../055-un-solo-sitio-por-modelo/spec.md) y el formulario del registro a
+> [055](../055-un-solo-sitio-por-modelo/spec.md) y el formulario del registro a
 > [056](../../056-registro-de-modelos-con-formulario/spec.md). Las decisiones que
 > se fueron conservan su número de origen entre paréntesis. Al cambiar el
 > contenido de una spec aprobada, el estado vuelve a `borrador`.
@@ -79,7 +79,7 @@ tiene cinco huecos, todos dentro de la llamada:
   modelo nuevo se publica con `POST /config` del panel web, y los de la siembra
   ya vienen rellenos por la migración nueva (D5).
 - **No se retiran los `bindings`.** Es la
-  [055](../../055-un-solo-sitio-por-modelo/spec.md); aquí el registro sigue
+  [055](../055-un-solo-sitio-por-modelo/spec.md); aquí el registro sigue
   declarando el modelo de cada rol.
 - **No se consultan capacidades en cada review.** El registro publicado sigue
   siendo la única fuente: una review no cambia porque cambie un catálogo

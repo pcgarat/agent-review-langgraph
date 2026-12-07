@@ -3,7 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-07
 
-Spec: [055](../iniciativas/055-un-solo-sitio-por-modelo/spec.md) (D1, D2).
+Spec: [055](../iniciativas/archivo/055-un-solo-sitio-por-modelo/spec.md) (D1, D2).
 Sustituye, de [ADR-0015](0015-registro-declarativo-de-modelos.md), el `bindings`
 del registro; de [ADR-0042](0042-motor-y-modelo-por-review.md) §3 y §4, el dial
 vacío como herencia del YAML y los `bindings` del anuncio; de

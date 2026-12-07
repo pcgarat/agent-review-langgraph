@@ -2,7 +2,12 @@
 
 # Un solo sitio para el modelo de cada rol
 
-> **Estado:** aprobada
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. El modelo de cada rol es el dial `llm_model_<rol>`
+> (`resolve_roles`, `ModelRegistry.for_review`). La migración `0017` copia el
+> binding al dial vacío y quita la clave; el registro de fábrica ya no la trae.
+> ADR-0061. PR #81.
 >
 > **Aprobación 2026-12-07.** El plan y las tareas están en [plan.md](plan.md)
 > y [todo.md](todo.md). Al aprobarla se corrige D6: `with_bindings` no puede
@@ -26,7 +31,7 @@
 > **Origen.** Sale de la spec de la 049 aprobada el 2026-12-07 (D8, D15). Se
 > separa porque el eje es distinto: la 049 cambia cómo se construye una
 > petición; esta cambia cómo se elige el modelo. Y se hace **antes** del
-> formulario de la [056](../056-registro-de-modelos-con-formulario/spec.md),
+> formulario de la [056](../../056-registro-de-modelos-con-formulario/spec.md),
 > porque si no el formulario nace con una ficha de `bindings` que se borra al
 > corte siguiente.
 
@@ -35,7 +40,7 @@ registro de modelos y el dial `llm_model_<rol>` de Nodos. El del panel gana en
 silencio (`resolve_bindings`), así que Nodos parece heredar del registro cuando
 el registro no manda. Y el registro no tiene editor: un operador ve «hereda:
 gemma4» sin poder cambiarlo. Es el escritor doble que
-[ADR-0045](../../adr/0045-lo-publicado-manda-en-cada-tramo.md) prohíbe.
+[ADR-0045](../../../adr/0045-lo-publicado-manda-en-cada-tramo.md) prohíbe.
 
 El alcance, medido en el árbol hoy:
 
@@ -63,14 +68,14 @@ El alcance, medido en el árbol hoy:
   pasa a llamarse `for_review`: cambia de dónde salen los modelos (diales, no
   `bindings` del YAML), no cómo se inyectan en la review (D6).
 - **No toca las capacidades del modelo.** Son la
-  [049](../archivo/049-capacidades-del-modelo/spec.md).
+  [049](../049-capacidades-del-modelo/spec.md).
 - **No se toca el motor.** Elegir motor (`review_engine`) sigue como está.
 
 ## Decisiones
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | **Se retira `bindings` del registro.** Una migración nueva (la siguiente versión libre tras la [049](../archivo/049-capacidades-del-modelo/spec.md), hoy `0017`; la `0018` ya está) copia cada `bindings[rol]` del `models_registry` publicado a su dial `llm_model_<rol>` si el dial está vacío, y después quita `bindings` del documento, en **una** revisión y la misma transacción. Un dial con valor (un modelo u `off`) se conserva: ya mandaba. Desde entonces, un dial vacío es **rol sin modelo**; `off` se sigue aceptando con el mismo significado, porque lo escriben los *pins* de una review (`panel_config`) y está en revisiones anteriores. `ModelsConfig` rechaza un documento con `bindings`, con un mensaje que nombra la migración `0017` y manda a Nodos. El valor de fábrica de `llm_model_correctness`, `llm_model_fixer` y `llm_model_verifier` pasa a ser el binding que tenía la siembra (`deepseek-v4-flash-revisor`, `deepseek-v4-flash` y `gemma4`). `MODELS_REGISTRY_SEED` no se toca: la `0006` ya está publicada. `models_registry_factory()` devuelve esa siembra con la tabla de la `0016` y sin `bindings`. | Es la única forma de que exista un solo sitio. Copiar a los diales vacíos conserva exactamente el modelo con el que corre hoy cada rol, y respetar los diales con valor no cambia ninguna review. Sin mover la fábrica de Nodos, «Restaurar valores» dejaría la review sin personas. Editar la siembra de `0006` dejaría una base nueva sin `bindings` que copiar y con los diales vacíos de la `0002`. *(Origen: D15.)* |
+| D1 | **Se retira `bindings` del registro.** Una migración nueva (la siguiente versión libre tras la [049](../049-capacidades-del-modelo/spec.md), hoy `0017`; la `0018` ya está) copia cada `bindings[rol]` del `models_registry` publicado a su dial `llm_model_<rol>` si el dial está vacío, y después quita `bindings` del documento, en **una** revisión y la misma transacción. Un dial con valor (un modelo u `off`) se conserva: ya mandaba. Desde entonces, un dial vacío es **rol sin modelo**; `off` se sigue aceptando con el mismo significado, porque lo escriben los *pins* de una review (`panel_config`) y está en revisiones anteriores. `ModelsConfig` rechaza un documento con `bindings`, con un mensaje que nombra la migración `0017` y manda a Nodos. El valor de fábrica de `llm_model_correctness`, `llm_model_fixer` y `llm_model_verifier` pasa a ser el binding que tenía la siembra (`deepseek-v4-flash-revisor`, `deepseek-v4-flash` y `gemma4`). `MODELS_REGISTRY_SEED` no se toca: la `0006` ya está publicada. `models_registry_factory()` devuelve esa siembra con la tabla de la `0016` y sin `bindings`. | Es la única forma de que exista un solo sitio. Copiar a los diales vacíos conserva exactamente el modelo con el que corre hoy cada rol, y respetar los diales con valor no cambia ninguna review. Sin mover la fábrica de Nodos, «Restaurar valores» dejaría la review sin personas. Editar la siembra de `0006` dejaría una base nueva sin `bindings` que copiar y con los diales vacíos de la `0002`. *(Origen: D15.)* |
 | D2 | **Una sola clave por dato.** Los modelos, sus capacidades, los proveedores y los `params` se editan en el registro porque no tienen otro sitio. El modelo de cada rol solo existe en el dial. La ficha de un modelo (056) enseña qué roles lo usan y enlaza a Nodos. Se recoge en un ADR nuevo. | Hoy hay dos escritores para el mismo dato y el del panel gana en silencio. Un binding sin editor seguiría siendo un segundo sitio: un operador vería «hereda: gemma4» sin poder cambiarlo. *(Origen: D8.)* |
 | D3 | **La migración va antes que el rechazo.** El cargador estricto se activa en el mismo commit que la migración, y la migración se aplica antes de que el worker lea el registro. Si un despliegue actualiza solo el worker (sin migrar), el arranque falla con un mensaje que nombra la migración. | Un documento viejo que el cargador nuevo rechaza deja el worker sin arrancar sin decir por qué. El orden importa más que la velocidad. |
 | D4 | El aviso de deriva de `review_detail` compara **siempre con el dial**. Un dial vacío es «sin modelo», no «hereda». Un rol que la review usó y hoy está vacío sale como deriva; un rol que hoy tiene un modelo distinto, también. | Es lo único que el operador puede accionar: cambiar el dial. Comparar con un binding inexistente no se puede arreglar. |
@@ -159,9 +164,9 @@ dos números de revisión.
   y la migración que lo quitó.
 - Un ADR nuevo recoge D1 y D2, y los ADR que describen `bindings` como parte
   del registro
-  ([ADR-0015](../../adr/0015-registro-declarativo-de-modelos.md),
-  [ADR-0042](../../adr/0042-motor-y-modelo-por-review.md) y
-  [ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md))
+  ([ADR-0015](../../../adr/0015-registro-declarativo-de-modelos.md),
+  [ADR-0042](../../../adr/0042-motor-y-modelo-por-review.md) y
+  [ADR-0046](../../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md))
   llevan la nota de la parte que sustituye, con fecha.
 - `CONTEXT.md` (**Registro de modelos**, **Binding**, **Anuncio de motores**,
   **Rol**) y `docs/arquitectura.md` describen el registro sin `bindings` y el

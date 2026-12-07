@@ -8,7 +8,7 @@
 > (D7, D9, objetivo 1 y 2). Va al final de la partición: nace con las
 > capacidades ya respetadas ([049](../archivo/049-capacidades-del-modelo/spec.md)), el
 > catálogo ya servido ([054](../archivo/054-catalogo-de-capacidades/spec.md)) y
-> `bindings` ya retirado ([055](../055-un-solo-sitio-por-modelo/spec.md)), así
+> `bindings` ya retirado ([055](../archivo/055-un-solo-sitio-por-modelo/spec.md)), así
 > que no pinta una ficha que luego se borra.
 
 Revisión → Registro de modelos del escritorio enseña hoy el documento como un

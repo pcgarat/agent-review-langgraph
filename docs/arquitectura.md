@@ -705,6 +705,10 @@ la política, el registro de modelos, el perfil del repo y los ajustes de «Oper
 [054](iniciativas/archivo/054-catalogo-de-capacidades/spec.md) está implementada: el panel
 sirve las capacidades de models.dev en `GET /api/models/catalog`. No entran en
 una review.
+[055](iniciativas/archivo/055-un-solo-sitio-por-modelo/spec.md) está implementada: el
+modelo de cada rol es el dial `llm_model_<rol>` y el registro ya no tiene
+`bindings`. La migración `0017` copió cada binding al dial vacío
+([ADR-0061](adr/0061-un-solo-sitio-por-modelo.md)).
 [041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
