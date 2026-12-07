@@ -218,7 +218,11 @@ class CountingReviewer:
 
 def _graph(vcs, reviewer):  # noqa: ANN001
     policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
-    return build_graph(vcs=vcs, reviewers=[reviewer], policy=policy).compile()
+    # `_fast_retry`: el objeto del test es que el reintento ocurre, no cuanto
+    # espera; con la politica por defecto cada reintento duerme 0.5 s y 1 s.
+    return build_graph(
+        vcs=vcs, reviewers=[reviewer], policy=policy, retry_policy=_fast_retry()
+    ).compile()
 
 
 def test_el_nodo_scope_reintenta_un_fallo_transitorio() -> None:

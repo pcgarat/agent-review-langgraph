@@ -62,6 +62,12 @@ def aislar_entorno_del_host(
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     for clave in _CLAVES_DEL_ENTORNO:
         monkeypatch.delenv(clave, raising=False)
+    # Sin esto manda el default de `Settings` (`...@localhost:5432`): los pools
+    # del lifespan y del checkpointer agotan su `timeout=5` por cada test que
+    # arranca la app y la suite pasa de ~30 s a ~240 s. Vacio es el modo "sin
+    # Postgres" que ya prevé el codigo, no un mock: lo que se prueba no cambia.
+    # Redis no se toca: su conexion es perezosa y vaciarlo desmonta la bandeja.
+    monkeypatch.setenv("DATABASE_URL", "")
     # Un `Settings` cacheado antes de este test (p. ej. el que disparo el fallo)
     # arrastraria valores del host: se descarta para reevaluar el estado limpio.
     get_settings.cache_clear()

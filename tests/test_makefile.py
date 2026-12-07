@@ -19,6 +19,19 @@ def test_ci_incluye_el_panel_cuando_existe_frontend() -> None:
     # El build entra: `tsc` por separado no ve lo que Vite resuelve al empaquetar.
     objetivo = text.split("frontend-ci:", 1)[1].split("\n\n", 1)[0]
     assert "npm run build" in objetivo
+    # Los tests de `ci` van por `test-fast`: mismos casos, repartidos en procesos.
+    assert "test-fast" in line.split("##!")[0].split(":")[1].split()
+
+
+def test_test_fast_no_entra_en_help_y_ci_no_corre_la_suite_dos_veces() -> None:
+    """`help` son seis (037 D12); `test-fast` vive en `help-all` y `ci` lo usa."""
+    text = _MAKEFILE.read_text(encoding="utf-8")
+    fast = next(line for line in text.splitlines() if line.startswith("test-fast:"))
+    assert "##!" not in fast, "`test-fast` no es una de las seis de `help`"
+    assert "## " in fast, "pero sí tiene que salir en `help-all`"
+    ci = next(line for line in text.splitlines() if line.startswith("ci:"))
+    receta = ci.split(":", 1)[1]
+    assert "test-fast" in receta and " test " not in receta, "la suite correría dos veces"
 
 
 def test_el_workflow_de_github_repite_la_comprobacion_del_panel() -> None:
@@ -44,7 +57,11 @@ def _make(*args: str) -> str:
 
 
 def test_make_help_ensena_solo_las_seis_del_dia_a_dia() -> None:
-    """037 D12: quien no conoce el proyecto ve seis órdenes, y `make up` primero."""
+    """037 D12: quien no conoce el proyecto ve seis órdenes, y `make up` primero.
+
+    `test-fast` (2026-12-07) no entra aquí: el contrato son seis y `test` ya está.
+    Vive en `help-all`, junto al resto de atajos.
+    """
     import re
 
     ordenes = re.findall(r"^\s+(?:\x1b\[36m)?([a-z-]+)", _make("help"), re.MULTILINE)

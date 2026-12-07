@@ -204,7 +204,9 @@ def test_la_retry_policy_sigue_aplicandose_al_nodo_envuelto() -> None:
     builder.add_node(
         "flaky",
         node_wrapper("flaky", flaky, progress=NullProgress()),
-        retry_policy=RetryPolicy(max_attempts=3, retry_on=is_transient),
+        retry_policy=RetryPolicy(
+            max_attempts=3, initial_interval=0.001, jitter=False, retry_on=is_transient
+        ),
     )
     builder.add_edge(START, "flaky")
     builder.add_edge("flaky", END)

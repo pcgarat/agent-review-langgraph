@@ -23,10 +23,12 @@ SPA entra como `frontend-ci` cuando existe `frontend/`: instala si falta
 
 El `Makefile` es el índice de tareas del repo, no solo de calidad. `make help`
 enseña las seis del día a día (`up`, `down`, `status`, `logs`, `test`, `ci`,
-marcadas con `##!`); `make help-all`, todas. Además de `make ci`:
+marcadas con `##!`); `make help-all`, todas (incluida `test-fast`). Además de
+`make ci`:
 
 ```bash
 make test T=tests/test_web.py     # acota la suite a una ruta o a -k
+make test-fast                    # la misma suite en 4 procesos (~11 s, N= para cambiarlo)
 make fix                          # arregla lint y formato
 make env                          # materializa .env desde secrets/dev.env (0600, atomico)
 make env-edit                     # edita el fichero cifrado (descifra, $EDITOR, recifra)
@@ -39,6 +41,21 @@ make logs S=api                   # sigue los logs de un servicio (por defecto w
 make smoke PR=417                 # smoke Nivel 2 real contra un PR (docs/operacion.md §6)
 make status                       # contenedores, URLs y prueba de credenciales
 make frontend-install             # npm ci del panel (una vez; `ci` lo hace si falta)
+```
+
+### La suite de tests no tarda: espera
+
+`pytest` arranca con `DATABASE_URL=""` (`tests/conftest.py`), el modo «sin
+Postgres» que ya prevé el código. Sin eso manda el default de `Settings`
+(`...@localhost:5432`), y cada `with TestClient(app)` paga el `timeout=5` del pool
+antes de caer a memoria: la suite pasa de ~25 s a ~240 s sin un solo test más.
+Apuntar la URL a un puerto cerrado **no** sirve, sigue agotando el timeout. Redis
+no se toca: su conexión es perezosa y vaciarlo desmonta la bandeja.
+
+Con la espera fuera, lo que queda se reparte: `make ci` corre los tests con
+`test-fast` (4 procesos, ~11 s; `auto` en 16 núcleos no mejora). Sin `-n` el reloj
+lo marcan los timeouts, no la CPU. El workflow de GitHub sigue con `pytest` a
+secas: allí sobra reloj y el reparto solo añadiría una variable.
 make frontend-check               # tipos, lint y tests de la SPA
 make panel-dev                    # Vite con proxy a un `web` ya levantado
 ```

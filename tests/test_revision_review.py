@@ -6,6 +6,7 @@ de `test_worker` para no duplicarlos.
 
 from __future__ import annotations
 
+import importlib
 import shlex
 from datetime import UTC, datetime, timedelta
 from itertools import permutations
@@ -161,6 +162,12 @@ def test_fallback_a_memoria_cierra_el_pool(monkeypatch) -> None:
         def close(self) -> None:
             closed.append(True)
 
+    # `build_checkpointer` hace `from langgraph.checkpoint.postgres import
+    # PostgresSaver` dentro del `try`, y ese modulo evalua `ConnectionPool[...]` a
+    # nivel de modulo: con el parche puesto, la primera importacion del proceso
+    # revienta. Se importa antes de parchear para que lo que se pruebe sea el
+    # fallback, no el orden de los tests.
+    importlib.import_module("langgraph.checkpoint.postgres")
     monkeypatch.setattr(psycopg_pool, "ConnectionPool", _DeadPool)
     saver = build_checkpointer("postgresql://nadie@127.0.0.1:1/x", required=False)
     assert type(saver).__name__ == "InMemorySaver"

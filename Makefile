@@ -6,7 +6,7 @@ ENV ?= dev
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: reset help help-all install lint format format-check typecheck fix test test-live docs-check ci \
+.PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
 	frontend-ci eval apparmor twg-credentials env env-edit env-check env-reencrypt \
 	frontend-install frontend-check frontend-build panel-dev permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
@@ -63,6 +63,13 @@ fix: ## Arregla lint y formato automaticamente
 test: ##! Tests (T=<ruta o -k expr> para acotar)
 	$(UV) run --extra $(EXTRAS) pytest $(T)
 
+# La suite es de espera, no de CPU: sin `-n` la marcan los timeouts de conexion.
+# Cuatro procesos es el punto dulce medido (11.5 s; con `auto` en 16 nucleos no
+# mejora ni baja). `T=` acota y `N=` cambia el reparto. `ci` sigue secuencial a
+# proposito: es el contrato con GitHub Actions, donde sobra reloj.
+test-fast: ## Tests en paralelo (N=<procesos>, 4 por defecto)
+	$(UV) run --extra $(EXTRAS) pytest -n $(or $(N),4) $(T)
+
 # El marcador `live` sale a la red y necesita credenciales reales; pytest lo
 # excluye por defecto (addopts), asi que aqui se pide en positivo.
 test-live: ## Tests marcados `live` (red y credenciales reales)
@@ -77,6 +84,10 @@ docs-check: ## Comprueba estructura, cabeceras y enlaces de la documentacion
 # la SPA fallan, el `ci` falla aunque Python este verde (029, R7). Incluye el build
 # porque `tsc --noEmit` por separado no ve lo que ve Vite al empaquetar.
 #
+# Los tests van por `test-fast`: mismos casos y mismos veredictos, repartidos en
+# procesos. El workflow de GitHub corre `pytest` a secas, que alli sobra reloj;
+# lo que el contrato fija son los comandos, no el reparto.
+#
 # `npm ci` necesita `node_modules`, que no se versiona. Se instala solo si falta:
 # en una maquina sin `make frontend-install` el `ci` instala y sigue, en vez de
 # fallar por un directorio que el repo no guarda.
@@ -85,7 +96,7 @@ FRONTEND_READY := $(wildcard $(FRONTEND)/package.json)
 ESCRITORIO ?= escritorio
 ESCRITORIO_READY := $(wildcard $(ESCRITORIO)/package.json)
 
-ci: lint format-check typecheck test docs-check env-check $(if $(FRONTEND_READY),frontend-ci) $(if $(ESCRITORIO_READY),escritorio-ci) ##! Lint, formato, tipos, tests, docs, entorno y panel (igual que el CI)
+ci: lint format-check typecheck test-fast docs-check env-check $(if $(FRONTEND_READY),frontend-ci) $(if $(ESCRITORIO_READY),escritorio-ci) ##! Lint, formato, tipos, tests, docs, entorno y panel (igual que el CI)
 
 frontend-ci: ## Instala si falta y comprueba el panel (tipos, lint, tests y build)
 	@test -d $(FRONTEND)/node_modules || (cd $(FRONTEND) && npm ci)

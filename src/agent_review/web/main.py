@@ -165,13 +165,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ensure_stack_file(settings)
     # El almacen se resuelve al arrancar, no en la primera visita a /config: un
     # Postgres obligatorio que no responde tiene que tumbar el proceso, igual que en
-    # el worker (ADR-0031).
-    from agent_review.web.config_api import build_config_store_for_panel
+    # el worker (ADR-0031). Un almacen ya puesto en `app.state` (los tests) manda:
+    # construirlo aqui lo pisaria y volveria a abrir el pool en cada arranque.
+    accounts_owned = getattr(app.state, "accounts", None) is None
+    if getattr(app.state, "config_store", None) is None:
+        from agent_review.web.config_api import build_config_store_for_panel
 
-    app.state.config_store = build_config_store_for_panel(settings)
+        app.state.config_store = build_config_store_for_panel(settings)
     # Las cuentas van detrás de las migraciones: la 0014 crea las tablas. Un test
     # que ya dejó un almacén en memoria no se sustituye por Postgres.
-    accounts_owned = getattr(app.state, "accounts", None) is None
     if accounts_owned:
         app.state.accounts = _accounts(settings)
     from agent_review.config_store import ConfigReadError
