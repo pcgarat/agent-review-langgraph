@@ -108,6 +108,15 @@ def resolve_diff_path(paths: Collection[str], path: str) -> tuple[str | None, st
     return None, "ruta fuera del diff"
 
 
+@dataclass(frozen=True)
+class DiffPagesCheckpoint:
+    """Cupos y páginas servidas de `DiffPages` en un instante."""
+
+    review_used: int
+    batch_used: int
+    served: tuple[tuple[tuple[str, int], str], ...]
+
+
 class DiffPages:
     """Cupo de `read_diff` de una review. El bucle no lo cuenta como lectura.
 
@@ -137,6 +146,19 @@ class DiffPages:
     def reset_batch(self) -> None:
         self._batch_used = 0
         self._served.clear()
+
+    def checkpoint(self) -> DiffPagesCheckpoint:
+        return DiffPagesCheckpoint(
+            review_used=self._review_used,
+            batch_used=self._batch_used,
+            served=tuple(self._served.items()),
+        )
+
+    def restore(self, snapshot: DiffPagesCheckpoint) -> None:
+        """Vuelve a `snapshot`. Las lecturas ya registradas se quedan."""
+        self._review_used = snapshot.review_used
+        self._batch_used = snapshot.batch_used
+        self._served = dict(snapshot.served)
 
     def __call__(self, args: Mapping[str, Any]) -> str:
         path = str(args.get("path") or "").strip()

@@ -113,3 +113,44 @@ def test_resolve_no_confunde_dotfile_y_quita_el_prefijo_punto_barra() -> None:
     assert resolve_diff_path(["env"], ".env") == (None, "ruta fuera del diff")
     assert resolve_diff_path(["env", ".env"], ".env") == (".env", "")
     assert resolve_diff_path(["a.py"], "./a.py") == ("a.py", "")
+
+
+def test_restaurar_el_checkpoint_devuelve_cupos_y_vuelve_a_servir_la_pagina() -> None:
+    diff = _block("src/a.py", ["uno", "dos"]) + _block("src/b.py", ["tres"])
+    readings = ReadingRegistry()
+    pages = DiffPages(diff, page_chars=8_000, per_batch=1, per_review=1, readings=readings)
+
+    snapshot = pages.checkpoint()
+    assert "página 1/1" in pages({"path": "src/a.py"})
+    assert "ya servida: src/a.py página 1" in pages({"path": "src/a.py"})
+    assert "ERROR: cupo del lote agotado" in pages({"path": "src/b.py"})
+
+    pages.restore(snapshot)
+    assert pages.checkpoint() == snapshot
+    again = pages({"path": "src/a.py"})
+    assert "página 1/1" in again
+    assert "ya servida" not in again
+    assert readings.serves("src/a.py", line=1)
+
+    pages.restore(snapshot)
+    assert "página 1/1" in pages({"path": "src/b.py"})
+
+
+def test_el_checkpoint_no_cambia_con_el_estado_posterior() -> None:
+    pages = DiffPages(
+        _block("src/a.py", ["uno"]),
+        page_chars=8_000,
+        per_batch=2,
+        per_review=4,
+        readings=ReadingRegistry(),
+    )
+    pages({"path": "src/a.py"})
+    snapshot = pages.checkpoint()
+    assert (snapshot.review_used, snapshot.batch_used) == (1, 1)
+    assert snapshot.served == ((("src/a.py", 1), "1"),)
+
+    pages.reset_batch()
+    pages({"path": "src/a.py"})
+    assert snapshot.served == ((("src/a.py", 1), "1"),)
+    assert (snapshot.review_used, snapshot.batch_used) == (1, 1)
+    assert pages.checkpoint().review_used == 2

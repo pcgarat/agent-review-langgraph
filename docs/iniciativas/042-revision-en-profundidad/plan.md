@@ -66,6 +66,13 @@ comportamiento ya está en el código, no antes.
   agotó y no registra lectura. Con `review_tools_diff_pages_per_batch` a 0 el
   worker no pasa el callable.
 
+  > **Enmienda 2026-12-07.** «Lote» es el intento vivo del lote.
+  > `_call_with_retries` toma un `checkpoint()` de `DiffPages` al empezar cada
+  > intento y lo restaura si el intento acaba en excepción. Así, el intento
+  > fallido devuelve su cupo y sus `ya servida`, y el reintento vuelve a
+  > recibir el cuerpo. `FingerprintMismatch` se relanza sin restaurar. Las
+  > lecturas registradas se conservan, igual que con `read_file`.
+
 - **El ancla no se abre.** `_to_finding` sigue parseando solo el diff del lote.
   Un `file` que solo está en la página se tira. La evidencia de una línea
   cubierta por el `Reading` se conserva, que es lo que `_filter_served_evidence`
@@ -134,7 +141,8 @@ comportamiento ya está en el código, no antes.
   también lo recibe y no ve `read_diff`.
 - **C2.** Una página cabe en el cupo, prueba una cita y no marca el fichero
   como revisado. La segunda petición en el mismo lote no reenvía el cuerpo. El
-  verificador sigue sin la herramienta en el sistema.
+  verificador sigue sin la herramienta en el sistema. (Enmienda 2026-12-07: el
+  reintento de un lote fallido sí la reenvía y no hereda el cupo gastado.)
 - **C3.** Publicar instrucciones de persona sin `{max_findings}` y con
   `"findings"` responde 200. La migración no pisa un texto editado. El replay
   del PR #3 sale por el fallo de medida, no por un informe de recall 0.

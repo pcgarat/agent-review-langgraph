@@ -549,12 +549,17 @@ class LlmReviewer:
         Un fallo transitorio (corte del stream, 5xx, 429) repite el lote con espera
         creciente; agotados los reintentos, devuelve `None` como un fallo permanente
         y el lote sale `failed`. Cada intento reabre el lote en el panel.
+
+        Un intento que falla devuelve el cupo de `read_diff` y sus páginas
+        servidas: la conversación del reintento no las vio (042).
         """
+        pages = self._pages
         for attempt in range(self._batch_retries + 1):
             event("start", meta={"files": paths})
             # El reintento cambia el prompt a proposito: con razonamiento, una
             # repeticion identica puede devolver el mismo contenido en blanco.
             attempt_text = text if attempt == 0 else f"{text}\n\n{_RETRY_HINT}"
+            snapshot = pages.checkpoint() if pages is not None else None
             try:
                 return self._call(
                     attempt_text,
@@ -568,6 +573,8 @@ class LlmReviewer:
                 # aborto y acaba en «0 hallazgos» (D23).
                 raise
             except Exception as exc:
+                if pages is not None and snapshot is not None:
+                    pages.restore(snapshot)
                 if not is_transient(exc):
                     # Un error permanente no cambia por repetirlo (E0c), pero tampoco
                     # tumba la review: el lote sale `failed` y la review queda parcial

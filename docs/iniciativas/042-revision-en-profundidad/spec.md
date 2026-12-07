@@ -194,6 +194,11 @@ lector común.
   lectura. La segunda petición de la misma página en el mismo lote no gasta
   cupo y no reenvía el cuerpo. Con el cupo del lote ya usado, la siguiente
   página recibe un `ERROR` que nombra ese cupo.
+
+  > **Enmienda 2026-12-07.** «Lote» es el intento vivo del lote. Un intento
+  > que falla devuelve su cupo (el del lote y el de la review) y sus
+  > `ya servida`, así que el reintento vuelve a recibir el cuerpo. Las
+  > lecturas registradas se conservan, igual que con `read_file`.
 - Pedir una página no decrementa `review_tools_max_calls` ni
   `review_tools_max_bytes`, y no marca el fichero como revisado.
 - Un hallazgo cuyo `file` es un fichero de este lote y cuya evidencia cita
