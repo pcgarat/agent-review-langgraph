@@ -53,7 +53,8 @@ _READ_DIFF_HINT = (
     '\n- read_diff: "path" (obligatorio, un fichero del diff de esta review) y '
     '"page" (numero de pagina desde 1; si falta, la 1). Devuelve una pagina de '
     "ese diff, numerada como el lote, y dice si queda mas. No lee el repositorio: "
-    "la pagina sale del diff que ya tiene la review."
+    "la pagina sale del diff que ya tiene la review. Ocupa un hueco de las "
+    "peticiones del turno, pero no gasta el cupo de llamadas ni el de bytes."
 )
 
 # Al agotar un tope, el siguiente turno pide el objeto final sin herramientas
