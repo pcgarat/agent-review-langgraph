@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Tareas: estado de los contenedores
 
@@ -12,4 +12,4 @@
 
 ## S2 — Comprobación humana
 
-- [ ] **C6** *(humana)* Con `make up`, abrir Despliegue → Servidores y ver cada contenedor con su estado. Parar uno y comprobar que la fila cambia sin recargar a mano.
+- [x] **C6** *(humana)* Con `make up`, abrir Despliegue → Servidores y ver cada contenedor con su estado. Parar uno y comprobar que la fila cambia sin recargar a mano.

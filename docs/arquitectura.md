@@ -623,7 +623,7 @@ vale hasta que su token falla
 El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
 no sustituye a la SPA. `web` sigue sirviendo `frontend/`, y se abre en desarrollo
 con `make escritorio-dev`.
-[045](iniciativas/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
+[045](iniciativas/archivo/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
 [046](iniciativas/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las

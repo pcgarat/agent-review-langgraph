@@ -1,8 +1,12 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Estado de los contenedores en Servidores
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. `stack-status` lee el socket y `web` reenvía su estado
+> ([ADR-0051](../../../adr/0051-el-panel-no-monta-el-socket.md)). C6 se comprobó
+> con `make up`.
 
 La sección Servidores, en el escritorio, estaba vacía. Tiene que enseñar el
 estado de cada contenedor del stack y, a la derecha, qué hace. Desde el
@@ -18,7 +22,7 @@ el ratón. En estrecho baja debajo del estado y sigue visible.
 ## No-objetivos
 
 - No se arranca ni se para un contenedor desde la sección. Enmienda del
-  2026-12-05: [046](../046-reinicio-de-un-servicio/spec.md) añade reiniciar una
+  2026-12-05: [046](../../046-reinicio-de-un-servicio/spec.md) añade reiniciar una
   lista blanca. Crear o parar sigue fuera.
 - No se monta el socket de Docker en `web`.
 - No se copian al panel el comando, los montajes ni el entorno del contenedor.
@@ -29,7 +33,7 @@ el ratón. En estrecho baja debajo del estado y sigue visible.
 | | Decisión | Por qué |
 |---|---|---|
 | D1 | El estado sale de Docker, no de un `/healthz` propio. | Varios servicios no escuchan. Un contenedor de un solo uso que ya terminó también tiene que salir. |
-| D2 | Quien habla con el socket es `stack-status`, y solo lista el proyecto Compose en el que corre. `web` le pregunta por la red interna. | El proceso del navegador no debe tener el demonio. [ADR-0051](../../adr/0051-el-panel-no-monta-el-socket.md). |
+| D2 | Quien habla con el socket es `stack-status`, y solo lista el proyecto Compose en el que corre. `web` le pregunta por la red interna. | El proceso del navegador no debe tener el demonio. [ADR-0051](../../../adr/0051-el-panel-no-monta-el-socket.md). |
 | D3 | La explicación vive en el escritorio. Si Docker no responde, la lista sigue y el estado es «Sin lectura». | El texto no depende de que el socket esté bien montado. |
 | D4 | `nan-gateway-token` con salida 0 se muestra como hecho. | Parado es su estado bueno. Pintarlo en rojo enseña una avería que no existe. |
 | D5 | Un lector ve la sección. No hay acción que publicar. | Es el mismo estado para cualquier rol. |
