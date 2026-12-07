@@ -15,7 +15,7 @@
 > `previous_comments` no entra con el motor `llm`; los números de fábrica se
 > quedan como están. La obligación de cobertura (antes D1), los dos cupos (antes
 > D3) y la apertura sin cuerpos (antes D4) se entregaron aquel día al borrador de
-> [042](../../042-revision-en-profundidad/spec.md). Aquí queda lo que no dependía
+> [042](../042-revision-en-profundidad/spec.md). Aquí queda lo que no dependía
 > de ese bucle: lo que antes era el bloque 1.
 >
 > **Enmienda 2026-12-07.** Lo entregado a 042 aquel día se descartó al reescribir
@@ -28,7 +28,7 @@ que el modelo empiece a leer: el lote, el volcado de contexto igual para todas l
 personas y una ficha que edita un texto que el modelo no recibe. El lote se queda:
 es el tamaño que cabe en el stream. El volcado y la conversación única que iban a
 sustituirlo se descartaron al reescribir
-[042](../../042-revision-en-profundidad/spec.md) el 2026-12-07. Esta iniciativa
+[042](../042-revision-en-profundidad/spec.md) el 2026-12-07. Esta iniciativa
 resuelve el resto, que no depende de ese bucle.
 
 Dos textos que esta spec no mezcla:
@@ -53,7 +53,7 @@ numerada, la línea que tiene que cambiar.
 - El motor `claude`. El CLI ya recorre el checkout con la skill. La línea de
   invocación y la guarda de peer externo siguen como en
   [041](../041-instrucciones-por-nodo/spec.md).
-- El bucle de [042](../../042-revision-en-profundidad/spec.md): el cuaderno entre
+- El bucle de [042](../042-revision-en-profundidad/spec.md): el cuaderno entre
   lotes, `read_diff` y quitar el tope de hallazgos del prompt. Esta iniciativa
   corre sobre el revisor con lotes.
 - Partir la persona en `plan` / `read` / `review`. Sigue siendo la parte B de

@@ -105,7 +105,7 @@ Ensamblado, con el valor de fábrica:
 Un reintento de lote sigue añadiendo el aviso de «responde ya» que hay hoy. Eso no forma parte del documento.
 
 > **Enmienda 2026-12-07.** La nota del 2026-12-05 prometía que, al implementar
-> [042](../../042-revision-en-profundidad/spec.md), el payload pasaría a ser el
+> [042](../042-revision-en-profundidad/spec.md), el payload pasaría a ser el
 > índice del cambio y el glosario y `{max_findings}` dejaría de ser marcador.
 > Esa spec se reescribió: el payload sigue siendo el de la tabla (diff numerado
 > y `CONTEXT`, más el cuaderno a partir del segundo lote). Lo que 042 cambia del

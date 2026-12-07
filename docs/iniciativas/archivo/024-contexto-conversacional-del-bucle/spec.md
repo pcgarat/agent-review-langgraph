@@ -8,7 +8,7 @@
 > `main` (`a91886b`): `cached_tokens` en `LlmReply`, en el bucle y en el informe
 > de eval. El bloque B no se abre. El bloque A no se implementa, ni aquí ni en
 > una iniciativa nueva. El 2026-12-07 se apuntó a
-> [042](../../042-revision-en-profundidad/spec.md); al reescribirla ese mismo
+> [042](../042-revision-en-profundidad/spec.md); al reescribirla ese mismo
 > día, 042 no la recoge. Sigue siendo la deuda D27 de `docs/arquitectura.md`,
 > sin iniciativa.
 >

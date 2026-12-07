@@ -9,7 +9,7 @@ Este plan fija el orden y por qué el orden es ese.
 
 > **Cierre 2026-12-07.** La iniciativa se archiva con el bloque S en `main`.
 > LB, A, R y B no se hacen. La lista de mensajes se apuntó a
-> [042](../../042-revision-en-profundidad/spec.md) y, al reescribirla el
+> [042](../042-revision-en-profundidad/spec.md) y, al reescribirla el
 > 2026-12-07, salió de esa spec. No abre otra iniciativa: queda en la deuda D27
 > de `docs/arquitectura.md`.
 

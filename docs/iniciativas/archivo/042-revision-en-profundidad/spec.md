@@ -4,15 +4,20 @@
 
 > **Estado:** implementada
 >
+> **Implementada:** 2026-12-07. El cuaderno vive en `agent_review/notebook.py`
+> y la página de `read_diff` en `agent_review/diff_page.py`; el `LlmReviewer`
+> los añade al lote. La fábrica sin el tope de hallazgos y los cuatro diales
+> entran con la migración `0018`. PR #77 y #78.
+>
 > **Aprobación 2026-12-07.** Los números de fábrica de la tabla de diales quedan
 > como están. Las tres preguntas abiertas siguen abiertas y no entran en el
 > [plan](plan.md).
 >
 > **Enmienda 2026-12-07.** El borrador del 2026-12-05, enmendado el 2026-12-06
 > para recoger el bloque que le dejó
-> [048](../archivo/048-lente-sobre-el-cambio-entero/spec.md), se retira. Una
+> [048](../048-lente-sobre-el-cambio-entero/spec.md), se retira. Una
 > conversación por persona que pagina el diff entero reintroduce el corte de
-> stream de [ADR-0023](../../adr/0023-razonamiento-por-streaming-y-stream-de-redis.md),
+> stream de [ADR-0023](../../../adr/0023-razonamiento-por-streaming-y-stream-de-redis.md),
 > no cabe en el presupuesto cuando la puerta admite varias personas y metería el
 > transcript en el checkpointer. El detalle está en «Alternativas descartadas».
 > Las decisiones de abajo sustituyen a las de aquel borrador: los números D1…
@@ -28,7 +33,7 @@ máximo `llm_max_findings` hallazgos y la persona deja de buscar.
 El lote de `llm_batch_max_chars` (20 000) no es el defecto. Con 60 000
 caracteres el proveedor corta la petición y con 30 000 el stream de
 razonamiento se pasa del tope de unos tres minutos (ADR-0023).
-[049](../049-capacidades-del-modelo/spec.md) deja ese dial, y
+[049](../../049-capacidades-del-modelo/spec.md) deja ese dial, y
 `llm_context_max_chars`, donde están: los fijan la latencia, el corte y el
 coste. El error de ventana que 049 va a introducir los nombra como la palanca.
 
@@ -41,7 +46,7 @@ El hallazgo se sigue publicando sobre una línea de **este** lote. El tope de
 hallazgos deja de anunciarse en el prompt y se aplica después de L0.
 
 El lote sigue siendo la unidad de llamada. La cobertura parcial de
-[012](../archivo/012-cobertura-de-la-review/spec.md) se mantiene.
+[012](../012-cobertura-de-la-review/spec.md) se mantiene.
 
 ## No-objetivos
 
@@ -52,7 +57,7 @@ El lote sigue siendo la unidad de llamada. La cobertura parcial de
   `review_tools_roles` ni el camino sin herramientas.
 - El motor `claude`. El CLI no usa `LlmReviewer`.
 - Partir la persona en `plan` / `read` / `review`. La
-  [024](../archivo/024-contexto-conversacional-del-bucle/spec.md) lo cerró.
+  [024](../024-contexto-conversacional-del-bucle/spec.md) lo cerró.
 - Subir `llm_max_findings` ni cambiar a quién recorta `verifier_max_findings`.
   Es una pregunta abierta, con el número de una corrida de este corte.
 - Dar herramientas a más roles que los de `review_tools_roles`. Misma corrida.
@@ -74,7 +79,7 @@ El lote sigue siendo la unidad de llamada. La cobertura parcial de
 | D3 | `read_diff(path, page)` lo sirve el bucle desde el diff de la review, solo si el rol está en `review_tools_roles` y el cupo por lote es mayor que 0. No entra en `ContextReaderPort`. `page` empieza en 1; si falta, es la 1. Una página tiene como mucho `review_tools_diff_page_chars` (8 000), parte por hunks y solo corta un hunk que no quepa: el corte se anuncia y la línea que no entró entera no queda servida. La respuesta va numerada como el lote, dice `página i/n` y si queda más. Una ruta que no está en el diff responde error y no registra lectura. Una página registra un `Reading` `range` en `head` con los tramos de línea nueva que trajo, y eso prueba una cita igual que una lectura de cuerpo. No descuenta `review_tools_max_calls` ni `review_tools_max_bytes`. Sí ocupa un hueco de `review_tools_calls_per_turn`. Por lote caben `review_tools_diff_pages_per_batch` páginas (1). Por review, `review_tools_diff_pages_per_review` (4). Pasarse responde un `ERROR` que nombra el cupo y no marca nada. Pedir otra vez la misma página en el mismo lote responde «ya servida» con el rango, sin cuerpo y sin gastar cupo. Pedirla en un lote posterior sí gasta: aquel prompt no tiene el cuerpo. Con el cupo por lote a 0 la herramienta no se anuncia. El verificador no la recibe. | Ver la consecuencia es ver el delta del otro fichero, no el fichero entero ni el diff de toda la review. Una página por lote deja el prompt del turno en el orden de los 20 000 que ADR-0023 aguantó, más el cuaderno. El cupo de contexto sigue libre para llamadores que no están en el diff. |
 | D4 | El `file` del hallazgo tiene que ser un fichero de **este** lote. L0 no cambia: cita en línea añadida del lote, se publica en la línea; cita solo en contexto o en línea borrada, al resumen; sin ancla, se tira. Una evidencia de más se conserva si cae en una página ya servida o en una lectura de cuerpo, aunque el fichero no sea el del lote. Una cita no servida se quita, como ahora. Pedir una página no marca ese fichero como revisado: la cobertura sigue siendo la de su propio lote. | Publicar sobre un fichero cuyo lote no ha corrido desmiente la cobertura. La consecuencia se publica en la línea que este lote cambió, con la otra página como prueba. |
 | D5 | El texto de fábrica de las personas pierde la línea `Como maximo {max_findings} hallazgos.` `{max_findings}` deja de ser marcador obligatorio; `"findings"` sigue haciendo falta. Si un texto publicado aún trae el marcador, se sustituye por el dial. Tras L0 se conservan como mucho `llm_max_findings`, los más graves primero. El dial sigue en 10. La fábrica gana una frase: la primera evidencia cita una línea añadida de este lote; una evidencia más puede citar una página ya servida o un fichero leído; lo que no se ha visto no se inventa y va como `outside_diff`. El verificador sigue exigiendo `"verdict"`. | El tope dentro del encargo hace que la persona deje de buscar. El recorte de después evita el aluvión sin anunciarlo. Subir el 10 arrastra al verificador y no entra en este corte. La línea se cita tal como está en `REVIEWER_INSTRUCTIONS`, sin tilde: la migración tiene que reconocer esos bytes. |
-| D6 | Una migración aditiva nueva, la siguiente libre al implementar, reescribe `instructions` de una persona solo cuando siguen siendo la fábrica anterior, la que termina en `Como maximo {max_findings} hallazgos.` Un texto editado se conserva. No se edita una migración ya publicada. [049](../049-capacidades-del-modelo/spec.md) nombra en su borrador la `0016` y la `0017`: esta no las pisa. | Lo publicado manda. Cambiar la fábrica en el código no cambia el texto que ya está en Postgres. |
+| D6 | Una migración aditiva nueva, la siguiente libre al implementar, reescribe `instructions` de una persona solo cuando siguen siendo la fábrica anterior, la que termina en `Como maximo {max_findings} hallazgos.` Un texto editado se conserva. No se edita una migración ya publicada. [049](../../049-capacidades-del-modelo/spec.md) nombra en su borrador la `0016` y la `0017`: esta no las pisa. | Lo publicado manda. Cambiar la fábrica en el código no cambia el texto que ya está en Postgres. |
 
 ## Diseño o contrato
 
