@@ -1580,3 +1580,20 @@ def test_el_runner_con_herramientas_publica_por_el_grafo(tmp_path: Path) -> None
 
     assert port.calls == 2, "un turno de herramientas y el final"
     assert [finding.id for finding in run.published] == ["correctness-x-py-1-amor-no-validado"]
+
+
+def test_un_byte_de_la_skill_cambia_la_huella(tmp_path: Path) -> None:
+    import shutil
+
+    from agent_review.prompt_assembly import PromptCall, assemble_prompt, references_root, render
+
+    root = references_root()
+    call = PromptCall(guide="Caza el fallo.")
+    first = render(assemble_prompt("correctness", call, root=root), "system")
+    copy = tmp_path / "references"
+    shutil.copytree(root, copy)
+    scope = copy / "diff-scope.md"
+    scope.write_text(scope.read_text(encoding="utf-8") + "\nmarca", encoding="utf-8")
+    second = render(assemble_prompt("correctness", call, root=copy), "system")
+    same = dict(role="correctness", prompt="lote", max_tokens=10, json_mode="json_object")
+    assert prompt_fingerprint(system=first, **same) != prompt_fingerprint(system=second, **same)

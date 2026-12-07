@@ -8,7 +8,7 @@ FROM node:22-slim AS escritorio-build
 WORKDIR /repo/escritorio
 COPY escritorio/package.json escritorio/package-lock.json ./
 RUN npm ci
-COPY image/claude/skills/ce-code-review/references/personas /repo/image/claude/skills/ce-code-review/references/personas
+COPY image/claude/skills/ce-code-review/references /repo/image/claude/skills/ce-code-review/references
 COPY src/agent_review/personas /repo/src/agent_review/personas
 COPY escritorio/ ./
 RUN npm run build && test -f dist/index.html
@@ -45,9 +45,10 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-# La ficha restaura el markdown de la skill. El worker no lleva la skill
-# entera; solo estos ficheros (ADR-0050).
+# Respaldo de los markdown de fábrica. La hoja entera va en la copia de abajo.
 COPY image/claude/skills/ce-code-review/references/personas /app/ce-personas
+# La hoja de cada persona (059, ADR-0062). El arranque comprueba este árbol.
+COPY image/claude/skills/ce-code-review/references /app/ce-code-review/references
 # El contrato de hallazgo se valida en runtime (`domain/contracts.py`): sin esta
 # copia, la primera review dentro del contenedor falla al validar un `Finding`.
 COPY contracts ./contracts

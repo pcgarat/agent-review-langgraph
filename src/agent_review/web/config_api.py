@@ -89,6 +89,40 @@ def config_document(
     return document
 
 
+@router.post("/api/config/node-prompts/{role}/preview")
+def preview_node_prompt(
+    role: str,
+    body: dict[str, object],
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Capas que recibiría el modelo con esta guía, sin guardar nada (059)."""
+    del session
+    from agent_review.prompt_assembly import ManifestError, PromptCall, assemble_prompt
+    from agent_review.reviewer_prompts import PERSONA_ROLES
+
+    if role not in PERSONA_ROLES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "ese rol no tiene guía")
+    guide = body.get("guide")
+    if not isinstance(guide, str) or not guide.strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "guide está vacío")
+    try:
+        sections = assemble_prompt(role, PromptCall(guide=guide, markers=True))
+    except ManifestError as exc:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
+    return {
+        "sections": [
+            {
+                "name": section.name,
+                "owner": section.owner,
+                "channel": section.channel,
+                "chars": len(section.text),
+                "text": section.text,
+            }
+            for section in sections
+        ]
+    }
+
+
 @router.post("/config")
 async def save_config(
     request: Request,

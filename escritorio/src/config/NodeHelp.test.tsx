@@ -36,13 +36,13 @@ describe('ayuda de un nodo', () => {
     expect(screen.getByText(/pack_l1_context/)).toBeInTheDocument()
   })
 
-  it('enseña la persona de la skill en solo lectura y nada en arquitectura', () => {
+  it('enseña la persona de la skill en solo lectura, también en arquitectura', () => {
     const { unmount } = render(
       <ConfigProvider>
         <NodeHelp role="security" onBack={() => undefined} />
       </ConfigProvider>,
     )
-    expect(screen.getByText(/La ficha edita la lente/)).toBeInTheDocument()
+    expect(screen.getByText(/La ficha edita la guía/)).toBeInTheDocument()
     expect(screen.queryByText(/no el documento de la ficha/)).toBeNull()
     const skill = screen.getByLabelText('Persona de la skill')
     expect(skill).toHaveAttribute('readonly')
@@ -54,7 +54,7 @@ describe('ayuda de un nodo', () => {
         <NodeHelp role="arch" onBack={() => undefined} />
       </ConfigProvider>,
     )
-    expect(screen.queryByLabelText('Persona de la skill')).toBeNull()
+    expect(screen.getByLabelText('Persona de la skill')).toBeInTheDocument()
   })
 
   it('cuenta la ventana del corrector', () => {

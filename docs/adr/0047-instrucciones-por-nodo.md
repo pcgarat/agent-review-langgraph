@@ -5,6 +5,9 @@
 - **Matiz:** 2026-12-05. Los marcadores nombran los campos que lee el parser; el
   artefacto de Claude se reutiliza solo con la misma plantilla; el encabezado del
   verificador no le pide que refute.
+- **Matiz:** 2026-12-08. En una persona el dial es la guía, no `system` e
+  `instructions` ([ADR-0062](0062-la-hoja-por-capas.md)). El verificador, el
+  corrector y `cli` siguen publicando los suyos. La ficha no los pinta.
 
 ## Contexto
 

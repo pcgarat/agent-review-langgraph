@@ -4,19 +4,19 @@ import type { NodeId } from '@/config/nodes'
 export interface RoleText {
   system?: string
   instructions?: string
-  /** Lente de una persona: viaja en el sistema, detrás de `system` (048 D5). */
-  lens?: string
-  /** Documento del verificador, del corrector y de `cli`. El modelo no lo recibe. */
+  /** Guía de una persona: el markdown que viaja en el sistema (059). */
+  guide?: string
+  /** Un documento anterior a la 0019 puede traerla. La ficha no la edita. */
   persona?: string
 }
 
-/** Lo que edita la ficha: la lente en las personas, el documento en el resto. */
-export type EditedKey = 'lens' | 'persona'
+/** Lo que edita la ficha de una persona. El verificador, el corrector y `cli` no. */
+export type EditedKey = 'guide'
 
 const DOCUMENT_ROLES: readonly NodeId[] = ['verifier', 'fixer', 'cli']
 
-export function editedKey(id: NodeId): EditedKey {
-  return DOCUMENT_ROLES.includes(id) ? 'persona' : 'lens'
+export function isPersona(id: NodeId): boolean {
+  return !DOCUMENT_ROLES.includes(id)
 }
 
 export type NodePromptDocument = Partial<Record<NodeId, RoleText>>
@@ -45,12 +45,10 @@ export function shownRoleText(
   const current = document?.[id]
   const seed = roleText(factory, id)
   if (current === undefined) return seed
+  if (isPersona(id)) return { guide: current.guide ?? seed.guide }
   return {
     system: current.system ?? seed.system,
     instructions: current.instructions ?? seed.instructions,
-    ...(editedKey(id) === 'lens'
-      ? { lens: current.lens ?? seed.lens }
-      : { persona: current.persona ?? seed.persona }),
   }
 }
 
@@ -69,9 +67,13 @@ export function withRoleText(
   id: NodeId,
   patch: RoleText,
 ): string {
-  const body: RoleText = { ...roleText(document, id), ...patch }
-  // Una persona no lleva `persona`: el servidor la rechaza desde 048.
-  if (editedKey(id) === 'lens') delete body.persona
+  const current = roleText(document, id)
+  const body: RoleText = isPersona(id)
+    ? { guide: patch.guide ?? current.guide }
+    : {
+        system: patch.system ?? current.system,
+        instructions: patch.instructions ?? current.instructions,
+      }
   const next: NodePromptDocument = { ...(document ?? {}), [id]: body }
   return JSON.stringify(next, null, 2)
 }

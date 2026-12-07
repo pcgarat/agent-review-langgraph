@@ -173,7 +173,6 @@ def test_0008_no_lee_el_texto_vivo() -> None:
 
 def test_0009_sustituye_el_texto_compartido_y_conserva_una_edicion() -> None:
     from agent_review.migrations import _SHARED_REVIEWER_INSTRUCTIONS, _SHARED_REVIEWER_SYSTEM
-    from agent_review.node_prompts import factory_document
 
     shared = {"system": _SHARED_REVIEWER_SYSTEM, "instructions": _SHARED_REVIEWER_INSTRUCTIONS}
     custom = {
@@ -187,7 +186,7 @@ def test_0009_sustituye_el_texto_compartido_y_conserva_una_edicion() -> None:
     assert isinstance(prompts, dict)
     # 0009 escribe la semilla congelada; la lente sale de `instructions` en 0015.
     seed = NODE_PROMPTS_SEED
-    assert prompts["correctness"]["system"] == factory_document()["correctness"]["system"]
+    assert prompts["correctness"]["system"] == seed["correctness"]["system"]
     assert prompts["correctness"]["instructions"] == seed["correctness"]["instructions"]
     assert "persona" not in prompts["correctness"]
     assert prompts["arch"]["system"] == seed["arch"]["system"]
@@ -821,13 +820,11 @@ def test_0018_sustituye_solo_el_contrato_de_fabrica_y_siembra_los_diales() -> No
     from agent_review.node_prompts import (
         REVIEWER_INSTRUCTIONS,
         REVIEWER_INSTRUCTIONS_BEFORE_0018,
-        factory_document,
     )
 
     assert _INSTRUCTIONS_AFTER_0018 == REVIEWER_INSTRUCTIONS
     assert _INSTRUCTIONS_BEFORE_0018 == REVIEWER_INSTRUCTIONS_BEFORE_0018
     assert "{max_findings}" not in _INSTRUCTIONS_AFTER_0018
-    factory = factory_document()
     published = {
         "node_prompts": {
             "correctness": {
@@ -855,12 +852,15 @@ def test_0018_sustituye_solo_el_contrato_de_fabrica_y_siembra_los_diales() -> No
     fresh = instructions_without_cap(lens_document({"node_prompts": NODE_PROMPTS_SEED}))
     fresh_prompts = fresh["node_prompts"]
     assert isinstance(fresh_prompts, dict)
-    assert fresh_prompts["correctness"]["instructions"] == factory["correctness"]["instructions"]
-    assert fresh_prompts["correctness"]["lens"] == factory["correctness"]["lens"]
+    from agent_review.node_prompts import _LENS_FACTORY
+
+    factory_instructions = _LENS_FACTORY["correctness"]["instructions"]
+    assert fresh_prompts["correctness"]["instructions"] == factory_instructions
+    assert fresh_prompts["correctness"]["lens"] == _LENS_FACTORY["correctness"]["lens"]
 
 
 def test_0015_saca_la_lente_de_las_instrucciones_y_quita_la_persona() -> None:
-    from agent_review.node_prompts import REVIEWER_INSTRUCTIONS, factory_document
+    from agent_review.node_prompts import REVIEWER_INSTRUCTIONS
 
     base = persona_briefs_document(reviewer_roles_document({"node_prompts": NODE_PROMPTS_SEED}))
     prompts = base["node_prompts"]
@@ -871,19 +871,20 @@ def test_0015_saca_la_lente_de_las_instrucciones_y_quita_la_persona() -> None:
     loose["instructions"] = 'Devuelve {"findings": []} como máximo {max_findings}.'
     prompts = {**prompts, "security": edited, "testing": loose}
     migrated = lens_document({"node_prompts": prompts, "llm_max_findings": 7})
-    seed = factory_document()
+    from agent_review.node_prompts import _LENS_FACTORY
+
     result = migrated["node_prompts"]
     assert isinstance(result, dict)
     # Fábrica de 0009: lente nueva, sin la salida anticipada.
-    assert result["correctness"]["lens"] == seed["correctness"]["lens"]
+    assert result["correctness"]["lens"] == _LENS_FACTORY["correctness"]["lens"]
     assert result["correctness"]["instructions"] == REVIEWER_INSTRUCTIONS
-    assert result["data_migration"]["lens"] == seed["data_migration"]["lens"]
+    assert result["data_migration"]["lens"] == _LENS_FACTORY["data_migration"]["lens"]
     # Editada y con el contrato: el prefijo es la lente.
     assert result["security"]["lens"] == "Caza solo inyección."
     assert result["security"]["instructions"] == REVIEWER_INSTRUCTIONS
     # Sin el contrato: se conserva y la lente es la de fábrica.
     assert result["testing"]["instructions"] == loose["instructions"]
-    assert result["testing"]["lens"] == seed["testing"]["lens"]
+    assert result["testing"]["lens"] == _LENS_FACTORY["testing"]["lens"]
     for role in ("correctness", "security", "testing", "arch"):
         assert "persona" not in result[role]
     assert result["fixer"] == prompts["fixer"]

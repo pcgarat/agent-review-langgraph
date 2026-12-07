@@ -1,6 +1,6 @@
 # ADR-0050 — La ficha edita el documento de la persona
 
-- **Estado:** Aceptado (las decisiones 2, 3 y 4 en las diecisiete personas, sustituidas por [ADR-0055](0055-la-ficha-edita-la-lente.md): su ficha edita la lente y el modelo la recibe; el verificador, el corrector y `cli` siguen como aquí)
+- **Estado:** Sustituido por [ADR-0062](0062-la-hoja-por-capas.md). Las decisiones 2, 3 y 4 en las personas ya las había sustituido [ADR-0055](0055-la-ficha-edita-la-lente.md), a su vez sustituido por ADR-0062. Lo que quedaba —el documento `persona` del verificador, el corrector y `cli`— también lo sustituye ADR-0062: su ficha ya no edita un texto que el modelo no recibe.
 - **Fecha:** 2026-12-05
 
 ## Contexto

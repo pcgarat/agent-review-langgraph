@@ -1,72 +1,57 @@
-import { editedAway, editedKey, restoredRoleText, shownRoleText, withRoleText } from '@/config/nodePrompts'
+import { editedAway, isPersona, restoredRoleText, shownRoleText, withRoleText } from '@/config/nodePrompts'
 
 describe('textos de un nodo', () => {
-  it('un rol que no está publicado enseña el texto de fábrica', () => {
+  it('un rol que no está publicado enseña la guía de fábrica', () => {
     const shown = shownRoleText(
-      { correctness: { system: 'publicado', instructions: 'publicado {max_findings}' } },
-      {
-        correctness: { system: 'fábrica', instructions: 'fábrica {max_findings}' },
-        testing: { system: 'tests', instructions: 'busca ramas {max_findings} "findings"' },
-      },
+      { correctness: { guide: 'publicada' } },
+      { correctness: { guide: 'fábrica' }, testing: { guide: 'busca ramas' } },
       'testing',
     )
-    expect(shown.system).toBe('tests')
-    expect(shown.instructions).toContain('ramas')
+    expect(shown.guide).toBe('busca ramas')
   })
 
-  it('una persona edita la lente; el verificador, el corrector y cli, su documento', () => {
-    expect(editedKey('correctness')).toBe('lens')
-    expect(editedKey('arch')).toBe('lens')
-    expect(editedKey('verifier')).toBe('persona')
-    expect(editedKey('fixer')).toBe('persona')
-    expect(editedKey('cli')).toBe('persona')
+  it('una persona edita la guía; el verificador, el corrector y cli, no', () => {
+    expect(isPersona('correctness')).toBe(true)
+    expect(isPersona('arch')).toBe(true)
+    expect(isPersona('verifier')).toBe(false)
+    expect(isPersona('fixer')).toBe(false)
+    expect(isPersona('cli')).toBe(false)
   })
 
-  it('conserva el sistema al enseñar una lente que el publicado no trae', () => {
+  it('enseña la guía publicada y no arrastra el sistema viejo', () => {
     const shown = shownRoleText(
-      { correctness: { system: 'publicado', instructions: 'publicado {max_findings}' } },
-      { correctness: { system: 'fábrica', lens: 'Caza bordes.', instructions: 'fábrica' } },
+      { correctness: { system: 'publicado', guide: 'Caza bordes.' } },
+      { correctness: { guide: 'fábrica' } },
       'correctness',
     )
-    expect(shown.system).toBe('publicado')
-    expect(shown.lens).toBe('Caza bordes.')
-    expect(shown.persona).toBeUndefined()
+    expect(shown).toEqual({ guide: 'Caza bordes.' })
   })
 
-  it('enseña el documento publicado del verificador y conserva la cadena vacía', () => {
-    const published = shownRoleText(
-      { verifier: { system: 'publicado', persona: 'editada por el operador' } },
-      { verifier: { system: 'fábrica', persona: '# Verificador' } },
+  it('el verificador enseña sistema e instrucciones, sin el documento', () => {
+    const shown = shownRoleText(
+      { verifier: { system: 'publicado', instructions: 'contrato', persona: 'vieja' } },
+      { verifier: { system: 'fábrica', instructions: 'fábrica' } },
       'verifier',
     )
-    expect(published.persona).toBe('editada por el operador')
-
-    const blank = shownRoleText(
-      { verifier: { persona: '' } },
-      { verifier: { persona: '# Verificador' } },
-      'verifier',
-    )
-    expect(blank.persona).toBe('')
+    expect(shown).toEqual({ system: 'publicado', instructions: 'contrato' })
   })
 
-  it('restaurar deja el sistema publicado y vuelve a poner la lente de fábrica', () => {
-    const shown = { system: 'publicado', instructions: 'publicado', lens: 'editada' }
-    const seed = { system: 'fábrica', instructions: 'fábrica', lens: 'Caza bordes.' }
-    expect(restoredRoleText(shown, seed, 'lens')).toEqual({
-      system: 'publicado',
-      instructions: 'publicado',
-      lens: 'Caza bordes.',
-    })
-    expect(editedAway(shown, seed, 'lens')).toBe(true)
-    expect(editedAway({ system: 'otro', lens: seed.lens }, seed, 'lens')).toBe(false)
+  it('restaurar vuelve a poner la guía de fábrica', () => {
+    const shown = { guide: 'editada' }
+    const seed = { guide: 'Caza bordes.' }
+    expect(restoredRoleText(shown, seed, 'guide')).toEqual({ guide: 'Caza bordes.' })
+    expect(editedAway(shown, seed, 'guide')).toBe(true)
+    expect(editedAway(seed, seed, 'guide')).toBe(false)
   })
 
-  it('al escribir una persona quita la clave persona de un documento viejo', () => {
-    const raw = withRoleText({ correctness: { system: 's', persona: '# vieja' } }, 'correctness', {
-      lens: 'Caza bordes.',
+  it('al escribir una persona solo publica la guía', () => {
+    const raw = withRoleText({ correctness: { system: 's', guide: 'vieja' } }, 'correctness', {
+      guide: 'Caza bordes.',
     })
-    expect(JSON.parse(raw)).toEqual({ correctness: { system: 's', lens: 'Caza bordes.' } })
-    const verifier = withRoleText({ verifier: { persona: '# v' } }, 'verifier', { system: 'x' })
-    expect(JSON.parse(verifier)).toEqual({ verifier: { persona: '# v', system: 'x' } })
+    expect(JSON.parse(raw)).toEqual({ correctness: { guide: 'Caza bordes.' } })
+    const verifier = withRoleText({ verifier: { system: 'x', instructions: 'y' } }, 'verifier', {
+      system: 'z',
+    })
+    expect(JSON.parse(verifier)).toEqual({ verifier: { system: 'z', instructions: 'y' } })
   })
 })

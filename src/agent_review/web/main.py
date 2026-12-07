@@ -1074,6 +1074,9 @@ app.include_router(stack_router)
 
 
 def main() -> None:
+    from agent_review.prompt_assembly import ensure_manifest
+
+    ensure_manifest()
     settings = get_settings()
     logging.basicConfig(level=settings.log_level.upper())
     uvicorn.run(app, host="0.0.0.0", port=settings.panel_port)

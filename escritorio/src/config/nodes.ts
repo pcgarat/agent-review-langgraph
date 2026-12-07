@@ -1,8 +1,8 @@
 /** Roles que llaman a un modelo, y el nodo del grafo donde corre cada uno. */
 
 const PERSONA_FIXED =
-  'El prompt es el contrato JSON; detrás van el diff numerado y, si cabe en el tope, el bloque CONTEXT. ' +
-  'Si este rol está en el bucle de lectura, detrás de la lente va el protocolo de herramientas.'
+  'El código añade las normas, el contrato y el contexto. Detrás van el diff numerado del lote y, si cabe, el bloque CONTEXT. ' +
+  'Si este rol tiene herramientas, el protocolo va al final del sistema.'
 
 export type NodeId =
   | 'correctness'

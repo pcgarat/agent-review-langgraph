@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -137,6 +137,7 @@ omitido hasta que exista su baseline.
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
 | Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_e2e_tooling` |
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
+| Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto), `test_llm_reviewer` (esquema de la skill, `failure_scenario` y `residual_risks`), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019`), `test_web_config_api` (la vista) y `test_graph` (ancla 50 y notas del resumen) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
 | Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y cuentas en vez del token compartido), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (`GET /api/inexistente` sigue siendo `404` JSON; la raíz de `web` no sirve HTML), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y que la imagen de la app no lleva Node, y `test_makefile` el `ci` con el escritorio |
@@ -303,18 +304,25 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    (`verification.l0.evaluate_l0`) y no copies `pre_existing` del modelo.
 3. Si depende de una fuente externa, devuelve `tooling_status`. Si no, `None`.
 4. Regístrala en `worker.build_reviewers`. Si es una persona LLM del fan-out,
-   añádela a `PERSONA_ROLES` y escribe su `system` y su lente en
-   `reviewer_prompts.py`: el factory de `node_prompts`, los marcadores y
-   `LLM_REVIEW_ROLES` salen de esa lista. La lente dice qué emitir y qué callar;
-   no le mandes devolver vacío si el cambio no es de su área
-   ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Declara su superficie en
+   añádela a `PERSONA_ROLES`: el factory de `node_prompts`, los marcadores y
+   `LLM_REVIEW_ROLES` salen de esa lista. La guía es el markdown del rol, en
+   `references/personas/` o, si no está en la skill, en
+   `src/agent_review/personas/<rol>.md`. `persona_texts` lo lee y «Restaurar
+   valores» lo copia a `guide`. No escribas el enfoque en `reviewer_prompts.py`:
+   ahí quedan `PERSONA_ROLES` y las constantes que leen las migraciones
+   anteriores. La guía dice qué emitir y qué callar; no le mandes devolver vacío
+   si el cambio no es de su área
+   ([ADR-0062](adr/0062-la-hoja-por-capas.md)). Declara su superficie en
    `agent_review/gate.py` (clase de fichero, `SURFACE_PATTERNS` o churn): sin
    ella, la puerta de entrada no la admite nunca, salvo que el perfil le dé
-   patrones en `scope.surfaces`. Si la skill tiene su markdown en
-   `references/personas/`, añádelo a `escritorio/src/config/personaTexts.ts` para
-   que la ayuda del nodo lo enseñe. El merge la trata como una persona distinta
-   para la fusión ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una
-   base ya migrada necesita otra migración que añada el rol a `node_prompts`.
+   patrones en `scope.surfaces`. Añade el markdown a
+   `escritorio/src/config/personaTexts.ts` para que la ayuda enseñe el fichero
+   de fábrica. El merge la trata como una persona distinta para la fusión
+   ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una base ya
+   migrada necesita otra migración que añada el rol a `node_prompts` con
+   `guide`. Si el fichero entra en la hoja (plantilla, alcance o esquema), el
+   manifiesto de `prompt_assembly` tiene que encontrarlo: si no, el worker no
+   arranca.
 5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en
    `Settings` (sección «Motor», vacío por defecto) y su variable en
    `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
@@ -796,6 +804,13 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   El panel enseña los de cada review, no los publicados
   ([ADR-0042](adr/0042-motor-y-modelo-por-review.md),
   [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)).
+- **Lo que la ficha edita, viaja.** En una persona, la ficha edita solo `guide`
+  y ese texto entra en el sistema, dentro de la hoja. Publicar `system`,
+  `lens`, `instructions` o `persona` en una persona responde 400. El
+  verificador, el corrector y `cli` no tienen `persona`: publicarla responde
+  400, y su markdown está en la ayuda, de solo lectura. Su `system` y sus
+  `instructions` siguen en el dial y el modelo los recibe
+  ([ADR-0062](adr/0062-la-hoja-por-capas.md)).
 - **Un dial vive en un solo sitio.** Su valor es el documento de `panel_config` y, si
   falta, el de fábrica. Ningún proceso lo lee del entorno ni de un fichero de
   `config/`, y `make env-check` y `tests/test_compose.py` impiden que vuelva a

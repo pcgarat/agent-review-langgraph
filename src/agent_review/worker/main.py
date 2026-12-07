@@ -380,9 +380,7 @@ def build_reviewers(
                 llm=llm,
                 name=role,
                 max_findings=settings.llm_max_findings,
-                system=prompts["system"],
-                instructions=prompts["instructions"],
-                lens=prompts["lens"],
+                guide=prompts["guide"],
                 budget=budget,
                 budget_limit=limit,
                 budget_total=settings.llm_budget_tokens_per_pr,
@@ -2920,6 +2918,9 @@ def run_forever(
     sweep_s: float = 30.0,
     prune_s: float = 3600.0,
 ) -> None:
+    from agent_review.prompt_assembly import ensure_manifest
+
+    ensure_manifest()
     settings = settings or get_settings()
     owns_runtime = graph is None
     if not owns_runtime:

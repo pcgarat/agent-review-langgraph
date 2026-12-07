@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -208,21 +208,24 @@ flowchart LR
     P2 --> FD["nodo fix_dispatch"]
 ```
 
-El sistema y el prefijo del prompt no salen del adaptador: salen del dial
-`node_prompts` ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
-[041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md)). En una persona del
-fan-out, el mismo dial guarda su **lente** (`lens`), que la ficha edita y que viaja
-en el sistema: `system`, una línea en blanco y la lente
-([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Su prompt es solo el contrato
-JSON. El verificador, el corrector y `cli` guardan en cambio un documento,
-`persona`, que la ficha edita y el adaptador no envía
-([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). El adaptador sustituye el
-tope de hallazgos y añade el diff, el hallazgo o el fichero. Si el rol usa el bucle
-de lectura, concatena el protocolo de herramientas detrás del sistema (en una
-persona, detrás de la lente). El CLI recibe su texto en `POST /run` y el runner le
-añade la frase que prohíbe un peer externo. Una grabación de *replay* casa mientras
-no cambien el sistema, la lente o el prompt. El recorrido de cada llamada está en
-la página de ayuda de la ficha, en el escritorio.
+El texto que publica el panel sale del dial `node_prompts`
+([ADR-0047](adr/0047-instrucciones-por-nodo.md),
+[041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md),
+[ADR-0062](adr/0062-la-hoja-por-capas.md)). En una persona del fan-out el dial
+solo guarda la **guía** (`guide`). `assemble_prompt` arma las seis capas y el
+worker las concatena por canal: el sistema es la guía, las normas comunes, el
+contrato y, si el rol usa el bucle, el protocolo de herramientas; el usuario es
+el contexto de la review y el material de la llamada (el diff numerado del lote,
+el `CONTEXT` de L1 y el cuaderno). La vista de la ficha llama a la misma función
+con marcadores. El verificador y el corrector siguen publicando `system` e
+`instructions`; `cli`, solo `instructions`. Ningún rol tiene `persona`: su
+markdown está en la ayuda, de solo lectura, y el adaptador no lo envía. El
+adaptador añade el diff, el hallazgo o el fichero. El CLI recibe su texto en
+`POST /run` y el runner le añade la frase que prohíbe un peer externo. Una
+grabación de *replay* casa mientras no cambien el sistema ni el prompt: en una
+persona, eso incluye la guía y los ficheros de `references/` que la hoja pega.
+El recorrido de cada llamada está en la página de ayuda de la ficha, en el
+escritorio.
 
 El `LlmPort` devuelve un `LlmReply` con el `usage` real del proveedor
 (`prompt_tokens`, `completion_tokens`, `reasoning_tokens` y `cached_tokens`, en
@@ -279,13 +282,13 @@ flowchart TD
 | Nodo | Reintento de nodo | Qué hace |
 |---|---|---|
 | `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Pasa la **puerta de entrada** (`agent_review.gate`, [048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) D2): entre las personas con modelo, admite las que tienen superficie en el cambio por clase de fichero, patrón de ruta o churn, más los patrones de `scope.surfaces` del perfil; los ficheros de criterios (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS*`) los pregunta al VCS en `head`, en la raíz y en los ocho directorios ancestro más someros (`gate.STANDARDS_MAX_DIRS`); solo un `NotFound` (404) cuenta como «no está». Escribe `admitted_personas` (rol → motivo) y `declined_personas`, y deja en `ReviewContext.llm_peers` cuántas con modelo entraron. Vacía `findings` y `source_status`; fija `budget_total`. `dispatch` manda un `Send` por persona admitida; un hilo de antes, sin `admitted_personas`, manda a todas. |
-| `reviewer` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. El sistema de una persona es su `system` y su lente; el tope blando es `2 × total / llm_peers`. Escribe `findings`, `finding_sources`, `source_status`, `finding_readings` (por hallazgo, lo que la persona leyó —en `CONTEXT` o con herramientas— y lo que citó sin leer; una cita en el propio hunk no cuenta como no leída), `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `llm_context_max_chars` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al diff del lote, no después del cuaderno, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Desde el segundo lote, el mensaje lleva al final un cuaderno (`review_tools_notebook_chars`) con los hallazgos ya anclados (también los del primer trozo de un fichero troceado, salvo que otro trozo lo deje sin revisar) y los ficheros de lotes cerrados que ya no están en juego; un 0 no lo añade, y lo reciben también las personas sin herramientas. Con herramientas (014), los roles del dial `review_tools_roles` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Si el cupo por lote es mayor que 0, el sistema anuncia además `read_diff`: una página del diff de esta review, numerada como el lote, que no lee el repositorio, no suma `tool_calls` ni `bytes_served` y sí ocupa un hueco del turno. El `file` de un hallazgo sigue teniendo que estar en el diff del lote; una evidencia de más puede citar una línea que la página sirvió entera. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
+| `reviewer` | Sí; degrada en el último intento | Una rama por revisor. Recibe el `ReviewContext` del fan-out. El sistema de una persona es la hoja ensamblada (guía, normas, contrato y, si hay herramientas, el protocolo); el tope blando es `2 × total / llm_peers`. Escribe `findings`, `finding_sources`, `source_status`, `finding_readings` (por hallazgo, lo que la persona leyó —en `CONTEXT` o con herramientas— y lo que citó sin leer; una cita en el propio hunk no cuenta como no leída), `coverage` (el `LlmReviewer` revisa por lotes de ficheros enteros, añade L1 bajo `llm_context_max_chars` sin recortar el diff, aplica L0 al anclar, y declara lo que no leyó: `too_large`, `budget`, `failed`, `context_omitted`) y, si se corta por presupuesto, `budget_exhausted` y `tokens_spent`. Una persona que declara cobertura y cae entera marca sus ficheros `failed`. Con razonamiento ([021](iniciativas/archivo/021-razonamiento-visible/spec.md)), el `LlmReviewer` pide *streaming*, manda el diff numerado en lotes de 20 000 caracteres (troceando por hunks lo que no cabe), reintenta **el lote** ante un corte del proveedor, un contenido en blanco o un cierre sin JSON —con un aviso añadido al diff del lote, no después del cuaderno, porque una repetición idéntica con razonamiento tiende a repetir el vacío— y, si aun así no lo cierra, lo **parte en dos** y revisa cada mitad (un razonador en blanco lo es por el contenido del lote); solo un lote de un único bloque sale `failed` y emite su razonamiento a `reviews:reasoning:<review_key>` ([ADR-0023](adr/0023-razonamiento-por-streaming-y-stream-de-redis.md)). Desde el segundo lote, el mensaje lleva al final un cuaderno (`review_tools_notebook_chars`) con los hallazgos ya anclados (también los del primer trozo de un fichero troceado, salvo que otro trozo lo deje sin revisar) y los ficheros de lotes cerrados que ya no están en juego; un 0 no lo añade, y lo reciben también las personas sin herramientas. Con herramientas (014), los roles del dial `review_tools_roles` corren además un **bucle *ReAct*** por lote (`run_tool_loop`, 016): el modelo pide `read_file`/`grep`/`list_dir`, el lector los sirve —`WorkspaceContextReader` con el runner, `VcsContextReader` sin él— y el bucle acumula turnos, peticiones y bytes. Si el cupo por lote es mayor que 0, el sistema anuncia además `read_diff`: una página del diff de esta review, numerada como el lote, que no lee el repositorio, no suma `tool_calls` ni `bytes_served` y sí ocupa un hueco del turno. El `file` de un hallazgo sigue teniendo que estar en el diff del lote; una evidencia de más puede citar una línea que la página sirvió entera. Lo servido es el `served` de la comprobación de citas (una cita a un fichero no servido se quita de la evidencia) y el `ToolUsage` del resultado; el anclaje al diff y L0 no cambian. |
 | `merge` | No (puro) | [ADR-0014](adr/0014-criterio-de-merge-entre-personas.md). Estampa `grounded_findings` (ids cuyo grupo fusionó a una persona con `grounded=True`, p. ej. `ToolingReviewer`). Une las `finding_readings` de cada grupo bajo el id de su representante. |
 | `verify` | Sí (llamada externa) | Segundo juicio adversarial ([009](iniciativas/archivo/009-verificador-adversarial/spec.md)): con dial `llm_model_verifier` y presupuesto compartido de la review, verifica candidatos no grounded cuya severidad esté en `require_verified_for` (del `severity_gate` de la política si existe; si no, `verifier_require_verified_for`), hasta `verifier_max_findings`. Le pasa las `finding_readings` del hallazgo (048 D6): antes de llamar pide cada ruta citada sin leer y, si una no existe o está vetada, el veredicto es `unproven` sin gastar la llamada (una que ahora no se pudo leer, `ReadUnavailable`, no cierra nada); un `confirmed` que no las ha leído se rechaza y el bucle sigue, y si se agota baja a `unproven`. El hunk que ya recibe cuenta como leído (`diff_ranges`). Escribe `verifications` y estampa `verification` / `failure_scenario` en `merged` sin tocar `severity`. Sin puerto: paso directo. |
 | `policy` | No (puro) | Gate de severidad ([011](iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) y luego reglas: una `Decision` por hallazgo con severidad efectiva, `matched_rule` y `policy_version`. |
 | `hitl` | **Nunca** | Sin pendientes o con `human_decisions` ya presente, sigue. Si no, `interrupt`. Si la decisión está incompleta o es ilegible, vuelve a pausar. |
 | `fix_dispatch` | Sí | Selección → bloqueo de seguridad → fixer → validación **local**. El fixer recibe una ventana numerada de `fixer_window_lines` líneas alrededor del hallazgo (y el índice de símbolos si el fichero no cabe); si la ventana pasa de 60 000 caracteres se cortan solo sus líneas más largas, y un rango fuera de la ventana o que toque una línea cortada no se propone (048 D7). Deja `PENDING` (con el `VerifyJob`) o terminal, sin tocar el sandbox. |
-| `publish` | Sí | [ADR-0006](adr/0006-publicacion-inline-primero-resumen-al-final.md). Escribe `published` e `inlined_count`. Un `PENDING` se rotula "en verificación". Con código o configuración sin leer, la review es **parcial**: cabecera, marca `:partial` y se publica aunque no haya hallazgos. El resumen lleva un bloque «Personas»: quién entró por la puerta y por qué (salvo las que entran siempre) y quién tenía modelo y no tenía superficie; el Log del panel enseña las mismas líneas. |
+| `publish` | Sí | [ADR-0006](adr/0006-publicacion-inline-primero-resumen-al-final.md). Escribe `published` e `inlined_count`. Un `PENDING` se rotula "en verificación". Con código o configuración sin leer, la review es **parcial**: cabecera, marca `:partial` y se publica aunque no haya hallazgos. El resumen lleva un bloque «Personas»: quién entró por la puerta y por qué (salvo las que entran siempre) y quién tenía modelo y no tenía superficie; el Log del panel enseña las mismas líneas. Un hallazgo con confianza 50 y severidad efectiva distinta de P0 va al resumen y no en línea; uno de 50 en P0 sigue en línea. Detrás de «Personas», «Notas de las personas» lista, por persona, `residual_risks` y `testing_gaps`, con tope de líneas. |
 | `fix_wait` | **Nunca** | `interrupt(FixWaitRequest)` si hay `PENDING`; al reanudar aplica la `FixResolutions`. Re-propone si un `FAILED` tiene intentos; si no, sigue. |
 | `publish_fix` | Sí | Publica el resultado terminal como comentario de seguimiento (marca `:fix`, una vez). |
 | `notify_fix` | Sí | Aviso compacto del resultado del fix, a la outbox del canal. |
@@ -386,6 +389,7 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
+| `persona_notes` | Merge de dict | Por persona, `residual_risks` y `testing_gaps` que la hoja declara y que no son hallazgos (059). El resumen los lista en «Notas de las personas». No van en línea |
 | `merged`, `decisions` | Sustituye | Si compartieran campo con `findings`, se reacumularían |
 | `grounded_findings` | Sustituye | Ids ya grounded tras el merge (009); L2 no los vuelve a verificar |
 | `verifications` | Sustituye | Veredictos L2 por `finding_id` (009); el nodo lee lo existente como `existing` (idempotente) |
@@ -656,10 +660,15 @@ tarjeta de lote, `claude-runner` y sesión en el panel.
 [028](iniciativas/archivo/028-claude-revisa-con-la-skill/spec.md) también: la skill revisa
 fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
-[059](iniciativas/059-replica-de-la-skill/spec.md) está en borrador y no cambia
-este grafo: propone que el motor `llm` pegue los markdown de la skill y recorra
-su espina. Hasta que se apruebe, las personas siguen con la lente corta.
-[060](iniciativas/060-revision-por-tramos/spec.md), también en borrador, propone
+[059](iniciativas/059-capas-del-prompt/spec.md) está en curso: cada persona del
+motor `llm` recibe la hoja de la skill por capas y la ficha edita la guía
+([ADR-0062](adr/0062-la-hoja-por-capas.md)). Falta la medida sobre el *gold set*
+antes de darla por implementada.
+[061](iniciativas/061-herramientas-de-lectura-git/spec.md) y
+[062](iniciativas/062-orquestador-de-la-skill/spec.md) también están aprobadas,
+con plan y sin código: herramientas git de lectura, y la espina del
+orquestador.
+[060](iniciativas/060-revision-por-tramos/spec.md), en borrador, propone
 revisar las PR grandes por tramos; hoy cada persona recorre el diff entero en
 lotes.
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
@@ -730,14 +739,15 @@ modelo de cada rol es el dial `llm_model_<rol>` y el registro ya no tiene
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
-[044](iniciativas/archivo/044-persona-en-la-ficha/spec.md) está implementada: la ficha del
-verificador, del corrector y de `cli` edita su documento de persona y deja quietos el
-sistema y el prompt ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)).
-[048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) está implementada: la lente
-de cada persona viaja y la ficha la edita
-([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)), la puerta de entrada de `scope` elige
-qué personas con modelo entran, el verificador recibe lo que el revisor leyó y citó, y el
-corrector, una ventana numerada.
+[044](iniciativas/archivo/044-persona-en-la-ficha/spec.md) está implementada y
+[ADR-0062](adr/0062-la-hoja-por-capas.md) sustituye el documento `persona`: el
+verificador, el corrector y `cli` ya no lo tienen en el dial, y su markdown está
+en la ayuda.
+[048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) está implementada:
+la puerta de entrada de `scope` elige qué personas con modelo entran, el
+verificador recibe lo que el revisor leyó y citó, y el corrector, una ventana
+numerada. La lente que aquella ficha editaba la sustituye la guía
+([ADR-0062](adr/0062-la-hoja-por-capas.md)).
 [047](iniciativas/archivo/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen

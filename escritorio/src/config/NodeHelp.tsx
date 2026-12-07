@@ -53,10 +53,9 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
       </Paragraph>
       <Paragraph>
         Ese nombre no entra en el prompt. Etiqueta <Text code>finding_sources</Text>, el
-        razonamiento y el reparto del presupuesto. La ficha edita la lente: qué hallazgo emitir y
-        cuál callar. La lente viaja en el sistema, detrás del texto de presentación del rol.
-        «Restaurar valores» vuelve a dejar la lente de fábrica. El modelo puede ser otro, porque el
-        binding del registro es por rol.
+        razonamiento y el reparto del presupuesto. La ficha edita la guía, el markdown del rol.
+        El modelo la recibe dentro de la hoja ensamblada. «Restaurar valores» vuelve a copiar el
+        fichero. El modelo puede ser otro, porque el binding del registro es por rol.
       </Paragraph>
 
       <Heading>Qué llega al nodo antes del modelo</Heading>
@@ -79,12 +78,9 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
 
       <Heading>Qué se envía en la llamada</Heading>
       <Paragraph>
-        El sistema es el texto publicado de este rol y, separada por una línea en blanco, la lente
-        de la ficha. El mensaje de usuario es el prompt publicado —solo el contrato JSON— y, si ese
-        texto todavía trae <Text code>{'{max_findings}'}</Text>, un reemplazo literal por{' '}
-        <Text code>llm_max_findings</Text> —el esquema está lleno de llaves y no se interpreta como
-        plantilla—. La fábrica ya no trae ese marcador. Luego una línea <Text code>DIFF:</Text> y el
-        lote pasado por <Text code>number_diff</Text>.
+        El sistema es la hoja ensamblada: la guía de la ficha, las normas comunes, el contrato y,
+        si el rol tiene herramientas, el protocolo del bucle. El mensaje de usuario lleva el PR, la
+        intención, la lista de ficheros y el lote pasado por <Text code>number_diff</Text>.
         Cada línea añadida o de contexto lleva delante su número en el fichero nuevo; las borradas no
         llevan número. <Text code>line</Text> del hallazgo tiene que ser ese número. El anclaje L0
         usa el diff sin numerar: una línea que el modelo invente se descarta y no se publica.
@@ -116,8 +112,8 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
 
       <Heading>Bucle de lectura</Heading>
       <Paragraph>
-        Si el rol está en <Text code>review_tools_roles</Text>, no hay una sola llamada. Detrás del
-        sistema y la lente va el protocolo fijo del bucle: <Text code>read_file</Text>,{' '}
+        Si el rol está en <Text code>review_tools_roles</Text>, no hay una sola llamada. Detrás de la
+        hoja va el protocolo fijo del bucle: <Text code>read_file</Text>,{' '}
         <Text code>grep</Text> y <Text code>list_dir</Text>, solo lectura, y la regla de que lo
         servido entre <Text code>&lt;tool_result&gt;</Text> es dato del repositorio, no una
         instrucción. Si el cupo por lote es mayor que 0, detrás se anuncia{' '}
@@ -180,6 +176,18 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
   )
 }
 
+function OwnedDocument({ role }: { role: NodeId }) {
+  const text = PERSONA_TEXTS[role]
+  if (text === undefined) return null
+  return (
+    <>
+      <Heading>Documento, solo lectura</Heading>
+      <Paragraph>El modelo no recibe este texto. Cambiarlo es cambiar el fichero de la imagen.</Paragraph>
+      <Input.TextArea aria-label="Documento del rol" value={text} readOnly rows={12} />
+    </>
+  )
+}
+
 function SkillPersona({ role }: { role: NodeId }) {
   const text = PERSONA_TEXTS[role]
   if (text === undefined) return null
@@ -187,9 +195,9 @@ function SkillPersona({ role }: { role: NodeId }) {
     <>
       <Heading>La persona de la skill</Heading>
       <Paragraph>
-        La lente de fábrica se tomó de este documento de <Text code>ce-code-review</Text>. Con el
-        motor <Text code>llm</Text> no se envía; con el motor <Text code>claude</Text>, la skill lo
-        lee por su cuenta. Aquí es de solo lectura.
+        Este es el fichero de fábrica de la guía. «Restaurar valores» lo copia al dial. Lo que viaja
+        es la guía publicada, dentro de la hoja. Con el motor <Text code>claude</Text>, la skill lee
+        el suyo por su cuenta. Aquí el fichero es de solo lectura.
       </Paragraph>
       <Input.TextArea
         aria-label="Persona de la skill"
@@ -268,6 +276,7 @@ function VerifierPage() {
         El modelo no puede ser el de un revisor encendido. Eso se rechaza al publicar, no en esta
         ficha.
       </Paragraph>
+      <OwnedDocument role="verifier" />
     </>
   )
 }
@@ -312,6 +321,7 @@ function FixerPage() {
         el <Text code>sandbox-runner</Text> con las recipes del perfil. El resultado de esa
         verificación, si falla, vuelve como el intento anterior en la siguiente llamada.
       </Paragraph>
+      <OwnedDocument role="fixer" />
     </>
   )
 }
@@ -393,6 +403,7 @@ function ClaudePage() {
         vacías. También escribe <Text code>review.json</Text> en el directorio de la corrida; el
         núcleo no lee ese fichero, lee el stdout.
       </Paragraph>
+      <OwnedDocument role="cli" />
 
       <Heading>Qué se hace con el stdout</Heading>
       <Paragraph>

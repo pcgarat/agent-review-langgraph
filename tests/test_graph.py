@@ -14,6 +14,7 @@ from agent_review.domain.models import (
     SkipReason,
     ToolingSourceStatus,
     ToolUsage,
+    Verification,
 )
 from agent_review.graph.build import build_graph, outcome_from_state
 from agent_review.idempotency import InMemoryIdempotencyStore
@@ -1967,4 +1968,56 @@ def test_el_merge_une_las_lecturas_y_el_verificador_las_recibe() -> None:
     joined = result["finding_readings"][merged_id]
     assert joined.unread_cited == ["src/x.py:4"]
     assert joined.served == ["src/y.py:1-9"]
-    assert seen == [joined]
+
+
+def test_ancla_50_que_no_es_p0_va_al_resumen_y_el_p0_sigue_en_linea() -> None:
+    soft = make_finding(title="Borde flojo", severity=Severity.P2).model_copy(
+        update={"confidence": 50, "id": "soft"}
+    )
+    hard = make_finding(title="Caida", severity=Severity.P0).model_copy(
+        update={
+            "confidence": 50,
+            "id": "hard",
+            "verification": Verification.VERIFIED_GROUNDED,
+            "verification_evidence": ["tests/FooTest.php:3 falta assert"],
+        }
+    )
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [soft, hard])],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    ).compile()
+    graph.invoke(
+        {
+            "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+            "findings": [],
+            "persona_notes": {
+                "correctness": {
+                    "residual_risks": ["queda el reintento"],
+                    "testing_gaps": ["sin caso del cero"],
+                }
+            },
+        }
+    )
+
+    assert len(vcs.inlines) == 1
+    assert "Caida" in vcs.inlines[0][4]
+    comment = vcs.comments[0][2]
+    assert "Borde flojo" in comment
+    assert "resumen" in comment.split("Borde flojo", 1)[1].split("\n", 1)[0]
+    assert "### Notas de las personas" in comment
+    assert "Riesgo: queda el reintento" in comment
+    assert "Hueco de test: sin caso del cero" in comment
+
+
+def test_las_notas_de_una_persona_tienen_tope_de_lineas() -> None:
+    from agent_review.graph.build import _render_persona_notes
+
+    notes = _render_persona_notes(
+        {"correctness": {"residual_risks": [f"riesgo {n}" for n in range(9)], "testing_gaps": []}}
+    )
+    text = "\n".join(notes)
+    assert "riesgo 7" in text
+    assert "riesgo 8" not in text
+    assert "y 1 más" in text

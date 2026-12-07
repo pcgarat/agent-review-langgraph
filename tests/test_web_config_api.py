@@ -336,3 +336,18 @@ def test_un_modelo_de_rol_se_valida_contra_el_registro_que_se_publica(
     values["models_registry"] = {**registry, "models": models}
     values["llm_model_arch"] = "nuevo"
     assert client.post("/config", json={"revision": 1, "values": values}).status_code == 200
+
+
+def test_la_vista_de_la_guia_no_guarda(store: MemoryConfigStore) -> None:
+    response = client.post(
+        "/api/config/node-prompts/correctness/preview",
+        json={"guide": "Caza el fallo de la cuenta."},
+    )
+
+    assert response.status_code == 200
+    names = [section["name"] for section in response.json()["sections"]]
+    assert names == ["guia", "normas", "contrato", "protocolo", "contexto", "material"]
+    assert "Caza el fallo de la cuenta." in response.json()["sections"][0]["text"]
+    assert store.read().revision == 0
+    denied = client.post("/api/config/node-prompts/verifier/preview", json={"guide": "x"})
+    assert denied.status_code == 400

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -55,21 +55,22 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0044](0044-los-diales-viven-en-la-base-de-datos.md) | Los diales no se leen del entorno: Postgres guarda el documento completo y una migración numerada lo siembra; «Restaurar» vuelve a lo publicado y hay «Valor de fábrica» | Aceptado |
 | [0045](0045-lo-publicado-manda-en-cada-tramo.md) | Sin `PANEL_CONFIG_LOCK`; cada tramo de una review monta lo publicado, salvo motor y modelos del hilo; se retira `repin_dials` | Aceptado |
 | [0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md) | `max_autonomy`, la política, el registro de modelos, el perfil del repo y los ajustes de «Operación» (interruptores incluidos) son diales; se retiran los YAML de `config/` y la vía `LLM_*` | Aceptado |
-| [0047](0047-instrucciones-por-nodo.md) | El sistema y el prefijo del prompt de cada rol se publican desde el panel; el código añade el payload, el protocolo de herramientas y la guarda del CLI | Aceptado |
+| [0047](0047-instrucciones-por-nodo.md) | El sistema y el prefijo del prompt de cada rol se publican desde el panel; el código añade el payload, el protocolo de herramientas y la guarda del CLI | Aceptado (en las personas, el dial es la guía, por [ADR-0062](0062-la-hoja-por-capas.md)) |
 | [0048](0048-personas-de-ce-code-review.md) | Las personas de `ce-code-review` entran en el fan-out de `reviewer`; «Restaurar valores» vuelve al texto que siembra la migración | Aceptado |
 | [0049](0049-lo-publicado-no-redirige-un-secreto.md) | Una clave publicada no elige el destino de un secreto ajeno, y un POST no borra diales que el formulario no envía | Aceptado |
-| [0050](0050-la-ficha-edita-la-persona.md) | La ficha edita el documento de la persona; el sistema y el prompt que recibe el modelo no cambian | Aceptado (en las personas, sustituido por [ADR-0055](0055-la-ficha-edita-la-lente.md)) |
+| [0050](0050-la-ficha-edita-la-persona.md) | La ficha edita el documento de la persona; el sistema y el prompt que recibe el modelo no cambian | Sustituido por [ADR-0062](0062-la-hoja-por-capas.md) |
 | [0051](0051-el-panel-no-monta-el-socket.md) | El estado de los contenedores lo lee un proceso aparte; el panel no monta el socket de Docker | Aceptado (el punto 4, acotado por [ADR-0052](0052-reinicio-de-un-servicio.md)) |
 | [0052](0052-reinicio-de-un-servicio.md) | Servidores reinicia solo una lista blanca de servicios; lo hace `stack-status`, no el panel | Aceptado |
 | [0053](0053-usuarios-del-panel.md) | La entrada del panel es una cuenta; la cookie es un id de sesión, no un secreto | Aceptado |
 | [0054](0054-el-token-de-twg-se-sustituye-en-caliente.md) | La sesión de Claude y `TWG_BBC_TOKEN` se rotan desde el escritorio; el de twg vive en un fichero que el proceso relee y no entra en Postgres | Aceptado |
-| [0055](0055-la-ficha-edita-la-lente.md) | En las personas, la ficha edita la lente (`lens`) y la lente viaja en el sistema; el markdown de la skill queda en la ayuda, de solo lectura | Aceptado |
+| [0055](0055-la-ficha-edita-la-lente.md) | En las personas, la ficha edita la lente (`lens`) y la lente viaja en el sistema; el markdown de la skill queda en la ayuda, de solo lectura | Sustituido por [ADR-0062](0062-la-hoja-por-capas.md) |
 | [0056](0056-el-escritorio-arranca-el-resto.md) | `make up` levanta el escritorio; el perfil `stack` se arranca desde él y sus secretos viven en un fichero, no en Postgres | Aceptado |
 | [0057](0057-apparmor-sin-sudo.md) | El perfil AppArmor de `claude-runner` se instala y se carga desde un contenedor con solo `MAC_ADMIN`; `make up` no pide sudo | Aceptado |
 | [0058](0058-log-del-arranque.md) | El arranque del perfil `stack` deja en `stack-status` un log redactado de cada paso que el operador ve en el escritorio | Aceptado |
 | [0059](0059-reinicio-pendiente-calculado.md) | El servidor calcula qué servicio hay que reiniciar o recrear tras publicar un dial de arranque o guardar `data/stack.env` | Aceptado |
 | [0060](0060-log-de-cada-contenedor.md) | Cada contenedor de la lista blanca deja leer su log desde Servidores, redactado y solo para el operador | Aceptado |
 | [0061](0061-un-solo-sitio-por-modelo.md) | El modelo de cada rol vive solo en el dial `llm_model_<rol>`; el registro ya no tiene `bindings` | Aceptado |
+| [0062](0062-la-hoja-por-capas.md) | La persona recibe la hoja de la skill por capas; la ficha edita solo la guía | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

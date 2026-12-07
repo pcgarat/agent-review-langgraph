@@ -1660,6 +1660,43 @@ def _lens_in_node_prompts(conn: Any) -> None:
     _write_revision(conn, lens_document, "migracion-0015")
 
 
+def guide_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0019`: cada persona tiene solo `guide`.
+
+    La guía es el fichero si la clave falta. `system`, `lens` e `instructions`
+    salen. Si alguno no era el de fábrica, queda en el log: dejan de viajar.
+    El verificador, el corrector y `cli` pierden `persona`.
+    """
+    from agent_review.node_prompts import upgrade_to_guide
+
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    if not isinstance(raw, Mapping):
+        return document
+    prompts: dict[str, object] = {}
+    for role, body in raw.items():
+        if not isinstance(body, Mapping):
+            prompts[str(role)] = body
+            continue
+        if role in PERSONA_ROLES:
+            upgraded, clean = upgrade_to_guide(str(role), body)
+            if not clean:
+                logger.warning(
+                    "migracion-0019: %s tenía system, lens o instructions distintos "
+                    "de fábrica; dejan de viajar",
+                    role,
+                )
+            prompts[str(role)] = upgraded
+        else:
+            prompts[str(role)] = {key: value for key, value in body.items() if key != "persona"}
+    document["node_prompts"] = prompts
+    return document
+
+
+def _guide_in_node_prompts(conn: Any) -> None:
+    _write_revision(conn, guide_document, "migracion-0019")
+
+
 # Techos de salida por `api_model` (049 D5), consultados el 2026-12-07. Escritos
 # aquí: la migración no los lee de `MODELS_REGISTRY_SEED` ni de un catálogo. La
 # fábrica de `models_registry` reutiliza esta tabla.
@@ -1962,6 +1999,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(16, "techo_de_salida", _output_caps),
     Migration(17, "un_solo_sitio_por_modelo", _bindings_to_dials),
     Migration(18, "instrucciones_sin_tope", _instructions_without_cap),
+    Migration(19, "guia_de_cada_persona", _guide_in_node_prompts),
 )
 
 

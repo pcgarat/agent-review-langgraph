@@ -1,13 +1,9 @@
-"""Textos que cada rol manda al modelo (041).
+"""Textos que cada rol publica en `node_prompts` (041, 059).
 
-De fábrica son los que estaban escritos en los adaptadores. El dial
-`node_prompts` los publica; el código sigue añadiendo el payload (diff,
-hallazgo, fichero) y el protocolo de herramientas.
-
-Una persona tiene `system`, `lens` e `instructions` (048 D5): el sistema que
-recibe el modelo es `system` + lente, y las instrucciones son solo el contrato
-JSON. El verificador, el corrector y `cli` siguen con `persona`, el documento
-que enseña su ficha y que el modelo no recibe (044).
+Una persona solo tiene `guide`: el modelo recibe la hoja que ensambla
+`prompt_assembly`. El verificador y el corrector tienen `system` e
+`instructions`; `cli`, solo `instructions`. Ningún rol tiene `persona`. El
+código añade el payload y el protocolo de herramientas.
 """
 
 from __future__ import annotations
@@ -22,7 +18,7 @@ from agent_review.reviewer_prompts import PERSONA_ROLES, persona_bodies
 logger = logging.getLogger(__name__)
 
 ROLES = (*PERSONA_ROLES, "verifier", "fixer", "cli")
-# Roles cuya ficha edita un documento que el modelo no recibe (044).
+# Verificador, corrector y cli: su markdown no viaja. El dial guarda system e instructions.
 DOCUMENT_ROLES = ("verifier", "fixer", "cli")
 
 MAX_SYSTEM_CHARS = 8_000
@@ -171,26 +167,31 @@ _MARKERS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _lens_factory() -> dict[str, dict[str, str]]:
+    """Fábrica de antes de la guía (0015). Solo para reconocer una lente editada."""
+    return {
+        role: {"system": system, "lens": lens, "instructions": REVIEWER_INSTRUCTIONS}
+        for role, (system, lens) in persona_bodies().items()
+    }
+
+
+_LENS_FACTORY: dict[str, dict[str, str]] = _lens_factory()
+
+
 def _factory_bodies() -> dict[str, dict[str, str]]:
     texts = persona_texts()
     bodies: dict[str, dict[str, str]] = {}
-    for role, (system, lens) in persona_bodies().items():
-        bodies[role] = {
-            "system": system,
-            "lens": lens,
-            "instructions": REVIEWER_INSTRUCTIONS,
-        }
+    for role in persona_bodies():
+        bodies[role] = {"guide": texts[role]}
     bodies["verifier"] = {
         "system": VERIFIER_SYSTEM,
         "instructions": VERIFIER_INSTRUCTIONS,
-        "persona": texts["verifier"],
     }
     bodies["fixer"] = {
         "system": FIXER_SYSTEM,
         "instructions": FIXER_INSTRUCTIONS,
-        "persona": texts["fixer"],
     }
-    bodies["cli"] = {"instructions": CLI_INSTRUCTIONS, "persona": texts["cli"]}
+    bodies["cli"] = {"instructions": CLI_INSTRUCTIONS}
     return bodies
 
 
@@ -213,7 +214,7 @@ def complete_node_prompts(document: Mapping[str, Any]) -> dict[str, Any]:
     la última publicación) entra con el texto de fábrica, que es el que usa el
     revisor y el que «Restaurar valores» vuelve a poner. Una persona de antes de
     `0015` (por ejemplo, restaurada del historial) pasa por
-    `upgrade_persona_body`: su lente sale de `instructions`.
+    `upgrade_to_guide`: la guía sale del fichero.
     """
     seed = factory_document()
     completed: dict[str, Any] = {}
@@ -221,7 +222,9 @@ def complete_node_prompts(document: Mapping[str, Any]) -> dict[str, Any]:
         current = document.get(role)
         if isinstance(current, Mapping):
             if role in PERSONA_ROLES:
-                current, _ = upgrade_persona_body(role, current)
+                current, _ = upgrade_to_guide(role, current)
+            else:
+                current = {key: value for key, value in current.items() if key != "persona"}
             merged = dict(body)
             merged.update(current)
             completed[role] = merged
@@ -247,18 +250,35 @@ def validate_node_prompts(document: Mapping[str, Any]) -> dict[str, dict[str, st
 def role_body(document: Mapping[str, Any], role: str) -> dict[str, str]:
     """Textos de un rol. Si el documento no trae el rol, el de fábrica.
 
-    En el verificador, el corrector y `cli`, `persona` no entra en la llamada. Si
-    falta o está en blanco —un documento de antes de `0011`, o uno restaurado del
-    historial— se rellena con el fichero. En una persona, un documento de antes de
-    `0015` se convierte con `upgrade_persona_body`. El montaje no puede caer por
-    eso; publicar sigue rechazando una lente o una persona vacías.
+    Una persona de antes de la guía se convierte con `upgrade_to_guide`: el
+    modelo recibe el fichero hasta que haya un `guide` publicado. En el
+    verificador, el corrector y `cli`, una `persona` vieja se quita al cargar:
+    el modelo no la recibía. Publicar sigue rechazando esas claves.
     """
     body = document.get(role)
     if not isinstance(body, Mapping):
         return dict(_FACTORY_BODIES[role])
     if role in PERSONA_ROLES:
-        body, _ = upgrade_persona_body(role, body)
+        body, _ = upgrade_to_guide(role, body)
+    else:
+        body = {key: value for key, value in body.items() if key != "persona"}
     return _role(role, body, fill_missing_persona=True)
+
+
+def upgrade_to_guide(role: str, body: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Persona con `system` y `lens` a la forma de una sola `guide`.
+
+    Si `guide` ya tiene texto, se queda y el resto se quita. Si no, la guía es
+    el fichero. `limpio` es falso cuando `system`, `lens` o `instructions` no
+    son los de la fábrica de la lente: alguien los editó y dejan de viajar.
+    """
+    guide = body.get("guide")
+    if isinstance(guide, str) and guide.strip():
+        return {"guide": guide}, True
+    texts = persona_texts()
+    previous = _LENS_FACTORY[role]
+    clean = all(body.get(field) == previous[field] for field in ("system", "lens", "instructions"))
+    return {"guide": texts[role]}, clean
 
 
 def assemble_persona_system(system: str, lens: str) -> str:
@@ -285,7 +305,7 @@ def upgrade_persona_body(role: str, body: Mapping[str, Any]) -> tuple[dict[str, 
     lens = upgraded.get("lens")
     if isinstance(lens, str) and lens.strip():
         return upgraded, True
-    factory = _FACTORY_BODIES[role]["lens"]
+    factory = _LENS_FACTORY[role]["lens"]
     instructions = upgraded.get("instructions")
     suffix = _instruction_suffix(instructions)
     if suffix is None or not isinstance(instructions, str):
@@ -343,32 +363,34 @@ def assemble_cli(base_sha: str, instructions: str | None = None) -> str:
 def _role(role: str, body: object, *, fill_missing_persona: bool = False) -> dict[str, str]:
     if not isinstance(body, Mapping):
         raise NodePromptError(f"{role}: se espera un objeto")
-    persona = (
-        "" if role in PERSONA_ROLES else _persona(role, body, fill_missing=fill_missing_persona)
-    )
     if role == "cli":
-        extra = sorted(set(body) - {"instructions", "persona"})
+        extra = sorted(set(body) - {"instructions"})
         if extra:
             raise NodePromptError(f"cli: no tiene sistema ({extra[0]})")
         instructions = _text(role, body, "instructions")
         _markers(role, instructions)
-        return {"instructions": instructions, "persona": persona}
+        return {"instructions": instructions}
     if role in PERSONA_ROLES:
-        extra = sorted(set(body) - {"system", "lens", "instructions"})
+        extra = sorted(set(body) - {"guide"})
         if extra:
             raise NodePromptError(f"{role}: clave desconocida {extra[0]}")
-        system = _text(role, body, "system")
-        lens = _lens(role, body, fill_missing=fill_missing_persona)
-        instructions = _text(role, body, "instructions")
-        _markers(role, instructions)
-        return {"system": system, "lens": lens, "instructions": instructions}
-    extra = sorted(set(body) - {"system", "instructions", "persona"})
+        return {"guide": _guide(role, body)}
+    extra = sorted(set(body) - {"system", "instructions"})
     if extra:
         raise NodePromptError(f"{role}: clave desconocida {extra[0]}")
     system = _text(role, body, "system")
     instructions = _text(role, body, "instructions")
     _markers(role, instructions)
-    return {"system": system, "instructions": instructions, "persona": persona}
+    return {"system": system, "instructions": instructions}
+
+
+def _guide(role: str, body: Mapping[str, Any]) -> str:
+    value = body.get("guide")
+    if not isinstance(value, str) or not value.strip():
+        raise NodePromptError(f"{role}: guide está vacío")
+    if len(value) > MAX_PERSONA_CHARS:
+        raise NodePromptError(f"{role}: guide supera los {MAX_PERSONA_CHARS} caracteres")
+    return value
 
 
 def _persona(role: str, body: Mapping[str, Any], *, fill_missing: bool = False) -> str:

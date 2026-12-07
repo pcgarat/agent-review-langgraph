@@ -1,11 +1,10 @@
-"""Markdown de fábrica de cada rol (044).
+"""Markdown de fábrica de cada rol (044, 059).
 
-Los dieciséis de la skill se leen del árbol que la imagen vuelca. Desde 048 la
-ficha de una persona edita su lente, y estos documentos solo se enseñan en la
-ayuda del nodo; la migración `0011` los sigue leyendo. Los tres roles que la
-skill no tiene y cuya ficha edita un documento (`verifier`, `fixer`, `cli`)
-viven en este paquete. `arch` no tiene documento. El worker no recibe la skill
-entera: en la imagen están copiados en `/app/ce-personas`.
+Las personas de la skill se leen de `references/personas/`. En una persona ese
+texto es la guía de fábrica. `arch` y los tres que la skill no tiene
+(`verifier`, `fixer`, `cli`) viven en este paquete: en esos tres, la ayuda lo
+enseña y el modelo no lo recibe. En la imagen, `references/` está en
+`/app/ce-code-review/references`.
 """
 
 from __future__ import annotations
@@ -36,6 +35,7 @@ SKILL_PERSONA_FILES: dict[str, str] = {
 OWNED_PERSONA_ROLES: tuple[str, ...] = ("verifier", "fixer", "cli")
 
 _OWNED_DIR = Path(__file__).resolve().parent / "personas"
+_IMAGE_REFERENCES = Path("/app/ce-code-review/references/personas")
 _IMAGE_SKILL = Path("/app/ce-personas")
 _RUNNER_SKILL = Path("/opt/claude-skills/ce-code-review/references/personas")
 
@@ -44,6 +44,7 @@ def persona_texts() -> dict[str, str]:
     """Texto de fábrica de cada rol, leído de su fichero."""
     skill = _skill_dir()
     texts = {role: _read(skill / filename) for role, filename in SKILL_PERSONA_FILES.items()}
+    texts["arch"] = _read(_owned_path("arch"))
     for role in OWNED_PERSONA_ROLES:
         texts[role] = _read(_owned_path(role))
     return texts
@@ -69,7 +70,7 @@ def _skill_dir(candidates: tuple[Path, ...] | None = None) -> Path:
         repo = Path(__file__).resolve().parents[2] / (
             "image/claude/skills/ce-code-review/references/personas"
         )
-        candidates = (repo, _IMAGE_SKILL, _RUNNER_SKILL)
+        candidates = (repo, _IMAGE_REFERENCES, _IMAGE_SKILL, _RUNNER_SKILL)
     for candidate in candidates:
         if (candidate / "correctness-reviewer.md").is_file():
             return candidate
