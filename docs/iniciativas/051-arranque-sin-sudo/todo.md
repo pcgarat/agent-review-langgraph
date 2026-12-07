@@ -34,3 +34,13 @@ Checkpoint: `make docs-check` y `make ci`.
 - [x] **SS10** Documentos vivos: `operacion.md` §1 y §2, `arquitectura.md` §5, `desarrollo.md` §4, precisión en ADR-0056
 - [x] **SS11** Prueba en este host: copia del perfil, `make permisos` y `find . -user root`
 - [ ] **SS12** *(humana)* En un host sin el perfil instalado, `make up` sin contraseña y `claude-runner` en `enforce`
+
+## Revisión
+
+Checkpoint: `make ci`.
+
+- [x] **SS13** `write_file` da el fichero al dueño de la carpeta cuando lo crea, también al guardar desde Arranque; si el `chown` falla, lo avisa sin decir que no se creó
+- [x] **SS14** Marca de fábrica en el `stack.env` que crea `web`: `make up` importa encima lo cifrado
+- [x] **SS15** `make up` y `make permisos` distinguen una carpeta `stack.env` vacía de una con contenido, y la dicen una sola vez
+- [x] **SS16** `apparmor-claude-runner.sh` sin `grep -q` detrás de una tubería con `pipefail`
+- [x] **SS17** Operación §1: actualizar un clon anterior a la 051 con `var/` de root

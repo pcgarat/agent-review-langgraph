@@ -86,6 +86,22 @@ def test_instalado_y_cargado_no_lanza_contenedor(host: dict[str, str]) -> None:
     assert _log(host) == []
 
 
+def test_con_muchos_perfiles_cargados_sigue_viendo_el_suyo(host: dict[str, str]) -> None:
+    """Con `grep -q` y `pipefail`, `ls` moría por SIGPIPE y el perfil parecía no cargado.
+
+    Hace falta más salida de `ls` detrás de la coincidencia de la que cabe en la
+    tubería (64 KiB).
+    """
+    (Path(host["APPARMOR_ETC"]) / NAME).write_bytes(PERFIL.read_bytes())
+    perfiles = Path(host["APPARMOR_SECURITYFS"]) / "apparmor" / "policy" / "profiles"
+    (perfiles / f"{NAME}.3").mkdir()
+    for n in range(4000):
+        (perfiles / f"zz-otro-perfil-del-host-con-nombre-largo-{n:05d}.1").mkdir()
+    res = _run(host, "--check")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "instalado y cargado" in res.stdout
+
+
 def test_check_no_instala(host: dict[str, str]) -> None:
     res = _run(host, "--check")
     assert res.returncode == 1

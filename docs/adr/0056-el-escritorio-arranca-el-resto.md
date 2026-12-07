@@ -52,7 +52,9 @@ inicializa vacío y las migraciones siembran diales de fábrica. El volumen
    `web` monta la carpeta `./data`, no el fichero, y al arrancar crea
    `stack.env` si falta, con los valores de fábrica, en 0600 y del dueño de la
    carpeta. Así un `docker compose up` sin `make up` no deja una carpeta de root
-   en su lugar. `make up` lo sigue creando antes, con lo que pueda importar.
+   en su lugar. `make up` lo sigue creando antes, con lo que pueda importar; si
+   lo creó `web`, lleva una marca de fábrica y `make up` importa encima hasta
+   que alguien guarde desde Arranque.
 4. **Postgres usa `./data/postgres`.** No va dentro de `./var`, porque ese
    bind entra en `api` y `worker`. Si la carpeta no tiene `PG_VERSION` y el
    volumen `pg_data` sí, `make up` copia el volumen y no lo borra.

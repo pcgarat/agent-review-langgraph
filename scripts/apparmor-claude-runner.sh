@@ -44,8 +44,10 @@ estado() {
   loaded=false
   cmp -s "$SRC" "$DEST" && installed=true
   # Sin root no se puede leer la lista de perfiles, pero sí el directorio de la
-  # política: cada perfil cargado aparece como `<nombre>.<n>`.
-  ls "$LOADED_DIR" 2>/dev/null | grep -qE "^${NAME}\.[0-9]+$" && loaded=true
+  # política: cada perfil cargado aparece como `<nombre>.<n>`. Sin `-q`: grep
+  # saldría en la primera coincidencia, `ls` recibiría SIGPIPE y, con
+  # `pipefail`, el perfil cargado parecería no estarlo.
+  ls "$LOADED_DIR" 2>/dev/null | grep -E "^${NAME}\.[0-9]+$" >/dev/null && loaded=true
   return 0
 }
 
@@ -71,7 +73,7 @@ if $check_only; then
 fi
 
 # Docker rootless no tiene `CAP_MAC_ADMIN` en el host: no puede cargar un perfil.
-if docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q rootless; then
+if docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep rootless >/dev/null; then
   echo "apparmor: Docker rootless no puede cargar un perfil en el kernel" >&2
   a_mano
   exit 1

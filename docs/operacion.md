@@ -37,11 +37,16 @@ y se arranca desde Despliegue → Arranque. Los pasos, en orden:
 2. **Entorno.** `data/` y `var/` vienen con el repo (un `.gitkeep`) para que
    Docker no las cree como root al montarlas; si faltan, las crea con tu
    usuario. Si `data/`, `var/` o `data/stack.env` son de root, o
-   `data/stack.env` es una carpeta, para y propone `make permisos`. Si
+   `data/stack.env` es una carpeta vacía, para y propone `make permisos`; si es
+   una carpeta con contenido, pide revisarla y borrarla con `rm -r`. Si
    `data/stack.env` no existe, lo crea: con las claves que
    pueda descifrar de `secrets/dev.env` y, si no, con las que hubiera en el
    `.env` anterior, más los bearers internos generados. Si el fichero ya tiene
-   claves, no las rota. Después fija `POSTGRES_PASSWORD` en `.env` (la que ya
+   claves, no las rota. La excepción es el que crea `web` al arrancar si
+   `docker compose up` va antes que `make up`: lleva una línea de comentario
+   («Valores de fábrica: lo creó web…») y, mientras la tenga, `make up` le
+   importa encima lo que pueda descifrar. Guardar desde Arranque quita esa
+   línea. Después fija `POSTGRES_PASSWORD` en `.env` (la que ya
    hubiera, o una nueva), en `0600`, y quita de `.env` las claves que ya están
    en `data/stack.env`. Conserva el resto con sus comentarios: Compose lee de ahí
    `COMPOSE_PROJECT_NAME` y `PANEL_PORT`, y sin el primero los volúmenes con
@@ -157,8 +162,24 @@ paso 4 copia `pg_data` a `data/postgres` si la carpeta aún no tiene datos:
 `make permisos` devuelve a tu usuario, con `chown` desde un contenedor de un
 solo uso, lo que sea de root en `var/` y `data/`, salvo `data/postgres`, que
 sigue siendo del uid 70. Si Docker dejó una carpeta vacía en lugar de
-`data/stack.env`, la borra. Dice qué ha cambiado. Hace falta porque los
+`data/stack.env`, la borra; si tiene contenido, te la devuelve, no la borra y lo
+avisa. Dice qué ha cambiado. Hace falta porque los
 servicios del perfil `stack` corren como root y escriben en `./var`.
+
+**Actualizar un clon anterior a la 051.** Hasta la 051, `var/` no venía con el
+repo y Docker la creaba como root al montarla. Ahora git tiene que escribir
+`var/.gitkeep` dentro, y con la carpeta de root el `git pull` o el
+`git checkout` fallan con `unable to create file var/.gitkeep` y dejan el árbol a
+medias. `make permisos` todavía no existe en ese punto. Antes de actualizar,
+devuelve la carpeta desde un contenedor:
+
+```bash
+docker run --rm -v "$PWD/var:/r" redis:7-alpine chown "$(id -u):$(id -g)" /r
+```
+
+Si el pull ya falló, ejecuta lo mismo y después
+`git reset --hard origin/<rama>` (descarta lo que no esté en un commit). Luego,
+`make permisos` devuelve lo de dentro.
 
 `make down` para los contenedores y **no borra** `data/postgres` ni el volumen
 `redis_data`. `make reset` borra las reviews

@@ -565,20 +565,44 @@ def test_make_up_para_si_docker_dejo_stack_env_como_carpeta(tmp_path: Path) -> N
         up.comprobar_carpetas(tmp_path, uid=1000)
 
 
-def test_make_up_para_si_data_es_de_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "data").mkdir()
+def _de_root(monkeypatch: pytest.MonkeyPatch, *nombres: str) -> None:
     real = Path.stat
 
     def stat(self: Path, **kwargs: object):  # noqa: ANN202
         resultado = real(self, **kwargs)  # type: ignore[arg-type]
-        if self.name != "data":
+        if self.name not in nombres:
             return resultado
         campos = list(resultado)
         campos[4] = 0  # st_uid
         return type(resultado)(campos)
 
     monkeypatch.setattr(Path, "stat", stat)
+
+
+def test_make_up_para_si_data_es_de_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "data").mkdir()
+    _de_root(monkeypatch, "data")
     with pytest.raises(up.ErrorDeArranque, match=r"data es de root.*make permisos"):
+        up.comprobar_carpetas(tmp_path, uid=1000)
+
+
+def test_una_carpeta_stack_env_de_root_se_dice_una_vez(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "data" / "stack.env").mkdir(parents=True)
+    _de_root(monkeypatch, "stack.env")
+    with pytest.raises(up.ErrorDeArranque) as error:
+        up.comprobar_carpetas(tmp_path, uid=1000)
+    assert str(error.value).count("data/stack.env") == 1
+    assert "carpeta vacía" in str(error.value)
+
+
+def test_una_carpeta_stack_env_con_contenido_pide_borrarla(tmp_path: Path) -> None:
+    """`make permisos` no la borra: repetirlo no arreglaría nada."""
+    carpeta = tmp_path / "data" / "stack.env"
+    carpeta.mkdir(parents=True)
+    (carpeta / "algo").write_text("x", encoding="utf-8")
+    with pytest.raises(up.ErrorDeArranque, match=r"con contenido.*rm -r data/stack.env"):
         up.comprobar_carpetas(tmp_path, uid=1000)
 
 
@@ -601,6 +625,13 @@ def test_permisos_devuelve_desde_un_contenedor_y_salta_postgres(tmp_path: Path) 
         f"var/tooling: ahora es de {dueno.st_uid}:{dueno.st_gid}",
         f"var/tooling/a.json: ahora es de {dueno.st_uid}:{dueno.st_gid}",
     ]
+
+
+def test_permisos_avisa_de_una_carpeta_stack_env_con_contenido(tmp_path: Path) -> None:
+    io = FakeDocker([(r"run --rm", up.Resultado(0, "llena:/r/data/stack.env\n"))])
+    (linea,) = up.permisos(io, tmp_path)
+    assert linea.startswith("data/stack.env: es una carpeta con contenido y no se borra")
+    assert "rm -r" in linea
 
 
 def test_permisos_crea_las_carpetas_antes_de_montarlas(tmp_path: Path) -> None:

@@ -248,15 +248,40 @@ def comprobar_carpetas(raiz: Path = ROOT, *, uid: int | None = None) -> None:
         return
     problemas: list[str] = []
     stack = raiz / "data" / "stack.env"
+    rutas = [raiz / "data", raiz / "var"]
+    llena = False
     if stack.is_dir():
-        problemas.append("data/stack.env es una carpeta (la creó Docker)")
-    for ruta in (raiz / "data", raiz / "var", stack):
+        llena = not _carpeta_vacia(stack)
+        problemas.append(
+            "data/stack.env es una carpeta con contenido"
+            if llena
+            else "data/stack.env es una carpeta vacía (la creó Docker)"
+        )
+    else:
+        rutas.append(stack)
+    for ruta in rutas:
         if ruta.exists() and ruta.stat().st_uid == 0:
             problemas.append(f"{ruta.relative_to(raiz)} es de root")
-    if problemas:
-        raise ErrorDeArranque(
-            "; ".join(problemas) + ". Arréglalo con `make permisos` y repite `make up`"
+    if not problemas:
+        return
+    if llena:
+        # `make permisos` solo borra la carpeta si está vacía: no tira nada que
+        # alguien haya puesto ahí.
+        consejo = (
+            "`make permisos` te la devuelve si es de root; revisa qué tiene, bórrala"
+            " con `rm -r data/stack.env` y repite `make up`"
         )
+    else:
+        consejo = "Arréglalo con `make permisos` y repite `make up`"
+    raise ErrorDeArranque("; ".join(problemas) + ". " + consejo)
+
+
+def _carpeta_vacia(ruta: Path) -> bool:
+    """Si no se puede listar, no se sabe: se trata como llena."""
+    try:
+        return next(ruta.iterdir(), None) is None
+    except OSError:
+        return False
 
 
 def asegurar_plano() -> str:
@@ -626,7 +651,8 @@ def permisos(io: Docker, raiz: Path = ROOT) -> list[str]:
     Desde un contenedor, nunca con `rm` ni `chown` desde el host (D5).
     `data/postgres` se salta: tiene que seguir siendo del uid 70 de la imagen. Una
     carpeta vacía en lugar de `data/stack.env` (la crea Docker si falta el
-    fichero) se borra. Devuelve una línea por cambio.
+    fichero) se borra; una con contenido se devuelve y se avisa, sin borrarla.
+    Devuelve una línea por cambio o aviso.
     """
     dueno = raiz.stat()
     if dueno.st_uid == 0:
@@ -646,8 +672,9 @@ def permisos(io: Docker, raiz: Path = ROOT) -> list[str]:
         IMAGEN_REDIS,
         "sh",
         "-c",
-        "if [ -d /r/data/stack.env ] && rmdir /r/data/stack.env 2>/dev/null; then "
-        "echo borrada:/r/data/stack.env; fi; "
+        "if [ -d /r/data/stack.env ]; then "
+        "if rmdir /r/data/stack.env 2>/dev/null; then echo borrada:/r/data/stack.env; "
+        "else echo llena:/r/data/stack.env; fi; fi; "
         "find /r/var /r/data -path /r/data/postgres -prune -o -user 0 -print "
         f"-exec chown -h {dueno.st_uid}:{dueno.st_gid} {{}} +",
     )
@@ -658,6 +685,11 @@ def permisos(io: Docker, raiz: Path = ROOT) -> list[str]:
         linea = linea.strip()
         if linea.startswith("borrada:/r/"):
             hecho.append(f"{linea.removeprefix('borrada:/r/')}: carpeta vacía de Docker, borrada")
+        elif linea.startswith("llena:/r/"):
+            hecho.append(
+                f"{linea.removeprefix('llena:/r/')}: es una carpeta con contenido y no se"
+                " borra; revisa qué tiene y bórrala con `rm -r` antes de `make up`"
+            )
         elif linea.startswith("/r/"):
             hecho.append(f"{linea.removeprefix('/r/')}: ahora es de {dueno.st_uid}:{dueno.st_gid}")
     return hecho
