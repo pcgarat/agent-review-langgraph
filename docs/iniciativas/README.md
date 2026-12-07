@@ -14,7 +14,6 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 |---|---|---|---|---|
 | 024 | [Contexto conversacional del bucle](024-contexto-conversacional-del-bucle/spec.md) | aprobada | 🟠 El puerto pasa a mensajes. La medida de caché ya está; partir la review en fases quedó cerrado · [plan](024-contexto-conversacional-del-bucle/plan.md) · [todo](024-contexto-conversacional-del-bucle/todo.md) | S1–S5 hechas · queda el bloque A (A1–A6) · B cerrado el 2026-12-06 |
 | 042 | [Revisión en profundidad](042-revision-en-profundidad/spec.md) | borrador | 🟠 Una persona, un bucle: índice del cambio, diff bajo demanda, cobertura obligatoria, dos cupos (páginas y contexto) y checkpoint por turno | 024 A · enmienda el payload de 041 · recoge la apertura, el cupo y el alcance de [048](archivo/048-lente-sobre-el-cambio-entero/spec.md) (enmienda 2026-12-06) · sin plan hasta que se apruebe la spec |
-| 052 | [Log del arranque](052-log-del-arranque/spec.md) | implementada | 🟢 El arranque del perfil `stack` deja un log redactado que el operador ve en el escritorio ([ADR-0058](../adr/0058-log-del-arranque.md)) · [plan](052-log-del-arranque/plan.md) · [todo](052-log-del-arranque/todo.md) | Sin pendientes: lista para archivar cuando entre en `main` |
 
 ## Pendientes humanos o externos
 

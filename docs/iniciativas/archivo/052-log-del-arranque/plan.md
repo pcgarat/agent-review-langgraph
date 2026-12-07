@@ -7,7 +7,7 @@
 El arranque ya corre en `stack-status` (`stack_launch.launch_profile`). El log
 se escribe ahí mismo, en un objeto en memoria, y se lee con un `GET` que `web`
 reenvía. El escritorio lo pide cada segundo mientras dura el arranque y lo pinta
-en un panel de Dockview. [Spec](spec.md), [ADR-0058](../../adr/0058-log-del-arranque.md).
+en un panel de Dockview. [Spec](spec.md), [ADR-0058](../../../adr/0058-log-del-arranque.md).
 
 ## Decisiones de implementación
 

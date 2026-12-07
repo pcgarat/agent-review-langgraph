@@ -4,9 +4,9 @@
 
 > **Estado:** implementada
 >
-> **Aprobada:** 2026-12-07. **Implementada:** 2026-12-07, con [ADR-0058](../../adr/0058-log-del-arranque.md).
+> **Aprobada:** 2026-12-07. **Implementada:** 2026-12-07, con [ADR-0058](../../../adr/0058-log-del-arranque.md).
 
-«Arrancar el resto» ([ADR-0056](../../adr/0056-el-escritorio-arranca-el-resto.md))
+«Arrancar el resto» ([ADR-0056](../../../adr/0056-el-escritorio-arranca-el-resto.md))
 solo devuelve `502 no se pudo arrancar el resto`. `stack-status` descarta la
 salida de Compose y deja una línea en su log del contenedor
 (`no se pudo arrancar el perfil stack: FileNotFoundError`), que el operador no ve
@@ -42,7 +42,7 @@ la duración y cualquier excepción con su tipo y su mensaje. Una casilla
 | D6 | El 502 de `POST /api/stack/up` sigue sin el stderr. El detalle vive en el log. | Un solo sitio para la salida, con la redacción de D4. |
 | D7 | El escritorio añade sus propias líneas al panel: cuándo pide el arranque, la respuesta (código y `detail`) y los fallos de red o de lectura del log. | Si `web` o `stack-status` no contestan, el log del servidor no lo cuenta. |
 | D8 | El panel es una pestaña de Dockview (`stackLog`) que se abre `below` de la ficha `settings`. Si ya existe, se activa. Mientras está abierto, pide el log cada segundo si `running` es verdadero y cada 5 s si no. | Mismo ancho que la ficha y entra en la disposición que se guarda. |
-| D9 | Un ADR nuevo ([0058](../../adr/0058-log-del-arranque.md)) acota el «sin el stderr» de [ADR-0056](../../adr/0056-el-escritorio-arranca-el-resto.md) y [ADR-0051](../../adr/0051-el-panel-no-monta-el-socket.md) 1: la salida de `compose up` sale, redactada, por esta ruta y solo para el operador. | Cambia una decisión aceptada. |
+| D9 | Un ADR nuevo ([0058](../../../adr/0058-log-del-arranque.md)) acota el «sin el stderr» de [ADR-0056](../../../adr/0056-el-escritorio-arranca-el-resto.md) y [ADR-0051](../../../adr/0051-el-panel-no-monta-el-socket.md) 1: la salida de `compose up` sale, redactada, por esta ruta y solo para el operador. | Cambia una decisión aceptada. |
 
 ## Diseño o contrato
 
@@ -134,7 +134,7 @@ Ninguna. Resueltas al aprobar (2026-12-07):
   secretas (D4). El log enseñó un tercer fallo: `nan-gateway` y
   `nan-gateway-token` estaban parados sobre una red que ya no existía, y `up`
   no los recreaba. El arranque quita antes los contenedores parados del perfil
-  (`compose rm -f`, [ADR-0056](../../adr/0056-el-escritorio-arranca-el-resto.md)).
+  (`compose rm -f`, [ADR-0056](../../../adr/0056-el-escritorio-arranca-el-resto.md)).
 - **2026-12-07, en la revisión.**
   - Un secreto que también sale en la ruta o en el nombre del proyecto, o en
     el de un servicio, no se tapa: con `POSTGRES_PASSWORD=reviews` el log

@@ -629,7 +629,7 @@ enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
 [046](iniciativas/archivo/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
 filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
-[052](iniciativas/052-log-del-arranque/spec.md) añade el log del arranque del
+[052](iniciativas/archivo/052-log-del-arranque/spec.md) añade el log del arranque del
 perfil `stack`, en un panel debajo de la ficha
 ([ADR-0058](adr/0058-log-del-arranque.md)).
 [043](iniciativas/archivo/043-usuarios-del-panel/spec.md) está implementada: la entrada es

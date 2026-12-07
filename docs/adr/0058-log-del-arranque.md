@@ -6,7 +6,7 @@
 Acota el «sin el stderr» de [ADR-0056](0056-el-escritorio-arranca-el-resto.md)
 y el «no salen el comando, los montajes ni el entorno» de
 [ADR-0051](0051-el-panel-no-monta-el-socket.md) 1 para el arranque del perfil.
-Iniciativa [052](../iniciativas/052-log-del-arranque/spec.md).
+Iniciativa [052](../iniciativas/archivo/052-log-del-arranque/spec.md).
 
 ## Contexto
 
