@@ -80,6 +80,7 @@ from agent_review.web.auth import (
 )
 from agent_review.web.bandeja import build_bandeja
 from agent_review.web.bandeja import router as bandeja_router
+from agent_review.web.catalog_api import router as catalog_router
 from agent_review.web.commands import (
     CommandEffect,
     CommandError,
@@ -199,6 +200,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.console = build_runner_client(settings)
     app.state.reasoning = build_reasoning_reader(settings)
     app.state.claude_login = build_claude_login(settings)
+    # La caché del catálogo es de este proceso (054). Un test que ya dejó uno no se pisa.
+    if getattr(app.state, "model_catalog", None) is None:
+        from agent_review.catalog.models_dev import ModelsDevCatalog
+
+        app.state.model_catalog = ModelsDevCatalog()
     # El destino que guardaba /claude antes de 036 ya no manda (D17).
     remove_legacy_choice(Path(settings.claude_session_path))
     try:
@@ -1061,6 +1067,7 @@ def _run_key_of(model: PanelReadModel, review_key: str) -> str | None:
 
 
 app.include_router(bandeja_router)
+app.include_router(catalog_router)
 app.include_router(config_router)
 app.include_router(review_detail_router)
 app.include_router(stack_router)

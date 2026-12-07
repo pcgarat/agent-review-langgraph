@@ -157,6 +157,7 @@ omitido hasta que exista su baseline.
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
 | Modelos | `test_models_config` (contrato del registro y sus referencias `${VAR}`), `test_models_registry` (bindings, `probe` y `RegistryProvider`: rehace el registro si cambia lo publicado o el margen de ventana) |
+| Catálogo de capacidades (054) | `test_model_catalog` (fixture congelado de models.dev: barra final, puerto por defecto, caché de 24 h, TTL de error de 60 s, tipos y el worker que no lo importa; sin red) y `test_web_model_catalog` (`GET /api/models/catalog`: sesión, alias, motivos, `available: false` y `503`) |
 | Techo de salida y ventana (049) | `test_tokens` (un solo `CHARS_PER_TOKEN`; la firma no acepta el tope), `test_openai_llm` (realce recortado, `max_completion_tokens` solo, ventana, margen a 0, `capped_from`, longitud vacía tras recorte, `llm.tokens`), `test_models_config` y `test_web_config_api` (publicar un techo o un presupuesto incoherente es 400), `test_migrations` (la `0016` no pisa, no toca lo ajeno, deja como estaba un modelo que dejaría de cargar y la fábrica es la siembra más la tabla; la `0006` no lleva las claves), `test_llm_reviewer` y `test_tool_loop` (el recorte de un truncado cuenta en el resultado), `test_eval_harness` (el truncado recortado se graba y el *replay* lo levanta), `test_graph` (el recuento en el canal y en la traza) y `frontend/src/pages/review/steps.test.ts` (la ficha añade el recorte y cero deja el texto de hoy) |
 | Motor y modelos por review (036) | `test_engines` (diales de «Motor», `resolve_bindings`, `with_bindings` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`) |
 | Diales y migraciones (027, 039, 040) | `test_panel_config` (catálogo, documento completo, valor publicado y de fábrica, diales y variables retiradas del entorno ignorados, `max_autonomy` que sube y baja, foto por tramo con motor y modelos del hilo, encender una integración sin secretos o sin anuncio es `400`), `test_web_config_api` (`initial` y `factory` en `/api/config`, `POST /config` guarda el documento entero; los diales documento como objetos, publicados como YAML u objeto, `400` con la línea o con el campo del cargador, una clave del registro que no es referencia), `test_migrations` (la siembra cubre el catálogo y conserva lo publicado; `0003` no sube el techo; cada documento sembrado pasa su validación; con `PANEL_CONFIG_TEST_DATABASE_URL`, una vez, con dos procesos a la vez y cada documento en su revisión), `test_config_store_postgres` (contrato del almacén real, con la misma variable), `test_env_secrets` (`make env-check` rechaza un dial en el fichero) |
@@ -195,6 +196,14 @@ en `agent_review.migrations`.
    de pausa); `None` si el host no lo soporta. Nunca aborta.
 6. Añade el valor a `settings._VCS_PROVIDERS`, ramifica `worker.build_vcs` y
    `api._expected_repo`, y cubre la credencial en `insecure_secrets`.
+
+### Una fuente de catálogo nueva
+
+El puerto es `ModelCatalog` (`catalog/ports.py`): `suggestions(base_url)`
+devuelve `CatalogEntry` y `knows(base_url)` dice si esa URL está en la fuente.
+`read_at` es `None` cuando la última lectura falló. Un adaptador nuevo traduce
+su JSON ahí y se inyecta en `app.state.model_catalog`; `GET /api/models/catalog`
+no cambia. El worker no importa `agent_review.catalog`.
 
 ### El CLI de Claude (025)
 
@@ -841,6 +850,9 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   la configuración ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)).
 - **El registro de modelos no guarda claves.** `api_key` es vacía o una referencia
   `${VAR}` a un `Secret` de origen tercero; publicar otra cosa es `400`.
+- **El catálogo no entra en una review.** `web` lo lee para sugerir capacidades;
+  el worker no importa `agent_review.catalog` y publicar no depende de que la
+  fuente responda (054). Lo fija `test_solo_el_panel_importa_el_catalogo`.
 - **Una integración incompleta no se enciende ni arranca a medias.** Con alguno de
   sus secretos declarados, el arranque exige el resto; el panel rechaza encender un
   interruptor si el worker anuncia que le falta algo o no anuncia nada.
