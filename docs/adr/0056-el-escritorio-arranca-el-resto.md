@@ -83,6 +83,9 @@ inicializa vacío y las migraciones siembran diales de fábrica. El volumen
 - `secrets/dev.env` deja de ser lo que Compose lee en cada arranque. Sigue
   siendo el inventario cifrado y el origen de la primera importación.
 - Reiniciar un servicio de la lista blanca no cambia.
+- *Precisión (2026-12-07):* `make down` pasa `--profile stack`. Sin ese perfil,
+  Compose no incluye esos servicios y el `down` los deja en marcha. Sigue sin
+  `-v`.
 
 ## Alternativas descartadas
 

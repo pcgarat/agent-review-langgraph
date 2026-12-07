@@ -88,6 +88,13 @@ def test_las_ordenes_sustituidas_ya_no_existen() -> None:
         assert vieja not in ordenes, vieja
 
 
+def test_down_incluye_el_perfil_stack_y_no_borra_volumenes() -> None:
+    """Sin `--profile stack`, Compose deja en marcha api, worker y el gateway."""
+    receta = _make("-n", "down")
+    assert "--profile stack down --remove-orphans" in receta
+    assert " -v" not in receta and "--volumes" not in receta
+
+
 def test_eval_conserva_las_combinaciones_de_antes() -> None:
     """Las seis variantes de `eval-*` son ahora variables de `make eval`."""
     casos = {

@@ -160,6 +160,6 @@ cat <<EOF
   criterio de corte: los inline no superan max_inline_comments (20).
 
   parar el stack:
-    docker compose down
+    make down
 
 EOF

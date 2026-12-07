@@ -209,7 +209,10 @@ Si el pull ya falló, ejecuta lo mismo y después
 `git reset --hard origin/<rama>` (descarta lo que no esté en un commit). Luego,
 `make permisos` devuelve lo de dentro.
 
-`make down` para los contenedores y el Vite de `make escritorio-dev`, y **no borra** `data/postgres` ni el volumen
+`make down` para los contenedores, también los del perfil `stack`
+(`--profile stack --remove-orphans`: sin el perfil, Compose no los incluye y
+los deja en marcha), y el Vite de `make escritorio-dev`, y **no borra**
+`data/postgres` ni el volumen
 `redis_data`. `make reset` borra las reviews
 y conserva la configuración. Pide escribir el nombre del proyecto, para los
 servicios de la aplicación y vacía las tablas de checkpoints, todas las claves de

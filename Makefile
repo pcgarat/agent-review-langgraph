@@ -22,11 +22,13 @@ COMPOSE ?= docker compose
 up: ##! Levanta el escritorio y lo que necesita; el resto se arranca desde él
 	COMPOSE="$(COMPOSE)" $(UV) run --extra $(EXTRAS) python scripts/up.py up
 
-# Nunca `-v`: los volumenes guardan los diales, la sesion de Claude y las reviews.
-# Tambien para el Vite de `make escritorio-dev`; el `[n]` evita que pkill mate la
-# propia shell de la receta, cuya linea contiene el patron.
+# `--profile stack`: sin él, Compose no incluye api, worker, runners ni el
+# gateway, y `down` los deja en marcha. Nunca `-v`: los volumenes guardan los
+# diales, la sesion de Claude y las reviews. Tambien para el Vite de
+# `make escritorio-dev`; el `[n]` evita que pkill mate la propia shell de la
+# receta, cuya linea contiene el patron.
 down: ##! Para el sistema y el Vite del escritorio. No borra datos
-	$(COMPOSE) down
+	$(COMPOSE) --profile stack down --remove-orphans
 	@pkill -f '$(abspath $(ESCRITORIO))/[n]ode_modules/\.bin/vite' && echo "Vite del escritorio parado" || true
 
 status: ##! Contenedores, URLs y prueba de cada credencial
