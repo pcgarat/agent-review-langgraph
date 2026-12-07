@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
+import pytest
+
+from agent_review import stack_file
 from agent_review.stack_file import (
     apply_updates,
     describe,
     ensure_file,
+    ensure_owned,
+    is_factory,
     parse_dotenv,
     read_file,
     write_file,
@@ -61,6 +67,106 @@ def test_un_valor_con_comillas_sobrevive_a_varios_guardados(tmp_path: Path) -> N
     apply_updates(path, {"TWG_TOKEN": "t"})
     assert read_file(path)["LLM_API_KEY"] == raro
     assert parse_dotenv('A=\'x\\"y\'\nB="z"\n') == {"A": 'x\\"y', "B": "z"}
+
+
+def test_web_crea_el_fichero_si_falta_y_queda_del_dueno_de_la_carpeta(tmp_path: Path) -> None:
+    """051 D4: `docker compose up` sin `make up` deja un fichero, no una carpeta."""
+    path = tmp_path / "stack.env"
+    assert "creado" in ensure_owned(path)
+    assert path.is_file()
+    assert path.stat().st_mode & 0o777 == 0o600
+    fichero, carpeta = path.stat(), tmp_path.stat()
+    assert (fichero.st_uid, fichero.st_gid) == (carpeta.st_uid, carpeta.st_gid)
+    values = read_file(path)
+    assert values["VCS_PROVIDER"] == "twg"
+    assert values["CLAUDE_RUNNER_TOKEN"]
+
+
+def test_web_no_toca_un_fichero_que_ya_existe(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    write_file(path, {"CLAUDE_RUNNER_TOKEN": "fijo"})
+    assert ensure_owned(path) == "Stack: el fichero de entorno ya existe"
+    assert read_file(path) == {"CLAUDE_RUNNER_TOKEN": "fijo"}
+
+
+def _chown_apuntado(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, int, int]]:
+    llamadas: list[tuple[Path, int, int]] = []
+
+    def chown(path: Path, uid: int, gid: int) -> None:
+        llamadas.append((Path(path), uid, gid))
+
+    monkeypatch.setattr(stack_file.os, "chown", chown)
+    return llamadas
+
+
+def test_guardar_desde_web_un_fichero_borrado_lo_da_al_dueno_de_la_carpeta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Arranque recrea el fichero como root si alguien lo borró con `web` en marcha."""
+    llamadas = _chown_apuntado(monkeypatch)
+    path = tmp_path / "stack.env"
+    apply_updates(path, {"GITHUB_TOKEN": "ghp-1"})
+    carpeta = tmp_path.stat()
+    assert llamadas == [(path, carpeta.st_uid, carpeta.st_gid)]
+    # Reescribir el mismo inode conserva el dueño: no hace falta otro chown.
+    apply_updates(path, {"GITHUB_TOKEN": "ghp-2"})
+    assert len(llamadas) == 1
+
+
+def test_si_no_puede_cambiar_el_dueno_lo_dice_y_el_fichero_queda(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def chown(*_: object) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(stack_file.os, "chown", chown)
+    path = tmp_path / "stack.env"
+    with caplog.at_level(logging.WARNING, logger="agent_review.stack_file"):
+        assert "creado" in ensure_owned(path)
+    assert read_file(path)["CLAUDE_RUNNER_TOKEN"]
+    assert "no se pudo dar al dueño de la carpeta" in caplog.text
+
+
+def test_make_up_importa_lo_cifrado_en_el_fichero_que_creo_web(tmp_path: Path) -> None:
+    """`docker compose up` antes de `make up` no deja el perfil con valores de fábrica."""
+    path = tmp_path / "stack.env"
+    ensure_owned(path)
+    assert is_factory(path)
+    bearer = read_file(path)["CLAUDE_RUNNER_TOKEN"]
+    frase = ensure_file(path, {"LLM_API_KEY": "sk-cifrada", "SANDBOX_RUNNER_TOKEN": "cifrado"})
+    assert "creó web" in frase
+    valores = read_file(path)
+    assert valores["LLM_API_KEY"] == "sk-cifrada"
+    assert valores["SANDBOX_RUNNER_TOKEN"] == "cifrado"
+    # Lo que no venía cifrado se queda como lo dejó web.
+    assert valores["CLAUDE_RUNNER_TOKEN"] == bearer
+    assert not is_factory(path)
+    # Ya no es de fábrica: un segundo `make up` no lo toca.
+    assert ensure_file(path, {"LLM_API_KEY": "otra"}) == "Stack: el fichero de entorno ya existe"
+    assert read_file(path)["LLM_API_KEY"] == "sk-cifrada"
+
+
+def test_sin_nada_que_importar_la_marca_sigue(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    ensure_owned(path)
+    assert "nada que importar" in ensure_file(path, None)
+    assert is_factory(path)
+
+
+def test_guardar_desde_arranque_quita_la_marca(tmp_path: Path) -> None:
+    """Quien guarda en Arranque ya eligió los valores: `make up` no los pisa."""
+    path = tmp_path / "stack.env"
+    ensure_owned(path)
+    apply_updates(path, {"LLM_API_KEY": "elegida"})
+    assert not is_factory(path)
+    assert ensure_file(path, {"LLM_API_KEY": "cifrada"}) == "Stack: el fichero de entorno ya existe"
+    assert read_file(path)["LLM_API_KEY"] == "elegida"
+
+
+def test_make_up_no_marca_lo_que_crea(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    ensure_file(path, None)
+    assert not is_factory(path)
 
 
 def test_compose_no_hereda_el_entorno_del_proceso() -> None:

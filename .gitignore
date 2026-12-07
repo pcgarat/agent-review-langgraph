@@ -22,10 +22,13 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Runtime
-var/
+# Runtime. Las carpetas vienen con el repo (un `.gitkeep`) para que Docker no las
+# cree como root al montarlas (051 D4); su contenido no se versiona.
+var/*
+!var/.gitkeep
 # Postgres del host y el entorno del perfil stack (048). No van dentro de var/.
-data/
+data/*
+!data/.gitkeep
 
 # Frontend (029): el build es de la imagen y las dependencias se reinstalan.
 node_modules/

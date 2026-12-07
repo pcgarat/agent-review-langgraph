@@ -491,6 +491,10 @@ antes de 040) se verifica con el perfil de fábrica y lo avisa.
 Redis guarda en el volumen `redis_data` con AOF. Postgres guarda en
 `./data/postgres`, una carpeta del host: `make down` no la borra y las
 migraciones no reescriben una versión ya aplicada ni una clave ya publicada.
+`data/stack.env` guarda el entorno del perfil `stack`; `web` monta la carpeta
+`./data` y lo crea al arrancar si falta
+([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). `data/` y `var/`
+vienen con el repo para que Docker no las cree como root.
 `make reset` vacía las reviews y
 conserva lo marcado como configuración ([operación §1](operacion.md#1-arranque)).
 
@@ -609,7 +613,11 @@ empezar y el worker anuncia lo que puede montar
 entero de aquel Compose lo sustituye
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
 escritorio y el perfil `stack` se arranca desde él
-([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)). La sesión de Claude
+([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)).
+[051](iniciativas/051-arranque-sin-sudo/spec.md) quita el sudo: el perfil
+AppArmor se carga desde un contenedor
+([ADR-0057](adr/0057-apparmor-sin-sudo.md)) y `make permisos` devuelve lo que
+es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es un segundo cliente: publica los mismos diales y
