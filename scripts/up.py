@@ -945,10 +945,7 @@ def sesion_claude(
     if valido:
         return "Claude: el token guardado funciona"
     if not interactivo:
-        return (
-            f"Claude: sin token que funcione ({detalle}); "
-            "pégalo en Credenciales del escritorio"
-        )
+        return f"Claude: sin token que funcione ({detalle}); pégalo en Credenciales del escritorio"
     decir(f"\nToken de Claude Code: {detalle}.")
     decir("  Se genera con `claude setup-token`. Si lo saltas, el motor claude con")
     decir("  destino Anthropic queda parado hasta que lo pegues en Credenciales del escritorio.")
