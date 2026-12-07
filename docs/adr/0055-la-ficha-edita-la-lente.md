@@ -13,7 +13,7 @@ texto: el párrafo de lente que la migración `0009` había puesto al principio 
 `instructions`. Editar la ficha no cambiaba la review. Además, aquella lente
 empezaba mandando devolver `{"findings": []}` si el cambio no era del área del
 rol, antes de leer nada. Lo cuenta
-[048](../iniciativas/048-lente-sobre-el-cambio-entero/spec.md) (D1 y D5).
+[048](../iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) (D1 y D5).
 
 ## Decisión
 

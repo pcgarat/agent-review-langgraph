@@ -259,7 +259,7 @@ producción el `web` y el worker no arrancan.
 | Operación | `sandbox_enabled` | `false` | Verificar los parches en el `sandbox-runner`. Apagado, un fix queda `NOT_VERIFIABLE`. Una wave ya encolada termina; la siguiente no se produce |
 | Operación | `fix_delivery` | `diff` | Entrega de un parche verificado: `diff` o `suggestion` (si el VCS la pinta) |
 | Operación | `max_fix_lines` | `30` | Líneas que puede tocar como mucho un parche del fixer |
-| Operación | `fixer_window_lines` | `400` | Líneas del fichero, numeradas, que recibe el fixer alrededor de la línea del hallazgo (tope de 60 000 caracteres en la ventana entera: si no cabe, se cortan solo las líneas más largas; índice de símbolos si el fichero no cabe). Un rango fuera de la ventana o que toque una línea cortada no se propone ([048](iniciativas/048-lente-sobre-el-cambio-entero/spec.md) D7) |
+| Operación | `fixer_window_lines` | `400` | Líneas del fichero, numeradas, que recibe el fixer alrededor de la línea del hallazgo (tope de 60 000 caracteres en la ventana entera: si no cabe, se cortan solo las líneas más largas; índice de símbolos si el fichero no cabe). Un rango fuera de la ventana o que toque una línea cortada no se propone ([048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) D7) |
 | Operación | `max_fix_attempts_job` | `3` | Intentos de verificar una wave ante un fallo transitorio del sandbox antes de su DLQ. Viaja dentro del job (`FixJob.max_attempts`): el `fix-worker` no lee Postgres |
 | Operación | `max_review_attempts` | `3` | Intentos de una review ante un fallo transitorio antes de la DLQ |
 | Operación | `decision_ttl_s` | `604800` (7 días) | Espera de una decisión humana; pasada, se publica sin decisión. Cuenta para las pausas que empiezan después de publicarlo |
@@ -370,7 +370,7 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   `context_denylist` y `expected_tools`. `scope.surfaces` (rol → lista de globs)
   amplía los patrones con los que la puerta de entrada admite a una persona; no
   sustituye los de fábrica ni enciende a una persona sin modelo
-  ([048](iniciativas/048-lente-sobre-el-cambio-entero/spec.md) D2). Al publicar se rechaza cualquier problema de
+  ([048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) D2). Al publicar se rechaza cualquier problema de
   contrato (`profile.parse_profile`); al montar una review, un perfil que no sea un
   mapa deja la review sin perfil y lo avisa. Sus `setup` y `checks` corren en el
   sandbox: publicarlo da la misma capacidad que antes daba editar el fichero. El

@@ -12,7 +12,7 @@
 > `src/agent_review/personas/`, no en el árbol de la skill.
 >
 > **Enmienda 2026-12-06.** En las diecisiete personas, esta spec quedó sustituida
-> por [048](../../048-lente-sobre-el-cambio-entero/spec.md) y
+> por [048](../048-lente-sobre-el-cambio-entero/spec.md) y
 > [ADR-0055](../../../adr/0055-la-ficha-edita-la-lente.md). La ficha edita la
 > lente (clave `lens`) y el modelo la recibe. «Restaurar valores» deja la lente
 > de fábrica de `reviewer_prompts`. El markdown de la skill sale de la ficha y

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-06
+Última modificación: 2026-12-07 | Creado: 2026-12-06
 
 # Todo: cada lente recorre el cambio entero
 
@@ -41,6 +41,6 @@ Checkpoint: tests del escritorio en verde.
 - [x] **LN15** ADR que sustituye a ADR-0050 en las personas; enmienda de 044
 - [x] **LN16** `CONTEXT.md`, `docs/arquitectura.md`, `docs/operacion.md`, `docs/desarrollo.md`, `fixer.md`, `verifier.md` y la regla de documentación
 - [x] **LN17** Spec `implementada` e índice al día
-- [ ] **LN18** *(humana)* Desplegar parando `web` y `worker` antes de migrar, y ver una review con dos personas condicionales encendidas
+- [x] **LN18** *(humana)* Desplegar parando `web` y `worker` antes de migrar, y ver una review con dos personas condicionales encendidas
 
 Checkpoint: `make ci` y `make docs-check` en verde.
