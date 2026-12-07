@@ -1,6 +1,6 @@
 # ADR-0015 — Registro declarativo de modelos por rol
 
-- **Estado:** Aceptado (el registro en `config/models.yaml` leído al arrancar, `MODELS_CONFIG` y la vía de compatibilidad `LLM_*`, sustituidos por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md): el registro es el dial documento `models_registry`)
+- **Estado:** Aceptado (el registro en `config/models.yaml` leído al arrancar, `MODELS_CONFIG` y la vía de compatibilidad `LLM_*`, sustituidos por [ADR-0046](0046-la-configuracion-de-despliegue-pasa-a-diales.md): el registro es el dial documento `models_registry`. Los `bindings` del registro, sustituidos el 2026-12-07 por [ADR-0061](0061-un-solo-sitio-por-modelo.md): el modelo de cada rol es el dial `llm_model_<rol>`)
 - **Fecha:** 2026-10-15
 
 ## Contexto

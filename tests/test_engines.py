@@ -14,7 +14,7 @@ from agent_review.models_config import (
     ROLES,
     ModelsConfig,
     ModelsConfigError,
-    resolve_bindings,
+    resolve_roles,
 )
 from agent_review.models_registry import ModelRegistry
 from agent_review.panel_config import ConfigError, catalog, document_for, initial_values
@@ -42,11 +42,9 @@ def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **values)
 
 
-def _registry(bindings: dict[str, str] | None = None) -> ModelRegistry:
-    config = ModelsConfig(
-        providers=_PROVIDERS, models=_MODELS, bindings=_YAML if bindings is None else bindings
-    )
-    return ModelRegistry(config, env={})
+def _registry() -> ModelRegistry:
+    config = ModelsConfig(providers=_PROVIDERS, models=_MODELS)
+    return ModelRegistry(config, env={}, roles=_YAML)
 
 
 class _Saver:
@@ -112,29 +110,17 @@ def test_un_motor_desconocido_no_se_publica() -> None:
 # --- Modelos por rol ------------------------------------------------------
 
 
-def test_un_dial_vacio_deja_el_del_yaml_off_lo_apaga_y_otro_lo_sustituye() -> None:
-    resolved = resolve_bindings(_YAML, {"correctness": "", "fixer": "off", "security": "modelo-c"})
-    assert resolved == _models(
-        correctness="modelo-a",
-        security="modelo-c",
-        fixer=None,
-        verifier="modelo-b",
-    )
-
-
-def test_apagar_todas_las_personas_del_yaml_es_un_error() -> None:
-    with pytest.raises(ModelsConfigError, match="personas"):
-        resolve_bindings(_YAML, {"correctness": "off"})
-
-
-def test_sin_personas_en_el_yaml_no_hay_nada_que_apagar() -> None:
-    assert resolve_bindings({}, {"correctness": "off"})["correctness"] is None
+def test_un_dial_vacio_o_off_no_da_modelo_y_otro_lo_fija() -> None:
+    resolved = resolve_roles({"correctness": "", "fixer": "off", "security": "modelo-c"})
+    assert resolved["correctness"] is None
+    assert resolved["fixer"] is None
+    assert resolved["security"] == "modelo-c"
 
 
 def test_el_registro_de_la_review_usa_sus_modelos_y_comparte_puertos() -> None:
     registry = _registry()
     base_port = registry.port_for("correctness")
-    review = registry.with_bindings({"correctness": "modelo-a", "security": "modelo-c"})
+    review = registry.for_review({"correctness": "modelo-a", "security": "modelo-c"})
     assert review.model_for("security") == "modelo-c"
     assert review.port_for("correctness") is base_port
     assert registry.model_for("security") is None
@@ -142,29 +128,45 @@ def test_el_registro_de_la_review_usa_sus_modelos_y_comparte_puertos() -> None:
 
 def test_el_registro_de_la_review_rechaza_el_verificador_de_una_persona() -> None:
     with pytest.raises(ModelsConfigError, match="sello de goma"):
-        _registry().with_bindings({"correctness": "modelo-b", "verifier": "modelo-b"})
+        _registry().for_review({"correctness": "modelo-b", "verifier": "modelo-b"})
 
 
 def test_el_registro_de_la_review_rechaza_un_modelo_no_declarado() -> None:
     with pytest.raises(ModelsConfigError, match="no esta declarado"):
-        _registry().with_bindings({"correctness": "fantasma"})
+        _registry().for_review({"correctness": "fantasma"})
+
+
+def test_el_registro_de_la_review_rechaza_un_modelo_que_no_es_chat() -> None:
+    config = ModelsConfig(
+        providers=_PROVIDERS,
+        models={**_MODELS, "emb": {"provider": "nan", "kind": "embedding"}},
+    )
+    registry = ModelRegistry(config, env={})
+    with pytest.raises(ModelsConfigError, match="y no 'chat'"):
+        registry.for_review({"correctness": "emb"})
 
 
 # --- Fijación -------------------------------------------------------------
 
 
 def test_un_hilo_nuevo_toma_lo_publicado() -> None:
-    effective = _settings(review_engine="llm", llm_model_security="modelo-c")
+    effective = _settings(
+        review_engine="llm",
+        llm_model_correctness="modelo-a",
+        llm_model_security="modelo-c",
+        llm_model_fixer="",
+        llm_model_verifier="",
+    )
     engine, models = pinned_choice(
         checkpoint=None,
         request_engine="",
         effective=effective,
-        yaml_bindings=_YAML,
         legacy_engine="llm",
     )
     assert engine == "llm"
     assert models["security"] == "modelo-c"
     assert models["correctness"] == "modelo-a"
+    assert models["fixer"] is None
 
 
 def test_un_hilo_nuevo_del_panel_toma_el_motor_que_se_fijo_al_encolar() -> None:
@@ -172,7 +174,6 @@ def test_un_hilo_nuevo_del_panel_toma_el_motor_que_se_fijo_al_encolar() -> None:
         checkpoint=None,
         request_engine="claude",
         effective=_settings(review_engine="llm", claude_model="glm5.3-flash"),
-        yaml_bindings=_YAML,
         legacy_engine="llm",
     )
     assert (engine, models) == ("claude", {CLI_ROLE: "glm5.3-flash"})
@@ -191,22 +192,20 @@ def test_un_hilo_que_existe_conserva_motor_y_modelos() -> None:
         checkpoint=checkpoint,
         request_engine="llm",
         effective=_settings(review_engine="llm"),
-        yaml_bindings=_YAML,
         legacy_engine="llm",
     )
     assert (engine, models) == ("claude", {CLI_ROLE: "deepseek-v4-flash"})
 
 
-def test_un_hilo_anterior_a_036_corre_con_el_motor_del_entorno_y_el_yaml() -> None:
+def test_un_hilo_anterior_a_036_corre_con_el_motor_del_entorno_y_los_diales() -> None:
     engine, models = pinned_choice(
         checkpoint={"dial_snapshot": {"revision": 1, "overrides": {}}},
         request_engine="",
         effective=_settings(review_engine="claude", llm_model_correctness="modelo-c"),
-        yaml_bindings=_YAML,
         legacy_engine="llm",
     )
     assert engine == "llm"
-    assert models["correctness"] == "modelo-a"
+    assert models["correctness"] == "modelo-c"
 
 
 def test_prepare_review_fija_el_motor_del_hilo_aunque_relea_los_diales() -> None:
@@ -236,11 +235,19 @@ def test_prepare_review_fija_el_motor_del_hilo_aunque_relea_los_diales() -> None
     assert snapshot["models"] == {CLI_ROLE: "claude"}
 
 
-def test_prepare_review_resuelve_los_modelos_de_un_hilo_nuevo_contra_el_yaml() -> None:
+def test_prepare_review_resuelve_los_modelos_de_un_hilo_nuevo_con_los_diales() -> None:
     from agent_review.worker.main import prepare_review
 
     store = MemoryConfigStore()
-    store.publish(expected=0, overrides={"llm_model_verifier": "modelo-c"}, actor="ana")
+    store.publish(
+        expected=0,
+        overrides={
+            "llm_model_correctness": "modelo-a",
+            "llm_model_fixer": "modelo-a",
+            "llm_model_verifier": "modelo-c",
+        },
+        actor="ana",
+    )
     request = ReviewRequest(repo="r", pr_id=1, head_sha="a")
     effective, snapshot = prepare_review(_settings(), store, None, request, registry=_registry())
     assert effective.review_engine == "llm"

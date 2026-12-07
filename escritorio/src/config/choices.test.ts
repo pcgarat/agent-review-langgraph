@@ -1,4 +1,4 @@
-import { engineChoices, fileModel, shownRoleModel, withCurrent, withShownModel } from '@/config/choices'
+import { engineChoices, shownRoleModel, withCurrent, withShownModel } from '@/config/choices'
 import { rowsFrom } from '@/config/catalog'
 import { describeSaveFailure } from '@/config/failures'
 import { ApiError } from '@/api/client'
@@ -14,20 +14,16 @@ describe('opciones del motor', () => {
     expect(options?.find((option) => option.value === 'llm')?.label).toBe('Revisores del grafo')
   })
 
-  it('un modelo de rol lista los anunciados, sin el del fichero ni apagado', () => {
+  it('un modelo de rol ofrece sin modelo, apagado y los anunciados', () => {
     const row = rows.find((item) => item.name === 'llm_model_security')!
     const options = engineChoices(row, exampleDocument.engines)
-    expect(options?.map((option) => option.value)).toEqual(['deepseek-v4-flash', 'glm5.3-flash'])
-    expect(options?.some((option) => option.label.includes('fichero'))).toBe(false)
+    expect(options?.map((option) => option.value)).toEqual(['', 'off', 'deepseek-v4-flash', 'glm5.3-flash'])
   })
 
-  it('el modelo que se ve es el del dial, o el del fichero si el dial está vacío', () => {
-    expect(shownRoleModel('', 'deepseek-v4-flash')).toBe('deepseek-v4-flash')
-    expect(shownRoleModel('glm5.3-flash', 'deepseek-v4-flash')).toBe('glm5.3-flash')
-    expect(shownRoleModel('off', 'deepseek-v4-flash')).toBeNull()
-    expect(shownRoleModel('', null)).toBeNull()
-    expect(fileModel('security', exampleDocument.engines)).toBe('deepseek-v4-flash')
-    expect(fileModel('arch', exampleDocument.engines)).toBeNull()
+  it('un dial vacío no corre', () => {
+    expect(shownRoleModel('')).toBeNull()
+    expect(shownRoleModel('glm5.3-flash')).toBe('glm5.3-flash')
+    expect(shownRoleModel('off')).toBeNull()
   })
 
   it('añade el modelo efectivo si el anuncio ya no lo trae', () => {

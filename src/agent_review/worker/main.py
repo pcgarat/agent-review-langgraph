@@ -212,17 +212,15 @@ def validate_tooling_template(settings: Settings) -> None:
 
 
 def validate_models(registry: ModelRegistry) -> None:
-    """Contrasta los modelos bindeados contra el catalogo del proveedor.
+    """Contrasta los modelos de los diales contra el catálogo del proveedor.
 
-    Un `LLM_MODEL` con typo o retirado hoy se descubre en la primera review, con la
-    persona degradando a 0 hallazgos. Un binding que no resuelve falla el arranque
-    aqui. Una credencial rechazada (401/403) solo avisa (037 AR11): el mismo worker
-    sirve al motor `claude`, y saltar la clave del LLM en `make up` no debe tumbarlo.
-    Un proveedor inalcanzable **no** bloquea el arranque: un modelo es un binding
-    declarado, no una dependencia dura (el worker debe poder arrancar en un
-    despliegue sin salida a internet).
+    Un dial con typo o un modelo retirado se descubre aquí, no en la primera
+    review. Sin ningún dial con modelo no hay nada que sondear. Una credencial
+    rechazada (401/403) solo avisa (037 AR11): el mismo worker sirve al motor
+    `claude`. Un proveedor inalcanzable no bloquea el arranque.
     """
-    if not registry.config.bindings:
+    if not registry.roles:
+        logger.info("Sin modelos en los diales; no sondeo el registro")
         return
     problems = registry.probe()
     if not problems:
@@ -248,8 +246,8 @@ def build_registry(settings: Settings, *, gated: bool = True) -> ModelRegistry:
     if registry.config.models:
         logger.info(
             "Modelos por rol: %s",
-            ", ".join(f"{role}={model}" for role, model in registry.config.bindings.items())
-            or "sin bindings",
+            ", ".join(f"{role}={model}" for role, model in sorted(registry.roles.items()))
+            or "sin modelo en los diales",
         )
     return registry
 
@@ -2503,12 +2501,10 @@ def prepare_review(
     overrides = snapshot.get("overrides")
     document = overrides if isinstance(overrides, dict) else {}
     effective = apply_document(settings, document)
-    registry = _registry_for(registry, effective)
     engine, models = pinned_choice(
         checkpoint=checkpoint,
         request_engine=request.engine,
         effective=effective,
-        yaml_bindings=registry.config.bindings if registry is not None else {},
         legacy_engine=settings.review_engine,
     )
     if (
@@ -2749,10 +2745,10 @@ def _review_runtime(
     Fuera del bucle para poder probarlo con una cola y un checkpointer falsos: es
     la costura que decide si lo publicado llega de verdad a una review. El motor y
     los modelos salen de la foto (036): con `llm`, el grafo se monta con un
-    registro cuyos `bindings` son los de la review.
+    registro cuyos roles son los de la review.
 
     Un borrado (`forget`) solo usa el checkpointer: monta con el registro base,
-    para que un modelo fijado que ya no está en el YAML no lo mande a la DLQ.
+    para que un modelo fijado que ya no está en el registro no lo mande a la DLQ.
     """
     from agent_review.engines import CLI_ROLE
 
@@ -2762,7 +2758,7 @@ def _review_runtime(
     cli_model = models.get(CLI_ROLE) if effective.review_engine == "claude" else None
     review_registry = _registry_for(registry, effective)
     if effective.review_engine == "llm" and review_registry is not None and not request.forget:
-        review_registry = review_registry.with_bindings(models)
+        review_registry = review_registry.for_review(models)
     graph = build_runtime(
         effective,
         vcs=vcs,

@@ -308,8 +308,8 @@ _ONE_MODEL = {
     "version": 1,
     "providers": {"p": {"base_url": "https://example.test/v1", "api_key": "${LLM_API_KEY}"}},
     "models": {"gpt-x": {"provider": "p", "kind": "chat"}},
-    "bindings": {"correctness": "gpt-x", "fixer": "gpt-x"},
 }
+_GPT = {"llm_model_correctness": "gpt-x", "llm_model_fixer": "gpt-x", "llm_model_verifier": ""}
 
 
 def test_build_reviewers_llm_desactivado_por_defecto(tmp_path: Path) -> None:
@@ -328,6 +328,7 @@ def test_build_reviewers_anade_correctness_si_se_habilita(tmp_path: Path) -> Non
         llm_reviewer_enabled=True,
         llm_api_key="k",
         models_registry=_ONE_MODEL,
+        **_GPT,
     )
     names = [r.name for r in build_reviewers(settings)]
     assert names == ["standards", "correctness"]
@@ -339,7 +340,10 @@ def test_build_reviewers_llm_habilitado_sin_modelo_no_se_crea(tmp_path: Path) ->
     settings = Settings(
         repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
-        models_registry={**_ONE_MODEL, "bindings": {}},
+        models_registry=_ONE_MODEL,
+        llm_model_correctness="",
+        llm_model_fixer="",
+        llm_model_verifier="",
     )
     assert [r.name for r in build_reviewers(settings)] == ["standards"]
 
@@ -357,16 +361,17 @@ def test_build_reviewers_bindea_cada_rol_a_su_modelo(tmp_path: Path) -> None:
         "    base_url: https://example.test/v1\n"
         "models:\n"
         "  modelo-a: {provider: p, kind: chat}\n"
-        "  modelo-b: {provider: p, kind: chat, json_mode: json_schema}\n"
-        "bindings:\n"
-        "  correctness: modelo-a\n"
-        "  security: modelo-b\n",
+        "  modelo-b: {provider: p, kind: chat, json_mode: json_schema}\n",
         encoding="utf-8",
     )
     settings = Settings(
         repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
+        llm_model_correctness="modelo-a",
+        llm_model_security="modelo-b",
+        llm_model_fixer="",
+        llm_model_verifier="",
     )
     names = [r.name for r in build_reviewers(settings)]
     assert names == ["standards", "correctness", "security"]
@@ -384,17 +389,18 @@ def test_build_reviewers_reparte_el_tope_blando_por_persona(tmp_path: Path) -> N
         "  p:\n"
         "    base_url: https://example.test/v1\n"
         "models:\n"
-        "  m: {provider: p, kind: chat}\n"
-        "bindings:\n"
-        "  correctness: m\n"
-        "  security: m\n"
-        "  arch: m\n",
+        "  m: {provider: p, kind: chat}\n",
         encoding="utf-8",
     )
     settings = Settings(
         repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
+        llm_model_correctness="m",
+        llm_model_security="m",
+        llm_model_arch="m",
+        llm_model_fixer="",
+        llm_model_verifier="",
         llm_budget_tokens_per_pr=300_000,
     )
     reviewers = build_reviewers(settings)
@@ -414,6 +420,9 @@ def test_build_reviewers_una_sola_persona_recibe_el_total(tmp_path: Path) -> Non
         llm_reviewer_enabled=True,
         llm_api_key="k",
         models_registry=_ONE_MODEL,
+        llm_model_correctness="gpt-x",
+        llm_model_fixer="",
+        llm_model_verifier="",
         llm_budget_tokens_per_pr=300_000,
     )
     reviewer = next(r for r in build_reviewers(settings) if r.name == "correctness")
@@ -432,10 +441,7 @@ def test_build_reviewers_herramientas_opt_in_por_rol(tmp_path: Path) -> None:
         "  p:\n"
         "    base_url: https://example.test/v1\n"
         "models:\n"
-        "  m: {provider: p, kind: chat}\n"
-        "bindings:\n"
-        "  correctness: m\n"
-        "  security: m\n",
+        "  m: {provider: p, kind: chat}\n",
         encoding="utf-8",
     )
     base = dict(
@@ -443,6 +449,10 @@ def test_build_reviewers_herramientas_opt_in_por_rol(tmp_path: Path) -> None:
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
         llm_api_key="k",
+        llm_model_correctness="m",
+        llm_model_security="m",
+        llm_model_fixer="",
+        llm_model_verifier="",
     )
     sin = build_reviewers(Settings(**base, review_tools_roles=""))
     assert all(
@@ -532,9 +542,6 @@ providers:
 models:
   modelo-a: {provider: nan, kind: chat}
   modelo-v: {provider: nan, kind: chat}
-bindings:
-  correctness: modelo-a
-  verifier: modelo-v
 """,
         encoding="utf-8",
     )
@@ -542,6 +549,9 @@ bindings:
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
         llm_api_key="sk-test",
+        llm_model_correctness="modelo-a",
+        llm_model_verifier="modelo-v",
+        llm_model_fixer="",
         verifier_max_tool_calls=3,
         verifier_max_context_bytes=1000,
     )
@@ -605,9 +615,6 @@ providers:
 models:
   modelo-a: {provider: nan, kind: chat}
   modelo-v: {provider: nan, kind: chat}
-bindings:
-  correctness: modelo-a
-  verifier: modelo-v
 """,
         encoding="utf-8",
     )
@@ -617,6 +624,9 @@ bindings:
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
         llm_api_key="sk-test",
+        llm_model_correctness="modelo-a",
+        llm_model_verifier="modelo-v",
+        llm_model_fixer="",
         database_url="",
     )
     build_runtime(settings)
@@ -632,16 +642,15 @@ def test_el_registro_sale_del_dial_y_no_de_llm_model() -> None:
     assert registry.model_for("correctness") == "deepseek-v4-flash-revisor"
     assert registry.model_for("verifier") == "gemma4"
     custom = build_registry(
-        Settings(llm_reviewer_enabled=True, llm_api_key="k", models_registry=_ONE_MODEL)
+        Settings(llm_reviewer_enabled=True, llm_api_key="k", models_registry=_ONE_MODEL, **_GPT)
     )
     assert custom.model_for("fixer") == "gpt-x"
 
 
 class _StubRegistry:
-    def __init__(self, problems: list[Problem], *, bindings: dict[str, str] | None = None):
-        self.config = ModelsConfig.model_construct(
-            providers={}, models={}, bindings=bindings if bindings is not None else {"r": "m"}
-        )
+    def __init__(self, problems: list[Problem], *, roles: dict[str, str] | None = None):
+        self.config = ModelsConfig.model_construct(providers={}, models={})
+        self.roles = {"r": "m"} if roles is None else roles
         self._problems = problems
         self.probed = False
 
@@ -664,8 +673,8 @@ def test_validate_models_solo_avisa_si_el_proveedor_no_responde(
     assert "otro texto cualquiera" in caplog.text
 
 
-def test_validate_models_sin_bindings_no_consulta() -> None:
-    registry = _StubRegistry([], bindings={})
+def test_validate_models_sin_diales_no_consulta() -> None:
+    registry = _StubRegistry([], roles={})
     validate_models(registry)  # type: ignore[arg-type]
     assert not registry.probed
 

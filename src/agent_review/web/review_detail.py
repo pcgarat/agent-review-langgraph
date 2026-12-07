@@ -146,11 +146,7 @@ def review_detail(
         dial_revision_changed=len({segment.revision for segment in segments}) > 1,
         # Solo en una review que aún puede correr: en una terminada, el aviso
         # saldría en todo el historial en cuanto se publicara otro motor.
-        pinned_drift=(
-            pinned_drift(engine, models, settings, _announced_bindings(request))
-            if ops.tracked
-            else None
-        ),
+        pinned_drift=(pinned_drift(engine, models, settings) if ops.tracked else None),
     )
 
 
@@ -205,35 +201,15 @@ def dial_segments(model: object, review_key: str) -> list[DialSegment]:
     return segments
 
 
-def _announced_bindings(request: Request) -> dict[str, str | None]:
-    """`bindings` del YAML de `llm` según el anuncio del worker; vacío sin él."""
-    from agent_review.web.deps import get_engines
-
-    try:
-        announced = get_engines(request)
-    except Exception:
-        return {}
-    llm = announced.get("llm") if isinstance(announced, dict) else None
-    bindings = llm.get("bindings") if isinstance(llm, dict) else None
-    if not isinstance(bindings, dict):
-        return {}
-    return {
-        str(role): (model if isinstance(model, str) and model else None)
-        for role, model in bindings.items()
-    }
-
-
 def pinned_drift(
     engine: str,
     models: dict[str, str | None],
     published: Settings,
-    yaml_bindings: dict[str, str | None],
 ) -> str | None:
     """Aviso si el motor o los modelos de la review no son los publicados (040 D4).
 
     Un hilo empezado conserva su motor y sus modelos (ADR-0042 §2): lo publicado
-    después no los cambia, solo relanzar. Un dial `llm` vacío es el `binding` del
-    YAML; sin anuncio del worker no se sabe cuál es y ese rol no se compara.
+    después no los cambia, solo relanzar. Un dial vacío es rol sin modelo.
     """
     from agent_review.engines import CLI_ROLE, dial_choice
     from agent_review.settings import LLM_MODEL_OFF
@@ -250,15 +226,8 @@ def pinned_drift(
                 continue
             want: str | None = dials.get(CLI_ROLE) or None
         else:
-            dial = dials.get(role, "")
-            if not dial:
-                if role not in yaml_bindings:
-                    continue
-                want = yaml_bindings[role]
-            elif dial == LLM_MODEL_OFF:
-                want = None
-            else:
-                want = dial
+            dial = str(dials.get(role, "") or "").strip()
+            want = None if not dial or dial == LLM_MODEL_OFF else dial
         if want != pinned:
             running.append(f"`{role}={pinned or LLM_MODEL_OFF}`")
             wanted.append(f"`{role}={want or LLM_MODEL_OFF}`")

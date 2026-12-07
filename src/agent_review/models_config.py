@@ -87,15 +87,29 @@ class ModelSpec(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+# Un documento anterior a la 055. El mismo texto vale al publicar (400) y al
+# arrancar: nombra la migración que lo quita y el sitio donde vive el modelo.
+BINDINGS_RETIRED = (
+    "el registro trae `bindings`, que retiró la migración 0017; "
+    "el modelo de cada rol es el dial `llm_model_<rol>` en Nodos"
+)
+
+
 class ModelsConfig(BaseModel):
-    """Registro completo: proveedores, modelos y bindings de rol."""
+    """Registro completo: proveedores y modelos. El rol vive en el dial."""
 
     model_config = ConfigDict(extra="forbid")
 
     version: Literal[1] = 1
     providers: dict[str, ProviderSpec] = Field(default_factory=dict)
     models: dict[str, ModelSpec] = Field(default_factory=dict)
-    bindings: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_bindings(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "bindings" in data:
+            raise ValueError(BINDINGS_RETIRED)
+        return data
 
     @model_validator(mode="after")
     def _check_contract(self) -> ModelsConfig:
@@ -105,19 +119,6 @@ class ModelsConfig(BaseModel):
                     f"el modelo {name!r} referencia el proveedor {model.provider!r}, "
                     f"que no esta declarado"
                 )
-        for role, model_name in self.bindings.items():
-            if role not in ROLES:
-                raise ValueError(f"rol desconocido {role!r}; los validos son {sorted(ROLES)}")
-            if model_name not in self.models:
-                raise ValueError(
-                    f"el rol {role!r} apunta al modelo {model_name!r}, que no esta declarado"
-                )
-            if self.models[model_name].kind != "chat":
-                raise ValueError(
-                    f"el rol {role!r} apunta al modelo {model_name!r}, que es "
-                    f"{self.models[model_name].kind!r} y no 'chat'"
-                )
-        self._check_verifier_independence()
         self._check_output_budget()
         return self
 
@@ -142,23 +143,6 @@ class ModelsConfig(BaseModel):
                 f"con reasoning_effort={shown} y sin reasoning_min_max_tokens"
             )
 
-    def _check_verifier_independence(self) -> None:
-        """Fail-fast de 009 V2: `verifier` no puede compartir modelo con un revisor.
-
-        Sin binding `verifier` no hay error (paso directo del nodo). Con binding,
-        coincidir con cualquier rol de `REVIEW_ROLES` rompe el arranque: un sello
-        de goma silencioso es peor que un worker que no arranca.
-        """
-        verifier_model = self.bindings.get("verifier")
-        if verifier_model is None:
-            return
-        for role in REVIEW_ROLES:
-            if self.bindings.get(role) == verifier_model:
-                raise ValueError(
-                    f"el rol 'verifier' no puede usar el mismo modelo que {role!r} "
-                    f"({verifier_model!r}); haria de sello de goma (009 V2)"
-                )
-
     def provider_of(self, model_name: str) -> ProviderSpec:
         return self.providers[self.models[model_name].provider]
 
@@ -171,34 +155,26 @@ class ModelsConfig(BaseModel):
         return {**self.provider_of(model_name).defaults, **self.models[model_name].params}
 
 
-def resolve_bindings(
-    yaml_bindings: Mapping[str, str], dials: Mapping[str, str]
-) -> dict[str, str | None]:
-    """Modelo de cada rol en una review: el dial del panel encima del YAML (036 D12).
+def resolve_roles(dials: Mapping[str, str]) -> dict[str, str | None]:
+    """Modelo de cada rol: su dial. Vacío y `off` son `None`.
 
-    Un dial vacío deja el `binding` del YAML; `off` apaga el rol (`None`); otro
-    valor lo sustituye. Devuelve todos los `ROLES`, con `None` si no hay modelo.
-    Que el modelo exista y que el verificador sea independiente lo comprueba
-    `ModelsConfig` al construir el registro de la review (`with_bindings`).
-
-    Si el YAML encendía alguna persona y los diales las apagan todas, es un error:
-    una review sin personas no revisa nada.
+    No mira el registro. Que el modelo exista y que el verificador sea
+    independiente lo comprueba `ModelRegistry.for_review` al montar la review
+    y `check_choice` al publicar.
     """
     from agent_review.settings import LLM_MODEL_OFF
 
     resolved: dict[str, str | None] = {}
     for role in ROLES:
         choice = str(dials.get(role, "") or "").strip()
-        if not choice:
-            resolved[role] = yaml_bindings.get(role)
-        elif choice == LLM_MODEL_OFF:
-            resolved[role] = None
-        else:
-            resolved[role] = choice
-    had_reviewer = any(yaml_bindings.get(role) for role in REVIEW_ROLES)
-    if had_reviewer and not any(resolved[role] for role in REVIEW_ROLES):
-        raise ModelsConfigError("todas las personas quedan sin modelo; la review no revisaría nada")
+        resolved[role] = None if not choice or choice == LLM_MODEL_OFF else choice
     return resolved
+
+
+def require_reviewer(resolved: Mapping[str, str | None]) -> None:
+    """Con el motor `llm` tiene que quedar alguna persona (055)."""
+    if not any(resolved.get(role) for role in REVIEW_ROLES):
+        raise ModelsConfigError("todas las personas quedan sin modelo; la review no revisaría nada")
 
 
 def role_dials(settings: Settings) -> dict[str, str]:

@@ -21,10 +21,6 @@ models:
   modelo-a: {provider: nan, kind: chat, json_mode: json_object}
   modelo-b: {provider: nan, kind: chat, json_mode: json_schema}
   modelo-c: {provider: nan, kind: chat}
-bindings:
-  correctness: modelo-a
-  security: modelo-a
-  fixer: modelo-b
 """
 
 
@@ -34,6 +30,10 @@ def _settings(tmp_path: Path, text: str = _CONFIG, **overrides) -> Settings:
     base = {
         "llm_reviewer_enabled": True,
         "models_registry": yaml.safe_load(text),
+        "llm_model_correctness": "modelo-a",
+        "llm_model_security": "modelo-a",
+        "llm_model_fixer": "modelo-b",
+        "llm_model_verifier": "",
         "llm_api_key": "sk-test",
     }
     base.update(overrides)
@@ -51,9 +51,7 @@ def test_cada_rol_resuelve_su_modelo(tmp_path: Path) -> None:
 
 
 def test_verifier_independiente_resuelve_su_puerto(tmp_path: Path) -> None:
-    # 009 VF2: binding verifier con modelo distinto de los revisores.
-    text = _CONFIG + "  verifier: modelo-c\n"
-    registry = ModelRegistry.from_settings(_settings(tmp_path, text))
+    registry = ModelRegistry.from_settings(_settings(tmp_path, llm_model_verifier="modelo-c"))
     assert registry.model_for("verifier") == "modelo-c"
     assert registry.port_for("verifier") is not None
     assert registry.port_for("verifier") is not registry.port_for("correctness")
@@ -143,16 +141,21 @@ models:
     reasoning_min_max_tokens: 65536
     params:
       reasoning_effort: high
-bindings:
-  correctness: real-revisor
-  fixer: real
 """
 
 
 def test_alias_de_modelo_con_parametros_propios(tmp_path: Path) -> None:
     # 021 R10: el revisor y el fixer usan el mismo modelo real; solo el revisor
     # razona. Los `params` del modelo pisan los `defaults` del proveedor.
-    registry = ModelRegistry.from_settings(_settings(tmp_path, _ALIAS))
+    registry = ModelRegistry.from_settings(
+        _settings(
+            tmp_path,
+            _ALIAS,
+            llm_model_correctness="real-revisor",
+            llm_model_fixer="real",
+            llm_model_security="",
+        )
+    )
     reviewer = registry.port_for("correctness")
     fixer = registry.port_for("fixer")
 
@@ -165,7 +168,15 @@ def test_alias_de_modelo_con_parametros_propios(tmp_path: Path) -> None:
 
 def test_probe_contrasta_el_nombre_de_api_del_alias(tmp_path: Path) -> None:
     # El proveedor lista `real`, no `real-revisor`: el alias no es un modelo inexistente.
-    registry = ModelRegistry.from_settings(_settings(tmp_path, _ALIAS))
+    registry = ModelRegistry.from_settings(
+        _settings(
+            tmp_path,
+            _ALIAS,
+            llm_model_correctness="real-revisor",
+            llm_model_fixer="real",
+            llm_model_security="",
+        )
+    )
     transport = httpx.MockTransport(
         lambda request: httpx.Response(200, json={"data": [{"id": "real"}]})
     )
@@ -196,9 +207,14 @@ def test_el_proveedor_rehace_el_registro_cuando_cambia_lo_publicado(tmp_path: Pa
     # Otra revisión con el mismo registro conserva el objeto (y su caché de puertos).
     store.revision, store.overrides = 2, {**store.overrides, "llm_max_findings": 3}
     assert provider.current() is first
-    # Una revisión con otro registro lo rehace.
-    changed = yaml.safe_load(_CONFIG.replace("correctness: modelo-a", "correctness: modelo-c"))
-    store.revision, store.overrides = 3, {"models_registry": changed}
+    # Una revisión con otro dial de rol lo rehace. El documento no elige el modelo.
+    store.revision, store.overrides = (
+        3,
+        {
+            **store.overrides,
+            "llm_model_correctness": "modelo-c",
+        },
+    )
     second = provider.current()
     assert second is not first
     assert second.model_for("correctness") == "modelo-c"
@@ -225,8 +241,6 @@ models:
     max_output_tokens: 2048
     output_budget_param: max_completion_tokens
   modelo-b: {provider: nan, kind: chat}
-bindings:
-  correctness: modelo-a
 """
 
 
@@ -241,7 +255,7 @@ def test_el_registro_pasa_ventana_techo_parametro_y_margen(tmp_path: Path) -> No
     assert port._output_budget_param == "max_completion_tokens"  # type: ignore[attr-defined]
     assert port._safety_margin == 0.25  # type: ignore[attr-defined]
 
-    view = registry.with_bindings({"security": "modelo-a", "fixer": "modelo-b"})
+    view = registry.for_review({"security": "modelo-a", "fixer": "modelo-b"})
     assert view._safety_margin == 0.25
     assert view.port_for("security") is port
     fixer = view.port_for("fixer")

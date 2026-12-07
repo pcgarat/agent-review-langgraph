@@ -19,7 +19,8 @@ from agent_review.models_config import (
     REVIEW_ROLES,
     ROLES,
     ModelsConfigError,
-    resolve_bindings,
+    require_reviewer,
+    resolve_roles,
     role_dials,
 )
 from agent_review.settings import CLAUDE_MODELS, CLUSTER_MODELS, LLM_MODEL_OFF, Settings
@@ -48,13 +49,11 @@ def dial_choice(settings: Settings) -> tuple[str, dict[str, str]]:
     return engine, role_dials(settings)
 
 
-def resolve_models(
-    engine: str, dials: Mapping[str, str], yaml_bindings: Mapping[str, str]
-) -> dict[str, str | None]:
+def resolve_models(engine: str, dials: Mapping[str, str]) -> dict[str, str | None]:
     """Modelo de cada rol, ya resuelto. Con `claude`, el del CLI tal cual."""
     if engine == "claude":
         return {CLI_ROLE: str(dials.get(CLI_ROLE, "") or "") or None}
-    return resolve_bindings(yaml_bindings, {role: dials.get(role, "") for role in ROLES})
+    return resolve_roles(dials)
 
 
 def pinned_choice(
@@ -62,14 +61,14 @@ def pinned_choice(
     checkpoint: Mapping[str, object] | None,
     request_engine: str,
     effective: Settings,
-    yaml_bindings: Mapping[str, str],
     legacy_engine: str,
 ) -> tuple[str, dict[str, str | None]]:
     """Motor y modelos con los que monta esta review (D2).
 
     - El hilo ya existe y su foto los trae: los del hilo, aunque lo publicado cambie (040 D4).
     - El hilo existe sin ellos (anterior a 036): el motor del entorno del worker,
-      que es con el que corrió, y los modelos del YAML.
+      que es con el que corrió, y los modelos de los diales publicados. Tras la
+      0017 esos diales son el modelo que antes vivía en el registro.
     - Hilo nuevo: el motor que fijó el panel al encolar (D9) o, sin él, el
       publicado; los modelos, siempre los publicados para ese motor.
     """
@@ -77,15 +76,16 @@ def pinned_choice(
         pinned = choice_from_checkpoint(checkpoint)
         if pinned is not None:
             return pinned
-        return legacy_engine, resolve_models(
-            legacy_engine,
-            {CLI_ROLE: effective.claude_model} if legacy_engine == "claude" else {},
-            yaml_bindings,
+        dials = (
+            {CLI_ROLE: effective.claude_model}
+            if legacy_engine == "claude"
+            else role_dials(effective)
         )
+        return legacy_engine, resolve_models(legacy_engine, dials)
     if request_engine in ENGINES and request_engine != effective.review_engine:
         effective = effective.model_copy(update={"review_engine": request_engine})
     engine, dials = dial_choice(effective)
-    return engine, resolve_models(engine, dials, yaml_bindings)
+    return engine, resolve_models(engine, dials)
 
 
 def choice_from_checkpoint(
@@ -138,11 +138,9 @@ def engines_snapshot(
     integración (040 D9): el panel no puede encender uno al que le falte algo.
     """
     llm_models: list[str] = []
-    bindings: dict[str, str | None] = {role: None for role in ROLES}
     if registry is not None:
         models = registry.config.models
         llm_models = sorted(name for name, spec in models.items() if spec.kind == "chat")
-        bindings = {role: registry.model_for(role) for role in ROLES}
     claude: dict[str, object]
     if runner is None:
         claude = {
@@ -155,7 +153,7 @@ def engines_snapshot(
     else:
         claude = {"available": True, "reason": "", "models": _cli_models(runner)}
     snapshot: dict[str, object] = {
-        "llm": {"available": True, "reason": "", "models": llm_models, "bindings": bindings},
+        "llm": {"available": True, "reason": "", "models": llm_models},
         "claude": claude,
         "updated_at": (now or datetime.now(UTC)).isoformat(),
     }
@@ -263,7 +261,7 @@ def check_choice(
     alguna persona se comprueban siempre con el motor `llm`.
     """
     claude = _section(engines, "claude")
-    declared, registry_bindings = _registry_choices(effective)
+    declared = _registry_choices(effective)
     registry_changed = "models_registry" in changed
     if "review_engine" in changed and effective.review_engine == "claude":
         if claude is None:
@@ -283,10 +281,12 @@ def check_choice(
             raise ChoiceError(name, f"{value!r} no está en el registro de modelos")
     if effective.review_engine != "llm" and not changed & (model_dials | {"models_registry"}):
         return
-    try:
-        resolved = resolve_bindings(registry_bindings, dials)
-    except ModelsConfigError as exc:
-        raise ChoiceError("llm_model_correctness", str(exc)) from exc
+    resolved = resolve_roles(dials)
+    if effective.review_engine == "llm":
+        try:
+            require_reviewer(resolved)
+        except ModelsConfigError as exc:
+            raise ChoiceError("llm_model_correctness", str(exc)) from exc
     verifier = resolved.get("verifier")
     for role in REVIEW_ROLES:
         if verifier and resolved.get(role) == verifier:
@@ -297,16 +297,15 @@ def check_choice(
             )
 
 
-def _registry_choices(effective: Settings) -> tuple[frozenset[str], dict[str, str]]:
-    """Modelos `chat` y `bindings` del registro publicado en `effective`."""
+def _registry_choices(effective: Settings) -> frozenset[str]:
+    """Modelos `chat` del registro publicado en `effective`."""
     from agent_review.models_config import load_models_config
 
     try:
         config = load_models_config(effective.models_registry)
     except ModelsConfigError as exc:
         raise ChoiceError("models_registry", str(exc)) from exc
-    chat = frozenset(name for name, spec in config.models.items() if spec.kind == "chat")
-    return chat, dict(config.bindings)
+    return frozenset(name for name, spec in config.models.items() if spec.kind == "chat")
 
 
 def _check_cli_model(model: str, claude: Mapping[str, Any] | None) -> None:

@@ -23,7 +23,6 @@ export interface EnginesAnnouncement {
     available: boolean
     reason: string
     models: string[]
-    bindings: Record<string, string | null>
   }
   claude: {
     available: boolean

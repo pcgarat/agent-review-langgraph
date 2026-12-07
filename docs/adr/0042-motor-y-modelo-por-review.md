@@ -1,6 +1,6 @@
 # ADR-0042 — El motor y el modelo se eligen desde el panel y se fijan por review
 
-- **Estado:** Aceptado (el valor inicial desde el entorno del punto 1 y el motor del entorno para un hilo anterior del punto 2, sustituidos por [ADR-0044](0044-los-diales-viven-en-la-base-de-datos.md); `repin_dials` del punto 2, retirado por [ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md))
+- **Estado:** Aceptado (el valor inicial desde el entorno del punto 1 y el motor del entorno para un hilo anterior del punto 2, sustituidos por [ADR-0044](0044-los-diales-viven-en-la-base-de-datos.md); `repin_dials` del punto 2, retirado por [ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md). El dial vacío como herencia del YAML en el punto 3 y los `bindings` del anuncio en el punto 4, sustituidos el 2026-12-07 por [ADR-0061](0061-un-solo-sitio-por-modelo.md))
 - **Fecha:** 2026-12-04
 
 Spec: [036](../iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md). Sustituye

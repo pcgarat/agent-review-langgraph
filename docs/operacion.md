@@ -327,8 +327,8 @@ producción el `web` y el worker no arrancan.
 | Sección | Dial | De fábrica | Qué hace |
 |---|---|---|---|
 | Motor | `review_engine` | `llm` | `llm` (grafo de personas) o `claude` (la skill en `claude-runner`). Cada review fija motor y modelos al empezar y los conserva al reanudar o reintentar ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)) |
-| Motor | `llm_model_<rol>` | vacío | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier` y `fixer`. Vacío deja el `binding` del registro (`models_registry`), `off` apaga el rol y otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. En el escritorio, sección Nodos, la ficha muestra el modelo con el que corre (el dial, o el binding si el dial está vacío) y no repite lo publicado. Sin modelo, el switch queda apagado y el selector dice «Elige un modelo». Apagar el switch guarda `off` |
-| Motor | `models_registry` | el de `0006` | Dial documento: proveedores, modelos y `bindings` («Diales documento») |
+| Motor | `llm_model_<rol>` | vacío, salvo `correctness` (`deepseek-v4-flash-revisor`), `fixer` (`deepseek-v4-flash`) y `verifier` (`gemma4`) | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier` y `fixer`. Vacío y `off` dejan el rol sin modelo; otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. En el escritorio, sección Nodos, la ficha muestra el dial. Sin modelo, el switch queda apagado y el selector dice «Elige un modelo». Apagar el switch guarda `off`. La `0017` copió a cada dial vacío el binding que tenía el registro |
+| Motor | `models_registry` | la siembra de `0006` con la tabla de `0016`, sin `bindings` | Dial documento: proveedores y modelos («Diales documento»). El modelo de cada rol es `llm_model_<rol>`. Un documento con `bindings` responde 400 y nombra la migración `0017` y Nodos |
 | Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
 | Nodos | `node_prompts` | sistema y prompt de `0008`/`0009`; lente de `reviewer_prompts` (`0015`); `persona` leída del fichero | Dial documento: por rol, el sistema y el prefijo que el modelo recibe ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md)). En una persona, además, la **lente** (`lens`, no vacía, hasta 12 000 caracteres): la ficha la edita, viaja en el sistema detrás de `system`, y el prompt es solo el contrato JSON ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Publicar `persona` en una persona responde `400`. En el verificador, el corrector y `cli`, la ficha edita el documento `persona` (no vacío, hasta 32 000 caracteres), que el modelo no recibe ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). «Restaurar valores» vuelve a dejar la lente o el documento de fábrica y no toca el sistema ni el prompt. El código añade el payload, el protocolo de herramientas y la guarda del CLI. Si al montar falta la clave, el lector pone la fábrica; un documento de antes de `0015` se convierte con su misma regla, y la review sigue |
 | Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
@@ -429,17 +429,12 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   sin veredicto positivo se degrada a `P3` con acción `report`; un `refuted` con
   `on_refuted: drop` no se publica (sigue en `merged` para la métrica).
 - **`models_registry`** («Motor»): el registro de modelos
-  ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md)). Declara proveedores,
-  modelos (con sus capacidades) y a qué modelo apunta cada **rol**: `correctness`,
-  `security`, `arch` (personas del fan-out), `fixer` y `verifier` (L2 adversarial,
-  009).
-
-  ```yaml
-  bindings:
-    correctness: deepseek-v4-flash-revisor
-    fixer: deepseek-v4-flash
-    verifier: gemma4          # distinto de las personas; lee y cita (009 Q1)
-  ```
+  ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
+  [ADR-0061](adr/0061-un-solo-sitio-por-modelo.md)). Declara proveedores y
+  modelos, con sus capacidades. El modelo de cada rol (`correctness`,
+  `security`, `arch`, `fixer`, `verifier`) es el dial `llm_model_<rol>`, no una
+  clave de este documento. Un documento que aún traiga `bindings` no carga: el
+  mensaje nombra la migración `0017` y Nodos.
 
   Las claves **no** van en el registro: `api_key` es vacía o una referencia
   `${VAR}` a un campo `Secret` de origen `tercero` de `Settings`. Un literal o una
@@ -452,12 +447,14 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   registro no hay modelos.
 
   El worker tiene un único `RegistryProvider`, que rehace el registro cuando cambia
-  el documento publicado: cambiar de modelo o de proveedor no reinicia nada. Al
-  arrancar contrasta los modelos bindeados del registro publicado con `GET /models`
-  del proveedor. Un modelo que el proveedor no lista falla el arranque. Una
-  credencial rechazada (401/403) o un proveedor que no responde solo dejan un aviso:
-  el worker sirve también al motor `claude`, y una clave del LLM caducada no debe
-  pararlo entero ([037](iniciativas/archivo/037-arranque-en-una-orden/spec.md)). Un registro
+  el documento publicado o un dial de rol: cambiar de modelo o de proveedor no
+  reinicia nada. Al arrancar contrasta los modelos que nombran los diales con
+  `GET /models` del proveedor. Sin ninguno, no sondea y lo dice. Un modelo que
+  el proveedor no lista, o que el dial nombra y el registro no tiene, falla el
+  arranque. Una credencial rechazada (401/403) o un proveedor que no responde
+  solo dejan un aviso: el worker sirve también al motor `claude`, y una clave
+  del LLM caducada no debe pararlo entero
+  ([037](iniciativas/archivo/037-arranque-en-una-orden/spec.md)). Un registro
   publicado después no se contrasta con el proveedor.
 - **`repo_profile`** («Operación»): el perfil del repo: identidad, imagen del CI y su
   digest, `setup`, `checks`, orden de `verify`, `scope`, `context_docs`,
@@ -855,7 +852,7 @@ token, para no lanzar la URL de otro repositorio
 | `GET` | `/api/bandeja` | Sesión | Pausas humanas abiertas (sin sello): las mismas preguntas que la tarjeta de Teams. `teams_enabled` dice si Teams también las muestra. Vacío si no hay ninguna |
 | `POST` | `/api/bandeja/{review_key}/decision` | `operador` | Responde una de esas preguntas. Cuerpo `{"items": [{"finding_id", "outcome", "note"}]}` o, en una pausa de publicación, `{"batch": "blockers\|all\|none"}`. El actor es el de la sesión. Comparte el sello con Teams y con el detalle: la primera respuesta encola y el resto es `409`. `400` si el cuerpo no trae `items` ni `batch`, o trae los dos; `409` si no está pausada, no cubre los pendientes o el resultado no vale; `403` para `lector`; `503` si Redis no responde. Con Teams configurado, ganar encola `withdraw` y el bot borra la tarjeta |
 | `GET` | `/api/models/catalog` | Sesión | Sugerencias de capacidades del registro publicado (054), sin escribirlo. `200` con `available`, `source`, `read_at` y `providers`: por cada proveedor, sus modelos con `model`, `api_model`, `declared` (`context_window`, `max_output_tokens`) y `catalog` (esos dos más `kind`, `reasoning` y `structured_output`) o `catalog: null` y `reason`. Empareja por `base_url` (sin barra final, host en minúsculas, sin el puerto por defecto) y, dentro, por `api_model`. Un puerto ilegible cuenta como URL desconocida y no tumba el resto del documento. Si la fuente repite una URL, se unen los modelos y, en un id repetido, se queda el primero. Con la fuente en marcha, `read_at` es la hora de la lectura (`…Z`) y la caché dura 24 h. Si models.dev no responde o no hay salida, `available: false`, `read_at: null` y cada modelo lleva `reason` «el catálogo no está disponible»; no se reintenta hasta pasados 60 s, y publicar no depende de esta llamada. Una URL que el catálogo no lista usa «el catálogo no conoce este base_url»; un modelo que no lista, «el catálogo no conoce este modelo». `kind` es informativo (`chat` si la salida incluye texto, `stt` si la entrada es solo audio, `tts` si la salida es solo audio, `null` si no encaja) y no rellena el registro. `401` sin sesión. `503` si Postgres no responde o el registro publicado no carga. `web` sale a internet por la red `reviews`; si se le corta la salida, la respuesta sigue siendo ese `200` |
-| `GET` | `/api/config` | Sesión | Documento de diales vigente (027, 039): `revision`, `values` (el documento guardado, con todos los diales), `initial` (el valor publicado de cada dial; el de fábrica si falta en el documento), `factory` (el default del código; en un dial documento, lo que sembró su migración) y quién lo publicó. Los diales documento viajan como objetos. Lleva `engines`, el anuncio del worker (`reviews:worker:engines`, 036): por motor, `available`, `reason` y sus modelos (los del registro publicado y sus `bindings` con `llm`; cada modelo del CLI con su `available`, `reason` y `warning` con `claude`), y en `integrations` lo que le falta a cada interruptor (040); `null` si el worker no ha anunciado en los últimos 180 s. Lleva `startup`: por cada dial que solo cuenta al arrancar, los servicios que lo leen (053 D9); el escritorio lo usa para avisar antes de publicar. Lleva además `pins: [{review_key, revision}]` con las revisiones que fijaron las reviews en curso (029, P9); el campo **se omite** si el checkpointer no respondió, para no confundir «no lo pude leer» con «ninguna review fijó revisión». `503` si Postgres no responde |
+| `GET` | `/api/config` | Sesión | Documento de diales vigente (027, 039): `revision`, `values` (el documento guardado, con todos los diales), `initial` (el valor publicado de cada dial; el de fábrica si falta en el documento), `factory` (el default del código; en un dial documento, lo que sembró su migración) y quién lo publicó. Los diales documento viajan como objetos. Lleva `engines`, el anuncio del worker (`reviews:worker:engines`, 036): por motor, `available`, `reason` y sus modelos (los de chat del registro con `llm`; cada modelo del CLI con su `available`, `reason` y `warning` con `claude`), y en `integrations` lo que le falta a cada interruptor (040); `null` si el worker no ha anunciado en los últimos 180 s. Lleva `startup`: por cada dial que solo cuenta al arrancar, los servicios que lo leen (053 D9); el escritorio lo usa para avisar antes de publicar. Lleva además `pins: [{review_key, revision}]` con las revisiones que fijaron las reviews en curso (029, P9); el campo **se omite** si el checkpointer no respondió, para no confundir «no lo pude leer» con «ninguna review fijó revisión». `503` si Postgres no responde |
 | `POST` | `/config` | `operador` | Publica el formulario entero (027, 039): cuerpo `{"revision", "values", "initial"}`, con `initial` opcional. Guarda el documento completo. Un dial documento llega como texto YAML o como objeto. `400` con `{"detail": {"field"}}` si un valor no encaja (un dial documento inválido dice el problema y, si el YAML no parsea, la línea), si se enciende una integración que el worker no anuncia completa (§2, «Diales») o si un dial de «Motor» que cambia pide algo que el worker no anuncia: el motor `claude` sin runner, un modelo del CLI sin gateway, un modelo que no está en el registro, el verificador con el modelo de una persona o todas las personas apagadas. Si cambia el modelo del CLI o el motor pasa a `llm`, lo aparcado por el destino anterior vuelve a la cola: al pasar al clúster, lo que esperaba sesión o cupo de Anthropic (`session`, `quota-wait`); al volver a `claude`, lo que esperaba al clúster (`gateway`, `cluster-wait`); al pasar a `llm`, todo eso. El job que agotó el cupo (`quota`) se queda; `409` con la revisión vigente si otro guardó antes o si `initial` ya no coincide con lo publicado; `503` si Postgres no responde |
 | `GET` | `/api/reviews/{review_key}/claude/events` | Sesión (`lector` incluido) | SSE de la conversación del CLI: lo ya escrito y cada línea nueva, hasta que la ejecución termina. Cada evento lleva `id:` (el byte donde empieza su línea) y la cabecera `Last-Event-ID` reanuda desde ahí, así que una reconexión no repite lo pintado. `404` si este commit no tiene transcripción: un `200` sin eventos hace que el navegador reintente sin fin. Cierra al llegar `finished_at` o, si el runner murió a mitad, tras 180 s sin una línea nueva. Sin sesión, `401` |
 | `GET` | `/api/reviews/{review_key}/claude/download` | Sesión (`lector` incluido) | El fichero entero de esa conversación, sin corte. `404` si este commit no tiene transcripción |

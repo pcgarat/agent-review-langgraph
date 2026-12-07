@@ -25,7 +25,7 @@ const NO_ANNOUNCEMENT = 'el worker no ha anunciado sus motores'
 export function engineChoices(name: string, engines: Engines): DialChoice[] | undefined {
   if (name === 'review_engine') return engineOptions(engines)
   if (name === 'claude_model') return cliModelOptions(engines)
-  if (name.startsWith('llm_model_')) return roleModelOptions(name.slice('llm_model_'.length), engines)
+  if (name.startsWith('llm_model_')) return roleModelOptions(engines)
   return undefined
 }
 
@@ -56,15 +56,11 @@ function cliModelOptions(engines: Engines): DialChoice[] {
   })
 }
 
-function roleModelOptions(role: string, engines: Engines): DialChoice[] {
-  const llm = engines?.llm
-  const fromYaml = llm?.bindings[role]
-  const yamlLabel =
-    llm == null ? 'del YAML' : fromYaml ? `del YAML (${fromYaml})` : 'del YAML (sin modelo)'
+function roleModelOptions(engines: Engines): DialChoice[] {
   return [
-    { value: '', label: yamlLabel },
+    { value: '', label: 'sin modelo' },
     { value: 'off', label: 'off — el rol no corre' },
-    ...(llm?.models ?? []).map((value) => ({ value, label: value })),
+    ...(engines?.llm?.models ?? []).map((value) => ({ value, label: value })),
   ]
 }
 

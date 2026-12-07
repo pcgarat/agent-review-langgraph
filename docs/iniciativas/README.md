@@ -12,7 +12,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 | # | Iniciativa | Spec | Estado | Depende de / lo que queda |
 |---|---|---|---|---|
-| 055 | [Un solo sitio para el modelo de cada rol](055-un-solo-sitio-por-modelo/spec.md) | borrador | 🟠 El registro pierde `bindings`; una migración copia cada binding a su dial vacío para que ningún rol cambie de modelo, vacío pasa a ser «sin modelo» y el anuncio y el aviso de deriva hablan de diales | 049 (migraciones `0016` y `0017`, en ese orden) · va antes que 056 · sin plan |
+| 055 | [Un solo sitio para el modelo de cada rol](055-un-solo-sitio-por-modelo/spec.md) | aprobada | 🟢 El registro ya no tiene `bindings`; la `0017` copia cada binding al dial vacío y el registro de una review lo arma `for_review` | 049 (la `0017` va entre la `0016` y la `0018`) · va antes que 056 · corte en el árbol, sin PR |
 | 056 | [Registro de modelos con formulario](056-registro-de-modelos-con-formulario/spec.md) | borrador | 🟠 Revisión → Registro de modelos pasa de JSON a formulario con un dial por campo; **Cargar del catálogo** rellena contexto, salida máxima y tipo con su fuente y fecha; la ficha enseña los roles que usan el modelo y los que no tienen contexto | 049 · 054 · 055 · sin plan |
 
 ## Pendientes humanos o externos

@@ -45,9 +45,14 @@ def test_las_capacidades_declaradas_se_cumplen() -> None:
     """
     import httpx
 
+    from agent_review.models_config import role_dials
+
     config = load_models_config(CONFIG)
     env = {name.upper(): str(getattr(_settings(), name)) for name in type(_settings()).model_fields}
-    for model_name in dict.fromkeys(config.bindings.values()):
+    models = dict.fromkeys(
+        model for model in role_dials(_settings()).values() if model and model != "off"
+    )
+    for model_name in models:
         model = config.models[model_name]
         provider = config.provider_of(model_name)
         key = env.get("LLM_API_KEY", "")

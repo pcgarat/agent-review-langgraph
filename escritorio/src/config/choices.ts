@@ -43,20 +43,18 @@ function cliModelOptions(engines: Engines): Choice[] {
 }
 
 function roleModelOptions(engines: Engines): Choice[] {
-  return (engines?.llm?.models ?? []).map((value) => ({ value, label: value }))
+  return [
+    { value: '', label: 'Sin modelo' },
+    { value: 'off', label: 'No corre' },
+    ...(engines?.llm?.models ?? []).map((value) => ({ value, label: value })),
+  ]
 }
 
-/** Modelo que corre: el dial, o el del fichero si el dial está vacío. `off` no corre. */
-export function shownRoleModel(dial: unknown, fromFile: string | null): string | null {
+/** Modelo que corre. Vacío y `off` no corren. */
+export function shownRoleModel(dial: unknown): string | null {
   const choice = typeof dial === 'string' ? dial.trim() : ''
-  if (choice === '') return fromFile
-  if (choice === 'off') return null
+  if (choice === '' || choice === 'off') return null
   return choice
-}
-
-export function fileModel(role: string, engines: Engines): string | null {
-  const binding = engines?.llm?.bindings[role]
-  return typeof binding === 'string' && binding.trim() !== '' ? binding : null
 }
 
 /** El modelo efectivo sigue en la lista aunque el anuncio ya no lo traiga. */

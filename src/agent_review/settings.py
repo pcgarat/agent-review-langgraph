@@ -301,16 +301,18 @@ class Settings(BaseSettings):
             "review en curso o en pausa sigue con el suyo.",
         ),
     ] = "llm"
-    # Modelo de cada rol del motor llm (036 D11, D12). Vacío: el `binding` de
-    # `config/models.yaml`. `off`: el rol no corre en esa review. Otro valor: un
-    # modelo del registro, que el panel valida contra lo que anuncia el worker.
+    # Modelo de cada rol del motor llm (036 D11, 055). Vacío: el rol no corre.
+    # `off`: tampoco corre; lo escriben los pines de una review y las revisiones
+    # anteriores. Otro valor: un modelo del registro, que el panel valida al publicar.
     llm_model_correctness: Annotated[
-        str, Dial("Motor", "Modelo de la persona correctness (motor llm).")
-    ] = ""
+        str, Dial("Motor", "Modelo de la persona correctness (motor llm). Vacío: no corre.")
+    ] = "deepseek-v4-flash-revisor"
     llm_model_security: Annotated[
-        str, Dial("Motor", "Modelo de la persona security (motor llm).")
+        str, Dial("Motor", "Modelo de la persona security (motor llm). Vacío: no corre.")
     ] = ""
-    llm_model_arch: Annotated[str, Dial("Motor", "Modelo de la persona arch (motor llm).")] = ""
+    llm_model_arch: Annotated[
+        str, Dial("Motor", "Modelo de la persona arch (motor llm). Vacío: no corre.")
+    ] = ""
     llm_model_project_standards: Annotated[
         str, Dial("Motor", "Modelo de la persona project_standards (motor llm).")
     ] = ""
@@ -357,12 +359,13 @@ class Settings(BaseSettings):
         str,
         Dial(
             "Motor",
-            "Modelo del verificador (motor llm). No puede ser el de una persona encendida.",
+            "Modelo del verificador (motor llm). Vacío: no corre. "
+            "No puede ser el de una persona encendida.",
         ),
-    ] = ""
+    ] = "gemma4"
     llm_model_fixer: Annotated[
-        str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm).")
-    ] = ""
+        str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm). Vacío: no corre.")
+    ] = "deepseek-v4-flash"
     # Modelo del CLI en el motor claude (036 D14, 039 D10). `claude` es Anthropic
     # con la sesión; el resto, un modelo del clúster a través del gateway. Vacío
     # se lee como `claude`.
@@ -1008,15 +1011,16 @@ class Settings(BaseSettings):
             "encender si el despliegue tiene los secretos de los modelos.",
         ),
     ] = False
-    # Registro declarativo de proveedores, modelos y bindings de rol (040 D7). Los
+    # Registro declarativo de proveedores y modelos (040 D7). El modelo de cada
+    # rol es el dial `llm_model_<rol>`.
     # secretos no van aquí: `api_key` es una referencia `${VAR}` a un campo
     # `Secret` de estos `Settings` (040 D8).
     models_registry: Annotated[
         dict[str, Any],
         DocumentDial(
             "Motor",
-            "Registro de modelos: proveedores, modelos con sus capacidades y el modelo "
-            "de cada rol. La clave de un proveedor es una referencia ${VAR} a un secreto "
+            "Registro de modelos: proveedores y modelos con sus capacidades. "
+            "La clave de un proveedor es una referencia ${VAR} a un secreto "
             "del entorno, nunca la clave.",
             loader="agent_review.models_config:validate_registry_document",
         ),
