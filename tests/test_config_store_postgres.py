@@ -58,6 +58,16 @@ def test_publicar_devuelve_lo_escrito_y_guarda_el_historial(store: PostgresConfi
 
 
 @pytest.mark.skipif(not _URL, reason="sin PANEL_CONFIG_TEST_DATABASE_URL")
+def test_history_since_empieza_en_la_revision_vigente(store: PostgresConfigStore) -> None:
+    first = store.publish(expected=0, overrides={"llm_max_findings": 1}, actor="ana")
+    second = store.publish(expected=1, overrides={"llm_max_findings": 2}, actor="ana")
+    store.publish(expected=2, overrides={"llm_max_findings": 3}, actor="ana")
+    assert second.updated_at is not None and first.updated_at is not None
+    assert [e.revision for e in store.history(since=second.updated_at)] == [2, 3]
+    assert [e.revision for e in store.history(since=first.updated_at)] == [1, 2, 3]
+
+
+@pytest.mark.skipif(not _URL, reason="sin PANEL_CONFIG_TEST_DATABASE_URL")
 def test_una_revision_vieja_no_sustituye(store: PostgresConfigStore) -> None:
     store.publish(expected=0, overrides={"scope_ignore": "a/"}, actor="ana")
     with pytest.raises(RevisionConflict):

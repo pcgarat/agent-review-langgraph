@@ -243,11 +243,13 @@ def value_of(path: Path, name: str) -> str:
     return read_file(path).get(name, "")
 
 
-def describe(path: Path) -> dict[str, object]:
+def describe(path: Path, *, reveal: bool = True) -> dict[str, object]:
     """Lo que puede ver el navegador: si cada clave está puesta.
 
     El valor solo sale si la clave no es secreta (053 D6): el selector de
-    proveedor tiene que saber qué hay guardado.
+    proveedor tiene que saber qué hay guardado. Con `reveal` falso (un lector)
+    solo sale el de las claves con valores fijos, como `VCS_PROVIDER`: las
+    direcciones internas se quedan en el servidor.
     """
     current = read_file(path)
     fields: list[dict[str, object]] = []
@@ -262,7 +264,7 @@ def describe(path: Path) -> dict[str, object]:
             "secret": field.secret,
             "set": not is_missing(raw),
         }
-        if not field.secret:
+        if not field.secret and (reveal or field.choices):
             item["value"] = raw
         if field.choices:
             item["choices"] = list(field.choices)

@@ -2,8 +2,9 @@
 
 Cruza dos fuentes: la hora de arranque y el entorno desfasado que da
 `stack-status`, y el historial de `panel_config`. Un servicio tiene pendiente un
-dial si arrancó antes de la última revisión que lo cambió. Nada de aquí lleva un
-valor: solo nombres.
+dial si el valor publicado hoy no es el que estaba publicado cuando arrancó: un
+cambio deshecho antes de reiniciar no pide nada. Nada de aquí lleva un valor:
+solo nombres.
 """
 
 from __future__ import annotations
@@ -17,23 +18,29 @@ from agent_review.stack_status.report import RESTARTABLE_SERVICES
 _ABSENT = object()
 
 
-def last_changes(history: Sequence[HistoryEntry], names: Sequence[str]) -> dict[str, datetime]:
-    """Hora de la última revisión que cambió cada dial. Sin cambio, no sale."""
-    changed: dict[str, datetime] = {}
-    previous: dict[str, object] = {name: _ABSENT for name in names}
-    for entry in sorted(history, key=lambda item: item.revision):
-        for name in names:
-            value = entry.overrides.get(name, _ABSENT)
-            if value != previous[name]:
-                changed[name] = _aware(entry.updated_at)
-                previous[name] = value
-    return changed
+def oldest_start(services: Sequence[Mapping[str, object]]) -> datetime | None:
+    """El arranque más antiguo: el historial anterior a él no hace falta."""
+    starts = [moment for item in services if (moment := _parse(item.get("started_at")))]
+    return min(starts) if starts else None
+
+
+def changed_since(
+    history: Sequence[HistoryEntry], names: Sequence[str], started: datetime
+) -> list[str]:
+    """Diales cuyo valor publicado hoy no es el que regía en `started`."""
+    ordered = sorted(history, key=lambda item: item.revision)
+    if not ordered:
+        return []
+    before = [entry for entry in ordered if _aware(entry.updated_at) <= started]
+    at_start = before[-1].overrides if before else {}
+    now = ordered[-1].overrides
+    return [name for name in names if at_start.get(name, _ABSENT) != now.get(name, _ABSENT)]
 
 
 def pending_restarts(
     services: Sequence[Mapping[str, object]],
     readers: Mapping[str, Sequence[str]],
-    changes: Mapping[str, datetime],
+    history: Sequence[HistoryEntry],
 ) -> list[dict[str, object]]:
     """Un registro por servicio con algo pendiente, en el orden de `services`."""
     found: list[dict[str, object]] = []
@@ -45,10 +52,10 @@ def pending_restarts(
         reasons: list[dict[str, str]] = [
             {"kind": "env", "name": str(key)} for key in _names(service.get("env"))
         ]
-        for dial, who in readers.items():
-            when = changes.get(dial)
-            if name in who and when is not None and when > started:
-                reasons.append({"kind": "dial", "name": dial})
+        mine = [dial for dial, who in readers.items() if name in who]
+        reasons.extend(
+            {"kind": "dial", "name": dial} for dial in changed_since(history, mine, started)
+        )
         if not reasons:
             continue
         recreate = any(reason["kind"] == "env" for reason in reasons)

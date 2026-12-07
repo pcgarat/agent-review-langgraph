@@ -9,10 +9,14 @@ import { SessionProvider } from '@/session/session'
 
 function Harness({ announced }: { announced: VcsProvider | null }) {
   const [chosen, setChosen] = useState<VcsProvider | null>(null)
+  const [shown, setShown] = useState(true)
   return (
     <>
       <div data-testid="chosen">{chosen ?? ''}</div>
-      <ProviderBlock announced={announced} onProvider={setChosen} />
+      <button type="button" onClick={() => setShown(false)}>
+        Ocultar
+      </button>
+      {shown ? <ProviderBlock announced={announced} onProvider={setChosen} /> : null}
     </>
   )
 }
@@ -48,6 +52,21 @@ describe('bloque Proveedor de Repositorio', () => {
     expect(screen.getByLabelText('Token de GitHub')).toBeInTheDocument()
     expect(screen.queryByLabelText('Token de Bitbucket')).not.toBeInTheDocument()
     expect(screen.getByText('Sin guardar')).toBeInTheDocument()
+  })
+
+  it('cambiar de proveedor vacía el token escrito', () => {
+    renderBlock()
+    fireEvent.change(screen.getByLabelText('Token de Bitbucket'), { target: { value: 'de-bitbucket' } })
+    fireEvent.click(screen.getByText('GitHub'))
+    expect(screen.getByLabelText('Token de GitHub')).toHaveValue('')
+  })
+
+  it('al desmontarse la ficha vuelve al proveedor anunciado', () => {
+    renderBlock()
+    fireEvent.click(screen.getByText('GitHub'))
+    expect(screen.getByTestId('chosen')).toHaveTextContent('github')
+    fireEvent.click(screen.getByText('Ocultar'))
+    expect(screen.getByTestId('chosen')).toHaveTextContent('')
   })
 
   it('dice qué está en marcha si no coincide con lo guardado', () => {

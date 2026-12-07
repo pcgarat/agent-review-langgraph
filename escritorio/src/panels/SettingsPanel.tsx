@@ -80,7 +80,9 @@ export function SettingsPanel({ api, containerApi, params }: IDockviewPanelProps
     provider,
   }).items.filter(
     // El bloque Proveedor ya los enseña (053 D5): lo guardado y lo que está en marcha.
-    (item) => searching || sectionId !== 'repositorio' || !PROVIDER_ITEMS.has(item.name),
+    // Solo si leyó data/stack.env; si no, la ficha es lo único que queda.
+    (item) =>
+      searching || sectionId !== 'repositorio' || chosenProvider === null || !PROVIDER_ITEMS.has(item.name),
   )
   const section = sectionSpec(sectionId)
   const nodes = nodeRows(items)

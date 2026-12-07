@@ -75,6 +75,10 @@ export function ProviderBlock({
     onProvider(env === null ? null : current)
   }, [current, env, onProvider])
 
+  // Al desmontarse (buscar, cambiar de sección) la ficha vuelve al proveedor
+  // anunciado: una elección sin guardar no filtra otras secciones.
+  useEffect(() => () => onProvider(null), [onProvider])
+
   const tokenField: StackField | undefined = env?.fields.find((item) => item.name === PROVIDER_TOKEN[current])
 
   const save = useCallback(async () => {
@@ -139,7 +143,11 @@ export function ProviderBlock({
                 aria-label="Proveedor"
                 value={current}
                 disabled={!isOperador || saving}
-                onChange={(value) => setChoice(value as VcsProvider)}
+                onChange={(value) => {
+                  setChoice(value as VcsProvider)
+                  // El token escrito es del proveedor de antes: no se guarda con la clave del nuevo.
+                  setToken('')
+                }}
                 options={[
                   { label: PROVIDER_LABEL.twg, value: 'twg' },
                   { label: PROVIDER_LABEL.github, value: 'github' },

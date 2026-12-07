@@ -203,13 +203,12 @@ def stack_pending(
     """Servicios que hay que reiniciar o recrear, y por qué dato (ADR-0059).
 
     Sin `stack-status`, `available: false` y la lista vacía. Sin historial de
-    diales, solo cuenta el entorno.
+    diales (Postgres caído o sin almacén), solo cuenta el entorno.
     """
     del session
-    from agent_review.config_store import ConfigReadError
     from agent_review.panel_config import startup_readers
     from agent_review.web.config_api import config_store
-    from agent_review.web.pending import last_changes, pending_restarts
+    from agent_review.web.pending import oldest_start, pending_restarts
 
     reader: PendingFetcher | None = getattr(request.app.state, "stack_pending", None)
     report = reader() if reader is not None else fetch_pending(get_settings().stack_status_url)
@@ -217,14 +216,14 @@ def stack_pending(
     if report.get("available") is not True or not isinstance(services, list):
         return {"available": False, "services": []}
     readers = startup_readers()
-    try:
-        history = config_store(request, get_settings()).history()
-    except ConfigReadError:
-        logger.warning("sin historial de diales: el aviso solo mira el entorno")
-        history = ()
-    changes = last_changes(history, list(readers))
     items = [item for item in services if isinstance(item, dict)]
-    return {"available": True, "services": pending_restarts(items, readers, changes)}
+    try:
+        # `ConfigReadError` es un `RuntimeError`, como el de no tener almacén en producción.
+        history = config_store(request, get_settings()).history(since=oldest_start(items))
+    except RuntimeError:
+        logger.warning("sin historial de diales: el aviso solo mira el entorno", exc_info=True)
+        history = ()
+    return {"available": True, "services": pending_restarts(items, readers, history)}
 
 
 def _stack_file() -> Path:
@@ -236,9 +235,12 @@ def _stack_file() -> Path:
 
 @router.get("/api/stack/env")
 def stack_env(session: Annotated[Session, Depends(require_session)]) -> dict[str, object]:
-    """Si cada clave está puesta. No devuelve valores."""
-    del session
-    return describe(_stack_file())
+    """Si cada clave está puesta, y el valor de las que no son secretas (053 D6).
+
+    Un lector solo recibe el valor de las claves con valores fijos
+    (`VCS_PROVIDER`), que necesita el selector; el resto, solo si está puesta.
+    """
+    return describe(_stack_file(), reveal=session.can_command())
 
 
 @router.post("/api/stack/env")

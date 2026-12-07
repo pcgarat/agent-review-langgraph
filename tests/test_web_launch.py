@@ -204,7 +204,7 @@ def test_el_repo_esperado_se_pregunta_en_cada_lanzamiento() -> None:
 
 
 def test_launch_repo_lee_el_proveedor_de_stack_env(tmp_path, monkeypatch) -> None:
-    """053 D13: `web` no recibe VCS_PROVIDER; lo lee del fichero del perfil."""
+    """053 D13: `web` no recibe VCS_PROVIDER; manda el anunciado y, sin él, el fichero."""
     from types import SimpleNamespace
 
     from agent_review.config_store import MemoryConfigStore
@@ -226,7 +226,18 @@ def test_launch_repo_lee_el_proveedor_de_stack_env(tmp_path, monkeypatch) -> Non
         },
         actor="op",
     )
-    owner = SimpleNamespace(state=SimpleNamespace(config_store=store))
+    announced: dict[str, object] | None = None
+    owner = SimpleNamespace(
+        state=SimpleNamespace(config_store=store, deployment_reader=lambda: announced)
+    )
     assert web_main.launch_repo(owner) == "cqm/reviews"  # type: ignore[arg-type]
     stack.write_text("VCS_PROVIDER=twg\n", encoding="utf-8")
+    assert web_main.launch_repo(owner) == "cqm/emotivoo-v2"  # type: ignore[arg-type]
+
+    # Con anuncio manda el worker en marcha: lo guardado cuenta al recrearlo.
+    stack.write_text("VCS_PROVIDER=github\n", encoding="utf-8")
+    announced = {
+        "announced": True,
+        "items": [{"name": "vcs_provider", "kind": "value", "value": "twg"}],
+    }
     assert web_main.launch_repo(owner) == "cqm/emotivoo-v2"  # type: ignore[arg-type]

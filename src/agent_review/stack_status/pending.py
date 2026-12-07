@@ -54,7 +54,9 @@ def expected_environment(config: Mapping[str, object]) -> dict[str, dict[str, st
 
     Una variable sin valor (`KEY:` o `null`) no se compara: Compose no la fija.
     Si `config` deja un `env_file` sin fundir, se lee aquí, por debajo de
-    `environment`, como hace Compose.
+    `environment`, como hace Compose. `compose config` escribe cada `$` de un
+    valor como `$$` para que su salida se pueda volver a leer; el contenedor
+    tiene el `$` solo, así que se deshace antes de comparar.
     """
     services = config.get("services")
     if not isinstance(services, Mapping):
@@ -73,14 +75,19 @@ def expected_environment(config: Mapping[str, object]) -> dict[str, dict[str, st
         if isinstance(raw, Mapping):
             for key, value in raw.items():
                 if value is not None:
-                    env[str(key)] = str(value)
+                    env[str(key)] = _unescape(str(value))
         elif isinstance(raw, list):
             for entry in raw:
                 key, sep, value = str(entry).partition("=")
                 if sep:
-                    env[key] = value
+                    env[key] = _unescape(value)
         found[str(name)] = env
     return found
+
+
+def _unescape(value: str) -> str:
+    """Deshace el `$$` con el que `compose config` escapa un `$` literal."""
+    return value.replace("$$", "$")
 
 
 def _env_files(raw: object) -> list[str]:

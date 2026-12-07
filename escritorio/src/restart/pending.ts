@@ -47,12 +47,20 @@ export function resetPending(): void {
   for (const listener of listeners) listener()
 }
 
+// Número de la última pregunta enviada. Preguntan a la vez el sondeo, el botón,
+// el bloque Proveedor y Arranque: una respuesta que llega tarde no pisa a otra
+// más nueva.
+let asked = 0
+
 /** Vuelve a preguntar. Un fallo deja la lista vacía: no se inventa un aviso. */
 export async function refreshPending(): Promise<void> {
+  const mine = ++asked
   try {
     const view = await api.get<PendingView>('/api/stack/pending')
+    if (mine !== asked) return
     set({ available: view.available === true, services: Array.isArray(view.services) ? view.services : [] })
   } catch {
+    if (mine !== asked) return
     set({ available: false, services: [] })
   }
 }
@@ -95,20 +103,28 @@ export interface RestartResult {
   launch: LaunchOutcome | null
   restarted: string[]
   failed: string[]
+  /** No se tocaron: el arranque de antes falló o ya había otro en curso. */
+  skipped: string[]
 }
 
 /**
  * Lo mínimo para cada servicio (053 D12): si alguno tiene el entorno cambiado,
  * «Arrancar el resto» (recrea solo esos); después, reinicio de los que solo
- * tienen diales. Al acabar vuelve a preguntar.
+ * tienen diales. Si ese arranque no acabó bien, no se reinicia nada: un
+ * `docker restart` en mitad de un `compose up` ajeno se pisaría con él. Al
+ * acabar vuelve a preguntar.
  */
 export async function applyRestarts(onOpenLog?: () => void): Promise<RestartResult> {
   const plan = restartPlan(state.services)
-  const result: RestartResult = { launch: null, restarted: [], failed: [] }
+  const result: RestartResult = { launch: null, restarted: [], failed: [], skipped: [] }
   set({ busy: true })
   try {
     if (plan.recreate) {
       result.launch = await launchStack(onOpenLog)
+    }
+    if (result.launch === 'busy' || result.launch === 'failed') {
+      result.skipped = [...plan.restart]
+      return result
     }
     for (const service of plan.restart) {
       try {

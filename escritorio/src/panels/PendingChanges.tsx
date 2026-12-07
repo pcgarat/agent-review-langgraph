@@ -59,7 +59,8 @@ export function PendingChanges({ onReveal, onOpenLog }: PendingChangesProps) {
   const restart = async () => {
     const result = await applyRestarts(plan.recreate ? onOpenLog : undefined)
     if (result.launch === 'failed' || result.failed.length > 0) {
-      const which = result.failed.length > 0 ? ` No se reinició: ${result.failed.join(', ')}.` : ''
+      const missing = [...result.failed, ...result.skipped]
+      const which = missing.length > 0 ? ` No se reinició: ${missing.join(', ')}.` : ''
       void message.error(`No se pudo reiniciar todo.${which} El log del arranque tiene el detalle.`)
     } else if (result.launch === 'busy') {
       void message.warning('Ya había un arranque en curso. Vuelve a pulsar cuando acabe.')

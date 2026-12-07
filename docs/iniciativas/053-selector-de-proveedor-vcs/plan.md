@@ -26,8 +26,8 @@ Repositorio y el aviso con el botón en el panel de cambios.
   (`GET /containers/{id}/json`). Devuelve solo nombres. `started_at` sale del
   mismo `inspect`.
 - `web/stack.py`: `GET /api/stack/pending` pide `stack-status`, lee el
-  historial del almacén y calcula la última revisión que cambió cada dial de
-  arranque. Una función pura (`pending_restarts`) hace el cruce y es la que se
+  historial del almacén desde el arranque más antiguo y compara, por servicio,
+  el valor de cada dial de arranque al arrancar con el de hoy. Una función pura (`pending_restarts`) hace el cruce y es la que se
   prueba.
 - `stack_file.StackField` gana `section` y `choices`. `describe` añade `value`
   si `secret` es falso. `apply_updates` valida `choices`.
@@ -38,8 +38,8 @@ Repositorio y el aviso con el botón en el panel de cambios.
   refresca tras publicar, guardar o reiniciar, y lo leen el panel de cambios
   y el bloque Proveedor.
 - `web`: `LaunchService` recibe una función que devuelve el repo esperado en
-  cada lanzamiento. `configured_repo` usa `VCS_PROVIDER` de `data/stack.env`
-  si existe. `api`: `_verify_repo(_published(settings), …)`.
+  cada lanzamiento. `configured_repo` usa el `VCS_PROVIDER` anunciado por el
+  worker y, sin anuncio, el de `data/stack.env`. `api`: `_verify_repo(_published(settings), …)`.
 
 ## Orden y dependencias
 

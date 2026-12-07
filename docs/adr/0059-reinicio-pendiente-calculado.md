@@ -30,8 +30,11 @@ afectaba ni si ya se había reiniciado. Hay dos casos distintos:
    daría hoy `compose config` con los mismos ficheros. Los valores no salen del
    proceso ni entran en el log.
 3. `web` cruza esa respuesta con el historial de `panel_config`. Un servicio
-   tiene reinicio pendiente por un dial si arrancó antes de la última revisión
-   que cambió un dial que lee. `GET /api/stack/pending` devuelve, por servicio,
+   tiene reinicio pendiente por un dial si el valor publicado hoy de un dial que
+   lee no es el que regía cuando arrancó. *(Matiz 2026-12-07: un cambio deshecho
+   antes de reiniciar no avisa, y `web` solo lee el historial desde el arranque
+   más antiguo.)* Un `$` literal sale de `compose config` como `$$`; se deshace
+   antes de comparar. `GET /api/stack/pending` devuelve, por servicio,
    las razones (`dial` o `env`) y la acción: `recreate` si alguna es de entorno,
    `restart` si no.
 4. El escritorio no guarda nada: pregunta. El botón Reiniciar lanza «Arrancar

@@ -19,7 +19,7 @@ from agent_review.stack_status.pending import (
 )
 from agent_review.stack_status.report import ContainerMissing
 from agent_review.web.main import app
-from agent_review.web.pending import last_changes, pending_restarts
+from agent_review.web.pending import changed_since, oldest_start, pending_restarts
 
 _PROJECT = "agent-review"
 _T0 = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
@@ -131,33 +131,47 @@ def _entry(revision: int, overrides: dict[str, object], minutes: int) -> History
     return HistoryEntry(revision, overrides, "op", _T0 + timedelta(minutes=minutes))
 
 
-def test_last_changes_da_la_ultima_revision_que_cambio_cada_dial() -> None:
+def test_changed_since_compara_con_lo_publicado_al_arrancar() -> None:
     history = [
         _entry(1, {"github_repo": "a", "log_level": "INFO"}, 0),
         _entry(2, {"github_repo": "a", "log_level": "DEBUG"}, 5),
         _entry(3, {"github_repo": "b", "log_level": "DEBUG"}, 10),
-        _entry(4, {"github_repo": "b", "log_level": "DEBUG", "otro": 1}, 15),
+        _entry(4, {"github_repo": "a", "log_level": "DEBUG", "otro": 1}, 15),
     ]
-    changes = last_changes(history, ["github_repo", "log_level", "twg_bin"])
-    assert changes == {
-        "github_repo": _T0 + timedelta(minutes=10),
-        "log_level": _T0 + timedelta(minutes=5),
-    }
+    names = ["github_repo", "log_level", "twg_bin"]
+    # Arrancó con la 1: log_level cambió; github_repo fue a «b» y volvió a «a».
+    assert changed_since(history, names, _T0 + timedelta(minutes=1)) == ["log_level"]
+    # Arrancó con la 3: github_repo volvió a «a» después.
+    assert changed_since(history, names, _T0 + timedelta(minutes=11)) == ["github_repo"]
+    assert changed_since(history, names, _T0 + timedelta(minutes=20)) == []
+    assert changed_since([], names, _T0) == []
+
+
+def test_un_cambio_deshecho_no_pide_reinicio() -> None:
+    readers = {"github_repo": ["worker"]}
+    history = [
+        _entry(1, {"github_repo": "a"}, 0),
+        _entry(2, {"github_repo": "b"}, 5),
+        _entry(3, {"github_repo": "a"}, 10),
+    ]
+    services = [{"name": "worker", "started_at": (_T0 + timedelta(minutes=1)).isoformat()}]
+    assert pending_restarts(services, readers, history) == []
 
 
 def test_pending_restarts_cruza_arranque_dial_y_entorno() -> None:
     readers = {"github_repo": ["worker"], "progress_key": ["web", "worker"]}
-    changes = {
-        "github_repo": _T0 + timedelta(minutes=10),
-        "progress_key": _T0 - timedelta(minutes=10),
-    }
+    history = [
+        _entry(1, {"github_repo": "a", "progress_key": "p"}, -120),
+        _entry(2, {"github_repo": "a", "progress_key": "q"}, -10),
+        _entry(3, {"github_repo": "b", "progress_key": "q"}, 10),
+    ]
     services = [
         {"name": "worker", "started_at": _T0.isoformat(), "env": []},
         {"name": "web", "started_at": (_T0 - timedelta(hours=1)).isoformat(), "env": []},
         {"name": "api", "started_at": _T0.isoformat(), "env": ["VCS_PROVIDER"]},
         {"name": "redis", "started_at": _T0.isoformat(), "env": []},
     ]
-    found = pending_restarts(services, readers, changes)
+    found = pending_restarts(services, readers, history)
     assert found == [
         {
             "name": "worker",
@@ -182,9 +196,41 @@ def test_pending_restarts_cruza_arranque_dial_y_entorno() -> None:
 
 def test_un_servicio_reiniciado_despues_del_cambio_no_queda_pendiente() -> None:
     readers = {"github_repo": ["worker"]}
-    changes = {"github_repo": _T0}
+    history = [_entry(1, {"github_repo": "a"}, -5), _entry(2, {"github_repo": "b"}, 0)]
     services = [{"name": "worker", "started_at": (_T0 + timedelta(seconds=1)).isoformat()}]
-    assert pending_restarts(services, readers, changes) == []
+    assert pending_restarts(services, readers, history) == []
+
+
+def test_oldest_start_y_el_historial_recortado() -> None:
+    from agent_review.config_store import trim_history
+
+    services = [
+        {"name": "worker", "started_at": (_T0 + timedelta(minutes=7)).isoformat()},
+        {"name": "web", "started_at": (_T0 + timedelta(minutes=3)).isoformat()},
+        {"name": "roto", "started_at": "ayer"},
+    ]
+    assert oldest_start(services) == _T0 + timedelta(minutes=3)
+    assert oldest_start([]) is None
+    history = [_entry(1, {}, 0), _entry(2, {}, 2), _entry(3, {}, 5), _entry(4, {}, 9)]
+    # La 2 regía a los 3 minutos; la 1 ya no hace falta.
+    assert [e.revision for e in trim_history(history, _T0 + timedelta(minutes=3))] == [2, 3, 4]
+    assert [e.revision for e in trim_history(history, _T0 - timedelta(minutes=1))] == [1, 2, 3, 4]
+    assert [e.revision for e in trim_history(history, None)] == [1, 2, 3, 4]
+
+
+def test_el_entorno_esperado_deshace_el_escape_de_compose() -> None:
+    config = {
+        "services": {
+            "api": {
+                "profiles": ["stack"],
+                "environment": {"A": "x$$y", "B": "lit$$$$eral"},
+            },
+            "worker": {"profiles": ["stack"], "environment": ["C=pa$$ss"]},
+        }
+    }
+    expected = expected_environment(config)
+    assert expected == {"api": {"A": "x$y", "B": "lit$$eral"}, "worker": {"C": "pa$ss"}}
+    assert drifted(expected["api"], ["A=x$y", "B=lit$$eral"]) == []
 
 
 def test_api_stack_pending_lee_el_historial_y_lo_ve_el_lector() -> None:
@@ -232,3 +278,36 @@ def test_api_stack_pending_sin_stack_status_no_inventa_nada() -> None:
     finally:
         del app.state.stack_pending
     assert response.json() == {"available": False, "services": []}
+
+
+def test_api_stack_pending_con_postgres_caido_sigue_con_el_entorno() -> None:
+    from agent_review.config_store import ConfigReadError
+
+    class Caido(MemoryConfigStore):
+        def history(self, *, since=None):  # type: ignore[no-untyped-def]
+            raise ConfigReadError("pool agotado")
+
+    client = TestClient(app)
+    previous = getattr(app.state, "config_store", None)
+    app.state.config_store = Caido()
+    app.state.stack_pending = lambda: {
+        "available": True,
+        "services": [{"name": "api", "started_at": _T0.isoformat(), "env": ["GITHUB_TOKEN"]}],
+    }
+    try:
+        response = client.get("/api/stack/pending", headers={"X-Panel-Session": sesion_id()})
+    finally:
+        del app.state.stack_pending
+        if previous is None:
+            del app.state.config_store
+        else:
+            app.state.config_store = previous
+    assert response.status_code == 200
+    assert response.json()["services"] == [
+        {
+            "name": "api",
+            "action": "recreate",
+            "restartable": True,
+            "reasons": [{"kind": "env", "name": "GITHUB_TOKEN"}],
+        }
+    ]

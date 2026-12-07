@@ -9,6 +9,8 @@ import {
   restartPlan,
 } from '@/restart/pending'
 
+import { launchStack } from '@/stackLog/launch'
+
 vi.mock('@/stackLog/launch', () => ({ launchStack: vi.fn(async () => 'ok') }))
 
 const worker: PendingService = {
@@ -71,11 +73,36 @@ describe('reinicio pendiente', () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({})
     await refreshPending()
     const result = await applyRestarts()
-    expect(result).toEqual({ launch: 'ok', restarted: ['api'], failed: [] })
+    expect(result).toEqual({ launch: 'ok', restarted: ['api'], failed: [], skipped: [] })
     expect(post).toHaveBeenCalledTimes(1)
     expect(post).toHaveBeenCalledWith('/api/stack/api/restart', {})
     expect(get).toHaveBeenCalledTimes(2)
     expect(getPending().services).toEqual([web])
+    expect(getPending().busy).toBe(false)
+  })
+
+  it('una respuesta que llega tarde no pisa a la más nueva', async () => {
+    let answerOld: (value: unknown) => void = () => undefined
+    vi.spyOn(api, 'get')
+      .mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)))
+      .mockResolvedValueOnce({ available: true, services: [web] })
+    const old = refreshPending()
+    await refreshPending()
+    answerOld({ available: true, services: [worker, api_, web] })
+    await old
+    expect(getPending().services).toEqual([web])
+  })
+
+  it('si el arranque no acaba bien, no reinicia nada', async () => {
+    vi.mocked(launchStack).mockResolvedValueOnce('busy')
+    vi.spyOn(api, 'get')
+      .mockResolvedValueOnce({ available: true, services: [worker, api_] })
+      .mockResolvedValueOnce({ available: true, services: [worker, api_] })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({})
+    await refreshPending()
+    const result = await applyRestarts()
+    expect(result).toEqual({ launch: 'busy', restarted: [], failed: [], skipped: ['api'] })
+    expect(post).not.toHaveBeenCalled()
     expect(getPending().busy).toBe(false)
   })
 })
