@@ -53,7 +53,7 @@ compartido.
 - Un fallo transitorio de un modelo no infla el contador: la reserva se devuelve.
 - Una review puede terminar con **menos cobertura** de la declarada, pero nunca caída
   ni con una factura desbocada. El hecho viaja para que 012 lo pinte.
-- Sin Redis (`production` lo exige, [015](../iniciativas/015-puesta-en-marcha-real/spec.md))
+- Sin Redis (`production` lo exige, 015)
   el adaptador cae a un contador local: la review sigue, sin tope global.
 
 ## Alternativas descartadas

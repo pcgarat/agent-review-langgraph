@@ -7,6 +7,7 @@ import pytest
 
 from agent_review.adapters.github_vcs import (
     GithubError,
+    GithubNotFound,
     GithubUnavailable,
     GithubVcsAdapter,
 )
@@ -230,6 +231,8 @@ def test_404_es_permanente_con_mensaje() -> None:
     adapter = _adapter(lambda r: httpx.Response(404, json={"message": "Not Found"}))
     with pytest.raises(GithubError, match="Not Found"):
         adapter.get_pull_request("", 417)
+    with pytest.raises(GithubNotFound):
+        adapter.get_file("", "CLAUDE.md", ref="abc")
 
 
 def test_fallo_de_red_es_transitorio() -> None:

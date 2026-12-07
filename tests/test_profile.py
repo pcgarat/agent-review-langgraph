@@ -187,3 +187,17 @@ def test_parse_profile_acepta_un_documento_o_una_ruta(tmp_path: Path) -> None:
     roto.write_text("repo: [sin cerrar\n", encoding="utf-8")
     with pytest.raises(ProfileError, match="YAML"):
         parse_profile(roto)
+
+
+def test_scope_surfaces_valida_persona_y_globs() -> None:
+    from agent_review.profile import scope_surfaces
+
+    ok = {"repo": "r", "scope": {"surfaces": {"data_migration": ["**/*.dql"]}}}
+    assert validate_profile(ok) == []
+    assert scope_surfaces(ok) == {"data_migration": ["**/*.dql"]}
+    unknown = {"scope": {"surfaces": {"nadie": ["x"]}}}
+    assert any("persona desconocida" in p for p in validate_profile(unknown))
+    assert scope_surfaces(unknown) == {}
+    bad = {"scope": {"surfaces": {"testing": "x"}}}
+    assert any("lista de globs" in p for p in validate_profile(bad))
+    assert scope_surfaces(None) == {}

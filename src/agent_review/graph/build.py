@@ -27,6 +27,7 @@ from agent_review.domain.models import (
     FileClass,
     Finding,
     FindingAction,
+    FindingReadings,
     FixResolutions,
     FixResult,
     FixStatus,
@@ -49,6 +50,7 @@ from agent_review.domain.models import (
 from agent_review.errors import PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
+from agent_review.gate import admit, persona_lines
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.chat import ChatPort
@@ -58,6 +60,7 @@ from agent_review.ports.progress import ProgressPort
 from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
+from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
     merge_file_classes,
@@ -119,6 +122,15 @@ class ReviewState(TypedDict, total=False):
     # merge para fusionar el mismo problema visto por dos personas con anclas
     # cercanas sin fusionar dos hallazgos de la misma persona en lineas distintas.
     finding_sources: Annotated[dict[str, str], _merge_sources]
+    # Lo que el revisor leyó y lo que citó sin leer, por hallazgo (048 D6). Lo
+    # escribe cada rama del fan-out; el merge une las del grupo bajo el id del
+    # representante. El verificador lo recibe para contrastar.
+    finding_readings: Annotated[dict[str, FindingReadings], _merge_readings]
+    # Puerta de entrada (048 D2), escrita por `scope`. Rol → motivo de las personas
+    # con modelo que entran, y las que tenían modelo y no entraron. Sin la clave
+    # (un hilo de antes), `dispatch` manda a todas.
+    admitted_personas: dict[str, str]
+    declined_personas: list[str]
     # Estado de las fuentes estaticas por reviewer. Sin reducer: se sustituye, y
     # cada rama solo escribe el suyo (el fan-out escribe dicts sobre claves
     # distintas). Las claves ausentes se tratan como PRESENT.
@@ -197,6 +209,12 @@ def _merge_coverage(
 
 
 def _merge_sources(left: dict[str, str] | None, right: dict[str, str] | None) -> dict[str, str]:
+    return {**(left or {}), **(right or {})}
+
+
+def _merge_readings(
+    left: dict[str, FindingReadings] | None, right: dict[str, FindingReadings] | None
+) -> dict[str, FindingReadings]:
     return {**(left or {}), **(right or {})}
 
 
@@ -453,6 +471,19 @@ def _merge_findings(
     persona de `grounded_personas` (009 §5.1): el representante puede ser la copia
     del LLM y aun asi el id queda stamped, para que L2 no lo vuelva a pagar.
     """
+    merged, grounded_ids, _groups = _merge_groups(
+        findings, sources, grounded_personas=grounded_personas
+    )
+    return merged, grounded_ids
+
+
+def _merge_groups(
+    findings: list[Finding],
+    sources: dict[str, str],
+    *,
+    grounded_personas: frozenset[str] = frozenset(),
+) -> tuple[list[Finding], list[str], list[list[Finding]]]:
+    """`_merge_findings` y, además, el grupo de cada representante, en su orden."""
 
     def source_of(finding: Finding) -> str:
         return sources.get(_finding_id(finding), "")
@@ -519,7 +550,27 @@ def _merge_findings(
         merged.append(representative)
         if any(source_of(member) in grounded_personas for member in group):
             grounded_ids.append(_finding_id(representative))
-    return merged, grounded_ids
+    return merged, grounded_ids, groups
+
+
+def _group_readings(
+    merged: list[Finding],
+    groups: list[list[Finding]],
+    readings: Mapping[str, FindingReadings],
+) -> dict[str, FindingReadings]:
+    """Une las lecturas de cada grupo bajo el id de su representante (048 D6)."""
+    joined: dict[str, FindingReadings] = {}
+    for representative, group in zip(merged, groups, strict=True):
+        union = FindingReadings()
+        found = False
+        for member in group:
+            member_readings = readings.get(_finding_id(member))
+            if member_readings is not None:
+                union = union.union(FindingReadings.model_validate(member_readings))
+                found = True
+        if found:
+            joined[_finding_id(representative)] = union
+    return joined
 
 
 def _merged(state: ReviewState) -> list[Finding]:
@@ -543,12 +594,24 @@ def _has_three_part_scenario(scenario: str | None) -> bool:
     return bool(_SCENARIO_FILE_LINE.search(parts[1]))
 
 
-def _citations_served(evidence: list[str], files_read: list[str]) -> bool:
-    """¿Toda la evidencia cita un fichero que el verificador sirvio? (009 V4)."""
+def _citations_served(
+    evidence: list[str],
+    files_read: list[str],
+    diff_ranges: Mapping[str, Sequence[Sequence[int]]] | None = None,
+) -> bool:
+    """¿Toda la evidencia cita un fichero que el verificador sirvio? (009 V4).
+
+    Las lineas del hunk que recibio con el hallazgo cuentan como servidas
+    (048 D6): son una lectura `diff`, con sus rangos.
+    """
     if not evidence:
         return False
     # El verificador solo publica rutas: se dan por leidas enteras, como antes.
-    served = LoopResult(readings=ReadingRegistry([Reading(path=p) for p in files_read]))
+    readings = [Reading(path=p) for p in files_read]
+    for path, ranges in (diff_ranges or {}).items():
+        spans = tuple((int(low), int(high)) for low, high in ranges)
+        readings.append(Reading(path=path, kind="range", ranges=spans))
+    served = LoopResult(readings=ReadingRegistry(readings))
     return all(served.cite_served(item) for item in evidence)
 
 
@@ -561,7 +624,7 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
     if result.verdict is Verdict.UNPROVEN:
         return result
 
-    if not _citations_served(result.evidence, result.files_read):
+    if not _citations_served(result.evidence, result.files_read, result.diff_ranges):
         note = "cita no servida o ausente"
         reason = f"{result.reason}; {note}" if result.reason else note
         return result.model_copy(update={"verdict": Verdict.UNPROVEN, "reason": reason})
@@ -680,6 +743,26 @@ def _quote_for_anchor(finding: Finding) -> str:
     return raw.strip()
 
 
+def _standards_probe(vcs: VcsPort, request: ReviewRequest) -> Any:
+    """`get_file` en `head` con caché por ruta, para la puerta (048 D2).
+
+    `True` si existe, `False` si el VCS responde con un error permanente (un 404) y
+    `None` si el fallo es transitorio: la persona entra.
+    """
+    cache: dict[str, bool | None] = {}
+
+    def probe(path: str) -> bool | None:
+        if path not in cache:
+            try:
+                vcs.get_file(request.repo, path, ref=request.head_sha)
+                cache[path] = True
+            except Exception as exc:  # noqa: BLE001 - la puerta nunca tumba la review
+                cache[path] = None if is_transient(exc) else False
+        return cache[path]
+
+    return probe
+
+
 def default_retry_policy() -> RetryPolicy:
     """Politica de reintento de nodo por defecto (fallos transitorios).
 
@@ -711,6 +794,8 @@ def build_graph(
     scope_ignore: str = "",
     scope_classes: Mapping[str, list[str]] | None = None,
     context_doc_paths: Sequence[str] | None = None,
+    context_docs: Mapping[str, Any] | None = None,
+    scope_surfaces: Mapping[str, list[str]] | None = None,
     retry_policy: RetryPolicy | None = None,
     verification_enabled: bool = True,
     budget_total: int | None = None,
@@ -745,9 +830,14 @@ def build_graph(
     `cancel` (019 W4) es el chequeo de la marca de cancelación, aplicado en la misma
     frontera de nodo: se aborta **entre** nodos, nunca a mitad de uno. Llega como
     callable, igual que `progress`, para que el grafo no dependa de Redis.
+
+    La puerta de entrada (048 D2) corre en `scope` sobre las personas de
+    `reviewers` cuyo nombre es un rol de persona. `context_docs` es el bloque del
+    perfil y `scope_surfaces`, los patrones que el perfil añade por rol. Las
+    personas sin rol (la estática) no pasan por la puerta.
     """
 
-    # Un solo *seam* de envoltura (019 D2): la 018 anadira aqui su traza.
+    # Un solo *seam* de envoltura (019 D2): progreso y cancelación.
     def node(name: str, fn: Any) -> Any:
         return node_wrapper(name, fn, progress=progress, cancel=cancel)
 
@@ -763,6 +853,10 @@ def build_graph(
     # resuelven una vez al construir el grafo, no en cada review.
     classes = merge_file_classes(scope_classes)
     doc_paths = list(context_doc_paths or ())
+    # Personas con modelo que pasan por la puerta, en el orden del fan-out.
+    gated = [reviewer.name for reviewer in reviewers if reviewer.name in PERSONA_ROLES]
+    profile_docs = dict(context_docs or {})
+    surfaces = {role: list(patterns) for role, patterns in (scope_surfaces or {}).items()}
 
     def scope(state: ReviewState) -> ReviewState:
         request = ReviewRequest.model_validate(state["request"])
@@ -780,6 +874,19 @@ def build_graph(
             diff=diff,
             doc_paths=doc_paths,
         )
+        # Puerta de entrada (048 D2): sobre el diff ya filtrado, solo entre las
+        # personas con modelo. El tope blando se reparte entre las que entran.
+        gate = admit(
+            gated,
+            diff,
+            coverage,
+            context_docs=profile_docs,
+            surfaces=surfaces,
+            standards_probe=_standards_probe(vcs, request),
+        )
+        review_context = review_context.model_copy(update={"llm_peers": len(gate.admitted)})
+        if gate.declined:
+            logger.info("Puerta: no entran %s", ", ".join(gate.declined))
         # Las recetas y targets se fijan aqui (una vez por review, del perfil) y
         # viajan en el estado: `build_fix_wait` los necesita para armar la wave sin
         # conocer la configuracion.
@@ -793,23 +900,30 @@ def build_graph(
             "fix_max_attempts": int(policy.guards.get("max_fix_attempts", 2) or 1),
             "budget_total": budget_total,
             "coverage": coverage,
+            "admitted_personas": dict(gate.admitted),
+            "declined_personas": list(gate.declined),
         }
 
     def dispatch(state: ReviewState) -> list[Send]:
-        """Fan-out: una rama por persona, sobre el mismo diff y contexto."""
+        """Fan-out: una rama por persona admitida, sobre el mismo diff y contexto.
+
+        Las personas sin rol (la estática) entran siempre. Un hilo sin
+        `admitted_personas` (de antes de 048) manda a todas. Si nadie entra, una
+        rama vacía lleva al merge: el grafo no se queda sin camino a publicar.
+        """
         request = ReviewRequest.model_validate(state["request"])
-        return [
-            Send(
-                "reviewer",
-                {
-                    "request": request,
-                    "diff": state["diff"],
-                    "review_context": state.get("review_context"),
-                    "reviewer": reviewer.name,
-                },
-            )
+        admitted = state.get("admitted_personas")
+        names = [
+            reviewer.name
             for reviewer in reviewers
+            if admitted is None or reviewer.name not in PERSONA_ROLES or reviewer.name in admitted
         ]
+        payload = {
+            "request": request,
+            "diff": state["diff"],
+            "review_context": state.get("review_context"),
+        }
+        return [Send("reviewer", {**payload, "reviewer": name}) for name in names or [""]]
 
     def reviewer(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
         name = state["reviewer"]
@@ -853,6 +967,8 @@ def build_graph(
             "findings": result.findings,
             "finding_sources": {_finding_id(f): reviewer.name for f in result.findings},
         }
+        if result.finding_readings:
+            update["finding_readings"] = dict(result.finding_readings)
         if result.coverage is not None:
             update["coverage"] = result.coverage
         if result.tooling_status is not None:
@@ -866,8 +982,9 @@ def build_graph(
         return update
 
     def merge(state: ReviewState) -> ReviewState:
-        """Deduplica (ver `_merge_findings`) y estampa los grounded (009 V7)."""
-        merged, grounded_ids = _merge_findings(
+        """Deduplica (ver `_merge_findings`), estampa los grounded (009 V7) y une
+        las lecturas de cada grupo bajo el id del representante (048 D6)."""
+        merged, grounded_ids, groups = _merge_groups(
             state.get("findings", []),
             state.get("finding_sources", {}),
             grounded_personas=grounded_personas,
@@ -875,7 +992,11 @@ def build_graph(
         deduped = len(state.get("findings", [])) - len(merged)
         if deduped:
             logger.info("Merge: %d hallazgos duplicados eliminados", deduped)
-        return {"merged": merged, "grounded_findings": grounded_ids}
+        update: ReviewState = {"merged": merged, "grounded_findings": grounded_ids}
+        readings = _group_readings(merged, groups, state.get("finding_readings") or {})
+        if readings:
+            update["finding_readings"] = readings
+        return update
 
     def verify(state: ReviewState) -> ReviewState:
         """Segundo juicio adversarial (009). Sin puerto: paso directo.
@@ -917,6 +1038,12 @@ def build_graph(
                 # Fuera del umbral, tope o ya resuelto: unverified sin llamada (V7/V11).
                 stamped.append(finding)
                 continue
+            # Solo se pasan si hay algo que contrastar: un verificador de antes de
+            # 048 (o un doble de test) no tiene por qué aceptar el argumento.
+            seed = (state.get("finding_readings") or {}).get(finding_id)
+            extra: dict[str, Any] = (
+                {"readings": FindingReadings.model_validate(seed)} if seed is not None else {}
+            )
             try:
                 raw = verifier.verify(
                     finding,
@@ -925,6 +1052,7 @@ def build_graph(
                     base_sha=request.base_sha,
                     diff=diff,
                     review_key=request.review_key,
+                    **extra,
                 )
             except Exception as exc:
                 # Fallo permanente del modelo: unverified, nunca refuted (V5).
@@ -1558,6 +1686,7 @@ def _publish_review(
         complete=complete,
         human=human,
         coverage=coverage,
+        personas=persona_lines(state.get("admitted_personas"), state.get("declined_personas")),
     )
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)
@@ -1865,6 +1994,7 @@ def _render_summary(
     complete: bool = True,
     human: HitlDecision | None = None,
     coverage: ReviewCoverage | None = None,
+    personas: list[str] | None = None,
 ) -> str:
     by_key = {d.finding_id: d for d in decisions}
     fixes = fixes or {}
@@ -1884,6 +2014,9 @@ def _render_summary(
             "",
         ]
     )
+    if personas:
+        # 048 D2: quién entró por la puerta y quién no.
+        lines.extend(["### Personas", "", *(f"- {line}" for line in personas), ""])
     if fixes:
         lines.extend(_render_fixes_section(fixes))
     for finding in sorted(

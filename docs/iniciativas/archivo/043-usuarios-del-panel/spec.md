@@ -3,6 +3,10 @@
 # Usuarios del panel
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-06. Vive en `accounts.py`, la migración `0014`
+> (`panel_users`, `panel_sessions`) y las rutas `/api/setup`, `/api/session` y
+> `/api/users`.
 
 Hoy el panel y el escritorio entran con un secreto compartido,
 `PANEL_SESSION_SECRET`. Quien lo pega recibe una cookie cuyo valor **es** ese
@@ -118,7 +122,7 @@ No abre un puerto.
 - El modo relajado desaparece: los tests que llamaban a la API sin cabecera
   tienen que crear un usuario y una sesión. No se conserva un atajo.
 - Quitar `PANEL_SESSION_SECRET` cambia el contrato de secretos
-  ([ADR-0022](../../adr/0022-contrato-de-secretos-declarado.md)): el `web` ya no
+  ([ADR-0022](../../../adr/0022-contrato-de-secretos-declarado.md)): el `web` ya no
   puede exigir ese campo para arrancar. El fail-closed de producción pasa a ser
   «hay Postgres y, hasta que exista un usuario, solo responde el alta».
 

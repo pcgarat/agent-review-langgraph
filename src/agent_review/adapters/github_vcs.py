@@ -9,7 +9,7 @@ from urllib.parse import quote
 import httpx
 
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
-from agent_review.errors import PermanentError, TransientError
+from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.git_remote import GitRefError, require_sha
 from agent_review.ports.context import unsafe_repo_path
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
@@ -34,6 +34,10 @@ class GithubError(PermanentError):
 
 class GithubUnavailable(TransientError):
     """La API no responde, responde 5xx/429 o el transporte falla: reintentable."""
+
+
+class GithubNotFound(GithubError, NotFound):
+    """La API respondio 404: el recurso no existe en esa ref."""
 
 
 class GithubVcsAdapter:
@@ -103,7 +107,9 @@ class GithubVcsAdapter:
         detail = _error_detail(response)
         # 5xx/429 cambian entre intentos; un 4xx (auth, not found, validacion) no.
         transient = response.status_code >= 500 or response.status_code == 429
-        error = GithubUnavailable if transient else GithubError
+        error: type[RuntimeError] = GithubUnavailable if transient else GithubError
+        if response.status_code == 404:
+            error = GithubNotFound
         raise error(f"GitHub rechazo {action} ({response.status_code}): {detail}")
 
     def _get_json(self, path: str, *, params: Mapping[str, Any] | None = None) -> object:

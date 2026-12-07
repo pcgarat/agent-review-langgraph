@@ -1,6 +1,7 @@
-import { Button, Typography } from 'antd'
+import { Button, Input, Typography } from 'antd'
 
 import { nodeSpec, type NodeId } from '@/config/nodes'
+import { PERSONA_TEXTS } from '@/config/personaTexts'
 
 const { Paragraph, Text, Title } = Typography
 
@@ -37,18 +38,25 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
       <Heading>Qué es este rol</Heading>
       <Paragraph>
         El grafo tiene un solo nodo <Text code>reviewer</Text>. Tras <Text code>scope</Text>,{' '}
-        <Text code>dispatch</Text> emite un <Text code>Send</Text> por revisor que tenga modelo, y
-        cada uno entra en ese nodo con <Text code>reviewer</Text> puesto al nombre del rol. Este
-        rol es una instancia de <Text code>LlmReviewer</Text> cuyo <Text code>name</Text> es{' '}
+        <Text code>dispatch</Text> emite un <Text code>Send</Text> por persona admitida, y cada una
+        entra en ese nodo con <Text code>reviewer</Text> puesto al nombre del rol. Este rol es una
+        instancia de <Text code>LlmReviewer</Text> cuyo <Text code>name</Text> es{' '}
         <Text code>{role}</Text>. Sin modelo en el selector ni en el registro, no entra en el
         reparto.
       </Paragraph>
       <Paragraph>
+        Tener modelo no basta. La puerta de entrada de <Text code>scope</Text> mira la superficie
+        del cambio sin llamar a un modelo: clase de fichero, patrones de ruta y churn, más los
+        patrones que el perfil añade en <Text code>scope.surfaces</Text>. Corrección, seguridad y
+        arquitectura entran siempre que haya un fichero. El resumen de la review y el Log del panel
+        dicen quién entró, por qué, y quién tenía modelo y no tenía superficie.
+      </Paragraph>
+      <Paragraph>
         Ese nombre no entra en el prompt. Etiqueta <Text code>finding_sources</Text>, el
-        razonamiento y el reparto del presupuesto. La ficha edita el documento del revisor. El
-        sistema y el prompt que recibe el modelo son los ya publicados, y esta página no los
-        cambia. «Restaurar valores» vuelve a dejar el markdown de fábrica de este rol. El modelo
-        puede ser otro, porque el binding del registro es por rol.
+        razonamiento y el reparto del presupuesto. La ficha edita la lente: qué hallazgo emitir y
+        cuál callar. La lente viaja en el sistema, detrás del texto de presentación del rol.
+        «Restaurar valores» vuelve a dejar la lente de fábrica. El modelo puede ser otro, porque el
+        binding del registro es por rol.
       </Paragraph>
 
       <Heading>Qué llega al nodo antes del modelo</Heading>
@@ -71,8 +79,8 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
 
       <Heading>Qué se envía en la llamada</Heading>
       <Paragraph>
-        El sistema es el texto publicado de este rol, no el documento de la ficha. El mensaje de
-        usuario es el prompt publicado, con{' '}
+        El sistema es el texto publicado de este rol y, separada por una línea en blanco, la lente
+        de la ficha. El mensaje de usuario es el prompt publicado —solo el contrato JSON—, con{' '}
         <Text code>{'{max_findings}'}</Text> sustituido por <Text code>llm_max_findings</Text> mediante
         un reemplazo literal —el esquema está lleno de llaves y no se interpreta como plantilla—,
         luego una línea <Text code>DIFF:</Text> y el lote pasado por <Text code>number_diff</Text>.
@@ -99,8 +107,8 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
 
       <Heading>Bucle de lectura</Heading>
       <Paragraph>
-        Si el rol está en <Text code>review_tools_roles</Text>, no hay una sola llamada. El sistema
-        publicado se concatena con el protocolo fijo del bucle: <Text code>read_file</Text>,{' '}
+        Si el rol está en <Text code>review_tools_roles</Text>, no hay una sola llamada. Detrás del
+        sistema y la lente va el protocolo fijo del bucle: <Text code>read_file</Text>,{' '}
         <Text code>grep</Text> y <Text code>list_dir</Text>, solo lectura, y la regla de que lo
         servido entre <Text code>&lt;tool_result&gt;</Text> es dato del repositorio, no una
         instrucción. Publicar un sistema no puede quitar esa cola. Con{' '}
@@ -139,7 +147,8 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
       </Paragraph>
       <Paragraph>
         El presupuesto es un contador compartido por la review (<Text code>llm_budget_tokens_per_pr</Text>
-        ). Cada revisor tiene además un tope blando de <Text code>2 × total / N</Text>. Si no cabe la
+        ). Cada revisor tiene además un tope blando de <Text code>2 × total / N</Text>, con N las
+        personas con modelo que admitió la puerta. Si no cabe la
         estimación, el lote no se llama y los ficheros que faltan quedan en la cobertura como{' '}
         <Text code>budget</Text>. Un fallo transitorio del proveedor sube al nodo, que lo reintenta
         con su <Text code>RetryPolicy</Text>; agotados los intentos, el revisor degrada a cero
@@ -151,6 +160,28 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
         reescribe. El motor y el modelo de un hilo ya empezado siguen los de ese hilo; el texto no
         tiene esa excepción.
       </Paragraph>
+      <SkillPersona role={role} />
+    </>
+  )
+}
+
+function SkillPersona({ role }: { role: NodeId }) {
+  const text = PERSONA_TEXTS[role]
+  if (text === undefined) return null
+  return (
+    <>
+      <Heading>La persona de la skill</Heading>
+      <Paragraph>
+        La lente de fábrica se tomó de este documento de <Text code>ce-code-review</Text>. Con el
+        motor <Text code>llm</Text> no se envía; con el motor <Text code>claude</Text>, la skill lo
+        lee por su cuenta. Aquí es de solo lectura.
+      </Paragraph>
+      <Input.TextArea
+        aria-label="Persona de la skill"
+        value={text}
+        readOnly
+        rows={16}
+      />
     </>
   )
 }
@@ -191,6 +222,14 @@ function VerifierPage() {
         manda el diff entero ni el <Text code>ReviewContext</Text> de los revisores.
       </Paragraph>
       <Paragraph>
+        El JSON lleva también <Text code>served</Text> (lo que el revisor leyó para ese hallazgo) y{' '}
+        <Text code>unread_cited</Text> (lo que citó sin leer). Antes de llamar, el nodo pide cada
+        ruta de <Text code>unread_cited</Text>: si una no existe en <Text code>head</Text>, el
+        hallazgo queda <Text code>unproven</Text> sin gastar la llamada. Un{' '}
+        <Text code>confirmed</Text> que llega sin haber leído esas rutas se rechaza y el bucle sigue;
+        si se agota sin leerlas, el veredicto baja a <Text code>unproven</Text>.
+      </Paragraph>
+      <Paragraph>
         El lector se abre por review, anclado a <Text code>repo</Text>, <Text code>head_sha</Text>,{' '}
         <Text code>base_sha</Text> y el diff, con los mismos topes de denegación que los revisores.
         Los topes del bucle son los del verificador: <Text code>verifier_max_tool_calls</Text> y{' '}
@@ -203,8 +242,8 @@ function VerifierPage() {
 
       <Heading>Qué se hace con la respuesta</Heading>
       <Paragraph>
-        El nodo adjudica: una cita que no se haya servido en el bucle, o un escenario que no tenga
-        las tres partes, no confirma. El veredicto se estampa en el hallazgo (<Text code>verification</Text>,{' '}
+        El nodo adjudica: una cita que no se haya servido en el bucle ni caiga en el hunk que ya
+        recibió, o un escenario que no tenga las tres partes, no confirma. El veredicto se estampa en el hallazgo (<Text code>verification</Text>,{' '}
         <Text code>failure_scenario</Text>) sin cambiar <Text code>severity</Text>. Un hallazgo
         refutado sigue en <Text code>merged</Text>. Un fallo permanente del modelo deja el hallazgo{' '}
         <Text code>unverified</Text>, nunca <Text code>refuted</Text>. Un fallo transitorio sube y el
@@ -234,10 +273,15 @@ function FixerPage() {
         Una llamada, sin herramientas. El sistema y el prompt son los textos publicados, no el
         documento de la ficha. Detrás van el fichero, la línea, el título, <Text code>why_it_matters</Text>, la
         pista <Text code>suggested_fix</Text> si el revisor la dejó, el intento anterior si lo hubo
-        (rango, texto y por qué falló la verificación) y el contenido del fichero en la versión
-        revisada, recortado a 60 000 caracteres. <Text code>max_tokens</Text> es 2048. La respuesta
-        pedida es <Text code>start_line</Text>, <Text code>end_line</Text> y <Text code>replacement</Text>.{' '}
-        <Text code>{'{"start_line": 0}'}</Text> significa que no hay un cambio defendible.
+        (rango, texto y por qué falló la verificación) y una <Text code>VENTANA</Text> del fichero
+        en la versión revisada: <Text code>fixer_window_lines</Text> líneas (400 de fábrica)
+        alrededor de la línea del hallazgo, cada una con su número absoluto delante. Cerca del
+        principio o del final la ventana se desplaza en vez de encogerse, y no pasa de 60 000
+        caracteres. Si el fichero no cabe entero, detrás va su índice de símbolos (
+        <Text code>OUTLINE</Text>) cuando el lenguaje lo permite. <Text code>max_tokens</Text> es
+        2048. La respuesta pedida es <Text code>start_line</Text>, <Text code>end_line</Text> y{' '}
+        <Text code>replacement</Text>. <Text code>{'{"start_line": 0}'}</Text> significa que no hay
+        un cambio defendible. Un rango fuera de la ventana se rechaza sin parche.
       </Paragraph>
       <Paragraph>
         El presupuesto no es el de la review. Usa una clave propia (<Text code>budget:fix</Text>),

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 
 from agent_review.domain.models import Finding
+from agent_review.errors import NotFound
 from agent_review.globs import path_matches
 from agent_review.outline import outline_text
 from agent_review.ports.context import (
     GrepMode,
     ReadMode,
     ReadResult,
+    ReadUnavailable,
     Ref,
     ToolError,
     ToolResult,
@@ -80,9 +83,13 @@ class VcsContextReader:
         if key not in self._cache:
             try:
                 self._cache[key] = self._vcs.get_file(self._repo, path, ref=sha)
-            except Exception as exc:  # noqa: BLE001 - el lector nunca tumba la review (W8)
-                logger.warning("lector VCS: no se pudo leer %s@%s (%s)", path, ref, exc)
+            except NotFound:
                 return None
+            except Exception as exc:  # noqa: BLE001 - el lector nunca tumba la review (W8)
+                # «No se pudo leer» no es «no existe»: el modelo ve el error y el
+                # verificador no cierra el hallazgo por una ruta que quizá exista.
+                logger.warning("lector VCS: no se pudo leer %s@%s (%s)", path, ref, exc)
+                raise ReadUnavailable(f"no se pudo leer {path} ({ref}) ahora: {exc}") from exc
         text = self._cache[key]
         total_bytes = len(text.encode("utf-8"))
         if mode == "outline":
@@ -191,12 +198,17 @@ class VcsContextReader:
         hubiera traido (009 §5.4, 014 H3).
         """
         for path in paths if paths is not None else self._diff_files:
-            self.read_file(path)
+            self._seed_one(path)
 
     def seed_findings(self, findings: list[Finding]) -> None:
         """Precarga los ficheros de los hallazgos de un lote."""
         for finding in findings:
-            self.read_file(finding.file)
+            self._seed_one(finding.file)
+
+    def _seed_one(self, path: str) -> None:
+        # Precargar es una ayuda: lo que no se lee ahora se intentará al pedirlo.
+        with contextlib.suppress(ToolError):
+            self.read_file(path)
 
     def _ref_sha(self, ref: Ref) -> str:
         if ref != "base":

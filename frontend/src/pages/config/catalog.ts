@@ -361,6 +361,13 @@ export const DIALS: Readonly<Record<string, DialSpec>> = {
     help: 'Líneas que puede tocar como mucho un parche que propone el fixer.',
     bounds: { min: 1, max: 10000, step: 1 },
   },
+  fixer_window_lines: {
+    section: 'Operación',
+    help:
+      'Líneas del fichero, numeradas, que recibe el fixer alrededor del hallazgo. Un rango fuera ' +
+      'de esa ventana no se propone.',
+    bounds: { min: 1, max: 10000, step: 1 },
+  },
   repo_profile: {
     section: 'Operación',
     help:

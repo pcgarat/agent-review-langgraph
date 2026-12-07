@@ -1,4 +1,4 @@
-Última modificación: 2026-12-01 | Creado: 2026-12-01
+Última modificación: 2026-12-06 | Creado: 2026-12-01
 
 # Plan: los secretos viven en el repo, cifrados
 

@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-17
+Última modificación: 2026-12-07 | Creado: 2026-10-17
 
 # Plan: Contexto conversacional del bucle
 
@@ -7,8 +7,12 @@ Este plan fija el orden y por qué el orden es ese.
 
 ## Overview
 
-Cuatro bloques. El primero **no cambia lo que recibe el modelo** y por eso va
-primero: se puede hacer en paralelo con 023 y evita pagar dos regrabaciones.
+> **Enmienda 2026-12-06.** 023 se retiró. El bloque S ya está medido en el
+> código. A no espera a K3 ni a una corrida compartida. R y la decisión B
+> quedan cerrados: no hay regrabación de comparación y no se parte la review.
+
+Cuatro bloques, en el orden en que se escribieron. El primero **no cambia lo
+que recibe el modelo**.
 
 1. **Medida del caché (S).** `cached_tokens` en `LlmReply`, normalizado en el
    adaptador, grabado por llamada y pintado en el informe de 006. No toca el
@@ -133,7 +137,7 @@ de conversación y deja de ser comparable (E14).
 
 ## Dependencias externas
 
-- [023](../023-eficacia-del-bucle-de-lectura/spec.md): base de medida (K0), flags y
+- 023: base de medida (K0), flags y
   clasificación *replay*/*live*. **024 S se adelanta a su M1** para no pagar dos
   veces; **024 A espera a su K3**.
 - [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md): el *replay* por

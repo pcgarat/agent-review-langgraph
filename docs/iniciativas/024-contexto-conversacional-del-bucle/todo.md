@@ -1,10 +1,10 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-17
+Última modificación: 2026-12-07 | Creado: 2026-10-17
 
 # Todo: Contexto conversacional del bucle
 
 Checklist accionable. El diseño está en [`spec.md`](spec.md); el orden, en
-[`plan.md`](plan.md). **El bloque S no toca el *prompt*** y por eso puede hacerse
-en paralelo con 023; **A no se empieza sin K3 de 023**.
+[`plan.md`](plan.md). **Enmienda 2026-12-06:** 023 se retiró. S está hecho. A
+se empieza sin corrida previa. R, B y la regrabación de comparación no se hacen.
 
 ## Bloque S — Medida del caché (checkpoint S-K)
 

@@ -21,6 +21,7 @@ from agent_review.domain.models import (
     Finding,
     FindingAction,
     FindingDecision,
+    FindingReadings,
     FixResolution,
     FixResolutions,
     FixResult,
@@ -75,6 +76,8 @@ _STATE_TYPES: tuple[type, ...] = (
     ToolUsage,
     # 034: hallazgos que la persona claude leyó y tiró.
     DiscardedFinding,
+    # 048: lecturas del revisor por hallazgo (`finding_readings`).
+    FindingReadings,
     ApprovalRequest,
     PendingDecision,
     FindingDecision,

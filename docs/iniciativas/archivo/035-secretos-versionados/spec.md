@@ -1,9 +1,12 @@
-Última modificación: 2026-12-01 | Creado: 2026-11-06
+Última modificación: 2026-12-06 | Creado: 2026-11-06
 
 # Los secretos viven en el repo, cifrados
 
 > **Estado:** implementada (2026-12-01). Plan y checklist en [plan.md](plan.md) y
 > [todo.md](todo.md); SV1–SV20 cerradas.
+>
+> **Implementada:** 2026-12-01. Vive en `scripts/env.py`, `secrets/dev.env` y
+> `.sops.yaml`.
 >
 > **Entrega objetivo:** un clon limpio del repo, con la llave de age de la persona,
 > arranca con `make up` sin pedir un solo valor a mano. Todas las variables de
@@ -29,7 +32,7 @@
 ## 1. Objetivo
 
 Hoy el repo no arranca solo. `.env` está fuera de git
-([ADR-0013](../../adr/0013-secretos-por-entorno-fail-closed.md)), `.env.example`
+([ADR-0013](../../../adr/0013-secretos-por-entorno-fail-closed.md)), `.env.example`
 declara todas las variables con `change-me` y `make bootstrap` remata listando lo
 que falta. Cada máquina, cada contenedor de CI y cada recuperación de un portátil
 roto empieza con una sesión de copia-pega de tokens por un canal que nadie ha
@@ -44,11 +47,11 @@ que queda fuera es la llave que descifra, una por persona.
 ## 2. No-objetivos
 
 - **No se toca la aplicación.** `Settings` sigue leyendo variables de entorno
-  ([ADR-0013](../../adr/0013-secretos-por-entorno-fail-closed.md)): ni `settings.py`,
+  ([ADR-0013](../../../adr/0013-secretos-por-entorno-fail-closed.md)): ni `settings.py`,
   ni `docker-compose.yml`, ni el `Dockerfile` cambian de contrato. Esto es
   infraestructura del repo, no del runtime.
 - **No se sustituye el contrato fail-closed** ni el descriptor `Secret`
-  ([ADR-0022](../../adr/0022-contrato-de-secretos-declarado.md)). Al revés: el
+  ([ADR-0022](../../../adr/0022-contrato-de-secretos-declarado.md)). Al revés: el
   descriptor pasa a ser la referencia contra la que se comprueba lo cifrado (§4.3).
 - **No hay gestor de secretos en red** (Infisical, Vault, Doppler). Un repo, un
   operador y dos entornos no lo piden todavía; la puerta queda abierta en el ADR.
@@ -281,7 +284,7 @@ Resueltas:
   del repo, `SOPS_AGE_KEY_FILE` en el shell (D6).
 - ~~**Q3.** ¿Se migra en esta iniciativa la rotación pendiente **P7**?~~ → **Se migra
   el valor actual y la rotación queda como tarea abierta de
-  [015](../015-puesta-en-marcha-real/spec.md)**, sin cerrar P7. Queda escrito en el
+  015**, sin cerrar P7. Queda escrito en el
   ADR y en `secrets/README.md` que ese valor está **quemado**: cifrarlo no lo
   desexpone.
 - ~~**Q5.** ¿`docker-compose.prod.yml`: dev con `ENVIRONMENT=production` o el compose

@@ -5,13 +5,15 @@ import { engineChoices, fileModel, shownRoleModel, withShownModel } from '@/conf
 import { isPristine, type DraftValue } from '@/config/draft'
 import { NODE_SPECS, type NodeId, type NodeSpec } from '@/config/nodes'
 import {
+  editedAway,
+  editedKey,
   parseNodePrompts,
-  personaAway,
   restoredRoleText,
   roleText,
   shownRoleText,
   withRoleText,
   type NodePromptDocument,
+  type RoleText,
 } from '@/config/nodePrompts'
 import { useWorkspace } from '@/config/workspace'
 import { SettingRow } from '@/panels/SettingRow'
@@ -74,12 +76,16 @@ export function NodesSection({
                     const seed = roleText(factory, spec.id)
                     workspace.update(
                       'node_prompts',
-                      withRoleText(document, spec.id, restoredRoleText(shown, seed)),
+                      withRoleText(document, spec.id, restoredRoleText(shown, seed, editedKey(spec.id))),
                     )
                   }}
                   factoryAway={
                     factory !== null &&
-                    personaAway(shownRoleText(document, factory, spec.id), roleText(factory, spec.id))
+                    editedAway(
+                      shownRoleText(document, factory, spec.id),
+                      roleText(factory, spec.id),
+                      editedKey(spec.id),
+                    )
                   }
                 />
               )
@@ -104,12 +110,12 @@ function NodeCard({
 }: {
   spec: NodeSpec
   row: ListedRow
-  text: { system?: string; instructions?: string; persona?: string }
+  text: RoleText
   otherEngine: boolean
   disabled: boolean
   factoryAway: boolean
   onHelp: () => void
-  onText: (patch: { system?: string; instructions?: string; persona?: string }) => void
+  onText: (patch: RoleText) => void
   onFactory: () => void
 }) {
   const workspace = useWorkspace()
@@ -188,17 +194,36 @@ function NodeCard({
             onFactory={() => workspace.toFactory(row.name)}
             onBlur={() => workspace.touch(row.name)}
           />
-          <PromptField
-            id={`node-${spec.id}-persona`}
-            label="Revisor"
-            value={text.persona ?? ''}
-            disabled={disabled}
-            onChange={(persona) => onText({ persona })}
-          />
-          <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-            El modelo sigue recibiendo el sistema y el prompt ya publicados. Esta ficha edita el
-            documento del revisor. {spec.fixed}
-          </Paragraph>
+          {editedKey(spec.id) === 'lens' ? (
+            <>
+              <PromptField
+                id={`node-${spec.id}-lens`}
+                label="Lente"
+                value={text.lens ?? ''}
+                disabled={disabled}
+                onChange={(lens) => onText({ lens })}
+              />
+              <Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                El modelo recibe esta lente en el sistema, detrás del texto de presentación del rol.
+                Dice qué hallazgo emitir y cuál callar; si el rol entra en la review lo decide la
+                puerta de entrada. {spec.fixed}
+              </Paragraph>
+            </>
+          ) : (
+            <>
+              <PromptField
+                id={`node-${spec.id}-persona`}
+                label="Revisor"
+                value={text.persona ?? ''}
+                disabled={disabled}
+                onChange={(persona) => onText({ persona })}
+              />
+              <Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                El modelo sigue recibiendo el sistema y el prompt ya publicados. Esta ficha edita el
+                documento del revisor. {spec.fixed}
+              </Paragraph>
+            </>
+          )}
           <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
             Restaurar valores
           </Button>

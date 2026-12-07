@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-16
+Última modificación: 2026-12-07 | Creado: 2026-10-16
 
 # Todo: Panel de operación
 
@@ -34,7 +34,7 @@ checkpoints, en [`plan.md`](plan.md). Spec aprobada el 2026-10-16. Acota D14 y D
   `RedisProgress`; elección por configuración, como `build_chat`.
 - [x] **OP6** Marca `reviews:active:<review_key>` (`node`, `started_at`, TTL holgado).
 - [x] **OP7** *Seam* de envoltura de nodo (`node_wrapper`) compartible con la
-  [018](../../018-trazas-de-la-review/spec.md) (D2 de la 018 / T3)
+  018 (D2 de la 018 / T3)
   - Debe **preservar** la firma del nodo, su `RetryPolicy` y el `Runtime` que recibe
     `reviewer`; una envoltura que los pierda rompe el fan-out o el reintento.
 - [x] **OP8** Conectar la marca al worker (`build_runtime`) y limpiarla al cerrar el
@@ -113,7 +113,7 @@ checkpoints, en [`plan.md`](plan.md). Spec aprobada el 2026-10-16. Acota D14 y D
 - [x] **OP33** UI de comandos: botones según el estado, con el **actor** auditado.
 - [x] **OP34** Tests por estado: cancelar antes/después de publicar, reintentar un
   descarte, reanudar, y que `Cancelled` **no** se reintenta.
-- [x] **OP35** *(Trasladada el 2026-10-17 a [015](../../015-puesta-en-marcha-real/spec.md).)* *(Humana)* Decidir y asignar **quién** puede cancelar (Q4 de la spec);
+- [x] **OP35** *(Trasladada el 2026-10-17 a 015.)* *(Humana)* Decidir y asignar **quién** puede cancelar (Q4 de la spec);
   sin esto el bloque no se cierra.
 
 ## Bloque 6 — Cierre (checkpoint C6)
@@ -128,7 +128,7 @@ checkpoints, en [`plan.md`](plan.md). Spec aprobada el 2026-10-16. Acota D14 y D
 - [x] **OP40** [`desarrollo.md`](../../../desarrollo.md) §2 (zonas de test nuevas) y §3
   (extensión: puerto de progreso y envoltura de nodo).
 - [x] **OP41** `make ci` y `make docs-check` en verde.
-- [x] **OP42** Anotar en la [018](../../018-trazas-de-la-review/spec.md) la coordinación
+- [x] **OP42** Anotar en la 018 la coordinación
   del *seam* de nodos (D2 del plan).
 
 ## Bloque 7 — Correcciones de la revisión de código (checkpoint C7)

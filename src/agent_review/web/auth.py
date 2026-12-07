@@ -48,7 +48,7 @@ class Session(BaseModel):
 
 def accounts_of(request: Request) -> Accounts:
     """Almacén de cuentas del proceso. Sin él no hay sesión: no se relaja."""
-    store = getattr(request.app.state, "accounts", None)
+    store: Accounts | None = getattr(request.app.state, "accounts", None)
     if store is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Falta la sesion del panel")
     return store

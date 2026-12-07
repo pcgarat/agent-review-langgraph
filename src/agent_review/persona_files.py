@@ -1,9 +1,11 @@
 """Markdown de fábrica de cada rol (044).
 
-Los dieciséis de la skill se leen del árbol que la imagen vuelca. Los cuatro
-que la skill no tiene (`arch`, `verifier`, `fixer`, `cli`) viven en este
-paquete. El worker no recibe la skill entera: en la imagen están copiados en
-`/app/ce-personas`.
+Los dieciséis de la skill se leen del árbol que la imagen vuelca. Desde 048 la
+ficha de una persona edita su lente, y estos documentos solo se enseñan en la
+ayuda del nodo; la migración `0011` los sigue leyendo. Los tres roles que la
+skill no tiene y cuya ficha edita un documento (`verifier`, `fixer`, `cli`)
+viven en este paquete. `arch` no tiene documento. El worker no recibe la skill
+entera: en la imagen están copiados en `/app/ce-personas`.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ SKILL_PERSONA_FILES: dict[str, str] = {
 }
 
 # Documentos nuestros. El nombre del fichero es el rol.
-OWNED_PERSONA_ROLES: tuple[str, ...] = ("arch", "verifier", "fixer", "cli")
+OWNED_PERSONA_ROLES: tuple[str, ...] = ("verifier", "fixer", "cli")
 
 _OWNED_DIR = Path(__file__).resolve().parent / "personas"
 _IMAGE_SKILL = Path("/app/ce-personas")

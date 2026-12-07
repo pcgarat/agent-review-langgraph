@@ -1,22 +1,25 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-17
+Última modificación: 2026-12-07 | Creado: 2026-10-17
 
 # Contexto conversacional del bucle de herramientas
 
 > **Estado:** aprobada
 >
+> **Enmienda 2026-12-06.** Se retiraron 014 y 023. El bucle y el puerto de
+> lectura ya están en el código; la matriz de corridas no se va a hacer. Aquí
+> queda el puerto de mensajes (bloque A). La parte B, partir la review en fases,
+> queda cerrada: [042](../042-revision-en-profundidad/spec.md) mantiene un solo
+> bucle. No espera a ninguna corrida.
+>
 > **Entrega objetivo:** que el bucle de herramientas deje de reconstruir la
-> conversación como un único `prompt` y pase a mantener una **lista de mensajes**,
-> con la medida del caché del proveedor como puerta; y una **decisión escrita, con
-> número**, sobre si la review debe repartir responsabilidades en varios nodos
-> (`plan` → `read` → `review`) en vez de seguir juzgando turno a turno. La segunda
-> parte **no se implementa aquí**: si el número la justifica, se especifica en su
-> propia iniciativa (E12).
+> conversación como un único `prompt` y pase a mantener una **lista de mensajes**.
+> La medida de `cached_tokens` ya está. Partir la review en `plan` → `read` →
+> `review` queda fuera: 042 mantiene un solo bucle.
 
 ---
 
 ## 1. Objetivo
 
-[023](../023-eficacia-del-bucle-de-lectura/spec.md) arregla la **eficacia** de las
+023 arregla la **eficacia** de las
 herramientas: que un `grep` encuentre, que una lectura declare su corte, que una
 petición no se descarte en silencio. Este trabajo ataca otra cosa: la **estructura
 del contexto** que el bucle reenvía en cada turno.
@@ -54,12 +57,12 @@ arrastraría el mismo reenvío que intenta eliminar.
 
 - **La eficacia de las herramientas.** `grep` regex, `read_file` con corte y
   `outline`, `list_dir` con `glob`/`depth`, el tope de peticiones por turno y el
-  caché de E/S son de [023](../023-eficacia-del-bucle-de-lectura/spec.md). Aquí no
+  caché de E/S son de 023. Aquí no
   se toca ni una firma del `ContextReaderPort`.
 - **El matcher y las etiquetas del *gold set*.** Son 023 T1/T2 (bloque 0). 024
   **depende** de esa base de medida y no la duplica.
 - ***Function calling* nativo del proveedor.** El protocolo sigue siendo *ReAct* en
-  JSON ([014 §2](../014-revisor-con-herramientas/spec.md)); por eso no hay rol
+  JSON (014 §2); por eso no hay rol
   `tool` ni `tool_call_id`.
 - **Especializar el *system prompt* por rol (D20).** Sigue siendo su propia
   iniciativa; 024 no cambia el texto del *prompt*, solo su forma.
@@ -132,7 +135,7 @@ Dos lecturas importan aquí:
 | **Caché de E/S** (lecturas de fichero) | Procesos `git show` repetidos; **no** ahorra *prompt* | 023 E9 (`CachingReader`) |
 | **Caché de prefijo del proveedor** | *Prefill* del prefijo idéntico; puede descontar factura | Nadie: no se mide |
 
-[023 §3](../023-eficacia-del-bucle-de-lectura/spec.md) dice que «el caché no ahorra
+023 §3 dice que «el caché no ahorra
 tokens» y lo argumenta con las repeticiones **entre lotes**. Eso es cierto para el
 caché de E/S que 023 decide, pero no responde a la otra pregunta: **¿el proveedor
 está cacheando el prefijo que le reenviamos?** `usage.prompt_tokens_details.cached_tokens`

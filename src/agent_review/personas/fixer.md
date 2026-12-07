@@ -21,8 +21,14 @@ del repositorio está en el mensaje que recibes.
 - `INTENTO ANTERIOR FALLIDO`: solo si ya hubo un intento. Trae el rango que se propuso,
   el motivo con el que se cerró y, por cada check rojo, la recipe, su código de salida
   y la cola de `stderr` (o de `stdout` si `stderr` vino vacío).
-- `CONTENIDO DEL FICHERO`: el fichero completo en la versión revisada, recortado a los
-  primeros 60 000 caracteres. Si el fichero es más largo, el final no te llega.
+- `VENTANA (lineas A-B de N)`: un trozo del fichero en la versión revisada, de
+  `fixer_window_lines` líneas (400 de fábrica) alrededor de la línea del hallazgo. Cada
+  línea lleva delante su número absoluto en el fichero. Cerca del principio o del final
+  la ventana se desplaza en vez de encogerse. No pasa de 60 000 caracteres: una línea
+  que no cabe se corta y se anuncia.
+- `OUTLINE (simbolos del fichero)`: solo si el fichero no cabe entero en la ventana y
+  su lenguaje se sabe indexar. Es el índice de símbolos con su línea, para que sepas qué
+  hay fuera de la ventana. No es código que puedas citar ni cambiar.
 
 No recibes el `.env`, ni el perfil del repo, ni la salida de la preparación del
 sandbox. Tampoco el resto de los ficheros del PR.
@@ -39,8 +45,8 @@ Un único objeto JSON, sin texto alrededor:
 }
 ```
 
-- `start_line`: primera línea a reemplazar, 1-indexada sobre el contenido del fichero
-  que has recibido.
+- `start_line`: primera línea a reemplazar, con el número absoluto que la `VENTANA`
+  pone delante de cada línea. No cuentes desde el principio de la ventana.
 - `end_line`: última línea a reemplazar, inclusive. Nunca anterior a `start_line`.
 - `replacement`: el texto nuevo de esas líneas, completo. Puede ser multilínea y puede
   tener más o menos líneas que el rango que sustituye.
@@ -49,6 +55,9 @@ Un único objeto JSON, sin texto alrededor:
 resolver con un reemplazo acotado en este fichero, o lo que has recibido no basta para
 decidirlo. Es una respuesta válida y preferible a inventar un parche; se cierra sin
 publicar nada y cuenta como intento.
+
+Un rango que se sale de la ventana no se acepta: no has visto esas líneas. El arreglo
+se cierra sin parche y cuenta como intento.
 
 El rango es un fragmento contiguo y pequeño: el trozo mínimo que resuelve el hallazgo.
 No envuelve la función entera si basta una condición, y no abarca dos zonas separadas

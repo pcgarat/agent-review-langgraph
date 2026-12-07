@@ -2,12 +2,13 @@
 
 - **Estado:** Aceptado (§5, el candado, sustituido por [ADR-0045](0045-lo-publicado-manda-en-cada-tramo.md))
 - **Fecha:** 2026-12-04
+- **Corrección:** 2026-12-06 — el enlace de la spec apunta a `archivo/` tras el cierre.
 
 Sustituye dos puntos de [ADR-0031](0031-configuracion-desde-el-panel.md): «el valor
 inicial de un control es el que `Settings` ya resolvió» y «el documento guardado solo
 contiene las claves que se apartan de ese valor». El resto de ADR-0031 (catálogo en el
 `metadata`, compare-and-swap, foto por review, techo de autonomía) sigue vigente.
-Spec: [039](../iniciativas/039-diales-solo-en-base-de-datos/spec.md).
+Spec: [039](../iniciativas/archivo/039-diales-solo-en-base-de-datos/spec.md).
 
 ## Contexto
 

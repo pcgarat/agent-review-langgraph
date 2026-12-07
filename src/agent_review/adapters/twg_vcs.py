@@ -5,7 +5,7 @@ import os
 import subprocess
 from collections.abc import Sequence
 
-from agent_review.errors import PermanentError, TransientError
+from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.ports.context import unsafe_repo_path
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
 from agent_review.vcs_token import read_token
@@ -14,10 +14,25 @@ from agent_review.vcs_token import read_token
 class TwgError(TransientError):
     """Fallo del CLI de Bitbucket: se clasifica como recuperable.
 
-    El CLI no distingue un PR inexistente de un 500 transitorio (devuelve codigo
-    distinto de cero en ambos), y el coste de reintentar de mas es acotado: el
-    grafo da un maximo de intentos y luego se propaga.
+    El codigo de salida no distingue un PR inexistente de un 500 transitorio, y el
+    coste de reintentar de mas es acotado: el grafo da un maximo de intentos y
+    luego se propaga. La excepcion es un 404 declarado (`TwgNotFound`).
     """
+
+
+class TwgNotFound(NotFound):
+    """`twg` declaro `statusCode: 404` en su error JSON: el recurso no existe."""
+
+
+def _error_status(stdout: str) -> int | None:
+    """`error.statusCode` del JSON de error que `twg` escribe en stdout, si lo hay."""
+    try:
+        data = json.loads(stdout)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    error = data.get("error") if isinstance(data, dict) else None
+    status = error.get("statusCode") if isinstance(error, dict) else None
+    return status if isinstance(status, int) and not isinstance(status, bool) else None
 
 
 def check_twg(
@@ -108,7 +123,10 @@ class TwgVcsAdapter:
             # Se convierte en `TwgError` (recuperable) para que el grafo reintente.
             raise TwgError(f"twg excedio {self._timeout_s}s: {' '.join(cmd)}") from exc
         if completed.returncode != 0:
-            raise TwgError(f"twg fallo ({completed.returncode}): {completed.stderr.strip()}")
+            detail = (completed.stderr.strip() or completed.stdout.strip())[:500]
+            if _error_status(completed.stdout) == 404:
+                raise TwgNotFound(f"twg: no existe ({' '.join(args)}): {detail}")
+            raise TwgError(f"twg fallo ({completed.returncode}): {detail}")
         return completed.stdout
 
     def _run_json(self, args: Sequence[str]) -> object:

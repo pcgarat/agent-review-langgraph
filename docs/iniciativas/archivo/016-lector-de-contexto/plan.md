@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-07 | Creado: 2026-10-16
 
 # Plan: Lector de contexto (puerto, bucle de herramientas y workspace de lectura)
 
@@ -7,7 +7,7 @@ Una pieza compartida, sin consumidor todavía: el *qué y por qué* vive en
 las dependencias y los checkpoints. 016 **no** toca el grafo ni el contrato de
 hallazgo: entrega el puerto, el bucle, los adaptadores y el workspace, probados con
 fakes, para que [009](../009-verificador-adversarial/spec.md) y
-[014](../../014-revisor-con-herramientas/spec.md) los consuman después.
+014 los consuman después.
 
 ## Overview
 
@@ -61,7 +61,7 @@ Nada de esto ejecuta código del PR ni entra en la ruta del fix.
   cae a `VcsContextReader`. Un fallo del lector dentro del bucle se sirve al modelo
   como error y la review sigue.
 - **Sin consumidor todavía**: 016 no cablea el bucle en el grafo. La fábrica y los
-  adaptadores se prueban directamente; [014](../../014-revisor-con-herramientas/spec.md)
+  adaptadores se prueban directamente; 014
   los conecta a `LlmReviewer`.
 
 ## Dependency graph

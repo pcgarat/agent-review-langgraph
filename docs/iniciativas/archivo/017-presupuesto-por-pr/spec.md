@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-16
+Última modificación: 2026-12-07 | Creado: 2026-10-16
 
 # Presupuesto de tokens por PR
 
@@ -24,7 +24,7 @@ fixer, ni entre reintentos (deuda D17 de [`arquitectura.md`](../../../arquitectu
   presupuesto en la `ReviewCoverage` (`SkipReason.BUDGET`), que aún no existe.
 - [009](../009-verificador-adversarial/spec.md) añade varias llamadas por hallazgo
   (su Q5 pregunta dónde se arregla D17).
-- [014](../../014-revisor-con-herramientas/spec.md) añade turnos por lote, y activar un
+- 014 añade turnos por lote, y activar un
   segundo rol con herramientas exige antes resolver D17 (014 Q7).
 
 Se quiere:
@@ -126,7 +126,7 @@ class BudgetPort(Protocol):
 | # | Riesgo | Mitigación |
 |---|---|---|
 | R1 | **Una persona se lo come todo** y las demás no revisan | Reparto «el primero que llega» con tope blando por persona (B10) |
-| R2 | **Redis caído** | Sin Redis no hay review en `production` ([015](../../015-puesta-en-marcha-real/spec.md) X4); fuera de `production`, adaptador en memoria |
+| R2 | **Redis caído** | Sin Redis no hay review en `production` (015 X4); fuera de `production`, adaptador en memoria |
 | R3 | **El fixer se queda sin presupuesto** después de una review cara, o la clave caducó antes de la aprobación | Contador propio del fix (B11), con su clave y su TTL |
 | R4 | **La estimación previa se queda corta** y el `usage` real supera la reserva | `commit` ajusta con el real; el exceso de una sola llamada está acotado por `max_tokens` |
 | R5 | **La reserva se filtra** en un fallo transitorio y el contador se infla con cada reintento | `commit(reserved, 0)` en el camino de error (B8); test de reintento (§7.2) |

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -79,7 +79,7 @@ inventa el orden ni el lote.
 
 Un caso declara sus ficheros en `fixtures/head/` y `fixtures/base/` (los árboles a
 `head_sha` y `base_sha` de `labels.yaml`; los directorios tocados por el diff más los
-que lea la grabación, Q4 de [014](iniciativas/014-revisor-con-herramientas/spec.md)).
+que lea la grabación, Q4 de 014).
 El harness los carga solos: `CaseVcs` sirve el árbol a L1 (008) y `fixture_reader_factory`
 construye el `FixtureContextReader` determinista del bucle de herramientas. La variante
 con herramientas es **opt-in** con `--tools` (`make eval TOOLS=1`), el mismo rol que
@@ -121,7 +121,7 @@ omitido hasta que exista su baseline.
 | Contrato y dominio | `test_domain`, `test_contracts`, `test_fix_domain` |
 | Política | `test_policy` (reglas, gate, el techo por argumento, la política como documento y su validación al publicar) |
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
-| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_e2e_tooling` |
+| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_e2e_tooling` |
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
@@ -165,7 +165,9 @@ en `agent_review.migrations`.
 1. Implementa `VcsPort` (`ports/vcs.py`) en `adapters/`.
 2. Los fallos recuperables heredan de `TransientError` y el resto, de
    `PermanentError`. Eso basta para que el grafo reintente bien
-   ([ADR-0007](adr/0007-reintento-en-dos-capas.md)).
+   ([ADR-0007](adr/0007-reintento-en-dos-capas.md)). Un `get_file` de una ruta que
+   no existe lanza un `errors.NotFound`: la puerta de entrada y el lector VCS lo
+   leen como «no está», y cualquier otro fallo como «no se sabe».
 3. `resolve_inline_anchor` devuelve `None` si no hay coincidencia. **Nunca** inventa
    una línea. Si el host no resuelve anclas, usa `diff_parser.resolve_added_line`.
 4. `list_review_markers` tiene que paginar: una marca no vista significa una review
@@ -277,14 +279,18 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    (`verification.l0.evaluate_l0`) y no copies `pre_existing` del modelo.
 3. Si depende de una fuente externa, devuelve `tooling_status`. Si no, `None`.
 4. Regístrala en `worker.build_reviewers`. Si es una persona LLM del fan-out,
-   añádela a `PERSONA_ROLES` y a los textos de `reviewer_prompts.py`: el factory
-   de `node_prompts`, los marcadores y `LLM_REVIEW_ROLES` salen de esa lista. El
-   documento de la ficha es un markdown: uno de `references/personas/` si la
-   skill ya lo tiene, o `src/agent_review/personas/<rol>.md` si no
-   ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). El
-   merge la trata como una persona distinta para la fusión
-   ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una base ya
-   migrada necesita otra migración que añada el rol a `node_prompts`.
+   añádela a `PERSONA_ROLES` y escribe su `system` y su lente en
+   `reviewer_prompts.py`: el factory de `node_prompts`, los marcadores y
+   `LLM_REVIEW_ROLES` salen de esa lista. La lente dice qué emitir y qué callar;
+   no le mandes devolver vacío si el cambio no es de su área
+   ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Declara su superficie en
+   `agent_review/gate.py` (clase de fichero, `SURFACE_PATTERNS` o churn): sin
+   ella, la puerta de entrada no la admite nunca, salvo que el perfil le dé
+   patrones en `scope.surfaces`. Si la skill tiene su markdown en
+   `references/personas/`, añádelo a `escritorio/src/config/personaTexts.ts` para
+   que la ayuda del nodo lo enseñe. El merge la trata como una persona distinta
+   para la fusión ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una
+   base ya migrada necesita otra migración que añada el rol a `node_prompts`.
 5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en
    `Settings` (sección «Motor», vacío por defecto) y su variable en
    `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
@@ -602,7 +608,9 @@ lanza `ToolError` en vez de ignorarlos. Desde 023 el
 puerto no devuelve `str`/`list`: devuelve **value objects** ([ADR-0026](adr/0026-contrato-de-lectura-con-tamano-real.md)):
 
 - `ReadResult(content, total_bytes, truncated, served_range)`, o `None` si la ruta no
-  existe o está vetada. `total_bytes` es el tamaño **real** del fichero en bytes UTF-8
+  existe o está vetada. Si existe pero ahora no se pudo leer (VCS caído, 5xx), el
+  adaptador lanza `ReadUnavailable`, un `ToolError`: el verificador no la toma por
+  ausente. `total_bytes` es el tamaño **real** del fichero en bytes UTF-8
   antes del rango y del recorte; `None` si la superficie no lo conoce.
 - `ToolResult(items, total, truncated)` para `grep` y `list_dir`; `total` cuenta lo que
   había antes del tope y `None` significa «no medido», nunca cero.

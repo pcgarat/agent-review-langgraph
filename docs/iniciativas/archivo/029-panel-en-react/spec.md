@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-24
+Última modificación: 2026-12-07 | Creado: 2026-10-24
 
 # Panel en React
 
@@ -70,7 +70,7 @@ Se quiere:
   estado del grafo ([ADR-0020](../../../adr/0020-panel-como-servicio-aparte.md)).
 - **Servir por CDN ni llamar a servicios de terceros.** El panel enseña diffs,
   logs y transcripciones de PRs ajenos; todo asset sale del propio origen
-  ([018 §3.5](../../018-trazas-de-la-review/spec.md)). Sin Google Fonts, sin
+  (018 §3.5). Sin Google Fonts, sin
   `<script src="https://…">`, sin telemetría.
 - **Reescribir el read model.** `PanelReadModel` (`read_model.py`) no cambia: la
   SPA pinta lo que ya hay. Solo se añaden las lecturas que hoy se hacen dentro del

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 class ResizeObserverStub {
   observe() {}
@@ -41,14 +41,15 @@ describe('fichas de nodo', () => {
 
     expect(security).toHaveAttribute('data-open', 'true')
     expect(security).toHaveTextContent('deepseek-v4-flash')
-    expect(security).toHaveTextContent('Revisor')
+    expect(security).toHaveTextContent('Lente')
+    expect(within(security).getByLabelText('Lente')).toHaveValue('Caza lo que toca a seguridad.')
     expect(security).not.toHaveTextContent('Publicado')
     expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeChecked()
     expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeEnabled()
 
     expect(arch).toHaveAttribute('data-open', 'false')
     expect(arch).toHaveTextContent('Elige un modelo')
-    expect(arch).not.toHaveTextContent('Revisor')
+    expect(arch).not.toHaveTextContent('Lente')
     expect(arch).not.toHaveTextContent('nodo')
     expect(screen.getByRole('switch', { name: 'Participación de Arquitectura' })).toBeDisabled()
     expect(screen.queryByText(/El del fichero/)).toBeNull()
@@ -63,6 +64,15 @@ describe('fichas de nodo', () => {
     expect(security).toHaveAttribute('data-changed', 'true')
     expect(security).toHaveTextContent('Elige un modelo')
     expect(screen.getByRole('switch', { name: 'Participación de Seguridad' })).toBeDisabled()
+  })
+
+  it('editar la lente deja el cambio en la clave lens', () => {
+    renderNodes()
+    const security = within(screen.getByTestId('node-security'))
+    expect(security.getByRole('button', { name: 'Restaurar valores' })).toBeDisabled()
+    fireEvent.change(security.getByLabelText('Lente'), { target: { value: 'Caza solo SQL.' } })
+    expect(security.getByLabelText('Lente')).toHaveValue('Caza solo SQL.')
+    expect(security.getByRole('button', { name: 'Restaurar valores' })).toBeEnabled()
   })
 
   it('pide la ayuda de ese nodo', () => {

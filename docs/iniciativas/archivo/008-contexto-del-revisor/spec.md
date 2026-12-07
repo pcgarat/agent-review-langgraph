@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-16
+Última modificación: 2026-12-07 | Creado: 2026-10-16
 
 # Contexto del revisor: verificación determinista (L0) y contexto (L1)
 
@@ -87,7 +87,7 @@ Los tres P1 no detectados (el `fix-worker` con todos los secretos, un worker que
 arranca en producción y `MODELS_CONFIG` que pisa `LLM_*`) estaban en el diff del PR,
 pero el `scope` y el corte de caracteres los dejaron fuera de lo que vio el modelo:
 es [012](../012-cobertura-de-la-review/spec.md). Su detección determinista como pares
-de configuración es [010](../../010-personas-de-wiring/spec.md). L1 ataca la otra causa:
+de configuración es 010. L1 ataca la otra causa:
 el contexto inventado sobre lo que sí se ve.
 
 ### 3.2 El revisor invierte contexto por forma, no por lectura

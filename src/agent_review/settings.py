@@ -768,6 +768,15 @@ class Settings(BaseSettings):
         int,
         Dial("Operación", "Líneas que puede tocar como mucho un parche que propone el fixer."),
     ] = 30
+    # Ventana del fichero que recibe el corrector, centrada en la línea (048 D7).
+    fixer_window_lines: Annotated[
+        int,
+        Dial(
+            "Operación",
+            "Líneas del fichero que ve el corrector alrededor de la línea del hallazgo, "
+            "cada una con su número.",
+        ),
+    ] = 400
 
     # Perfil del repo revisado: recipes, imagen del CI, `scope`, `context_docs`...
     # Es el contrato que ejecuta el sandbox. El runner no lee la base de datos: el

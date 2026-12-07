@@ -17,6 +17,7 @@ import httpx
 from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.context_vcs import VcsContextReader
 from agent_review.adapters.context_workspace import WorkspaceContextReader
+from agent_review.errors import NotFound
 from agent_review.outline import outline_text
 from agent_review.ports.context import (
     DEFAULT_CONTEXT_DENYLIST,
@@ -87,7 +88,7 @@ class FakeVcs:
         try:
             return self.files[(path, ref)]
         except KeyError:
-            raise FileNotFoundError(f"{path}@{ref} no existe") from None
+            raise NotFound(f"{path}@{ref} no existe") from None
 
 
 def write_tree(root: Path) -> Path:
