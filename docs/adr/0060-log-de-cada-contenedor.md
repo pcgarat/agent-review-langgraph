@@ -7,7 +7,7 @@ Acota el punto 1 de [ADR-0051](0051-el-panel-no-monta-el-socket.md) («no salen
 el comando, los montajes ni el entorno»), el punto 2 de
 [ADR-0052](0052-reinicio-de-un-servicio.md) («solo añade `POST …/restart`») y
 el no-objetivo de [ADR-0058](0058-log-del-arranque.md) («no es un visor de
-`docker logs`»). Iniciativa [057](../iniciativas/057-log-de-cada-contenedor/spec.md).
+`docker logs`»). Iniciativa [057](../iniciativas/archivo/057-log-de-cada-contenedor/spec.md).
 
 ## Contexto
 

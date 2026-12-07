@@ -11,11 +11,11 @@
 > **Aprobada:** 2026-12-07.
 
 En Servidores, cada contenedor tiene su estado y, si está en la lista blanca de
-[ADR-0052](../../adr/0052-reinicio-de-un-servicio.md), el botón **Reiniciar**.
+[ADR-0052](../../../adr/0052-reinicio-de-un-servicio.md), el botón **Reiniciar**.
 Para saber por qué un worker se cae o por qué `api` no contesta, el operador
 tiene que salir a una terminal con `make logs S=…`. El escritorio ya tiene un
-panel de log, el del arranque ([052](../archivo/052-log-del-arranque/spec.md),
-[ADR-0058](../../adr/0058-log-del-arranque.md)), pero ese panel solo enseña lo
+panel de log, el del arranque ([052](../052-log-del-arranque/spec.md),
+[ADR-0058](../../../adr/0058-log-del-arranque.md)), pero ese panel solo enseña lo
 que hace «Arrancar el resto». La 052 dejó fuera de su alcance un visor de
 `docker logs`. Esta iniciativa lo añade.
 
