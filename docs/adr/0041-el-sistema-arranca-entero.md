@@ -3,7 +3,7 @@
 - **Estado:** Aceptado (el arranque de todo el Compose, sustituido por [ADR-0056](0056-el-escritorio-arranca-el-resto.md))
 - **Fecha:** 2026-12-03
 
-Spec: [037](../iniciativas/037-arranque-en-una-orden/spec.md). Sustituye el
+Spec: [037](../iniciativas/archivo/037-arranque-en-una-orden/spec.md). Sustituye el
 *opt-in* por perfil de [ADR-0020](0020-panel-como-servicio-aparte.md), la
 consecuencia de [ADR-0028](0028-cli-claude-fuera-del-worker.md) sobre
 `docker compose up` sin perfil y el «servicio del perfil `claude`» de

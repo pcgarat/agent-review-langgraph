@@ -422,7 +422,7 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   del proveedor. Un modelo que el proveedor no lista falla el arranque. Una
   credencial rechazada (401/403) o un proveedor que no responde solo dejan un aviso:
   el worker sirve también al motor `claude`, y una clave del LLM caducada no debe
-  pararlo entero ([037](iniciativas/037-arranque-en-una-orden/spec.md)). Un registro
+  pararlo entero ([037](iniciativas/archivo/037-arranque-en-una-orden/spec.md)). Un registro
   publicado después no se contrasta con el proveedor.
 - **`repo_profile`** («Operación»): el perfil del repo: identidad, imagen del CI y su
   digest, `setup`, `checks`, orden de `verify`, `scope`, `context_docs`,
@@ -636,7 +636,7 @@ encapsula la lista `settings.PLACEHOLDER_VALUES`.
 La sesión de Claude no es una variable de entorno. El panel la escribe en
 `CLAUDE_SESSION_PATH` con modo `0600` y `claude-runner` la lee para
 `GET /session` y para inyectarla al subproceso. El worker no monta el volumen.
-No caduca por tiempo ([037](iniciativas/037-arranque-en-una-orden/spec.md) D7):
+No caduca por tiempo ([037](iniciativas/archivo/037-arranque-en-una-orden/spec.md) D7):
 el panel la prueba con una llamada real antes de guardarla y rechaza un token que
 no funciona. El escritorio, en Despliegue → Credenciales, usa el mismo `POST`.
 `GET /api/claude/session` dice si el fichero sigue y no devuelve el token. Si una review falla sin motivo clasificado, el runner repite esa

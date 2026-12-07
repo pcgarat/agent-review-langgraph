@@ -4,6 +4,11 @@
 
 > **Estado:** implementada
 >
+> **Implementada:** 2026-12-07. `make up` es `scripts/up.py`
+> ([ADR-0041](../../../adr/0041-el-sistema-arranca-entero.md)); el arranque del
+> perfil `stack` lo sustituyó después la 050. AR22 se comprobó en una máquina
+> limpia con la llave de age.
+>
 > **Entrega objetivo:** quien no conoce el proyecto lo arranca con `make up`. Esa
 > orden comprueba las credenciales, pide las que no funcionan y levanta todo, con
 > los dos motores, sea cual sea el que se use. Lo que se configura desde el panel y
@@ -18,7 +23,7 @@ Problemas observados el 2026-12-02 y el 2026-12-03:
 1. **Demasiadas órdenes.** El `Makefile` tiene 39 objetivos. Solo para arrancar hay
    siete (`bootstrap`, `env`, `apparmor`, `up`, `panel`, `claude`, `panel-claude`), y
    hay que saber qué perfil de Compose (`panel`, `claude`) corresponde a lo que se
-   quiere hacer. Con [036](../036-motor-elegido-desde-el-panel/spec.md), el motor se
+   quiere hacer. Con [036](../../036-motor-elegido-desde-el-panel/spec.md), el motor se
    elige en el panel y el runner de Claude tiene que estar siempre levantado: el
    perfil `claude` deja de tener sentido.
 2. **Nadie comprueba las credenciales antes de arrancar.** `make status`
@@ -42,21 +47,21 @@ Problemas observados el 2026-12-02 y el 2026-12-03:
 ## 2. No-objetivos
 
 - **El compose de producción y el entorno `prod`.** Siguen fuera, como en
-  [035](../archivo/035-secretos-versionados/spec.md).
+  [035](../035-secretos-versionados/spec.md).
 - **Copias de seguridad.** Que el estado sobreviva a reconstruir y parar los
   contenedores no es un backup del host.
 - **Rotación automática de credenciales de terceros.** Se detecta la que no funciona
   y se pide; no se renueva sola.
-- **Elegir el motor.** Es [036](../036-motor-elegido-desde-el-panel/spec.md).
+- **Elegir el motor.** Es [036](../../036-motor-elegido-desde-el-panel/spec.md).
 
 ## 3. Decisiones
 
 | # | Decisión | Por qué |
 |---|---|---|
 | D1 | `make up` es la única orden de arranque. Hace, en orden: dependencias, entorno descifrado, credenciales, AppArmor, Postgres, `docker compose up --build -d`, espera a que todo esté sano y enseña la URL del panel y el estado de cada motor. | Una persona nueva no tiene que saber qué hay debajo. Cada paso ya existe por separado (`bootstrap-env.sh`, `env.py`, `status.py`, `apparmor-claude-runner.sh`); falta encadenarlos. |
-| D2 | Desaparecen los perfiles `panel` y `claude` de `docker-compose.yml`. `docker compose up` levanta todo. | Con el motor elegido en el panel (036), el runner y el panel son parte del sistema, no extras. Un perfil olvidado deja un motor sin servicio. Sustituye la parte opt-in de [ADR-0020](../../adr/0020-panel-como-servicio-aparte.md), [ADR-0028](../../adr/0028-cli-claude-fuera-del-worker.md) y [ADR-0037](../../adr/0037-la-skill-con-un-backend-ajeno.md) (ADR nuevo). |
-| D3 | Cada `Secret` declara su origen: `tercero` (lo emite otro sistema: VCS, LLM, Teams, clúster, registro) o `interno` (lo comparten nuestros servicios: bearers, webhook, sesión del panel, contraseña de Postgres). | La lista de qué se prueba y qué se genera tiene que salir de la declaración ([ADR-0022](../../adr/0022-contrato-de-secretos-declarado.md)), no de una segunda lista en un script. |
-| D4 | Un secreto `tercero` que falta o falla su prueba se pide en la terminal, sin eco. Se prueba el valor nuevo y, si funciona, se guarda cifrado en `secrets/dev.env` con `env.py set_values`. `make up` recuerda que hay que commitearlo. El operador puede saltarlo: el módulo o el motor que lo necesita queda «no disponible». | Decidido el 2026-12-03: el fichero versionado y cifrado es la fuente del entorno ([ADR-0039](../../adr/0039-secretos-versionados-con-sops.md)). Un fichero local aparte sería otro sitio que puede mentir. |
+| D2 | Desaparecen los perfiles `panel` y `claude` de `docker-compose.yml`. `docker compose up` levanta todo. | Con el motor elegido en el panel (036), el runner y el panel son parte del sistema, no extras. Un perfil olvidado deja un motor sin servicio. Sustituye la parte opt-in de [ADR-0020](../../../adr/0020-panel-como-servicio-aparte.md), [ADR-0028](../../../adr/0028-cli-claude-fuera-del-worker.md) y [ADR-0037](../../../adr/0037-la-skill-con-un-backend-ajeno.md) (ADR nuevo). |
+| D3 | Cada `Secret` declara su origen: `tercero` (lo emite otro sistema: VCS, LLM, Teams, clúster, registro) o `interno` (lo comparten nuestros servicios: bearers, webhook, sesión del panel, contraseña de Postgres). | La lista de qué se prueba y qué se genera tiene que salir de la declaración ([ADR-0022](../../../adr/0022-contrato-de-secretos-declarado.md)), no de una segunda lista en un script. |
+| D4 | Un secreto `tercero` que falta o falla su prueba se pide en la terminal, sin eco. Se prueba el valor nuevo y, si funciona, se guarda cifrado en `secrets/dev.env` con `env.py set_values`. `make up` recuerda que hay que commitearlo. El operador puede saltarlo: el módulo o el motor que lo necesita queda «no disponible». | Decidido el 2026-12-03: el fichero versionado y cifrado es la fuente del entorno ([ADR-0039](../../../adr/0039-secretos-versionados-con-sops.md)). Un fichero local aparte sería otro sitio que puede mentir. |
 | D5 | Un secreto `interno` que falta se genera (`secrets.token_urlsafe`) y se guarda igual. No se pide. | Nadie tiene que inventarse un bearer. |
 | D6 | Sin terminal interactiva (CI, `make up < /dev/null`), `make up` no pregunta: lista lo que falta o falla y sale con código distinto de 0. | Una orden que se queda esperando en un CI es peor que una que falla. |
 | D7 | La sesión de Claude Code no caduca a ciegas. `CLAUDE_SESSION_TTL_S` pasa a `0` por defecto (sin caducidad local; un valor positivo sigue siendo un techo). Un token vale si una llamada real con él funciona (§4.3), no según cómo formatee el error el CLI (Q1). Si una ejecución del CLI falla sin un motivo ya clasificado (`quota`, `ceiling`, `gateway`…), el runner repite esa comprobación; si el token no pasa, borra el fichero y el job se aparca como `session`, que ya pide el token en el panel y en Teams. | El token de `claude setup-token` dura mucho más de 12 h. Pedirlo cada día no protege nada: el token sigue siendo válido en el fichero hasta que se borra. |
@@ -182,7 +187,7 @@ una clave o tabla nueva se borra salvo que se añada ahí.
 - `make help` enseña seis órdenes; `make help-all`, el resto. `make ci` en verde.
 - Documentación: `README.md` (arranque en una orden), `docs/operacion.md` §1–3 y §5,
   `docs/desarrollo.md` §1, `docs/arquitectura.md` §5 (Redis persistente), ADR nuevo
-  (sin perfiles) con 0020, 0028 y 0037 marcados, y [ADR-0022](../../adr/0022-contrato-de-secretos-declarado.md)
+  (sin perfiles) con 0020, 0028 y 0037 marcados, y [ADR-0022](../../../adr/0022-contrato-de-secretos-declarado.md)
   corregido con el origen del secreto.
 
 ### 4.6 Enmiendas tras la revisión (2026-12-03)

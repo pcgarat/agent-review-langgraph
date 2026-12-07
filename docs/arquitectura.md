@@ -284,7 +284,7 @@ enlace al panel y el segundo no. Una reanudación que ya trae `decision` o
 `0600` que el worker no abre y no caduca por tiempo: si el CLI cae sin motivo
 clasificado, el runner prueba el token con una llamada real y, si no vale, retira
 la sesión y responde `409` (`ClaudeSessionRejected`); el job se aparca como
-`session` sin gastar intento ([037](iniciativas/037-arranque-en-una-orden/spec.md)
+`session` sin gastar intento ([037](iniciativas/archivo/037-arranque-en-una-orden/spec.md)
 D7). El job que agota el cupo parkea con `reason`
 `quota`, no entra al grafo y no se reintenta. Mientras dura el aviso (900 s),
 los jobs siguientes salen a la misma lista con `reason` `quota-wait` y vuelven
@@ -609,7 +609,7 @@ set* no entra: sigue midiendo solo el motor `llm`.
 motor y el modelo de cada rol son diales de `/config`, cada review fija los suyos al
 empezar y el worker anuncia lo que puede montar
 ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)).
-[037](iniciativas/037-arranque-en-una-orden/spec.md) está implementada. El arranque
+[037](iniciativas/archivo/037-arranque-en-una-orden/spec.md) está implementada. El arranque
 entero de aquel Compose lo sustituye
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md): `make up` levanta el
 escritorio y el perfil `stack` se arranca desde él

@@ -116,7 +116,7 @@ Los de la spec §5. Además:
   como «el motor queda no disponible». Si `run_worker` sondea los modelos al
   arrancar y aborta, saltar una clave LLM tumbaría el worker entero. Se comprueba en
   D; si pasa, el sondeo se convierte en aviso y el motor `llm` se anuncia como no
-  disponible (enlaza con [036](../036-motor-elegido-desde-el-panel/spec.md) D4).
+  disponible (enlaza con [036](../../036-motor-elegido-desde-el-panel/spec.md) D4).
 - **El volumen anónimo de Redis ya no existe** si el contenedor se borró con `down`.
   La copia es *best-effort*: se avisa y se sigue.
 - **`make` sin TTY dentro de `make`.** `make up` invoca Python directamente, sin

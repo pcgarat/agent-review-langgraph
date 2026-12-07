@@ -11,7 +11,7 @@
 > Cada review conserva el motor y los modelos con los que empezó, y la ficha, el
 > cuadro de mando y el historial los muestran.
 >
-> **Enmienda 2026-12-03:** con [037](../037-arranque-en-una-orden/spec.md), `make up`
+> **Enmienda 2026-12-03:** con [037](../archivo/037-arranque-en-una-orden/spec.md), `make up`
 > levanta siempre `claude-runner` y no hay perfiles de Compose. D3, D4, D6, D10 y
 > §4.2–4.4 se ajustan a eso; el motor de una review se lee del checkpoint antes que
 > de la meta; la bandeja ya elige la carta por `pause_kind` y no cambia.
@@ -66,7 +66,7 @@ Se quiere:
 - **No se añaden roles.** Los nodos que se pueden configurar son los roles de
   `models_config.ROLES`; uno nuevo sigue entrando por el código y el YAML.
 - **No se arranca `claude-runner` desde el panel.** El panel no recibe el socket de
-  Docker. Lo levanta `make up` siempre ([037](../037-arranque-en-una-orden/spec.md));
+  Docker. Lo levanta `make up` siempre ([037](../archivo/037-arranque-en-una-orden/spec.md));
   si no responde, el motor `claude` no se ofrece (D4).
 - **No hay tercer motor** ni se generaliza el runner (ADR-0037 §1).
 - **No se cambia el *gold set*.** Sigue midiendo el motor `llm` con los `bindings`
@@ -146,7 +146,7 @@ sequenceDiagram
 La condición `claude_engine` de `settings._FEATURES` deja de mirar `review_engine`:
 el worker exige siempre `CLAUDE_RUNNER_URL` y `CLAUDE_RUNNER_TOKEN`, igual que
 `claude-runner`. El token es interno y `make up` lo genera si falta
-([037](../037-arranque-en-una-orden/spec.md) D5).
+([037](../archivo/037-arranque-en-una-orden/spec.md) D5).
 
 ### 4.4 Contrato del runner (D15)
 
