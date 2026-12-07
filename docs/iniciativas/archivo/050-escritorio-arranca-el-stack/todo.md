@@ -24,4 +24,4 @@
 
 - [x] **A6** Las semillas y una segunda migración no pisan datos
 - [x] **A7** ADR-0056 y documentos vivos
-- [ ] **A8** *(humana)* `make up`, guardar una clave en Arranque y arrancar el resto
+- [x] **A8** *(humana)* `make up`, guardar una clave en Arranque y arrancar el resto

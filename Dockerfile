@@ -16,9 +16,13 @@ RUN npm run build && test -f dist/index.html
 # sirve es nginx, más abajo: esta etapa solo deja el `dist`.
 FROM node:22-slim AS escritorio-build
 
-WORKDIR /escritorio
+# La ayuda de cada nodo importa con `?raw` markdown de fuera de `escritorio/`
+# (`personaTexts.ts`): se copian con la misma ruta relativa que en el repo.
+WORKDIR /repo/escritorio
 COPY escritorio/package.json escritorio/package-lock.json ./
 RUN npm ci
+COPY image/claude/skills/ce-code-review/references/personas /repo/image/claude/skills/ce-code-review/references/personas
+COPY src/agent_review/personas /repo/src/agent_review/personas
 COPY escritorio/ ./
 RUN npm run build && test -f dist/index.html
 
@@ -116,7 +120,7 @@ RUN apt-get update \
 # Sirve el escritorio y reenvía el API a `web`. No es la etapa por defecto.
 FROM nginx:1.27-alpine AS escritorio
 COPY escritorio/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=escritorio-build /escritorio/dist /usr/share/nginx/html
+COPY --from=escritorio-build /repo/escritorio/dist /usr/share/nginx/html
 
 # `docker build` sin --target construye la ultima etapa. Tiene que ser la de
 # la aplicacion, sin el CLI.

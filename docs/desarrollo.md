@@ -585,7 +585,7 @@ que vuelven solos;
 [045](iniciativas/045-estado-de-los-contenedores/spec.md),
 [046](iniciativas/046-reinicio-de-un-servicio/spec.md)), Arranque (escribe
 `data/stack.env` y arranca el perfil `stack`;
-[050](iniciativas/050-escritorio-arranca-el-stack/spec.md)), Entorno,
+[050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md)), Entorno,
 Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
 Repositorio enseña solo el proveedor activo. Si hay cambios sin publicar, un panel a la
 derecha de la pantalla lista cada uno con el valor publicado, el nuevo y
