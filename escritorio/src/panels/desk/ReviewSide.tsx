@@ -77,6 +77,11 @@ export function NodeDetailView({ model }: { model: NodeDetail }) {
         </Section>
         <Section title="Gasto">
           <Typography.Paragraph style={{ marginBottom: 0 }}>{model.gasto}</Typography.Paragraph>
+          {model.ajuste.map((line) => (
+            <Typography.Paragraph key={line} style={{ margin: '4px 0 0' }}>
+              {line}
+            </Typography.Paragraph>
+          ))}
         </Section>
         <Section title="Salida">
           <Typography.Paragraph style={{ marginBottom: 0, whiteSpace: 'pre-wrap' }}>

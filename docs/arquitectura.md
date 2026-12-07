@@ -384,6 +384,8 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
 | `tokens_spent` | Suma de dict | Tokens confirmados por persona, más el verificador: el gasto del presupuesto de la review. El fix no entra: tiene otro contador |
 | `node_tokens` | Suma de dict | Tokens confirmados por nodo (`reviewer`, `verify`, `fix_dispatch`). El fan-out suma en `reviewer`. Cero no se escribe. Lo lee el recorrido; un hilo anterior no lo tiene y la ficha suma `tokens_spent` |
+| `cached_tokens` | Suma de dict | Caché del proveedor por nodo. No se escribe si algún turno no la reportó. Cero es medido |
+| `stream_cuts` | Suma de dict | Cortes de stream que reintentaron un lote, por nodo. Cero no se escribe |
 | `pr_url`, `source_branch` | Sustituye | URL y rama de origen, leídas en `scope`. Vacías en un hilo anterior |
 | `graph_shape` | Sustituye | Nodos y aristas compilados al construir el grafo. `scope` los copia. La ficha pinta esa forma; un nodo que esta ejecución no llamó se ve apagado ([ADR-0062](adr/0062-ficha-de-la-review.md)) |
 | `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |

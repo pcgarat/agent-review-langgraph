@@ -813,7 +813,10 @@ del LLM (solo lee estado y encola comandos). La ficha de cada review pinta, a la
 derecha del grafo, el gasto en tokens, el inicio, la URL del PR, la rama, la
 duración y las cifras (lecturas, hallazgos, reintentos). Con un nodo elegido,
 solo lo de ese nodo y el texto de su salida. El grafo es el que guardó `scope`
-(`graph_shape` en el recorrido); un nodo que no se llamó se ve apagado. No
+(`graph_shape` en el recorrido); un nodo que no se llamó se ve apagado. En cada nodo que corrió, el tiempo va
+arriba a la izquierda y, abajo a la derecha, los tokens y la caché. El panel
+derecho añade la caché, los cortes de stream, los recortes de salida, los
+descartes por contrato y por L0, los ficheros del diff y el tamaño de lote. No
 enseña las instrucciones de las personas. El **Diario** lista cada nodo al
 entrar, con su salida, su duración y sus tokens, y detrás el motivo que quedó
 en el estado (una fuente estática ausente, ficheros sin revisar, o que Claude

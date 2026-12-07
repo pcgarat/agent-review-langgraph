@@ -48,13 +48,34 @@
 }
 
 .graph-node {
+  position: relative;
   width: 200px;
   box-sizing: border-box;
-  padding: 8px 12px;
+  padding: 18px 12px 22px;
   border: 1px solid var(--ant-color-border);
   border-radius: var(--ant-border-radius);
   background: var(--ant-color-bg-container);
   color: var(--ant-color-text);
+}
+
+.graph-node__time,
+.graph-node__spend {
+  position: absolute;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--ant-font-size-sm, 12px);
+  line-height: 1.2;
+}
+
+.graph-node__time {
+  top: 4px;
+  left: 8px;
+}
+
+.graph-node__spend {
+  right: 8px;
+  bottom: 4px;
+  display: flex;
+  gap: 6px;
 }
 
 .graph-node__name {
@@ -116,8 +137,12 @@
 
 .graph-node[data-phase='apagado'] .graph-node__name,
 .graph-node[data-phase='apagado'] .graph-node__phase,
+.graph-node[data-phase='apagado'] .graph-node__time,
+.graph-node[data-phase='apagado'] .graph-node__spend,
 .graph-node[data-phase='saltado'] .graph-node__name,
-.graph-node[data-phase='saltado'] .graph-node__phase {
+.graph-node[data-phase='saltado'] .graph-node__phase,
+.graph-node[data-phase='saltado'] .graph-node__time,
+.graph-node[data-phase='saltado'] .graph-node__spend {
   color: var(--ant-color-text-quaternary);
 }
 

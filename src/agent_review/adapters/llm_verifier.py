@@ -100,6 +100,7 @@ class LlmVerifier:
             reader = fixed
         self.last_tokens = 0
         self.last_tool_usage = None
+        self.last_cached: int | None = None
         readings = readings or FindingReadings()
         unread = _unread_paths(readings)
         hunk = _hunk_for(finding.file, diff) if diff else ""
@@ -138,6 +139,7 @@ class LlmVerifier:
             accept_final=accept if unread else None,
         )
         self.last_tokens = loop.usage
+        self.last_cached = loop.cached_tokens
         self.last_tool_usage = ToolUsage(
             turns=loop.turns,
             tool_calls=loop.tool_calls,

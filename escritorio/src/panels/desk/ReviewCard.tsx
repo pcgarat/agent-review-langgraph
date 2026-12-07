@@ -5,6 +5,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 import { api, ApiError } from '@/api/client'
 import { NODE_SPECS } from '@/config/nodes'
 import { GraphCanvas, type Engine, type GraphShape, type GraphTrace } from '@/graph'
+import { measuresOf, tuneOf } from '@/graph/nodeMeasures'
 import type { LaunchSnapshot } from '@/panels/desk/Photo'
 import { ReviewCommands, type ReviewCommandDetail } from '@/panels/desk/ReviewCommands'
 import { ReviewFacts } from '@/panels/desk/ReviewFacts'
@@ -28,8 +29,12 @@ interface ReviewTracePayload {
   state: string
   nodes: {
     name: string
+    entered_at?: string | null
+    started_at?: string | null
     summary?: Record<string, number> | null
     tokens?: number
+    cached_tokens?: number | null
+    stream_cuts?: number
     output?: string
     readings?: unknown
     tool_usage?: unknown
@@ -155,6 +160,7 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
                     traza={graphTrace(data)}
                     forma={graphShape(data.trace)}
                     elegido={nodeId}
+                    medidas={measuresOf(data.trace?.nodes ?? [])}
                     onNodeClick={setNodeId}
                     personas={reviewerPersonas(data.engine, data.models)}
                   />
@@ -362,7 +368,14 @@ function accountOf(detail: ReviewDetail): ReviewAccount | null {
     findings: trace.findings,
     retries: trace.retries,
     reads: trace.reads,
+    tune: tuneOf(trace.nodes),
+    batchChars: batchChars(detail.launch),
   }
+}
+
+function batchChars(launch: LaunchSnapshot | null): number | null {
+  const value = launch?.overrides.llm_batch_max_chars
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 function graphShape(trace: ReviewTracePayload | null): GraphShape | null {

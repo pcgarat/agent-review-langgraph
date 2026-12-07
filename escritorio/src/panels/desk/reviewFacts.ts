@@ -1,3 +1,6 @@
+import type { TuneFigures } from '@/graph/nodeMeasures'
+import { formatCount } from '@/graph/nodeMeasures'
+
 const NUMBER = new Intl.NumberFormat('es-ES')
 const WHEN = new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: 'medium' })
 
@@ -20,6 +23,9 @@ export interface ReviewAccount {
   findings?: number
   retries?: number
   reads?: ReviewReads | null
+  tune?: TuneFigures
+  /** Caracteres de un lote, el dial con el que salió la review. */
+  batchChars?: number | null
 }
 
 export interface FactRow {
@@ -46,6 +52,20 @@ export function reviewFacts(account: ReviewAccount | null, now = Date.now()): Fa
     { label: 'Hallazgos', value: countText(account.findings) },
     { label: 'Reintentos', value: countText(account.retries) },
   ]
+  const tune = account.tune
+  if (tune !== undefined) {
+    rows.push(
+      { label: 'Caché', value: tune.cached === null ? 'no medida' : `${formatCount(tune.cached)} tokens` },
+      { label: 'Cortes de stream', value: formatCount(tune.streamCuts) },
+      { label: 'Recortes de salida', value: formatCount(tune.capped) },
+      { label: 'Descartes por contrato', value: formatCount(tune.contract) },
+      { label: 'Descartes por L0', value: formatCount(tune.l0) },
+    )
+    if (tune.files !== null) rows.push({ label: 'Ficheros en el diff', value: formatCount(tune.files) })
+  }
+  if (account.batchChars != null) {
+    rows.push({ label: 'Tamaño de lote', value: `${formatCount(account.batchChars)} caracteres` })
+  }
   return rows
 }
 

@@ -18,6 +18,8 @@ export interface ReviewSessionNode {
   readonly tokens_spent?: unknown
   /** Tokens de este paso. Cero es un paso que no gastó. */
   readonly tokens?: number
+  readonly cached_tokens?: number | null
+  readonly stream_cuts?: number
   /** Texto de lo que el nodo dejó. */
   readonly output?: string
 }

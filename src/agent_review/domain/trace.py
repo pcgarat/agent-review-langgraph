@@ -45,6 +45,9 @@ class TraceNode(BaseModel):
     # Tokens que este paso escribió (`node_tokens`, o `tokens_spent` en un hilo
     # anterior). Cero es «no gastó» o un hilo de antes sin el canal.
     tokens: int = 0
+    # `None`: este paso no midió la caché. Cero es medido.
+    cached_tokens: int | None = None
+    stream_cuts: int = 0
     # Lecturas del bucle en este paso. `None`: el nodo no escribió `tool_usage`.
     readings: ToolUsage | None = None
     # Texto acotado de lo que el nodo dejó. Vacío si no hay nada que enseñar.

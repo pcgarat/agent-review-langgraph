@@ -46,6 +46,7 @@ export type NodeDetail =
       lecturas: string
       gasto: string
       output: string
+      ajuste: readonly string[]
     }
   | {
       kind: 'plan'
@@ -107,7 +108,23 @@ function doneOf(node: ProjectedNode, ran: ReviewSessionNode | null): NodeDetail 
     lecturas: lecturasText(collectReadings(ran)),
     gasto: gastoText(collectSpend(ran)),
     output: typeof ran?.output === 'string' ? ran.output : '',
+    ajuste: ajusteOf(ran),
   }
+}
+
+function ajusteOf(ran: ReviewSessionNode | null): string[] {
+  if (ran == null) return []
+  const lines: string[] = []
+  if (typeof ran.cached_tokens === 'number') {
+    lines.push(`Caché ${NUMBER.format(ran.cached_tokens)} tokens`)
+  } else if ((ran.tokens ?? 0) > 0) {
+    lines.push('Caché no medida')
+  }
+  const cuts = ran.stream_cuts ?? 0
+  if (cuts > 0) {
+    lines.push(`${NUMBER.format(cuts)} ${cuts === 1 ? 'corte de stream' : 'cortes de stream'}`)
+  }
+  return lines
 }
 
 function planOf(
