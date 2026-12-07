@@ -121,6 +121,84 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+@dataclass(frozen=True)
+class Redactor:
+    """Valores que no deben salir. Los más largos primero, por si uno contiene a otro."""
+
+    secrets: tuple[str, ...]
+
+    @classmethod
+    def from_values(cls, values: Iterable[str]) -> Redactor:
+        found = {value for value in values if len(value) >= MIN_REDACTED}
+        return cls(tuple(sorted(found, key=len, reverse=True)))
+
+    def merged(self, values: Iterable[str]) -> Redactor:
+        return Redactor.from_values((*self.secrets, *values))
+
+    def reveal(self, public: Iterable[str]) -> tuple[Redactor, list[str]]:
+        """Quita de la lista el secreto que forma parte de un texto público.
+
+        Es el contrato del log del arranque: si la contraseña es `reviews` y el
+        proyecto vive en `…/reviews`, taparla borraría la ruta. El log de un
+        contenedor no usa este método.
+        """
+        texts = [text for text in public if text]
+        shown = [secret for secret in self.secrets if any(secret in text for text in texts)]
+        kept = tuple(secret for secret in self.secrets if secret not in shown)
+        return Redactor(kept), shown
+
+    def apply(self, text: str) -> str:
+        for secret in self.secrets:
+            text = text.replace(secret, REDACTED)
+        return text
+
+    def mask(self, text: str, keep: Iterable[str]) -> str:
+        """Tapa cada aparición salvo la que cae dentro de un nombre más largo.
+
+        Un nombre igual al secreto no abre hueco: si el proyecto se llama como
+        la contraseña, la URL seguiría llevándola en claro.
+        """
+        protected = _spans(text, keep)
+        hits: list[tuple[int, int]] = []
+        for secret in self.secrets:
+            start = 0
+            while True:
+                found = text.find(secret, start)
+                if found < 0:
+                    break
+                end = found + len(secret)
+                start = found + 1
+                if any(a <= found and end <= b and b - a > len(secret) for a, b in protected):
+                    continue
+                if any(found < right and end > left for left, right in hits):
+                    continue
+                hits.append((found, end))
+        hits.sort()
+        parts: list[str] = []
+        cursor = 0
+        for left, right in hits:
+            parts.append(text[cursor:left])
+            parts.append(REDACTED)
+            cursor = right
+        parts.append(text[cursor:])
+        return "".join(parts)
+
+
+def _spans(text: str, names: Iterable[str]) -> list[tuple[int, int]]:
+    found: list[tuple[int, int]] = []
+    for name in names:
+        if not name:
+            continue
+        start = 0
+        while True:
+            at = text.find(name, start)
+            if at < 0:
+                break
+            found.append((at, at + len(name)))
+            start = at + 1
+    return found
+
+
 class LaunchLog:
     """Log del último arranque, compartido entre el `POST` que arranca y el `GET` que lee.
 
@@ -137,7 +215,7 @@ class LaunchLog:
         self._seq = 0
         self._run = 0
         self._running = False
-        self._secrets: tuple[str, ...] = ()
+        self._redactor = Redactor(())
         self._boot = secrets.token_hex(8)
 
     def begin(self) -> bool:
@@ -149,7 +227,7 @@ class LaunchLog:
             self._run += 1
             self._seq = 0
             self._lines.clear()
-            self._secrets = ()
+            self._redactor = Redactor(())
             return True
 
     def end(self) -> None:
@@ -158,10 +236,8 @@ class LaunchLog:
 
     def redact(self, values: Iterable[str]) -> None:
         """Valores que no deben salir. Los más largos primero, por si uno contiene a otro."""
-        found = {value for value in values if len(value) >= MIN_REDACTED}
         with self._lock:
-            merged = set(self._secrets) | found
-            self._secrets = tuple(sorted(merged, key=len, reverse=True))
+            self._redactor = self._redactor.merged(values)
 
     def reveal(self, public: Iterable[str]) -> list[str]:
         """Deja de tapar los secretos que forman parte de un texto que sale en claro.
@@ -170,16 +246,13 @@ class LaunchLog:
         borraría la ruta y el nombre de cada contenedor, y el hueco señalaría el
         secreto. Devuelve los valores que dejó de tapar.
         """
-        texts = [text for text in public if text]
         with self._lock:
-            shown = [secret for secret in self._secrets if any(secret in text for text in texts)]
-            self._secrets = tuple(secret for secret in self._secrets if secret not in shown)
+            self._redactor, shown = self._redactor.reveal(public)
         return shown
 
     def add(self, kind: LineKind, text: str) -> None:
         with self._lock:
-            for secret in self._secrets:
-                text = text.replace(secret, REDACTED)
+            text = self._redactor.apply(text)
             self._seq += 1
             self._lines.append(LogLine(self._seq, _now(), kind, text.rstrip("\r\n")))
 

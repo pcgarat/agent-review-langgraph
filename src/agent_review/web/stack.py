@@ -5,7 +5,9 @@ contesta, la respuesta sigue siendo 200 con `available: false`.
 `POST /api/stack/{servicio}/restart` reinicia uno de la lista blanca
 (ADR-0052). El lector no puede. El cuerpo de Docker no se reenvía.
 `GET /api/stack/up/log` reenvía el log del último arranque, ya redactado
-por `stack-status` (ADR-0058). Solo el operador.
+por `stack-status` (ADR-0058). `GET /api/stack/{servicio}/logs` reenvía el
+log de un contenedor de la lista, también redactado (ADR-0060). Solo el
+operador. El cliente de ese log espera 15 s.
 """
 
 from __future__ import annotations
@@ -21,7 +23,12 @@ from pydantic import ValidationError
 
 from agent_review.settings import get_settings
 from agent_review.stack_file import StackFileError, apply_updates, describe
-from agent_review.stack_status.report import RESTARTABLE_SERVICES, StackReport
+from agent_review.stack_status.report import (
+    LOGGABLE_SERVICES,
+    RESTARTABLE_SERVICES,
+    ContainerLogReport,
+    StackReport,
+)
 from agent_review.web.auth import (
     Session,
     require_command_session,
@@ -38,6 +45,9 @@ Restarter = Callable[[str], None]
 Launcher = Callable[[], None]
 LogReader = Callable[[int], dict[str, object]]
 PendingFetcher = Callable[[], dict[str, object]]
+ContainerLogFetcher = Callable[[str, int], ContainerLogReport]
+
+_LOG_TIMEOUT_S = 15.0
 
 
 class RestartFailed(Exception):
@@ -86,6 +96,37 @@ def ask_restart(url: str, service: str, *, client: httpx.Client | None = None) -
     if response.status_code >= 400:
         logger.warning("stack-status rechazó el reinicio de %s: %s", service, response.status_code)
         raise RestartFailed(502)
+
+
+def ask_container_log(
+    url: str, service: str, *, tail: int, client: httpx.Client | None = None
+) -> ContainerLogReport:
+    """Pide el log ya redactado. 404 si el nombre no se puede; 502 si no contesta."""
+    if service not in LOGGABLE_SERVICES:
+        raise RestartFailed(404)
+    target = url.strip().rstrip("/")
+    if target == "":
+        raise RestartFailed(502)
+    own = client is None
+    http = client or httpx.Client(timeout=_LOG_TIMEOUT_S)
+    try:
+        response = http.get(f"{target}/stack/{service}/logs", params={"tail": tail})
+    except httpx.HTTPError:
+        logger.warning("no se pudo pedir el log de %s", service)
+        raise RestartFailed(502) from None
+    finally:
+        if own:
+            http.close()
+    if response.status_code == 404:
+        raise RestartFailed(404)
+    if response.status_code >= 400:
+        logger.warning("stack-status rechazó el log de %s: %s", service, response.status_code)
+        raise RestartFailed(502)
+    try:
+        return ContainerLogReport.model_validate(response.json())
+    except ValidationError:
+        logger.warning("stack-status devolvió un log de %s que no es el contrato", service)
+        raise RestartFailed(502) from None
 
 
 def ask_up(url: str, *, client: httpx.Client | None = None) -> None:
@@ -193,6 +234,34 @@ def restart_stack(
         )
         raise HTTPException(status_code=exc.status_code, detail=detail) from exc
     return {"service": service}
+
+
+@router.get("/api/stack/{service}/logs")
+def container_logs(
+    service: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_operador)],
+    tail: Annotated[int, Query(ge=1, le=5000)] = 2000,
+) -> dict[str, object]:
+    """Log del contenedor de ese servicio. Lo redacta `stack-status` (ADR-0060)."""
+    del session
+    if service not in LOGGABLE_SERVICES:
+        raise HTTPException(status_code=404, detail="ese servicio no tiene log desde aquí")
+    reader: ContainerLogFetcher | None = getattr(request.app.state, "stack_container_log", None)
+    try:
+        report = (
+            reader(service, tail)
+            if reader is not None
+            else ask_container_log(get_settings().stack_status_url, service, tail=tail)
+        )
+    except RestartFailed as exc:
+        detail = (
+            "ese servicio no tiene log desde aquí"
+            if exc.status_code == 404
+            else "no se pudo leer el log"
+        )
+        raise HTTPException(status_code=exc.status_code, detail=detail) from exc
+    return report.model_dump(mode="json")
 
 
 @router.get("/api/stack/pending")

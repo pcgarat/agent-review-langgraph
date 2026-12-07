@@ -1,13 +1,14 @@
 """Habla con el demonio por el socket y se queda con el proyecto de este proceso.
 
-Lista con `GET` e, si el servicio está en la lista blanca, `POST .../restart`.
-El cuerpo de Docker no sale de aquí. No hay otro verbo.
+Lista con `GET`, reinicia con `POST .../restart` y lee el log con
+`GET /containers/{id}/logs`. El cuerpo de Docker no sale de aquí.
 """
 
 from __future__ import annotations
 
 import json
 import socket
+import time
 from collections.abc import Mapping
 from urllib.parse import quote
 
@@ -23,6 +24,8 @@ from agent_review.stack_status.report import (
 
 _SOCKET_TIMEOUT_S = 2.0
 _RESTART_TIMEOUT_S = 40.0
+LOG_TIMEOUT_S = 10.0
+LOG_MAX_BYTES = 2 * 1024 * 1024
 _OK = {200, 204}
 
 
@@ -63,6 +66,93 @@ def http_exchange(sock_path: str, method: str, path: str, *, timeout: float) -> 
     if code not in _OK:
         raise DockerUnreadable("docker no respondió")
     return body
+
+
+def http_get_limited(
+    sock_path: str, path: str, *, timeout: float, max_bytes: int
+) -> tuple[bytes, bool]:
+    """Lee un `GET` hasta EOF y se queda con los últimos `max_bytes` del cuerpo.
+
+    El plazo es global: se comprueba en cada `recv`, no solo al armar el socket.
+    `truncated` es cierto si se tiró el principio del cuerpo.
+    """
+    if max_bytes < 1:
+        raise ValueError("max_bytes")
+    deadline = time.monotonic() + timeout
+    request = f"GET {path} HTTP/1.0\r\nHost: docker\r\n\r\n".encode()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            _arm(sock, deadline)
+            sock.connect(sock_path)
+            _arm(sock, deadline)
+            sock.sendall(request)
+            head, pending = _read_headers(sock, deadline)
+            body, truncated = _body_window(sock, deadline, pending, max_bytes)
+    except OSError as exc:
+        raise DockerUnreadable("no se pudo leer Docker") from exc
+    _raise_for_status(head)
+    return body, truncated
+
+
+def _arm(sock: socket.socket, deadline: float) -> None:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise DockerUnreadable("no se pudo leer Docker")
+    sock.settimeout(remaining)
+
+
+def _read_headers(sock: socket.socket, deadline: float) -> tuple[bytes, bytes]:
+    buf = bytearray()
+    marker = b"\r\n\r\n"
+    while marker not in buf:
+        if len(buf) > 65536:
+            raise DockerUnreadable("docker no respondió")
+        _arm(sock, deadline)
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        buf.extend(chunk)
+    head, sep, rest = bytes(buf).partition(marker)
+    if sep == b"":
+        raise DockerUnreadable("docker no respondió")
+    return head, rest
+
+
+def _body_window(
+    sock: socket.socket, deadline: float, pending: bytes, max_bytes: int
+) -> tuple[bytes, bool]:
+    window = bytearray(pending)
+    truncated = len(window) > max_bytes
+    if truncated:
+        del window[: len(window) - max_bytes]
+    while True:
+        _arm(sock, deadline)
+        try:
+            chunk = sock.recv(65536)
+        except TimeoutError as exc:
+            raise DockerUnreadable("no se pudo leer Docker") from exc
+        if not chunk:
+            break
+        window.extend(chunk)
+        if len(window) > max_bytes:
+            del window[: len(window) - max_bytes]
+            truncated = True
+    return bytes(window), truncated
+
+
+def _raise_for_status(head: bytes) -> None:
+    status = head.split(b"\r\n", 1)[0]
+    parts = status.split()
+    if len(parts) < 2:
+        raise DockerUnreadable("docker no respondió")
+    try:
+        code = int(parts[1])
+    except ValueError as exc:
+        raise DockerUnreadable("docker no respondió") from exc
+    if code == 404:
+        raise ContainerMissing("no está")
+    if code not in _OK:
+        raise DockerUnreadable("docker no respondió")
 
 
 def read_project(sock_path: str) -> list[ContainerView]:

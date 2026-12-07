@@ -596,3 +596,11 @@ body {
   color: var(--ant-color-error);
   font-weight: 600;
 }
+
+.stack-log__line--stderr .stack-log__text {
+  color: var(--ant-color-error);
+}
+
+.stack-log__notice {
+  margin: 8px 12px 0;
+}
