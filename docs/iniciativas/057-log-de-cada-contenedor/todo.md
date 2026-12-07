@@ -50,5 +50,5 @@ Checkpoint: `make docs-check` y `make ci` en verde.
 
 ## Bloque H: humano
 
-- [ ] **H1** *(humana)* Con el stack arrancado, **Logs** en `worker` y en `api`: dos pestañas en el grupo del arranque, ninguna otra se cierra, y un reinicio se cuenta solo con pulsar **Recargar**
-- [ ] **H2** *(humana)* Con el escritorio en pie, `docker compose stop worker` y **Logs** de `worker`: se leen las últimas líneas. `make down` no vale: no usa `S`, para también `web` y borra el contenedor, y con él el log
+- [x] **H1** *(humana)* Con el stack arrancado, **Logs** en `worker` y en `api`: dos pestañas en el grupo del arranque, ninguna otra se cierra, y un reinicio se cuenta solo con pulsar **Recargar**
+- [x] **H2** *(humana)* Con el escritorio en pie, `docker compose stop worker` y **Logs** de `worker`: se leen las últimas líneas. `make down` no vale: no usa `S`, para también `web` y borra el contenedor, y con él el log

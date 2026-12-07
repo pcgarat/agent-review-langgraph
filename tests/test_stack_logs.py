@@ -81,7 +81,7 @@ def test_la_ventana_se_queda_con_el_final(tmp_path: Path) -> None:
 
 
 def test_el_corte_de_un_byte_no_vacia_el_log() -> None:
-    """El tamaño desplazado cabe: con un cuerpo corto, parse_frame lo rechaza y el test no ve el fallo."""
+    """El tamaño desplazado cabe. Un cuerpo corto no llega a este fallo."""
     frame = _frame(1, f"{_LINE}cae\n")
     body = (frame * 250)[1:]
     lines = log_lines(body, truncated=True)

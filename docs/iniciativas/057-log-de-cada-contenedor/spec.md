@@ -2,7 +2,11 @@
 
 # Log de cada contenedor desde Servidores
 
-> **Estado:** aprobada
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. `GET /stack/{service}/logs` en `stack-status`,
+> reenvío de operador en `web` y pestaña `containerLog` en el escritorio. H1 y
+> H2 pasaron en el escritorio con el stack en marcha.
 >
 > **Aprobada:** 2026-12-07.
 
