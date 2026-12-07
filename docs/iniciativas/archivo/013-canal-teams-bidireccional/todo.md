@@ -1,4 +1,4 @@
-Última modificación: 2026-10-16 | Creado: 2026-10-16
+Última modificación: 2026-12-07 | Creado: 2026-10-16
 
 # Todo: Canal bidireccional de Teams (bot con hilo por PR)
 

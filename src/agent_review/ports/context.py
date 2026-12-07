@@ -55,6 +55,15 @@ class ToolError(Exception):
     """
 
 
+class ReadUnavailable(ToolError):
+    """El fichero puede existir, pero ahora no se pudo leer (VCS caído, 5xx, timeout).
+
+    `read_file` devuelve `None` solo cuando la ruta no está (o está vetada); esto es
+    «no se sabe». El modelo ve el mensaje como cualquier `ToolError`, y quien
+    pregunta si una ruta existe no lo toma por un «no» (048 D6).
+    """
+
+
 # Rutas que un lector de contexto nunca sirve, ni por `read_file` ni en un `grep`.
 # Es el *default*: el runner lo aplica sobre su `context_denylist` de perfil, de
 # modo que el modelo no puede saltarselo pidiendo otra ruta (W7 de 016).

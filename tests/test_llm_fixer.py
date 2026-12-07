@@ -201,6 +201,36 @@ def test_una_linea_que_no_cabe_se_corta_y_se_anuncia() -> None:
     assert len(window.text) < 61_000
 
 
+def test_una_ventana_que_cabe_no_corta_ninguna_linea() -> None:
+    # 500 líneas con una de 200 caracteres: lejos del tope, nada se corta.
+    from agent_review.adapters.llm_fixer import fix_window
+
+    lines = [f"linea {index}" for index in range(1, 501)]
+    lines[249] = "x" * 200
+    window = fix_window("\n".join(lines) + "\n", 250, 400)
+    assert "línea cortada" not in window.text
+    assert "x" * 200 in window.text
+    assert window.cut_lines == frozenset()
+
+
+def test_solo_se_cortan_las_lineas_mas_largas() -> None:
+    from agent_review.adapters.llm_fixer import fix_window
+
+    lines = ["y" * 100 for _ in range(300)] + ["z" * 50_000]
+    window = fix_window("\n".join(lines) + "\n", 1, 400)
+    assert window.cut_lines == frozenset({301})
+    assert window.text.count("y" * 100) == 300
+    assert len(window.text) <= 60_000 + 301 * 8
+
+
+def test_un_rango_sobre_una_linea_cortada_no_es_un_parche() -> None:
+    source = "corta\n" + "x" * 100_000 + "\nfin\n"
+    finding = _FINDING.model_copy(update={"line": 2})
+    llm = _Llm('{"start_line": 2, "end_line": 2, "replacement": "x"}')
+    with pytest.raises(FixNotProposed, match="cortada"):
+        LlmFixer(llm=llm).propose(finding, source=source, previous=None)
+
+
 def test_un_rango_fuera_de_la_ventana_no_es_un_parche() -> None:
     source = "\n".join(f"linea {index}" for index in range(1, 1001)) + "\n"
     finding = _FINDING.model_copy(update={"line": 900})

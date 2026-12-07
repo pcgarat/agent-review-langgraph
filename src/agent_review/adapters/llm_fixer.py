@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from agent_review.domain.models import Finding, FixResult, ProposedPatch
@@ -14,9 +14,11 @@ from agent_review.ports.llm import LlmPort, LlmReply
 
 logger = logging.getLogger(__name__)
 
-# Tope de la ventana (048 D7). Lo reparte por igual entre sus líneas: una que no
-# cabe en su parte se corta y se anuncia, y la del hallazgo nunca se queda fuera.
+# Tope de la ventana entera (048 D7). Si no cabe, se cortan solo las líneas más
+# largas, a la longitud justa para que quepa, y cada corte se anuncia.
 _MAX_WINDOW_CHARS = 60_000
+# Lo que ocupa el aviso « …[línea cortada: N caracteres]», con holgura.
+_CUT_NOTICE_CHARS = 40
 _MAX_OUTLINE_CHARS = 20_000
 DEFAULT_WINDOW_LINES = 400
 _MAX_TOKENS = 2048
@@ -35,6 +37,9 @@ class FixWindow:
     end: int
     text: str
     total_lines: int
+    # Líneas (absolutas) que la ventana mostró cortadas: un parche que las toque
+    # se escribiría sobre un texto que el modelo no vio entero.
+    cut_lines: frozenset[int] = field(default_factory=frozenset)
 
     @property
     def whole_file(self) -> bool:
@@ -60,13 +65,40 @@ def fix_window(source: str, line: int, window_lines: int = DEFAULT_WINDOW_LINES)
             end = total
             start = total - size + 1
     shown = lines[start - 1 : end]
-    budget = _MAX_WINDOW_CHARS // max(1, len(shown))
+    cap = _line_cap([len(text) for text in shown], _MAX_WINDOW_CHARS)
     numbered: list[str] = []
+    cut: set[int] = set()
     for offset, text in enumerate(shown):
-        if len(text) > budget:
-            text = f"{text[:budget]} …[línea cortada: {len(text)} caracteres]"
+        if cap is not None and len(text) > cap:
+            text = f"{text[:cap]} …[línea cortada: {len(text)} caracteres]"
+            cut.add(start + offset)
         numbered.append(f"{start + offset:>6} {text}")
-    return FixWindow(start=start, end=end, text="\n".join(numbered), total_lines=total)
+    return FixWindow(
+        start=start,
+        end=end,
+        text="\n".join(numbered),
+        total_lines=total,
+        cut_lines=frozenset(cut),
+    )
+
+
+def _line_cap(lengths: list[int], limit: int) -> int | None:
+    """Longitud máxima de línea para que la ventana quepa en `limit`; `None` si ya cabe.
+
+    Es la mayor que cabe: solo se cortan las líneas más largas que ella, y una
+    línea corta nunca se toca para hacer sitio a una larga.
+    """
+    if sum(lengths) <= limit:
+        return None
+    low, high = 0, max(lengths)
+    while low < high:
+        middle = (low + high + 1) // 2
+        cost = sum(length if length <= middle else middle + _CUT_NOTICE_CHARS for length in lengths)
+        if cost <= limit:
+            low = middle
+        else:
+            high = middle - 1
+    return low
 
 
 class LlmFixer:
@@ -202,6 +234,12 @@ class LlmFixer:
         if window is not None and (start < window.start or end > window.end):
             raise FixNotProposed(
                 f"el rango {start}-{end} cae fuera de la ventana {window.start}-{window.end}"
+            )
+        touched = sorted(n for n in (window.cut_lines if window else ()) if start <= n <= end)
+        if touched:
+            raise FixNotProposed(
+                f"el rango {start}-{end} toca la línea {touched[0]}, que la ventana "
+                "mostró cortada: el parche borraría lo que el modelo no vio"
             )
         return build_patch(
             finding, source=source, start_line=start, end_line=end, replacement=replacement

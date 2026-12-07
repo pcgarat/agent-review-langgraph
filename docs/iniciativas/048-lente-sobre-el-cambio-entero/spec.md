@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-06
+Última modificación: 2026-12-07 | Creado: 2026-12-06
 
 # Cada lente recorre el cambio entero
 
@@ -116,6 +116,26 @@ migraciones.
 > transitorio hace entrar a la persona. `declined_personas` no estaba en el
 > borrador: sin ella, el panel, que lee el estado, no puede listar quién tenía
 > modelo y no entró.
+
+> **Enmienda 2026-12-07 (revisión del código).**
+>
+> - **D2.** La sonda de criterios mira la raíz y los ocho directorios ancestro más
+>   someros (`STANDARDS_MAX_DIRS`), con los cinco nombres de cada directorio en
+>   paralelo. Sin tope, un repo sin criterios costaba un `get_file` por nombre y
+>   directorio en cada review. Un criterio más hondo no hace entrar a la persona.
+>   El «no existe» es un error tipado (`errors.NotFound`): GitHub lo da con un 404
+>   y `twg` cuando su error JSON declara `statusCode: 404`. Sin eso, en Bitbucket
+>   todo fallo era transitorio y la persona entraba siempre.
+> - **D6.** Una cita se resuelve como en el anclaje: `build.py:41` es la única ruta
+>   con ese nombre en el diff, en lo leído o en CONTEXT. Un nombre sin `/` que no se
+>   resuelve se descarta, porque no se distingue de un `host:puerto`. Una ruta que
+>   ahora no se pudo leer (VCS caído, 5xx) no cierra el hallazgo: el lector lo
+>   distingue de «no existe» (`ReadUnavailable`). Lo servido en CONTEXT cuenta
+>   solo para los hallazgos del lote que lo tuvo delante.
+> - **D7.** El tope de 60 000 caracteres es de la ventana entera. Si no cabe, se
+>   cortan solo las líneas más largas, a la longitud justa. Un rango que toca una
+>   línea mostrada cortada es `FixNotProposed`: el parche borraría lo que el modelo
+>   no vio.
 
 ## Diseño o contrato
 

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from agent_review.gate import admit, persona_lines, standards_candidates
+from agent_review.gate import (
+    STANDARDS_FILES,
+    STANDARDS_MAX_DIRS,
+    admit,
+    persona_lines,
+    standards_candidates,
+)
 from agent_review.scope import merge_ignore_patterns, prioritize_diff
 
 
@@ -140,6 +146,26 @@ def test_candidatos_de_criterios_de_la_raiz_hacia_dentro() -> None:
     candidates = standards_candidates(["a/b/c.py", "a/d.py"])
     dirs = list(dict.fromkeys(path.rpartition("/")[0] for path in candidates))
     assert dirs == ["", "a", "a/b"]
+
+
+def test_los_candidatos_tienen_tope_de_directorios() -> None:
+    # Un repo sin criterios no puede costar un `get_file` por directorio del diff.
+    paths = [f"d{index}/sub/f.py" for index in range(30)]
+    candidates = standards_candidates(paths)
+    assert len(candidates) == STANDARDS_MAX_DIRS * len(STANDARDS_FILES)
+    assert candidates[0] == "CLAUDE.md"
+
+
+def test_la_sonda_decide_en_el_orden_de_los_candidatos() -> None:
+    # Las sondas de un directorio van en paralelo, pero un fallo antes de un
+    # acierto sigue diciendo «no pudo comprobar», como una a una.
+    diff = _block("src/app/Service.php", "return 1;")
+
+    def probe(path: str) -> bool | None:
+        return None if path == "AGENTS.md" else path == "CODING_STANDARDS.md"
+
+    admitted, _ = _admit(diff, ["project_standards"], standards_probe=probe)
+    assert "no pudo comprobar" in admitted["project_standards"]
 
 
 def test_un_diff_vacio_no_admite_a_nadie() -> None:

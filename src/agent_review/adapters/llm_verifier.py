@@ -9,7 +9,12 @@ from agent_review.adapters.tool_loop import LoopResult, citation_path, run_tool_
 from agent_review.domain.models import Finding, FindingReadings, Verdict, VerificationResult
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.ports.budget import BudgetPort
-from agent_review.ports.context import ContextLimits, ContextReaderPort, ToolError
+from agent_review.ports.context import (
+    ContextLimits,
+    ContextReaderPort,
+    ReadUnavailable,
+    ToolError,
+)
 from agent_review.ports.llm import LlmPort
 from agent_review.scope import split_diff
 
@@ -71,9 +76,10 @@ class LlmVerifier:
     ) -> VerificationResult:
         """`readings` (048 D6): lo que el revisor leyó y lo que citó sin leer.
 
-        Una ruta de `unread_cited` que no existe en `head` cierra en el acto con
-        `unproven`. Un `confirmed` sin haber leído esas rutas se rechaza mientras
-        quede cupo; agotado, se guarda `unproven` y el motivo nombra la ruta.
+        Una ruta de `unread_cited` que no existe en `head` (o está vetada) cierra
+        en el acto con `unproven`; una que ahora no se pudo leer, no. Un
+        `confirmed` sin haber leído esas rutas se rechaza mientras quede cupo;
+        agotado, se guarda `unproven` y el motivo nombra la ruta.
         """
         if self._open_reader is not None:
             reader: ContextReaderPort = self._open_reader(repo, head_sha, base_sha, diff)
@@ -86,12 +92,12 @@ class LlmVerifier:
         unread = _unread_paths(readings)
         hunk = _hunk_for(finding.file, diff) if diff else ""
         ranges = {finding.file: _hunk_ranges(hunk)} if hunk else {}
-        missing = next((path for path in unread if not _exists(reader, path)), None)
+        missing = next((path for path in unread if _exists(reader, path) is False), None)
         if missing is not None:
             return VerificationResult(
                 finding_id=_finding_id(finding),
                 verdict=Verdict.UNPROVEN,
-                reason=f"la ruta citada `{missing}` no existe en head",
+                reason=f"la ruta citada `{missing}` no existe en head o no se puede leer",
                 diff_ranges=ranges,
             )
 
@@ -149,10 +155,17 @@ def _not_read(paths: list[str], loop: LoopResult) -> list[str]:
     return [path for path in paths if path not in read]
 
 
-def _exists(reader: ContextReaderPort, path: str) -> bool:
-    """¿Existe `path` en `head`? Una ruta vetada o insegura cuenta como que no."""
+def _exists(reader: ContextReaderPort, path: str) -> bool | None:
+    """¿Se puede leer `path` en `head`? `None` si ahora no se sabe.
+
+    `False` es que no está, o que está vetada o es insegura: el verificador no la
+    podría leer nunca. Un fallo de lectura (VCS caído, 5xx, timeout) es `None`: la
+    ruta quizá exista, y cerrar el hallazgo por eso sería mentir en el motivo.
+    """
     try:
         return reader.read_file(path, start=1, end=1) is not None
+    except ReadUnavailable:
+        return None
     except ToolError:
         return False
 

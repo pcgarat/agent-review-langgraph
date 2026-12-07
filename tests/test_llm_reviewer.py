@@ -1723,13 +1723,47 @@ def test_lo_leido_con_herramientas_va_en_served(tmp_path: Path) -> None:
             "evidence": [f"{TRANSFER}:14 throw", "src/a.py:12 x", "src/c.py:3 y"],
             "failure_scenario": "estado -> src/b.py:7 -> fallo",
         },
-        files[TRANSFER],
+        files,
         TRANSFER,
         readings=registry,
         l1_served=set(),
     )
     assert readings.served == ["src/a.py:10-20", "src/b.py"]
     assert readings.unread_cited == ["src/c.py:3"]
+
+
+def test_una_cita_por_basename_se_resuelve_y_un_host_no_es_una_ruta() -> None:
+    # `b.py:7` es `src/b.py` (único con ese nombre en lo leído); `cache.local:6379`
+    # y un basename que no casa con nada no son rutas del repo: no cierran el
+    # hallazgo en el verificador como «no existe en head».
+    from agent_review.adapters.diff_parser import parse_unified_diff
+    from agent_review.adapters.llm_reviewer import _finding_readings
+    from agent_review.ports.context import Reading, ReadingRegistry
+
+    files = parse_unified_diff(DIFF)
+    readings = _finding_readings(
+        {
+            "evidence": [],
+            "failure_scenario": "x -> b.py:7 -> cache.local:6379 -> build.py:2 -> pkg/c.py:3",
+        },
+        files,
+        TRANSFER,
+        readings=ReadingRegistry([Reading(path="src/b.py")]),
+        l1_served=set(),
+    )
+    assert readings.served == ["src/b.py"]
+    assert readings.unread_cited == ["pkg/c.py:3"]
+
+
+def test_lo_servido_en_contexto_es_del_lote_que_lo_vio() -> None:
+    from agent_review.domain.models import ReviewContext
+
+    reviewer = LlmReviewer(llm=FakeLlm(_response()))
+    reviewer._context = ReviewContext(contents={TRANSFER: "x\n"})
+    reviewer._call(DIFF, paths=[TRANSFER])
+    assert reviewer._l1_served == {TRANSFER}
+    reviewer._call(DIFF, paths=["otro/fichero.py"])
+    assert reviewer._l1_served == set()
 
 
 def test_el_tope_blando_se_reparte_entre_las_admitidas() -> None:

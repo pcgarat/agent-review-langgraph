@@ -1,4 +1,4 @@
-Última modificación: 2026-10-17 | Creado: 2026-10-16
+Última modificación: 2026-12-07 | Creado: 2026-10-16
 
 # Plan: Lector de contexto (puerto, bucle de herramientas y workspace de lectura)
 

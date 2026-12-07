@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -165,7 +165,9 @@ en `agent_review.migrations`.
 1. Implementa `VcsPort` (`ports/vcs.py`) en `adapters/`.
 2. Los fallos recuperables heredan de `TransientError` y el resto, de
    `PermanentError`. Eso basta para que el grafo reintente bien
-   ([ADR-0007](adr/0007-reintento-en-dos-capas.md)).
+   ([ADR-0007](adr/0007-reintento-en-dos-capas.md)). Un `get_file` de una ruta que
+   no existe lanza un `errors.NotFound`: la puerta de entrada y el lector VCS lo
+   leen como «no está», y cualquier otro fallo como «no se sabe».
 3. `resolve_inline_anchor` devuelve `None` si no hay coincidencia. **Nunca** inventa
    una línea. Si el host no resuelve anclas, usa `diff_parser.resolve_added_line`.
 4. `list_review_markers` tiene que paginar: una marca no vista significa una review
@@ -606,7 +608,9 @@ lanza `ToolError` en vez de ignorarlos. Desde 023 el
 puerto no devuelve `str`/`list`: devuelve **value objects** ([ADR-0026](adr/0026-contrato-de-lectura-con-tamano-real.md)):
 
 - `ReadResult(content, total_bytes, truncated, served_range)`, o `None` si la ruta no
-  existe o está vetada. `total_bytes` es el tamaño **real** del fichero en bytes UTF-8
+  existe o está vetada. Si existe pero ahora no se pudo leer (VCS caído, 5xx), el
+  adaptador lanza `ReadUnavailable`, un `ToolError`: el verificador no la toma por
+  ausente. `total_bytes` es el tamaño **real** del fichero en bytes UTF-8
   antes del rango y del recorte; `None` si la superficie no lo conoce.
 - `ToolResult(items, total, truncated)` para `grep` y `list_dir`; `total` cuenta lo que
   había antes del tope y `None` significa «no medido», nunca cero.

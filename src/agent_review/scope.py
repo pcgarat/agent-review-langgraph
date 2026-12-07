@@ -129,7 +129,9 @@ def filter_diff(diff: str, patterns: list[str]) -> str:
 def churn(block: str) -> int:
     """Lineas anadidas mas quitadas de un bloque del diff (sin las cabeceras)."""
     return sum(
-        1 for line in block.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---"))
+        1
+        for line in block.splitlines()
+        if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))
     )
 
 

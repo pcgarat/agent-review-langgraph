@@ -382,6 +382,26 @@ def test_una_ruta_citada_que_no_existe_cierra_sin_llamar(tmp_path: Path) -> None
     assert llm.calls == []
 
 
+def test_una_ruta_que_ahora_no_se_puede_leer_no_cierra_el_hallazgo(tmp_path: Path) -> None:
+    # Un VCS caído no es «no existe en head»: el bucle corre y el modelo decide.
+    from agent_review.ports.context import ReadUnavailable
+
+    class Flaky(FixtureContextReader):
+        def read_file(self, path: str, **kwargs: Any) -> Any:
+            if path == "src/otro.py":
+                raise ReadUnavailable("no se pudo leer src/otro.py (head) ahora")
+            return super().read_file(path, **kwargs)
+
+    llm = ScriptedLlm(_verdict(verdict="refuted"))
+    build_fixture_reader(tmp_path)
+    reader = Flaky(tmp_path)
+    result = LlmVerifier(llm, reader).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("src/otro.py:10")
+    )
+    assert result.verdict is Verdict.REFUTED
+    assert len(llm.calls) == 1
+
+
 def test_refuted_se_acepta_sin_leer_lo_citado(tmp_path: Path) -> None:
     llm = ScriptedLlm(_verdict(verdict="refuted"))
     result = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(

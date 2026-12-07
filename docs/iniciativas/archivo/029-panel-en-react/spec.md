@@ -1,4 +1,4 @@
-Última modificación: 2026-10-29 | Creado: 2026-10-24
+Última modificación: 2026-12-07 | Creado: 2026-10-24
 
 # Panel en React
 

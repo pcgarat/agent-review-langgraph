@@ -1,4 +1,4 @@
-Última modificación: 2026-10-16 | Creado: 2026-10-15
+Última modificación: 2026-12-07 | Creado: 2026-10-15
 
 # Todo: Fase 3.5 (modelos declarativos por rol)
 

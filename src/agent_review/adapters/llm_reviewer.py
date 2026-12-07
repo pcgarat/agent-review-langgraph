@@ -305,8 +305,9 @@ class LlmReviewer:
         self._operations: dict[str, int] = {}
         # Rutas de L1 omitidas por tope en esta review (cobertura / diagnostico).
         self.context_omitted: list[str] = []
-        # Ficheros que fueron enteros en el bloque CONTEXT de esta review: el
-        # revisor los tenia delante, asi que una cita suya no es «sin leer» (048 D6).
+        # Ficheros que fueron enteros en el bloque CONTEXT **del lote en curso**: el
+        # modelo de ese lote los tenia delante, asi que una cita suya no es «sin
+        # leer» (048 D6). Cada lote es una llamada aparte y no ve el CONTEXT de otro.
         self._l1_served: set[str] = set()
 
     # Revisa por lotes y declara lo que no lee (012): si la persona cae entera, el
@@ -435,7 +436,7 @@ class LlmReviewer:
                 kept.append(finding)
                 finding_readings[finding.id] = _finding_readings(
                     entry,
-                    files[finding.file],
+                    files,
                     finding.file,
                     readings=served,
                     l1_served=self._l1_served,
@@ -600,12 +601,11 @@ class LlmReviewer:
             if precache
             else ("", [])
         )
-        if l1 and self._context is not None:
-            self._l1_served.update(
-                path
-                for path in paths or ()
-                if path in self._context.contents and path not in omitted
-            )
+        self._l1_served = (
+            {path for path in paths or () if path in self._context.contents and path not in omitted}
+            if l1 and self._context is not None
+            else set()
+        )
         if omitted:
             for path in omitted:
                 if path not in self.context_omitted:
@@ -898,7 +898,7 @@ _FREE_CITATION = re.compile(r"(?<![\w/.-])(?P<path>[\w.-]*[./][\w./-]*\w):(?P<li
 
 def _finding_readings(
     entry: dict[str, Any],
-    file_diff: FileDiff,
+    files: dict[str, FileDiff],
     key: str,
     *,
     readings: ReadingRegistry | None,
@@ -910,15 +910,26 @@ def _finding_readings(
     entero si estaba en CONTEXT. `unread_cited`: las citas `ruta:línea` del
     `failure_scenario` y de la evidencia que no estaban servidas. Una línea del
     hunk del propio hallazgo no cuenta como sin leer: el verificador la recibe.
+
+    Cada cita se resuelve como en el anclaje (`file_key`): `build.py:41` es
+    `src/pkg/build.py` si es el único con ese nombre en el diff, en lo leído o en
+    CONTEXT. Un nombre sin `/` que no se resuelve se descarta: no se distingue de
+    un `host:puerto` ni de un basename que el modelo abrevió, y como ruta de la
+    raíz que no existe cerraría el hallazgo sin verificarlo.
     """
     evidence = [str(item).strip() for item in _as_list(entry.get("evidence")) if str(item).strip()]
     scenario = str(entry.get("failure_scenario") or "")
     cited = [(citation_path(item), citation_line(item)) for item in evidence if citation_path(item)]
     cited += [(match["path"], int(match["line"])) for match in _FREE_CITATION.finditer(scenario)]
+    file_diff = files[key]
     visible = {*file_diff.added, *file_diff.context}
+    known = [*files, *l1_served, *(reading.path for reading in readings or ())]
     served: list[str] = []
     unread: list[str] = []
-    for path, line in cited:
+    for raw, line in cited:
+        path = _resolve_citation(raw, known)
+        if path is None:
+            continue
         if path == key and line in visible:
             continue
         label = _covering_reading(readings, path, line)
@@ -931,6 +942,20 @@ def _finding_readings(
     return FindingReadings(
         served=list(dict.fromkeys(served)), unread_cited=list(dict.fromkeys(unread))
     )
+
+
+def _resolve_citation(path: str, known: Sequence[str]) -> str | None:
+    """Ruta del repo a la que apunta una cita, o `None` si no es una ruta.
+
+    `known` son las rutas del diff, de CONTEXT y de lo leído; contra ellas se
+    resuelve con `file_key` (ruta exacta, sin `./`, o basename único). Lo que no
+    se resuelve y no lleva `/` no se puede tomar por una ruta del repo.
+    """
+    resolved = file_key(set(known), path)
+    if resolved is not None:
+        return resolved
+    normalized = path.removeprefix("./")
+    return normalized if "/" in normalized else None
 
 
 def _covering_reading(readings: ReadingRegistry | None, path: str, line: int | None) -> str | None:

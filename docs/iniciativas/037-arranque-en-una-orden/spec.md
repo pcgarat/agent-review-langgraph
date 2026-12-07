@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-03
+Última modificación: 2026-12-07 | Creado: 2026-12-03
 
 # Arranque en una orden, con credenciales comprobadas y estado que sobrevive
 

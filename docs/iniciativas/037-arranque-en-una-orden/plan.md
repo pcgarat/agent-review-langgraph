@@ -1,4 +1,4 @@
-Última modificación: 2026-12-03 | Creado: 2026-12-03
+Última modificación: 2026-12-07 | Creado: 2026-12-03
 
 # Plan: arranque en una orden, con credenciales comprobadas y estado que sobrevive
 

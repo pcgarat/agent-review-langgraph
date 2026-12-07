@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from agent_review.domain.models import FileClass, ReviewCoverage
@@ -80,6 +81,10 @@ STANDARDS_FILES: tuple[str, ...] = (
     "CODING_STANDARDS",
     "CODING_STANDARDS.txt",
 )
+
+# Directorios que se sondean como mucho: la raíz y los más someros. Sin tope, un
+# repo sin criterios costaba `5 × (directorios + 1)` `get_file` en cada review.
+STANDARDS_MAX_DIRS = 8
 
 _RISKY_DDL = re.compile(r"\bDROP\b|\bRENAME\b|NOT NULL", re.IGNORECASE)
 _RENAME = re.compile(r"^rename (?:from|to) ", re.MULTILINE)
@@ -232,20 +237,27 @@ def _standards_reason(
         return "el perfil declara context_docs"
     if probe is None:
         return None
-    for path in standards_candidates([change.path for change in changes]):
-        found = probe(path)
-        if found is None:
-            return "el VCS no pudo comprobar los ficheros de criterios"
-        if found:
-            return f"existe `{path}` en head"
+    candidates = standards_candidates([change.path for change in changes])
+    width = len(STANDARDS_FILES)
+    # Un directorio por tanda, sus nombres en paralelo; se decide en el orden de
+    # los candidatos, como si se hubieran preguntado uno a uno.
+    with ThreadPoolExecutor(max_workers=width) as pool:
+        for start in range(0, len(candidates), width):
+            group = candidates[start : start + width]
+            for path, found in zip(group, pool.map(probe, group), strict=True):
+                if found is None:
+                    return "el VCS no pudo comprobar los ficheros de criterios"
+                if found:
+                    return f"existe `{path}` en head"
     return None
 
 
 def standards_candidates(paths: Sequence[str]) -> list[str]:
-    """Rutas de criterios en la raíz y en cada directorio ancestro, sin repetir.
+    """Rutas de criterios en la raíz y en los directorios ancestro, sin repetir.
 
     La raíz primero y, después, de menos a más profundo: el fichero más general
-    es el más probable y corta la búsqueda antes.
+    es el más probable y corta la búsqueda antes. Solo los `STANDARDS_MAX_DIRS`
+    primeros directorios: un criterio más hondo no hace entrar a la persona.
     """
     directories: dict[str, None] = {"": None}
     for path in paths:
@@ -255,7 +267,7 @@ def standards_candidates(paths: Sequence[str]) -> list[str]:
     ordered = sorted(directories, key=lambda item: (item.count("/") + bool(item), item))
     return [
         f"{directory}/{name}" if directory else name
-        for directory in ordered
+        for directory in ordered[:STANDARDS_MAX_DIRS]
         for name in STANDARDS_FILES
     ]
 

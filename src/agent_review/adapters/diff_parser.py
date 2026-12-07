@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -106,8 +107,11 @@ def number_diff(diff: str) -> str:
     return "\n".join(out) + ("\n" if diff.endswith("\n") else "")
 
 
-def file_key(files: dict[str, FileDiff], path: str) -> str | None:
-    """Casa la ruta del linter con una del diff (basename como ultimo recurso)."""
+def file_key(files: Collection[str], path: str) -> str | None:
+    """Casa una ruta citada con una de `files` (basename único como último recurso).
+
+    `files` puede ser el diff parseado (sus claves) o cualquier colección de rutas.
+    """
     if path in files:
         return path
     normalized = path.lstrip("./")

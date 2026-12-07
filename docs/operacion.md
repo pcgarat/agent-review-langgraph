@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-10-11
+Última modificación: 2026-12-07 | Creado: 2026-10-11
 
 # Operación
 
@@ -259,7 +259,7 @@ producción el `web` y el worker no arrancan.
 | Operación | `sandbox_enabled` | `false` | Verificar los parches en el `sandbox-runner`. Apagado, un fix queda `NOT_VERIFIABLE`. Una wave ya encolada termina; la siguiente no se produce |
 | Operación | `fix_delivery` | `diff` | Entrega de un parche verificado: `diff` o `suggestion` (si el VCS la pinta) |
 | Operación | `max_fix_lines` | `30` | Líneas que puede tocar como mucho un parche del fixer |
-| Operación | `fixer_window_lines` | `400` | Líneas del fichero, numeradas, que recibe el fixer alrededor de la línea del hallazgo (tope de 60 000 caracteres; índice de símbolos si el fichero no cabe). Un rango fuera de la ventana no se propone ([048](iniciativas/048-lente-sobre-el-cambio-entero/spec.md) D7) |
+| Operación | `fixer_window_lines` | `400` | Líneas del fichero, numeradas, que recibe el fixer alrededor de la línea del hallazgo (tope de 60 000 caracteres en la ventana entera: si no cabe, se cortan solo las líneas más largas; índice de símbolos si el fichero no cabe). Un rango fuera de la ventana o que toque una línea cortada no se propone ([048](iniciativas/048-lente-sobre-el-cambio-entero/spec.md) D7) |
 | Operación | `max_fix_attempts_job` | `3` | Intentos de verificar una wave ante un fallo transitorio del sandbox antes de su DLQ. Viaja dentro del job (`FixJob.max_attempts`): el `fix-worker` no lee Postgres |
 | Operación | `max_review_attempts` | `3` | Intentos de una review ante un fallo transitorio antes de la DLQ |
 | Operación | `decision_ttl_s` | `604800` (7 días) | Espera de una decisión humana; pasada, se publica sin decisión. Cuenta para las pausas que empiezan después de publicarlo |
