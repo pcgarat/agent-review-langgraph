@@ -1,8 +1,12 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Reinicio de un servicio
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-07. El reinicio lo hace `stack-status` con una lista blanca
+> ([ADR-0052](../../../adr/0052-reinicio-de-un-servicio.md)). R4 se comprobó
+> con `make up`.
 
 Servidores muestra el estado y no deja hacer nada con él. Un proceso colgado
 obliga a salir a Docker. Reiniciar el stack entero tumba el panel y los datos.
@@ -25,8 +29,8 @@ Confirma antes. El contenedor se para y arranca otra vez. La página sigue.
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | Un botón por fila, solo en la lista blanca, solo el operador, con confirmación | Un botón de todo el stack mata la sesión y las colas. [ADR-0052](../../adr/0052-reinicio-de-un-servicio.md) |
-| D2 | Lo ejecuta `stack-status`. El socket deja de ser de solo lectura y el proceso solo añade `POST .../restart` del contenedor de ese servicio en este proyecto | El panel sigue sin el demonio. [ADR-0051](../../adr/0051-el-panel-no-monta-el-socket.md) queda acotado, no sustituido |
+| D1 | Un botón por fila, solo en la lista blanca, solo el operador, con confirmación | Un botón de todo el stack mata la sesión y las colas. [ADR-0052](../../../adr/0052-reinicio-de-un-servicio.md) |
+| D2 | Lo ejecuta `stack-status`. El socket deja de ser de solo lectura y el proceso solo añade `POST .../restart` del contenedor de ese servicio en este proyecto | El panel sigue sin el demonio. [ADR-0051](../../../adr/0051-el-panel-no-monta-el-socket.md) queda acotado, no sustituido |
 | D3 | `POST /api/stack/{servicio}/restart` usa la guarda de un comando. Fuera de la lista, `404`. Sin el proceso, `502`. Un lector, `403` | Es un efecto, no una lectura |
 
 ## Diseño

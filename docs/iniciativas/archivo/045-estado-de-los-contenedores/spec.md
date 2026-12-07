@@ -22,7 +22,7 @@ el ratón. En estrecho baja debajo del estado y sigue visible.
 ## No-objetivos
 
 - No se arranca ni se para un contenedor desde la sección. Enmienda del
-  2026-12-05: [046](../../046-reinicio-de-un-servicio/spec.md) añade reiniciar una
+  2026-12-05: [046](../046-reinicio-de-un-servicio/spec.md) añade reiniciar una
   lista blanca. Crear o parar sigue fuera.
 - No se monta el socket de Docker en `web`.
 - No se copian al panel el comando, los montajes ni el entorno del contenedor.

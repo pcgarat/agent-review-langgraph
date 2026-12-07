@@ -28,7 +28,7 @@ dos vuelve en la respuesta ni entra en Postgres.
 - No se cifran ni se reescriben `secrets/dev.env` ni `.env`. El panel no tiene
   la llave de age.
 - No se reinicia un contenedor para aplicar el token. Reiniciar
-  ([046](../046-reinicio-de-un-servicio/spec.md)) arranca el mismo entorno: sin
+  ([046](../archivo/046-reinicio-de-un-servicio/spec.md)) arranca el mismo entorno: sin
   el fichero, el proceso seguiría con el token viejo.
 - No se toca la SPA de `frontend/`. `/claude` sigue ahí.
 - Un campo vacío no borra la credencial.

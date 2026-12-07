@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Plan: reinicio de un servicio
 
@@ -19,7 +19,7 @@ filas de la lista blanca. El panel solo reenvía, y solo si el rol manda.
 
 ## Orden y dependencias
 
-Depende de [045](../archivo/045-estado-de-los-contenedores/spec.md): sin la lista no
+Depende de [045](../045-estado-de-los-contenedores/spec.md): sin la lista no
 hay fila donde poner el botón.
 
 1. El verbo en `stack-status` y el proxy en `web`.

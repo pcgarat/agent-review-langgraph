@@ -626,7 +626,7 @@ con `make escritorio-dev`.
 [045](iniciativas/archivo/045-estado-de-los-contenedores/spec.md) está implementada: Servidores
 enseña el estado de cada contenedor. Lo lee `stack-status`, no el panel
 ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md)).
-[046](iniciativas/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
+[046](iniciativas/archivo/046-reinicio-de-un-servicio/spec.md) añade Reiniciar en las
 filas de la lista blanca ([ADR-0052](adr/0052-reinicio-de-un-servicio.md)).
 [043](iniciativas/archivo/043-usuarios-del-panel/spec.md) está implementada: la entrada es
 usuario y contraseña, y la cookie es un id de sesión

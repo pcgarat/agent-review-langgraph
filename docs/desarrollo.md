@@ -583,7 +583,7 @@ servicio con su interruptor, sus números y sus secretos: Servidores (el estado
 de cada contenedor y qué hace, sin diales; el operador reinicia los procesos
 que vuelven solos;
 [045](iniciativas/archivo/045-estado-de-los-contenedores/spec.md),
-[046](iniciativas/046-reinicio-de-un-servicio/spec.md)), Arranque (escribe
+[046](iniciativas/archivo/046-reinicio-de-un-servicio/spec.md)), Arranque (escribe
 `data/stack.env` y arranca el perfil `stack`;
 [050](iniciativas/archivo/050-escritorio-arranca-el-stack/spec.md)), Entorno,
 Repositorio, Panel, Teams, Runner de Claude, Sandbox, Ingesta y Credenciales.
