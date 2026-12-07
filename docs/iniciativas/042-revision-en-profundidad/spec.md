@@ -1,4 +1,4 @@
-Última modificación: 2026-12-06 | Creado: 2026-12-05
+Última modificación: 2026-12-07 | Creado: 2026-12-05
 
 # Revisión en profundidad
 
@@ -42,8 +42,9 @@ servido que el diff no toca.
 ## No-objetivos
 
 - El motor `claude`. El CLI ya tiene sus herramientas y no usa `LlmReviewer`.
-- Partir la persona en nodos `plan` / `read` / `review`. Es la parte B de
-  [024](../024-contexto-conversacional-del-bucle/spec.md); aquí no se abre.
+- Partir la persona en nodos `plan` / `read` / `review`. La
+  [024](../archivo/024-contexto-conversacional-del-bucle/spec.md) lo cerró sin
+  hacerlo; aquí tampoco se abre.
 - El bucle del verificador y el del fixer. Solo cambia **qué candidatos** llegan
   al verificador.
 - Especializar el texto largo de cada persona. [041](../archivo/041-instrucciones-por-nodo/spec.md)
@@ -73,7 +74,7 @@ servido que el diff no toca.
 | D12 | `review_tools_io_cache` pasa a encendido de fábrica. Sigue sin ahorrar tokens de prompt. | Las tres personas piden los mismos ficheros al runner. |
 | D13 | Un fichero no servido por cupo (llamadas, turnos, bytes o tokens) se declara `budget`. `too_large` deja de salir del revisor LLM: una página que corte una línea enorme lo anuncia con el aviso de truncado y la página cuenta como servida. | `too_large` significaba «no cabe en un lote». La página sustituye al lote. |
 | D14 | El orden de prioridad de `scope` se respeta en el índice, como pista. El modelo elige qué pide. Lo que no llegue a servir queda en la cobertura de esa persona con su motivo. | Un planificador aparte escondería ficheros. El índice los enseña todos. |
-| D15 | Depende de que el bucle hable una lista de mensajes ([024](../024-contexto-conversacional-del-bucle/spec.md) A, aún sin hacer). El estado del subgrafo es esa lista más lo servido, las lecturas y los hallazgos ya anclados. Si A no está al empezar, el primer entregable de esta iniciativa es la lista **en la persona**; el verificador sigue en 024. | Sin mensajes, cada turno reenvía un único prompt y el checkpoint guarda un bloque opaco. |
+| D15 | El estado del subgrafo es la lista de mensajes más lo servido, las lecturas y los hallazgos ya anclados. La lista nace aquí: la [024](../archivo/024-contexto-conversacional-del-bucle/spec.md) se cerró el 2026-12-07 sin cambiar el puerto. El verificador y el fixer siguen con el bucle de hoy. | Sin mensajes, cada turno reenvía un único prompt y el checkpoint guarda un bloque opaco. |
 
 ## Diseño o contrato
 
@@ -176,9 +177,9 @@ de 012.
   aceptado: las grabaciones viejas no se reproducen. Un texto que el operador
   ya publicó se conserva; solo se reescribe el valor de fábrica y, si aún
   contiene `{max_findings}`, se sustituye.
-- **024 A no está.** Sin la lista de mensajes el subgrafo checkpointa un prompt
-  reconstruido. D15 lo pone como primer entregable, no como una segunda copia
-  del trabajo del verificador.
+- **La lista de mensajes nace aquí.** La 024 se cerró sin ella. Sin esa lista
+  el subgrafo checkpointa un prompt reconstruido. Es el primer entregable, no
+  un puerto aparte para el verificador.
 
 ## Criterios de hecho
 
