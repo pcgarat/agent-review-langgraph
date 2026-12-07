@@ -21,7 +21,7 @@
 > estimador. El catálogo externo pasa a
 > [054](../054-catalogo-de-capacidades/spec.md), la retirada de `bindings` a
 > [055](../055-un-solo-sitio-por-modelo/spec.md) y el formulario del registro a
-> [056](../../056-registro-de-modelos-con-formulario/spec.md). Las decisiones que
+> [056](../056-registro-de-modelos-con-formulario/spec.md). Las decisiones que
 > se fueron conservan su número de origen entre paréntesis. Al cambiar el
 > contenido de una spec aprobada, el estado vuelve a `borrador`.
 
@@ -75,7 +75,7 @@ tiene cinco huecos, todos dentro de la llamada:
   Aquí el registro publicado es la única fuente.
 - **No hay formulario ni editor.** El escritorio sigue enseñando el registro
   en solo lectura hasta la
-  [056](../../056-registro-de-modelos-con-formulario/spec.md). Hasta entonces, un
+  [056](../056-registro-de-modelos-con-formulario/spec.md). Hasta entonces, un
   modelo nuevo se publica con `POST /config` del panel web, y los de la siembra
   ya vienen rellenos por la migración nueva (D5).
 - **No se retiran los `bindings`.** Es la

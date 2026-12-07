@@ -69,7 +69,7 @@ modelos donde el sistema pueda leerlas:
 
 - **No hay botón ni ficha en el escritorio.** **Cargar del catálogo** y **Cargar
   lo que falte** son de la
-  [056](../../056-registro-de-modelos-con-formulario/spec.md). Aquí se prueba con
+  [056](../056-registro-de-modelos-con-formulario/spec.md). Aquí se prueba con
   `curl`.
 - **No se escribe en el registro.** Esta iniciativa solo lee y sugiere. La única
   escritura la hace el operador al publicar.
@@ -210,7 +210,7 @@ catálogo no está disponible»: no se afirma que la URL sea desconocida.
 ## Preguntas abiertas
 
 1. **¿El botón vive en la ficha del modelo o en una sección aparte?** Se
-   resuelve en la [056](../../056-registro-de-modelos-con-formulario/spec.md), no
+   resuelve en la [056](../056-registro-de-modelos-con-formulario/spec.md), no
    aquí.
 2. **¿Se ofrece una acción «refrescar» que ignore la caché?** Hoy no: la fecha
    permite saber si es viejo y el operador puede esperar. Si molesta con uso

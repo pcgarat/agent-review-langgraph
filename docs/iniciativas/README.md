@@ -10,9 +10,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-| # | Iniciativa | Spec | Estado | Depende de / lo que queda |
-|---|---|---|---|---|
-| 056 | [Registro de modelos con formulario](056-registro-de-modelos-con-formulario/spec.md) | implementada | 🟢 El escritorio edita el registro con fichas. **Cargar del catálogo** rellena contexto y salida máxima sobre el borrador y no toca el tipo. La ficha nombra los roles y marca los `chat` sin ventana. Falta archivar cuando la PR esté en main | [plan](056-registro-de-modelos-con-formulario/plan.md) · [todo](056-registro-de-modelos-con-formulario/todo.md) sin casillas abiertas |
+Ninguna.
 
 ## Pendientes humanos o externos
 
@@ -22,6 +20,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **058** (solo la 056 está abierta). La Fase 4
+Siguiente número libre: **058**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

@@ -11,9 +11,9 @@
 
 > **Origen.** Es la parte visible de la spec de la 049 aprobada el 2026-12-07
 > (D7, D9, objetivo 1 y 2). Va al final de la partición: nace con las
-> capacidades ya respetadas ([049](../archivo/049-capacidades-del-modelo/spec.md)), el
-> catálogo ya servido ([054](../archivo/054-catalogo-de-capacidades/spec.md)) y
-> `bindings` ya retirado ([055](../archivo/055-un-solo-sitio-por-modelo/spec.md)), así
+> capacidades ya respetadas ([049](../049-capacidades-del-modelo/spec.md)), el
+> catálogo ya servido ([054](../054-catalogo-de-capacidades/spec.md)) y
+> `bindings` ya retirado ([055](../055-un-solo-sitio-por-modelo/spec.md)), así
 > que no pinta una ficha que luego se borra.
 
 Revisión → Registro de modelos del escritorio enseña hoy el documento como un
@@ -35,7 +35,7 @@ modelo copia el YAML a mano desde otra terminal.
 
 - **No se escribe un editor YAML.** El de los otros dos diales documento
   (`autonomy_policy` y `repo_profile`) sigue siendo IM16 de
-  [040](../archivo/040-la-interfaz-manda/todo.md).
+  [040](../040-la-interfaz-manda/todo.md).
 - **No cambia cómo se elige el modelo en Nodos.** El desplegable de cada rol
   sigue siendo el mismo dial.
 - **No se añade el editor al panel web.** La SPA de `frontend/` sigue enseñando

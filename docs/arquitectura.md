@@ -716,6 +716,7 @@ una review.
 modelo de cada rol es el dial `llm_model_<rol>` y el registro ya no tiene
 `bindings`. La migración `0017` copió cada binding al dial vacío
 ([ADR-0061](adr/0061-un-solo-sitio-por-modelo.md)).
+[056](iniciativas/archivo/056-registro-de-modelos-con-formulario/spec.md) está implementada: el escritorio edita el registro con fichas. `POST /api/models/catalog` sugiere contexto y salida máxima sobre el borrador, y `GET /api/config` trae los `output_budgets` de los adaptadores.
 [041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md) está implementada: el sistema y
 el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008`, y
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo

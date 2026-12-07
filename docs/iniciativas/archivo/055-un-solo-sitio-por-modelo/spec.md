@@ -31,7 +31,7 @@
 > **Origen.** Sale de la spec de la 049 aprobada el 2026-12-07 (D8, D15). Se
 > separa porque el eje es distinto: la 049 cambia cómo se construye una
 > petición; esta cambia cómo se elige el modelo. Y se hace **antes** del
-> formulario de la [056](../../056-registro-de-modelos-con-formulario/spec.md),
+> formulario de la [056](../056-registro-de-modelos-con-formulario/spec.md),
 > porque si no el formulario nace con una ficha de `bindings` que se borra al
 > corte siguiente.
 
