@@ -92,6 +92,21 @@ describe('comandos de la review', () => {
     expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
   })
 
+  it('sin props, la sesión con in_dead muestra reintentar', () => {
+    publishReviewSession({
+      reviewKey: KEY,
+      detail: { in_dead: true, trace: null },
+    })
+    render(
+      <ConfigProvider>
+        <App>
+          <ReviewCommands />
+        </App>
+      </ConfigProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+  })
+
   it('el operador ve cancelar cuando el estado lo permite', () => {
     const running = renderCommands(withTrace('in_progress'))
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
@@ -105,6 +120,10 @@ describe('comandos de la review', () => {
 
     renderCommands(detail())
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+
+    const queued = renderCommands(detail({ tracked: true }))
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
+    queued.unmount()
   })
 
   it('la pausa cambia el texto de cancelar', () => {
@@ -117,11 +136,15 @@ describe('comandos de la review', () => {
     expect(screen.getByRole('button', { name: 'Cancelar la review' })).toBeInTheDocument()
   })
 
-  it('reintentar solo si la review está en la DLQ y no tiene recorrido', () => {
+  it('reintentar si la review está en la DLQ, tenga o no recorrido', () => {
     const dead = renderCommands(detail({ in_dead: true }))
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
     dead.unmount()
+
+    const traced = renderCommands(detail({ in_dead: true, trace: { state: 'in_progress', pause_kind: null } }))
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+    traced.unmount()
 
     const queued = renderCommands(detail({ in_dead: false }))
     expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
@@ -173,12 +196,12 @@ describe('comandos de la review', () => {
       await act(async () => {
         await Promise.resolve()
       })
-      expect(screen.getByText('Ya no se puede cancelar')).toBeInTheDocument()
+      expect(screen.getByText(/Ya no se puede cancelar/)).toBeInTheDocument()
       expect(screen.getByText('No se pudo cancelar')).toBeInTheDocument()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10_000)
       })
-      expect(screen.getByText('Ya no se puede cancelar')).toBeInTheDocument()
+      expect(screen.getByText(/Ya no se puede cancelar/)).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }

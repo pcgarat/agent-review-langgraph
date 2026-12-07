@@ -197,6 +197,9 @@ def test_el_panel_escucha_en_8090_dentro_de_la_red() -> None:
     nginx = (_ROOT / "escritorio" / "nginx.conf").read_text(encoding="utf-8")
     assert "proxy_set_header Host $http_host;" in nginx
     assert "$host;" not in nginx
+    api = nginx.split("location /api/ {", 1)[1].split("location /config {", 1)[0]
+    assert "proxy_buffering off;" in api
+    assert "proxy_read_timeout 3600s;" in api
 
 
 def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:

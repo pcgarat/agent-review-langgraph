@@ -219,6 +219,7 @@ def test_la_ficha_con_todo_poblado_incluye_canales_y_claude(
         "trace",
         "paused",
         "in_dead",
+        "tracked",
         "notes",
         "journal",
         "console_available",

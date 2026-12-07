@@ -29,6 +29,10 @@ export interface PhotoInput {
   engine?: string
   /** Mismo recorte que el menú de Configuración. Sin anuncio, se ven los dos. */
   provider?: VcsProvider | null
+  /** La review ya tiene traza. Sin `launch`, no es una cola. */
+  traced?: boolean
+  /** Está en la DLQ. Sin `launch`, tampoco es una cola. */
+  in_dead?: boolean
 }
 
 export interface PhotoDial {
@@ -48,6 +52,7 @@ export interface PhotoSection {
 
 export type PhotoModel =
   | { kind: 'pending' }
+  | { kind: 'missing' }
   | {
       kind: 'snapshot'
       revision: number
@@ -65,7 +70,11 @@ const WHEN = new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: '
  */
 export function photoOf(input: PhotoInput): PhotoModel {
   const launch = input.launch
-  if (launch === null) return { kind: 'pending' }
+  if (launch === null) {
+    const started =
+      (input.dial_segments?.length ?? 0) > 0 || input.traced === true || input.in_dead === true
+    return started ? { kind: 'missing' } : { kind: 'pending' }
+  }
 
   const overrides = launch.overrides
   const factory = input.factory
@@ -111,6 +120,9 @@ export function Photo(props: PhotoInput) {
     return (
       <Typography.Paragraph style={{ marginBottom: 0 }}>Saldrá con lo publicado ahora.</Typography.Paragraph>
     )
+  }
+  if (model.kind === 'missing') {
+    return <Typography.Paragraph style={{ marginBottom: 0 }}>No hay foto del arranque.</Typography.Paragraph>
   }
 
   const when = formatWhen(model.at)

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { App, Button, Flex, Typography } from 'antd'
 
 import { api, ApiError } from '@/api/client'
+import { useWorkspace } from '@/config/workspace'
 import { useReviewSession, type ReviewSession } from '@/panels/desk/reviewSession'
 import { useSession } from '@/session/session'
 
@@ -9,8 +10,8 @@ import { useSession } from '@/session/session'
  * Cancelar, reintentar y olvidar junto al estado de la review. El lector no ve botones.
  *
  * `reviewKey` y `detail`, si vienen, mandan. Si no, se leen de la sesión que la
- * ficha publica al terminar el GET. Un acierto solo deja el aviso: este
- * componente no vuelve a leer la ficha.
+ * ficha publica al terminar el GET. `onSettled` corre al terminar el POST,
+ * para que la ficha vuelva a leerse.
  */
 export interface ReviewCommandDetail {
   review_key?: string
@@ -24,11 +25,14 @@ export interface ReviewCommandDetail {
    * ofrece «Reintentar»: en cola, sin traza, el servidor respondería 409.
    */
   in_dead?: boolean
+  /** True si sigue en cola, en curso, aparcada o en pausa. */
+  tracked?: boolean
 }
 
 export interface ReviewCommandsProps {
   reviewKey?: string
   detail?: ReviewCommandDetail | null
+  onSettled?: () => void
 }
 
 type Command = 'cancel' | 'retry' | 'forget'
@@ -75,14 +79,18 @@ function commandPath(reviewKey: string, command: Command): string {
 
 function cancelLabel(detail: ReviewCommandDetail): string | null {
   const trace = detail.trace
-  if (trace == null || trace.state === 'completed') return null
+  if (trace?.state === 'completed') return null
+  if (trace == null) {
+    if (detail.in_dead === true || detail.tracked !== true) return null
+    return 'Cancelar'
+  }
   if (trace.pause_kind === 'fix') return 'Cancelar lo pendiente'
   if (trace.pause_kind === 'human') return 'Cancelar la review'
   return 'Cancelar'
 }
 
 function retryAllowed(detail: ReviewCommandDetail): boolean {
-  return detail.trace == null && detail.paused == null && detail.in_dead === true
+  return detail.paused == null && detail.in_dead === true
 }
 
 function failureReason(caught: unknown): string {
@@ -109,13 +117,13 @@ function successNotice(effect: string | undefined, command: Command): { title: s
   }
 }
 
-export function ReviewCommands({ reviewKey, detail }: ReviewCommandsProps = {}) {
+export function ReviewCommands({ reviewKey, detail, onSettled }: ReviewCommandsProps = {}) {
   const operador = useIsOperador()
   const session = useReviewSession()
   const resolved = detail !== undefined ? detail : detailFromSession(session)
   const key = reviewKey ?? resolved?.review_key ?? ''
   if (!operador || resolved == null || key === '') return null
-  return <CommandBar reviewKey={key} detail={resolved} />
+  return <CommandBar key={key} reviewKey={key} detail={resolved} onSettled={onSettled} />
 }
 
 /**
@@ -133,6 +141,7 @@ function detailFromSession(session: ReviewSession | null): ReviewCommandDetail |
     trace: traceOf(record.trace),
     paused: 'paused' in record ? record.paused : null,
     in_dead: typeof record.in_dead === 'boolean' ? record.in_dead : undefined,
+    tracked: typeof record.tracked === 'boolean' ? record.tracked : undefined,
   }
 }
 
@@ -149,8 +158,25 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-function CommandBar({ reviewKey, detail }: { reviewKey: string; detail: ReviewCommandDetail }) {
+function useIsExample(): boolean {
+  try {
+    return useWorkspace().mode === 'example'
+  } catch {
+    return false
+  }
+}
+
+function CommandBar({
+  reviewKey,
+  detail,
+  onSettled,
+}: {
+  reviewKey: string
+  detail: ReviewCommandDetail
+  onSettled?: () => void
+}) {
   const { notification, modal } = App.useApp()
+  const example = useIsExample()
   const [pending, setPending] = useState<Command | null>(null)
   const busy = useRef(false)
   const confirming = useRef(false)
@@ -159,21 +185,29 @@ function CommandBar({ reviewKey, detail }: { reviewKey: string; detail: ReviewCo
 
   async function run(command: Command) {
     if (busy.current) return
+    if (example) {
+      notification.info({ title: 'En el ejemplo no se toca el servidor.' })
+      return
+    }
     busy.current = true
     setPending(command)
     try {
       const result = await api.post<{ effect?: string }>(commandPath(reviewKey, command))
       const notice = successNotice(result?.effect, command)
-      notification.success({ title: notice.title, description: notice.description })
+      notification.success({
+        title: notice.title,
+        description: `${notice.description} ${reviewKey}`,
+      })
     } catch (caught) {
       notification.error({
         title: `No se pudo ${VERB[command]}`,
-        description: failureReason(caught),
+        description: `${failureReason(caught)} ${reviewKey}`,
         duration: 0,
       })
     } finally {
       busy.current = false
       setPending(null)
+      onSettled?.()
     }
   }
 

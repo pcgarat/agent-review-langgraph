@@ -26,12 +26,12 @@ export function ReviewSide({
       <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={onPhoto}>
         Volver a la foto
       </Button>
-      <Detail model={model} />
+      <NodeDetailView model={model} />
     </div>
   )
 }
 
-function Detail({ model }: { model: NodeDetail }) {
+export function NodeDetailView({ model }: { model: NodeDetail }) {
   if (model.kind === 'empty') {
     return <Typography.Paragraph>Sin el detalle de la review.</Typography.Paragraph>
   }
@@ -103,6 +103,8 @@ function Detail({ model }: { model: NodeDetail }) {
             )}
           </Section>
         </>
+      ) : model.unavailable ? (
+        <Typography.Paragraph>No hay foto del arranque.</Typography.Paragraph>
       ) : (
         <Typography.Paragraph>Este nodo no lee.</Typography.Paragraph>
       )}

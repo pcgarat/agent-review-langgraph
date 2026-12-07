@@ -95,8 +95,10 @@ export interface DecisionItem {
   outcome: DecisionOutcome
 }
 
-/** El cuerpo es `items` o `batch`, nunca los dos. */
-export type DecisionBody = { items: DecisionItem[] } | { batch: PublishBatch }
+/** El cuerpo es `items` o `batch`, nunca los dos. `pause_id` es la pausa en pantalla. */
+export type DecisionBody =
+  | { items: DecisionItem[]; pause_id?: string }
+  | { batch: PublishBatch; pause_id?: string }
 
 /** La `review_key` lleva `/` y `:`: se codifica por segmento, como la SPA. */
 export function decisionPath(reviewKey: string): string {

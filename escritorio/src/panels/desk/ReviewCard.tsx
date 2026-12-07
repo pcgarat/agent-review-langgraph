@@ -8,8 +8,8 @@ import { NODE_SPECS } from '@/config/nodes'
 import { useWorkspace } from '@/config/workspace'
 import { GraphCanvas, type Engine, type GraphTrace } from '@/graph'
 import { Photo, type LaunchSnapshot } from '@/panels/desk/Photo'
-import { ReviewCommands } from '@/panels/desk/ReviewCommands'
-import { ReviewLog } from '@/panels/desk/ReviewLog'
+import { ReviewCommands, type ReviewCommandDetail } from '@/panels/desk/ReviewCommands'
+import { ReviewLog, type ClaudeChannel } from '@/panels/desk/ReviewLog'
 import { ReviewPauseLink } from '@/panels/desk/ReviewPauseLink'
 import { clearReviewSession, getReviewSession, publishReviewSession } from '@/panels/desk/reviewSession'
 import { ReviewSide } from '@/panels/desk/ReviewSide'
@@ -29,12 +29,15 @@ interface ReviewTracePayload {
   nodes: { name: string }[]
   next: string[]
   updated_at: string | null
+  pause_kind?: string | null
 }
 
 interface ReviewDetail {
   review_key: string
   trace: ReviewTracePayload | null
   in_dead?: boolean
+  tracked?: boolean
+  paused?: { kind?: string | null; pause_kind?: string | null; pause_id?: string } | null
   notes: string[]
   journal: string[]
   engine?: string
@@ -43,6 +46,9 @@ interface ReviewDetail {
   running?: { node: string }[]
   launch: LaunchSnapshot | null
   dial_segments?: unknown[]
+  console_available?: boolean
+  reasoning_available?: boolean
+  claude?: ClaudeChannel | null
 }
 
 const column: CSSProperties = {
@@ -53,12 +59,12 @@ const column: CSSProperties = {
   overflow: 'hidden',
 }
 
-export function ReviewCard({ params }: IDockviewPanelProps<PanelParams>) {
+export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
   const reviewKey = params.panel === 'review' ? params.reviewKey : undefined
   const document = useWorkspace().document
   const factory = document?.factory ?? {}
   const provider = selectedProvider(document?.deployment?.items ?? [])
-  const { data, error, pending, retry } = useReviewDetail(reviewKey)
+  const { data, error, pending, retry, reload } = useReviewDetail(reviewKey)
   const [nodeId, setNodeId] = useState<string | null>(null)
   const nodeKey = useRef(reviewKey)
   if (nodeKey.current !== reviewKey) {
@@ -99,7 +105,7 @@ export function ReviewCard({ params }: IDockviewPanelProps<PanelParams>) {
         {data ? (
           <>
             <Typography.Text>Motor {engineText(data.engine, data.models)}</Typography.Text>
-            <Typography.Text>Estado {stateText(data.trace?.state)}</Typography.Text>
+            <Typography.Text>Estado {stateText(data)}</Typography.Text>
             {data.trace ? (
               <Typography.Text>{traceClock(data.trace.updated_at) ?? 'sin hora'}</Typography.Text>
             ) : null}
@@ -147,6 +153,8 @@ export function ReviewCard({ params }: IDockviewPanelProps<PanelParams>) {
                       dial_segments={data.dial_segments}
                       engine={data.engine}
                       provider={provider}
+                      traced={data.trace != null}
+                      in_dead={data.in_dead === true}
                     />
                   ) : (
                     <ReviewSide
@@ -169,12 +177,28 @@ export function ReviewCard({ params }: IDockviewPanelProps<PanelParams>) {
               borderTop: '1px solid var(--ant-color-border-secondary)',
             }}
           >
-            <ReviewLog notes={data.notes ?? []} journal={data.journal ?? []} />
+            <ReviewLog
+              key={reviewKey}
+              reviewKey={reviewKey}
+              notes={data.notes ?? []}
+              journal={data.journal ?? []}
+              console_available={data.console_available === true}
+              reasoning_available={data.reasoning_available === true}
+              claude={data.claude ?? null}
+            />
           </div>
         </>
       ) : null}
-      <ReviewCommands />
-      <ReviewPauseLink />
+      <ReviewCommands
+        reviewKey={reviewKey}
+        detail={data === null ? null : commandDetail(data)}
+        onSettled={reload}
+      />
+      <ReviewPauseLink
+        reviewKey={reviewKey}
+        detail={data === null ? null : pauseDetail(data)}
+        api={containerApi}
+      />
     </div>
   )
 }
@@ -225,6 +249,7 @@ function useReviewDetail(reviewKey: string | undefined) {
 
   if (keyRef.current !== reviewKey) {
     keyRef.current = reviewKey
+    ticket.current += 1
     held.current = null
     setData(null)
     setError(null)
@@ -235,7 +260,7 @@ function useReviewDetail(reviewKey: string | undefined) {
     const mine = ++ticket.current
     try {
       const next = await api.get<ReviewDetail>(reviewPath(key))
-      if (ticket.current !== mine) return
+      if (ticket.current !== mine || next.review_key !== key) return
       held.current = next
       setData(next)
       setError(null)
@@ -251,8 +276,8 @@ function useReviewDetail(reviewKey: string | undefined) {
     if (!hasKey(reviewKey)) return
     void load(reviewKey)
     const timer = window.setInterval(() => {
-      const state = held.current?.trace?.state
-      if (state === 'in_progress' || state === 'paused') void load(reviewKey)
+      if (held.current?.trace?.state === 'completed') return
+      void load(reviewKey)
     }, POLL_MS)
     return () => {
       ticket.current += 1
@@ -266,7 +291,30 @@ function useReviewDetail(reviewKey: string | undefined) {
     void load(reviewKey)
   }, [load, reviewKey])
 
-  return { data, error, pending: loading && data === null && error === null, retry }
+  const reload = useCallback(() => {
+    if (!hasKey(reviewKey)) return
+    void load(reviewKey)
+  }, [load, reviewKey])
+
+  return { data, error, pending: loading && data === null && error === null, retry, reload }
+}
+
+function pauseDetail(detail: ReviewDetail) {
+  return {
+    review_key: detail.review_key,
+    trace: detail.trace == null ? null : { pause_kind: detail.trace.pause_kind ?? null },
+    paused: detail.paused ?? null,
+  }
+}
+
+function commandDetail(detail: ReviewDetail): ReviewCommandDetail {
+  return {
+    review_key: detail.review_key,
+    trace: detail.trace,
+    paused: detail.paused ?? null,
+    in_dead: detail.in_dead,
+    tracked: detail.tracked,
+  }
 }
 
 function hasKey(reviewKey: string | undefined): reviewKey is string {
@@ -327,11 +375,13 @@ function engineText(engine: string | undefined, models: Record<string, string | 
   return 'sin motor'
 }
 
-function stateText(state: string | undefined): string {
+function stateText(detail: ReviewDetail): string {
+  const state = detail.trace?.state
   if (state === 'completed') return 'terminada'
   if (state === 'paused') return 'en pausa'
   if (state === 'in_progress') return 'en curso'
-  return 'sin recorrido'
+  if (detail.in_dead) return 'descarte'
+  return 'en cola'
 }
 
 function traceClock(value: string | null | undefined): string | null {

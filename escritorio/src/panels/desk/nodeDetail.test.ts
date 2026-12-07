@@ -148,11 +148,18 @@ describe('detalle de un nodo', () => {
     expect(model.limits).toContainEqual({ label: 'Volumen de lectura', value: format(60_000) })
   })
 
-  it('sin launch los topes salen de lo publicado', () => {
-    const detail: ReviewSessionDetail = { ...NOT_STARTED, launch: null }
+  it('en cola, sin launch, los topes salen de lo publicado', () => {
+    const detail: ReviewSessionDetail = { engine: 'llm', launch: null, trace: null }
     const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
     if (model.kind !== 'plan' || !model.reads) throw new Error('el revisor debería leer')
     expect(model.limits).toContainEqual({ label: 'Turnos de lectura', value: format(4) })
+  })
+
+  it('con traza y sin launch no rellena el plan con lo publicado', () => {
+    const detail: ReviewSessionDetail = { ...NOT_STARTED, launch: null }
+    const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
+    expect(model).toMatchObject({ kind: 'plan', reads: false, unavailable: true })
+    expect(JSON.stringify(model)).not.toContain('read_file')
   })
 
   it('con el cupo de páginas a cero no anuncia read_diff', () => {

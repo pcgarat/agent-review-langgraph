@@ -2,25 +2,44 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { Alert, Button, Skeleton, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
+import { useWorkspace } from '@/config/workspace'
 import { bandejaTitle, humanPauses, pauseTitle } from '@/panels/desk/bandeja'
 import { getBandejaSnapshot, loadBandeja, reloadBandeja, subscribeBandeja } from '@/panels/desk/bandejaStore'
 import { decisionSelection, openDecision, subscribeDecision } from '@/panels/desk/decisionSelection'
 import type { PanelParams } from '@/workspace/registry'
 
+function useIsExample(): boolean {
+  try {
+    return useWorkspace().mode === 'example'
+  } catch {
+    return false
+  }
+}
+
 export function BandejaNav({ api, containerApi }: IDockviewPanelProps<PanelParams>) {
+  const example = useIsExample()
   const snapshot = useSyncExternalStore(subscribeBandeja, getBandejaSnapshot)
   const selection = useSyncExternalStore(subscribeDecision, decisionSelection)
   const pauses = snapshot.view === null ? [] : humanPauses(snapshot.view.items)
 
   useEffect(() => {
+    if (example) return
     void loadBandeja()
-  }, [])
+  }, [example])
 
   useEffect(() => {
     if (snapshot.view === null) return
     const title = bandejaTitle(pauses.length)
     if (api.title !== title) api.setTitle(title)
   }, [api, pauses.length, snapshot.view])
+
+  if (example) {
+    return (
+      <nav className="panel-scroll section-nav" aria-label="Bandeja">
+        <Typography.Text>En el ejemplo no hay decisiones.</Typography.Text>
+      </nav>
+    )
+  }
 
   if (snapshot.view === null && (snapshot.status === 'idle' || snapshot.status === 'loading')) {
     return (

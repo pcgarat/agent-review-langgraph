@@ -67,18 +67,18 @@ describe('lateral de la review', () => {
     }
     publishReviewSession({ reviewKey: 'acme/widget:1:abc', detail })
     const onPhoto = renderSide('scope')
-    expect(screen.getByText('Este nodo no lee.')).toBeInTheDocument()
+    expect(screen.getByText('No hay foto del arranque.')).toBeInTheDocument()
     expect(screen.queryByText('read_file')).not.toBeInTheDocument()
     expect(screen.queryByText('Herramientas')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Volver a la foto' }))
     expect(onPhoto).toHaveBeenCalledOnce()
   })
 
-  it('el revisor pendiente enseña las herramientas publicadas', () => {
+  it('el revisor en cola, sin foto, enseña las herramientas publicadas', () => {
     const detail: ReviewSessionDetail = {
       engine: 'llm',
       launch: null,
-      trace: { state: 'in_progress', nodes: [], next: ['scope'] },
+      trace: null,
     }
     publishReviewSession({ reviewKey: 'acme/widget:1:abc', detail })
     renderSide('reviewer')

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Alert, Button, Flex, Skeleton, Tag, Typography } from 'antd'
+import { Alert, App, Button, Flex, Skeleton, Tag, Typography } from 'antd'
 
 import { api } from '@/api/client'
+import { useWorkspace } from '@/config/workspace'
 import {
   actionLabel,
   decisionPath,
@@ -34,13 +35,33 @@ function itemOf(items: readonly BandejaItem[], selection: DecisionSelection): Ba
   )
 }
 
+function useIsExample(): boolean {
+  try {
+    return useWorkspace().mode === 'example'
+  } catch {
+    return false
+  }
+}
+
 export function DecisionCard() {
+  const example = useIsExample()
   const snapshot = useSyncExternalStore(subscribeBandeja, getBandejaSnapshot)
   const selection = useSyncExternalStore(subscribeDecision, decisionSelection)
 
   useEffect(() => {
+    if (example) return
     void loadBandeja()
-  }, [])
+    const timer = window.setInterval(() => void reloadBandeja(), 4000)
+    return () => window.clearInterval(timer)
+  }, [example])
+
+  if (example) {
+    return (
+      <div className="panel-scroll">
+        <Typography.Text>En el ejemplo no se toca el servidor.</Typography.Text>
+      </div>
+    )
+  }
 
   if (snapshot.view === null && (snapshot.status === 'idle' || snapshot.status === 'loading')) {
     return (
@@ -77,10 +98,26 @@ export function DecisionCard() {
   }
 
   const item = itemOf(snapshot.view.items, selection)
-  return <DecisionBody key={`${selection.reviewKey}:${selection.pauseId}`} reviewKey={selection.reviewKey} item={item} />
+  return (
+    <DecisionForm
+      key={`${selection.reviewKey}:${selection.pauseId}`}
+      reviewKey={selection.reviewKey}
+      item={item}
+      example={example}
+    />
+  )
 }
 
-function DecisionBody({ reviewKey, item }: { reviewKey: string; item: BandejaItem | null }) {
+function DecisionForm({
+  reviewKey,
+  item,
+  example,
+}: {
+  reviewKey: string
+  item: BandejaItem | null
+  example: boolean
+}) {
+  const { message } = App.useApp()
   const { isOperador } = useSession()
   const [marks, setMarks] = useState<Record<string, DecisionOutcome>>({})
   const [busy, setBusy] = useState(false)
@@ -97,10 +134,15 @@ function DecisionBody({ reviewKey, item }: { reviewKey: string; item: BandejaIte
 
   const submit = (body: DecisionBody) => {
     if (sending.current) return
+    if (example) {
+      message.info('En el ejemplo no se toca el servidor.')
+      return
+    }
+    const marked = item?.pause_id ? { ...body, pause_id: item.pause_id } : body
     sending.current = true
     setBusy(true)
     void api
-      .post(decisionPath(reviewKey), body)
+      .post(decisionPath(reviewKey), marked)
       .then(() => {
         if (mounted.current) setFailure(null)
       })

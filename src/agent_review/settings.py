@@ -470,10 +470,15 @@ class Settings(BaseSettings):
         float,
         Dial("Runner", "Segundos de la sesión. 0: no caduca por tiempo. Cuenta al guardarla."),
     ] = Field(default=0.0, ge=0)
-    # Enlace del aviso de Teams. Vacío: el aviso sale sin URL.
+    # Enlace del aviso de Teams: la URL del escritorio, no la del API.
+    # Vacío: el aviso sale sin URL.
     panel_public_url: Annotated[
-        str, Dial("Panel", "Enlace que llevan los avisos. Vacío: el aviso sale sin enlace.")
-    ] = "http://localhost:8090"
+        str,
+        Dial(
+            "Panel",
+            "URL del escritorio en los avisos. Vacío: el aviso sale sin enlace.",
+        ),
+    ] = "http://localhost:5174"
 
     bitbucket_workspace: Annotated[
         str,

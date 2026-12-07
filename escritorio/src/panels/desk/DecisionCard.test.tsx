@@ -120,6 +120,7 @@ describe('ficha de decisión', () => {
     await waitFor(() => expect(client.api.post).toHaveBeenCalledTimes(1))
     expect(client.api.post).toHaveBeenCalledWith('/api/bandeja/acme/demo%3A7%3Aabc%3Apanel/decision', {
       items: [{ finding_id: 'f3', outcome: 'approved' }],
+      pause_id: 'p1',
     })
     await waitFor(() => expect(client.api.get.mock.calls.length).toBeGreaterThan(reads))
   })

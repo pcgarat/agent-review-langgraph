@@ -52,6 +52,8 @@ export type NodeDetail =
       phase: Phase
       personas: readonly string[]
       reads: false
+      /** El arranque ya ocurrió y no hay documento: no se rellena con lo publicado. */
+      unavailable?: boolean
     }
   | {
       kind: 'plan'
@@ -77,7 +79,18 @@ export function nodeDetail(input: NodeDetailInput): NodeDetail {
   if (node === undefined) return { kind: 'missing', title: input.nodeId }
   if (node.phase === 'saltado') return { kind: 'skipped', title: node.label, phase: node.phase }
   if (node.phase === 'hecho') return doneOf(node, lastNode(detail, node.id))
-  return planOf(node, engine, dialsOf(detail, input.published))
+  const dials = dialsOf(detail, input.published)
+  if (dials == null && alreadyStarted(detail)) {
+    return {
+      kind: 'plan',
+      title: node.label,
+      phase: node.phase,
+      personas: node.personas,
+      reads: false,
+      unavailable: true,
+    }
+  }
+  return planOf(node, engine, dials)
 }
 
 function doneOf(node: ProjectedNode, ran: ReviewSessionNode | null): NodeDetail {
@@ -138,7 +151,14 @@ function dialsOf(
 ): Readonly<Record<string, unknown>> | null {
   const overrides = detail.launch?.overrides
   if (overrides != null) return overrides
+  if (alreadyStarted(detail)) return null
   return published
+}
+
+function alreadyStarted(detail: ReviewSessionDetail): boolean {
+  const state = detail.trace?.state
+  if (state === 'in_progress' || state === 'paused' || state === 'completed') return true
+  return (detail.dial_segments?.length ?? 0) > 0
 }
 
 function rolesOf(dials: Readonly<Record<string, unknown>> | null): string[] {

@@ -1797,11 +1797,15 @@ _PARK_NOTICES: dict[str, tuple[str, str]] = {
 
 
 def panel_claude_link(settings: Settings) -> str | None:
-    """URL del formulario. Vacía si el despliegue no publica el panel."""
+    """URL del escritorio. Vacía si el despliegue no publica el panel.
+
+    El formulario de la sesión está en Despliegue, Credenciales. `web` ya no
+    sirve `/claude`.
+    """
     base = settings.panel_public_url.strip().rstrip("/")
     if not base:
         return None
-    return f"{base}/claude"
+    return base
 
 
 def claude_blocker(

@@ -35,6 +35,8 @@ export interface ReviewSessionDetail {
   readonly launch?: { readonly overrides?: Readonly<Record<string, unknown>> } | null
   readonly trace?: ReviewSessionTrace | null
   readonly running?: readonly { readonly node: string }[]
+  /** Tramos ya fijados. Sin `launch`, no se sustituyen por lo publicado ahora. */
+  readonly dial_segments?: readonly unknown[]
   /** True si la review está en la DLQ. Lo trae el GET; sin él no se reintenta. */
   readonly in_dead?: boolean
 }

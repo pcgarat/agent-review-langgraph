@@ -3,6 +3,7 @@ import { Alert, Button, Dropdown, Skeleton, Typography } from 'antd'
 import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
+import { useWorkspace } from '@/config/workspace'
 import { openOrActivate } from '@/workspace/layout'
 
 import {
@@ -26,15 +27,41 @@ import './reviews.css'
 const SKELETON_FILTERS = ['f1', 'f2', 'f3', 'f4']
 const SKELETON_ROWS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']
 
+function useIsExample(): boolean {
+  try {
+    return useWorkspace().mode === 'example'
+  } catch {
+    return false
+  }
+}
+
+const EMPTY_SNAPSHOT: ReviewSnapshot = {
+  queue: [],
+  active: [],
+  human: [],
+  fix: [],
+  parked: [],
+  dead: [],
+  done: [],
+}
+
 export function ReviewsNav({ containerApi }: IDockviewPanelProps) {
-  const [snapshot, setSnapshot] = useState<ReviewSnapshot | null>(null)
+  const example = useIsExample()
+  const [snapshot, setSnapshot] = useState<ReviewSnapshot | null>(example ? EMPTY_SNAPSHOT : null)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!example)
   const [busy, setBusy] = useState(false)
   const [view, setView] = useState<ReviewView>('current')
   const request = useRef(0)
 
   const load = useCallback(async () => {
+    if (example) {
+      setSnapshot(EMPTY_SNAPSHOT)
+      setError(null)
+      setLoading(false)
+      setBusy(false)
+      return
+    }
     const ticket = ++request.current
     setBusy(true)
     try {
@@ -54,7 +81,7 @@ export function ReviewsNav({ containerApi }: IDockviewPanelProps) {
         setLoading(false)
       }
     }
-  }, [])
+  }, [example])
 
   useEffect(() => {
     void load()
@@ -78,7 +105,7 @@ export function ReviewsNav({ containerApi }: IDockviewPanelProps) {
           Reviews
         </Typography.Title>
         {loading ? <FilterSkeleton /> : null}
-        {!loading && snapshot !== null ? (
+        {!example && !loading && snapshot !== null ? (
           <div className="reviews-nav__filters" role="group" aria-label="Filtros de reviews">
             {REVIEW_VIEWS.map((id) => (
               <button
@@ -113,7 +140,10 @@ export function ReviewsNav({ containerApi }: IDockviewPanelProps) {
       </div>
       <div className="reviews-nav__body">
         {loading ? <RowsSkeleton /> : null}
-        {!loading && listed !== null ? (
+        {example ? (
+          <Typography.Text>En el ejemplo no hay reviews.</Typography.Text>
+        ) : null}
+        {!example && !loading && listed !== null ? (
           <ReviewList
             view={view}
             rows={listed.rows}

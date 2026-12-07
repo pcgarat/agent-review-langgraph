@@ -409,8 +409,9 @@ def close_session(
 def _published_settings(request: Request) -> Settings:
     """Settings con el documento publicado. Sin lectura, los defaults del proceso.
 
-    `panel_public_url` es un dial: `get_settings()` se queda en
-    `http://localhost:8090` y la cookie saldría siempre sin `Secure`.
+    `panel_public_url` es un dial: el default del proceso es la URL del
+    escritorio (`http://localhost:5174`) y la cookie sale sin `Secure` mientras
+    ese dial no sea https.
     """
     settings = _settings()
     store = getattr(request.app.state, "config_store", None)

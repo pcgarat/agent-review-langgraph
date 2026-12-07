@@ -1,9 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { App, Button, Input } from 'antd'
+import { App, Button, Input, Splitter } from 'antd'
 
 import { api, ApiError } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
 import { GraphCanvas, type Engine } from '@/graph'
+import { nodeDetail } from '@/panels/desk/nodeDetail'
+import { NodeDetailView } from '@/panels/desk/ReviewSide'
 import { useSession } from '@/session/session'
 
 /** Respuesta de `POST /api/launch`. Aún no hay `review_key`: el worker lee el commit. */
@@ -38,14 +40,22 @@ function failureReason(caught: unknown): string {
 export function LaunchCard() {
   const { notification } = App.useApp()
   const { isOperador } = useSession()
-  const motor = publishedEngine(useWorkspace().document?.initial.review_engine)
+  const workspace = useWorkspace()
+  const example = workspace.mode === 'example'
+  const published = workspace.document?.initial ?? null
+  const motor = publishedEngine(published?.review_engine)
   const [url, setUrl] = useState('')
   const [pending, setPending] = useState(false)
+  const [nodeId, setNodeId] = useState<string | null>(null)
   // El submit y un segundo clic pueden llegar antes de que el botón se deshabilite.
   const busy = useRef(false)
 
   async function send() {
     if (busy.current) return
+    if (example) {
+      notification.info({ title: 'En el ejemplo no se arranca.' })
+      return
+    }
     const trimmed = url.trim()
     if (trimmed === '') return
     busy.current = true
@@ -117,7 +127,29 @@ export function LaunchCard() {
         </form>
       ) : null}
       <div style={{ flex: '1 1 auto', minHeight: 0, height: '100%', overflow: 'hidden' }}>
-        <GraphCanvas motor={motor} />
+        {nodeId === null ? (
+          <GraphCanvas motor={motor} onNodeClick={setNodeId} />
+        ) : (
+          <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
+            <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
+              <div style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
+                <GraphCanvas motor={motor} onNodeClick={setNodeId} />
+              </div>
+            </Splitter.Panel>
+            <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
+              <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setNodeId(null)}>
+                Cerrar el plan
+              </Button>
+              <NodeDetailView
+                model={nodeDetail({
+                  nodeId,
+                  detail: { engine: motor },
+                  published,
+                })}
+              />
+            </Splitter.Panel>
+          </Splitter>
+        )}
       </div>
     </div>
   )

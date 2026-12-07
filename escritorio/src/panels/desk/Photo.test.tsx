@@ -89,15 +89,25 @@ describe('foto del arranque', () => {
     expect(screen.queryByText('9')).not.toBeInTheDocument()
   })
 
-  it('sin launch dice que saldrá con lo publicado ahora', () => {
-    expect(photoOf({ launch: null, factory, dial_segments: segments }).kind).toBe('pending')
+  it('sin launch y sin tramos dice que saldrá con lo publicado ahora', () => {
+    expect(photoOf({ launch: null, factory }).kind).toBe('pending')
     render(
       <ConfigProvider>
-        <Photo launch={null} factory={factory} dial_segments={segments} />
+        <Photo launch={null} factory={factory} />
       </ConfigProvider>,
     )
     expect(screen.getByText('Saldrá con lo publicado ahora.')).toBeInTheDocument()
+  })
+
+  it('sin launch y con tramos no presenta lo publicado como arranque', () => {
+    expect(photoOf({ launch: null, factory, dial_segments: segments }).kind).toBe('missing')
+    render(
+      <ConfigProvider>
+        <Photo launch={null} factory={factory} dial_segments={segments} traced />
+      </ConfigProvider>,
+    )
+    expect(screen.getByText('No hay foto del arranque.')).toBeInTheDocument()
+    expect(screen.queryByText('Saldrá con lo publicado ahora.')).not.toBeInTheDocument()
     expect(screen.queryByText('tramo-dos')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Revisión/)).not.toBeInTheDocument()
   })
 })

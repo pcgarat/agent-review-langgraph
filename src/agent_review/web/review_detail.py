@@ -108,6 +108,10 @@ class ReviewDetail(BaseModel):
     trace: ReviewTrace | None = None
     paused: PausedItem | None = None
     in_dead: bool = False
+    # True si la review sigue en cola, en curso, aparcada o en pausa. Con
+    # `trace` nulo, es lo que distingue la cola de un descarte o de un rastro
+    # que solo tiene notas.
+    tracked: bool = False
     notes: list[str]
     journal: list[str]
     console_available: bool
@@ -161,6 +165,7 @@ def review_detail(
         trace=trace,
         paused=ops.paused,
         in_dead=ops.in_dead,
+        tracked=ops.tracked,
         notes=notes,
         journal=journal,
         console_available=console.available() and ops.run_key is not None,

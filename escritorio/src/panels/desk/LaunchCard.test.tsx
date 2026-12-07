@@ -1,3 +1,10 @@
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
+
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +15,7 @@ import { LaunchCard } from '@/panels/desk/LaunchCard'
 const harness = vi.hoisted(() => ({
   isOperador: true,
   engine: 'llm' as 'llm' | 'claude',
+  mode: 'live' as 'live' | 'example',
   post: vi.fn(),
 }))
 
@@ -29,13 +37,26 @@ vi.mock('@/session/session', () => ({
 
 vi.mock('@/config/workspace', () => ({
   useWorkspace: () => ({
+    mode: harness.mode,
     document: { initial: { review_engine: harness.engine } },
   }),
 }))
 
 vi.mock('@/graph', () => ({
-  GraphCanvas: ({ motor, traza }: { motor: string; traza?: unknown }) => (
-    <div data-testid="graph-canvas" data-motor={motor} data-traza={traza == null ? 'absent' : 'present'} />
+  GraphCanvas: ({
+    motor,
+    traza,
+    onNodeClick,
+  }: {
+    motor: string
+    traza?: unknown
+    onNodeClick?: (id: string) => void
+  }) => (
+    <div data-testid="graph-canvas" data-motor={motor} data-traza={traza == null ? 'absent' : 'present'}>
+      <button type="button" onClick={() => onNodeClick?.('scope')}>
+        nodo alcance
+      </button>
+    </div>
   ),
 }))
 
@@ -59,6 +80,7 @@ describe('ficha de Lanzar', () => {
   beforeEach(() => {
     harness.isOperador = true
     harness.engine = 'llm'
+    harness.mode = 'live'
     harness.post.mockReset()
   })
 
@@ -106,6 +128,22 @@ describe('ficha de Lanzar', () => {
     renderCard()
     expect(screen.getByTestId('graph-canvas')).toHaveAttribute('data-motor', 'llm')
     expect(screen.getByTestId('graph-canvas')).toHaveAttribute('data-traza', 'absent')
+  })
+
+  it('elegir un nodo enseña su plan', () => {
+    renderCard()
+    fireEvent.click(screen.getByRole('button', { name: 'nodo alcance' }))
+    expect(screen.getByText('Alcance')).toBeInTheDocument()
+    expect(screen.getByText('Este nodo no lee.')).toBeInTheDocument()
+  })
+
+  it('en el ejemplo no llama al API', () => {
+    harness.mode = 'example'
+    renderCard()
+    fillUrl()
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar review' }))
+    expect(harness.post).not.toHaveBeenCalled()
+    expect(screen.getByText('En el ejemplo no se arranca.')).toBeInTheDocument()
   })
 
   it('al encolar, el aviso dice el repositorio y el número', async () => {
