@@ -2,7 +2,11 @@
 
 # Revisión en profundidad
 
-> **Estado:** borrador
+> **Estado:** aprobada
+>
+> **Aprobación 2026-12-07.** Los números de fábrica de la tabla de diales quedan
+> como están. Las tres preguntas abiertas siguen abiertas y no entran en el
+> [plan](plan.md).
 >
 > **Enmienda 2026-12-07.** El borrador del 2026-12-05, enmendado el 2026-12-06
 > para recoger el bloque que le dejó
@@ -13,8 +17,6 @@
 > transcript en el checkpointer. El detalle está en «Alternativas descartadas».
 > Las decisiones de abajo sustituyen a las de aquel borrador: los números D1…
 > ya no son los de entonces.
->
-> Sin plan ni tareas hasta que una persona apruebe esta spec.
 
 La petición del 2026-12-05 sigue en pie: la revisión tiene que poder seguir un
 cambio hasta sus consecuencias. Hoy cada lote abre un bucle nuevo. El registro

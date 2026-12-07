@@ -67,7 +67,7 @@ El orden por defecto, mientras el usuario no lo cambie:
 2. Lo que quede de código o de despliegue de la iniciativa en curso.
 3. Huecos cuyo backend ya está (034, aviso IM17) antes que un editor o un
    puerto nuevo.
-4. 042, aprobar la spec reescrita antes de escribir código. La lista de
+4. 042, implementar el plan (spec aprobada el 2026-12-07). La lista de
    mensajes no está en esa spec y no entra en la cola.
 5. D6, solo si hay un `production`.
 6. Smokes de `make up` (ME21, AR22, C6, R4, CR9, IM19). No adelantan al
