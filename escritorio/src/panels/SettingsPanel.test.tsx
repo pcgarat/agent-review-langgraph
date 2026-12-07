@@ -15,8 +15,10 @@ import { useWorkspace, WorkspaceProvider } from '@/config/workspace'
 import { SettingsPanel } from '@/panels/SettingsPanel'
 import { SessionProvider } from '@/session/session'
 import type { PanelParams } from '@/workspace/registry'
+import { openStackLog } from '@/workspace/stackLog'
 
 vi.mock('@/workspace/nodeHelp', () => ({ openNodeHelp: vi.fn() }))
+vi.mock('@/workspace/stackLog', () => ({ openStackLog: vi.fn() }))
 
 function Jump() {
   const { setSection } = useWorkspace()
@@ -65,6 +67,16 @@ describe('título de la ficha', () => {
   it('el buscador no es un campo de usuario para el gestor de contraseñas', () => {
     renderSheet({ panel: 'settings' }, vi.fn(), 'Configuración')
     expect(screen.getByLabelText('Buscar parámetro')).toHaveAttribute('autocomplete', 'off')
+  })
+
+  it('el botón Log, en la fila del buscador, abre el log debajo de esta ficha', () => {
+    renderSheet({ panel: 'settings' }, vi.fn(), 'Configuración')
+    const button = screen.getByRole('button', { name: /Log/ })
+    expect(button.closest('.setting-sheet__toolbar')).toBe(
+      screen.getByLabelText('Buscar parámetro').closest('.setting-sheet__toolbar'),
+    )
+    fireEvent.click(button)
+    expect(openStackLog).toHaveBeenCalledWith(expect.anything(), 'settings')
   })
 
   it('no renombra una sección abierta en su propia pestaña', () => {

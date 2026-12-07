@@ -528,3 +528,65 @@ body {
     row-gap: 8px;
   }
 }
+
+/* Log del arranque (052): debajo de la ficha, del mismo ancho. */
+.stack-log {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stack-log__toolbar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-bg-elevated);
+}
+
+.stack-log__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px 16px;
+  background: var(--ant-color-bg-container);
+  font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.stack-log__body:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+
+.stack-log__line {
+  display: flex;
+  gap: 12px;
+}
+
+.stack-log__time {
+  flex: none;
+  color: var(--ant-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stack-log__text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ant-color-text);
+}
+
+.stack-log__line--paso .stack-log__text {
+  color: var(--ant-color-primary);
+}
+
+.stack-log__line--escritorio .stack-log__text {
+  color: var(--ant-color-text-secondary);
+  font-style: italic;
+}
+
+.stack-log__line--error .stack-log__text {
+  color: var(--ant-color-error);
+  font-weight: 600;
+}

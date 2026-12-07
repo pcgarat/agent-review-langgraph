@@ -39,7 +39,8 @@ ARG SANDBOX_RUNNER=false
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && if [ "$SANDBOX_RUNNER" = "true" ]; then \
-         apt-get install -y --no-install-recommends docker.io; \
+         apt-get install -y --no-install-recommends docker-cli \
+         && docker --version; \
        fi \
     && rm -rf /var/lib/apt/lists/*
 
@@ -109,12 +110,16 @@ ENTRYPOINT ["/usr/local/bin/nan-gateway-egress.sh"]
 # Lista contenedores y arranca el perfil `stack`. Lleva el CLI de Compose
 # porque el argv es fijo y el socket no entra en `web` (ADR-0055).
 FROM app AS stack-status
+# En Debian 13 `docker.io` es solo el demonio: el cliente va en `docker-cli`,
+# que `--no-install-recommends` dejaba fuera. El build falla si falta.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends docker.io ca-certificates curl \
+    && apt-get install -y --no-install-recommends docker-cli ca-certificates curl \
     && mkdir -p /usr/libexec/docker/cli-plugins \
     && curl -fsSL https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64 \
          -o /usr/libexec/docker/cli-plugins/docker-compose \
     && chmod 755 /usr/libexec/docker/cli-plugins/docker-compose \
+    && docker --version \
+    && docker compose version \
     && rm -rf /var/lib/apt/lists/*
 
 # Sirve el escritorio y reenvía el API a `web`. No es la etapa por defecto.

@@ -9,10 +9,10 @@ import logging
 from collections.abc import Callable
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 
 from agent_review.settings import get_settings
-from agent_review.stack_launch import StackLaunchError, launch_profile
+from agent_review.stack_launch import LAUNCH_LOG, LaunchLog, StackLaunchError, launch_profile
 from agent_review.stack_status.docker import read_project, restart_service
 from agent_review.stack_status.report import (
     RESTARTABLE_SERVICES,
@@ -27,15 +27,17 @@ logger = logging.getLogger(__name__)
 
 Reader = Callable[[], list[ContainerView]]
 Restarter = Callable[[str], None]
-Launcher = Callable[[], None]
+Launcher = Callable[[LaunchLog], None]
 
 
 def create_app(
     reader: Reader | None = None,
     restarter: Restarter | None = None,
     launcher: Launcher | None = None,
+    launch_log: LaunchLog | None = None,
 ) -> FastAPI:
     app = FastAPI()
+    log = launch_log if launch_log is not None else LAUNCH_LOG
 
     def current() -> list[ContainerView]:
         if reader is not None:
@@ -50,9 +52,9 @@ def create_app(
 
     def launch() -> None:
         if launcher is not None:
-            launcher()
+            launcher(log)
             return
-        launch_profile()
+        launch_profile(log=log)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -83,11 +85,25 @@ def create_app(
 
     @app.post("/stack/up")
     def stack_up() -> dict[str, bool]:
+        if not log.begin():
+            log.error("Ya hay un arranque en curso: se ignora la segunda petición")
+            raise HTTPException(status_code=409, detail="ya hay un arranque en curso")
         try:
             launch()
         except StackLaunchError as exc:
             raise HTTPException(status_code=502, detail="no se pudo arrancar el resto") from exc
+        except Exception as exc:
+            logger.exception("fallo inesperado al arrancar el perfil stack")
+            log.error(f"Fallo inesperado: {type(exc).__name__}: {exc}")
+            raise HTTPException(status_code=502, detail="no se pudo arrancar el resto") from exc
+        finally:
+            log.end()
         return {"started": True}
+
+    @app.get("/stack/up/log")
+    def stack_up_log(after: int = Query(default=0, ge=0)) -> dict[str, object]:
+        """Log del último arranque desde `after` (ADR-0058). Redactado al escribirlo."""
+        return log.snapshot(after)
 
     return app
 

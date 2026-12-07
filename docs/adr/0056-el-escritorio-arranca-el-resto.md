@@ -36,6 +36,15 @@ inicializa vacío y las migraciones siembran diales de fábrica. El volumen
    `docker compose --profile stack up -d --no-build`, usando `.env` y
    `data/stack.env`. `web` reenvía `POST /api/stack/up` (operador y CSRF) y no
    monta el socket. Un `make up` posterior no revive el perfil.
+   *Precisión (2026-12-07):* el detalle del fallo sigue fuera del `502`, pero
+   queda en el log del arranque ([ADR-0058](0058-log-del-arranque.md)).
+   Antes del `up`, un `compose rm -f` (sin `-s`) de esos mismos servicios
+   quita los contenedores **parados**: guardan el id de la red con la que se
+   crearon y, si la red se recreó, `up` fallaba con «network … not found».
+   *Precisión (2026-12-07, [052](../iniciativas/052-log-del-arranque/spec.md)):*
+   el `rm -f` ya no va antes de cada `up`. Solo corre si `up` falla con
+   «network … not found», y después se repite el `up`. Borrar siempre perdía
+   la salida de un contenedor caído.
    *Precisión (2026-12-07):* el `up` nombra los servicios del perfil, para no
    reconciliar el plano de control ni recrear `stack-status`, y Compose corre
    con un entorno mínimo y `PWD` igual al repo: el entorno del proceso gana a

@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Flex, Input, Skeleton, Tag, Typography } from 'antd'
 
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
+import {
+  beginLaunch,
+  describeStackError,
+  endLaunch,
+  note,
+  pollStackLog,
+  showCurrentLaunch,
+} from '@/stackLog/store'
 import { useWorkspace } from '@/config/workspace'
 import { useSession } from '@/session/session'
 
@@ -39,7 +47,7 @@ const EXAMPLE: StackEnv = {
   ],
 }
 
-export function StackSection() {
+export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
   const example = useWorkspace().mode === 'example'
   const { isOperador } = useSession()
   const { message, modal } = App.useApp()
@@ -87,29 +95,52 @@ export function StackSection() {
     }
   }, [draft, example, message])
 
+  const launch = useCallback(async () => {
+    setBusy('up')
+    // `beginLaunch` vacía el log antes de abrir el panel; luego lee qué arranque ocultar.
+    const ready = beginLaunch()
+    onLaunch?.()
+    await ready
+    note('Pido el arranque: POST /api/stack/up')
+    const started = performance.now()
+    const seconds = () => ((performance.now() - started) / 1000).toFixed(1)
+    try {
+      await api.post('/api/stack/up', {})
+      note(`El servidor respondió 200 en ${seconds()} s: perfil arrancado`)
+      message.success('El resto se está arrancando.')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        showCurrentLaunch()
+        note('Ya había un arranque en curso: el log enseña ese.', 'error')
+        message.warning('Ya hay un arranque en curso. El log lo enseña.')
+      } else {
+        note(`El arranque falló tras ${seconds()} s. ${describeStackError(error)}`, 'error')
+        message.error('No se pudo arrancar el resto. El detalle está en el log.')
+      }
+    } finally {
+      endLaunch()
+      void pollStackLog()
+      setBusy(null)
+    }
+  }, [message, onLaunch])
+
   const start = useCallback(() => {
     modal.confirm({
       title: 'Arrancar el resto',
       content: 'Levanta API, workers, sandbox, Claude, el gateway y Teams con lo guardado.',
       okText: 'Arrancar',
       cancelText: 'Cancelar',
-      onOk: async () => {
+      // Sin esperar: el modal se cierra y el log de debajo se puede usar
+      // mientras dura el arranque (hasta 330 s).
+      onOk: () => {
         if (example) {
           message.info('En el ejemplo no se arranca.')
           return
         }
-        setBusy('up')
-        try {
-          await api.post('/api/stack/up', {})
-          message.success('El resto se está arrancando.')
-        } catch {
-          message.error('No se pudo arrancar el resto.')
-        } finally {
-          setBusy(null)
-        }
+        void launch()
       },
     })
-  }, [example, message, modal])
+  }, [example, launch, message, modal])
 
   if (loading) {
     return <Skeleton active title paragraph={{ rows: 4 }} />
