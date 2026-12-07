@@ -113,7 +113,7 @@ existiendo para probar y guardar en el fichero cifrado; `make up` no lo llama.
   falta el binario.
 - La imagen de la aplicación no lleva interfaz ni Node. El escritorio se construye
   en su etapa y lo sirve nginx. `web` sirve la API
-  ([058](iniciativas/058-panel-de-control/spec.md), D12).
+  ([058](iniciativas/archivo/058-panel-de-control/spec.md), D12).
 - `api` y `worker` llevan `restart: unless-stopped` y healthcheck. El del worker es
   el latido `/tmp/reviews-worker-heartbeat`: si tiene más de 60 s, el contenedor se
   considera enfermo.

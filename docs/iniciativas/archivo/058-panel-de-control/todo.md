@@ -2,7 +2,7 @@
 
 # Todo: panel de control en el escritorio
 
-Spec aprobada el 2026-12-07.
+Spec implementada el 2026-12-07.
 
 ## Bloque 1 — el puesto
 

@@ -10,14 +10,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-### 058 — Panel de control en el escritorio
-
-**Estado:** spec aprobada el 2026-12-07. Plan escrito. Las trece tareas están hechas. La spec sigue aprobada: el cierre es otro paso.
-
-La operación de las reviews está en el escritorio (Lanzar, Reviews, Bandeja, grafo
-con React Flow). El escritorio es la interfaz y `web` sirve la API.
-[spec](058-panel-de-control/spec.md) · [plan](058-panel-de-control/plan.md) ·
-[todo](058-panel-de-control/todo.md).
+Ninguna.
 
 ## Pendientes humanos o externos
 
