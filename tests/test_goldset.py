@@ -12,7 +12,9 @@ from agent_review.domain.models import ReviewRequest
 from agent_review.goldset import (
     GoldsetError,
     GoldsetVcs,
+    _goldset_candidates,
     bind_goldset_job,
+    goldset_root,
     goldset_settings,
     launch_cases,
     list_cases,
@@ -42,6 +44,26 @@ def _caso(root: Path, name: str = "mini", *, pr_id: int = 4) -> None:
     base = case / "fixtures" / "base" / "src"
     base.mkdir(parents=True)
     (base / "a.py").write_text("viejo\n", encoding="utf-8")
+
+
+def test_la_raiz_usa_el_directorio_que_existe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo" / "tests" / "eval"
+    imagen = tmp_path / "app" / "tests" / "eval"
+    imagen.mkdir(parents=True)
+    monkeypatch.setattr("agent_review.goldset._goldset_candidates", lambda: (repo, imagen))
+    assert goldset_root() == imagen
+    repo.mkdir(parents=True)
+    assert goldset_root() == repo
+
+
+def test_los_candidatos_cubren_el_repo_y_la_imagen() -> None:
+    candidatos = _goldset_candidates()
+    assert Path("/app/tests/eval") in candidatos
+    assert any(
+        path.name == "eval" and (path / "pr_3" / "labels.yaml").is_file() for path in candidatos
+    )
 
 
 def test_el_caso_versionado_carga_diff_sha_y_arbol() -> None:

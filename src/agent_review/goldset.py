@@ -38,9 +38,23 @@ class GoldsetEmpty(GoldsetError):
     """No hay ningún caso en el directorio."""
 
 
+def _goldset_candidates() -> tuple[Path, ...]:
+    """Repo en desarrollo, y la copia que el Dockerfile deja en la imagen.
+
+    `pip install .` instala el paquete en `site-packages`: `__file__` ya no
+    está junto a `tests/eval`. El esquema de hallazgos hace el mismo desvío.
+    """
+    here = Path(__file__).resolve()
+    return (here.parents[2] / "tests" / "eval", Path("/app/tests/eval"))
+
+
 def goldset_root() -> Path:
-    """`tests/eval` junto al repo, o la copia que lleva la imagen (`/app/tests/eval`)."""
-    return Path(__file__).resolve().parents[2] / "tests" / "eval"
+    """El primer directorio de casos que existe. Si no hay ninguno, el del repo."""
+    candidates = _goldset_candidates()
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
 
 
 @dataclass(frozen=True)
