@@ -21,18 +21,6 @@ de más de 20 000 líneas, que GitHub no sirve (PR 83). Después, la reducción 
 el mapa, sin modelo.
 [spec](060-revision-por-tramos/spec.md).
 
-### 065 — El orquestador de la skill en el grafo llm
-
-**Estado:** implementada. 16/16. Pendiente de archivar.
-
-`depth`, `intent` y `select` entre `scope` y el despacho, con un dial de modelo
-compartido y la puerta de entrada como reserva. El validador de la skill es el
-verificador de hoy, con la política de temas protegidos. Sin `report` ni peer
-externo.
-[spec](065-orquestador-de-la-skill/spec.md) ·
-[plan](065-orquestador-de-la-skill/plan.md) ·
-[todo](065-orquestador-de-la-skill/todo.md).
-
 ### 066 — Herramientas de lectura git para las personas
 
 **Estado:** spec aprobada, con [plan](066-herramientas-de-lectura-git/plan.md) y

@@ -4,7 +4,7 @@
 
 [Spec](spec.md) · [Plan](plan.md)
 
-Depende del bloque 1 de la [059](../archivo/059-capas-del-prompt/todo.md): el
+Depende del bloque 1 de la [059](../059-capas-del-prompt/todo.md): el
 ensamblador y el manifiesto.
 
 ## Bloque 1: el filtro, sin modelo

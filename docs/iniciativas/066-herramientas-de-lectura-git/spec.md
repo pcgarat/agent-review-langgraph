@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-08 | Creado: 2026-12-07
 
 # Herramientas de lectura git para las personas
 
@@ -8,7 +8,7 @@ Aprobada el 2026-12-07, con las preguntas cerradas según su recomendación.
 
 Sale de la petición del 2026-12-07 que también originó la
 [059](../archivo/059-capas-del-prompt/spec.md) y la
-[065](../065-orquestador-de-la-skill/spec.md): si a un nodo le falta una
+[065](../archivo/065-orquestador-de-la-skill/spec.md): si a un nodo le falta una
 herramienta para hacer lo que hace la hoja de `ce-code-review`, se le añade.
 
 La hoja de la skill lee con `Read`, `Grep`, `Glob` y comandos `git` de

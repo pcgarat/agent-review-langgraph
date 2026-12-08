@@ -8,7 +8,7 @@ Con `llm_model_orchestrator` configurado, el grafo `llm` decide profundidad,
 intención y revisores antes del despacho ([spec](spec.md)). Vacío u `off`, no
 hay ninguna llamada nueva y el roster es el de la puerta de entrada.
 
-Depende del bloque 1 de la [059](../archivo/059-capas-del-prompt/plan.md): los tres
+Depende del bloque 1 de la [059](../059-capas-del-prompt/plan.md): los tres
 pasos y la norma del verificador salen del mismo ensamblador y del mismo
 manifiesto. No depende de la 066.
 
@@ -72,7 +72,7 @@ El grafo `claude` no se toca.
   hallazgo, así que la comprobación no entra ahí.
 - **Resumen.** `publish` añade la profundidad, su motivo y los revisores con
   el motivo del roster. La política no lee esos campos.
-- **ADR.** [ADR-0068](../../adr/0068-orquestador-en-el-grafo-llm.md): el 0067 lo ocupó el de los revisores en línea. Recoge el dial
+- **ADR.** [ADR-0068](../../../adr/0068-orquestador-en-el-grafo-llm.md): el 0067 lo ocupó el de los revisores en línea. Recoge el dial
   compartido, la reserva y que la puerta sigue mandando sobre `select`.
 
 ## Orden y dependencias
