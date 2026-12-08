@@ -31,10 +31,10 @@ from agent_review.domain.models import (
     Verdict,
     VerificationResult,
 )
-from agent_review.domain.trace import ReviewTrace
+from agent_review.domain.trace import ReviewTrace, TraceNode
 from agent_review.graph.build import ReviewState, build_graph
 from agent_review.policy.engine import PolicyEngine
-from agent_review.trace import read_trace
+from agent_review.trace import _personas_of, read_trace
 from agent_review.worker.main import process_request
 
 # Orden real del grafo (docs/arquitectura.md §3) hasta que pausa.
@@ -181,6 +181,32 @@ def test_cada_persona_queda_aparte_en_el_recorrido() -> None:
     reviewer = next(node for node in trace.nodes if node.name == "reviewer")
     assert reviewer.tokens == 42
     assert reviewer.cached_tokens == 7
+
+
+def test_persona_estatica_sin_hallazgos_entra_por_source_status() -> None:
+    """Standards limpia no está en admitted ni declined: solo escribe source_status."""
+    values = {"source_status": {"standards": {"available": True}}, "findings": []}
+    [step] = _personas_of(values, [TraceNode(name="reviewer", index=0)])
+    assert step.name == "standards"
+    assert step.executed is True
+    assert step.tokens == 0
+    assert step.summary is not None
+    assert step.summary["returned"] == 0
+
+    [abierta] = _personas_of(values, [])
+    assert abierta.executed is None
+
+    ruido = {
+        "source_status": {
+            "standards": {"available": True},
+            "verify": {"available": True},
+            "fix_dispatch": {"available": True},
+            1: {"available": False},
+        },
+        "findings": [],
+    }
+    nombres = {step.name for step in _personas_of(ruido, [TraceNode(name="reviewer", index=0)])}
+    assert nombres == {"standards"}
 
 
 def test_el_verificador_guarda_sus_tokens_en_el_nodo() -> None:

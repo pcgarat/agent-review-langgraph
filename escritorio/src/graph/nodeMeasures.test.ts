@@ -1,4 +1,4 @@
-import { measuresWithPersonas } from '@/graph/nodeMeasures'
+import { measuresOf, measuresWithPersonas } from '@/graph/nodeMeasures'
 
 describe('medidas de una persona', () => {
   it('copia el reloj del revisor y el gasto de esa persona', () => {
@@ -21,5 +21,29 @@ describe('medidas de una persona', () => {
     expect(measures.correctness).toEqual({ time: '4 s', tokens: 10, cached: 4 })
     expect(measures.security).toBeUndefined()
     expect(measures.reviewer).toMatchObject({ tokens: 15, cached: 9 })
+  })
+
+  it('no multiplica el tiempo del reviewer cuando el fan-out repite las mismas marcas', () => {
+    const stamp = {
+      entered_at: '2026-12-07T10:00:00.000Z',
+      started_at: '2026-12-07T10:00:04.000Z',
+    }
+    const branchCount = 4
+    const steps = [
+      ...Array.from({ length: branchCount - 1 }, () => ({ name: 'reviewer', ...stamp })),
+      { name: 'reviewer', ...stamp, tokens: 30, cached_tokens: 6 },
+    ]
+    const measures = measuresWithPersonas(
+      steps,
+      [{ name: 'correctness', executed: true, tokens: 12, cached_tokens: 2 }],
+      Date.parse('2026-12-07T11:00:00.000Z'),
+    )
+    expect(measuresOf(steps, Date.parse('2026-12-07T11:00:00.000Z')).reviewer).toEqual({
+      time: '4 s',
+      tokens: 30,
+      cached: 6,
+    })
+    expect(measures.reviewer?.time).toBe('4 s')
+    expect(measures.correctness?.time).toBe('4 s')
   })
 })

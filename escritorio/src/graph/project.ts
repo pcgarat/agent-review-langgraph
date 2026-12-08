@@ -159,8 +159,11 @@ function phaseOf(name: string, traza: GraphTrace | null | undefined): Phase {
 }
 
 /**
- * Sin lista de personas en la traza, el cuadrado hereda la fase del revisor.
- * `executed: false`, o ausente cuando el revisor ya cerró, queda apagado.
+ * `executed: false` → apagado. `executed: true` → hecho salvo revisor en curso/pausa.
+ * Slice con executed vacío: hereda revisor; si el revisor ya cerró, hecho.
+ * Sin slice y `reviewers` es array: si el revisor cerró, apagado. Si la review
+ * sigue y el revisor aún no ha llegado, pendiente. Si no, hereda. Sin el campo
+ * `reviewers` (trazas viejas), hereda el revisor.
  */
 function personaPhase(id: string, traza: GraphTrace | null | undefined, reviewerPhase: Phase): Phase {
   if (traza == null) return 'pendiente'
@@ -174,5 +177,8 @@ function personaPhase(id: string, traza: GraphTrace | null | undefined, reviewer
   }
   if (slice !== undefined) return reviewerPhase === 'hecho' ? 'hecho' : reviewerPhase
   if (reviewerPhase === 'hecho') return 'apagado'
+  // Apagado en una review que sigue: el revisor aún no ha llegado. En una
+  // terminada, no llegó a correr.
+  if (reviewerPhase === 'apagado' && traza.state === 'in_progress') return 'pendiente'
   return reviewerPhase
 }

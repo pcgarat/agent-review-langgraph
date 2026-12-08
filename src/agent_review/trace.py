@@ -638,11 +638,16 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
 
     La caché y los cortes solo se reparten si la clave es la persona. La clave
     `reviewer` es la suma de un hilo anterior y no se copia a cada cuadrado.
+    Una persona estática sin hallazgos solo deja su nombre en `source_status`.
     """
     admitted = values.get("admitted_personas")
     admitted_names = list(admitted) if isinstance(admitted, dict) else []
     declined_raw = values.get("declined_personas")
     declined = [str(name) for name in declined_raw] if isinstance(declined_raw, list) else []
+    raw_status = values.get("source_status")
+    source_names = [
+        key for key in (raw_status if isinstance(raw_status, dict) else {}) if isinstance(key, str)
+    ]
     tokens = _int_dict(values.get("tokens_spent"))
     cached = {
         key: value
@@ -671,6 +676,7 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
         *capped,
         *usage,
         *(owner for owner in sources.values() if isinstance(owner, str)),
+        *source_names,
     ):
         text = str(name)
         if not text or text in _NODE_KEYS or text in names:
@@ -688,6 +694,7 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
             or name in capped
             or name in usage
             or any(owner == name for owner in sources.values())
+            or name in source_names
         )
         if name in declined_set and name not in admitted_set:
             executed: bool | None = False

@@ -74,11 +74,16 @@ export function measuresOf(
     let tokens = 0
     let cached = 0
     let sawCached = false
+    const countedSpanKeys = new Set<string>()
     for (const visit of visits) {
       const span = spanMs(visit.entered_at, visit.started_at, now)
       if (span !== null) {
-        ms += span
-        timed = true
+        const spanKey = `${visit.entered_at ?? ''}\0${visit.started_at ?? ''}`
+        if (!countedSpanKeys.has(spanKey)) {
+          countedSpanKeys.add(spanKey)
+          ms += span
+          timed = true
+        }
       }
       if (typeof visit.tokens === 'number') tokens += visit.tokens
       if (typeof visit.cached_tokens === 'number') {

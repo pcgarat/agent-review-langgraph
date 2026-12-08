@@ -193,6 +193,53 @@ describe('proyección del grafo', () => {
     expect(projected.nodes.find((node) => node.id === 'correctness')?.phase).toBe('pendiente')
   })
 
+  it('con review en curso y reviewers vacío, las personas quedan pendientes', () => {
+    const got = phases(
+      'llm',
+      {
+        state: 'in_progress',
+        nodes: [],
+        next: ['scope'],
+        running: ['scope'],
+        reviewers: [],
+      },
+      ['correctness', 'security'],
+    )
+    expect(got.correctness).toBe('pendiente')
+    expect(got.security).toBe('pendiente')
+    expect(got.correctness).not.toBe('apagado')
+    expect(got.security).not.toBe('apagado')
+  })
+
+  it('una review terminada que no llamó al revisor deja las personas apagadas', () => {
+    const got = phases(
+      'llm',
+      {
+        state: 'completed',
+        nodes: [{ name: 'scope' }, { name: 'notify' }],
+        next: [],
+        reviewers: [],
+      },
+      ['correctness'],
+    )
+    expect(got.correctness).toBe('apagado')
+  })
+
+  it('al cerrar el revisor, sin slice en la lista la persona queda apagada', () => {
+    const got = phases(
+      'llm',
+      {
+        state: 'completed',
+        nodes: [{ name: 'scope' }, { name: 'reviewer' }],
+        next: [],
+        reviewers: [{ name: 'correctness', executed: true }],
+      },
+      ['correctness', 'security'],
+    )
+    expect(got.correctness).toBe('hecho')
+    expect(got.security).toBe('apagado')
+  })
+
   it('el motor llm conserva el retorno de fix_wait a fix_dispatch', () => {
     const pairs = projectGraph('llm').edges.map((edge) => `${edge.source}->${edge.target}`)
     expect(pairs).toContain('fix_wait->fix_dispatch')
