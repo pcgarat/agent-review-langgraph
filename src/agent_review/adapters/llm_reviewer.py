@@ -48,6 +48,7 @@ from agent_review.node_prompts import (
     fill_max_findings,
 )
 from agent_review.notebook import render_notebook
+from agent_review.orchestrator import persona_material
 from agent_review.output_budgets import PERSONA_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
@@ -754,6 +755,13 @@ class LlmReviewer:
             )
             self._system = render(sections, "system")
             prompt = render(sections, "user")
+        brief = persona_material(
+            self.name,
+            comments=self._context.review_comments if self._context is not None else (),
+            solutions=self._context.solutions if self._context is not None else None,
+        )
+        if brief:
+            prompt = f"{prompt}\n\n{brief}"
         if self._reader_factory is not None:
             reply = self._call_with_tools(prompt, review_key, on_reasoning=on_reasoning)
         else:

@@ -305,6 +305,10 @@ class ReviewContext(BaseModel):
     llm_peers: int = 0
     # Intención del cambio (065 D11). Vacío: el orquestador no corrió o no la escribió.
     intent: str = ""
+    # Comentarios de review ajenos (065 D8). Solo los lee `previous_comments`.
+    review_comments: tuple[str, ...] = ()
+    # Cuerpo de las soluciones que casan con el diff (065 D7). Solo las lee `learnings`.
+    solutions: dict[str, str] = Field(default_factory=dict)
 
 
 class ToolUsage(BaseModel):

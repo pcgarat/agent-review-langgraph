@@ -40,8 +40,13 @@ cambia. Un `refuted` de un tema protegido sin cita `file:line` queda
   y el roster es el de la puerta.
 - `lite` y `focused` no llaman a `intent` ni a `select`. El resumen dice la
   profundidad, su motivo y los revisores.
-- GitHub lee los comentarios de review. Bitbucket responde que no se sabe, y
-  entonces `previous_comments` no entra.
+- GitHub lee el inline y el cuerpo de cada review. Bitbucket responde que no
+  se sabe, y entonces `previous_comments` no entra. El texto ajeno, no el que
+  publicó este agente, lo ve solo esa persona (matiz 2026-12-08).
+- `learnings` entra si el nombre casa como token entero y el cuerpo se pudo
+  leer. Ese texto lo ve solo esa persona (matiz 2026-12-08).
+- Un `refuted` protegido necesita `path:line` con texto citado. Una coordenada
+  sola queda `unproven` (matiz 2026-12-08).
 - El sistema del verificador cambia. Las grabaciones de esa llamada hay que
   regrabarlas; el replay de antes no casa.
 - La política no lee `review_depth`, `review_intent` ni `skill_roster`.

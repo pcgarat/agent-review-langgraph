@@ -13,6 +13,7 @@ from agent_review.domain.models import (
     ReviewerResult,
     Severity,
     Verdict,
+    Verification,
     VerificationResult,
 )
 from agent_review.graph.build import _downgrade_protected, _verification_candidates, build_graph
@@ -120,6 +121,8 @@ def test_las_coincidencias_usan_el_nombre_del_fichero_y_tienen_tope() -> None:
     assert match_learnings(changed, entries) == entries[1:]
     assert match_learnings(changed, entries * 30, limit=2) == [entries[1], entries[2]]
     assert match_learnings(["src/nada.py"], entries) == []
+    assert match_learnings(["src/a.py"], ["docs/solutions/data.py-notas.md"]) == []
+    assert match_learnings(["README.md"], ["docs/solutions/NOTREADME.md"]) == []
 
 
 def test_el_json_de_cada_paso_se_lee_y_el_resto_no() -> None:
@@ -157,6 +160,12 @@ def test_un_refuted_protegido_sin_cita_queda_unproven() -> None:
     assert _downgrade_protected(finding, refuted).verdict is Verdict.UNPROVEN
     cited = refuted.model_copy(update={"evidence": ["src/a.py:3 el guardia ya cubre el caso"]})
     assert _downgrade_protected(finding, cited).verdict is Verdict.REFUTED
+    bare = refuted.model_copy(update={"evidence": ["src/a.py:3"]})
+    assert _downgrade_protected(finding, bare).verdict is Verdict.UNPROVEN
+    loose = refuted.model_copy(update={"evidence": ["el comentario dice nota:1"]})
+    assert _downgrade_protected(finding, loose).verdict is Verdict.UNPROVEN
+    other = finding.model_copy(update={"protected_subject": None})
+    assert _downgrade_protected(other, bare).verdict is Verdict.REFUTED
 
 
 def test_requires_verification_entra_aunque_la_severidad_quede_fuera() -> None:
@@ -273,6 +282,110 @@ def test_un_depth_ilegible_recupera_correctness_y_arch_por_la_puerta() -> None:
     assert result["review_depth"] == "full"
     assert result["orchestrator_unread"] == ["depth"]
     assert result["review_intent"] == "deja la cuenta en cero"
+
+
+def test_los_comentarios_y_la_solucion_llegan_a_su_persona() -> None:
+    port = _Orchestrator(
+        [
+            '{"depth":"full","reason":"toca varias cosas"}',
+            '{"intent":"quita el null"}',
+            '{"reviewers":['
+            '{"role":"previous_comments","reason":"hay hilo"},'
+            '{"role":"learnings","reason":"hay solucion"}]}',
+        ]
+    )
+    seen: dict[str, object] = {}
+
+    class _Vcs(FakeVcs):
+        def review_comments(self, repo: str, pr_id: int) -> list[str]:
+            del repo, pr_id
+            return ["mira el null", "<!-- reviews:abc:ok -->\nlo nuestro"]
+
+    class _Solutions:
+        def __call__(self, repo: str, head: str, base: str, diff: str) -> list[str]:
+            del repo, head, base, diff
+            return ["docs/solutions/a.py-null.md", "docs/solutions/data.py-notas.md"]
+
+        def read(self, repo: str, head: str, base: str, diff: str, path: str) -> str | None:
+            del repo, head, base, diff
+            if path.endswith("a.py-null.md"):
+                return "no dejes el null"
+            return None
+
+    class _Spy(StaticReviewer):
+        def review(self, **kwargs: object) -> ReviewerResult:
+            seen[self.name] = kwargs.get("context")
+            return ReviewerResult()
+
+    graph = build_graph(
+        vcs=_Vcs(diff=_DIFF),
+        reviewers=[
+            _Spy("correctness", []),
+            _Spy("previous_comments", []),
+            _Spy("learnings", []),
+            _Spy("arch", []),
+        ],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        orchestrator=port,  # type: ignore[arg-type]
+        list_solutions=_Solutions(),
+    ).compile()
+    graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    comments = seen["previous_comments"]
+    learnings = seen["learnings"]
+    assert getattr(comments, "review_comments", ()) == ("mira el null",)
+    assert getattr(learnings, "solutions", {}) == {
+        "docs/solutions/a.py-null.md": "no dejes el null"
+    }
+
+
+def test_la_coordenada_servida_no_refuta_un_tema_protegido() -> None:
+    def _finding(finding_id: str, title: str) -> Finding:
+        return Finding(
+            id=finding_id,
+            title=title,
+            severity=Severity.P1,
+            file="src/a.py",
+            line=1,
+            why_it_matters="se pierde",
+            autofix_class=AutofixClass.ADVISORY,
+            owner=Owner.DOWNSTREAM_RESOLVER,
+            protected_subject=ProtectedSubject.DATA_LOSS,
+            confidence=75,
+            evidence=["src/a.py:1 x"],
+            failure_scenario="entrada -> src/a.py:1 -> se pierde",
+        )
+
+    class _Verifier:
+        def verify(self, finding: Finding, **kwargs: object) -> VerificationResult:
+            del kwargs
+            evidence = (
+                ["src/a.py:1"]
+                if finding.id == "bare"
+                else ["src/a.py:1 el guardia ya cubre el caso"]
+            )
+            return VerificationResult(
+                finding_id=finding.id,
+                verdict=Verdict.REFUTED,
+                reason="no",
+                evidence=evidence,
+                files_read=["src/a.py"],
+            )
+
+    graph = build_graph(
+        vcs=FakeVcs(diff=_DIFF),
+        reviewers=[
+            StaticReviewer(
+                "correctness",
+                [_finding("bare", "solo la linea"), _finding("quoted", "con cita")],
+            )
+        ],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        verifier=_Verifier(),  # type: ignore[arg-type]
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    by_id = {item.id: item for item in result["merged"]}
+    assert by_id["bare"].verification is Verification.UNVERIFIED
+    assert by_id["quoted"].verification is Verification.REFUTED
 
 
 def test_select_no_pide_peer_ni_la_etapa_3d() -> None:

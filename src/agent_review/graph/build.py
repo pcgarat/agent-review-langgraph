@@ -16,7 +16,7 @@ from langgraph.types import RetryPolicy, Send, interrupt
 from pydantic import ValidationError
 
 from agent_review.adapters.diff_parser import parse_unified_diff
-from agent_review.adapters.tool_loop import LoopResult
+from agent_review.adapters.tool_loop import LoopResult, citation_line, citation_path
 from agent_review.domain.models import (
     PENDING_ACTIONS,
     ApprovalRequest,
@@ -55,6 +55,8 @@ from agent_review.graph.wrapper import CancelCheck, node_wrapper
 from agent_review.orchestrator import (
     clipped_diff,
     complete_step,
+    foreign_review_comments,
+    load_solutions,
     match_learnings,
     normalize_depth,
     parse_depth,
@@ -878,14 +880,26 @@ def _verification_candidates(
     return {_finding_id(finding) for finding in chosen}, omitted
 
 
+def _quoted_citation(item: str) -> bool:
+    """`path:line` al inicio, con texto citado detrás. `nota:1` suelto no cuenta."""
+    text = item.strip()
+    path = citation_path(text)
+    line = citation_line(text)
+    if not path or line is None:
+        return False
+    rest = text[len(f"{path}:{line}") :].lstrip(":").strip()
+    return bool(rest)
+
+
 def _downgrade_protected(finding: Finding, result: VerificationResult) -> VerificationResult:
     """Un `refuted` de un tema protegido sin cita `file:line` pasa a `unproven` (065 D15).
 
-    Va después de `_adjudicate`: esa función no ve el hallazgo.
+    Va después de `_adjudicate`. Una coordenada servida, sin el texto que la cita,
+    no refuta: `_adjudicate` la deja pasar y aquí no.
     """
     if result.verdict is not Verdict.REFUTED or finding.protected_subject is None:
         return result
-    if any(_SCENARIO_FILE_LINE.search(item) for item in result.evidence):
+    if any(_quoted_citation(item) for item in result.evidence):
         return result
     note = "tema protegido sin cita file:line"
     reason = f"{result.reason}; {note}" if result.reason else note
@@ -1628,7 +1642,17 @@ def build_graph(
                 raise
             logger.info("learnings: no se pudo listar %s (%s)", "docs/solutions", exc)
             titles = []
-        return {"learnings_matches": match_learnings(paths, titles)}
+        matched = match_learnings(paths, titles)
+        excerpts = load_solutions(
+            list_solutions, request.repo, request.head_sha, request.base_sha, diff, matched
+        )
+        update: ReviewState = {"learnings_matches": [path for path in matched if path in excerpts]}
+        raw = state.get("review_context")
+        if raw is not None and excerpts:
+            update["review_context"] = ReviewContext.model_validate(raw).model_copy(
+                update={"solutions": excerpts}
+            )
+        return update
 
     def select(state: ReviewState) -> ReviewState:
         if not orchestrator_on:
@@ -1636,7 +1660,7 @@ def build_graph(
         admitted = dict(state.get("admitted_personas") or {})
         matches = list(state.get("learnings_matches") or [])
         request = ReviewRequest.model_validate(state["request"])
-        comments = read_review_comments(vcs, request.repo, request.pr_id)
+        comments = foreign_review_comments(read_review_comments(vcs, request.repo, request.pr_id))
         text, tokens = _ask("select", state, notebook=_select_note(admitted, matches, comments))
         proposed = parse_reviewers(text or "")
         unread = list(state.get("orchestrator_unread") or [])
@@ -1653,6 +1677,11 @@ def build_graph(
             ),
             "orchestrator_unread": unread,
         }
+        raw = state.get("review_context")
+        if raw is not None and comments:
+            update["review_context"] = ReviewContext.model_validate(raw).model_copy(
+                update={"review_comments": tuple(comments)}
+            )
         if tokens:
             update["node_tokens"] = {"select": tokens}
         return update

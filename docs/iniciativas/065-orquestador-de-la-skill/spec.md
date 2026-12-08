@@ -51,15 +51,15 @@ verificador que ya existe. El informe lo sigue escribiendo `publish`.
 | D4 | **Cada paso es un rol con las capas de la 059.** Su guía son extractos de la skill (tabla en Diseño), de solo lectura en esta iniciativa: se ven en la vista del ensamblado y no están en el dial. Su contrato es un JSON del código. Lo que la guía dice del peer externo se quita con parches con ancla. | Son textos largos de los que depende el contrato. Editarlos es editar la skill. Si un día hacen falta editables, el mecanismo es el `guide` de la 059. |
 | D5 | **`select` propone y el código decide.** El código se queda con los roles que existen, tienen modelo y el catálogo permite. En `full` y en `focused` añade `correctness` si el modelo no lo nombró. Tira el resto. `previous_comments` solo entra si el VCS dice que el PR tiene comentarios de review (D8). | El catálogo dice que `correctness` entra siempre en una review de varios agentes. Un roster inventado no se despacha. |
 | D6 | **`depth` devuelve `lite`, `focused` o `full`.** `lite` despacha solo `correctness` y no llama a `intent` ni a `select`. `focused` despacha `correctness` y `adversarial`. `full` sigue a `intent` y `select`. Un valor ilegible cuenta como `full`. El resumen dice la profundidad y su motivo. | Es la puerta de `modes-and-output.md` y `depth-paths.md`. Forzar `full` en todo PR no es lo que hace la skill. |
-| D7 | **`learnings` necesita una coincidencia.** Antes de `select`, un paso sin modelo busca en `<root>/solutions/` coincidencias baratas por ruta y título. El resultado viaja en el mensaje de `select`. Sin coincidencia ni packs declarados, el código quita el rol aunque el modelo lo pida. | Es la regla del catálogo. Dejarla al modelo la convierte en «entra por si acaso». |
-| D8 | **Los comentarios previos llegan por el puerto VCS**, como una lectura nueva. Un adaptador que no la implemente responde «no se sabe», y D5 no admite `previous_comments`. | El catálogo distingue «no hay comentarios» de «no miré». Hoy el puerto no los lee. |
+| D7 | **`learnings` necesita una coincidencia.** Antes de `select`, un paso sin modelo busca en `<root>/solutions/` coincidencias baratas por ruta y título. El resultado viaja en el mensaje de `select`. Sin coincidencia ni packs declarados, el código quita el rol aunque el modelo lo pida. *(Enmienda 2026-12-08: el nombre del fichero casa como token entero, no como substring, y la persona recibe el cuerpo leído. Sin cuerpo, no hay coincidencia.)* | Es la regla del catálogo. Dejarla al modelo la convierte en «entra por si acaso». |
+| D8 | **Los comentarios previos llegan por el puerto VCS**, como una lectura nueva. Un adaptador que no la implemente responde «no se sabe», y D5 no admite `previous_comments`. *(Enmienda 2026-12-08: el texto, salvo el que publicó este agente, va en `ReviewContext` y solo lo ve `previous_comments`. GitHub lee el inline y el cuerpo de cada review.)* | El catálogo distingue «no hay comentarios» de «no miré». Hoy el puerto no los lee. |
 | D9 | **El validador de la skill es nuestro verificador.** No hay nodo `validate`. El verificador recibe, como norma común, el extracto `<protected-subject-policy>` de `references/validator-batch-template.md`. Su contrato no cambia: `confirmed`, `refuted` y `unproven` equivalen a `confirmed`, `rejected` y `unresolved`. | Dos validadores en serie pagan dos veces por la misma pregunta y pueden contradecirse con vocabularios distintos. La parte valiosa del validador de la skill es la política de temas protegidos. |
 | D10 | **No hay `report`.** `publish` escribe el resumen y añade la profundidad, la intención y los revisores elegidos con su motivo. | La hoja de informe de la skill (`finish-review.md`, 44 000 caracteres) fusiona, aplica y sintetiza. Aquí la fusión es de código y la publicación ya existe. Su salida (`mode:agent`) no la consume nadie. |
 | D11 | **La intención viaja a las personas** en la capa de contexto de la 059 (`Intent:` de `<review-context>`). | Es lo que la hoja de la skill espera. La plantilla pide comparar el código con la intención. |
 | D12 | **El estado gana `review_depth`, `review_intent` y `skill_roster`** (rol y motivo). La política no los lee. | Son datos de la review, no reglas. |
 | D13 | **La puerta de entrada manda sobre `lite` en `security`.** Si `security` está en `admitted_personas`, entra aunque `depth` diga `lite` o `focused`. *(Enmienda 2026-12-07, al planificar: la puerta lo admite siempre que el diff tenga un fichero, `ALWAYS_ON` en `gate.py`. No hay una lista de rutas sensibles para ese rol.)* | Es la única desviación de la skill, y protege lo que más cuesta perder. |
-| D14 | **`requires_verification` decide la selección del verificador.** Un hallazgo con `requires_verification: true` entra en los candidatos aunque su severidad quede fuera del umbral. `verifier_max_findings` sigue cortando, y el resumen nombra los que el tope dejó fuera. *(Enmienda 2026-12-07, al planificar: sin el tope, una persona que marque todos los hallazgos dispara el verificador sin techo.)* El valor viaja en el estado, junto a `finding_readings`, y no en `Finding`, que tiene esquema espejo en `contracts/`. | La persona sabe mejor que nadie qué hallazgo necesita una segunda mirada. Meterlo en `Finding` cambia un contrato versionado. |
-| D15 | **Refutar un tema protegido exige una cita.** Un `refuted` sobre un hallazgo con `protected_subject` y sin una cita `file:line` en `verification_evidence` pasa a `unproven`. Lo comprueba el código. | Es la regla del validador de la skill: un rechazo sin pruebas de un tema protegido no es un rechazo. |
+| D14 | **`requires_verification` decide la selección del verificador.** Un hallazgo con `requires_verification: true` entra en los candidatos aunque su severidad quede fuera del umbral. `verifier_max_findings` sigue cortando, y el resumen nombra los que el tope dejó fuera. *(Enmienda 2026-12-07, al planificar: sin el tope, una persona que marque todos los hallazgos dispara el verificador sin techo.)* El valor viaja en el estado, junto a `finding_readings`, y no en `Finding`, que tiene esquema espejo en `contracts/`. *(Enmienda 2026-12-08: el contrato que ve la persona dice que true pide esa segunda pasada, no un test del arreglo. La frase de la skill que decía lo contrario se sustituye.)* | La persona sabe mejor que nadie qué hallazgo necesita una segunda mirada. Meterlo en `Finding` cambia un contrato versionado. |
+| D15 | **Refutar un tema protegido exige una cita.** Un `refuted` sobre un hallazgo con `protected_subject` y sin una cita `file:line` en `verification_evidence` pasa a `unproven`. Lo comprueba el código. *(Enmienda 2026-12-08: la cita es un `path:line` al inicio de una evidencia, con texto detrás, el mismo parser que el verificador. Una coordenada sola o un `nota:1` suelto no refuta.)* | Es la regla del validador de la skill: un rechazo sin pruebas de un tema protegido no es un rechazo. |
 
 ## Diseño
 
@@ -103,8 +103,8 @@ el ensamblado).
   `reliability` pueden quedarse fuera. El resumen tiene que decir la
   profundidad y el motivo.
 - **`select` puede elegir de más.** D5 y D7 existen para cortarlo.
-- **`previous_comments` depende de una lectura del VCS que no existe.** Sin
-  ella, el rol no entra. No es un fallo de la review.
+- **`previous_comments` depende de una lectura del VCS.** Sin ella, o si lo
+  único publicado es de este agente, el rol no entra. No es un fallo de la review.
 - **El verificador recibe más texto.** El extracto ronda los 4 500
   caracteres en el sistema de cada hallazgo que verifica, y cambia el
   fingerprint de todas sus grabaciones.
@@ -121,10 +121,10 @@ el ensamblado).
 - Con orquestador, un `depth` ilegible acaba en `full`; un roster que omite
   `correctness` en `full` lo recupera; un rol desconocido o sin modelo no se
   despacha.
-- `learnings` no entra si el paso sin modelo no encontró coincidencias ni
-  packs.
-- `previous_comments` no entra si el VCS no sabe los comentarios o dice que
-  no hay.
+- `learnings` no entra si el paso sin modelo no encontró coincidencias con
+  cuerpo leído, ni packs. El nombre casa como token entero.
+- `previous_comments` no entra si el VCS no sabe los comentarios, dice que
+  no hay, o solo están los de este agente. La persona recibe el texto ajeno.
 - El ensamblado de `select` no contiene §«Stage 3d» ni ninguna frase que pida
   un peer externo.
 - El sistema del verificador contiene la política de temas protegidos, y su
@@ -135,8 +135,8 @@ el ensamblado).
   verificador aunque su severidad quede fuera del umbral. Si el tope
   `verifier_max_findings` lo deja fuera, el resumen lo dice. `Finding` y su
   esquema espejo no cambian.
-- Un `refuted` sobre un tema protegido sin cita `file:line` queda en
-  `unproven`.
+- Un `refuted` sobre un tema protegido sin una cita `path:line` con texto
+  citado queda en `unproven`. Una coordenada sola no basta.
 - Cada persona recibe la intención en su capa de contexto.
 - El resumen dice la profundidad, su motivo y los revisores elegidos.
 - `CONTEXT.md` (rol y dial de modelo compartido), `docs/arquitectura.md`
