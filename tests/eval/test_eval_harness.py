@@ -1,7 +1,7 @@
 """E1: el harness carga un caso versionado y conserva su procedencia.
 
 El caso de estos tests es un *fixture de juguete*: valida la forma del harness, no
-la review del PR #3 (esa vive en `pr_3/`, E5). Sin red, sin grafo.
+el gold set (ese vive en `gold/`). Sin red, sin grafo.
 """
 
 from __future__ import annotations
@@ -1089,7 +1089,7 @@ def test_un_fallo_de_ventana_grabado_se_reproduce_con_la_misma_clase() -> None:
 
 def test_s_no_cambia_el_fingerprint_de_un_prompt_conocido() -> None:
     # 024 S5: S no toca `system`, `prompt`, `max_tokens` ni el contrato. Si este
-    # sha cambia, la grabacion de `pr_3` deja de casar: es un bug de S.
+    # sha cambia, una grabacion del gold set deja de casar: es un bug de S.
     assert (
         prompt_fingerprint(role="correctness", system="S", prompt="DIFF:\nx", max_tokens=4096)
         == "sha256:8809aac4b2fbc0dc5378db67de91c6d4e92917fa8abd57daf46454597fe4b3f8"

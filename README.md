@@ -205,7 +205,7 @@ sin reiniciar. Un interruptor solo se enciende si sus secretos están en
 ```bash
 make install     # uv sync con extras dev; hace falta Python 3.11+
 make ci          # ruff, formato, mypy estricto, pytest y docs-check
-make eval        # gold set de la review, sin red (TOOLS=1, RECORD=1, LIVE=1…)
+make eval        # oráculo del gold set; RECORD=1 graba, LIVE=1 mide (TOOLS=1…)
 make help-all    # el resto de órdenes
 ```
 

@@ -87,6 +87,9 @@ class Label:
     file: str | None = None
     line: int | None = None
     must_mention: tuple[str, ...] = ()
+    # Vacío en los casos de juguete del matcher. El gold set lo rellena:
+    # obvio, local, cruce o sutil (ADR-0064).
+    difficulty: str = ""
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,8 @@ class Case:
     source: str
     scope: dict[str, Any]
     diff: str
+    # S, M o L en el gold set. Vacío en los casos de juguete del matcher.
+    size: str = ""
     expected: tuple[Label, ...] = ()
     must_not_report: tuple[Label, ...] = ()
     acceptable: tuple[Label, ...] = ()
@@ -171,9 +176,10 @@ def load_case(directory: str | Path) -> Case:
         source=str(data.get("source", "")),
         scope=dict(scope),
         diff=diff,
-        expected=tuple(_label(item) for item in data.get(LBL_EXPECTED, [])),
-        must_not_report=tuple(_label(item) for item in data.get(LBL_MUST_NOT, [])),
-        acceptable=tuple(_label(item) for item in data.get(LBL_ACCEPTABLE, [])),
+        size=str(data.get("size", "")),
+        expected=tuple(_label(item) for item in data.get(LBL_EXPECTED) or []),
+        must_not_report=tuple(_label(item) for item in data.get(LBL_MUST_NOT) or []),
+        acceptable=tuple(_label(item) for item in data.get(LBL_ACCEPTABLE) or []),
         fixtures=head_root if head_root.is_dir() else None,
         base_fixtures=base_root if base_root.is_dir() else None,
     )
@@ -246,6 +252,7 @@ def _label(item: dict[str, Any]) -> Label:
         file=item.get("file"),
         line=item.get("line"),
         must_mention=tuple(str(value) for value in item.get("must_mention", [])),
+        difficulty=str(item.get("difficulty", "")),
     )
 
 
@@ -1315,7 +1322,7 @@ class CaseVcs:
             root = self.case.base_fixtures
         if root is None or is_denied(path, DEFAULT_CONTEXT_DENYLIST):
             return ""
-        # Resolver la raiz: `root` puede llegar relativa (`--case tests/eval/pr_3`)
+        # Resolver la raiz: `root` puede llegar relativa (`--case tests/eval/gold/s-reembolso`)
         # y la contencion compara contra `Path.parents`, que son absolutos.
         base = Path(root).resolve()
         target = (base / path).resolve()

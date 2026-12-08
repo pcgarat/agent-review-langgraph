@@ -51,7 +51,7 @@ Checkpoint: `make ci` y `make docs-check` en verde.
 
 ## Bloque 6: medida y cierre
 
-- [ ] **CP21** *(humana)* Medida en la rama, sobre el *gold set* de la 006, contra la lente corta: tamaño por capa, tokens, `cached_tokens`, cortes de stream, descartes por contrato y por L0, y recall. Los números van al plan. Si el recall baja o los descartes suben, no se mergea. Si hay cortes, se baja `llm_batch_max_chars` y se repite
+- [ ] **CP21** *(humana)* Medida en la rama, sobre el *gold set* de la 064 (`tests/eval/gold`), contra la lente corta: tamaño por capa, tokens, `cached_tokens`, cortes de stream, descartes por contrato y por L0, y recall. Los números van al plan. Si el recall baja o los descartes suben, no se mergea. Si hay cortes, se baja `llm_batch_max_chars` y se repite
 - [ ] **CP22** *(humana)* Regrabar las grabaciones de personas con la hoja, después de CP21
 - [ ] **CP23** Spec `implementada`, índice y `docs/arquitectura.md` §6 al día, después de CP21
 

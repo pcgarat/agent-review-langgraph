@@ -191,7 +191,7 @@ calculan y se registran, sin usarse.
 - El resumen trae la tabla por tramo. Cuando el presupuesto corta, dice que la
   review es parcial, también por debajo de `large_review_max_chars`. Por encima
   de ese dial, además, propone la partición.
-- El eval de la 006 sobre el *gold set* no pierde recall respecto a la
+- El eval de la 064 sobre el *gold set* no pierde recall respecto a la
   revisión de hoy. Si lo pierde, B3 no se enciende de fábrica.
 - `make ci` en verde, docs incluidos.
 

@@ -101,8 +101,9 @@ ella la spec no pasa a `implementada`.
 - **ADR-0063.** Recoge D1, D2, D4, D7 y D9. Sustituye a ADR-0055 y a lo que
   queda vigente de ADR-0050. ADR-0047 sigue: el panel publica el texto; lo que
   cambia es qué capas son del dial. ADR-0033 no se toca.
-- **Medida antes de mergear.** En la rama, sobre el *gold set* de la 006 y las
-  grabaciones que haya, con la lente corta (main) y con la hoja (rama): tamaño
+- **Medida antes de mergear.** En la rama, sobre el *gold set* de la 064
+  (`tests/eval/gold`; el del PR #3 ya no está), con la lente corta (main) y con
+  la hoja (rama): tamaño
   de cada capa, tokens de prompt, `cached_tokens`, cortes de stream, descartes
   por contrato y por L0, y recall. Los números se escriben en este plan. Si el
   recall baja o los descartes suben, no se mergea. Si hay cortes de stream,

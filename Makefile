@@ -111,10 +111,11 @@ escritorio-check: ## Tipos, tests y build del escritorio
 escritorio-dev: ## Vite en :5174 con proxy a un `web` ya levantado en :8090
 	cd $(ESCRITORIO) && npm run dev
 
-##@ Evaluacion de la review (iniciativa 006)
+##@ Evaluacion de la review
 
-# Una orden con variables (037 D12). Sin ninguna: informe del gold set en replay,
-# sin red. `EVAL_COMPARE=<ruta>` anade el delta contra un baseline.
+# Una orden con variables (037 D12). Sin grabacion, `make eval` imprime el
+# oraculo del gold set y no inventa una medida. `EVAL_COMPARE=<ruta>` pide
+# `--case` y anade el delta contra un baseline de ese caso.
 #   TOOLS=1     el rol `correctness` con herramientas; lee `recorded_tools.json`
 #               para no pisar el baseline sin herramientas (014 RH11)
 #   VERIFIER=1  ademas el verificador L2 (escenario de produccion); implica TOOLS

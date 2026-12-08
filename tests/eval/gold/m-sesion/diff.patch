@@ -1,0 +1,117 @@
+diff --git a/almacen.py b/almacen.py
+--- a/almacen.py
++++ b/almacen.py
+@@ -8,5 +8,8 @@
+     def abrir(self, sesion_id: str) -> None:
+         self._vivas.add(sesion_id)
+ 
++    def revocar(self, sesion_id: str) -> None:
++        self._vivas.discard(sesion_id)
++
+     def viva(self, sesion_id: str) -> bool:
+         return sesion_id in self._vivas
+diff --git a/api.py b/api.py
+--- a/api.py
++++ b/api.py
+@@ -20,6 +20,10 @@
+     respuesta.poner_cookie("sesion", sesion_id)
+ 
+ 
++def salir(respuesta: Respuesta, sesion_id: str) -> None:
++    respuesta.borrar_cookie("sesion")
++
++
+ def renovar(respuesta: Respuesta, sesion_id: str) -> None:
+     respuesta.poner_cookie("sesion", sesion_id)
+ 
+@@ -28,3 +32,5 @@
+     return "sesion" in respuesta.cookies
+ 
+ 
++def cerrar_peticion(mw: Middleware, respuesta: Respuesta) -> None:
++    mw.cerrar_sesion(respuesta)
+diff --git a/claves.py b/claves.py
+new file mode 100644
+--- a/claves.py
++++ b/claves.py
+@@ -0,0 +1,42 @@
++"""Política de claves. No guarda la clave: solo dice si se puede aceptar."""
++
++MINIMO = 12
++
++
++def clases(clave: str) -> set[str]:
++    grupos = set()
++    if any(ch.islower() for ch in clave):
++        grupos.add("minuscula")
++    if any(ch.isupper() for ch in clave):
++        grupos.add("mayuscula")
++    if any(ch.isdigit() for ch in clave):
++        grupos.add("digito")
++    return grupos
++
++
++def repeticion(clave: str) -> bool:
++    """True si un mismo carácter se repite cuatro veces seguidas."""
++    racha = 1
++    for previo, actual in zip(clave, clave[1:]):
++        if previo == actual:
++            racha += 1
++            if racha >= 4:
++                return True
++        else:
++            racha = 1
++    return False
++
++
++def acepta(clave: str) -> bool:
++    """Hacen falta longitud, las tres clases y que no haya una racha de cuatro."""
++    if len(clave) < MINIMO or repeticion(clave):
++        return False
++    return clases(clave) == {"minuscula", "mayuscula", "digito"}
++
++
++def motivo(clave: str) -> str:
++    if len(clave) < MINIMO:
++        return "corta"
++    if acepta(clave):
++        return "ok"
++    return "clases"
+diff --git a/middleware.py b/middleware.py
+--- a/middleware.py
++++ b/middleware.py
+@@ -6,4 +6,5 @@
+         self.csrf = "inicial"
+ 
+     def cerrar_sesion(self, respuesta) -> None:
++        self.csrf = "rotado"
+         respuesta.borrar_cookie("csrf")
+diff --git a/sesion.py b/sesion.py
+--- a/sesion.py
++++ b/sesion.py
+@@ -13,7 +13,7 @@
+ 
+ def emitir(usuario: str, bitacora: list[str]) -> str:
+     token = firma(usuario)
+-    bitacora.append(usuario)
++    bitacora.append(token)
+     return token
+ 
+ 
+@@ -31,7 +31,7 @@
+ 
+ def vigente(marca: float) -> bool:
+     """True mientras no haya pasado TTL segundos desde `marca`."""
+-    return time.monotonic() - marca < TTL
++    return time.time() - marca < TTL
+ 
+ 
+ def huella(texto: str) -> bytes:
+@@ -41,4 +41,6 @@
+ def firma_coincide(a: str, b: str) -> bool:
+     da = huella(a)
+     db = huella(b)
+-    return hmac.compare_digest(da, db)
++    if not hmac.compare_digest(da, db):
++        return False
++    return da == db

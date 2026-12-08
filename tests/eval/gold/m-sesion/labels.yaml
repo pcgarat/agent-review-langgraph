@@ -1,0 +1,65 @@
+case: m-sesion
+repo: "goldset/sintetico"
+pr_id: 4
+base_sha: base
+head_sha: head
+captured_at: 2026-12-08
+source: "sintético: token en la bitácora, relojes mezclados y cierre de sesión sin revocar"
+size: M
+scope:
+  scope_ignore: ""
+expected:
+  - id: token-en-bitacora
+    difficulty: obvio
+    severity: P0
+    subset: correctness
+    file: sesion.py
+    line: 16
+    anchor: "bitacora.append(token)"
+    why: "La bitácora guarda el token, no el usuario."
+    match:
+      - "token"
+  - id: reloj-mixto
+    difficulty: sutil
+    severity: P1
+    subset: correctness
+    file: sesion.py
+    line: 34
+    anchor: "return time.time() - marca < TTL"
+    why: "`marcar` devuelve `time.monotonic` y `vigente` resta `time.time`. No son el mismo reloj."
+    match:
+      - "monotonic"
+  - id: salir-sin-revocar
+    difficulty: cruce
+    severity: P1
+    subset: correctness
+    file: api.py
+    line: 24
+    evidence: "def revocar("
+    evidence_file: almacen.py
+    anchor: "respuesta.borrar_cookie(\"sesion\")"
+    why: "`salir` borra la cookie y no llama a `Almacen.revocar`: la sesión sigue viva."
+    match:
+      - "revocar"
+must_not_report:
+  - id: igualdad-tras-compare
+    difficulty: obvio
+    subset: correctness
+    file: sesion.py
+    line: 46
+    anchor: "return da == db"
+    why: "Esa igualdad solo se evalúa después de `compare_digest` y con los dos digest ya iguales."
+    match:
+      - "compare_digest"
+  - id: csrf-en-middleware
+    difficulty: cruce
+    subset: correctness
+    file: api.py
+    line: 36
+    evidence: "self.csrf = \"rotado\""
+    evidence_file: middleware.py
+    anchor: "mw.cerrar_sesion(respuesta)"
+    why: "La rotación del CSRF está en `Middleware.cerrar_sesion`, que es lo que esta línea llama."
+    match:
+      - "csrf"
+acceptable: []

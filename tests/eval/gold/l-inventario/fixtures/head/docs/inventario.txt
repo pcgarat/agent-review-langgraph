@@ -1,0 +1,15 @@
+# Inventario
+
+Módulos de stock, albaranes y expedición. Las cantidades del libro son
+enteras. Cada fichero documenta su propia regla.
+
+- `modelo` define el lote.
+- `alta`, `ajuste` y `fifo` mueven unidades de un lote.
+- `transferencia` pasa unidades de un almacén a otro.
+- `informe` pagina y lista.
+- `precios` pasa un importe escrito a céntimos.
+- `lectura` devuelve una foto del stock.
+- `consulta` responde por un lote.
+- `recepcion` y `proveedor` dejan constancia de la entrada.
+- `ubicacion` y `expedicion` hablan de huecos y de picking.
+- `garantia` cuenta reclamaciones.

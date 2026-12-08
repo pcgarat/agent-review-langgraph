@@ -1,0 +1,19 @@
+diff --git a/reintento.py b/reintento.py
+--- a/reintento.py
++++ b/reintento.py
+@@ -17,7 +17,8 @@
+     """El socket lo cierra quien lo abrió. Aquí solo se lee."""
+     if n < 0:
+         raise ValueError("n")
+-    return sock.recv(n)
++    datos = sock.recv(n)
++    return datos
+ 
+ 
+ def ejecutar(op, intentos: int) -> Resultado:
+@@ -30,4 +31,4 @@
+         except Temporal as exc:
+             ultimo = exc
+     agotado = ultimo is not None
+-    return Resultado(not agotado, ultimo)
++    return Resultado(agotado, ultimo)

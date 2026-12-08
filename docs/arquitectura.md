@@ -668,7 +668,8 @@ fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 [059](iniciativas/059-capas-del-prompt/spec.md) está en curso: cada persona del
 motor `llm` recibe la hoja de la skill por capas y la ficha edita la guía
 ([ADR-0063](adr/0063-la-hoja-por-capas.md)). Falta la medida sobre el *gold set*
-antes de darla por implementada.
+de la [064](iniciativas/064-gold-set-sintetico/spec.md) antes de darla por
+implementada.
 [063](iniciativas/063-herramientas-de-lectura-git/spec.md) y
 [062](iniciativas/062-orquestador-de-la-skill/spec.md) también están aprobadas,
 con plan y sin código: herramientas git de lectura, y la espina del

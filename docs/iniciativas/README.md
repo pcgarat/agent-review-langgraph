@@ -10,6 +10,16 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
+### 064 — Gold set sintético
+
+**Estado:** implementada. [Plan](064-gold-set-sintetico/plan.md) y
+[tareas](064-gold-set-sintetico/todo.md) cerrados (3/3).
+
+Cinco casos en `tests/eval/gold/`, por tamaño de PR y por dificultad del
+defecto, con trampas de falso positivo. Sin grabación ni baseline. El PR #3
+sale del árbol.
+[spec](064-gold-set-sintetico/spec.md).
+
 ### 061 — La ficha de una review enseña la ejecución
 
 **Estado:** implementada. Pendiente de archivar cuando se mergee.
@@ -73,6 +83,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **064**. La Fase 4
+Siguiente número libre: **065**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

@@ -1,0 +1,42 @@
+case: s-reembolso
+repo: "goldset/sintetico"
+pr_id: 1
+base_sha: base
+head_sha: head
+captured_at: 2026-12-08
+source: "sintético: un fichero, defecto obvio en el hunk y una trampa local"
+size: S
+scope:
+  scope_ignore: ""
+expected:
+  - id: corte-exclusivo
+    difficulty: obvio
+    severity: P1
+    subset: correctness
+    file: reembolso.py
+    line: 16
+    anchor: "return [dia for dia in compras if dia > corte]"
+    why: "El docstring dice que el día del corte entra y la comparación lo deja fuera."
+    match:
+      - "corte"
+must_not_report:
+  - id: ruta-controlada
+    difficulty: local
+    subset: correctness
+    file: reembolso.py
+    line: 35
+    evidence: "nota = slug(nota)"
+    evidence_file: reembolso.py
+    anchor: "return f\"/{raiz}/{carpeta}/{nombre}.pdf\""
+    why: "Parece un path con la nota cruda. `slug` ya la filtró unas líneas más arriba y rechaza cualquier salto."
+    match:
+      - "slug"
+acceptable:
+  - id: importe-flotante
+    subset: correctness
+    file: reembolso.py
+    line: 47
+    anchor: "return f\"{centimos / 100:.2f} EUR\""
+    why: "Cierto y de poco valor: el libro sigue en céntimos enteros y esto solo pinta."
+    match:
+      - "EUR"

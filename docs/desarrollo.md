@@ -63,26 +63,31 @@ valores por defecto. Añadir un campo a `Settings` no obliga a tocar el `conftes
 
 ### Evaluación de la review (gold set)
 
-El caso del PR #3 (`tests/eval/pr_3/`) se mide en *replay* dentro de `make test` (sin
-red). Los comandos son:
+El corpus está en `tests/eval/gold/` ([ADR-0064](adr/0064-gold-set-sintetico.md),
+[064](iniciativas/064-gold-set-sintetico/spec.md)). Cinco casos sintéticos, no una
+copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
+`fixtures/base` y `fixtures/head`. No hay `recorded.json` ni `expected_report.json`:
+la medida anterior del PR #3 se retiró.
 
 ```bash
-make eval                  # informe replay por consola
-EVAL_COMPARE=tests/eval/pr_3/expected_report.json make eval   # + delta por dominancia
-make eval TOOLS=1          # replay con el rol `correctness` con herramientas (014); pasa --tools
+make eval                  # oráculo de todos los casos: tamaños y etiquetas, sin medida
+make eval TOOLS=1          # con herramientas, cuando el caso ya tenga grabación
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
-make eval LIVE=1           # corrida real (marca live, a mano, fuera de CI)
-make eval RECORD=1         # regraba recorded.json contra el modelo real
-make eval RECORD=1 TOOLS=1 # regraba la variante con herramientas (recorded_tools.json)
+make eval LIVE=1           # corrida real, sin grabar (marca live, fuera de CI)
+make eval RECORD=1         # graba recorded.json de cada caso contra el modelo real
+make eval RECORD=1 TOOLS=1 # graba la variante con herramientas (recorded_tools.json)
+uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembolso
 ```
 
 Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`… (037
 D12); las iniciativas cerradas los citan con ese nombre.
 
 `make eval RECORD=1` es el **único** camino que produce grabaciones. Un cambio que
-altera lo que recibe el modelo invalida el fingerprint y CI **falla** pidiendo
-regrabar (ver [ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). El
-harness vive en `tests/eval/harness.py` (sin paquete); la CLI, en `scripts/eval.py`.
+altera lo que recibe el modelo invalida el fingerprint y, cuando exista grabación,
+el *replay* aborta en vez de medir el pasado
+([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). Hoy no hay nada
+grabado, así que CI no afirma un recall. El harness vive en `tests/eval/harness.py`
+(sin paquete); la CLI, en `scripts/eval.py`.
 
 Una grabación guarda `order`: la lista de llamadas en el orden en que ocurrieron,
 con `seq`, `call_id`, `batch_index` y `turn`, y `calls` como índice por *fingerprint*.
@@ -104,9 +109,9 @@ Grabar necesita un modelo para el rol `correctness` y una credencial real:
 `make eval RECORD=1`, con `LLM_API_KEY` (o la clave que referencie el registro) en el
 `.env`. El eval usa el registro de fábrica (`Settings().models_registry`, lo que sembró
 la migración `0006`), no lo publicado, y no mira el dial `llm_reviewer_enabled`. Una grabación nueva produce otros hallazgos: antes
-de congelar `expected_report.json`, cada hallazgo publicado sin etiqueta se juzga
-contra el `head_sha` del caso y se etiqueta en `labels.yaml` (el test exige
-`fp_unknown == 0`).
+de dar una grabación por buena, cada hallazgo publicado sin etiqueta se juzga
+contra el `head` del caso y se etiqueta en `labels.yaml`. Un `fp_unknown` es un
+hallazgo que el oráculo todavía no nombra: no es un acierto.
 
 El matcher mide **el defecto, no la redacción**
 ([ADR-0025](adr/0025-matcher-del-gold-set-mide-el-defecto.md)): `file`+`line` (≤ 5)
@@ -120,13 +125,18 @@ El informe (`harness.Report`, serializado por `to_json`) no es solo recall: llev
 `usage` (`prompt`, `completion` y el `reasoning` que va dentro de *completion*),
 `operations` (peticiones servidas por herramienta y modo: `read_file:outline`,
 `grep:regex`…) y `skipped` (ficheros omitidos por motivo, incluido `budget`). Los
-tres se congelan con el baseline, porque una palanca que se paga y no se usa no se
-ve en un total de tokens. Hay un baseline por configuración —sin herramientas
-(`expected_report.json`) y con herramientas (`expected_report_tools.json`)— y **no
-se comparan entre sí**: miden escenarios distintos. Hoy solo el primero está
-congelado: `recorded_tools.json` caducó con el *prompt* de capacidades de 023 F1 y
-`make eval TOOLS=1` pide regrabar; el test de la variante con herramientas se declara
-omitido hasta que exista su baseline.
+tres explican de dónde sale el número, porque una palanca que se paga y no se usa
+no se ve en un total de tokens. Cuando vuelva a haber baseline, uno por
+configuración (sin herramientas y con herramientas) y no se comparan entre sí.
+
+Tamaños: **S** un fichero y menos de 40 líneas de diff, **M** de 4 a 6 ficheros y
+entre 60 y 120 líneas, **L** 12 ficheros o más y al menos 250 líneas. Dificultad de
+un defecto o de una trampa: **obvio** (la contradicción está en el hunk), **local**
+(el otro dato está en el mismo fichero, fuera de las 3 líneas de contexto),
+**cruce** (está en otro fichero que también cambia) y **sutil** (la línea parece
+normal). `must_not_report` son trampas: código correcto que parece un fallo.
+`acceptable` es un apunte cierto y de poco valor. `local` y `cruce` piden leer el
+fichero; sin `TOOLS=1` el revisor solo ve el diff.
 
 ## 2. Mapa de tests
 
@@ -162,7 +172,7 @@ omitido hasta que exista su baseline.
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_pr_3` (regresión del caso PR #3, *replay* sin herramientas y, cuando exista su baseline, con herramientas), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real comparativa) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades y el comportamiento plantado; sin grabación), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
