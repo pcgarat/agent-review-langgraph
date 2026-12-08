@@ -89,6 +89,7 @@ describe('ficha de Lanzar', () => {
     harness.engine = 'claude'
     renderCard()
     expect(screen.queryByRole('button', { name: 'Lanzar review' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Lanzar gold set' })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'URL del pull request' })).not.toBeInTheDocument()
     expect(screen.getByTestId('graph-canvas')).toHaveAttribute('data-motor', 'claude')
   })
@@ -145,6 +146,8 @@ describe('ficha de Lanzar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lanzar review' }))
     expect(harness.post).not.toHaveBeenCalled()
     expect(screen.getByText('En el ejemplo no se arranca.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar gold set' }))
+    expect(harness.post).not.toHaveBeenCalled()
   })
 
   it('al encolar, el aviso dice el repositorio y el número', async () => {
@@ -182,5 +185,48 @@ describe('ficha de Lanzar', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('lanza el gold set, abre las fichas y avisa con los casos', async () => {
+    const updateParameters = vi.fn()
+    const setActive = vi.fn()
+    const addPanel = vi.fn()
+    const containerApi = {
+      addPanel,
+      getPanel: (id: string) => {
+        if (id === 'review') return { id, api: { updateParameters, setActive } }
+        if (id === 'launch') return { id: 'launch' }
+        return undefined
+      },
+    }
+    harness.post.mockResolvedValue({
+      runs: [
+        { case: 'pr_3', review_key: 'goldset/pr_3:3:abc:gold-1' },
+        { case: 'otro', review_key: 'goldset/otro:1:def:gold-2' },
+      ],
+    })
+    render(
+      <ConfigProvider>
+        <App>
+          <LaunchCard containerApi={containerApi as never} />
+        </App>
+      </ConfigProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar gold set' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Lanzar' }))
+    expect(await screen.findByText('pr_3, otro')).toBeInTheDocument()
+    expect(harness.post).toHaveBeenCalledTimes(1)
+    expect(harness.post).toHaveBeenCalledWith('/api/goldset/launch')
+    expect(updateParameters).toHaveBeenCalledWith({
+      panel: 'review',
+      reviewKey: 'goldset/pr_3:3:abc:gold-1',
+    })
+    expect(setActive).toHaveBeenCalled()
+    expect(addPanel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'review:goldset/otro:1:def:gold-2',
+        params: { panel: 'review', reviewKey: 'goldset/otro:1:def:gold-2' },
+      }),
+    )
   })
 })

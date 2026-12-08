@@ -1,6 +1,6 @@
 # ADR-0055 — En las personas, la ficha edita la lente y la lente viaja
 
-- **Estado:** Aceptado
+- **Estado:** Sustituido por [ADR-0065](0065-la-hoja-por-capas.md)
 - **Fecha:** 2026-12-06
 
 ## Contexto

@@ -63,26 +63,40 @@ valores por defecto. Añadir un campo a `Settings` no obliga a tocar el `conftes
 
 ### Evaluación de la review (gold set)
 
-El caso del PR #3 (`tests/eval/pr_3/`) se mide en *replay* dentro de `make test` (sin
-red). Los comandos son:
+El corpus está en `tests/eval/gold/` ([ADR-0066](adr/0066-gold-set-sintetico.md),
+[064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Cinco casos sintéticos, no una
+copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
+`fixtures/base` y `fixtures/head`. Cada caso tiene `recorded.json` de la hoja
+(059, 2026-12-08): `make eval` lo repite sin red. No hay `recorded_tools.json`
+ni `expected_report.json`. La medida anterior del PR #3 se retiró.
 
 ```bash
-make eval                  # informe replay por consola
-EVAL_COMPARE=tests/eval/pr_3/expected_report.json make eval   # + delta por dominancia
-make eval TOOLS=1          # replay con el rol `correctness` con herramientas (014); pasa --tools
+make eval                  # oráculo de todos los casos: tamaños y etiquetas, sin medida
+make eval TOOLS=1          # con herramientas, cuando el caso ya tenga grabación
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
-make eval LIVE=1           # corrida real (marca live, a mano, fuera de CI)
-make eval RECORD=1         # regraba recorded.json contra el modelo real
-make eval RECORD=1 TOOLS=1 # regraba la variante con herramientas (recorded_tools.json)
+make eval LIVE=1           # corrida real, sin grabar (marca live, fuera de CI)
+make eval RECORD=1         # graba recorded.json de cada caso contra el modelo real
+make eval RECORD=1 TOOLS=1 # graba la variante con herramientas (recorded_tools.json)
+uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembolso
 ```
+
+El escritorio también puede lanzar el conjunto
+([063](iniciativas/archivo/063-goldset-en-el-escritorio/spec.md),
+[ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso entra en la cola como
+una review del motor `llm`, con el diff y los árboles del directorio, y se abre
+con la misma ficha que el resto. No publica, no avisa y no propone arreglos. El
+recall de esa corrida no se calcula: sigue siendo cosa de `make eval`.
 
 Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`… (037
 D12); las iniciativas cerradas los citan con ese nombre.
 
 `make eval RECORD=1` es el **único** camino que produce grabaciones. Un cambio que
-altera lo que recibe el modelo invalida el fingerprint y CI **falla** pidiendo
-regrabar (ver [ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). El
-harness vive en `tests/eval/harness.py` (sin paquete); la CLI, en `scripts/eval.py`.
+altera lo que recibe el modelo invalida el fingerprint y el *replay* aborta en
+vez de medir el pasado
+([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). La CLI pasa la
+guía de fábrica de `correctness`, la misma que monta el worker sin un dial
+publicado. El harness vive en `tests/eval/harness.py` (sin paquete); la CLI, en
+`scripts/eval.py`.
 
 Una grabación guarda `order`: la lista de llamadas en el orden en que ocurrieron,
 con `seq`, `call_id`, `batch_index` y `turn`, y `calls` como índice por *fingerprint*.
@@ -104,9 +118,9 @@ Grabar necesita un modelo para el rol `correctness` y una credencial real:
 `make eval RECORD=1`, con `LLM_API_KEY` (o la clave que referencie el registro) en el
 `.env`. El eval usa el registro de fábrica (`Settings().models_registry`, lo que sembró
 la migración `0006`), no lo publicado, y no mira el dial `llm_reviewer_enabled`. Una grabación nueva produce otros hallazgos: antes
-de congelar `expected_report.json`, cada hallazgo publicado sin etiqueta se juzga
-contra el `head_sha` del caso y se etiqueta en `labels.yaml` (el test exige
-`fp_unknown == 0`).
+de dar una grabación por buena, cada hallazgo publicado sin etiqueta se juzga
+contra el `head` del caso y se etiqueta en `labels.yaml`. Un `fp_unknown` es un
+hallazgo que el oráculo todavía no nombra: no es un acierto.
 
 El matcher mide **el defecto, no la redacción**
 ([ADR-0025](adr/0025-matcher-del-gold-set-mide-el-defecto.md)): `file`+`line` (≤ 5)
@@ -120,13 +134,18 @@ El informe (`harness.Report`, serializado por `to_json`) no es solo recall: llev
 `usage` (`prompt`, `completion` y el `reasoning` que va dentro de *completion*),
 `operations` (peticiones servidas por herramienta y modo: `read_file:outline`,
 `grep:regex`…) y `skipped` (ficheros omitidos por motivo, incluido `budget`). Los
-tres se congelan con el baseline, porque una palanca que se paga y no se usa no se
-ve en un total de tokens. Hay un baseline por configuración —sin herramientas
-(`expected_report.json`) y con herramientas (`expected_report_tools.json`)— y **no
-se comparan entre sí**: miden escenarios distintos. Hoy solo el primero está
-congelado: `recorded_tools.json` caducó con el *prompt* de capacidades de 023 F1 y
-`make eval TOOLS=1` pide regrabar; el test de la variante con herramientas se declara
-omitido hasta que exista su baseline.
+tres explican de dónde sale el número, porque una palanca que se paga y no se usa
+no se ve en un total de tokens. Cuando vuelva a haber baseline, uno por
+configuración (sin herramientas y con herramientas) y no se comparan entre sí.
+
+Tamaños: **S** un fichero y menos de 40 líneas de diff, **M** de 4 a 6 ficheros y
+entre 60 y 120 líneas, **L** 12 ficheros o más y al menos 250 líneas. Dificultad de
+un defecto o de una trampa: **obvio** (la contradicción está en el hunk), **local**
+(el otro dato está en el mismo fichero, fuera de las 3 líneas de contexto),
+**cruce** (está en otro fichero que también cambia) y **sutil** (la línea parece
+normal). `must_not_report` son trampas: código correcto que parece un fallo.
+`acceptable` es un apunte cierto y de poco valor. `local` y `cruce` piden leer el
+fichero; sin `TOOLS=1` el revisor solo ve el diff.
 
 ## 2. Mapa de tests
 
@@ -137,6 +156,7 @@ omitido hasta que exista su baseline.
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
 | Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_e2e_tooling` |
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
+| Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto), `test_llm_reviewer` (esquema de la skill, `failure_scenario`, `residual_risks` y el protocolo una sola vez), `test_tool_loop` (el bucle no repite un protocolo que el sistema ya trae), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019` y el aviso que nombra el campo), `test_web_config_api` (la vista, los diales publicados y el tope de la guía) y `test_graph` (ancla 50, notas del resumen y las lecturas que recibe el verificador) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
 | Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; gasto por nodo y por persona del fan-out, forma del grafo y URL del PR; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y cuentas en vez del token compartido), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (`GET /api/inexistente` sigue siendo `404` JSON; la raíz de `web` no sirve HTML), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y que la imagen de la app no lleva Node, y `test_makefile` el `ci` con el escritorio |
@@ -161,7 +181,7 @@ omitido hasta que exista su baseline.
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_pr_3` (regresión del caso PR #3, *replay* sin herramientas y, cuando exista su baseline, con herramientas), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real comparativa) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y la grabación de la hoja), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
@@ -303,18 +323,25 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    (`verification.l0.evaluate_l0`) y no copies `pre_existing` del modelo.
 3. Si depende de una fuente externa, devuelve `tooling_status`. Si no, `None`.
 4. Regístrala en `worker.build_reviewers`. Si es una persona LLM del fan-out,
-   añádela a `PERSONA_ROLES` y escribe su `system` y su lente en
-   `reviewer_prompts.py`: el factory de `node_prompts`, los marcadores y
-   `LLM_REVIEW_ROLES` salen de esa lista. La lente dice qué emitir y qué callar;
-   no le mandes devolver vacío si el cambio no es de su área
-   ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Declara su superficie en
+   añádela a `PERSONA_ROLES`: el factory de `node_prompts`, los marcadores y
+   `LLM_REVIEW_ROLES` salen de esa lista. La guía es el markdown del rol, en
+   `references/personas/` o, si no está en la skill, en
+   `src/agent_review/personas/<rol>.md`. `persona_texts` lo lee y «Restaurar
+   valores» lo copia a `guide`. No escribas el enfoque en `reviewer_prompts.py`:
+   ahí quedan `PERSONA_ROLES` y las constantes que leen las migraciones
+   anteriores. La guía dice qué emitir y qué callar; no le mandes devolver vacío
+   si el cambio no es de su área
+   ([ADR-0065](adr/0065-la-hoja-por-capas.md)). Declara su superficie en
    `agent_review/gate.py` (clase de fichero, `SURFACE_PATTERNS` o churn): sin
    ella, la puerta de entrada no la admite nunca, salvo que el perfil le dé
-   patrones en `scope.surfaces`. Si la skill tiene su markdown en
-   `references/personas/`, añádelo a `escritorio/src/config/personaTexts.ts` para
-   que la ayuda del nodo lo enseñe. El merge la trata como una persona distinta
-   para la fusión ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una
-   base ya migrada necesita otra migración que añada el rol a `node_prompts`.
+   patrones en `scope.surfaces`. Añade el markdown a
+   `escritorio/src/config/personaTexts.ts` para que la ayuda enseñe el fichero
+   de fábrica. El merge la trata como una persona distinta para la fusión
+   ([ADR-0014](adr/0014-criterio-de-merge-entre-personas.md)). Una base ya
+   migrada necesita otra migración que añada el rol a `node_prompts` con
+   `guide`. Si el fichero entra en la hoja (plantilla, alcance o esquema), el
+   manifiesto de `prompt_assembly` tiene que encontrarlo: si no, el worker no
+   arranca.
 5. Si su rol entra en `models_config.ROLES`, declara el dial `llm_model_<rol>` en
    `Settings` (sección «Motor», vacío por defecto) y su variable en
    `docker-compose.yml` y en `secrets/dev.env` (con `scripts/env.py`); `tests/test_engines.py` falla si falta.
@@ -796,6 +823,13 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   El panel enseña los de cada review, no los publicados
   ([ADR-0042](adr/0042-motor-y-modelo-por-review.md),
   [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)).
+- **Lo que la ficha edita, viaja.** En una persona, la ficha edita solo `guide`
+  y ese texto entra en el sistema, dentro de la hoja. Publicar `system`,
+  `lens`, `instructions` o `persona` en una persona responde 400. El
+  verificador, el corrector y `cli` no tienen `persona`: publicarla responde
+  400, y su markdown está en la ayuda, de solo lectura. Su `system` y sus
+  `instructions` siguen en el dial y el modelo los recibe
+  ([ADR-0065](adr/0065-la-hoja-por-capas.md)).
 - **Un dial vive en un solo sitio.** Su valor es el documento de `panel_config` y, si
   falta, el de fábrica. Ningún proceso lo lee del entorno ni de un fichero de
   `config/`, y `make env-check` y `tests/test_compose.py` impiden que vuelva a

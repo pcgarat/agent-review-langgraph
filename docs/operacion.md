@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Operación
 
@@ -111,9 +111,15 @@ existiendo para probar y guardar en el fichero cifrado; `make up` no lo llama.
   `data/stack.env`. El entorno del perfil `stack` es `data/stack.env`.
 - `REQUIRE_TWG=true` como `build-arg` hace que la imagen falle al construirse si
   falta el binario.
-- La imagen de la aplicación no lleva interfaz ni Node. El escritorio se construye
-  en su etapa y lo sirve nginx. `web` sirve la API
+- Las dos copias del `Dockerfile` llevan `references/` de `ce-code-review`: la
+  etapa `escritorio-build` lo copia para la ayuda de cada nodo, y la etapa `app`
+  lo deja en `/app/ce-code-review/references`. El worker y `web` no arrancan si
+  falta un fichero, una etiqueta o un tramo de parche (059,
+  [ADR-0065](adr/0065-la-hoja-por-capas.md)). No lleva interfaz ni Node. El
+  escritorio se construye en su etapa y lo sirve nginx. `web` sirve la API
   ([058](iniciativas/archivo/058-panel-de-control/spec.md), D12).
+  Sí copia `tests/eval`: es el gold set que el escritorio puede lanzar
+  ([ADR-0064](adr/0064-goldset-en-el-escritorio.md)).
 - `api` y `worker` llevan `restart: unless-stopped` y healthcheck. El del worker es
   el latido `/tmp/reviews-worker-heartbeat`: si tiene más de 60 s, el contenedor se
   considera enfermo.
@@ -309,8 +315,9 @@ El documento guardado lleva **todos** los diales. La migración `0002` lo sembr�
 añadieron el 2026-12-05 el techo de autonomía, los diales de «Operación» y tres
 diales documento; `0008` sembró los textos de cada rol, `0009` añade las personas
 de `ce-code-review`, `0011` añade la clave `persona`, `0015` saca la lente de
-`instructions` a la clave `lens` y `0018` sustituye el contrato de fábrica que aún
-anuncia un tope de hallazgos y siembra los diales del cuaderno y de `read_diff`. `0010` impide que un `UPDATE` borre claves que el escritor no
+`instructions` a la clave `lens`, `0018` sustituye el contrato de fábrica que aún
+anuncia un tope de hallazgos y siembra los diales del cuaderno y de `read_diff`,
+y `0019` deja en cada persona solo la guía. `0010` impide que un `UPDATE` borre claves que el escritor no
 envió («Migraciones de la base de datos»). Un dial
 nuevo del código que aún no está en el documento usa su default hasta la siguiente
 publicación. Si la lectura de Postgres falla y este proceso no tiene una lectura
@@ -324,7 +331,7 @@ producción el `web` y el worker no arrancan.
 | Motor | `llm_model_<rol>` | vacío, salvo `correctness` (`deepseek-v4-flash-revisor`), `fixer` (`deepseek-v4-flash`) y `verifier` (`gemma4`) | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier` y `fixer`. Vacío y `off` dejan el rol sin modelo; otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. En el escritorio, sección Nodos, la ficha muestra el dial. Sin modelo, el switch queda apagado y el selector dice «Elige un modelo». El desplegable tiene una sola opción para apagar, «No corre», y guarda `off`, igual que el switch. Un vacío ya publicado se ve igual: la ficha apagada. La `0017` copió a cada dial vacío el binding que tenía el registro |
 | Motor | `models_registry` | la siembra de `0006` con la tabla de `0016`, sin `bindings` | Dial documento: proveedores y modelos («Diales documento»). El modelo de cada rol es `llm_model_<rol>`. Un documento con `bindings` responde 400 y nombra la migración `0017` y Nodos |
 | Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
-| Nodos | `node_prompts` | sistema y prompt de `0008`/`0009`; lente de `reviewer_prompts` (`0015`); `persona` leída del fichero | Dial documento: por rol, el sistema y el prefijo que el modelo recibe ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md)). En una persona, además, la **lente** (`lens`, no vacía, hasta 12 000 caracteres): la ficha la edita, viaja en el sistema detrás de `system`, y el prompt es solo el contrato JSON ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)). Publicar `persona` en una persona responde `400`. En el verificador, el corrector y `cli`, la ficha edita el documento `persona` (no vacío, hasta 32 000 caracteres), que el modelo no recibe ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). «Restaurar valores» vuelve a dejar la lente o el documento de fábrica y no toca el sistema ni el prompt. El código añade el payload, el protocolo de herramientas y la guarda del CLI. Si al montar falta la clave, el lector pone la fábrica; un documento de antes de `0015` se convierte con su misma regla, y la review sigue |
+| Nodos | `node_prompts` | guía leída del fichero en cada persona; `system` e `instructions` de fábrica en el verificador y el corrector; `instructions` en `cli` | Dial documento ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md), [ADR-0065](adr/0065-la-hoja-por-capas.md)). Una persona solo tiene `guide` (no vacía, hasta 32 000 caracteres): la ficha la edita y viaja dentro de la hoja. Publicar `system`, `lens`, `instructions` o `persona` en una persona responde `400`. «Restaurar valores» copia el fichero. El verificador y el corrector tienen `system` e `instructions`; `cli`, solo `instructions`. Publicar `persona` en esos tres responde `400`. La ficha no pinta esos textos: el markdown está en la ayuda, de solo lectura, y el modelo no lo recibe. El código añade el payload, el protocolo de herramientas y la guarda del CLI. Si al montar falta el rol, el lector pone la fábrica. Un documento anterior, restaurado del historial, se convierte con la regla de `0019`: la guía es la publicada si ya hay texto y, si no, el fichero |
 | Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
 | Claude | `claude_max_turns` | `0` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
@@ -404,14 +411,12 @@ ficha por proveedor y una por modelo. En `/config` sigue el YAML de los diales
 documento. El mensaje
 del `400`, con la línea, se pinta bajo el campo del dial; el escritorio lleva
 además a su sección.
-`node_prompts` se edita en el escritorio, sección Nodos: la lente en las
-personas y el documento de persona en el verificador, el corrector y `cli`. El
-sistema y el prompt que recibe el modelo viajan en el mismo objeto y la ficha no
-los pinta. Su valor de fábrica, para el sistema y el prompt, es lo que sembraron
-`0008` y `0009`. La lente de fábrica está en `reviewer_prompts`. El documento de
-fábrica es el fichero de `src/agent_review/personas/`, que `0011` copió al publicar
-la migración y que «Restaurar valores» vuelve a leer. El markdown de la skill de
-cada persona no se edita: la ayuda del nodo lo enseña de solo lectura. Los otros tres diales documento se
+`node_prompts` se edita en el escritorio, sección Nodos: la guía en las
+personas. El verificador, el corrector y `cli` no tienen editor de texto: su
+`system` e `instructions` siguen en el documento y el modelo los recibe, y el
+markdown del rol está en la ayuda, de solo lectura. La guía de fábrica es el
+fichero de `references/personas/` o, en `arch`, `src/agent_review/personas/arch.md`.
+«Restaurar valores» lo vuelve a leer. Los otros tres diales documento se
 sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
 `0008` copió el texto que había en los adaptadores.
 
@@ -482,6 +487,11 @@ con las tablas de diales, así que no deshace la `0011` ni quita la clave.
 `0015` tiene la misma regla: la imagen anterior rechaza la clave `lens` y la nueva
 rechaza `persona` en una persona. Se paran el `web` y el `worker` de la anterior
 antes de arrancar esta, y el escritorio se publica a la vez.
+`0019` también: la imagen anterior rechaza `guide` y esta rechaza `system`,
+`lens`, `instructions` o `persona` en una persona, y `persona` en el verificador,
+el corrector y `cli`. Se paran el `web` y el `worker` de la anterior antes de
+arrancar esta, y el escritorio se publica a la vez. Un escritorio anterior, que
+reenvía la lente o el documento, recibe 400.
 
 | Versión | Nombre | Qué hace |
 |---|---|---|
@@ -498,10 +508,11 @@ antes de arrancar esta, y el escritorio se publica a la vez.
 | 11 | `persona_en_la_ficha` | Revisión nueva (`migracion-0011`) que añade `persona` a cada rol de `node_prompts` con el markdown de fábrica, si esa clave falta o está vacía. No toca `system` ni `instructions` ([ADR-0050](adr/0050-la-ficha-edita-la-persona.md)). A diferencia de `0005`–`0009`, lee los ficheros que siguen en el repo: los de la skill y `src/agent_review/personas/`. La imagen anterior no puede seguir en marcha cuando se escribe: rechaza la clave. Un documento de antes de esta migración sigue montándose en esta imagen, porque el lector rellena `persona` desde el fichero |
 | 15 | `lente_de_cada_persona` | Revisión nueva (`migracion-0015`) que, en cada persona, saca la lente de `instructions` a `lens` si `instructions` termina con el contrato de fábrica, cambia la lente de fábrica de `0009` por la de `reviewer_prompts` y quita `persona`. Si `instructions` no termina con el contrato, `lens` toma la fábrica, `instructions` se conserva y lo deja en el log. Una `persona` editada no pasa a lente: queda en el historial. Añade `fixer_window_lines` = 400 ([ADR-0055](adr/0055-la-ficha-edita-la-lente.md)) |
 | 18 | `instrucciones_sin_tope` | Revisión nueva (`migracion-0018`) que sustituye `instructions` de una persona solo cuando son idénticas a la fábrica anterior (la que termina en `Como maximo {max_findings} hallazgos.`) por la fábrica sin tope. Un texto editado se conserva. Hace `setdefault` de `review_tools_notebook_chars` = 4000, `review_tools_diff_page_chars` = 8000, `review_tools_diff_pages_per_batch` = 1 y `review_tools_diff_pages_per_review` = 4. Los números están escritos en la migración, no leídos de `Settings` |
+| 19 | `guia_de_cada_persona` | Revisión nueva (`migracion-0019`) que, en cada persona, deja solo `guide` con el fichero y quita `system`, `lens` e `instructions`. Si alguno no era el de fábrica, lo deja en el log: dejan de viajar. Quita `persona` del verificador, el corrector y `cli`. El documento anterior queda en el historial. La misma función convierte un documento restaurado después ([ADR-0065](adr/0065-la-hoja-por-capas.md)). La imagen anterior no puede seguir en marcha cuando se escribe: rechaza `guide` |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
-ficheros y las variables de las que salieron ya no existen. `0011` es la excepción:
-la persona de fábrica sigue siendo el fichero.
+ficheros y las variables de las que salieron ya no existen. `0011` y `0019` leen
+el fichero que sigue en el repo: la guía de fábrica es ese markdown.
 
 ### Revisor con herramientas (023)
 
@@ -856,12 +867,15 @@ token, para no lanzar la URL de otro repositorio
 | `POST` | `/api/reviews/{review_key}/decision` | `operador` | Decisión humana explícita (022): cuerpo `{"items": [{"finding_id", "outcome", "note"}]}`. En una pausa de arreglo, `approved`/`rejected`/`noted`; en una de publicación, `approved` (publicar) y `dropped` (no publicar). La construye `build_decision` (misma que CLI/API/Teams) y la encola. El `actor` es el de la sesión. `400` cuerpo mal formado; `409` si no está pausada, no es humana, no cubre **todos** los pendientes o el resultado no vale en esa pausa; `503` si Redis no responde |
 | `GET` | `/api/reviews/{review_key}/console` | Sesión | SSE de la consola del sandbox (proxy del runner); `404` si no hay verificación en curso, si el runner no tiene su buffer o si no responde (se comprueba antes de abrir el stream) |
 | `POST` | `/api/launch` | `operador` | Lanza una review con la URL del pull request ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Cuerpo `{"url": "https://…/pull/123"}`. `202` `{"status": "encolada", "repo", "pr_id", "pipeline_id", "engine", "actor"}`: no devuelve `review_key` porque el SHA lo lee el worker. `engine` es el motor publicado en ese momento y `pipeline_id`, `panel` con `llm` o `panel-claude` con `claude` (036 D9): el mismo commit se puede revisar con los dos motores. Los modelos no viajan: se leen al montar. `503` también si no se puede leer el motor publicado. `400` si la URL no es un pull request de GitHub o Bitbucket, o el repo no es el del despliegue (el `VCS_PROVIDER` que anuncia el worker en marcha, o el de `data/stack.env` sin anuncio, y la identidad publicada, leídos en cada lanzamiento); `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde. No espera al artefacto del CI |
+| `GET` | `/api/goldset` | Sesión | Casos del gold set que se pueden lanzar: `{"cases": [{"name", "title", "pr_id"}]}`. Sin diff. `400` si un caso del directorio no carga. `401` sin sesión |
+| `POST` | `/api/goldset/launch` | `operador` | Encola cada caso como una review del motor `llm` ([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). `202` `{"status": "encolada", "actor", "runs": [{"case", "review_key", "repo", "pr_id"}]}`. El SHA ya va en el job, así que hay `review_key`. Cada clic es una ejecución nueva. `404` si no hay casos; `400` si uno no carga; `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde |
 | `GET` | `/api/bandeja` | Sesión | Pausas humanas abiertas (sin sello): las mismas preguntas que la tarjeta de Teams. `teams_enabled` dice si Teams también las muestra. Vacío si no hay ninguna |
 | `POST` | `/api/bandeja/{review_key}/decision` | `operador` | Responde una de esas preguntas. Cuerpo `{"items": [{"finding_id", "outcome", "note"}]}` o, en una pausa de publicación, `{"batch": "blockers\|all\|none"}`. `pause_id` es opcional: si viene, tiene que ser la pausa abierta de ese hilo; si ya es otra, `409` y no se responde esa. El actor es el de la sesión. Comparte el sello con Teams y con el detalle: la primera respuesta encola y el resto es `409`. `400` si el cuerpo no trae `items` ni `batch`, o trae los dos, o `pause_id` no es texto; `409` si no está pausada, no cubre los pendientes o el resultado no vale; `403` para `lector`; `503` si Redis no responde. Con Teams configurado, ganar encola `withdraw` y el bot borra la tarjeta |
 | `POST` | `/api/models/catalog` | Sesión | Lo mismo que el `GET`, sobre el `models_registry` del cuerpo (`{"models_registry": {…}}`, 056). Sirve al formulario para un modelo que aún no está publicado. `400` si el cuerpo no trae un objeto o el borrador no carga. No escribe. `401` sin sesión |
 | `GET` | `/api/models/catalog` | Sesión | Sugerencias de capacidades del registro publicado (054), sin escribirlo. `200` con `available`, `source`, `read_at` y `providers`: por cada proveedor, sus modelos con `model`, `api_model`, `declared` (`context_window`, `max_output_tokens`) y `catalog` (esos dos más `kind`, `reasoning` y `structured_output`) o `catalog: null` y `reason`. Empareja por `base_url` (sin barra final, host en minúsculas, sin el puerto por defecto) y, dentro, por `api_model`. Un puerto ilegible cuenta como URL desconocida y no tumba el resto del documento. Si la fuente repite una URL, se unen los modelos y, en un id repetido, se queda el primero. Con la fuente en marcha, `read_at` es la hora de la lectura (`…Z`) y la caché dura 24 h. Si models.dev no responde o no hay salida, `available: false`, `read_at: null` y cada modelo lleva `reason` «el catálogo no está disponible»; no se reintenta hasta pasados 60 s, y publicar no depende de esta llamada. Una URL que el catálogo no lista usa «el catálogo no conoce este base_url»; un modelo que no lista, «el catálogo no conoce este modelo». `kind` es informativo (`chat` si la salida incluye texto, `stt` si la entrada es solo audio, `tts` si la salida es solo audio, `null` si no encaja) y no rellena el registro. `401` sin sesión. `503` si Postgres no responde o el registro publicado no carga. `web` sale a internet por la red `reviews`; si se le corta la salida, la respuesta sigue siendo ese `200` |
 | `GET` | `/api/config` | Sesión | Documento de diales vigente (027, 039): `revision`, `values` (el documento guardado, con todos los diales), `initial` (el valor publicado de cada dial; el de fábrica si falta en el documento), `factory` (el default del código; en un dial documento, lo que sembró su migración) y quién lo publicó. Los diales documento viajan como objetos. Lleva `engines`, el anuncio del worker (`reviews:worker:engines`, 036): por motor, `available`, `reason` y sus modelos (los de chat del registro con `llm`; cada modelo del CLI con su `available`, `reason` y `warning` con `claude`), y en `integrations` lo que le falta a cada interruptor (040); `null` si el worker no ha anunciado en los últimos 180 s. Lleva `startup`: por cada dial que solo cuenta al arrancar, los servicios que lo leen (053 D9); el escritorio lo usa para avisar antes de publicar. Lleva además `output_budgets`: los `max_tokens` que piden los adaptadores (`persona`, `bucle`, `verificador`, `corrector`; 056), leídos de `agent_review.output_budgets`. Y `pins: [{review_key, revision}]` con las revisiones que fijaron las reviews en curso (029, P9); el campo **se omite** si el checkpointer no respondió, para no confundir «no lo pude leer» con «ninguna review fijó revisión». `503` si Postgres no responde |
 | `POST` | `/config` | `operador` | Publica el formulario entero (027, 039): cuerpo `{"revision", "values", "initial"}`, con `initial` opcional. Guarda el documento completo. Un dial documento llega como texto YAML o como objeto. `400` con `{"detail": {"field"}}` si un valor no encaja (un dial documento inválido dice el problema y, si el YAML no parsea, la línea), si se enciende una integración que el worker no anuncia completa (§2, «Diales») o si un dial de «Motor» que cambia pide algo que el worker no anuncia: el motor `claude` sin runner, un modelo del CLI sin gateway, un modelo que no está en el registro, el verificador con el modelo de una persona o todas las personas apagadas. Si cambia el modelo del CLI o el motor pasa a `llm`, lo aparcado por el destino anterior vuelve a la cola: al pasar al clúster, lo que esperaba sesión o cupo de Anthropic (`session`, `quota-wait`); al volver a `claude`, lo que esperaba al clúster (`gateway`, `cluster-wait`); al pasar a `llm`, todo eso. El job que agotó el cupo (`quota`) se queda; `409` con la revisión vigente si otro guardó antes o si `initial` ya no coincide con lo publicado; `503` si Postgres no responde |
+| `POST` | `/api/config/node-prompts/{rol}/preview` | Sesión (basta el lector) | Capas que recibiría una persona con la guía del cuerpo `{"guide"}`, sin guardar nada (059, [ADR-0065](adr/0065-la-hoja-por-capas.md)). `200` con `sections`: nombre, dueño, canal, caracteres y texto. Usa los diales publicados: si el rol está en `review_tools_roles`, la capa protocolo y el presupuesto del bucle son los de ese dial (topes, lecturas y `read_diff`) y el tope de hallazgos es `llm_max_findings`. El contexto y el material van con marcadores. `400` si el rol no es una persona, la guía está vacía o supera los 32 000 caracteres. `401` sin sesión. `500` si el manifiesto de `references/` no se puede ensamblar. `503` si no se puede leer lo publicado |
 | `GET` | `/api/reviews/{review_key}/claude/events` | Sesión (`lector` incluido) | SSE de la conversación del CLI: lo ya escrito y cada línea nueva, hasta que la ejecución termina. Cada evento lleva `id:` (el byte donde empieza su línea) y la cabecera `Last-Event-ID` reanuda desde ahí, así que una reconexión no repite lo pintado. `404` si este commit no tiene transcripción: un `200` sin eventos hace que el navegador reintente sin fin. Cierra al llegar `finished_at` o, si el runner murió a mitad, tras 180 s sin una línea nueva. Sin sesión, `401` |
 | `GET` | `/api/reviews/{review_key}/claude/download` | Sesión (`lector` incluido) | El fichero entero de esa conversación, sin corte. `404` si este commit no tiene transcripción |
 | `GET` | `/api/stack/env` | Sesión | Las claves de `data/stack.env` ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)): `{"fields": [{name, title, help, section, generated, secret, set, value?, choices?}]}`. Dice si cada una está puesta. `value` solo va en las que no son secretas; a un `lector`, solo en las que tienen `choices`, y `choices` en las que tienen valores fijos (`VCS_PROVIDER`: `twg` o `github`). `section` dice si la pinta Arranque o Repositorio. `503` si `STACK_ENV_FILE` está vacío |

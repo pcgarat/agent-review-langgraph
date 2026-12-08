@@ -24,6 +24,7 @@ from agent_review.adapters.tool_loop import (
     citation_line,
     citation_path,
     run_tool_loop,
+    tool_protocol,
 )
 from agent_review.diff_page import DiffPages
 from agent_review.domain.contracts import ContractError, validate_finding
@@ -69,6 +70,7 @@ from agent_review.ports.reasoning import (
     ReasoningSink,
     emit_safely,
 )
+from agent_review.prompt_assembly import PromptCall, assemble_prompt, render
 from agent_review.scope import split_diff
 from agent_review.tokens import estimate_tokens
 from agent_review.verification.l0 import L0Disposition, cite_text, evaluate_l0
@@ -263,6 +265,7 @@ class LlmReviewer:
         system: str | None = None,
         instructions: str | None = None,
         lens: str = "",
+        guide: str | None = None,
         notebook_chars: int = 4_000,
         diff_page_chars: int = 8_000,
         diff_pages_per_batch: int = 1,
@@ -272,6 +275,12 @@ class LlmReviewer:
         self._llm = llm
         # Sistema = `system` publicado + lente (048 D5). El bucle añade el
         # protocolo de herramientas detrás.
+        self._guide = guide.strip() if guide and guide.strip() else None
+        self._pr_id = 0
+        self._residual: list[str] = []
+        self._gaps: list[str] = []
+        # Con guía, el protocolo va en la capa y el bucle no lo repite. Sin guía,
+        # el bucle lo añade detrás de system y lente.
         self._system = assemble_persona_system(REVIEWER_SYSTEM if system is None else system, lens)
         self._instructions = REVIEWER_INSTRUCTIONS if instructions is None else instructions
         self._max_findings = max_findings
@@ -389,7 +398,7 @@ class LlmReviewer:
         review_key: str = "",
         context: ReviewContext | None = None,
     ) -> ReviewerResult:
-        del pr_id
+        self._pr_id = pr_id
         self._context = context
         # El bucle de herramientas (014) necesita repo/head/base/diff para abrir el
         # lector; sin fabrica se guardan igual y `_call` sigue siendo una sola
@@ -406,6 +415,8 @@ class LlmReviewer:
         self.cached_tokens = 0
         self.stream_cuts = 0
         self.context_omitted = []
+        self._residual = []
+        self._gaps = []
         self._l1_served = set()
         self._budget_limit = self._limit_for(context)
         self._last_loop = None
@@ -538,6 +549,8 @@ class LlmReviewer:
             cached_tokens=self.cached_tokens,
             stream_cuts=self.stream_cuts,
             output_capped=self.output_capped,
+            residual_risks=list(self._residual),
+            testing_gaps=list(self._gaps),
             coverage=ReviewCoverage(
                 reviewed=reviewed,
                 skipped=skipped,
@@ -703,11 +716,40 @@ class LlmReviewer:
                 self._context_max_chars,
                 ", ".join(omitted),
             )
-        prompt = f"{fill_max_findings(self._instructions, self._max_findings)}\n\nDIFF:\n{numbered}"
-        if l1:
-            prompt = f"{prompt}\n\nCONTEXT:{l1}"
-        if notebook:
-            prompt = f"{prompt}\n\n{notebook}"
+        if self._guide is None:
+            filled = fill_max_findings(self._instructions, self._max_findings)
+            prompt = f"{filled}\n\nDIFF:\n{numbered}"
+            if l1:
+                prompt = f"{prompt}\n\nCONTEXT:{l1}"
+            if notebook:
+                prompt = f"{prompt}\n\n{notebook}"
+        else:
+            tools = self._reader_factory is not None
+            protocol = ""
+            if tools:
+                protocol = tool_protocol(
+                    read_state=self._tool_options.read_state,
+                    read_diff=self._pages is not None and self._diff_pages_per_batch > 0,
+                ).strip()
+            sections = assemble_prompt(
+                self.name,
+                PromptCall(
+                    guide=self._guide,
+                    repo=self._repo,
+                    pr_id=self._pr_id,
+                    intent="",
+                    files=tuple(paths or ()),
+                    numbered_diff=numbered,
+                    context_l1=f"CONTEXT:{l1}" if l1 else "",
+                    notebook=notebook,
+                    tools=tools,
+                    limits=self._tool_limits,
+                    max_findings=self._max_findings,
+                    protocol=protocol,
+                ),
+            )
+            self._system = render(sections, "system")
+            prompt = render(sections, "user")
         if self._reader_factory is not None:
             reply = self._call_with_tools(prompt, review_key, on_reasoning=on_reasoning)
         else:
@@ -923,10 +965,48 @@ class LlmReviewer:
         return reply
 
     def _entries(self, raw: str) -> list[dict[str, Any]] | None:
+        data = _parse_json(raw)
+        risks, gaps = _note_lists(data)
+        self._residual = _extend_notes(self._residual, risks)
+        self._gaps = _extend_notes(self._gaps, gaps)
         entries = _findings_payload(raw)
         if entries is None:
             logger.warning("correctness: salida sin JSON de hallazgos; 0 hallazgos")
         return entries
+
+
+_NOTE_LIMIT = 20
+_NOTE_CHARS = 400
+
+
+def _note_lists(data: object) -> tuple[list[str], list[str]]:
+    """`residual_risks` y `testing_gaps` de la raíz. Un valor que no es lista se ignora."""
+    if not isinstance(data, dict):
+        return [], []
+    return _note_lines(data.get("residual_risks")), _note_lines(data.get("testing_gaps"))
+
+
+def _note_lines(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    lines: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        lines.append(item.strip()[:_NOTE_CHARS])
+        if len(lines) >= _NOTE_LIMIT:
+            break
+    return lines
+
+
+def _extend_notes(current: list[str], extra: list[str]) -> list[str]:
+    seen = set(current)
+    for line in extra:
+        if line in seen or len(current) >= _NOTE_LIMIT:
+            continue
+        current.append(line)
+        seen.add(line)
+    return current
 
 
 def _findings_payload(raw: str) -> list[dict[str, Any]] | None:

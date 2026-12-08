@@ -365,6 +365,9 @@ class ReviewerResult(BaseModel):
     discarded: list[DiscardedFinding] = Field(default_factory=list)
     # Lecturas por id de hallazgo (048 D6). Solo la puebla el revisor LLM.
     finding_readings: dict[str, FindingReadings] = Field(default_factory=dict)
+    # Lo que la hoja de la skill deja fuera de los hallazgos (059). No se publican.
+    residual_risks: list[str] = Field(default_factory=list)
+    testing_gaps: list[str] = Field(default_factory=list)
 
 
 class PublicationMode(StrEnum):
@@ -639,6 +642,10 @@ class ReviewRequest(BaseModel):
     # existe conserva el suyo. Vacío (CI): manda lo publicado. Los modelos no
     # viajan: se leen al montar.
     engine: str = ""
+
+    # Caso del gold set (`pr_3`). Vacío en una review de un PR. El worker lee el
+    # diff del directorio y no llama al VCS del despliegue (ADR-0064).
+    goldset: str = ""
 
     # El panel pide borrar esta ejecucion. El worker no invoca el grafo: borra
     # el hilo, el artefacto de Claude y el estado local. Los comentarios del PR

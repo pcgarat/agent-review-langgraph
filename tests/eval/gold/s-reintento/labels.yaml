@@ -1,0 +1,32 @@
+case: s-reintento
+repo: "goldset/sintetico"
+pr_id: 2
+base_sha: base
+head_sha: head
+captured_at: 2026-12-08
+source: "sintético: un fichero, agotado de reintentos que parece éxito y un socket que no es nuestro"
+size: S
+scope:
+  scope_ignore: ""
+expected:
+  - id: agotado-como-ok
+    difficulty: sutil
+    severity: P1
+    subset: correctness
+    file: reintento.py
+    line: 34
+    anchor: "return Resultado(agotado, ultimo)"
+    why: "`agotado` significa que hubo un fallo y aun así se devuelve como ok."
+    match:
+      - "agotado"
+must_not_report:
+  - id: socket-ajeno
+    difficulty: obvio
+    subset: correctness
+    file: reintento.py
+    line: 20
+    anchor: "datos = sock.recv(n)"
+    why: "El docstring de la misma función dice que el socket lo cierra quien lo abrió."
+    match:
+      - "socket"
+acceptable: []

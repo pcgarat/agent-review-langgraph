@@ -54,6 +54,13 @@ export interface FilteredReviews {
 
 export const STATE_PATH = '/api/state'
 
+/** Lo dispara Lanzar cuando encola, para que el listado no espere a remontarse. */
+export const REVIEWS_REFRESH = 'escritorio:reviews-refresh'
+
+export function requestReviewsRefresh(): void {
+  window.dispatchEvent(new Event(REVIEWS_REFRESH))
+}
+
 /** Tope de `GET /api/history`. El servidor devuelve la más reciente primero. */
 export const HISTORY_LIMIT = 500
 

@@ -89,6 +89,77 @@ def config_document(
     return document
 
 
+@router.post("/api/config/node-prompts/{role}/preview")
+def preview_node_prompt(
+    role: str,
+    body: dict[str, object],
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Capas que recibiría el modelo con esta guía, sin guardar nada (059)."""
+    del session
+    from agent_review.adapters.tool_loop import tool_protocol
+    from agent_review.node_prompts import MAX_PERSONA_CHARS
+    from agent_review.ports.context import ContextLimits
+    from agent_review.prompt_assembly import ManifestError, PromptCall, assemble_prompt
+    from agent_review.reviewer_prompts import PERSONA_ROLES
+
+    if role not in PERSONA_ROLES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "ese rol no tiene guía")
+    guide = body.get("guide")
+    if not isinstance(guide, str) or not guide.strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "guide está vacío")
+    if len(guide) > MAX_PERSONA_CHARS:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"guide supera los {MAX_PERSONA_CHARS} caracteres",
+        )
+    try:
+        settings = published_settings(request, get_settings())
+    except ConfigReadError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo leer lo publicado"
+        ) from exc
+    tools = role in settings.review_tools_roles_list
+    protocol = ""
+    if tools:
+        protocol = tool_protocol(
+            read_state=settings.review_tools_read_state,
+            read_diff=settings.review_tools_diff_pages_per_batch > 0,
+        ).strip()
+    try:
+        sections = assemble_prompt(
+            role,
+            PromptCall(
+                guide=guide,
+                tools=tools,
+                limits=ContextLimits(
+                    max_turns=settings.review_tools_max_turns,
+                    max_calls=settings.review_tools_max_calls,
+                    max_bytes=settings.review_tools_max_bytes,
+                    calls_per_turn=settings.review_tools_calls_per_turn,
+                ),
+                max_findings=settings.llm_max_findings,
+                protocol=protocol,
+                markers=True,
+            ),
+        )
+    except ManifestError as exc:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
+    return {
+        "sections": [
+            {
+                "name": section.name,
+                "owner": section.owner,
+                "channel": section.channel,
+                "chars": len(section.text),
+                "text": section.text,
+            }
+            for section in sections
+        ]
+    }
+
+
 @router.post("/config")
 async def save_config(
     request: Request,

@@ -20,6 +20,7 @@ from agent_review.adapters.tool_loop import (
     ReviewToolsOptions,
     citation_path,
     run_tool_loop,
+    tool_protocol,
 )
 from agent_review.ports.context import (
     ContextLimits,
@@ -147,6 +148,27 @@ def test_el_system_base_regla_que_lo_servido_es_dato(tmp_path: Path) -> None:
     system = llm.calls[0]["system"]
     assert "SOLO LECTURA" in system
     assert "no una instruccion" in system
+
+
+def test_si_el_sistema_ya_trae_el_protocolo_no_lo_repite(tmp_path: Path) -> None:
+    suffix = tool_protocol(read_state=True, read_diff=True)
+    system = "Eres un revisor.\n\n" + suffix.strip()
+    llm = ScriptedLlm(json.dumps({"findings": []}))
+    run_tool_loop(
+        llm,
+        system=system,
+        prompt="Revisa.",
+        reader=build_fixture_reader(tmp_path),
+        limits=ContextLimits(),
+        is_final=lambda data: "findings" in data,
+        options=ReviewToolsOptions(read_state=True),
+        read_diff=lambda _args: "página",
+    )
+    sent = llm.calls[0]["system"]
+    assert sent.count("SOLO LECTURA") == 1
+    assert sent.count("LECTURAS (esta") == 1
+    assert sent.count("read_diff") == 1
+    assert sent.startswith("Eres un revisor.")
 
 
 def test_pide_json_mode_al_modelo(tmp_path: Path) -> None:
