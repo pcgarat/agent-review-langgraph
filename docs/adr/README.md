@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -70,7 +70,8 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0059](0059-reinicio-pendiente-calculado.md) | El servidor calcula qué servicio hay que reiniciar o recrear tras publicar un dial de arranque o guardar `data/stack.env` | Aceptado |
 | [0060](0060-log-de-cada-contenedor.md) | Cada contenedor de la lista blanca deja leer su log desde Servidores, redactado y solo para el operador | Aceptado |
 | [0061](0061-un-solo-sitio-por-modelo.md) | El modelo de cada rol vive solo en el dial `llm_model_<rol>`; el registro ya no tiene `bindings` | Aceptado |
-| [0062](0062-ficha-de-la-review.md) | La ficha de una review enseña la ejecución; el gasto es por nodo y el grafo es el del arranque | Aceptado |
+| [0062](0062-ficha-de-la-review.md) | La ficha de una review enseña la ejecución; el gasto es por nodo y el grafo es el del arranque | Aceptado (la lista de herramientas del nodo, enmendada por [ADR-0063](0063-acceso-del-nodo.md)) |
+| [0063](0063-acceso-del-nodo.md) | El nodo elegido enseña sus herramientas y si tenía el sandbox; Nodos enseña el mismo acceso | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

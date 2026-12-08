@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -670,6 +670,10 @@ lotes.
 [061](iniciativas/061-ficha-de-la-review/spec.md) está implementada: la ficha
 enseña el gasto y la salida, y el grafo es el del arranque
 ([ADR-0062](adr/0062-ficha-de-la-review.md)).
+[062](iniciativas/062-acceso-del-nodo/spec.md) está implementada: el nodo elegido
+enseña las herramientas a las que tenía acceso y si tenía el sandbox; Nodos
+enseña el mismo acceso de cada rol
+([ADR-0063](adr/0063-acceso-del-nodo.md)).
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
@@ -699,7 +703,8 @@ vale hasta que su token falla
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
 reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
-ejecución; con un nodo elegido, solo lo de ese nodo y su salida. El grafo es el
+ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
+las que tenía acceso y si tenía el sandbox. El grafo es el
 que `scope` guardó en `graph_shape`. `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
