@@ -45,9 +45,13 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-# Respaldo de los markdown de fábrica. La hoja entera va en la copia de abajo.
+# Casos del gold set. El escritorio los encola y el worker lee el diff y los
+# fixtures; sin esta copia, lanzar desde el panel no tiene caso que servir.
+COPY tests/eval ./tests/eval
+# La ficha restaura el markdown de la skill. El worker no lleva la skill
+# entera; solo estos ficheros (ADR-0050).
 COPY image/claude/skills/ce-code-review/references/personas /app/ce-personas
-# La hoja de cada persona (059, ADR-0062). El arranque comprueba este árbol.
+# La hoja de cada persona (059, ADR-0065). El arranque comprueba este árbol.
 COPY image/claude/skills/ce-code-review/references /app/ce-code-review/references
 # El contrato de hallazgo se valida en runtime (`domain/contracts.py`): sin esta
 # copia, la primera review dentro del contenedor falla al validar un `Finding`.

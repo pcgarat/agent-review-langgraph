@@ -143,6 +143,25 @@ describe('fichas de nodo', () => {
     }
   })
 
+  it('cada ficha dice las herramientas y el sandbox de ese rol', () => {
+    renderNodes()
+    const security = within(screen.getByTestId('node-security'))
+    expect(security.getByTestId('node-access')).toHaveTextContent('Herramientas: ninguna')
+    expect(security.getByTestId('node-access')).toHaveTextContent('Sandbox: no')
+
+    const verifier = within(screen.getByTestId('node-verifier'))
+    expect(verifier.getByText('read_file')).toBeInTheDocument()
+    expect(verifier.getByText('grep')).toBeInTheDocument()
+    expect(verifier.getByText('list_dir')).toBeInTheDocument()
+    expect(verifier.queryByText('read_diff')).not.toBeInTheDocument()
+    expect(verifier.getByTestId('node-access')).toHaveTextContent('Sandbox: no')
+
+    const fixer = within(screen.getByTestId('node-fixer'))
+    expect(fixer.getByTestId('node-access')).toHaveTextContent('Herramientas: ninguna')
+    expect(fixer.getByTestId('node-access')).toHaveTextContent('Sandbox: sí')
+    expect(fixer.getByTestId('node-access')).toHaveTextContent('El parche se comprueba ahí.')
+  })
+
   it('pide la ayuda de ese nodo', () => {
     const onHelp = vi.fn()
     renderNodes(onHelp)

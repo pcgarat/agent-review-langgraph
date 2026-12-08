@@ -9,7 +9,7 @@ y pasaron a ser D13, D14 y D15.
 
 Sale de la petición del 2026-12-07 que también originó la
 [059](../059-capas-del-prompt/spec.md) y la
-[063](../063-herramientas-de-lectura-git/spec.md): el grafo `llm` recorre la
+[066](../066-herramientas-de-lectura-git/spec.md): el grafo `llm` recorre la
 espina de `ce-code-review` en el mismo orden.
 
 La espina de `SKILL.md` es: puerta de profundidad, intención, selección de

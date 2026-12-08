@@ -88,7 +88,7 @@ class Label:
     line: int | None = None
     must_mention: tuple[str, ...] = ()
     # Vacío en los casos de juguete del matcher. El gold set lo rellena:
-    # obvio, local, cruce o sutil (ADR-0064).
+    # obvio, local, cruce o sutil (ADR-0066).
     difficulty: str = ""
 
 

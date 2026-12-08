@@ -643,6 +643,10 @@ class ReviewRequest(BaseModel):
     # viajan: se leen al montar.
     engine: str = ""
 
+    # Caso del gold set (`pr_3`). Vacío en una review de un PR. El worker lee el
+    # diff del directorio y no llama al VCS del despliegue (ADR-0064).
+    goldset: str = ""
+
     # El panel pide borrar esta ejecucion. El worker no invoca el grafo: borra
     # el hilo, el artefacto de Claude y el estado local. Los comentarios del PR
     # se quedan (ADR-0034).

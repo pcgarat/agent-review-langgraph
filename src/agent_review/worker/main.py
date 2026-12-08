@@ -60,6 +60,7 @@ from agent_review.domain.paused import PausedReview, PauseKind
 from agent_review.domain.pending import InMemoryPendingStore
 from agent_review.errors import Cancelled, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter, SuggestionFormatter
+from agent_review.goldset import GoldsetError, bind_goldset_job, goldset_settings, vcs_for
 from agent_review.graph.build import (
     ReviewState,
     build_claude_graph,
@@ -2083,6 +2084,13 @@ def _consume(
             return
         request = _with_base_sha(request, vcs)
         _save_pr_meta(request, vcs, meta_store, dial_snapshot)
+        if request.goldset and not request.forget:
+            _journal(
+                queue,
+                request.review_key,
+                "Gold set: el diff es el del caso. No se publica, no se avisa "
+                "y el techo de esta ejecución es solo informar.",
+            )
         _journal(queue, request.review_key, f"Intento {request.attempts + 1}")
         outcome = process_request(
             graph,
@@ -2775,7 +2783,13 @@ def _review_runtime(
     from agent_review.engines import CLI_ROLE
     from agent_review.panel_config import apply_document
 
+    if request.goldset and not request.forget:
+        # Aunque el bucle ya lo haya forzado: un montaje directo no puede salir en claude.
+        request = request.model_copy(update={"engine": "llm"})
+        vcs = vcs_for(request, vcs)
     effective, dial_snapshot = prepare_review(settings, store, saver, request, registry=registry)
+    if request.goldset and not request.forget:
+        effective = goldset_settings(effective)
     _engine, models = _snapshot_choice(dial_snapshot)
     # Los techos del CLI salen de la foto y el worker los manda en la llamada.
     cli_model = models.get(CLI_ROLE) if effective.review_engine == "claude" else None
@@ -3048,6 +3062,16 @@ def run_forever(
                 # Lo publicado al tomar el job manda en el bucle (040 D9).
                 current = live.refresh()
                 chat = teams_chat if current.teams_enabled else None
+                try:
+                    request, job_vcs, job_chat = bind_goldset_job(request, vcs, chat)
+                except GoldsetError as exc:
+                    logger.error("Gold set de %s inutilizable: %s", request.review_key, exc)
+                    try:
+                        queue.dead_letter(request, reason=str(exc), error=str(exc))
+                    except Exception:
+                        logger.exception("No se pudo descartar %s", request.review_key)
+                        should_ack = False
+                    continue
                 active = graph
                 dial_snapshot: Mapping[str, object] | None = None
                 claude_max_turns: int | None = None
@@ -3063,8 +3087,8 @@ def run_forever(
                         saver,
                         queue,
                         request,
-                        vcs=vcs,
-                        chat=chat,
+                        vcs=job_vcs,
+                        chat=job_chat,
                         progress=progress,
                         registry=registries,
                         cancellation=cancellation,
@@ -3090,8 +3114,8 @@ def run_forever(
                     request,
                     max_attempts=current.max_review_attempts,
                     paused=paused_store,
-                    chat=chat,
-                    vcs=vcs,
+                    chat=job_chat,
+                    vcs=job_vcs,
                     fix_queue=_with_wave_attempts(job_fix_queue, current.max_fix_attempts_job),
                     fix_ttl_s=current.fix_verify_ttl_s,
                     progress=progress,

@@ -11,6 +11,6 @@ Checkpoint C1: `test_eval_goldset` en verde.
 ## Bloque 2: quitar la medida vieja
 
 - [x] **G2** Borrar `tests/eval/pr_3/` y `test_eval_pr_3.py`. `make eval` sin grabación imprime el oráculo y no un recall
-- [x] **G3** ADR-0064, `CONTEXT.md`, `docs/desarrollo.md` y el CP21 de la 059 apuntan al corpus nuevo
+- [x] **G3** ADR-0066, `CONTEXT.md`, `docs/desarrollo.md` y el CP21 de la 059 apuntan al corpus nuevo
 
 Checkpoint C2: `make docs-check` en verde.

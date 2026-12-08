@@ -9,7 +9,7 @@ Las personas con herramientas y el verificador ganan `git_blame`, `git_log` y
 ([spec](spec.md)). El worker no ejecuta `git`. Sin runner, las tres no se
 anuncian y la review sigue como hoy.
 
-No depende de la 059 ni de la 062. El protocolo las nombra en el mismo sitio
+No depende de la 059 ni de la 065. El protocolo las nombra en el mismo sitio
 donde hoy se nombran `read_file` y `list_dir`; cuando la 059 mueva ese
 protocolo a una capa, estas líneas viajan con él.
 

@@ -5,7 +5,7 @@ class ResizeObserverStub {
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
 
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { ConfigProvider } from 'antd'
 import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
 import { beforeEach, vi } from 'vitest'
@@ -13,6 +13,7 @@ import { beforeEach, vi } from 'vitest'
 import { api, ApiError } from '@/api/client'
 
 import { ReviewsNav } from './ReviewsNav'
+import { REVIEWS_REFRESH } from './reviews'
 
 vi.mock('@/api/client', async () => {
   const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
@@ -212,5 +213,16 @@ describe('pestaña Reviews', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
     expect(await screen.findByRole('region', { name: 'En curso' })).toBeTruthy()
     expect(screen.queryByText('redis caído')).toBeNull()
+  })
+
+  it('al encolar, vuelve a leer el listado', async () => {
+    mockLists()
+    renderNav()
+    await screen.findByRole('region', { name: 'En curso' })
+    const before = vi.mocked(api.get).mock.calls.length
+    await act(async () => {
+      window.dispatchEvent(new Event(REVIEWS_REFRESH))
+    })
+    expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(before)
   })
 })

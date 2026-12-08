@@ -10,7 +10,7 @@ hay ninguna llamada nueva y el roster es el de la puerta de entrada.
 
 Depende del bloque 1 de la [059](../059-capas-del-prompt/plan.md): los tres
 pasos y la norma del verificador salen del mismo ensamblador y del mismo
-manifiesto. No depende de la 063.
+manifiesto. No depende de la 066.
 
 El grafo `claude` no se toca.
 
@@ -68,7 +68,7 @@ El grafo `claude` no se toca.
   hallazgo, así que la comprobación no entra ahí.
 - **Resumen.** `publish` añade la profundidad, su motivo y los revisores con
   el motivo del roster. La política no lee esos campos.
-- **ADR.** El número siguiente al de la 059 (hoy, ADR-0063). Recoge el dial
+- **ADR.** El número siguiente libre (hoy, ADR-0067). Recoge el dial
   compartido, la reserva y que la puerta sigue mandando sobre `select`.
 
 ## Orden y dependencias

@@ -18,8 +18,8 @@ El 2026-12-07 la petición se partió en tres iniciativas:
 | Iniciativa | Qué cubre |
 |---|---|
 | Esta (059) | Qué texto recibe cada rol, en qué capa, de quién es y quién lo edita. Cada persona recibe la hoja que la skill le pegaría. |
-| [063](../063-herramientas-de-lectura-git/spec.md) | Las herramientas de lectura que la hoja da por supuestas: `glob`, `git_show`, `git_diff`, `git_blame` y `git_log`. |
-| [062](../062-orquestador-de-la-skill/spec.md) | La espina del orquestador: `depth`, `intent` y `select`. El validador de la skill se cubre con nuestro `verifier`. |
+| [066](../066-herramientas-de-lectura-git/spec.md) | Las herramientas de lectura que la hoja da por supuestas: `glob`, `git_show`, `git_diff`, `git_blame` y `git_log`. |
+| [065](../065-orquestador-de-la-skill/spec.md) | La espina del orquestador: `depth`, `intent` y `select`. El validador de la skill se cubre con nuestro `verifier`. |
 
 ## El problema de hoy
 
@@ -72,9 +72,9 @@ esquema de la skill más `failure_scenario`.
 ## No-objetivos
 
 - El orquestador (`depth`, `intent`, `select`) y el validador. Van en
-  [062](../062-orquestador-de-la-skill/spec.md). Aquí la intención y la
+  [065](../065-orquestador-de-la-skill/spec.md). Aquí la intención y la
   metadata del PR viajan vacías o con lo que ya hay.
-- Herramientas nuevas. Van en [063](../063-herramientas-de-lectura-git/spec.md).
+- Herramientas nuevas. Van en [066](../066-herramientas-de-lectura-git/spec.md).
   Esta hoja anuncia las herramientas que el rol tenga ese día.
 - PR más grandes que un lote: [060](../060-revision-por-tramos/spec.md).
 - Cambiar el texto que reciben el verificador, el corrector y `cli`. Solo
@@ -111,7 +111,7 @@ Entra en `CONTEXT.md` al implementar:
 | D8 | **La migración no pierde lo editado en silencio.** Siembra `guide` con el fichero. Si `system`, `lens` o `instructions` de una persona no son los de fábrica, lo registra con el rol y el campo. El documento anterior queda en el historial del dial. Un documento antiguo restaurado del historial se convierte con la misma regla. | Desde la 048 un operador puede haber afinado una lente. Desde aquí deja de viajar, y tiene que saberlo. |
 | D9 | **Verificador, corrector y `cli`.** Su `system` y sus `instructions` siguen editables y siguen viajando. Su documento `persona` sale del dial y pasa a la ayuda del nodo, de solo lectura. | Es la misma regla de D7: lo que la ficha edita, viaja. Su prompt no cambia. |
 | D10 | **La vista del ensamblado.** La ficha enseña las capas de D2 en orden, cada una con dueño, canal y tamaño en caracteres. Solo la guía es editable. El contexto y el material aparecen como marcadores (`<diff del lote>`). | El operador ve lo que recibe el modelo sin leer código, y ve qué capa pesa. |
-| D11 | **La imagen del worker lleva `references/` entera.** Se copia a `/app/ce-code-review/references` en lugar de solo `personas/` en `/app/ce-personas`. *(Enmienda 2026-12-07: son las dos copias del `Dockerfile`, la de la etapa `escritorio-build` y la de la etapa `app`. Esta última la usan el worker y `web`, que monta la vista del ensamblado con la misma función.)* | Hacen falta la plantilla, `diff-scope.md` y el esquema, y la 062 usará más ficheros. Copiar a trozos obliga a tocar el `Dockerfile` en cada iniciativa. |
+| D11 | **La imagen del worker lleva `references/` entera.** Se copia a `/app/ce-code-review/references` en lugar de solo `personas/` en `/app/ce-personas`. *(Enmienda 2026-12-07: son las dos copias del `Dockerfile`, la de la etapa `escritorio-build` y la de la etapa `app`. Esta última la usan el worker y `web`, que monta la vista del ensamblado con la misma función.)* | Hacen falta la plantilla, `diff-scope.md` y el esquema, y la 065 usará más ficheros. Copiar a trozos obliga a tocar el `Dockerfile` en cada iniciativa. |
 | D12 | **Se mide en la rama antes de mergear.** Sobre el *gold set* de la 006 y las grabaciones existentes: tamaño de cada capa, tokens de prompt, `cached_tokens`, cortes de stream, hallazgos descartados por contrato y por L0, y recall. *(Enmienda 2026-12-08: el corpus es el de la [064](../archivo/064-gold-set-sintetico/spec.md). El del PR #3 ya no está y no hay grabación que reutilizar.)* | El riesgo de esta iniciativa es de comportamiento del modelo. Un test de texto no lo cubre. Sin un dial que mantenga dos formas vivas, la medida va antes del merge. |
 
 ## Diseño
@@ -177,7 +177,7 @@ encuentra su tramo exactamente una vez hace fallar el arranque (D3).
 |---|---|
 | `title`, `severity`, `file`, `line`, `why_it_matters`, `autofix_class`, `owner`, `confidence`, `evidence`, `suggested_fix`, `protected_subject` | Igual que hoy. `cite_text` ya quita el prefijo `file:line` de la primera evidencia antes de L0. |
 | `pre_existing` | Se ignora: lo decide L0, como hoy en los dos motores (008). *(Enmienda 2026-12-07.)* |
-| `requires_verification` | Se ignora en esta iniciativa. Lo lee la [062](../062-orquestador-de-la-skill/spec.md) D14. *(Enmienda 2026-12-07.)* |
+| `requires_verification` | Se ignora en esta iniciativa. Lo lee la [065](../065-orquestador-de-la-skill/spec.md) D14. *(Enmienda 2026-12-07.)* |
 | `residual_risks`, `testing_gaps` | Se guardan por persona en el `ReviewerResult` y el resumen los lista en su cobertura. No son hallazgos. |
 | `confidence` 50 en P1–P3 | Se publica en el resumen, no en línea (pregunta 1, cerrada). |
 | `validation_status`, `validation_reason`, `reviewer` | Se ignoran si la persona los manda. Los pone el código. |
@@ -261,7 +261,7 @@ Ninguna. Cerradas el 2026-12-07, según la recomendación de cada una:
    tener la medida de D12.
 3. **`residual_risks` y `testing_gaps` van al resumen**, en la cobertura de la
    persona. `requires_verification` lo lee la
-   [062](../062-orquestador-de-la-skill/spec.md) para decidir qué revisa el
+   [065](../065-orquestador-de-la-skill/spec.md) para decidir qué revisa el
    verificador.
 4. **Si D12 mide cortes, se baja `llm_batch_max_chars`.** No se recortan
    normas: alejaría la hoja de la skill, que es el objetivo.

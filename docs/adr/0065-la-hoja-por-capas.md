@@ -1,4 +1,4 @@
-# ADR-0063 — La persona recibe la hoja por capas y la ficha edita la guía
+# ADR-0065 — La persona recibe la hoja por capas y la ficha edita la guía
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08

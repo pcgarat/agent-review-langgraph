@@ -63,7 +63,7 @@ valores por defecto. Añadir un campo a `Settings` no obliga a tocar el `conftes
 
 ### Evaluación de la review (gold set)
 
-El corpus está en `tests/eval/gold/` ([ADR-0064](adr/0064-gold-set-sintetico.md),
+El corpus está en `tests/eval/gold/` ([ADR-0066](adr/0066-gold-set-sintetico.md),
 [064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Cinco casos sintéticos, no una
 copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
 `fixtures/base` y `fixtures/head`. Cada caso tiene `recorded.json` de la hoja
@@ -79,6 +79,13 @@ make eval RECORD=1         # graba recorded.json de cada caso contra el modelo r
 make eval RECORD=1 TOOLS=1 # graba la variante con herramientas (recorded_tools.json)
 uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembolso
 ```
+
+El escritorio también puede lanzar el conjunto
+([063](iniciativas/063-goldset-en-el-escritorio/spec.md),
+[ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso entra en la cola como
+una review del motor `llm`, con el diff y los árboles del directorio, y se abre
+con la misma ficha que el resto. No publica, no avisa y no propone arreglos. El
+recall de esa corrida no se calcula: sigue siendo cosa de `make eval`.
 
 Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`… (037
 D12); las iniciativas cerradas los citan con ese nombre.
@@ -161,7 +168,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Presupuesto (017) | `test_budget` (contrato paramétrico de `InMemoryBudget` y `RedisBudget` sobre `fakeredis`, reserva/confirmación y el consumo desde el bucle), `test_llm_reviewer` y `test_llm_fixer` (reserva, tope blando, corte y devolución en el error), `test_worker` (reparto `2×total/N` en `build_reviewers`), `test_graph` (el hecho del corte en el `ReviewOutcome`) |
 | Razonamiento (021) | `test_reasoning` (sink y lector Redis sobre `fakeredis`: agrupación de trozos, TTL, tope, lotes paralelos, Redis caído), `test_openai_llm` (*streaming*, oyente roto, corte a mitad), `test_llm_reviewer` (diff numerado y eventos por lote) y `test_web` (SSE y cierre). En el escritorio, el diario, la consola y el razonamiento son segmentos del mismo panel |
 | Histórico (021) | `test_history` (resumen completa/parcial/incompleta, almacén en memoria y sobre `fakeredis`, poda, Redis caído, el worker anota solo lo que no queda pausado) y `test_web` (`/api/history`: filtros, orden y lista vacía). El escritorio los lista en Reviews |
-| Escritorio (038, 056) | `escritorio/src/**/*.test.ts(x)` con Vitest y Testing Library: catálogo, borrador del formulario, espacio de trabajo (publicar, el `400` de un dial, los diales documento y el `409` que pinta lo recién leído), el registro de modelos (documento, fichas, renombrado y techo) y el orden nombre-control-explicación. `make escritorio-check`, incluido en `make ci` cuando existe `escritorio/package.json` |
+| Escritorio (038, 056, 062) | `escritorio/src/**/*.test.ts(x)` con Vitest y Testing Library: catálogo, borrador del formulario, espacio de trabajo (publicar, el `400` de un dial, los diales documento y el `409` que pinta lo recién leído), el registro de modelos (documento, fichas, renombrado y techo), el orden nombre-control-explicación y el acceso a herramientas y al sandbox del nodo (`nodeAccess.test.ts`, la ficha y Nodos). `make escritorio-check`, incluido en `make ci` cuando existe `escritorio/package.json` |
 | Contenedores (045, 046) | `test_stack_status` (el resumen de Docker, el socket de mentira, `GET /api/stack`, la degradación, el reinicio del contenedor que corre y el `403`/`404` de quien no puede) y `test_compose` (el socket del host solo en `stack-status`, ya no de solo lectura, y `stack-status` fuera de la red `reviews`). `servers.test.ts` exige una frase por servicio del Compose, en el mismo orden; `ServersSection.test.tsx` comprueba nombre, estado, explicación y que Reiniciar y Logs solo salen en la lista blanca. El log de un contenedor (057): `test_stack_logs` (tramas partidas, TTY, el corte que conserva el final, el secreto tapado fuera del nombre, `follow=0`, el `403` y el `404` sin llamar) y, en el escritorio, `containerLog.test.ts` (el grupo y el `nonce`) y `ContainerLogPanel.test.tsx` (el ejemplo no llama, el corte y **Recargar**). El log del arranque (052): `test_stack_file` (cada paso, la redacción de los valores y de la contraseña de una URL, el secreto que sale en la ruta, el comentario al final de un valor, el `rm -f` solo con la red caducada, el plazo que mata el grupo, `boot` y `now`, el ejecutable que falta) y `test_stack_status` (`GET /stack/up/log`, el `409`, el operador); en el escritorio, `store.test.ts` (el arranque anterior oculto, otro `boot`, el `409`, el reloj de `stack-status`), `StackLogPanel.test.tsx` (la casilla «Seguir el final», también con el log lleno) y `stackLog.test.ts` (el panel va debajo de la ficha). El reinicio pendiente (053): `test_stack_pending` (la hora de Docker, el entorno esperado del perfil y el `$$` de Compose, solo nombres y nunca valores, el cruce con el historial, el cambio deshecho y `GET /api/stack/pending` con Postgres caído), `test_stack_file` (`value` solo de lo no secreto, al lector solo lo que tiene `choices`, y el `400` de un proveedor desconocido), `test_web_launch` y `test_api` (el repo esperado con el proveedor anunciado o el de `data/stack.env`, y la identidad publicada); en el escritorio, `pending.test.ts` (qué se recrea, qué se reinicia y qué queda a mano, la respuesta que llega tarde y el arranque que falla), `PendingChanges.test.tsx` (el aviso antes de publicar y el panel que sigue sin cambios) y `ProviderBlock.test.tsx` |
 | Adaptadores | `test_twg_vcs`, `test_github_vcs`, `test_openai_llm`, `test_llm_reviewer`, `test_tooling_reviewer`, `test_tooling_source`, `test_text_utils` |
 | Canal (chat) | `test_chat_outbox` (contrato `ChatNotice`, incluido `withdraw`, y outbox), `test_teams` (tarjeta, estado por usuario, `build_decision`), `test_claude_card` (lote de publicación y la tarjeta de `llm` sin `pause_kind`), `test_teams_threads` (hilo por PR y borrado de la tarjeta), `test_teams_bot_service` (consumo de la outbox, `withdraw`, pausa ya sellada y barrido), `test_teams_bot_settings` (secretos y Compose), `test_teams_bot_ingress` (acciones de tarjeta → encolado y borrado del mensaje; wiring del SDK con fakes), `test_hitl_e2e` (ciclo pausa → tarjeta → reanudación → aviso, bot caído, pausa vencida, CLI) |
@@ -174,7 +181,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades y el comportamiento plantado; sin grabación), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y la grabación de la hoja), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
@@ -324,7 +331,7 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    ahí quedan `PERSONA_ROLES` y las constantes que leen las migraciones
    anteriores. La guía dice qué emitir y qué callar; no le mandes devolver vacío
    si el cambio no es de su área
-   ([ADR-0063](adr/0063-la-hoja-por-capas.md)). Declara su superficie en
+   ([ADR-0065](adr/0065-la-hoja-por-capas.md)). Declara su superficie en
    `agent_review/gate.py` (clase de fichero, `SURFACE_PATTERNS` o churn): sin
    ella, la puerta de entrada no la admite nunca, salvo que el perfil le dé
    patrones en `scope.surfaces`. Añade el markdown a
@@ -822,7 +829,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   verificador, el corrector y `cli` no tienen `persona`: publicarla responde
   400, y su markdown está en la ayuda, de solo lectura. Su `system` y sus
   `instructions` siguen en el dial y el modelo los recibe
-  ([ADR-0063](adr/0063-la-hoja-por-capas.md)).
+  ([ADR-0065](adr/0065-la-hoja-por-capas.md)).
 - **Un dial vive en un solo sitio.** Su valor es el documento de `panel_config` y, si
   falta, el de fábrica. Ningún proceso lo lee del entorno ni de un fichero de
   `config/`, y `make env-check` y `tests/test_compose.py` impiden que vuelva a

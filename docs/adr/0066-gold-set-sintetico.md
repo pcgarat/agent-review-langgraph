@@ -1,4 +1,4 @@
-# ADR-0064 — El gold set es sintético y no congela una medida
+# ADR-0066 — El gold set es sintético y no congela una medida
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08

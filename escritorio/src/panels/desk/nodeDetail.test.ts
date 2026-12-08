@@ -81,7 +81,10 @@ describe('detalle de un nodo', () => {
       cifras: '2 ficheros en el diff · 1 ignorado',
       lecturas: 'La traza no trae lecturas.',
       gasto: 'La traza no trae el gasto.',
+      access: { known: true, tools: [], sandbox: 'no' },
     })
+    expect(reviewer).toMatchObject({ access: { known: false, sandbox: 'desconocido' } })
+    expect(JSON.stringify(reviewer)).not.toContain('read_file')
   })
 
   it('acepta el uso y el gasto con los nombres del dominio', () => {
@@ -183,8 +186,103 @@ describe('detalle de un nodo', () => {
   it('el revisor de claude no hereda el bucle de lectura', () => {
     const detail: ReviewSessionDetail = { ...NOT_STARTED, engine: 'claude', trace: null }
     const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
-    expect(model).toMatchObject({ kind: 'plan', reads: false })
+    expect(model).toMatchObject({
+      kind: 'plan',
+      reads: false,
+      access: {
+        known: true,
+        tools: ['Read', 'Grep', 'Glob', 'Bash'],
+        sandbox: 'si',
+        sandboxNote: 'Corre dentro del sandbox del runner.',
+      },
+    })
     expect(JSON.stringify(model)).not.toContain('read_file')
+  })
+
+  it('un nodo hecho usa las herramientas del arranque, no las publicadas ahora', () => {
+    const detail: ReviewSessionDetail = {
+      ...DONE,
+      models: { correctness: 'a', security: 'b' },
+      launch: {
+        overrides: {
+          review_tools_roles: 'security',
+          review_tools_diff_pages_per_batch: 0,
+        },
+      },
+    }
+    const model = nodeDetail({
+      nodeId: 'reviewer',
+      detail,
+      published: PUBLISHED,
+      personas: ['correctness', 'security'],
+    })
+    expect(model).toMatchObject({ kind: 'done' })
+    if (model.kind !== 'done') return
+    expect(model.access.byPersona).toEqual([
+      { id: 'correctness', title: 'Corrección', tools: [] },
+      { id: 'security', title: 'Seguridad', tools: ['read_file', 'grep', 'list_dir'] },
+    ])
+    expect(model.access.sandbox).toBe('no')
+  })
+
+  it('en curso y sin arranque no copia las herramientas publicadas', () => {
+    const detail: ReviewSessionDetail = {
+      engine: 'llm',
+      launch: null,
+      trace: { state: 'in_progress', nodes: [], next: ['reviewer'] },
+    }
+    const model = nodeDetail({
+      nodeId: 'reviewer',
+      detail,
+      published: PUBLISHED,
+      personas: ['correctness'],
+    })
+    expect(model).toMatchObject({ kind: 'plan', reads: false, unavailable: true })
+    expect(JSON.stringify(model)).not.toContain('read_file')
+  })
+
+  it('el verificador lee y el corrector solo entra al sandbox si iba a correr', () => {
+    const verify = nodeDetail({
+      nodeId: 'verify',
+      detail: {
+        engine: 'llm',
+        trace: null,
+        models: { verifier: 'otro' },
+        launch: { overrides: { llm_model_verifier: 'otro' } },
+      },
+      published: null,
+    })
+    expect(verify).toMatchObject({
+      kind: 'plan',
+      access: { tools: ['read_file', 'grep', 'list_dir'], sandbox: 'no' },
+    })
+
+    const fix = nodeDetail({
+      nodeId: 'fix_dispatch',
+      detail: {
+        engine: 'llm',
+        trace: null,
+        models: { fixer: 'parche' },
+        launch: { overrides: { sandbox_enabled: true, llm_model_fixer: 'parche' } },
+      },
+      published: null,
+    })
+    expect(fix).toMatchObject({
+      kind: 'plan',
+      access: { tools: [], sandbox: 'si', sandboxNote: 'El parche se comprueba ahí.' },
+    })
+
+    const quiet = nodeDetail({
+      nodeId: 'fix_dispatch',
+      detail: {
+        engine: 'llm',
+        trace: null,
+        models: { fixer: null },
+        launch: { overrides: { sandbox_enabled: true, llm_model_fixer: 'parche' } },
+      },
+      published: null,
+    })
+    expect(quiet).toMatchObject({ access: { sandbox: 'no', tools: [] } })
   })
 
   it('un nodo que la review terminada no tocó no se ejecutó', () => {

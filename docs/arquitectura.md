@@ -211,7 +211,7 @@ flowchart LR
 El texto que publica el panel sale del dial `node_prompts`
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
 [041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md),
-[ADR-0063](adr/0063-la-hoja-por-capas.md)). En una persona del fan-out el dial
+[ADR-0065](adr/0065-la-hoja-por-capas.md)). En una persona del fan-out el dial
 solo guarda la **guía** (`guide`). `assemble_prompt` arma las seis capas y el
 worker las concatena por canal: el sistema es la guía, las normas comunes, el
 contrato y, si el rol usa el bucle, el protocolo de herramientas; el usuario es
@@ -447,6 +447,11 @@ El panel puede encolar una review sin artefacto
 repo y deja en `reviews:jobs` un `ReviewRequest` con `launch=True`,
 `pipeline_id=panel` y el SHA vacío. No llama al VCS.
 
+También puede encolar el gold set
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso sale con el SHA ya
+puesto, `engine=llm`, `repo=goldset/<caso>` y un `pipeline_id` nuevo. El worker
+monta el VCS del directorio `tests/eval/<caso>`, no el del despliegue.
+
 ### 4.2 Bucle del worker
 
 ```
@@ -461,7 +466,8 @@ loop:
                 con el perfil y los intentos publicados. Motor claude sin runner, o
                 modelos que el registro no admite → DLQ con el motivo
               → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
-                (ADR-0029) y luego process_request (según el estado del hilo, ADR-0007)
+                (ADR-0029). Si el job es del gold set, el VCS ya es el del caso
+                (ADR-0064). Luego process_request (según el estado del hilo, ADR-0007)
                 fallo → reencolar con attempts+1, o DLQ al agotar
                 al terminar → LREM (ack). Sin ack, el reclaim devuelve el job
   si la cola está vacía:
@@ -671,12 +677,12 @@ fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
 [059](iniciativas/059-capas-del-prompt/spec.md) está implementada: cada persona
 del motor `llm` recibe la hoja de la skill por capas y la ficha edita la guía
-([ADR-0063](adr/0063-la-hoja-por-capas.md)). La medida del 2026-12-08 sobre el
+([ADR-0065](adr/0065-la-hoja-por-capas.md)). La medida del 2026-12-08 sobre el
 *gold set* de la [064](iniciativas/archivo/064-gold-set-sintetico/spec.md) no
 baja el recall ni sube los descartes, y los cinco casos tienen grabación de
 esa hoja.
-[063](iniciativas/063-herramientas-de-lectura-git/spec.md) y
-[062](iniciativas/062-orquestador-de-la-skill/spec.md) también están aprobadas,
+[066](iniciativas/066-herramientas-de-lectura-git/spec.md) y
+[065](iniciativas/065-orquestador-de-la-skill/spec.md) también están aprobadas,
 con plan y sin código: herramientas git de lectura, y la espina del
 orquestador.
 [060](iniciativas/060-revision-por-tramos/spec.md), en borrador, propone
@@ -685,6 +691,14 @@ lotes.
 [061](iniciativas/061-ficha-de-la-review/spec.md) está implementada: la ficha
 enseña el gasto y la salida, y el grafo es el del arranque
 ([ADR-0062](adr/0062-ficha-de-la-review.md)).
+[062](iniciativas/062-acceso-del-nodo/spec.md) está implementada: el nodo elegido
+enseña las herramientas a las que tenía acceso y si tenía el sandbox; Nodos
+enseña el mismo acceso de cada rol
+([ADR-0063](adr/0063-acceso-del-nodo.md)).
+[063](iniciativas/063-goldset-en-el-escritorio/spec.md) también: el escritorio
+encola el gold set y cada caso se abre con esa misma ficha
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). El informe de recall no se
+mueve: sigue en `make eval`.
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
@@ -714,7 +728,8 @@ vale hasta que su token falla
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
 reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
-ejecución; con un nodo elegido, solo lo de ese nodo y su salida. El grafo es el
+ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
+las que tenía acceso y si tenía el sandbox. El grafo es el
 que `scope` guardó en `graph_shape`. `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
@@ -757,14 +772,14 @@ el prefijo del prompt de cada rol son el dial `node_prompts`, sembrado por `0008
 el escritorio los edita en Nodos junto con el modelo, y la ayuda de cada rol se abre en una pestaña del mismo grupo
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md)). Queda la comprobación humana.
 [044](iniciativas/archivo/044-persona-en-la-ficha/spec.md) está implementada y
-[ADR-0063](adr/0063-la-hoja-por-capas.md) sustituye el documento `persona`: el
+[ADR-0065](adr/0065-la-hoja-por-capas.md) sustituye el documento `persona`: el
 verificador, el corrector y `cli` ya no lo tienen en el dial, y su markdown está
 en la ayuda.
 [048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) está implementada:
 la puerta de entrada de `scope` elige qué personas con modelo entran, el
 verificador recibe lo que el revisor leyó y citó, y el corrector, una ventana
 numerada. La lente que aquella ficha editaba la sustituye la guía
-([ADR-0063](adr/0063-la-hoja-por-capas.md)).
+([ADR-0065](adr/0065-la-hoja-por-capas.md)).
 [047](iniciativas/archivo/047-credenciales-que-caducan/spec.md) está implementada: la sesión
 de Claude y el token de twg se rotan desde el escritorio, fuera de lo publicado.
 El de twg vive en un fichero que el worker y el runner releen

@@ -6,7 +6,7 @@
   artefacto de Claude se reutiliza solo con la misma plantilla; el encabezado del
   verificador no le pide que refute.
 - **Matiz:** 2026-12-08. En una persona el dial es la guía, no `system` e
-  `instructions` ([ADR-0063](0063-la-hoja-por-capas.md)). El verificador, el
+  `instructions` ([ADR-0065](0065-la-hoja-por-capas.md)). El verificador, el
   corrector y `cli` siguen publicando los suyos. La ficha no los pinta.
 
 ## Contexto
