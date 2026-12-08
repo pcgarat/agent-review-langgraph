@@ -1,26 +1,35 @@
-import { NODE_LABELS, graphMap, type Point } from '@/graph/maps'
+import { NODE_LABELS, PERSONA_LABELS, graphMap, type Point } from '@/graph/maps'
 import type { Engine, GraphShape, GraphTrace, Phase, ProjectedGraph, ProjectedNode } from '@/graph/types'
+
+/** Ancho del nodo de columna. La fila de personas se centra sobre él. */
+const COLUMN_WIDTH = 200
+const PERSONA_SIZE = 120
+const PERSONA_GAP = 12
 
 /**
  * Nodos, aristas y fase de un motor. Sin traza, el grafo entero está pendiente.
- * Las personas no son cajas: sus nombres viajan en el nodo revisor.
+ * Con personas, el nodo revisor se abre en un cuadrado por persona, en fila.
  */
 export function projectGraph(
   motor: Engine,
   traza?: GraphTrace | null,
-  personas?: readonly string[],
+  personas?: readonly string[] | null,
   forma?: GraphShape | null,
 ): ProjectedGraph {
   const map = graphMap(motor)
-  const laid = layoutOf(map, forma)
-  const names = personas ?? []
-  const nodes: ProjectedNode[] = laid.nodes.map((id) => ({
-    id,
-    label: NODE_LABELS[id] ?? id,
-    phase: phaseOf(id, traza),
-    position: laid.positions[id] ?? { x: 0, y: 0 },
-    personas: id === 'reviewer' ? names : [],
-  }))
+  const names = unique(personas ?? [])
+  const laid = expandReviewers(layoutOf(map, forma), names, traza)
+  const reviewerPhase = phaseOf('reviewer', traza)
+  const nodes: ProjectedNode[] = laid.nodes.map((id) => {
+    const persona = laid.personas.has(id)
+    return {
+      id,
+      label: persona ? (PERSONA_LABELS[id] ?? id) : (NODE_LABELS[id] ?? id),
+      phase: persona ? personaPhase(id, traza, reviewerPhase) : phaseOf(id, traza),
+      position: laid.positions[id] ?? { x: 0, y: 0 },
+      kind: persona ? 'persona' : 'step',
+    }
+  })
   const edges = laid.edges.map(([source, target]) => ({
     id: `${source}->${target}`,
     source,
@@ -69,6 +78,67 @@ function layoutOf(
 }
 
 /**
+ * El mapa guarda un solo `reviewer`. Con personas, esa caja se sustituye por
+ * una fila de cuadrados y las aristas se abren hacia cada uno. Quien corrió y
+ * no estaba en la lista (la estática) se añade al final.
+ */
+function expandReviewers(
+  laid: {
+    nodes: readonly string[]
+    edges: readonly (readonly [string, string])[]
+    positions: Readonly<Record<string, Point>>
+  },
+  names: readonly string[],
+  traza: GraphTrace | null | undefined,
+): {
+  nodes: readonly string[]
+  edges: readonly (readonly [string, string])[]
+  positions: Readonly<Record<string, Point>>
+  personas: ReadonlySet<string>
+} {
+  const ids = personaIds(names, traza)
+  if (ids.length === 0 || !laid.nodes.includes('reviewer')) {
+    return { ...laid, personas: new Set() }
+  }
+  const anchor = laid.positions.reviewer ?? { x: 0, y: 0 }
+  const width = ids.length * PERSONA_SIZE + (ids.length - 1) * PERSONA_GAP
+  const start = anchor.x + COLUMN_WIDTH / 2 - width / 2
+  const positions: Record<string, Point> = { ...laid.positions }
+  delete positions.reviewer
+  ids.forEach((id, index) => {
+    positions[id] = { x: start + index * (PERSONA_SIZE + PERSONA_GAP), y: anchor.y }
+  })
+  const nodes = laid.nodes.flatMap((id) => (id === 'reviewer' ? ids : [id]))
+  const edges = laid.edges.flatMap(([source, target]) => {
+    const sources = source === 'reviewer' ? ids : [source]
+    const targets = target === 'reviewer' ? ids : [target]
+    const pairs: [string, string][] = []
+    for (const from of sources) {
+      for (const to of targets) pairs.push([from, to])
+    }
+    return pairs
+  })
+  return { nodes, edges, positions, personas: new Set(ids) }
+}
+
+function personaIds(names: readonly string[], traza: GraphTrace | null | undefined): string[] {
+  if (names.length === 0) return []
+  const ids = [...names]
+  for (const slice of traza?.reviewers ?? []) {
+    if (slice.executed === true && slice.name !== '' && !ids.includes(slice.name)) ids.push(slice.name)
+  }
+  return ids
+}
+
+function unique(names: readonly string[]): string[] {
+  const out: string[] = []
+  for (const name of names) {
+    if (name !== '' && !out.includes(name)) out.push(name)
+  }
+  return out
+}
+
+/**
  * La pausa gana al «en curso»: en un interrupt el worker ya no ejecuta el nodo,
  * aunque el checkpoint lo deje en `next`. Sin marca de progreso, `next` es el
  * nodo vivo de una review que sigue en curso. Lo que esta ejecución no llamó
@@ -86,4 +156,29 @@ function phaseOf(name: string, traza: GraphTrace | null | undefined): Phase {
   }
   if (completed.has(name)) return 'hecho'
   return 'apagado'
+}
+
+/**
+ * `executed: false` → apagado. `executed: true` → hecho salvo revisor en curso/pausa.
+ * Slice con executed vacío: hereda revisor; si el revisor ya cerró, hecho.
+ * Sin slice y `reviewers` es array: si el revisor cerró, apagado. Si la review
+ * sigue y el revisor aún no ha llegado, pendiente. Si no, hereda. Sin el campo
+ * `reviewers` (trazas viejas), hereda el revisor.
+ */
+function personaPhase(id: string, traza: GraphTrace | null | undefined, reviewerPhase: Phase): Phase {
+  if (traza == null) return 'pendiente'
+  const reviewers = traza.reviewers
+  if (reviewers == null) return reviewerPhase
+  const slice = reviewers.find((item) => item.name === id)
+  if (slice?.executed === false) return 'apagado'
+  if (slice?.executed === true) {
+    if (reviewerPhase === 'en curso' || reviewerPhase === 'en pausa') return reviewerPhase
+    return 'hecho'
+  }
+  if (slice !== undefined) return reviewerPhase === 'hecho' ? 'hecho' : reviewerPhase
+  if (reviewerPhase === 'hecho') return 'apagado'
+  // Apagado en una review que sigue: el revisor aún no ha llegado. En una
+  // terminada, no llegó a correr.
+  if (reviewerPhase === 'apagado' && traza.state === 'in_progress') return 'pendiente'
+  return reviewerPhase
 }

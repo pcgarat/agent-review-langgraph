@@ -45,7 +45,7 @@ def _goldset_candidates() -> tuple[Path, ...]:
     está junto a `tests/eval`. El esquema de hallazgos hace el mismo desvío.
     """
     here = Path(__file__).resolve()
-    return (here.parents[2] / "tests" / "eval", Path("/app/tests/eval"))
+    return (here.parents[2] / "tests" / "eval" / "gold", Path("/app/tests/eval/gold"))
 
 
 def goldset_root() -> Path:

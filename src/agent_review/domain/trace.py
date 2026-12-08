@@ -54,6 +54,24 @@ class TraceNode(BaseModel):
     output: str = ""
 
 
+class PersonaStep(BaseModel):
+    """Lo que una persona del fan-out dejó en esta ejecución.
+
+    `executed` es False si no corrió, None si el revisor aún no ha cerrado y
+    True si su rama terminó. `cached_tokens` es None cuando este hilo no midió
+    la caché de esa persona (un hilo anterior la sumó en la clave `reviewer`).
+    """
+
+    name: str
+    executed: bool | None = None
+    tokens: int = 0
+    cached_tokens: int | None = None
+    stream_cuts: int = 0
+    readings: ToolUsage | None = None
+    output: str = ""
+    summary: dict[str, int] | None = None
+
+
 class GraphShape(BaseModel):
     """Nodos y aristas con los que se compiló el grafo al arrancar la review.
 
@@ -114,3 +132,5 @@ class ReviewTrace(BaseModel):
     reads: ReviewReads = Field(default_factory=ReviewReads)
     # Vacío en un hilo que no guardó la forma: el escritorio usa el mapa del motor.
     shape: GraphShape = Field(default_factory=GraphShape)
+    # Una fila por persona del fan-out. La ficha dibuja un cuadrado por cada una.
+    reviewers: list[PersonaStep] = Field(default_factory=list)

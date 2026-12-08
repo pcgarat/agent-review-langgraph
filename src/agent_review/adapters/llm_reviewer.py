@@ -502,7 +502,7 @@ class LlmReviewer:
             served = self._last_loop.readings if self._last_loop is not None else None
             kept: list[Finding] = []
             for entry in entries:
-                finding = _to_finding(entry, files, readings=served)
+                finding = _to_finding(entry, files, readings=served, persona=self.name)
                 if finding is None:
                     continue
                 kept.append(finding)
@@ -1161,6 +1161,7 @@ def _to_finding(
     files: dict[str, FileDiff],
     *,
     readings: ReadingRegistry | None = None,
+    persona: str,
 ) -> Finding | None:
     title = str(entry.get("title", "")).strip()
     why = str(entry.get("why_it_matters", "")).strip()
@@ -1193,7 +1194,7 @@ def _to_finding(
     evidence = evidence_in or [f"{key}:{line} {line_text.strip()}".strip()]
     subject = entry.get("protected_subject") or guess_protected_subject(f"{title} {why}")
     payload = {
-        "id": str(entry.get("id") or f"correctness-{slug(key)}-{line}-{slug(title)[:24]}"),
+        "id": str(entry.get("id") or f"{persona}-{slug(key)}-{line}-{slug(title)[:24]}"),
         "title": shorten_title(title),
         "severity": _severity(entry.get("severity")),
         "file": key,

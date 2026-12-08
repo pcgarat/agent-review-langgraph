@@ -70,11 +70,12 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0059](0059-reinicio-pendiente-calculado.md) | El servidor calcula qué servicio hay que reiniciar o recrear tras publicar un dial de arranque o guardar `data/stack.env` | Aceptado |
 | [0060](0060-log-de-cada-contenedor.md) | Cada contenedor de la lista blanca deja leer su log desde Servidores, redactado y solo para el operador | Aceptado |
 | [0061](0061-un-solo-sitio-por-modelo.md) | El modelo de cada rol vive solo en el dial `llm_model_<rol>`; el registro ya no tiene `bindings` | Aceptado |
-| [0062](0062-ficha-de-la-review.md) | La ficha de una review enseña la ejecución; el gasto es por nodo y el grafo es del arranque | Aceptado (la lista de herramientas del nodo, enmendada por [ADR-0063](0063-acceso-del-nodo.md)) |
+| [0062](0062-ficha-de-la-review.md) | La ficha de una review enseña la ejecución; el gasto es por nodo y el grafo es el del arranque | Aceptado (la lista de herramientas del nodo, enmendada por [ADR-0063](0063-acceso-del-nodo.md); el cuadrado por persona, por [ADR-0067](0067-revisores-en-linea.md)) |
 | [0063](0063-acceso-del-nodo.md) | El nodo elegido enseña sus herramientas y si tenía el sandbox; Nodos enseña el mismo acceso | Aceptado |
 | [0064](0064-goldset-en-el-escritorio.md) | El gold set se lanza desde el escritorio como reviews del motor `llm`; no publica y el recall sigue en `make eval` | Aceptado |
 | [0065](0065-la-hoja-por-capas.md) | La persona recibe la hoja de la skill por capas; la ficha edita solo la guía | Aceptado |
 | [0066](0066-gold-set-sintetico.md) | El gold set es sintético, estratificado por tamaño y dificultad, y no congela una medida | Aceptado |
+| [0067](0067-revisores-en-linea.md) | Cada persona del revisor es un cuadrado en fila, con sus cifras y su razonamiento | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

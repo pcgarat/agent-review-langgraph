@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from agent_review.adapters.budget_memory import InMemoryBudget
-from agent_review.adapters.llm_reviewer import LlmReviewer
+from agent_review.adapters.diff_parser import parse_unified_diff
+from agent_review.adapters.llm_reviewer import LlmReviewer, _to_finding
 from agent_review.domain.models import (
     AutofixClass,
     Finding,
@@ -109,6 +110,20 @@ def test_reviewer_valido_se_ancla_al_diff() -> None:
     # Una persona LLM no depende de un artefacto del CI: no degrada la review.
     assert result.tooling_status is None
     assert finding.severity is Severity.P2
+
+
+def test_el_id_de_fabrica_lleva_el_nombre_de_la_persona() -> None:
+    files = parse_unified_diff(DIFF)
+    entry = _finding_json()
+    correctness = _to_finding(entry, files, persona="correctness")
+    security = _to_finding(entry, files, persona="security")
+    assert correctness is not None and security is not None
+    assert correctness.id != security.id
+    assert correctness.id.startswith("correctness")
+    assert security.id.startswith("security")
+    given = _to_finding({**entry, "id": "propio"}, files, persona="security")
+    assert given is not None
+    assert given.id == "propio"
 
 
 def test_salida_invalida_no_tumba_la_review() -> None:
