@@ -675,7 +675,7 @@ tarjeta de lote, `claude-runner` y sesión en el panel.
 [028](iniciativas/archivo/028-claude-revisa-con-la-skill/spec.md) también: la skill revisa
 fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
-[059](iniciativas/059-capas-del-prompt/spec.md) está implementada: cada persona
+[059](iniciativas/archivo/059-capas-del-prompt/spec.md) está implementada: cada persona
 del motor `llm` recibe la hoja de la skill por capas y la ficha edita la guía
 ([ADR-0065](adr/0065-la-hoja-por-capas.md)). La medida del 2026-12-08 sobre el
 *gold set* de la [064](iniciativas/archivo/064-gold-set-sintetico/spec.md) no
@@ -688,14 +688,14 @@ orquestador.
 [060](iniciativas/060-revision-por-tramos/spec.md), en borrador, propone
 revisar las PR grandes por tramos; hoy cada persona recorre el diff entero en
 lotes.
-[061](iniciativas/061-ficha-de-la-review/spec.md) está implementada: la ficha
+[061](iniciativas/archivo/061-ficha-de-la-review/spec.md) está implementada: la ficha
 enseña el gasto y la salida, y el grafo es el del arranque
 ([ADR-0062](adr/0062-ficha-de-la-review.md)).
-[062](iniciativas/062-acceso-del-nodo/spec.md) está implementada: el nodo elegido
+[062](iniciativas/archivo/062-acceso-del-nodo/spec.md) está implementada: el nodo elegido
 enseña las herramientas a las que tenía acceso y si tenía el sandbox; Nodos
 enseña el mismo acceso de cada rol
 ([ADR-0063](adr/0063-acceso-del-nodo.md)).
-[063](iniciativas/063-goldset-en-el-escritorio/spec.md) también: el escritorio
+[063](iniciativas/archivo/063-goldset-en-el-escritorio/spec.md) también: el escritorio
 encola el gold set y cada caso se abre con esa misma ficha
 ([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). El informe de recall no se
 mueve: sigue en `make eval`.

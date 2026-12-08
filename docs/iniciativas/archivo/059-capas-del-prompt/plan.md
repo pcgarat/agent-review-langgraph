@@ -7,8 +7,8 @@
 Cada persona del motor `llm` deja de recibir la lente corta y pasa a recibir
 la hoja de la skill, partida en capas con dueño y canal
 ([spec](spec.md)). El orquestador y las herramientas git no entran: son la
-[065](../065-orquestador-de-la-skill/spec.md) y la
-[066](../066-herramientas-de-lectura-git/spec.md). El verificador, el
+[065](../../065-orquestador-de-la-skill/spec.md) y la
+[066](../../066-herramientas-de-lectura-git/spec.md). El verificador, el
 corrector y `cli` no cambian de prompt; solo su ficha pierde el documento que
 no viajaba.
 
@@ -95,7 +95,7 @@ ella la spec no pasa a `implementada`.
   editar, con un retardo, y la pinta de solo lectura bajo el editor de la
   guía.
 - **Huella.** El sistema ya entra en el fingerprint de la llamada
-  ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)). Un test
+  ([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)). Un test
   lo fija: cambiar un byte de un fichero de `references/` que la persona usa
   cambia la huella. No se añade un hash paralelo.
 - **ADR-0065.** Recoge D1, D2, D4, D7 y D9. Sustituye a ADR-0055 y a lo que

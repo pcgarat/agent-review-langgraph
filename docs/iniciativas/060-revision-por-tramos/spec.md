@@ -41,7 +41,7 @@ qué y qué quedó fuera. En el siguiente push solo se vuelve a revisar lo que
 cambió.
 
 Por debajo de un lote no cambia nada: la review es la de
-[059](../059-capas-del-prompt/spec.md), con el diff entero pegado.
+[059](../archivo/059-capas-del-prompt/spec.md), con el diff entero pegado.
 
 ## No-objetivos
 

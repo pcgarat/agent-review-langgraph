@@ -3,6 +3,9 @@
 # La ficha de una review enseña la ejecución
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-08. La ficha vive en `escritorio/src/panels/desk/`.
+> La PR #86 está en `main`.
 
 La petición del 2026-12-07: en una review, quitar las instrucciones de las
 personas del panel y enseñar el coste y las cifras de la ejecución, o la
@@ -29,7 +32,7 @@ ese nodo. El grafo es el de aquel arranque.
 | Id | Decisión |
 |---|---|
 | D1 | El panel derecho de una review no pinta `node_prompts` ni el plan de herramientas. Sin nodo: gasto, inicio, URL, rama, duración, lecturas, hallazgos y reintentos. Con nodo: cifras, lecturas, gasto y salida. |
-| D2 | `node_tokens` guarda el gasto por nodo. El verificador también entra en `tokens_spent`. El fix no: su presupuesto es otro. [ADR-0062](../../adr/0062-ficha-de-la-review.md). |
+| D2 | `node_tokens` guarda el gasto por nodo. El verificador también entra en `tokens_spent`. El fix no: su presupuesto es otro. [ADR-0062](../../../adr/0062-ficha-de-la-review.md). |
 | D3 | `scope` copia al estado la forma del grafo, la URL y la rama. La ficha pinta esa forma. Un nodo no llamado se ve apagado. Sin forma, el mapa del motor. |
 
 > Enmienda 2026-12-08. [062](../062-acceso-del-nodo/spec.md) vuelve a enseñar,

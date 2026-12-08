@@ -81,7 +81,7 @@ uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembo
 ```
 
 El escritorio también puede lanzar el conjunto
-([063](iniciativas/063-goldset-en-el-escritorio/spec.md),
+([063](iniciativas/archivo/063-goldset-en-el-escritorio/spec.md),
 [ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso entra en la cola como
 una review del motor `llm`, con el diff y los árboles del directorio, y se abre
 con la misma ficha que el resto. No publica, no avisa y no propone arreglos. El

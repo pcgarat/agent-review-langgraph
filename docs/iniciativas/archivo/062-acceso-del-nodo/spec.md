@@ -3,6 +3,9 @@
 # El nodo enseña sus herramientas y el sandbox
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-08. El acceso del nodo vive en
+> `escritorio/src/config/nodeAccess.ts` y en la ficha. La PR #90 está en `main`.
 
 En la ficha de una review, al elegir un nodo, el panel derecho dice a qué
 herramientas tenía acceso y si tenía el sandbox. La sección Nodos de
@@ -10,7 +13,7 @@ configuración dice lo mismo de cada rol.
 
 Enmienda el criterio de [061](../061-ficha-de-la-review/spec.md) que quitaba la
 lista de herramientas. Las instrucciones siguen fuera.
-[ADR-0063](../../adr/0063-acceso-del-nodo.md).
+[ADR-0063](../../../adr/0063-acceso-del-nodo.md).
 
 ## Objetivo
 

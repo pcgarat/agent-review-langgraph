@@ -3,7 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08
 
-Spec: [062](../iniciativas/062-acceso-del-nodo/spec.md). Enmienda la parte de
+Spec: [062](../iniciativas/archivo/062-acceso-del-nodo/spec.md). Enmienda la parte de
 [ADR-0062](0062-ficha-de-la-review.md) que dejaba el panel derecho sin la lista
 de herramientas. El gasto, la salida y la forma del grafo siguen como allí.
 

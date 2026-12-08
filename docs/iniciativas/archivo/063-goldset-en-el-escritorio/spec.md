@@ -3,6 +3,9 @@
 # El gold set se lanza desde el escritorio
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-08. El lanzamiento vive en `goldset.py`, en `web` y
+> en Lanzar del escritorio. La PR #91 está en `main`.
 
 La petición del 2026-12-08: poder lanzar el gold set en el panel escritorio y
 que cada caso tenga su ficha, como el resto de reviews.
@@ -23,7 +26,7 @@ una review: el grafo, el gasto y la salida de los modelos publicados.
 
 | Id | Decisión |
 |---|---|
-| D1 | Cada caso es una review `goldset/<directorio>` con el motor `llm`, el SHA del caso y un `pipeline_id` nuevo por clic. [ADR-0064](../../adr/0064-goldset-en-el-escritorio.md). |
+| D1 | Cada caso es una review `goldset/<directorio>` con el motor `llm`, el SHA del caso y un `pipeline_id` nuevo por clic. [ADR-0064](../../../adr/0064-goldset-en-el-escritorio.md). |
 | D2 | El worker lee el diff y los fixtures. No publica, no avisa y el techo de esa ejecución es `report`. |
 | D3 | La ficha es la que ya tienen las reviews. El botón está en Lanzar y pide confirmación porque gasta tokens. |
 

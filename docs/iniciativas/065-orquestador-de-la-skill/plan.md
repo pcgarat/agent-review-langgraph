@@ -8,7 +8,7 @@ Con `llm_model_orchestrator` configurado, el grafo `llm` decide profundidad,
 intención y revisores antes del despacho ([spec](spec.md)). Vacío u `off`, no
 hay ninguna llamada nueva y el roster es el de la puerta de entrada.
 
-Depende del bloque 1 de la [059](../059-capas-del-prompt/plan.md): los tres
+Depende del bloque 1 de la [059](../archivo/059-capas-del-prompt/plan.md): los tres
 pasos y la norma del verificador salen del mismo ensamblador y del mismo
 manifiesto. No depende de la 066.
 
