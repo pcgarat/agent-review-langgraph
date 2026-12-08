@@ -1,0 +1,274 @@
+"""Capas del prompt de una persona (059).
+
+El worker pega los ficheros de la skill. No le dice al modelo que los lea.
+`validate_manifest` recorre el manifiesto al arrancar: un fichero, una etiqueta
+o un tramo de parche que no esté exactamente una vez impide arrancar.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from agent_review.ports.context import ContextLimits
+
+_REPO_REFERENCES = (
+    Path(__file__).resolve().parents[2] / "image/claude/skills/ce-code-review/references"
+)
+_IMAGE_REFERENCES = Path("/app/ce-code-review/references")
+
+_TEMPLATE = "subagent-template.md"
+_SCOPE = "diff-scope.md"
+_SCHEMA = "findings-schema.json"
+_TAGS = ("persona", "calibration", "scope-rules", "output-contract", "pr-context", "review-context")
+
+# Tramos literales del bloque `## Template`. El plan de la 059 fija el sustituto.
+_PATCHES: tuple[tuple[str, str, str], ...] = (
+    (
+        "A1",
+        "You produce up to two outputs depending on whether a run ID was provided:",
+        "do not attempt any file write.",
+    ),
+    (
+        "A2",
+        "2. **Compact return (always).**",
+        "even though the schema marks evidence as required.",
+    ),
+    (
+        "A3",
+        "- Budget: you have 20 minutes of wall clock",
+        "so write it before you return.",
+    ),
+    (
+        "A4",
+        "- You are operationally read-only.",
+        "to gather evidence.",
+    ),
+    (
+        "A5",
+        "- Every finding in the full artifact file MUST",
+        "applies to the disk artifact only.",
+    ),
+    (
+        "A6",
+        "(The `Changed files:` and `Diff:` values above",
+        "before reviewing.)",
+    ),
+)
+
+
+class ManifestError(RuntimeError):
+    """El manifiesto de la skill no se puede ensamblar. El proceso no arranca."""
+
+
+@dataclass(frozen=True)
+class PromptSection:
+    name: str
+    owner: Literal["dial", "skill", "codigo"]
+    channel: Literal["system", "user"]
+    text: str
+
+
+@dataclass(frozen=True)
+class PromptCall:
+    """Lo que cambia en cada llamada. La guía es lo único que edita la ficha."""
+
+    guide: str
+    repo: str = ""
+    pr_id: int | None = None
+    pr_url: str = ""
+    intent: str = ""
+    files: tuple[str, ...] = ()
+    numbered_diff: str = ""
+    context_l1: str = ""
+    notebook: str = ""
+    tools: bool = False
+    limits: ContextLimits | None = None
+    max_findings: int = 10
+    protocol: str = ""
+    # La vista de la ficha pide marcadores en vez del diff y los ficheros.
+    markers: bool = False
+
+
+def references_root() -> Path:
+    """`references/` del repo en desarrollo, o la copia de la imagen."""
+    for candidate in (_REPO_REFERENCES, _IMAGE_REFERENCES):
+        if (candidate / _TEMPLATE).is_file():
+            return candidate
+    raise ManifestError("no está references/ de ce-code-review")
+
+
+def validate_manifest(root: Path) -> None:
+    """Falla si falta un fichero, una etiqueta o un tramo no está una sola vez."""
+    template = _read(root / _TEMPLATE)
+    body = _template_body(template)
+    for name in (_SCOPE, _SCHEMA):
+        _read(root / name)
+    for tag in _TAGS:
+        _tag(body, tag)
+    for patch_id, start, end in _PATCHES:
+        _span(body, patch_id, start, end)
+    json.loads(_read(root / _SCHEMA))
+
+
+def ensure_manifest() -> None:
+    """Lo llama el arranque del worker y de `web`."""
+    validate_manifest(references_root())
+
+
+def assemble_prompt(
+    role: str, call: PromptCall, *, root: Path | None = None
+) -> tuple[PromptSection, ...]:
+    """Las seis capas, en orden. `root` es la de los tests; si no, la de la imagen."""
+    root = references_root() if root is None else root
+    validate_manifest(root)
+    body = _template_body(_read(root / _TEMPLATE))
+    limits = call.limits or ContextLimits()
+    body = _apply_patches(body, tools=call.tools, limits=limits)
+    body = body.replace("{persona_file}", call.guide.strip())
+    body = body.replace("{diff_scope_rules}", _read(root / _SCOPE).strip())
+    body = body.replace("{schema}", _read(root / _SCHEMA).strip())
+    body = body.replace("{pr_metadata}", _pr_metadata(call))
+    body = body.replace("{run_id}", "")
+    body = body.replace("{reviewer_name}", role)
+    body = body.replace("{intent_summary}", call.intent.strip())
+    body = body.replace("{file_list}", _file_list(call))
+    body = body.replace("{diff}", "<diff del lote>" if call.markers else call.numbered_diff)
+    first, _, rest = body.partition("\n")
+    normas = f"{first}\n\n{_tag(rest, 'calibration')}\n\n{_tag(body, 'scope-rules')}"
+    contrato = f"{_tag(body, 'output-contract')}\n\n{_cola(call.max_findings)}"
+    contexto = f"{_tag(body, 'pr-context')}\n\n{_tag(body, 'review-context')}"
+    return (
+        PromptSection("guia", "dial", "system", _tag(body, "persona")),
+        PromptSection("normas", "skill", "system", normas),
+        PromptSection("contrato", "codigo", "system", contrato),
+        PromptSection("protocolo", "codigo", "system", call.protocol.strip()),
+        PromptSection("contexto", "codigo", "user", contexto),
+        PromptSection("material", "codigo", "user", _material(call)),
+    )
+
+
+def render(sections: tuple[PromptSection, ...], channel: Literal["system", "user"]) -> str:
+    """Concatena un canal, sin las capas vacías."""
+    parts = [
+        section.text.strip()
+        for section in sections
+        if section.channel == channel and section.text.strip()
+    ]
+    return "\n\n".join(parts)
+
+
+def _apply_patches(body: str, *, tools: bool, limits: ContextLimits) -> str:
+    replacements = {
+        "A1": "",
+        "A2": (
+            "**Return.** Return the full schema object below in your response, with every "
+            "field of every finding, including why_it_matters and the evidence array. "
+            "Include reviewer, residual_risks, and testing_gaps at the top level."
+        ),
+        "A3": _budget(tools, limits),
+        "A4": (
+            "- You are read-only. You only have the tools announced to you."
+            if tools
+            else "- You are read-only."
+        ),
+        "A5": (
+            "- Every finding MUST include at least one evidence item grounded in the actual code."
+        ),
+        "A6": (
+            "(The diff above is the batch under review. Each added or context line "
+            "carries its number in the new file.)"
+        ),
+    }
+    patched = body
+    for patch_id, start, end in _PATCHES:
+        span = _span(patched, patch_id, start, end)
+        patched = patched.replace(span, replacements[patch_id], 1)
+    return patched
+
+
+def _budget(tools: bool, limits: ContextLimits) -> str:
+    if not tools:
+        return (
+            "- You have no tools. Review only what this message contains, and name what "
+            "you could not check in `residual_risks`; never guess a finding you did not inspect."
+        )
+    return (
+        f"- Budget: you have at most {limits.max_turns} turns, {limits.max_calls} tool "
+        f"requests and {limits.calls_per_turn} requests per turn. When the budget runs out, "
+        "stop inspecting, return the findings you have grounded, and name what you did not "
+        "reach in `residual_risks`; never guess a finding you did not inspect."
+    )
+
+
+def _cola(max_findings: int) -> str:
+    return (
+        "Cola de este sistema. Manda si choca con lo de arriba:\n"
+        "- `title`, `why_it_matters`, `failure_scenario` y `suggested_fix` van en español. "
+        "Los valores de los enumerados se quedan como están.\n"
+        "- `failure_scenario` es obligatorio en P0, P1 y P2, con la forma "
+        "«entrada o estado -> file:line -> resultado incorrecto». "
+        "Sin él, el hallazgo se descarta.\n"
+        "- `context_scope` es opcional: `in_diff` si basta el diff, `outside_diff` si la "
+        "afirmación depende de código que no está en el diff.\n"
+        "- `line` es el número que lleva delante la línea en el diff. "
+        "Las líneas borradas no llevan número.\n"
+        f"- Como máximo {max_findings} hallazgos."
+    )
+
+
+def _pr_metadata(call: PromptCall) -> str:
+    pr = "" if call.pr_id is None else str(call.pr_id)
+    return f"repo: {call.repo}\npr: {pr}\nurl: {call.pr_url}"
+
+
+def _file_list(call: PromptCall) -> str:
+    if call.markers:
+        return "<ficheros>"
+    return "\n".join(call.files) if call.files else "(ninguno)"
+
+
+def _material(call: PromptCall) -> str:
+    parts = [part.strip() for part in (call.context_l1, call.notebook) if part.strip()]
+    return "\n\n".join(parts)
+
+
+def _template_body(template: str) -> str:
+    marker = "## Template\n\n```\n"
+    start = template.find(marker)
+    if start < 0:
+        raise ManifestError("subagent-template.md no tiene el bloque ## Template")
+    start += len(marker)
+    end = template.find("\n```\n\n## Variable Reference", start)
+    if end < 0:
+        raise ManifestError("el bloque ## Template no cierra")
+    return template[start:end]
+
+
+def _tag(text: str, tag: str) -> str:
+    """La etiqueta que ocupa una línea. Una mención dentro de una frase no cuenta."""
+    open_ = f"\n<{tag}>\n"
+    close = f"\n</{tag}>"
+    start = text.find(open_)
+    end = text.find(close, start + len(open_) if start >= 0 else 0)
+    if start < 0 or end < 0 or text.count(open_) != 1 or text.count(close) != 1:
+        raise ManifestError(f"falta la etiqueta <{tag}> o aparece más de una vez")
+    return text[start + 1 : end + len(close)]
+
+
+def _span(text: str, patch_id: str, start: str, end: str) -> str:
+    at = text.find(start)
+    if at < 0 or text.count(start) != 1:
+        raise ManifestError(f"el parche {patch_id} no encuentra su inicio una sola vez")
+    stop = text.find(end, at + len(start))
+    if stop < 0 or text.count(end) != 1:
+        raise ManifestError(f"el parche {patch_id} no encuentra su fin una sola vez")
+    return text[at : stop + len(end)]
+
+
+def _read(path: Path) -> str:
+    if not path.is_file():
+        raise ManifestError(f"falta {path.name}")
+    return path.read_text(encoding="utf-8")

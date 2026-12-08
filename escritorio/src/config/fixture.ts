@@ -1,15 +1,12 @@
 import type { ConfigDocument } from '@/api/types'
 
-import { PERSONA_TEXTS } from '@/config/personaTexts'
 import { NODE_SPECS } from '@/config/nodes'
 
 const PERSONA_PROMPTS = Object.fromEntries(
   NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm').map((spec) => [
     spec.id,
     {
-      system: `Revisor de ${spec.title.toLowerCase()}.`,
-      lens: `Caza lo que toca a ${spec.title.toLowerCase()}.`,
-      instructions: 'Devuelve {"findings": []} y como máximo {max_findings}.',
+      guide: `Caza lo que toca a ${spec.title.toLowerCase()}.`,
     },
   ]),
 )
@@ -105,16 +102,13 @@ const FACTORY: Record<string, unknown> = {
     verifier: {
       system: 'Verificador.',
       instructions: 'Devuelve {"verdict": "unproven"}.',
-      persona: PERSONA_TEXTS.verifier,
     },
     fixer: {
       system: 'Corrector.',
       instructions: 'Devuelve {"start_line": 0}.',
-      persona: PERSONA_TEXTS.fixer,
     },
     cli: {
       instructions: '/ce-code-review mode:agent base:{base_sha}',
-      persona: PERSONA_TEXTS.cli,
     },
   },
 }

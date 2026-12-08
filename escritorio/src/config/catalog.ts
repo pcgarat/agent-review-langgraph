@@ -866,8 +866,9 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     section: 'nodos',
     composite: true,
     help:
-      'Documento de revisor de cada nodo que llama a un modelo. ' +
-      'El sistema y el prompt que recibe el modelo no se editan aquí: el código les añade el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
+      'En una persona, la ficha edita la guía y el modelo la recibe dentro de la hoja. ' +
+      'El verificador, el corrector y Claude conservan sistema y prompt en el documento; la ficha no los pinta. ' +
+      'El código añade el diff, el hallazgo o el fichero, y el protocolo de herramientas.',
   },
   models_registry: {
     label: 'Registro de modelos',

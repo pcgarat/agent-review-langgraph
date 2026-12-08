@@ -167,6 +167,9 @@ class ReviewState(TypedDict, total=False):
     # Uso del bucle de herramientas por persona (014). Reducer de suma/union: un
     # reintento acumula turnos y une `files_read`.
     tool_usage: Annotated[dict[str, ToolUsage], _merge_tool_usage]
+    # Riesgos y huecos de test que la hoja declara y que no son hallazgos (059).
+    # Una entrada por persona. El reducer une ramas; no se publican en línea.
+    persona_notes: Annotated[dict[str, dict[str, list[str]]], _merge_notes]
     # Cobertura de la review (012 C1): `scope` la crea con los ignorados y la clase
     # de cada fichero; cada persona que revisa por lotes anade lo que leyo y lo que
     # no. El reducer las combina: un fichero cuenta como revisado si alguien lo leyo.
@@ -226,6 +229,13 @@ def _merge_coverage(
 
 
 def _merge_sources(left: dict[str, str] | None, right: dict[str, str] | None) -> dict[str, str]:
+    return {**(left or {}), **(right or {})}
+
+
+def _merge_notes(
+    left: dict[str, dict[str, list[str]]] | None,
+    right: dict[str, dict[str, list[str]]] | None,
+) -> dict[str, dict[str, list[str]]]:
     return {**(left or {}), **(right or {})}
 
 
@@ -1088,6 +1098,13 @@ def build_graph(
             update["output_capped"] = {reviewer.name: result.output_capped}
         if result.tool_usage is not None:
             update["tool_usage"] = {reviewer.name: result.tool_usage}
+        if result.residual_risks or result.testing_gaps:
+            update["persona_notes"] = {
+                reviewer.name: {
+                    "residual_risks": list(result.residual_risks),
+                    "testing_gaps": list(result.testing_gaps),
+                }
+            }
         return update
 
     def merge(state: ReviewState) -> ReviewState:
@@ -1776,6 +1793,10 @@ def _publish_review(
             # 011 G10: refutado con on_refuted=summary; nunca inline.
             summary_only.append(finding)
             continue
+        if finding.confidence == 50 and _effective_severity(finding, decision) is not Severity.P0:
+            # 059: el ancla 50 que no es P0 es el cubo blando de la skill. Va al resumen.
+            summary_only.append(finding)
+            continue
         if len(inlined) >= max_inline:
             summary_only.append(finding)
             continue
@@ -1840,6 +1861,7 @@ def _publish_review(
         human=human,
         coverage=coverage,
         personas=persona_lines(state.get("admitted_personas"), state.get("declined_personas")),
+        notes=_render_persona_notes(state.get("persona_notes")),
     )
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)
@@ -2148,6 +2170,7 @@ def _render_summary(
     human: HitlDecision | None = None,
     coverage: ReviewCoverage | None = None,
     personas: list[str] | None = None,
+    notes: list[str] | None = None,
 ) -> str:
     by_key = {d.finding_id: d for d in decisions}
     fixes = fixes or {}
@@ -2170,6 +2193,8 @@ def _render_summary(
     if personas:
         # 048 D2: quién entró por la puerta y quién no.
         lines.extend(["### Personas", "", *(f"- {line}" for line in personas), ""])
+    if notes:
+        lines.extend(notes)
     if fixes:
         lines.extend(_render_fixes_section(fixes))
     for finding in sorted(
@@ -2204,6 +2229,40 @@ def _render_summary(
             lines.append("  Descartado por una persona: no se anota inline.")
     summary = "\n".join(lines)
     return summary + _footer(token, complete=complete) if token else summary
+
+
+_NOTE_LINES = 8
+
+
+def _render_persona_notes(
+    notes: Mapping[str, Mapping[str, Sequence[str]]] | None,
+) -> list[str]:
+    """Riesgos y huecos de test que la hoja dejó fuera de los hallazgos (059)."""
+    if not notes:
+        return []
+    lines = ["### Notas de las personas", ""]
+    wrote = False
+    for role in sorted(notes):
+        body = notes[role] or {}
+        risks = [item.strip() for item in body.get("residual_risks") or [] if item.strip()]
+        gaps = [item.strip() for item in body.get("testing_gaps") or [] if item.strip()]
+        if not risks and not gaps:
+            continue
+        wrote = True
+        lines.append(f"**{role}**")
+        lines.extend(_capped_notes(risks, "Riesgo"))
+        lines.extend(_capped_notes(gaps, "Hueco de test"))
+        lines.append("")
+    return lines if wrote else []
+
+
+def _capped_notes(items: list[str], label: str) -> list[str]:
+    shown = items[:_NOTE_LINES]
+    lines = [f"- {label}: {item}" for item in shown]
+    extra = len(items) - len(shown)
+    if extra:
+        lines.append(f"- {label}: y {extra} más")
+    return lines
 
 
 def _render_fixes_section(fixes: dict[str, FixResult]) -> list[str]:

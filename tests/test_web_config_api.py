@@ -336,3 +336,71 @@ def test_un_modelo_de_rol_se_valida_contra_el_registro_que_se_publica(
     values["models_registry"] = {**registry, "models": models}
     values["llm_model_arch"] = "nuevo"
     assert client.post("/config", json={"revision": 1, "values": values}).status_code == 200
+
+
+def test_la_vista_de_la_guia_no_guarda(store: MemoryConfigStore) -> None:
+    response = client.post(
+        "/api/config/node-prompts/correctness/preview",
+        json={"guide": "Caza el fallo de la cuenta."},
+    )
+
+    assert response.status_code == 200
+    names = [section["name"] for section in response.json()["sections"]]
+    sections = response.json()["sections"]
+    assert names == ["guia", "normas", "contrato", "protocolo", "contexto", "material"]
+    assert "Caza el fallo de la cuenta." in sections[0]["text"]
+    assert sections[3]["text"] == ""
+    assert "<diff del lote>" in sections[4]["text"]
+    assert store.read().revision == 0
+    denied = client.post("/api/config/node-prompts/verifier/preview", json={"guide": "x"})
+    assert denied.status_code == 400
+    empty = client.post("/api/config/node-prompts/correctness/preview", json={"guide": "  "})
+    assert empty.status_code == 400
+
+
+def test_la_vista_usa_los_diales_publicados_y_el_tope_de_la_guia(
+    store: MemoryConfigStore,
+) -> None:
+    from agent_review.node_prompts import MAX_PERSONA_CHARS
+
+    store.publish(
+        expected=0,
+        overrides={
+            "review_tools_roles": "correctness",
+            "llm_max_findings": 3,
+            "review_tools_max_turns": 6,
+            "review_tools_max_calls": 9,
+            "review_tools_calls_per_turn": 2,
+            "review_tools_read_state": True,
+            "review_tools_diff_pages_per_batch": 1,
+        },
+        actor="ana",
+    )
+    response = client.post(
+        "/api/config/node-prompts/correctness/preview",
+        json={"guide": "Caza el fallo de la cuenta."},
+    )
+    assert response.status_code == 200
+    sections = {section["name"]: section["text"] for section in response.json()["sections"]}
+    assert "SOLO LECTURA" in sections["protocolo"]
+    assert "LECTURAS" in sections["protocolo"]
+    assert "read_diff" in sections["protocolo"]
+    assert sections["protocolo"].count("SOLO LECTURA") == 1
+    assert "6 turns, 9 tool requests and 2 requests per turn" in sections["contrato"]
+    assert "Como máximo 3 hallazgos." in sections["contrato"]
+
+    plain = client.post(
+        "/api/config/node-prompts/security/preview",
+        json={"guide": "Caza el fallo de la cuenta."},
+    )
+    assert plain.status_code == 200
+    plain_sections = {section["name"]: section["text"] for section in plain.json()["sections"]}
+    assert plain_sections["protocolo"] == ""
+    assert "You have no tools." in plain_sections["contrato"]
+
+    too_long = client.post(
+        "/api/config/node-prompts/correctness/preview",
+        json={"guide": "x" * (MAX_PERSONA_CHARS + 1)},
+    )
+    assert too_long.status_code == 400
+    assert store.read().revision == 1

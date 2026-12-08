@@ -2232,3 +2232,49 @@ def test_el_reintento_del_segundo_lote_lleva_la_pista_tras_el_diff_y_antes_del_c
     assert prompt[:hint].rstrip().endswith("+linea 2 de src/b.py")
     assert result.coverage is not None
     assert result.coverage.skipped == {}
+
+
+def test_la_guia_con_herramientas_lleva_el_protocolo_una_sola_vez(tmp_path: Path) -> None:
+    from agent_review.adapters.tool_loop import ReviewToolsOptions
+
+    llm = _ScriptedToolsLlm(_response())
+    LlmReviewer(
+        llm=llm,
+        name="correctness",
+        guide="Caza el fallo de la cuenta.",
+        reader_factory=_fixture_factory(tmp_path),
+        tool_options=ReviewToolsOptions(read_state=True),
+    ).review(repo="r", pr_id=1, diff=DIFF, head_sha="h")
+
+    system = llm.calls[0]["system"]
+    assert system.count("SOLO LECTURA") == 1
+    assert system.count("LECTURAS (esta") == 1
+    assert system.count("read_diff") == 1
+    assert "<persona>" in system
+    assert system.index("<persona>") < system.index("SOLO LECTURA")
+
+
+def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
+    payload = {
+        "findings": [_finding_json(pre_existing=True, requires_verification=True)],
+        "residual_risks": ["queda el reintento", "queda el reintento", ""],
+        "testing_gaps": ["no hay caso del saldo cero"],
+    }
+    llm = FakeLlm(json.dumps(payload))
+    result = LlmReviewer(llm=llm, name="correctness", guide="Caza el fallo de la cuenta.").review(
+        repo="acme/api", pr_id=83, diff=DIFF
+    )
+
+    assert len(result.findings) == 1
+    assert result.findings[0].pre_existing is False
+    assert "requires_verification" not in type(result.findings[0]).model_fields
+    assert result.residual_risks == ["queda el reintento"]
+    assert result.testing_gaps == ["no hay caso del saldo cero"]
+    system, prompt, _tokens = llm.calls[0]
+    assert "Caza el fallo de la cuenta." in system
+    assert "<calibration>" in system
+    assert "van en español" in system
+    assert "DIFF:" not in prompt
+    assert "repo: acme/api" in prompt
+    assert "pr: 83" in prompt
+    assert "Reviewer name: correctness" in prompt

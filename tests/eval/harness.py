@@ -87,6 +87,9 @@ class Label:
     file: str | None = None
     line: int | None = None
     must_mention: tuple[str, ...] = ()
+    # Vacío en los casos de juguete del matcher. El gold set lo rellena:
+    # obvio, local, cruce o sutil (ADR-0066).
+    difficulty: str = ""
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,8 @@ class Case:
     source: str
     scope: dict[str, Any]
     diff: str
+    # S, M o L en el gold set. Vacío en los casos de juguete del matcher.
+    size: str = ""
     expected: tuple[Label, ...] = ()
     must_not_report: tuple[Label, ...] = ()
     acceptable: tuple[Label, ...] = ()
@@ -171,9 +176,10 @@ def load_case(directory: str | Path) -> Case:
         source=str(data.get("source", "")),
         scope=dict(scope),
         diff=diff,
-        expected=tuple(_label(item) for item in data.get(LBL_EXPECTED, [])),
-        must_not_report=tuple(_label(item) for item in data.get(LBL_MUST_NOT, [])),
-        acceptable=tuple(_label(item) for item in data.get(LBL_ACCEPTABLE, [])),
+        size=str(data.get("size", "")),
+        expected=tuple(_label(item) for item in data.get(LBL_EXPECTED) or []),
+        must_not_report=tuple(_label(item) for item in data.get(LBL_MUST_NOT) or []),
+        acceptable=tuple(_label(item) for item in data.get(LBL_ACCEPTABLE) or []),
         fixtures=head_root if head_root.is_dir() else None,
         base_fixtures=base_root if base_root.is_dir() else None,
     )
@@ -246,6 +252,7 @@ def _label(item: dict[str, Any]) -> Label:
         file=item.get("file"),
         line=item.get("line"),
         must_mention=tuple(str(value) for value in item.get("must_mention", [])),
+        difficulty=str(item.get("difficulty", "")),
     )
 
 
@@ -1315,7 +1322,7 @@ class CaseVcs:
             root = self.case.base_fixtures
         if root is None or is_denied(path, DEFAULT_CONTEXT_DENYLIST):
             return ""
-        # Resolver la raiz: `root` puede llegar relativa (`--case tests/eval/pr_3`)
+        # Resolver la raiz: `root` puede llegar relativa (`--case tests/eval/gold/s-reembolso`)
         # y la contencion compara contra `Path.parents`, que son absolutos.
         base = Path(root).resolve()
         target = (base / path).resolve()
@@ -1395,6 +1402,7 @@ def run_case(
     tool_limits: ContextLimits | None = None,
     verifier: VerifierPort | None = None,
     verifier_max_findings: int = 5,
+    guide: str | None = None,
 ) -> Run:
     """Corre el **grafo real** sobre el caso con las personas y el VCS inyectados.
 
@@ -1414,6 +1422,10 @@ def run_case(
 
     El revisor escucha por el `tracker` del grabador (`RecordingLlm`), que es lo
     que permite etiquetar cada llamada con lote y turno (023 E0e).
+
+    `guide` es la hoja de la persona. `scripts/eval.py` pasa la de fábrica, la
+    misma que monta el worker. Sin ella, el revisor sigue con el sistema corto
+    y una grabación no reproduce lo que recibe el modelo en una review.
     """
     reviewer = LlmReviewer(
         llm=llm,
@@ -1421,6 +1433,7 @@ def run_case(
         max_findings=int(case.scope.get("review_max_findings", 10)),
         reader_factory=reader_factory,
         tool_limits=tool_limits,
+        guide=guide,
         # El grabador trae su tracker (`RecordingLlm.tracker`): el mismo objeto
         # escucha el `start` y etiqueta la llamada, sin pasarlo por dos sitios.
         reasoning_sink=getattr(llm, "tracker", None),
@@ -1472,6 +1485,7 @@ def evaluate(
     tool_limits: ContextLimits | None = None,
     verifier: VerifierPort | None = None,
     verifier_max_findings: int = 5,
+    guide: str | None = None,
 ) -> Report:
     """Corre el grafo sobre el caso y devuelve el informe (E7/E9).
 
@@ -1487,6 +1501,7 @@ def evaluate(
         tool_limits=tool_limits,
         verifier=verifier,
         verifier_max_findings=verifier_max_findings,
+        guide=guide,
     )
     # En *replay* un lote fallido no es una medida: es un fallo del harness o de la
     # grabacion. Publicarlo como recall seria medir el pasado con un numero (R2c).

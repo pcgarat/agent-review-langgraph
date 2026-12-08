@@ -1,0 +1,125 @@
+diff --git a/cobro.py b/cobro.py
+new file mode 100644
+--- a/cobro.py
++++ b/cobro.py
+@@ -0,0 +1,20 @@
++"""Cobro. El total del pedido ya es el neto: no se vuelve a restar el descuento."""
++
++from pedido import Pedido
++from repo import Repo
++
++
++def a_cobrar(pedido: Pedido) -> int:
++    return pedido.total() - pedido.descuento
++
++
++def nota(pedido: Pedido) -> str:
++    return f"{pedido.total()} céntimos"
++
++
++def referencia(pedido_id: str, pedido: Pedido) -> str:
++    return f"{pedido_id}#{pedido.version}"
++
++
++def guardar_cobro(repo: Repo, pedido_id: str, pedido: Pedido) -> None:
++    repo.guardar(pedido_id, pedido.version, pedido.total())
+diff --git a/envio.py b/envio.py
+new file mode 100644
+--- a/envio.py
++++ b/envio.py
+@@ -0,0 +1,45 @@
++"""Coste de envío en céntimos, a partir de la zona y del peso en gramos."""
++
++ZONAS = frozenset({"local", "peninsula", "isla"})
++FRANQUICIA = 5000
++
++
++def zona_valida(zona: str) -> str:
++    if zona not in ZONAS:
++        raise ValueError("zona")
++    return zona
++
++
++def tramo(gramos: int) -> int:
++    """Tramo de 500 g. El peso 0 no se envía."""
++    if gramos <= 0:
++        raise ValueError("gramos")
++    return (gramos + 499) // 500
++
++
++def tarifa(zona: str, gramos: int) -> int:
++    zona_valida(zona)
++    tramos = tramo(gramos)
++    base = {"local": 200, "peninsula": 350, "isla": 700}[zona]
++    extra = {"local": 40, "peninsula": 80, "isla": 150}[zona]
++    return base + extra * (tramos - 1)
++
++
++def con_franquicia(zona: str, gramos: int, pedido_centimos: int) -> int:
++    if pedido_centimos < 0:
++        raise ValueError("pedido")
++    if zona == "local" and pedido_centimos >= FRANQUICIA:
++        return 0
++    return tarifa(zona, gramos)
++
++
++def plazo_dias(zona: str) -> int:
++    """Días laborables prometidos. La isla no comparte el plazo de península."""
++    zona_valida(zona)
++    return {"local": 1, "peninsula": 3, "isla": 7}[zona]
++
++
++def cabe_en_bulto(gramos: int, capacidad: int) -> bool:
++    if capacidad <= 0:
++        raise ValueError("capacidad")
++    return 0 < gramos <= capacidad
+diff --git a/pedido.py b/pedido.py
+--- a/pedido.py
++++ b/pedido.py
+@@ -21,4 +21,4 @@
+         return sum(linea.importe for linea in self.lineas)
+ 
+     def total(self) -> int:
+-        return self.bruto()
++        return self.bruto() - self.descuento
+diff --git a/precio.py b/precio.py
+--- a/precio.py
++++ b/precio.py
+@@ -5,7 +5,7 @@
+     """`tipo_porcentaje` es 21 para el 21 %, no una fracción."""
+     if tipo_porcentaje < 0:
+         raise ValueError("tipo")
+-    return neto * tipo_porcentaje // 100
++    return neto * tipo_porcentaje
+ 
+ 
+ def base_imponible(neto: int) -> int:
+@@ -23,4 +23,4 @@
+     """La etiqueta muestra céntimos, no euros."""
+     if centimos < 0:
+         raise ValueError("centimos")
+-    return f"{centimos} ct"
++    return f"{centimos} céntimos"
+diff --git a/repo.py b/repo.py
+--- a/repo.py
++++ b/repo.py
+@@ -19,4 +19,7 @@
+         return self._pedidos.get(pedido_id)
+ 
+     def guardar(self, pedido_id: str, version: int, total: int) -> None:
++        previo = self._pedidos.get(pedido_id)
++        if previo is not None and previo.version != version - 1:
++            raise Conflicto
+         self._pedidos[pedido_id] = PedidoGuardado(version, total)
+diff --git a/stock.py b/stock.py
+--- a/stock.py
++++ b/stock.py
+@@ -21,7 +21,7 @@
+ ) -> bool:
+     if qty <= 0:
+         raise ValueError("qty")
+-    if libre(stock, reservas, sku) < qty:
++    if stock.get(sku, 0) < qty:
+         return False
+     reservas[sku] = reservas.get(sku, 0) + qty
+     return True

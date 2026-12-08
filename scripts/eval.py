@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""CLI del harness de evaluacion de la review (iniciativa 006).
+"""CLI del harness de evaluacion de la review.
 
 Tres modos, mapeados a los comandos `make`:
 
-- `report` (`make eval`): corre el caso en *replay* (sin red) e imprime el
-  informe. Con `EVAL_COMPARE=expected_report.json` anade el delta por dominancia.
-- `record` (`make eval RECORD=1`): corre el caso contra el modelo real y regraba
+- `report` (`make eval`): si el caso tiene grabacion, *replay* sin red. Si no,
+  imprime el oraculo (tamanos y etiquetas) y no inventa una medida.
+- `record` (`make eval RECORD=1`): corre contra el modelo real y escribe
   `recorded.json`. Es el unico camino que produce grabaciones.
-- `live`   (`make eval LIVE=1`): corre el caso contra el modelo real y compara con
-  el baseline, sin escribir ni bloquear (paso previo a aprobar un prompt).
+- `live` (`make eval LIVE=1`): corre contra el modelo real sin grabar.
 
-El harness vive en `tests/eval/harness.py` (sin `__init__.py`); este script anade
-esa carpeta a `sys.path` para importarlo como modulo hermano (spec §5.1).
+Sin `--case` recorre `tests/eval/gold`. El harness vive en `tests/eval/harness.py`
+(sin `__init__.py`); este script anade esa carpeta a `sys.path`.
 """
 
 from __future__ import annotations
@@ -25,15 +24,21 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests" / "eval"))
 
-import harness  # noqa: E402  (depende del sys.path de arriba)
+import goldset  # noqa: E402  (depende del sys.path de arriba)
+import harness  # noqa: E402
 
 from agent_review.models_registry import ModelRegistry  # noqa: E402
+from agent_review.node_prompts import role_body  # noqa: E402
 from agent_review.policy.engine import PolicyEngine, load_policy  # noqa: E402
 from agent_review.ports.context import ContextLimits  # noqa: E402
 from agent_review.settings import Settings  # noqa: E402
 
-CASE_DIR = ROOT / "tests" / "eval" / "pr_3"
 ROLE = "correctness"
+
+
+def _persona_guide() -> str:
+    """Guía de fábrica de `correctness`, la misma que monta el worker sin dial."""
+    return role_body(Settings().node_prompts, ROLE)["guide"]
 
 
 def _tool_limits(settings: Settings) -> ContextLimits:
@@ -71,7 +76,11 @@ def main(argv: list[str] | None = None) -> int:
         choices=("report", "record", "live"),
         help="report (replay), record (regraba) o live (modelo real)",
     )
-    parser.add_argument("--case", default=str(CASE_DIR), help="directorio del caso")
+    parser.add_argument(
+        "--case",
+        default=None,
+        help="directorio de un caso; por defecto, todos los de tests/eval/gold",
+    )
     parser.add_argument(
         "--compare",
         default=None,
@@ -105,12 +114,28 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
-
-    case = harness.load_case(args.case)
-    case_dir = Path(args.case)
+    if args.compare and args.case is None:
+        raise SystemExit("--compare pide --case: cada caso compara contra su propio baseline")
     settings = Settings()
     if args.tools:
         settings = settings.model_copy(update={"review_tools_roles": ROLE})
+    code = 0
+    for case_dir in _case_dirs(args.case):
+        code = max(code, _run_one(args, case_dir, settings))
+    return code
+
+
+def _case_dirs(raw: str | None) -> list[Path]:
+    if raw:
+        return [Path(raw)]
+    found = goldset.discover()
+    if not found:
+        raise SystemExit(f"no hay casos en {goldset.GOLD_DIR}")
+    return found
+
+
+def _run_one(args: argparse.Namespace, case_dir: Path, settings: Settings) -> int:
+    case = harness.load_case(case_dir)
     reader_factory = _reader_factory(case, settings)
     tool_limits = _tool_limits(settings) if reader_factory is not None else None
     recording_path = case_dir / args.recording
@@ -134,6 +159,12 @@ def main(argv: list[str] | None = None) -> int:
             tool_limits=tool_limits,
             verifier=use_verifier,
         )
+    if not recording_path.exists():
+        if args.compare:
+            print(f"{case.name}: no hay grabación que comparar", file=sys.stderr)
+            return 2
+        _print_oracle(case)
+        return 0
     recording = harness.Recording.load(recording_path)
     llm = harness.ReplayLlm(recording, case, role=ROLE)
     verifier = harness.fixture_verifier(case, harness.ReplayLlm(recording, case, role="verifier"))
@@ -147,6 +178,19 @@ def main(argv: list[str] | None = None) -> int:
         tool_limits=tool_limits,
         verifier=verifier if use_verifier else None,
     )
+
+
+def _print_oracle(case: harness.Case) -> None:
+    """El caso sin grabación no tiene recall: se enseña el oráculo y nada más."""
+    print(
+        f"{case.name}  size={case.size}  sin grabación: no hay medida  "
+        f"expected={len(case.expected)}  must_not_report={len(case.must_not_report)}  "
+        f"acceptable={len(case.acceptable)}"
+    )
+    for label in case.expected:
+        print(f"  esperado  {label.difficulty:<6}  {label.severity}  {label.id}")
+    for label in case.must_not_report:
+        print(f"  trampa    {label.difficulty:<6}  {label.id}")
 
 
 def _record(
@@ -234,6 +278,7 @@ def _evaluate(
         reader_factory=reader_factory,
         tool_limits=tool_limits,
         verifier=verifier,
+        guide=_persona_guide(),
     )
 
 
@@ -260,8 +305,8 @@ def _live_llm(*, recording: harness.Recording | None, role: str = ROLE, tracker=
 class _ProgressLlm:
     """Envuelve el puerto de grabacion y deja una linea por llamada en stderr.
 
-    Una regrabacion del PR #3 tarda ~20 min sin ninguna senal intermedia; esto
-    dice por donde va (llamadas y tokens) sin tocar la grabacion ni el informe.
+    Una regrabacion tarda minutos sin ninguna senal intermedia; esto dice por
+    donde va (llamadas y tokens) sin tocar la grabacion ni el informe.
     """
 
     def __init__(self, inner, *, role: str) -> None:

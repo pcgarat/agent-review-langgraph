@@ -28,20 +28,18 @@ def test_la_fabrica_del_revisor_no_anuncia_el_tope() -> None:
     assert REVIEWER_SYSTEM.startswith("Eres un revisor de codigo senior")
 
 
-def test_cada_persona_tiene_su_lente_y_el_contrato() -> None:
+def test_cada_persona_tiene_su_guia() -> None:
+    from agent_review.persona_files import persona_texts
     from agent_review.reviewer_prompts import PERSONA_ROLES
 
     document = factory_document()
-    systems = [document[role]["system"] for role in PERSONA_ROLES]
-    assert len(systems) == len(set(systems))
+    texts = persona_texts()
+    guides = [document[role]["guide"] for role in PERSONA_ROLES]
+    assert len(guides) == len(set(guides))
     for role in PERSONA_ROLES:
-        assert document[role]["instructions"] == REVIEWER_INSTRUCTIONS
-        assert document[role]["system"] != REVIEWER_SYSTEM
-        assert set(document[role]) == {"system", "lens", "instructions"}
-        lens = document[role]["lens"]
-        # 048 D1: la lente no devuelve vacío antes de leer.
-        assert '{"findings": []}' not in lens, role
-        assert lens.strip() and lens not in document[role]["instructions"]
+        assert set(document[role]) == {"guide"}
+        assert document[role]["guide"] == texts[role]
+        assert document[role]["guide"].strip()
 
 
 def test_el_prompt_de_claude_de_fabrica_es_la_linea_historica() -> None:
@@ -59,61 +57,43 @@ def test_claude_conserva_la_guarda_aunque_el_texto_publicado_no_la_traiga() -> N
     assert "abc" in text
 
 
-def test_publicar_sin_los_campos_que_lee_el_parser_responde_error() -> None:
+def test_publicar_system_o_lens_en_una_persona_responde_error() -> None:
     document = factory_document()
-    document["security"] = {
-        "system": "mira la seguridad",
-        "instructions": 'Devuelve {"findings": []} como máximo {max_findings}.',
-        "lens": document["security"]["lens"],
-    }
+    document["security"] = {"guide": "Caza inyección.", "lens": "vieja"}
     try:
         validate_node_prompts(document)
     except NodePromptError as exc:
-        assert "title" in str(exc)
+        assert "lens" in str(exc)
     else:
-        raise AssertionError("tenía que rechazar el prompt")
+        raise AssertionError("tenía que rechazar la lente")
 
 
-def test_publicar_sin_el_contrato_responde_error() -> None:
+def test_publicar_sin_el_contrato_del_verificador_responde_error() -> None:
     document = factory_document()
-    document["security"] = {
-        "system": "mira la seguridad",
-        "instructions": "describe los fallos en prosa",
-        "lens": document["security"]["lens"],
-    }
+    document["verifier"] = {"system": "mira", "instructions": "describe los fallos en prosa"}
     try:
         validate_node_prompts(document)
     except NodePromptError as exc:
-        assert "security" in str(exc)
-        assert "findings" in str(exc)
+        assert "verifier" in str(exc)
+        assert "verdict" in str(exc)
     else:
         raise AssertionError("tenía que rechazar el prompt")
 
 
 def test_un_rol_ausente_se_completa_con_la_fabrica_sin_pisar_lo_editado() -> None:
     seed = factory_document()
-    custom = {"system": "mira solo la seguridad", "instructions": seed["security"]["instructions"]}
+    custom = {"guide": "Caza solo inyección."}
     completed = complete_node_prompts({"correctness": seed["correctness"], "security": custom})
-    assert completed["security"]["system"] == custom["system"]
-    assert completed["security"]["instructions"] == custom["instructions"]
-    assert completed["security"]["lens"] == seed["security"]["lens"]
+    assert completed["security"]["guide"] == "Caza solo inyección."
     assert completed["testing"] == seed["testing"]
     assert completed["cli"] == seed["cli"]
-    assert validate_node_prompts(completed)["testing"]["system"] == seed["testing"]["system"]
-    emptied = dict(seed["security"])
-    emptied["lens"] = ""
-    completed_empty = complete_node_prompts({"security": emptied})
-    assert completed_empty["security"]["lens"] == seed["security"]["lens"]
+    assert validate_node_prompts(completed)["testing"]["guide"] == seed["testing"]["guide"]
+    completed_empty = complete_node_prompts({"security": {"guide": "  "}})
+    assert completed_empty["security"]["guide"] == seed["security"]["guide"]
     emptied_fixer = dict(seed["fixer"])
     emptied_fixer["persona"] = ""
     completed_fixer = complete_node_prompts({"fixer": emptied_fixer})
-    assert completed_fixer["fixer"]["persona"] == ""
-    try:
-        validate_node_prompts(completed_fixer)
-    except NodePromptError as exc:
-        assert "persona" in str(exc)
-    else:
-        raise AssertionError("tenía que rechazar la persona vacía que pisó la fábrica")
+    assert completed_fixer["fixer"] == seed["fixer"]
 
 
 def test_la_persona_de_fabrica_es_el_fichero_y_no_entra_en_el_sistema() -> None:
@@ -122,21 +102,17 @@ def test_la_persona_de_fabrica_es_el_fichero_y_no_entra_en_el_sistema() -> None:
 
     document = factory_document()
     texts = persona_texts()
-    assert "arch" not in texts
+    assert texts["arch"].startswith("# Revisor de arquitectura")
     for role in DOCUMENT_ROLES:
-        assert document[role]["persona"] == texts[role]
+        assert "persona" not in document[role]
         assert texts[role].strip()
-    for role, heading in (
-        ("verifier", "# Verificador"),
-        ("fixer", "# Corrector"),
-        ("cli", "# Claude"),
-    ):
-        assert document[role]["persona"].startswith(heading)
     document["fixer"]["persona"] = "Documento editado en la ficha."
-    loaded = validate_node_prompts(document)
-    assert loaded["fixer"]["system"] == factory_document()["fixer"]["system"]
-    assert loaded["fixer"]["instructions"] == factory_document()["fixer"]["instructions"]
-    assert loaded["fixer"]["persona"] == "Documento editado en la ficha."
+    try:
+        validate_node_prompts(document)
+    except NodePromptError as exc:
+        assert "persona" in str(exc)
+    else:
+        raise AssertionError("el documento del corrector ya no se publica")
 
 
 def test_una_persona_ya_no_acepta_la_clave_persona() -> None:
@@ -151,10 +127,10 @@ def test_una_persona_ya_no_acepta_la_clave_persona() -> None:
         raise AssertionError("048 D5: la persona sale de las diecisiete personas")
 
 
-def test_una_lente_vacia_o_demasiado_larga_no_se_publica() -> None:
-    for value, needle in (("  ", "lens está vacío"), ("x" * 12_001, "12000")):
+def test_una_guia_vacia_o_demasiado_larga_no_se_publica() -> None:
+    for value, needle in (("  ", "guide está vacío"), ("x" * 32_001, "32000")):
         document = factory_document()
-        document["testing"]["lens"] = value
+        document["testing"]["guide"] = value
         try:
             validate_node_prompts(document)
         except NodePromptError as exc:
@@ -165,13 +141,12 @@ def test_una_lente_vacia_o_demasiado_larga_no_se_publica() -> None:
 
 def test_la_lente_publicada_es_la_que_monta_la_llamada() -> None:
     document = factory_document()
-    document["security"]["lens"] = "Caza solo inyección SQL."
+    document["security"]["guide"] = "Caza solo inyección SQL."
     body = role_body(validate_node_prompts(document), "security")
-    assert body["lens"] == "Caza solo inyección SQL."
-    assert "Caza solo inyección SQL." not in body["instructions"]
+    assert body == {"guide": "Caza solo inyección SQL."}
 
 
-def test_una_persona_vacia_o_demasiado_larga_no_se_publica() -> None:
+def test_publicar_persona_en_el_corrector_responde_error() -> None:
     document = factory_document()
     document["cli"]["persona"] = "   "
     try:
@@ -179,15 +154,15 @@ def test_una_persona_vacia_o_demasiado_larga_no_se_publica() -> None:
     except NodePromptError as exc:
         assert "persona" in str(exc)
     else:
-        raise AssertionError("tenía que rechazar la persona vacía")
+        raise AssertionError("tenía que rechazar la persona")
     document = factory_document()
     document["fixer"]["persona"] = "x" * 32_001
     try:
         validate_node_prompts(document)
     except NodePromptError as exc:
-        assert "32000" in str(exc)
+        assert "persona" in str(exc)
     else:
-        raise AssertionError("tenía que rechazar la persona larga")
+        raise AssertionError("tenía que rechazar la persona")
 
 
 def test_0011_siembra_la_persona_sin_pisar_el_prompt() -> None:
@@ -247,29 +222,17 @@ def test_montar_sin_persona_rellena_el_fichero_y_no_lo_manda() -> None:
     mounted = role_body(marked, "verifier")
     assert mounted["system"] == seed["verifier"]["system"]
     assert mounted["instructions"] == seed["verifier"]["instructions"]
+    assert "persona" not in mounted
     assert "ESTA FRASE NO VIAJA" not in mounted["system"]
-    assert "ESTA FRASE NO VIAJA" not in mounted["instructions"]
 
-    legacy = {
-        role: {key: value for key, value in body.items() if key != "persona"}
-        for role, body in seed.items()
-    }
-    verifier = role_body(legacy, "verifier")
-    assert verifier["system"] == legacy["verifier"]["system"]
-    assert verifier["instructions"] == legacy["verifier"]["instructions"]
-    assert verifier["persona"] == seed["verifier"]["persona"]
+    verifier = role_body(seed, "verifier")
+    assert verifier == seed["verifier"]
     blank = dict(seed["cli"])
     blank["persona"] = "   "
     cli = role_body({"cli": blank}, "cli")
-    assert cli["persona"] == seed["cli"]["persona"]
+    assert "persona" not in cli
     line = assemble_cli("deadbeef", cli["instructions"])
-    assert seed["cli"]["persona"] not in line
-    try:
-        validate_node_prompts(legacy)
-    except NodePromptError as exc:
-        assert "persona" in str(exc)
-    else:
-        raise AssertionError("publicar un documento de antes de 0011 sigue siendo inválido")
+    assert "ESTA FRASE NO VIAJA" not in line
 
 
 def test_los_fallbacks_de_persona_leen_el_candidato_que_existe(tmp_path: Path) -> None:
@@ -311,9 +274,7 @@ def test_una_persona_de_antes_de_0015_se_convierte_al_montarla() -> None:
     old = dict(NODE_PROMPTS_SEED["testing"])
     old["persona"] = "# Testing de la skill"
     body = role_body({"testing": old}, "testing")
-    assert body["instructions"] == REVIEWER_INSTRUCTIONS
-    assert body["lens"] == factory_document()["testing"]["lens"]
-    assert "persona" not in body
+    assert body == {"guide": factory_document()["testing"]["guide"]}
 
 
 def test_upgrade_conserva_la_lente_editada_y_avisa_si_no_hay_contrato() -> None:
@@ -328,4 +289,6 @@ def test_upgrade_conserva_la_lente_editada_y_avisa_si_no_hay_contrato() -> None:
     body, clean = upgrade_persona_body("correctness", loose)
     assert not clean
     assert body["instructions"] == loose["instructions"]
-    assert body["lens"] == factory_document()["correctness"]["lens"]
+    from agent_review.node_prompts import _LENS_FACTORY
+
+    assert body["lens"] == _LENS_FACTORY["correctness"]["lens"]

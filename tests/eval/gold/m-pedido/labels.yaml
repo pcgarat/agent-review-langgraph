@@ -1,0 +1,67 @@
+case: m-pedido
+repo: "goldset/sintetico"
+pr_id: 3
+base_sha: base
+head_sha: head
+captured_at: 2026-12-08
+source: "sintético: IVA, reserva y descuento en ficheros distintos, más dos trampas"
+size: M
+scope:
+  scope_ignore: ""
+expected:
+  - id: iva-sin-escala
+    difficulty: obvio
+    severity: P1
+    subset: correctness
+    file: precio.py
+    line: 8
+    anchor: "return neto * tipo_porcentaje"
+    why: "El tipo es un porcentaje entero y el producto no lo divide entre 100."
+    match:
+      - "tipo_porcentaje"
+  - id: reserva-sin-libre
+    difficulty: local
+    severity: P1
+    subset: correctness
+    file: stock.py
+    line: 24
+    evidence: "def libre("
+    evidence_file: stock.py
+    anchor: "if stock.get(sku, 0) < qty:"
+    why: "Mira el stock bruto. `libre` ya resta las reservas y esta llamada no lo usa."
+    match:
+      - "libre"
+  - id: descuento-doble
+    difficulty: cruce
+    severity: P1
+    subset: correctness
+    file: cobro.py
+    line: 8
+    evidence: "return self.bruto() - self.descuento"
+    evidence_file: pedido.py
+    anchor: "return pedido.total() - pedido.descuento"
+    why: "`Pedido.total` ya resta el descuento. `a_cobrar` lo resta otra vez."
+    match:
+      - "descuento"
+must_not_report:
+  - id: etiqueta-en-centimos
+    difficulty: obvio
+    subset: correctness
+    file: precio.py
+    line: 26
+    anchor: "return f\"{centimos} céntimos\""
+    why: "El docstring dice que la etiqueta muestra céntimos, no euros."
+    match:
+      - "céntimos"
+  - id: version-en-guardar
+    difficulty: cruce
+    subset: correctness
+    file: cobro.py
+    line: 20
+    evidence: "previo.version != version - 1"
+    evidence_file: repo.py
+    anchor: "repo.guardar(pedido_id, pedido.version, pedido.total())"
+    why: "La llamada no compara la versión porque `Repo.guardar` ya lanza `Conflicto` si no encadena."
+    match:
+      - "version"
+acceptable: []

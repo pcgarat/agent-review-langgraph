@@ -1,0 +1,27 @@
+diff --git a/reembolso.py b/reembolso.py
+--- a/reembolso.py
++++ b/reembolso.py
+@@ -13,7 +13,7 @@
+ def reembolsable(compras: list[date], hoy: date) -> list[date]:
+     """Entran las compras del día del corte y las posteriores."""
+     corte = fecha_corte(hoy)
+-    return [dia for dia in compras if dia >= corte]
++    return [dia for dia in compras if dia > corte]
+ 
+ 
+ def slug(nota: str) -> str:
+@@ -32,7 +32,7 @@
+     raiz = partes[0]
+     carpeta = partes[1]
+     nombre = partes[2]
+-    return f"/{raiz}/{nombre}.pdf"
++    return f"/{raiz}/{carpeta}/{nombre}.pdf"
+ 
+ 
+ def anio_recibo(hoy: date) -> int:
+@@ -44,4 +44,4 @@
+ 
+ 
+ def importe(centimos: int) -> str:
+-    return f"{centimos} céntimos"
++    return f"{centimos / 100:.2f} EUR"

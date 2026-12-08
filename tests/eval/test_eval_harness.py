@@ -1,7 +1,7 @@
 """E1: el harness carga un caso versionado y conserva su procedencia.
 
 El caso de estos tests es un *fixture de juguete*: valida la forma del harness, no
-la review del PR #3 (esa vive en `pr_3/`, E5). Sin red, sin grafo.
+el gold set (ese vive en `gold/`). Sin red, sin grafo.
 """
 
 from __future__ import annotations
@@ -1089,7 +1089,7 @@ def test_un_fallo_de_ventana_grabado_se_reproduce_con_la_misma_clase() -> None:
 
 def test_s_no_cambia_el_fingerprint_de_un_prompt_conocido() -> None:
     # 024 S5: S no toca `system`, `prompt`, `max_tokens` ni el contrato. Si este
-    # sha cambia, la grabacion de `pr_3` deja de casar: es un bug de S.
+    # sha cambia, una grabacion del gold set deja de casar: es un bug de S.
     assert (
         prompt_fingerprint(role="correctness", system="S", prompt="DIFF:\nx", max_tokens=4096)
         == "sha256:8809aac4b2fbc0dc5378db67de91c6d4e92917fa8abd57daf46454597fe4b3f8"
@@ -1580,3 +1580,42 @@ def test_el_runner_con_herramientas_publica_por_el_grafo(tmp_path: Path) -> None
 
     assert port.calls == 2, "un turno de herramientas y el final"
     assert [finding.id for finding in run.published] == ["correctness-x-py-1-amor-no-validado"]
+
+
+def test_con_guia_el_sistema_es_la_hoja(tmp_path: Path) -> None:
+    case = _toy_case(tmp_path)
+    seen: list[str] = []
+
+    class _Port:
+        def complete(self, *, system, prompt, max_tokens, json_mode=None, response_schema=None):
+            del prompt, max_tokens, json_mode, response_schema
+            seen.append(system)
+            return LlmReply(text=_finding_payload(), prompt_tokens=100, completion_tokens=50)
+
+    run_case(
+        case,
+        llm=_Port(),
+        policy=_pipeline_policy(),
+        vcs=CaseVcs(case),
+        guide="Caza el fallo de la cuenta.",
+    )
+    assert seen
+    assert "<persona>" in seen[0]
+    assert "Caza el fallo de la cuenta." in seen[0]
+
+
+def test_un_byte_de_la_skill_cambia_la_huella(tmp_path: Path) -> None:
+    import shutil
+
+    from agent_review.prompt_assembly import PromptCall, assemble_prompt, references_root, render
+
+    root = references_root()
+    call = PromptCall(guide="Caza el fallo.")
+    first = render(assemble_prompt("correctness", call, root=root), "system")
+    copy = tmp_path / "references"
+    shutil.copytree(root, copy)
+    scope = copy / "diff-scope.md"
+    scope.write_text(scope.read_text(encoding="utf-8") + "\nmarca", encoding="utf-8")
+    second = render(assemble_prompt("correctness", call, root=copy), "system")
+    same = dict(role="correctness", prompt="lote", max_tokens=10, json_mode="json_object")
+    assert prompt_fingerprint(system=first, **same) != prompt_fingerprint(system=second, **same)

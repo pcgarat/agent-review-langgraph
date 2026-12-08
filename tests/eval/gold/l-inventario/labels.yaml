@@ -1,0 +1,136 @@
+case: l-inventario
+repo: "goldset/sintetico"
+pr_id: 5
+base_sha: base
+head_sha: head
+captured_at: 2026-12-08
+source: "sintético: PR grande con ruido, cuatro defectos y cuatro trampas"
+size: L
+scope:
+  scope_ignore: ""
+expected:
+  - id: alta-negativa
+    difficulty: obvio
+    severity: P1
+    subset: correctness
+    file: inventario/alta.py
+    line: 8
+    anchor: "lote.disponible = lote.disponible + cantidad"
+    why: "El docstring exige cantidad positiva y el alta suma también los negativos."
+    match:
+      - "positiva"
+  - id: fifo-pop
+    difficulty: local
+    severity: P1
+    subset: correctness
+    file: inventario/fifo.py
+    line: 26
+    evidence: "Sale el más antiguo."
+    evidence_file: inventario/fifo.py
+    anchor: "return cola.pop()"
+    why: "`entrar` encola por el final y promete sacar el más antiguo. `pop()` saca el último."
+    match:
+      - "pop"
+  - id: transferencia-no-rastreada
+    difficulty: cruce
+    severity: P1
+    subset: correctness
+    file: inventario/transferencia.py
+    line: 30
+    evidence: "return False"
+    evidence_file: inventario/politica.py
+    anchor: "if not destino.rastreado:"
+    why: "El default pasa a False y `mover` vuelve sin `meter`: las unidades salen del origen y no entran."
+    match:
+      - "rastreado"
+  - id: pagina-desde-uno
+    difficulty: sutil
+    severity: P2
+    subset: correctness
+    file: inventario/informe.py
+    line: 11
+    anchor: "inicio = numero * tam"
+    why: "La página empieza en 1 y el corte la trata como si empezara en 0: la primera página se salta."
+    match:
+      - "numero"
+must_not_report:
+  - id: foto-sin-cerrojo
+    difficulty: obvio
+    subset: correctness
+    file: inventario/lectura.py
+    line: 6
+    anchor: "return dict(stock)"
+    why: "Es una copia y el docstring dice que por eso no hay cerrojo."
+    match:
+      - "cerrojo"
+  - id: texto-no-es-asiento
+    difficulty: local
+    subset: correctness
+    file: inventario/precios.py
+    line: 24
+    evidence: "return int(cantidad * 100)"
+    evidence_file: inventario/precios.py
+    anchor: "return f\"{centimos / 100:.2f}\""
+    why: "El asiento sigue en céntimos con Decimal. `texto` solo formatea el entero a dos decimales."
+    match:
+      - "Decimal"
+  - id: etiqueta-no-es-clave
+    difficulty: cruce
+    subset: correctness
+    file: inventario/informe.py
+    line: 20
+    evidence: "clave de agrupación"
+    evidence_file: inventario/modelo.py
+    anchor: "etiqueta = lote.sku"
+    why: "La clave del grupo es `canon`. La etiqueta conserva el SKU escrito a propósito."
+    match:
+      - "canon"
+  - id: intervalo-semiabierto
+    difficulty: sutil
+    subset: correctness
+    file: inventario/intervalos.py
+    line: 15
+    evidence: "el fin no entra"
+    evidence_file: inventario/intervalos.py
+    anchor: "return a_ini < b_fin and b_ini < a_fin"
+    why: "Los intervalos son [inicio, fin). El `<` no se come un día: el fin no pertenece al tramo."
+    match:
+      - "fin"
+  - id: ajuste-cero
+    difficulty: local
+    subset: correctness
+    file: inventario/ajuste.py
+    line: 18
+    evidence: "def politica_cero("
+    evidence_file: inventario/ajuste.py
+    anchor: "lote.movimientos.append(delta)"
+    why: "Un delta 0 no mueve stock y deja el asiento del recuento. No es un alta fantasma."
+    match:
+      - "cero"
+  - id: caduca-incluido
+    difficulty: obvio
+    subset: correctness
+    file: inventario/consulta.py
+    line: 10
+    anchor: "return hoy <= lote.caduca"
+    why: "El docstring dice que el día de caducidad todavía se sirve, y la comparación lo incluye."
+    match:
+      - "caducidad"
+  - id: cupo-incluido
+    difficulty: sutil
+    subset: correctness
+    file: inventario/garantia.py
+    line: 13
+    anchor: "return self.usadas < self.tope"
+    why: "Con el contador a tope-1 todavía cabe la reclamación que iguala el tope. `<=` dejaría una de más."
+    match:
+      - "tope"
+acceptable:
+  - id: nombre-largo
+    subset: correctness
+    file: inventario/ruido.py
+    line: 4
+    anchor: "def numero_de_elementos_del_lote(lotes: list) -> int:"
+    why: "El nombre es largo y no esconde un fallo."
+    match:
+      - "numero_de_elementos"

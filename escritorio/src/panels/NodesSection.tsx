@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Flex, Input, Select, Switch, Typography } from 'antd'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 
@@ -8,7 +9,7 @@ import { isPristine, type DraftValue } from '@/config/draft'
 import { NODE_SPECS, type NodeId, type NodeSpec } from '@/config/nodes'
 import {
   editedAway,
-  editedKey,
+  isPersona,
   parseNodePrompts,
   restoredRoleText,
   roleText,
@@ -18,12 +19,21 @@ import {
   type RoleText,
 } from '@/config/nodePrompts'
 import { useWorkspace } from '@/config/workspace'
+import { api } from '@/api/client'
 import { SettingRow } from '@/panels/SettingRow'
 import type { ListedRow } from '@/config/listing'
 
 const { Paragraph, Text, Title } = Typography
 
 const CHOOSE_MODEL = 'Elige un modelo'
+
+interface AssemblySection {
+  name: string
+  owner: string
+  channel: string
+  chars: number
+  text: string
+}
 
 export function NodesSection({
   rows,
@@ -78,15 +88,16 @@ export function NodesSection({
                     const seed = roleText(factory, spec.id)
                     workspace.update(
                       'node_prompts',
-                      withRoleText(document, spec.id, restoredRoleText(shown, seed, editedKey(spec.id))),
+                      withRoleText(document, spec.id, restoredRoleText(shown, seed, 'guide')),
                     )
                   }}
                   factoryAway={
+                    isPersona(spec.id) &&
                     factory !== null &&
                     editedAway(
                       shownRoleText(document, factory, spec.id),
                       roleText(factory, spec.id),
-                      editedKey(spec.id),
+                      'guide',
                     )
                   }
                 />
@@ -194,39 +205,30 @@ function NodeCard({
             onFactory={() => workspace.toFactory(row.name)}
             onBlur={() => workspace.touch(row.name)}
           />
-          {editedKey(spec.id) === 'lens' ? (
+          {isPersona(spec.id) ? (
             <>
               <PromptField
-                id={`node-${spec.id}-lens`}
-                label="Lente"
-                value={text.lens ?? ''}
+                id={`node-${spec.id}-guide`}
+                label="Guía"
+                value={text.guide ?? ''}
                 disabled={disabled}
-                onChange={(lens) => onText({ lens })}
+                onChange={(guide) => onText({ guide })}
               />
               <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                El modelo recibe esta lente en el sistema, detrás del texto de presentación del rol.
-                Dice qué hallazgo emitir y cuál callar; si el rol entra en la review lo decide la
-                puerta de entrada. {spec.fixed}
+                El modelo recibe esta guía dentro de la hoja ensamblada. Si el rol entra en la
+                review lo decide la puerta de entrada. {spec.fixed}
               </Paragraph>
+              <AssemblyView role={spec.id} guide={text.guide ?? ''} />
+              <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
+                Restaurar valores
+              </Button>
             </>
           ) : (
-            <>
-              <PromptField
-                id={`node-${spec.id}-persona`}
-                label="Revisor"
-                value={text.persona ?? ''}
-                disabled={disabled}
-                onChange={(persona) => onText({ persona })}
-              />
-              <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                El modelo sigue recibiendo el sistema y el prompt ya publicados. Esta ficha edita el
-                documento del revisor. {spec.fixed}
-              </Paragraph>
-            </>
+            <Paragraph type="secondary" style={{ marginBottom: 8 }}>
+              El modelo recibe el sistema y el prompt publicados. El documento del rol está en la
+              ayuda, de solo lectura. {spec.fixed}
+            </Paragraph>
           )}
-          <Button size="small" onClick={onFactory} disabled={disabled || !factoryAway}>
-            Restaurar valores
-          </Button>
         </>
       ) : (
         <Select
@@ -248,6 +250,46 @@ function claudeShown(dial: DraftValue | undefined): string | null {
   if (typeof dial !== 'string') return null
   const choice = dial.trim()
   return choice === '' ? null : choice
+}
+
+function AssemblyView({ role, guide }: { role: NodeId; guide: string }) {
+  const [sections, setSections] = useState<AssemblySection[] | null>(null)
+  const requestId = useRef(0)
+  useEffect(() => {
+    const id = ++requestId.current
+    if (guide.trim() === '') {
+      setSections(null)
+      return
+    }
+    setSections(null)
+    const handle = setTimeout(() => {
+      api
+        .post<{ sections: AssemblySection[] }>(`/api/config/node-prompts/${role}/preview`, { guide })
+        .then((body) => {
+          if (requestId.current === id) setSections(body.sections)
+        })
+        .catch(() => {
+          if (requestId.current === id) setSections(null)
+        })
+    }, 400)
+    return () => {
+      clearTimeout(handle)
+      requestId.current += 1
+    }
+  }, [role, guide])
+  if (sections === null) return null
+  return (
+    <div className="node-assembly">
+      {sections.map((section) => (
+        <label key={section.name} className="node-field">
+          <Text type="secondary">
+            {section.name} · {section.owner} · {section.channel} · {section.chars}
+          </Text>
+          <Input.TextArea value={section.text} readOnly autoSize={{ minRows: 2, maxRows: 8 }} />
+        </label>
+      ))}
+    </div>
+  )
 }
 
 function PromptField({
