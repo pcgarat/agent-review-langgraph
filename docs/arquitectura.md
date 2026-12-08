@@ -450,7 +450,7 @@ repo y deja en `reviews:jobs` un `ReviewRequest` con `launch=True`,
 También puede encolar el gold set
 ([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso sale con el SHA ya
 puesto, `engine=llm`, `repo=goldset/<caso>` y un `pipeline_id` nuevo. El worker
-monta el VCS del directorio `tests/eval/<caso>`, no el del despliegue.
+monta el VCS del directorio `tests/eval/gold/<caso>`, no el del despliegue.
 
 ### 4.2 Bucle del worker
 
