@@ -38,7 +38,7 @@ export interface GraphCanvasProps {
 interface StepData extends Record<string, unknown> {
   label: string
   phase: Phase
-  personas: string[]
+  square: boolean
   time: string
   tokens: string
   cached: string
@@ -57,19 +57,13 @@ const ariaLabelConfig = {
 }
 
 function StepView({ id, data }: NodeProps<StepNode>) {
+  const shape = data.square ? 'graph-node graph-node--square' : 'graph-node'
   return (
-    <div className="graph-node" data-phase={data.phase}>
+    <div className={shape} data-phase={data.phase}>
       <Handle type="target" position={Position.Top} id="in" isConnectable={false} />
       {data.time !== '' ? <div className="graph-node__time">{data.time}</div> : null}
       <div className="graph-node__name">{data.label}</div>
       <div className="graph-node__phase">{data.phase}</div>
-      {data.personas.length > 0 ? (
-        <ul className="graph-node__personas">
-          {data.personas.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      ) : null}
       {data.tokens !== '' ? (
         <div className="graph-node__spend">
           <span>{data.tokens}</span>
@@ -98,7 +92,7 @@ function toNodes(
     data: {
       label: node.label,
       phase: node.phase,
-      personas: [...node.personas],
+      square: node.kind === 'persona',
       ...badgeOf(medidas?.[node.id]),
     },
     draggable: false,
@@ -107,7 +101,8 @@ function toNodes(
     focusable: true,
     deletable: false,
     ariaLabel: badgeLabel(node.label, node.phase, medidas?.[node.id]),
-    initialWidth: 200,
+    initialWidth: node.kind === 'persona' ? 120 : 200,
+    initialHeight: node.kind === 'persona' ? 120 : undefined,
   }))
 }
 

@@ -70,8 +70,9 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0059](0059-reinicio-pendiente-calculado.md) | El servidor calcula qué servicio hay que reiniciar o recrear tras publicar un dial de arranque o guardar `data/stack.env` | Aceptado |
 | [0060](0060-log-de-cada-contenedor.md) | Cada contenedor de la lista blanca deja leer su log desde Servidores, redactado y solo para el operador | Aceptado |
 | [0061](0061-un-solo-sitio-por-modelo.md) | El modelo de cada rol vive solo en el dial `llm_model_<rol>`; el registro ya no tiene `bindings` | Aceptado |
-| [0062](0062-ficha-de-la-review.md) | La ficha de una review enseña la ejecución; el gasto es por nodo y el grafo es el del arranque | Aceptado (la lista de herramientas del nodo, enmendada por [ADR-0063](0063-acceso-del-nodo.md)) |
+| [0062](0062-ficha-de-la-review.md) | La ficha de una review enseña la ejecución; el gasto es por nodo y el grafo es el del arranque | Aceptado (la lista de herramientas del nodo, enmendada por [ADR-0063](0063-acceso-del-nodo.md); el cuadrado por persona, por [ADR-0064](0064-revisores-en-linea.md)) |
 | [0063](0063-acceso-del-nodo.md) | El nodo elegido enseña sus herramientas y si tenía el sandbox; Nodos enseña el mismo acceso | Aceptado |
+| [0064](0064-revisores-en-linea.md) | Cada persona del revisor es un cuadrado en fila, con sus cifras y su razonamiento | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

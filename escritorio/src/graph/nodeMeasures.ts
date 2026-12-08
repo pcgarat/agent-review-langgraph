@@ -28,6 +28,35 @@ export interface TuneFigures {
   files: number | null
 }
 
+export interface PersonaMeasure {
+  name: string
+  executed?: boolean | null
+  tokens?: number
+  cached_tokens?: number | null
+}
+
+/**
+ * Medidas de los nodos, más las de cada persona que corrió.
+ * El tiempo es el del paso `reviewer`: las ramas comparten ese reloj.
+ */
+export function measuresWithPersonas(
+  steps: readonly MeasureStep[],
+  personas: readonly PersonaMeasure[] = [],
+  now = Date.now(),
+): Record<string, NodeMeasure> {
+  const base = measuresOf(steps, now)
+  const shared = base.reviewer
+  for (const lane of personas) {
+    if (lane.executed === false) continue
+    const tokens = lane.tokens ?? 0
+    const cached = lane.cached_tokens === undefined ? null : lane.cached_tokens
+    const time = lane.executed === true ? (shared?.time ?? '') : ''
+    if (time === '' && tokens === 0 && cached == null) continue
+    base[lane.name] = { time, tokens, cached }
+  }
+  return base
+}
+
 export function measuresOf(
   steps: readonly MeasureStep[],
   now = Date.now(),

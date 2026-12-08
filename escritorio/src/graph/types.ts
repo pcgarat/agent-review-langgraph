@@ -24,6 +24,11 @@ export interface GraphTrace {
   nodes: readonly { readonly name: string }[]
   next: readonly string[]
   running?: readonly string[]
+  /**
+   * Personas del fan-out. Sin la lista, cada cuadrado hereda la fase del revisor.
+   * `executed: false` es una persona que esta review no llamó.
+   */
+  reviewers?: readonly { readonly name: string; readonly executed?: boolean | null }[]
 }
 
 export interface ProjectedNode {
@@ -31,8 +36,8 @@ export interface ProjectedNode {
   label: string
   phase: Phase
   position: { readonly x: number; readonly y: number }
-  /** Nombres de personas. Solo el revisor los lleva; el resto queda vacío. */
-  personas: readonly string[]
+  /** `persona`: un cuadrado del fan-out. `step`: un nodo del mapa. */
+  kind: 'step' | 'persona'
 }
 
 export interface ProjectedEdge {

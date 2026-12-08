@@ -25,6 +25,7 @@ from agent_review.domain.models import DiscardedFinding, ToolUsage
 from agent_review.domain.trace import (
     GraphShape,
     PauseKindName,
+    PersonaStep,
     ReviewReads,
     ReviewTrace,
     TraceNode,
@@ -197,6 +198,7 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
     state, pending = _state_of(tuples, nodes)
     values = tuples[0].checkpoint.get("channel_values") or {}
     account = _account(values, nodes)
+    reviewers = _personas_of(values, nodes)
     return ReviewTrace(
         review_key=thread_id,
         thread_id=thread_id,
@@ -206,6 +208,7 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
         pause_kind=_pause_kind(tuples[0]) if state == "paused" else None,
         updated_at=_tuple_ts(tuples[0]),
         started_at=_tuple_ts(tuples[-1]),
+        reviewers=reviewers,
         **account,
     )
 
@@ -624,6 +627,112 @@ def _as_list(grouped: dict[str, list[Any]], key: str) -> list[Any]:
 def _last(grouped: dict[str, list[Any]], key: str) -> Any:
     values = grouped.get(key) or []
     return values[-1] if values else None
+
+
+# Claves de gasto por nodo, no por persona. Un hilo anterior dejó ahí la suma.
+_NODE_KEYS = frozenset({"reviewer", "verify", "fix_dispatch"})
+
+
+def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[PersonaStep]:
+    """Una fila por persona admitida, rechazada o con rastro propio.
+
+    La caché y los cortes solo se reparten si la clave es la persona. La clave
+    `reviewer` es la suma de un hilo anterior y no se copia a cada cuadrado.
+    """
+    admitted = values.get("admitted_personas")
+    admitted_names = list(admitted) if isinstance(admitted, dict) else []
+    declined_raw = values.get("declined_personas")
+    declined = [str(name) for name in declined_raw] if isinstance(declined_raw, list) else []
+    tokens = _int_dict(values.get("tokens_spent"))
+    cached = {
+        key: value
+        for key, value in _int_dict(values.get("cached_tokens")).items()
+        if key not in _NODE_KEYS
+    }
+    cuts = {
+        key: value
+        for key, value in _int_dict(values.get("stream_cuts")).items()
+        if key not in _NODE_KEYS
+    }
+    capped = _int_dict(values.get("output_capped"))
+    usage = values.get("tool_usage")
+    usage = usage if isinstance(usage, dict) else {}
+    sources = values.get("finding_sources")
+    sources = sources if isinstance(sources, dict) else {}
+    findings = values.get("findings")
+    findings = findings if isinstance(findings, list) else []
+    names: list[str] = []
+    for name in (
+        *admitted_names,
+        *declined,
+        *tokens,
+        *cached,
+        *cuts,
+        *capped,
+        *usage,
+        *(owner for owner in sources.values() if isinstance(owner, str)),
+    ):
+        text = str(name)
+        if not text or text in _NODE_KEYS or text in names:
+            continue
+        names.append(text)
+    closed = any(node.name == "reviewer" for node in nodes)
+    admitted_set = {str(name) for name in admitted_names}
+    declined_set = set(declined)
+    steps: list[PersonaStep] = []
+    for name in names:
+        evidence = (
+            name in tokens
+            or name in cached
+            or name in cuts
+            or name in capped
+            or name in usage
+            or any(owner == name for owner in sources.values())
+        )
+        if name in declined_set and name not in admitted_set:
+            executed: bool | None = False
+        elif name in admitted_set or evidence:
+            executed = True if closed else None
+        else:
+            executed = False if closed else None
+        own = [item for item in findings if _owner(sources, item) == name]
+        summary: dict[str, int] | None = None
+        if executed is True:
+            summary = {"returned": len(own), "contract": 0, "l0": 0, "kept": len(own)}
+            if capped.get(name, 0) > 0:
+                summary["capped"] = capped[name]
+        output = ""
+        if executed is True:
+            output = _clip(
+                "\n".join(line for line in (_finding_line(item) for item in own) if line)
+            )
+        steps.append(
+            PersonaStep(
+                name=name,
+                executed=executed,
+                tokens=tokens.get(name, 0),
+                cached_tokens=cached.get(name),
+                stream_cuts=cuts.get(name, 0),
+                readings=_as_usage(usage.get(name)),
+                output=output,
+                summary=summary,
+            )
+        )
+    return steps
+
+
+def _owner(sources: dict[str, Any], finding: Any) -> str:
+    found = _text(_field(finding, "id"))
+    if not found:
+        found = f"{_field(finding, 'file')}:{_field(finding, 'line')}:{_field(finding, 'title')}"
+    owner = sources.get(found)
+    return owner if isinstance(owner, str) else ""
+
+
+def _int_dict(raw: Any) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    return {str(key): value for key, value in raw.items() if isinstance(value, int)}
 
 
 def _account(values: dict[str, Any], nodes: list[TraceNode]) -> dict[str, Any]:

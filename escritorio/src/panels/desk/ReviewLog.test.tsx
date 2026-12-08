@@ -193,10 +193,13 @@ describe('panel del log', () => {
       source?.open()
       source?.emit('start', { role: 'correctness', batch: 1, total: 1, meta: { node: 'reviewer' } })
       source?.emit('reasoning', { role: 'correctness', batch: 1, total: 1, text: 'piensa el revisor' })
+      source?.emit('start', { role: 'security', batch: 1, total: 1, meta: { node: 'reviewer' } })
+      source?.emit('reasoning', { role: 'security', batch: 1, total: 1, text: 'mira la seguridad' })
       source?.emit('start', { role: 'verifier', batch: 1, total: 1, meta: {} })
       source?.emit('reasoning', { role: 'verifier', batch: 1, total: 1, text: 'duda el verificador' })
     })
     expect(screen.getByTestId('review-reasoning')).toHaveTextContent('piensa el revisor')
+    expect(screen.getByTestId('review-reasoning')).toHaveTextContent('mira la seguridad')
     expect(screen.getByTestId('review-reasoning')).toHaveTextContent('duda el verificador')
 
     rerender(
@@ -205,6 +208,7 @@ describe('panel del log', () => {
       </ConfigProvider>,
     )
     expect(screen.getByTestId('review-reasoning')).toHaveTextContent('piensa el revisor')
+    expect(screen.getByTestId('review-reasoning')).toHaveTextContent('mira la seguridad')
     expect(screen.getByTestId('review-reasoning')).not.toHaveTextContent('duda el verificador')
 
     rerender(
@@ -215,6 +219,15 @@ describe('panel del log', () => {
     expect(screen.getByRole('region', { name: 'Razonamiento' })).toHaveTextContent(
       'Este nodo no dejó razonamiento.',
     )
+
+    rerender(
+      <ConfigProvider>
+        <ReviewLog reasoning_available reviewKey={KEY} nodeId="correctness" />
+      </ConfigProvider>,
+    )
+    expect(screen.getByTestId('review-reasoning')).toHaveTextContent('piensa el revisor')
+    expect(screen.getByTestId('review-reasoning')).not.toHaveTextContent('mira la seguridad')
+    expect(screen.getByTestId('review-reasoning')).not.toHaveTextContent('duda el verificador')
   })
 
   it('la consola abre el SSE codificado y lo cierra al volver al diario', () => {

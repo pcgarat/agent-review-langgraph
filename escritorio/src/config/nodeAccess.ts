@@ -56,6 +56,10 @@ export function graphNodeAccess(input: GraphAccessInput): NodeAccess {
   if (input.engine === 'claude') {
     return input.nodeId === 'reviewer' ? claudeAccess() : NONE
   }
+  if (PERSONA_IDS.includes(input.nodeId)) {
+    if (input.dials == null) return UNKNOWN
+    return reviewerAccess(input.dials, [input.nodeId], input.models)
+  }
   if (input.nodeId !== 'reviewer' && input.nodeId !== 'verify' && input.nodeId !== 'fix_dispatch') {
     return NONE
   }

@@ -132,13 +132,65 @@ describe('proyección del grafo', () => {
     expect(projected.nodes.find((node) => node.id === 'verify')).toBeUndefined()
   })
 
-  it('pone los nombres de personas solo en el revisor', () => {
-    const projected = projectGraph('llm', null, ['correctness', 'security'])
-    const reviewer = projected.nodes.find((node) => node.id === 'reviewer')
-    const scope = projected.nodes.find((node) => node.id === 'scope')
-    expect(reviewer?.personas).toEqual(['correctness', 'security'])
-    expect(scope?.personas).toEqual([])
-    expect(projectGraph('claude').nodes.find((node) => node.id === 'reviewer')?.personas).toEqual([])
+  it('abre un cuadrado por persona, en fila, y apaga la que no corrió', () => {
+    const projected = projectGraph(
+      'llm',
+      {
+        state: 'completed',
+        nodes: [{ name: 'scope' }, { name: 'reviewer' }],
+        next: [],
+        reviewers: [
+          { name: 'correctness', executed: true },
+          { name: 'security', executed: false },
+          { name: 'standards', executed: true },
+        ],
+      },
+      ['correctness', 'security'],
+    )
+    const ids = projected.nodes.map((node) => node.id)
+    expect(ids).not.toContain('reviewer')
+    expect(ids).toEqual([
+      'scope',
+      'correctness',
+      'security',
+      'standards',
+      'merge',
+      'verify',
+      'policy',
+      'hitl',
+      'fix_dispatch',
+      'publish',
+      'fix_wait',
+      'publish_fix',
+      'notify_fix',
+      'notify',
+    ])
+    const row = projected.nodes.filter((node) => node.kind === 'persona')
+    expect(row.map((node) => node.label)).toEqual(['Corrección', 'Seguridad', 'Estándares'])
+    expect(row.map((node) => node.phase)).toEqual(['hecho', 'apagado', 'hecho'])
+    expect(new Set(row.map((node) => node.position.y)).size).toBe(1)
+    expect(row[0]?.position.x).toBeLessThan(row[1]?.position.x ?? 0)
+    expect(row[1]?.position.x).toBeLessThan(row[2]?.position.x ?? 0)
+    const left = row[0]?.position.x ?? 0
+    const right = (row[2]?.position.x ?? 0) + 120
+    expect((left + right) / 2).toBe(100)
+    expect(projected.edges.map((edge) => [edge.source, edge.target])).toEqual(
+      expect.arrayContaining([
+        ['scope', 'correctness'],
+        ['scope', 'security'],
+        ['scope', 'standards'],
+        ['correctness', 'merge'],
+        ['security', 'merge'],
+        ['standards', 'merge'],
+      ]),
+    )
+    expect(projected.edges.some((edge) => edge.source === 'reviewer' || edge.target === 'reviewer')).toBe(false)
+    expect(projectGraph('claude').nodes.find((node) => node.id === 'reviewer')?.kind).toBe('step')
+  })
+
+  it('sin traza los cuadrados quedan pendientes', () => {
+    const projected = projectGraph('llm', null, ['correctness'])
+    expect(projected.nodes.find((node) => node.id === 'correctness')?.phase).toBe('pendiente')
   })
 
   it('el motor llm conserva el retorno de fix_wait a fix_dispatch', () => {

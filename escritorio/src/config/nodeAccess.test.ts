@@ -50,6 +50,25 @@ describe('acceso de un nodo', () => {
     expect(roleAccess('cli', off).tools).toEqual(['Read', 'Grep', 'Glob', 'Bash'])
   })
 
+  it('un cuadrado de persona enseña solo las herramientas de ese rol', () => {
+    expect(graphNodeAccess({ nodeId: 'correctness', engine: 'llm', dials: LOOP }).tools).toEqual([
+      'read_file',
+      'grep',
+      'list_dir',
+      'read_diff',
+    ])
+    expect(
+      graphNodeAccess({
+        nodeId: 'security',
+        engine: 'llm',
+        dials: { ...LOOP, review_tools_roles: 'correctness' },
+      }).tools,
+    ).toEqual([])
+    expect(graphNodeAccess({ nodeId: 'correctness', engine: 'llm', dials: null })).toMatchObject({
+      known: false,
+    })
+  })
+
   it('una persona fuera del bucle no hereda las herramientas de otra', () => {
     expect(roleAccess('security', { ...LOOP, review_tools_roles: 'correctness' }).tools).toEqual([])
     expect(roleAccess('correctness', { ...LOOP, review_tools_roles: 'correctness' }).tools).toEqual([

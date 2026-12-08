@@ -31,10 +31,22 @@ export interface ReviewDiscard {
   readonly reason?: string
 }
 
+export interface PersonaSlice {
+  readonly name: string
+  readonly executed?: boolean | null
+  readonly tokens?: number
+  readonly cached_tokens?: number | null
+  readonly stream_cuts?: number
+  readonly readings?: unknown
+  readonly output?: string
+  readonly summary?: Readonly<Record<string, number>> | null
+}
+
 export interface ReviewSessionTrace {
   readonly state?: string
   readonly nodes?: readonly ReviewSessionNode[]
   readonly next?: readonly string[]
+  readonly reviewers?: readonly PersonaSlice[]
 }
 
 export interface ReviewSessionDetail {

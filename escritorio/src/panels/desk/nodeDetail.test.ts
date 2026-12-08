@@ -54,12 +54,11 @@ describe('detalle de un nodo', () => {
       nodeId: 'reviewer',
       detail: DONE,
       published: PUBLISHED,
-      personas: ['correctness', 'security'],
     })
     expect(reviewer).toMatchObject({
       kind: 'done',
       title: 'Revisor',
-      personas: ['correctness', 'security'],
+      personas: [],
       cifras:
         'La skill devolvió 3 · 1 descartado por contrato · 2 entran · 1 llamada recortada por el techo de salida',
       lecturas: `2 turnos · 4 lecturas · ${format(1000)} bytes · src/a.py`,
@@ -85,6 +84,66 @@ describe('detalle de un nodo', () => {
     })
     expect(reviewer).toMatchObject({ access: { known: false, sandbox: 'desconocido' } })
     expect(JSON.stringify(reviewer)).not.toContain('read_file')
+  })
+
+  it('una persona enseña sus cifras y la que no corrió dice que no se ejecutó', () => {
+    const detail: ReviewSessionDetail = {
+      ...DONE,
+      models: { correctness: 'a', security: 'b' },
+      launch: { overrides: PUBLISHED },
+      trace: {
+        state: 'completed',
+        next: [],
+        nodes: [
+          {
+            name: 'reviewer',
+            entered_at: '2026-12-07T10:00:00.000Z',
+            started_at: '2026-12-07T10:02:00.000Z',
+            tokens: 15,
+            cached_tokens: 9,
+          },
+        ],
+        reviewers: [
+          {
+            name: 'correctness',
+            executed: true,
+            tokens: 10,
+            cached_tokens: 4,
+            stream_cuts: 1,
+            summary: { returned: 1, contract: 0, l0: 0, kept: 1 },
+            readings: { turns: 1, tool_calls: 2, bytes_served: 10, files_read: ['a.py'] },
+            output: '- [P1] Naming',
+          },
+          { name: 'security', executed: false, tokens: 0, output: '' },
+        ],
+      },
+    }
+    const ran = nodeDetail({
+      nodeId: 'correctness',
+      detail,
+      published: null,
+      personas: ['correctness', 'security'],
+    })
+    expect(ran).toMatchObject({
+      kind: 'done',
+      title: 'Corrección',
+      phase: 'hecho',
+      cifras: 'La skill devolvió 1 · 1 entra',
+      lecturas: `1 turno · 2 lecturas · ${format(10)} bytes · a.py`,
+      gasto: `${format(10)} tokens`,
+      output: '- [P1] Naming',
+    })
+    if (ran.kind !== 'done') return
+    expect(ran.ajuste).toEqual([`Caché ${format(4)} tokens`, '1 corte de stream'])
+    expect(JSON.stringify(ran)).not.toContain(format(15))
+
+    const skipped = nodeDetail({
+      nodeId: 'security',
+      detail,
+      published: null,
+      personas: ['correctness', 'security'],
+    })
+    expect(skipped).toMatchObject({ kind: 'skipped', title: 'Seguridad', phase: 'apagado' })
   })
 
   it('acepta el uso y el gasto con los nombres del dominio', () => {
@@ -127,22 +186,27 @@ describe('detalle de un nodo', () => {
       ...NOT_STARTED,
       launch: { overrides: { review_tools_roles: '' } },
     }
-    const reviewer = nodeDetail({ nodeId: 'reviewer', detail: quiet, published: PUBLISHED })
-    expect(reviewer).toMatchObject({ kind: 'skipped', title: 'Revisor' })
+    const reviewer = nodeDetail({
+      nodeId: 'correctness',
+      detail: quiet,
+      published: PUBLISHED,
+      personas: ['correctness'],
+    })
+    expect(reviewer).toMatchObject({ kind: 'skipped', title: 'Corrección' })
     expect(JSON.stringify(reviewer)).not.toContain('read_file')
   })
 
   it('el revisor con bucle enseña herramientas y los topes del launch', () => {
     const model = nodeDetail({
-      nodeId: 'reviewer',
+      nodeId: 'correctness',
       detail: { ...NOT_STARTED, trace: null },
       published: PUBLISHED,
       personas: ['correctness'],
     })
     expect(model).toMatchObject({
       kind: 'plan',
-      title: 'Revisor',
-      personas: ['correctness'],
+      title: 'Corrección',
+      personas: [],
       reads: true,
       tools: ['read_file', 'grep', 'list_dir', 'read_diff'],
     })
@@ -160,8 +224,13 @@ describe('detalle de un nodo', () => {
 
   it('con traza y sin launch no rellena el plan con lo publicado', () => {
     const detail: ReviewSessionDetail = { ...NOT_STARTED, launch: null }
-    const model = nodeDetail({ nodeId: 'reviewer', detail, published: PUBLISHED })
-    expect(model).toMatchObject({ kind: 'skipped', title: 'Revisor' })
+    const model = nodeDetail({
+      nodeId: 'correctness',
+      detail,
+      published: PUBLISHED,
+      personas: ['correctness'],
+    })
+    expect(model).toMatchObject({ kind: 'skipped', title: 'Corrección' })
     expect(JSON.stringify(model)).not.toContain('read_file')
   })
 
@@ -210,19 +279,26 @@ describe('detalle de un nodo', () => {
         },
       },
     }
-    const model = nodeDetail({
-      nodeId: 'reviewer',
+    const security = nodeDetail({
+      nodeId: 'security',
       detail,
       published: PUBLISHED,
       personas: ['correctness', 'security'],
     })
-    expect(model).toMatchObject({ kind: 'done' })
-    if (model.kind !== 'done') return
-    expect(model.access.byPersona).toEqual([
-      { id: 'correctness', title: 'Corrección', tools: [] },
-      { id: 'security', title: 'Seguridad', tools: ['read_file', 'grep', 'list_dir'] },
-    ])
-    expect(model.access.sandbox).toBe('no')
+    const correctness = nodeDetail({
+      nodeId: 'correctness',
+      detail,
+      published: PUBLISHED,
+      personas: ['correctness', 'security'],
+    })
+    expect(security).toMatchObject({
+      kind: 'done',
+      access: { tools: ['read_file', 'grep', 'list_dir'], byPersona: [], sandbox: 'no' },
+    })
+    expect(correctness).toMatchObject({
+      kind: 'done',
+      access: { tools: [], byPersona: [], sandbox: 'no' },
+    })
   })
 
   it('en curso y sin arranque no copia las herramientas publicadas', () => {
@@ -232,12 +308,12 @@ describe('detalle de un nodo', () => {
       trace: { state: 'in_progress', nodes: [], next: ['reviewer'] },
     }
     const model = nodeDetail({
-      nodeId: 'reviewer',
+      nodeId: 'correctness',
       detail,
       published: PUBLISHED,
       personas: ['correctness'],
     })
-    expect(model).toMatchObject({ kind: 'plan', reads: false, unavailable: true })
+    expect(model).toMatchObject({ kind: 'plan', title: 'Corrección', reads: false, unavailable: true })
     expect(JSON.stringify(model)).not.toContain('read_file')
   })
 

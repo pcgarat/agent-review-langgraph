@@ -1,7 +1,7 @@
 import { graphNodeAccess, type NodeAccess } from '@/config/nodeAccess'
 import { projectGraph } from '@/graph/project'
 import type { Engine, GraphTrace, Phase, ProjectedNode } from '@/graph/types'
-import type { ReviewSessionDetail, ReviewSessionNode } from '@/panels/desk/reviewSession'
+import type { PersonaSlice, ReviewSessionDetail, ReviewSessionNode } from '@/panels/desk/reviewSession'
 
 const NUMBER = new Intl.NumberFormat('es-ES')
 
@@ -87,10 +87,29 @@ export function nodeDetail(input: NodeDetailInput): NodeDetail {
   if (node.phase === 'saltado' || node.phase === 'apagado') {
     return { kind: 'skipped', title: node.label, phase: node.phase, access: NO_ACCESS }
   }
+  const dials = dialsOf(detail, input.published)
   if (node.phase === 'hecho') {
-    return doneOf(node, lastNode(detail, node.id), accessFor(node, engine, input, dialsOf(detail, input.published)))
+    const ran = node.kind === 'persona' ? sliceNode(personaSlice(detail, node.id)) : lastNode(detail, node.id)
+    return doneOf(node, ran, accessFor(node, engine, input, dials))
   }
-  return planOf(node, engine, dialsOf(detail, input.published), input)
+  return planOf(node, engine, dials, input)
+}
+
+function personaSlice(detail: ReviewSessionDetail, id: string): PersonaSlice | null {
+  return detail.trace?.reviewers?.find((item) => item.name === id) ?? null
+}
+
+function sliceNode(slice: PersonaSlice | null): ReviewSessionNode | null {
+  if (slice == null) return null
+  return {
+    name: slice.name,
+    summary: slice.summary,
+    readings: slice.readings,
+    tokens: slice.tokens,
+    cached_tokens: slice.cached_tokens,
+    stream_cuts: slice.stream_cuts,
+    output: slice.output,
+  }
 }
 
 function doneOf(node: ProjectedNode, ran: ReviewSessionNode | null, access: NodeAccess): NodeDetail {
@@ -98,9 +117,9 @@ function doneOf(node: ProjectedNode, ran: ReviewSessionNode | null, access: Node
     kind: 'done',
     title: node.label,
     phase: node.phase,
-    personas: node.personas,
+    personas: [],
     access,
-    cifras: cifrasOf(node.id, ran?.summary),
+    cifras: cifrasOf(node.kind === 'persona' ? 'reviewer' : node.id, ran?.summary),
     discarded: discardedOf(ran),
     lecturas: lecturasText(collectReadings(ran)),
     gasto: gastoText(collectSpend(ran)),
@@ -135,12 +154,12 @@ function planOf(
     kind: 'plan' as const,
     title: node.label,
     phase: node.phase,
-    personas: node.personas,
+    personas: [],
     access,
   }
   if (!access.known) return { ...base, reads: false as const, unavailable: true }
   const any = access.tools.length > 0 || access.byPersona.some((item) => item.tools.length > 0)
-  if (node.id === 'reviewer' && engine === 'llm' && any) {
+  if ((node.id === 'reviewer' || node.kind === 'persona') && engine === 'llm' && any) {
     return { ...base, reads: true as const, tools: access.tools, limits: limitsOf(dials ?? {}) }
   }
   return { ...base, reads: false as const }
@@ -157,7 +176,7 @@ function accessFor(
     nodeId: node.id,
     engine,
     dials,
-    personas: input.personas ?? (node.personas.length > 0 ? node.personas : undefined),
+    personas: node.kind === 'persona' ? [node.id] : input.personas,
     models: detail?.models ?? null,
   })
 }
@@ -172,6 +191,7 @@ function graphTrace(detail: ReviewSessionDetail): GraphTrace | null {
     nodes: (trace.nodes ?? []).map((node) => ({ name: node.name })),
     next: trace.next ?? [],
     running: (detail.running ?? []).map((item) => item.node),
+    reviewers: trace.reviewers,
   }
 }
 

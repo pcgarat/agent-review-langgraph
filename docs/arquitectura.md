@@ -384,10 +384,10 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
 | `tokens_spent` | Suma de dict | Tokens confirmados por persona, más el verificador: el gasto del presupuesto de la review. El fix no entra: tiene otro contador |
 | `node_tokens` | Suma de dict | Tokens confirmados por nodo (`reviewer`, `verify`, `fix_dispatch`). El fan-out suma en `reviewer`. Cero no se escribe. Lo lee el recorrido; un hilo anterior no lo tiene y la ficha suma `tokens_spent` |
-| `cached_tokens` | Suma de dict | Caché del proveedor por nodo. No se escribe si algún turno no la reportó. Cero es medido |
-| `stream_cuts` | Suma de dict | Cortes de stream que reintentaron un lote, por nodo. Cero no se escribe |
+| `cached_tokens` | Suma de dict | Caché del proveedor. El revisor la escribe por persona; `verify`, por nodo. Un hilo anterior la tiene sumada en `reviewer` y la ficha no la reparte. No se escribe si algún turno no la reportó. Cero es medido |
+| `stream_cuts` | Suma de dict | Cortes de stream que reintentaron un lote. La misma clave que `cached_tokens`. Cero no se escribe |
 | `pr_url`, `source_branch` | Sustituye | URL y rama de origen, leídas en `scope`. Vacías en un hilo anterior |
-| `graph_shape` | Sustituye | Nodos y aristas compilados al construir el grafo. `scope` los copia. La ficha pinta esa forma; un nodo que esta ejecución no llamó se ve apagado ([ADR-0062](adr/0062-ficha-de-la-review.md)) |
+| `graph_shape` | Sustituye | Nodos y aristas compilados al construir el grafo. `scope` los copia. La ficha pinta esa forma y abre `reviewer` en un cuadrado por persona; la que esta ejecución no llamó se ve más transparente ([ADR-0062](adr/0062-ficha-de-la-review.md), [ADR-0064](adr/0064-revisores-en-linea.md)) |
 | `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
@@ -705,7 +705,11 @@ reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
 ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
 las que tenía acceso y si tenía el sandbox. El grafo es el
-que `scope` guardó en `graph_shape`. `web` sirve la API y no un build
+que `scope` guardó en `graph_shape`. En el motor `llm`, el nodo `reviewer` de
+esa forma se dibuja como un cuadrado por persona con modelo, en fila: al
+elegirlo, el panel derecho y el razonamiento son solo los suyos. La que esta
+ejecución no llamó se ve más transparente
+([ADR-0064](adr/0064-revisores-en-linea.md)). `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
 se retiró y el escritorio cubre ese puesto.

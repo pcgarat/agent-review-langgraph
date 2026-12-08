@@ -24,6 +24,7 @@ from agent_review.domain.models import (
     Finding,
     FindingDecision,
     HitlDecision,
+    ReviewerResult,
     ReviewRequest,
     Severity,
     ToolUsage,
@@ -129,6 +130,57 @@ def test_el_gasto_la_forma_y_el_pr_quedan_en_el_recorrido() -> None:
     assert "Naming" in reviewer.output
     scope = next(node for node in trace.nodes if node.name == "scope")
     assert "ficheros" in scope.output
+
+
+def test_cada_persona_queda_aparte_en_el_recorrido() -> None:
+    """El fan-out no se suma en un solo cuadrado: cada persona trae lo suyo."""
+
+    class _Priced:
+        name = "correctness"
+
+        def review(self, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            return ReviewerResult(
+                findings=[_escalating_finding()],
+                tokens_used=42,
+                cached_tokens=7,
+                tool_usage=ToolUsage(turns=1, tool_calls=2, bytes_served=9, files_read=["a.php"]),
+            )
+
+    class _Declined:
+        name = "previous_comments"
+
+        def review(self, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            raise AssertionError("la puerta no debía dejar entrar a previous_comments")
+
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="personas")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_Priced(), _Declined()],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    ).compile(checkpointer=_memory_saver())
+    process_request(graph, request)
+    trace = read_trace(graph.checkpointer, request.thread_id)
+
+    assert trace is not None
+    by_name = {step.name: step for step in trace.reviewers}
+    ran = by_name["correctness"]
+    assert ran.executed is True
+    assert ran.tokens == 42
+    assert ran.cached_tokens == 7
+    assert ran.readings is not None
+    assert ran.readings.files_read == ["a.php"]
+    assert "Naming" in ran.output
+    assert ran.summary is not None
+    assert ran.summary["kept"] == 1
+    skipped = by_name["previous_comments"]
+    assert skipped.executed is False
+    assert skipped.tokens == 0
+    assert skipped.output == ""
+    reviewer = next(node for node in trace.nodes if node.name == "reviewer")
+    assert reviewer.tokens == 42
+    assert reviewer.cached_tokens == 7
 
 
 def test_el_verificador_guarda_sus_tokens_en_el_nodo() -> None:
@@ -411,6 +463,7 @@ def test_el_recorrido_no_viaja_por_el_estado() -> None:
     allowed = {name for _module, name in build_serde()._allowed_msgpack_modules or ()}
     assert "ReviewTrace" not in allowed
     assert "TraceNode" not in allowed
+    assert "PersonaStep" not in allowed
     assert set(ReviewTrace.model_fields) == {
         "review_key",
         "thread_id",
@@ -428,6 +481,7 @@ def test_el_recorrido_no_viaja_por_el_estado() -> None:
         "retries",
         "reads",
         "shape",
+        "reviewers",
     }
     assert "GraphShape" not in allowed
     assert "ReviewReads" not in allowed

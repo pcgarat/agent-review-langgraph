@@ -5,7 +5,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 import { api, ApiError } from '@/api/client'
 import { NODE_SPECS } from '@/config/nodes'
 import { GraphCanvas, type Engine, type GraphShape, type GraphTrace } from '@/graph'
-import { measuresOf, tuneOf } from '@/graph/nodeMeasures'
+import { measuresWithPersonas, tuneOf } from '@/graph/nodeMeasures'
 import type { LaunchSnapshot } from '@/panels/desk/Photo'
 import { ReviewCommands, type ReviewCommandDetail } from '@/panels/desk/ReviewCommands'
 import { ReviewFacts } from '@/panels/desk/ReviewFacts'
@@ -53,6 +53,12 @@ interface ReviewTracePayload {
   retries?: number
   reads?: ReviewAccount['reads']
   shape?: GraphShape | null
+  reviewers?: {
+    name: string
+    executed?: boolean | null
+    tokens?: number
+    cached_tokens?: number | null
+  }[]
 }
 
 interface ReviewDetail {
@@ -160,7 +166,7 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
                     traza={graphTrace(data)}
                     forma={graphShape(data.trace)}
                     elegido={nodeId}
-                    medidas={measuresOf(data.trace?.nodes ?? [])}
+                    medidas={measuresWithPersonas(data.trace?.nodes ?? [], data.trace?.reviewers ?? [])}
                     onNodeClick={setNodeId}
                     personas={reviewerPersonas(data.engine, data.models)}
                   />
@@ -393,6 +399,7 @@ function graphTrace(detail: ReviewDetail): GraphTrace | null {
     nodes: trace.nodes.map((node) => ({ name: node.name })),
     next: trace.next,
     running: (detail.running ?? []).map((item) => item.node),
+    reviewers: trace.reviewers,
   }
 }
 

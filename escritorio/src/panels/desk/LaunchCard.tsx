@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { App, Button, Input, Splitter } from 'antd'
 
 import { api, ApiError } from '@/api/client'
+import { NODE_SPECS } from '@/config/nodes'
 import { useWorkspace } from '@/config/workspace'
 import { GraphCanvas, type Engine } from '@/graph'
 import { nodeDetail } from '@/panels/desk/nodeDetail'
@@ -20,6 +21,19 @@ interface LaunchResult {
 
 function publishedEngine(value: unknown): Engine {
   return value === 'claude' ? 'claude' : 'llm'
+}
+
+function publishedPersonas(
+  published: Readonly<Record<string, unknown>> | null,
+): string[] | undefined {
+  if (published == null || published.review_engine === 'claude') return undefined
+  const names = NODE_SPECS.filter((spec) => spec.node === 'reviewer' && spec.engine === 'llm')
+    .filter((spec) => {
+      const model = published[spec.model]
+      return typeof model === 'string' && model !== '' && model !== 'off'
+    })
+    .map((spec) => spec.id)
+  return names.length > 0 ? names : undefined
 }
 
 function failureReason(caught: unknown): string {
@@ -44,6 +58,7 @@ export function LaunchCard() {
   const example = workspace.mode === 'example'
   const published = workspace.document?.initial ?? null
   const motor = publishedEngine(published?.review_engine)
+  const personas = publishedPersonas(published)
   const [url, setUrl] = useState('')
   const [pending, setPending] = useState(false)
   const [nodeId, setNodeId] = useState<string | null>(null)
@@ -128,12 +143,12 @@ export function LaunchCard() {
       ) : null}
       <div style={{ flex: '1 1 auto', minHeight: 0, height: '100%', overflow: 'hidden' }}>
         {nodeId === null ? (
-          <GraphCanvas motor={motor} onNodeClick={setNodeId} />
+          <GraphCanvas motor={motor} personas={personas} onNodeClick={setNodeId} />
         ) : (
           <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
             <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
               <div style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
-                <GraphCanvas motor={motor} onNodeClick={setNodeId} />
+                <GraphCanvas motor={motor} personas={personas} onNodeClick={setNodeId} />
               </div>
             </Splitter.Panel>
             <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
@@ -145,6 +160,7 @@ export function LaunchCard() {
                   nodeId,
                   detail: { engine: motor },
                   published,
+                  personas,
                 })}
               />
             </Splitter.Panel>
