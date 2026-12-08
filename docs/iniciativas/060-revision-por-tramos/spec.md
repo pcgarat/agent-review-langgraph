@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-08 | Creado: 2026-12-07
 
 # Revisión de PR grandes por tramos
 
@@ -191,7 +191,7 @@ calculan y se registran, sin usarse.
 - El resumen trae la tabla por tramo. Cuando el presupuesto corta, dice que la
   review es parcial, también por debajo de `large_review_max_chars`. Por encima
   de ese dial, además, propone la partición.
-- El eval de la 006 sobre el *gold set* no pierde recall respecto a la
+- El eval de la 063 sobre el *gold set* no pierde recall respecto a la
   revisión de hoy. Si lo pierde, B3 no se enciende de fábrica.
 - `make ci` en verde, docs incluidos.
 

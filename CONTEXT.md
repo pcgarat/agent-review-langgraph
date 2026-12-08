@@ -266,8 +266,9 @@ Teams. **Nunca escribe en el repositorio revisado.**
 
 | Término | Definición |
 |---|---|
-| ***Gold set*** | El conjunto versionado de casos auditados a mano (`tests/eval/pr_3/`), con diff, `scope`, etiquetas y grabaciones. La fuente única del baseline es la spec [006](docs/iniciativas/archivo/006-eval-de-la-review/spec.md). |
-| **Caso de evaluación** | Un directorio del *gold set*: `labels.yaml` (procedencia, `scope`, etiquetas), `diff.patch`, `fixtures/` (los arboles a `head_sha` y `base_sha` que sirven L1 y el bucle de herramientas), `recorded.json` y `expected_report.json`. |
+| ***Gold set*** | Los casos sintéticos de `tests/eval/gold/` ([ADR-0063](docs/adr/0063-gold-set-sintetico.md)). El oráculo es la etiqueta, no una grabación. El PR #3 de la [006](docs/iniciativas/archivo/006-eval-de-la-review/spec.md) ya no está. |
+| **Caso de evaluación** | Un directorio del *gold set*: `labels.yaml` (procedencia, `size`, `scope`, etiquetas con `difficulty`), `diff.patch` y `fixtures/` (`head` y `base`). `recorded.json` y `expected_report.json` aparecen solo cuando alguien graba una medida. |
+| **Dificultad** (`difficulty`) | Qué hace falta para ver el defecto o para descartar la trampa: `obvio` (cabe en el hunk), `local` (el mismo fichero, fuera del contexto de 3 líneas), `cruce` (otro fichero del diff) o `sutil` (la línea parece correcta). |
 | **Etiqueta (`expected`/`must_not_report`/`acceptable`)** | Veredicto humano por hallazgo: debe salir, no debe salir (con motivo) o es cierto pero sin valor. Un hallazgo no etiquetado cuenta como falso positivo. |
 | ***Replay*** | Correr el grafo real con un `LlmPort` que devuelve las respuestas grabadas, abortando si el *fingerprint* del prompt o del caso no casa. Es el modo de CI. |
 | ***Fingerprint*** | Huella del prompt (rol + `system` + prompt + `max_tokens`) y del caso (nombre + diff + `scope`). Una grabación vieja con un prompt nuevo aborta en vez de medir el pasado ([ADR-0017](docs/adr/0017-replay-determinista-con-fingerprint.md)). |

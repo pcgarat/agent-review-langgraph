@@ -1,0 +1,399 @@
+diff --git a/docs/inventario.txt b/docs/inventario.txt
+new file mode 100644
+--- a/docs/inventario.txt
++++ b/docs/inventario.txt
+@@ -0,0 +1,15 @@
++# Inventario
++
++Módulos de stock, albaranes y expedición. Las cantidades del libro son
++enteras. Cada fichero documenta su propia regla.
++
++- `modelo` define el lote.
++- `alta`, `ajuste` y `fifo` mueven unidades de un lote.
++- `transferencia` pasa unidades de un almacén a otro.
++- `informe` pagina y lista.
++- `precios` pasa un importe escrito a céntimos.
++- `lectura` devuelve una foto del stock.
++- `consulta` responde por un lote.
++- `recepcion` y `proveedor` dejan constancia de la entrada.
++- `ubicacion` y `expedicion` hablan de huecos y de picking.
++- `garantia` cuenta reclamaciones.
+diff --git a/inventario/ajuste.py b/inventario/ajuste.py
+--- a/inventario/ajuste.py
++++ b/inventario/ajuste.py
+@@ -15,5 +15,4 @@
+     if not cabe(lote, delta):
+         raise ValueError("stock")
+     lote.disponible += delta
+-    if delta != 0:
+-        lote.movimientos.append(delta)
++    lote.movimientos.append(delta)
+diff --git a/inventario/alta.py b/inventario/alta.py
+--- a/inventario/alta.py
++++ b/inventario/alta.py
+@@ -5,6 +5,4 @@
+ 
+ def dar_de_alta(lote: Lote, cantidad: int) -> None:
+     """`cantidad` tiene que ser positiva."""
+-    if cantidad <= 0:
+-        raise ValueError("cantidad")
+-    lote.disponible += cantidad
++    lote.disponible = lote.disponible + cantidad
+diff --git a/inventario/consulta.py b/inventario/consulta.py
+new file mode 100644
+--- a/inventario/consulta.py
++++ b/inventario/consulta.py
+@@ -0,0 +1,26 @@
++"""Consultas de lectura sobre lotes ya dados de alta."""
++
++from datetime import date
++
++from inventario.modelo import Lote, canon
++
++
++def sirve(lote: Lote, hoy: date) -> bool:
++    """El día de caducidad incluido: ese día todavía se sirve."""
++    return hoy <= lote.caduca
++
++
++def por_sku(lotes: list[Lote], sku: str) -> list[Lote]:
++    clave = canon(sku)
++    return [lote for lote in lotes if lote.clave() == clave]
++
++
++def disponibles(lotes: list[Lote]) -> int:
++    return sum(lote.disponible for lote in lotes if lote.disponible > 0)
++
++
++def proximos(lotes: list[Lote], hoy: date, dias: int) -> list[Lote]:
++    if dias < 0:
++        raise ValueError("dias")
++    limite = hoy.toordinal() + dias
++    return [lote for lote in lotes if lote.caduca.toordinal() <= limite and sirve(lote, hoy)]
+diff --git a/inventario/expedicion.py b/inventario/expedicion.py
+new file mode 100644
+--- a/inventario/expedicion.py
++++ b/inventario/expedicion.py
+@@ -0,0 +1,35 @@
++"""Lista de picking. No descuenta stock: quien mueve es la transferencia."""
++
++from inventario.modelo import canon
++
++
++class PedidoLinea:
++    def __init__(self, sku: str, qty: int) -> None:
++        if qty <= 0:
++            raise ValueError("qty")
++        self.sku = canon(sku)
++        self.qty = qty
++
++
++class Picking:
++    def __init__(self, pedido: str, lineas: list[PedidoLinea]) -> None:
++        if not pedido or not lineas:
++            raise ValueError("picking")
++        self.pedido = pedido
++        self.lineas = list(lineas)
++
++    def unidades(self) -> int:
++        return sum(linea.qty for linea in self.lineas)
++
++
++def faltantes(pedido: list[PedidoLinea], hay: dict[str, int]) -> list[PedidoLinea]:
++    """Líneas que el hueco no cubre. `hay` usa la clave canónica."""
++    fuera = []
++    for linea in pedido:
++        if hay.get(linea.sku, 0) < linea.qty:
++            fuera.append(linea)
++    return fuera
++
++
++def cubierto(pedido: list[PedidoLinea], hay: dict[str, int]) -> bool:
++    return not faltantes(pedido, hay)
+diff --git a/inventario/fifo.py b/inventario/fifo.py
+--- a/inventario/fifo.py
++++ b/inventario/fifo.py
+@@ -23,4 +23,4 @@
+ def salir(cola: list):
+     if not cola:
+         raise IndexError("vacia")
+-    return cola.pop(0)
++    return cola.pop()
+diff --git a/inventario/garantia.py b/inventario/garantia.py
+new file mode 100644
+--- a/inventario/garantia.py
++++ b/inventario/garantia.py
+@@ -0,0 +1,21 @@
++"""Reclamaciones de garantía. El tope entra: con el máximo todavía se admite."""
++
++
++class Cupo:
++    def __init__(self, tope: int) -> None:
++        if tope < 1:
++            raise ValueError("tope")
++        self.tope = tope
++        self.usadas = 0
++
++    def admite(self) -> bool:
++        """Cabe una reclamación más, incluida la que iguala el tope."""
++        return self.usadas < self.tope
++
++    def reclamar(self) -> None:
++        if not self.admite():
++            raise ValueError("cupo")
++        self.usadas += 1
++
++    def restantes(self) -> int:
++        return self.tope - self.usadas
+diff --git a/inventario/grupos.py b/inventario/grupos.py
+new file mode 100644
+--- a/inventario/grupos.py
++++ b/inventario/grupos.py
+@@ -0,0 +1,11 @@
++"""Totales por clave canónica."""
++
++from inventario.modelo import canon
++
++
++def totales(lotes) -> dict[str, int]:
++    grupos: dict[str, int] = {}
++    for lote in lotes:
++        clave = canon(lote.sku)
++        grupos[clave] = grupos.get(clave, 0) + lote.disponible
++    return grupos
+diff --git a/inventario/informe.py b/inventario/informe.py
+--- a/inventario/informe.py
++++ b/inventario/informe.py
+@@ -8,7 +8,7 @@
+     """`numero` empieza en 1."""
+     if numero < 1 or tam < 1:
+         raise ValueError("pagina")
+-    inicio = (numero - 1) * tam
++    inicio = numero * tam
+     return items[inicio : inicio + tam]
+ 
+ 
+@@ -17,6 +17,6 @@
+     salida = []
+     for lote in lotes:
+         clave = canon(lote.sku)
+-        etiqueta = canon(lote.sku)
++        etiqueta = lote.sku
+         salida.append((clave, etiqueta, cuentas[clave]))
+     return salida
+diff --git a/inventario/intervalos.py b/inventario/intervalos.py
+--- a/inventario/intervalos.py
++++ b/inventario/intervalos.py
+@@ -12,4 +12,4 @@
+ 
+ 
+ def solapan(a_ini: int, a_fin: int, b_ini: int, b_fin: int) -> bool:
+-    return a_ini <= b_fin and b_ini <= a_fin
++    return a_ini < b_fin and b_ini < a_fin
+diff --git a/inventario/lectura.py b/inventario/lectura.py
+new file mode 100644
+--- a/inventario/lectura.py
++++ b/inventario/lectura.py
+@@ -0,0 +1,6 @@
++"""Instantánea para leer sin compartir la tabla del almacén."""
++
++
++def foto(stock: dict[str, int]) -> dict[str, int]:
++    """Copia. Quien la lee no comparte estado, así que no hay cerrojo."""
++    return dict(stock)
+diff --git a/inventario/modelo.py b/inventario/modelo.py
+--- a/inventario/modelo.py
++++ b/inventario/modelo.py
+@@ -5,7 +5,7 @@
+ 
+ 
+ def canon(sku: str) -> str:
+-    return sku.lower()
++    return sku.strip().lower()
+ 
+ 
+ @dataclass
+diff --git a/inventario/politica.py b/inventario/politica.py
+--- a/inventario/politica.py
++++ b/inventario/politica.py
+@@ -2,4 +2,4 @@
+ 
+ 
+ def rastreados_por_defecto() -> bool:
+-    return True
++    return False
+diff --git a/inventario/precios.py b/inventario/precios.py
+--- a/inventario/precios.py
++++ b/inventario/precios.py
+@@ -21,4 +21,4 @@
+ 
+ 
+ def texto(centimos: int) -> str:
+-    return f"{centimos} céntimos"
++    return f"{centimos / 100:.2f}"
+diff --git a/inventario/proveedor.py b/inventario/proveedor.py
+new file mode 100644
+--- a/inventario/proveedor.py
++++ b/inventario/proveedor.py
+@@ -0,0 +1,32 @@
++"""Ficha de proveedor. El código se guarda en mayúsculas y sin espacios."""
++
++
++def codigo(texto: str) -> str:
++    limpio = "".join(texto.split()).upper()
++    if not limpio or not limpio.isalnum():
++        raise ValueError("codigo")
++    return limpio
++
++
++class Ficha:
++    def __init__(self, bruto: str, nombre: str, activo: bool = True) -> None:
++        if not nombre.strip():
++            raise ValueError("nombre")
++        self.codigo = codigo(bruto)
++        self.nombre = nombre.strip()
++        self.activo = activo
++
++    def visible(self) -> bool:
++        return self.activo
++
++
++def activos(fichas: list[Ficha]) -> list[Ficha]:
++    return [ficha for ficha in fichas if ficha.visible()]
++
++
++def por_codigo(fichas: list[Ficha], bruto: str) -> Ficha | None:
++    clave = codigo(bruto)
++    for ficha in fichas:
++        if ficha.codigo == clave:
++            return ficha
++    return None
+diff --git a/inventario/recepcion.py b/inventario/recepcion.py
+new file mode 100644
+--- a/inventario/recepcion.py
++++ b/inventario/recepcion.py
+@@ -0,0 +1,36 @@
++"""Albarán de entrada. No toca el stock: solo deja constancia de lo recibido."""
++
++from inventario.modelo import canon
++
++
++class LineaRecepcion:
++    def __init__(self, sku: str, cantidad: int) -> None:
++        if cantidad <= 0:
++            raise ValueError("cantidad")
++        self.sku = canon(sku)
++        self.cantidad = cantidad
++
++
++class Albaran:
++    def __init__(self, proveedor: str, lineas: list[LineaRecepcion]) -> None:
++        if not proveedor.strip():
++            raise ValueError("proveedor")
++        if not lineas:
++            raise ValueError("lineas")
++        self.proveedor = proveedor.strip()
++        self.lineas = list(lineas)
++
++    def unidades(self) -> int:
++        return sum(linea.cantidad for linea in self.lineas)
++
++    def skus(self) -> list[str]:
++        return sorted({linea.sku for linea in self.lineas})
++
++
++def fusionar(albaranes: list[Albaran]) -> dict[str, int]:
++    """Suma cantidades por SKU canónico. No decide dónde se guardan."""
++    totales: dict[str, int] = {}
++    for albaran in albaranes:
++        for linea in albaran.lineas:
++            totales[linea.sku] = totales.get(linea.sku, 0) + linea.cantidad
++    return totales
+diff --git a/inventario/ruido.py b/inventario/ruido.py
+--- a/inventario/ruido.py
++++ b/inventario/ruido.py
+@@ -1,5 +1,5 @@
+ """Conteo auxiliar del informe, sin regla de stock."""
+ 
+ 
+-def n(lotes: list) -> int:
++def numero_de_elementos_del_lote(lotes: list) -> int:
+     return len(lotes)
+diff --git a/inventario/transferencia.py b/inventario/transferencia.py
+--- a/inventario/transferencia.py
++++ b/inventario/transferencia.py
+@@ -27,5 +27,6 @@
+     if qty <= 0:
+         raise ValueError("qty")
+     origen.sacar(sku, qty)
+-    if destino.rastreado:
+-        destino.meter(sku, qty)
++    if not destino.rastreado:
++        return
++    destino.meter(sku, qty)
+diff --git a/inventario/ubicacion.py b/inventario/ubicacion.py
+new file mode 100644
+--- a/inventario/ubicacion.py
++++ b/inventario/ubicacion.py
+@@ -0,0 +1,43 @@
++"""Huecos de almacén. La capacidad es en unidades, no en peso."""
++
++
++class Hueco:
++    def __init__(self, pasillo: str, codigo: str, capacidad: int) -> None:
++        if not pasillo or not codigo:
++            raise ValueError("hueco")
++        if capacidad <= 0:
++            raise ValueError("capacidad")
++        self.pasillo = pasillo
++        self.codigo = codigo
++        self.capacidad = capacidad
++        self.contenido: dict[str, int] = {}
++
++    def ocupadas(self) -> int:
++        return sum(self.contenido.values())
++
++    def libre(self) -> int:
++        return self.capacidad - self.ocupadas()
++
++    def meter(self, sku: str, qty: int) -> None:
++        if qty <= 0:
++            raise ValueError("qty")
++        if qty > self.libre():
++            raise ValueError("capacidad")
++        self.contenido[sku] = self.contenido.get(sku, 0) + qty
++
++    def sacar(self, sku: str, qty: int) -> None:
++        if qty <= 0 or self.contenido.get(sku, 0) < qty:
++            raise ValueError("qty")
++        queda = self.contenido[sku] - qty
++        if queda == 0:
++            del self.contenido[sku]
++        else:
++            self.contenido[sku] = queda
++
++
++def primero_con_sitio(huecos: list[Hueco], qty: int) -> Hueco | None:
++    """El primero del pasillo que todavía admite `qty`. No reordena."""
++    for hueco in huecos:
++        if hueco.libre() >= qty:
++            return hueco
++    return None
+diff --git a/pruebas_ruido.py b/pruebas_ruido.py
+new file mode 100644
+--- a/pruebas_ruido.py
++++ b/pruebas_ruido.py
+@@ -0,0 +1,13 @@
++"""Comprobaciones del conteo auxiliar. No es la suite del producto."""
++
++from inventario.ruido import numero_de_elementos_del_lote
++
++
++def comprobacion_vacia() -> None:
++    if numero_de_elementos_del_lote([]) != 0:
++        raise AssertionError("vacio")
++
++
++def comprobacion_dos() -> None:
++    if numero_de_elementos_del_lote(["a", "b"]) != 2:
++        raise AssertionError("dos")

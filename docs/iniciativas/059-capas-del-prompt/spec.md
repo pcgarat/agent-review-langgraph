@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-08 | Creado: 2026-12-07
 
 # Capas del prompt y hoja de persona de la skill
 
@@ -112,7 +112,7 @@ Entra en `CONTEXT.md` al implementar:
 | D9 | **Verificador, corrector y `cli`.** Su `system` y sus `instructions` siguen editables y siguen viajando. Su documento `persona` sale del dial y pasa a la ayuda del nodo, de solo lectura. | Es la misma regla de D7: lo que la ficha edita, viaja. Su prompt no cambia. |
 | D10 | **La vista del ensamblado.** La ficha enseña las capas de D2 en orden, cada una con dueño, canal y tamaño en caracteres. Solo la guía es editable. El contexto y el material aparecen como marcadores (`<diff del lote>`). | El operador ve lo que recibe el modelo sin leer código, y ve qué capa pesa. |
 | D11 | **La imagen del worker lleva `references/` entera.** Se copia a `/app/ce-code-review/references` en lugar de solo `personas/` en `/app/ce-personas`. *(Enmienda 2026-12-07: son las dos copias del `Dockerfile`, la de la etapa `escritorio-build` y la de la etapa `app`. Esta última la usan el worker y `web`, que monta la vista del ensamblado con la misma función.)* | Hacen falta la plantilla, `diff-scope.md` y el esquema, y la 062 usará más ficheros. Copiar a trozos obliga a tocar el `Dockerfile` en cada iniciativa. |
-| D12 | **Se mide en la rama antes de mergear.** Sobre el *gold set* de la 006 y las grabaciones existentes: tamaño de cada capa, tokens de prompt, `cached_tokens`, cortes de stream, hallazgos descartados por contrato y por L0, y recall. | El riesgo de esta iniciativa es de comportamiento del modelo. Un test de texto no lo cubre. Sin un dial que mantenga dos formas vivas, la medida va antes del merge. |
+| D12 | **Se mide en la rama antes de mergear.** Sobre el *gold set* de la 006 y las grabaciones existentes: tamaño de cada capa, tokens de prompt, `cached_tokens`, cortes de stream, hallazgos descartados por contrato y por L0, y recall. *(Enmienda 2026-12-08: el corpus es el de la [063](../063-gold-set-sintetico/spec.md). El del PR #3 ya no está y no hay grabación que reutilizar.)* | El riesgo de esta iniciativa es de comportamiento del modelo. Un test de texto no lo cubre. Sin un dial que mantenga dos formas vivas, la medida va antes del merge. |
 
 ## Diseño
 

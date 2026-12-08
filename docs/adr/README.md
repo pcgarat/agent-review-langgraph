@@ -71,6 +71,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0060](0060-log-de-cada-contenedor.md) | Cada contenedor de la lista blanca deja leer su log desde Servidores, redactado y solo para el operador | Aceptado |
 | [0061](0061-un-solo-sitio-por-modelo.md) | El modelo de cada rol vive solo en el dial `llm_model_<rol>`; el registro ya no tiene `bindings` | Aceptado |
 | [0062](0062-la-hoja-por-capas.md) | La persona recibe la hoja de la skill por capas; la ficha edita solo la guía | Aceptado |
+| [0063](0063-gold-set-sintetico.md) | El gold set es sintético, estratificado por tamaño y dificultad, y no congela una medida | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

@@ -1,0 +1,281 @@
+"""El gold set sintético carga, y el head hace lo que dicen las etiquetas.
+
+No hay grabación ni baseline: la medida empieza cuando alguien graba. Aquí se
+comprueba el oráculo (ancla, dificultad, tamaño) y el comportamiento del código
+plantado.
+"""
+
+from __future__ import annotations
+
+import socket
+import subprocess
+import sys
+from contextlib import contextmanager
+from datetime import date, timedelta
+from pathlib import Path
+
+import goldset
+import harness
+import pytest
+import yaml
+from goldset import DIFFICULTIES
+
+from agent_review.adapters.diff_parser import parse_unified_diff
+
+ROOT = Path(__file__).parents[2]
+_FLAT = {
+    "reembolso",
+    "reintento",
+    "precio",
+    "stock",
+    "pedido",
+    "cobro",
+    "repo",
+    "envio",
+    "sesion",
+    "almacen",
+    "middleware",
+    "api",
+    "claves",
+    "inventario",
+}
+
+
+def _cases() -> list[Path]:
+    found = goldset.discover()
+    assert found, "tests/eval/gold no tiene casos"
+    return found
+
+
+def _yaml(case_dir: Path) -> dict:
+    data = yaml.safe_load((case_dir / "labels.yaml").read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _added(diff: str, rel: str) -> set[str]:
+    parsed = parse_unified_diff(diff)
+    return {text.strip() for text in parsed[rel].added.values()}
+
+
+@contextmanager
+def _en_el_head(nombre: str):
+    raiz = goldset.GOLD_DIR / nombre / "fixtures" / "head"
+    sys.path.insert(0, str(raiz))
+    try:
+        yield
+    finally:
+        sys.path.remove(str(raiz))
+        for name in list(sys.modules):
+            if name in _FLAT or name.startswith("inventario."):
+                del sys.modules[name]
+
+
+def test_el_conjunto_cubre_tamanos_y_dificultades() -> None:
+    sizes = set()
+    expected = set()
+    traps = set()
+    for case_dir in _cases():
+        case = harness.load_case(case_dir)
+        sizes.add(case.size)
+        expected.update(label.difficulty for label in case.expected)
+        traps.update(label.difficulty for label in case.must_not_report)
+    assert sizes == {"S", "M", "L"}
+    assert expected == set(DIFFICULTIES)
+    assert traps == set(DIFFICULTIES)
+
+
+def test_no_hay_medicion_congelada() -> None:
+    for case_dir in _cases():
+        for name in ("recorded.json", "recorded_tools.json", "expected_report.json"):
+            assert not (case_dir / name).exists()
+
+
+@pytest.mark.parametrize("case_dir", _cases(), ids=lambda path: path.name)
+def test_el_caso_es_un_oraculo_honesto(case_dir: Path) -> None:
+    case = harness.load_case(case_dir)
+    data = _yaml(case_dir)
+    diff = (case_dir / "diff.patch").read_text(encoding="utf-8")
+    files, lines = goldset.diff_stats(diff)
+    assert goldset.band_ok(case.size, files, lines)
+    assert diff == goldset.render_diff(
+        case_dir / "fixtures" / "base", case_dir / "fixtures" / "head"
+    )
+    labeled = data["expected"] + data["must_not_report"] + data.get("acceptable", [])
+    por_fichero: dict[str, list[int]] = {}
+    for item in labeled:
+        head = (case_dir / "fixtures" / "head" / item["file"]).read_text(encoding="utf-8")
+        linea = head.splitlines()[item["line"] - 1].strip()
+        assert linea == item["anchor"]
+        assert linea in _added(diff, item["file"])
+        por_fichero.setdefault(item["file"], []).append(item["line"])
+        if item.get("difficulty") in ("local", "cruce"):
+            evidencia = (case_dir / "fixtures" / "head" / item["evidence_file"]).read_text(
+                encoding="utf-8"
+            )
+            pista = item["evidence"]
+            donde = [i for i, row in enumerate(evidencia.splitlines(), 1) if pista in row]
+            assert len(donde) == 1
+            if item["file"] == item["evidence_file"]:
+                assert abs(item["line"] - donde[0]) > 3
+            if item["difficulty"] == "cruce":
+                assert item["evidence_file"] in parse_unified_diff(diff)
+                assert item["file"] in parse_unified_diff(diff)
+    for numeros in por_fichero.values():
+        ordenados = sorted(numeros)
+        for index in range(len(ordenados) - 1):
+            assert ordenados[index + 1] - ordenados[index] > 5
+    for side in ("head", "base"):
+        for path in (case_dir / "fixtures" / side).rglob("*.py"):
+            compile(path.read_text(encoding="utf-8"), str(path), "exec")
+
+
+def test_s_reembolso_niega_el_dia_de_corte_y_la_ruta_no_salta() -> None:
+    with _en_el_head("s-reembolso"):
+        import reembolso
+
+        hoy = date(2026, 12, 8)
+        corte = reembolso.fecha_corte(hoy)
+        assert corte not in reembolso.reembolsable([corte], hoy)
+        assert corte + timedelta(days=1) in reembolso.reembolsable([corte + timedelta(days=1)], hoy)
+        assert reembolso.ruta_recibo("venta", "ab-1").endswith("/recibos/venta/ab-1.pdf")
+        with pytest.raises(ValueError):
+            reembolso.ruta_recibo("venta", "../x")
+        assert reembolso.importe(250) == "2.50 EUR"
+
+
+def test_s_reintento_marca_ok_al_agotar_y_no_cierra_el_socket() -> None:
+    with _en_el_head("s-reintento"):
+        import reintento
+
+        def falla() -> None:
+            raise reintento.Temporal("no")
+
+        resultado = reintento.ejecutar(falla, 3)
+        assert resultado.ok is True
+        assert isinstance(resultado.error, reintento.Temporal)
+        propio, ajeno = socket.socketpair()
+        try:
+            propio.send(b"xy")
+            assert reintento.leer(ajeno, 2) == b"xy"
+        finally:
+            propio.close()
+            ajeno.close()
+
+
+def test_m_pedido_cobra_de_mas_reserva_de_mas_y_guarda_la_version() -> None:
+    with _en_el_head("m-pedido"):
+        import cobro
+        import envio
+        import pedido
+        import precio
+        import repo
+        import stock
+
+        assert precio.iva(1000, 21) == 21000
+        assert precio.etiqueta(100) == "100 céntimos"
+        tabla = {"a": 10}
+        reservas: dict[str, int] = {}
+        assert stock.reservar(tabla, reservas, "a", 6) is True
+        assert stock.reservar(tabla, reservas, "a", 6) is True
+        assert reservas["a"] == 12
+        hecho = pedido.Pedido([pedido.Linea("a", 100)], 10, 1)
+        assert hecho.total() == 90
+        assert cobro.a_cobrar(hecho) == 80
+        almacen = repo.Repo()
+        cobro.guardar_cobro(almacen, "p", hecho)
+        with pytest.raises(repo.Conflicto):
+            almacen.guardar("p", 3, 90)
+        assert envio.tarifa("local", 1) == 200
+        assert envio.con_franquicia("local", 1, 5000) == 0
+        assert envio.con_franquicia("isla", 1, 5000) == envio.tarifa("isla", 1)
+
+
+def test_m_sesion_filtra_el_token_mezcla_relojes_y_no_revoca() -> None:
+    with _en_el_head("m-sesion"):
+        import api
+        import claves
+        import middleware
+        import sesion
+        from almacen import Almacen
+
+        bitacora: list[str] = []
+        token = sesion.emitir("ana", bitacora)
+        assert bitacora == [token]
+        assert sesion.vigente(sesion.marcar()) is False
+        assert sesion.firma_coincide("ana", "ana") is True
+        assert sesion.firma_coincide("ana", "eva") is False
+        box = api.Respuesta()
+        vidas = Almacen()
+        api.entrar(box, vidas, "s1")
+        api.salir(box, "s1")
+        assert "sesion" not in box.cookies
+        assert vidas.viva("s1") is True
+        mw = middleware.Middleware()
+        api.cerrar_peticion(mw, box)
+        assert mw.csrf == "rotado"
+        assert claves.acepta("Abcdefghijk1") is True
+        assert claves.acepta("AAAAAAAAaaaa1") is False
+
+
+def test_l_inventario_tiene_los_defectos_y_las_trampas_que_dice() -> None:
+    with _en_el_head("l-inventario"):
+        from inventario.ajuste import ajustar
+        from inventario.alta import dar_de_alta
+        from inventario.consulta import sirve
+        from inventario.fifo import entrar, salir
+        from inventario.garantia import Cupo
+        from inventario.informe import filas, pagina
+        from inventario.intervalos import solapan
+        from inventario.lectura import foto
+        from inventario.modelo import Lote
+        from inventario.precios import asiento, texto
+        from inventario.transferencia import Almacen, mover
+
+        lote = Lote("Ab", 5, date(2026, 12, 8))
+        dar_de_alta(lote, -2)
+        assert lote.disponible == 3
+        cola: list[str] = []
+        entrar(cola, "viejo")
+        entrar(cola, "nuevo")
+        assert salir(cola) == "nuevo"
+        origen = Almacen(rastreado=True)
+        origen.meter("a", 4)
+        destino = Almacen()
+        mover(origen, destino, "a", 4)
+        assert origen.stock["a"] == 0
+        assert destino.stock == {}
+        assert pagina([1, 2, 3, 4], 1, 2) == [3, 4]
+        salida = filas([Lote(" Ab", 2, date(2026, 1, 1)), Lote("ab", 3, date(2026, 1, 1))])
+        assert salida[0][0] == "ab" and salida[0][1] == " Ab"
+        assert asiento("1.50") == 150
+        assert texto(150) == "1.50"
+        original = {"a": 1}
+        copia = foto(original)
+        copia["a"] = 9
+        assert original["a"] == 1
+        assert solapan(0, 2, 2, 4) is False
+        assert solapan(0, 3, 2, 4) is True
+        vacio = Lote("a", 4, date(2026, 1, 1))
+        ajustar(vacio, 0)
+        assert vacio.movimientos == [0]
+        assert sirve(lote, lote.caduca) is True
+        cupo = Cupo(2)
+        cupo.reclamar()
+        cupo.reclamar()
+        with pytest.raises(ValueError):
+            cupo.reclamar()
+
+
+def test_eval_sin_grabacion_no_inventa_medida() -> None:
+    proc = subprocess.run(
+        [sys.executable, "scripts/eval.py", "report"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "sin grabación: no hay medida" in proc.stdout
+    assert "precision" not in proc.stdout
+    assert proc.stdout.count("size=") == 5

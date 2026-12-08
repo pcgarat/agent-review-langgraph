@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-17
+Última modificación: 2026-12-08 | Creado: 2026-10-17
 
 # Contexto conversacional del bucle de herramientas
 
@@ -77,7 +77,7 @@ arrastraría el mismo reenvío que intenta eliminar.
 ### 3.1 La medida (regrabación del PR #3, 2026-10-17)
 
 Caso `pr_3`, modelo `deepseek-v4-flash-revisor`, grabación
-[`recorded_tools.json`](../../../../tests/eval/pr_3/recorded_tools.json). Los totales
+`recorded_tools.json` del caso `pr_3` (retirado por la 063). Los totales
 salen de sumar `prompt_tokens`, `completion_tokens` y `reasoning_tokens` de las 72
 llamadas grabadas (cada llamada al puerto se graba con su `usage` real):
 
