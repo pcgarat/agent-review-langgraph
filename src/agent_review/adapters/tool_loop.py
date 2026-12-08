@@ -196,6 +196,21 @@ def citation_line(citation: str) -> int | None:
     return int(match.group("line")) if match else None
 
 
+def tool_protocol(*, read_state: bool = False, read_diff: bool = False) -> str:
+    """Sufijo de herramientas que el bucle pega al system.
+
+    La hoja de una persona lo pone en la capa protocolo. El bucle no lo repite
+    si el system ya termina en este texto. El verificador no ensambla capas y
+    sigue recibiéndolo aquí.
+    """
+    text = _BASE_SYSTEM
+    if read_state:
+        text += _STATE_HINT
+    if read_diff:
+        text += _READ_DIFF_HINT
+    return text
+
+
 def run_tool_loop(
     llm: LlmPort,
     *,
@@ -239,12 +254,10 @@ def run_tool_loop(
     mensaje y sigue, gastando un turno. Sin cupo, o en el turno final forzado, el
     objeto final se acepta tal cual y quien llama decide qué hacer con él.
     """
-    full_system = system + _BASE_SYSTEM
     options = options or ReviewToolsOptions()
-    if options.read_state:
-        full_system += _STATE_HINT
-    if read_diff is not None:
-        full_system += _READ_DIFF_HINT
+    suffix = tool_protocol(read_state=options.read_state, read_diff=read_diff is not None)
+    # La capa protocolo de la hoja ya trae este sufijo. Pegarlo otra vez lo duplica.
+    full_system = system if system.rstrip().endswith(suffix.strip()) else system + suffix
     result = LoopResult(readings=readings if readings is not None else ReadingRegistry())
     conversation = prompt
     corrective_used = False

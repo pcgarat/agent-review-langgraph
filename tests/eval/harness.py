@@ -1402,6 +1402,7 @@ def run_case(
     tool_limits: ContextLimits | None = None,
     verifier: VerifierPort | None = None,
     verifier_max_findings: int = 5,
+    guide: str | None = None,
 ) -> Run:
     """Corre el **grafo real** sobre el caso con las personas y el VCS inyectados.
 
@@ -1421,6 +1422,10 @@ def run_case(
 
     El revisor escucha por el `tracker` del grabador (`RecordingLlm`), que es lo
     que permite etiquetar cada llamada con lote y turno (023 E0e).
+
+    `guide` es la hoja de la persona. `scripts/eval.py` pasa la de fábrica, la
+    misma que monta el worker. Sin ella, el revisor sigue con el sistema corto
+    y una grabación no reproduce lo que recibe el modelo en una review.
     """
     reviewer = LlmReviewer(
         llm=llm,
@@ -1428,6 +1433,7 @@ def run_case(
         max_findings=int(case.scope.get("review_max_findings", 10)),
         reader_factory=reader_factory,
         tool_limits=tool_limits,
+        guide=guide,
         # El grabador trae su tracker (`RecordingLlm.tracker`): el mismo objeto
         # escucha el `start` y etiqueta la llamada, sin pasarlo por dos sitios.
         reasoning_sink=getattr(llm, "tracker", None),
@@ -1479,6 +1485,7 @@ def evaluate(
     tool_limits: ContextLimits | None = None,
     verifier: VerifierPort | None = None,
     verifier_max_findings: int = 5,
+    guide: str | None = None,
 ) -> Report:
     """Corre el grafo sobre el caso y devuelve el informe (E7/E9).
 
@@ -1494,6 +1501,7 @@ def evaluate(
         tool_limits=tool_limits,
         verifier=verifier,
         verifier_max_findings=verifier_max_findings,
+        guide=guide,
     )
     # En *replay* un lote fallido no es una medida: es un fallo del harness o de la
     # grabacion. Publicarlo como recall seria medir el pasado con un numero (R2c).

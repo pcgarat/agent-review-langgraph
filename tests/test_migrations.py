@@ -891,3 +891,51 @@ def test_0015_saca_la_lente_de_las_instrucciones_y_quita_la_persona() -> None:
     assert migrated["llm_max_findings"] == 7
     assert migrated["fixer_window_lines"] == 400
     Settings(_env_file=None, node_prompts=result)
+
+
+def test_0019_una_persona_de_fabrica_queda_en_la_guia_del_fichero() -> None:
+    from agent_review.migrations import guide_document
+    from agent_review.node_prompts import _LENS_FACTORY
+    from agent_review.persona_files import persona_texts
+
+    factory = dict(_LENS_FACTORY["correctness"])
+    verifier = {"system": "Comprueba.", "instructions": "Di el veredicto.", "persona": "vieja"}
+    fixer = {"system": "Arregla.", "instructions": "Propón el parche.", "persona": "vieja"}
+    cli = {"instructions": "Revisa {base_sha}.", "persona": "vieja"}
+    migrated = guide_document(
+        {
+            "node_prompts": {
+                "correctness": factory,
+                "verifier": verifier,
+                "fixer": fixer,
+                "cli": cli,
+            },
+            "llm_max_findings": 7,
+        }
+    )
+    prompts = migrated["node_prompts"]
+    assert isinstance(prompts, dict)
+    assert prompts["correctness"] == {"guide": persona_texts()["correctness"]}
+    assert prompts["verifier"] == {"system": "Comprueba.", "instructions": "Di el veredicto."}
+    assert prompts["fixer"] == {"system": "Arregla.", "instructions": "Propón el parche."}
+    assert prompts["cli"] == {"instructions": "Revisa {base_sha}."}
+    assert migrated["llm_max_findings"] == 7
+
+
+def test_0019_avisa_el_campo_que_deja_de_viajar(caplog: pytest.LogCaptureFixture) -> None:
+    from agent_review.migrations import guide_document
+    from agent_review.node_prompts import _LENS_FACTORY
+    from agent_review.persona_files import persona_texts
+
+    body = dict(_LENS_FACTORY["security"])
+    body["lens"] = "Caza solo inyección."
+    body["system"] = "Otro sistema."
+    with caplog.at_level(logging.WARNING, logger="agent_review.migrations"):
+        migrated = guide_document({"node_prompts": {"security": body}})
+    prompts = migrated["node_prompts"]
+    assert isinstance(prompts, dict)
+    assert prompts["security"] == {"guide": persona_texts()["security"]}
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("security" in message and "lens" in message for message in messages)
+    assert any("security" in message and "system" in message for message in messages)
+    assert not any("instructions" in message for message in messages)

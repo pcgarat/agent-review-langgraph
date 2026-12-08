@@ -51,8 +51,8 @@ Checkpoint: `make ci` y `make docs-check` en verde.
 
 ## Bloque 6: medida y cierre
 
-- [ ] **CP21** *(humana)* Medida en la rama, sobre el *gold set* de la 064 (`tests/eval/gold`), contra la lente corta: tamaño por capa, tokens, `cached_tokens`, cortes de stream, descartes por contrato y por L0, y recall. Los números van al plan. Si el recall baja o los descartes suben, no se mergea. Si hay cortes, se baja `llm_batch_max_chars` y se repite
-- [ ] **CP22** *(humana)* Regrabar las grabaciones de personas con la hoja, después de CP21
-- [ ] **CP23** Spec `implementada`, índice y `docs/arquitectura.md` §6 al día, después de CP21
+- [x] **CP21** *(humana)* Medida en la rama, sobre el *gold set* de la 064 (`tests/eval/gold`), contra la lente corta: tamaño por capa, tokens, `cached_tokens`, cortes de stream, descartes por contrato y por L0, y recall. Los números van al plan. Si el recall baja o los descartes suben, no se mergea. Si hay cortes, se baja `llm_batch_max_chars` y se repite. Hecha el 2026-12-08: recall 0,9167 frente a 0,8333, sin cortes y sin descartes por contrato ni por L0
+- [x] **CP22** *(humana)* Regrabar las grabaciones de personas con la hoja, después de CP21. Hecha el 2026-12-08: `make eval` pasa la guía de fábrica y los cinco casos tienen `recorded.json`. El replay casa. En `m-sesion`, `motivo` colapsa la racha en `clases`; queda etiquetado como `motivo-colapsa-racha`
+- [x] **CP23** Spec `implementada`, índice y `docs/arquitectura.md` §6 al día, después de CP21
 
 Checkpoint: medida escrita en el plan, `make ci` en verde.

@@ -1,8 +1,8 @@
 """El gold set sintético carga, y el head hace lo que dicen las etiquetas.
 
-No hay grabación ni baseline: la medida empieza cuando alguien graba. Aquí se
-comprueba el oráculo (ancla, dificultad, tamaño) y el comportamiento del código
-plantado.
+Cada caso tiene `recorded.json` de la hoja (059, CP22). No hay variante con
+herramientas ni baseline de informe. Aquí se comprueba el oráculo (ancla,
+dificultad, tamaño) y el comportamiento del código plantado.
 """
 
 from __future__ import annotations
@@ -85,9 +85,10 @@ def test_el_conjunto_cubre_tamanos_y_dificultades() -> None:
     assert traps == set(DIFFICULTIES)
 
 
-def test_no_hay_medicion_congelada() -> None:
+def test_la_grabacion_es_la_de_la_hoja_y_no_hay_baseline() -> None:
     for case_dir in _cases():
-        for name in ("recorded.json", "recorded_tools.json", "expected_report.json"):
+        assert (case_dir / "recorded.json").is_file()
+        for name in ("recorded_tools.json", "expected_report.json"):
             assert not (case_dir / name).exists()
 
 
@@ -216,6 +217,7 @@ def test_m_sesion_filtra_el_token_mezcla_relojes_y_no_revoca() -> None:
         assert mw.csrf == "rotado"
         assert claves.acepta("Abcdefghijk1") is True
         assert claves.acepta("AAAAAAAAaaaa1") is False
+        assert claves.motivo("Abc1111defgh2") == "clases"
 
 
 def test_l_inventario_tiene_los_defectos_y_las_trampas_que_dice() -> None:
@@ -267,7 +269,7 @@ def test_l_inventario_tiene_los_defectos_y_las_trampas_que_dice() -> None:
             cupo.reclamar()
 
 
-def test_eval_sin_grabacion_no_inventa_medida() -> None:
+def test_eval_repite_la_grabacion_de_la_hoja() -> None:
     proc = subprocess.run(
         [sys.executable, "scripts/eval.py", "report"],
         cwd=ROOT,
@@ -276,6 +278,5 @@ def test_eval_sin_grabacion_no_inventa_medida() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "sin grabación: no hay medida" in proc.stdout
-    assert "precision" not in proc.stdout
-    assert proc.stdout.count("size=") == 5
+    assert "sin grabación" not in proc.stdout
+    assert proc.stdout.count('"recall"') == 5

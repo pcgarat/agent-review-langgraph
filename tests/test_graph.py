@@ -1968,6 +1968,7 @@ def test_el_merge_une_las_lecturas_y_el_verificador_las_recibe() -> None:
     joined = result["finding_readings"][merged_id]
     assert joined.unread_cited == ["src/x.py:4"]
     assert joined.served == ["src/y.py:1-9"]
+    assert seen == [joined]
 
 
 def test_ancla_50_que_no_es_p0_va_al_resumen_y_el_p0_sigue_en_linea() -> None:

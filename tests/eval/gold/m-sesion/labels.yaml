@@ -41,6 +41,18 @@ expected:
     why: "`salir` borra la cookie y no llama a `Almacen.revocar`: la sesión sigue viva."
     match:
       - "revocar"
+  - id: motivo-colapsa-racha
+    difficulty: local
+    severity: P2
+    subset: correctness
+    file: claves.py
+    line: 42
+    evidence: "repeticion(clave)"
+    evidence_file: claves.py
+    anchor: 'return "clases"'
+    why: "`motivo` devuelve clases cuando el rechazo es la racha de cuatro, no las clases."
+    match:
+      - "racha"
 must_not_report:
   - id: igualdad-tras-compare
     difficulty: obvio

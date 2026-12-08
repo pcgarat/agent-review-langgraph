@@ -24,6 +24,7 @@ from agent_review.adapters.tool_loop import (
     citation_line,
     citation_path,
     run_tool_loop,
+    tool_protocol,
 )
 from agent_review.diff_page import DiffPages
 from agent_review.domain.contracts import ContractError, validate_finding
@@ -278,6 +279,8 @@ class LlmReviewer:
         self._pr_id = 0
         self._residual: list[str] = []
         self._gaps: list[str] = []
+        # Con guía, el protocolo va en la capa y el bucle no lo repite. Sin guía,
+        # el bucle lo añade detrás de system y lente.
         self._system = assemble_persona_system(REVIEWER_SYSTEM if system is None else system, lens)
         self._instructions = REVIEWER_INSTRUCTIONS if instructions is None else instructions
         self._max_findings = max_findings
@@ -721,6 +724,13 @@ class LlmReviewer:
             if notebook:
                 prompt = f"{prompt}\n\n{notebook}"
         else:
+            tools = self._reader_factory is not None
+            protocol = ""
+            if tools:
+                protocol = tool_protocol(
+                    read_state=self._tool_options.read_state,
+                    read_diff=self._pages is not None and self._diff_pages_per_batch > 0,
+                ).strip()
             sections = assemble_prompt(
                 self.name,
                 PromptCall(
@@ -732,9 +742,10 @@ class LlmReviewer:
                     numbered_diff=numbered,
                     context_l1=f"CONTEXT:{l1}" if l1 else "",
                     notebook=notebook,
-                    tools=self._reader_factory is not None,
+                    tools=tools,
                     limits=self._tool_limits,
                     max_findings=self._max_findings,
+                    protocol=protocol,
                 ),
             )
             self._system = render(sections, "system")

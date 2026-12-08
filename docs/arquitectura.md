@@ -216,8 +216,12 @@ solo guarda la **guía** (`guide`). `assemble_prompt` arma las seis capas y el
 worker las concatena por canal: el sistema es la guía, las normas comunes, el
 contrato y, si el rol usa el bucle, el protocolo de herramientas; el usuario es
 el contexto de la review y el material de la llamada (el diff numerado del lote,
-el `CONTEXT` de L1 y el cuaderno). La vista de la ficha llama a la misma función
-con marcadores. El verificador y el corrector siguen publicando `system` e
+el `CONTEXT` de L1 y el cuaderno). Ese protocolo es el sufijo que antes pegaba
+solo el bucle (`tool_protocol`): si la capa ya lo trae, el bucle no lo repite.
+El verificador no ensambla capas y sigue recibiéndolo en el bucle. La vista de
+la ficha llama a la misma función con los diales publicados (si el rol tiene
+herramientas, sus topes, el tope de hallazgos y ese protocolo) y con marcadores
+en el contexto y el material. El verificador y el corrector siguen publicando `system` e
 `instructions`; `cli`, solo `instructions`. Ningún rol tiene `persona`: su
 markdown está en la ayuda, de solo lectura, y el adaptador no lo envía. El
 adaptador añade el diff, el hallazgo o el fichero. El CLI recibe su texto en
@@ -665,11 +669,12 @@ tarjeta de lote, `claude-runner` y sesión en el panel.
 [028](iniciativas/archivo/028-claude-revisa-con-la-skill/spec.md) también: la skill revisa
 fuera del núcleo, el sandbox cierra `Bash` y el techo no se reintenta
 ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)).
-[059](iniciativas/059-capas-del-prompt/spec.md) está en curso: cada persona del
-motor `llm` recibe la hoja de la skill por capas y la ficha edita la guía
-([ADR-0063](adr/0063-la-hoja-por-capas.md)). Falta la medida sobre el *gold set*
-de la [064](iniciativas/archivo/064-gold-set-sintetico/spec.md) antes de darla por
-implementada.
+[059](iniciativas/059-capas-del-prompt/spec.md) está implementada: cada persona
+del motor `llm` recibe la hoja de la skill por capas y la ficha edita la guía
+([ADR-0063](adr/0063-la-hoja-por-capas.md)). La medida del 2026-12-08 sobre el
+*gold set* de la [064](iniciativas/archivo/064-gold-set-sintetico/spec.md) no
+baja el recall ni sube los descartes, y los cinco casos tienen grabación de
+esa hoja.
 [063](iniciativas/063-herramientas-de-lectura-git/spec.md) y
 [062](iniciativas/062-orquestador-de-la-skill/spec.md) también están aprobadas,
 con plan y sin código: herramientas git de lectura, y la espina del

@@ -2234,6 +2234,26 @@ def test_el_reintento_del_segundo_lote_lleva_la_pista_tras_el_diff_y_antes_del_c
     assert result.coverage.skipped == {}
 
 
+def test_la_guia_con_herramientas_lleva_el_protocolo_una_sola_vez(tmp_path: Path) -> None:
+    from agent_review.adapters.tool_loop import ReviewToolsOptions
+
+    llm = _ScriptedToolsLlm(_response())
+    LlmReviewer(
+        llm=llm,
+        name="correctness",
+        guide="Caza el fallo de la cuenta.",
+        reader_factory=_fixture_factory(tmp_path),
+        tool_options=ReviewToolsOptions(read_state=True),
+    ).review(repo="r", pr_id=1, diff=DIFF, head_sha="h")
+
+    system = llm.calls[0]["system"]
+    assert system.count("SOLO LECTURA") == 1
+    assert system.count("LECTURAS (esta") == 1
+    assert system.count("read_diff") == 1
+    assert "<persona>" in system
+    assert system.index("<persona>") < system.index("SOLO LECTURA")
+
+
 def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
     payload = {
         "findings": [_finding_json(pre_existing=True, requires_verification=True)],

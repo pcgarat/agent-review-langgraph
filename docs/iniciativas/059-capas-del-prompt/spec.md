@@ -2,7 +2,7 @@
 
 # Capas del prompt y hoja de persona de la skill
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 Aprobada el 2026-12-07, con las preguntas cerradas según su recomendación. El
 mismo día, al planificar, se enmendaron D5, D11, los parches y el mapeo: lo que

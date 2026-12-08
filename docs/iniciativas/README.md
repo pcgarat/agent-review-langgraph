@@ -54,8 +54,7 @@ depende de la 059.
 
 ### 059 — Capas del prompt y hoja de persona de la skill
 
-**Estado:** spec aprobada. Bloques 1 a 5 hechos (20/23). Faltan la medida humana
-y el cierre.
+**Estado:** implementada. 23/23. Pendiente de archivar.
 
 Todo texto que recibe un modelo está en una capa con dueño y canal. Lo que
 edita la ficha viaja. Cada persona recibe la hoja de `ce-code-review` (su

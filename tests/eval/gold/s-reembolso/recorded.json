@@ -1,0 +1,24 @@
+{
+  "calls": {
+    "sha256:14121b86a0065a2d268ab0636cd69d55aca40d41833fc03f63834a8fc7fe23ae": 0
+  },
+  "case": "s-reembolso",
+  "case_fingerprint": "sha256:da76a467ed534ab85afd9886648c8dd43c50e434f96a66f22eb99b712cedbac3",
+  "order": [
+    {
+      "batch_index": 0,
+      "cached_tokens": 9472,
+      "call_id": 0,
+      "completion_tokens": 3216,
+      "error": "",
+      "fingerprint": "sha256:14121b86a0065a2d268ab0636cd69d55aca40d41833fc03f63834a8fc7fe23ae",
+      "finish_reason": "stop",
+      "prompt_tokens": 9655,
+      "reasoning_tokens": 2149,
+      "role": "correctness",
+      "seq": 1,
+      "text": "{\n  \"reviewer\": \"correctness\",\n  \"findings\": [\n    {\n      \"title\": \"El filtro excluye el día del corte, contradiciendo el docstring\",\n      \"severity\": \"P1\",\n      \"file\": \"reembolso.py\",\n      \"line\": 16,\n      \"why_it_matters\": \"Toda compra hecha exactamente en el día del corte (hoy - VENTANA_DIAS) desaparece de la lista de reembolsables, así que el cliente pierde el último día del plazo aunque el propio docstring de la función dice que ese día entra. El cambio invierte el límite del intervalo: con `>` la ventana efectiva es de 14 días (hoy-13..hoy) mientras que el contrato documentado y `VENTANA_DIAS = 14` describen el corte inclusive. Restaurar `>=` deja código y docstring alineados; si la intención real era una ventana estrictamente de 14 días, el docstring y el nombre de la constante deben actualizarse en el mismo cambio para que no queden dos fuentes de verdad contradictorias.\",\n      \"failure_scenario\": \"compras=[hoy - 14 días], hoy=2024-03-15 -> reembolso.py:16 `dia > corte` con corte=2024-03-01 -> la compra del 2024-03-01 se descarta y se devuelve [], cuando el docstring indica que debe entrar y el cliente aún está dentro del plazo.\",\n      \"autofix_class\": \"gated_auto\",\n      \"owner\": \"downstream-resolver\",\n      \"requires_verification\": true,\n      \"suggested_fix\": \"Volver al límite inclusivo para respetar el contrato documentado: `return [dia for dia in compras if dia >= corte]`. Suposición: el docstring (\\\"las del día del corte y las posteriores\\\") es la especificación vigente; si el requisito real es 14 días exactos, mantener `>` y actualizar el docstring a \\\"las posteriores al día del corte\\\".\",\n      \"confidence\": 100,\n      \"evidence\": [\n        \"reembolso.py:14 -- `\\\"\\\"\\\"Entran las compras del día del corte y las posteriores.\\\"\\\"\\\"`\",\n        \"reembolso.py:16 -- `return [dia for dia in compras if dia > corte]`\",\n        \"reembolso.py:10-11 -- `def fecha_corte(hoy: date) -> date: return hoy - timedelta(days=VENTANA_DIAS)` (el corte es un límite exacto del plazo, no un valor a descartar)\"\n      ],\n      \"context_scope\": \"in_diff\",\n      \"pre_existing\": false\n    }\n  ],\n  \"residual_risks\": [\n    \"Los consumidores de `ruta_recibo` no están en el diff: el cambio de `/{raiz}/{nombre}.pdf` a `/{raiz}/{carpeta}/{nombre}.pdf` altera la ruta generada, y no se puede verificar aquí si el almacenamiento o los enlaces existentes esperan el esquema plano anterior.\",\n    \"El cambio de formato en `importe` (de `\\\"<n> céntimos\\\"` a `\\\"<n/100> EUR\\\"`) se apoya en división en coma flotante para dinero; para importes realistas (por debajo de 2^53 céntimos) el redondeo a 2 decimales es correcto, pero no hay evidencia en el diff de que ningún llamador parsee el formato anterior.\",\n    \"No se pudo inspeccionar ningún llamador de `reembolsable`, `ruta_recibo` ni `importe`: el diff solo contiene reembolso.py, así que el impacto en los consumidores queda sin verificar.\"\n  ],\n  \"testing_gaps\": [\n    \"Falta una prueba del límite exacto de la ventana: compra en `hoy - VENTANA_DIAS` (debe entrar según el docstring) frente a `hoy - VENTANA_DIAS - 1` (debe quedar fuera); ninguna prueba actual detecta el cambio de `>=` a `>`.\",\n    \"Falta una prueba de la forma completa de `ruta_recibo`, incluyendo el tramo de `carpeta` y el rechazo de `tipo` fuera de `RECIBOS` o de `nota` no válida para `slug`.\",\n    \"Falta una prueba de `importe` con extremos: 0, valores menores de 100 céntimos (por ejemplo 5 -> \\\"0.05 EUR\\\") e importes negativos, para fijar el contrato de formato.\"\n  ]\n}",
+      "turn": 0
+    }
+  ]
+}

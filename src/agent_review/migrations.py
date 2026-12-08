@@ -1664,10 +1664,11 @@ def guide_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0019`: cada persona tiene solo `guide`.
 
     La guía es el fichero si la clave falta. `system`, `lens` e `instructions`
-    salen. Si alguno no era el de fábrica, queda en el log: dejan de viajar.
+    salen. Si alguno no era el de fábrica, el log nombra el rol y el campo:
+    dejan de viajar.
     El verificador, el corrector y `cli` pierden `persona`.
     """
-    from agent_review.node_prompts import upgrade_to_guide
+    from agent_review.node_prompts import lens_fields_off_factory, upgrade_to_guide
 
     document = dict(published or {})
     raw = document.get("node_prompts")
@@ -1681,11 +1682,12 @@ def guide_document(published: Mapping[str, object] | None) -> dict[str, object]:
         if role in PERSONA_ROLES:
             upgraded, clean = upgrade_to_guide(str(role), body)
             if not clean:
-                logger.warning(
-                    "migracion-0019: %s tenía system, lens o instructions distintos "
-                    "de fábrica; dejan de viajar",
-                    role,
-                )
+                for field in lens_fields_off_factory(str(role), body):
+                    logger.warning(
+                        "migracion-0019: %s tenía %s distinto de fábrica; deja de viajar",
+                        role,
+                        field,
+                    )
             prompts[str(role)] = upgraded
         else:
             prompts[str(role)] = {key: value for key, value in body.items() if key != "persona"}

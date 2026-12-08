@@ -66,8 +66,9 @@ valores por defecto. Añadir un campo a `Settings` no obliga a tocar el `conftes
 El corpus está en `tests/eval/gold/` ([ADR-0064](adr/0064-gold-set-sintetico.md),
 [064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Cinco casos sintéticos, no una
 copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
-`fixtures/base` y `fixtures/head`. No hay `recorded.json` ni `expected_report.json`:
-la medida anterior del PR #3 se retiró.
+`fixtures/base` y `fixtures/head`. Cada caso tiene `recorded.json` de la hoja
+(059, 2026-12-08): `make eval` lo repite sin red. No hay `recorded_tools.json`
+ni `expected_report.json`. La medida anterior del PR #3 se retiró.
 
 ```bash
 make eval                  # oráculo de todos los casos: tamaños y etiquetas, sin medida
@@ -83,11 +84,12 @@ Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`
 D12); las iniciativas cerradas los citan con ese nombre.
 
 `make eval RECORD=1` es el **único** camino que produce grabaciones. Un cambio que
-altera lo que recibe el modelo invalida el fingerprint y, cuando exista grabación,
-el *replay* aborta en vez de medir el pasado
-([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). Hoy no hay nada
-grabado, así que CI no afirma un recall. El harness vive en `tests/eval/harness.py`
-(sin paquete); la CLI, en `scripts/eval.py`.
+altera lo que recibe el modelo invalida el fingerprint y el *replay* aborta en
+vez de medir el pasado
+([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). La CLI pasa la
+guía de fábrica de `correctness`, la misma que monta el worker sin un dial
+publicado. El harness vive en `tests/eval/harness.py` (sin paquete); la CLI, en
+`scripts/eval.py`.
 
 Una grabación guarda `order`: la lista de llamadas en el orden en que ocurrieron,
 con `seq`, `call_id`, `batch_index` y `turn`, y `calls` como índice por *fingerprint*.
@@ -147,7 +149,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
 | Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_e2e_tooling` |
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
-| Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto), `test_llm_reviewer` (esquema de la skill, `failure_scenario` y `residual_risks`), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019`), `test_web_config_api` (la vista) y `test_graph` (ancla 50 y notas del resumen) |
+| Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto), `test_llm_reviewer` (esquema de la skill, `failure_scenario`, `residual_risks` y el protocolo una sola vez), `test_tool_loop` (el bucle no repite un protocolo que el sistema ya trae), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019` y el aviso que nombra el campo), `test_web_config_api` (la vista, los diales publicados y el tope de la guía) y `test_graph` (ancla 50, notas del resumen y las lecturas que recibe el verificador) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
 | Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; gasto por nodo, forma del grafo y URL del PR; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y cuentas en vez del token compartido), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (`GET /api/inexistente` sigue siendo `404` JSON; la raíz de `web` no sirve HTML), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y que la imagen de la app no lleva Node, y `test_makefile` el `ci` con el escritorio |

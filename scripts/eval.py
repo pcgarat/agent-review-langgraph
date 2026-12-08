@@ -28,11 +28,17 @@ import goldset  # noqa: E402  (depende del sys.path de arriba)
 import harness  # noqa: E402
 
 from agent_review.models_registry import ModelRegistry  # noqa: E402
+from agent_review.node_prompts import role_body  # noqa: E402
 from agent_review.policy.engine import PolicyEngine, load_policy  # noqa: E402
 from agent_review.ports.context import ContextLimits  # noqa: E402
 from agent_review.settings import Settings  # noqa: E402
 
 ROLE = "correctness"
+
+
+def _persona_guide() -> str:
+    """Guía de fábrica de `correctness`, la misma que monta el worker sin dial."""
+    return role_body(Settings().node_prompts, ROLE)["guide"]
 
 
 def _tool_limits(settings: Settings) -> ContextLimits:
@@ -272,6 +278,7 @@ def _evaluate(
         reader_factory=reader_factory,
         tool_limits=tool_limits,
         verifier=verifier,
+        guide=_persona_guide(),
     )
 
 

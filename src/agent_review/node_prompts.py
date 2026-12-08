@@ -265,6 +265,15 @@ def role_body(document: Mapping[str, Any], role: str) -> dict[str, str]:
     return _role(role, body, fill_missing_persona=True)
 
 
+_LENS_FIELDS = ("system", "lens", "instructions")
+
+
+def lens_fields_off_factory(role: str, body: Mapping[str, Any]) -> tuple[str, ...]:
+    """Campos de la lente que no son los de fábrica. En la 0019 dejan de viajar."""
+    previous = _LENS_FACTORY[role]
+    return tuple(field for field in _LENS_FIELDS if body.get(field) != previous[field])
+
+
 def upgrade_to_guide(role: str, body: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
     """Persona con `system` y `lens` a la forma de una sola `guide`.
 
@@ -275,10 +284,7 @@ def upgrade_to_guide(role: str, body: Mapping[str, Any]) -> tuple[dict[str, Any]
     guide = body.get("guide")
     if isinstance(guide, str) and guide.strip():
         return {"guide": guide}, True
-    texts = persona_texts()
-    previous = _LENS_FACTORY[role]
-    clean = all(body.get(field) == previous[field] for field in ("system", "lens", "instructions"))
-    return {"guide": texts[role]}, clean
+    return {"guide": persona_texts()[role]}, not lens_fields_off_factory(role, body)
 
 
 def assemble_persona_system(system: str, lens: str) -> str:

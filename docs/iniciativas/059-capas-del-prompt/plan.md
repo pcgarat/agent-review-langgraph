@@ -110,6 +110,58 @@ ella la spec no pasa a `implementada`.
   se baja `llm_batch_max_chars` y se repite la medida (pregunta 4 de la spec).
   No hay dial para que convivan las dos formas.
 
+### Medida del 2026-12-08
+
+Rol `correctness`, modelo de fábrica `deepseek-v4-flash-revisor`
+(`deepseek-v4-flash`), sin herramientas. Cinco casos de `tests/eval/gold`.
+La lente es la de fábrica de `origin/main` (`58d64dc`): sistema 206, lente 416,
+instrucciones 1687; el sistema que sale al modelo mide 624 caracteres. La hoja
+es la guía de fábrica de esta rama (5818) ensamblada como la pasa el worker.
+
+`scripts/eval.py` construye el revisor sin ese documento. Esta corrida se lo
+pasó, igual que `worker/main.py`. Sin eso, las dos corridas medirían el
+sistema corto del harness.
+
+Capas de `correctness`, sin herramientas y con los marcadores de la ficha.
+En vivo el sistema mide 40 190 caracteres en los cinco casos, que es la suma
+de guía, normas y contrato.
+
+| Capa | Dueño | Canal | Caracteres |
+|---|---|---|---|
+| guía | dial | system | 5 838 |
+| normas | skill | system | 5 506 |
+| contrato | código | system | 28 842 |
+| protocolo | código | system | 0 |
+| contexto | código | user | 284 |
+| material | código | user | 0 |
+
+| Caso | Recall hoja | Recall lente | Precisión hoja | Precisión lente | Prompt hoja | Prompt lente | `cached_tokens` hoja |
+|---|---|---|---|---|---|---|---|
+| `s-reembolso` | 1 | 1 | 1 | 1 | 9 655 | 1 461 | 8 704 |
+| `s-reintento` | 1 | 1 | 1 | 1 | 9 367 | 1 175 | 8 704 |
+| `m-pedido` | 1 | 0,6667 | 1 | 0,5 | 11 896 | 3 685 | 8 704 |
+| `m-sesion` | 1 | 1 | 0,75 | 0,6 | 11 304 | 3 096 | 0 |
+| `l-inventario` | 0,75 | 0,75 | 0,75 | 0,6 | 17 265 | 8 923 | 0 |
+| **Global (11/12 y 10/12)** | **0,9167** | **0,8333** | **0,8462** | **0,625** | **59 487** | **18 340** | |
+
+Cortes de stream: 0. Descartes por contrato: 0. Descartes por L0: 0. En la
+lente, los tres también son 0. El único defecto que la hoja no encuentra es
+`transferencia-no-rastreada` (`cruce`), que la lente tampoco encuentra: sin
+herramientas el otro fichero no se lee. La hoja sí encuentra `iva-sin-escala`
+(`obvio`), que la lente deja pasar. Los dos falsos positivos de la hoja no
+están etiquetados (`fp_unknown`); ninguna trampa de `must_not_report` se
+publicó.
+
+El recall no baja y los descartes no suben. No hay corte que obligue a bajar
+`llm_batch_max_chars`.
+
+La regrabación (CP22) es del mismo día. `scripts/eval.py` pasa la guía de
+fábrica, la misma que monta el worker, y cada caso tiene `recorded.json`. El
+replay casa. El único defecto que sigue fuera es `transferencia-no-rastreada`.
+En `m-sesion` el modelo publicó un fallo real que la etiqueta no tenía:
+`motivo` devuelve `clases` cuando el rechazo es la racha. Quedó como
+`motivo-colapsa-racha`. No hay `fp_unknown`.
+
 ### Parches
 
 Tramos literales del bloque `## Template` de
@@ -188,5 +240,5 @@ anunciar herramientas nuevas, y la 062 reutiliza el extractor y el manifiesto.
   escritorio viejo recibe 400 al publicar.
 - **Las lentes afinadas dejan de viajar.** La migración las registra.
   Pasarlas a la guía es a mano.
-- **Las grabaciones de personas dejan de reproducirse.** Se regraban al
-  aceptar la medida, no antes: una grabación a medias no sirve de comparación.
+- **Las grabaciones de personas dejan de reproducirse.** Se regrabaron al
+  aceptar la medida (CP22): una grabación a medias no sirve de comparación.

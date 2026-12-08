@@ -1582,6 +1582,28 @@ def test_el_runner_con_herramientas_publica_por_el_grafo(tmp_path: Path) -> None
     assert [finding.id for finding in run.published] == ["correctness-x-py-1-amor-no-validado"]
 
 
+def test_con_guia_el_sistema_es_la_hoja(tmp_path: Path) -> None:
+    case = _toy_case(tmp_path)
+    seen: list[str] = []
+
+    class _Port:
+        def complete(self, *, system, prompt, max_tokens, json_mode=None, response_schema=None):
+            del prompt, max_tokens, json_mode, response_schema
+            seen.append(system)
+            return LlmReply(text=_finding_payload(), prompt_tokens=100, completion_tokens=50)
+
+    run_case(
+        case,
+        llm=_Port(),
+        policy=_pipeline_policy(),
+        vcs=CaseVcs(case),
+        guide="Caza el fallo de la cuenta.",
+    )
+    assert seen
+    assert "<persona>" in seen[0]
+    assert "Caza el fallo de la cuenta." in seen[0]
+
+
 def test_un_byte_de_la_skill_cambia_la_huella(tmp_path: Path) -> None:
     import shutil
 

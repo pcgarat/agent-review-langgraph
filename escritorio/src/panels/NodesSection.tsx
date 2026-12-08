@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Flex, Input, Select, Switch, Typography } from 'antd'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 
@@ -251,18 +251,28 @@ function claudeShown(dial: DraftValue | undefined): string | null {
 
 function AssemblyView({ role, guide }: { role: NodeId; guide: string }) {
   const [sections, setSections] = useState<AssemblySection[] | null>(null)
+  const requestId = useRef(0)
   useEffect(() => {
+    const id = ++requestId.current
     if (guide.trim() === '') {
       setSections(null)
       return
     }
+    setSections(null)
     const handle = setTimeout(() => {
       api
         .post<{ sections: AssemblySection[] }>(`/api/config/node-prompts/${role}/preview`, { guide })
-        .then((body) => setSections(body.sections))
-        .catch(() => setSections(null))
+        .then((body) => {
+          if (requestId.current === id) setSections(body.sections)
+        })
+        .catch(() => {
+          if (requestId.current === id) setSections(null)
+        })
     }, 400)
-    return () => clearTimeout(handle)
+    return () => {
+      clearTimeout(handle)
+      requestId.current += 1
+    }
   }, [role, guide])
   if (sections === null) return null
   return (
