@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -75,6 +75,13 @@ make eval LIVE=1           # corrida real (marca live, a mano, fuera de CI)
 make eval RECORD=1         # regraba recorded.json contra el modelo real
 make eval RECORD=1 TOOLS=1 # regraba la variante con herramientas (recorded_tools.json)
 ```
+
+El escritorio también puede lanzar el conjunto
+([062](iniciativas/062-goldset-en-el-escritorio/spec.md),
+[ADR-0063](adr/0063-goldset-en-el-escritorio.md)). Cada caso entra en la cola como
+una review del motor `llm`, con el diff y los árboles del directorio, y se abre
+con la misma ficha que el resto. No publica, no avisa y no propone arreglos. El
+recall de esa corrida no se calcula: sigue siendo cosa de `make eval`.
 
 Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`… (037
 D12); las iniciativas cerradas los citan con ese nombre.
@@ -161,7 +168,7 @@ omitido hasta que exista su baseline.
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_pr_3` (regresión del caso PR #3, *replay* sin herramientas y, cuando exista su baseline, con herramientas), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real comparativa) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_pr_3` (regresión del caso PR #3, *replay* sin herramientas y, cuando exista su baseline, con herramientas), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real comparativa), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report` y una ejecución nueva por clic), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).

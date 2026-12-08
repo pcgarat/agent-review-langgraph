@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -9,6 +9,14 @@ nomenclatura están en la regla [`documentacion`](../../.agents/rules/documentac
 Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
+
+### 062 — El gold set se lanza desde el escritorio
+
+**Estado:** implementada. Pendiente de archivar cuando se mergee.
+
+Lanzar encola cada caso como una review del motor `llm`. La ficha es la de
+cualquier review. El recall sigue en `make eval`.
+[spec](062-goldset-en-el-escritorio/spec.md).
 
 ### 061 — La ficha de una review enseña la ejecución
 
@@ -48,6 +56,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **061**. La Fase 4
+Siguiente número libre: **063**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

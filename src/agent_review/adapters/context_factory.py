@@ -3,12 +3,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.context_vcs import VcsContextReader
 from agent_review.adapters.context_workspace import (
     ContextError,
     ContextUnavailable,
     WorkspaceContextReader,
 )
+from agent_review.goldset import GoldsetVcs
 from agent_review.ports.context import (
     ContextReaderPort,
     GrepMode,
@@ -131,6 +133,12 @@ def build_reader_factory(
             diff=diff,
             denylist=denylist,
         )
+        # El caso no es un remoto: el sandbox no puede clonarlo. Los árboles
+        # versionados son la lectura, la misma que usa el harness.
+        if isinstance(vcs, GoldsetVcs):
+            if vcs.head_root is None:
+                return fallback
+            return FixtureContextReader(vcs.head_root, base_root=vcs.base_root, denylist=denylist)
         if not runner_url:
             return fallback
         primary = WorkspaceContextReader(

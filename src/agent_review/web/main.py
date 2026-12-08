@@ -43,6 +43,7 @@ from agent_review.config_store import ConfigReadError
 from agent_review.decision import require_decision_item
 from agent_review.domain.history import ReviewSummary
 from agent_review.domain.models import FindingDecision
+from agent_review.goldset import GoldsetEmpty, GoldsetError, launch_cases, list_cases
 from agent_review.history_store import ReviewHistory
 from agent_review.ports.reasoning import ReasoningReader
 from agent_review.queue import RedisReviewQueue, ReviewQueue
@@ -762,6 +763,82 @@ async def launch_review(
         "pipeline_id": launched.pipeline_id,
         "engine": launched.engine,
         "actor": session.user,
+    }
+
+
+def _goldset_root(request: Request) -> Path | None:
+    """Los tests apuntan a un directorio. En producción se descubre el del repo."""
+    root = getattr(request.app.state, "goldset_root", None)
+    return root if isinstance(root, Path) else None
+
+
+def _goldset_queue(request: Request) -> ReviewQueue:
+    """Cola del lanzamiento. Los tests dejan una en `app.state.goldset_queue`."""
+    existing = getattr(request.app.state, "goldset_queue", None)
+    if isinstance(existing, ReviewQueue):
+        return existing
+    settings = _settings()
+    queue = RedisReviewQueue(url=settings.redis_url)
+    if not queue.available():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Lanzar el gold set necesita Redis, que no esta disponible",
+        )
+    request.app.state.goldset_queue = queue
+    return queue
+
+
+@app.get("/api/goldset")
+def list_goldset(
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Casos que se pueden lanzar. No incluye el diff."""
+    del session
+    try:
+        cases = list_cases(_goldset_root(request))
+    except GoldsetError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return {
+        "cases": [{"name": case.name, "title": case.title, "pr_id": case.pr_id} for case in cases]
+    }
+
+
+@app.post("/api/goldset/launch", status_code=status.HTTP_202_ACCEPTED)
+def launch_goldset(
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, object]:
+    """Encola cada caso como una review. La ficha es la de cualquier review.
+
+    El SHA ya va en el job: la respuesta trae `review_key`. El worker no llama
+    al VCS del despliegue.
+    """
+    try:
+        launched = launch_cases(
+            _goldset_queue(request), actor=session.user, root=_goldset_root(request)
+        )
+    except GoldsetEmpty as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except GoldsetError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("No se pudo encolar el gold set")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    return {
+        "status": "encolada",
+        "actor": session.user,
+        "runs": [
+            {
+                "case": item.goldset,
+                "review_key": item.review_key,
+                "repo": item.repo,
+                "pr_id": item.pr_id,
+            }
+            for item in launched
+        ],
     }
 
 
