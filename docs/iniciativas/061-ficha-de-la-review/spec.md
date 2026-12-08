@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-08 | Creado: 2026-12-07
 
 # La ficha de una review enseña la ejecución
 
@@ -32,6 +32,10 @@ ese nodo. El grafo es el de aquel arranque.
 | D2 | `node_tokens` guarda el gasto por nodo. El verificador también entra en `tokens_spent`. El fix no: su presupuesto es otro. [ADR-0062](../../adr/0062-ficha-de-la-review.md). |
 | D3 | `scope` copia al estado la forma del grafo, la URL y la rama. La ficha pinta esa forma. Un nodo no llamado se ve apagado. Sin forma, el mapa del motor. |
 
+> Enmienda 2026-12-08. [062](../062-acceso-del-nodo/spec.md) vuelve a enseñar,
+> en el nodo elegido, las herramientas y el sandbox. Las instrucciones siguen
+> fuera. El criterio que prohibía la lista de herramientas queda sustituido.
+
 ## Diseño
 
 `scope` llama a `get_pull_request` y escribe `pr_url`, `source_branch` y
@@ -56,7 +60,8 @@ vuelve a pedir la review para el nodo.
 - El verificador deja los suyos en `verify`.
 - El grafo de la ficha es el `graph_shape` guardado. Un nodo ausente del
   recorrido se ve apagado.
-- El panel derecho no muestra las instrucciones ni la lista de herramientas.
+- El panel derecho no muestra las instrucciones. Las herramientas y el sandbox
+  del nodo los añade [062](../062-acceso-del-nodo/spec.md) (enmienda 2026-12-08).
 
 ## Preguntas abiertas
 

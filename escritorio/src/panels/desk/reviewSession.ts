@@ -39,6 +39,7 @@ export interface ReviewSessionTrace {
 
 export interface ReviewSessionDetail {
   readonly engine?: string
+  /** Modelos fijados en esta review, por rol. Mandan sobre el dial al pintar el acceso. */
   readonly models?: Readonly<Record<string, string | null>>
   readonly launch?: { readonly overrides?: Readonly<Record<string, unknown>> } | null
   readonly trace?: ReviewSessionTrace | null

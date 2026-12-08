@@ -1,6 +1,8 @@
 import { Alert, Button, Card, Flex, Input, Select, Switch, Typography } from 'antd'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 
+import { NodeAccessView } from '@/config/NodeAccessView'
+import { roleAccess } from '@/config/nodeAccess'
 import { engineChoices, shownRoleModel, withShownModel } from '@/config/choices'
 import { isPristine, type DraftValue } from '@/config/draft'
 import { NODE_SPECS, type NodeId, type NodeSpec } from '@/config/nodes'
@@ -165,6 +167,7 @@ function NodeCard({
           style={{ marginInlineStart: 'auto' }}
         />
       </Flex>
+      <NodeAccessView compact access={roleAccess(spec.id, workspace.values)} />
       {open ? (
         <>
           <SettingRow

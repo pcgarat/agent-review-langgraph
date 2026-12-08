@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { Button, Typography } from 'antd'
 
+import { NodeAccessView } from '@/config/NodeAccessView'
 import { useWorkspace } from '@/config/workspace'
-import { nodeDetail, type NodeDetail } from '@/panels/desk/nodeDetail'
+import { nodeDetail, type NodeDetail, type ReadingLimit } from '@/panels/desk/nodeDetail'
 import { useReviewSession } from '@/panels/desk/reviewSession'
 
 export function ReviewSide({
@@ -29,9 +30,11 @@ export function ReviewSide({
       {model.kind === 'plan' ? (
         <>
           <Title title={model.title} phase={model.phase} />
-          <Typography.Paragraph>
-            {!model.reads && model.unavailable ? 'No hay datos de este paso.' : 'Aún no hay salida.'}
-          </Typography.Paragraph>
+          {model.access.known ? (
+            <Typography.Paragraph>Aún no hay salida.</Typography.Paragraph>
+          ) : null}
+          <NodeAccessView access={model.access} />
+          {model.reads ? <Limits limits={model.limits} /> : null}
         </>
       ) : (
         <NodeDetailView model={model} />
@@ -57,6 +60,7 @@ export function NodeDetailView({ model }: { model: NodeDetail }) {
       <>
         <Title title={model.title} phase={model.phase} />
         <Typography.Paragraph>No se ejecutó.</Typography.Paragraph>
+        <NodeAccessView access={model.access} />
       </>
     )
   }
@@ -64,6 +68,7 @@ export function NodeDetailView({ model }: { model: NodeDetail }) {
     return (
       <>
         <Title title={model.title} phase={model.phase} />
+        <NodeAccessView access={model.access} />
         <Section title="Cifras">
           <Typography.Paragraph style={{ marginBottom: 0 }}>{model.cifras}</Typography.Paragraph>
           {model.discarded.map((item) => (
@@ -95,37 +100,12 @@ export function NodeDetailView({ model }: { model: NodeDetail }) {
     <>
       <Title title={model.title} phase={model.phase} />
       <Personas names={model.personas} />
-      {model.reads ? (
-        <>
-          <Section title="Herramientas">
-            <ul style={{ margin: 0, paddingInlineStart: 18 }}>
-              {model.tools.map((tool) => (
-                <li key={tool}>
-                  <Typography.Text code>{tool}</Typography.Text>
-                </li>
-              ))}
-            </ul>
-          </Section>
-          <Section title="Topes">
-            {model.limits.length === 0 ? (
-              <Typography.Paragraph style={{ marginBottom: 0 }}>Sin topes publicados.</Typography.Paragraph>
-            ) : (
-              <dl style={{ margin: 0 }}>
-                {model.limits.map((limit) => (
-                  <div key={limit.label} style={{ marginTop: 8 }}>
-                    <dt>{limit.label}</dt>
-                    <dd style={{ margin: 0 }}>{limit.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </Section>
-        </>
-      ) : model.unavailable ? (
-        <Typography.Paragraph>No hay foto del arranque.</Typography.Paragraph>
+      {model.access.known ? (
+        <NodeAccessView access={model.access} />
       ) : (
-        <Typography.Paragraph>Este nodo no lee.</Typography.Paragraph>
+        <Typography.Paragraph>No hay foto del arranque.</Typography.Paragraph>
       )}
+      {model.reads ? <Limits limits={model.limits} /> : null}
     </>
   )
 }
@@ -144,6 +124,25 @@ function Title({ title, phase }: { title: string; phase?: string }) {
 function Personas({ names }: { names: readonly string[] }) {
   if (names.length === 0) return null
   return <Typography.Paragraph style={{ marginBottom: 0 }}>{names.join(' · ')}</Typography.Paragraph>
+}
+
+function Limits({ limits }: { limits: readonly ReadingLimit[] }) {
+  return (
+    <Section title="Topes">
+      {limits.length === 0 ? (
+        <Typography.Paragraph style={{ marginBottom: 0 }}>Sin topes publicados.</Typography.Paragraph>
+      ) : (
+        <dl style={{ margin: 0 }}>
+          {limits.map((limit) => (
+            <div key={limit.label} style={{ marginTop: 8 }}>
+              <dt>{limit.label}</dt>
+              <dd style={{ margin: 0 }}>{limit.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Section>
+  )
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

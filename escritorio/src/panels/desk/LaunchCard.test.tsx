@@ -134,7 +134,8 @@ describe('ficha de Lanzar', () => {
     renderCard()
     fireEvent.click(screen.getByRole('button', { name: 'nodo alcance' }))
     expect(screen.getByText('Alcance')).toBeInTheDocument()
-    expect(screen.getByText('Este nodo no lee.')).toBeInTheDocument()
+    expect(screen.getByText('Ninguna.')).toBeInTheDocument()
+    expect(screen.getByText('No.')).toBeInTheDocument()
   })
 
   it('en el ejemplo no llama al API', () => {
