@@ -1699,6 +1699,20 @@ def _guide_in_node_prompts(conn: Any) -> None:
     _write_revision(conn, guide_document, "migracion-0019")
 
 
+def orchestrator_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0020`: el dial del orquestador, vacío si no estaba.
+
+    No pisa un valor ya publicado. Un documento de antes se queda sin llamada.
+    """
+    document = dict(published or {})
+    document.setdefault("llm_model_orchestrator", "")
+    return document
+
+
+def _orchestrator_dial(conn: Any) -> None:
+    _write_revision(conn, orchestrator_document, "migracion-0020")
+
+
 # Techos de salida por `api_model` (049 D5), consultados el 2026-12-07. Escritos
 # aquí: la migración no los lee de `MODELS_REGISTRY_SEED` ni de un catálogo. La
 # fábrica de `models_registry` reutiliza esta tabla.
@@ -2002,6 +2016,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(17, "un_solo_sitio_por_modelo", _bindings_to_dials),
     Migration(18, "instrucciones_sin_tope", _instructions_without_cap),
     Migration(19, "guia_de_cada_persona", _guide_in_node_prompts),
+    Migration(20, "dial_del_orquestador", _orchestrator_dial),
 )
 
 

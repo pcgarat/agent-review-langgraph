@@ -228,6 +228,11 @@ class GoldsetVcs:
         del repo, path, ref, line
         return None
 
+    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
+        """Un caso sintético no tiene comentarios de review previos."""
+        del repo, pr_id
+        return None
+
     def list_review_markers(self, repo: str, pr_id: int) -> list[ReviewMarker]:
         del repo, pr_id
         return []

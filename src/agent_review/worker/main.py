@@ -709,8 +709,35 @@ def build_runtime(
         cancel=cancellation.is_cancelled if cancellation is not None else None,
         verifier_max_findings=settings.verifier_max_findings,
         verifier_require_verified_for=settings.verifier_require_verified_for_list,
+        orchestrator=registry.port_for("orchestrator"),
+        list_solutions=(
+            _solutions_reader(settings, vcs)
+            if registry.port_for("orchestrator") is not None
+            else None
+        ),
     )
     return graph.compile(checkpointer=saver)
+
+
+def _solutions_reader(
+    settings: Settings, vcs: VcsPort
+) -> Callable[[str, str, str, str], list[str]]:
+    """Lista `docs/solutions/` en head. Sin runner o sin directorio, no hay coincidencia."""
+    denylist = context_denylist(load_profile(settings))
+
+    def list_solutions(repo: str, head_sha: str, base_sha: str, diff: str) -> list[str]:
+        reader = build_reader_factory(settings, vcs=vcs, diff=diff, denylist=denylist)(
+            repo, head_sha, base_sha
+        )
+        try:
+            result = reader.list_dir("docs/solutions", depth=3)
+        except Exception as exc:
+            if is_transient(exc):
+                raise
+            return []
+        return [item for item in result.items if item]
+
+    return list_solutions
 
 
 def _build_claude_runtime(

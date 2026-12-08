@@ -1,0 +1,57 @@
+# ADR-0067 — Un dial enciende el orquestador y la puerta manda sobre select
+
+- **Estado:** Aceptado
+- **Fecha:** 2026-12-08
+
+## Contexto
+
+El grafo `llm` iba de la puerta de entrada al fan-out. La skill `ce-code-review`
+antes decide la profundidad, escribe la intención y elige revisores. Hacerlo
+con un dial de modelo por paso obligaba a configurar tres modelos para encender
+la espina, y dejar que `select` despachara sin filtro admitía roles inventados
+o sin modelo.
+
+La hoja por capas ya existe ([ADR-0065](0065-la-hoja-por-capas.md)). El
+verificador ya adjudica. No hace falta otro validador ni un nodo de informe.
+
+## Decisión
+
+Un solo dial, `llm_model_orchestrator`, sirve a `depth`, `intent` y `select`.
+Vacío u `off`, esos nodos no llaman al modelo y `dispatch` usa la puerta de
+entrada. La migración `0020` solo escribe la clave vacía si faltaba.
+
+Con modelo, `select` propone y `roster` decide. Se queda con roles que existen
+y tienen modelo, recupera `correctness` si falta, quita `learnings` sin
+coincidencia en `docs/solutions/` y quita `previous_comments` si el VCS no sabe
+los comentarios o dice que no hay. `arch` no sale de ese filtro: en `full`
+sigue entrando por la puerta. En `lite` y `focused`, `security` entra si la
+puerta lo admitió. Un `depth` ilegible cuenta como `full`.
+
+El peer externo no se despacha. Los tramos de la skill que lo piden se
+sustituyen por «corre la persona local», y el manifiesto lo comprueba al
+arrancar. El verificador gana la política de temas protegidos; su contrato no
+cambia. Un `refuted` de un tema protegido sin cita `file:line` queda
+`unproven`.
+
+## Consecuencias
+
+- Cada review del motor `llm` recorre `depth`, `intent`, `learnings_match` y
+  `select` aunque el dial esté vacío. Sin modelo no hay llamada ni lectura nueva,
+  y el roster es el de la puerta.
+- `lite` y `focused` no llaman a `intent` ni a `select`. El resumen dice la
+  profundidad, su motivo y los revisores.
+- GitHub lee los comentarios de review. Bitbucket responde que no se sabe, y
+  entonces `previous_comments` no entra.
+- El sistema del verificador cambia. Las grabaciones de esa llamada hay que
+  regrabarlas; el replay de antes no casa.
+- La política no lee `review_depth`, `review_intent` ni `skill_roster`.
+
+## Alternativas descartadas
+
+- **Un dial por paso.** Tres modelos que configurar para encender la espina.
+- **Dejar que `select` despache lo que nombre.** Un rol inventado o sin modelo
+  entraría en el fan-out.
+- **Un nodo `validate` además del verificador.** Dos juicios, con vocabularios
+  distintos, sobre la misma pregunta.
+- **Meter `requires_verification` en `Finding`.** El contrato versionado y su
+  esquema espejo cambiarían por un dato que solo usa el nodo.

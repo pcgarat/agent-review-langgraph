@@ -24,6 +24,30 @@ _SCOPE = "diff-scope.md"
 _SCHEMA = "findings-schema.json"
 _TAGS = ("persona", "calibration", "scope-rules", "output-contract", "pr-context", "review-context")
 
+# Tramos que mandan el peer de `adversarial` (065). El de la lista de reviewers
+# no basta: el catálogo y la etapa 3 repiten la orden. Cada uno, una sola vez.
+PEER_REPLACEMENT = "corre la persona local."
+PEER_PATCHES: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "P1",
+        "Satisfy this lens with the independent cross-model adversarial pass",
+        "do not run both reviews on the same brief.",
+        PEER_REPLACEMENT,
+    ),
+    (
+        "P2",
+        "The lens runs through the independent cross-model peer",
+        "are mutually exclusive.",
+        PEER_REPLACEMENT,
+    ),
+    (
+        "P3",
+        "and therefore the Stage-4 cross-model pass",
+        "cross-model lens regardless of size.",
+        "corre la persona local",
+    ),
+)
+
 # Tramos literales del bloque `## Template`. El plan de la 059 fija el sustituto.
 _PATCHES: tuple[tuple[str, str, str], ...] = (
     (
@@ -110,7 +134,29 @@ def validate_manifest(root: Path) -> None:
         _tag(body, tag)
     for patch_id, start, end in _PATCHES:
         _span(body, patch_id, start, end)
+    select = _read(root / "select-and-route.md")
+    catalog = _read(root / "persona-catalog.md")
+    for patch_id, start, end, _replacement in PEER_PATCHES:
+        _span(catalog if patch_id == "P2" else select, patch_id, start, end)
+    policy = _read(root / "validator-batch-template.md")
+    if policy.count("<protected-subject-policy>") != 1:
+        raise ManifestError("falta <protected-subject-policy> o aparece más de una vez")
     json.loads(_read(root / _SCHEMA))
+
+
+def apply_peer_patch(text: str) -> str:
+    """Quita las órdenes del peer externo que estén en este texto.
+
+    Un tramo que no aparece se deja: el catálogo y `select-and-route.md` no
+    comparten los tres. El que sí está tiene que estar una sola vez.
+    """
+    patched = text
+    for patch_id, start, end, replacement in PEER_PATCHES:
+        if start not in patched:
+            continue
+        span = _span(patched, patch_id, start, end)
+        patched = patched.replace(span, replacement, 1)
+    return patched
 
 
 def ensure_manifest() -> None:

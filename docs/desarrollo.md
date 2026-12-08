@@ -154,7 +154,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Contrato y dominio | `test_domain`, `test_contracts`, `test_fix_domain` |
 | Política | `test_policy` (reglas, gate, el techo por argumento, la política como documento y su validación al publicar) |
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
-| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_e2e_tooling` |
+| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_orchestrator` (filtro del roster, extractos sin peer y el grafo con `lite`), `test_e2e_tooling` |
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
 | Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto), `test_llm_reviewer` (esquema de la skill, `failure_scenario`, `residual_risks` y el protocolo una sola vez), `test_tool_loop` (el bucle no repite un protocolo que el sistema ya trae), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019` y el aviso que nombra el campo), `test_web_config_api` (la vista, los diales publicados y el tope de la guía) y `test_graph` (ancla 50, notas del resumen y las lecturas que recibe el verificador) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
@@ -792,6 +792,10 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   existe: no hay un *fallback* que responda `200` con un `index.html`. La
   interfaz es el escritorio, en su puerto.
 - **La protección manda sobre la aprobación.**
+- **Sin `llm_model_orchestrator`, el roster es el de la puerta.** Con él,
+  `select` propone y el código decide: un rol que no existe o no tiene modelo
+  no se despacha, `correctness` se recupera, y `arch` en `full` entra por la
+  puerta ([ADR-0067](adr/0067-orquestador-en-el-grafo-llm.md)).
 - **El fixer nunca ve secretos ni el perfil completo.**
 - **«Sin hallazgos» con una fuente sin cubrir se publica como incompleta**, nunca como
   limpia. Un artefacto que no se depositó no es una fuente sin cubrir: la persona

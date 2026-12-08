@@ -303,6 +303,8 @@ class ReviewContext(BaseModel):
     # Personas con modelo que admitió la puerta en esta review (048 D2). El tope
     # blando por persona (017 B10) se reparte entre ellas. 0: sin dato.
     llm_peers: int = 0
+    # Intención del cambio (065 D11). Vacío: el orquestador no corrió o no la escribió.
+    intent: str = ""
 
 
 class ToolUsage(BaseModel):
@@ -365,6 +367,9 @@ class ReviewerResult(BaseModel):
     discarded: list[DiscardedFinding] = Field(default_factory=list)
     # Lecturas por id de hallazgo (048 D6). Solo la puebla el revisor LLM.
     finding_readings: dict[str, FindingReadings] = Field(default_factory=dict)
+    # Hallazgos que la persona marca para el verificador aunque la severidad
+    # quede fuera del umbral (065 D14). No vive en `Finding`: el contrato no cambia.
+    requires_verification: dict[str, bool] = Field(default_factory=dict)
     # Lo que la hoja de la skill deja fuera de los hallazgos (059). No se publican.
     residual_risks: list[str] = Field(default_factory=list)
     testing_gaps: list[str] = Field(default_factory=list)

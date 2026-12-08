@@ -36,8 +36,20 @@ from agent_review.policy.engine import PolicyEngine
 from agent_review.trace import read_trace
 from agent_review.worker.main import process_request
 
-# Orden real del grafo (docs/arquitectura.md §3) hasta que pausa.
-_PREFIX = ["scope", "reviewer", "merge", "verify", "policy", "hitl"]
+# Orden real del grafo llm (docs/arquitectura.md §3) hasta que pausa.
+# Con el orquestador apagado los cuatro nodos corren y no llaman al modelo.
+_PREFIX = [
+    "scope",
+    "depth",
+    "intent",
+    "learnings_match",
+    "select",
+    "reviewer",
+    "merge",
+    "verify",
+    "policy",
+    "hitl",
+]
 
 
 def _memory_saver() -> InMemorySaver:
@@ -122,8 +134,9 @@ def test_el_gasto_la_forma_y_el_pr_quedan_en_el_recorrido() -> None:
     assert trace.pr_url == "https://example.test/pr"
     assert trace.source_branch == "f"
     assert trace.tokens == 42
-    assert trace.shape.nodes[:3] == ["scope", "reviewer", "merge"]
-    assert ["scope", "reviewer"] in trace.shape.edges
+    assert trace.shape.nodes[:5] == ["scope", "depth", "intent", "learnings_match", "select"]
+    assert ["scope", "depth"] in trace.shape.edges
+    assert ["select", "reviewer"] in trace.shape.edges
     reviewer = next(node for node in trace.nodes if node.name == "reviewer")
     assert reviewer.tokens == 42
     assert "Naming" in reviewer.output

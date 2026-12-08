@@ -41,6 +41,7 @@ _CATALOG = {
     "llm_model_deployment_verification",
     "llm_model_verifier",
     "llm_model_fixer",
+    "llm_model_orchestrator",
     "claude_model",
     "claude_timeout_s",
     "claude_max_turns",

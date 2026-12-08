@@ -7,7 +7,7 @@ import operator
 import re
 import shlex
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -52,14 +52,28 @@ from agent_review.fix.delivery import DeliveryFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
 from agent_review.gate import admit, persona_lines
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
+from agent_review.orchestrator import (
+    clipped_diff,
+    complete_step,
+    match_learnings,
+    normalize_depth,
+    parse_depth,
+    parse_intent,
+    parse_reviewers,
+    read_review_comments,
+    roster,
+    step_guide,
+)
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.chat import ChatPort
 from agent_review.ports.context import Reading, ReadingRegistry
 from agent_review.ports.fixer import FixerPort
+from agent_review.ports.llm import LlmPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
+from agent_review.prompt_assembly import PromptCall
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -131,6 +145,17 @@ class ReviewState(TypedDict, total=False):
     # (un hilo de antes), `dispatch` manda a todas.
     admitted_personas: dict[str, str]
     declined_personas: list[str]
+    # Orquestador (065). Sin `skill_roster`, `dispatch` usa la puerta. La política
+    # no lee estos campos. `orchestrator_unread` son pasos cuya respuesta no se leyó.
+    review_depth: str
+    review_depth_reason: str
+    review_intent: str
+    skill_roster: dict[str, str]
+    learnings_matches: list[str]
+    orchestrator_unread: list[str]
+    # Títulos que `requires_verification` mandaba al verificador y el tope dejó fuera.
+    verification_omitted: list[str]
+    requires_verification: Annotated[dict[str, bool], _merge_flags]
     # Estado de las fuentes estaticas por reviewer. Sin reducer: se sustituye, y
     # cada rama solo escribe el suyo (el fan-out escribe dicts sobre claves
     # distintas). Las claves ausentes se tratan como PRESENT.
@@ -242,6 +267,10 @@ def _merge_notes(
 def _merge_readings(
     left: dict[str, FindingReadings] | None, right: dict[str, FindingReadings] | None
 ) -> dict[str, FindingReadings]:
+    return {**(left or {}), **(right or {})}
+
+
+def _merge_flags(left: dict[str, bool] | None, right: dict[str, bool] | None) -> dict[str, bool]:
     return {**(left or {}), **(right or {})}
 
 
@@ -825,18 +854,54 @@ def _verification_candidates(
     existing: Mapping[str, VerificationResult],
     threshold: frozenset[Severity],
     max_findings: int,
-) -> set[str]:
-    """Ids a verificar: umbral ∧ no grounded ∧ sin veredicto, tope por gravedad (V11)."""
+    required: Mapping[str, bool] | None = None,
+) -> tuple[set[str], list[str]]:
+    """Ids a verificar y los títulos que el tope dejó fuera pese a pedirlo (065 D14).
+
+    Entra quien está en el umbral o trae `requires_verification`. El tope sigue
+    cortando por gravedad. Lo que el tope deja fuera y la persona había pedido
+    se nombra en el resumen.
+    """
+    asked = {finding_id for finding_id, flag in (required or {}).items() if flag}
     eligible = [
         finding
         for finding in findings
         if _finding_id(finding) not in grounded
         and _finding_id(finding) not in existing
-        and finding.severity in threshold
+        and (finding.severity in threshold or _finding_id(finding) in asked)
     ]
     eligible.sort(key=lambda finding: _SEVERITY_ORDER[finding.severity])
     limit = max(0, max_findings)
-    return {_finding_id(finding) for finding in eligible[:limit]}
+    chosen = eligible[:limit]
+    omitted = [finding.title for finding in eligible[limit:] if _finding_id(finding) in asked]
+    return {_finding_id(finding) for finding in chosen}, omitted
+
+
+def _downgrade_protected(finding: Finding, result: VerificationResult) -> VerificationResult:
+    """Un `refuted` de un tema protegido sin cita `file:line` pasa a `unproven` (065 D15).
+
+    Va después de `_adjudicate`: esa función no ve el hallazgo.
+    """
+    if result.verdict is not Verdict.REFUTED or finding.protected_subject is None:
+        return result
+    if any(_SCENARIO_FILE_LINE.search(item) for item in result.evidence):
+        return result
+    note = "tema protegido sin cita file:line"
+    reason = f"{result.reason}; {note}" if result.reason else note
+    return result.model_copy(update={"verdict": Verdict.UNPROVEN, "reason": reason})
+
+
+def _group_required(
+    merged: list[Finding],
+    groups: list[list[Finding]],
+    flags: Mapping[str, bool],
+) -> dict[str, bool]:
+    """Si alguien del grupo pidió verificación, la pide el representante."""
+    joined: dict[str, bool] = {}
+    for representative, group in zip(merged, groups, strict=True):
+        if any(flags.get(_finding_id(member)) for member in group):
+            joined[_finding_id(representative)] = True
+    return joined
 
 
 def _quote_for_anchor(finding: Finding) -> str:
@@ -887,6 +952,56 @@ def default_retry_policy() -> RetryPolicy:
     )
 
 
+def _roster_note(admitted: Mapping[str, str]) -> str:
+    if not admitted:
+        return "Puerta de entrada: nadie."
+    lines = ["Puerta de entrada:"]
+    lines.extend(f"- {role}: {reason}" for role, reason in admitted.items())
+    return "\n".join(lines)
+
+
+def _select_note(
+    admitted: Mapping[str, str],
+    matches: Sequence[str],
+    comments: Sequence[str] | None,
+) -> str:
+    lines = [_roster_note(admitted), "Coincidencias en docs/solutions/:"]
+    if matches:
+        lines.extend(f"- {item}" for item in matches)
+    else:
+        lines.append("- ninguna")
+    if comments is None:
+        lines.append("Comentarios de review: no se sabe.")
+    elif comments:
+        lines.append(f"Comentarios de review: {len(comments)}.")
+    else:
+        lines.append("Comentarios de review: no hay.")
+    return "\n".join(lines)
+
+
+def _orchestrator_lines(state: ReviewState) -> list[str]:
+    depth = state.get("review_depth")
+    if not depth:
+        return []
+    reason = state.get("review_depth_reason") or ""
+    lines = ["### Profundidad", "", f"- {depth}" + (f": {reason}" if reason else ""), ""]
+    intent = str(state.get("review_intent") or "").strip()
+    if intent:
+        lines.extend(["### Intención", "", intent, ""])
+    roster_map = state.get("skill_roster") or {}
+    if roster_map:
+        lines.extend(["### Revisores", ""])
+        lines.extend(f"- {role}: {why}" for role, why in roster_map.items())
+        lines.append("")
+    unread = state.get("orchestrator_unread") or []
+    if unread:
+        lines.extend([f"No se leyó: {', '.join(unread)}.", ""])
+    omitted = state.get("verification_omitted") or []
+    if omitted:
+        lines.extend([f"El verificador no llegó, por el tope, a: {', '.join(omitted)}.", ""])
+    return lines
+
+
 def build_graph(
     *,
     vcs: VcsPort,
@@ -909,10 +1024,13 @@ def build_graph(
     cancel: CancelCheck | None = None,
     verifier_max_findings: int = 5,
     verifier_require_verified_for: Sequence[str] | None = None,
+    orchestrator: LlmPort | None = None,
+    list_solutions: Callable[[str, str, str, str], Sequence[str]] | None = None,
 ) -> StateGraph[ReviewState]:
     """Construye el grafo de review (Fase 3-E7).
 
-    scope -> fan-out -> merge -> verify -> policy -> hitl -> fix_dispatch ->
+    scope -> depth -> intent -> learnings_match -> select -> fan-out -> merge ->
+    verify -> policy -> hitl -> fix_dispatch ->
     publish -> fix_wait -> publish_fix -> notify_fix -> notify. El grafo **no**
     recibe un `SandboxPort`: la verificacion ejecutable vive en el worker de
     fixes, detras del `interrupt` de `fix_wait`; la ruta de la review nunca
@@ -1017,19 +1135,30 @@ def build_graph(
         }
 
     def dispatch(state: ReviewState) -> list[Send]:
-        """Fan-out: una rama por persona admitida, sobre el mismo diff y contexto.
+        """Fan-out: una rama por persona del roster, sobre el mismo diff y contexto.
 
-        Las personas sin rol (la estática) entran siempre. Un hilo sin
+        Con `skill_roster` (orquestador encendido) manda ese mapa. Sin él, la
+        puerta: las personas sin rol (la estática) entran siempre, y un hilo sin
         `admitted_personas` (de antes de 048) manda a todas. Si nadie entra, una
         rama vacía lleva al merge: el grafo no se queda sin camino a publicar.
         """
         request = ReviewRequest.model_validate(state["request"])
-        admitted = state.get("admitted_personas")
-        names = [
-            reviewer.name
-            for reviewer in reviewers
-            if admitted is None or reviewer.name not in PERSONA_ROLES or reviewer.name in admitted
-        ]
+        roster_map = state.get("skill_roster")
+        if isinstance(roster_map, dict):
+            names = [
+                reviewer.name
+                for reviewer in reviewers
+                if reviewer.name not in PERSONA_ROLES or reviewer.name in roster_map
+            ]
+        else:
+            admitted = state.get("admitted_personas")
+            names = [
+                reviewer.name
+                for reviewer in reviewers
+                if admitted is None
+                or reviewer.name not in PERSONA_ROLES
+                or reviewer.name in admitted
+            ]
         payload = {
             "request": request,
             "diff": state["diff"],
@@ -1081,6 +1210,10 @@ def build_graph(
         }
         if result.finding_readings:
             update["finding_readings"] = dict(result.finding_readings)
+        if result.requires_verification:
+            update["requires_verification"] = {
+                key: True for key, flag in result.requires_verification.items() if flag
+            }
         if result.coverage is not None:
             update["coverage"] = result.coverage
         if result.tooling_status is not None:
@@ -1122,6 +1255,9 @@ def build_graph(
         readings = _group_readings(merged, groups, state.get("finding_readings") or {})
         if readings:
             update["finding_readings"] = readings
+        required = _group_required(merged, groups, state.get("requires_verification") or {})
+        if required:
+            update["requires_verification"] = required
         return update
 
     def verify(state: ReviewState) -> ReviewState:
@@ -1149,12 +1285,13 @@ def build_graph(
         results = dict(existing)
         merged = _merged(state)
         threshold = _require_verified_for(policy, verifier_require_verified_for)
-        candidates = _verification_candidates(
+        candidates, omitted = _verification_candidates(
             merged,
             grounded=grounded,
             existing=results,
             threshold=threshold,
             max_findings=verifier_max_findings,
+            required=state.get("requires_verification"),
         )
         stamped: list[Finding] = []
         for finding in merged:
@@ -1197,7 +1334,7 @@ def build_graph(
                     verdict=Verdict.UNPROVEN,
                     reason=f"verificador fallo: {exc}",
                 )
-            result = _adjudicate(raw)
+            result = _downgrade_protected(finding, _adjudicate(raw))
             results[finding_id] = result
             stamped.append(_apply_verdict(finding, result))
             spent += _call_tokens(verifier)
@@ -1210,6 +1347,8 @@ def build_graph(
                 reads = _add_usage(reads, piece)
                 saw_reads = True
         update: ReviewState = {"verifications": results, "merged": stamped}
+        if omitted:
+            update["verification_omitted"] = omitted
         if spent:
             update["node_tokens"] = {"verify": spent}
             # El verificador gasta del presupuesto de la review, no del fix.
@@ -1403,6 +1542,120 @@ def build_graph(
         """
         return _notify_review(state, vcs=vcs, chat=chat)
 
+    orchestrator_on = orchestrator is not None
+    configured = tuple(reviewer.name for reviewer in reviewers if reviewer.name in PERSONA_ROLES)
+
+    def _paths(state: ReviewState) -> tuple[str, tuple[str, ...]]:
+        diff = state.get("diff") or ""
+        return diff, tuple(path for path, _block in split_diff(diff))
+
+    def _ask(step: str, state: ReviewState, *, notebook: str) -> tuple[str | None, int]:
+        diff, paths = _paths(state)
+        if orchestrator is None:
+            return None, 0
+        reply = complete_step(
+            orchestrator,
+            step,
+            PromptCall(
+                guide=step_guide(step),
+                intent=str(state.get("review_intent") or ""),
+                files=paths,
+                numbered_diff=clipped_diff(diff),
+                notebook=notebook,
+            ),
+        )
+        return reply.text, reply.tokens
+
+    def depth(state: ReviewState) -> ReviewState:
+        if not orchestrator_on:
+            return {}
+        admitted = dict(state.get("admitted_personas") or {})
+        text, tokens = _ask("depth", state, notebook=_roster_note(admitted))
+        parsed = parse_depth(text or "")
+        unread = list(state.get("orchestrator_unread") or [])
+        if parsed is None:
+            chosen, reason = "full", "no se leyó"
+            unread.append("depth")
+        else:
+            chosen, reason = parsed
+        update: ReviewState = {
+            "review_depth": chosen,
+            "review_depth_reason": reason,
+            "orchestrator_unread": unread,
+        }
+        if tokens:
+            update["node_tokens"] = {"depth": tokens}
+        if normalize_depth(chosen) != "full":
+            update["skill_roster"] = roster(
+                chosen, admitted, with_model=configured, comments=None, learnings=()
+            )
+        return update
+
+    def after_depth(state: ReviewState) -> str | list[Send]:
+        if not orchestrator_on or normalize_depth(state.get("review_depth") or "") == "full":
+            return "intent"
+        return dispatch(state)
+
+    def intent_node(state: ReviewState) -> ReviewState:
+        if not orchestrator_on:
+            return {}
+        text, tokens = _ask("intent", state, notebook="")
+        parsed = parse_intent(text or "")
+        unread = list(state.get("orchestrator_unread") or [])
+        if parsed is None:
+            parsed = ""
+            unread.append("intent")
+        update: ReviewState = {"review_intent": parsed, "orchestrator_unread": unread}
+        raw = state.get("review_context")
+        if raw is not None:
+            update["review_context"] = ReviewContext.model_validate(raw).model_copy(
+                update={"intent": parsed}
+            )
+        if tokens:
+            update["node_tokens"] = {"intent": tokens}
+        return update
+
+    def learnings_match(state: ReviewState) -> ReviewState:
+        if not orchestrator_on or list_solutions is None:
+            return {}
+        request = ReviewRequest.model_validate(state["request"])
+        diff, paths = _paths(state)
+        try:
+            titles = list(list_solutions(request.repo, request.head_sha, request.base_sha, diff))
+        except Exception as exc:
+            if is_transient(exc):
+                raise
+            logger.info("learnings: no se pudo listar %s (%s)", "docs/solutions", exc)
+            titles = []
+        return {"learnings_matches": match_learnings(paths, titles)}
+
+    def select(state: ReviewState) -> ReviewState:
+        if not orchestrator_on:
+            return {}
+        admitted = dict(state.get("admitted_personas") or {})
+        matches = list(state.get("learnings_matches") or [])
+        request = ReviewRequest.model_validate(state["request"])
+        comments = read_review_comments(vcs, request.repo, request.pr_id)
+        text, tokens = _ask("select", state, notebook=_select_note(admitted, matches, comments))
+        proposed = parse_reviewers(text or "")
+        unread = list(state.get("orchestrator_unread") or [])
+        if proposed is None:
+            unread.append("select")
+        update: ReviewState = {
+            "skill_roster": roster(
+                state.get("review_depth") or "full",
+                admitted,
+                proposed=proposed,
+                with_model=configured,
+                comments=comments,
+                learnings=matches,
+            ),
+            "orchestrator_unread": unread,
+        }
+        if tokens:
+            update["node_tokens"] = {"select": tokens}
+        return update
+
     graph = StateGraph(ReviewState)
     # Reintento de nodo (RetryPolicy) solo en los nodos que llaman a fuera: un
     # fallo transitorio de twg/LLM/Teams se recupera sin sacar el job de la cola.
@@ -1411,6 +1664,10 @@ def build_graph(
     # (llamada al modelo, 009 V9). Cada funcion pasa por `node` (el *seam* de
     # 019): la firma y la `RetryPolicy` se preservan.
     graph.add_node("scope", node("scope", scope), retry_policy=retry)
+    graph.add_node("depth", node("depth", depth), retry_policy=retry)
+    graph.add_node("intent", node("intent", intent_node), retry_policy=retry)
+    graph.add_node("learnings_match", node("learnings_match", learnings_match), retry_policy=retry)
+    graph.add_node("select", node("select", select), retry_policy=retry)
     graph.add_node("reviewer", node("reviewer", reviewer), retry_policy=retry)
     graph.add_node("merge", node("merge", merge))
     graph.add_node("verify", node("verify", verify), retry_policy=retry)
@@ -1424,7 +1681,11 @@ def build_graph(
     graph.add_node("notify", node("notify", notify), retry_policy=retry)
 
     graph.add_edge(START, "scope")
-    graph.add_conditional_edges("scope", dispatch, ["reviewer"])
+    graph.add_edge("scope", "depth")
+    graph.add_conditional_edges("depth", after_depth, ["intent", "reviewer"])
+    graph.add_edge("intent", "learnings_match")
+    graph.add_edge("learnings_match", "select")
+    graph.add_conditional_edges("select", dispatch, ["reviewer"])
     graph.add_edge("reviewer", "merge")
     graph.add_edge("merge", "verify")
     graph.add_edge("verify", "policy")
@@ -1861,7 +2122,7 @@ def _publish_review(
         human=human,
         coverage=coverage,
         personas=persona_lines(state.get("admitted_personas"), state.get("declined_personas")),
-        notes=_render_persona_notes(state.get("persona_notes")),
+        notes=[*_render_persona_notes(state.get("persona_notes")), *_orchestrator_lines(state)],
     )
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)

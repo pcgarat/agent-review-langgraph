@@ -14,6 +14,7 @@ from agent_review.domain.models import (
     VerificationResult,
 )
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
+from agent_review.orchestrator import protected_subject_policy
 from agent_review.output_budgets import VERIFIER_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort
 from agent_review.ports.context import (
@@ -31,6 +32,13 @@ OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 # El escenario de fallo obliga a recorrer la ruta (009 V3). El texto vive en
 # `node_prompts`: de fábrica es el que refuta, no el que aprueba por defecto.
 _VERDICTS = frozenset(v.value for v in Verdict)
+
+
+def _with_protected_policy(system: str) -> str:
+    """La norma común del validador de la skill entra en el sistema (065 D9)."""
+    if "<protected-subject-policy>" in system:
+        return system
+    return f"{system.rstrip()}\n\n{protected_subject_policy()}"
 
 
 class LlmVerifier:
@@ -67,7 +75,7 @@ class LlmVerifier:
         self._limits = limits or ContextLimits()
         self._budget = budget
         self._max_tokens = max_tokens
-        self._system = VERIFIER_SYSTEM if system is None else system
+        self._system = _with_protected_policy(VERIFIER_SYSTEM if system is None else system)
         self._instructions = VERIFIER_INSTRUCTIONS if instructions is None else instructions
         # La última llamada. El nodo `verify` los suma; cero si no llegó al modelo.
         self.last_tokens = 0

@@ -366,6 +366,17 @@ class Settings(BaseSettings):
     llm_model_fixer: Annotated[
         str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm). Vacío: no corre.")
     ] = "deepseek-v4-flash"
+    # Un dial para profundidad, intención y selección (065). Vacío y `off` no
+    # llaman al modelo: el roster es el de la puerta. Un documento anterior no
+    # trae la clave y se queda en este default, sin migración.
+    llm_model_orchestrator: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo del orquestador (profundidad, intención y selección) en el motor llm. "
+            "Vacío u off: no hay llamada y el roster es el de la puerta.",
+        ),
+    ] = ""
     # Modelo del CLI en el motor claude (036 D14, 039 D10). `claude` es Anthropic
     # con la sesión; el resto, un modelo del clúster a través del gateway. Vacío
     # se lee como `claude`.

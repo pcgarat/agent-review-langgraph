@@ -2,7 +2,7 @@
 
 # El orquestador de la skill en el grafo llm
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 Aprobada el 2026-12-07. Las tres preguntas se cerraron según su recomendación
 y pasaron a ser D13, D14 y D15.
@@ -91,7 +91,10 @@ Las rutas cuelgan de `references/` en la imagen (059 D11).
 
 No entran §«Stage 3c» ni §«Stage 3d» de `select-and-route.md`: son la ruta
 del peer. La línea de `adversarial` en §«Reviewers» habla del peer; un
-parche la cambia por «corre la persona local».
+parche la cambia por «corre la persona local». El catálogo y §«Stage 3»
+repiten esa orden: los mismos parches, comprobados por el manifiesto, las
+quitan también (enmienda 2026-12-08: un solo tramo dejaba «cross-model» en
+el ensamblado).
 
 ## Riesgos
 
@@ -105,8 +108,11 @@ parche la cambia por «corre la persona local».
 - **El verificador recibe más texto.** El extracto ronda los 4 500
   caracteres en el sistema de cada hallazgo que verifica, y cambia el
   fingerprint de todas sus grabaciones.
-- **La 060 depende de esta.** Su D5 usa el orquestador para la intención y la
-  profundidad por tramo.
+- **La 060 no espera a esta iniciativa para los pares.** *(Enmienda
+  2026-12-08.)* Sin orquestador, código y configuración quedan en `full` y los
+  tramos de tests y de documentación en `lite` por clase. Esta iniciativa hace
+  falta cuando un tramo de código baja de `full` después de ver sus líneas.
+  `roster` sigue recibiendo una profundidad; la 060 lo llama una vez por tramo.
 
 ## Criterios de hecho
 

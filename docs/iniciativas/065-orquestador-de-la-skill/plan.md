@@ -17,9 +17,9 @@ El grafo `claude` no se toca.
 ## Decisiones de implementación
 
 - **Un dial.** `llm_model_orchestrator` en `settings.py`, sección «Modelos»,
-  default vacío. Vacío y `off` son lo mismo. No hay migración: un documento
-  publicado de antes lo toma vacío al cargar, como el resto de diales con
-  default. Un test lo fija.
+  default vacío. Vacío y `off` son lo mismo. La `0020` solo hace `setdefault`
+  de `""`: un valor ya publicado no se pisa, y un documento de antes queda sin
+  llamada. Un test lo fija.
 - **Los pasos no están en `node_prompts`.** Su guía es de solo lectura. La
   ficha de la 059 los enseña en la vista del ensamblado, sin editor.
 - **El filtro es una función pura.** `roster(depth, admitted, *, comments,
@@ -106,5 +106,8 @@ tiene modelo: con él vacío, el grafo nuevo se comporta como el de hoy.
   catálogo deja de mandar.
 - **Las grabaciones del verificador cambian.** El extracto entra en su
   sistema. Se regraban al mergear, no antes.
-- **La 060 usa este orquestador** para la profundidad por tramo. Hasta que
-  esta iniciativa esté, la 060 no puede encender su bloque de pares.
+- **La 060 no espera a este plan para los pares.** *(Enmienda 2026-12-08.)*
+  Sin orquestador, código y configuración quedan en `full` y los tramos de
+  tests y de documentación en `lite` por clase. El orquestador hace falta
+  cuando un tramo de código baja de `full`. `roster` sigue siendo función de
+  una profundidad y la 060 lo llama una vez por tramo.

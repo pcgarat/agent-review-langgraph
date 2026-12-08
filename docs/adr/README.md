@@ -75,6 +75,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0064](0064-goldset-en-el-escritorio.md) | El gold set se lanza desde el escritorio como reviews del motor `llm`; no publica y el recall sigue en `make eval` | Aceptado |
 | [0065](0065-la-hoja-por-capas.md) | La persona recibe la hoja de la skill por capas; la ficha edita solo la guía | Aceptado |
 | [0066](0066-gold-set-sintetico.md) | El gold set es sintético, estratificado por tamaño y dificultad, y no congela una medida | Aceptado |
+| [0067](0067-orquestador-en-el-grafo-llm.md) | Un dial enciende el orquestador; `select` propone y la puerta y el filtro deciden | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))
