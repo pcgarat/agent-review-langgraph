@@ -439,6 +439,11 @@ El panel puede encolar una review sin artefacto
 repo y deja en `reviews:jobs` un `ReviewRequest` con `launch=True`,
 `pipeline_id=panel` y el SHA vacío. No llama al VCS.
 
+También puede encolar el gold set
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso sale con el SHA ya
+puesto, `engine=llm`, `repo=goldset/<caso>` y un `pipeline_id` nuevo. El worker
+monta el VCS del directorio `tests/eval/<caso>`, no el del despliegue.
+
 ### 4.2 Bucle del worker
 
 ```
@@ -453,7 +458,8 @@ loop:
                 con el perfil y los intentos publicados. Motor claude sin runner, o
                 modelos que el registro no admite → DLQ con el motivo
               → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
-                (ADR-0029) y luego process_request (según el estado del hilo, ADR-0007)
+                (ADR-0029). Si el job es del gold set, el VCS ya es el del caso
+                (ADR-0064). Luego process_request (según el estado del hilo, ADR-0007)
                 fallo → reencolar con attempts+1, o DLQ al agotar
                 al terminar → LREM (ack). Sin ack, el reclaim devuelve el job
   si la cola está vacía:
@@ -674,6 +680,10 @@ enseña el gasto y la salida, y el grafo es el del arranque
 enseña las herramientas a las que tenía acceso y si tenía el sandbox; Nodos
 enseña el mismo acceso de cada rol
 ([ADR-0063](adr/0063-acceso-del-nodo.md)).
+[063](iniciativas/063-goldset-en-el-escritorio/spec.md) también: el escritorio
+encola el gold set y cada caso se abre con esa misma ficha
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). El informe de recall no se
+mueve: sigue en `make eval`.
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde

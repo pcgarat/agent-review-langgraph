@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Alert, Button, Dropdown, Skeleton, Typography } from 'antd'
-import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
+import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
-import { openOrActivate } from '@/workspace/layout'
 
 import {
   REVIEW_VIEWS,
+  REVIEWS_REFRESH,
   STATE_PATH,
   STATUS_LABEL,
   VIEW_LABEL,
@@ -21,7 +21,7 @@ import {
   type ReviewSnapshot,
   type ReviewView,
 } from './reviews'
-import { openReviewTab } from './reviewTabs'
+import { openMainReview, openReviewTab } from './reviewTabs'
 import './reviews.css'
 
 const SKELETON_FILTERS = ['f1', 'f2', 'f3', 'f4']
@@ -88,6 +88,12 @@ export function ReviewsNav({ containerApi }: IDockviewPanelProps) {
     return () => {
       request.current += 1
     }
+  }, [load])
+
+  useEffect(() => {
+    const onRefresh = () => void load()
+    window.addEventListener(REVIEWS_REFRESH, onRefresh)
+    return () => window.removeEventListener(REVIEWS_REFRESH, onRefresh)
   }, [load])
 
   const listed = snapshot === null ? null : filterReviews(snapshot, view)
@@ -291,23 +297,4 @@ function RowsSkeleton() {
       ))}
     </ul>
   )
-}
-
-function openMainReview(api: DockviewApi, reviewKey: string): void {
-  const params = { panel: 'review' as const, reviewKey }
-  const existing = api.getPanel('review')
-  if (existing) {
-    // openOrActivate, si el panel ya existe, solo lo activa y no escribe la clave.
-    existing.api.updateParameters(params)
-    existing.api.setActive()
-    return
-  }
-  const launch = api.getPanel('launch')
-  openOrActivate(api, {
-    id: 'review',
-    component: 'review',
-    title: 'Review',
-    params,
-    ...(launch ? { position: { referencePanel: launch.id, direction: 'within' } } : {}),
-  })
 }

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-11
+Última modificación: 2026-12-08 | Creado: 2026-10-11
 
 # Contexto y lenguaje del dominio
 
@@ -262,6 +262,7 @@ Teams. **Nunca escribe en el repositorio revisado.**
 | Término | Definición |
 |---|---|
 | ***Gold set*** | El conjunto versionado de casos auditados a mano (`tests/eval/pr_3/`), con diff, `scope`, etiquetas y grabaciones. La fuente única del baseline es la spec [006](docs/iniciativas/archivo/006-eval-de-la-review/spec.md). |
+| **Lanzamiento del gold set** | Encolar cada caso como una review del motor `llm`. El worker lee el diff y los árboles del caso, no el VCS del despliegue; no publica, no avisa y no propone arreglos. Cada clic es una ejecución nueva (`goldset/<caso>`) y su ficha es la de cualquier review. El recall no se calcula ahí: sigue en `make eval` ([ADR-0064](docs/adr/0064-goldset-en-el-escritorio.md)). |
 | **Caso de evaluación** | Un directorio del *gold set*: `labels.yaml` (procedencia, `scope`, etiquetas), `diff.patch`, `fixtures/` (los arboles a `head_sha` y `base_sha` que sirven L1 y el bucle de herramientas), `recorded.json` y `expected_report.json`. |
 | **Etiqueta (`expected`/`must_not_report`/`acceptable`)** | Veredicto humano por hallazgo: debe salir, no debe salir (con motivo) o es cierto pero sin valor. Un hallazgo no etiquetado cuenta como falso positivo. |
 | ***Replay*** | Correr el grafo real con un `LlmPort` que devuelve las respuestas grabadas, abortando si el *fingerprint* del prompt o del caso no casa. Es el modo de CI. |

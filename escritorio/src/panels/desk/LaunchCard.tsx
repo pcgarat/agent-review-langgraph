@@ -1,10 +1,13 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { App, Button, Input, Splitter } from 'antd'
+import type { DockviewApi } from 'dockview-react'
 
 import { api, ApiError } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
 import { GraphCanvas, type Engine } from '@/graph'
 import { nodeDetail } from '@/panels/desk/nodeDetail'
+import { openGoldsetCards } from '@/panels/desk/reviewTabs'
+import { requestReviewsRefresh } from '@/panels/desk/reviews'
 import { NodeDetailView } from '@/panels/desk/ReviewSide'
 import { useSession } from '@/session/session'
 
@@ -22,6 +25,15 @@ function publishedEngine(value: unknown): Engine {
   return value === 'claude' ? 'claude' : 'llm'
 }
 
+interface GoldsetRun {
+  case: string
+  review_key: string
+}
+
+interface GoldsetLaunch {
+  runs: GoldsetRun[]
+}
+
 function failureReason(caught: unknown): string {
   if (caught instanceof ApiError) {
     const body = caught.detail
@@ -37,8 +49,8 @@ function failureReason(caught: unknown): string {
   return 'No se pudo lanzar la review.'
 }
 
-export function LaunchCard() {
-  const { notification } = App.useApp()
+export function LaunchCard({ containerApi }: { containerApi?: DockviewApi } = {}) {
+  const { notification, modal } = App.useApp()
   const { isOperador } = useSession()
   const workspace = useWorkspace()
   const example = workspace.mode === 'example'
@@ -49,6 +61,7 @@ export function LaunchCard() {
   const [nodeId, setNodeId] = useState<string | null>(null)
   // El submit y un segundo clic pueden llegar antes de que el botón se deshabilite.
   const busy = useRef(false)
+  const confirming = useRef(false)
 
   async function send() {
     if (busy.current) return
@@ -67,6 +80,7 @@ export function LaunchCard() {
         title: 'Review encolada',
         description: `${result.repo}#${result.pr_id}`,
       })
+      requestReviewsRefresh()
     } catch (caught) {
       notification.error({
         title: 'No se pudo lanzar',
@@ -77,6 +91,59 @@ export function LaunchCard() {
       busy.current = false
       setPending(false)
     }
+  }
+
+  async function sendGoldset() {
+    if (busy.current) return
+    busy.current = true
+    setPending(true)
+    try {
+      const result = await api.post<GoldsetLaunch>('/api/goldset/launch')
+      const runs = Array.isArray(result.runs) ? result.runs : []
+      const keys = runs.map((run) => run.review_key).filter((key) => key !== '')
+      if (containerApi !== undefined && keys.length > 0) openGoldsetCards(containerApi, keys)
+      requestReviewsRefresh()
+      const names = runs
+        .map((run) => run.case)
+        .filter((name) => name !== '')
+        .join(', ')
+      notification.success({
+        title: 'Gold set encolado',
+        description: names === '' ? 'Cada caso tiene su ficha.' : names,
+      })
+    } catch (caught) {
+      notification.error({
+        title: 'No se pudo lanzar el gold set',
+        description: failureReason(caught),
+        duration: 0,
+      })
+    } finally {
+      busy.current = false
+      setPending(false)
+    }
+  }
+
+  function askGoldset() {
+    if (busy.current || confirming.current) return
+    if (example) {
+      notification.info({ title: 'En el ejemplo no se arranca.' })
+      return
+    }
+    confirming.current = true
+    modal.confirm({
+      title: 'Lanzar el gold set',
+      content:
+        'Cada caso entra en la cola como una review, con los modelos publicados, y gasta tokens. No se escribe en el repositorio.',
+      okText: 'Lanzar',
+      cancelText: 'Cancelar',
+      onOk: () => {
+        confirming.current = false
+        void sendGoldset()
+      },
+      onCancel: () => {
+        confirming.current = false
+      },
+    })
   }
 
   function submit(event: FormEvent) {
@@ -100,6 +167,7 @@ export function LaunchCard() {
           style={{
             flex: '0 0 auto',
             display: 'flex',
+            flexWrap: 'wrap',
             gap: 8,
             alignItems: 'center',
             padding: '8px 12px',
@@ -123,6 +191,9 @@ export function LaunchCard() {
             style={{ flex: '0 0 auto' }}
           >
             Lanzar review
+          </Button>
+          <Button htmlType="button" disabled={pending} onClick={askGoldset} style={{ flex: '0 0 auto' }}>
+            Lanzar gold set
           </Button>
         </form>
       ) : null}

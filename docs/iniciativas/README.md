@@ -10,6 +10,14 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
+### 063 — El gold set se lanza desde el escritorio
+
+**Estado:** implementada. Pendiente de archivar cuando se mergee.
+
+Lanzar encola cada caso como una review del motor `llm`. La ficha es la de
+cualquier review. El recall sigue en `make eval`.
+[spec](063-goldset-en-el-escritorio/spec.md).
+
 ### 062 — El nodo enseña sus herramientas y el sandbox
 
 **Estado:** implementada. Pendiente de archivar cuando se mergee.
@@ -57,6 +65,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **063**. La Fase 4
+Siguiente número libre: **064**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.
