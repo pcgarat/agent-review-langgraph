@@ -87,22 +87,33 @@
   font-size: var(--ant-font-size-sm, 12px);
 }
 
-.graph-node__personas {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  max-height: 96px;
-  overflow: auto;
+.graph-node--square {
+  width: 120px;
+  height: 120px;
+  padding: 18px 6px 20px;
+  text-align: center;
 }
 
-.graph-node__personas li {
-  color: var(--ant-color-text);
-  background: var(--ant-color-fill-secondary);
-  border-radius: var(--ant-border-radius-sm, 4px);
-  padding: 0 6px;
+.graph-node--square .graph-node__name {
+  font-size: 12px;
+  line-height: 1.2;
+  max-height: 2.4em;
+  overflow: hidden;
+}
+
+.graph-node--square .graph-node__spend {
+  left: 4px;
+  right: 4px;
+  justify-content: center;
+}
+
+.graph-node--square[data-phase='apagado'] {
+  opacity: 0.38;
+}
+
+.graph-canvas .react-flow__node.selected .graph-node--square[data-phase='apagado'],
+.graph-canvas .react-flow__node:focus-visible .graph-node--square[data-phase='apagado'] {
+  opacity: 1;
 }
 
 .graph-node[data-phase='pendiente'] {

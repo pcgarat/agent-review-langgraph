@@ -14,7 +14,7 @@ export interface GraphMap {
 
 const COLUMN = 0
 const ROW = 96
-/** Hueco bajo el revisor: ahí caben los nombres de las personas. */
+/** Hueco bajo la fila de personas, antes del nodo que las recoge. */
 const AFTER_REVIEWER = 168
 
 /**
@@ -104,6 +104,28 @@ function freezeMap(map: GraphMap): GraphMap {
 const MAPS: Record<Engine, GraphMap> = {
   llm: freezeMap(LLM),
   claude: freezeMap(CLAUDE),
+}
+
+/** Rótulo de cada persona del fan-out. El id sigue siendo el rol. */
+export const PERSONA_LABELS: Readonly<Record<string, string>> = {
+  correctness: 'Corrección',
+  security: 'Seguridad',
+  arch: 'Arquitectura',
+  project_standards: 'Criterios del proyecto',
+  testing: 'Tests',
+  maintainability: 'Mantenibilidad',
+  performance: 'Rendimiento',
+  api_contract: 'Contrato de API',
+  data_migration: 'Migración de datos',
+  reliability: 'Fiabilidad',
+  adversarial: 'Adversarial',
+  previous_comments: 'Comentarios previos',
+  julik_frontend_races: 'Carreras de interfaz',
+  swift_ios: 'Swift e iOS',
+  agent_native: 'Superficie de agente',
+  learnings: 'Conocimiento del repo',
+  deployment_verification: 'Verificación de despliegue',
+  standards: 'Estándares',
 }
 
 /** Rótulo que ve quien opera. El id del nodo sigue siendo el del grafo. */

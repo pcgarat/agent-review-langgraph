@@ -68,7 +68,7 @@ El grafo `claude` no se toca.
   hallazgo, así que la comprobación no entra ahí.
 - **Resumen.** `publish` añade la profundidad, su motivo y los revisores con
   el motivo del roster. La política no lee esos campos.
-- **ADR.** El número siguiente libre (hoy, ADR-0067). Recoge el dial
+- **ADR.** [ADR-0068](../../adr/0068-orquestador-en-el-grafo-llm.md): el 0067 lo ocupó el de los revisores en línea. Recoge el dial
   compartido, la reserva y que la puerta sigue mandando sobre `select`.
 
 ## Orden y dependencias

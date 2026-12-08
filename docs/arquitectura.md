@@ -290,7 +290,7 @@ flowchart TD
 
 | Nodo | Reintento de nodo | Qué hace |
 |---|---|---|
-| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Pasa la **puerta de entrada** (`agent_review.gate`, [048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) D2): entre las personas con modelo, admite las que tienen superficie en el cambio por clase de fichero, patrón de ruta o churn, más los patrones de `scope.surfaces` del perfil; los ficheros de criterios (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS*`) los pregunta al VCS en `head`, en la raíz y en los ocho directorios ancestro más someros (`gate.STANDARDS_MAX_DIRS`); solo un `NotFound` (404) cuenta como «no está». Escribe `admitted_personas` (rol → motivo) y `declined_personas`, y deja en `ReviewContext.llm_peers` cuántas con modelo entraron. Vacía `findings` y `source_status`; fija `budget_total`. Después van `depth`, `intent`, `learnings_match` y `select` ([065](iniciativas/065-orquestador-de-la-skill/spec.md), [ADR-0067](adr/0067-orquestador-en-el-grafo-llm.md)). Con `llm_model_orchestrator` vacío no hay llamada y `dispatch` manda un `Send` por persona admitida; un hilo de antes, sin `admitted_personas`, manda a todas. Con orquestador, el `Send` sale del roster. |
+| `scope` | Sí | `get_diff`. Quita el ruido (`scope.DEFAULT_IGNORE_PATTERNS` + `scope_ignore`) y ordena el resto por clase (configuración → código → tests → docs; `scope.classify`, ampliable con `scope.classes` del perfil) y por churn, **sin recortar** ([012](iniciativas/archivo/012-cobertura-de-la-review/spec.md)). Crea la `coverage` con los ignorados y la clase de cada fichero. Ensambla el `ReviewContext` (ficheros al `head_sha` + `context_docs` del perfil, una lectura por ruta) ([008](iniciativas/archivo/008-contexto-del-revisor/spec.md)). Pasa la **puerta de entrada** (`agent_review.gate`, [048](iniciativas/archivo/048-lente-sobre-el-cambio-entero/spec.md) D2): entre las personas con modelo, admite las que tienen superficie en el cambio por clase de fichero, patrón de ruta o churn, más los patrones de `scope.surfaces` del perfil; los ficheros de criterios (`CLAUDE.md`, `AGENTS.md`, `CODING_STANDARDS*`) los pregunta al VCS en `head`, en la raíz y en los ocho directorios ancestro más someros (`gate.STANDARDS_MAX_DIRS`); solo un `NotFound` (404) cuenta como «no está». Escribe `admitted_personas` (rol → motivo) y `declined_personas`, y deja en `ReviewContext.llm_peers` cuántas con modelo entraron. Vacía `findings` y `source_status`; fija `budget_total`. Después van `depth`, `intent`, `learnings_match` y `select` ([065](iniciativas/065-orquestador-de-la-skill/spec.md), [ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)). Con `llm_model_orchestrator` vacío no hay llamada y `dispatch` manda un `Send` por persona admitida; un hilo de antes, sin `admitted_personas`, manda a todas. Con orquestador, el `Send` sale del roster. |
 | `depth` | Sí, si llama al modelo | Con orquestador, elige `lite`, `focused` o `full`. Un valor ilegible es `full` y el resumen dice que no se leyó. `lite` y `focused` arman el roster y saltan a `dispatch`: `correctness`, `security` si la puerta lo admitió y, en `focused`, `adversarial` si tiene modelo. |
 | `intent` | Sí, si llama al modelo | Solo en `full`. Escribe `review_intent` y el `Intent:` del `ReviewContext` que recibe cada persona. |
 | `learnings_match` | Sí, si lista el runner | Sin modelo. Lista `docs/solutions/` en `head` y se queda con los ficheros cuyo nombre contiene el de uno cambiado, hasta 20. Sin runner o sin directorio, no hay coincidencia. |
@@ -397,15 +397,15 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `finding_sources`, `source_status`, `fixes` | Merge de dict | Por `finding_id` o por persona |
 | `finding_readings` | Merge de dict | `FindingReadings` (`served`, `unread_cited`) por `finding_id` (048 D6). Lo escribe cada persona; `merge` lo une por grupo y `verify` lo lee |
 | `admitted_personas`, `declined_personas` | Sustituye | Lo escribe la puerta de entrada de `scope` (048 D2): rol → motivo, y las que tenían modelo y no superficie. Un hilo de antes no los tiene |
-| `review_depth`, `review_depth_reason`, `review_intent`, `skill_roster` | Sustituye | Orquestador (065, [ADR-0067](adr/0067-orquestador-en-el-grafo-llm.md)). Sin `skill_roster`, `dispatch` usa la puerta. La política no los lee. `orchestrator_unread` nombra el paso cuya respuesta no se leyó |
+| `review_depth`, `review_depth_reason`, `review_intent`, `skill_roster` | Sustituye | Orquestador (065, [ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)). Sin `skill_roster`, `dispatch` usa la puerta. La política no los lee. `orchestrator_unread` nombra el paso cuya respuesta no se leyó |
 | `requires_verification` | Merge de dict | Por `finding_id`, si la persona pidió segunda mirada (065 D14). No está en `Finding`. `merge` lo une al representante. `verification_omitted` son los títulos que el tope del verificador dejó fuera |
 | `budget_exhausted` | `operator.or_` | Personas que se cortaron por presupuesto (017); cada rama escribe la suya en paralelo |
 | `tokens_spent` | Suma de dict | Tokens confirmados por persona, más el verificador: el gasto del presupuesto de la review. El fix no entra: tiene otro contador |
 | `node_tokens` | Suma de dict | Tokens confirmados por nodo (`depth`, `intent`, `select`, `reviewer`, `verify`, `fix_dispatch`). El fan-out suma en `reviewer`. Cero no se escribe. Lo lee el recorrido; un hilo anterior no lo tiene y la ficha suma `tokens_spent` |
-| `cached_tokens` | Suma de dict | Caché del proveedor por nodo. No se escribe si algún turno no la reportó. Cero es medido |
-| `stream_cuts` | Suma de dict | Cortes de stream que reintentaron un lote, por nodo. Cero no se escribe |
+| `cached_tokens` | Suma de dict | Caché del proveedor. El revisor la escribe por persona; `verify`, por nodo. Un hilo anterior la tiene sumada en `reviewer` y la ficha no la reparte. No se escribe si algún turno no la reportó. Cero es medido |
+| `stream_cuts` | Suma de dict | Cortes de stream que reintentaron un lote. La misma clave que `cached_tokens`. Cero no se escribe |
 | `pr_url`, `source_branch` | Sustituye | URL y rama de origen, leídas en `scope`. Vacías en un hilo anterior |
-| `graph_shape` | Sustituye | Nodos y aristas compilados al construir el grafo. `scope` los copia. La ficha pinta esa forma; un nodo que esta ejecución no llamó se ve apagado ([ADR-0062](adr/0062-ficha-de-la-review.md)) |
+| `graph_shape` | Sustituye | Nodos y aristas compilados al construir el grafo. `scope` los copia. La ficha pinta esa forma y abre `reviewer` en un cuadrado por persona; la que esta ejecución no llamó se ve más transparente ([ADR-0062](adr/0062-ficha-de-la-review.md), [ADR-0067](adr/0067-revisores-en-linea.md)) |
 | `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
@@ -461,7 +461,7 @@ repo y deja en `reviews:jobs` un `ReviewRequest` con `launch=True`,
 También puede encolar el gold set
 ([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso sale con el SHA ya
 puesto, `engine=llm`, `repo=goldset/<caso>` y un `pipeline_id` nuevo. El worker
-monta el VCS del directorio `tests/eval/<caso>`, no el del despliegue.
+monta el VCS del directorio `tests/eval/gold/<caso>`, no el del despliegue.
 
 ### 4.2 Bucle del worker
 
@@ -695,7 +695,7 @@ esa hoja.
 [065](iniciativas/065-orquestador-de-la-skill/spec.md) está implementada: con
 `llm_model_orchestrator` el grafo decide profundidad, intención y revisores, y
 sin ese dial el roster sigue siendo el de la puerta
-([ADR-0067](adr/0067-orquestador-en-el-grafo-llm.md)).
+([ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)).
 [066](iniciativas/066-herramientas-de-lectura-git/spec.md) está aprobada, con
 plan y sin código: herramientas git de lectura.
 [060](iniciativas/060-revision-por-tramos/spec.md), en borrador, propone
@@ -743,7 +743,11 @@ reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
 ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
 las que tenía acceso y si tenía el sandbox. El grafo es el
-que `scope` guardó en `graph_shape`. `web` sirve la API y no un build
+que `scope` guardó en `graph_shape`. En el motor `llm`, el nodo `reviewer` de
+esa forma se dibuja como un cuadrado por persona con modelo, en fila: al
+elegirlo, el panel derecho y el razonamiento son solo los suyos. La que esta
+ejecución no llamó se ve más transparente
+([ADR-0067](adr/0067-revisores-en-linea.md)). `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
 se retiró y el escritorio cubre ese puesto.

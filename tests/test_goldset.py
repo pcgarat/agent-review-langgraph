@@ -60,23 +60,22 @@ def test_la_raiz_usa_el_directorio_que_existe(
 
 def test_los_candidatos_cubren_el_repo_y_la_imagen() -> None:
     candidatos = _goldset_candidates()
-    assert Path("/app/tests/eval") in candidatos
+    assert Path("/app/tests/eval/gold") in candidatos
     assert any(
-        path.name == "eval" and (path / "pr_3" / "labels.yaml").is_file() for path in candidatos
+        path.name == "gold" and (path / "s-reembolso" / "labels.yaml").is_file()
+        for path in candidatos
     )
 
 
 def test_el_caso_versionado_carga_diff_sha_y_arbol() -> None:
-    case = load_case("pr_3")
-    assert case.title == "pr-3-agent-review"
-    assert case.pr_id == 3
-    assert case.head_sha == "008da57"
+    case = load_case("s-reembolso")
+    assert case.title == "s-reembolso"
+    assert case.pr_id == 1
+    assert case.head_sha == "head"
     assert "diff --git" in case.diff
     assert case.head is not None
-    text = GoldsetVcs(case).get_file(
-        "goldset/pr_3", "src/agent_review/settings.py", ref=case.head_sha
-    )
-    assert "Settings" in text
+    text = GoldsetVcs(case).get_file("goldset/s-reembolso", "reembolso.py", ref=case.head_sha)
+    assert "dia > corte" in text
 
 
 def test_un_nombre_que_sale_del_directorio_no_carga(tmp_path: Path) -> None:

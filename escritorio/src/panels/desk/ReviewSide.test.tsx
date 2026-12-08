@@ -85,8 +85,8 @@ describe('lateral de la review', () => {
       trace: null,
     }
     publishReviewSession({ reviewKey: 'acme/widget:1:abc', detail })
-    renderSide('reviewer')
-    expect(screen.getByRole('heading', { name: 'Revisor' })).toBeInTheDocument()
+    renderSide('correctness')
+    expect(screen.getByRole('heading', { name: 'Corrección' })).toBeInTheDocument()
     expect(screen.getAllByRole('heading')).toHaveLength(1)
     expect(screen.queryByText('correctness')).not.toBeInTheDocument()
     expect(screen.getByText('read_file')).toBeInTheDocument()

@@ -169,9 +169,10 @@ class ReviewState(TypedDict, total=False):
     # `reviewer`. El fix escribe aquí y no en `tokens_spent`: su presupuesto es
     # otro contador. Cero no se escribe.
     node_tokens: Annotated[dict[str, int], _merge_tokens]
-    # Caché del proveedor por nodo. Ausente: no se midió. Cero es medido.
+    # Caché del proveedor. El revisor la escribe por persona; verify, por nodo.
+    # Un hilo anterior la tiene sumada en `reviewer` y no se puede repartir.
     cached_tokens: Annotated[dict[str, int], _merge_tokens]
-    # Cortes de stream que reintentaron un lote, por nodo.
+    # Cortes de stream que reintentaron un lote. La misma clave que la caché.
     stream_cuts: Annotated[dict[str, int], _merge_tokens]
     # URL y rama de origen del PR, leídas en `scope`. Un hilo anterior no las tiene.
     pr_url: str
@@ -1224,9 +1225,9 @@ def build_graph(
             update["tokens_spent"] = {reviewer.name: result.tokens_used}
             update["node_tokens"] = {"reviewer": result.tokens_used}
         if result.cached_tokens is not None:
-            update["cached_tokens"] = {"reviewer": result.cached_tokens}
+            update["cached_tokens"] = {reviewer.name: result.cached_tokens}
         if result.stream_cuts:
-            update["stream_cuts"] = {"reviewer": result.stream_cuts}
+            update["stream_cuts"] = {reviewer.name: result.stream_cuts}
         if result.output_capped:
             update["output_capped"] = {reviewer.name: result.output_capped}
         if result.tool_usage is not None:
@@ -1815,9 +1816,9 @@ def build_claude_graph(
             update["tokens_spent"] = {reviewer.name: result.tokens_used}
             update["node_tokens"] = {"reviewer": result.tokens_used}
         if result.cached_tokens is not None:
-            update["cached_tokens"] = {"reviewer": result.cached_tokens}
+            update["cached_tokens"] = {reviewer.name: result.cached_tokens}
         if result.stream_cuts:
-            update["stream_cuts"] = {"reviewer": result.stream_cuts}
+            update["stream_cuts"] = {reviewer.name: result.stream_cuts}
         return update
 
     def merge(state: ReviewState) -> ReviewState:

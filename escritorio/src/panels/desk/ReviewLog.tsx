@@ -226,7 +226,10 @@ function ReasoningChannel({ endpoint: url, nodeId }: { endpoint: string | null; 
     onReset,
   })
 
-  const visible = nodeId === null || nodeId === '' ? blocks : blocks.filter((block) => block.node === nodeId)
+  const visible =
+    nodeId === null || nodeId === ''
+      ? blocks
+      : blocks.filter((block) => block.node === nodeId || block.role === nodeId)
 
   return (
     <Channel label="Razonamiento" status={streamStatusText(status, REASONING_SUBJECT)}>

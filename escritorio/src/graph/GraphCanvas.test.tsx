@@ -86,20 +86,31 @@ describe('lienzo del grafo', () => {
     expect(onNodeClick).toHaveBeenCalledWith('scope')
   })
 
-  it('pinta la fase que dice la traza y los nombres del revisor', () => {
+  it('pinta cada persona como un cuadrado y deja elegirla sola', () => {
+    const onNodeClick = vi.fn()
     renderCanvas({
       traza: {
         state: 'in_progress',
         nodes: [{ name: 'scope' }],
         next: ['reviewer'],
         running: ['reviewer'],
+        reviewers: [
+          { name: 'correctness', executed: null },
+          { name: 'security', executed: false },
+        ],
       },
       personas: ['correctness', 'security'],
+      onNodeClick,
     })
     expect(screen.getByLabelText('Alcance, hecho')).toBeInTheDocument()
-    expect(screen.getByLabelText('Revisor, en curso')).toBeInTheDocument()
-    expect(screen.getByText('correctness')).toBeInTheDocument()
-    expect(screen.getByText('security')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Revisor, en curso')).not.toBeInTheDocument()
+    const ran = screen.getByLabelText('Corrección, en curso')
+    const skipped = screen.getByLabelText('Seguridad, apagado')
+    expect(ran.querySelector('.graph-node--square')).toBeTruthy()
+    expect(skipped.querySelector('.graph-node--square')).toHaveAttribute('data-phase', 'apagado')
+    fireEvent.click(ran)
+    expect(onNodeClick).toHaveBeenCalledWith('correctness')
+    expect(document.querySelectorAll('.react-flow__node').length).toBe(13)
   })
 
   it('pinta el tiempo arriba y los tokens con la caché abajo', () => {

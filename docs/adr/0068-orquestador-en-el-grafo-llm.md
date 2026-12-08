@@ -1,4 +1,4 @@
-# ADR-0067 — Un dial enciende el orquestador y la puerta manda sobre select
+# ADR-0068 — Un dial enciende el orquestador y la puerta manda sobre select
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08
