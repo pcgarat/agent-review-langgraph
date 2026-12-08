@@ -48,6 +48,7 @@ from agent_review.node_prompts import (
     fill_max_findings,
 )
 from agent_review.notebook import render_notebook
+from agent_review.orchestrator import persona_material
 from agent_review.output_budgets import PERSONA_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
@@ -447,6 +448,7 @@ class LlmReviewer:
         anchored: list[Finding] = []
         closed_paths: list[str] = []
         finding_readings: dict[str, FindingReadings] = {}
+        requires_verification: dict[str, bool] = {}
         tool_usage = ToolUsage() if self._reader_factory is not None else None
         total = len(batches)
         # Cola de lotes: un lote que el modelo no cierra se parte por la mitad y sus
@@ -513,6 +515,8 @@ class LlmReviewer:
                     readings=served,
                     l1_served=self._l1_served,
                 )
+                if entry.get("requires_verification") is True:
+                    requires_verification[finding.id] = True
             if tool_usage is not None and self._last_loop is not None:
                 tool_usage = _accumulate_usage(tool_usage, self._last_loop)
             if entries and not kept:
@@ -544,6 +548,7 @@ class LlmReviewer:
                 for key, value in finding_readings.items()
                 if key in kept_ids and (value.served or value.unread_cited)
             },
+            requires_verification={key: True for key in requires_verification if key in kept_ids},
             budget_exhausted=self.budget_exhausted,
             tokens_used=self.tokens_used,
             cached_tokens=self.cached_tokens,
@@ -737,7 +742,7 @@ class LlmReviewer:
                     guide=self._guide,
                     repo=self._repo,
                     pr_id=self._pr_id,
-                    intent="",
+                    intent=self._context.intent if self._context is not None else "",
                     files=tuple(paths or ()),
                     numbered_diff=numbered,
                     context_l1=f"CONTEXT:{l1}" if l1 else "",
@@ -750,6 +755,13 @@ class LlmReviewer:
             )
             self._system = render(sections, "system")
             prompt = render(sections, "user")
+        brief = persona_material(
+            self.name,
+            comments=self._context.review_comments if self._context is not None else (),
+            solutions=self._context.solutions if self._context is not None else None,
+        )
+        if brief:
+            prompt = f"{prompt}\n\n{brief}"
         if self._reader_factory is not None:
             reply = self._call_with_tools(prompt, review_key, on_reasoning=on_reasoning)
         else:

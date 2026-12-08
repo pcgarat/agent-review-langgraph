@@ -46,6 +46,18 @@ def _adapter(handler, *, token: str = "ghp_x") -> GithubVcsAdapter:
     )
 
 
+def test_review_comments_junta_el_inline_y_el_cuerpo() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/comments"):
+            return httpx.Response(200, json=[{"body": "inline"}, {"body": "  "}])
+        if path.endswith("/reviews"):
+            return httpx.Response(200, json=[{"body": "resumen"}, {"body": ""}])
+        return httpx.Response(404, json={})
+
+    assert _adapter(handler).review_comments("", 417) == ["inline", "resumen"]
+
+
 def test_cumple_el_puerto_vcs() -> None:
     assert isinstance(_adapter(lambda r: httpx.Response(200, json={})), VcsPort)
 

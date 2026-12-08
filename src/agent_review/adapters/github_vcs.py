@@ -273,6 +273,20 @@ class GithubVcsAdapter:
         )
         self._check(response, f"comentario en el PR {pr_id}")
 
+    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
+        """Inline del PR y el cuerpo de cada review. No los comentarios del issue."""
+        del repo
+        bodies: list[str] = []
+        for path in (
+            self._repo_path(f"/pulls/{pr_id}/comments"),
+            self._repo_path(f"/pulls/{pr_id}/reviews"),
+        ):
+            for item in self._paginate(path):
+                body = str(item.get("body") or "").strip()
+                if body:
+                    bodies.append(body)
+        return bodies
+
     def list_review_markers(self, repo: str, pr_id: int) -> list[ReviewMarker]:
         """Comentarios ya publicados en el PR: generales e inline.
 

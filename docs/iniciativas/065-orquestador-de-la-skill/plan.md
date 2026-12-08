@@ -17,9 +17,9 @@ El grafo `claude` no se toca.
 ## Decisiones de implementación
 
 - **Un dial.** `llm_model_orchestrator` en `settings.py`, sección «Modelos»,
-  default vacío. Vacío y `off` son lo mismo. No hay migración: un documento
-  publicado de antes lo toma vacío al cargar, como el resto de diales con
-  default. Un test lo fija.
+  default vacío. Vacío y `off` son lo mismo. La `0020` solo hace `setdefault`
+  de `""`: un valor ya publicado no se pisa, y un documento de antes queda sin
+  llamada. Un test lo fija.
 - **Los pasos no están en `node_prompts`.** Su guía es de solo lectura. La
   ficha de la 059 los enseña en la vista del ensamblado, sin editor.
 - **El filtro es una función pura.** `roster(depth, admitted, *, comments,
@@ -47,14 +47,17 @@ El grafo `claude` no se toca.
   extraen.
 - **`learnings_match`.** Sin modelo. Con el lector del runner, lista
   `docs/solutions/` en `head` y se queda con los ficheros cuyo título contiene
-  el nombre de un fichero cambiado. Tope de 20 coincidencias. Sin runner o sin
-  ese directorio, no hay coincidencia. El resultado viaja en el mensaje de
+  el nombre de un fichero cambiado como token entero. Tope de 20 coincidencias.
+  Lee el cuerpo: sin lectura, esa coincidencia no cuenta. El texto va en
+  `ReviewContext.solutions` y lo ve solo `learnings`. Sin runner o sin
+  directorio, no hay coincidencia. El resultado viaja en el mensaje de
   `select`.
 - **Comentarios previos.** `VcsPort.review_comments(repo, pr) -> list | None`.
-  `None` es «no se sabe». El adaptador de GitHub lo implementa con los
-  comentarios de review del PR. El de Bitbucket devuelve `None`. Vacío y
-  `None` dejan fuera `previous_comments`; solo el vacío se puede decir como
-  «no hay».
+  `None` es «no se sabe». El adaptador de GitHub lo implementa con el inline y
+  el cuerpo de cada review. El de Bitbucket devuelve `None`. Los que llevan el
+  pie de este agente no cuentan. El resto va en `ReviewContext.review_comments`
+  y lo ve solo `previous_comments`. Vacío y `None` dejan fuera el rol; solo el
+  vacío se puede decir como «no hay».
 - **Intención.** `review_intent` del estado rellena el `Intent:` de la capa de
   contexto de la 059. En reserva queda vacío, que es lo que la 059 ya pone.
 - **Verificador.** Su sistema gana el extracto `<protected-subject-policy>`
@@ -63,12 +66,13 @@ El grafo `claude` no se toca.
   aunque la severidad quede fuera del umbral. `verifier_max_findings` sigue
   cortando; los que el tope deja fuera se nombran en el resumen.
 - **D15.** Después de `_adjudicate`, si el veredicto es `refuted`, el hallazgo
-  tiene `protected_subject` y `verification_evidence` no trae una cita
-  `file:line`, el veredicto pasa a `unproven`. `_adjudicate` no ve el
+  tiene `protected_subject` y ninguna evidencia empieza por `path:line` con
+  texto citado, el veredicto pasa a `unproven`. Una coordenada servida, sin
+  esa cita, no basta: `_adjudicate` la deja pasar. `_adjudicate` no ve el
   hallazgo, así que la comprobación no entra ahí.
 - **Resumen.** `publish` añade la profundidad, su motivo y los revisores con
   el motivo del roster. La política no lee esos campos.
-- **ADR.** El número siguiente libre (hoy, ADR-0067). Recoge el dial
+- **ADR.** [ADR-0068](../../adr/0068-orquestador-en-el-grafo-llm.md): el 0067 lo ocupó el de los revisores en línea. Recoge el dial
   compartido, la reserva y que la puerta sigue mandando sobre `select`.
 
 ## Orden y dependencias
@@ -106,5 +110,8 @@ tiene modelo: con él vacío, el grafo nuevo se comporta como el de hoy.
   catálogo deja de mandar.
 - **Las grabaciones del verificador cambian.** El extracto entra en su
   sistema. Se regraban al mergear, no antes.
-- **La 060 usa este orquestador** para la profundidad por tramo. Hasta que
-  esta iniciativa esté, la 060 no puede encender su bloque de pares.
+- **La 060 no espera a este plan para los pares.** *(Enmienda 2026-12-08.)*
+  Sin orquestador, código y configuración quedan en `full` y los tramos de
+  tests y de documentación en `lite` por clase. El orquestador hace falta
+  cuando un tramo de código baja de `full`. `roster` sigue siendo función de
+  una profundidad y la 060 lo llama una vez por tramo.

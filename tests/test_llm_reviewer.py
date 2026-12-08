@@ -2283,6 +2283,7 @@ def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
     assert len(result.findings) == 1
     assert result.findings[0].pre_existing is False
     assert "requires_verification" not in type(result.findings[0]).model_fields
+    assert result.requires_verification == {result.findings[0].id: True}
     assert result.residual_risks == ["queda el reintento"]
     assert result.testing_gaps == ["no hay caso del saldo cero"]
     system, prompt, _tokens = llm.calls[0]
@@ -2293,3 +2294,34 @@ def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
     assert "repo: acme/api" in prompt
     assert "pr: 83" in prompt
     assert "Reviewer name: correctness" in prompt
+    assert "targeted tests or a follow-up review pass" not in system
+    assert "second adversarial review pass" in system
+    assert "necesita el verificador" in system
+
+
+def test_el_material_ajeno_solo_entra_en_la_persona_que_lo_cita() -> None:
+    from agent_review.domain.models import ReviewContext
+
+    context = ReviewContext(
+        review_comments=("mira el null",),
+        solutions={"docs/solutions/a.py-null.md": "no dejes el null"},
+    )
+    comments = FakeLlm(_response())
+    LlmReviewer(llm=comments, name="previous_comments", guide="Cita el hilo.").review(
+        repo="r", pr_id=1, diff=DIFF, context=context
+    )
+    _, prompt, _tokens = comments.calls[0]
+    assert "mira el null" in prompt
+    assert "no dejes el null" not in prompt
+    learnings = FakeLlm(_response())
+    LlmReviewer(llm=learnings, name="learnings", guide="Cita la solucion.").review(
+        repo="r", pr_id=1, diff=DIFF, context=context
+    )
+    assert "no dejes el null" in learnings.calls[0][1]
+    assert "mira el null" not in learnings.calls[0][1]
+    other = FakeLlm(_response())
+    LlmReviewer(llm=other, name="correctness", guide="Caza el fallo.").review(
+        repo="r", pr_id=1, diff=DIFF, context=context
+    )
+    assert "mira el null" not in other.calls[0][1]
+    assert "no dejes el null" not in other.calls[0][1]

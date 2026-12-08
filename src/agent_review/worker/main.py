@@ -709,8 +709,55 @@ def build_runtime(
         cancel=cancellation.is_cancelled if cancellation is not None else None,
         verifier_max_findings=settings.verifier_max_findings,
         verifier_require_verified_for=settings.verifier_require_verified_for_list,
+        orchestrator=registry.port_for("orchestrator"),
+        list_solutions=(
+            _solutions_reader(settings, vcs)
+            if registry.port_for("orchestrator") is not None
+            else None
+        ),
     )
     return graph.compile(checkpointer=saver)
+
+
+class _SolutionSource:
+    """Lista `docs/solutions/` en head y lee el cuerpo de una coincidencia."""
+
+    def __init__(self, settings: Settings, vcs: VcsPort) -> None:
+        self._settings = settings
+        self._vcs = vcs
+        self._denylist = context_denylist(load_profile(settings))
+
+    def _reader(self, repo: str, head_sha: str, base_sha: str, diff: str) -> ContextReaderPort:
+        return build_reader_factory(
+            self._settings, vcs=self._vcs, diff=diff, denylist=self._denylist
+        )(repo, head_sha, base_sha)
+
+    def __call__(self, repo: str, head_sha: str, base_sha: str, diff: str) -> list[str]:
+        try:
+            result = self._reader(repo, head_sha, base_sha, diff).list_dir(
+                "docs/solutions", depth=3
+            )
+        except Exception as exc:
+            if is_transient(exc):
+                raise
+            return []
+        return [item for item in result.items if item]
+
+    def read(self, repo: str, head_sha: str, base_sha: str, diff: str, path: str) -> str | None:
+        try:
+            result = self._reader(repo, head_sha, base_sha, diff).read_file(path, ref="head")
+        except Exception as exc:
+            if is_transient(exc):
+                raise
+            return None
+        if result is None or not result.content.strip():
+            return None
+        return result.content
+
+
+def _solutions_reader(settings: Settings, vcs: VcsPort) -> _SolutionSource:
+    """Lista `docs/solutions/` en head. Sin runner o sin directorio, no hay coincidencia."""
+    return _SolutionSource(settings, vcs)
 
 
 def _build_claude_runtime(

@@ -241,6 +241,11 @@ class TwgVcsAdapter:
         del repo
         self._run(["prs", "comment", "create", "--pull-request", str(pr_id), "--text", body])
 
+    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
+        """Bitbucket por twg no lee los comentarios de review: no se sabe."""
+        del repo, pr_id
+        return None
+
     def list_review_markers(self, repo: str, pr_id: int) -> list[ReviewMarker]:
         """Comentarios que el agente ya publico (general + inline) en el PR.
 

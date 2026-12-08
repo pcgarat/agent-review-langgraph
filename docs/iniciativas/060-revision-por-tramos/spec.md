@@ -120,9 +120,14 @@ Los números de fábrica se fijan en el plan con la medida de B1.
    efectivo y qué se redujo.
 2. **B2. Mapa y tramos.** D3 y D4. Se mide sobre los mismos PR: número de
    tramos, tamaño y aristas.
-3. **B3. Pares.** D5–D8 y D11. El diff efectivo pasa a ser el de la review,
-   entra en vigor D1 y L0 ancla contra él. Necesita el orquestador de 062. El
-   tope `llm_max_concurrent_calls` entra aquí, con los `Send`.
+3. **B3. Pares.** D6–D8 y D11, con la reserva de D5: código y configuración en
+   `full`, tests y documentación en `lite` por clase. No espera a la
+   [065](../065-orquestador-de-la-skill/spec.md). El diff efectivo pasa a ser el
+   de la review, entra en vigor D1 y L0 ancla contra él. El tope
+   `llm_max_concurrent_calls` entra aquí, con los `Send`. Bajar un tramo de
+   código de `full` es el resto de D5 y sí espera a la 065: `roster` se llama
+   una vez por tramo y `review_depth` sigue siendo el escalar de esa
+   iniciativa.
 4. **B4. Costuras.** D9.
 5. **B5. Incremental.** D10.
 6. **B6. Techo.** D12.

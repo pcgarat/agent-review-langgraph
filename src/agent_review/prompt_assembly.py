@@ -22,7 +22,42 @@ _IMAGE_REFERENCES = Path("/app/ce-code-review/references")
 _TEMPLATE = "subagent-template.md"
 _SCOPE = "diff-scope.md"
 _SCHEMA = "findings-schema.json"
+# La skill describe el campo como «el arreglo hay que retestearlo». Aquí pide
+# la segunda pasada del verificador (065 D14).
+_VERIFICATION_SCHEMA = (
+    '"description": "Whether any fix for this finding must be re-verified with '
+    'targeted tests or a follow-up review pass"'
+)
+_VERIFICATION_MEANING = (
+    '"description": "True only when this finding needs a second adversarial review '
+    "pass even if its severity is below the verifier threshold. False when a test of "
+    'the fix would be enough or the finding is ordinary."'
+)
 _TAGS = ("persona", "calibration", "scope-rules", "output-contract", "pr-context", "review-context")
+
+# Tramos que mandan el peer de `adversarial` (065). El de la lista de reviewers
+# no basta: el catálogo y la etapa 3 repiten la orden. Cada uno, una sola vez.
+PEER_REPLACEMENT = "corre la persona local."
+PEER_PATCHES: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "P1",
+        "Satisfy this lens with the independent cross-model adversarial pass",
+        "do not run both reviews on the same brief.",
+        PEER_REPLACEMENT,
+    ),
+    (
+        "P2",
+        "The lens runs through the independent cross-model peer",
+        "are mutually exclusive.",
+        PEER_REPLACEMENT,
+    ),
+    (
+        "P3",
+        "and therefore the Stage-4 cross-model pass",
+        "cross-model lens regardless of size.",
+        "corre la persona local",
+    ),
+)
 
 # Tramos literales del bloque `## Template`. El plan de la 059 fija el sustituto.
 _PATCHES: tuple[tuple[str, str, str], ...] = (
@@ -110,7 +145,29 @@ def validate_manifest(root: Path) -> None:
         _tag(body, tag)
     for patch_id, start, end in _PATCHES:
         _span(body, patch_id, start, end)
+    select = _read(root / "select-and-route.md")
+    catalog = _read(root / "persona-catalog.md")
+    for patch_id, start, end, _replacement in PEER_PATCHES:
+        _span(catalog if patch_id == "P2" else select, patch_id, start, end)
+    policy = _read(root / "validator-batch-template.md")
+    if policy.count("<protected-subject-policy>") != 1:
+        raise ManifestError("falta <protected-subject-policy> o aparece más de una vez")
     json.loads(_read(root / _SCHEMA))
+
+
+def apply_peer_patch(text: str) -> str:
+    """Quita las órdenes del peer externo que estén en este texto.
+
+    Un tramo que no aparece se deja: el catálogo y `select-and-route.md` no
+    comparten los tres. El que sí está tiene que estar una sola vez.
+    """
+    patched = text
+    for patch_id, start, end, replacement in PEER_PATCHES:
+        if start not in patched:
+            continue
+        span = _span(patched, patch_id, start, end)
+        patched = patched.replace(span, replacement, 1)
+    return patched
 
 
 def ensure_manifest() -> None:
@@ -130,6 +187,7 @@ def assemble_prompt(
     body = body.replace("{persona_file}", call.guide.strip())
     body = body.replace("{diff_scope_rules}", _read(root / _SCOPE).strip())
     body = body.replace("{schema}", _read(root / _SCHEMA).strip())
+    body = body.replace(_VERIFICATION_SCHEMA, _VERIFICATION_MEANING)
     body = body.replace("{pr_metadata}", _pr_metadata(call))
     body = body.replace("{run_id}", "")
     body = body.replace("{reviewer_name}", role)
@@ -215,7 +273,10 @@ def _cola(max_findings: int) -> str:
         "afirmación depende de código que no está en el diff.\n"
         "- `line` es el número que lleva delante la línea en el diff. "
         "Las líneas borradas no llevan número.\n"
-        f"- Como máximo {max_findings} hallazgos."
+        f"- Como máximo {max_findings} hallazgos.\n"
+        "- `requires_verification` es true solo si este hallazgo necesita el verificador "
+        "adversarial aunque su severidad quede por debajo del umbral. False si basta un "
+        "test del arreglo o el hallazgo es ordinario."
     )
 
 

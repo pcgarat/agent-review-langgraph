@@ -37,6 +37,7 @@ from agent_review.migrations import (
     lens_document,
     max_autonomy_document,
     operation_document,
+    orchestrator_document,
     output_caps_document,
     parameters_document,
     persona_briefs_document,
@@ -85,6 +86,14 @@ def test_las_semillas_no_pisan_lo_publicado() -> None:
         assert document["nota"] == "no se borra"
 
 
+def test_0020_deja_el_orquestador_vacio_sin_pisar_uno_publicado() -> None:
+    assert orchestrator_document({})["llm_model_orchestrator"] == ""
+    assert (
+        orchestrator_document({"llm_model_orchestrator": "gemma4"})["llm_model_orchestrator"]
+        == "gemma4"
+    )
+
+
 def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     names = {item.name for item in catalog()}
     migrated = operation_document(max_autonomy_document(seeded_document(None)))
@@ -97,7 +106,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
             )
         )
     )
-    migrated = output_caps_document(migrated)
+    migrated = orchestrator_document(output_caps_document(migrated))
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     assert set(migrated) == names - {"llm_context_safety_margin"}

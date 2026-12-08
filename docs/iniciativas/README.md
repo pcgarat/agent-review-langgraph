@@ -23,14 +23,15 @@ el mapa, sin modelo.
 
 ### 065 — El orquestador de la skill en el grafo llm
 
-**Estado:** spec aprobada, con [plan](065-orquestador-de-la-skill/plan.md) y
-[tareas](065-orquestador-de-la-skill/todo.md). Ninguna cerrada (0/16).
+**Estado:** implementada. 16/16. Pendiente de archivar.
 
 `depth`, `intent` y `select` entre `scope` y el despacho, con un dial de modelo
 compartido y la puerta de entrada como reserva. El validador de la skill es el
 verificador de hoy, con la política de temas protegidos. Sin `report` ni peer
-externo. Depende del bloque 1 de la 059.
-[spec](065-orquestador-de-la-skill/spec.md).
+externo.
+[spec](065-orquestador-de-la-skill/spec.md) ·
+[plan](065-orquestador-de-la-skill/plan.md) ·
+[todo](065-orquestador-de-la-skill/todo.md).
 
 ### 066 — Herramientas de lectura git para las personas
 

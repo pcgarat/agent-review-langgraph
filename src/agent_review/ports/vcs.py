@@ -72,6 +72,14 @@ class VcsPort(Protocol):
         """
         ...
 
+    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
+        """Cuerpos de los comentarios de review del PR (065 D8).
+
+        Lista vacía: se miró y no hay. `None`: este host no lo sabe. No es lo
+        mismo, y `previous_comments` solo entra cuando la lista tiene algo.
+        """
+        ...
+
     def list_review_markers(self, repo: str, pr_id: int) -> list[ReviewMarker]:
         """Comentarios del agente ya publicados en el PR.
 
