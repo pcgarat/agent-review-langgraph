@@ -3,13 +3,17 @@
 # El orquestador de la skill en el grafo llm
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-08. El filtro vive en `orchestrator.py`, los nodos
+> en `graph/build.py` y el dial en `llm_model_orchestrator`. La PR #95 está
+> en `main`.
 
 Aprobada el 2026-12-07. Las tres preguntas se cerraron según su recomendación
 y pasaron a ser D13, D14 y D15.
 
 Sale de la petición del 2026-12-07 que también originó la
-[059](../archivo/059-capas-del-prompt/spec.md) y la
-[066](../066-herramientas-de-lectura-git/spec.md): el grafo `llm` recorre la
+[059](../059-capas-del-prompt/spec.md) y la
+[066](../../066-herramientas-de-lectura-git/spec.md): el grafo `llm` recorre la
 espina de `ce-code-review` en el mismo orden.
 
 La espina de `SKILL.md` es: puerta de profundidad, intención, selección de
@@ -32,7 +36,7 @@ verificador que ya existe. El informe lo sigue escribiendo `publish`.
 - El nodo `report`. El resumen lo sigue escribiendo `publish` (D10).
 - La etapa 3d de la skill (peer en otro proveedor). Si se elige
   `adversarial`, corre la persona local.
-- El merge de [ADR-0014](../../adr/0014-criterio-de-merge-entre-personas.md).
+- El merge de [ADR-0014](../../../adr/0014-criterio-de-merge-entre-personas.md).
   La fusión es de código.
 - `arch` en el catálogo de la skill. La puerta de entrada lo sigue
   admitiendo como hoy.
@@ -157,7 +161,7 @@ Ninguna. Las tres del borrador se cerraron el 2026-12-07 y son D13, D14 y D15.
   pueden chocar.
 - **Un solo nodo orquestador que lea `SKILL.md` y lance subagentes.** Es el
   motor `claude` otra vez, dentro del grafo y sin la jaula del runner.
-  [ADR-0033](../../adr/0033-skill-fuera-del-nucleo.md) ya descartó
+  [ADR-0033](../../../adr/0033-skill-fuera-del-nucleo.md) ya descartó
   interpretar ese markdown.
 - **Un dial de modelo por paso.** Tres modelos que configurar para encender
   la espina.

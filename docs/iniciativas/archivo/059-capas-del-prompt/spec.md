@@ -23,7 +23,7 @@ El 2026-12-07 la petición se partió en tres iniciativas:
 |---|---|
 | Esta (059) | Qué texto recibe cada rol, en qué capa, de quién es y quién lo edita. Cada persona recibe la hoja que la skill le pegaría. |
 | [066](../../066-herramientas-de-lectura-git/spec.md) | Las herramientas de lectura que la hoja da por supuestas: `glob`, `git_show`, `git_diff`, `git_blame` y `git_log`. |
-| [065](../../065-orquestador-de-la-skill/spec.md) | La espina del orquestador: `depth`, `intent` y `select`. El validador de la skill se cubre con nuestro `verifier`. |
+| [065](../065-orquestador-de-la-skill/spec.md) | La espina del orquestador: `depth`, `intent` y `select`. El validador de la skill se cubre con nuestro `verifier`. |
 
 ## El problema de hoy
 
@@ -76,7 +76,7 @@ esquema de la skill más `failure_scenario`.
 ## No-objetivos
 
 - El orquestador (`depth`, `intent`, `select`) y el validador. Van en
-  [065](../../065-orquestador-de-la-skill/spec.md). Aquí la intención y la
+  [065](../065-orquestador-de-la-skill/spec.md). Aquí la intención y la
   metadata del PR viajan vacías o con lo que ya hay.
 - Herramientas nuevas. Van en [066](../../066-herramientas-de-lectura-git/spec.md).
   Esta hoja anuncia las herramientas que el rol tenga ese día.
@@ -181,7 +181,7 @@ encuentra su tramo exactamente una vez hace fallar el arranque (D3).
 |---|---|
 | `title`, `severity`, `file`, `line`, `why_it_matters`, `autofix_class`, `owner`, `confidence`, `evidence`, `suggested_fix`, `protected_subject` | Igual que hoy. `cite_text` ya quita el prefijo `file:line` de la primera evidencia antes de L0. |
 | `pre_existing` | Se ignora: lo decide L0, como hoy en los dos motores (008). *(Enmienda 2026-12-07.)* |
-| `requires_verification` | Se ignora en esta iniciativa. Lo lee la [065](../../065-orquestador-de-la-skill/spec.md) D14. *(Enmienda 2026-12-07.)* |
+| `requires_verification` | Se ignora en esta iniciativa. Lo lee la [065](../065-orquestador-de-la-skill/spec.md) D14. *(Enmienda 2026-12-07.)* |
 | `residual_risks`, `testing_gaps` | Se guardan por persona en el `ReviewerResult` y el resumen los lista en su cobertura. No son hallazgos. |
 | `confidence` 50 en P1–P3 | Se publica en el resumen, no en línea (pregunta 1, cerrada). |
 | `validation_status`, `validation_reason`, `reviewer` | Se ignoran si la persona los manda. Los pone el código. |
@@ -265,7 +265,7 @@ Ninguna. Cerradas el 2026-12-07, según la recomendación de cada una:
    tener la medida de D12.
 3. **`residual_risks` y `testing_gaps` van al resumen**, en la cobertura de la
    persona. `requires_verification` lo lee la
-   [065](../../065-orquestador-de-la-skill/spec.md) para decidir qué revisa el
+   [065](../065-orquestador-de-la-skill/spec.md) para decidir qué revisa el
    verificador.
 4. **Si D12 mide cortes, se baja `llm_batch_max_chars`.** No se recortan
    normas: alejaría la hoja de la skill, que es el objetivo.
