@@ -10,32 +10,6 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-### 063 — El gold set se lanza desde el escritorio
-
-**Estado:** implementada. Pendiente de archivar cuando se mergee.
-
-Lanzar encola cada caso como una review del motor `llm`. La ficha es la de
-cualquier review. El recall sigue en `make eval`.
-[spec](063-goldset-en-el-escritorio/spec.md).
-
-### 062 — El nodo enseña sus herramientas y el sandbox
-
-**Estado:** implementada. Pendiente de archivar cuando se mergee.
-
-Al elegir un nodo, el panel derecho dice a qué herramientas tenía acceso y si
-tenía el sandbox. La sección Nodos dice lo mismo de cada rol. Las instrucciones
-siguen fuera.
-[spec](062-acceso-del-nodo/spec.md).
-
-### 061 — La ficha de una review enseña la ejecución
-
-**Estado:** implementada. Pendiente de archivar cuando se mergee.
-
-El panel derecho de una review enseña el gasto y las cifras, o la salida del
-nodo elegido. Los tokens quedan por nodo. El grafo es el del arranque y un
-nodo no llamado se ve apagado.
-[spec](061-ficha-de-la-review/spec.md).
-
 ### 060 — Revisión de PR grandes por tramos
 
 **Estado:** spec en borrador. Sin plan ni tareas.
@@ -68,18 +42,6 @@ externo. Depende del bloque 1 de la 059.
 `glob` ni `git_diff` nuevos: `list_dir` y `read_diff` ya los cubren. No
 depende de la 059.
 [spec](066-herramientas-de-lectura-git/spec.md).
-
-### 059 — Capas del prompt y hoja de persona de la skill
-
-**Estado:** implementada. 23/23. Pendiente de archivar.
-
-Todo texto que recibe un modelo está en una capa con dueño y canal. Lo que
-edita la ficha viaja. Cada persona recibe la hoja de `ce-code-review` (su
-markdown, la calibración, las reglas de alcance y el contrato con parches con
-ancla) y el parser acepta el esquema de la skill más `failure_scenario`. El
-2026-12-07 se partió en esta, la 066 y la 065.
-[spec](059-capas-del-prompt/spec.md) · [plan](059-capas-del-prompt/plan.md) ·
-[todo](059-capas-del-prompt/todo.md).
 
 ## Pendientes humanos o externos
 

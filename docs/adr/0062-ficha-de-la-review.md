@@ -3,7 +3,7 @@
 - **Estado:** Aceptado (la lista de herramientas del nodo elegido, enmendada por [ADR-0063](0063-acceso-del-nodo.md))
 - **Fecha:** 2026-12-07
 
-Spec: [061](../iniciativas/061-ficha-de-la-review/spec.md).
+Spec: [061](../iniciativas/archivo/061-ficha-de-la-review/spec.md).
 
 ## Contexto
 

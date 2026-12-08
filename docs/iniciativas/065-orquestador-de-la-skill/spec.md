@@ -8,7 +8,7 @@ Aprobada el 2026-12-07. Las tres preguntas se cerraron según su recomendación
 y pasaron a ser D13, D14 y D15.
 
 Sale de la petición del 2026-12-07 que también originó la
-[059](../059-capas-del-prompt/spec.md) y la
+[059](../archivo/059-capas-del-prompt/spec.md) y la
 [066](../066-herramientas-de-lectura-git/spec.md): el grafo `llm` recorre la
 espina de `ce-code-review` en el mismo orden.
 

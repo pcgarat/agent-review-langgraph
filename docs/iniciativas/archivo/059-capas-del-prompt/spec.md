@@ -3,6 +3,10 @@
 # Capas del prompt y hoja de persona de la skill
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-08. La hoja vive en `prompt_assembly.py` y la guía
+> en el dial `node_prompts`. La ficha y la vista están en el escritorio. Los
+> cinco casos del gold set tienen `recorded.json`. La PR #93 está en `main`.
 
 Aprobada el 2026-12-07, con las preguntas cerradas según su recomendación. El
 mismo día, al planificar, se enmendaron D5, D11, los parches y el mapeo: lo que
@@ -18,8 +22,8 @@ El 2026-12-07 la petición se partió en tres iniciativas:
 | Iniciativa | Qué cubre |
 |---|---|
 | Esta (059) | Qué texto recibe cada rol, en qué capa, de quién es y quién lo edita. Cada persona recibe la hoja que la skill le pegaría. |
-| [066](../066-herramientas-de-lectura-git/spec.md) | Las herramientas de lectura que la hoja da por supuestas: `glob`, `git_show`, `git_diff`, `git_blame` y `git_log`. |
-| [065](../065-orquestador-de-la-skill/spec.md) | La espina del orquestador: `depth`, `intent` y `select`. El validador de la skill se cubre con nuestro `verifier`. |
+| [066](../../066-herramientas-de-lectura-git/spec.md) | Las herramientas de lectura que la hoja da por supuestas: `glob`, `git_show`, `git_diff`, `git_blame` y `git_log`. |
+| [065](../../065-orquestador-de-la-skill/spec.md) | La espina del orquestador: `depth`, `intent` y `select`. El validador de la skill se cubre con nuestro `verifier`. |
 
 ## El problema de hoy
 
@@ -33,9 +37,9 @@ distintas según el rol:
 - `instructions` es el contrato JSON en una persona; contrato y formato de
   herramientas en el verificador, y la línea de comando en `cli`.
 - `lens` es el enfoque que viaja, y solo existe en las personas
-  ([ADR-0055](../../adr/0055-la-ficha-edita-la-lente.md)).
+  ([ADR-0055](../../../adr/0055-la-ficha-edita-la-lente.md)).
 - `persona` es, en el verificador, el corrector y `cli`, un documento que el
-  modelo no recibe ([ADR-0050](../../adr/0050-la-ficha-edita-la-persona.md)).
+  modelo no recibe ([ADR-0050](../../../adr/0050-la-ficha-edita-la-persona.md)).
 
 Cada persona recibe una lente corta de `reviewer_prompts`. El markdown de
 `references/personas/` solo se enseña en la ayuda. La plantilla con la que la
@@ -72,11 +76,11 @@ esquema de la skill más `failure_scenario`.
 ## No-objetivos
 
 - El orquestador (`depth`, `intent`, `select`) y el validador. Van en
-  [065](../065-orquestador-de-la-skill/spec.md). Aquí la intención y la
+  [065](../../065-orquestador-de-la-skill/spec.md). Aquí la intención y la
   metadata del PR viajan vacías o con lo que ya hay.
-- Herramientas nuevas. Van en [066](../066-herramientas-de-lectura-git/spec.md).
+- Herramientas nuevas. Van en [066](../../066-herramientas-de-lectura-git/spec.md).
   Esta hoja anuncia las herramientas que el rol tenga ese día.
-- PR más grandes que un lote: [060](../060-revision-por-tramos/spec.md).
+- PR más grandes que un lote: [060](../../060-revision-por-tramos/spec.md).
 - Cambiar el texto que reciben el verificador, el corrector y `cli`. Solo
   cambia lo que enseña su ficha (D9).
 - El motor `claude`. Sigue corriendo la skill de verdad en el runner.
@@ -101,7 +105,7 @@ Entra en `CONTEXT.md` al implementar:
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | **Seis capas, en este orden.** En el mensaje de sistema van la guía, las normas comunes, el contrato de salida y el protocolo de herramientas con las guardas. En el de usuario, el contexto de la review y después el material de la llamada. Ver la tabla de Diseño. | Lo estable va delante y en el sistema: el caché del proveedor reutiliza el prefijo, como pide la [060](../060-revision-por-tramos/spec.md) D8. Hoy el contrato va en el mensaje de usuario, detrás de nada estable. |
+| D1 | **Seis capas, en este orden.** En el mensaje de sistema van la guía, las normas comunes, el contrato de salida y el protocolo de herramientas con las guardas. En el de usuario, el contexto de la review y después el material de la llamada. Ver la tabla de Diseño. | Lo estable va delante y en el sistema: el caché del proveedor reutiliza el prefijo, como pide la [060](../../060-revision-por-tramos/spec.md) D8. Hoy el contrato va en el mensaje de usuario, detrás de nada estable. |
 | D2 | **Un ensamblador.** Una función devuelve la lista de capas (`PromptSection`) de un rol para una llamada. El worker las concatena. La vista del ensamblado, los tests y la comprobación de la ventana usan esa misma lista. | Si la ficha enseña una copia del prompt, la copia se desvía, como pasó entre ADR-0050 y ADR-0055. Con secciones con nombre se puede medir cada capa. |
 | D3 | **Un manifiesto de datos.** Por rol, cada capa dice de dónde sale: una clave del dial, un fichero entero, un extracto o una constante del código. Al arrancar se comprueba que cada fichero existe, que cada extracto encuentra su etiqueta o su encabezado y que cada parche encuentra su frase. Si algo falla, el worker no arranca. | Un volcado nuevo de la skill que mueve una sección no puede convertirse en un prompt improvisado. Falla en el despliegue, no en una review. |
 | D4 | **Los choques se quitan con parches con ancla, no con precedencia.** Cada parche es (fichero, frase exacta, sustituto) y la frase tiene que aparecer exactamente una vez. La lista inicial está en Diseño. Lo que la skill no dice y nosotros necesitamos (idioma, `failure_scenario`, numeración del diff, `context_scope`) va en una cola del código que añade y nunca contradice. `Run ID` viaja vacío: la propia plantilla dice que entonces no se escribe el artefacto. | El modelo no recibe dos órdenes contrarias. La rúbrica de confianza, el «quote-the-line gate», el catálogo de falsos positivos y las reglas de `suggested_fix` llegan tal cual, que es lo que vale de la plantilla. |
@@ -112,7 +116,7 @@ Entra en `CONTEXT.md` al implementar:
 | D9 | **Verificador, corrector y `cli`.** Su `system` y sus `instructions` siguen editables y siguen viajando. Su documento `persona` sale del dial y pasa a la ayuda del nodo, de solo lectura. | Es la misma regla de D7: lo que la ficha edita, viaja. Su prompt no cambia. |
 | D10 | **La vista del ensamblado.** La ficha enseña las capas de D2 en orden, cada una con dueño, canal y tamaño en caracteres. Solo la guía es editable. El contexto y el material aparecen como marcadores (`<diff del lote>`). | El operador ve lo que recibe el modelo sin leer código, y ve qué capa pesa. |
 | D11 | **La imagen del worker lleva `references/` entera.** Se copia a `/app/ce-code-review/references` en lugar de solo `personas/` en `/app/ce-personas`. *(Enmienda 2026-12-07: son las dos copias del `Dockerfile`, la de la etapa `escritorio-build` y la de la etapa `app`. Esta última la usan el worker y `web`, que monta la vista del ensamblado con la misma función.)* | Hacen falta la plantilla, `diff-scope.md` y el esquema, y la 065 usará más ficheros. Copiar a trozos obliga a tocar el `Dockerfile` en cada iniciativa. |
-| D12 | **Se mide en la rama antes de mergear.** Sobre el *gold set* de la 006 y las grabaciones existentes: tamaño de cada capa, tokens de prompt, `cached_tokens`, cortes de stream, hallazgos descartados por contrato y por L0, y recall. *(Enmienda 2026-12-08: el corpus es el de la [064](../archivo/064-gold-set-sintetico/spec.md). El del PR #3 ya no está y no hay grabación que reutilizar.)* | El riesgo de esta iniciativa es de comportamiento del modelo. Un test de texto no lo cubre. Sin un dial que mantenga dos formas vivas, la medida va antes del merge. |
+| D12 | **Se mide en la rama antes de mergear.** Sobre el *gold set* de la 006 y las grabaciones existentes: tamaño de cada capa, tokens de prompt, `cached_tokens`, cortes de stream, hallazgos descartados por contrato y por L0, y recall. *(Enmienda 2026-12-08: el corpus es el de la [064](../064-gold-set-sintetico/spec.md). El del PR #3 ya no está y no hay grabación que reutilizar.)* | El riesgo de esta iniciativa es de comportamiento del modelo. Un test de texto no lo cubre. Sin un dial que mantenga dos formas vivas, la medida va antes del merge. |
 
 ## Diseño
 
@@ -177,7 +181,7 @@ encuentra su tramo exactamente una vez hace fallar el arranque (D3).
 |---|---|
 | `title`, `severity`, `file`, `line`, `why_it_matters`, `autofix_class`, `owner`, `confidence`, `evidence`, `suggested_fix`, `protected_subject` | Igual que hoy. `cite_text` ya quita el prefijo `file:line` de la primera evidencia antes de L0. |
 | `pre_existing` | Se ignora: lo decide L0, como hoy en los dos motores (008). *(Enmienda 2026-12-07.)* |
-| `requires_verification` | Se ignora en esta iniciativa. Lo lee la [065](../065-orquestador-de-la-skill/spec.md) D14. *(Enmienda 2026-12-07.)* |
+| `requires_verification` | Se ignora en esta iniciativa. Lo lee la [065](../../065-orquestador-de-la-skill/spec.md) D14. *(Enmienda 2026-12-07.)* |
 | `residual_risks`, `testing_gaps` | Se guardan por persona en el `ReviewerResult` y el resumen los lista en su cobertura. No son hallazgos. |
 | `confidence` 50 en P1–P3 | Se publica en el resumen, no en línea (pregunta 1, cerrada). |
 | `validation_status`, `validation_reason`, `reviewer` | Se ignoran si la persona los manda. Los pone el código. |
@@ -187,12 +191,12 @@ encuentra su tramo exactamente una vez hace fallar el arranque (D3).
 ### ADR
 
 Un ADR nuevo recoge D1, D2, D4, D7 y D9. Sustituye a
-[ADR-0055](../../adr/0055-la-ficha-edita-la-lente.md) y a lo que queda vigente
-de [ADR-0050](../../adr/0050-la-ficha-edita-la-persona.md).
-[ADR-0047](../../adr/0047-instrucciones-por-nodo.md) sigue: el sistema y el
+[ADR-0055](../../../adr/0055-la-ficha-edita-la-lente.md) y a lo que queda vigente
+de [ADR-0050](../../../adr/0050-la-ficha-edita-la-persona.md).
+[ADR-0047](../../../adr/0047-instrucciones-por-nodo.md) sigue: el sistema y el
 prompt de cada rol se publican desde el panel; lo que cambia es qué capas son
 del dial. El grafo no ejecuta el markdown de la skill: lo pega. Esa parte de
-[ADR-0033](../../adr/0033-skill-fuera-del-nucleo.md) no se toca.
+[ADR-0033](../../../adr/0033-skill-fuera-del-nucleo.md) no se toca.
 
 ## Riesgos
 
@@ -209,7 +213,7 @@ del dial. El grafo no ejecuta el markdown de la skill: lo pega. Esa parte de
   ficheros de la skill. La vista del ensamblado lo hace visible; no lo impide.
 - **Todas las grabaciones de personas cambian de fingerprint.** El fingerprint
   ya cubre el sistema y el prompt
-  ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)). Hay
+  ([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)). Hay
   que regrabar al aceptar esta iniciativa.
 - **La regla de `failure_scenario` diverge del motor `claude`.** Allí,
   `why_it_matters` lo sustituye. Si D12 mide muchos descartes, hay que
@@ -261,7 +265,7 @@ Ninguna. Cerradas el 2026-12-07, según la recomendación de cada una:
    tener la medida de D12.
 3. **`residual_risks` y `testing_gaps` van al resumen**, en la cobertura de la
    persona. `requires_verification` lo lee la
-   [065](../065-orquestador-de-la-skill/spec.md) para decidir qué revisa el
+   [065](../../065-orquestador-de-la-skill/spec.md) para decidir qué revisa el
    verificador.
 4. **Si D12 mide cortes, se baja `llm_batch_max_chars`.** No se recortan
    normas: alejaría la hoja de la skill, que es el objetivo.

@@ -3,7 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08
 
-Spec: [059](../iniciativas/059-capas-del-prompt/spec.md) (D1, D2, D4, D7, D9).
+Spec: [059](../iniciativas/archivo/059-capas-del-prompt/spec.md) (D1, D2, D4, D7, D9).
 Sustituye a [ADR-0055](0055-la-ficha-edita-la-lente.md) y a lo que quedaba
 vigente de [ADR-0050](0050-la-ficha-edita-la-persona.md): el documento `persona`
 del verificador, el corrector y `cli`. [ADR-0047](0047-instrucciones-por-nodo.md)
