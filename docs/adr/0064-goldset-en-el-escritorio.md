@@ -1,4 +1,4 @@
-# ADR-0063 — El gold set se lanza desde el escritorio como reviews
+# ADR-0064 — El gold set se lanza desde el escritorio como reviews
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08

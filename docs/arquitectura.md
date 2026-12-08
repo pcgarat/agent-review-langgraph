@@ -440,7 +440,7 @@ repo y deja en `reviews:jobs` un `ReviewRequest` con `launch=True`,
 `pipeline_id=panel` y el SHA vacío. No llama al VCS.
 
 También puede encolar el gold set
-([ADR-0063](adr/0063-goldset-en-el-escritorio.md)). Cada caso sale con el SHA ya
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso sale con el SHA ya
 puesto, `engine=llm`, `repo=goldset/<caso>` y un `pipeline_id` nuevo. El worker
 monta el VCS del directorio `tests/eval/<caso>`, no el del despliegue.
 
@@ -459,7 +459,7 @@ loop:
                 modelos que el registro no admite → DLQ con el motivo
               → _consume: si es un lanzamiento sin SHA, lee el commit en el VCS
                 (ADR-0029). Si el job es del gold set, el VCS ya es el del caso
-                (ADR-0063). Luego process_request (según el estado del hilo, ADR-0007)
+                (ADR-0064). Luego process_request (según el estado del hilo, ADR-0007)
                 fallo → reencolar con attempts+1, o DLQ al agotar
                 al terminar → LREM (ack). Sin ack, el reclaim devuelve el job
   si la cola está vacía:
@@ -676,9 +676,13 @@ lotes.
 [061](iniciativas/061-ficha-de-la-review/spec.md) está implementada: la ficha
 enseña el gasto y la salida, y el grafo es el del arranque
 ([ADR-0062](adr/0062-ficha-de-la-review.md)).
-[062](iniciativas/062-goldset-en-el-escritorio/spec.md) también: el escritorio
+[062](iniciativas/062-acceso-del-nodo/spec.md) está implementada: el nodo elegido
+enseña las herramientas a las que tenía acceso y si tenía el sandbox; Nodos
+enseña el mismo acceso de cada rol
+([ADR-0063](adr/0063-acceso-del-nodo.md)).
+[063](iniciativas/063-goldset-en-el-escritorio/spec.md) también: el escritorio
 encola el gold set y cada caso se abre con esa misma ficha
-([ADR-0063](adr/0063-goldset-en-el-escritorio.md)). El informe de recall no se
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). El informe de recall no se
 mueve: sigue en `make eval`.
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
@@ -709,7 +713,8 @@ vale hasta que su token falla
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
 reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
-ejecución; con un nodo elegido, solo lo de ese nodo y su salida. El grafo es el
+ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
+las que tenía acceso y si tenía el sandbox. El grafo es el
 que `scope` guardó en `graph_shape`. `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA

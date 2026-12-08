@@ -1,3 +1,4 @@
+import { graphNodeAccess, type NodeAccess } from '@/config/nodeAccess'
 import { projectGraph } from '@/graph/project'
 import type { Engine, GraphTrace, Phase, ProjectedNode } from '@/graph/types'
 import type { ReviewSessionDetail, ReviewSessionNode } from '@/panels/desk/reviewSession'
@@ -11,7 +12,7 @@ const READING_LIMITS: readonly { key: string; label: string }[] = [
   { key: 'review_tools_calls_per_turn', label: 'Lecturas por turno' },
 ]
 
-const BASE_TOOLS = ['read_file', 'grep', 'list_dir'] as const
+const NO_ACCESS: NodeAccess = { known: true, tools: [], byPersona: [], sandbox: 'no' }
 
 export interface NodeDetailInput {
   nodeId: string
@@ -35,12 +36,13 @@ export interface ReadingLimit {
 export type NodeDetail =
   | { kind: 'empty' }
   | { kind: 'missing'; title: string }
-  | { kind: 'skipped'; title: string; phase: Phase }
+  | { kind: 'skipped'; title: string; phase: Phase; access: NodeAccess }
   | {
       kind: 'done'
       title: string
       phase: Phase
       personas: readonly string[]
+      access: NodeAccess
       cifras: string
       discarded: readonly DiscardLine[]
       lecturas: string
@@ -53,6 +55,7 @@ export type NodeDetail =
       title: string
       phase: Phase
       personas: readonly string[]
+      access: NodeAccess
       reads: false
       /** El arranque ya ocurrió y no hay documento: no se rellena con lo publicado. */
       unavailable?: boolean
@@ -62,14 +65,16 @@ export type NodeDetail =
       title: string
       phase: Phase
       personas: readonly string[]
+      access: NodeAccess
       reads: true
       tools: readonly string[]
       limits: readonly ReadingLimit[]
     }
 
 /**
- * Hecho: cifras, lecturas y gasto que ya trae el GET.
- * Pendiente: herramientas y topes de ese nodo, o que no lee.
+ * Hecho: acceso de aquella ejecución, cifras, lecturas y gasto.
+ * Pendiente: el acceso que tendrá, y los topes si el revisor lee.
+ * Sin documento de arranque no se rellena con lo publicado ahora.
  */
 export function nodeDetail(input: NodeDetailInput): NodeDetail {
   const detail = input.detail
@@ -80,29 +85,21 @@ export function nodeDetail(input: NodeDetailInput): NodeDetail {
   const node = projected.nodes.find((item) => item.id === input.nodeId)
   if (node === undefined) return { kind: 'missing', title: input.nodeId }
   if (node.phase === 'saltado' || node.phase === 'apagado') {
-    return { kind: 'skipped', title: node.label, phase: node.phase }
+    return { kind: 'skipped', title: node.label, phase: node.phase, access: NO_ACCESS }
   }
-  if (node.phase === 'hecho') return doneOf(node, lastNode(detail, node.id))
-  const dials = dialsOf(detail, input.published)
-  if (dials == null && alreadyStarted(detail)) {
-    return {
-      kind: 'plan',
-      title: node.label,
-      phase: node.phase,
-      personas: node.personas,
-      reads: false,
-      unavailable: true,
-    }
+  if (node.phase === 'hecho') {
+    return doneOf(node, lastNode(detail, node.id), accessFor(node, engine, input, dialsOf(detail, input.published)))
   }
-  return planOf(node, engine, dials)
+  return planOf(node, engine, dialsOf(detail, input.published), input)
 }
 
-function doneOf(node: ProjectedNode, ran: ReviewSessionNode | null): NodeDetail {
+function doneOf(node: ProjectedNode, ran: ReviewSessionNode | null, access: NodeAccess): NodeDetail {
   return {
     kind: 'done',
     title: node.label,
     phase: node.phase,
     personas: node.personas,
+    access,
     cifras: cifrasOf(node.id, ran?.summary),
     discarded: discardedOf(ran),
     lecturas: lecturasText(collectReadings(ran)),
@@ -131,18 +128,38 @@ function planOf(
   node: ProjectedNode,
   engine: Engine,
   dials: Readonly<Record<string, unknown>> | null,
+  input: NodeDetailInput,
 ): NodeDetail {
+  const access = accessFor(node, engine, input, dials)
   const base = {
     kind: 'plan' as const,
     title: node.label,
     phase: node.phase,
     personas: node.personas,
+    access,
   }
-  if (node.id !== 'reviewer' || engine !== 'llm' || rolesOf(dials).length === 0) {
-    return { ...base, reads: false }
+  if (!access.known) return { ...base, reads: false as const, unavailable: true }
+  const any = access.tools.length > 0 || access.byPersona.some((item) => item.tools.length > 0)
+  if (node.id === 'reviewer' && engine === 'llm' && any) {
+    return { ...base, reads: true as const, tools: access.tools, limits: limitsOf(dials ?? {}) }
   }
-  const source = dials ?? {}
-  return { ...base, reads: true, tools: toolsOf(source), limits: limitsOf(source) }
+  return { ...base, reads: false as const }
+}
+
+function accessFor(
+  node: ProjectedNode,
+  engine: Engine,
+  input: NodeDetailInput,
+  dials: Readonly<Record<string, unknown>> | null,
+): NodeAccess {
+  const detail = input.detail
+  return graphNodeAccess({
+    nodeId: node.id,
+    engine,
+    dials,
+    personas: input.personas ?? (node.personas.length > 0 ? node.personas : undefined),
+    models: detail?.models ?? null,
+  })
 }
 
 function graphTrace(detail: ReviewSessionDetail): GraphTrace | null {
@@ -180,29 +197,6 @@ function alreadyStarted(detail: ReviewSessionDetail): boolean {
   const state = detail.trace?.state
   if (state === 'in_progress' || state === 'paused' || state === 'completed') return true
   return (detail.dial_segments?.length ?? 0) > 0
-}
-
-function rolesOf(dials: Readonly<Record<string, unknown>> | null): string[] {
-  if (dials == null) return []
-  const raw = dials.review_tools_roles
-  if (typeof raw === 'string') {
-    return raw
-      .split(',')
-      .map((item) => item.trim())
-      .filter((item) => item !== '')
-  }
-  if (!Array.isArray(raw)) return []
-  return raw
-    .filter((item): item is string => typeof item === 'string')
-    .map((item) => item.trim())
-    .filter((item) => item !== '')
-}
-
-function toolsOf(dials: Readonly<Record<string, unknown>>): string[] {
-  const tools: string[] = [...BASE_TOOLS]
-  const pages = asNumber(dials.review_tools_diff_pages_per_batch)
-  if (pages !== null && pages > 0) tools.push('read_diff')
-  return tools
 }
 
 function limitsOf(dials: Readonly<Record<string, unknown>>): ReadingLimit[] {
