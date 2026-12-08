@@ -3,6 +3,12 @@
 # Gold set sintético
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-08. El corpus vive en `tests/eval/gold/`
+> (`s-reembolso`, `s-reintento`, `m-pedido`, `m-sesion`, `l-inventario`).
+> Las bandas y el diff regenerable están en `tests/eval/goldset.py`.
+> `make eval` sin grabación imprime el oráculo.
+> [ADR-0064](../../../adr/0064-gold-set-sintetico.md).
 
 ## Objetivo
 
@@ -13,7 +19,7 @@ bien. Varios tamaños de PR. Sin arrastrar la medida del PR #3.
 ## No-objetivos
 
 - Grabar un modelo ni congelar un `expected_report.json`.
-- Cambiar el matcher ([ADR-0025](../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)).
+- Cambiar el matcher ([ADR-0025](../../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)).
 - Partir el recall por dificultad en el informe. La etiqueta guarda la
   dificultad; el número global no se parte todavía.
 - Reescribir las specs archivadas que cuentan cómo se midió el PR #3. Solo se
@@ -24,7 +30,7 @@ bien. Varios tamaños de PR. Sin arrastrar la medida del PR #3.
 | ID | Decisión | Por qué |
 |---|---|---|
 | D1 | El corpus es código nuevo, en `tests/eval/gold/`, no un diff de este repo. | El caso viejo era este sistema revisándose a sí mismo, con una grabación caducada. |
-| D2 | Cinco casos: dos S, dos M y uno L. Las bandas están en [ADR-0064](../../adr/0064-gold-set-sintetico.md) y las exige el test. | Un solo salto de tamaño no dice nada. Tres bandas que no se solapan sí. |
+| D2 | Cinco casos: dos S, dos M y uno L. Las bandas están en [ADR-0064](../../../adr/0064-gold-set-sintetico.md) y las exige el test. | Un solo salto de tamaño no dice nada. Tres bandas que no se solapan sí. |
 | D3 | Cada defecto y cada trampa tiene `difficulty`: `obvio`, `local`, `cruce` o `sutil`. | La dificultad es el paso que hace falta, no la severidad. |
 | D4 | `must_not_report` es comportamiento correcto que el diff hace parecer mal. El test ejecuta ese comportamiento. | Una trampa que en realidad es un bug infla la precisión al revés. |
 | D5 | No hay grabación versionada. `make eval` imprime el oráculo. | Empezar de cero es no publicar un recall de mentira. |
@@ -65,7 +71,7 @@ a más de 5 líneas, la tolerancia del matcher.
   comportamiento de arriba.
 - `make eval` (el `report` de `scripts/eval.py`) sale 0 e imprime
   `sin grabación: no hay medida`.
-- [ADR-0064](../../adr/0064-gold-set-sintetico.md), `CONTEXT.md` y
+- [ADR-0064](../../../adr/0064-gold-set-sintetico.md), `CONTEXT.md` y
   `docs/desarrollo.md` describen este corpus.
 
 ## Preguntas abiertas

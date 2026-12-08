@@ -64,7 +64,7 @@ valores por defecto. Añadir un campo a `Settings` no obliga a tocar el `conftes
 ### Evaluación de la review (gold set)
 
 El corpus está en `tests/eval/gold/` ([ADR-0064](adr/0064-gold-set-sintetico.md),
-[064](iniciativas/064-gold-set-sintetico/spec.md)). Cinco casos sintéticos, no una
+[064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Cinco casos sintéticos, no una
 copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
 `fixtures/base` y `fixtures/head`. No hay `recorded.json` ni `expected_report.json`:
 la medida anterior del PR #3 se retiró.
