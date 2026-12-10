@@ -31,6 +31,15 @@ CAP_READ_MODE = "read.mode"
 CAP_DIR_GLOB = "dir.glob"
 CAP_DIR_DEPTH = "dir.depth"
 CAP_RESULT_META = "result.meta"
+# Historia del clon de lectura (066). Solo la anuncia el runner: el VCS y el
+# fixture no las tienen, y el protocolo no nombra una herramienta que no existe.
+CAP_GIT_BLAME = "git.blame"
+CAP_GIT_LOG = "git.log"
+CAP_GIT_SHOW = "git.show"
+# Topes de una llamada. El rango de `blame` y el de `log` no son diales: un
+# argumento libre del modelo no puede pedir el fichero entero ni toda la historia.
+GIT_BLAME_MAX_LINES = 40
+GIT_LOG_MAX_COMMITS = 20
 
 # Lo que sabe hacer el runner de este repositorio: los campos nuevos de 023 que
 # implementa (C0b, G1, R1). Un campo que no este aqui se rechaza al pedirlo.
@@ -43,7 +52,25 @@ READER_CAPABILITIES: tuple[str, ...] = (
     CAP_DIR_GLOB,
     CAP_DIR_DEPTH,
     CAP_RESULT_META,
+    CAP_GIT_BLAME,
+    CAP_GIT_LOG,
+    CAP_GIT_SHOW,
 )
+
+
+def reader_capabilities(reader: object) -> frozenset[str]:
+    """Capacidades que el lector anuncia; vacío si no declara ninguna.
+
+    El bucle solo nombra `git_blame`, `git_log` y `git_show` cuando están aquí.
+    Un lector sin runner no tiene el método: no se le inventan.
+    """
+    method = getattr(reader, "capabilities", None)
+    if not callable(method):
+        return frozenset()
+    raw = method()
+    if isinstance(raw, str) or not isinstance(raw, (set, frozenset, list, tuple)):
+        return frozenset()
+    return frozenset(str(item) for item in raw)
 
 
 class ToolError(Exception):

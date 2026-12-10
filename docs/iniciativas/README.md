@@ -1,4 +1,4 @@
-Última modificación: 2026-12-08 | Creado: 2026-10-11
+Última modificación: 2026-12-10 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -23,8 +23,9 @@ el mapa, sin modelo.
 
 ### 066 — Herramientas de lectura git para las personas
 
-**Estado:** spec aprobada, con [plan](066-herramientas-de-lectura-git/plan.md) y
-[tareas](066-herramientas-de-lectura-git/todo.md). Ninguna cerrada (0/10).
+**Estado:** implementada, con [plan](066-herramientas-de-lectura-git/plan.md) y
+[tareas](066-herramientas-de-lectura-git/todo.md). Las diez cerradas (10/10).
+Sin archivar: entra en `archivo/` cuando el cambio esté en `main`.
 
 `git_blame`, `git_log` y `git_show` sobre el clon de lectura del
 `sandbox-runner`, con argv cerrado y la historia hasta el merge-base. Sin

@@ -27,6 +27,7 @@ from agent_review.adapters.context_workspace import (
     ContextUnavailable,
     WorkspaceContextReader,
 )
+from agent_review.ports.context import ToolError
 
 
 def _text(reader: WorkspaceContextReader, path: str, **kwargs: Any) -> str:
@@ -344,3 +345,44 @@ def test_envia_el_denylist_del_perfil_al_abrir() -> None:
         client=httpx.Client(transport=httpx.MockTransport(handler)),
     ).read_file(APP)
     assert captured["denylist"] == [".env*"]
+
+
+def test_sin_la_capacidad_no_pide_blame() -> None:
+    events: list[str] = []
+    reader = build_workspace_reader(_counting(events, runner_handler(capabilities=())))
+    with pytest.raises(ToolError, match="git_blame"):
+        reader.blame(APP, start=1, end=1)
+    assert not any(path.endswith("/blame") for path in events)
+
+
+def test_blame_log_y_commit_salen_del_runner() -> None:
+    events: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        events.append(request.url.path)
+        if request.url.path == "/workspaces":
+            return httpx.Response(
+                200,
+                json={
+                    "workspace_id": "ws",
+                    "expires_at": 1.0,
+                    "capabilities": ["git.blame", "git.log", "git.show"],
+                },
+            )
+        if request.url.path.endswith("/blame"):
+            return httpx.Response(200, json={"content": "1 ^merge  anterior a este cambio"})
+        if request.url.path.endswith("/log"):
+            return httpx.Response(200, json={"content": "abc1234 Ana fix"})
+        if request.url.path.endswith("/commit"):
+            assert request.url.params["sha"] == "abc1234"
+            return httpx.Response(200, json={"content": "abc1234\nsrc/a.py"})
+        return httpx.Response(404)
+
+    reader = build_workspace_reader(handler)
+    blamed = reader.blame(APP, start=1, end=1)
+    assert blamed is not None and "anterior" in blamed.content
+    assert reader.file_log(APP).content == "abc1234 Ana fix"
+    assert "src/a.py" in reader.show_commit("abc1234").content
+    assert any(path.endswith("/blame") for path in events)
+    with pytest.raises(ToolError, match="maximo es 40"):
+        reader.blame(APP, start=1, end=41)

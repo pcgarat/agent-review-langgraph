@@ -17,7 +17,9 @@ from agent_review.ports.context import (
     ReadMode,
     ReadResult,
     Ref,
+    ToolError,
     ToolResult,
+    reader_capabilities,
 )
 from agent_review.ports.vcs import VcsPort
 from agent_review.settings import Settings
@@ -105,6 +107,39 @@ class _DegradingReader:
                 raise
             self._degrade(exc)
             return self._active.list_dir(path, glob=glob, depth=depth)
+
+    def capabilities(self) -> frozenset[str]:
+        try:
+            return reader_capabilities(self._active)
+        except (ContextUnavailable, ContextError) as exc:
+            if self._active is self._fallback:
+                return frozenset()
+            self._degrade(exc)
+            return frozenset()
+
+    def blame(self, path: str, *, start: int, end: int) -> ReadResult | None:
+        return self._git("blame", path, start=start, end=end)
+
+    def file_log(self, path: str) -> ReadResult | None:
+        return self._git("file_log", path)
+
+    def show_commit(self, sha: str) -> ReadResult | None:
+        return self._git("show_commit", sha)
+
+    def _git(self, name: str, *args: object, **kwargs: object) -> ReadResult | None:
+        try:
+            method = getattr(self._active, name, None)
+            if not callable(method):
+                raise ToolError("el lector no tiene esa lectura git")
+            reading = method(*args, **kwargs)
+        except (ContextUnavailable, ContextError) as exc:
+            if self._active is self._fallback:
+                raise
+            self._degrade(exc)
+            return self._git(name, *args, **kwargs)
+        if reading is None or isinstance(reading, ReadResult):
+            return reading
+        raise ToolError("el lector devolvio una lectura git ilegible")
 
 
 def build_reader_factory(

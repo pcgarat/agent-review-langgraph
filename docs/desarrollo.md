@@ -1,4 +1,4 @@
-Última modificación: 2026-12-08 | Creado: 2026-10-11
+Última modificación: 2026-12-10 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -163,7 +163,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Fix | `test_fix_selection`, `test_fix_validation`, `test_fix_node`, `test_fix_render`, `test_fix_e2e`, `test_llm_fixer` |
 | Handoff (E7) | `test_fix_worker` (verificación e idempotencia del `fix-worker`), `test_queue` (colas `reviews:fixes`), `test_compose` (aislamiento del servicio) |
 | Sandbox | `test_http_sandbox`, `test_sandbox_runner`, `test_sandbox_console` (consola en vivo: `on_line` no altera el `VerifyReport`, `Popen` separa `stdout`/`stderr` y emite al vuelo, buffer circular y SSE, `404` sin `run_key`), `test_compose` |
-| Lectura de contexto (016) | `test_context_ports` (contrato paramétrico de los tres adaptadores, `FixtureContextReader` y el dialecto portable de 023), `test_outline` (índice de símbolos: AST, heurística declarada y fichero no indexable), `test_context_vcs`, `test_context_workspace`, `test_read_workspace` (workspace *bare* del runner y endpoints), `test_context_factory` (elección y degradación), `test_context_cache` (la caché de E/S solo cubre `read_file`), `test_tool_loop` (bucle, topes, citas, registro de lecturas y presupuesto) |
+| Lectura de contexto (016, 066) | `test_context_ports` (contrato paramétrico de los tres adaptadores, `FixtureContextReader` y el dialecto portable de 023), `test_outline` (índice de símbolos: AST, heurística declarada y fichero no indexable), `test_context_vcs`, `test_context_workspace` (también `blame`/`log`/`commit` y el rechazo si el runner no anuncia la capacidad), `test_read_workspace` (workspace *bare*, la línea del merge-base, un sha de fuera y los tres endpoints), `test_context_factory` (elección y degradación), `test_context_cache` (la caché de E/S cubre `read_file` y las tres lecturas git), `test_tool_loop` (bucle, topes, citas, registro de lecturas, presupuesto y el protocolo git solo con runner) |
 | Cuaderno y página de diff (042) | `test_notebook` (orden, recorte, lista de ficheros y qué deja entrar `_notebook_block`), `test_diff_page` (corte por hunk, cupos, ruta y numeración de un hunk partido), `test_llm_reviewer` y `test_tool_loop` (el cuaderno desde el segundo lote en los dos caminos, sin lo que L0 tiró, sin ficheros `failed` o `too_large` y sin lo de un lote partido; `read_diff` sin contar como lectura) |
 | Presupuesto (017) | `test_budget` (contrato paramétrico de `InMemoryBudget` y `RedisBudget` sobre `fakeredis`, reserva/confirmación y el consumo desde el bucle), `test_llm_reviewer` y `test_llm_fixer` (reserva, tope blando, corte y devolución en el error), `test_worker` (reparto `2×total/N` en `build_reviewers`), `test_graph` (el hecho del corte en el `ReviewOutcome`) |
 | Razonamiento (021) | `test_reasoning` (sink y lector Redis sobre `fakeredis`: agrupación de trozos, TTL, tope, lotes paralelos, Redis caído), `test_openai_llm` (*streaming*, oyente roto, corte a mitad), `test_llm_reviewer` (diff numerado y eventos por lote) y `test_web` (SSE y cierre). En el escritorio, el diario, la consola y el razonamiento son segmentos del mismo panel |
@@ -779,6 +779,11 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 
 - **Cero escrituras en el repo revisado.** No puede existir ningún camino a commit,
   push o creación de ramas.
+- **La historia git que ve una persona llega hasta el merge-base.** `git_blame`,
+  `git_log` y `git_show` las construye el runner con argv cerrado (ruta, rango o
+  un sha que ya está en el rango). Una línea del borde no lleva autor ni fecha.
+  Un sha de fuera no se muestra. Sin runner, el protocolo no las nombra
+  ([066](iniciativas/066-herramientas-de-lectura-git/spec.md)).
 - **Un nodo con efectos externos es idempotente**, porque se reintenta.
 - **La marca de resumen es la última escritura de `publish`.** El aviso de pausa no
   lleva marca.

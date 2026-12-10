@@ -1,4 +1,4 @@
-"""023 C1: la caché de E/S cubre `read_file` y solo `read_file`.
+"""023 C1 y 066: la caché de E/S cubre `read_file` y las tres lecturas git.
 
 `grep`/`list_dir` dependen de lo sembrado en cada lote (lector VCS): cachear un
 «sin coincidencias» del lote 1 haría perder ficheros del lote 2 (E13).
@@ -19,6 +19,7 @@ class _CountingReader:
         self.reads = 0
         self.greps = 0
         self.listings = 0
+        self.blames = 0
 
     def read_file(self, path: str, **kwargs: Any) -> ReadResult | None:
         del kwargs
@@ -36,6 +37,11 @@ class _CountingReader:
         del path, kwargs
         self.listings += 1
         return ToolResult(items=())
+
+    def blame(self, path: str, *, start: int, end: int) -> ReadResult:
+        del path
+        self.blames += 1
+        return ReadResult(content=f"{start}-{end}")
 
 
 def test_read_file_repetido_solo_va_al_lector_una_vez() -> None:
@@ -98,3 +104,14 @@ def test_la_cache_se_comparte_entre_lectores_de_la_misma_review() -> None:
 
     assert underlying.reads == 1
     assert first.stats.hits == 1
+
+
+def test_un_segundo_blame_del_mismo_rango_no_vuelve_al_lector() -> None:
+    underlying = _CountingReader()
+    cached = CachingReader(underlying)
+
+    assert cached.blame("a.py", start=1, end=4) == cached.blame("a.py", start=1, end=4)
+    cached.blame("a.py", start=5, end=8)
+
+    assert underlying.blames == 2
+    assert cached.stats.hits == 1

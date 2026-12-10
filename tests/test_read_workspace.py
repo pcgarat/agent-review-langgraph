@@ -266,6 +266,66 @@ def test_tree_no_ofrece_rutas_vetadas_en_ningun_nivel(workspace: ReadWorkspace) 
     assert workspace.tree("config").items == ()
 
 
+def test_blame_separa_la_linea_nueva_de_la_anterior(workspace: ReadWorkspace, remote) -> None:
+    fresh = workspace.blame(APP, start=4, end=4)
+    assert fresh is not None
+    assert fresh.content.startswith(f"4 {remote['head'][:7]} ")
+    assert "Tests" in fresh.content
+    assert fresh.content.endswith("head")
+    assert "anterior a este cambio" not in fresh.content
+
+    old = workspace.blame(APP, start=1, end=1)
+    assert old is not None
+    assert old.content == f"1 ^merge  anterior a este cambio (merge-base {remote['base'][:7]})"
+    assert "Tests" not in old.content
+
+
+def test_log_solo_lista_commits_del_cambio(workspace: ReadWorkspace, remote) -> None:
+    reading = workspace.file_log(APP)
+    assert remote["head"][:7] in reading.content
+    assert "head" in reading.content
+    assert remote["base"][:7] not in reading.content
+
+
+def test_show_de_un_sha_del_rango_no_trae_el_parche(workspace: ReadWorkspace, remote) -> None:
+    reading = workspace.show_commit(remote["head"][:7])
+    assert remote["head"] in reading.content
+    assert "src/app.py" in reading.content
+    assert "\n+" not in reading.content
+    assert "print(needle)" not in reading.content
+
+
+def test_show_de_un_sha_de_fuera_no_devuelve_el_commit(workspace: ReadWorkspace, remote) -> None:
+    with pytest.raises(ToolError, match="no esta en el rango"):
+        workspace.show_commit(remote["base"])
+    with pytest.raises(ToolError, match="no esta en el rango"):
+        workspace.show_commit("deadbeef" * 5)
+    with pytest.raises(ToolError, match="sha invalido"):
+        workspace.show_commit("HEAD;rm -rf /")
+
+
+def test_una_ruta_vetada_no_se_lee_en_blame_ni_en_log(workspace: ReadWorkspace) -> None:
+    with pytest.raises(PathDenied):
+        workspace.blame(ENV, start=1, end=1)
+    with pytest.raises(PathDenied):
+        workspace.file_log(ENV)
+
+
+def test_sin_merge_base_las_tres_dicen_que_no_hay_base(manager, remote) -> None:
+    info = manager.open(repo=remote["repo"], head_sha=remote["head"], base_sha="f" * 40)
+    bare = manager.get(info.workspace_id)
+    blamed = bare.blame(APP, start=1, end=1)
+    assert blamed is not None
+    assert blamed.content == "no hay base"
+    assert bare.file_log(APP).content == "no hay base"
+    assert bare.show_commit(remote["head"]).content == "no hay base"
+
+
+def test_blame_rechaza_un_rango_mayor_que_el_tope(workspace: ReadWorkspace) -> None:
+    with pytest.raises(ToolError, match="maximo es 40"):
+        workspace.blame(APP, start=1, end=41)
+
+
 def test_la_base_ausente_deja_el_lado_base_sin_servir(manager, remote) -> None:
     info = manager.open(repo=remote["repo"], head_sha=remote["head"], base_sha="f" * 40)
     workspace = manager.get(info.workspace_id)
@@ -622,6 +682,44 @@ def test_endpoint_grep_en_regex_y_patron_no_portable(runner_client, remote) -> N
     )
     assert bad.status_code == 400
     assert "frontera" in bad.json()["detail"]
+
+
+def test_endpoints_de_blame_log_y_commit(runner_client, remote) -> None:
+    client, _ = runner_client
+    opened = client.post(
+        "/workspaces",
+        json={"repo": remote["repo"], "head_sha": remote["head"], "base_sha": remote["base"]},
+    ).json()
+    assert "git.blame" in opened["capabilities"]
+    assert "git.log" in opened["capabilities"]
+    assert "git.show" in opened["capabilities"]
+    workspace_id = opened["workspace_id"]
+
+    blame = client.get(
+        f"/workspaces/{workspace_id}/blame", params={"path": APP, "start": 1, "end": 1}
+    )
+    assert blame.status_code == 200
+    assert "anterior a este cambio" in blame.json()["content"]
+
+    denied = client.get(
+        f"/workspaces/{workspace_id}/blame", params={"path": ENV, "start": 1, "end": 1}
+    )
+    assert denied.status_code == 403
+    assert "SECRET" not in denied.text
+
+    log = client.get(f"/workspaces/{workspace_id}/log", params={"path": APP})
+    assert log.status_code == 200
+    assert remote["head"][:7] in log.json()["content"]
+
+    shown = client.get(f"/workspaces/{workspace_id}/commit", params={"sha": remote["head"][:7]})
+    assert shown.status_code == 200
+    assert "src/app.py" in shown.json()["content"]
+    assert "print(needle)" not in shown.json()["content"]
+
+    outside = client.get(f"/workspaces/{workspace_id}/commit", params={"sha": remote["base"]})
+    assert outside.status_code == 400
+    assert "src/app.py" not in outside.text
+    assert "print(needle)" not in outside.text
 
 
 def test_endpoint_delete_borra_el_workspace(runner_client, remote) -> None:
