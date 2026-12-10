@@ -24,6 +24,7 @@ from agent_review.ports.context import (
     ReadResult,
     Ref,
     ToolError,
+    call_git_method,
     reader_capabilities,
 )
 from agent_review.ports.llm import LlmPort, LlmTruncatedError
@@ -791,6 +792,20 @@ def _serve_list_dir(
 
 
 _GIT_CAPS = {"git_blame": CAP_GIT_BLAME, "git_log": CAP_GIT_LOG, "git_show": CAP_GIT_SHOW}
+_GIT_CLIP = {
+    "git_blame": (
+        "cortado por el tope de la herramienta; acota start y end",
+        "acota start y end",
+    ),
+    "git_log": (
+        "cortado: solo los 20 commits mas recientes de este cambio; no hay mas paginas",
+        "no hay mas paginas",
+    ),
+    "git_show": (
+        "mensaje cortado; git_show no admite rango",
+        "no admite rango",
+    ),
+}
 
 
 def _serve_git(
@@ -810,42 +825,31 @@ def _serve_git(
         end = _as_int(entry.get("end"))
         if start is None or end is None:
             return False, _tool_error("git_blame necesita `start` y `end`")
-        reading = _call_reader(reader, "blame", path, start=start, end=end)
+        reading = call_git_method(reader, "blame", path, start=start, end=end)
         label = f"git_blame {path}:{start}-{end}"
     elif tool == "git_log":
         path = str(entry.get("path", "")).strip()
         if not path:
             return False, _tool_error("git_log sin `path`")
-        reading = _call_reader(reader, "file_log", path)
+        reading = call_git_method(reader, "file_log", path)
         label = f"git_log {path}"
     else:
         sha = str(entry.get("sha", "")).strip()
         if not sha:
             return False, _tool_error("git_show sin `sha`")
-        reading = _call_reader(reader, "show_commit", sha)
+        reading = call_git_method(reader, "show_commit", sha)
         label = f"git_show {sha}"
     if reading is None:
         target = str(entry.get("path") or entry.get("sha") or "")
         return False, _tool_error(f"no se pudo leer {target}")
-    notes = (
-        [_notice("cortado por el tope de la herramienta; acota el rango")]
-        if reading.truncated
-        else []
-    )
+    note, advice = _GIT_CLIP[tool]
+    notes = [_notice(note)] if reading.truncated else []
+    if tool == "git_log" and not reading.content.strip():
+        notes.append(_notice("ningun commit de este cambio toca el fichero"))
     result.count_operation(tool)
     return True, _budget_bytes(
-        label, reading.content, limits, result, notes=notes, advice="acota el rango"
+        label, reading.content, limits, result, notes=notes, advice=advice
     )
-
-
-def _call_reader(reader: object, name: str, *args: object, **kwargs: object) -> ReadResult | None:
-    method = getattr(reader, name, None)
-    if not callable(method):
-        raise ToolError(f"el lector no tiene {name}")
-    reading = method(*args, **kwargs)
-    if reading is None or isinstance(reading, ReadResult):
-        return reading
-    raise ToolError(f"el lector devolvio un {name} ilegible")
 
 
 def _tool_result_note(kind: str, served: int, total: int | None, advice: str) -> str:

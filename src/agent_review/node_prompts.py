@@ -124,7 +124,12 @@ Objeto final (cuando tengas veredicto):
   "reason": "breve justificacion"
 }
 No afirmes sobre codigo que no hayas leido con read_file o grep.
-Para pedir herramientas responde {"tools": [{"tool": "read_file", "path": "..."}, ...]}.
+git_blame dice si una linea es de este cambio: «anterior a este cambio»
+no lleva autor ni fecha y refuta que el PR la haya introducido.
+Para pedir herramientas responde {"tools": [
+  {"tool": "read_file", "path": "..."},
+  {"tool": "git_blame", "path": "...", "start": 1, "end": 20}
+]}.
 """
 
 FIXER_SYSTEM = (

@@ -275,10 +275,11 @@ class ReadWorkspace:
         return ToolResult(items=items, total=len(items))
 
     def blame(self, path: str, *, start: int, end: int) -> ReadResult | None:
-        """`git blame -L` en `head`. Una línea del borde no lleva autor ni fecha.
+        """`git blame -L` del rango `base..head`. El borde no lleva autor ni fecha.
 
-        El rango lo acota el código, no el modelo: más de `GIT_BLAME_MAX_LINES`
-        es un error. Sin merge-base no hay historia que atribuir.
+        Culpar solo `head` atribuye a un ancestro del merge-base si ese commit
+        sigue en el clon. El rango marca `boundary` esas líneas. Más de
+        `GIT_BLAME_MAX_LINES` es un error. Sin merge-base no hay historia.
         """
         cleaned = _repo_path(path, self._denylist)
         _reject_span(start, end, GIT_BLAME_MAX_LINES)
@@ -286,11 +287,12 @@ class ReadWorkspace:
             return _no_base()
         result = self._run(
             [
+                *_LITERAL_PATHSPECS,
                 "blame",
                 "-L",
                 f"{start},{end}",
                 "--porcelain",
-                self.head_sha,
+                f"{self.base_sha}..{self.head_sha}",
                 "--",
                 cleaned,
             ]
@@ -315,6 +317,7 @@ class ReadWorkspace:
             return _no_base()
         result = self._run(
             [
+                *_LITERAL_PATHSPECS,
                 "log",
                 f"-n{GIT_LOG_MAX_COMMITS + 1}",
                 "--format=%H%x09%ad%x09%an%x09%s",
@@ -405,6 +408,7 @@ class ReadWorkspace:
                 cwd=self.directory,
                 capture_output=True,
                 text=True,
+                errors="replace",
                 check=False,
                 timeout=self._timeout,
             )
@@ -656,6 +660,7 @@ class ReadWorkspaceManager:
                 cwd=cwd,
                 capture_output=True,
                 text=True,
+                errors="replace",
                 check=False,
                 timeout=self._timeout,
                 env=env,
@@ -707,6 +712,10 @@ def _tail(result: subprocess.CompletedProcess[str] | None) -> str:
         return "git no respondio (timeout o binario ausente)"
     return (result.stderr or result.stdout).strip()[-_TAIL_CHARS:] or "sin detalle"
 
+
+# Delante del subcomando: un pathspec mágico no se interpreta aunque la
+# ruta haya pasado el filtro de caracteres.
+_LITERAL_PATHSPECS = ("--literal-pathspecs",)
 
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
 _BLAME_HEADER = re.compile(r"^([0-9a-f]{40}) (\d+) (\d+)(?: (\d+))?$")

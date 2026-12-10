@@ -20,8 +20,8 @@ from agent_review.ports.context import (
     ReadMode,
     ReadResult,
     Ref,
-    ToolError,
     ToolResult,
+    call_git_method,
     reader_capabilities,
 )
 
@@ -75,19 +75,19 @@ class CachingReader:
     def blame(self, path: str, *, start: int, end: int) -> ReadResult | None:
         return self._cached_git(
             ("blame", path, start, end),
-            lambda: _git_call(self.reader, "blame", path, start=start, end=end),
+            lambda: call_git_method(self.reader, "blame", path, start=start, end=end),
         )
 
     def file_log(self, path: str) -> ReadResult | None:
         return self._cached_git(
             ("log", path, None, None),
-            lambda: _git_call(self.reader, "file_log", path),
+            lambda: call_git_method(self.reader, "file_log", path),
         )
 
     def show_commit(self, sha: str) -> ReadResult | None:
         return self._cached_git(
             ("show", sha, None, None),
-            lambda: _git_call(self.reader, "show_commit", sha),
+            lambda: call_git_method(self.reader, "show_commit", sha),
         )
 
     def _cached_git(
@@ -124,12 +124,3 @@ class CachingReader:
     ) -> ToolResult:
         return self.reader.list_dir(path, glob=glob, depth=depth)
 
-
-def _git_call(reader: object, name: str, *args: object, **kwargs: object) -> ReadResult | None:
-    method = getattr(reader, name, None)
-    if not callable(method):
-        raise ToolError(f"el lector no tiene {name}")
-    reading = method(*args, **kwargs)
-    if reading is None or isinstance(reading, ReadResult):
-        return reading
-    raise ToolError(f"el lector devolvio un {name} ilegible")

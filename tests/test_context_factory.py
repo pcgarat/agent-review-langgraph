@@ -15,7 +15,11 @@ from typing import Any
 import pytest
 from context_fakes import APP, APP_TEXT, HEAD, FakeVcs, build_vcs_reader
 
-from agent_review.adapters.context_factory import _DegradingReader, build_reader_factory
+from agent_review.adapters.context_factory import (
+    _GIT_CLIENT_SLACK_S,
+    _DegradingReader,
+    build_reader_factory,
+)
 from agent_review.adapters.context_vcs import VcsContextReader
 from agent_review.adapters.context_workspace import ContextError, WorkspaceContextReader
 from agent_review.ports.context import ReadResult, ToolResult
@@ -72,6 +76,17 @@ def test_con_runner_la_fabrica_devuelve_un_lector_con_workspace() -> None:
     reader = _factory(sandbox_runner_url="http://runner:8099")("cqm/x", HEAD, "base1")
     assert isinstance(reader, _DegradingReader)
     assert isinstance(reader._active, WorkspaceContextReader)
+
+
+def test_el_cliente_espera_dos_git_del_runner_mas_el_margen() -> None:
+    settings = _settings(sandbox_runner_url="http://runner:8099")
+    reader = build_reader_factory(settings, vcs=FakeVcs(), diff=DIFF, denylist=())(
+        "cqm/x", HEAD, "base1"
+    )
+    assert isinstance(reader, _DegradingReader)
+    active = reader._active
+    assert isinstance(active, WorkspaceContextReader)
+    assert active._timeout == settings.twg_timeout_s * 2 + _GIT_CLIENT_SLACK_S
 
 
 def test_sin_runner_el_lector_sirve_lo_que_toca_el_diff() -> None:

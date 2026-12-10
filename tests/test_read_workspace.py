@@ -266,6 +266,62 @@ def test_tree_no_ofrece_rutas_vetadas_en_ningun_nivel(workspace: ReadWorkspace) 
     assert workspace.tree("config").items == ()
 
 
+def test_blame_no_atribuye_un_ancestro_del_merge_base(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "config", "user.email", "t@example.test")
+    _git(work, "config", "user.name", "Ancestro")
+    (work / "src").mkdir()
+    (work / APP).write_text("linea vieja\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "secreto-ancestro")
+    _git(work, "config", "user.name", "Tests")
+    (work / README).write_text("# base\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "base")
+    base = _git(work, "rev-parse", "HEAD")
+    (work / APP).write_text("linea vieja\nlinea nueva\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "head")
+    head = _git(work, "rev-parse", "HEAD")
+    bare = tmp_path / "origin.git"
+    _git(work, "clone", "-q", "--bare", str(work), str(bare))
+    manager = ReadWorkspaceManager(git_bin=GIT, denylist=(), url_template="{repo}")
+    try:
+        opened = manager.open(repo=str(bare), head_sha=head, base_sha=base)
+        blamed = manager.get(opened.workspace_id).blame(APP, start=1, end=1)
+    finally:
+        manager.close()
+    assert blamed is not None
+    assert "anterior a este cambio" in blamed.content
+    assert "Ancestro" not in blamed.content
+    assert "secreto-ancestro" not in blamed.content
+
+
+def test_un_pathspec_magico_no_lee_historia_vetada(workspace: ReadWorkspace) -> None:
+    with pytest.raises(ToolError, match="ruta invalida"):
+        workspace.file_log(":(glob)config/[.]env")
+    with pytest.raises(ToolError, match="ruta invalida"):
+        workspace.blame(":(icase)secrets/token.KEY", start=1, end=1)
+
+
+def test_log_y_blame_piden_pathspecs_literales(workspace: ReadWorkspace, monkeypatch) -> None:
+    seen: list[list[str]] = []
+
+    def capture(args: list[str]) -> subprocess.CompletedProcess[str]:
+        seen.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(workspace, "_run", capture)
+    workspace.file_log(APP)
+    workspace.blame(APP, start=1, end=1)
+    assert seen[0][0] == "--literal-pathspecs"
+    assert seen[0][1] == "log"
+    assert seen[1][0] == "--literal-pathspecs"
+    assert ".." in seen[1][5]
+
+
 def test_blame_separa_la_linea_nueva_de_la_anterior(workspace: ReadWorkspace, remote) -> None:
     fresh = workspace.blame(APP, start=4, end=4)
     assert fresh is not None

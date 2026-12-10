@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-10 | Creado: 2026-12-07
 
 # Plan: herramientas de lectura git
 
@@ -22,8 +22,10 @@ protocolo a una capa, estas líneas viajan con él.
 - **Historia.** El clon ya profundiza hasta el merge-base
   (`deepen_to_merge_base`). No se pide más. Si no hay merge-base, las tres
   responden que no hay base, igual que hoy `ref=base`, y no inventan historia.
-- **`git blame -L a,b --porcelain HEAD -- ruta`.** Una línea cuya cabecera
-  porcelain lleva `boundary`, o cuyo sha es el merge-base, se renderiza
+- **`git blame -L a,b --porcelain base..HEAD -- ruta`.** Culpar solo `HEAD`
+  atribuye un ancestro del merge-base si ese commit sigue en el clon. El rango
+  marca `boundary` esas líneas. Una línea cuya cabecera porcelain lleva
+  `boundary`, o cuyo sha es el merge-base, se renderiza
   `anterior a este cambio (merge-base <sha>)`, sin autor ni fecha. El resto:
   número, sha corto, fecha, autor y la primera línea del asunto. Tope de 40
   líneas por llamada y de bytes, el de `read_file`.

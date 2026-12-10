@@ -58,6 +58,23 @@ READER_CAPABILITIES: tuple[str, ...] = (
 )
 
 
+def call_git_method(
+    reader: object, name: str, /, *args: object, **kwargs: object
+) -> ReadResult | None:
+    """Llama `blame`, `file_log` o `show_commit` si el lector los tiene.
+
+    El puerto de 016 no los declara: el VCS y el fixture no leen historia. Un
+    solo sitio resuelve el método; la caché, el bucle y la degradación lo usan.
+    """
+    method = getattr(reader, name, None)
+    if not callable(method):
+        raise ToolError(f"el lector no tiene {name}")
+    reading = method(*args, **kwargs)
+    if reading is None or isinstance(reading, ReadResult):
+        return reading
+    raise ToolError(f"el lector devolvio un {name} ilegible")
+
+
 def reader_capabilities(reader: object) -> frozenset[str]:
     """Capacidades que el lector anuncia; vacío si no declara ninguna.
 
@@ -127,6 +144,10 @@ def unsafe_repo_path(path: str) -> bool:
     if not candidate or candidate.startswith(("/", "\\")):
         return True
     if "\\" in candidate or "\x00" in candidate or "?" in candidate or "#" in candidate:
+        return True
+    # `:` abre un pathspec mágico (`:(glob)`); `*` y `[` son globs. `git log`
+    # los interpreta y la denylist, que compara la cadena, no los ve.
+    if any(char in candidate for char in ":*["):
         return True
     return any(segment == ".." for segment in candidate.split("/"))
 
