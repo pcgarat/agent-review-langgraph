@@ -1,15 +1,18 @@
-Última modificación: 2026-12-10 | Creado: 2026-12-07
+Última modificación: 2026-12-11 | Creado: 2026-12-07
 
 # Herramientas de lectura git para las personas
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-11. `blame`, `log` y `show` viven en
+> `sandbox_runner/read_workspace.py`; el bucle las despacha en
+> `adapters/tool_loop.py`. La PR #97 está en `main`.
 
 Aprobada el 2026-12-07, con las preguntas cerradas según su recomendación.
-Implementada el 2026-12-10.
 
 Sale de la petición del 2026-12-07 que también originó la
-[059](../archivo/059-capas-del-prompt/spec.md) y la
-[065](../archivo/065-orquestador-de-la-skill/spec.md): si a un nodo le falta una
+[059](../059-capas-del-prompt/spec.md) y la
+[065](../065-orquestador-de-la-skill/spec.md): si a un nodo le falta una
 herramienta para hacer lo que hace la hoja de `ce-code-review`, se le añade.
 
 La hoja de la skill lee con `Read`, `Grep`, `Glob` y comandos `git` de
@@ -25,7 +28,7 @@ es de este PR o anterior, salvo comparando con `ref=base`.
 Las personas con herramientas y el verificador pueden preguntar de qué commit
 viene una línea, qué commits del PR tocan un fichero y qué dice un commit del
 PR. Lo responde el clon de lectura que ya existe en el `sandbox-runner`
-([ADR-0018](../../adr/0018-workspace-de-lectura-en-el-runner.md)), sin shell
+([ADR-0018](../../../adr/0018-workspace-de-lectura-en-el-runner.md)), sin shell
 y sin escritura.
 
 ## No-objetivos
@@ -34,7 +37,7 @@ y sin escritura.
   (`CAP_DIR_GLOB` en `ports/context.py`). El protocolo dice que es el
   equivalente.
 - Una herramienta `git_diff` por fichero. `read_diff` ya sirve páginas del
-  diff de la review, y desde la [060](../060-revision-por-tramos/spec.md)
+  diff de la review, y desde la [060](../../060-revision-por-tramos/spec.md)
   D13 ese diff sale del clon cuando la API del VCS no lo da. Dos
   herramientas para el mismo texto, con numeraciones que pueden no coincidir,
   confunden al modelo y a L0.

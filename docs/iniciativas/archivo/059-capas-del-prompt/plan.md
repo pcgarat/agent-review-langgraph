@@ -1,4 +1,4 @@
-Última modificación: 2026-12-08 | Creado: 2026-12-07
+Última modificación: 2026-12-11 | Creado: 2026-12-07
 
 # Plan: capas del prompt y hoja de persona
 
@@ -8,7 +8,7 @@ Cada persona del motor `llm` deja de recibir la lente corta y pasa a recibir
 la hoja de la skill, partida en capas con dueño y canal
 ([spec](spec.md)). El orquestador y las herramientas git no entran: son la
 [065](../065-orquestador-de-la-skill/spec.md) y la
-[066](../../066-herramientas-de-lectura-git/spec.md). El verificador, el
+[066](../066-herramientas-de-lectura-git/spec.md). El verificador, el
 corrector y `cli` no cambian de prompt; solo su ficha pierde el documento que
 no viajaba.
 

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-10 | Creado: 2026-12-07
+Última modificación: 2026-12-11 | Creado: 2026-12-07
 
 # Todo: herramientas de lectura git
 

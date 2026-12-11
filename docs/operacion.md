@@ -1,4 +1,4 @@
-Última modificación: 2026-12-10 | Creado: 2026-10-11
+Última modificación: 2026-12-11 | Creado: 2026-10-11
 
 # Operación
 
@@ -992,9 +992,9 @@ puertos). Una petición sin bearer —cuando hay uno configurado— da `401`.
 | `GET` | `/workspaces/{id}/file` | `path`, `ref=head\|base`, `start`, `end` | `200 {content}`; `404` si no existe; `403` si la ruta está vetada |
 | `POST` | `/workspaces/{id}/grep` | `{pattern, glob?, max_matches?}` | `200 {matches}` (`path:line: texto`) |
 | `GET` | `/workspaces/{id}/tree` | `path` | `200 {entries}` |
-| `GET` | `/workspaces/{id}/blame` | `path`, `start`, `end` (como máximo 40 líneas) | `200 {content, total_bytes, truncated}`. Una línea del merge-base sale como «anterior a este cambio», sin autor ni fecha. `403` si la ruta está vetada; `404` si no existe |
+| `GET` | `/workspaces/{id}/blame` | `path`, `start`, `end` (como máximo 40 líneas) | `200 {content, total_bytes, truncated}`. Una línea anterior al merge-base sale como «anterior a este cambio», sin autor ni fecha. `403` si la ruta está vetada; `404` si no existe |
 | `GET` | `/workspaces/{id}/log` | `path` | `200 {content}` con hasta 20 commits entre el merge-base y `head` que tocan el fichero |
-| `GET` | `/workspaces/{id}/commit` | `sha` (7–40 hex, de ese rango) | `200 {content}`: mensaje y ficheros, sin parche. Un sha de fuera es `400` y no devuelve el commit |
+| `GET` | `/workspaces/{id}/commit` | `sha` (7–40 hex, de ese rango) | `200 {content}`: mensaje y ficheros no vetados, sin parche. Un sha de fuera es `400` y no devuelve el commit |
 | `DELETE` | `/workspaces/{id}` | — | `200 {deleted}` |
 
 Sin merge-base, `blame`, `log` y `commit` responden `200` con `no hay base`.

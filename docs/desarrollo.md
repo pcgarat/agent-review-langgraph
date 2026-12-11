@@ -1,4 +1,4 @@
-Última modificación: 2026-12-10 | Creado: 2026-10-11
+Última modificación: 2026-12-11 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -783,7 +783,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   `git_log` y `git_show` las construye el runner con argv cerrado (ruta, rango o
   un sha que ya está en el rango). Una línea del borde no lleva autor ni fecha.
   Un sha de fuera no se muestra. Sin runner, el protocolo no las nombra
-  ([066](iniciativas/066-herramientas-de-lectura-git/spec.md)).
+  ([066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md)).
 - **Un nodo con efectos externos es idempotente**, porque se reintenta.
 - **La marca de resumen es la última escritura de `publish`.** El aviso de pausa no
   lleva marca.

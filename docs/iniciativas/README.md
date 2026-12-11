@@ -1,4 +1,4 @@
-Última modificación: 2026-12-10 | Creado: 2026-10-11
+Última modificación: 2026-12-11 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -20,18 +20,6 @@ y el siguiente push solo revisa lo que cambió. Va primero leer el diff de un PR
 de más de 20 000 líneas, que GitHub no sirve (PR 83). Después, la reducción y
 el mapa, sin modelo.
 [spec](060-revision-por-tramos/spec.md).
-
-### 066 — Herramientas de lectura git para las personas
-
-**Estado:** implementada, con [plan](066-herramientas-de-lectura-git/plan.md) y
-[tareas](066-herramientas-de-lectura-git/todo.md). Las diez cerradas (10/10).
-Sin archivar: entra en `archivo/` cuando el cambio esté en `main`.
-
-`git_blame`, `git_log` y `git_show` sobre el clon de lectura del
-`sandbox-runner`, con argv cerrado y la historia hasta el merge-base. Sin
-`glob` ni `git_diff` nuevos: `list_dir` y `read_diff` ya los cubren. No
-depende de la 059.
-[spec](066-herramientas-de-lectura-git/spec.md).
 
 ## Pendientes humanos o externos
 

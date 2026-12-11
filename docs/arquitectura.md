@@ -1,4 +1,4 @@
-Última modificación: 2026-12-10 | Creado: 2026-10-11
+Última modificación: 2026-12-11 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -83,7 +83,7 @@ flowchart LR
 | `api` (`api/main.py`) | `uvicorn agent_review.api.main:app` | Valida firma y tamaño, filtra `repo`, deposita artefactos, aplica la barrera de ingesta, encola. Expone el canal de decisión y el inbox. No construye el grafo. |
 | `worker` (`worker/main.py`) | `python -m agent_review.worker.main` | Consume la cola **de uno en uno**, ejecuta el grafo con checkpointer, gestiona pausa, reanudación, reintentos y DLQ, y lanza los barridos periódicos. Un lanzamiento del panel (`launch`, sin SHA) lo resuelve contra el VCS antes de invocar el grafo ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). **No** toca el sandbox (E7). |
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
-| `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree`, y, desde la [066](iniciativas/066-herramientas-de-lectura-git/spec.md), `git blame`/`git log`/`git show` de un commit del rango ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
+| `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree`, y, desde la [066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md), `git blame`/`git log`/`git show` de un commit del rango ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
 | `web` (`web/main.py`) | `python -m agent_review.web.main` | API del panel. No sirve interfaz: la interfaz es el escritorio. Lee el estado de Redis y el recorrido del checkpointer con un pool de solo lectura, y **encola** comandos, decisiones y lanzamientos. No escribe el estado del grafo ni habla con el VCS (`launch` lo resuelve el worker). Una ruta que no existe, también la raíz, responde `404`: no hay un HTML que capture `/api/*` ni `/healthz` ([058](iniciativas/archivo/058-panel-de-control/spec.md), D12). Arranca siempre (037). `GET /api/stack` reenvía el estado de los contenedores y `POST /api/stack/{servicio}/restart` pide el reinicio de uno de la lista blanca; no monta el socket de Docker ([ADR-0051](adr/0051-el-panel-no-monta-el-socket.md), [ADR-0052](adr/0052-reinicio-de-un-servicio.md)). `GET`/`POST /api/stack/env` dicen si cada clave de `data/stack.env` está puesta y la sustituyen; `POST /api/stack/up` pide a `stack-status` que arranque el perfil `stack` ([ADR-0056](adr/0056-el-escritorio-arranca-el-resto.md)); `GET /api/stack/up/log` reenvía al operador el log de ese arranque ([ADR-0058](adr/0058-log-del-arranque.md)). `GET /api/stack/{servicio}/logs` reenvía el log de un contenedor de la lista ([ADR-0060](adr/0060-log-de-cada-contenedor.md)). |
 | `escritorio` | nginx | Sirve el build de `escritorio/` en el puerto 5174 y reenvía `/api`, `/config` y `/healthz` a `web`. Arranca con el plano de control. |
@@ -651,7 +651,7 @@ un patrón no portable o inválido es `400`, nunca una lista vacía. `tree` acep
 con `entries` vacío; una ruta que no existe o que es un fichero es `400`, para que
 `list_dir` no confunda «no hay nada» con «no está» (L1 de 023). `GET .../blame`,
 `GET .../log` y `GET .../commit` leen la historia hasta el merge-base
-([066](iniciativas/066-herramientas-de-lectura-git/spec.md)): el runner construye
+([066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md)): el runner construye
 el argv, una línea del borde sale como «anterior a este cambio» sin autor ni
 fecha, y un sha de fuera del rango es `400` sin el commit. Sin merge-base las
 tres responden `no hay base`. El clon corre **fuera** del
@@ -701,7 +701,7 @@ esa hoja.
 `llm_model_orchestrator` el grafo decide profundidad, intención y revisores, y
 sin ese dial el roster sigue siendo el de la puerta
 ([ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)).
-[066](iniciativas/066-herramientas-de-lectura-git/spec.md) está implementada:
+[066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md) está implementada:
 `git_blame`, `git_log` y `git_show` leen el clon hasta el merge-base, y sin
 runner el protocolo no las nombra.
 [060](iniciativas/060-revision-por-tramos/spec.md), en borrador, propone

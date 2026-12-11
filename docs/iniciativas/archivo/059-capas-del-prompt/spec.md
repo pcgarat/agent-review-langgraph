@@ -1,4 +1,4 @@
-Última modificación: 2026-12-08 | Creado: 2026-12-07
+Última modificación: 2026-12-11 | Creado: 2026-12-07
 
 # Capas del prompt y hoja de persona de la skill
 
@@ -22,7 +22,7 @@ El 2026-12-07 la petición se partió en tres iniciativas:
 | Iniciativa | Qué cubre |
 |---|---|
 | Esta (059) | Qué texto recibe cada rol, en qué capa, de quién es y quién lo edita. Cada persona recibe la hoja que la skill le pegaría. |
-| [066](../../066-herramientas-de-lectura-git/spec.md) | Las herramientas de lectura que la hoja da por supuestas: `glob`, `git_show`, `git_diff`, `git_blame` y `git_log`. |
+| [066](../066-herramientas-de-lectura-git/spec.md) | Las herramientas de lectura que la hoja da por supuestas: `glob`, `git_show`, `git_diff`, `git_blame` y `git_log`. |
 | [065](../065-orquestador-de-la-skill/spec.md) | La espina del orquestador: `depth`, `intent` y `select`. El validador de la skill se cubre con nuestro `verifier`. |
 
 ## El problema de hoy
@@ -78,7 +78,7 @@ esquema de la skill más `failure_scenario`.
 - El orquestador (`depth`, `intent`, `select`) y el validador. Van en
   [065](../065-orquestador-de-la-skill/spec.md). Aquí la intención y la
   metadata del PR viajan vacías o con lo que ya hay.
-- Herramientas nuevas. Van en [066](../../066-herramientas-de-lectura-git/spec.md).
+- Herramientas nuevas. Van en [066](../066-herramientas-de-lectura-git/spec.md).
   Esta hoja anuncia las herramientas que el rol tenga ese día.
 - PR más grandes que un lote: [060](../../060-revision-por-tramos/spec.md).
 - Cambiar el texto que reciben el verificador, el corrector y `cli`. Solo
