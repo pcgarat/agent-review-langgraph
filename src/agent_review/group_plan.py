@@ -42,6 +42,7 @@ class Pair:
     batches: int
     quota: int = 0
     pages: int = 0
+    listed_tests: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -52,6 +53,7 @@ class Pair:
             "batches": self.batches,
             "quota": self.quota,
             "pages": self.pages,
+            "listed_tests": list(self.listed_tests),
         }
 
 
@@ -131,6 +133,7 @@ def plan_pairs(
                     paths=list(paths),
                     depth=depth,
                     batches=group.batches,
+                    listed_tests=tuple(group.listed_tests),
                 )
             )
     return pairs

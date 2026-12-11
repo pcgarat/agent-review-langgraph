@@ -226,6 +226,52 @@ def test_la_api_que_cabe_no_pide_el_clon() -> None:
     assert inner.diff_calls == 1
 
 
+def test_un_clon_vacio_no_recupera_los_parches() -> None:
+    inner = _Vcs(
+        DiffTooLarge("no cabe"),
+        files=[
+            PullFile(path=".env", patch="@@ -1 +1 @@\n-SECRET=hunter2\n"),
+            PullFile(path="src/a.py", patch="@@ -1 +1 @@\n+x\n"),
+        ],
+    )
+    source = DiffSource(inner, git_diff=lambda *_args: "", denylist=(".env*",))
+    assert source.get_diff("acme/app", 3) == ""
+    assert source.source_of("acme/app", 3) == "runner"
+    assert source.redacted("acme/app", 3) == (".env",)
+    assert source.omissions("acme/app", 3) == ("src/a.py",)
+
+
+def test_las_anclas_de_la_lista_no_vuelven_a_la_api() -> None:
+    inner = _Vcs(
+        DiffTooLarge("no cabe"),
+        files=[PullFile(path="src/a.py", patch="@@ -1 +1,2 @@\n keep\n+added\n")],
+    )
+    inner.merge_base = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+    source = DiffSource(inner, git_diff=lambda *_args: (_ for _ in ()).throw(AssertionError("no")))
+    text = source.get_diff("acme/app", 3)
+    assert source.source_of("acme/app", 3) == "files"
+    assert "SECRET" not in text
+    anchor = source.resolve_inline_anchor("acme/app", 3, path="src/a.py", text="added")
+    assert anchor is not None and anchor.line == 2
+    assert inner.diff_calls == 1
+
+
+def test_los_parches_vetados_no_entran_en_el_texto() -> None:
+    inner = _Vcs(
+        DiffTooLarge("no cabe"),
+        files=[
+            PullFile(path=".env", patch="@@ -1 +1 @@\n-SECRET=hunter2\n"),
+            PullFile(path="src/a.py", patch="@@ -1 +1 @@\n+visible\n"),
+        ],
+    )
+    inner.merge_base = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+    source = DiffSource(inner, git_diff=lambda *_args: None, denylist=(".env*",))
+    text = source.get_diff("acme/app", 3)
+    assert "SECRET" not in text
+    assert "visible" in text
+    assert source.redacted("acme/app", 3) == (".env",)
+
+
 def test_los_parches_omiten_el_fichero_sin_cuerpo() -> None:
     text, missing = patches_to_diff(
         [PullFile(path="a.py", patch="@@ -0,0 +1 @@\n+x\n"), PullFile(path="b.py")]

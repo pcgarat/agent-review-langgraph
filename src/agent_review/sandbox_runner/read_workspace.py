@@ -4,6 +4,7 @@ import datetime
 import logging
 import os
 import re
+import selectors
 import shutil
 import subprocess
 import tempfile
@@ -27,6 +28,7 @@ from agent_review.ports.context import (
     Ref,
     ToolError,
     ToolResult,
+    diff_block_denied,
     is_denied,
     portable_pattern,
     slice_lines,
@@ -35,6 +37,10 @@ from agent_review.ports.context import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Por encima del tope de un `git show` (200_000): un PR que GitHub ya rechazó
+# por líneas tiene que caber, y un stdout sin techo se come el proceso.
+_DIFF_MAX_BYTES = 32 * 1024 * 1024
 
 # Prefijo del clon *bare* (ADR-0018). El checkout de Claude no puede usarlo:
 # un arbol de trabajo y un clon sin arbol son contratos distintos.
@@ -378,14 +384,10 @@ class ReadWorkspace:
         """
         left = require_sha(base)
         right = require_sha(head)
-        result = self._run(["diff", "--no-color", left, right])
-        if result is None:
-            raise ToolError("git diff excedio el tiempo")
-        if result.returncode != 0:
-            detail = _redact((result.stderr or "").strip()[:300], self._token)
-            detail = detail or str(result.returncode)
-            raise ToolError(f"git diff no pudo comparar esos commits: {detail}")
-        return _diff_without_denied(result.stdout, self._denylist)
+        stdout, code = self._run_bounded(["diff", "--no-color", left, right], _DIFF_MAX_BYTES)
+        if code != 0:
+            raise ToolError(f"git diff no pudo comparar esos commits: {code}")
+        return _diff_without_denied(stdout, self._denylist)
 
     def _commit_in_change(self, sha: str) -> str:
         candidate = sha.strip().lower()
@@ -418,6 +420,46 @@ class ReadWorkspace:
         if ref == "base":
             return self.base_sha or None
         return self.head_sha
+
+    def _run_bounded(self, args: list[str], max_bytes: int) -> tuple[str, int]:
+        """Lee stdout a trozos y mata el proceso al pasar `max_bytes` o el tiempo.
+
+        No se captura el cuerpo entero para recortarlo después: un diff que no
+        cabe no es un diff truncado, es un fallo de la fuente.
+        """
+        proc = subprocess.Popen(
+            [self._git, *args],
+            cwd=self.directory,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        if proc.stdout is None:
+            proc.kill()
+            raise ToolError("git diff no pudo arrancar")
+        selector = selectors.DefaultSelector()
+        selector.register(proc.stdout, selectors.EVENT_READ)
+        data = bytearray()
+        deadline = time.monotonic() + self._timeout
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    proc.kill()
+                    raise ToolError("git diff excedio el tiempo")
+                if not selector.select(remaining):
+                    proc.kill()
+                    raise ToolError("git diff excedio el tiempo")
+                chunk = proc.stdout.read(65536)
+                if chunk == b"":
+                    break
+                if len(data) + len(chunk) > max_bytes:
+                    proc.kill()
+                    raise ToolError("git diff supero el tope de bytes")
+                data.extend(chunk)
+        finally:
+            selector.close()
+            proc.wait(timeout=5)
+        return data.decode("utf-8", "replace"), proc.returncode or 0
 
     def _run(self, args: list[str]) -> subprocess.CompletedProcess[str] | None:
         try:
@@ -774,7 +816,9 @@ def _diff_without_denied(diff: str, denylist: tuple[str, ...]) -> str:
         return diff
     from agent_review.scope import split_diff
 
-    return "".join(block for path, block in split_diff(diff) if not is_denied(path, denylist))
+    return "".join(
+        block for path, block in split_diff(diff) if not diff_block_denied(path, block, denylist)
+    )
 
 
 def _show_without_denied(stdout: str, denylist: tuple[str, ...]) -> str:

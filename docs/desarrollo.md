@@ -785,6 +785,9 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   un sha que ya está en el rango). Una línea del borde no lleva autor ni fecha.
   Un sha de fuera no se muestra. Sin runner, el protocolo no las nombra
   ([066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md)).
+- **El diff del clon no sirve una ruta vetada.** El filtro mira el path `b/`,
+  el path `a/` y las líneas `rename`/`copy`. Si el cuerpo pasa de 32 MiB, el
+  proceso se mata y esa fuente no sirve: no se devuelve un diff truncado.
 - **Un nodo con efectos externos es idempotente**, porque se reintenta.
 - **La marca de resumen es la última escritura de `publish`.** El aviso de pausa no
   lleva marca.

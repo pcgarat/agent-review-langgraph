@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.errors import PermanentError, is_transient
+from agent_review.ports.context import diff_block_denied, is_denied
 from agent_review.ports.vcs import InlineAnchor, VcsPort
 from agent_review.scope import split_diff
 
@@ -56,6 +57,7 @@ class _Entry:
     source: str
     commentable: str | None
     omissions: tuple[str, ...]
+    redacted: tuple[str, ...] = ()
 
 
 class PullFileList(Protocol):
@@ -107,10 +109,12 @@ class DiffSource:
         *,
         git_diff: GitDiff | None = None,
         list_files: PullFileList | None = None,
+        denylist: tuple[str, ...] = (),
     ) -> None:
         self._inner = inner
         self._git_diff = git_diff
         self._list_files = list_files
+        self._denylist = denylist
         self._cache: dict[tuple[str, int, str], _Entry] = {}
         self._loads = 0
 
@@ -126,10 +130,16 @@ class DiffSource:
         return self._entry(repo, pr_id).text
 
     def omissions(self, repo: str, pr_id: int) -> tuple[str, ...]:
-        """Parches que ninguna fuente trajo. Vacío si el diff aún no se pidió."""
+        """Rutas de la lista que el diff elegido no trae. Vacío si aún no se pidió."""
         head = self._head(repo, pr_id)
         entry = self._cache.get((repo, pr_id, head))
         return () if entry is None else entry.omissions
+
+    def redacted(self, repo: str, pr_id: int) -> tuple[str, ...]:
+        """Rutas vetadas que se quitaron del texto. Vacío si el diff aún no se pidió."""
+        head = self._head(repo, pr_id)
+        entry = self._cache.get((repo, pr_id, head))
+        return () if entry is None else entry.redacted
 
     def source_of(self, repo: str, pr_id: int) -> str | None:
         head = self._head(repo, pr_id)
@@ -144,6 +154,8 @@ class DiffSource:
         # al resumen: el ancla solo sale de los parches de la lista.
         if entry.source == "runner":
             return _anchor_in(entry.commentable or "", path, text)
+        if entry.source == "files":
+            return _anchor_in(entry.text, path, text)
         return self._inner.resolve_inline_anchor(repo, pr_id, path=path, text=text)
 
     def _entry(self, repo: str, pr_id: int) -> _Entry:
@@ -171,27 +183,49 @@ class DiffSource:
                 "PR %s#%s: el diff de la API no cabe; pruebo la fuente siguiente", repo, pr_id
             )
         commentable = ""
-        omissions: tuple[str, ...] = ()
+        patch_missing: tuple[str, ...] = ()
         if files is not None:
-            commentable, omissions = patches_to_diff(files)
+            commentable, patch_missing = patches_to_diff(files)
+        commentable, denied_patches = _strip_denied(commentable, self._denylist)
         runner = self._from_runner(repo, pr_id, head)
-        if runner:
+        if runner is not None:
+            runner, denied_runner = _strip_denied(runner, self._denylist)
             present = {path for path, _block in split_diff(runner)}
-            missing = tuple(path for path in omissions if path not in present)
+            listed = [item.path for item in files or () if item.path]
+            missing: list[str] = []
+            redacted = list(denied_runner)
+            for path in listed:
+                if path in present:
+                    continue
+                if is_denied(path, self._denylist):
+                    redacted.append(path)
+                else:
+                    missing.append(path)
             return _Entry(
                 text=runner,
                 source="runner",
                 commentable=commentable,
-                omissions=missing,
+                omissions=tuple(dict.fromkeys(missing)),
+                redacted=tuple(dict.fromkeys([*redacted, *denied_patches])),
             )
         if commentable:
-            return _Entry(text=commentable, source="files", commentable=None, omissions=omissions)
+            return _Entry(
+                text=commentable,
+                source="files",
+                commentable=None,
+                omissions=patch_missing,
+                redacted=denied_patches,
+            )
         if api is not None:
             # Cortado, y ni el clon ni los parches dieron más. Se usa lo que hay.
-            listed = {item.path for item in files or ()}
-            present = {path for path, _block in split_diff(api)}
-            missing = tuple(sorted(listed - present))
-            return _Entry(text=api, source="api", commentable=None, omissions=missing)
+            named = {item.path for item in files or ()}
+            shown = {path for path, _block in split_diff(api)}
+            return _Entry(
+                text=api,
+                source="api",
+                commentable=None,
+                omissions=tuple(sorted(named - shown)),
+            )
         raise DiffUnreadable(
             "No se pudo leer el diff del PR: la API no lo sirve, "
             "el clon de lectura no está disponible y la lista de ficheros no trae parches."
@@ -241,6 +275,19 @@ class DiffSource:
                 raise
             logger.info("PR %s#%s: el runner no dio el diff (%s)", repo, pr_id, exc)
             return None
+
+
+def _strip_denied(diff: str, denylist: tuple[str, ...]) -> tuple[str, tuple[str, ...]]:
+    if not denylist or not diff:
+        return diff, ()
+    kept: list[str] = []
+    dropped: list[str] = []
+    for path, block in split_diff(diff):
+        if diff_block_denied(path, block, denylist):
+            dropped.append(path)
+        else:
+            kept.append(block)
+    return "".join(kept), tuple(dict.fromkeys(dropped))
 
 
 def _anchor_in(diff: str, path: str, text: str) -> InlineAnchor | None:

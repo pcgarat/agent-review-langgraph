@@ -132,6 +132,39 @@ def is_denied(path: str, patterns: Sequence[str]) -> bool:
     return matches_any(normalized, expanded) or matches_any(name, expanded)
 
 
+_RENAME_OR_COPY = re.compile(r"^(?:rename|copy) (?:from|to) (.+)$")
+
+
+def diff_block_denied(path: str, block: str, patterns: Sequence[str]) -> bool:
+    """¿Este bloque de diff toca una ruta vetada, aunque el path `b/` no lo sea?
+
+    Un renombre de alta similitud sale como un solo bloque cuyo path es el
+    destino. La línea borrada del origen sigue dentro. También se mira el path
+    `a/` y las líneas `rename`/`copy`.
+    """
+    if not patterns:
+        return False
+    if is_denied(path, patterns):
+        return True
+    header = block.splitlines()[0] if block else ""
+    old = _old_diff_path(header, path)
+    if old and is_denied(old, patterns):
+        return True
+    for line in block.splitlines():
+        match = _RENAME_OR_COPY.match(line)
+        if match and is_denied(match.group(1).strip(), patterns):
+            return True
+    return False
+
+
+def _old_diff_path(header: str, new_path: str) -> str:
+    prefix = "diff --git a/"
+    suffix = f" b/{new_path}"
+    if header.startswith(prefix) and header.endswith(suffix):
+        return header[len(prefix) : len(header) - len(suffix)]
+    return ""
+
+
 def unsafe_repo_path(path: str) -> bool:
     """Ruta que no es relativa al repo: `..`, absoluta, o con query/fragmento.
 

@@ -368,6 +368,9 @@ class LlmReviewer:
         self._pair_budget: int | None = None
         self._group_preamble = ""
         self._allowed_files: frozenset[str] | None = None
+        # Diff que indexa `read_diff`. Vacío: el del prompt. En un par es el
+        # efectivo de la review, para poder abrir otros grupos (060 D8).
+        self._page_diff = ""
         self._fork_system = system
         self._fork_instructions = instructions
         self._fork_lens = lens
@@ -398,6 +401,19 @@ class LlmReviewer:
             diff_page_chars=self._diff_page_chars,
             diff_pages_per_batch=self._diff_pages_per_batch,
             diff_pages_per_review=self._diff_pages_per_review,
+        )
+
+    def _offers_read_diff(self) -> bool:
+        """El protocolo anuncia `read_diff` solo si este par tiene páginas.
+
+        El cupo por lote en cero ya lo apagaba. Un par al que el reparto dejó
+        cero páginas de review no debe ofrecer una herramienta que falla al
+        primer uso.
+        """
+        return (
+            self._pages is not None
+            and self._diff_pages_per_batch > 0
+            and self._diff_pages_per_review > 0
         )
 
     # Revisa por lotes y declara lo que no lee (012): si la persona cae entera, el
@@ -472,8 +488,9 @@ class LlmReviewer:
         self._tool_caps = None
         self._io_stats = CacheStats()
         self._operations = {}
+        indexed = self._page_diff or diff
         self._pages = DiffPages(
-            diff,
+            indexed,
             page_chars=self._diff_page_chars,
             per_batch=max(self._diff_pages_per_batch, 1),
             per_review=self._diff_pages_per_review,
@@ -790,7 +807,7 @@ class LlmReviewer:
             if tools:
                 protocol = tool_protocol(
                     read_state=self._tool_options.read_state,
-                    read_diff=self._pages is not None and self._diff_pages_per_batch > 0,
+                    read_diff=self._offers_read_diff(),
                     capabilities=self._reader_capabilities(),
                 ).strip()
             sections = assemble_prompt(
@@ -924,11 +941,7 @@ class LlmReviewer:
                 max_tokens=self._max_tokens,
                 on_reasoning=on_reasoning,
                 readings=self._readings,
-                read_diff=(
-                    self._pages
-                    if self._pages is not None and self._diff_pages_per_batch > 0
-                    else None
-                ),
+                read_diff=self._pages if self._offers_read_diff() else None,
             )
         except FingerprintMismatch:
             # El replay no casa: es un fallo de medida, no una review limpia (D23).

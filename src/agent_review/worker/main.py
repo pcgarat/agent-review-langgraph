@@ -675,8 +675,10 @@ def _git_diff_reader(settings: Settings) -> Callable[[str, str, str, str], str |
             raise TransientError(f"el runner no dio el diff ({response.status_code})")
         if response.status_code >= 400:
             return None
-        text = str(response.json().get("content") or "")
-        return text or None
+        # Un 200 con cuerpo vacío es un diff, no «esta fuente no sirve»:
+        # si no, un clon que vetó todas las rutas cae a los parches sin denylist.
+        content = response.json().get("content")
+        return content if isinstance(content, str) else ""
 
     return read
 
@@ -781,6 +783,7 @@ def build_runtime(
         large_review_max_chars=settings.large_review_max_chars,
         diff_pages_per_review=settings.review_tools_diff_pages_per_review,
         git_diff=_git_diff_reader(settings),
+        diff_denylist=context_denylist(load_profile(settings)),
         group_store=_group_store(settings),
         seams_llm=registry.port_for("seams"),
         seams_model=registry.model_for("seams") or "",

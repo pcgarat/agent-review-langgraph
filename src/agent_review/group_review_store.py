@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
@@ -24,22 +24,59 @@ class GroupKey:
     model: str
 
 
-class GroupReviewStore(Protocol):
-    def get(self, key: GroupKey) -> list[dict[str, Any]] | None: ...
+@dataclass(frozen=True)
+class StoredGroup:
+    """Hallazgos de un par y lo que ese par dejó sin leer.
 
-    def put(self, key: GroupKey, findings: list[dict[str, Any]]) -> None: ...
+    Un acierto no es «el grupo está revisado» si `skipped` no está vacío: el
+    push siguiente restaura esos saltos en la cobertura.
+    """
+
+    findings: list[dict[str, Any]]
+    skipped: dict[str, str] = field(default_factory=dict)
+    budget_exhausted: bool = False
+
+
+class GroupReviewStore(Protocol):
+    def get(self, key: GroupKey) -> StoredGroup | None: ...
+
+    def put(
+        self,
+        key: GroupKey,
+        findings: list[dict[str, Any]],
+        *,
+        skipped: dict[str, str] | None = None,
+        budget_exhausted: bool = False,
+    ) -> None: ...
 
 
 class MemoryGroupReviewStore:
     def __init__(self) -> None:
-        self._rows: dict[GroupKey, list[dict[str, Any]]] = {}
+        self._rows: dict[GroupKey, StoredGroup] = {}
 
-    def get(self, key: GroupKey) -> list[dict[str, Any]] | None:
+    def get(self, key: GroupKey) -> StoredGroup | None:
         found = self._rows.get(key)
-        return None if found is None else [dict(item) for item in found]
+        if found is None:
+            return None
+        return StoredGroup(
+            findings=[dict(item) for item in found.findings],
+            skipped=dict(found.skipped),
+            budget_exhausted=found.budget_exhausted,
+        )
 
-    def put(self, key: GroupKey, findings: list[dict[str, Any]]) -> None:
-        self._rows[key] = [dict(item) for item in findings]
+    def put(
+        self,
+        key: GroupKey,
+        findings: list[dict[str, Any]],
+        *,
+        skipped: dict[str, str] | None = None,
+        budget_exhausted: bool = False,
+    ) -> None:
+        self._rows[key] = StoredGroup(
+            findings=[dict(item) for item in findings],
+            skipped=dict(skipped or {}),
+            budget_exhausted=budget_exhausted,
+        )
 
 
 class PostgresGroupReviewStore:
@@ -48,7 +85,7 @@ class PostgresGroupReviewStore:
     def __init__(self, database_url: str) -> None:
         self._url = database_url
 
-    def get(self, key: GroupKey) -> list[dict[str, Any]] | None:
+    def get(self, key: GroupKey) -> StoredGroup | None:
         try:
             with self._connect() as conn:
                 row = conn.execute(
@@ -71,13 +108,27 @@ class PostgresGroupReviewStore:
             return None
         raw = row["findings"]
         if isinstance(raw, str):
-            raw = json.loads(raw)
-        if not isinstance(raw, list):
-            return None
-        return [item for item in raw if isinstance(item, dict)]
+            try:
+                raw = json.loads(raw)
+            except json.JSONDecodeError:
+                return None
+        return _stored_from_json(raw)
 
-    def put(self, key: GroupKey, findings: list[dict[str, Any]]) -> None:
-        payload = json.dumps(findings)
+    def put(
+        self,
+        key: GroupKey,
+        findings: list[dict[str, Any]],
+        *,
+        skipped: dict[str, str] | None = None,
+        budget_exhausted: bool = False,
+    ) -> None:
+        payload = json.dumps(
+            {
+                "findings": findings,
+                "skipped": skipped or {},
+                "budget_exhausted": budget_exhausted,
+            }
+        )
         try:
             with self._connect() as conn:
                 conn.execute(
@@ -103,4 +154,32 @@ class PostgresGroupReviewStore:
         import psycopg
         from psycopg.rows import dict_row
 
-        return psycopg.connect(self._url, autocommit=True, row_factory=dict_row)
+        return psycopg.connect(
+            self._url,
+            autocommit=True,
+            row_factory=dict_row,
+            connect_timeout=10,
+            options="-c statement_timeout=10000",
+        )
+
+
+def _stored_from_json(raw: object) -> StoredGroup | None:
+    """Una fila antigua es una lista de hallazgos. Una nueva, el documento."""
+    if isinstance(raw, list):
+        return StoredGroup(findings=[item for item in raw if isinstance(item, dict)])
+    if not isinstance(raw, dict):
+        return None
+    findings = raw.get("findings")
+    if not isinstance(findings, list):
+        return None
+    skipped_raw = raw.get("skipped")
+    skipped = (
+        {str(path): str(reason) for path, reason in skipped_raw.items()}
+        if isinstance(skipped_raw, dict)
+        else {}
+    )
+    return StoredGroup(
+        findings=[item for item in findings if isinstance(item, dict)],
+        skipped=skipped,
+        budget_exhausted=bool(raw.get("budget_exhausted")),
+    )

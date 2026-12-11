@@ -161,12 +161,6 @@ def _shrink(
             ready = fit(", ".join(notes))
             if ready is not None:
                 return ready
-    if kept_edges:
-        kept_edges = []
-        notes.append("aristas")
-        ready = fit(", ".join(notes))
-        if ready is not None:
-            return ready
     ranked = sorted(
         (path for path in paths if kept_symbols.get(path)),
         key=lambda path: (churn.get(path, 0), path),
@@ -174,6 +168,14 @@ def _shrink(
     for path in ranked:
         kept_symbols[path] = []
         notes.append(f"símbolos de {path}")
+        ready = fit(", ".join(notes))
+        if ready is not None:
+            return ready
+    # Las aristas se ceden las últimas: seams las usa para elegir hunks, y un
+    # mapa que solo dice «cedido: aristas» deja esa pasada sin motivo.
+    if kept_edges:
+        kept_edges = []
+        notes.append("aristas")
         ready = fit(", ".join(notes))
         if ready is not None:
             return ready

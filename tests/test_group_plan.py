@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 from agent_review.adapters.llm_reviewer import LlmReviewer
+from agent_review.diff_source import DiffUnreadable
 from agent_review.domain.models import (
     AutofixClass,
     FileClass,
     Finding,
     Owner,
+    ReviewCoverage,
     ReviewerResult,
     Severity,
+    SkipReason,
 )
-from agent_review.graph.build import build_graph
+from agent_review.gate import SURFACE_PATTERNS
+from agent_review.graph.build import _group_summary, _merge_notes, build_graph
 from agent_review.group_diff import Group
-from agent_review.group_plan import assign_budget, assign_pages, plan_pairs, reanchor
+from agent_review.group_plan import assign_budget, assign_pages, enters, plan_pairs, reanchor
 from agent_review.group_review_store import GroupKey, MemoryGroupReviewStore
 from agent_review.policy.engine import PolicyEngine
+from agent_review.ports.llm import LlmReply
 from agent_review.ports.vcs import PullRequestInfo
 
 
@@ -219,3 +224,206 @@ def test_auto_parte_en_grupos_y_entero_no() -> None:
     entero.invoke({"request": {"repo": "acme/app", "pr_id": 1, "head_sha": "abc"}})
     assert len(whole) == 1
     assert "src/a/a.py" in whole[0] and "src/b/b.py" in whole[0]
+
+
+def test_sin_diff_se_comenta_y_no_se_revisa() -> None:
+    vcs = _Vcs("")
+
+    def _boom(self: _Vcs, repo: str, pr_id: int) -> str:
+        del self, repo, pr_id
+        raise DiffUnreadable("no hay fuente")
+
+    vcs.get_diff = _boom.__get__(vcs, _Vcs)  # type: ignore[method-assign]
+
+    class _Stop:
+        name = "correctness"
+        grounded = False
+
+        def fork(self) -> _Stop:
+            return self
+
+        def review(self, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            raise AssertionError("no hay diff: no se revisa")
+
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[_Stop()],  # type: ignore[list-item]
+        policy=policy,
+    ).compile()
+    graph.invoke({"request": {"repo": "acme/app", "pr_id": 1, "head_sha": "abc"}})
+    assert len(vcs.comments) == 1
+    assert "No se pudo leer el diff" in vcs.comments[0]
+
+
+def test_seams_recibe_la_arista_y_un_solo_grupo_no_la_llama() -> None:
+    a_body = "def widget_name():\n    return 1\n" + "".join(f"x{i} = {i}\n" for i in range(40))
+    b_body = "from a import widget_name\nwidget_name()\n" + "".join(
+        f"y{i} = {i}\n" for i in range(40)
+    )
+    diff = _py("src/a/a.py", a_body) + _py("src/b/b.py", b_body)
+    files = {"src/a/a.py": a_body, "src/b/b.py": b_body}
+
+    class _Files(_Vcs):
+        def get_file(self, repo: str, path: str, *, ref: str) -> str:
+            del repo, ref
+            return files.get(path, "")
+
+    class _Seams:
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def complete(self, *, prompt: str, **kwargs: object) -> LlmReply:
+            del kwargs
+            self.prompts.append(prompt)
+            return LlmReply(text='{"findings": []}')
+
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    seams = _Seams()
+    sink: list[str] = []
+    graph = build_graph(
+        vcs=_Files(diff),
+        reviewers=[_Rec(sink)],  # type: ignore[list-item]
+        policy=policy,
+        diff_strategy="auto",
+        batch_max_chars=200,
+        budget_total=2_000_000,
+        seams_llm=seams,  # type: ignore[arg-type]
+    ).compile()
+    graph.invoke({"request": {"repo": "acme/app", "pr_id": 7, "head_sha": "abc"}})
+    assert seams.prompts
+    assert "widget_name" in seams.prompts[0]
+
+    alone = _Seams()
+    build_graph(
+        vcs=_Files(_py("src/a/a.py", a_body)),
+        reviewers=[_Rec([])],  # type: ignore[list-item]
+        policy=policy,
+        diff_strategy="auto",
+        batch_max_chars=200,
+        budget_total=2_000_000,
+        seams_llm=alone,  # type: ignore[arg-type]
+    ).compile().invoke({"request": {"repo": "acme/app", "pr_id": 8, "head_sha": "abc"}})
+    assert alone.prompts == []
+
+
+def test_un_par_guardado_no_vuelve_a_llamar_al_modelo() -> None:
+    diff = _big("src/a/a.py") + _big("src/b/b.py")
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    store = MemoryGroupReviewStore()
+    calls: list[str] = []
+
+    class _Once:
+        name = "correctness"
+        grounded = False
+
+        def fork(self) -> _Once:
+            return _Once()
+
+        def review(self, *, diff: str, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            calls.append(diff)
+            return ReviewerResult(
+                coverage=ReviewCoverage(skipped={"src/a/a.py": SkipReason.BUDGET})
+            )
+
+    vcs = _Vcs(diff)
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[_Once()],  # type: ignore[list-item]
+        policy=policy,
+        diff_strategy="auto",
+        batch_max_chars=200,
+        budget_total=2_000_000,
+        group_store=store,
+    ).compile()
+    request = {"request": {"repo": "acme/app", "pr_id": 4, "head_sha": "abc"}}
+    graph.invoke(request)
+    first = len(calls)
+    assert first == 2
+    graph.invoke(request)
+    assert len(calls) == first
+    assert "presupuesto agotado" in vcs.comments[-1]
+
+
+def test_las_notas_de_una_persona_se_juntan() -> None:
+    merged = _merge_notes(
+        {"correctness": {"residual_risks": ["uno"], "testing_gaps": []}},
+        {"correctness": {"residual_risks": ["dos"], "testing_gaps": ["hueco"]}},
+    )
+    assert merged["correctness"]["residual_risks"] == ["uno", "dos"]
+    assert merged["correctness"]["testing_gaps"] == ["hueco"]
+
+
+def test_el_resumen_no_atribuye_una_reduccion_por_sufijo() -> None:
+    state = {
+        "groups": [{"id": "g", "paths": ["a.py", "b.py"], "depth": "full", "batches": 2}],
+        "group_visits": {"g": ["correctness"]},
+        "coverage": ReviewCoverage(
+            reductions=["espacios interiores en src/a.py", "espacios interiores en a.py"],
+            skipped={"a.py": SkipReason.BUDGET},
+        ),
+        "diff": "x" * 10,
+    }
+    lines, _cut, _suggest = _group_summary(state, large_chars=100)  # type: ignore[arg-type]
+    text = "\n".join(lines)
+    assert "src/a.py" not in text
+    assert "espacios interiores en a.py" in text
+    assert "Ficheros sin revisar: 1" in text
+
+
+def test_la_persona_de_migracion_no_entra_en_codigo_suelto() -> None:
+    patterns = SURFACE_PATTERNS["data_migration"]
+    assert not enters(
+        "deployment_verification",
+        ["src/a.py"],
+        {"src/a.py": FileClass.CODE},
+        depth="full",
+        patterns=patterns,
+    )
+    assert enters(
+        "deployment_verification",
+        ["db/migrate/001_init.rb"],
+        {"db/migrate/001_init.rb": FileClass.CODE},
+        depth="full",
+        patterns=patterns,
+    )
+
+
+def test_read_diff_indexa_el_diff_entero_y_calla_sin_paginas() -> None:
+    full = _big("src/a/a.py") + _big("src/b/b.py")
+    group = _big("src/a/a.py")
+
+    class _Llm:
+        def complete(self, **kwargs: object) -> LlmReply:
+            del kwargs
+            return LlmReply(text='{"findings": []}')
+
+    reviewer = LlmReviewer(llm=_Llm(), name="correctness", guide="guia")  # type: ignore[arg-type]
+    reviewer._page_diff = full
+    reviewer._diff_pages_per_review = 2
+    reviewer.review(
+        repo="acme/app",
+        pr_id=1,
+        diff=group,
+        head_sha="abc",
+        review_key="k",
+    )
+    assert reviewer._pages is not None
+    assert "src/b/b.py" in reviewer._pages._blocks
+    assert reviewer._offers_read_diff()
+    reviewer._diff_pages_per_review = 0
+    assert not reviewer._offers_read_diff()
+
+
+def _py(path: str, body: str) -> str:
+    lines = body.splitlines()
+    hunk = "".join(f"+{line}\n" for line in lines)
+    return (
+        f"diff --git a/{path} b/{path}\n"
+        f"--- /dev/null\n"
+        f"+++ b/{path}\n"
+        f"@@ -0,0 +1,{len(lines)} @@\n"
+        f"{hunk}"
+    )

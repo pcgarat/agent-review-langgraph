@@ -955,3 +955,52 @@ def test_el_denylist_del_perfil_viaja_al_abrir_y_se_suma_al_reabrir(manager, rem
         workspace.show_file(README)
     with pytest.raises(PathDenied):
         workspace.show_file("src/util.py")  # nunca se afloja al reabrir
+
+
+def test_un_renombre_de_env_no_deja_el_secreto(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "config", "user.email", "t@example.test")
+    _git(work, "config", "user.name", "Tests")
+    (work / "src").mkdir()
+    secret = "SECRET=hunter2\n" + ("keep\n" * 20)
+    (work / ".env").write_text(secret, encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "base")
+    base = _git(work, "rev-parse", "HEAD")
+    _git(work, "mv", ".env", "src/notes.txt")
+    kept = (work / "src/notes.txt").read_text(encoding="utf-8").replace("SECRET=hunter2\n", "")
+    (work / "src/notes.txt").write_text(kept, encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "rename")
+    head = _git(work, "rev-parse", "HEAD")
+    plain = ReadWorkspace(str(work), repo="local", head_sha=head, base_sha=base)
+    raw = plain.diff(base, head)
+    assert "SECRET=hunter2" in raw
+    plain.deny((".env*",))
+    assert "SECRET=hunter2" not in plain.diff(base, head)
+
+
+def test_un_diff_mas_grande_que_el_tope_no_se_devuelve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_review.sandbox_runner import read_workspace as workspace_mod
+
+    monkeypatch.setattr(workspace_mod, "_DIFF_MAX_BYTES", 80)
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "config", "user.email", "t@example.test")
+    _git(work, "config", "user.name", "Tests")
+    (work / "big.txt").write_text("a\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "base")
+    base = _git(work, "rev-parse", "HEAD")
+    (work / "big.txt").write_text("b\n" * 400, encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "head")
+    head = _git(work, "rev-parse", "HEAD")
+    workspace = ReadWorkspace(str(work), repo="local", head_sha=head, base_sha=base)
+    with pytest.raises(ToolError, match="tope de bytes"):
+        workspace.diff(base, head)

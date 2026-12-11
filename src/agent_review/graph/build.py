@@ -299,7 +299,22 @@ def _merge_notes(
     left: dict[str, dict[str, list[str]]] | None,
     right: dict[str, dict[str, list[str]]] | None,
 ) -> dict[str, dict[str, list[str]]]:
-    return {**(left or {}), **(right or {})}
+    merged: dict[str, dict[str, list[str]]] = {**(left or {})}
+    for role, body in (right or {}).items():
+        previous = merged.get(role)
+        if not previous:
+            merged[role] = {
+                "residual_risks": list(body.get("residual_risks") or []),
+                "testing_gaps": list(body.get("testing_gaps") or []),
+            }
+            continue
+        risks = [*(previous.get("residual_risks") or []), *(body.get("residual_risks") or [])]
+        gaps = [*(previous.get("testing_gaps") or []), *(body.get("testing_gaps") or [])]
+        merged[role] = {
+            "residual_risks": list(dict.fromkeys(risks)),
+            "testing_gaps": list(dict.fromkeys(gaps)),
+        }
+    return merged
 
 
 def _merge_readings(
@@ -1084,6 +1099,7 @@ def build_graph(
     large_review_max_chars: int = 200_000,
     diff_pages_per_review: int = 4,
     git_diff: Any = None,
+    diff_denylist: tuple[str, ...] = (),
     group_store: GroupReviewStore | None = None,
     seams_llm: LlmPort | None = None,
     seams_model: str = "",
@@ -1146,13 +1162,23 @@ def build_graph(
     # Se rellena al terminar de cablear el grafo. `scope` lo lee al correr, no al definirse.
     shape: dict[str, object] = {"nodes": [], "edges": []}
     if not isinstance(vcs, DiffSource):
-        vcs = DiffSource(vcs, git_diff=git_diff)
+        vcs = DiffSource(vcs, git_diff=git_diff, denylist=diff_denylist)
     strategy = diff_strategy if diff_strategy in {"entero", "auto"} else "entero"
     models = dict(role_models or {})
     surface_patterns = {
         role: tuple(SURFACE_PATTERNS.get(role, ())) + tuple(surfaces.get(role, ()))
         for role in {*SURFACE_PATTERNS, *surfaces}
     }
+    # La puerta solo la admite con DDL de riesgo, pero sin patrones `enters`
+    # la trata como cualquier fichero de código y entra en cada grupo.
+    surface_patterns["deployment_verification"] = tuple(
+        dict.fromkeys(
+            (
+                *SURFACE_PATTERNS["data_migration"],
+                *surface_patterns.get("deployment_verification", ()),
+            )
+        )
+    )
 
     def scope(state: ReviewState) -> ReviewState:
         request = ReviewRequest.model_validate(state["request"])
@@ -1204,6 +1230,9 @@ def build_graph(
             for path in vcs.omissions(request.repo, request.pr_id):
                 coverage.file_class.setdefault(path, classify(path, classes))
                 coverage.skipped.setdefault(path, SkipReason.DEFERRED)
+            for path in vcs.redacted(request.repo, request.pr_id):
+                coverage.file_class.setdefault(path, classify(path, classes))
+                coverage.skipped[path] = SkipReason.IGNORED
         # Puerta de entrada (048 D2): sobre el diff ya filtrado, solo entre las
         # personas con modelo. El tope blando se reparte entre las que entran.
         gate = admit(
@@ -1282,6 +1311,7 @@ def build_graph(
             if intent:
                 preamble = f"{preamble}\n\nIntención: {intent}".strip()
         sends: list[Send] = []
+        full_diff = state.get("diff") or ""
         for pair in launched:
             sends.append(
                 Send(
@@ -1289,10 +1319,11 @@ def build_graph(
                     {
                         "request": request,
                         "diff": group_diff(blocks, pair.paths),
+                        "page_diff": full_diff,
                         "review_context": state.get("review_context"),
                         "reviewer": pair.role,
                         "pair": pair.as_dict(),
-                        "change_map": preamble,
+                        "change_map": _pair_preamble(preamble, pair),
                     },
                 )
             )
@@ -1310,6 +1341,9 @@ def build_graph(
                         "diff": state.get("diff") or "",
                         "review_context": state.get("review_context"),
                         "change_map": preamble,
+                        "groups": state.get("groups") or [],
+                        "change_edges": state.get("change_edges") or [],
+                        "coverage": coverage,
                     },
                 )
             )
@@ -1323,7 +1357,11 @@ def build_graph(
         return sends
 
     def dispatch(state: ReviewState) -> list[Send]:
-        """Fan-out: una rama por persona del roster, sobre el mismo diff y contexto.
+        """Fan-out: una rama por persona del roster.
+
+        `entero` comparte un diff. `auto`, cuando no cabe, manda el diff del
+        grupo a cada par y el efectivo completo como índice de `read_diff`.
+        `seams` lleva grupos, aristas y cobertura: el nodo solo ve su payload.
 
         Con `skill_roster` (orquestador encendido) manda ese mapa. Sin él, la
         puerta: las personas sin rol (la estática) entran siempre, y un hilo sin
@@ -1378,11 +1416,11 @@ def build_graph(
         key = _pair_key(state, role, state.get("diff") or "")
         if key is None or group_store is None:
             return None
-        raw = group_store.get(key)
-        if raw is None:
+        record = group_store.get(key)
+        if record is None:
             return None
         findings: list[Finding] = []
-        for item in raw:
+        for item in record.findings:
             try:
                 findings.append(Finding.model_validate(item))
             except ValidationError:
@@ -1392,19 +1430,35 @@ def build_graph(
             "findings": kept,
             "finding_sources": {_finding_id(item): role for item in kept},
         }
+        restored = _restored_skips(record.skipped)
+        if restored:
+            update["coverage"] = ReviewCoverage(skipped=restored)
+        if record.budget_exhausted:
+            update["budget_exhausted"] = {role}
         group_id = str(pair.get("group_id") or "")
         if group_id:
             update["group_visits"] = {group_id: [role]}
         return update
 
     def _remember_pair(
-        state: ReviewState, pair: dict[str, object], role: str, findings: list[Finding]
+        state: ReviewState,
+        pair: dict[str, object],
+        role: str,
+        findings: list[Finding],
+        *,
+        skipped: dict[str, str],
+        budget_exhausted: bool,
     ) -> None:
         del pair
         key = _pair_key(state, role, state.get("diff") or "")
         if key is None or group_store is None:
             return
-        group_store.put(key, [item.model_dump(mode="json") for item in findings])
+        group_store.put(
+            key,
+            [item.model_dump(mode="json") for item in findings],
+            skipped=skipped,
+            budget_exhausted=budget_exhausted,
+        )
 
     def reviewer(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
         name = state["reviewer"]
@@ -1418,6 +1472,7 @@ def build_graph(
             reviewer._pair_budget = int(pair.get("quota") or 0)
             reviewer._diff_pages_per_review = int(pair.get("pages") or 0)
             reviewer._group_preamble = str(state.get("change_map") or "")
+            reviewer._page_diff = str(state.get("page_diff") or "")
             paths = pair.get("paths")
             allowed = frozenset(str(path) for path in paths) if isinstance(paths, list) else None
             reviewer._allowed_files = allowed
@@ -1495,7 +1550,14 @@ def build_graph(
             group_id = str(pair.get("group_id") or "")
             if group_id:
                 update["group_visits"] = {group_id: [reviewer.name]}
-            _remember_pair(state, pair, reviewer.name, result.findings)
+            _remember_pair(
+                state,
+                pair,
+                reviewer.name,
+                result.findings,
+                skipped=_skip_values(result.coverage),
+                budget_exhausted=bool(result.budget_exhausted),
+            )
         return update
 
     def seams(state: ReviewState) -> ReviewState:
@@ -1525,10 +1587,10 @@ def build_graph(
             model=seams_model,
         )
         if group_store is not None:
-            raw = group_store.get(key)
-            if raw is not None:
+            record = group_store.get(key)
+            if record is not None:
                 loaded: list[Finding] = []
-                for item in raw:
+                for item in record.findings:
                     if not isinstance(item, dict):
                         continue
                     try:
@@ -2909,6 +2971,56 @@ _SKIP_NOTE = {
 }
 
 
+def _pair_preamble(base: str, pair: Any) -> str:
+    """Dice al par qué puede abrir y qué puede publicar (060 D4, D8)."""
+    listed = ", ".join(f"`{path}`" for path in pair.listed_tests)
+    if pair.pages <= 0:
+        extra = "Este par no tiene páginas de read_diff."
+    else:
+        extra = "El diff de abajo es solo este grupo. read_diff abre el resto del PR"
+        if listed:
+            extra += f", incluidos los tests que no cupieron ({listed})"
+        extra += ". Un hallazgo solo puede nombrar un fichero de este grupo."
+    return f"{base}\n\n{extra}".strip()
+
+
+def _skip_values(coverage: ReviewCoverage | None) -> dict[str, str]:
+    if coverage is None:
+        return {}
+    return {
+        path: reason.value
+        for path, reason in coverage.skipped.items()
+        if reason is not SkipReason.IGNORED
+    }
+
+
+def _restored_skips(skipped: dict[str, str]) -> dict[str, SkipReason]:
+    restored: dict[str, SkipReason] = {}
+    for path, value in skipped.items():
+        try:
+            reason = SkipReason(value)
+        except ValueError:
+            continue
+        if reason is not SkipReason.IGNORED:
+            restored[path] = reason
+    return restored
+
+
+def _note_mentions(note: str, path: str) -> bool:
+    """El path es un token del texto, no un sufijo de otra ruta."""
+    start = 0
+    while True:
+        index = note.find(path, start)
+        if index < 0:
+            return False
+        before = note[index - 1] if index else " "
+        after_at = index + len(path)
+        after = note[after_at] if after_at < len(note) else " "
+        if before in " \n" and after in " :\n":
+            return True
+        start = index + 1
+
+
 def _group_limit(state: ReviewState) -> int:
     raw = state.get("split_threshold")
     return raw if isinstance(raw, int) and not isinstance(raw, bool) else 200_000
@@ -2937,26 +3049,27 @@ def _group_summary(state: ReviewState, *, large_chars: int) -> tuple[list[str], 
         raw_batches = item.get("batches")
         batches = raw_batches if isinstance(raw_batches, int) else 1
         people = visits.get(group_id) or []
+        skipped_paths = (
+            [path for path in paths if coverage.skipped.get(path) not in (None, SkipReason.IGNORED)]
+            if coverage is not None
+            else []
+        )
         if not people:
             cut = True
-            unread = batches
+            unread_label = f"Lotes sin revisar: {batches}"
+        elif not skipped_paths:
+            unread_label = "Lotes sin revisar: 0"
+        elif len(skipped_paths) == len(paths):
+            unread_label = f"Lotes sin revisar: {batches}"
         else:
-            unread = 0
-            if coverage is not None:
-                unread = sum(
-                    1
-                    for path in paths
-                    if coverage.skipped.get(path) not in (None, SkipReason.IGNORED)
-                )
+            unread_label = f"Ficheros sin revisar: {len(skipped_paths)}"
         label = ", ".join(f"`{path}`" for path in paths[:6])
         if len(paths) > 6:
             label = f"{label} y {len(paths) - 6} más"
         who = ", ".join(people) if people else "nadie"
-        own = [note for note in notes if any(path in note for path in paths)]
+        own = [note for note in notes if any(_note_mentions(note, path) for path in paths)]
         reduced = f" Reducido: {'; '.join(own)}." if own else ""
-        lines.append(
-            f"- `{group_id}` {depth}: {who}. Lotes sin revisar: {unread}. {label}.{reduced}"
-        )
+        lines.append(f"- `{group_id}` {depth}: {who}. {unread_label}. {label}.{reduced}")
         names.append(label)
     if cut:
         lines.insert(0, "> **Review parcial:** el presupuesto no alcanzó para todos los grupos.")

@@ -8,9 +8,11 @@ alrededor.
 
 ## Qué cazas
 
-Un caller que sigue el contrato viejo, un campo que el esquema ya no tiene, una
-clave que el código lee y la configuración dejó de definir, y una migración que
-no acompaña al cambio del modelo.
+Un desajuste que se ve en los hunks de interfaz y en la lista de aristas: un
+caller cuyo hunk sigue el contrato viejo, un campo que el esquema ya no tiene,
+una clave que el código lee y la configuración dejó de definir, y una migración
+que no acompaña al cambio del modelo. No tienes herramientas: si el desajuste
+no está en este material, no es un hallazgo.
 
 ## Qué no haces
 
