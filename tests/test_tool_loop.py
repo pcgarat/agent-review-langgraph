@@ -18,6 +18,7 @@ from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.tool_loop import (
     LoopResult,
     ReviewToolsOptions,
+    _with_protocol,
     citation_path,
     run_tool_loop,
     tool_protocol,
@@ -169,6 +170,23 @@ def test_si_el_sistema_ya_trae_el_protocolo_no_lo_repite(tmp_path: Path) -> None
     assert sent.count("LECTURAS (esta") == 1
     assert sent.count("read_diff") == 1
     assert sent.startswith("Eres un revisor.")
+
+
+def test_si_el_protocolo_ya_esta_el_git_se_anade_al_final() -> None:
+    from agent_review.ports.context import CAP_GIT_BLAME, CAP_GIT_LOG, CAP_GIT_SHOW
+
+    base = tool_protocol()
+    system = "Eres un revisor.\n\n" + base.strip()
+    sent = _with_protocol(
+        system,
+        read_state=False,
+        read_diff=False,
+        capabilities=frozenset({CAP_GIT_BLAME, CAP_GIT_LOG, CAP_GIT_SHOW}),
+    )
+    assert sent.count("SOLO LECTURA") == 1
+    assert sent.index("SOLO LECTURA") < sent.index("git_blame")
+    assert "git_log" in sent
+    assert "git_show" in sent
 
 
 def test_pide_json_mode_al_modelo(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-10 | Creado: 2026-12-07
+Última modificación: 2026-12-11 | Creado: 2026-12-07
 
 # Plan: herramientas de lectura git
 
@@ -32,7 +32,8 @@ protocolo a una capa, estas líneas viajan con él.
 - **`git log --format` entre el merge-base y `HEAD`, con `-- ruta`.** Tope de
   20 commits. No se usa `A..B` con un sha que el modelo haya escrito.
 - **`git show` solo de un sha de ese rango.** Mensaje y lista de ficheros, sin
-  el parche. Un sha de fuera responde error y no el commit.
+  el parche. Las rutas vetadas no salen en esa lista. Un sha de fuera responde
+  error y no el commit.
 - **HTTP, como las lecturas de hoy.** `GET /workspaces/{id}/blame`,
   `GET /workspaces/{id}/log` y `GET /workspaces/{id}/commit`, con query. El
   workspace se abre igual que para `read_file`.

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_review.ports.context import ToolError
+from agent_review.ports.context import GIT_LOG_MAX_COMMITS, ToolError
 from agent_review.sandbox_runner.read_workspace import (
     PathDenied,
     ReadWorkspace,
@@ -349,6 +349,72 @@ def test_show_de_un_sha_del_rango_no_trae_el_parche(workspace: ReadWorkspace, re
     assert "src/app.py" in reading.content
     assert "\n+" not in reading.content
     assert "print(needle)" not in reading.content
+
+
+def test_show_no_lista_una_ruta_vetada(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "config", "user.email", "t@example.test")
+    _git(work, "config", "user.name", "Tests")
+    (work / "src").mkdir()
+    (work / "config").mkdir()
+    (work / APP).write_text("import os\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "base")
+    base = _git(work, "rev-parse", "HEAD")
+    (work / APP).write_text("import os\nprint(1)\n", encoding="utf-8")
+    (work / ENV).write_text("SECRET=1\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "head")
+    head = _git(work, "rev-parse", "HEAD")
+    bare = tmp_path / "origin.git"
+    _git(work, "clone", "-q", "--bare", str(work), str(bare))
+    manager = ReadWorkspaceManager(git_bin=GIT, denylist=(".env*",), url_template="{repo}")
+    try:
+        opened = manager.open(repo=str(bare), head_sha=head, base_sha=base)
+        reading = manager.get(opened.workspace_id).show_commit(head)
+    finally:
+        manager.close()
+    assert APP in reading.content
+    assert "config/.env" not in reading.content
+    assert "SECRET" not in reading.content
+
+
+def test_el_log_corta_a_veinte_commits(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "config", "user.email", "t@example.test")
+    _git(work, "config", "user.name", "Tests")
+    (work / "src").mkdir()
+    (work / APP).write_text("0\n", encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "base")
+    base = _git(work, "rev-parse", "HEAD")
+    first = ""
+    head = ""
+    for number in range(1, GIT_LOG_MAX_COMMITS + 2):
+        (work / APP).write_text(f"{number}\n", encoding="utf-8")
+        _git(work, "add", "-A")
+        _git(work, "commit", "-qm", f"c{number}")
+        sha = _git(work, "rev-parse", "HEAD")
+        if number == 1:
+            first = sha
+        head = sha
+    bare = tmp_path / "origin.git"
+    _git(work, "clone", "-q", "--bare", str(work), str(bare))
+    manager = ReadWorkspaceManager(git_bin=GIT, denylist=(), url_template="{repo}")
+    try:
+        opened = manager.open(repo=str(bare), head_sha=head, base_sha=base)
+        reading = manager.get(opened.workspace_id).file_log(APP)
+    finally:
+        manager.close()
+    rows = [line for line in reading.content.splitlines() if line.strip()]
+    assert reading.truncated is True
+    assert len(rows) == GIT_LOG_MAX_COMMITS
+    assert head[:7] in reading.content
+    assert first[:7] not in reading.content
 
 
 def test_show_de_un_sha_de_fuera_no_devuelve_el_commit(workspace: ReadWorkspace, remote) -> None:

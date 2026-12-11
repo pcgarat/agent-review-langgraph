@@ -358,7 +358,7 @@ class ReadWorkspace:
             [
                 "show",
                 "--name-only",
-                "--format=%H%n%ad%n%an%n%s%n%b",
+                "--format=%H%n%ad%n%an%n%s%n%b%x00",
                 "--date=short",
                 full,
             ]
@@ -367,7 +367,8 @@ class ReadWorkspace:
             raise ToolError("git show excedio el tiempo")
         if result.returncode != 0:
             raise ToolError("git show no pudo leer ese commit")
-        return _clip_text(result.stdout.strip("\n"), self._max_bytes)
+        text = _show_without_denied(result.stdout, self._denylist)
+        return _clip_text(text, self._max_bytes)
 
     def _commit_in_change(self, sha: str) -> str:
         candidate = sha.strip().lower()
@@ -749,6 +750,26 @@ def _reject_span(start: int, end: int, limit: int) -> None:
 
 def _no_base() -> ReadResult:
     return ReadResult(content=_NO_BASE, total_bytes=len(_NO_BASE.encode("utf-8")))
+
+
+def _show_without_denied(stdout: str, denylist: tuple[str, ...]) -> str:
+    """Mensaje del commit y las rutas que la denylist deja leer.
+
+    El separador nulo parte el formato del listado. Sin él, se sirve el
+    mensaje tal cual: un `git` viejo no debe vaciar la respuesta.
+    """
+    message, separator, names = stdout.partition("\0")
+    body = message.strip("\n")
+    if not separator:
+        return body
+    kept = [
+        line.strip()
+        for line in names.splitlines()
+        if line.strip() and not is_denied(line.strip(), denylist)
+    ]
+    if not kept:
+        return body
+    return f"{body}\n\n" + "\n".join(kept)
 
 
 def _clip_text(text: str, max_bytes: int) -> ReadResult:

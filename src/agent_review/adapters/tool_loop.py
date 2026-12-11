@@ -847,9 +847,7 @@ def _serve_git(
     if tool == "git_log" and not reading.content.strip():
         notes.append(_notice("ningun commit de este cambio toca el fichero"))
     result.count_operation(tool)
-    return True, _budget_bytes(
-        label, reading.content, limits, result, notes=notes, advice=advice
-    )
+    return True, _budget_bytes(label, reading.content, limits, result, notes=notes, advice=advice)
 
 
 def _tool_result_note(kind: str, served: int, total: int | None, advice: str) -> str:

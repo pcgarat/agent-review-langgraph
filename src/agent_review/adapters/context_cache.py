@@ -123,4 +123,3 @@ class CachingReader:
         depth: int = 1,
     ) -> ToolResult:
         return self.reader.list_dir(path, glob=glob, depth=depth)
-

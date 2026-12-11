@@ -383,6 +383,7 @@ def test_la_vista_usa_los_diales_publicados_y_el_tope_de_la_guia(
     assert response.status_code == 200
     sections = {section["name"]: section["text"] for section in response.json()["sections"]}
     assert "SOLO LECTURA" in sections["protocolo"]
+    assert "git_blame" not in sections["protocolo"]
     assert "LECTURAS" in sections["protocolo"]
     assert "read_diff" in sections["protocolo"]
     assert sections["protocolo"].count("SOLO LECTURA") == 1
@@ -404,3 +405,38 @@ def test_la_vista_usa_los_diales_publicados_y_el_tope_de_la_guia(
     )
     assert too_long.status_code == 400
     assert store.read().revision == 1
+
+
+def test_la_vista_nombra_git_solo_si_hay_runner(
+    store: MemoryConfigStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = get_settings()
+    monkeypatch.setattr(
+        "agent_review.web.config_api.get_settings",
+        lambda: base.model_copy(update={"sandbox_runner_url": "http://runner:8099"}),
+    )
+    store.publish(expected=0, overrides={"review_tools_roles": "correctness"}, actor="ana")
+    response = client.post(
+        "/api/config/node-prompts/correctness/preview",
+        json={"guide": "Caza el fallo de la cuenta."},
+    )
+    assert response.status_code == 200
+    protocol = next(
+        section["text"] for section in response.json()["sections"] if section["name"] == "protocolo"
+    )
+    assert "git_blame" in protocol
+    assert "git_log" in protocol
+    assert "git_show" in protocol
+
+    monkeypatch.setattr(
+        "agent_review.web.config_api.get_settings",
+        lambda: base.model_copy(update={"sandbox_runner_url": "   "}),
+    )
+    bare = client.post(
+        "/api/config/node-prompts/correctness/preview",
+        json={"guide": "Caza el fallo de la cuenta."},
+    )
+    bare_protocol = next(
+        section["text"] for section in bare.json()["sections"] if section["name"] == "protocolo"
+    )
+    assert "git_blame" not in bare_protocol
