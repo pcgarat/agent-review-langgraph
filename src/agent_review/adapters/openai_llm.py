@@ -8,6 +8,7 @@ from typing import Any, Literal
 import httpx
 
 from agent_review.errors import is_transient
+from agent_review.llm_limit import limiter
 from agent_review.ports.llm import (
     JsonMode,
     LlmContextWindowError,
@@ -234,6 +235,21 @@ class OpenAiCompatibleLlm:
         url = f"{self._base_url}/chat/completions"
         client = self._client if self._client is not None else httpx.Client()
         try:
+            with limiter.slot(self._base_url):
+                return self._post_limited(client, url, headers, payload, on_reasoning)
+        finally:
+            if self._client is None:
+                client.close()
+
+    def _post_limited(
+        self,
+        client: httpx.Client,
+        url: str,
+        headers: dict[str, str],
+        payload: dict[str, Any],
+        on_reasoning: Callable[[str], None] | None,
+    ) -> tuple[str, str, dict[str, Any], str]:
+        try:
             with client.stream(
                 "POST", url, json=payload, headers=headers, timeout=self._timeout
             ) as response:
@@ -247,9 +263,6 @@ class OpenAiCompatibleLlm:
             # corte a mitad del stream es de transporte: tambien transitorio.
             error = LlmTransientError if is_transient(exc) else LlmError
             raise error(f"Fallo del proveedor LLM: {exc}") from exc
-        finally:
-            if self._client is None:
-                client.close()
 
 
 def _cached_tokens(usage: dict[str, Any]) -> int | None:

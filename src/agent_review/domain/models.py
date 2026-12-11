@@ -221,6 +221,7 @@ class SkipReason(StrEnum):
     TOO_LARGE = "too_large"  # no cabe solo en un lote
     BUDGET = "budget"  # presupuesto agotado antes de su lote
     FAILED = "failed"  # su lote fallo de forma permanente
+    DEFERRED = "deferred"  # el parche no vino, o el test no cupo en el grupo
 
 
 class FileClass(StrEnum):
@@ -252,6 +253,8 @@ class ReviewCoverage(BaseModel):
     # L1 (008 CX8): rutas de fichero/doc cuyo contenido completo no cabia en el
     # tope; el diff del lote si se reviso. No marca la review como parcial.
     context_omitted: list[str] = Field(default_factory=list)
+    # Lo que la reducción quitó del diff efectivo (060 D2), con su motivo.
+    reductions: list[str] = Field(default_factory=list)
 
     @property
     def partial(self) -> bool:
@@ -283,6 +286,7 @@ class ReviewCoverage(BaseModel):
             skipped=skipped,
             file_class={**other.file_class, **self.file_class},
             context_omitted=list(dict.fromkeys([*self.context_omitted, *other.context_omitted])),
+            reductions=list(dict.fromkeys([*self.reductions, *other.reductions])),
         )
 
 

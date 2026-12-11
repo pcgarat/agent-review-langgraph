@@ -63,7 +63,7 @@ class _Saver:
 
 def test_hay_un_dial_de_modelo_por_cada_rol_del_registro() -> None:
     names = {item.name for item in catalog() if item.section == "Motor"}
-    assert names == {"review_engine", "claude_model", "models_registry"} | {
+    assert names == {"review_engine", "claude_model", "models_registry", "llm_diff_strategy"} | {
         f"llm_model_{role}" for role in ROLES
     }
 

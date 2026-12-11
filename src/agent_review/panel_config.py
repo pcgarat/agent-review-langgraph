@@ -303,6 +303,9 @@ def _pinned_dials(checkpoint: Mapping[str, object] | None) -> dict[str, object]:
             pinned[f"llm_model_{role}"] = (
                 model if isinstance(model, str) and model else LLM_MODEL_OFF
             )
+    strategy = raw.get("diff_strategy")
+    if strategy in {"entero", "auto"}:
+        pinned["llm_diff_strategy"] = strategy
     return pinned
 
 

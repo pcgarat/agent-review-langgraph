@@ -114,9 +114,9 @@ el ensamblado).
   fingerprint de todas sus grabaciones.
 - **La 060 no espera a esta iniciativa para los pares.** *(Enmienda
   2026-12-08.)* Sin orquestador, código y configuración quedan en `full` y los
-  tramos de tests y de documentación en `lite` por clase. Esta iniciativa hace
-  falta cuando un tramo de código baja de `full` después de ver sus líneas.
-  `roster` sigue recibiendo una profundidad; la 060 lo llama una vez por tramo.
+  grupos de tests y de documentación en `lite` por clase. Esta iniciativa hace
+  falta cuando un grupo de código baja de `full` después de ver sus líneas.
+  `roster` sigue recibiendo una profundidad; la 060 lo llama una vez por grupo.
 
 ## Criterios de hecho
 

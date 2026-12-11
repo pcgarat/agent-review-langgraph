@@ -301,6 +301,17 @@ class Settings(BaseSettings):
             "review en curso o en pausa sigue con el suyo.",
         ),
     ] = "llm"
+    # Reparto del diff (060 D1). `entero` es la review de hoy. `auto` reduce y,
+    # si el efectivo no cabe en un lote, parte en grupos. Se copia al arrancar.
+    llm_diff_strategy: Annotated[
+        Literal["entero", "auto"],
+        Dial(
+            "Motor",
+            "Cómo se reparte el diff en el motor llm. entero: cada persona lee el diff "
+            "de hoy. auto: se reduce y, si no cabe en un lote, se parte en grupos. "
+            "Una review ya empezada conserva el valor con el que arrancó. Con claude no se usa.",
+        ),
+    ] = "entero"
     # Modelo de cada rol del motor llm (036 D11, 055). Vacío: el rol no corre.
     # `off`: tampoco corre; lo escriben los pines de una review y las revisiones
     # anteriores. Otro valor: un modelo del registro, que el panel valida al publicar.
@@ -375,6 +386,14 @@ class Settings(BaseSettings):
             "Motor",
             "Modelo del orquestador (profundidad, intención y selección) en el motor llm. "
             "Vacío u off: no hay llamada y el roster es el de la puerta.",
+        ),
+    ] = ""
+    llm_model_seams: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo de la pasada de costuras entre grupos (motor llm, reparto auto). "
+            "Vacío u off: no corre.",
         ),
     ] = ""
     # Modelo del CLI en el motor claude (036 D14, 039 D10). `claude` es Anthropic
@@ -1089,6 +1108,41 @@ class Settings(BaseSettings):
             "Tamaño de un lote, en caracteres de diff. Un fichero que no cabe se trocea por hunks.",
         ),
     ] = 20000
+    scope_moved_min_lines: Annotated[
+        int,
+        Dial(
+            "Presupuesto y lotes",
+            "Líneas mínimas para tratar un bloque como movido al reducir el diff (reparto auto).",
+        ),
+    ] = 8
+    scope_group_max_batches: Annotated[
+        int,
+        Dial(
+            "Presupuesto y lotes",
+            "Lotes de un grupo antes de partirlo por directorio (reparto auto).",
+        ),
+    ] = 4
+    scope_map_max_chars: Annotated[
+        int,
+        Dial(
+            "Presupuesto y lotes",
+            "Caracteres del mapa del cambio. Lo que no cabe se cede y se dice.",
+        ),
+    ] = 8000
+    large_review_max_chars: Annotated[
+        int,
+        Dial(
+            "Presupuesto y lotes",
+            "Diff efectivo por encima del cual el resumen propone partir el PR por los grupos.",
+        ),
+    ] = 200_000
+    llm_max_concurrent_calls: Annotated[
+        int,
+        Dial(
+            "Presupuesto y lotes",
+            "Llamadas al mismo proveedor a la vez en este proceso. También con el reparto entero.",
+        ),
+    ] = 4
     # Reintentos de un lote ante un fallo transitorio (021 R14): se repite ese lote,
     # no la persona entera; agotados, el lote sale `failed` y se sigue.
     llm_batch_retries: Annotated[

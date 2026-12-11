@@ -68,6 +68,7 @@ from agent_review.graph.build import (
     build_pause,
     outcome_from_state,
 )
+from agent_review.group_review_store import GroupReviewStore
 from agent_review.history_store import ReviewHistory
 from agent_review.idempotency import IdempotencyStore, RedisIdempotencyStore
 from agent_review.models_config import REVIEW_ROLES, ModelsConfigError
@@ -632,6 +633,65 @@ def build_delivery(settings: Settings) -> DeliveryFormatter:
 _MISSING: Any = object()
 
 
+def _git_diff_reader(settings: Settings) -> Callable[[str, str, str, str], str | None] | None:
+    """`git diff` en el clon de lectura, o `None` si no hay runner."""
+    url = settings.sandbox_runner_url.strip()
+    if not url:
+        return None
+    denylist = context_denylist(load_profile(settings))
+    token = settings.sandbox_runner_token.strip()
+
+    def read(repo: str, head: str, base: str, merge_base: str) -> str | None:
+        import httpx
+
+        from agent_review.errors import TransientError
+
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        payload: dict[str, object] = {
+            "repo": repo,
+            "head_sha": head,
+            "base_sha": base,
+            "denylist": list(denylist),
+        }
+        timeout = settings.twg_timeout_s * 2 + 5
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                opened = client.post(f"{url.rstrip('/')}/workspaces", json=payload, headers=headers)
+                if opened.status_code >= 500:
+                    raise TransientError(f"el runner no abrió el clon ({opened.status_code})")
+                if opened.status_code >= 400:
+                    return None
+                workspace_id = str(opened.json().get("workspace_id") or "")
+                if not workspace_id:
+                    return None
+                response = client.get(
+                    f"{url.rstrip('/')}/workspaces/{workspace_id}/diff",
+                    params={"base": merge_base, "head": head},
+                    headers=headers,
+                )
+        except httpx.HTTPError as exc:
+            raise TransientError(f"el runner no respondió: {exc}") from exc
+        if response.status_code >= 500:
+            raise TransientError(f"el runner no dio el diff ({response.status_code})")
+        if response.status_code >= 400:
+            return None
+        # Un 200 con cuerpo vacío es un diff, no «esta fuente no sirve»:
+        # si no, un clon que vetó todas las rutas cae a los parches sin denylist.
+        content = response.json().get("content")
+        return content if isinstance(content, str) else ""
+
+    return read
+
+
+def _group_store(settings: Settings) -> GroupReviewStore | None:
+    url = settings.database_url.strip()
+    if not url:
+        return None
+    from agent_review.group_review_store import PostgresGroupReviewStore
+
+    return PostgresGroupReviewStore(url)
+
+
 def build_runtime(
     settings: Settings,
     *,
@@ -715,7 +775,23 @@ def build_runtime(
             if registry.port_for("orchestrator") is not None
             else None
         ),
+        diff_strategy=settings.llm_diff_strategy,
+        batch_max_chars=settings.llm_batch_max_chars,
+        moved_min_lines=settings.scope_moved_min_lines,
+        group_max_batches=settings.scope_group_max_batches,
+        map_max_chars=settings.scope_map_max_chars,
+        large_review_max_chars=settings.large_review_max_chars,
+        diff_pages_per_review=settings.review_tools_diff_pages_per_review,
+        git_diff=_git_diff_reader(settings),
+        diff_denylist=context_denylist(load_profile(settings)),
+        group_store=_group_store(settings),
+        seams_llm=registry.port_for("seams"),
+        seams_model=registry.model_for("seams") or "",
+        role_models={role: registry.model_for(role) or "" for role in registry.roles},
     )
+    from agent_review.llm_limit import limiter
+
+    limiter.set_limit(settings.llm_max_concurrent_calls)
     return graph.compile(checkpointer=saver)
 
 
@@ -2580,6 +2656,7 @@ def prepare_review(
         models = dict.fromkeys(models)
     snapshot["engine"] = engine
     snapshot["models"] = models
+    snapshot["diff_strategy"] = effective.llm_diff_strategy
     if effective.review_engine != engine:
         effective = effective.model_copy(update={"review_engine": engine})
     return effective, snapshot

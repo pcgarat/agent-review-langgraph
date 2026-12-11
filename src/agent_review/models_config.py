@@ -26,7 +26,7 @@ OutputBudgetParam = Literal["max_tokens", "max_completion_tokens"]
 # `orchestrator` no es una persona: es el dial compartido de profundidad,
 # intención y selección (065). No entra en `REVIEW_ROLES`, así que puede
 # compartir modelo con una persona.
-ROLES = (*PERSONA_ROLES, "fixer", "verifier", "orchestrator")
+ROLES = (*PERSONA_ROLES, "fixer", "verifier", "orchestrator", "seams")
 
 # Roles de revision: el verificador adversarial debe usar un modelo distinto de
 # todos ellos (009 V2). Sin esa independencia seria un sello de goma.

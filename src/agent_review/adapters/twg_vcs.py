@@ -5,6 +5,7 @@ import os
 import subprocess
 from collections.abc import Sequence
 
+from agent_review.diff_source import PullFile
 from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.ports.context import unsafe_repo_path
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
@@ -163,6 +164,34 @@ class TwgVcsAdapter:
     def get_diff(self, repo: str, pr_id: int) -> str:
         del repo
         return self._run(["prs", "diff", str(pr_id)], json_output=False)
+
+    def list_pull_files(self, repo: str, pr_id: int) -> list[PullFile]:
+        """Rutas del PR (`prs diffstat`). Sin parche: Bitbucket no lo trae aquí."""
+        del repo
+        data = self._run_json(["prs", "diffstat", str(pr_id)])
+        rows = data.get("values") if isinstance(data, dict) else data
+        if not isinstance(rows, list):
+            return []
+        files: list[PullFile] = []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            new_raw = item.get("new")
+            old_raw = item.get("old")
+            new = new_raw if isinstance(new_raw, dict) else {}
+            old = old_raw if isinstance(old_raw, dict) else {}
+            path = str(new.get("path") or item.get("path") or "")
+            if not path:
+                continue
+            files.append(
+                PullFile(
+                    path=path,
+                    previous_path=str(old.get("path") or ""),
+                    status=str(item.get("status") or ""),
+                    patch=None,
+                )
+            )
+        return files
 
     def merge_base(self, repo: str, *, head_sha: str, base_sha: str) -> str | None:
         """`twg` no expone el merge-base de Bitbucket: el lado `base` no se sirve."""

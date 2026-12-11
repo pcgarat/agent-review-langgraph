@@ -1713,6 +1713,41 @@ def _orchestrator_dial(conn: Any) -> None:
     _write_revision(conn, orchestrator_document, "migracion-0020")
 
 
+def groups_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0022`: los diales del reparto, con la fábrica si faltan.
+
+    No pisa un valor ya publicado. Un documento anterior se queda en `entero`.
+    """
+    document = dict(published or {})
+    document.setdefault("llm_diff_strategy", "entero")
+    document.setdefault("llm_model_seams", "")
+    document.setdefault("scope_moved_min_lines", 8)
+    document.setdefault("scope_group_max_batches", 4)
+    document.setdefault("scope_map_max_chars", 8_000)
+    document.setdefault("large_review_max_chars", 200_000)
+    document.setdefault("llm_max_concurrent_calls", 4)
+    return document
+
+
+def _groups_dials(conn: Any) -> None:
+    _write_revision(conn, groups_document, "migracion-0022")
+
+
+def _group_reviews(conn: Any) -> None:
+    """Resultado de cada par persona × grupo (060 D10). La clave es la de la spec."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS group_reviews ("
+        "repo text NOT NULL, "
+        "pr_id integer NOT NULL, "
+        "diff_hash text NOT NULL, "
+        "persona text NOT NULL, "
+        "prompt_fingerprint text NOT NULL, "
+        "model text NOT NULL, "
+        "findings jsonb NOT NULL, "
+        "PRIMARY KEY (repo, pr_id, diff_hash, persona, prompt_fingerprint, model))"
+    )
+
+
 # Techos de salida por `api_model` (049 D5), consultados el 2026-12-07. Escritos
 # aquí: la migración no los lee de `MODELS_REGISTRY_SEED` ni de un catálogo. La
 # fábrica de `models_registry` reutiliza esta tabla.
@@ -2017,6 +2052,8 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(18, "instrucciones_sin_tope", _instructions_without_cap),
     Migration(19, "guia_de_cada_persona", _guide_in_node_prompts),
     Migration(20, "dial_del_orquestador", _orchestrator_dial),
+    Migration(21, "resultados_de_grupo", _group_reviews),
+    Migration(22, "diales_de_grupos", _groups_dials),
 )
 
 

@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
+from agent_review.diff_source import DiffTooLarge, PullFile, diff_refused_for_size
 from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.git_remote import GitRefError, require_sha
 from agent_review.ports.context import unsafe_repo_path
@@ -171,10 +172,32 @@ class GithubVcsAdapter:
         if cached is not None:
             return cached
         response = self._request("GET", self._repo_path(f"/pulls/{pr_id}"), accept=_DIFF_ACCEPT)
+        if diff_refused_for_size(response.status_code, response.text):
+            # No se cachea: la fuente siguiente puede ser el clon o la lista.
+            raise DiffTooLarge(f"GitHub no sirve el diff del PR {pr_id}: {_error_detail(response)}")
         self._check(response, f"diff del PR {pr_id}")
         text = response.text
         self._diff_cache[pr_id] = text
         return text
+
+    def list_pull_files(self, repo: str, pr_id: int) -> list[PullFile]:
+        """`/pulls/{n}/files`, paginado. Un parche ausente queda en `patch` vacío."""
+        del repo
+        files: list[PullFile] = []
+        for item in self._paginate(self._repo_path(f"/pulls/{pr_id}/files")):
+            path = str(item.get("filename") or "")
+            if not path:
+                continue
+            patch = item.get("patch")
+            files.append(
+                PullFile(
+                    path=path,
+                    previous_path=str(item.get("previous_filename") or ""),
+                    status=str(item.get("status") or ""),
+                    patch=patch if isinstance(patch, str) else None,
+                )
+            )
+        return files
 
     def merge_base(self, repo: str, *, head_sha: str, base_sha: str) -> str | None:
         """`merge_base_commit` de `compare/{base}...{head}`.
