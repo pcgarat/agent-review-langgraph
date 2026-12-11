@@ -80,7 +80,7 @@ esquema de la skill más `failure_scenario`.
   metadata del PR viajan vacías o con lo que ya hay.
 - Herramientas nuevas. Van en [066](../066-herramientas-de-lectura-git/spec.md).
   Esta hoja anuncia las herramientas que el rol tenga ese día.
-- PR más grandes que un lote: [060](../../060-revision-por-tramos/spec.md).
+- PR más grandes que un lote: [060](../../060-revision-por-grupos/spec.md).
 - Cambiar el texto que reciben el verificador, el corrector y `cli`. Solo
   cambia lo que enseña su ficha (D9).
 - El motor `claude`. Sigue corriendo la skill de verdad en el runner.
@@ -105,7 +105,7 @@ Entra en `CONTEXT.md` al implementar:
 
 | | Decisión | Por qué |
 |---|---|---|
-| D1 | **Seis capas, en este orden.** En el mensaje de sistema van la guía, las normas comunes, el contrato de salida y el protocolo de herramientas con las guardas. En el de usuario, el contexto de la review y después el material de la llamada. Ver la tabla de Diseño. | Lo estable va delante y en el sistema: el caché del proveedor reutiliza el prefijo, como pide la [060](../../060-revision-por-tramos/spec.md) D8. Hoy el contrato va en el mensaje de usuario, detrás de nada estable. |
+| D1 | **Seis capas, en este orden.** En el mensaje de sistema van la guía, las normas comunes, el contrato de salida y el protocolo de herramientas con las guardas. En el de usuario, el contexto de la review y después el material de la llamada. Ver la tabla de Diseño. | Lo estable va delante y en el sistema: el caché del proveedor reutiliza el prefijo, como pide la [060](../../060-revision-por-grupos/spec.md) D8. Hoy el contrato va en el mensaje de usuario, detrás de nada estable. |
 | D2 | **Un ensamblador.** Una función devuelve la lista de capas (`PromptSection`) de un rol para una llamada. El worker las concatena. La vista del ensamblado, los tests y la comprobación de la ventana usan esa misma lista. | Si la ficha enseña una copia del prompt, la copia se desvía, como pasó entre ADR-0050 y ADR-0055. Con secciones con nombre se puede medir cada capa. |
 | D3 | **Un manifiesto de datos.** Por rol, cada capa dice de dónde sale: una clave del dial, un fichero entero, un extracto o una constante del código. Al arrancar se comprueba que cada fichero existe, que cada extracto encuentra su etiqueta o su encabezado y que cada parche encuentra su frase. Si algo falla, el worker no arranca. | Un volcado nuevo de la skill que mueve una sección no puede convertirse en un prompt improvisado. Falla en el despliegue, no en una review. |
 | D4 | **Los choques se quitan con parches con ancla, no con precedencia.** Cada parche es (fichero, frase exacta, sustituto) y la frase tiene que aparecer exactamente una vez. La lista inicial está en Diseño. Lo que la skill no dice y nosotros necesitamos (idioma, `failure_scenario`, numeración del diff, `context_scope`) va en una cola del código que añade y nunca contradice. `Run ID` viaja vacío: la propia plantilla dice que entonces no se escribe el artefacto. | El modelo no recibe dos órdenes contrarias. La rúbrica de confianza, el «quote-the-line gate», el catálogo de falsos positivos y las reglas de `suggested_fix` llegan tal cual, que es lo que vale de la plantilla. |

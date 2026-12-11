@@ -10,16 +10,20 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-### 060 — Revisión de PR grandes por tramos
+### 060 — Revisión de PR grandes por grupos
 
-**Estado:** spec en borrador. Sin plan ni tareas.
+**Estado:** spec aprobada. Con plan y tareas. La fábrica del dial queda en
+`entero`: ninguna review cambia de reparto hasta publicar `auto`.
 
-Por encima de un lote, el código reduce el diff, lo parte en tramos y cada
-persona revisa los tramos de su superficie. Una pasada aparte mira las costuras
+El dial `llm_diff_strategy` elige el reparto: `entero` es la review de hoy;
+`auto`, por encima de un lote, reduce el diff, lo parte en grupos y cada
+persona revisa los grupos de su superficie. Una pasada aparte mira las costuras
 y el siguiente push solo revisa lo que cambió. Va primero leer el diff de un PR
 de más de 20 000 líneas, que GitHub no sirve (PR 83). Después, la reducción y
 el mapa, sin modelo.
-[spec](060-revision-por-tramos/spec.md).
+[spec](060-revision-por-grupos/spec.md) ·
+[plan](060-revision-por-grupos/plan.md) ·
+[todo](060-revision-por-grupos/todo.md).
 
 ## Pendientes humanos o externos
 
