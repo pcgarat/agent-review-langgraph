@@ -15,10 +15,18 @@ from typing import Any
 import pytest
 from context_fakes import APP, APP_TEXT, HEAD, FakeVcs, build_vcs_reader
 
-from agent_review.adapters.context_factory import _DegradingReader, build_reader_factory
+from agent_review.adapters.context_factory import (
+    _GIT_CLIENT_SLACK_S,
+    _DegradingReader,
+    build_reader_factory,
+)
 from agent_review.adapters.context_vcs import VcsContextReader
-from agent_review.adapters.context_workspace import ContextError, WorkspaceContextReader
-from agent_review.ports.context import ReadResult, ToolResult
+from agent_review.adapters.context_workspace import (
+    ContextError,
+    ContextUnavailable,
+    WorkspaceContextReader,
+)
+from agent_review.ports.context import ReadResult, ToolError, ToolResult
 from agent_review.settings import Settings
 
 DIFF = "diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n"
@@ -74,6 +82,17 @@ def test_con_runner_la_fabrica_devuelve_un_lector_con_workspace() -> None:
     assert isinstance(reader._active, WorkspaceContextReader)
 
 
+def test_el_cliente_espera_dos_git_del_runner_mas_el_margen() -> None:
+    settings = _settings(sandbox_runner_url="http://runner:8099")
+    reader = build_reader_factory(settings, vcs=FakeVcs(), diff=DIFF, denylist=())(
+        "cqm/x", HEAD, "base1"
+    )
+    assert isinstance(reader, _DegradingReader)
+    active = reader._active
+    assert isinstance(active, WorkspaceContextReader)
+    assert active._timeout == settings.twg_timeout_s * 2 + _GIT_CLIENT_SLACK_S
+
+
 def test_sin_runner_el_lector_sirve_lo_que_toca_el_diff() -> None:
     reader = _factory()("cqm/x", HEAD, "base1")
     reading = reader.read_file(APP)
@@ -103,6 +122,53 @@ def _degrading(exc: Exception) -> tuple[_DegradingReader, ExplodingReader]:
     primary = ExplodingReader(exc)
     fallback = build_vcs_reader()
     return _DegradingReader(primary=primary, fallback=fallback), primary
+
+
+class _GitPrimary:
+    def __init__(self, *, fail: Exception | None = None) -> None:
+        self.fail = fail
+        self.calls = 0
+
+    def _answer(self, content: str) -> ReadResult:
+        self.calls += 1
+        if self.fail is not None:
+            raise self.fail
+        return ReadResult(content=content)
+
+    def blame(self, path: str, *, start: int, end: int) -> ReadResult:
+        del path, start, end
+        return self._answer("1 ^merge")
+
+    def file_log(self, path: str) -> ReadResult:
+        del path
+        return self._answer("abc1234")
+
+    def show_commit(self, sha: str) -> ReadResult:
+        del sha
+        return self._answer("abc1234\nsrc/a.py")
+
+
+def test_el_lector_degradado_sirve_las_tres_lecturas_git() -> None:
+    primary = _GitPrimary()
+    reader = _DegradingReader(primary=primary, fallback=build_vcs_reader())
+    assert reader.blame(APP, start=1, end=1).content == "1 ^merge"
+    assert reader.file_log(APP).content == "abc1234"
+    assert "src/a.py" in reader.show_commit("abc").content
+    assert primary.calls == 3
+
+
+def test_un_git_que_cae_degrada_y_el_vcs_no_inventa_la_lectura() -> None:
+    primary = _GitPrimary(fail=ContextUnavailable("timeout"))
+    reader = _DegradingReader(primary=primary, fallback=build_vcs_reader())
+    with pytest.raises(ToolError, match="no tiene blame"):
+        reader.blame(APP, start=1, end=2)
+    assert reader._active is reader._fallback
+    assert primary.calls == 1
+    with pytest.raises(ToolError, match="no tiene file_log"):
+        reader.file_log(APP)
+    with pytest.raises(ToolError, match="no tiene show_commit"):
+        reader.show_commit("abc")
+    assert primary.calls == 1
 
 
 @pytest.mark.parametrize("exc", [ContextError("4xx"), RuntimeError("runner caido")])

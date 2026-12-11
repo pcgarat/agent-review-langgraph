@@ -17,12 +17,20 @@ from agent_review.ports.context import (
     ReadMode,
     ReadResult,
     Ref,
+    ToolError,
     ToolResult,
+    call_git_method,
+    reader_capabilities,
 )
 from agent_review.ports.vcs import VcsPort
 from agent_review.settings import Settings
 
 logger = logging.getLogger(__name__)
+
+# `show_commit` encadena rev-list y show, cada uno con `twg_timeout_s`. El cliente
+# tiene que esperar a los dos y al margen, o un git lento parece runner caído y
+# el lote degrada al VCS. El mismo colchón que el sandbox (`_CLIENT_SLACK_S`).
+_GIT_CLIENT_SLACK_S = 30.0
 
 # Firma de la fabrica de lectores: el consumidor la recibe ya construida para su
 # lote (repo, head_sha, base_sha) y no sabe si detras esta el runner o el VCS.
@@ -106,6 +114,36 @@ class _DegradingReader:
             self._degrade(exc)
             return self._active.list_dir(path, glob=glob, depth=depth)
 
+    def capabilities(self) -> frozenset[str]:
+        try:
+            return reader_capabilities(self._active)
+        except (ContextUnavailable, ContextError) as exc:
+            if self._active is self._fallback:
+                return frozenset()
+            self._degrade(exc)
+            return frozenset()
+
+    def blame(self, path: str, *, start: int, end: int) -> ReadResult | None:
+        return self._git("blame", path, start=start, end=end)
+
+    def file_log(self, path: str) -> ReadResult | None:
+        return self._git("file_log", path)
+
+    def show_commit(self, sha: str) -> ReadResult | None:
+        return self._git("show_commit", sha)
+
+    def _git(self, name: str, *args: object, **kwargs: object) -> ReadResult | None:
+        try:
+            reading = call_git_method(self._active, name, *args, **kwargs)
+        except (ContextUnavailable, ContextError) as exc:
+            if self._active is self._fallback:
+                raise
+            self._degrade(exc)
+            return self._git(name, *args, **kwargs)
+        if reading is None or isinstance(reading, ReadResult):
+            return reading
+        raise ToolError("el lector devolvio una lectura git ilegible")
+
 
 def build_reader_factory(
     settings: Settings,
@@ -150,6 +188,7 @@ def build_reader_factory(
             denylist=denylist,
             ttl_s=settings.sandbox_workspace_ttl_s,
             max_workspaces=settings.sandbox_max_workspaces,
+            timeout_s=settings.twg_timeout_s * 2 + _GIT_CLIENT_SLACK_S,
         )
         return _DegradingReader(primary=primary, fallback=fallback)
 

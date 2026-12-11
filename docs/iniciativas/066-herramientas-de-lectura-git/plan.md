@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-11 | Creado: 2026-12-07
 
 # Plan: herramientas de lectura git
 
@@ -22,15 +22,18 @@ protocolo a una capa, estas líneas viajan con él.
 - **Historia.** El clon ya profundiza hasta el merge-base
   (`deepen_to_merge_base`). No se pide más. Si no hay merge-base, las tres
   responden que no hay base, igual que hoy `ref=base`, y no inventan historia.
-- **`git blame -L a,b --porcelain HEAD -- ruta`.** Una línea cuya cabecera
-  porcelain lleva `boundary`, o cuyo sha es el merge-base, se renderiza
+- **`git blame -L a,b --porcelain base..HEAD -- ruta`.** Culpar solo `HEAD`
+  atribuye un ancestro del merge-base si ese commit sigue en el clon. El rango
+  marca `boundary` esas líneas. Una línea cuya cabecera porcelain lleva
+  `boundary`, o cuyo sha es el merge-base, se renderiza
   `anterior a este cambio (merge-base <sha>)`, sin autor ni fecha. El resto:
   número, sha corto, fecha, autor y la primera línea del asunto. Tope de 40
   líneas por llamada y de bytes, el de `read_file`.
 - **`git log --format` entre el merge-base y `HEAD`, con `-- ruta`.** Tope de
   20 commits. No se usa `A..B` con un sha que el modelo haya escrito.
 - **`git show` solo de un sha de ese rango.** Mensaje y lista de ficheros, sin
-  el parche. Un sha de fuera responde error y no el commit.
+  el parche. Las rutas vetadas no salen en esa lista. Un sha de fuera responde
+  error y no el commit.
 - **HTTP, como las lecturas de hoy.** `GET /workspaces/{id}/blame`,
   `GET /workspaces/{id}/log` y `GET /workspaces/{id}/commit`, con query. El
   workspace se abre igual que para `read_file`.

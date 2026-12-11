@@ -196,6 +196,14 @@ class TreeResponse(BaseModel):
     truncated: bool = False
 
 
+class GitReadResponse(BaseModel):
+    """Texto de `blame`, `log` o `commit`. Sin parche y sin autor en el borde."""
+
+    content: str
+    total_bytes: int | None = None
+    truncated: bool = False
+
+
 class FileResponse(BaseModel):
     path: str
     ref: Ref
@@ -349,6 +357,73 @@ def tree_workspace(
         total=result.total,
         truncated=result.truncated,
     )
+
+
+def _git_response(result: Any) -> GitReadResponse:
+    return GitReadResponse(
+        content=result.content,
+        total_bytes=result.total_bytes,
+        truncated=result.truncated,
+    )
+
+
+@app.get("/workspaces/{workspace_id}/blame")
+def blame_workspace(
+    workspace_id: str,
+    path: str,
+    start: int,
+    end: int,
+    authorization: str | None = Header(default=None),
+) -> GitReadResponse:
+    """`git blame -L` de `head`. `404` si la ruta no existe, `403` si está vetada."""
+    settings = get_settings()
+    _verify_token(settings, authorization)
+    workspace = _get_workspace(settings, workspace_id)
+    try:
+        result = workspace.blame(path, start=start, end=end)
+    except PathDenied as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    except (ToolError, ValueError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no existe {path}")
+    return _git_response(result)
+
+
+@app.get("/workspaces/{workspace_id}/log")
+def log_workspace(
+    workspace_id: str,
+    path: str,
+    authorization: str | None = Header(default=None),
+) -> GitReadResponse:
+    """Commits de este cambio que tocan `path`. Sin merge-base, `no hay base`."""
+    settings = get_settings()
+    _verify_token(settings, authorization)
+    workspace = _get_workspace(settings, workspace_id)
+    try:
+        result = workspace.file_log(path)
+    except PathDenied as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    except (ToolError, ValueError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _git_response(result)
+
+
+@app.get("/workspaces/{workspace_id}/commit")
+def commit_workspace(
+    workspace_id: str,
+    sha: str,
+    authorization: str | None = Header(default=None),
+) -> GitReadResponse:
+    """Mensaje y ficheros de un sha del rango. Uno de fuera es `400`, sin el commit."""
+    settings = get_settings()
+    _verify_token(settings, authorization)
+    workspace = _get_workspace(settings, workspace_id)
+    try:
+        result = workspace.show_commit(sha)
+    except (ToolError, ValueError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _git_response(result)
 
 
 @app.delete("/workspaces/{workspace_id}")

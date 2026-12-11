@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import datetime
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +19,8 @@ from agent_review.git_remote import clone_remote, credential_env, require_sha
 from agent_review.globs import path_matches
 from agent_review.outline import outline_text
 from agent_review.ports.context import (
+    GIT_BLAME_MAX_LINES,
+    GIT_LOG_MAX_COMMITS,
     GrepMode,
     ReadMode,
     ReadResult,
@@ -27,6 +31,7 @@ from agent_review.ports.context import (
     portable_pattern,
     slice_lines,
     truncate_bytes,
+    unsafe_repo_path,
 )
 
 logger = logging.getLogger(__name__)
@@ -92,6 +97,7 @@ class ReadWorkspace:
         self._timeout = timeout_s
         self._max_matches = max_matches
         self._max_bytes = max_file_bytes
+        self._change_commits: tuple[str, ...] | None = None
 
     def deny(self, patterns: tuple[str, ...]) -> None:
         """Suma rutas vetadas (040 D7). Un workspace compartido nunca veta menos."""
@@ -268,6 +274,122 @@ class ReadWorkspace:
         items = tuple(sorted(names))
         return ToolResult(items=items, total=len(items))
 
+    def blame(self, path: str, *, start: int, end: int) -> ReadResult | None:
+        """`git blame -L` del rango `base..head`. El borde no lleva autor ni fecha.
+
+        Culpar solo `head` atribuye a un ancestro del merge-base si ese commit
+        sigue en el clon. El rango marca `boundary` esas líneas. Más de
+        `GIT_BLAME_MAX_LINES` es un error. Sin merge-base no hay historia.
+        """
+        cleaned = _repo_path(path, self._denylist)
+        _reject_span(start, end, GIT_BLAME_MAX_LINES)
+        if not self.base_sha:
+            return _no_base()
+        result = self._run(
+            [
+                *_LITERAL_PATHSPECS,
+                "blame",
+                "-L",
+                f"{start},{end}",
+                "--porcelain",
+                f"{self.base_sha}..{self.head_sha}",
+                "--",
+                cleaned,
+            ]
+        )
+        if result is None:
+            raise ToolError("git blame excedio el tiempo; pide un rango mas pequeno")
+        if result.returncode != 0:
+            if _missing_path(result.stderr):
+                return None
+            detail = _redact((result.stderr or "").strip()[:300], self._token)
+            raise ToolError(f"git blame no pudo leer {cleaned}: {detail or result.returncode}")
+        text = _render_blame(result.stdout, self.base_sha)
+        return _clip_text(text, self._max_bytes)
+
+    def file_log(self, path: str) -> ReadResult:
+        """Commits entre el merge-base y `head` que tocan `path`. Tope de 20.
+
+        El rango lo pone el clon (`base..head`), nunca un sha escrito por el modelo.
+        """
+        cleaned = _repo_path(path, self._denylist)
+        if not self.base_sha:
+            return _no_base()
+        result = self._run(
+            [
+                *_LITERAL_PATHSPECS,
+                "log",
+                f"-n{GIT_LOG_MAX_COMMITS + 1}",
+                "--format=%H%x09%ad%x09%an%x09%s",
+                "--date=short",
+                f"{self.base_sha}..{self.head_sha}",
+                "--",
+                cleaned,
+            ]
+        )
+        if result is None:
+            raise ToolError("git log excedio el tiempo")
+        if result.returncode != 0:
+            detail = _redact((result.stderr or "").strip()[:300], self._token)
+            raise ToolError(f"git log no pudo leer {cleaned}: {detail or result.returncode}")
+        rows = [line for line in result.stdout.splitlines() if line.strip()]
+        truncated = len(rows) > GIT_LOG_MAX_COMMITS
+        shown = rows[:GIT_LOG_MAX_COMMITS]
+        text = "\n".join(_render_log_row(row) for row in shown)
+        reading = _clip_text(text, self._max_bytes)
+        if truncated and not reading.truncated:
+            return ReadResult(
+                content=reading.content,
+                total_bytes=reading.total_bytes,
+                truncated=True,
+            )
+        return reading
+
+    def show_commit(self, sha: str) -> ReadResult:
+        """Mensaje y ficheros de un commit del rango, sin el parche.
+
+        Un sha de fuera es error y no se muestra. Solo entra en el argv un sha
+        que ya está en `base..head`.
+        """
+        if not self.base_sha:
+            return _no_base()
+        full = self._commit_in_change(sha)
+        result = self._run(
+            [
+                "show",
+                "--name-only",
+                "--format=%H%n%ad%n%an%n%s%n%b%x00",
+                "--date=short",
+                full,
+            ]
+        )
+        if result is None:
+            raise ToolError("git show excedio el tiempo")
+        if result.returncode != 0:
+            raise ToolError("git show no pudo leer ese commit")
+        text = _show_without_denied(result.stdout, self._denylist)
+        return _clip_text(text, self._max_bytes)
+
+    def _commit_in_change(self, sha: str) -> str:
+        candidate = sha.strip().lower()
+        if _SHA.fullmatch(candidate) is None:
+            raise ToolError("sha invalido: tiene que ser hexadecimal, de un commit de este cambio")
+        matches = [item for item in self._commits_of_change() if item.startswith(candidate)]
+        if len(matches) != 1:
+            raise ToolError("el sha no esta en el rango de este cambio")
+        return matches[0]
+
+    def _commits_of_change(self) -> tuple[str, ...]:
+        if self._change_commits is not None:
+            return self._change_commits
+        result = self._run(["rev-list", f"{self.base_sha}..{self.head_sha}"])
+        if result is None or result.returncode != 0:
+            raise ToolError("no se pudo leer la historia de este cambio")
+        self._change_commits = tuple(
+            line.strip().lower() for line in result.stdout.splitlines() if line.strip()
+        )
+        return self._change_commits
+
     def _is_file(self, target: str) -> bool:
         probe = self._run(["cat-file", "-t", target])
         return probe is not None and probe.returncode == 0 and probe.stdout.strip() == "blob"
@@ -287,6 +409,7 @@ class ReadWorkspace:
                 cwd=self.directory,
                 capture_output=True,
                 text=True,
+                errors="replace",
                 check=False,
                 timeout=self._timeout,
             )
@@ -538,6 +661,7 @@ class ReadWorkspaceManager:
                 cwd=cwd,
                 capture_output=True,
                 text=True,
+                errors="replace",
                 check=False,
                 timeout=self._timeout,
                 env=env,
@@ -588,6 +712,129 @@ def _tail(result: subprocess.CompletedProcess[str] | None) -> str:
     if result is None:
         return "git no respondio (timeout o binario ausente)"
     return (result.stderr or result.stdout).strip()[-_TAIL_CHARS:] or "sin detalle"
+
+
+# Delante del subcomando: un pathspec mágico no se interpreta aunque la
+# ruta haya pasado el filtro de caracteres.
+_LITERAL_PATHSPECS = ("--literal-pathspecs",)
+
+_SHA = re.compile(r"^[0-9a-f]{7,40}$")
+_BLAME_HEADER = re.compile(r"^([0-9a-f]{40}) (\d+) (\d+)(?: (\d+))?$")
+_NO_BASE = "no hay base"
+
+
+@dataclass
+class _BlameCommit:
+    author: str = ""
+    timestamp: int = 0
+    tz: str = ""
+    summary: str = ""
+    boundary: bool = False
+
+
+def _repo_path(path: str, denylist: tuple[str, ...]) -> str:
+    """Ruta relativa que puede entrar en un argv detrás de `--`."""
+    cleaned = (path or "").strip()
+    if not cleaned or cleaned.startswith("-") or unsafe_repo_path(cleaned):
+        raise ToolError(f"ruta invalida: {path!r}")
+    _reject_denied(cleaned, denylist)
+    return cleaned
+
+
+def _reject_span(start: int, end: int, limit: int) -> None:
+    if start < 1 or end < 1 or end < start:
+        raise ToolError(f"rango invalido: {start}..{end}")
+    if end - start + 1 > limit:
+        raise ToolError(f"el rango pide {end - start + 1} lineas; el maximo es {limit}")
+
+
+def _no_base() -> ReadResult:
+    return ReadResult(content=_NO_BASE, total_bytes=len(_NO_BASE.encode("utf-8")))
+
+
+def _show_without_denied(stdout: str, denylist: tuple[str, ...]) -> str:
+    """Mensaje del commit y las rutas que la denylist deja leer.
+
+    El separador nulo parte el formato del listado. Sin él, se sirve el
+    mensaje tal cual: un `git` viejo no debe vaciar la respuesta.
+    """
+    message, separator, names = stdout.partition("\0")
+    body = message.strip("\n")
+    if not separator:
+        return body
+    kept = [
+        line.strip()
+        for line in names.splitlines()
+        if line.strip() and not is_denied(line.strip(), denylist)
+    ]
+    if not kept:
+        return body
+    return f"{body}\n\n" + "\n".join(kept)
+
+
+def _clip_text(text: str, max_bytes: int) -> ReadResult:
+    total = len(text.encode("utf-8"))
+    content, truncated = truncate_bytes(text, max_bytes)
+    return ReadResult(content=content, total_bytes=total, truncated=truncated)
+
+
+def _missing_path(stderr: str) -> bool:
+    lowered = stderr.lower()
+    return "no such path" in lowered or "does not exist in" in lowered
+
+
+def _render_blame(stdout: str, merge_base: str) -> str:
+    commits: dict[str, _BlameCommit] = {}
+    current = ""
+    result_line = 0
+    rendered: list[str] = []
+    base = merge_base.lower()
+    for raw in stdout.splitlines():
+        header = _BLAME_HEADER.match(raw)
+        if header:
+            current = header.group(1)
+            result_line = int(header.group(3))
+            commits.setdefault(current, _BlameCommit())
+            continue
+        if raw.startswith("\t"):
+            rendered.append(
+                _blame_line(result_line, current, commits.get(current, _BlameCommit()), base)
+            )
+            continue
+        info = commits.setdefault(current, _BlameCommit())
+        if raw == "boundary":
+            info.boundary = True
+        elif raw.startswith("author "):
+            info.author = raw[len("author ") :]
+        elif raw.startswith("author-time "):
+            info.timestamp = int(raw.split()[1])
+        elif raw.startswith("author-tz "):
+            info.tz = raw.split()[1]
+        elif raw.startswith("summary "):
+            info.summary = raw[len("summary ") :]
+    return "\n".join(rendered)
+
+
+def _blame_line(number: int, sha: str, info: _BlameCommit, merge_base: str) -> str:
+    if info.boundary or (merge_base and sha == merge_base):
+        shown = (merge_base or sha)[:7]
+        return f"{number} ^merge  anterior a este cambio (merge-base {shown})"
+    date = _author_date(info.timestamp, info.tz) if info.timestamp else ""
+    return f"{number} {sha[:7]} {date} {info.author} {info.summary}".rstrip()
+
+
+def _author_date(timestamp: int, tz: str) -> str:
+    offset = 0
+    if len(tz) == 5 and tz[0] in "+-" and tz[1:].isdigit():
+        sign = 1 if tz[0] == "+" else -1
+        offset = sign * (int(tz[1:3]) * 3600 + int(tz[3:5]) * 60)
+    moment = datetime.datetime.fromtimestamp(timestamp + offset, datetime.UTC)
+    return moment.date().isoformat()
+
+
+def _render_log_row(row: str) -> str:
+    sha, date, author, subject = (row.split("\t", 3) + ["", "", "", ""])[:4]
+    return f"{sha[:7]} {date} {author} {subject}".rstrip()
 
 
 def _redact(text: str, token: str) -> str:

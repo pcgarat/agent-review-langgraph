@@ -1,4 +1,4 @@
-Última modificación: 2026-12-08 | Creado: 2026-10-11
+Última modificación: 2026-12-10 | Creado: 2026-10-11
 
 # Operación
 
@@ -546,7 +546,11 @@ fijan defaults, `review_tools_strict_calls` cambia el descarte por un error expl
 los de lectura, corte, precarga y caché cambian lo servido o el *prompt* con el sentido
 de la tabla. Con `review_tools_grep_mode=literal` (el de fábrica) un `mode="regex"`
 explícito del modelo se atiende igual; el dial solo fija el default. Ninguno cambia lo
-que el *prompt* anuncia de `read_file`, `grep` y `list_dir`. `read_diff` es aparte: el
+que el *prompt* anuncia de `read_file`, `grep` y `list_dir`. `list_dir` dice que
+`glob` y `depth` equivalen a `Glob`. `git_blame`, `git_log` y `git_show` no son
+un dial: el protocolo las nombra solo si el lector anuncia `git.blame`,
+`git.log` y `git.show` (el del runner). La vista de la ficha las incluye si
+hay `SANDBOX_RUNNER_URL`. Sin runner no se anuncian. `read_diff` es aparte: el
 sistema lo anuncia solo si el rol tiene herramientas y `review_tools_diff_pages_per_batch`
 es mayor que 0. No lee el repositorio, no suma `tool_calls` ni `bytes_served` y sí ocupa
 un hueco de `review_tools_calls_per_turn`. `make eval TOOLS=1` activa el rol `correctness` con
@@ -988,10 +992,14 @@ puertos). Una petición sin bearer —cuando hay uno configurado— da `401`.
 | `GET` | `/workspaces/{id}/file` | `path`, `ref=head\|base`, `start`, `end` | `200 {content}`; `404` si no existe; `403` si la ruta está vetada |
 | `POST` | `/workspaces/{id}/grep` | `{pattern, glob?, max_matches?}` | `200 {matches}` (`path:line: texto`) |
 | `GET` | `/workspaces/{id}/tree` | `path` | `200 {entries}` |
+| `GET` | `/workspaces/{id}/blame` | `path`, `start`, `end` (como máximo 40 líneas) | `200 {content, total_bytes, truncated}`. Una línea del merge-base sale como «anterior a este cambio», sin autor ni fecha. `403` si la ruta está vetada; `404` si no existe |
+| `GET` | `/workspaces/{id}/log` | `path` | `200 {content}` con hasta 20 commits entre el merge-base y `head` que tocan el fichero |
+| `GET` | `/workspaces/{id}/commit` | `sha` (7–40 hex, de ese rango) | `200 {content}`: mensaje y ficheros, sin parche. Un sha de fuera es `400` y no devuelve el commit |
 | `DELETE` | `/workspaces/{id}` | — | `200 {deleted}` |
 
+Sin merge-base, `blame`, `log` y `commit` responden `200` con `no hay base`.
 Un `{id}` desconocido (caducado, desalojado o perdido en un reinicio) da `410` en
-`file`, `grep` y `tree`; el `404` de `file` es solo «el fichero no existe en el
+`file`, `grep`, `tree`, `blame`, `log` y `commit`; el `404` de `file` (y de `blame`) es solo «el fichero no existe en el
 commit». Un workspace caduca por TTL (`SANDBOX_WORKSPACE_TTL_S`) y se relanza con otra llamada
 a `POST /workspaces`; el lector del worker lo hace solo, una vez, al recibir `410`. El veto de rutas (`context_denylist:` del perfil publicado) llega en `denylist` y lo aplica el
 runner; sin él, usa el veto por defecto del código: una ruta vetada da `403` y no aparece en `grep`.

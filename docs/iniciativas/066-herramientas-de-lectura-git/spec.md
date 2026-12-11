@@ -1,10 +1,11 @@
-Última modificación: 2026-12-08 | Creado: 2026-12-07
+Última modificación: 2026-12-10 | Creado: 2026-12-07
 
 # Herramientas de lectura git para las personas
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 Aprobada el 2026-12-07, con las preguntas cerradas según su recomendación.
+Implementada el 2026-12-10.
 
 Sale de la petición del 2026-12-07 que también originó la
 [059](../archivo/059-capas-del-prompt/spec.md) y la

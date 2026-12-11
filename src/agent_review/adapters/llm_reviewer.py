@@ -10,7 +10,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from agent_review.adapters.context_cache import CacheKey, CacheStats, CachingReader
+from agent_review.adapters.context_cache import CacheKey, CacheStats, CachingReader, GitCacheKey
+from agent_review.adapters.context_workspace import ContextError, ContextUnavailable
 from agent_review.adapters.diff_parser import (
     FileDiff,
     file_key,
@@ -56,6 +57,8 @@ from agent_review.ports.context import (
     ContextReaderPort,
     ReadingRegistry,
     ReadResult,
+    ToolError,
+    reader_capabilities,
 )
 from agent_review.ports.llm import (
     FingerprintMismatch,
@@ -345,10 +348,12 @@ class LlmReviewer:
         # Registro de lecturas de **la review** (023 S1): sobrevive a los lotes y
         # se vacia al empezar cada una, porque el worker reutiliza la instancia.
         self._readings = ReadingRegistry()
-        # Cache de E/S por review (023 C1): solo `read_file`, y solo si el flag
-        # esta encendido. Las estadisticas existen para poder medir el ahorro.
+        # Cache de E/S por review (023 C1, 066): `read_file` y las tres lecturas
+        # git, y solo si el flag esta encendido.
         self._io_cache: dict[CacheKey, ReadResult | None] | None = None
+        self._git_cache: dict[GitCacheKey, ReadResult | None] | None = None
         self._io_stats = CacheStats()
+        self._tool_caps: frozenset[str] | None = None
         # Peticiones servidas por herramienta y modo en esta review (023 M1):
         # mide si el modelo usa la palanca (`outline`, `regex`), no si existe.
         self._operations: dict[str, int] = {}
@@ -425,6 +430,8 @@ class LlmReviewer:
         self._readings.clear()
         # La cache de E/S tambien es por review (C1): el contador se reinicia.
         self._io_cache = {} if self._tool_options.io_cache else None
+        self._git_cache = {} if self._tool_options.io_cache else None
+        self._tool_caps = None
         self._io_stats = CacheStats()
         self._operations = {}
         self._pages = DiffPages(
@@ -735,6 +742,7 @@ class LlmReviewer:
                 protocol = tool_protocol(
                     read_state=self._tool_options.read_state,
                     read_diff=self._pages is not None and self._diff_pages_per_batch > 0,
+                    capabilities=self._reader_capabilities(),
                 ).strip()
             sections = assemble_prompt(
                 self.name,
@@ -806,6 +814,21 @@ class LlmReviewer:
             return False
         return depth < _MAX_SPLIT_DEPTH and len(batch) > 1
 
+    def _reader_capabilities(self) -> frozenset[str]:
+        """Las del lector de esta review. Sin runner, vacío: el protocolo no miente."""
+        if self._tool_caps is not None:
+            return self._tool_caps
+        caps: frozenset[str] = frozenset()
+        factory = self._reader_factory
+        if factory is not None:
+            try:
+                reader = factory(self._repo, self._head_sha, self._base_sha, self._diff)
+                caps = reader_capabilities(reader)
+            except (ContextUnavailable, ContextError, ToolError, OSError):
+                caps = frozenset()
+        self._tool_caps = caps
+        return caps
+
     def _call_with_tools(
         self,
         prompt: str,
@@ -834,8 +857,10 @@ class LlmReviewer:
         # El presupuesto compartido lo reserva el bucle turno a turno (sin doble
         # reserva). Un `False` de `reserve` fuerza el turno final (016/017 B7).
         reader = factory(self._repo, self._head_sha, self._base_sha, self._diff)
-        if self._io_cache is not None:
-            reader = CachingReader(reader, cache=self._io_cache, stats=self._io_stats)
+        if self._io_cache is not None and self._git_cache is not None:
+            reader = CachingReader(
+                reader, cache=self._io_cache, git_cache=self._git_cache, stats=self._io_stats
+            )
         try:
             loop = run_tool_loop(
                 self._llm,

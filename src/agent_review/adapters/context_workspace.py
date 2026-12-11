@@ -8,11 +8,15 @@ from agent_review.errors import PermanentError, TransientError
 from agent_review.ports.context import (
     CAP_DIR_DEPTH,
     CAP_DIR_GLOB,
+    CAP_GIT_BLAME,
+    CAP_GIT_LOG,
+    CAP_GIT_SHOW,
     CAP_GREP_FILES_ONLY,
     CAP_GREP_MODE,
     CAP_GREP_PATH,
     CAP_GREP_REF,
     CAP_READ_MODE,
+    GIT_BLAME_MAX_LINES,
     GrepMode,
     ReadMode,
     ReadResult,
@@ -20,6 +24,7 @@ from agent_review.ports.context import (
     ToolError,
     ToolResult,
     is_denied,
+    unsafe_repo_path,
     validate_range,
 )
 
@@ -188,6 +193,38 @@ class WorkspaceContextReader:
             truncated=body.get("truncated") is True,
         )
 
+    def capabilities(self) -> frozenset[str]:
+        return self._capabilities()
+
+    def blame(self, path: str, *, start: int, end: int) -> ReadResult | None:
+        self._require(CAP_GIT_BLAME, "git_blame")
+        cleaned = _repo_path(path, self._denylist)
+        _reject_span(start, end)
+        response = self._request(
+            "GET", "blame", params={"path": cleaned, "start": start, "end": end}
+        )
+        if response.status_code == 404:
+            return None
+        if response.status_code == 403:
+            raise ToolError(f"la ruta {cleaned} esta vetada para lectura")
+        self._raise_for_status(response)
+        return _as_read(response.json())
+
+    def file_log(self, path: str) -> ReadResult:
+        self._require(CAP_GIT_LOG, "git_log")
+        cleaned = _repo_path(path, self._denylist)
+        response = self._request("GET", "log", params={"path": cleaned})
+        if response.status_code == 403:
+            raise ToolError(f"la ruta {cleaned} esta vetada para lectura")
+        self._raise_for_status(response)
+        return _as_read(response.json())
+
+    def show_commit(self, sha: str) -> ReadResult:
+        self._require(CAP_GIT_SHOW, "git_show")
+        response = self._request("GET", "commit", params={"sha": sha.strip()})
+        self._raise_for_status(response)
+        return _as_read(response.json())
+
     def _require(self, capability: str, field: str) -> None:
         """Falla si el runner no anuncia la capacidad; nunca la ignora en silencio.
 
@@ -330,6 +367,33 @@ def _as_optional_int(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value
+
+
+def _repo_path(path: str, denylist: tuple[str, ...]) -> str:
+    cleaned = (path or "").strip()
+    if not cleaned or cleaned.startswith("-") or unsafe_repo_path(cleaned):
+        raise ToolError(f"ruta invalida: {path!r}")
+    if is_denied(cleaned, denylist):
+        raise ToolError(f"la ruta {cleaned} esta vetada para lectura")
+    return cleaned
+
+
+def _reject_span(start: int, end: int) -> None:
+    validate_range(start, end)
+    if end - start + 1 > GIT_BLAME_MAX_LINES:
+        raise ToolError(
+            f"el rango pide {end - start + 1} lineas; el maximo es {GIT_BLAME_MAX_LINES}"
+        )
+
+
+def _as_read(payload: object) -> ReadResult:
+    body = payload if isinstance(payload, dict) else {}
+    content = str(body.get("content", ""))
+    return ReadResult(
+        content=content,
+        total_bytes=_as_optional_int(body.get("total_bytes")),
+        truncated=body.get("truncated") is True,
+    )
 
 
 def _as_range(value: object) -> tuple[int, int] | None:

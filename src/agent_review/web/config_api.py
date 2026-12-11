@@ -100,7 +100,12 @@ def preview_node_prompt(
     del session
     from agent_review.adapters.tool_loop import tool_protocol
     from agent_review.node_prompts import MAX_PERSONA_CHARS
-    from agent_review.ports.context import ContextLimits
+    from agent_review.ports.context import (
+        CAP_GIT_BLAME,
+        CAP_GIT_LOG,
+        CAP_GIT_SHOW,
+        ContextLimits,
+    )
     from agent_review.prompt_assembly import ManifestError, PromptCall, assemble_prompt
     from agent_review.reviewer_prompts import PERSONA_ROLES
 
@@ -123,9 +128,15 @@ def preview_node_prompt(
     tools = role in settings.review_tools_roles_list
     protocol = ""
     if tools:
+        git_caps = (
+            frozenset({CAP_GIT_BLAME, CAP_GIT_LOG, CAP_GIT_SHOW})
+            if settings.sandbox_runner_url.strip()
+            else frozenset()
+        )
         protocol = tool_protocol(
             read_state=settings.review_tools_read_state,
             read_diff=settings.review_tools_diff_pages_per_batch > 0,
+            capabilities=git_caps,
         ).strip()
     try:
         sections = assemble_prompt(

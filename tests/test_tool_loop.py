@@ -18,6 +18,7 @@ from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.tool_loop import (
     LoopResult,
     ReviewToolsOptions,
+    _with_protocol,
     citation_path,
     run_tool_loop,
     tool_protocol,
@@ -169,6 +170,23 @@ def test_si_el_sistema_ya_trae_el_protocolo_no_lo_repite(tmp_path: Path) -> None
     assert sent.count("LECTURAS (esta") == 1
     assert sent.count("read_diff") == 1
     assert sent.startswith("Eres un revisor.")
+
+
+def test_si_el_protocolo_ya_esta_el_git_se_anade_al_final() -> None:
+    from agent_review.ports.context import CAP_GIT_BLAME, CAP_GIT_LOG, CAP_GIT_SHOW
+
+    base = tool_protocol()
+    system = "Eres un revisor.\n\n" + base.strip()
+    sent = _with_protocol(
+        system,
+        read_state=False,
+        read_diff=False,
+        capabilities=frozenset({CAP_GIT_BLAME, CAP_GIT_LOG, CAP_GIT_SHOW}),
+    )
+    assert sent.count("SOLO LECTURA") == 1
+    assert sent.index("SOLO LECTURA") < sent.index("git_blame")
+    assert "git_log" in sent
+    assert "git_show" in sent
 
 
 def test_pide_json_mode_al_modelo(tmp_path: Path) -> None:
@@ -1069,3 +1087,164 @@ def test_read_diff_ocupa_hueco_y_no_suma_lecturas(tmp_path: Path) -> None:
     assert "no gasta el cupo de llamadas ni el de bytes" in llm.calls[0]["system"]
     assert "SOLO LECTURA" in llm.calls[0]["system"]
     assert llm.calls[0]["system"].index("SOLO LECTURA") < llm.calls[0]["system"].index("read_diff")
+
+
+class _GitReader:
+    """Lector mínimo que anuncia las tres lecturas git."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def capabilities(self) -> frozenset[str]:
+        return frozenset({"git.blame", "git.log", "git.show"})
+
+    def read_file(self, path: str, **kwargs: Any) -> ReadResult | None:
+        del path, kwargs
+        return None
+
+    def grep(self, pattern: str, **kwargs: Any) -> ToolResult:
+        del pattern, kwargs
+        return ToolResult()
+
+    def list_dir(self, path: str, **kwargs: Any) -> ToolResult:
+        del path, kwargs
+        return ToolResult()
+
+    def blame(self, path: str, *, start: int, end: int) -> ReadResult:
+        self.calls.append(("blame", {"path": path, "start": start, "end": end}))
+        return ReadResult(content="4 abc1234 2026-12-01 Ana fix: cuenta")
+
+    def file_log(self, path: str) -> ReadResult:
+        self.calls.append(("log", {"path": path}))
+        return ReadResult(content="abc1234 2026-12-01 Ana fix: cuenta")
+
+    def show_commit(self, sha: str) -> ReadResult:
+        self.calls.append(("show", {"sha": sha}))
+        return ReadResult(content="abc1234\nAna\nfix: cuenta\nsrc/a.py")
+
+
+def test_sin_runner_el_protocolo_no_nombra_las_lecturas_git(tmp_path: Path) -> None:
+    llm = ScriptedLlm(json.dumps({"findings": []}))
+    _run(llm, build_fixture_reader(tmp_path))
+    system = llm.calls[0]["system"]
+    assert "equivalen a Glob" in system
+    assert "git_blame" not in system
+    assert "git_log" not in system
+    assert "git_show" not in system
+
+
+def test_con_runner_el_bucle_sirve_blame_dentro_de_tool_result() -> None:
+    reader = _GitReader()
+    llm = ScriptedLlm(
+        _tools({"tool": "git_blame", "path": "src/a.py", "start": 4, "end": 4}),
+        json.dumps({"findings": []}),
+    )
+    result = _run(llm, reader)
+    system = llm.calls[0]["system"]
+    assert "git_blame" in system
+    assert "git_log" in system
+    assert "git_show" in system
+    assert system.count("SOLO LECTURA") == 1
+    assert reader.calls == [("blame", {"path": "src/a.py", "start": 4, "end": 4})]
+    assert result.tool_calls == 1
+    assert result.bytes_served > 0
+    assert result.operations == {"git_blame": 1}
+    served = llm.calls[1]["prompt"]
+    assert "<tool_result>" in served
+    assert "4 abc1234 2026-12-01 Ana fix: cuenta" in served
+    assert served.index("<tool_result>") < served.index("abc1234") < served.index("</tool_result>")
+
+
+@pytest.mark.parametrize(
+    ("entry", "call", "operation", "body"),
+    [
+        (
+            {"tool": "git_log", "path": "src/a.py"},
+            ("log", {"path": "src/a.py"}),
+            "git_log",
+            "abc1234 2026-12-01 Ana fix: cuenta",
+        ),
+        (
+            {"tool": "git_show", "sha": "abc1234"},
+            ("show", {"sha": "abc1234"}),
+            "git_show",
+            "src/a.py",
+        ),
+    ],
+)
+def test_el_bucle_sirve_log_y_show(
+    entry: dict[str, Any], call: tuple[str, dict[str, Any]], operation: str, body: str
+) -> None:
+    reader = _GitReader()
+    llm = ScriptedLlm(_tools(entry), json.dumps({"findings": []}))
+    result = _run(llm, reader)
+    assert reader.calls == [call]
+    assert result.tool_calls == 1
+    assert result.bytes_served > 0
+    assert result.operations == {operation: 1}
+    served = llm.calls[1]["prompt"]
+    assert served.index("<tool_result>") < served.index(body) < served.index("</tool_result>")
+
+
+def test_git_log_y_git_show_rechazan_la_peticion_incompleta() -> None:
+    reader = _GitReader()
+    llm = ScriptedLlm(
+        _tools({"tool": "git_log"}, {"tool": "git_show"}),
+        json.dumps({"findings": []}),
+    )
+    result = _run(llm, reader)
+    assert reader.calls == []
+    assert result.tool_calls == 0
+    served = llm.calls[1]["prompt"]
+    assert "git_log sin `path`" in served
+    assert "git_show sin `sha`" in served
+
+
+def test_una_lectura_git_ausente_no_cuenta_como_servida() -> None:
+    reader = _GitReader()
+    reader.file_log = lambda path: None  # type: ignore[method-assign]
+    llm = ScriptedLlm(
+        _tools({"tool": "git_log", "path": "src/no.py"}), json.dumps({"findings": []})
+    )
+    result = _run(llm, reader)
+    assert result.tool_calls == 0
+    assert "no se pudo leer src/no.py" in llm.calls[1]["prompt"]
+
+
+def test_el_corte_de_log_y_show_no_pide_un_rango() -> None:
+    reader = _GitReader()
+
+    def truncated_log(path: str) -> ReadResult:
+        reader.calls.append(("log", {"path": path}))
+        return ReadResult(content="abc", truncated=True)
+
+    def truncated_show(sha: str) -> ReadResult:
+        reader.calls.append(("show", {"sha": sha}))
+        return ReadResult(content="abc", truncated=True)
+
+    reader.file_log = truncated_log  # type: ignore[method-assign]
+    reader.show_commit = truncated_show  # type: ignore[method-assign]
+    llm = ScriptedLlm(
+        _tools({"tool": "git_log", "path": "src/a.py"}, {"tool": "git_show", "sha": "abc"}),
+        json.dumps({"findings": []}),
+    )
+    _run(llm, reader)
+    served = llm.calls[1]["prompt"]
+    assert "no hay mas paginas" in served
+    assert "no admite rango" in served
+    assert "acota start y end" not in served
+
+
+def test_un_log_vacio_dice_que_el_cambio_no_toca_el_fichero() -> None:
+    reader = _GitReader()
+    reader.file_log = lambda path: ReadResult(content="   ")  # type: ignore[method-assign]
+    llm = ScriptedLlm(_tools({"tool": "git_log", "path": "src/a.py"}), json.dumps({"findings": []}))
+    _run(llm, reader)
+    assert "ningun commit de este cambio toca el fichero" in llm.calls[1]["prompt"]
+
+
+def test_git_show_de_un_lector_sin_la_capacidad_es_error(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_tools({"tool": "git_show", "sha": "abc1234"}), json.dumps({"findings": []}))
+    result = _run(llm, build_fixture_reader(tmp_path))
+    assert result.tool_calls == 0
+    assert "herramienta desconocida: git_show" in llm.calls[1]["prompt"]
