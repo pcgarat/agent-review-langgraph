@@ -37,7 +37,7 @@ y sin escritura.
   (`CAP_DIR_GLOB` en `ports/context.py`). El protocolo dice que es el
   equivalente.
 - Una herramienta `git_diff` por fichero. `read_diff` ya sirve páginas del
-  diff de la review, y desde la [060](../../060-revision-por-grupos/spec.md)
+  diff de la review, y desde la [060](../060-revision-por-grupos/spec.md)
   D13 ese diff sale del clon cuando la API del VCS no lo da. Dos
   herramientas para el mismo texto, con numeraciones que pueden no coincidir,
   confunden al modelo y a L0.

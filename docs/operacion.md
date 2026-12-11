@@ -342,8 +342,8 @@ producción el `web` y el worker no arrancan.
 | Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona, aplicados después de L0 (los más graves primero). La fábrica ya no anuncia el tope; si un texto publicado aún trae `{max_findings}`, se sustituye por este número |
 | Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` (§2) |
 | Presupuesto y lotes | `llm_batch_max_chars` | `20000` | Tamaño de un lote en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large` |
-| Presupuesto y lotes | `scope_moved_min_lines` | `8` | Líneas mínimas de un bloque movido al reducir el diff. Provisional hasta la medida de RG6 |
-| Presupuesto y lotes | `scope_group_max_batches` | `4` | Lotes de un grupo antes de partirlo por directorio. Provisional hasta RG9 |
+| Presupuesto y lotes | `scope_moved_min_lines` | `8` | Líneas mínimas de un bloque movido al reducir el diff. La 060 se cerró sin medir tres PR; el 8 se queda |
+| Presupuesto y lotes | `scope_group_max_batches` | `4` | Lotes de un grupo antes de partirlo por directorio. La 060 se cerró sin esa medida; el 4 se queda |
 | Presupuesto y lotes | `scope_map_max_chars` | `8000` | Caracteres del mapa del cambio. Lo que no cabe se cede y se dice |
 | Presupuesto y lotes | `large_review_max_chars` | `200000` | Por encima, el resumen propone partir el PR por los grupos. Por debajo, la review también es parcial si corta el presupuesto |
 | Presupuesto y lotes | `llm_max_concurrent_calls` | `4` | Llamadas al mismo proveedor a la vez, en este proceso. Vale también con `entero` |
@@ -517,7 +517,7 @@ reenvía la lente o el documento, recibe 400.
 | 18 | `instrucciones_sin_tope` | Revisión nueva (`migracion-0018`) que sustituye `instructions` de una persona solo cuando son idénticas a la fábrica anterior (la que termina en `Como maximo {max_findings} hallazgos.`) por la fábrica sin tope. Un texto editado se conserva. Hace `setdefault` de `review_tools_notebook_chars` = 4000, `review_tools_diff_page_chars` = 8000, `review_tools_diff_pages_per_batch` = 1 y `review_tools_diff_pages_per_review` = 4. Los números están escritos en la migración, no leídos de `Settings` |
 | 19 | `guia_de_cada_persona` | Revisión nueva (`migracion-0019`) que, en cada persona, deja solo `guide` con el fichero y quita `system`, `lens` e `instructions`. Si alguno no era el de fábrica, lo deja en el log: dejan de viajar. Quita `persona` del verificador, el corrector y `cli`. El documento anterior queda en el historial. La misma función convierte un documento restaurado después ([ADR-0065](adr/0065-la-hoja-por-capas.md)). La imagen anterior no puede seguir en marcha cuando se escribe: rechaza `guide` |
 | 20 | `dial_del_orquestador` | Revisión nueva (`migracion-0020`) que hace `setdefault` de `llm_model_orchestrator` = `""`. Un valor ya publicado no se pisa. Vacío es no llamar al modelo ([ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)) |
-| 21 | `resultados_de_grupo` | Crea `group_reviews`: el resultado de un par persona × grupo, con la clave de la [060](iniciativas/060-revision-por-grupos/spec.md) D10. No toca el documento de diales |
+| 21 | `resultados_de_grupo` | Crea `group_reviews`: el resultado de un par persona × grupo, con la clave de la [060](iniciativas/archivo/060-revision-por-grupos/spec.md) D10. No toca el documento de diales |
 | 22 | `diales_de_grupos` | Revisión nueva (`migracion-0022`) que hace `setdefault` de `llm_diff_strategy` = `entero` y del resto de diales del reparto con su fábrica. Un valor ya publicado no se pisa |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
@@ -1004,7 +1004,7 @@ puertos). Una petición sin bearer —cuando hay uno configurado— da `401`.
 | `GET` | `/workspaces/{id}/blame` | `path`, `start`, `end` (como máximo 40 líneas) | `200 {content, total_bytes, truncated}`. Una línea anterior al merge-base sale como «anterior a este cambio», sin autor ni fecha. `403` si la ruta está vetada; `404` si no existe |
 | `GET` | `/workspaces/{id}/log` | `path` | `200 {content}` con hasta 20 commits entre el merge-base y `head` que tocan el fichero |
 | `GET` | `/workspaces/{id}/commit` | `sha` (7–40 hex, de ese rango) | `200 {content}`: mensaje y ficheros no vetados, sin parche. Un sha de fuera es `400` y no devuelve el commit |
-| `GET` | `/workspaces/{id}/diff` | `base`, `head` (los dos sha, 7–64 hex) | `200 {content}`: `git diff` entre el merge-base y `head`. Un sha que no es hex es `400`. Una ruta vetada no sale en el texto. Lo usa `DiffSource` cuando el diff de la API no cabe ([060](iniciativas/060-revision-por-grupos/spec.md)) |
+| `GET` | `/workspaces/{id}/diff` | `base`, `head` (los dos sha, 7–64 hex) | `200 {content}`: `git diff` entre el merge-base y `head`. Un sha que no es hex es `400`. Una ruta vetada no sale en el texto. Lo usa `DiffSource` cuando el diff de la API no cabe ([060](iniciativas/archivo/060-revision-por-grupos/spec.md)) |
 | `DELETE` | `/workspaces/{id}` | — | `200 {deleted}` |
 
 Sin merge-base, `blame`, `log` y `commit` responden `200` con `no hay base`.

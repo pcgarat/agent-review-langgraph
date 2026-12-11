@@ -10,20 +10,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-### 060 — Revisión de PR grandes por grupos
-
-**Estado:** spec aprobada. B0–B6 están en el código. Abiertas la medida de tres
-PR (RG6, RG9) y el *gold set* (RG19). La fábrica del dial queda en `entero`.
-
-El dial `llm_diff_strategy` elige el reparto: `entero` es la review de hoy;
-`auto`, por encima de un lote, reduce el diff, lo parte en grupos y cada
-persona revisa los grupos de su superficie. Una pasada aparte mira las costuras
-y el siguiente push solo revisa lo que cambió. Va primero leer el diff de un PR
-de más de 20 000 líneas, que GitHub no sirve (PR 83). Después, la reducción y
-el mapa, sin modelo.
-[spec](060-revision-por-grupos/spec.md) ·
-[plan](060-revision-por-grupos/plan.md) ·
-[todo](060-revision-por-grupos/todo.md).
+Ninguna.
 
 ## Pendientes humanos o externos
 
