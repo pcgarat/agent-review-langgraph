@@ -367,6 +367,28 @@ def _git_response(result: Any) -> GitReadResponse:
     )
 
 
+class DiffResponse(BaseModel):
+    content: str
+
+
+@app.get("/workspaces/{workspace_id}/diff")
+def diff_workspace(
+    workspace_id: str,
+    base: str,
+    head: str,
+    authorization: str | None = Header(default=None),
+) -> DiffResponse:
+    """`git diff <base> <head>` en el clon de lectura. Los sha se validan."""
+    settings = get_settings()
+    _verify_token(settings, authorization)
+    workspace = _get_workspace(settings, workspace_id)
+    try:
+        content = workspace.diff(base, head)
+    except (ToolError, ValueError, GitRefError) as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return DiffResponse(content=content)
+
+
 @app.get("/workspaces/{workspace_id}/blame")
 def blame_workspace(
     workspace_id: str,

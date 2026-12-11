@@ -12,8 +12,8 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ### 060 — Revisión de PR grandes por grupos
 
-**Estado:** spec aprobada. Con plan y tareas. La fábrica del dial queda en
-`entero`: ninguna review cambia de reparto hasta publicar `auto`.
+**Estado:** spec aprobada. B0–B6 están en el código. Abiertas la medida de tres
+PR (RG6, RG9) y el *gold set* (RG19). La fábrica del dial queda en `entero`.
 
 El dial `llm_diff_strategy` elige el reparto: `entero` es la review de hoy;
 `auto`, por encima de un lote, reduce el diff, lo parte en grupos y cada

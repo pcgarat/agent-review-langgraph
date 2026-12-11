@@ -441,6 +441,27 @@ const PARAMETER_FIELDS: Readonly<Record<string, ParameterSpec>> = {
 }
 
 export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
+  llm_diff_strategy: {
+    label: 'Reparto del diff',
+    section: 'motor',
+    engine: 'llm',
+    options: [
+      { value: 'entero', label: 'Diff entero' },
+      { value: 'auto', label: 'Reducir y partir si no cabe' },
+    ],
+    help:
+      'entero: cada revisor lee el diff de hoy. auto: se quita el ruido de movimiento y, ' +
+      'si no cabe en un lote, se parte en grupos. Una revisión ya empezada no cambia. ' +
+      'Con Claude este valor no se usa.',
+  },
+  llm_model_seams: {
+    label: 'Modelo de costuras',
+    section: 'nodos',
+    engine: 'llm',
+    dynamic: true,
+    help:
+      'Modelo de la pasada que mira lo que solo se ve entre grupos. Vacío o no corre: esa pasada no se hace.',
+  },
   review_engine: {
     label: 'Motor de las próximas revisiones',
     section: 'motor',
@@ -554,6 +575,46 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     engine: 'llm',
     integer: true,
     help: 'Caracteres de diff de un lote. Un fichero que no cabe se parte por bloques.',
+  },
+  scope_moved_min_lines: {
+    label: 'Líneas de un bloque movido',
+    section: 'lotes',
+    group: 'Cómo se parte el diff',
+    engine: 'llm',
+    integer: true,
+    help: 'Cuántas líneas iguales, como mínimo, hacen falta para tratar un bloque como movido al reducir el diff.',
+  },
+  scope_group_max_batches: {
+    label: 'Lotes por grupo',
+    section: 'lotes',
+    group: 'Cómo se parte el diff',
+    engine: 'llm',
+    integer: true,
+    help: 'A partir de cuántos lotes un grupo de ficheros se parte por directorio. El test se queda con su código.',
+  },
+  scope_map_max_chars: {
+    label: 'Tamaño del mapa',
+    section: 'lotes',
+    group: 'Cómo se parte el diff',
+    engine: 'llm',
+    integer: true,
+    help: 'Caracteres del mapa del cambio. Lo que no cabe se quita, de menos riesgo a más, y el mapa lo dice.',
+  },
+  large_review_max_chars: {
+    label: 'Tamaño para proponer partir',
+    section: 'lotes',
+    group: 'Cómo se parte el diff',
+    engine: 'llm',
+    integer: true,
+    help: 'Si el diff efectivo pasa de este tamaño, el resumen propone partir el PR siguiendo los grupos.',
+  },
+  llm_max_concurrent_calls: {
+    label: 'Llamadas a la vez',
+    section: 'lotes',
+    group: 'Topes',
+    engine: 'llm',
+    integer: true,
+    help: 'Cuántas llamadas al mismo proveedor pueden ir a la vez en este proceso. También vale con el diff entero.',
   },
   llm_batch_retries: {
     label: 'Reintentos de un lote',

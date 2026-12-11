@@ -363,6 +363,42 @@ class LlmReviewer:
         # modelo de ese lote los tenia delante, asi que una cita suya no es «sin
         # leer» (048 D6). Cada lote es una llamada aparte y no ve el CONTEXT de otro.
         self._l1_served: set[str] = set()
+        # Par persona × grupo (060 D6). Vacío en la review entera. `fork` no
+        # comparte estos campos: cada par tiene su diff, su cuota y sus tokens.
+        self._pair_budget: int | None = None
+        self._group_preamble = ""
+        self._allowed_files: frozenset[str] | None = None
+        self._fork_system = system
+        self._fork_instructions = instructions
+        self._fork_lens = lens
+
+    def fork(self) -> LlmReviewer:
+        """Otra instancia con la misma configuración y sin el estado de una review."""
+        return LlmReviewer(
+            llm=self._llm,
+            name=self.name,
+            max_findings=self._max_findings,
+            max_tokens=self._max_tokens,
+            budget=self._budget,
+            budget_limit=self._mounted_limit,
+            budget_total=self._budget_total,
+            batch_max_chars=self._batch_max_chars,
+            context_max_chars=self._context_max_chars,
+            reasoning_sink=self._reasoning_sink,
+            batch_retries=self._batch_retries,
+            sleep=self._sleep,
+            reader_factory=self._reader_factory,
+            tool_limits=self._tool_limits,
+            tool_options=self._tool_options,
+            system=self._fork_system,
+            instructions=self._fork_instructions,
+            lens=self._fork_lens,
+            guide=self._guide,
+            notebook_chars=self._notebook_chars,
+            diff_page_chars=self._diff_page_chars,
+            diff_pages_per_batch=self._diff_pages_per_batch,
+            diff_pages_per_review=self._diff_pages_per_review,
+        )
 
     # Revisa por lotes y declara lo que no lee (012): si la persona cae entera, el
     # nodo marca sus ficheros como `failed` en vez de callar.
@@ -424,7 +460,9 @@ class LlmReviewer:
         self._residual = []
         self._gaps = []
         self._l1_served = set()
-        self._budget_limit = self._limit_for(context)
+        self._budget_limit = (
+            self._pair_budget if self._pair_budget is not None else self._limit_for(context)
+        )
         self._last_loop = None
         # Una review no valida citas de la anterior (S1): el registro es por review.
         self._readings.clear()
@@ -547,6 +585,15 @@ class LlmReviewer:
         reviewed = [path for path in order if path not in missing]
         skipped = {path: missing[path] for path in order if path in missing}
         capped = self._cap(findings)
+        if self._allowed_files is not None:
+            outside = [finding for finding in capped if finding.file not in self._allowed_files]
+            if outside:
+                logger.info(
+                    "%s: %d hallazgos fuera del grupo; no se publican",
+                    self.name,
+                    len(outside),
+                )
+            capped = [finding for finding in capped if finding.file in self._allowed_files]
         kept_ids = {finding.id for finding in capped}
         return ReviewerResult(
             findings=capped,
@@ -704,6 +751,8 @@ class LlmReviewer:
         # Con herramientas, `PRECACHE_CONTEXT=off` deja el CONTEXT fuera del prompt:
         # el modelo lee lo que necesita (cuesta turnos) y el prompt base baja (C1).
         numbered = number_diff(diff)
+        if self._group_preamble:
+            numbered = f"{self._group_preamble.rstrip()}\n\n{numbered}"
         precache = self._reader_factory is None or self._tool_options.precache_context
         l1, omitted = (
             pack_l1_context(

@@ -95,6 +95,10 @@ eso vale también con el dial en `entero`.
   `llm_diff_strategy` no se mueve: sigue en `entero` aunque el *gold set*
   aguante. Publicar `auto` es aparte.
 
+  *2026-12-11.* En este corte no hay acceso al PR #3 ni a otros dos PR grandes,
+  ni a una corrida del *gold set* con proveedor. Los números de arriba se
+  quedan. RG6, RG9 y RG19 siguen abiertas.
+
 ## Orden y dependencias
 
 ```mermaid

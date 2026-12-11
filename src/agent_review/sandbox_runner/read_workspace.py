@@ -370,6 +370,23 @@ class ReadWorkspace:
         text = _show_without_denied(result.stdout, self._denylist)
         return _clip_text(text, self._max_bytes)
 
+    def diff(self, base: str, head: str) -> str:
+        """`git diff` entre dos sha. Los dos pasan por `require_sha` antes del argv.
+
+        Una ruta vetada no sale en el texto. Sin merge-base el llamador no llega
+        aquí: esta fuente no sirve si no hay ancestro.
+        """
+        left = require_sha(base)
+        right = require_sha(head)
+        result = self._run(["diff", "--no-color", left, right])
+        if result is None:
+            raise ToolError("git diff excedio el tiempo")
+        if result.returncode != 0:
+            detail = _redact((result.stderr or "").strip()[:300], self._token)
+            detail = detail or str(result.returncode)
+            raise ToolError(f"git diff no pudo comparar esos commits: {detail}")
+        return _diff_without_denied(result.stdout, self._denylist)
+
     def _commit_in_change(self, sha: str) -> str:
         candidate = sha.strip().lower()
         if _SHA.fullmatch(candidate) is None:
@@ -750,6 +767,14 @@ def _reject_span(start: int, end: int, limit: int) -> None:
 
 def _no_base() -> ReadResult:
     return ReadResult(content=_NO_BASE, total_bytes=len(_NO_BASE.encode("utf-8")))
+
+
+def _diff_without_denied(diff: str, denylist: tuple[str, ...]) -> str:
+    if not denylist or not diff:
+        return diff
+    from agent_review.scope import split_diff
+
+    return "".join(block for path, block in split_diff(diff) if not is_denied(path, denylist))
 
 
 def _show_without_denied(stdout: str, denylist: tuple[str, ...]) -> str:

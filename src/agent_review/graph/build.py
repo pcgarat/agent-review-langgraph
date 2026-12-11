@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tool_loop import LoopResult, citation_line, citation_path
+from agent_review.diff_source import DiffSource, DiffUnreadable
 from agent_review.domain.models import (
     PENDING_ACTIONS,
     ApprovalRequest,
@@ -50,8 +51,22 @@ from agent_review.domain.models import (
 from agent_review.errors import PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
-from agent_review.gate import admit, persona_lines
+from agent_review.gate import SURFACE_PATTERNS, admit, persona_lines
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
+from agent_review.group_diff import group_diff
+from agent_review.group_plan import (
+    assign_budget,
+    assign_pages,
+    cross_group_edges,
+    diff_hash,
+    groups_of,
+    interface_diff,
+    plan_pairs,
+    prepare_auto,
+    prompt_fingerprint,
+    reanchor,
+)
+from agent_review.group_review_store import GroupKey, GroupReviewStore
 from agent_review.orchestrator import (
     clipped_diff,
     complete_step,
@@ -79,6 +94,7 @@ from agent_review.prompt_assembly import PromptCall
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
+    classify,
     merge_file_classes,
     merge_ignore_patterns,
     prioritize_diff,
@@ -202,6 +218,13 @@ class ReviewState(TypedDict, total=False):
     # de cada fichero; cada persona que revisa por lotes anade lo que leyo y lo que
     # no. El reducer las combina: un fichero cuenta como revisado si alguien lo leyo.
     coverage: Annotated[ReviewCoverage | None, _merge_coverage]
+    # Reparto por grupos (060). Ausentes: la review es la de hoy.
+    diff_unavailable: str
+    change_map: str
+    groups: list[dict[str, object]]
+    change_edges: list[list[str]]
+    group_visits: Annotated[dict[str, list[str]], _merge_visits]
+    split_threshold: int
     # Resultado del merge: sin reducer, se sustituye (no se acumula).
     merged: list[Finding]
     # Ids de hallazgos ya grounded tras el merge (009 V7): alguna persona del
@@ -244,6 +267,18 @@ class ReviewState(TypedDict, total=False):
     # `ApprovalRequest`: el worker reconstruye la pausa desde este estado, no
     # desde el valor del `interrupt`. Ausente, la tarjeta sigue siendo la de `llm`.
     pause_kind: str
+
+
+def _merge_visits(
+    left: dict[str, list[str]] | None, right: dict[str, list[str]] | None
+) -> dict[str, list[str]]:
+    merged: dict[str, list[str]] = {key: list(roles) for key, roles in (left or {}).items()}
+    for key, roles in (right or {}).items():
+        bucket = merged.setdefault(key, [])
+        for role in roles:
+            if role not in bucket:
+                bucket.append(role)
+    return merged
 
 
 def _merge_coverage(
@@ -1041,6 +1076,18 @@ def build_graph(
     verifier_require_verified_for: Sequence[str] | None = None,
     orchestrator: LlmPort | None = None,
     list_solutions: Callable[[str, str, str, str], Sequence[str]] | None = None,
+    diff_strategy: str = "entero",
+    batch_max_chars: int = 20_000,
+    moved_min_lines: int = 8,
+    group_max_batches: int = 4,
+    map_max_chars: int = 8_000,
+    large_review_max_chars: int = 200_000,
+    diff_pages_per_review: int = 4,
+    git_diff: Any = None,
+    group_store: GroupReviewStore | None = None,
+    seams_llm: LlmPort | None = None,
+    seams_model: str = "",
+    role_models: Mapping[str, str] | None = None,
 ) -> StateGraph[ReviewState]:
     """Construye el grafo de review (Fase 3-E7).
 
@@ -1098,10 +1145,34 @@ def build_graph(
     surfaces = {role: list(patterns) for role, patterns in (scope_surfaces or {}).items()}
     # Se rellena al terminar de cablear el grafo. `scope` lo lee al correr, no al definirse.
     shape: dict[str, object] = {"nodes": [], "edges": []}
+    if not isinstance(vcs, DiffSource):
+        vcs = DiffSource(vcs, git_diff=git_diff)
+    strategy = diff_strategy if diff_strategy in {"entero", "auto"} else "entero"
+    models = dict(role_models or {})
+    surface_patterns = {
+        role: tuple(SURFACE_PATTERNS.get(role, ())) + tuple(surfaces.get(role, ()))
+        for role in {*SURFACE_PATTERNS, *surfaces}
+    }
 
     def scope(state: ReviewState) -> ReviewState:
         request = ReviewRequest.model_validate(state["request"])
-        diff = vcs.get_diff(request.repo, request.pr_id)
+        try:
+            diff = vcs.get_diff(request.repo, request.pr_id)
+        except DiffUnreadable as exc:
+            pr_url, source_branch, graph_shape = _launch_facts(vcs, request, shape)
+            return {
+                "request": request,
+                "diff": "",
+                "diff_unavailable": str(exc),
+                "findings": [],
+                "source_status": {},
+                "fix_recipes": list(recipes),
+                "fix_max_attempts": int(policy.guards.get("max_fix_attempts", 2) or 1),
+                "budget_total": budget_total,
+                "pr_url": pr_url,
+                "source_branch": source_branch,
+                "graph_shape": graph_shape,
+            }
         # Ruido fuera (lockfiles, generados, vendor) y el resto ordenado por
         # prioridad, sin recortar (012 C8): el unico tope de coste es el presupuesto
         # por review, y quien se corta por el lo declara en la cobertura.
@@ -1115,6 +1186,24 @@ def build_graph(
             diff=diff,
             doc_paths=doc_paths,
         )
+        change_map = ""
+        grouped: list[dict[str, object]] = []
+        change_edges: list[list[str]] = []
+        if strategy == "auto":
+            diff, coverage, change_map, grouped, change_edges = prepare_auto(
+                diff,
+                coverage,
+                batch_chars=batch_max_chars,
+                moved_min_lines=moved_min_lines,
+                max_batches=group_max_batches,
+                map_chars=map_max_chars,
+                contents=dict(review_context.contents),
+                orchestrator=orchestrator,
+            )
+        if isinstance(vcs, DiffSource):
+            for path in vcs.omissions(request.repo, request.pr_id):
+                coverage.file_class.setdefault(path, classify(path, classes))
+                coverage.skipped.setdefault(path, SkipReason.DEFERRED)
         # Puerta de entrada (048 D2): sobre el diff ya filtrado, solo entre las
         # personas con modelo. El tope blando se reparte entre las que entran.
         gate = admit(
@@ -1132,7 +1221,7 @@ def build_graph(
         # viajan en el estado: `build_fix_wait` los necesita para armar la wave sin
         # conocer la configuracion.
         pr_url, source_branch, graph_shape = _launch_facts(vcs, request, shape)
-        return {
+        update: ReviewState = {
             "request": request,
             "diff": diff,
             "review_context": review_context,
@@ -1148,6 +1237,90 @@ def build_graph(
             "source_branch": source_branch,
             "graph_shape": graph_shape,
         }
+        if grouped:
+            update["change_map"] = change_map
+            update["groups"] = grouped
+            update["change_edges"] = change_edges
+            update["split_threshold"] = large_review_max_chars
+        return update
+
+    def _dispatch_groups(state: ReviewState, request: ReviewRequest) -> list[Send]:
+        roster_map = state.get("skill_roster")
+        if isinstance(roster_map, dict):
+            roles = [
+                reviewer.name
+                for reviewer in reviewers
+                if reviewer.name in PERSONA_ROLES and reviewer.name in roster_map
+            ]
+        else:
+            admitted = state.get("admitted_personas") or {}
+            roles = [
+                reviewer.name
+                for reviewer in reviewers
+                if reviewer.name in PERSONA_ROLES and reviewer.name in admitted
+            ]
+        groups = groups_of([item for item in state.get("groups") or [] if isinstance(item, dict)])
+        coverage = state.get("coverage")
+        classes_of = dict(coverage.file_class) if coverage is not None else {}
+        depths = {
+            str(item.get("id", "")): str(item.get("depth") or "full")
+            for item in state.get("groups") or []
+            if isinstance(item, dict)
+        }
+        pairs = plan_pairs(groups, roles, classes_of, depths, patterns=surface_patterns)
+        launched = assign_budget(
+            pairs,
+            budget_total if budget_total is not None else 0,
+            batch_chars=batch_max_chars,
+        )
+        assign_pages(launched, {role: diff_pages_per_review for role in roles})
+        blocks = split_diff(state.get("diff") or "")
+        preamble = (state.get("change_map") or "").strip()
+        raw_ctx = state.get("review_context")
+        if raw_ctx is not None:
+            intent = ReviewContext.model_validate(raw_ctx).intent.strip()
+            if intent:
+                preamble = f"{preamble}\n\nIntención: {intent}".strip()
+        sends: list[Send] = []
+        for pair in launched:
+            sends.append(
+                Send(
+                    "reviewer",
+                    {
+                        "request": request,
+                        "diff": group_diff(blocks, pair.paths),
+                        "review_context": state.get("review_context"),
+                        "reviewer": pair.role,
+                        "pair": pair.as_dict(),
+                        "change_map": preamble,
+                    },
+                )
+            )
+        edge_pairs = [
+            (str(item[0]), str(item[1]))
+            for item in state.get("change_edges") or []
+            if isinstance(item, list) and len(item) == 2
+        ]
+        if seams_llm is not None and len(groups) >= 2 and cross_group_edges(groups, edge_pairs):
+            sends.append(
+                Send(
+                    "seams",
+                    {
+                        "request": request,
+                        "diff": state.get("diff") or "",
+                        "review_context": state.get("review_context"),
+                        "change_map": preamble,
+                    },
+                )
+            )
+        if not sends:
+            sends.append(
+                Send(
+                    "reviewer",
+                    {"request": request, "diff": state.get("diff") or "", "reviewer": ""},
+                )
+            )
+        return sends
 
     def dispatch(state: ReviewState) -> list[Send]:
         """Fan-out: una rama por persona del roster, sobre el mismo diff y contexto.
@@ -1158,6 +1331,10 @@ def build_graph(
         rama vacía lleva al merge: el grafo no se queda sin camino a publicar.
         """
         request = ReviewRequest.model_validate(state["request"])
+        if state.get("diff_unavailable"):
+            return [Send("reviewer", {"request": request, "diff": "", "reviewer": ""})]
+        if state.get("groups"):
+            return _dispatch_groups(state, request)
         roster_map = state.get("skill_roster")
         if isinstance(roster_map, dict):
             names = [
@@ -1181,14 +1358,75 @@ def build_graph(
         }
         return [Send("reviewer", {**payload, "reviewer": name}) for name in names or [""]]
 
+    def _pair_key(state: ReviewState, role: str, text: str) -> GroupKey | None:
+        if group_store is None:
+            return None
+        request = ReviewRequest.model_validate(state["request"])
+        persona = next((item for item in reviewers if item.name == role), None)
+        guide = str(getattr(persona, "_guide", "") or "")
+        system = str(getattr(persona, "_system", "") or "")
+        return GroupKey(
+            repo=request.repo,
+            pr_id=request.pr_id,
+            diff_hash=diff_hash(text),
+            persona=role,
+            prompt_fingerprint=prompt_fingerprint(role, guide, system),
+            model=models.get(role, ""),
+        )
+
+    def _stored_pair(state: ReviewState, pair: dict[str, object], role: str) -> ReviewState | None:
+        key = _pair_key(state, role, state.get("diff") or "")
+        if key is None or group_store is None:
+            return None
+        raw = group_store.get(key)
+        if raw is None:
+            return None
+        findings: list[Finding] = []
+        for item in raw:
+            try:
+                findings.append(Finding.model_validate(item))
+            except ValidationError:
+                continue
+        kept = reanchor(findings, state.get("diff") or "")
+        update: ReviewState = {
+            "findings": kept,
+            "finding_sources": {_finding_id(item): role for item in kept},
+        }
+        group_id = str(pair.get("group_id") or "")
+        if group_id:
+            update["group_visits"] = {group_id: [role]}
+        return update
+
+    def _remember_pair(
+        state: ReviewState, pair: dict[str, object], role: str, findings: list[Finding]
+    ) -> None:
+        del pair
+        key = _pair_key(state, role, state.get("diff") or "")
+        if key is None or group_store is None:
+            return
+        group_store.put(key, [item.model_dump(mode="json") for item in findings])
+
     def reviewer(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
         name = state["reviewer"]
         reviewer = next((r for r in reviewers if r.name == name), None)
         if reviewer is None:
             return {"findings": []}
+        raw_pair = state.get("pair")
+        pair = raw_pair if isinstance(raw_pair, dict) else None
+        if pair is not None and hasattr(reviewer, "fork"):
+            reviewer = reviewer.fork()
+            reviewer._pair_budget = int(pair.get("quota") or 0)
+            reviewer._diff_pages_per_review = int(pair.get("pages") or 0)
+            reviewer._group_preamble = str(state.get("change_map") or "")
+            paths = pair.get("paths")
+            allowed = frozenset(str(path) for path in paths) if isinstance(paths, list) else None
+            reviewer._allowed_files = allowed
         request = ReviewRequest.model_validate(state["request"])
         raw_ctx = state.get("review_context")
         context = ReviewContext.model_validate(raw_ctx) if raw_ctx is not None else None
+        stored = _stored_pair(state, pair, name) if pair is not None else None
+        if stored is not None:
+            return stored
         try:
             result = reviewer.review(
                 repo=request.repo,
@@ -1253,6 +1491,80 @@ def build_graph(
                     "testing_gaps": list(result.testing_gaps),
                 }
             }
+        if pair is not None:
+            group_id = str(pair.get("group_id") or "")
+            if group_id:
+                update["group_visits"] = {group_id: [reviewer.name]}
+            _remember_pair(state, pair, reviewer.name, result.findings)
+        return update
+
+    def seams(state: ReviewState) -> ReviewState:
+        """Pasada de costuras. No corre si el dispatch no la manda."""
+        if seams_llm is None:
+            return {"findings": []}
+        request = ReviewRequest.model_validate(state["request"])
+        groups = groups_of([item for item in state.get("groups") or [] if isinstance(item, dict)])
+        edge_pairs = [
+            (str(item[0]), str(item[1]))
+            for item in state.get("change_edges") or []
+            if isinstance(item, list) and len(item) == 2
+        ]
+        coverage = state.get("coverage")
+        classes_of = dict(coverage.file_class) if coverage is not None else {}
+        blocks = split_diff(state.get("diff") or "")
+        material = interface_diff(blocks, groups=groups, edges=edge_pairs, classes=classes_of)
+        if not material.strip():
+            return {"findings": []}
+        guide = _seams_guide()
+        key = GroupKey(
+            repo=request.repo,
+            pr_id=request.pr_id,
+            diff_hash=diff_hash(material),
+            persona="seams",
+            prompt_fingerprint=prompt_fingerprint("seams", guide),
+            model=seams_model,
+        )
+        if group_store is not None:
+            raw = group_store.get(key)
+            if raw is not None:
+                loaded: list[Finding] = []
+                for item in raw:
+                    if not isinstance(item, dict):
+                        continue
+                    try:
+                        loaded.append(Finding.model_validate(item))
+                    except ValidationError:
+                        continue
+                kept = reanchor(loaded, state.get("diff") or "")
+                return {
+                    "findings": kept,
+                    "finding_sources": {_finding_id(item): "seams" for item in kept},
+                    "group_visits": {"seams": ["seams"]},
+                }
+        from agent_review.adapters.llm_reviewer import LlmReviewer
+
+        persona = LlmReviewer(llm=seams_llm, name="seams", guide=guide, max_findings=10)
+        persona._group_preamble = str(state.get("change_map") or "")
+        raw_ctx = state.get("review_context")
+        context = ReviewContext.model_validate(raw_ctx) if raw_ctx is not None else None
+        result = persona.review(
+            repo=request.repo,
+            pr_id=request.pr_id,
+            diff=material,
+            head_sha=request.head_sha,
+            review_key=request.review_key,
+            context=context,
+        )
+        if group_store is not None:
+            group_store.put(key, [item.model_dump(mode="json") for item in result.findings])
+        update: ReviewState = {
+            "findings": result.findings,
+            "finding_sources": {_finding_id(item): "seams" for item in result.findings},
+            "group_visits": {"seams": ["seams"]},
+        }
+        if result.tokens_used:
+            update["tokens_spent"] = {"seams": result.tokens_used}
+            update["node_tokens"] = {"seams": result.tokens_used}
         return update
 
     def merge(state: ReviewState) -> ReviewState:
@@ -1699,6 +2011,7 @@ def build_graph(
     graph.add_node("learnings_match", node("learnings_match", learnings_match), retry_policy=retry)
     graph.add_node("select", node("select", select), retry_policy=retry)
     graph.add_node("reviewer", node("reviewer", reviewer), retry_policy=retry)
+    graph.add_node("seams", node("seams", seams), retry_policy=retry)
     graph.add_node("merge", node("merge", merge))
     graph.add_node("verify", node("verify", verify), retry_policy=retry)
     graph.add_node("policy", node("policy", apply_policy))
@@ -1712,11 +2025,12 @@ def build_graph(
 
     graph.add_edge(START, "scope")
     graph.add_edge("scope", "depth")
-    graph.add_conditional_edges("depth", after_depth, ["intent", "reviewer"])
+    graph.add_conditional_edges("depth", after_depth, ["intent", "reviewer", "seams"])
     graph.add_edge("intent", "learnings_match")
     graph.add_edge("learnings_match", "select")
-    graph.add_conditional_edges("select", dispatch, ["reviewer"])
+    graph.add_conditional_edges("select", dispatch, ["reviewer", "seams"])
     graph.add_edge("reviewer", "merge")
+    graph.add_edge("seams", "merge")
     graph.add_edge("merge", "verify")
     graph.add_edge("verify", "policy")
     graph.add_edge("policy", "hitl")
@@ -1964,6 +2278,13 @@ def _inline_failure_is_transient(exc: BaseException) -> bool:
     return isinstance(exc, (TimeoutError, subprocess.TimeoutExpired, ConnectionError, OSError))
 
 
+def _seams_guide() -> str:
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "personas" / "seams.md"
+    return path.read_text(encoding="utf-8")
+
+
 def _publish_review(
     state: ReviewState,
     *,
@@ -1972,13 +2293,24 @@ def _publish_review(
     delivery: DeliveryFormatter | None,
 ) -> ReviewState:
     request = ReviewRequest.model_validate(state["request"])
+    unavailable_diff = (state.get("diff_unavailable") or "").strip()
+    if unavailable_diff:
+        vcs.post_comment(
+            request.repo,
+            request.pr_id,
+            "## Code review automática\n\n"
+            "No se pudo leer el diff de este PR, así que no hay review.\n\n"
+            f"{unavailable_diff}\n",
+        )
+        return {"published": True, "inlined_count": 0}
     findings = _merged(state)
     decisions = state.get("decisions", [])
     human = state.get("human_decisions")
     fixes = state.get("fixes", {})
     unavailable = _unavailable_sources(state)
     coverage = state.get("coverage")
-    partial = coverage is not None and coverage.partial
+    group_lines, group_cut, suggest = _group_summary(state, large_chars=_group_limit(state))
+    partial = (coverage is not None and coverage.partial) or group_cut
     by_id = {d.finding_id: d for d in decisions}
     # 011: los `drop` siguen en `merged` (metrica) pero no se publican.
     publishable: list[Finding] = []
@@ -2152,7 +2484,11 @@ def _publish_review(
         human=human,
         coverage=coverage,
         personas=persona_lines(state.get("admitted_personas"), state.get("declined_personas")),
-        notes=[*_render_persona_notes(state.get("persona_notes")), *_orchestrator_lines(state)],
+        notes=[
+            *_render_persona_notes(state.get("persona_notes")),
+            *_orchestrator_lines(state),
+            *group_lines,
+        ],
     )
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)
@@ -2569,7 +2905,75 @@ _SKIP_NOTE = {
     SkipReason.TOO_LARGE: "demasiado grande para un lote",
     SkipReason.BUDGET: "presupuesto agotado",
     SkipReason.FAILED: "fallo del modelo",
+    SkipReason.DEFERRED: "queda fuera del grupo; se puede leer con read_diff",
 }
+
+
+def _group_limit(state: ReviewState) -> int:
+    raw = state.get("split_threshold")
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) else 200_000
+
+
+def _group_summary(state: ReviewState, *, large_chars: int) -> tuple[list[str], bool, bool]:
+    """Tabla por grupo. El segundo valor dice si el presupuesto dejó grupos fuera."""
+    raw_groups = [item for item in state.get("groups") or [] if isinstance(item, dict)]
+    if not raw_groups:
+        return [], False, False
+    visits = state.get("group_visits") or {}
+    coverage = state.get("coverage")
+    notes = list(coverage.reductions) if coverage is not None else []
+    lines = ["### Grupos", ""]
+    cut = False
+    names: list[str] = []
+    for item in raw_groups:
+        group_id = str(item.get("id") or "")
+        raw_paths = item.get("paths")
+        paths = (
+            [str(path) for path in raw_paths if isinstance(path, str)]
+            if isinstance(raw_paths, list)
+            else []
+        )
+        depth = str(item.get("depth") or "full")
+        raw_batches = item.get("batches")
+        batches = raw_batches if isinstance(raw_batches, int) else 1
+        people = visits.get(group_id) or []
+        if not people:
+            cut = True
+            unread = batches
+        else:
+            unread = 0
+            if coverage is not None:
+                unread = sum(
+                    1
+                    for path in paths
+                    if coverage.skipped.get(path) not in (None, SkipReason.IGNORED)
+                )
+        label = ", ".join(f"`{path}`" for path in paths[:6])
+        if len(paths) > 6:
+            label = f"{label} y {len(paths) - 6} más"
+        who = ", ".join(people) if people else "nadie"
+        own = [note for note in notes if any(path in note for path in paths)]
+        reduced = f" Reducido: {'; '.join(own)}." if own else ""
+        lines.append(
+            f"- `{group_id}` {depth}: {who}. Lotes sin revisar: {unread}. {label}.{reduced}"
+        )
+        names.append(label)
+    if cut:
+        lines.insert(0, "> **Review parcial:** el presupuesto no alcanzó para todos los grupos.")
+        lines.insert(1, "")
+    suggest = len(state.get("diff") or "") > large_chars
+    if suggest:
+        lines.extend(
+            [
+                "",
+                "Este PR pasa el tamaño a partir del cual conviene partirlo. "
+                "Los grupos de arriba son la partición.",
+                "",
+            ]
+        )
+    return lines, cut, suggest
+
+
 _CLASS_NOTE = {
     FileClass.CONFIG: "de configuración",
     FileClass.CODE: "de código",

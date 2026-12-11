@@ -33,6 +33,7 @@ from agent_review.migrations import (
     apply_migrations,
     bindings_to_dials,
     effective_max_autonomy,
+    groups_document,
     instructions_without_cap,
     lens_document,
     max_autonomy_document,
@@ -106,7 +107,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
             )
         )
     )
-    migrated = orchestrator_document(output_caps_document(migrated))
+    migrated = groups_document(orchestrator_document(output_caps_document(migrated)))
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     assert set(migrated) == names - {"llm_context_safety_margin"}
@@ -529,7 +530,7 @@ def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> 
     assert "bindings" not in fresh["models_registry"]
 
     conn.execute(
-        "DROP TABLE IF EXISTS panel_sessions, panel_users, "
+        "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
     without = tuple(migration for migration in MIGRATIONS if migration.version != 17)
@@ -580,7 +581,7 @@ def conn() -> Any:
         pytest.skip("define PANEL_CONFIG_TEST_DATABASE_URL para probar las migraciones")
     connection = _connect()
     connection.execute(
-        "DROP TABLE IF EXISTS panel_sessions, panel_users, "
+        "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
     try:
@@ -788,7 +789,7 @@ def test_0016_una_base_nueva_y_una_ya_migrada_dejan_el_mismo_techo(conn: Any) ->
     fresh_caps = _techos(fresh["overrides"])
 
     conn.execute(
-        "DROP TABLE IF EXISTS panel_sessions, panel_users, "
+        "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
     without = tuple(migration for migration in MIGRATIONS if migration.version != 16)
