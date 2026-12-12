@@ -2,7 +2,7 @@
 
 # Los defectos reales del PR 107
 
-> **Estado:** aprobada (2026-12-12)
+> **Estado:** implementada (2026-12-12)
 
 ## Objetivo
 

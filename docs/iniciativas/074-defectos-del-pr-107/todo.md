@@ -40,5 +40,5 @@
 
 ## Cierre
 
-- [ ] **DF11** Fila D38 fuera de `docs/arquitectura.md` §7, spec
+- [x] **DF11** Fila D38 fuera de `docs/arquitectura.md` §7, spec
       `implementada`, índice de iniciativas al día. `make ci` en verde.
