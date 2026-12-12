@@ -53,7 +53,11 @@ guarda bien: trampas y conjeturas sin línea.
 - Cambia el sistema que recibe el modelo. El *fingerprint* de
   [ADR-0017](0017-replay-determinista-con-fingerprint.md) deja de casar con los
   cinco `recorded.json` del 2026-12-11. `make eval` aborta hasta
-  `make eval RECORD=1`. Esa regrabación no está hecha: falta la credencial.
+  `make eval RECORD=1`.
+- **2026-12-12.** Esa regrabación está hecha. Acierta 12 de 13.
+  `token-en-bitacora` entra en hallazgos (publicado como P1; la etiqueta sigue
+  en P0). `transferencia-no-rastreada` se publica anclado en `politica.py:5`,
+  no en `transferencia.py:30`, y el matcher no lo cuenta. No se abre el array.
 - La guía de `correctness` sigue hablando de una síntesis que aquí no corre. La
   cola la desmiente. Quien publique otra guía desde la ficha puede volver a
   contradecirla; la cola sigue mandando.

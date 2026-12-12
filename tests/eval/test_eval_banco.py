@@ -105,9 +105,9 @@ def test_run_case_pasa_auto_al_grafo(monkeypatch) -> None:
     assert captured["batch_max_chars"] == 20_000
     assert cell.groups == 0
     assert cell.path == banco.MISMO_CAMINO
-    # 068 T4: al regrabar, mismo camino vuelve a medir y el recall de este caso es 1.
-    assert cell.report is None
-    assert "no casa la grabacion" in cell.invalid
+    assert cell.report is not None
+    assert cell.invalid == ""
+    assert cell.report.metrics["recall"] == 1
 
 
 def test_otro_roster_no_abre_la_grabacion() -> None:

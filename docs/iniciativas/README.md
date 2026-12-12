@@ -11,9 +11,10 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 ## Activas
 
 - **068** [El defecto anclado es un hallazgo](068-el-defecto-anclado-es-hallazgo/spec.md).
-  Spec aprobada. Falta regrabar los cinco casos con grabación (`T4`): sin
-  `LLM_API_KEY`, `make eval` aborta por *fingerprint*
-  ([ADR-0070](../adr/0070-el-defecto-anclado-es-hallazgo.md)).
+  Spec implementada. La regrabación del 2026-12-12 acierta 12 de 13: entra
+  `token-en-bitacora` y `transferencia-no-rastreada` se publica en otro fichero
+  ([ADR-0070](../adr/0070-el-defecto-anclado-es-hallazgo.md)). Sin tareas
+  abiertas. `l-nomina` sigue sin grabación.
 
 ## Pendientes humanos o externos
 

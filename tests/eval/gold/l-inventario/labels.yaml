@@ -29,8 +29,11 @@ expected:
     evidence_file: inventario/fifo.py
     anchor: "return cola.pop()"
     why: "`entrar` encola por el final y promete sacar el más antiguo. `pop()` saca el último."
+    # La corrida del 2026-12-12 cita el contrato («el más antiguo») y deja
+    # `pop()` en el escenario, que el matcher no lee (ADR-0025).
     match:
       - "pop"
+      - "antiguo"
   - id: transferencia-no-rastreada
     difficulty: cruce
     severity: P1
@@ -125,7 +128,24 @@ must_not_report:
     why: "Con el contador a tope-1 todavía cabe la reclamación que iguala el tope. `<=` dejaría una de más."
     match:
       - "tope"
+  - id: faltantes-por-linea
+    difficulty: sutil
+    subset: correctness
+    file: inventario/expedicion.py
+    line: 29
+    anchor: "if hay.get(linea.sku, 0) < linea.qty:"
+    why: "Cada línea se compara con el hueco de su SKU. El docstring no suma un SKU repetido en varias líneas."
+    match:
+      - "repetido"
 acceptable:
+  - id: default-sin-rastreo
+    subset: correctness
+    file: inventario/politica.py
+    line: 5
+    anchor: "return False"
+    why: "El default pasa a False y por eso `mover` no anota el destino. Es la causa de `transferencia-no-rastreada`; el ancla de ese defecto sigue siendo el return de `transferencia.py`."
+    match:
+      - "rastreado"
   - id: nombre-largo
     subset: correctness
     file: inventario/ruido.py

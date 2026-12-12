@@ -68,13 +68,12 @@ El corpus está en `tests/eval/gold/` ([ADR-0066](adr/0066-gold-set-sintetico.md
 [064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Seis casos sintéticos, no una
 copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
 `fixtures/base` y `fixtures/head`. Los cinco de la hoja (059, 2026-12-08) tienen
-`recorded.json` del 2026-12-11. Desde
-[ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md) el sistema que recibe el
-modelo cambió y esas grabaciones no casan: `make eval` aborta con código 2
-hasta `make eval RECORD=1`
-([068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)). El primer caso
-con grabación aborta la corrida, así que el oráculo de `l-nomina` no se imprime
-hasta que esas grabaciones casen. `l-nomina` sigue sin medida contra un modelo.
+`recorded.json` del 2026-12-12
+([068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md),
+[ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md)). `make eval` reproduce
+esa grabación. `l-nomina` sigue sin grabación: se imprime el oráculo y no hay
+recall.
+
 No hay `recorded_tools.json` ni `expected_report.json`. La medida anterior del
 PR #3 se retiró.
 
@@ -85,8 +84,8 @@ idéntico en `base` y en `head`, así que el diff no lo trae. Sin herramientas d
 lectura ese fichero no se ve.
 
 ```bash
-make eval                  # replay de la fábrica; hoy aborta (2) hasta regrabar
-make eval STRICT=1         # con grabación que casa, sale 1 si una compuerta falla
+make eval                  # replay de la fábrica (grabación del 2026-12-12)
+make eval STRICT=1         # sale 1 si una compuerta falla (P0, trampa, lote, medida inválida)
 make eval TOOLS=1          # con herramientas, cuando el caso ya tenga grabación
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
 make eval LIVE=1           # corrida real, sin grabar (marca live, fuera de CI)
@@ -100,11 +99,15 @@ uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembo
 `make eval` es la guardia de la configuración de fábrica
 ([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)): `entero`, lote de 20 000,
 sin herramientas, solo `correctness`. Escribe el informe en la salida estándar
-y las compuertas en la de error. Con una grabación que casa, sale 0 aunque
-falte un P0: el *replay* del 2026-12-11 dejaba fuera `token-en-bitacora` y la
-orden seguía en verde. `STRICT=1` convierte esa compuerta en código de salida
-1. Hoy esas grabaciones no casan y la orden sale 2 antes de puntuar
-([ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md)). `make ci` no lleva
+y las compuertas en la de error. Sale 0 aunque falte un P0 o se publique una
+trampa: la compuerta no cambia el código de salida. `STRICT=1` sí. La
+regrabación del 2026-12-12 acierta 12 de 13. Entra `token-en-bitacora` (el
+modelo lo publica como P1; la etiqueta sigue en P0).
+`transferencia-no-rastreada` se publica anclado en `politica.py:5` y el matcher
+no lo cuenta: el ancla del oráculo sigue en `transferencia.py:30`
+([ADR-0025](adr/0025-matcher-del-gold-set-mide-el-defecto.md)). Esa corrida
+publica dos trampas ya etiquetadas, `faltantes-por-linea` y `csrf-predecible`.
+`make ci` no lleva
 `STRICT` ni `eval-banco` ni `eval-buscar`.
 
 `make eval-banco` cruza cada caso con la fábrica y con `auto`. Antes de las
@@ -222,7 +225,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y el aborto de la grabación anterior a la admisión, [068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y el replay de la regrabación del 2026-12-12, [068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
