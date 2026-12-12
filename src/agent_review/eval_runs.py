@@ -351,6 +351,8 @@ class EvalRunStore(Protocol):
 
     def latest_guardia_report(self, case_name: str) -> dict[str, Any] | None: ...
 
+    def discard(self, run_id: str) -> None: ...
+
 
 class MemoryEvalRunStore:
     def __init__(self) -> None:
@@ -454,6 +456,7 @@ class MemoryEvalRunStore:
             run.status = "cerrada"
             run.closed_at = datetime.now(UTC)
             run.conclusion = conclude(run.command, run.cells)
+            self._prune()
 
     def latest_guardia_report(self, case_name: str) -> dict[str, Any] | None:
         runs = sorted(
@@ -474,11 +477,18 @@ class MemoryEvalRunStore:
                     return dict(cell.report)
         return None
 
+    def discard(self, run_id: str) -> None:
+        self._runs.pop(run_id, None)
+
     def _prune(self) -> None:
-        if len(self._runs) <= RUN_CAP:
+        closed = sorted(
+            (run for run in self._runs.values() if run.status == "cerrada"),
+            key=lambda run: run.created_at,
+        )
+        extra = len(closed) - RUN_CAP
+        if extra <= 0:
             return
-        ordered = sorted(self._runs.values(), key=lambda run: run.created_at)
-        for run in ordered[: len(self._runs) - RUN_CAP]:
+        for run in closed[:extra]:
             del self._runs[run.id]
 
 
@@ -709,6 +719,7 @@ class PostgresEvalRunStore:
                         "conclusion = %s WHERE id = %s AND status = 'abierta'",
                         (conclude(run.command, run.cells), run_id),
                     )
+                    self._prune_conn(conn)
 
     def latest_guardia_report(self, case_name: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -726,6 +737,15 @@ class PostgresEvalRunStore:
         report = _load_json(row["report"])
         return report if isinstance(report, dict) else None
 
+    def discard(self, run_id: str) -> None:
+        try:
+            with self._connect() as conn:
+                conn.execute("DELETE FROM eval_runs WHERE id = %s", (run_id,))
+        except EvalRunUnavailable:
+            raise
+        except Exception as exc:
+            raise EvalRunUnavailable(str(exc)) from exc
+
     def _load_locked(self, conn: Any, run_id: str) -> Run | None:
         row = conn.execute("SELECT * FROM eval_runs WHERE id = %s", (run_id,)).fetchone()
         if row is None:
@@ -739,7 +759,8 @@ class PostgresEvalRunStore:
     def _prune_conn(self, conn: Any) -> None:
         conn.execute(
             "DELETE FROM eval_runs WHERE id IN ("
-            "SELECT id FROM eval_runs ORDER BY created_at DESC OFFSET %s)",
+            "SELECT id FROM eval_runs WHERE status = 'cerrada' "
+            "ORDER BY created_at DESC OFFSET %s)",
             (RUN_CAP,),
         )
 

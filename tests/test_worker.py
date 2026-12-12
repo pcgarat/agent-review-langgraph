@@ -22,11 +22,13 @@ from agent_review.domain.models import (
     HitlDecision,
     Owner,
     ReviewerResult,
+    ReviewOutcome,
     ReviewRequest,
     Severity,
 )
 from agent_review.domain.pending import InMemoryPendingStore, PendingStatus
 from agent_review.errors import PermanentError
+from agent_review.eval_runs import MemoryEvalRunStore
 from agent_review.graph.build import build_approval as graph_build_approval
 from agent_review.graph.build import build_graph, render_pause_notice
 from agent_review.idempotency import InMemoryIdempotencyStore
@@ -41,7 +43,9 @@ from agent_review.queue import InMemoryFixQueue, InMemoryReviewQueue
 from agent_review.settings import Settings
 from agent_review.worker.main import (
     _consume,
+    _eval_store_for,
     _mount_or_requeue,
+    _score_eval,
     _with_base_sha,
     build_pending,
     build_registry,
@@ -983,6 +987,107 @@ def test_consume_descarta_el_job_al_agotar_intentos() -> None:
     dead = queue.dead_letters()
     assert len(dead) == 1, "el job descartado queda en la DLQ, no solo en el log"
     assert dead[0]["review_key"] == request.review_key
+
+
+def _corrida(request: ReviewRequest) -> tuple[MemoryEvalRunStore, str]:
+    store = MemoryEvalRunStore()
+    run_id = store.open_run(
+        mode="muestra",
+        origin="escritorio",
+        command="launch",
+        config={"name": "publicada"},
+        guide_hash="",
+        cells=[(request.goldset, "publicada", request.review_key)],
+    )
+    return store, run_id
+
+
+def test_la_dlq_generica_cierra_la_celda() -> None:
+    request = ReviewRequest(
+        repo="goldset/s-reembolso",
+        pr_id=1,
+        head_sha="a",
+        pipeline_id="7",
+        attempts=2,
+        goldset="s-reembolso",
+    )
+    store, run_id = _corrida(request)
+    request = request.model_copy(update={"eval_run_id": run_id})
+    _consume(InMemoryReviewQueue(), _FailingGraph(), request, max_attempts=3, eval_runs=store)
+    run = store.get(run_id)
+    assert run is not None
+    assert run.status == "cerrada"
+    assert run.cells[0].report is None
+    assert "intentos agotados" in run.cells[0].invalid
+
+
+def test_cancelar_cierra_la_celda_sin_informe() -> None:
+    request = ReviewRequest(
+        repo="goldset/s-reembolso",
+        pr_id=1,
+        head_sha="a",
+        pipeline_id="7",
+        goldset="s-reembolso",
+        cancelled=True,
+    )
+    store, run_id = _corrida(request)
+    request = request.model_copy(update={"eval_run_id": run_id})
+    _consume(InMemoryReviewQueue(), _FailingGraph(), request, max_attempts=3, eval_runs=store)
+    run = store.get(run_id)
+    assert run is not None
+    assert run.status == "cerrada"
+    assert run.cells[0].invalid == "cancelada"
+    assert run.cells[0].report is None
+
+
+class _SinHilo:
+    checkpointer = None
+
+
+def test_puntuar_al_cerrar_y_no_en_pausa() -> None:
+    request = ReviewRequest(
+        repo="goldset/s-reembolso",
+        pr_id=1,
+        head_sha="head",
+        pipeline_id="gold-1",
+        goldset="s-reembolso",
+    )
+    store, run_id = _corrida(request)
+    request = request.model_copy(update={"eval_run_id": run_id})
+    _score_eval(
+        store,
+        request,
+        ReviewOutcome(request=request, paused=True),
+        _SinHilo(),
+        Settings(),
+        None,
+    )
+    paused = store.get(run_id)
+    assert paused is not None
+    assert paused.status == "abierta"
+    _score_eval(
+        store,
+        request,
+        ReviewOutcome(request=request, paused=False),
+        _SinHilo(),
+        Settings(),
+        None,
+    )
+    closed = store.get(run_id)
+    assert closed is not None
+    assert closed.status == "cerrada"
+    assert closed.conclusion == "muestra"
+    assert closed.cells[0].report is not None
+
+
+def test_un_ping_fallido_no_deja_el_almacen_en_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="a", pipeline_id="7", eval_run_id="ev-1")
+    sentinel = object()
+    monkeypatch.setattr("agent_review.eval_runs.try_store", lambda *_a, **_k: sentinel)
+    assert _eval_store_for(None, request, "postgres://local") is sentinel
+    assert _eval_store_for(sentinel, request, "postgres://local") is sentinel
+    sin_corrida = ReviewRequest(repo="r", pr_id=1, head_sha="a", pipeline_id="7")
+    assert _eval_store_for(None, sin_corrida, "postgres://local") is None
 
 
 def test_expected_tools_perfil_distinto_del_env_es_intencional(tmp_path: Path) -> None:

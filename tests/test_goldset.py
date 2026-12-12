@@ -9,6 +9,7 @@ import pytest
 from agent_review.adapters.context_factory import build_reader_factory
 from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.domain.models import ReviewRequest
+from agent_review.eval_runs import MemoryEvalRunStore
 from agent_review.goldset import (
     GoldsetError,
     GoldsetVcs,
@@ -162,6 +163,37 @@ def test_lanzar_encola_una_ejecucion_nueva_por_caso(tmp_path: Path) -> None:
     names = [case.name for case in list_cases(tmp_path)]
     assert names == ["mini", "otro"]
     assert request_for(load_case("mini", root=tmp_path)).pipeline_id.startswith("gold-")
+
+
+def test_un_enqueue_a_medias_cierra_lo_que_no_salio(tmp_path: Path) -> None:
+    _caso(tmp_path)
+    _caso(tmp_path, "otro", pr_id=8)
+
+    class _Corta(InMemoryReviewQueue):
+        def __init__(self) -> None:
+            super().__init__()
+            self.n = 0
+
+        def enqueue(self, request: ReviewRequest) -> None:
+            self.n += 1
+            if self.n == 2:
+                raise RuntimeError("redis")
+            super().enqueue(request)
+
+    store = MemoryEvalRunStore()
+    with pytest.raises(RuntimeError, match="redis"):
+        launch_cases(_Corta(), actor="ana", root=tmp_path, runs=store)
+    runs = store.list_runs()
+    assert len(runs) == 1
+    run = store.get(str(runs[0]["id"]))
+    assert run is not None
+    assert run.status == "abierta"
+    closed = [cell for cell in run.cells if cell.status == "cerrada"]
+    opened = [cell for cell in run.cells if cell.status == "abierta"]
+    assert len(closed) == 1
+    assert closed[0].invalid == "encolado incompleto"
+    assert closed[0].report is None
+    assert len(opened) == 1
 
 
 def test_un_arbol_enlazado_fuera_del_caso_no_se_sirve(tmp_path: Path) -> None:

@@ -151,11 +151,42 @@ def launch_cases(
         )
         pending = [request.model_copy(update={"eval_run_id": run_id}) for request in pending]
     launched: list[ReviewRequest] = []
-    for request in pending:
-        queue.enqueue(request)
-        logger.info("Gold set lanzado por %s: %s", actor, request.review_key)
-        launched.append(request)
+    try:
+        for request in pending:
+            queue.enqueue(request)
+            logger.info("Gold set lanzado por %s: %s", actor, request.review_key)
+            launched.append(request)
+    except Exception:
+        _close_unlaunched(runs, pending, launched)
+        raise
     return launched
+
+
+def _close_unlaunched(
+    runs: EvalRunStore | None,
+    pending: list[ReviewRequest],
+    launched: list[ReviewRequest],
+) -> None:
+    """Las celdas que no llegaron a la cola no se quedan abiertas."""
+    if runs is None or not pending:
+        return
+    run_id = pending[0].eval_run_id
+    if not run_id:
+        return
+    done = {item.review_key for item in launched}
+    for request in pending:
+        if request.review_key in done:
+            continue
+        try:
+            runs.close_cell(
+                run_id,
+                case_name=request.goldset,
+                config_name="publicada",
+                review_key=request.review_key,
+                invalid="encolado incompleto",
+            )
+        except Exception:
+            logger.exception("No se pudo cerrar la celda no encolada %s", request.review_key)
 
 
 def goldset_settings(settings: Settings) -> Settings:

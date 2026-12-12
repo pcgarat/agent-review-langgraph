@@ -2,6 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12
+- **Corrección:** 2026-12-12. La poda de las 100 no borra una corrida que sigue abierta.
 
 ## Contexto
 
@@ -20,7 +21,8 @@ pondría las etiquetas en el prompt que se mide.
 1. **La unidad es la corrida.** Vive en Postgres (`eval_runs`,
    `eval_run_cases`, migración 23), no en el checkpointer y no en `var/`. El
    worker monta `var/` solo para lectura y `web` no lo monta. Se conservan las
-   100 más recientes. Borrar una corrida no borra los hilos.
+   100 cerradas más recientes. Una corrida abierta no entra en esa poda. Borrar
+   una corrida no borra los hilos.
 2. **Tres comandos, un registro.** `make eval` y `make eval-banco` guardan si
    la base responde; si no, el código de salida no cambia. El lanzamiento del
    escritorio abre siempre una corrida `muestra` y cada job lleva

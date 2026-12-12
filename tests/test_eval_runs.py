@@ -258,23 +258,53 @@ def test_la_guardia_mas_reciente_es_la_base_de_la_muestra() -> None:
     assert store.latest_guardia_report("s-reembolso") == {"metrics": {"recall": 0.8}}
 
 
+def _corrida_cerrada(store: MemoryEvalRunStore, index: int) -> str:
+    run_id = store.open_run(
+        mode="replay",
+        origin="cli",
+        command="eval",
+        config={"name": "fabrica", "n": index},
+        guide_hash="",
+        cells=[("c", "fabrica", "")],
+        frozen=True,
+    )
+    store.close_cell(
+        run_id,
+        case_name="c",
+        config_name="fabrica",
+        report={"metrics": {"recall": 1}},
+    )
+    return run_id
+
+
 def test_pasar_el_tope_borra_la_corrida_mas_antigua() -> None:
     store = MemoryEvalRunStore()
-    first = ""
-    for index in range(RUN_CAP + 1):
-        run_id = store.open_run(
-            mode="replay",
-            origin="cli",
-            command="eval",
-            config={"name": "fabrica", "n": index},
-            guide_hash="",
-            cells=[],
-            frozen=True,
-        )
-        if index == 0:
-            first = run_id
+    first = _corrida_cerrada(store, 0)
+    for index in range(1, RUN_CAP + 1):
+        _corrida_cerrada(store, index)
     assert store.get(first) is None
     assert len(store.list_runs()) == RUN_CAP
+
+
+def test_la_poda_no_borra_una_corrida_abierta() -> None:
+    store = MemoryEvalRunStore()
+    open_id = store.open_run(
+        mode="muestra",
+        origin="escritorio",
+        command="launch",
+        config={"name": "publicada"},
+        guide_hash="",
+        cells=[("c", "publicada", "k")],
+    )
+    opened = store.get(open_id)
+    assert opened is not None
+    opened.created_at = datetime.now(UTC) - timedelta(days=2)
+    for index in range(RUN_CAP + 1):
+        _corrida_cerrada(store, index)
+    kept = store.get(open_id)
+    assert kept is not None
+    assert kept.status == "abierta"
+    assert len(store.list_runs()) == RUN_CAP + 1
 
 
 def test_el_hash_del_codigo_es_estable_y_la_migracion_23_existe() -> None:

@@ -70,23 +70,30 @@ def remember(
         commit=commit or git_commit(),
         frozen=frozen,
     )
-    for item in scored:
-        store.close_cell(
-            run_id,
-            case_name=item.case_name,
-            config_name=item.config_name,
-            review_key=item.review_key,
-            report=item.report,
-            gates=item.gates,
-            verdict=item.verdict,
-            invalid=item.invalid,
-            groups=item.groups,
-            path=item.path,
-            attribution=item.attribution,
-            trace=item.trace,
-            graph_shape=item.graph_shape,
-            dial_snapshot=item.dial_snapshot,
-        )
+    try:
+        for item in scored:
+            store.close_cell(
+                run_id,
+                case_name=item.case_name,
+                config_name=item.config_name,
+                review_key=item.review_key,
+                report=item.report,
+                gates=item.gates,
+                verdict=item.verdict,
+                invalid=item.invalid,
+                groups=item.groups,
+                path=item.path,
+                attribution=item.attribution,
+                trace=item.trace,
+                graph_shape=item.graph_shape,
+                dial_snapshot=item.dial_snapshot,
+            )
+    except Exception:
+        try:
+            store.discard(run_id)
+        except Exception:
+            logger.exception("No se pudo descartar la corrida a medias %s", run_id)
+        raise
     return run_id
 
 

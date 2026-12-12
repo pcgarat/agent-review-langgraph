@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -136,7 +137,20 @@ def main(argv: list[str] | None = None) -> int:
     scored: list[Scored] = []
     sink = scored if args.mode == "report" else None
     for case_dir in _case_dirs(args.case):
-        code = max(code, _run_one(args, case_dir, settings, sink))
+        try:
+            code = max(code, _run_one(args, case_dir, settings, sink))
+        except (harness.IncompleteMeasurement, FingerprintMismatch) as exc:
+            if args.mode != "report":
+                raise
+            print(f"medida invalida: {exc}", file=sys.stderr)
+            scored.append(Scored(harness.load_case(case_dir).name, "fabrica", invalid=str(exc)))
+            _persist(
+                settings,
+                command="eval",
+                config=_config_dict(banco.factory_config()),
+                scored=scored,
+            )
+            return 2
     if args.mode == "report":
         _persist(
             settings,
@@ -462,7 +476,7 @@ def _persist(
 
 
 def _scored_cell(case: harness.Case, cell: banco.Cell, *, tools: bool) -> Scored:
-    if not cell.published:
+    if cell.report is None:
         return Scored(
             cell.case,
             cell.config,
@@ -474,16 +488,18 @@ def _scored_cell(case: harness.Case, cell: banco.Cell, *, tools: bool) -> Scored
     scored = score_published(
         case,
         cell.published,
+        skipped=cell.skipped,
         tools=tools,
         groups=cell.groups,
         path=cell.path,
         config_name=cell.config,
     )
+    hits = banco.gate_hits(case, cell.report)
     return Scored(
-        case_name=scored.case_name,
+        case_name=case.name,
         config_name=cell.config,
-        report=scored.report,
-        gates=scored.gates,
+        report=asdict(cell.report),
+        gates=tuple({"code": hit.code, "detail": hit.detail} for hit in hits),
         verdict=cell.verdict,
         groups=cell.groups,
         path=cell.path,

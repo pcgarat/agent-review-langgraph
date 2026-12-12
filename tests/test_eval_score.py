@@ -1,9 +1,14 @@
 """Puntuar hallazgos ya publicados no vuelve a llamar al modelo."""
 
+import importlib.util
 from pathlib import Path
 
+import pytest
+
 from agent_review.eval_runs import MemoryEvalRunStore
-from agent_review.eval_score import close_invalid, score_published
+from agent_review.eval_score import Scored, close_invalid, remember, score_published
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_un_caso_sin_hallazgos_atribuye_al_revisor() -> None:
@@ -48,3 +53,100 @@ def test_una_celda_de_la_dlq_no_tiene_recall() -> None:
     assert run.conclusion == "muestra"
     assert run.cells[0].report is None
     assert run.cells[0].invalid == "el caso no carga"
+
+
+def test_remember_descarta_la_corrida_si_un_cierre_falla() -> None:
+    class _Corta(MemoryEvalRunStore):
+        def close_cell(
+            self,
+            run_id: str,
+            *,
+            case_name: str,
+            config_name: str,
+            **kwargs: object,
+        ) -> None:
+            if case_name == "dos":
+                raise RuntimeError("corte")
+            super().close_cell(run_id, case_name=case_name, config_name=config_name, **kwargs)
+
+    store = _Corta()
+    with pytest.raises(RuntimeError, match="corte"):
+        remember(
+            store,
+            mode="replay",
+            origin="cli",
+            command="eval",
+            config={"name": "fabrica"},
+            guide_hash="",
+            scored=(
+                Scored("uno", "fabrica", report={"metrics": {"recall": 1}}),
+                Scored("dos", "fabrica", report={"metrics": {"recall": 0}}),
+            ),
+        )
+    assert store.list_runs() == []
+
+
+def _eval_cli():
+    spec = importlib.util.spec_from_file_location("eval_cli_revisado", ROOT / "scripts" / "eval.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_sin_base_el_cli_imprime_el_informe_y_sale_igual(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _eval_cli()
+    module.try_store = lambda *_args, **_kwargs: None
+    code = module.main(["report", "--case", str(ROOT / "tests" / "eval" / "gold" / "l-nomina")])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "l-nomina" in captured.out
+    assert "la corrida no se guardó: la base no responde" in captured.err
+
+
+def test_un_fingerprint_guarda_la_corrida_invalida_y_sale_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _eval_cli()
+    store = MemoryEvalRunStore()
+    module.try_store = lambda *_args, **_kwargs: store
+
+    def _rompe(*_args: object, **_kwargs: object) -> int:
+        raise module.FingerprintMismatch("el prompt ya no casa")
+
+    module._run_one = _rompe
+    code = module.main(["report", "--case", str(ROOT / "tests" / "eval" / "gold" / "l-nomina")])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "medida invalida" in captured.err
+    runs = store.list_runs()
+    assert len(runs) == 1
+    run = store.get(str(runs[0]["id"]))
+    assert run is not None
+    assert run.conclusion == "invalida"
+    assert run.cells[0].report is None
+    assert "prompt ya no casa" in run.cells[0].invalid
+
+
+def test_cero_hallazgos_guardan_el_informe_y_el_lote() -> None:
+    module = _eval_cli()
+    root = ROOT / "tests" / "eval"
+    case = module.harness.load_case(root / "gold" / "s-reembolso")
+    report = module.harness.measure(case, [], mode="replay")
+    cell = module.banco.Cell(
+        case=case.name,
+        config="fabrica",
+        groups=1,
+        path="entero",
+        report=report,
+        published=(),
+        skipped={"reembolso.py": "budget"},
+    )
+    scored = module._scored_cell(case, cell, tools=False)
+    assert scored.invalid == ""
+    assert scored.report is not None
+    assert scored.report["case"] == case.name
+    causes = {row["id"]: row["cause"] for row in scored.attribution}
+    assert causes["corte-exclusivo"] == "lote"

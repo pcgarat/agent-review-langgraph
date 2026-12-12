@@ -11,7 +11,7 @@ import hashlib
 import os
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import harness
@@ -111,6 +111,8 @@ class Cell:
     verdict: str = ""
     # Hallazgos de `merged`. No viajan al texto de la celda: sirven para atribuir.
     published: tuple[object, ...] = ()
+    # Ruta del fichero omitido → motivo (`budget`, `too_large`, `failed`).
+    skipped: dict[str, str] = field(default_factory=dict)
 
     @property
     def measured(self) -> bool:
@@ -218,7 +220,14 @@ def measure_cell(
         operations=run.operations,
         skipped=run.skipped,
     )
-    return replace(base, groups=run.groups, report=report, published=run.published)
+    skipped = {path: str(getattr(reason, "value", reason)) for path, reason in run.skipped.items()}
+    return replace(
+        base,
+        groups=run.groups,
+        report=report,
+        published=run.published,
+        skipped=skipped,
+    )
 
 
 def judge(cells: Sequence[Cell]) -> tuple[Cell, ...]:

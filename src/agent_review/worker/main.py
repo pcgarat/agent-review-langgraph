@@ -2174,11 +2174,13 @@ def _consume(
                 claude_store=claude_store,
                 progress=progress,
             )
+            _drop_eval(eval_runs, request, "olvidada")
             return
         # La cola aun muestra el job sin SHA. Cancelarlo marca esa clave; se
         # mira antes de llamar al VCS para no resolver un lanzamiento ya abortado.
         if request.cancelled or (cancel is not None and cancel.is_cancelled(pending_key)):
             _on_cancelled(graph, request, paused=paused)
+            _drop_eval(eval_runs, request, "cancelada")
             return
         request = resolve_launch(request, vcs, expected_repo=expected_repo)
         if fresh_launch:
@@ -2193,9 +2195,11 @@ def _consume(
                 request.review_key,
                 request.generation,
             )
+            _drop_eval(eval_runs, request, "generación obsoleta")
             return
         if cancel is not None and cancel.is_cancelled(request.review_key):
             _on_cancelled(graph, request, paused=paused)
+            _drop_eval(eval_runs, request, "cancelada")
             return
         waiting = _cooldown_wait(
             queue,
@@ -2330,6 +2334,7 @@ def _consume(
         # la DLQ. El hilo se **borra** para que ninguna reentrega reanude un trabajo
         # que se ha dejado de querer; limpiar el inbox evita la pausa huerfana.
         _on_cancelled(graph, request, paused=paused)
+        _drop_eval(eval_runs, request, "cancelada")
     except Exception as exc:
         if is_transient(exc):
             logger.warning(
@@ -2343,7 +2348,9 @@ def _consume(
             # nodo: se registra para poder distinguirlo en la DLQ.
             logger.exception("Fallo no clasificado como transitorio en %s", request.review_key)
         log = _remember_failure(queue, request, exc)
-        requeued = _requeue_quietly(queue, request, max_attempts=max_attempts, error=log)
+        requeued = _requeue_quietly(
+            queue, request, max_attempts=max_attempts, error=log, eval_runs=eval_runs
+        )
     finally:
         clear_progress(progress, request.review_key)
         if not requeued:
@@ -2557,6 +2564,15 @@ def _format_failure(request: ReviewRequest, exc: BaseException) -> str:
     if len(trace) > 4000:
         trace = "…\n" + trace[-4000:]
     return f"intento {request.attempts + 1}\n{trace}"
+
+
+def _eval_store_for(store: Any, request: ReviewRequest, database_url: str) -> Any:
+    """El almacén de esta pasada. Un ping fallido al arrancar no es para siempre."""
+    if store is not None or not request.eval_run_id:
+        return store
+    from agent_review.eval_runs import try_store
+
+    return try_store(database_url, timeout=1)
 
 
 def _drop_eval(store: Any, request: ReviewRequest, reason: str) -> None:
@@ -3263,6 +3279,8 @@ def run_forever(
             try:
                 # Lo publicado al tomar el job manda en el bucle (040 D9).
                 current = live.refresh()
+                if owns_runtime:
+                    eval_store = _eval_store_for(eval_store, request, current.database_url)
                 chat = teams_chat if current.teams_enabled else None
                 try:
                     request, job_vcs, job_chat = bind_goldset_job(request, vcs, chat)
