@@ -3,6 +3,11 @@
 # Los defectos reales del PR 107
 
 > **Estado:** implementada (2026-12-12)
+>
+> **Implementada:** 2026-12-12. El `409` de una review en vuelo vive en
+> `CommandService` y `ReviewQueue.in_flight` (`queue.py`). Un caso que no
+> carga lo rechaza `load_case`. La ficha está en `ReviewCommands.tsx`,
+> `ReviewLog.tsx` y `ReviewCard.tsx`.
 
 ## Objetivo
 
@@ -33,7 +38,7 @@ H29, que borran una review por una carrera o por un caso roto.
 - Revertir los cambios de `2b0ecb4`. Endurecen casos que no ocurrían, pero no
   hacen daño.
 - Cambiar qué borra Eliminar o qué encola Relanzar
-  ([ADR-0034](../../adr/0034-olvidar-una-ejecucion.md)).
+  ([ADR-0034](../../../adr/0034-olvidar-una-ejecucion.md)).
 - Mejorar la review automática que los encontró. Eso es la 070, la 071, la
   072 y la 073.
 
