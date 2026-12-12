@@ -339,6 +339,31 @@ describe('proyección del grafo', () => {
     expect(projected.nodes.find((node) => node.id === 'select')?.label).toBe('Selección')
     expect(projected.nodes.find((node) => node.id === 'seams')?.label).toBe('Costuras')
   })
+
+  it('seams sigue siendo un paso aunque la traza lo liste como revisor', () => {
+    const projected = projectGraph(
+      'llm',
+      {
+        state: 'completed',
+        nodes: [{ name: 'scope' }, { name: 'reviewer' }, { name: 'seams' }],
+        next: [],
+        reviewers: [
+          { name: 'correctness', executed: true },
+          { name: 'security', executed: true },
+          { name: 'seams', executed: true },
+        ],
+      },
+      ['correctness', 'security'],
+    )
+    const seams = projected.nodes.filter((node) => node.id === 'seams')
+    expect(seams).toHaveLength(1)
+    expect(seams[0]?.kind).toBe('step')
+    expect(seams[0]?.label).toBe('Costuras')
+    const row = projected.nodes.filter((node) => node.kind === 'persona')
+    expect(row.map((node) => node.id)).toEqual(['correctness', 'security'])
+    expect((seams[0]?.position.x ?? 0) > (row[1]?.position.x ?? 0) + PERSONA_W).toBe(true)
+    expect(seams[0]?.position.y).toBe(row[0]?.position.y)
+  })
 })
 
 function size(node: ProjectedNode): { w: number; h: number } {

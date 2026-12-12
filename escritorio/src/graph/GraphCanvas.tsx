@@ -156,6 +156,31 @@ function toEdges(projected: ProjectedGraph): Edge[] {
   })
 }
 
+/** Trazo de una arista. El atajo baja por el canal; si el canal queda invertido, el codo recto. */
+export function rankedEdgePath(
+  sourceX: number,
+  sourceY: number,
+  targetX: number,
+  targetY: number,
+  sourcePosition: Position,
+  targetPosition: Position,
+  route: EdgeRoute | undefined,
+): string {
+  if (route != null && route.exitY < route.enterY) {
+    return `M ${sourceX} ${sourceY} L ${sourceX} ${route.exitY} L ${route.channelX} ${route.exitY} L ${route.channelX} ${route.enterY} L ${targetX} ${route.enterY} L ${targetX} ${targetY}`
+  }
+  const [straight] = getSmoothStepPath({
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
+    sourcePosition,
+    targetPosition,
+    borderRadius: 8,
+  })
+  return straight
+}
+
 function RankedEdge({
   sourceX,
   sourceY,
@@ -168,19 +193,7 @@ function RankedEdge({
   style,
 }: EdgeProps) {
   const route = (data as { route?: EdgeRoute } | undefined)?.route
-  const [straight] = getSmoothStepPath({
-    sourceX,
-    sourceY,
-    targetX,
-    targetY,
-    sourcePosition,
-    targetPosition,
-    borderRadius: 8,
-  })
-  const path =
-    route == null || route.exitY >= route.enterY
-      ? straight
-      : `M ${sourceX} ${sourceY} L ${sourceX} ${route.exitY} L ${route.channelX} ${route.exitY} L ${route.channelX} ${route.enterY} L ${targetX} ${route.enterY} L ${targetX} ${targetY}`
+  const path = rankedEdgePath(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, route)
   return <BaseEdge path={path} markerEnd={markerEnd} style={style} />
 }
 

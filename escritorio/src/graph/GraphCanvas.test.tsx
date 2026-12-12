@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 
 import { fireEvent, render, screen } from '@testing-library/react'
+import { Position } from '@xyflow/react'
 import { ConfigProvider } from 'antd'
 
-import { GraphCanvas, shouldCenter, type GraphCanvasProps } from '@/graph/GraphCanvas'
+import { GraphCanvas, rankedEdgePath, shouldCenter, type GraphCanvasProps } from '@/graph/GraphCanvas'
 
 class DOMMatrixReadOnlyStub {
   m22: number
@@ -39,6 +40,25 @@ class ResizeObserverStub implements ResizeObserver {
 }
 
 globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
+
+function px(value: string): number {
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+// jsdom deja offsetWidth en 0 y React Flow no mide asas ni pinta aristas.
+Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+  configurable: true,
+  get() {
+    return px(this.style?.width ?? '')
+  },
+})
+Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+  configurable: true,
+  get() {
+    return px(this.style?.height ?? '')
+  },
+})
 
 function translated(id: string): { x: number; y: number } {
   const node = document.querySelector(`.react-flow__node[data-id="${id}"]`)
@@ -192,6 +212,13 @@ describe('lienzo del grafo', () => {
     expect(correctness.y).toBeGreaterThan(select.y + 100)
     expect(seams.y).toBe(correctness.y)
     expect(seams.x).toBeGreaterThan(arch.x + 120)
+    const skip = document.querySelector('[data-testid="rf__edge-depth->correctness"]')
+    const direct = document.querySelector('[data-testid="rf__edge-select->correctness"]')
+    expect(skip).toHaveClass('graph-edge--skip')
+    expect(direct).not.toHaveClass('graph-edge--skip')
+    const path = skip?.querySelector('.react-flow__edge-path')?.getAttribute('d') ?? ''
+    const channel = Math.min(...path.match(/-?\d+(\.\d+)?/g)!.map(Number))
+    expect(channel).toBeLessThan(depth.x)
   })
 
   it('el motor claude no dibuja verificación ni arreglos', () => {
@@ -212,5 +239,22 @@ describe('lienzo del grafo', () => {
     expect(css).toMatch(/height:\s*100%/)
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}/)
+    expect(css).toMatch(/graph-edge--skip[\s\S]*stroke-dasharray:\s*5 4/)
+  })
+
+  it('el atajo invertido vuelve al codo recto', () => {
+    const straight = rankedEdgePath(10, 20, 10, 80, Position.Bottom, Position.Top, {
+      channelX: -40,
+      exitY: 90,
+      enterY: 40,
+    })
+    const around = rankedEdgePath(10, 20, 30, 200, Position.Bottom, Position.Top, {
+      channelX: -40,
+      exitY: 40,
+      enterY: 180,
+    })
+    expect(straight).not.toContain('-40')
+    expect(around).toContain('-40')
+    expect(around.startsWith('M 10 20')).toBe(true)
   })
 })

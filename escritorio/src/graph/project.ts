@@ -134,7 +134,9 @@ function expandReviewers(
   edges: readonly (readonly [string, string])[]
   personas: ReadonlySet<string>
 } {
-  const ids = personaIds(names, traza)
+  // Un nombre que ya es un nodo (seams) no es una persona: si entra en la fila,
+  // el paso desaparece y las dos cajas comparten id.
+  const ids = personaIds(names, traza).filter((id) => !laid.nodes.includes(id))
   if (ids.length === 0 || !laid.nodes.includes('reviewer')) {
     return { ...laid, personas: new Set() }
   }
