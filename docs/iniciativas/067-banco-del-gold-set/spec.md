@@ -1,8 +1,14 @@
-Última modificación: 2026-12-11 | Creado: 2026-12-11
+Última modificación: 2026-12-12 | Creado: 2026-12-11
 
 # Banco del gold set
 
-> **Estado:** borrador
+> **Estado:** implementada
+>
+> **Implementada:** 2026-12-12. El runner pasa la configuración a `build_graph`.
+> `make eval` sigue en verde e imprime la compuerta del P0 en la salida de
+> error; `STRICT=1` sale 1. `make eval-banco` escribe «mismo camino» y
+> `grupos=0` en los cinco casos de la hoja. `l-nomina`, que entra después,
+> sí arma grupos. `make eval-buscar` no llama al proveedor.
 
 ## Objetivo
 
@@ -101,9 +107,9 @@ no inventa una corrida.
 
 ## Preguntas abiertas
 
-- ¿La compuerta de P0 tumba también un P0 de dificultad `sutil`, o solo el
-  que la etiqueta marca `obvio`? La propuesta de esta spec es cualquiera con
-  severidad P0. Si se afloja, hay que decirlo antes de aprobar.
-- ¿Cuántas repeticiones exige la búsqueda para quedarse un cambio? Esta spec
-  no fija el número. Sin ese número, la búsqueda puede implementarse como
-  comando que no guarda un ganador solo.
+Ninguna. Al implementar se cerraron así:
+
+- La compuerta de P0 vale para cualquier etiqueta `expected` de severidad P0,
+  no solo las `obvio`.
+- La búsqueda no tiene un número de repeticiones. El comando no guarda un
+  ganador y no llama al proveedor, haya o no `LLM_API_KEY`.

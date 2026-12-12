@@ -104,6 +104,8 @@ def test_eval_conserva_las_combinaciones_de_antes() -> None:
         ("RECORD=1", "VERIFIER=1"): "uv run --extra dev python "
         "scripts/eval.py record --tools --recording recorded_tools.json --verifier on",
         ("LIVE=1",): "scripts/eval.py live",
+        ("STRICT=1", "EVAL_COMPARE=/tmp/baseline.json"): "scripts/eval.py report "
+        "--compare /tmp/baseline.json --strict",
     }
     for variables, esperado in casos.items():
         assert esperado in _make("-n", "eval", *variables), variables

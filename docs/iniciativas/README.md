@@ -1,4 +1,4 @@
-Última modificación: 2026-12-11 | Creado: 2026-10-11
+Última modificación: 2026-12-12 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -10,8 +10,10 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-- **067** [Banco del gold set](067-banco-del-gold-set/spec.md). Spec en borrador.
-  Sin `plan.md` ni `todo.md`: esperan la aprobación. No hay código.
+- **067** [Banco del gold set](067-banco-del-gold-set/spec.md). Spec
+  implementada. `make eval` imprime las compuertas, `make eval-banco` compara
+  la fábrica con `auto` y `make eval-buscar` no llama al proveedor. El todo
+  no tiene casillas abiertas.
 
 ## Pendientes humanos o externos
 

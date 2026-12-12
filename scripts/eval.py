@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests" / "eval"))
 
+import banco  # noqa: E402
 import goldset  # noqa: E402  (depende del sys.path de arriba)
 import harness  # noqa: E402
 
@@ -73,8 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         "mode",
         nargs="?",
         default="report",
-        choices=("report", "record", "live"),
-        help="report (replay), record (regraba) o live (modelo real)",
+        choices=("report", "record", "live", "banco", "buscar"),
+        help="report (replay), record (regraba), live (modelo real), banco o buscar",
     )
     parser.add_argument(
         "--case",
@@ -104,6 +105,11 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="la guardia sale 1 si una compuerta falla (P0, trampa, lote o medida inválida)",
+    )
+    parser.add_argument(
         "--verifier",
         choices=("off", "on"),
         default="off",
@@ -119,9 +125,35 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     if args.tools:
         settings = settings.model_copy(update={"review_tools_roles": ROLE})
+    if args.mode == "buscar":
+        return banco.buscar()
+    if args.mode == "banco":
+        return _banco(args)
     code = 0
     for case_dir in _case_dirs(args.case):
         code = max(code, _run_one(args, case_dir, settings))
+    return code
+
+
+def _banco(args: argparse.Namespace) -> int:
+    """Fábrica y `auto` sobre los casos. No lee `recorded.json` para `auto`."""
+    code = 0
+    configs = (banco.factory_config(), banco.auto_config())
+    for case_dir in _case_dirs(args.case):
+        case = harness.load_case(case_dir)
+        for config in configs:
+            cell = banco.measure_cell(case, case_dir, config)
+            print(banco.format_cell(cell))
+            if cell.invalid:
+                hits = (banco.GateHit("invalida", cell.invalid),)
+            elif cell.report is not None:
+                hits = banco.gate_hits(case, cell.report)
+            else:
+                hits = ()
+            for hit in hits:
+                print(f"compuerta {hit.code}: {hit.detail}", file=sys.stderr)
+            if hits:
+                code = 1
     return code
 
 
@@ -158,6 +190,7 @@ def _run_one(args: argparse.Namespace, case_dir: Path, settings: Settings) -> in
             reader_factory=reader_factory,
             tool_limits=tool_limits,
             verifier=use_verifier,
+            strict=args.strict,
         )
     if not recording_path.exists():
         if args.compare:
@@ -172,6 +205,7 @@ def _run_one(args: argparse.Namespace, case_dir: Path, settings: Settings) -> in
         case,
         llm=llm,
         mode="replay",
+        strict=args.strict,
         compare=args.compare,
         recording=recording,
         reader_factory=reader_factory,
@@ -242,6 +276,7 @@ def _report(
     reader_factory: harness.ReviewerReaderFactory | None = None,
     tool_limits: ContextLimits | None = None,
     verifier=None,
+    strict: bool = False,
 ) -> int:
     report = _evaluate(
         case,
@@ -253,9 +288,14 @@ def _report(
         verifier=verifier,
     )
     print(harness.to_json(report), end="")
+    hits = banco.gate_hits(case, report)
+    for hit in hits:
+        print(f"compuerta {hit.code}: {hit.detail}", file=sys.stderr)
     if compare:
         baseline = _load_report(Path(compare))
         print(f"\nVeredicto frente a {compare}: {harness.compare(report, baseline).value}")
+    if strict and hits:
+        return 1
     return 0
 
 
@@ -279,6 +319,8 @@ def _evaluate(
         tool_limits=tool_limits,
         verifier=verifier,
         guide=_persona_guide(),
+        diff_strategy=banco.factory_config().diff_strategy,
+        batch_max_chars=banco.factory_config().batch_max_chars,
     )
 
 
