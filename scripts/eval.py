@@ -391,10 +391,18 @@ def _case_diff_strategy(case: harness.Case) -> str:
     """`scope.diff_strategy` del caso manda sobre la fábrica (070 C2).
 
     Un caso que necesita partirse en lotes lo declara en su `labels.yaml`; el
-    resto sigue con el camino de la fábrica.
+    resto sigue con el camino de la fábrica. Un valor que no es una estrategia
+    conocida se rechaza aquí: dentro del grafo caería a `entero` en silencio y el
+    caso mediría un camino que no declara.
     """
     value = case.scope.get("diff_strategy")
-    return str(value) if isinstance(value, str) and value else banco.factory_config().diff_strategy
+    if value is None:
+        return banco.factory_config().diff_strategy
+    if not isinstance(value, str) or value not in ("entero", "auto"):
+        raise SystemExit(
+            f"el caso {case.name} declara diff_strategy={value!r}; vale 'entero' o 'auto'"
+        )
+    return value
 
 
 def _case_batch_chars(case: harness.Case) -> int:

@@ -1,8 +1,9 @@
 """L0: anclaje estricto, cita contrastada, `pre_existing` y `context_scope` (008, 070).
 
 Puro y sin I/O: quien llama lee el fichero a `base_sha` si quiere el paso (b) de
-`pre_existing` y pasa el contenido. Lo invoca el `LlmReviewer` (CX5); el valor de
-`pre_existing` del modelo se ignora.
+`pre_existing` y pasa el contenido. `evaluate_l0` lo invoca el `LlmReviewer` (CX5);
+el valor de `pre_existing` del modelo se ignora. `context_scope_for` lo invoca el
+merge, una vez por hallazgo y con el diff entero de la review, no con el lote.
 """
 
 from __future__ import annotations

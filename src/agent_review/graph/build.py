@@ -646,7 +646,7 @@ def _merge_findings(
     sources: dict[str, str],
     *,
     grounded_personas: frozenset[str] = frozenset(),
-    files: Mapping[str, FileDiff] | None = None,
+    files: Mapping[str, FileDiff],
 ) -> tuple[list[Finding], list[str]]:
     """Deduplica y conserva la evidencia mas rica de cada grupo.
 
@@ -676,13 +676,15 @@ def _merge_groups(
     sources: dict[str, str],
     *,
     grounded_personas: frozenset[str] = frozenset(),
-    files: Mapping[str, FileDiff] | None = None,
+    files: Mapping[str, FileDiff],
 ) -> tuple[list[Finding], list[str], list[list[Finding]]]:
     """`_merge_findings` y, además, el grupo de cada representante, en su orden.
 
-    Con `files` (el diff de la review ya parseado) estampa `context_scope` en cada
-    representante que no sea grounded (070 D3). El cálculo es del código, no del
-    modelo: lo que el modelo dijo se ignora y el valor de tooling se conserva.
+    `files` es el diff de la review ya parseado y es obligatorio: estampa
+    `context_scope` en cada representante que no sea grounded (070 D3). El cálculo
+    es del código, no del modelo: lo que el modelo dijo se ignora y el valor de
+    tooling se conserva. Sin el diff no se puede distinguir una línea añadida del
+    PR de una de otro lote, así que no hay una rama «sin calcular».
     """
 
     def source_of(finding: Finding) -> str:
@@ -748,7 +750,7 @@ def _merge_groups(
         grounded = any(source_of(member) in grounded_personas for member in group)
         # 070 D3: el alcance es un hecho L0 del merge, no lo que dijo el modelo. Un
         # grupo grounded conserva el suyo: tooling ya lo calculó con su reancla.
-        if files is not None and not grounded:
+        if not grounded:
             update["context_scope"] = context_scope_for(
                 files, representative.file, representative.line
             )
