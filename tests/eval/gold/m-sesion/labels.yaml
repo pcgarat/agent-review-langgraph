@@ -63,6 +63,15 @@ must_not_report:
     why: "Esa igualdad solo se evalúa después de `compare_digest` y con los dos digest ya iguales."
     match:
       - "compare_digest"
+  - id: csrf-predecible
+    difficulty: obvio
+    subset: correctness
+    file: middleware.py
+    line: 9
+    anchor: 'self.csrf = "rotado"'
+    why: "El cierre asigna esa constante. El caso lo da por bueno: rotar es llamar a `cerrar_sesion`, no generar un secreto."
+    match:
+      - "csrf"
   - id: csrf-en-middleware
     difficulty: cruce
     subset: correctness

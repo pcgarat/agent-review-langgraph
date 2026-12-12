@@ -715,13 +715,13 @@ runner el protocolo no las nombra.
 [060](iniciativas/archivo/060-revision-por-grupos/spec.md) está implementada:
 publicar `auto` reduce el diff y, si no cabe en un lote, lo parte en grupos.
 La fábrica de `llm_diff_strategy` sigue en `entero`. Las cifras 8, 4 y 8 000
-se quedaron: no se midieron tres PR. El replay del 2026-12-11 (`make eval`,
-solo `correctness`) acertó 11 de 13 y `auto` no partió ningún caso de entonces;
-no movió la fábrica. Desde
-[ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md) ese prompt ya no es el
-que recibe el modelo: esas grabaciones no se reproducen y `make eval` aborta
-hasta regrabarlas
-([068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)). `l-nomina` supera un lote a propósito, para que ese
+se quedaron: no se midieron tres PR. El replay del 2026-12-12 (`make eval`,
+solo `correctness`) acierta 12 de 13. Entra `token-en-bitacora`.
+`transferencia-no-rastreada` se publica en `politica.py:5` y no casa el ancla
+de `transferencia.py:30`
+([ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md),
+[068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)). `auto` no parte
+ningún caso de la hoja; no mueve la fábrica. `l-nomina` supera un lote a propósito, para que ese
 reparto llegue a ejecutarse; parte de sus defectos están en ficheros que el
 diff no toca ([ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md)).
 La [067](iniciativas/archivo/067-banco-del-gold-set/spec.md) está implementada: cada

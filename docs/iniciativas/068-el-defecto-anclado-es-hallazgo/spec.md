@@ -2,7 +2,7 @@
 
 # El defecto anclado es un hallazgo
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 ## Objetivo
 
@@ -65,7 +65,13 @@ un recall.
   etiqueta, y se mira si `token-en-bitacora` y `transferencia-no-rastreada`
   entran en `findings`.
 
+Enmienda 2026-12-12. La regrabación acierta 12 de 13. `token-en-bitacora`
+entra. `transferencia-no-rastreada` se publica en `politica.py:5` y no casa
+`transferencia.py:30`; el ancla no se mueve
+([ADR-0025](../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)). No queda
+ningún hallazgo sin etiqueta. No se abre el array.
+
 ## Preguntas abiertas
 
-Ninguna que bloquee el texto. Si la grabación nueva sigue dejando los dos
-fuera, se abre el array estructurado; no se decide aquí.
+Ninguna. La regrabación no deja los dos fuera: `token-en-bitacora` entra y
+`transferencia-no-rastreada` se publica en otro fichero. El array no se abre.

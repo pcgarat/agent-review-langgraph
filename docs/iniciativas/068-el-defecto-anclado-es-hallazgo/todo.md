@@ -10,4 +10,4 @@
 
 ## C2 — La medida
 
-- [ ] **T4** `make eval RECORD=1` de los cinco casos con grabación, etiquetar lo publicado sin etiqueta y mirar `token-en-bitacora` y `transferencia-no-rastreada`. Hace falta `LLM_API_KEY`. Hasta entonces `make eval` aborta por *fingerprint*.
+- [x] **T4** `make eval RECORD=1` de los cinco casos con grabación, etiquetar lo publicado sin etiqueta y mirar `token-en-bitacora` y `transferencia-no-rastreada`. Hecho el 2026-12-12: 12 de 13. `token-en-bitacora` entra (publicado como P1). `transferencia-no-rastreada` se publica en `politica.py:5` y no casa `transferencia.py:30`. Cero hallazgos sin etiqueta. Dos trampas etiquetadas (`faltantes-por-linea`, `csrf-predecible`). `l-nomina` sigue sin grabación.
