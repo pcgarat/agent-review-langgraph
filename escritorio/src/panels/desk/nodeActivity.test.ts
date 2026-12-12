@@ -13,6 +13,45 @@ function detail(patch: Partial<ReviewSessionDetail> = {}): ReviewSessionDetail {
 }
 
 describe('log de un nodo', () => {
+  it('un paso cerrado sin hora de entrada no se queda en curso', () => {
+    const model = nodeActivity(
+      'scope',
+      detail({
+        trace: {
+          state: 'completed',
+          nodes: [{ name: 'scope', started_at: '2026-12-12T10:00:04.000Z', output: '' }],
+        },
+      }),
+      [],
+      NOW,
+    )
+    expect(model.status.startsWith('Hecho')).toBe(true)
+    expect(model.sections.find((item) => item.tone === 'output')?.body).toBe('Este paso no dejó salida.')
+  })
+
+  it('una persona sin dato de ejecución no se presenta como hecha', () => {
+    const model = nodeActivity(
+      'security',
+      detail({
+        trace: {
+          state: 'completed',
+          nodes: [
+            {
+              name: 'reviewer',
+              entered_at: '2026-12-12T10:00:00.000Z',
+              started_at: '2026-12-12T10:01:00.000Z',
+            },
+          ],
+          reviewers: [{ name: 'security', executed: null }],
+        },
+      }),
+      [],
+      NOW,
+    )
+    expect(model.status).toBe('Aún no se ha invocado.')
+    expect(model.sections).toEqual([])
+  })
+
   it('un nodo que no corrió no abre secciones', () => {
     const model = nodeActivity('scope', detail(), [], NOW)
     expect(model.status).toBe('Aún no se ha invocado.')

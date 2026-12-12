@@ -128,7 +128,10 @@ function ReviewLogView({ published, ...props }: ReviewLogProps & { published: un
   const reveal = props.reveal
   const onExpandedChange = props.onExpandedChange
   const expanded = active !== null
+  const told = useRef<boolean | null>(null)
   useEffect(() => {
+    if (told.current === expanded) return
+    told.current = expanded
     onExpandedChange?.(expanded)
   }, [expanded, onExpandedChange])
   useEffect(() => {

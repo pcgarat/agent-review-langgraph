@@ -141,23 +141,24 @@ interface Visit {
 }
 
 function graphVisits(detail: ReviewSessionDetail, nodeId: string): Visit[] {
-  const visits = (detail.trace?.nodes ?? [])
-    .filter((node) => node.name === nodeId)
-    .map((node) => visitFromNode(node, false))
   const running = (detail.running ?? []).find((item) => item.node === nodeId)
-  if (running === undefined) return visits
-  const last = visits[visits.length - 1]
-  if (last !== undefined && last.live) return visits
-  visits.push(emptyVisit(running.started_at ?? null, true))
+  const allowLive = detail.trace?.state === 'in_progress' || running !== undefined
+  const matched = (detail.trace?.nodes ?? []).filter((node) => node.name === nodeId)
+  const visits = matched.map((node, index) => visitFromNode(node, allowLive && index === matched.length - 1))
+  if (running !== undefined && (visits.length === 0 || !visits[visits.length - 1]?.live)) {
+    visits.push(emptyVisit(running.started_at ?? null, true))
+  }
   return visits
 }
 
 function personaVisits(detail: ReviewSessionDetail, nodeId: string, persona: PersonaSlice): Visit[] {
-  if (persona == null || persona.executed === false) return []
+  if (persona.executed === false) return []
   const parent = lastNamed(detail, 'reviewer')
   const reviewerRuns = (detail.running ?? []).some((item) => item.node === 'reviewer' || item.node === nodeId)
-  const live = persona.executed !== true && (detail.trace?.state === 'in_progress' || reviewerRuns)
-  if (persona.executed == null && parent === null && !reviewerRuns) return []
+  const evidence =
+    persona.executed === true || (persona.output ?? '').trim() !== '' || (persona.tokens ?? 0) > 0
+  const live = !evidence && (detail.trace?.state === 'in_progress' || reviewerRuns)
+  if (!evidence && !live) return []
   return [
     {
       enteredAt: parent?.entered_at ?? null,
@@ -174,12 +175,15 @@ function personaVisits(detail: ReviewSessionDetail, nodeId: string, persona: Per
   ]
 }
 
-function visitFromNode(node: ReviewSessionNode, forceLive: boolean): Visit {
+function visitFromNode(node: ReviewSessionNode, allowLive: boolean): Visit {
   const entered = node.entered_at ?? node.started_at ?? null
   const closed = node.started_at ?? null
   const enteredMs = millis(entered)
   const closedMs = millis(closed)
-  const live = forceLive || enteredMs !== null && (closedMs === null || closedMs <= enteredMs)
+  // Misma hora de entrada y de cierre: el paso aún no escribió un cierre distinto.
+  // Solo cuenta como «en curso» si la review sigue o el worker lo marca.
+  const clockOpen = enteredMs !== null && node.entered_at != null && (closedMs === null || closedMs <= enteredMs)
+  const live = allowLive && clockOpen
   return {
     enteredAt: entered,
     closedAt: live ? null : closed,
@@ -263,9 +267,9 @@ function receivedTexts(
       }),
     ]
   }
-  return texts.map((item) =>
+  return texts.map((item, index) =>
     section({
-      id: `${item.tone}-${prefix || '1'}`,
+      id: `${item.tone}-${index}-${prefix || '1'}`,
       tone: item.tone,
       detail: prefix,
       at: null,

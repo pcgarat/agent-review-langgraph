@@ -122,6 +122,9 @@ describe('ficha de una review', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar Diario' }))
     expect(screen.getByTestId('review-bottom')).toHaveAttribute('data-open', 'false')
     expect(screen.getByTestId('review-bottom')).toHaveStyle({ height: 'auto' })
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Nodo Alcance' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Ver log' }))
+    expect(screen.getByTestId('review-bottom')).toHaveAttribute('data-open', 'true')
   })
 
   it('publica la sesión al terminar el GET', async () => {

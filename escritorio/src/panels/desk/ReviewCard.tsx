@@ -288,6 +288,8 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
             onOpen={(id) => {
               const title = PERSONA_LABELS[id] ?? NODE_LABELS[id] ?? id
               setLogs((current) => (current.some((item) => item.id === id) ? current : [...current, { id, title }]))
+              setLogOpen(true)
+              setBottomSize(openSize.current)
               setReveal({ id, token: Date.now() })
               setMenu(null)
             }}
