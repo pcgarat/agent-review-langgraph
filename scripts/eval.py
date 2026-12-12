@@ -139,10 +139,12 @@ def _banco(args: argparse.Namespace) -> int:
     """Fábrica y `auto` sobre los casos. No lee `recorded.json` para `auto`."""
     code = 0
     configs = (banco.factory_config(), banco.auto_config())
+    for config in configs:
+        print(banco.format_config(config))
     for case_dir in _case_dirs(args.case):
         case = harness.load_case(case_dir)
-        for config in configs:
-            cell = banco.measure_cell(case, case_dir, config)
+        cells = banco.judge(tuple(banco.measure_cell(case, case_dir, config) for config in configs))
+        for cell in cells:
             print(banco.format_cell(cell))
             if cell.invalid:
                 hits = (banco.GateHit("invalida", cell.invalid),)

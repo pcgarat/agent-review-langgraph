@@ -7,8 +7,10 @@ no vale.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -29,6 +31,14 @@ from agent_review.settings import Settings
 
 ROLE = "correctness"
 MISMO_CAMINO = "mismo camino"
+# La fábrica no se compara consigo misma: `compare()` de un informe contra
+# el mismo informe sale «no concluyente» y parece un fallo de la base.
+VEREDICTO_BASE = "base"
+
+
+def guide_digest(guide: str) -> str:
+    """Hash de la guía de la persona. Entra en el documento, no en el fingerprint."""
+    return "sha256:" + hashlib.sha256(guide.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -42,6 +52,7 @@ class EvalConfig:
     verifier: bool = False
     roster: tuple[str, ...] = (ROLE,)
     model_id: str = "deepseek-v4-flash-revisor"
+    guide_sha256: str = ""
 
     def recording_name(self) -> str:
         """Grabación de esta configuración. La fábrica no se reutiliza."""
@@ -53,11 +64,17 @@ class EvalConfig:
 
 
 def factory_config() -> EvalConfig:
-    return EvalConfig()
+    return EvalConfig(guide_sha256=guide_digest(_guide()))
 
 
 def auto_config() -> EvalConfig:
-    return EvalConfig(name="auto", diff_strategy="auto")
+    factory = factory_config()
+    return EvalConfig(
+        name="auto",
+        diff_strategy="auto",
+        model_id=factory.model_id,
+        guide_sha256=factory.guide_sha256,
+    )
 
 
 @dataclass(frozen=True)
@@ -90,6 +107,8 @@ class Cell:
     path: str
     invalid: str = ""
     report: Report | None = None
+    # Vacío si no hay dos informes. `base` es la fábrica, no un valor de `compare()`.
+    verdict: str = ""
 
     @property
     def measured(self) -> bool:
@@ -160,6 +179,8 @@ def measure_cell(
     base = Cell(case=case.name, config=config.name, groups=groups, path=path)
     if config.roster != (ROLE,):
         return replace(base, invalid="el roster no es correctness")
+    if config.guide_sha256 and config.guide_sha256 != guide_digest(_guide()):
+        return replace(base, invalid="la guía no es la del documento")
     rec_path = recording_path if recording_path is not None else case_dir / config.recording_name()
     if not rec_path.is_file():
         return replace(base, invalid=f"sin grabación {rec_path.name}")
@@ -198,6 +219,42 @@ def measure_cell(
     return replace(base, groups=run.groups, report=report)
 
 
+def judge(cells: Sequence[Cell]) -> tuple[Cell, ...]:
+    """Pone el veredicto de `compare()` contra el informe de la fábrica.
+
+    Sin informe en alguno de los dos no hay veredicto: una medida inválida no
+    se convierte en «no concluyente». La fábrica queda como base.
+    """
+    baseline: dict[str, Report] = {}
+    for cell in cells:
+        if cell.config == "fabrica" and cell.measured and cell.report is not None:
+            baseline[cell.case] = cell.report
+    judged: list[Cell] = []
+    for cell in cells:
+        if cell.config == "fabrica":
+            judged.append(replace(cell, verdict=VEREDICTO_BASE) if cell.measured else cell)
+            continue
+        current = cell.report
+        reference = baseline.get(cell.case)
+        if not cell.measured or current is None or reference is None:
+            judged.append(cell)
+            continue
+        judged.append(replace(cell, verdict=harness.compare(current, reference).value))
+    return tuple(judged)
+
+
+def format_config(config: EvalConfig) -> str:
+    """El documento, en una línea. El hash es el de la guía que monta el runner."""
+    tools = "con herramientas" if config.tools else "sin herramientas"
+    verifier = "con verificador" if config.verifier else "sin verificador"
+    roster = ",".join(config.roster)
+    return (
+        f"configuración {config.name}  estrategia={config.diff_strategy}  "
+        f"lote={config.batch_max_chars}  {tools}  {verifier}  roster={roster}  "
+        f"modelo={config.model_id}  guía={config.guide_sha256}"
+    )
+
+
 def format_cell(cell: Cell) -> str:
     if cell.invalid:
         medida = f"medida inválida: {cell.invalid}"
@@ -206,7 +263,8 @@ def format_cell(cell: Cell) -> str:
         medida = f"recall={recall}"
     else:
         medida = "sin informe"
-    return f"{cell.case}  {cell.config}  grupos={cell.groups}  {cell.path}  {medida}"
+    veredicto = f"  veredicto={cell.verdict}" if cell.verdict else ""
+    return f"{cell.case}  {cell.config}  grupos={cell.groups}  {cell.path}  {medida}{veredicto}"
 
 
 def buscar(*, env: dict[str, str] | None = None) -> int:

@@ -99,11 +99,16 @@ y las compuertas en la de error. Sale 0 aunque falte un P0: el replay de
 `STRICT=1` convierte esa compuerta en código de salida 1. `make ci` no lleva
 `STRICT` ni `eval-banco` ni `eval-buscar`.
 
-`make eval-banco` cruza cada caso con la fábrica y con `auto`. La grabación de
-`auto` sería `recorded-auto.json`; no existe, y la celda es medida inválida,
-no el recall de `recorded.json`. Con el lote de fábrica los cinco casos de la
-hoja no parten: `grupos=0` y el camino es «mismo camino». `l-nomina` sí arma
-grupos. `make eval-buscar` no llama al
+`make eval-banco` cruza cada caso con la fábrica y con `auto`. Antes de las
+celdas imprime el documento de cada configuración, con el hash de la guía de
+`correctness`. La grabación de `auto` sería `recorded-auto.json`; no existe, y
+la celda es medida inválida, no el recall de `recorded.json`. Con el lote de
+fábrica los cinco casos de la hoja no parten: `grupos=0` y el camino es
+«mismo camino». `l-nomina` sí arma grupos. La fábrica, cuando tiene informe,
+sale con veredicto `base`. Otra configuración solo trae `mejora`, `empeora` o
+`no concluyente` si las dos tienen informe: `compare()` contra la fábrica. Sin
+informe no hay veredicto. Un hash de guía que no es el de la hoja actual deja
+la celda inválida y no abre la grabación. `make eval-buscar` no llama al
 proveedor: sin `LLM_API_KEY` lo dice, y con ella tampoco, porque no hay un
 número de repeticiones con el que quedarse un ganador.
 
@@ -209,7 +214,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y la grabación de la hoja), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y la grabación de la hoja), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
@@ -923,6 +928,11 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   blanco no es una review limpia: el bucle lo repite con un recordatorio, un lote que
   cierra sin JSON de hallazgos se reintenta y, si aun así no lo cierra, se parte en
   dos para que sus ficheros no salgan `failed` (solo se rinde con un único bloque).
+- **Una celda sin informe no tiene veredicto.** El banco llama a `compare()` solo
+  cuando la configuración y la fábrica tienen informe. La fábrica es la base, no
+  una comparación consigo misma. Si el hash de la guía del documento no es el de
+  la hoja que monta el runner, la celda es medida inválida y no abre la grabación
+  ([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)).
 
 ## 5. Convenciones
 
