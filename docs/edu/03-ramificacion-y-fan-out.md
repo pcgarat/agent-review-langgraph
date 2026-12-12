@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-11
+Última modificación: 2026-12-12 | Creado: 2026-10-11
 
 # 03 — Ramificación y fan-out
 
@@ -331,24 +331,39 @@ lógica de reducción.
 
 - **Fan-in (reducción)**: `merge`, que deduplica con `_merge_findings`:
 
-```startLine:335:341:src/agent_review/graph/build.py
+```startLine:1661:1673:src/agent_review/graph/build.py
     def merge(state: ReviewState) -> ReviewState:
-        """Deduplica (ver `_merge_findings`) y conserva la evidencia mas rica."""
-        merged = _merge_findings(state.get("findings", []), state.get("finding_sources", {}))
+        """Deduplica (ver `_merge_findings`), estampa los grounded (009 V7) y une
+        las lecturas de cada grupo bajo el id del representante (048 D6)."""
+        merged, grounded_ids, groups = _merge_groups(
+            state.get("findings", []),
+            state.get("finding_sources", {}),
+            grounded_personas=grounded_personas,
+            files=parse_unified_diff(state.get("diff") or ""),
+        )
         deduped = len(state.get("findings", [])) - len(merged)
         if deduped:
             logger.info("Merge: %d hallazgos duplicados eliminados", deduped)
-        return {"merged": merged}
+        update: ReviewState = {"merged": merged, "grounded_findings": grounded_ids}
 ```
 
 La regla vive en una función de módulo (testeable sin grafo). Dos hallazgos se
 fusionan si tienen el mismo `(fichero, línea, título)`, o si tienen el mismo fichero
 y título con anclas cercanas **y vienen de personas distintas**: es el mismo
 problema visto por la estática y por el LLM. Dos hallazgos de la misma persona en
-líneas distintas nunca se fusionan (dos errores iguales de PHPStan son dos errores):
+líneas distintas nunca se fusionan (dos errores iguales de PHPStan son dos errores).
+El `files` que recibe el merge es el diff **entero** de la review ya parseado: con
+él calcula el alcance de contexto (`in_diff` / `outside_diff`) de cada hallazgo,
+así que la etiqueta no depende de en qué lote cayó el fichero (070):
 
-```startLine:195:227:src/agent_review/graph/build.py
-def _merge_findings(findings: list[Finding], sources: dict[str, str]) -> list[Finding]:
+```startLine:644:649:src/agent_review/graph/build.py
+def _merge_findings(
+    findings: list[Finding],
+    sources: dict[str, str],
+    *,
+    grounded_personas: frozenset[str] = frozenset(),
+    files: Mapping[str, FileDiff],
+) -> tuple[list[Finding], list[str]]:
     """Deduplica y conserva la evidencia mas rica de cada grupo.
 
     Dos reglas (B5; docs/adr/0014-criterio-de-merge-entre-personas.md):
@@ -358,29 +373,6 @@ def _merge_findings(findings: list[Finding], sources: dict[str, str]) -> list[Fi
       personas **distintas**: es el mismo problema detectado dos veces. Dos
       hallazgos de la misma persona en lineas distintas nunca se fusionan.
     """
-    kept: list[Finding] = []
-    for finding in findings:
-        source = sources.get(_finding_id(finding), "")
-        index = next(
-            (
-                i
-                for i, other in enumerate(kept)
-                if _merge_key(other) == _merge_key(finding)
-                or (
-                    other.file == finding.file
-                    and other.title == finding.title
-                    and abs(other.line - finding.line) <= _CROSS_PERSONA_NEAR_LINES
-                    and source
-                    and sources.get(_finding_id(other), "") not in ("", source)
-                )
-            ),
-            None,
-        )
-        if index is None:
-            kept.append(finding)
-        elif len(finding.evidence) > len(kept[index].evidence):
-            kept[index] = finding
-    return kept
 ```
 
 Fíjate en el detalle fino: `reviewer` escribe `source_status` con **una sola clave**
