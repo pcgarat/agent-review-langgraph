@@ -80,6 +80,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0069](0069-el-fichero-que-el-diff-no-toca.md) | El gold set distingue `ajeno`: el otro dato está en un fichero que el diff no toca | Aceptado |
 | [0070](0070-el-defecto-anclado-es-hallazgo.md) | Un defecto anclado (fichero, línea y resultado incorrecto) es un hallazgo; `residual_risks` no lo sustituye | Aceptado |
 | [0071](0071-corridas-del-gold-set.md) | Una medición del gold set es una corrida: foto, matcher y conclusión, en Postgres | Aceptado |
+| [0072](0072-lienzo-por-capas.md) | El lienzo coloca el grafo por capas: el orden se lee de arriba abajo y un atajo no cruza las cajas | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

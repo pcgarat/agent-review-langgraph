@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 
 import { fireEvent, render, screen } from '@testing-library/react'
+import { Position } from '@xyflow/react'
 import { ConfigProvider } from 'antd'
 
-import { GraphCanvas, shouldCenter, type GraphCanvasProps } from '@/graph/GraphCanvas'
+import { GraphCanvas, rankedEdgePath, shouldCenter, type GraphCanvasProps } from '@/graph/GraphCanvas'
 
 class DOMMatrixReadOnlyStub {
   m22: number
@@ -40,6 +41,32 @@ class ResizeObserverStub implements ResizeObserver {
 
 globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
 
+function px(value: string): number {
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+// jsdom deja offsetWidth en 0 y React Flow no mide asas ni pinta aristas.
+Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+  configurable: true,
+  get() {
+    return px(this.style?.width ?? '')
+  },
+})
+Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+  configurable: true,
+  get() {
+    return px(this.style?.height ?? '')
+  },
+})
+
+function translated(id: string): { x: number; y: number } {
+  const node = document.querySelector(`.react-flow__node[data-id="${id}"]`)
+  const style = node?.getAttribute('style') ?? ''
+  const match = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(style)
+  return { x: Number(match?.[1] ?? NaN), y: Number(match?.[2] ?? NaN) }
+}
+
 function renderCanvas(props: Partial<GraphCanvasProps> = {}) {
   return render(
     <ConfigProvider>
@@ -63,7 +90,7 @@ describe('lienzo del grafo', () => {
   it('no deja arrastrar los nodos y sí los deja elegir', () => {
     renderCanvas()
     const nodes = document.querySelectorAll('.react-flow__node')
-    expect(nodes.length).toBe(12)
+    expect(nodes.length).toBe(17)
     for (const node of nodes) {
       expect(node.className).not.toMatch(/\bdraggable\b/)
       expect(node.className).toMatch(/\bselectable\b/)
@@ -147,7 +174,7 @@ describe('lienzo del grafo', () => {
     expect(skipped.querySelector('.graph-node--square')).toHaveAttribute('data-phase', 'apagado')
     fireEvent.click(ran)
     expect(onNodeClick).toHaveBeenCalledWith('correctness')
-    expect(document.querySelectorAll('.react-flow__node').length).toBe(13)
+    expect(document.querySelectorAll('.react-flow__node').length).toBe(18)
   })
 
   it('pinta el tiempo arriba y los tokens con la caché abajo', () => {
@@ -165,6 +192,33 @@ describe('lienzo del grafo', () => {
     expect(node).toHaveTextContent('4 s')
     expect(node).toHaveTextContent('12 tokens')
     expect(node).toHaveTextContent('caché 3')
+  })
+
+  it('coloca la columna del orquestador de arriba abajo y costuras a la derecha', () => {
+    renderCanvas({
+      personas: ['correctness', 'security', 'arch'],
+    })
+    expect(screen.getByText('Profundidad')).toBeInTheDocument()
+    expect(screen.getByText('Selección')).toBeInTheDocument()
+    expect(screen.getByText('Soluciones')).toBeInTheDocument()
+    const depth = translated('depth')
+    const intent = translated('intent')
+    const select = translated('select')
+    const correctness = translated('correctness')
+    const arch = translated('arch')
+    const seams = translated('seams')
+    expect(intent.y).toBeGreaterThan(depth.y + 100)
+    expect(select.y).toBeGreaterThan(intent.y + 100)
+    expect(correctness.y).toBeGreaterThan(select.y + 100)
+    expect(seams.y).toBe(correctness.y)
+    expect(seams.x).toBeGreaterThan(arch.x + 120)
+    const skip = document.querySelector('[data-testid="rf__edge-depth->correctness"]')
+    const direct = document.querySelector('[data-testid="rf__edge-select->correctness"]')
+    expect(skip).toHaveClass('graph-edge--skip')
+    expect(direct).not.toHaveClass('graph-edge--skip')
+    const path = skip?.querySelector('.react-flow__edge-path')?.getAttribute('d') ?? ''
+    const channel = Math.min(...path.match(/-?\d+(\.\d+)?/g)!.map(Number))
+    expect(channel).toBeLessThan(depth.x)
   })
 
   it('el motor claude no dibuja verificación ni arreglos', () => {
@@ -185,5 +239,22 @@ describe('lienzo del grafo', () => {
     expect(css).toMatch(/height:\s*100%/)
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}/)
+    expect(css).toMatch(/graph-edge--skip[\s\S]*stroke-dasharray:\s*5 4/)
+  })
+
+  it('el atajo invertido vuelve al codo recto', () => {
+    const straight = rankedEdgePath(10, 20, 10, 80, Position.Bottom, Position.Top, {
+      channelX: -40,
+      exitY: 90,
+      enterY: 40,
+    })
+    const around = rankedEdgePath(10, 20, 30, 200, Position.Bottom, Position.Top, {
+      channelX: -40,
+      exitY: 40,
+      enterY: 180,
+    })
+    expect(straight).not.toContain('-40')
+    expect(around).toContain('-40')
+    expect(around.startsWith('M 10 20')).toBe(true)
   })
 })
