@@ -54,10 +54,14 @@ def test_auto_no_lee_recorded_json_de_la_fabrica(monkeypatch) -> None:
     assert not cell.measured
 
 
-def test_los_cinco_casos_auto_no_parten() -> None:
+def test_auto_no_parte_salvo_l_nomina() -> None:
     for directory in goldset.discover():
         case = harness.load_case(directory)
-        assert banco.planned_groups(case, banco.auto_config()) == 0
+        groups = banco.planned_groups(case, banco.auto_config())
+        if directory.name == "l-nomina":
+            assert groups > 0
+        else:
+            assert groups == 0
         assert banco.planned_groups(case, banco.factory_config()) == 0
 
 

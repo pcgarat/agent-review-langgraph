@@ -2,6 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08
+- **Enmienda:** 2026-12-12. La lista de dificultades gana `ajeno` en [ADR-0069](0069-el-fichero-que-el-diff-no-toca.md). El punto 4 quedó atrás el 2026-12-08: los cinco casos de esa medida sí tienen `recorded.json`. `l-nomina` no.
 
 ## Contexto
 

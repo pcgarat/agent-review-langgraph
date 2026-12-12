@@ -7,7 +7,8 @@
 > **Implementada:** 2026-12-12. El runner pasa la configuración a `build_graph`.
 > `make eval` sigue en verde e imprime la compuerta del P0 en la salida de
 > error; `STRICT=1` sale 1. `make eval-banco` escribe «mismo camino» y
-> `grupos=0` en los cinco casos. `make eval-buscar` no llama al proveedor.
+> `grupos=0` en los cinco casos de la hoja. `l-nomina`, que entra después,
+> sí arma grupos. `make eval-buscar` no llama al proveedor.
 
 ## Objetivo
 
