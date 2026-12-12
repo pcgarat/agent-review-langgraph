@@ -1,4 +1,4 @@
-"""L0: anclaje estricto, cita contrastada y `pre_existing` calculado (008).
+"""L0: anclaje estricto, cita contrastada, `pre_existing` y `context_scope` (008, 070).
 
 Puro y sin I/O: quien llama lee el fichero a `base_sha` si quiere el paso (b) de
 `pre_existing` y pasa el contenido. Lo invoca el `LlmReviewer` (CX5); el valor de
@@ -8,10 +8,12 @@ Puro y sin I/O: quien llama lee el fichero a `base_sha` si quiere el paso (b) de
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from agent_review.adapters.diff_parser import FileDiff
+from agent_review.adapters.diff_parser import FileDiff, file_key
+from agent_review.domain.models import ContextScope
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,20 @@ def is_pre_existing(
     if base_content is not None:
         return _cite_in_file(cite, base_content)
     return False
+
+
+def context_scope_for(files: Mapping[str, FileDiff], path: str, line: int) -> ContextScope:
+    """¿La línea citada está entre las añadidas del diff? (070 D3).
+
+    Es un hecho L0, como `pre_existing`: lo calcula el merge con el diff de la
+    review y no con el lote, así que un fichero de otro lote sigue `in_diff` si
+    su línea está en el diff del PR. Una ruta que no está en el diff, o una
+    línea que no es añadida, es `outside_diff`.
+    """
+    key = file_key(files, path)
+    if key is not None and line in files[key].added:
+        return ContextScope.IN_DIFF
+    return ContextScope.OUTSIDE_DIFF
 
 
 def evaluate_l0(

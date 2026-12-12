@@ -2,7 +2,7 @@
 
 # La admisión no adivina al llamador
 
-> **Estado:** aprobada (2026-12-12)
+> **Estado:** implementada (2026-12-12)
 
 ## Objetivo
 
@@ -171,6 +171,14 @@ esas claves, se trata como un PR sin cuerpo.
   compara los dos: perder un defecto real que la referencia publicaba impide
   dar la cola por hecha; que las trampas no bajen se anota en la spec, como
   dice el riesgo, y no la bloquea.
+
+  *Medido el 2026-12-12.* El caso es `l-despensa`. Referencia: recall 1.0,
+  8 publicados, precisión 0.375, 2 de 3 trampas. Cola nueva: recall 1.0,
+  6 publicados, precisión 0.50, las mismas 2 trampas. No se pierde ningún
+  defecto real. Las trampas no bajan: `despensa-sin-validar` cae en los dos
+  textos porque la despensa viaja en el lote del contrato y el modelo no lo
+  lee. Se anota aquí y no se abre un parser, como dice el riesgo. `rango-sin-guardia`
+  tampoco baja: el modelo publica el caso vacío en los dos textos.
 
 ## Preguntas abiertas
 

@@ -381,9 +381,44 @@ def _evaluate(
         tool_limits=tool_limits,
         verifier=verifier,
         guide=_persona_guide(),
-        diff_strategy=banco.factory_config().diff_strategy,
-        batch_max_chars=banco.factory_config().batch_max_chars,
+        diff_strategy=_case_diff_strategy(case),
+        batch_max_chars=_case_batch_chars(case),
+        budget_total=_case_budget(case),
     )
+
+
+def _case_diff_strategy(case: harness.Case) -> str:
+    """`scope.diff_strategy` del caso manda sobre la fábrica (070 C2).
+
+    Un caso que necesita partirse en lotes lo declara en su `labels.yaml`; el
+    resto sigue con el camino de la fábrica.
+    """
+    value = case.scope.get("diff_strategy")
+    return str(value) if isinstance(value, str) and value else banco.factory_config().diff_strategy
+
+
+def _case_batch_chars(case: harness.Case) -> int:
+    """`scope.batch_max_chars` del caso manda sobre la fábrica (070 C2).
+
+    Un tope bajo parte el diff en varios lotes sin inflar el caso: lo que se mide
+    es la forma del PR grande, no el tamaño del fichero.
+    """
+    value = case.scope.get("batch_max_chars")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return banco.factory_config().batch_max_chars
+
+
+def _case_budget(case: harness.Case) -> int:
+    """`scope.budget_tokens_per_pr` del caso, o el de la fábrica (070 C2).
+
+    Hace falta en cuanto el caso se parte en grupos: sin presupuesto no se lanza
+    ningún par y la corrida sale vacía sin decirlo.
+    """
+    value = case.scope.get("budget_tokens_per_pr")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return Settings().llm_budget_tokens_per_pr
 
 
 def _case_policy(case: harness.Case) -> PolicyEngine:

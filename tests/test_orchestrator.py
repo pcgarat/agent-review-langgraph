@@ -396,3 +396,86 @@ def test_select_no_pide_peer_ni_la_etapa_3d() -> None:
     assert PEER_REPLACEMENT in guide
     assert "### Stage 3: Select reviewers" in guide
     assert "| `correctness`" in guide
+
+
+# --- 070 D5: el título y el cuerpo del PR llegan a la intención y a las personas ---
+
+
+class _PrVcs(FakeVcs):
+    """VCS con título y cuerpo, que cuenta cuántas veces se pide el PR."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.pr_calls = 0
+
+    def get_pull_request(self, repo: str, pr_id: int):  # noqa: ANN201
+        self.pr_calls += 1
+        return (
+            super()
+            .get_pull_request(repo, pr_id)
+            .model_copy(
+                update={"title": "La tienda cierra pedidos", "description": "El envío es gratis."}
+            )
+        )
+
+
+def test_el_intent_no_anade_llamadas_al_pr_y_el_cuerpo_llega_a_las_personas() -> None:
+    prompts: list[str] = []
+
+    class _Orch(_Orchestrator):
+        def complete(self, *, system: str, prompt: str, max_tokens: int, **kwargs: object):  # noqa: ANN201
+            prompts.append(prompt)
+            return super().complete(system=system, prompt=prompt, max_tokens=max_tokens, **kwargs)
+
+    seen: dict[str, str] = {}
+
+    class _Named(StaticReviewer):
+        def review(self, **kwargs: object) -> ReviewerResult:
+            context = kwargs.get("context")
+            seen["title"] = getattr(context, "pr_title", "")
+            seen["description"] = getattr(context, "pr_description", "")
+            return super().review(**kwargs)  # type: ignore[arg-type]
+
+    def run(port: object | None) -> tuple[int, dict[str, object]]:
+        vcs = _PrVcs(diff=_DIFF)
+        graph = build_graph(
+            vcs=vcs,
+            reviewers=[_Named("correctness", [])],
+            policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+            orchestrator=port,  # type: ignore[arg-type]
+        ).compile()
+        result = graph.invoke(
+            {"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []}
+        )
+        return vcs.pr_calls, result
+
+    # Sin orquestador y con él, el PR se pide las mismas veces: `scope` es el
+    # único nodo que lo lee y la intención sale del estado, no del VCS.
+    calls_without, _ = run(None)
+    calls_with, result = run(_Orch(['{"depth":"full","reason":"x"}', '{"intent":"cerrar"}']))
+    assert calls_with == calls_without
+    assert seen == {"title": "La tienda cierra pedidos", "description": "El envío es gratis."}
+    # La llamada de `intent` lleva el título y el cuerpo declarados.
+    intent_prompt = prompts[1]
+    assert "title: La tienda cierra pedidos" in intent_prompt
+    assert "El envío es gratis." in intent_prompt
+    assert result["review_intent"] == "cerrar"
+
+
+def test_un_pr_sin_cuerpo_llega_a_intent_con_la_frase_fija() -> None:
+    prompts: list[str] = []
+
+    class _Orch(_Orchestrator):
+        def complete(self, *, system: str, prompt: str, max_tokens: int, **kwargs: object):  # noqa: ANN201
+            prompts.append(prompt)
+            return super().complete(system=system, prompt=prompt, max_tokens=max_tokens, **kwargs)
+
+    # `FakeVcs` no trae descripción; `_launch_facts` la deja vacía.
+    graph = build_graph(
+        vcs=FakeVcs(diff=_DIFF),
+        reviewers=[StaticReviewer("correctness", [])],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        orchestrator=_Orch(['{"depth":"full","reason":"x"}', '{"intent":"cerrar"}']),  # type: ignore[arg-type]
+    ).compile()
+    graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    assert "Este PR no trae cuerpo." in prompts[1]

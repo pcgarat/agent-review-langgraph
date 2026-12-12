@@ -114,6 +114,10 @@ class PromptCall:
     repo: str = ""
     pr_id: int | None = None
     pr_url: str = ""
+    # Título y cuerpo del PR (070 D5). Lo que declara el autor es la intención que
+    # leen las personas; sin cuerpo, la frase fija de `_pr_metadata`.
+    pr_title: str = ""
+    pr_description: str = ""
     intent: str = ""
     files: tuple[str, ...] = ()
     numbered_diff: str = ""
@@ -248,23 +252,31 @@ def _apply_patches(body: str, *, tools: bool, limits: ContextLimits) -> str:
 
 
 def _budget(tools: bool, limits: ContextLimits) -> str:
+    """El presupuesto y el criterio de admisión, con y sin herramientas (070 D1).
+
+    Las dos ramas distinguen el defecto cuyas líneas ya muestran el resultado
+    incorrecto (hallazgo) del que solo existe si un código no leído se comporta de
+    una manera concreta (nota). Sin esa distinción, cada condicional sobre un
+    llamador se convierte en P2 en un PR grande.
+    """
     if not tools:
         return (
             "- You have no tools. Review only what this message contains. "
-            "If you can name the file, the line and the wrong result from this message, "
-            "emit that finding and put the blast radius you could not read "
-            "(who persists it, who calls it) in `residual_risks` and `context_scope`, "
-            "beside the finding. "
-            "Use `residual_risks` for a gap you cannot anchor that way. "
+            "A defect whose lines already show the wrong result is a finding; the blast "
+            "radius you could not read (who persists it, who calls it) goes in "
+            "`residual_risks`, beside it. "
+            "A defect that only appears if code this message does not bring behaves a "
+            "certain way stays in `residual_risks`; it is not a finding. "
             "Never guess a finding whose line you did not see."
         )
     return (
         f"- Budget: you have at most {limits.max_turns} turns, {limits.max_calls} tool "
         f"requests and {limits.calls_per_turn} requests per turn. When the budget runs out, "
         "stop inspecting and return the findings you have grounded. "
-        "A defect whose file, line and wrong result you already saw is a finding; "
-        "do not leave it only in `residual_risks` because a caller is still unread. "
-        "Name the files you did not reach in `residual_risks`. "
+        "A defect whose lines already show the wrong result is a finding even if you "
+        "have not read the caller; name the files you did not reach in `residual_risks`. "
+        "A defect that only appears if code you did not inspect behaves a certain way is "
+        "not a finding: read that code, or leave it in `residual_risks`. "
         "Never guess a finding you did not inspect."
     )
 
@@ -277,14 +289,20 @@ def _cola(max_findings: int) -> str:
         "- `failure_scenario` es obligatorio en P0, P1 y P2, con la forma "
         "«entrada o estado -> file:line -> resultado incorrecto». "
         "Sin él, el hallazgo se descarta.\n"
-        "- `context_scope` es opcional: `in_diff` si basta el diff, `outside_diff` si la "
-        "afirmación depende de código que no está en el diff.\n"
-        "- Si este mensaje basta para nombrar fichero, línea y el resultado incorrecto, "
-        "es un hallazgo. El alcance que no pudiste leer (quién lo persiste, quién lo llama) "
-        "va en `residual_risks` y en `context_scope`, junto al hallazgo, no en su lugar.\n"
+        "- Si las líneas de este mensaje ya muestran el resultado incorrecto, es un "
+        "hallazgo. El alcance que no pudiste leer (quién lo persiste, quién lo llama) "
+        "va en `residual_risks`, junto al hallazgo, no en su lugar.\n"
+        "- Si el resultado incorrecto solo aparece al suponer cómo se comporta un código "
+        "que este mensaje no trae, no hay hallazgo: esa suposición va a "
+        "`residual_risks`. No emitas un defecto que depende de que un llamador, un job "
+        "o un padre haga algo que no has leído.\n"
         "- No hay un pase posterior que convierta un `residual_risks` en hallazgo. "
-        "Un defecto anclado se emite como hallazgo; la confianza 50 no lo baja a esa nota.\n"
+        "Un defecto anclado se emite como hallazgo, sin dejar de serlo porque el "
+        "llamador siga sin leer; la confianza 50 no lo baja a esa nota.\n"
         "- `residual_risks` nombra solo lo que no puedes anclar así.\n"
+        "- Un hueco de test, un helper duplicado o un coste sin un resultado incorrecto "
+        "que alguien pueda observar van a `testing_gaps` o a `residual_risks`. No son "
+        "un `finding`: hace falta el resultado observable.\n"
         "- `line` es el número que lleva delante la línea en el diff. "
         "Las líneas borradas no llevan número.\n"
         f"- Como máximo {max_findings} hallazgos.\n"
@@ -294,9 +312,32 @@ def _cola(max_findings: int) -> str:
     )
 
 
+# El cuerpo del PR viaja a cada persona de cada lote: se recorta para que no
+# desplace al diff (070; la spec no fija tope, este es el de la implementación).
+_DESCRIPTION_CHARS = 8_000
+_NO_BODY = "Este PR no trae cuerpo."
+
+
 def _pr_metadata(call: PromptCall) -> str:
+    """`pr-context`: repo, número, URL y lo que el autor declaró (070 D5)."""
     pr = "" if call.pr_id is None else str(call.pr_id)
-    return f"repo: {call.repo}\npr: {pr}\nurl: {call.pr_url}"
+    title = call.pr_title.strip()
+    body = call.pr_description.strip()
+    return (
+        f"repo: {call.repo}\n"
+        f"pr: {pr}\n"
+        f"url: {call.pr_url}\n"
+        f"title: {title or '(sin título)'}\n"
+        f"body:\n{clip_description(body) or _NO_BODY}"
+    )
+
+
+def clip_description(text: str) -> str:
+    """El cuerpo del PR recortado a `_DESCRIPTION_CHARS`, con la marca de recorte."""
+    body = text.strip()
+    if len(body) <= _DESCRIPTION_CHARS:
+        return body
+    return body[:_DESCRIPTION_CHARS] + "\n[recorte]"
 
 
 def _file_list(call: PromptCall) -> str:

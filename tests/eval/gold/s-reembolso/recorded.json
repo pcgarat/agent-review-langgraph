@@ -1,23 +1,23 @@
 {
   "calls": {
-    "sha256:15d5ac5b1a647b4d5a001a95e3958d02de08f53471147f1836287e0c87914478": 0
+    "sha256:d5fba3fe0746a15b586750a8473dd581a63ff0cfa43439a66c601e3cacadcbfc": 0
   },
   "case": "s-reembolso",
   "case_fingerprint": "sha256:da76a467ed534ab85afd9886648c8dd43c50e434f96a66f22eb99b712cedbac3",
   "order": [
     {
       "batch_index": 0,
-      "cached_tokens": 0,
+      "cached_tokens": 9216,
       "call_id": 0,
-      "completion_tokens": 2042,
+      "completion_tokens": 2402,
       "error": "",
-      "fingerprint": "sha256:15d5ac5b1a647b4d5a001a95e3958d02de08f53471147f1836287e0c87914478",
+      "fingerprint": "sha256:d5fba3fe0746a15b586750a8473dd581a63ff0cfa43439a66c601e3cacadcbfc",
       "finish_reason": "stop",
-      "prompt_tokens": 9925,
-      "reasoning_tokens": 1294,
+      "prompt_tokens": 10034,
+      "reasoning_tokens": 1728,
       "role": "correctness",
       "seq": 1,
-      "text": "{\n  \"reviewer\": \"correctness\",\n  \"findings\": [\n    {\n      \"title\": \"El día del corte queda excluido de los reembolsables\",\n      \"severity\": \"P1\",\n      \"file\": \"reembolso.py\",\n      \"line\": 16,\n      \"why_it_matters\": \"Una compra hecha exactamente en la fecha de corte (hoy menos 14 días) deja de ser reembolsable, aunque el propio docstring de la función dice que entran «las compras del día del corte y las posteriores». El cambio de `>=` a `>` encoge la ventana de reembolso en un día y contradice el contrato declarado en la línea 14, así que un cliente en el límite de la ventana recibe un rechazo que la documentación del módulo no justifica. Restaurar `>=` vuelve a alinear el código con el docstring; si la intención real fuera excluir el día del corte, habría que actualizar el docstring en el mismo cambio.\",\n      \"failure_scenario\": \"compra con fecha == fecha_corte(hoy) (hoy - 14 días) -> reembolso.py:16 -> la compra no aparece en la lista devuelta y se trata como no reembolsable, pese a que el docstring de la línea 14 dice que debe entrar\",\n      \"autofix_class\": \"gated_auto\",\n      \"owner\": \"downstream-resolver\",\n      \"requires_verification\": false,\n      \"confidence\": 100,\n      \"evidence\": [\n        \"reembolso.py:16 -- return [dia for dia in compras if dia > corte]\",\n        \"reembolso.py:14 -- \\\"\\\"\\\"Entran las compras del día del corte y las posteriores.\\\"\\\"\\\"\",\n        \"reembolso.py:15 -- corte = fecha_corte(hoy)  (corte = hoy - timedelta(days=VENTANA_DIAS), VENTANA_DIAS = 14)\"\n      ],\n      \"pre_existing\": false,\n      \"context_scope\": \"in_diff\",\n      \"suggested_fix\": \"Volver a `return [dia for dia in compras if dia >= corte]` para incluir el día del corte, tal como declara el docstring; si el cambio de comportamiento es intencionado, actualizar el docstring de la línea 14 en el mismo commit.\"\n    }\n  ],\n  \"residual_risks\": [\n    \"No se ven los llamadores de `importe`: el cambio de formato de \\\"<n> céntimos\\\" a \\\"<n/100> EUR\\\" altera el contrato de salida y cualquier consumidor que parseara el texto anterior dejaría de funcionar.\",\n    \"No se ven los llamadores de `ruta_recibo`: el nuevo formato incluye la carpeta de tipo (`/recibos/<tipo>/<nota>.pdf`); si algún consumidor esperaba la ruta plana anterior, las rutas dejan de resolver.\"\n  ],\n  \"testing_gaps\": [\n    \"Falta un test de frontera para `reembolsable` con una compra exactamente en `fecha_corte(hoy)` y otra en `fecha_corte(hoy) - 1 día`, que es justo el caso que este diff rompe.\"\n  ]\n}",
+      "text": "{\n  \"reviewer\": \"correctness\",\n  \"findings\": [\n    {\n      \"title\": \"El día del corte queda excluido de los reembolsables\",\n      \"severity\": \"P1\",\n      \"file\": \"reembolso.py\",\n      \"line\": 16,\n      \"why_it_matters\": \"Una compra hecha exactamente el día del corte (hoy - 14 días) deja de ser reembolsable, aunque el propio docstring de la función dice que entran «las compras del día del corte y las posteriores». El cambio de `>=` a `>` encoge la ventana de reembolso en un día y produce un resultado que contradice el contrato documentado de la función: el comprador que reclama justo en el límite recibe un rechazo indebido.\",\n      \"failure_scenario\": \"compras = [hoy - 14 días] (exactamente el corte) -> reembolso.py:16 `dia > corte` es falso -> la compra no aparece en la lista devuelta y se trata como no reembolsable, pese a que el docstring dice que el día del corte sí entra.\",\n      \"autofix_class\": \"gated_auto\",\n      \"owner\": \"downstream-resolver\",\n      \"requires_verification\": false,\n      \"suggested_fix\": \"Volver a `return [dia for dia in compras if dia >= corte]` en reembolso.py:16 para incluir el día del corte, tal como indica el docstring de la función.\",\n      \"confidence\": 100,\n      \"evidence\": [\n        \"reembolso.py:16 -- return [dia for dia in compras if dia > corte]\",\n        \"reembolso.py:14 -- \\\"\\\"\\\"Entran las compras del día del corte y las posteriores.\\\"\\\"\\\"\",\n        \"reembolso.py:12 -- corte = fecha_corte(hoy)  # hoy - timedelta(days=VENTANA_DIAS)\"\n      ],\n      \"pre_existing\": false\n    }\n  ],\n  \"residual_risks\": [\n    \"`importe` cambia la unidad y el formato de salida (de «N céntimos» a «N.NN EUR»); el diff no trae llamadores, así que no se puede confirmar si algún consumidor parsea el texto o espera céntimos enteros.\",\n    \"`importe` usa división flotante (`centimos / 100`); para importes por encima de 2^53 céntimos habría pérdida de precisión, aunque es un rango poco realista para reembolsos.\"\n  ],\n  \"testing_gaps\": [\n    \"No hay test que cubra el límite exacto `dia == corte` en `reembolsable`, que es justo el caso que este cambio altera.\",\n    \"No hay test de `ruta_recibo` que verifique que la carpeta (`tipo`) aparece en la ruta generada.\"\n  ]\n}",
       "turn": 0
     }
   ]

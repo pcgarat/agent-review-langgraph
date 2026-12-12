@@ -143,6 +143,8 @@ def preview_node_prompt(
             role,
             PromptCall(
                 guide=guide,
+                pr_title="<título del PR>",
+                pr_description="<cuerpo del PR>",
                 tools=tools,
                 limits=ContextLimits(
                     max_turns=settings.review_tools_max_turns,

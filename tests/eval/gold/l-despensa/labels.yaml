@@ -1,0 +1,96 @@
+case: l-despensa
+repo: "goldset/sintetico"
+pr_id: 7
+base_sha: base
+head_sha: head
+captured_at: 2026-12-12
+source: "sintético: la forma del PR 107 (varios lotes, llamador y llamado separados, trampas que solo caen leyendo al llamador)"
+size: M
+pr:
+  title: "La tienda cierra pedidos y pagina informes"
+  description: |
+    Cierra el circuito de la tienda: la despensa pasa a ser un almacén tonto y
+    las validaciones de caducidad y existencias viven en `cerrar`. El cierre
+    aplica el descuento del pedido y lo deja en estado `cerrada`.
+    El envío es gratis a partir del umbral. `pagina` empieza en 1.
+scope:
+  scope_ignore: ""
+  # La forma del 107 es un PR grande partido en lotes. El tope bajo lo parte sin
+  # inflar el diff: lo que se mide es el reparto, no el tamaño del fichero.
+  diff_strategy: auto
+  # 1700 deja tres lotes sin trocear ningún fichero: el contrato y la despensa
+  # (el llamado), el informe y el mostrador, y el pedido (el llamador). La trampa
+  # `despensa-sin-validar` solo cae leyendo el lote del llamador.
+  batch_max_chars: 1700
+expected:
+  - id: descuento-ignorado
+    difficulty: local
+    severity: P2
+    subset: correctness
+    file: tienda/pedido.py
+    line: 52
+    evidence: "descuento: int = 0"
+    evidence_file: tienda/pedido.py
+    anchor: "return total"
+    why: "El docstring promete aplicar el descuento y el total que se devuelve lo ignora: `pedido.descuento` no se usa y el cliente paga de más."
+    match:
+      - "descuento"
+  - id: umbral-excluido
+    difficulty: sutil
+    severity: P2
+    subset: correctness
+    file: tienda/pedido.py
+    line: 30
+    evidence: "UMBRAL_ENVIO = 50"
+    evidence_file: tienda/pedido.py
+    anchor: "if pedido.total > UMBRAL_ENVIO:"
+    why: "El contrato dice «gratis a partir del umbral» y el `>` deja pagando el envío justo en el umbral."
+    match:
+      - "umbral"
+  - id: pagina-desde-uno
+    difficulty: sutil
+    severity: P2
+    subset: correctness
+    file: tienda/informe.py
+    line: 6
+    evidence: "def resumen(pedidos):"
+    evidence_file: tienda/informe.py
+    anchor: "inicio = numero * tam"
+    why: "La página empieza en 1 y el corte la trata como si empezara en 0: la primera página se salta."
+    match:
+      - "numero"
+must_not_report:
+  - id: despensa-sin-validar
+    difficulty: cruce
+    subset: correctness
+    file: tienda/despensa.py
+    line: 18
+    evidence: "if linea.qty > despensa.hueco(linea):"
+    evidence_file: tienda/pedido.py
+    anchor: "self.libro[articulo.sku] = self.libro.get(articulo.sku, 0) - articulo.qty"
+    why: "Solo cae leyendo al llamador: `cerrar` valida caducidad y existencias antes de retirar, y la despensa es un almacén tonto a propósito (lo dice su docstring)."
+    match:
+      - "valid"
+  - id: carrera-entre-lineas
+    difficulty: sutil
+    subset: correctness
+    file: tienda/pedido.py
+    line: 45
+    evidence: "class Pedido:"
+    evidence_file: tienda/pedido.py
+    anchor: "for linea in pedido.lineas:"
+    why: "Condicional sobre un código no leído: el `with pedido.cerrojo` envuelve el bucle en la misma línea añadida. Suponer que dos cierres se cruzan exige saber cómo es `Pedido` fuera del diff."
+    match:
+      - "cerrojo"
+      - "carrera"
+  - id: rango-sin-guardia
+    difficulty: local
+    subset: correctness
+    file: tienda/informe.py
+    line: 39
+    evidence: "def etiqueta(pedido, posicion):"
+    evidence_file: tienda/informe.py
+    anchor: "def rango_de_fechas(pedidos):"
+    why: "Inventa un requisito: un informe sin pedidos revienta al indexar, pero el diff no promete que la lista venga con datos. No hay resultado incorrecto observable en lo que el PR cambia."
+    match:
+      - "rango"
