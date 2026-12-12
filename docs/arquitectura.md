@@ -780,7 +780,10 @@ que `scope` guardó en `graph_shape`. En el motor `llm`, el nodo `reviewer` de
 esa forma se dibuja como un cuadrado por persona con modelo, en fila: al
 elegirlo, el panel derecho y el razonamiento son solo los suyos. La que esta
 ejecución no llamó se ve más transparente
-([ADR-0067](adr/0067-revisores-en-linea.md)). `web` sirve la API y no un build
+([ADR-0067](adr/0067-revisores-en-linea.md)). El botón derecho sobre un nodo abre
+**Ver log**: una pestaña del panel inferior, con la visita, los textos de la
+foto del arranque, los pasos, el razonamiento y la salida, cada bloque cerrado
+hasta que se abre. `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
 se retiró y el escritorio cubre ese puesto.

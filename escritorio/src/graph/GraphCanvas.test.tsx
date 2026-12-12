@@ -79,6 +79,15 @@ describe('lienzo del grafo', () => {
     expect(onNodeClick).toHaveBeenCalledWith('scope')
   })
 
+  it('el botón derecho y Mayús+F10 avisan el nodo', () => {
+    const onNodeContextMenu = vi.fn()
+    renderCanvas({ onNodeContextMenu })
+    fireEvent.contextMenu(screen.getByLabelText('Alcance, pendiente'))
+    expect(onNodeContextMenu).toHaveBeenCalledWith('scope', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }))
+    fireEvent.keyDown(screen.getByLabelText('Alcance, pendiente'), { key: 'F10', shiftKey: true })
+    expect(onNodeContextMenu).toHaveBeenLastCalledWith('scope', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }))
+  })
+
   it('avisa qué nodo se elige con el puntero', () => {
     const onNodeClick = vi.fn()
     renderCanvas({ onNodeClick })

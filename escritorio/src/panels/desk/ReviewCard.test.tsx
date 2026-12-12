@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { beforeEach, vi } from 'vitest'
@@ -45,7 +45,22 @@ vi.mock('@/config/workspace', () => ({
 }))
 
 vi.mock('@/graph', () => ({
-  GraphCanvas: () => <div data-testid="graph-canvas" />,
+  GraphCanvas: (props: {
+    onNodeContextMenu?: (id: string, point: { x: number; y: number }) => void
+  }) => (
+    <div data-testid="graph-canvas">
+      <button
+        type="button"
+        aria-label="Nodo Alcance"
+        onContextMenu={(event) => {
+          event.preventDefault()
+          props.onNodeContextMenu?.('scope', { x: event.clientX, y: event.clientY })
+        }}
+      >
+        Alcance
+      </button>
+    </div>
+  ),
 }))
 
 function renderCard(params: PanelParams) {
@@ -131,6 +146,41 @@ describe('ficha de una review', () => {
     renderCard({ panel: 'review' })
     expect(screen.getByText('Elige una review')).toBeInTheDocument()
     expect(getReviewSession()).toBeNull()
+  })
+
+  it('el botón derecho abre el log del nodo en una pestaña del panel inferior', async () => {
+    harness.get.mockResolvedValue({
+      review_key: 'acme/widget:428:abc123',
+      trace: {
+        state: 'completed',
+        nodes: [
+          {
+            name: 'scope',
+            entered_at: '2026-12-12T10:00:00.000Z',
+            started_at: '2026-12-12T10:00:04.000Z',
+            summary: { files: 2, ignored: 0 },
+            output: 'Listo el alcance.',
+          },
+        ],
+        next: [],
+        updated_at: '2026-12-12T10:00:04.000Z',
+      },
+      notes: [],
+      journal: [],
+      engine: 'llm',
+      models: {},
+      launch: null,
+    })
+    renderCard({ panel: 'review', reviewKey: 'acme/widget:428:abc123' })
+    fireEvent.contextMenu(await screen.findByRole('button', { name: 'Nodo Alcance' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Ver log' }))
+    expect(screen.getByRole('tab', { name: 'Log de Alcance' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Diario' })).toBeInTheDocument()
+    const log = screen.getByRole('region', { name: 'Log de Alcance' })
+    expect(log).toHaveTextContent('Hecho')
+    expect(screen.queryByText('Listo el alcance.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Salida/ }))
+    expect(screen.getByText('Listo el alcance.')).toBeVisible()
   })
 
   it('al desmontar quita la sesión', async () => {

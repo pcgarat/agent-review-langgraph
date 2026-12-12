@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Alert, Button, Flex, Skeleton, Splitter, Typography } from 'antd'
+import { createPortal } from 'react-dom'
+import { Alert, Button, Flex, Menu, Skeleton, Splitter, Tabs, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api, ApiError } from '@/api/client'
 import { NODE_SPECS } from '@/config/nodes'
 import { GraphCanvas, type Engine, type GraphShape, type GraphTrace } from '@/graph'
+import { NODE_LABELS, PERSONA_LABELS } from '@/graph/maps'
 import { measuresWithPersonas, tuneOf } from '@/graph/nodeMeasures'
 import type { LaunchSnapshot } from '@/panels/desk/Photo'
 import { ReviewCommands, type ReviewCommandDetail } from '@/panels/desk/ReviewCommands'
 import { ReviewFacts } from '@/panels/desk/ReviewFacts'
 import type { ReviewAccount } from '@/panels/desk/reviewFacts'
+import { NodeActivityLog } from '@/panels/desk/NodeActivityLog'
 import { ReviewLog, type ClaudeChannel } from '@/panels/desk/ReviewLog'
 import { ReviewPauseLink } from '@/panels/desk/ReviewPauseLink'
 import { clearReviewSession, getReviewSession, publishReviewSession } from '@/panels/desk/reviewSession'
 import { ReviewSide } from '@/panels/desk/ReviewSide'
 import type { PanelParams } from '@/workspace/registry'
+
+import './nodeActivity.css'
 
 /** La clave lleva `/` y `:`; se codifica por segmento, igual que la SPA. */
 function reviewPath(reviewKey: string): string {
@@ -92,10 +97,16 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
   const reviewKey = params.panel === 'review' ? params.reviewKey : undefined
   const { data, error, pending, retry, reload } = useReviewDetail(reviewKey)
   const [nodeId, setNodeId] = useState<string | null>(null)
+  const [logs, setLogs] = useState<NodeLogTab[]>([])
+  const [bottom, setBottom] = useState('diario')
+  const [menu, setMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null)
   const nodeKey = useRef(reviewKey)
   if (nodeKey.current !== reviewKey) {
     nodeKey.current = reviewKey
     setNodeId(null)
+    setLogs([])
+    setBottom('diario')
+    setMenu(null)
   }
 
   useEffect(() => {
@@ -168,6 +179,7 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
                     elegido={nodeId}
                     medidas={measuresWithPersonas(data.trace?.nodes ?? [], data.trace?.reviewers ?? [])}
                     onNodeClick={setNodeId}
+                    onNodeContextMenu={(id, point) => setMenu({ nodeId: id, ...point })}
                     personas={reviewerPersonas(data.engine, data.models)}
                   />
                 </div>
@@ -188,26 +200,55 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
               </Splitter.Panel>
             </Splitter>
           </div>
-          <div
-            style={{
-              flex: '0 1 auto',
-              maxHeight: '40%',
-              minHeight: 0,
-              overflow: 'auto',
-              borderTop: '1px solid var(--ant-color-border-secondary)',
-            }}
-          >
-            <ReviewLog
-              key={reviewKey}
-              reviewKey={reviewKey}
-              nodeId={nodeId}
-              notes={data.notes ?? []}
-              journal={data.journal ?? []}
-              console_available={data.console_available === true}
-              reasoning_available={data.reasoning_available === true}
-              claude={data.claude ?? null}
-            />
+          <div className={logs.length === 0 ? 'review-bottom' : 'review-bottom review-bottom--tabs'}>
+            {logs.length === 0 ? (
+              <DiaryLog reviewKey={reviewKey} nodeId={nodeId} data={data} />
+            ) : (
+              <Tabs
+                size="small"
+                type="editable-card"
+                hideAdd
+                classNames={{ root: 'review-bottom__tabs', body: 'review-bottom__body' }}
+                activeKey={logs.some((item) => item.id === bottom) || bottom === 'diario' ? bottom : 'diario'}
+                onChange={setBottom}
+                onEdit={(target, action) => {
+                  if (action !== 'remove' || typeof target !== 'string' || target === 'diario') return
+                  setLogs((current) => current.filter((item) => item.id !== target))
+                  setBottom((current) => (current === target ? 'diario' : current))
+                }}
+                items={[
+                  {
+                    key: 'diario',
+                    label: 'Diario',
+                    closable: false,
+                    children: <DiaryLog reviewKey={reviewKey} nodeId={nodeId} data={data} />,
+                  },
+                  ...logs.map((log) => ({
+                    key: log.id,
+                    label: `Log de ${log.title}`,
+                    closable: true,
+                    children: (
+                      <NodeActivityLog
+                        nodeId={log.id}
+                        reviewKey={reviewKey}
+                        reasoningAvailable={data.reasoning_available === true}
+                      />
+                    ),
+                  })),
+                ]}
+              />
+            )}
           </div>
+          <NodeContextMenu
+            menu={menu}
+            onClose={() => setMenu(null)}
+            onOpen={(id) => {
+              const title = PERSONA_LABELS[id] ?? NODE_LABELS[id] ?? id
+              setLogs((current) => (current.some((item) => item.id === id) ? current : [...current, { id, title }]))
+              setBottom(id)
+              setMenu(null)
+            }}
+          />
         </>
       ) : null}
       <ReviewCommands
@@ -221,6 +262,83 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
         api={containerApi}
       />
     </div>
+  )
+}
+
+interface NodeLogTab {
+  id: string
+  title: string
+}
+
+function DiaryLog({
+  reviewKey,
+  nodeId,
+  data,
+}: {
+  reviewKey: string
+  nodeId: string | null
+  data: ReviewDetail
+}) {
+  return (
+    <ReviewLog
+      key={reviewKey}
+      reviewKey={reviewKey}
+      nodeId={nodeId}
+      notes={data.notes ?? []}
+      journal={data.journal ?? []}
+      console_available={data.console_available === true}
+      reasoning_available={data.reasoning_available === true}
+      claude={data.claude ?? null}
+    />
+  )
+}
+
+function NodeContextMenu({
+  menu,
+  onClose,
+  onOpen,
+}: {
+  menu: { nodeId: string; x: number; y: number } | null
+  onClose: () => void
+  onOpen: (nodeId: string) => void
+}) {
+  const frame = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  useEffect(() => {
+    if (menu === null) return
+    frame.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeRef.current()
+    }
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Node && frame.current?.contains(target)) return
+      closeRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointer)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointer)
+    }
+  }, [menu])
+
+  if (menu === null) return null
+  return createPortal(
+    <div
+      ref={frame}
+      role="presentation"
+      style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 80 }}
+    >
+      <Menu
+        selectable={false}
+        items={[{ key: 'ver-log', label: 'Ver log' }]}
+        onClick={() => onOpen(menu.nodeId)}
+      />
+    </div>,
+    document.body,
   )
 }
 

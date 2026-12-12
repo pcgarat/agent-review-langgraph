@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   Background,
   Handle,
@@ -22,10 +22,17 @@ import type { Engine, GraphShape, GraphTrace, Phase, ProjectedGraph } from '@/gr
 
 import './graph.css'
 
+export interface NodeMenuPoint {
+  x: number
+  y: number
+}
+
 export interface GraphCanvasProps {
   motor: Engine
   traza?: GraphTrace | null
   onNodeClick?: (nodeId: string | null) => void
+  /** Botón derecho o Mayús+F10 sobre un nodo. Solo la ficha de la review lo usa. */
+  onNodeContextMenu?: (nodeId: string, point: NodeMenuPoint) => void
   personas?: readonly string[]
   /** Nodos con los que se compiló el grafo. Sin ella, el mapa del motor. */
   forma?: GraphShape | null
@@ -154,7 +161,16 @@ function badgeLabel(label: string, phase: Phase, measure: NodeMeasure | undefine
   return [label, phase, badge.time, badge.tokens, badge.cached].filter((part) => part !== '').join(', ')
 }
 
-function CanvasBody({ motor, traza, onNodeClick, personas, forma, elegido, medidas }: GraphCanvasProps) {
+function CanvasBody({
+  motor,
+  traza,
+  onNodeClick,
+  onNodeContextMenu,
+  personas,
+  forma,
+  elegido,
+  medidas,
+}: GraphCanvasProps) {
   const projected = useMemo(
     () => projectGraph(motor, traza, personas, forma),
     [motor, traza, personas, forma],
@@ -226,7 +242,34 @@ function CanvasBody({ motor, traza, onNodeClick, personas, forma, elegido, medid
     [onNodeClick],
   )
 
+  const frame = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const root = frame.current
+    if (root === null || onNodeContextMenu === undefined) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+      const node = (event.target as HTMLElement | null)?.closest('.react-flow__node')
+      const id = node?.getAttribute('data-id')
+      if (node == null || id == null || id === '') return
+      event.preventDefault()
+      const rect = node.getBoundingClientRect()
+      onNodeContextMenu(id, { x: rect.left + 8, y: rect.bottom })
+    }
+    root.addEventListener('keydown', onKey)
+    return () => root.removeEventListener('keydown', onKey)
+  }, [onNodeContextMenu])
+
+  const openMenu = useCallback(
+    (event: ReactMouseEvent, nodeId: string) => {
+      if (onNodeContextMenu === undefined) return
+      event.preventDefault()
+      onNodeContextMenu(nodeId, { x: event.clientX, y: event.clientY })
+    },
+    [onNodeContextMenu],
+  )
+
   return (
+    <div ref={frame} style={{ height: '100%', minHeight: 0 }}>
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -249,6 +292,7 @@ function CanvasBody({ motor, traza, onNodeClick, personas, forma, elegido, medid
       onlyRenderVisibleElements={false}
       ariaLabelConfig={ariaLabelConfig}
       onNodeClick={(_event, node) => choose(node.id)}
+      onNodeContextMenu={(event, node) => openMenu(event, node.id)}
       onPaneClick={() => choose(null)}
       onSelectionChange={({ nodes: selected }) => {
         const picked = selected[0]
@@ -259,6 +303,7 @@ function CanvasBody({ motor, traza, onNodeClick, personas, forma, elegido, medid
       <ZoomBar />
       <Background color="var(--ant-color-border-secondary)" />
     </ReactFlow>
+    </div>
   )
 }
 

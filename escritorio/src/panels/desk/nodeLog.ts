@@ -79,13 +79,13 @@ function openVisit(steps: readonly LogStep[], name: string): boolean {
   return entered !== null && (closed === null || closed <= entered)
 }
 
-function whenText(value: string | null | undefined): string {
+export function whenText(value: string | null | undefined): string {
   if (value == null || value === '') return 'sin hora'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : WHEN.format(date)
 }
 
-function durationText(
+export function durationText(
   entered: string | null | undefined,
   closed: string | null | undefined,
   now: number,
