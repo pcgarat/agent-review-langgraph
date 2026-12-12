@@ -10,13 +10,9 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-La 070 está aprobada, con plan y tareas. La 074 está implementada. Las otras
-siete están en borrador: no hay código hasta que una persona apruebe su spec. Salen de la review del PR 107: 65 hallazgos publicados, 6
-reales.
-
-La 074 arregla esos seis defectos y no depende de las demás. En Cancelar en
-pausa manda la spec 019 (decidido el 2026-12-12). Se hizo en paralelo a la 070:
-no toca prompts ni el grafo.
+La 070 está aprobada, con plan y tareas. Las otras siete están en
+borrador: no hay código hasta que una persona apruebe su spec. Salen de la review del PR 107: 65 hallazgos publicados, 6
+reales. Esos seis los arregló la 074, ya archivada.
 
 Las demás mejoran la review automática o su observabilidad. El orden de
 implementación propuesto es 073, 070, 076, 071, 072 y 075. La 073 es la que filtra;
@@ -31,7 +27,6 @@ retirarse si la 075 basta. En la 077 manda la puerta sobre `select`
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 074 | [Los defectos reales del PR 107](074-defectos-del-pr-107/spec.md) | implementada. [Plan](074-defectos-del-pr-107/plan.md) en dos bloques: servidor y escritorio |
 | 073 | [El verificador lee antes de juzgar](073-verificador-que-lee/spec.md) | borrador |
 | 070 | [La admisión no adivina al llamador](070-admision-sin-adivinar/spec.md) | aprobada, sin código. [Plan](070-admision-sin-adivinar/plan.md) en tres bloques; el de la cola va después de la 073 |
 | 071 | [El comentario publica un cupo](071-comentario-con-cupo/spec.md) | borrador. Su orden usa el veredicto de la 073 |
