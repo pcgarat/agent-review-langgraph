@@ -11,7 +11,7 @@ from pathlib import Path
 
 GOLD_DIR = Path(__file__).resolve().parent / "gold"
 
-DIFFICULTIES = ("obvio", "local", "cruce", "sutil")
+DIFFICULTIES = ("obvio", "local", "cruce", "sutil", "ajeno")
 SIZES = ("S", "M", "L")
 
 

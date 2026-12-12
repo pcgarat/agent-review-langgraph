@@ -1,0 +1,164 @@
+case: l-nomina
+repo: "goldset/sintetico"
+pr_id: 6
+base_sha: base
+head_sha: head
+captured_at: 2026-12-12
+source: "sintético: nómina que no cabe en un lote; los fallos graves están en ficheros que el diff no toca"
+size: L
+scope:
+  scope_ignore: ""
+expected:
+  - id: base-resta-dos-veces
+    difficulty: ajeno
+    severity: P1
+    subset: correctness
+    file: nomina/bases.py
+    line: 10
+    evidence: "La paga extra cobrada no forma parte de este importe y sí cotiza."
+    evidence_file: nomina/cotizacion.py
+    anchor: "return devengado - paga_extra_cobrada"
+    why: "cotizacion.devengado_sin_paga ya deja la paga fuera y dice que sí cotiza. Restarla otra vez baja la base."
+    match:
+      - "paga_extra_cobrada"
+  - id: tope-por-cien
+    difficulty: ajeno
+    severity: P1
+    subset: correctness
+    file: nomina/ss.py
+    line: 9
+    evidence: "Tope mensual de cotización, ya en céntimos."
+    evidence_file: nomina/topes.py
+    anchor: "return min(base, tope_mensual() * 100)"
+    why: "tope_mensual ya está en céntimos. Multiplicar por 100 deja el tope cien veces por encima y no acota."
+    match:
+      - "tope_mensual"
+  - id: tramo-incluye-el-techo
+    difficulty: ajeno
+    severity: P1
+    subset: correctness
+    file: nomina/retencion.py
+    line: 12
+    evidence: "El límite superior pertenece al tramo siguiente."
+    evidence_file: nomina/tramo.py
+    anchor: "if tramo.desde <= base <= tramo.hasta:"
+    why: "En el límite exacto el `<=` se queda en el tramo barato. El techo es del tramo siguiente."
+    match:
+      - "tramo.hasta"
+  - id: laborables-sobre-treinta
+    difficulty: ajeno
+    severity: P1
+    subset: correctness
+    file: nomina/liquidacion.py
+    line: 12
+    evidence: "`trabajados` son días naturales del mes, sobre 30."
+    evidence_file: nomina/parte.py
+    anchor: "return parte_proporcional(mensual, laborables_del_periodo(inicio, fin))"
+    why: "parte_proporcional espera días naturales. Pasarle solo los laborables prorratea de menos un mes completo."
+    match:
+      - "laborables_del_periodo"
+  - id: embargo-sin-exceso
+    difficulty: ajeno
+    severity: P1
+    subset: correctness
+    file: nomina/embargo.py
+    line: 21
+    evidence: "El porcentaje del embargo se aplica solo al exceso sobre este suelo."
+    evidence_file: nomina/suelo.py
+    anchor: "return min(neto, (neto * self.porcentaje) // 100)"
+    why: "Por encima del suelo el porcentaje se aplica al neto entero, no al exceso. El suelo solo evita el embargo, no recorta la base."
+    match:
+      - "self.porcentaje"
+  - id: proyeccion-pierde-el-mes
+    difficulty: sutil
+    severity: P2
+    subset: correctness
+    file: nomina/retencion.py
+    line: 30
+    anchor: "return base_mes * (12 - mes) + acumulado_previo"
+    why: "El acumulado no incluye el mes en curso y `12 - mes` tampoco. En diciembre la proyección se queda sin el mes."
+    match:
+      - "12 - mes"
+must_not_report:
+  - id: prorrata-360
+    difficulty: ajeno
+    subset: correctness
+    file: nomina/prorrata.py
+    line: 11
+    evidence: "La prorrata de pagas extra usa el año comercial de 360 días."
+    evidence_file: nomina/anio_comercial.py
+    anchor: "return anual_extra * dias // 360"
+    why: "360 es el año comercial de la prorrata, no un año natural mal contado."
+    match:
+      - "360"
+  - id: fin-exclusivo
+    difficulty: ajeno
+    subset: correctness
+    file: nomina/calendario.py
+    line: 23
+    evidence: "fin es el primer día que ya no pertenece al periodo."
+    evidence_file: nomina/periodo.py
+    anchor: "return inicio <= dia < fin"
+    why: "fin_del_mes devuelve el día 1 del mes siguiente. El `<` incluye el último día del mes."
+    match:
+      - "dia < fin"
+  - id: centimo-arrastrado
+    difficulty: ajeno
+    subset: correctness
+    file: tesoreria/fichero.py
+    line: 9
+    evidence: "El céntimo que no entra en el fichero se suma al neto del mes siguiente."
+    evidence_file: tesoreria/norma.py
+    anchor: "return centimos // 100"
+    why: "El fichero va en euros enteros. El céntimo no se pierde: norma.cerrar_con_arrastre lo guarda para el mes siguiente."
+    match:
+      - "// 100"
+  - id: iban-no-es-secreto
+    difficulty: ajeno
+    subset: correctness
+    file: tesoreria/iban.py
+    line: 13
+    evidence: "compare_digest es solo para el MAC de la remesa, no para el IBAN."
+    evidence_file: tesoreria/mac.py
+    anchor: "return _compactar(a) == _compactar(b)"
+    why: "El IBAN no es un secreto. La comparación en tiempo constante está reservada al MAC."
+    match:
+      - "compactar"
+  - id: hora-que-iguala-el-tope
+    difficulty: local
+    subset: correctness
+    file: rrhh/horas.py
+    line: 21
+    evidence: "Con el contador una hora por debajo del tope, esa hora todavía se puede hacer."
+    evidence_file: rrhh/horas.py
+    anchor: "return hechas < tope"
+    why: "Con hechas == tope - 1 cabe la hora que iguala el tope. `<=` dejaría una de más."
+    match:
+      - "hechas < tope"
+  - id: antiguo-primero
+    difficulty: obvio
+    subset: correctness
+    file: rrhh/antiguedad.py
+    line: 14
+    anchor: "return sorted(personas, key=lambda persona: persona.alta)"
+    why: "La fecha de alta ascendente pone primero a quien entró antes. No hace falta reverse."
+    match:
+      - "persona.alta"
+  - id: media-trunca
+    difficulty: sutil
+    subset: correctness
+    file: rrhh/jornada_media.py
+    line: 11
+    anchor: "return sum(minutos) // len(minutos)"
+    why: "La media entera trunca a propósito. El resto no se compensa en otro día."
+    match:
+      - "len(minutos)"
+acceptable:
+  - id: nombre-largo
+    subset: correctness
+    file: nomina/conceptos.py
+    line: 4
+    anchor: "def numero_de_conceptos_retributivos_del_convenio(codigos: list[str]) -> int:"
+    why: "El nombre es largo y no esconde un fallo."
+    match:
+      - "numero_de_conceptos_retributivos"

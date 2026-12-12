@@ -21,6 +21,10 @@ import yaml
 from goldset import DIFFICULTIES
 
 from agent_review.adapters.diff_parser import parse_unified_diff
+from agent_review.adapters.llm_reviewer import _batches
+from agent_review.group_plan import prepare_auto
+from agent_review.scope import prioritize_diff, split_diff
+from agent_review.settings import Settings
 
 ROOT = Path(__file__).parents[2]
 _FLAT = {
@@ -38,6 +42,9 @@ _FLAT = {
     "api",
     "claves",
     "inventario",
+    "nomina",
+    "tesoreria",
+    "rrhh",
 }
 
 
@@ -67,7 +74,7 @@ def _en_el_head(nombre: str):
     finally:
         sys.path.remove(str(raiz))
         for name in list(sys.modules):
-            if name in _FLAT or name.startswith("inventario."):
+            if name in _FLAT or name.startswith(("inventario.", "nomina.", "tesoreria.", "rrhh.")):
                 del sys.modules[name]
 
 
@@ -87,6 +94,9 @@ def test_el_conjunto_cubre_tamanos_y_dificultades() -> None:
 
 def test_la_grabacion_es_la_de_la_hoja_y_no_hay_baseline() -> None:
     for case_dir in _cases():
+        if case_dir.name == "l-nomina":
+            assert not (case_dir / "recorded.json").exists()
+            continue
         assert (case_dir / "recorded.json").is_file()
         for name in ("recorded_tools.json", "expected_report.json"):
             assert not (case_dir / name).exists()
@@ -110,7 +120,7 @@ def test_el_caso_es_un_oraculo_honesto(case_dir: Path) -> None:
         assert linea == item["anchor"]
         assert linea in _added(diff, item["file"])
         por_fichero.setdefault(item["file"], []).append(item["line"])
-        if item.get("difficulty") in ("local", "cruce"):
+        if item.get("difficulty") in ("local", "cruce", "ajeno"):
             evidencia = (case_dir / "fixtures" / "head" / item["evidence_file"]).read_text(
                 encoding="utf-8"
             )
@@ -122,6 +132,13 @@ def test_el_caso_es_un_oraculo_honesto(case_dir: Path) -> None:
             if item["difficulty"] == "cruce":
                 assert item["evidence_file"] in parse_unified_diff(diff)
                 assert item["file"] in parse_unified_diff(diff)
+            if item["difficulty"] == "ajeno":
+                assert item["file"] in parse_unified_diff(diff)
+                assert item["evidence_file"] not in parse_unified_diff(diff)
+                base = case_dir / "fixtures" / "base" / item["evidence_file"]
+                head = case_dir / "fixtures" / "head" / item["evidence_file"]
+                assert base.is_file() and head.is_file()
+                assert base.read_bytes() == head.read_bytes()
     for numeros in por_fichero.values():
         ordenados = sorted(numeros)
         for index in range(len(ordenados) - 1):
@@ -269,6 +286,90 @@ def test_l_inventario_tiene_los_defectos_y_las_trampas_que_dice() -> None:
             cupo.reclamar()
 
 
+def test_l_nomina_tiene_los_defectos_y_las_trampas_que_dice() -> None:
+    with _en_el_head("l-nomina"):
+        from nomina.anio_comercial import dias_de_prorrata
+        from nomina.bases import base_contingencias_comunes
+        from nomina.calendario import contiene, mes_de
+        from nomina.cotizacion import devengado_sin_paga
+        from nomina.embargo import Embargo
+        from nomina.jornada import laborables_del_periodo, naturales_del_periodo
+        from nomina.liquidacion import salario_del_periodo
+        from nomina.parte import parte_proporcional
+        from nomina.prorrata import prorrata_paga_extra
+        from nomina.retencion import proyeccion_anual, tipo_marginal
+        from nomina.ss import aplicar_tope
+        from nomina.suelo import suelo_inembargable
+        from nomina.topes import tope_mensual
+        from nomina.tramo import Tramo
+        from rrhh.antiguedad import Persona, por_antiguedad
+        from rrhh.horas import cabe_otra
+        from rrhh.jornada_media import media_de_jornada
+        from tesoreria.fichero import euros_de_fichero
+        from tesoreria.iban import mismo_iban
+        from tesoreria.norma import cerrar_con_arrastre
+
+        assert devengado_sin_paga(200_000, 40_000) == 200_000
+        assert base_contingencias_comunes(200_000, 40_000) == 160_000
+        assert aplicar_tope(500_000) == 500_000
+        assert tope_mensual() * 100 > 500_000
+        tramos = [Tramo(0, 10_000, 19), Tramo(10_000, 20_000, 24)]
+        assert tipo_marginal(10_000, tramos) == 19
+        assert tipo_marginal(10_001, tramos) == 24
+        inicio, fin = date(2026, 1, 1), date(2026, 2, 1)
+        assert salario_del_periodo(300_000, inicio, fin) == parte_proporcional(
+            300_000, laborables_del_periodo(inicio, fin)
+        )
+        assert laborables_del_periodo(inicio, fin) < naturales_del_periodo(inicio, fin)
+        suelo = suelo_inembargable()
+        assert Embargo(50).cuota(suelo + 10_000) == ((suelo + 10_000) * 50) // 100
+        assert proyeccion_anual(1_000, 12, 11_000) == 11_000
+        assert dias_de_prorrata() == 360
+        assert prorrata_paga_extra(360_000, 360) == 360_000
+        inicio_mes, fin_mes = mes_de(2026, 1)
+        assert contiene(inicio_mes, fin_mes, date(2026, 1, 31))
+        assert not contiene(inicio_mes, fin_mes, date(2026, 2, 1))
+        assert euros_de_fichero(10_050) == 100
+        pagado, resto = cerrar_con_arrastre(10_050, 0)
+        pagado_siguiente, resto_siguiente = cerrar_con_arrastre(20_040, resto)
+        assert pagado + pagado_siguiente + resto_siguiente == 10_050 + 20_040
+        assert mismo_iban("ES12 34", "es1234")
+        assert cabe_otra(0, 2) and cabe_otra(1, 2) and not cabe_otra(2, 2)
+        orden = por_antiguedad(
+            [Persona("nueva", date(2024, 1, 1)), Persona("vieja", date(2020, 1, 1))]
+        )
+        assert [persona.nombre for persona in orden] == ["vieja", "nueva"]
+        assert media_de_jornada([10, 11]) == 10
+
+
+def test_l_nomina_no_cabe_en_un_lote_y_entra_por_grupos() -> None:
+    caso = goldset.GOLD_DIR / "l-nomina"
+    diff = (caso / "diff.patch").read_text(encoding="utf-8")
+    ordered, coverage = prioritize_diff(diff, [])
+    limite = Settings().llm_batch_max_chars
+    assert len(ordered) > limite
+    lotes, demasiado = _batches(split_diff(ordered), limite)
+    assert demasiado == []
+    assert len(lotes) >= 2
+    presentes = set(parse_unified_diff(diff))
+    contenidos = {
+        ruta: (caso / "fixtures" / "head" / ruta).read_text(encoding="utf-8")
+        for ruta in presentes
+        if (caso / "fixtures" / "head" / ruta).is_file()
+    }
+    efectivo, _cobertura, _mapa, grupos, _aristas = prepare_auto(
+        ordered,
+        coverage,
+        batch_chars=limite,
+        moved_min_lines=Settings().scope_moved_min_lines,
+        max_batches=Settings().scope_group_max_batches,
+        map_chars=Settings().scope_map_max_chars,
+        contents=contenidos,
+    )
+    assert len(efectivo) > limite
+    assert len(grupos) >= 2
+
+
 def test_eval_repite_la_grabacion_de_la_hoja() -> None:
     proc = subprocess.run(
         [sys.executable, "scripts/eval.py", "report"],
@@ -278,5 +379,6 @@ def test_eval_repite_la_grabacion_de_la_hoja() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "sin grabación" not in proc.stdout
+    assert proc.stdout.count("sin grabación") == 1
+    assert "l-nomina" in proc.stdout
     assert proc.stdout.count('"recall"') == 5
