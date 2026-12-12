@@ -10,9 +10,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-| Iniciativa | Estado |
-|---|---|
-| [069-corridas-del-gold-set](069-corridas-del-gold-set/spec.md) | implementada |
+Ninguna.
 
 ## Pendientes humanos o externos
 

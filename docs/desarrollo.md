@@ -130,7 +130,7 @@ una review del motor `llm`, con el diff y los árboles del directorio, y se abre
 con la misma ficha que el resto. No publica, no avisa y no propone arreglos.
 El clic abre una corrida `muestra`: al terminar, el worker puntúa `merged` y
 la conclusión de esa corrida sigue siendo `muestra`
-([069](iniciativas/069-corridas-del-gold-set/spec.md),
+([069](iniciativas/archivo/069-corridas-del-gold-set/spec.md),
 [ADR-0071](adr/0071-corridas-del-gold-set.md)). `make eval` y `make eval-banco`
 guardan la suya si Postgres responde. Si no, el código de salida no cambia.
 
