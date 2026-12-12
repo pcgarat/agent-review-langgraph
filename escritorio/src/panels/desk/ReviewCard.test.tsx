@@ -115,8 +115,8 @@ describe('ficha de una review', () => {
     expect(await screen.findByRole('heading', { name: 'La review' })).toBeInTheDocument()
     expect(screen.getByText('Sin gasto registrado')).toBeInTheDocument()
     expect(screen.queryByText('No hay foto del arranque.')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Diario')).toHaveTextContent('nota de la review')
-    expect(screen.getByLabelText('Diario')).toHaveTextContent('anotación del worker')
+    expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la review')
+    expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('anotación del worker')
   })
 
   it('publica la sesión al terminar el GET', async () => {

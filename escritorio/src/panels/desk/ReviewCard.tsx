@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Alert, Button, Flex, Menu, Skeleton, Splitter, Tabs, Typography } from 'antd'
+import { Alert, Button, Flex, Menu, Skeleton, Splitter, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api, ApiError } from '@/api/client'
@@ -98,14 +98,14 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
   const { data, error, pending, retry, reload } = useReviewDetail(reviewKey)
   const [nodeId, setNodeId] = useState<string | null>(null)
   const [logs, setLogs] = useState<NodeLogTab[]>([])
-  const [bottom, setBottom] = useState('diario')
+  const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
   const [menu, setMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null)
   const nodeKey = useRef(reviewKey)
   if (nodeKey.current !== reviewKey) {
     nodeKey.current = reviewKey
     setNodeId(null)
     setLogs([])
-    setBottom('diario')
+    setReveal(null)
     setMenu(null)
   }
 
@@ -201,52 +201,36 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
               </Splitter.Panel>
             </Splitter>
           </div>
-          <div className={logs.length === 0 ? 'review-bottom' : 'review-bottom review-bottom--tabs'}>
-            {logs.length === 0 ? (
-              <DiaryLog reviewKey={reviewKey} nodeId={nodeId} data={data} />
-            ) : (
-              <Tabs
-                size="small"
-                type="editable-card"
-                hideAdd
-                classNames={{ root: 'review-bottom__tabs', body: 'review-bottom__body' }}
-                activeKey={logs.some((item) => item.id === bottom) || bottom === 'diario' ? bottom : 'diario'}
-                onChange={setBottom}
-                onEdit={(target, action) => {
-                  if (action !== 'remove' || typeof target !== 'string' || target === 'diario') return
-                  setLogs((current) => current.filter((item) => item.id !== target))
-                  setBottom((current) => (current === target ? 'diario' : current))
-                }}
-                items={[
-                  {
-                    key: 'diario',
-                    label: 'Diario',
-                    closable: false,
-                    children: <DiaryLog reviewKey={reviewKey} nodeId={nodeId} data={data} />,
-                  },
-                  ...logs.map((log) => ({
-                    key: log.id,
-                    label: `Log de ${log.title}`,
-                    closable: true,
-                    children: (
-                      <NodeActivityLog
-                        nodeId={log.id}
-                        reviewKey={reviewKey}
-                        reasoningAvailable={data.reasoning_available === true}
-                      />
-                    ),
-                  })),
-                ]}
-              />
-            )}
-          </div>
+          <ReviewLog
+            key={reviewKey}
+            reviewKey={reviewKey}
+            nodeId={nodeId}
+            notes={data.notes ?? []}
+            journal={data.journal ?? []}
+            console_available={data.console_available === true}
+            reasoning_available={data.reasoning_available === true}
+            claude={data.claude ?? null}
+            tabs={logs.map((log) => ({
+              id: log.id,
+              title: `Log de ${log.title}`,
+              content: (
+                <NodeActivityLog
+                  nodeId={log.id}
+                  reviewKey={reviewKey}
+                  reasoningAvailable={data.reasoning_available === true}
+                />
+              ),
+            }))}
+            reveal={reveal}
+            onCloseTab={(id) => setLogs((current) => current.filter((item) => item.id !== id))}
+          />
           <NodeContextMenu
             menu={menu}
             onClose={() => setMenu(null)}
             onOpen={(id) => {
               const title = PERSONA_LABELS[id] ?? NODE_LABELS[id] ?? id
               setLogs((current) => (current.some((item) => item.id === id) ? current : [...current, { id, title }]))
-              setBottom(id)
+              setReveal({ id, token: Date.now() })
               setMenu(null)
             }}
           />
@@ -269,29 +253,6 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
 interface NodeLogTab {
   id: string
   title: string
-}
-
-function DiaryLog({
-  reviewKey,
-  nodeId,
-  data,
-}: {
-  reviewKey: string
-  nodeId: string | null
-  data: ReviewDetail
-}) {
-  return (
-    <ReviewLog
-      key={reviewKey}
-      reviewKey={reviewKey}
-      nodeId={nodeId}
-      notes={data.notes ?? []}
-      journal={data.journal ?? []}
-      console_available={data.console_available === true}
-      reasoning_available={data.reasoning_available === true}
-      claude={data.claude ?? null}
-    />
-  )
 }
 
 function NodeContextMenu({

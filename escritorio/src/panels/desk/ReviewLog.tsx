@@ -1,15 +1,37 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Segmented } from 'antd'
+import {
+  BulbOutlined,
+  CloseOutlined,
+  CodeOutlined,
+  CommentOutlined,
+  FileTextOutlined,
+  ReadOutlined,
+} from '@ant-design/icons'
+import { Button, Tooltip } from 'antd'
 
+import { PanelErrorBoundary } from '@/layout/PanelErrorBoundary'
 import { nodeLogText, reasoningNode } from '@/panels/desk/nodeLog'
 import { useReviewSession } from '@/panels/desk/reviewSession'
 
 type SegmentId = 'diario' | 'consola' | 'razonamiento' | 'transcripcion'
 
+const CHANNELS: Record<SegmentId, { title: string; icon: ReactNode }> = {
+  diario: { title: 'Diario', icon: <ReadOutlined /> },
+  razonamiento: { title: 'Razonamiento', icon: <BulbOutlined /> },
+  consola: { title: 'Consola', icon: <CodeOutlined /> },
+  transcripcion: { title: 'Transcripción', icon: <CommentOutlined /> },
+}
+
 export interface ClaudeChannel {
   available?: boolean
   events_available?: boolean
   download_available?: boolean
+}
+
+export interface ReviewLogTab {
+  id: string
+  title: string
+  content: ReactNode
 }
 
 export interface ReviewLogProps {
@@ -22,6 +44,11 @@ export interface ReviewLogProps {
   reviewKey?: string
   /** Nodo elegido en el grafo. Razonamiento enseña solo el suyo. */
   nodeId?: string | null
+  /** Pestañas que abre la ficha, además de los canales. El log de un nodo. */
+  tabs?: readonly ReviewLogTab[]
+  /** Pide mostrar una de esas pestañas. `token` cambia en cada petición. */
+  reveal?: { id: string; token: number } | null
+  onCloseTab?: (id: string) => void
 }
 
 interface SessionFields {
@@ -43,10 +70,24 @@ interface LogModel {
   base: string | null
 }
 
-interface SegmentOption {
-  label: string
-  value: SegmentId
+interface Strip {
+  open: string[]
+  active: string | null
 }
+
+function logKey(id: string): string {
+  return `log:${id}`
+}
+
+function isChannel(id: string): id is SegmentId {
+  return id === 'diario' || id === 'consola' || id === 'razonamiento' || id === 'transcripcion'
+}
+
+function sourceOf(tabId: string): string | null {
+  return tabId.startsWith('log:') ? tabId.slice(4) : null
+}
+
+const INITIAL_STRIP: Strip = { open: ['diario'], active: 'diario' }
 
 const preStyle = {
   margin: 0,
@@ -55,9 +96,11 @@ const preStyle = {
 } as const
 
 /**
- * Diario de la review, y los canales que el detalle dice que existen.
- * Al abrir se ve el diario. Consola, razonamiento y transcripción son
- * segmentos de este mismo panel: uno ausente no se pinta.
+ * Barra inferior de la ficha. Las clases `dv-*` son las de la barra principal:
+ * así hereda los mismos tokens y no hace falta un dock anidado, que dejaría
+ * arrastrar estas pestañas fuera de la review.
+ * El diario entra abierto. Los iconos de la derecha lo reabren, abren el
+ * razonamiento y, si el detalle los anuncia, la consola y la transcripción.
  */
 export function ReviewLog(props: ReviewLogProps) {
   const session = useReviewSession()
@@ -66,48 +109,271 @@ export function ReviewLog(props: ReviewLogProps) {
 
 function ReviewLogView({ published, ...props }: ReviewLogProps & { published: unknown }) {
   const model = modelOf(props, published)
-  const options = segmentOptions(model)
-  const [segment, setSegment] = useState<SegmentId>('diario')
-  const active = options.some((option) => option.value === segment) ? segment : 'diario'
-  if (active !== segment) setSegment(active)
+  const tabs = props.tabs ?? []
+  const [strip, setStrip] = useState<Strip>(INITIAL_STRIP)
+  const tabNodes = useRef(new Map<string, HTMLDivElement>())
+  const reviewKey = useRef(props.reviewKey)
+  if (reviewKey.current !== props.reviewKey) {
+    reviewKey.current = props.reviewKey
+    setStrip(INITIAL_STRIP)
+  }
+  const known = new Set(tabs.map((tab) => logKey(tab.id)))
+  const open = strip.open.filter((id) => isChannel(id) || known.has(id))
+  const active = open.includes(strip.active ?? '') ? strip.active : (open.at(-1) ?? null)
+  if (open.length !== strip.open.length || active !== strip.active) {
+    setStrip({ open, active })
+  }
+  const reveal = props.reveal
+  useEffect(() => {
+    if (reveal == null || reveal.id === '') return
+    setStrip((current) => openChannel(current, logKey(reveal.id)))
+  }, [reveal])
+  const actions = actionIds(model)
+
+  const focusLater = (id: string | null) => {
+    if (id === null) return
+    queueMicrotask(() => tabNodes.current.get(id)?.focus())
+  }
+
+  const closeTab = (id: string) => {
+    const source = sourceOf(id)
+    setStrip((current) => {
+      const next = closeChannel(current, id)
+      if (current.active === id) focusLater(next.active)
+      return next
+    })
+    if (source !== null) props.onCloseTab?.(source)
+  }
 
   return (
-    <div style={{ minHeight: 0 }}>
-      {options.length > 1 ? (
-        <div
-          style={{
-            position: 'sticky',
-            top: 0,
-            zIndex: 1,
-            padding: '8px 12px 0',
-            background: 'var(--ant-color-bg-container)',
-          }}
-        >
-          <Segmented
-            block
-            size="small"
-            aria-label="Segmentos del log"
-            value={active}
-            options={options}
-            onChange={(value) => {
-              if (isSegment(value)) setSegment(value)
-            }}
-          />
+    <div className={active === null ? 'review-log review-log--closed' : 'review-log review-log--open'}>
+      <div className="dv-groupview dv-active-group">
+        <div className="dv-tabs-and-actions-container">
+          <div className="dv-tabs-container" role="tablist" aria-label="Canales de la review">
+            {open.map((id) => {
+              const look = tabLook(id, tabs)
+              return (
+              <LogTab
+                key={id}
+                id={id}
+                title={look.title}
+                icon={look.icon}
+                reviewKey={props.reviewKey}
+                selected={active === id}
+                tabRef={(node) => {
+                  if (node) tabNodes.current.set(id, node)
+                  else tabNodes.current.delete(id)
+                }}
+                onSelect={() => setStrip((current) => ({ ...current, active: id }))}
+                onClose={() => closeTab(id)}
+                onMove={(delta) =>
+                  setStrip((current) => {
+                    const next = moveActive(current, delta)
+                    focusLater(next.active)
+                    return next
+                  })
+                }
+                onJump={(edge) =>
+                  setStrip((current) => {
+                    const next = jumpActive(current, edge)
+                    focusLater(next.active)
+                    return next
+                  })
+                }
+              />
+              )
+            })}
+          </div>
+          <div className="dv-void-container" />
+          <div className="dv-right-actions-container">
+            <div className="review-log-actions" role="toolbar" aria-label="Abrir un canal">
+              {actions.map((id) => (
+                <Tooltip key={id} title={CHANNELS[id].title}>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={CHANNELS[id].icon}
+                    aria-label={`Abrir ${CHANNELS[id].title.toLocaleLowerCase('es')}`}
+                    aria-pressed={strip.open.includes(id)}
+                    onClick={() => setStrip((current) => openChannel(current, id))}
+                  />
+                </Tooltip>
+              ))}
+            </div>
+          </div>
         </div>
-      ) : null}
-      {active === 'diario' ? <Diary notes={model.notes} journal={model.journal} /> : null}
-      {active === 'consola' ? <ConsoleChannel endpoint={endpoint(model.base, 'console')} /> : null}
-      {active === 'razonamiento' ? (
-        <ReasoningChannel endpoint={endpoint(model.base, 'reasoning')} nodeId={props.nodeId ?? null} />
-      ) : null}
-      {active === 'transcripcion' ? (
-        <ClaudeChannel
-          endpoint={endpoint(model.base, 'claude/events')}
-          download={model.claudeDownload ? endpoint(model.base, 'claude/download') : null}
-        />
-      ) : null}
+        {active !== null ? (
+          <div
+            className="dv-content-container"
+            role="tabpanel"
+            id={channelDomId(props.reviewKey, active, 'panel')}
+            aria-labelledby={channelDomId(props.reviewKey, active, 'tab')}
+          >
+            <PanelErrorBoundary panelId={active} onClose={() => closeTab(active)}>
+              {isChannel(active) ? (
+                <LogBody id={active} model={model} nodeId={props.nodeId ?? null} />
+              ) : (
+                tabs.find((tab) => logKey(tab.id) === active)?.content
+              )}
+            </PanelErrorBoundary>
+          </div>
+        ) : null}
+      </div>
     </div>
   )
+}
+
+function LogTab({
+  id,
+  title,
+  icon,
+  reviewKey,
+  selected,
+  tabRef,
+  onSelect,
+  onClose,
+  onMove,
+  onJump,
+}: {
+  id: string
+  title: string
+  icon: ReactNode
+  reviewKey: string | undefined
+  selected: boolean
+  tabRef: (node: HTMLDivElement | null) => void
+  onSelect: () => void
+  onClose: () => void
+  onMove: (delta: number) => void
+  onJump: (edge: 'start' | 'end') => void
+}) {
+  return (
+    <div
+      ref={tabRef}
+      id={channelDomId(reviewKey, id, 'tab')}
+      role="tab"
+      aria-selected={selected}
+      aria-labelledby={channelDomId(reviewKey, id, 'label')}
+      aria-controls={channelDomId(reviewKey, id, 'panel')}
+      tabIndex={selected ? 0 : -1}
+      className={selected ? 'dv-tab dv-active-tab' : 'dv-tab dv-inactive-tab'}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          onMove(1)
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          onMove(-1)
+        } else if (event.key === 'Home') {
+          event.preventDefault()
+          onJump('start')
+        } else if (event.key === 'End') {
+          event.preventDefault()
+          onJump('end')
+        } else if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault()
+          onClose()
+        }
+      }}
+    >
+      <div className="dv-default-tab" data-active={selected}>
+        <span id={channelDomId(reviewKey, id, 'label')} className="dv-default-tab-content tab-title">
+          <span aria-hidden>{icon}</span>
+          {title}
+        </span>
+        <button
+          type="button"
+          className="dv-default-tab-action"
+          aria-label={`Cerrar ${title}`}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            onClose()
+          }}
+        >
+          <CloseOutlined />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function LogBody({ id, model, nodeId }: { id: SegmentId; model: LogModel; nodeId: string | null }) {
+  if (id === 'diario') return <Diary notes={model.notes} journal={model.journal} />
+  if (id === 'consola') {
+    if (!model.console) return <Unavailable label="Consola" text="No hay consola disponible para esta review." />
+    return <ConsoleChannel endpoint={endpoint(model.base, 'console')} />
+  }
+  if (id === 'razonamiento') {
+    if (!model.reasoning) {
+      return <Unavailable label="Razonamiento" text="No hay razonamiento disponible para esta review." />
+    }
+    return <ReasoningChannel endpoint={endpoint(model.base, 'reasoning')} nodeId={nodeId} />
+  }
+  if (!model.claudeEvents) {
+    return <Unavailable label="Transcripción de Claude" text="No hay transcripción disponible para esta review." />
+  }
+  return (
+    <ClaudeChannel
+      endpoint={endpoint(model.base, 'claude/events')}
+      download={model.claudeDownload ? endpoint(model.base, 'claude/download') : null}
+    />
+  )
+}
+
+function Unavailable({ label, text }: { label: string; text: string }) {
+  return (
+    <section aria-label={label} style={{ minHeight: 0, padding: '8px 12px' }}>
+      <p style={{ margin: 0, color: 'var(--ant-color-text-secondary)' }}>{text}</p>
+    </section>
+  )
+}
+
+function actionIds(model: LogModel): SegmentId[] {
+  const ids: SegmentId[] = ['diario', 'razonamiento']
+  if (model.console) ids.push('consola')
+  if (model.claudeEvents) ids.push('transcripcion')
+  return ids
+}
+
+function tabLook(id: string, tabs: readonly ReviewLogTab[]): { title: string; icon: ReactNode } {
+  if (isChannel(id)) return CHANNELS[id]
+  const source = sourceOf(id)
+  const tab = tabs.find((item) => item.id === source)
+  return { title: tab?.title ?? id, icon: <FileTextOutlined /> }
+}
+
+function openChannel(strip: Strip, id: string): Strip {
+  if (strip.open.includes(id)) return { open: strip.open, active: id }
+  return { open: [...strip.open, id], active: id }
+}
+
+function closeChannel(strip: Strip, id: string): Strip {
+  const index = strip.open.indexOf(id)
+  if (index === -1) return strip
+  const open = strip.open.filter((tab) => tab !== id)
+  if (strip.active !== id) return { open, active: strip.active }
+  return { open, active: open[index] ?? open[index - 1] ?? null }
+}
+
+function moveActive(strip: Strip, delta: number): Strip {
+  if (strip.active === null || strip.open.length === 0) return strip
+  const index = strip.open.indexOf(strip.active)
+  const next = strip.open[(index + delta + strip.open.length) % strip.open.length]
+  return next === undefined ? strip : { open: strip.open, active: next }
+}
+
+function jumpActive(strip: Strip, edge: 'start' | 'end'): Strip {
+  if (strip.open.length === 0) return strip
+  const active = edge === 'start' ? strip.open[0] : strip.open[strip.open.length - 1]
+  return active === undefined ? strip : { open: strip.open, active }
+}
+
+function channelDomId(reviewKey: string | undefined, id: string, part: 'tab' | 'panel' | 'label'): string {
+  const key = (reviewKey ?? 'sin-clave').replace(/[^a-zA-Z0-9_-]/g, '-')
+  const tab = id.replace(/[^a-zA-Z0-9_-]/g, '-')
+  return `review-log-${key}-${tab}-${part}`
 }
 
 function Diary({ notes, journal }: { notes: readonly string[]; journal: readonly string[] }) {
@@ -231,12 +497,15 @@ function ReasoningChannel({ endpoint: url, nodeId }: { endpoint: string | null; 
       ? blocks
       : blocks.filter((block) => block.node === nodeId || block.role === nodeId)
 
+  const streamExplains = status === 'connecting' || status === 'unavailable' || status === 'error'
   return (
     <Channel label="Razonamiento" status={streamStatusText(status, REASONING_SUBJECT)}>
       {blocks.length === 0 ? (
-        <p style={{ margin: 0, color: 'var(--ant-color-text-secondary)' }}>
-          Todavía no hay razonamiento de los revisores.
-        </p>
+        streamExplains ? null : (
+          <p style={{ margin: 0, color: 'var(--ant-color-text-secondary)' }}>
+            Todavía no hay razonamiento de los revisores.
+          </p>
+        )
       ) : visible.length === 0 ? (
         <p style={{ margin: 0, color: 'var(--ant-color-text-secondary)' }}>
           Este nodo no dejó razonamiento.
@@ -389,18 +658,6 @@ function firstString(...values: unknown[]): string | undefined {
     if (typeof value === 'string' && value !== '') return value
   }
   return undefined
-}
-
-function segmentOptions(model: LogModel): SegmentOption[] {
-  const options: SegmentOption[] = [{ label: 'Diario', value: 'diario' }]
-  if (model.console) options.push({ label: 'Consola', value: 'consola' })
-  if (model.reasoning) options.push({ label: 'Razonamiento', value: 'razonamiento' })
-  if (model.claudeEvents) options.push({ label: 'Transcripción', value: 'transcripcion' })
-  return options
-}
-
-function isSegment(value: unknown): value is SegmentId {
-  return value === 'diario' || value === 'consola' || value === 'razonamiento' || value === 'transcripcion'
 }
 
 function diaryText(notes: readonly string[], journal: readonly string[]): string {

@@ -51,8 +51,8 @@ function renderLog(props: ReviewLogProps = {}) {
   )
 }
 
-function choose(name: string) {
-  fireEvent.click(screen.getByRole('radio', { name }))
+function openChannel(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: `Abrir ${name}` }))
 }
 
 describe('panel del log', () => {
@@ -72,10 +72,12 @@ describe('panel del log', () => {
 
     const diary = screen.getByRole('region', { name: 'Diario' })
     expect(diary.querySelector('pre')?.textContent).toBe('nota\n\nlínea del worker')
+    expect(screen.getByRole('tab', { name: 'Diario', selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir diario' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Abrir razonamiento' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('button', { name: 'Abrir consola' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abrir transcripción' })).not.toBeInTheDocument()
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Consola' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Razonamiento' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Transcripción' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('review-console')).not.toBeInTheDocument()
     expect(FakeEventSource.instances).toHaveLength(0)
   })
@@ -87,15 +89,15 @@ describe('panel del log', () => {
     )
   })
 
-  it('con console_available aparece el segmento y sin él no', () => {
+  it('con console_available aparece el icono y sin él no', () => {
     const { rerender } = renderLog({
       notes: ['nota de la review'],
       journal: [],
       console_available: true,
     })
 
-    expect(screen.getByRole('radio', { name: 'Diario' })).toBeChecked()
-    expect(screen.getByRole('radio', { name: 'Consola' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Diario', selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir consola' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la review')
     expect(screen.queryByTestId('review-console')).not.toBeInTheDocument()
     expect(FakeEventSource.instances).toHaveLength(0)
@@ -106,18 +108,24 @@ describe('panel del log', () => {
       </ConfigProvider>,
     )
 
-    expect(screen.queryByRole('radio', { name: 'Consola' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abrir consola' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la review')
   })
 
-  it('el razonamiento y la transcripción solo aparecen si el detalle los tiene', () => {
+  it('el icono de razonamiento abre la pestaña y la transcripción solo si el detalle la tiene', () => {
     const { rerender } = renderLog({
       reasoning_available: false,
       claude: { available: true, events_available: false, download_available: true },
     })
-    expect(screen.queryByRole('radio', { name: 'Razonamiento' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Transcripción' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir razonamiento' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abrir transcripción' })).not.toBeInTheDocument()
+
+    openChannel('razonamiento')
+    expect(screen.getByRole('tab', { name: 'Razonamiento', selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Razonamiento' })).toHaveTextContent(
+      'No hay razonamiento disponible para esta review.',
+    )
+    expect(FakeEventSource.instances).toHaveLength(0)
 
     rerender(
       <ConfigProvider>
@@ -127,8 +135,7 @@ describe('panel del log', () => {
         />
       </ConfigProvider>,
     )
-    expect(screen.getByRole('radio', { name: 'Razonamiento' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Transcripción' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir transcripción' })).toBeInTheDocument()
     expect(screen.queryByTestId('review-reasoning')).not.toBeInTheDocument()
     expect(screen.queryByTestId('claude-events')).not.toBeInTheDocument()
   })
@@ -148,11 +155,11 @@ describe('panel del log', () => {
 
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la sesión')
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('journal de la sesión')
-    expect(screen.getByRole('radio', { name: 'Consola' })).toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Razonamiento' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Transcripción' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir consola' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir razonamiento' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('button', { name: 'Abrir transcripción' })).not.toBeInTheDocument()
 
-    choose('Consola')
+    openChannel('consola')
     expect(FakeEventSource.instances[0]?.url).toBe(
       '/api/reviews/cqm/emotivoo-v2%3A42%3Aabc123%3Apanel/console',
     )
@@ -187,7 +194,7 @@ describe('panel del log', () => {
 
   it('razonamiento enseña todos los nodos y, con uno elegido, solo el suyo', () => {
     const { rerender } = renderLog({ reasoning_available: true, reviewKey: KEY, nodeId: null })
-    choose('Razonamiento')
+    openChannel('razonamiento')
     const source = FakeEventSource.instances[0]
     act(() => {
       source?.open()
@@ -234,7 +241,7 @@ describe('panel del log', () => {
     renderLog({ notes: ['nota'], console_available: true, reviewKey: KEY })
     expect(FakeEventSource.instances).toHaveLength(0)
 
-    choose('Consola')
+    openChannel('consola')
     const source = FakeEventSource.instances[0]
     expect(source?.url).toBe(`/api/reviews/cqm/emotivoo-v2%3A42%3Aabc123%3Apanel/console`)
     expect(screen.getByRole('status')).toHaveTextContent('Conectando con la consola…')
@@ -246,10 +253,36 @@ describe('panel del log', () => {
     expect(screen.getByTestId('review-console')).toHaveTextContent('npm test')
     expect(screen.getByRole('status')).toHaveTextContent('En vivo')
 
-    choose('Diario')
+    openChannel('diario')
     expect(source?.readyState).toBe(2)
     expect(screen.queryByTestId('review-console')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota')
     expect(FakeEventSource.instances).toHaveLength(1)
   })
+
+  it('cerrar el diario lo quita y el icono lo vuelve a abrir', () => {
+    renderLog({ notes: ['nota de la review'], journal: [], reasoning_available: true, reviewKey: KEY })
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar Diario' }))
+
+    expect(screen.queryByRole('tab', { name: 'Diario' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Diario' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir diario' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('tablist', { name: 'Canales de la review' })).toBeInTheDocument()
+
+    openChannel('razonamiento')
+    expect(screen.getByRole('tab', { name: 'Razonamiento' })).toBeInTheDocument()
+    expect(FakeEventSource.instances).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar Razonamiento' }))
+    expect(sourceClosed(FakeEventSource.instances[0])).toBe(true)
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+
+    openChannel('diario')
+    expect(screen.getByRole('tab', { name: 'Diario', selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la review')
+  })
 })
+
+function sourceClosed(source: FakeEventSource | undefined): boolean {
+  return source?.readyState === 2
+}

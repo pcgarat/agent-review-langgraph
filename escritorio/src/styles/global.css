@@ -534,6 +534,57 @@ body {
   }
 }
 
+/* Barra inferior de la ficha. El cromo es el de Dockview (`dv-*` en ReviewLog). */
+.review-log {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.review-log--open {
+  flex: 1 1 32%;
+  max-height: 40%;
+}
+
+.review-log--closed {
+  flex: 0 0 auto;
+}
+
+.review-log > .dv-groupview {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+.review-log .dv-tabs-container {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.review-log .dv-right-actions-container {
+  flex-shrink: 0;
+}
+
+.review-log .dv-content-container {
+  overflow: auto;
+}
+
+.review-log-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding-inline: 4px;
+}
+
+.review-log-actions .ant-btn[aria-pressed='true'] {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-fill-secondary);
+}
+
 /* Log del arranque (052): debajo de la ficha, del mismo ancho. */
 .stack-log {
   height: 100%;
