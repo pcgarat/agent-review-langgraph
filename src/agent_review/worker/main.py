@@ -2191,6 +2191,9 @@ def _consume(
             request = request.model_copy(
                 update={"generation": queue.generation(request.review_key)}
             )
+            # Desde aquí el job en vuelo lleva la clave que la ficha conoce: un
+            # «Eliminar» sobre esta ejecución ve que corre y responde 409.
+            queue.rekey_inflight(request)
         elif request.generation < queue.generation(request.review_key):
             logger.info(
                 "Review %s obsoleta (generacion %d); no se ejecuta",

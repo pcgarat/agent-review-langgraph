@@ -6,6 +6,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterable
+from enum import StrEnum
 from typing import Literal, Protocol, cast, get_args, runtime_checkable
 from uuid import uuid4
 
@@ -183,14 +184,32 @@ class ReviewQueue(Protocol):
         """
         ...
 
-    def in_flight(self, review_key: str) -> bool:
-        """True si algún worker tiene un job de esa ejecucion sin confirmar.
+    def in_flight(self, review_key: str) -> InFlight | None:
+        """Qué tiene un worker de esa ejecucion sin confirmar, o `None`.
 
         Mira las listas de procesamiento, no el progreso: entre dos nodos el
         progreso puede estar vacio y la lista no. Un job de un worker muerto
-        cuenta hasta que otro lo reclame, porque va a volver a correr.
+        cuenta hasta que otro lo reclame, porque va a volver a correr. Un
+        lanzamiento del panel que aún no tiene SHA cuenta para cualquier commit
+        de su PR y pipeline: todavía no se sabe cuál va a revisar.
         """
         ...
+
+    def rekey_inflight(self, request: ReviewRequest) -> None:
+        """Sustituye el job en vuelo por `request`, ya resuelto.
+
+        El worker lo llama al leer el SHA de un lanzamiento: desde ahí el job en
+        vuelo lleva la clave de la ejecución que corre, y un reclamo lo devuelve
+        con ese SHA y esa generación.
+        """
+        ...
+
+
+class InFlight(StrEnum):
+    """Lo que un worker tiene en vuelo de una ejecución."""
+
+    REVIEW = "review"  # la review, una reanudación o una cancelación
+    FORGET = "forget"  # el borrado (o el relanzamiento) que encoló el panel
 
 
 class _Inflight:
@@ -276,13 +295,22 @@ class _Inflight:
                 moved += self._move_back(key)
         return moved
 
-    def holds(self, review_key: str) -> bool:
+    def holds(self, review_key: str) -> InFlight | None:
         client = self._owner._client
-        return any(
-            _review_key_of(raw) == review_key
+        return _strongest(
+            _held_as(raw, review_key)
             for key in self._processing_keys()
             for raw in client.lrange(key, 0, -1)
         )
+
+    def replace(self, payload: str) -> None:
+        if self._inflight is None or payload == self._inflight:
+            return
+        pipe = self._owner._client.pipeline()
+        pipe.rpush(self._processing, payload)
+        pipe.lrem(self._processing, 1, self._inflight)
+        pipe.execute()
+        self._inflight = payload
 
     def _processing_keys(self) -> list[str]:
         prefix = f"{self._source}:processing:"
@@ -397,8 +425,11 @@ class RedisReviewQueue:
     def touch_inflight(self) -> None:
         self._flight.touch()
 
-    def in_flight(self, review_key: str) -> bool:
+    def in_flight(self, review_key: str) -> InFlight | None:
         return self._flight.holds(review_key)
+
+    def rekey_inflight(self, request: ReviewRequest) -> None:
+        self._flight.replace(request.model_dump_json())
 
     def dead_letter(self, request: ReviewRequest, *, reason: str, error: str = "") -> None:
         self._client.rpush(
@@ -568,14 +599,18 @@ class InMemoryReviewQueue:
         except ValueError:
             self._dead.append(_raw_dead_letter_payload(payload, reason="Job ilegible"))
             return None
-        self._inflight = request.review_key
+        self._inflight = payload
         return request
 
     def ack(self) -> None:
         self._inflight = None
 
-    def in_flight(self, review_key: str) -> bool:
-        return self._inflight == review_key
+    def in_flight(self, review_key: str) -> InFlight | None:
+        return None if self._inflight is None else _held_as(self._inflight, review_key)
+
+    def rekey_inflight(self, request: ReviewRequest) -> None:
+        if self._inflight is not None:
+            self._inflight = request.model_dump_json()
 
     def reclaim_inflight(self) -> int:
         return 0
@@ -854,6 +889,41 @@ def _review_key_of(raw: str | bytes) -> str | None:
         return ReviewRequest.model_validate(payload).review_key
     except ValueError:
         return None
+
+
+def _held_as(raw: str | bytes, review_key: str) -> InFlight | None:
+    """Qué es el job `raw` para `review_key`, o `None` si es de otra ejecución."""
+    try:
+        request = ReviewRequest.model_validate_json(_as_text(raw))
+    except ValueError:
+        return None
+    if not _same_run(request, review_key):
+        return None
+    return InFlight.FORGET if request.forget else InFlight.REVIEW
+
+
+def _same_run(request: ReviewRequest, review_key: str) -> bool:
+    if request.review_key == review_key:
+        return True
+    if not request.launch or request.head_sha:
+        return False
+    # Sin SHA todavía: vale para cualquier commit del mismo PR y pipeline.
+    head = f"{request.repo}:{request.pr_id}:"
+    tail = f":{request.pipeline_id}" if request.pipeline_id else ""
+    if not review_key.startswith(head) or not review_key.endswith(tail):
+        return False
+    sha = review_key[len(head) : len(review_key) - len(tail)]
+    return sha != "" and ":" not in sha
+
+
+def _strongest(kinds: Iterable[InFlight | None]) -> InFlight | None:
+    """Una review en vuelo pesa más que un borrado: es la que puede publicar."""
+    found: InFlight | None = None
+    for kind in kinds:
+        if kind is InFlight.REVIEW:
+            return kind
+        found = found or kind
+    return found
 
 
 def _drop_matching(client: redis.Redis, key: str, review_key: str) -> int:

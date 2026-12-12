@@ -128,6 +128,27 @@ El resto son cambios locales de un componente: `ReviewCommands.tsx`,
 - `docs/operacion.md` §5 describe los `409` nuevos y la barra en pausa.
 - La fila D38 de `docs/arquitectura.md` §7 se quita.
 
+## Enmienda (2026-12-12, revisión del PR 110)
+
+La revisión del PR encontró cuatro huecos en lo implementado. Se cierran en el
+mismo PR:
+
+- **Un lanzamiento del panel no se veía en vuelo.** Viaja sin `head_sha` y su
+  clave no es la que pinta la ficha. Ahora cuenta para cualquier commit de su
+  PR y pipeline mientras no tiene SHA, y el worker reescribe el job en vuelo
+  con el SHA resuelto (`ReviewQueue.rekey_inflight`).
+- **La ventana de «Riesgos» se cierra.** `forget` y `relaunch` miran antes de
+  subir la generación y vuelven a mirar después de retirar lo encolado. Si un
+  worker tomó la review en medio, `409`: ya subió la generación y retiró la
+  cola, y basta repetir el clic cuando termine.
+- **`in_flight` dice qué hay en vuelo.** Devuelve `InFlight.REVIEW`,
+  `InFlight.FORGET` o `None`, no un `bool`. Con un borrado en vuelo, el `409`
+  dice que ya se está eliminando en vez de pedir que se cancele.
+- **Un caso del gold set roto es cualquiera que no se lee.** Un `labels.yaml`
+  que no es YAML o un fichero que no es UTF-8 también son `GoldsetError`.
+- **Cancelar en pausa necesita la pausa guardada.** Con solo la traza en pausa,
+  el servidor ponía la marca sin cancelar nada; la ficha ya no lo ofrece.
+
 ## Preguntas abiertas
 
 Ninguna. La de H43 (spec 019 o PR 107) se cerró el 2026-12-12: manda la 019.

@@ -42,3 +42,22 @@
 
 - [x] **DF11** Fila D38 fuera de `docs/arquitectura.md` §7, spec
       `implementada`, índice de iniciativas al día. `make ci` en verde.
+
+## Bloque C — la revisión del PR 110
+
+- [x] **DF12** `in_flight` ve un lanzamiento del panel sin SHA (cuenta para
+      su PR y pipeline) y el worker reescribe el job en vuelo con el SHA
+      resuelto (`rekey_inflight`).
+- [x] **DF13** `forget` y `relaunch` vuelven a mirar `in_flight` después de
+      subir la generación y retirar la cola: un worker que la toma en medio da
+      `409`.
+- [x] **DF14** `in_flight` devuelve `InFlight`: con el borrado en vuelo, el
+      `409` dice que ya se está eliminando.
+- [x] **DF15** `load_case`: un `labels.yaml` que no es YAML o un fichero que
+      no es UTF-8 son `GoldsetError`.
+- [x] **DF16** La ficha solo ofrece Cancelar en pausa si la pausa sigue
+      guardada.
+- [x] **DF17** Enmienda en la spec, `docs/operacion.md` §5 y
+      `docs/desarrollo.md` §3.
+
+**Checkpoint C.** `make ci` en verde.

@@ -94,11 +94,13 @@ function isRunning(detail: ReviewCommandDetail): boolean {
 
 /**
  * Rótulo de Cancelar, o `null` si no se ofrece. En pausa también sale (019 §5.4):
- * una pausa de fix es posterior a publicar y solo cancela lo pendiente.
+ * una pausa de fix es posterior a publicar y solo cancela lo pendiente. Hace falta
+ * la pausa guardada: con solo la traza, el servidor la tomaría por una review en
+ * cola, pondría la marca sin cancelar nada y la marca abortaría el siguiente job.
  */
 function cancelLabel(detail: ReviewCommandDetail, running: boolean): string | null {
   if (running) return 'Cancelar'
-  if (detail.trace?.state !== 'paused' && detail.paused == null) return null
+  if (detail.paused == null) return null
   return pauseKind(detail) === 'fix' ? 'Cancelar lo pendiente' : 'Cancelar la review'
 }
 

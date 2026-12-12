@@ -38,7 +38,7 @@ from agent_review.domain.models import (
 )
 from agent_review.domain.paused import PausedReview, PauseKind
 from agent_review.paused_store import PausedStore
-from agent_review.queue import ReviewQueue
+from agent_review.queue import InFlight, ReviewQueue
 from agent_review.teams_bot.decisions import DecisionSubmitter, SubmitStatus
 
 logger = logging.getLogger(__name__)
@@ -172,9 +172,7 @@ class CommandService:
         worker secuencial, terminaria y publicaria antes del borrado.
         """
         request = _request_to_forget(review_key)
-        self._refuse_in_flight(review_key)
-        generation = self._queue.bump_generation(review_key)
-        self._queue.withdraw(review_key)
+        generation = self._retire(review_key)
         self._queue.enqueue(
             request.model_copy(
                 update={"forget": True, "generation": generation, "attempts": 0, "cancelled": False}
@@ -197,9 +195,7 @@ class CommandService:
         goldset = request.repo.split("/", 1)[1] if request.repo.startswith("goldset/") else ""
         if goldset:
             _check_case(goldset)
-        self._refuse_in_flight(review_key)
-        generation = self._queue.bump_generation(review_key)
-        self._queue.withdraw(review_key)
+        generation = self._retire(review_key)
         self._queue.enqueue(
             request.model_copy(
                 update={
@@ -274,11 +270,36 @@ class CommandService:
         )
         return CommandEffect.DECIDED
 
-    def _refuse_in_flight(self, review_key: str) -> None:
-        if self._queue.in_flight(review_key):
+    def _retire(self, review_key: str) -> int:
+        """Sube la generacion y retira lo encolado, si ningun worker la ejecuta.
+
+        Se mira dos veces. La primera evita tocar nada en el caso normal. La
+        segunda cierra la carrera con un worker que tome una copia entre esa
+        mirada y la subida: si la tomo antes de subir, pudo leer la generacion
+        vieja y publicaria antes del borrado, asi que tampoco se borra. Si la
+        tomo despues, no se sabe desde aqui si corre (un lanzamiento adopta la
+        generacion nueva): en ambos casos basta repetir el clic cuando termine.
+        """
+        self._refuse_in_flight(review_key)
+        generation = self._queue.bump_generation(review_key)
+        self._queue.withdraw(review_key)
+        self._refuse_in_flight(review_key, raced=True)
+        return generation
+
+    def _refuse_in_flight(self, review_key: str, *, raced: bool = False) -> None:
+        held = self._queue.in_flight(review_key)
+        if held is None:
+            return
+        if held is InFlight.FORGET:
+            raise CommandError(f"{review_key} ya se esta eliminando; espera a que termine")
+        if raced:
             raise CommandError(
-                f"{review_key} sigue en un worker; espera a que termine o cancélala antes"
+                f"{review_key} la tomo un worker mientras se eliminaba; "
+                "espera a que termine y vuelve a intentarlo"
             )
+        raise CommandError(
+            f"{review_key} sigue en un worker; espera a que termine o cancélala antes"
+        )
 
     def _decide_sealed(
         self, review_key: str, *, actor: str, items: list[FindingDecision]

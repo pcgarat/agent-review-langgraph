@@ -32,7 +32,7 @@ from agent_review.domain.models import (
 )
 from agent_review.domain.paused import PauseKind
 from agent_review.paused_store import InMemoryPausedStore
-from agent_review.queue import InMemoryReviewQueue, RedisReviewQueue
+from agent_review.queue import InFlight, InMemoryReviewQueue, RedisReviewQueue
 from agent_review.web import main as web_main
 from agent_review.web.commands import (
     CommandEffect,
@@ -643,14 +643,69 @@ def test_en_redis_cuenta_el_job_de_cualquier_worker_y_no_el_de_la_cola() -> None
     web.enqueue(_request())
     web.enqueue(_request(pipeline_id="8"))
 
-    assert web.in_flight(_REVIEW_KEY) is False, "solo en cola no esta en vuelo"
+    assert web.in_flight(_REVIEW_KEY) is None, "solo en cola no esta en vuelo"
     taken = worker.dequeue(timeout_s=1)
     assert taken is not None and taken.review_key == _REVIEW_KEY
 
-    assert web.in_flight(_REVIEW_KEY) is True
-    assert web.in_flight("cqm/emotivoo-v2:42:abc:8") is False
+    assert web.in_flight(_REVIEW_KEY) is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:8") is None
     worker.ack()
-    assert web.in_flight(_REVIEW_KEY) is False
+    assert web.in_flight(_REVIEW_KEY) is None
+
+
+def test_en_redis_un_lanzamiento_sin_sha_cuenta_hasta_que_lleva_el_suyo() -> None:
+    web = _redis_queue("web")
+    worker = _redis_queue("w2")
+    worker._client = web._client
+    launch = ReviewRequest(
+        repo="cqm/emotivoo-v2", pr_id=42, head_sha="", pipeline_id="panel", launch=True
+    )
+    web.enqueue(launch)
+    taken = worker.dequeue(timeout_s=1)
+    assert taken is not None
+
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:panel") is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:def:panel") is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:7") is None, "otro pipeline"
+    assert web.in_flight("cqm/emotivoo-v2:43:abc:panel") is None, "otro PR"
+
+    worker.rekey_inflight(taken.model_copy(update={"head_sha": "abc"}))
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:panel") is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:def:panel") is None
+    worker.ack()
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:panel") is None
+    assert web._client.llen("reviews:jobs:processing:w2") == 0
+
+
+def test_eliminar_mientras_otro_borrado_corre_lo_dice_sin_pedir_cancelar() -> None:
+    service, queue, _paused, _marker = _service()
+    queue.enqueue(_request(forget=True, generation=1))
+    queue.dequeue()
+
+    with pytest.raises(CommandError, match="ya se esta eliminando") as caught:
+        service.relaunch(_REVIEW_KEY, actor="ana", engine="llm")
+
+    assert "canc" not in str(caught.value)
+
+
+def test_si_un_worker_la_toma_mientras_se_elimina_da_409_y_no_encola() -> None:
+    class _Racy(InMemoryReviewQueue):
+        def bump_generation(self, review_key: str) -> int:
+            bumped = super().bump_generation(review_key)
+            assert self.dequeue() is not None, "el worker la toma justo ahora"
+            return bumped
+
+    queue = _Racy()
+    service = build_command_service(
+        queue=queue, paused=InMemoryPausedStore(), cancellation=_marker()
+    )
+    queue.enqueue(_request())
+
+    with pytest.raises(CommandError, match="mientras se eliminaba"):
+        service.forget(_REVIEW_KEY, actor="ana")
+
+    queue.ack()
+    assert queue.dequeue() is None, "no se encola el borrado"
 
 
 def test_eliminar_en_vuelo_por_http_da_409(client: TestClient) -> None:
@@ -691,6 +746,24 @@ def test_relanzar_un_caso_que_no_carga_da_409_y_no_borra(
     key = _goldset_key("roto")
 
     with pytest.raises(CommandError, match="diff.patch"):
+        service.relaunch(key, actor="ana", engine="llm")
+
+    assert queue.generation(key) == 0
+    assert len(queue) == 0
+
+
+def test_relanzar_un_caso_con_labels_ilegible_da_409_y_no_borra(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = tmp_path / "roto"
+    case.mkdir()
+    (case / "labels.yaml").write_text("case: [sin cerrar\n", encoding="utf-8")
+    (case / "diff.patch").write_text("diff --git a/x b/x\n", encoding="utf-8")
+    monkeypatch.setattr("agent_review.goldset.goldset_root", lambda: tmp_path)
+    service, queue, _paused, _marker = _service()
+    key = _goldset_key("roto")
+
+    with pytest.raises(CommandError, match="labels.yaml ilegible"):
         service.relaunch(key, actor="ana", engine="llm")
 
     assert queue.generation(key) == 0

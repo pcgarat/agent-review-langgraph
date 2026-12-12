@@ -37,6 +37,10 @@ function withTrace(state: string, pauseKind: string | null = null): ReviewComman
   return detail({ trace: { state, pause_kind: pauseKind } })
 }
 
+function paused(kind: string): ReviewCommandDetail {
+  return detail({ trace: { state: 'paused', pause_kind: kind }, paused: { kind } })
+}
+
 function renderCommands(value?: ReviewCommandDetail, reviewKey = KEY) {
   return render(
     <ConfigProvider>
@@ -134,13 +138,13 @@ describe('comandos de la review', () => {
   })
 
   it('en pausa ofrece cancelar según haya publicado, además de eliminar y relanzar', () => {
-    const human = renderCommands(withTrace('paused', 'human'))
+    const human = renderCommands(paused('human'))
     expect(screen.getByRole('button', { name: 'Cancelar la review' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Relanzar' })).toBeEnabled()
     human.unmount()
 
-    const fix = renderCommands(withTrace('paused', 'fix'))
+    const fix = renderCommands(paused('fix'))
     expect(screen.getByRole('button', { name: 'Cancelar lo pendiente' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
     fix.unmount()
@@ -149,9 +153,16 @@ describe('comandos de la review', () => {
     expect(screen.getByRole('button', { name: 'Cancelar lo pendiente' })).toBeInTheDocument()
   })
 
+  it('una traza en pausa sin la pausa guardada no ofrece cancelar', () => {
+    renderCommands(withTrace('paused', 'human'))
+    expect(screen.queryByRole('button', { name: /^Cancelar/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Relanzar' })).toBeEnabled()
+  })
+
   it('cancelar lo pendiente en una pausa de fix llama a cancel', async () => {
     harness.post.mockResolvedValue({ effect: 'cancelled_pending', review_key: KEY, actor: 'ana' })
-    renderCommands(withTrace('paused', 'fix'))
+    renderCommands(paused('fix'))
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar lo pendiente' }))
     expect(await screen.findByText('Cancelado lo pendiente')).toBeInTheDocument()
     expect(harness.post).toHaveBeenCalledWith('/api/reviews/cqm/emotivoo-v2%3A41%3Aaaa111%3Aci/cancel')
