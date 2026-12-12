@@ -277,6 +277,10 @@ Teams. **Nunca escribe en el repositorio revisado.**
 | ***Replay*** | Correr el grafo real con un `LlmPort` que devuelve las respuestas grabadas, abortando si el *fingerprint* del prompt o del caso no casa. Es el modo de CI. |
 | ***Fingerprint*** | Huella del prompt (rol + `system` + prompt + `max_tokens`) y del caso (nombre + diff + `scope`). Una grabación vieja con un prompt nuevo aborta en vez de medir el pasado ([ADR-0017](docs/adr/0017-replay-determinista-con-fingerprint.md)). |
 | **Mejora (dominancia)** | Relación entre dos corridas: precisión, recall y cobertura no bajan, los falsos `P0`/`P1` no suben y algo sube estrictamente. Lo demás es *no concluyente*. |
+| **Configuración de evaluación** | Documento con el que se corre el *gold set*: estrategia (`entero` o `auto`), tamaño de lote, herramientas, verificador, roster, modelo y hash de la guía. Cada una tiene su grabación. No es un dial publicado ([067](docs/iniciativas/067-banco-del-gold-set/spec.md), borrador). |
+| **Banco** | Matriz de casos del *gold set* por configuración de evaluación, puntuada con el mismo matcher. Si `auto` no crea grupos, la celda es **mismo camino**. No es el lanzamiento del escritorio. |
+| **Guardia del gold set** | *Replay* de una configuración más las compuertas: un P0 etiquetado que no sale, una trampa publicada, un lote fallido o una medida inválida. El recall medio no las tapa. |
+| **Medida inválida** | Corrida que no se puede puntuar: el *fingerprint* no casa o un lote quedó sin revisar. No es un recall de cero. |
 | **Cobertura** | Ficheros de código y configuración que el `LlmReviewer` vio / los de esas clases en el PR. Sale de `last_seen_files`. |
 | **`tp_inverted`** | `expected` cuyo fallo se describió al revés (`must_mention` no cumplido). Sigue siendo `tp`: no mueve precisión ni recall. |
 

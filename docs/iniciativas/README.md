@@ -10,7 +10,8 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-Ninguna.
+- **067** [Banco del gold set](067-banco-del-gold-set/spec.md). Spec en borrador.
+  Sin `plan.md` ni `todo.md`: esperan la aprobación. No hay código.
 
 ## Pendientes humanos o externos
 
@@ -20,6 +21,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **067**. La Fase 4
+Siguiente número libre: **068**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

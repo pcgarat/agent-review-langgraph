@@ -711,10 +711,13 @@ runner el protocolo no las nombra.
 [060](iniciativas/archivo/060-revision-por-grupos/spec.md) está implementada:
 publicar `auto` reduce el diff y, si no cabe en un lote, lo parte en grupos.
 La fábrica de `llm_diff_strategy` sigue en `entero`. Las cifras 8, 4 y 8 000
-se quedaron: no se midieron tres PR ni se corrió el *gold set*. El caso
-`l-nomina` supera un lote a propósito, para que ese reparto llegue a ejecutarse;
-parte de sus defectos están en ficheros que el diff no toca
-([ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md)).
+se quedaron: no se midieron tres PR. El replay del 2026-12-11 (`make eval`,
+solo `correctness`) acierta 11 de 13 y `auto` no parte ningún caso de entonces;
+no mueve la fábrica. `l-nomina` supera un lote a propósito, para que ese
+reparto llegue a ejecutarse; parte de sus defectos están en ficheros que el
+diff no toca ([ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md)).
+Comparar configuraciones es la
+[067](iniciativas/067-banco-del-gold-set/spec.md), en borrador.
 [061](iniciativas/archivo/061-ficha-de-la-review/spec.md) está implementada: la ficha
 enseña el gasto y la salida, y el grafo es el del arranque
 ([ADR-0062](adr/0062-ficha-de-la-review.md)).
