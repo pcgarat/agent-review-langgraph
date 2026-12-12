@@ -40,10 +40,19 @@ export interface ProjectedNode {
   kind: 'step' | 'persona'
 }
 
+/** Atajo que salta capas: el trazo baja por fuera de las cajas. */
+export interface EdgeRoute {
+  readonly channelX: number
+  readonly exitY: number
+  readonly enterY: number
+}
+
 export interface ProjectedEdge {
   id: string
   source: string
   target: string
+  /** Presente solo si la arista salta al menos una capa. */
+  route?: EdgeRoute
 }
 
 export interface ProjectedGraph {

@@ -33,6 +33,10 @@
   border-radius: var(--ant-border-radius);
 }
 
+.graph-canvas .react-flow__edge.graph-edge--skip .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+
 .graph-canvas .react-flow__handle {
   opacity: 0;
   pointer-events: none;
@@ -49,7 +53,8 @@
 
 .graph-node {
   position: relative;
-  width: 200px;
+  width: 100%;
+  height: 100%;
   box-sizing: border-box;
   padding: 18px 12px 22px;
   border: 1px solid var(--ant-color-border);
@@ -88,8 +93,8 @@
 }
 
 .graph-node--square {
-  width: 120px;
-  height: 120px;
+  width: 100%;
+  height: 100%;
   padding: 18px 6px 20px;
   text-align: center;
 }
