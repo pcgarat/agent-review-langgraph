@@ -14,7 +14,7 @@ vi.stubGlobal('matchMedia', (query: string) => ({
   dispatchEvent: () => false,
 }))
 
-import { ReviewCard } from '@/panels/desk/ReviewCard'
+import { fitMenu, ReviewCard } from '@/panels/desk/ReviewCard'
 import { clearReviewSession, getReviewSession, publishReviewSession } from '@/panels/desk/reviewSession'
 import type { PanelParams } from '@/workspace/registry'
 
@@ -191,6 +191,38 @@ describe('ficha de una review', () => {
     expect(screen.getByText('Listo el alcance.')).toBeVisible()
   })
 
+  it('el menú del nodo cerca de la esquina inferior derecha cabe entero en la ventana', async () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 160,
+      bottom: 40,
+      width: 160,
+      height: 40,
+      toJSON: () => ({}),
+    })
+    harness.get.mockResolvedValue({
+      review_key: 'acme/widget:428:abc123',
+      trace: { state: 'completed', nodes: [{ name: 'scope' }], next: [], updated_at: null },
+      notes: [],
+      journal: [],
+      engine: 'llm',
+      models: {},
+      launch: null,
+    })
+    renderCard({ panel: 'review', reviewKey: 'acme/widget:428:abc123' })
+    const node = await screen.findByRole('button', { name: 'Nodo Alcance' })
+    fireEvent.contextMenu(node, { clientX: window.innerWidth - 10, clientY: window.innerHeight - 10 })
+
+    const item = await screen.findByRole('menuitem', { name: 'Ver log' })
+    const frame = item.closest<HTMLElement>('div[style*="position: fixed"]')
+    expect(frame).not.toBeNull()
+    expect(frame).toHaveStyle({ left: `${window.innerWidth - 170}px`, top: `${window.innerHeight - 50}px` })
+    vi.restoreAllMocks()
+  })
+
   it('al desmontar quita la sesión', async () => {
     harness.get.mockResolvedValue({
       review_key: 'acme/widget:428:abc123',
@@ -205,5 +237,24 @@ describe('ficha de una review', () => {
     })
     view.unmount()
     expect(getReviewSession()).toBeNull()
+  })
+})
+
+describe('posición del menú del nodo', () => {
+  const viewport = { width: 800, height: 600 }
+  const size = { width: 160, height: 40 }
+
+  it('si cabe, sale en el punto', () => {
+    expect(fitMenu({ x: 100, y: 100 }, size, viewport)).toEqual({ left: 100, top: 100 })
+  })
+
+  it('si se sale por la derecha o por abajo, va a la izquierda o encima', () => {
+    expect(fitMenu({ x: 700, y: 100 }, size, viewport)).toEqual({ left: 540, top: 100 })
+    expect(fitMenu({ x: 100, y: 590 }, size, viewport)).toEqual({ left: 100, top: 550 })
+    expect(fitMenu({ x: 790, y: 590 }, size, viewport)).toEqual({ left: 630, top: 550 })
+  })
+
+  it('en una ventana más pequeña que el menú no se sale por arriba ni por la izquierda', () => {
+    expect(fitMenu({ x: 50, y: 20 }, size, { width: 100, height: 30 })).toEqual({ left: 0, top: 0 })
   })
 })

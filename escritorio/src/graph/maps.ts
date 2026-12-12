@@ -1,32 +1,26 @@
 import type { Engine } from '@/graph/types'
 
-/** Punto fijo del mapa. El lienzo no recalcula posiciones. */
-export interface Point {
-  readonly x: number
-  readonly y: number
-}
-
+/** Nodos y aristas de un motor. Las coordenadas las calcula el layout. */
 export interface GraphMap {
   readonly nodes: readonly string[]
   readonly edges: readonly (readonly [string, string])[]
-  readonly positions: Readonly<Record<string, Point>>
 }
-
-const COLUMN = 0
-const ROW = 96
-/** Hueco bajo la fila de personas, antes del nodo que las recoge. */
-const AFTER_REVIEWER = 168
 
 /**
  * Nodos y aristas de arquitectura §3, motor `llm`.
  * START, END y las pausas del diagrama no son cajas: la pausa es una fase
  * de `hitl` o de `fix_wait`. El retorno `fix_wait → fix_dispatch` es el
- * reintento cuando un arreglo queda `FAILED`.
+ * reintento cuando un arreglo queda `FAILED`. El orden es el de `add_node`.
  */
 const LLM: GraphMap = {
   nodes: [
     'scope',
+    'depth',
+    'intent',
+    'learnings_match',
+    'select',
     'reviewer',
+    'seams',
     'merge',
     'verify',
     'policy',
@@ -39,8 +33,16 @@ const LLM: GraphMap = {
     'notify',
   ],
   edges: [
-    ['scope', 'reviewer'],
+    ['scope', 'depth'],
+    ['depth', 'intent'],
+    ['depth', 'reviewer'],
+    ['depth', 'seams'],
+    ['intent', 'learnings_match'],
+    ['learnings_match', 'select'],
+    ['select', 'reviewer'],
+    ['select', 'seams'],
     ['reviewer', 'merge'],
+    ['seams', 'merge'],
     ['merge', 'verify'],
     ['verify', 'policy'],
     ['policy', 'hitl'],
@@ -52,20 +54,6 @@ const LLM: GraphMap = {
     ['publish_fix', 'notify_fix'],
     ['notify_fix', 'notify'],
   ],
-  positions: {
-    scope: { x: COLUMN, y: 0 },
-    reviewer: { x: COLUMN, y: ROW },
-    merge: { x: COLUMN, y: ROW + AFTER_REVIEWER },
-    verify: { x: COLUMN, y: ROW * 2 + AFTER_REVIEWER },
-    policy: { x: COLUMN, y: ROW * 3 + AFTER_REVIEWER },
-    hitl: { x: COLUMN, y: ROW * 4 + AFTER_REVIEWER },
-    fix_dispatch: { x: COLUMN, y: ROW * 5 + AFTER_REVIEWER },
-    publish: { x: COLUMN, y: ROW * 6 + AFTER_REVIEWER },
-    fix_wait: { x: COLUMN, y: ROW * 7 + AFTER_REVIEWER },
-    publish_fix: { x: COLUMN, y: ROW * 8 + AFTER_REVIEWER },
-    notify_fix: { x: COLUMN, y: ROW * 9 + AFTER_REVIEWER },
-    notify: { x: COLUMN, y: ROW * 10 + AFTER_REVIEWER },
-  },
 }
 
 /**
@@ -82,20 +70,9 @@ const CLAUDE: GraphMap = {
     ['hitl', 'publish'],
     ['publish', 'notify'],
   ],
-  positions: {
-    scope: { x: COLUMN, y: 0 },
-    reviewer: { x: COLUMN, y: ROW },
-    merge: { x: COLUMN, y: ROW + AFTER_REVIEWER },
-    stamp: { x: COLUMN, y: ROW * 2 + AFTER_REVIEWER },
-    hitl: { x: COLUMN, y: ROW * 3 + AFTER_REVIEWER },
-    publish: { x: COLUMN, y: ROW * 4 + AFTER_REVIEWER },
-    notify: { x: COLUMN, y: ROW * 5 + AFTER_REVIEWER },
-  },
 }
 
 function freezeMap(map: GraphMap): GraphMap {
-  for (const point of Object.values(map.positions)) Object.freeze(point)
-  Object.freeze(map.positions)
   Object.freeze(map.nodes)
   Object.freeze(map.edges)
   return Object.freeze(map)
@@ -131,6 +108,11 @@ export const PERSONA_LABELS: Readonly<Record<string, string>> = {
 /** Rótulo que ve quien opera. El id del nodo sigue siendo el del grafo. */
 export const NODE_LABELS: Readonly<Record<string, string>> = {
   scope: 'Alcance',
+  depth: 'Profundidad',
+  intent: 'Intención',
+  learnings_match: 'Soluciones',
+  select: 'Selección',
+  seams: 'Costuras',
   reviewer: 'Revisor',
   merge: 'Fusión',
   verify: 'Verificación',

@@ -212,6 +212,27 @@ def test_un_arbol_enlazado_fuera_del_caso_no_se_sirve(tmp_path: Path) -> None:
     assert GoldsetVcs(case).get_file("goldset/mini", "secreto.txt", ref="abc123") == ""
 
 
+def test_un_caso_sin_fichero_de_diff_es_un_caso_roto(tmp_path: Path) -> None:
+    _caso(tmp_path)
+    (tmp_path / "mini" / "diff.patch").unlink()
+    with pytest.raises(GoldsetError, match="diff.patch"):
+        load_case("mini", root=tmp_path)
+
+
+def test_un_labels_que_no_es_yaml_es_un_caso_roto(tmp_path: Path) -> None:
+    _caso(tmp_path)
+    (tmp_path / "mini" / "labels.yaml").write_text("case: [sin cerrar\n", encoding="utf-8")
+    with pytest.raises(GoldsetError, match="labels.yaml ilegible"):
+        load_case("mini", root=tmp_path)
+
+
+def test_un_diff_que_no_es_utf8_es_un_caso_roto(tmp_path: Path) -> None:
+    _caso(tmp_path)
+    (tmp_path / "mini" / "diff.patch").write_bytes(b"diff \xff\xfe\n")
+    with pytest.raises(GoldsetError, match="diff.patch"):
+        load_case("mini", root=tmp_path)
+
+
 def test_un_caso_sin_diff_no_entra_en_la_lista(tmp_path: Path) -> None:
     case = tmp_path / "roto"
     case.mkdir()

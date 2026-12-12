@@ -1,4 +1,4 @@
-# ADR-0072 — El defecto anclado se emite; el que depende de código ausente, no
+# ADR-0073 — El defecto anclado se emite; el que depende de código ausente, no
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12

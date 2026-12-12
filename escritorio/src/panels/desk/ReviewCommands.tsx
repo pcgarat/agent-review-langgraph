@@ -92,6 +92,29 @@ function isRunning(detail: ReviewCommandDetail): boolean {
   return detail.tracked === true
 }
 
+/**
+ * Rótulo de Cancelar, o `null` si no se ofrece. En pausa también sale (019 §5.4):
+ * una pausa de fix es posterior a publicar y solo cancela lo pendiente. Hace falta
+ * la pausa guardada: con solo la traza, el servidor la tomaría por una review en
+ * cola, pondría la marca sin cancelar nada y la marca abortaría el siguiente job.
+ */
+function cancelLabel(detail: ReviewCommandDetail, running: boolean): string | null {
+  if (running) return 'Cancelar'
+  if (detail.paused == null) return null
+  return pauseKind(detail) === 'fix' ? 'Cancelar lo pendiente' : 'Cancelar la review'
+}
+
+function pauseKind(detail: ReviewCommandDetail): string {
+  const traced = detail.trace?.pause_kind
+  if (typeof traced === 'string' && traced !== '') return traced
+  const paused = detail.paused
+  if (paused !== null && typeof paused === 'object' && 'kind' in paused) {
+    const kind = (paused as { kind?: unknown }).kind
+    if (typeof kind === 'string') return kind
+  }
+  return ''
+}
+
 function retryAllowed(detail: ReviewCommandDetail): boolean {
   return detail.paused == null && detail.in_dead === true
 }
@@ -184,7 +207,10 @@ function CommandBar({
   const busy = useRef(false)
   const confirming = useRef(false)
   const running = isRunning(detail)
+  const runningNow = useRef(running)
+  runningNow.current = running
   const retry = retryAllowed(detail)
+  const cancel = cancelLabel(detail, running)
   const stopped = !running && pending === null
 
   async function run(command: Command) {
@@ -241,7 +267,18 @@ function CommandBar({
       afterClose: () => {
         confirming.current = false
       },
-      onOk: () => run(command),
+      onOk: () => {
+        // El modal se abrió con la review parada; si se reanudó mientras tanto,
+        // el borrado llegaría detrás de lo que publique.
+        if (runningNow.current) {
+          notification.warning({
+            title: 'No se ha enviado: la review se ha puesto en marcha',
+            description: `Espera a que pare para ${VERB[command]}la. ${reviewKey}`,
+          })
+          return
+        }
+        return run(command)
+      },
     })
   }
 
@@ -281,18 +318,18 @@ function CommandBar({
           </Button>
         </span>
       </Tooltip>
-      {running ? (
+      {cancel !== null ? (
         <Button
           size="small"
           color="orange"
           variant="solid"
           icon={<StopOutlined />}
-          aria-label="Cancelar"
+          aria-label={cancel}
           disabled={pending !== null}
           loading={pending === 'cancel'}
           onClick={() => void run('cancel')}
         >
-          Cancelar
+          {cancel}
         </Button>
       ) : null}
       {retry ? (

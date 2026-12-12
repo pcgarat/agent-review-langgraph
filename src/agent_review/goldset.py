@@ -98,7 +98,9 @@ def load_case(name: str, *, root: Path | None = None) -> GoldsetCase:
     directory = _case_dir(name, root)
     data = _read_labels(directory / "labels.yaml", name)
     diff_path = directory / "diff.patch"
-    diff = diff_path.read_text(encoding="utf-8")
+    if not diff_path.is_file():
+        raise GoldsetError(f"el caso {name} no tiene diff.patch")
+    diff = _read_text(diff_path, name)
     if diff.strip() == "":
         raise GoldsetError(f"el caso {name} no tiene diff")
     head = _contained_tree(directory / "fixtures" / "head", directory)
@@ -353,7 +355,10 @@ def _case_dir(name: str, root: Path | None) -> Path:
 def _read_labels(path: Path, name: str) -> dict[str, Any]:
     if not path.is_file():
         raise GoldsetError(f"el caso {name} no tiene labels.yaml")
-    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        loaded = yaml.safe_load(_read_text(path, name))
+    except yaml.YAMLError as exc:
+        raise GoldsetError(f"el caso {name} tiene un labels.yaml ilegible: {exc}") from exc
     if not isinstance(loaded, dict):
         raise GoldsetError(f"el caso {name} tiene un labels.yaml ilegible")
     title = loaded.get("case")
@@ -378,6 +383,14 @@ def _pr_block(value: object, name: str) -> tuple[str, str]:
         title.strip() if isinstance(title, str) else name,
         description.strip() if isinstance(description, str) else "",
     )
+
+
+def _read_text(path: Path, name: str) -> str:
+    """Un fichero del caso que no se lee es un caso roto, no un error del worker."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GoldsetError(f"el caso {name} no puede leer {path.name}: {exc}") from exc
 
 
 def _pr_id(value: object, name: str) -> int:

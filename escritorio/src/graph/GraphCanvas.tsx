@@ -11,14 +11,17 @@ import { ExpandOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/ico
 import { Button, Switch, Tooltip } from 'antd'
 import {
   Background,
+  BaseEdge,
   Handle,
   MarkerType,
   Panel,
   Position,
   ReactFlow,
   ReactFlowProvider,
+  getSmoothStepPath,
   useReactFlow,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
   type OnEdgesChange,
@@ -26,9 +29,10 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 
+import { PERSONA_H, PERSONA_W, STEP_H, STEP_W } from '@/graph/layout'
 import type { NodeMeasure } from '@/graph/nodeMeasures'
 import { onlyExecuted, projectGraph } from '@/graph/project'
-import type { Engine, GraphShape, GraphTrace, Phase, ProjectedGraph } from '@/graph/types'
+import type { EdgeRoute, Engine, GraphShape, GraphTrace, Phase, ProjectedGraph } from '@/graph/types'
 
 import './graph.css'
 
@@ -104,25 +108,32 @@ function toNodes(
   projected: ProjectedGraph,
   medidas: Readonly<Record<string, NodeMeasure>> | undefined,
 ): StepNode[] {
-  return projected.nodes.map((node) => ({
-    id: node.id,
-    type: 'step',
-    position: { x: node.position.x, y: node.position.y },
-    data: {
-      label: node.label,
-      phase: node.phase,
-      square: node.kind === 'persona',
-      ...badgeOf(medidas?.[node.id]),
-    },
-    draggable: false,
-    connectable: false,
-    selectable: true,
-    focusable: true,
-    deletable: false,
-    ariaLabel: badgeLabel(node.label, node.phase, medidas?.[node.id]),
-    initialWidth: node.kind === 'persona' ? 120 : 200,
-    initialHeight: node.kind === 'persona' ? 120 : undefined,
-  }))
+  return projected.nodes.map((node) => {
+    const width = node.kind === 'persona' ? PERSONA_W : STEP_W
+    const height = node.kind === 'persona' ? PERSONA_H : STEP_H
+    return {
+      id: node.id,
+      type: 'step',
+      position: { x: node.position.x, y: node.position.y },
+      data: {
+        label: node.label,
+        phase: node.phase,
+        square: node.kind === 'persona',
+        ...badgeOf(medidas?.[node.id]),
+      },
+      width,
+      height,
+      style: { width, height },
+      draggable: false,
+      connectable: false,
+      selectable: true,
+      focusable: true,
+      deletable: false,
+      ariaLabel: badgeLabel(node.label, node.phase, medidas?.[node.id]),
+      initialWidth: width,
+      initialHeight: height,
+    }
+  })
 }
 
 function toEdges(projected: ProjectedGraph): Edge[] {
@@ -134,6 +145,9 @@ function toEdges(projected: ProjectedGraph): Edge[] {
       target: edge.target,
       sourceHandle: loop ? 'loop' : 'out',
       targetHandle: loop ? 'loop' : 'in',
+      type: 'ranked',
+      className: edge.route ? 'graph-edge--skip' : undefined,
+      data: edge.route ? { route: edge.route } : {},
       selectable: false,
       deletable: false,
       reconnectable: false,
@@ -142,7 +156,49 @@ function toEdges(projected: ProjectedGraph): Edge[] {
   })
 }
 
+/** Trazo de una arista. El atajo baja por el canal; si el canal queda invertido, el codo recto. */
+export function rankedEdgePath(
+  sourceX: number,
+  sourceY: number,
+  targetX: number,
+  targetY: number,
+  sourcePosition: Position,
+  targetPosition: Position,
+  route: EdgeRoute | undefined,
+): string {
+  if (route != null && route.exitY < route.enterY) {
+    return `M ${sourceX} ${sourceY} L ${sourceX} ${route.exitY} L ${route.channelX} ${route.exitY} L ${route.channelX} ${route.enterY} L ${targetX} ${route.enterY} L ${targetX} ${targetY}`
+  }
+  const [straight] = getSmoothStepPath({
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
+    sourcePosition,
+    targetPosition,
+    borderRadius: 8,
+  })
+  return straight
+}
+
+function RankedEdge({
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  data,
+  markerEnd,
+  style,
+}: EdgeProps) {
+  const route = (data as { route?: EdgeRoute } | undefined)?.route
+  const path = rankedEdgePath(sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, route)
+  return <BaseEdge path={path} markerEnd={markerEnd} style={style} />
+}
+
 const nodeTypes = { step: StepView }
+const edgeTypes = { ranked: RankedEdge }
 
 /** El encaje espera a que el lienzo y al menos un nodo ya tengan tamaño. */
 export function shouldCenter(box: { width: number; height: number }, heights: readonly number[]): boolean {
@@ -276,6 +332,9 @@ function CanvasBody({
           target: edge.target,
           sourceHandle: edge.sourceHandle,
           targetHandle: edge.targetHandle,
+          data: edge.data,
+          type: edge.type,
+          className: edge.className,
         }
       })
     })
@@ -365,6 +424,7 @@ function CanvasBody({
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       defaultEdgeOptions={defaultEdgeOptions}
       nodesDraggable={false}
       nodesConnectable={false}

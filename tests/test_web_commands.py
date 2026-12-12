@@ -32,7 +32,7 @@ from agent_review.domain.models import (
 )
 from agent_review.domain.paused import PauseKind
 from agent_review.paused_store import InMemoryPausedStore
-from agent_review.queue import InMemoryReviewQueue, RedisReviewQueue
+from agent_review.queue import InFlight, InMemoryReviewQueue, RedisReviewQueue
 from agent_review.web import main as web_main
 from agent_review.web.commands import (
     CommandEffect,
@@ -586,6 +586,198 @@ def test_eliminar_una_clave_sin_commit_no_encola() -> None:
     with pytest.raises(CommandError):
         service.forget("sin-commit", actor="ana")
     assert queue.dequeue() is None
+
+
+# --- 074 H42: no se borra una review que un worker esta ejecutando ---------------
+
+
+@pytest.mark.parametrize("command", ["forget", "relaunch"])
+def test_eliminar_o_relanzar_una_review_en_vuelo_da_409_sin_subir_la_generacion(
+    command: str,
+) -> None:
+    service, queue, _paused, _marker = _service()
+    queue.enqueue(_request())
+    assert queue.dequeue() is not None, "el worker la tiene sin confirmar"
+
+    with pytest.raises(CommandError, match="sigue en un worker"):
+        if command == "forget":
+            service.forget(_REVIEW_KEY, actor="ana")
+        else:
+            service.relaunch(_REVIEW_KEY, actor="ana", engine="llm")
+
+    assert queue.generation(_REVIEW_KEY) == 0
+    assert len(queue) == 0, "no se encola el borrado"
+
+
+def test_al_confirmar_el_job_la_review_ya_se_puede_eliminar() -> None:
+    service, queue, _paused, _marker = _service()
+    queue.enqueue(_request())
+    queue.dequeue()
+    queue.ack()
+
+    assert service.forget(_REVIEW_KEY, actor="ana") is CommandEffect.FORGOTTEN
+    assert queue.generation(_REVIEW_KEY) == 1
+
+
+def test_una_review_solo_en_cola_se_sigue_retirando_al_eliminar() -> None:
+    service, queue, _paused, _marker = _service()
+    queue.enqueue(_request())
+
+    service.forget(_REVIEW_KEY, actor="ana")
+
+    job = queue.dequeue()
+    assert job is not None and job.forget is True
+    assert queue.dequeue() is None, "la copia en cola se retiró"
+
+
+def _redis_queue(worker_id: str = "w1") -> RedisReviewQueue:
+    queue = RedisReviewQueue(url="redis://localhost:6379/0", worker_id=worker_id)
+    queue._client = fakeredis.FakeRedis(decode_responses=True)
+    return queue
+
+
+def test_en_redis_cuenta_el_job_de_cualquier_worker_y_no_el_de_la_cola() -> None:
+    web = _redis_queue("web")
+    worker = _redis_queue("w2")
+    worker._client = web._client
+    web.enqueue(_request())
+    web.enqueue(_request(pipeline_id="8"))
+
+    assert web.in_flight(_REVIEW_KEY) is None, "solo en cola no esta en vuelo"
+    taken = worker.dequeue(timeout_s=1)
+    assert taken is not None and taken.review_key == _REVIEW_KEY
+
+    assert web.in_flight(_REVIEW_KEY) is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:8") is None
+    worker.ack()
+    assert web.in_flight(_REVIEW_KEY) is None
+
+
+def test_en_redis_un_lanzamiento_sin_sha_cuenta_hasta_que_lleva_el_suyo() -> None:
+    web = _redis_queue("web")
+    worker = _redis_queue("w2")
+    worker._client = web._client
+    launch = ReviewRequest(
+        repo="cqm/emotivoo-v2", pr_id=42, head_sha="", pipeline_id="panel", launch=True
+    )
+    web.enqueue(launch)
+    taken = worker.dequeue(timeout_s=1)
+    assert taken is not None
+
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:panel") is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:def:panel") is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:7") is None, "otro pipeline"
+    assert web.in_flight("cqm/emotivoo-v2:43:abc:panel") is None, "otro PR"
+
+    worker.rekey_inflight(taken.model_copy(update={"head_sha": "abc"}))
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:panel") is InFlight.REVIEW
+    assert web.in_flight("cqm/emotivoo-v2:42:def:panel") is None
+    worker.ack()
+    assert web.in_flight("cqm/emotivoo-v2:42:abc:panel") is None
+    assert web._client.llen("reviews:jobs:processing:w2") == 0
+
+
+def test_eliminar_mientras_otro_borrado_corre_lo_dice_sin_pedir_cancelar() -> None:
+    service, queue, _paused, _marker = _service()
+    queue.enqueue(_request(forget=True, generation=1))
+    queue.dequeue()
+
+    with pytest.raises(CommandError, match="ya se esta eliminando") as caught:
+        service.relaunch(_REVIEW_KEY, actor="ana", engine="llm")
+
+    assert "canc" not in str(caught.value)
+
+
+def test_si_un_worker_la_toma_mientras_se_elimina_da_409_y_no_encola() -> None:
+    class _Racy(InMemoryReviewQueue):
+        def bump_generation(self, review_key: str) -> int:
+            bumped = super().bump_generation(review_key)
+            assert self.dequeue() is not None, "el worker la toma justo ahora"
+            return bumped
+
+    queue = _Racy()
+    service = build_command_service(
+        queue=queue, paused=InMemoryPausedStore(), cancellation=_marker()
+    )
+    queue.enqueue(_request())
+
+    with pytest.raises(CommandError, match="mientras se eliminaba"):
+        service.forget(_REVIEW_KEY, actor="ana")
+
+    queue.ack()
+    assert queue.dequeue() is None, "no se encola el borrado"
+
+
+def test_eliminar_en_vuelo_por_http_da_409(client: TestClient) -> None:
+    service, queue, _paused, _marker = _service()
+    queue.enqueue(_request())
+    queue.dequeue()
+    with client as c:
+        web_main.app.state.commands = service
+        response = c.post(
+            f"/api/reviews/{_REVIEW_KEY}/forget",
+            headers={"X-Panel-Session": sesion_id()},
+            json={"actor": "ana"},
+        )
+    assert response.status_code == 409
+    assert "sigue en un worker" in response.json()["detail"]
+    assert queue.generation(_REVIEW_KEY) == 0
+
+
+# --- 074 H29: un caso del gold set que no carga no se borra ----------------------
+
+
+def _goldset_key(name: str) -> str:
+    return ReviewRequest(
+        repo=f"goldset/{name}", pr_id=1, head_sha="head", pipeline_id="gold-1"
+    ).review_key
+
+
+def test_relanzar_un_caso_que_no_carga_da_409_y_no_borra(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = tmp_path / "roto"
+    case.mkdir()
+    (case / "labels.yaml").write_text(
+        "case: roto\npr_id: 1\nhead_sha: head\nbase_sha: base\n", encoding="utf-8"
+    )
+    monkeypatch.setattr("agent_review.goldset.goldset_root", lambda: tmp_path)
+    service, queue, _paused, _marker = _service()
+    key = _goldset_key("roto")
+
+    with pytest.raises(CommandError, match="diff.patch"):
+        service.relaunch(key, actor="ana", engine="llm")
+
+    assert queue.generation(key) == 0
+    assert len(queue) == 0
+
+
+def test_relanzar_un_caso_con_labels_ilegible_da_409_y_no_borra(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = tmp_path / "roto"
+    case.mkdir()
+    (case / "labels.yaml").write_text("case: [sin cerrar\n", encoding="utf-8")
+    (case / "diff.patch").write_text("diff --git a/x b/x\n", encoding="utf-8")
+    monkeypatch.setattr("agent_review.goldset.goldset_root", lambda: tmp_path)
+    service, queue, _paused, _marker = _service()
+    key = _goldset_key("roto")
+
+    with pytest.raises(CommandError, match="labels.yaml ilegible"):
+        service.relaunch(key, actor="ana", engine="llm")
+
+    assert queue.generation(key) == 0
+    assert len(queue) == 0
+
+
+def test_relanzar_un_caso_que_carga_encola_el_borrado_con_el_caso() -> None:
+    service, queue, _paused, _marker = _service()
+    key = _goldset_key("s-reembolso")
+
+    assert service.relaunch(key, actor="ana", engine="llm") is CommandEffect.RELAUNCHED
+
+    job = queue.dequeue()
+    assert job is not None and job.goldset == "s-reembolso" and job.relaunch is True
 
 
 def test_el_lector_no_decide(client: TestClient) -> None:

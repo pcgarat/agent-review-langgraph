@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Alert, Button, Flex, Menu, Skeleton, Splitter, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
@@ -327,6 +327,16 @@ function NodeContextMenu({
   const frame = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const [place, setPlace] = useState<{ menu: NonNullable<typeof menu>; left: number; top: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const node = frame.current
+    if (menu === null || node === null) return
+    const rect = node.getBoundingClientRect()
+    const size = { width: rect.width, height: rect.height }
+    const viewport = { width: window.innerWidth, height: window.innerHeight }
+    setPlace({ menu, ...fitMenu(menu, size, viewport) })
+  }, [menu])
 
   useEffect(() => {
     if (menu === null) return
@@ -348,11 +358,12 @@ function NodeContextMenu({
   }, [menu])
 
   if (menu === null) return null
+  const fitted = place?.menu === menu ? place : { left: menu.x, top: menu.y }
   return createPortal(
     <div
       ref={frame}
       role="presentation"
-      style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 80 }}
+      style={{ position: 'fixed', left: fitted.left, top: fitted.top, zIndex: 80 }}
     >
       <Menu
         selectable={false}
@@ -362,6 +373,17 @@ function NodeContextMenu({
     </div>,
     document.body,
   )
+}
+
+/** Esquina del menú: si no cabe a la derecha o debajo del punto, va a la izquierda o encima. */
+export function fitMenu(
+  point: { x: number; y: number },
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { left: number; top: number } {
+  const left = point.x + size.width > viewport.width ? point.x - size.width : point.x
+  const top = point.y + size.height > viewport.height ? point.y - size.height : point.y
+  return { left: Math.max(0, left), top: Math.max(0, top) }
 }
 
 function LoadingBody() {

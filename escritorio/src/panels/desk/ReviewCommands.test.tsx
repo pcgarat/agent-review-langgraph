@@ -37,6 +37,10 @@ function withTrace(state: string, pauseKind: string | null = null): ReviewComman
   return detail({ trace: { state, pause_kind: pauseKind } })
 }
 
+function paused(kind: string): ReviewCommandDetail {
+  return detail({ trace: { state: 'paused', pause_kind: kind }, paused: { kind } })
+}
+
 function renderCommands(value?: ReviewCommandDetail, reviewKey = KEY) {
   return render(
     <ConfigProvider>
@@ -121,22 +125,69 @@ describe('comandos de la review', () => {
     queued.unmount()
   })
 
-  it('parada permite eliminar y relanzar, y no cancelar', () => {
+  it('terminada permite eliminar y relanzar, y no cancelar', () => {
     const done = renderCommands(withTrace('completed'))
-    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Cancelar/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Relanzar' })).toBeEnabled()
     done.unmount()
 
-    const paused = renderCommands(withTrace('paused', 'human'))
-    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+    renderCommands(detail())
+    expect(screen.queryByRole('button', { name: /^Cancelar/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
+  })
+
+  it('en pausa ofrece cancelar según haya publicado, además de eliminar y relanzar', () => {
+    const human = renderCommands(paused('human'))
+    expect(screen.getByRole('button', { name: 'Cancelar la review' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Relanzar' })).toBeEnabled()
-    paused.unmount()
+    human.unmount()
 
-    renderCommands(detail())
-    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+    const fix = renderCommands(paused('fix'))
+    expect(screen.getByRole('button', { name: 'Cancelar lo pendiente' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
+    fix.unmount()
+
+    renderCommands(detail({ paused: { kind: 'fix' } }))
+    expect(screen.getByRole('button', { name: 'Cancelar lo pendiente' })).toBeInTheDocument()
+  })
+
+  it('una traza en pausa sin la pausa guardada no ofrece cancelar', () => {
+    renderCommands(withTrace('paused', 'human'))
+    expect(screen.queryByRole('button', { name: /^Cancelar/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Relanzar' })).toBeEnabled()
+  })
+
+  it('cancelar lo pendiente en una pausa de fix llama a cancel', async () => {
+    harness.post.mockResolvedValue({ effect: 'cancelled_pending', review_key: KEY, actor: 'ana' })
+    renderCommands(paused('fix'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar lo pendiente' }))
+    expect(await screen.findByText('Cancelado lo pendiente')).toBeInTheDocument()
+    expect(harness.post).toHaveBeenCalledWith('/api/reviews/cqm/emotivoo-v2%3A41%3Aaaa111%3Aci/cancel')
+  })
+
+  it('si la review se pone en marcha con el modal abierto, confirmar no envía', async () => {
+    const view = render(
+      <ConfigProvider>
+        <App>
+          <ReviewCommands reviewKey={KEY} detail={withTrace('paused', 'human')} />
+        </App>
+      </ConfigProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }))
+    const dialog = screen.getByRole('dialog')
+    view.rerender(
+      <ConfigProvider>
+        <App>
+          <ReviewCommands reviewKey={KEY} detail={withTrace('in_progress')} />
+        </App>
+      </ConfigProvider>,
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(await screen.findByText('No se ha enviado: la review se ha puesto en marcha')).toBeInTheDocument()
+    expect(harness.post).not.toHaveBeenCalled()
   })
 
   it('reintentar si la review está en la DLQ, tenga o no recorrido', () => {

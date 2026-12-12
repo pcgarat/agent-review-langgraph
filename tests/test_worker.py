@@ -39,7 +39,7 @@ from agent_review.pending_store import RedisPendingStore
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo
 from agent_review.profile import expected_tools
-from agent_review.queue import InMemoryFixQueue, InMemoryReviewQueue
+from agent_review.queue import InFlight, InMemoryFixQueue, InMemoryReviewQueue
 from agent_review.settings import Settings
 from agent_review.worker.main import (
     _consume,
@@ -960,6 +960,41 @@ def test_relanzar_borra_y_encola_un_lanzamiento_nuevo(tmp_path: Path) -> None:
     assert queue.dequeue() is None
 
 
+def test_relanzar_un_caso_que_desaparecio_lo_dice_en_el_diario(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Graph:
+        def __init__(self) -> None:
+            self.checkpointer = type("Saver", (), {"delete_thread": lambda self, thread_id: None})()
+
+        def invoke(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("relanzar no invoca el grafo en el borrado")
+
+    monkeypatch.setattr("agent_review.goldset.goldset_root", lambda: tmp_path)
+    queue = InMemoryReviewQueue()
+    request = ReviewRequest(
+        repo="goldset/borrado",
+        pr_id=1,
+        head_sha="head",
+        pipeline_id="gold-1",
+        forget=True,
+        relaunch=True,
+        goldset="borrado",
+    )
+    _consume(
+        queue,
+        _Graph(),
+        request,
+        max_attempts=3,
+        claude_store=ClaudeArtifactStore(root=tmp_path),
+    )
+
+    assert queue.dequeue() is None
+    [line] = queue.journal(request.review_key)
+    assert "No se relanzó el caso borrado" in line
+    assert "no está en el gold set" in line
+
+
 def test_un_lanzamiento_nuevo_adopta_la_generacion_vigente() -> None:
     class _Stop:
         def __init__(self) -> None:
@@ -986,6 +1021,32 @@ def test_un_lanzamiento_nuevo_adopta_la_generacion_vigente() -> None:
     assert graph.request is not None
     assert graph.request.review_key == resolved
     assert graph.request.generation == 1
+
+
+def test_un_lanzamiento_resuelto_queda_en_vuelo_con_su_clave() -> None:
+    class _Spy:
+        def __init__(self) -> None:
+            self.held: object = "sin mirar"
+
+        def invoke(self, state: dict[str, object], config: object = None) -> None:
+            del state, config
+            self.held = queue.in_flight(resolved)
+            raise RuntimeError("parar")
+
+    graph = _Spy()
+    queue = InMemoryReviewQueue()
+    resolved = "cqm/emotivoo-v2:9:abc123:panel"
+    queue.enqueue(_launch())
+    taken = queue.dequeue()
+    assert taken is not None
+    assert queue.in_flight("cqm/emotivoo-v2:9:otro:panel") is InFlight.REVIEW, (
+        "sin SHA cuenta para cualquier commit del PR"
+    )
+
+    _consume(queue, graph, taken, max_attempts=3, vcs=_HeadVcs(), expected_repo="cqm/emotivoo-v2")
+
+    assert graph.held is InFlight.REVIEW
+    assert queue.in_flight("cqm/emotivoo-v2:9:otro:panel") is None, "ya tiene su SHA"
 
 
 def test_consume_no_resuelve_un_lanzamiento_ya_cancelado() -> None:
