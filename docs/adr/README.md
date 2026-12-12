@@ -78,6 +78,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0067](0067-revisores-en-linea.md) | Cada persona del revisor es un cuadrado en fila, con sus cifras y su razonamiento | Aceptado |
 | [0068](0068-orquestador-en-el-grafo-llm.md) | Un dial enciende el orquestador; `select` propone y la puerta y el filtro deciden | Aceptado |
 | [0069](0069-el-fichero-que-el-diff-no-toca.md) | El gold set distingue `ajeno`: el otro dato está en un fichero que el diff no toca | Aceptado |
+| [0070](0070-el-defecto-anclado-es-hallazgo.md) | Un defecto anclado (fichero, línea y resultado incorrecto) es un hallazgo; `residual_risks` no lo sustituye | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

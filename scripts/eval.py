@@ -32,6 +32,7 @@ from agent_review.models_registry import ModelRegistry  # noqa: E402
 from agent_review.node_prompts import role_body  # noqa: E402
 from agent_review.policy.engine import PolicyEngine, load_policy  # noqa: E402
 from agent_review.ports.context import ContextLimits  # noqa: E402
+from agent_review.ports.llm import FingerprintMismatch  # noqa: E402
 from agent_review.settings import Settings  # noqa: E402
 
 ROLE = "correctness"
@@ -397,7 +398,7 @@ def _load_report(path: Path) -> harness.Report:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except harness.IncompleteMeasurement as exc:
-        # Un lote sin revisar en replay no es 0 recall: es una medida invalida (R2c).
+    except (harness.IncompleteMeasurement, FingerprintMismatch) as exc:
+        # Un lote sin revisar, o un prompt que ya no casa, no es 0 recall (R2c, 068).
         print(f"medida invalida: {exc}", file=sys.stderr)
         raise SystemExit(2) from None

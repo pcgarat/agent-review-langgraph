@@ -68,9 +68,15 @@ El corpus está en `tests/eval/gold/` ([ADR-0066](adr/0066-gold-set-sintetico.md
 [064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Seis casos sintéticos, no una
 copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
 `fixtures/base` y `fixtures/head`. Los cinco de la hoja (059, 2026-12-08) tienen
-`recorded.json` y `make eval` los repite sin red. `l-nomina` no tiene grabación:
-no se ha medido contra un modelo, y `make eval` imprime su oráculo. No hay
-`recorded_tools.json` ni `expected_report.json`. La medida anterior del PR #3 se retiró.
+`recorded.json` del 2026-12-11. Desde
+[ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md) el sistema que recibe el
+modelo cambió y esas grabaciones no casan: `make eval` aborta con código 2
+hasta `make eval RECORD=1`
+([068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)). El primer caso
+con grabación aborta la corrida, así que el oráculo de `l-nomina` no se imprime
+hasta que esas grabaciones casen. `l-nomina` sigue sin medida contra un modelo.
+No hay `recorded_tools.json` ni `expected_report.json`. La medida anterior del
+PR #3 se retiró.
 
 `l-nomina` no cabe en un lote (`llm_batch_max_chars`, 20 000). Con el dial en
 `entero` el revisor lo parte en lotes; con `auto`, `prepare_auto` arma grupos.
@@ -79,8 +85,8 @@ idéntico en `base` y en `head`, así que el diff no lo trae. Sin herramientas d
 lectura ese fichero no se ve.
 
 ```bash
-make eval                  # replay de la fábrica; imprime compuertas y sale 0
-make eval STRICT=1         # la misma corrida sale 1 si una compuerta falla
+make eval                  # replay de la fábrica; hoy aborta (2) hasta regrabar
+make eval STRICT=1         # con grabación que casa, sale 1 si una compuerta falla
 make eval TOOLS=1          # con herramientas, cuando el caso ya tenga grabación
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
 make eval LIVE=1           # corrida real, sin grabar (marca live, fuera de CI)
@@ -94,9 +100,11 @@ uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembo
 `make eval` es la guardia de la configuración de fábrica
 ([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)): `entero`, lote de 20 000,
 sin herramientas, solo `correctness`. Escribe el informe en la salida estándar
-y las compuertas en la de error. Sale 0 aunque falte un P0: el replay de
-2026-12-11 deja fuera `token-en-bitacora` y la orden sigue en verde.
-`STRICT=1` convierte esa compuerta en código de salida 1. `make ci` no lleva
+y las compuertas en la de error. Con una grabación que casa, sale 0 aunque
+falte un P0: el *replay* del 2026-12-11 dejaba fuera `token-en-bitacora` y la
+orden seguía en verde. `STRICT=1` convierte esa compuerta en código de salida
+1. Hoy esas grabaciones no casan y la orden sale 2 antes de puntuar
+([ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md)). `make ci` no lleva
 `STRICT` ni `eval-banco` ni `eval-buscar`.
 
 `make eval-banco` cruza cada caso con la fábrica y con `auto`. Antes de las
@@ -188,7 +196,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
 | Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_orchestrator` (filtro del roster, extractos sin peer, el grafo con `lite`, el material de `learnings` y `previous_comments`, y la cita de un tema protegido), `test_e2e_tooling` |
 | L0 / L1 (008) | `test_verification_l0` (anclaje estricto, cita, `pre_existing`), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, L1 por lote y humildad), `test_profile` (`context_docs`) |
-| Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto), `test_llm_reviewer` (esquema de la skill, `failure_scenario`, `residual_risks` y el protocolo una sola vez), `test_tool_loop` (el bucle no repite un protocolo que el sistema ya trae), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019` y el aviso que nombra el campo), `test_web_config_api` (la vista, los diales publicados y el tope de la guía) y `test_graph` (ancla 50, notas del resumen y las lecturas que recibe el verificador) |
+| Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto y la admisión del defecto anclado, [068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)), `test_llm_reviewer` (esquema de la skill, `failure_scenario`, `residual_risks` y el protocolo una sola vez), `test_tool_loop` (el bucle no repite un protocolo que el sistema ya trae), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019` y el aviso que nombra el campo), `test_web_config_api` (la vista, los diales publicados y el tope de la guía) y `test_graph` (ancla 50, notas del resumen y las lecturas que recibe el verificador) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
 | HITL | `test_hitl`, `test_hitl_e2e`, `test_hitl_persistence`, `test_paused`, `test_cli`, `test_checkpointer` |
 | Recorrido y panel (019) | `test_trace` (recorrido reconstruido del `saver` sin grafo: completado, pausado humano/fix y a medias, contrastado contra `get_state_history`; gasto por nodo y por persona del fan-out, forma del grafo y URL del PR; lector sin DDL y sin saver), `test_progress` (semántica del `ProgressPort` sobre `fakeredis` y envoltura de nodo: firma/`Runtime`/`RetryPolicy` preservados), `test_cancel` (cancelación: `Cancelled` no se reintenta, la frontera aborta sin ejecutar el nodo, el worker borra el hilo y limpia el inbox), `test_web` (panel: endpoints `/api/state` y `/api/trace` con un read model falso, read model real sobre `fakeredis`, sesión con rol `401`/`403` y cuentas en vez del token compartido), `test_web_review_detail` (ficha agregada de la 029: los campos de A1, el `404` de A2 y `pins` de A3), `test_web_spa` (`GET /api/inexistente` sigue siendo `404` JSON; la raíz de `web` no sirve HTML), `test_web_config_api` (contrato HTTP de `/api/config` y `POST /config`: `409` de revisión, `stale`, `400` del campo, `503` y `403`), `test_web_commands` (comandos por estado: cancelar antes/después de publicar, reintentar, reanudar y **decidir** —022—, incluida la validación con `build_decision`), `test_bandeja` (la bandeja lista las pausas humanas, sella la primera respuesta y pide retirar la tarjeta si Teams está activo), `test_pr_url` y `test_web_launch` (lanzar una review con la URL del PR, ADR-0029) y `test_worker` (el worker resuelve el commit antes del grafo); `test_compose` cubre que ningún servicio tiene perfil y que la imagen de la app no lleva Node, y `test_makefile` el `ci` con el escritorio |
@@ -214,7 +222,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y la grabación de la hoja), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y el aborto de la grabación anterior a la admisión, [068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch`, `404` sin casos, `400` ilegible y `403` del lector) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).

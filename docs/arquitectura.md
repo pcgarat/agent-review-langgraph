@@ -214,7 +214,11 @@ El texto que publica el panel sale del dial `node_prompts`
 [ADR-0065](adr/0065-la-hoja-por-capas.md)). En una persona del fan-out el dial
 solo guarda la **guía** (`guide`). `assemble_prompt` arma las seis capas y el
 worker las concatena por canal: el sistema es la guía, las normas comunes, el
-contrato y, si el rol usa el bucle, el protocolo de herramientas; el usuario es
+contrato y, si el rol usa el bucle, el protocolo de herramientas. La cola del
+contrato manda si choca con la guía: un defecto anclado (fichero, línea y
+resultado incorrecto) es un hallazgo, y el alcance no leído va en
+`residual_risks` a su lado
+([ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md)). El usuario es
 el contexto de la review y el material de la llamada (el diff numerado del lote,
 el `CONTEXT` de L1 y el cuaderno). Ese protocolo es el sufijo que antes pegaba
 solo el bucle (`tool_protocol`): si la capa ya lo trae, el bucle no lo repite.
@@ -712,8 +716,12 @@ runner el protocolo no las nombra.
 publicar `auto` reduce el diff y, si no cabe en un lote, lo parte en grupos.
 La fábrica de `llm_diff_strategy` sigue en `entero`. Las cifras 8, 4 y 8 000
 se quedaron: no se midieron tres PR. El replay del 2026-12-11 (`make eval`,
-solo `correctness`) acierta 11 de 13 y `auto` no parte ningún caso de entonces;
-no mueve la fábrica. `l-nomina` supera un lote a propósito, para que ese
+solo `correctness`) acertó 11 de 13 y `auto` no partió ningún caso de entonces;
+no movió la fábrica. Desde
+[ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md) ese prompt ya no es el
+que recibe el modelo: esas grabaciones no se reproducen y `make eval` aborta
+hasta regrabarlas
+([068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)). `l-nomina` supera un lote a propósito, para que ese
 reparto llegue a ejecutarse; parte de sus defectos están en ficheros que el
 diff no toca ([ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md)).
 La [067](iniciativas/archivo/067-banco-del-gold-set/spec.md) está implementada: cada
