@@ -772,7 +772,8 @@ es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
-reviews (Lanzar, Reviews, Evaluaciones, Bandeja y el grafo). En una review, el panel derecho
+reviews (Lanzar, Reviews, Evaluaciones, Bandeja y el grafo). En Reviews la vista es un
+desplegable. En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
 ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
 las que tenía acceso y si tenía el sandbox. Debajo del grafo, la ficha tiene
@@ -789,7 +790,8 @@ ejecución no llamó se ve más transparente
 ([ADR-0067](adr/0067-revisores-en-linea.md)). El botón derecho sobre un nodo abre
 **Ver log**: una pestaña de esa misma barra, con la visita, los textos de la
 foto del arranque, los pasos, el razonamiento y la salida, cada bloque cerrado
-hasta que se abre. `web` sirve la API y no un build
+hasta que se abre. El panel inferior de la ficha se arrastra en vertical.
+`web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
 se retiró y el escritorio cubre ese puesto.

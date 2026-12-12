@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Alert, Button, Dropdown, Skeleton, Typography } from 'antd'
+import { Alert, Button, Dropdown, Select, Skeleton, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
@@ -24,7 +24,6 @@ import {
 import { openMainReview, openReviewTab } from './reviewTabs'
 import './reviews.css'
 
-const SKELETON_FILTERS = ['f1', 'f2', 'f3', 'f4']
 const SKELETON_ROWS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']
 
 function useIsExample(): boolean {
@@ -112,23 +111,17 @@ export function ReviewsNav({ containerApi }: IDockviewPanelProps) {
         </Typography.Title>
         {loading ? <FilterSkeleton /> : null}
         {!example && !loading && snapshot !== null ? (
-          <div className="reviews-nav__filters" role="group" aria-label="Filtros de reviews">
-            {REVIEW_VIEWS.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className="reviews-nav__filter"
-                aria-pressed={view === id}
-                aria-label={filterName(id, discards)}
-                onClick={() => setView(id)}
-              >
-                <span>{VIEW_LABEL[id]}</span>
-                {id === 'dead' && discards > 0 ? (
-                  <span className="reviews-nav__count">{discards}</span>
-                ) : null}
-              </button>
-            ))}
-          </div>
+          <Select<ReviewView>
+            className="reviews-nav__view"
+            aria-label="Filtros de reviews"
+            value={view}
+            popupMatchSelectWidth
+            onChange={setView}
+            options={REVIEW_VIEWS.map((id) => ({
+              value: id,
+              label: filterName(id, discards),
+            }))}
+          />
         ) : null}
         {!loading && error !== null ? (
           <Alert
@@ -276,13 +269,7 @@ function openContextMenu(event: KeyboardEvent<HTMLButtonElement>): void {
 }
 
 function FilterSkeleton() {
-  return (
-    <div className="reviews-nav__filters" aria-hidden="true">
-      {SKELETON_FILTERS.map((id) => (
-        <Skeleton.Button key={id} active size="small" style={{ width: 108, height: 28 }} />
-      ))}
-    </div>
-  )
+  return <Skeleton.Input active block style={{ height: 32 }} />
 }
 
 function RowsSkeleton() {
@@ -290,9 +277,9 @@ function RowsSkeleton() {
     <ul className="reviews-nav__list" aria-hidden="true">
       {SKELETON_ROWS.map((id) => (
         <li key={id} className="reviews-nav__row reviews-nav__row--skeleton">
-          <Skeleton.Input active size="small" style={{ width: '100%' }} />
-          <Skeleton.Input active size="small" style={{ width: 88 }} />
-          <Skeleton.Input active size="small" style={{ width: 72 }} />
+          <Skeleton.Input active size="small" style={{ width: '100%', minWidth: 0 }} />
+          <Skeleton.Input active size="small" style={{ width: 88, minWidth: 0 }} />
+          <Skeleton.Input active size="small" style={{ width: 72, minWidth: 0 }} />
         </li>
       ))}
     </ul>

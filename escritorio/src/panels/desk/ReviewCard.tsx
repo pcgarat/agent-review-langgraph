@@ -168,62 +168,66 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
       {data !== null ? (
         <>
           {/* El lienzo queda encima del diario: sin minHeight 0 crece y lo empuja. */}
-          <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
-            <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
-              <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
-                <div style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
-                  <GraphCanvas
-                    motor={canvasEngine(data.engine)}
-                    traza={graphTrace(data)}
-                    forma={graphShape(data.trace)}
-                    elegido={nodeId}
-                    medidas={measuresWithPersonas(data.trace?.nodes ?? [], data.trace?.reviewers ?? [])}
-                    centerKey={reviewKey}
-                    onNodeClick={setNodeId}
-                    onNodeContextMenu={(id, point) => setMenu({ nodeId: id, ...point })}
-                    personas={reviewerPersonas(data.engine, data.models)}
-                  />
-                </div>
-              </Splitter.Panel>
-              <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'hidden' }}>
-                <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
-                  {nodeId === null ? (
-                    <ReviewFacts account={accountOf(data)} />
-                  ) : (
-                    <ReviewSide
-                      nodeId={nodeId}
-                      reviewKey={reviewKey}
+          <Splitter orientation="vertical" style={{ flex: '1 1 auto', minHeight: 0 }}>
+            <Splitter.Panel defaultSize="64%" min="24%" style={{ minHeight: 0, overflow: 'hidden' }}>
+              <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
+                <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
+                  <div style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
+                    <GraphCanvas
+                      motor={canvasEngine(data.engine)}
+                      traza={graphTrace(data)}
+                      forma={graphShape(data.trace)}
+                      elegido={nodeId}
+                      medidas={measuresWithPersonas(data.trace?.nodes ?? [], data.trace?.reviewers ?? [])}
+                      centerKey={reviewKey}
+                      onNodeClick={setNodeId}
+                      onNodeContextMenu={(id, point) => setMenu({ nodeId: id, ...point })}
                       personas={reviewerPersonas(data.engine, data.models)}
-                      onPhoto={() => setNodeId(null)}
                     />
-                  )}
-                </div>
-              </Splitter.Panel>
-            </Splitter>
-          </div>
-          <ReviewLog
-            key={reviewKey}
-            reviewKey={reviewKey}
-            nodeId={nodeId}
-            notes={data.notes ?? []}
-            journal={data.journal ?? []}
-            console_available={data.console_available === true}
-            reasoning_available={data.reasoning_available === true}
-            claude={data.claude ?? null}
-            tabs={logs.map((log) => ({
-              id: log.id,
-              title: `Log de ${log.title}`,
-              content: (
-                <NodeActivityLog
-                  nodeId={log.id}
-                  reviewKey={reviewKey}
-                  reasoningAvailable={data.reasoning_available === true}
-                />
-              ),
-            }))}
-            reveal={reveal}
-            onCloseTab={(id) => setLogs((current) => current.filter((item) => item.id !== id))}
-          />
+                  </div>
+                </Splitter.Panel>
+                <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'hidden' }}>
+                  <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
+                    {nodeId === null ? (
+                      <ReviewFacts account={accountOf(data)} />
+                    ) : (
+                      <ReviewSide
+                        nodeId={nodeId}
+                        reviewKey={reviewKey}
+                        personas={reviewerPersonas(data.engine, data.models)}
+                        onPhoto={() => setNodeId(null)}
+                      />
+                    )}
+                  </div>
+                </Splitter.Panel>
+              </Splitter>
+            </Splitter.Panel>
+            <Splitter.Panel defaultSize="36%" min={88} max="70%" style={{ minHeight: 0, overflow: 'hidden' }}>
+              <ReviewLog
+                key={reviewKey}
+                reviewKey={reviewKey}
+                nodeId={nodeId}
+                notes={data.notes ?? []}
+                journal={data.journal ?? []}
+                console_available={data.console_available === true}
+                reasoning_available={data.reasoning_available === true}
+                claude={data.claude ?? null}
+                tabs={logs.map((log) => ({
+                  id: log.id,
+                  title: `Log de ${log.title}`,
+                  content: (
+                    <NodeActivityLog
+                      nodeId={log.id}
+                      reviewKey={reviewKey}
+                      reasoningAvailable={data.reasoning_available === true}
+                    />
+                  ),
+                }))}
+                reveal={reveal}
+                onCloseTab={(id) => setLogs((current) => current.filter((item) => item.id !== id))}
+              />
+            </Splitter.Panel>
+          </Splitter>
           <NodeContextMenu
             menu={menu}
             onClose={() => setMenu(null)}
