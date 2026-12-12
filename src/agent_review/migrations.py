@@ -153,6 +153,18 @@ AUTONOMY_POLICY_SEED: Mapping[str, Any] = {
     },
 }
 
+# Valor de fábrica del dial `autonomy_policy` desde la 073 D4: la semilla con
+# `degrade_to: step`. La semilla (`AUTONOMY_POLICY_SEED`) no cambia: es lo que
+# escribió la migración 0005 y la historia no se reescribe. Un despliegue con la
+# política ya publicada conserva la suya hasta que alguien la edite (bloque H).
+AUTONOMY_POLICY_FACTORY: Mapping[str, Any] = {
+    **AUTONOMY_POLICY_SEED,
+    "severity_gate": {
+        **AUTONOMY_POLICY_SEED["severity_gate"],
+        "degrade_to": "step",
+    },
+}
+
 # `config/models.yaml`. `api_key` es una referencia `${VAR}` a un secreto de
 # `Settings`, nunca la clave (040 D8).
 MODELS_REGISTRY_SEED: Mapping[str, Any] = {
@@ -1733,6 +1745,26 @@ def _groups_dials(conn: Any) -> None:
     _write_revision(conn, groups_document, "migracion-0022")
 
 
+# 073 D1: 800 000 tokens para el verificador, en su propio contador. Copiado aquí
+# a propósito, como las demás semillas: una migración describe el pasado.
+_VERIFIER_BUDGET_0024 = 800_000
+
+
+def verifier_budget_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0024`: el contador propio del verificador (073 D1).
+
+    No pisa un valor ya publicado. Un documento anterior no trae la clave y
+    `initial_values` usa el default del código (039 D4).
+    """
+    document = dict(published or {})
+    document.setdefault("verifier_budget_tokens", _VERIFIER_BUDGET_0024)
+    return document
+
+
+def _verifier_budget_dial(conn: Any) -> None:
+    _write_revision(conn, verifier_budget_document, "migracion-0024")
+
+
 def _eval_runs(conn: Any) -> None:
     """Corridas del gold set (069). Borrar la corrida borra sus celdas."""
     conn.execute(
@@ -2094,6 +2126,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(21, "resultados_de_grupo", _group_reviews),
     Migration(22, "diales_de_grupos", _groups_dials),
     Migration(23, "corridas_del_gold_set", _eval_runs),
+    Migration(24, "presupuesto_del_verificador", _verifier_budget_dial),
 )
 
 

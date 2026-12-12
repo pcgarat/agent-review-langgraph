@@ -46,6 +46,7 @@ from agent_review.migrations import (
     runtime_document,
     seed_copy,
     seeded_document,
+    verifier_budget_document,
     with_document,
 )
 from agent_review.models_config import ModelsConfigError, load_models_config
@@ -108,6 +109,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
         )
     )
     migrated = groups_document(orchestrator_document(output_caps_document(migrated)))
+    migrated = verifier_budget_document(migrated)
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     assert set(migrated) == names - {"llm_context_safety_margin"}
@@ -246,6 +248,14 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
             factory.pop("bindings", None)
             assert getattr(settings, name) == factory
             assert factory != bare
+            continue
+        if name == "autonomy_policy":
+            # 073 D4: el valor de fábrica es la semilla con `degrade_to: step`; la
+            # migración conserva la semilla (es historia).
+            factory = seed_copy(seed)
+            factory["severity_gate"] = {**factory["severity_gate"], "degrade_to": "step"}
+            assert getattr(settings, name) == factory
+            assert getattr(settings, name) != seed
             continue
         assert getattr(settings, name) == seed
     assert "max_autonomy" not in AUTONOMY_POLICY_SEED

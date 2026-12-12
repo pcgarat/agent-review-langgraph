@@ -2,7 +2,7 @@
 
 # El verificador lee antes de juzgar
 
-> **Estado:** aprobada (2026-12-12)
+> **Estado:** implementada (2026-12-12)
 
 ## Objetivo
 

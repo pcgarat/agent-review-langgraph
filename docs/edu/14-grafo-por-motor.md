@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-24
+Última modificación: 2026-12-12 | Creado: 2026-10-24
 
 # 14 — El grafo por motor, y los módulos que intervienen
 
@@ -156,8 +156,8 @@ flowchart LR
 | `dispatch` | cierre `dispatch` | un `Send` por `ReviewerPort`; no ejecuta nada |
 | `reviewer` | `ToolingReviewer` y `LlmReviewer` | `tooling_source.FileToolingOutputSource` (PHPStan); `llm_reviewer` (lotes, L0 con `verification/l0.py`, `adapters/diff_parser.py`, `tool_loop` + `context_factory`, `openai_llm`, `budget_*`, `reasoning_redis`); `models_registry.port_for(rol)`; `text_utils`; cobertura y `budget_exhausted` |
 | `merge` | `_merge_findings` | `ADR-0014`; `grounded_findings` (ids que fusionaron a una persona `grounded`, p. ej. la estática) |
-| `verify` | cierre `verify` | `LlmVerifier` + lector de contexto + presupuesto compartido; `_verification_candidates` (umbral `severity_gate.require_verified_for` o `verifier_require_verified_for`, tope `verifier_max_findings`); `_adjudicate` (cita servida + escenario de tres partes) |
-| `policy` | `PolicyEngine` | dial `autonomy_policy`: gate de severidad (`ADR-0024`) → reglas → `Decision` con `matched_rule` y `policy_version`; techo, el dial `max_autonomy` |
+| `verify` | cierre `verify` | `LlmVerifier` + lector de contexto + **presupuesto propio** (`budget:verify`, `verifier_budget_tokens`, [073](../iniciativas/073-verificador-que-lee/spec.md)); `ranking.blocks` + `rank_key` sin veredicto (severidad, personas del bloque, confianza, fichero y línea); `_verification_candidates` (umbral `severity_gate.require_verified_for` o `verifier_require_verified_for`, tope `verifier_max_findings`); `resolve_cited` para las rutas abreviadas de `unread_cited`; `_adjudicate` (cita servida + escenario de tres partes) |
+| `policy` | `PolicyEngine` | dial `autonomy_policy`: gate de severidad ([ADR-0024](../adr/0024-gate-de-severidad-en-la-politica.md), [ADR-0074](../adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md): `on_unverified` `degrade`/`hold`, `degrade_to` `step`/`P0`…`P3`) → reglas → `Decision` con `matched_rule` y `policy_version`; techo, el dial `max_autonomy` |
 | `hitl` | cierre `hitl` + `build_approval` | `interrupt(ApprovalRequest)`; worker: `paused_store` (`reviews:paused`), `chat.notify_decision_pending`; decisión desde `teams-bot`, panel (`web/`), CLI o `POST /decision` (`decision.py`); reanudación `Command(resume=HitlDecision)` |
 | `fix_dispatch` | `fix.dispatch_fixes` | `fix/selection.select_candidates` (aprobados con `fix_*`, tope `max_fixes_per_pr`); `fix/node.blocked_reason` (ruta never-auto y tema protegido, `ADR-0009`); `FixerPort` (`llm_fixer` + `fix/patch`); `fix/validation.validate_patch`; deja `PENDING` con `VerifyJob` o terminal |
 | `publish` | `_publish_review` | `VcsPort.resolve_inline_anchor` / `post_inline_comment` / `post_comment`; `parse_unified_diff`; `fix/delivery` (`DiffFormatter`/`SuggestionFormatter`); marcas `<!-- token:ok -->`, `:partial`, `:i:<hash>`; cabeceras de review incompleta/parcial |

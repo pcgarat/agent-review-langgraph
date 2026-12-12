@@ -881,7 +881,7 @@ class Settings(BaseSettings):
             "orden (gana la primera que casa) y guardas de los fixes.",
             loader="agent_review.policy.engine:validate_policy_document",
         ),
-    ] = Field(default_factory=_seed("AUTONOMY_POLICY_SEED"))
+    ] = Field(default_factory=_seed("AUTONOMY_POLICY_FACTORY"))
     # Techo global de autonomía (040 D2): una sola fuente, el dial. La política
     # (`autonomy_policy`) conserva las reglas, el gate y los `guards`.
     max_autonomy: Annotated[
@@ -1092,8 +1092,10 @@ class Settings(BaseSettings):
         int,
         Dial(
             "Presupuesto y lotes",
-            "Tope de tokens de esa review, compartido por personas, fixer y "
-            "verificador. Al llegar, lo que falte queda budget_exhausted.",
+            "Tope de tokens de esa review, compartido por las personas y el "
+            "orquestador. El verificador tiene su propio contador "
+            "(`verifier_budget_tokens`). Al llegar, lo que falte queda "
+            "budget_exhausted.",
         ),
     ] = 2000000
     # Tamano maximo de un lote del `LlmReviewer`, en caracteres de diff (012 C2): se
@@ -1190,6 +1192,18 @@ class Settings(BaseSettings):
         int,
         Dial("Verificador", "Bytes de contexto que el verificador puede pedir por hallazgo."),
     ] = 60_000
+    # 073 D1: el verificador no comparte el contador de las personas. Con las
+    # personas agotadas (3,19 M en el PR 107) `verify` no leía nada; su propio
+    # contador (`budget:verify:*`) le deja leer siempre que le quede saldo.
+    verifier_budget_tokens: Annotated[
+        int,
+        Dial(
+            "Verificador",
+            "Tope de tokens del verificador por review, en su propio contador. "
+            "Separado de `llm_budget_tokens_per_pr`: las personas no pueden "
+            "gastarlo.",
+        ),
+    ] = 800_000
     # Umbral de candidatos mientras 011 no declare `severity_gate` (Q10). Lista
     # separada por comas; el nodo prefiere la clave de la política si existe.
     verifier_require_verified_for: Annotated[

@@ -2140,3 +2140,127 @@ def test_un_fichero_de_otro_lote_es_in_diff_si_su_linea_esta_en_el_pr() -> None:
     result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     [merged] = result["merged"]
     assert merged.context_scope is ContextScope.IN_DIFF
+
+
+def _hold_policy() -> PolicyEngine:
+    return PolicyEngine(
+        {
+            "version": 1,
+            "default_action": "report",
+            "severity_gate": {
+                "require_verified_for": ["P0", "P1"],
+                "verified": ["verified_static", "verified_grounded", "verified_executed"],
+                "on_unverified": "hold",
+                "degrade_to": "step",
+                "on_refuted": "drop",
+            },
+            "rules": [
+                {"when": {"severity": "P1"}, "action": "fix_with_approval"},
+            ],
+        }
+    )
+
+
+class _UnprovenVerifier:
+    """Verificador de prueba: un `unproven` con el motivo que se le pida."""
+
+    name = "verifier"
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        self.calls = 0
+
+    def verify(
+        self,
+        finding,
+        *,
+        repo: str,
+        head_sha: str,
+        base_sha: str = "",
+        diff: str = "",
+        review_key: str = "",
+        readings=None,
+    ):
+        del repo, head_sha, base_sha, diff, review_key, readings
+        from agent_review.ports.verifier import Verdict, VerificationResult
+
+        self.calls += 1
+        return VerificationResult(
+            finding_id=finding.id, verdict=Verdict.UNPROVEN, reason=self.reason
+        )
+
+
+def _run_hold(reason: str) -> tuple[dict, object]:
+    verifier = _UnprovenVerifier(reason)
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
+        policy=_hold_policy(),
+        verifier=verifier,
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile()
+    result = graph.invoke(
+        {
+            "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+            "findings": [],
+        }
+    )
+    return result, vcs
+
+
+def test_hold_esconde_el_unproven_que_leyo() -> None:
+    # 073 D4: no aparece en el comentario, sigue en `merged` y no entra en fix_dispatch.
+    result, vcs = _run_hold("cita no servida o ausente")
+    assert result["merged"], "el hallazgo sigue en merged"
+    decision = result["decisions"][0]
+    assert decision.publication.value == "drop"
+    assert decision.matched_rule == "gate:hold"
+    assert decision.action.value == "report"
+    assert not vcs.inlines
+    # Nada publicable: no hay comentario, y desde luego no nombra el hallazgo.
+    assert all("Falta test" not in body for _, _, body in vcs.comments)
+    assert result.get("fixes", {}) == {}
+
+
+def test_hold_publica_degradado_el_que_no_pudo_leer() -> None:
+    # 073 D5: esconder un P1 porque el verificador no pudo trabajar sería peor.
+    from agent_review.domain.models import UNREAD_NO_BUDGET
+
+    result, vcs = _run_hold(UNREAD_NO_BUDGET)
+    decision = result["decisions"][0]
+    assert decision.publication.value == "full"
+    assert decision.severity is Severity.P2
+    assert decision.matched_rule == "gate:degrade"
+    assert "Falta test" in vcs.comments[-1][2]
+
+
+def test_sin_verificador_hold_no_esconde_nada() -> None:
+    # Enmienda del 2026-12-12: sin verificador no hay quien pudiera leer nada.
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
+        policy=_hold_policy(),
+        verifier=None,
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile()
+    result = graph.invoke(
+        {
+            "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+            "findings": [],
+        }
+    )
+    decision = result["decisions"][0]
+    assert decision.publication.value == "full"
+    assert decision.severity is Severity.P2
+
+
+def test_el_resumen_avisa_de_los_hallazgos_sin_verificar_por_presupuesto() -> None:
+    # 073 D7: si el verificador no pudo leer, el comentario lo dice.
+    from agent_review.domain.models import UNREAD_NO_BUDGET
+
+    result, vcs = _run_hold(UNREAD_NO_BUDGET)
+    summary = vcs.comments[-1][2]
+    assert "sin verificar por presupuesto" in summary
+    assert "1 hallazgo" in summary

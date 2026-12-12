@@ -73,8 +73,8 @@ class VerificationResult(BaseModel):
 
     Distinto del enum `Verification` de 007: este es el *output* del puerto; aquel
     es el campo del `Finding`. El nodo adjudica (cita servida, escenario) y escribe
-    el mapeo sobre el hallazgo. Vive en el dominio para viajar en `ReviewOutcome`
-    sin ciclo puerto↔modelo.
+    el mapeo sobre el hallazgo. Vive en el dominio para poder viajar en
+    `ReviewOutcome` sin ciclo puerto↔modelo.
     """
 
     finding_id: str
@@ -86,6 +86,31 @@ class VerificationResult(BaseModel):
     # Tramos del hunk que el verificador recibió con el hallazgo, por ruta (048
     # D6): una cita en esas líneas cuenta como servida aunque no leyera el fichero.
     diff_ranges: dict[str, list[tuple[int, int]]] = Field(default_factory=dict)
+
+
+# Motivos fijos de un `unproven` que el gate tiene que reconocer sin interpretar
+# la prosa del verificador (073 D2, D5). Constantes de dominio: `verify` y el
+# motor usan las mismas cadenas.
+UNREAD_NO_BUDGET = "sin presupuesto para leer"
+UNREAD_FAILED = "verificador fallo"
+UNREAD_NO_VERIFIER = "sin verificador en esta review"
+# Texto con que el nodo añade el detalle tras `UNREAD_FAILED` (p. ej. el error).
+_UNREAD_DETAIL = ": "
+
+
+def could_not_read(reason: str | None) -> bool:
+    """¿El motivo dice que el verificador no pudo leer (073 D2/D5)?
+
+    Cubre el presupuesto agotado, un fallo del modelo y la ausencia de
+    verificador. Un `unproven` por otro motivo (cita no servida, sin escenario)
+    sí leyó: el gate puede esconderlo.
+    """
+    text = (reason or "").strip()
+    if not text:
+        return False
+    if text in (UNREAD_NO_BUDGET, UNREAD_NO_VERIFIER):
+        return True
+    return text == UNREAD_FAILED or text.startswith(UNREAD_FAILED + _UNREAD_DETAIL)
 
 
 class FindingReadings(BaseModel):

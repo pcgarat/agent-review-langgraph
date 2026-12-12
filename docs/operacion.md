@@ -340,7 +340,7 @@ producción el `web` y el worker no arrancan.
 | Política | `autonomy_policy` | el de `0005` | Dial documento: reglas, gate de severidad y guardas («Diales documento») |
 | Política | `scope_ignore` | vacío | Patrones extra, separados por comas, que el alcance ignora |
 | Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona, aplicados después de L0 (los más graves primero). La fábrica ya no anuncia el tope; si un texto publicado aún trae `{max_findings}`, se sustituye por este número |
-| Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` (§2) |
+| Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review** de las personas y el orquestador; al agotarse, lo que falte se registra como `budget_exhausted` (§2). El fix y el verificador tienen contadores propios (`budget:fix` y `budget:verify`) |
 | Presupuesto y lotes | `llm_batch_max_chars` | `20000` | Tamaño de un lote en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large` |
 | Presupuesto y lotes | `scope_moved_min_lines` | `8` | Líneas mínimas de un bloque movido al reducir el diff. La 060 se cerró sin medir tres PR; el 8 se queda |
 | Presupuesto y lotes | `scope_group_max_batches` | `4` | Lotes de un grupo antes de partirlo por directorio. La 060 se cerró sin esa medida; el 4 se queda |
@@ -350,8 +350,9 @@ producción el `web` y el worker no arrancan.
 | Presupuesto y lotes | `llm_batch_retries` | `2` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al diff del lote. El cuaderno, si lo hay, sigue detrás. Agotados, el lote sale `failed` y la review sigue |
 | Presupuesto y lotes | `llm_context_max_chars` | `40000` | Tope del bloque L1 (fichero completo + `context_docs` del perfil) por lote; el diff no se recorta |
 | Presupuesto y lotes | `llm_context_safety_margin` | `0.10` | Margen sobre la estimación de tokens al comprobar si el prompt cabe en la ventana declarada del modelo. 0 compara el estimado crudo. No se lee del entorno |
-| Verificador | `verifier_max_findings` | `5` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada |
+| Verificador | `verifier_max_findings` | `5` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada. El orden es severidad, personas distintas del bloque de anclas cercanas, confianza y fichero/línea ([073](iniciativas/073-verificador-que-lee/spec.md) D6) |
 | Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `8`, `60000` | Topes del bucle *ReAct* por hallazgo |
+| Verificador | `verifier_budget_tokens` | `800000` | Tope de tokens del verificador por review, en su **propio** contador (`budget:verify:<clave>`). Separado de `llm_budget_tokens_per_pr`: las personas no pueden gastarlo. Sin saldo ni para el primer turno, el hallazgo queda `unproven` sin llamar al modelo ([073](iniciativas/073-verificador-que-lee/spec.md) D1/D2) |
 | Verificador | `verifier_require_verified_for` | `P0,P1` | Respaldo si `autonomy_policy` no declara `severity_gate.require_verified_for` |
 | Bucle de lectura | `review_tools_roles` | vacío | Roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008. El resto, en «Revisor con herramientas» |
 | Operación | `llm_reviewer_enabled` | `false` (`0004` sembró `true`) | Personas LLM, verificador y fixer del motor `llm`. Apagado, solo corren las deterministas. Se aplica a las reviews nuevas: un hilo que ya fijó modelos los conserva |
@@ -433,10 +434,16 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   válidas en `when`: `protected_subject`, `severity`, `autofix_class`, `confidence` y
   `paths`; una desconocida se rechaza al publicar. No lleva `max_autonomy`, que es su
   propio dial: publicarla con él responde `400`. El bloque `severity_gate`
-  ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) es el umbral compartido
-  con L2 (`require_verified_for: [P0, P1]`) y la política de publicación: un `P0`/`P1`
-  sin veredicto positivo se degrada a `P3` con acción `report`; un `refuted` con
-  `on_refuted: drop` no se publica (sigue en `merged` para la métrica).
+  ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md), extendido por
+  [ADR-0074](adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md)) es el
+  umbral compartido con L2 (`require_verified_for: [P0, P1]`) y la política de
+  publicación: un `P0`/`P1` sin veredicto positivo se degrada con `on_unverified:
+  degrade` (por defecto) o se esconde con `on_unverified: hold` —queda en `merged`,
+  no se publica ni entra en `fix_dispatch`—; un `refuted` con `on_refuted: drop` no
+  se publica (sigue en `merged` para la métrica). `degrade_to` acepta `P0`…`P3` o
+  `step` (el de fábrica): un escalón abajo. Con `hold`, lo que el verificador no
+  pudo leer (presupuesto o fallo) se publica igualmente degradado, y el resumen lo
+  cuenta.
 - **`models_registry`** («Registro de modelos» en el escritorio; en `/config`, el YAML): el registro de modelos
   ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
   [ADR-0061](adr/0061-un-solo-sitio-por-modelo.md)). Declara proveedores y

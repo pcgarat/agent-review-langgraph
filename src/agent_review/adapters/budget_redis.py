@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 # lo que un humano ya aprobo.
 KEY_PREFIX = "budget"
 FIX_KEY_PREFIX = "budget:fix"
+# 073 D1: el verificador gasta de un contador propio, como el fix. Compartir el de
+# la review fue el fallo del PR 107: las personas lo agotaron y `verify` no pudo
+# reservar ni el primer turno, así que el modelo juzgó sin leer.
+VERIFY_KEY_PREFIX = "budget:verify"
 # TTL de las claves del contador: el mismo que la review. Un contador sin TTL
 # creceria sin limite; caducado, una review nueva (o el fix con su clave) empieza
 # con el presupuesto entero.

@@ -16,6 +16,7 @@ from agent_review.domain.models import (
     PublicationMode,
     Severity,
     Verification,
+    could_not_read,
 )
 from agent_review.globs import path_matches
 
@@ -51,6 +52,19 @@ _VERIFIED_DEFAULT = frozenset(
     }
 )
 
+# `severity_gate.degrade_to: step` (073 D4): un `unproven` baja **un** escalón en
+# vez de saltar a una severidad fija. Un P1 sin verificar no debe publicarse junto
+# a lo más leve. Es el valor de fábrica (`AUTONOMY_POLICY_FACTORY`).
+STEP_DEGRADE = "step"
+
+# Un escalón, de P0 a P3. P3 ya no baja.
+_ONE_STEP_DOWN = {
+    Severity.P0: Severity.P1,
+    Severity.P1: Severity.P2,
+    Severity.P2: Severity.P3,
+    Severity.P3: Severity.P3,
+}
+
 
 @dataclass(frozen=True)
 class PolicyResult:
@@ -79,6 +93,14 @@ class _GateOutcome:
     severity_reason: str
     publication: PublicationMode
     degraded: bool
+    # Regla del gate que decide la publicación (`gate:hold`, `gate:refuted`).
+    matched_rule: str = ""
+
+
+def _cause_note(cause: str | None) -> str:
+    """Cola del motivo que dice por qué el verificador no pudo leer (073 D7)."""
+    text = (cause or "").strip()
+    return f" ({text})" if text else ""
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -167,17 +189,20 @@ def _validate_severity_gate(gate: dict[str, Any]) -> dict[str, Any]:
     """Normaliza y valida el bloque; falla al arrancar si esta mal formado."""
     require = _parse_severities(gate.get("require_verified_for"), field="require_verified_for")
     verified = _parse_verified(gate.get("verified", [v.value for v in _VERIFIED_DEFAULT]))
-    degrade_raw = gate.get("degrade_to", "P3")
-    try:
-        degrade_to = Severity(degrade_raw)
-    except ValueError as exc:
-        raise PolicyError(f"severity_gate.degrade_to invalido: {degrade_raw!r}") from exc
+    degrade_raw = gate.get("degrade_to", STEP_DEGRADE)
+    if degrade_raw == STEP_DEGRADE:
+        degrade_to: Severity | None = None
+    else:
+        try:
+            degrade_to = Severity(degrade_raw)
+        except ValueError as exc:
+            raise PolicyError(f"severity_gate.degrade_to invalido: {degrade_raw!r}") from exc
     on_unverified = str(gate.get("on_unverified", "degrade"))
     if on_unverified == "possibles":
         raise PolicyError(
-            "severity_gate.on_unverified=possibles aun no esta implementado; usa degrade"
+            "severity_gate.on_unverified=possibles aun no esta implementado; usa degrade u hold"
         )
-    if on_unverified != "degrade":
+    if on_unverified not in {"degrade", "hold"}:
         raise PolicyError(f"severity_gate.on_unverified invalido: {on_unverified!r}")
     on_refuted = str(gate.get("on_refuted", "drop"))
     if on_refuted not in {"drop", "summary"}:
@@ -225,11 +250,12 @@ class PolicyEngine:
         else:
             self._gate = _validate_severity_gate(gate)
             # Vista cruda para L2 / raw(): listas serializables como en el YAML.
+            raw_degrade = self._gate["degrade_to"]
             self._severity_gate = {
                 "require_verified_for": [s.value for s in self._gate["require_verified_for"]],
                 "verified": [v.value for v in self._gate["verified"]],
                 "on_unverified": self._gate["on_unverified"],
-                "degrade_to": self._gate["degrade_to"].value,
+                "degrade_to": STEP_DEGRADE if raw_degrade is None else raw_degrade.value,
                 "on_refuted": self._gate["on_refuted"],
             }
         self._rules: list[Rule] = [
@@ -290,8 +316,8 @@ class PolicyEngine:
         patterns = [str(p) for p in self._guards.get("never_auto_paths", [])]
         return any(path_matches(file, pattern) for pattern in patterns)
 
-    def _apply_gate(self, finding: Finding) -> _GateOutcome:
-        """Severidad efectiva y modo de publicacion (011). Sin bloque: no-op."""
+    def _apply_gate(self, finding: Finding, unverified_cause: str | None = None) -> _GateOutcome:
+        """Severidad efectiva y modo de publicacion (011, 073). Sin bloque: no-op."""
         if self._gate is None:
             return _GateOutcome(
                 severity=finding.severity,
@@ -311,17 +337,39 @@ class PolicyEngine:
                 severity_reason="refutado por el verificador",
                 publication=mode,
                 degraded=False,
+                matched_rule="gate:refuted",
             )
 
         require: frozenset[Severity] = self._gate["require_verified_for"]
         verified: frozenset[Verification] = self._gate["verified"]
         if finding.severity in require and finding.verification not in verified:
-            degrade_to: Severity = self._gate["degrade_to"]
+            # 073 D4/D5: un `unproven` que leyó se esconde con `hold`; el que no
+            # pudo leer (presupuesto, fallo, sin verificador) se publica degradado
+            # en cualquier caso. Esconder un P0 porque el verificador no pudo
+            # trabajar sería peor que publicarlo un escalón abajo.
+            if self._gate["on_unverified"] == "hold" and not could_not_read(unverified_cause):
+                reason = "sin publicar: el verificador no confirmó el hallazgo después de leer"
+                return _GateOutcome(
+                    severity=finding.severity,
+                    severity_reason=reason,
+                    publication=PublicationMode.DROP,
+                    degraded=False,
+                    matched_rule="gate:hold",
+                )
+            degrade_to = self._gate["degrade_to"]
+            severity = _ONE_STEP_DOWN[finding.severity] if degrade_to is None else degrade_to
+            if degrade_to is None:
+                reason = (
+                    f"sin verificacion: {finding.severity.value} degradado un escalon "
+                    f"a {severity.value}"
+                )
+            else:
+                reason = f"sin verificacion: {finding.severity.value} degradado a {severity.value}"
+            if could_not_read(unverified_cause):
+                reason += _cause_note(unverified_cause)
             return _GateOutcome(
-                severity=degrade_to,
-                severity_reason=(
-                    f"sin verificacion: {finding.severity.value} degradado a {degrade_to.value}"
-                ),
+                severity=severity,
+                severity_reason=reason,
                 publication=PublicationMode.FULL,
                 degraded=True,
             )
@@ -333,14 +381,20 @@ class PolicyEngine:
             degraded=False,
         )
 
-    def decide(self, finding: Finding) -> PolicyResult:
-        gate = self._apply_gate(finding)
+    def decide(self, finding: Finding, *, unverified_cause: str | None = None) -> PolicyResult:
+        """Decide la acción y la publicación de un hallazgo (073: con su motivo).
+
+        `unverified_cause` es el `reason` del `VerificationResult` cuando el
+        veredicto fue `unproven`. El motor solo distingue los motivos fijos
+        (`could_not_read`); no interpreta la prosa del verificador.
+        """
+        gate = self._apply_gate(finding, unverified_cause)
 
         if gate.publication is PublicationMode.DROP:
             return PolicyResult(
                 action=FindingAction.REPORT,
                 reason=gate.severity_reason or "Hallazgo refutado: no se publica",
-                matched_rule="gate:refuted",
+                matched_rule=gate.matched_rule or "gate:refuted",
                 policy_version=self._version,
                 severity=gate.severity,
                 severity_reason=gate.severity_reason,

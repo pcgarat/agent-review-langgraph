@@ -258,18 +258,20 @@ def build_budget(
     settings: Settings,
     *,
     key_prefix: str | None = None,
+    total: int | None = None,
     client: Any = None,
 ) -> BudgetPort:
     """Contador de presupuesto por review (017 B2/B6).
 
     Con URL de Redis configurada se usa el adaptador atomico; sin ella (o sin Redis),
-    el contador en memoria. El fix usa una clave distinta de la review (B11), asi que
-    el prefijo es parametro.
+    el contador en memoria. El fix y el verificador usan una clave distinta de la
+    review (B11, 073 D1), asi que el prefijo y el total son parametros: sin `total`
+    manda `llm_budget_tokens_per_pr`.
     """
     from agent_review.adapters.budget_memory import InMemoryBudget
     from agent_review.adapters.budget_redis import KEY_PREFIX, RedisBudget
 
-    total = settings.llm_budget_tokens_per_pr
+    total = settings.llm_budget_tokens_per_pr if total is None else total
     if not settings.redis_url.strip():
         return InMemoryBudget(total)
     return RedisBudget(
@@ -592,8 +594,10 @@ def build_verifier(
     """Verificador adversarial L2 si el rol `verifier` tiene modelo (009 VF8).
 
     Sin binding el nodo `verify` es paso directo. Con el, abre un lector de
-    contexto por review (`build_reader_factory`, 016) y comparte el presupuesto
-    de la review (no el del fix). Los topes del bucle salen de Settings (VF7).
+    contexto por review (`build_reader_factory`, 016) y gasta de **su propio**
+    contador (`budget:verify`, 073 D1): no el de la review ni el del fix. Sin
+    `budget` explícito se construye con `verifier_budget_tokens`. Los topes del
+    bucle salen de Settings (VF7).
     """
     registry = registry if registry is not None else build_registry(settings)
     llm = registry.port_for("verifier")
@@ -607,6 +611,14 @@ def build_verifier(
             repo, head_sha, base_sha
         )
 
+    if budget is None:
+        from agent_review.adapters.budget_redis import VERIFY_KEY_PREFIX
+
+        budget = build_budget(
+            settings,
+            key_prefix=VERIFY_KEY_PREFIX,
+            total=settings.verifier_budget_tokens,
+        )
     prompts = role_body(settings.node_prompts, "verifier")
     return LlmVerifier(
         llm,
@@ -747,7 +759,7 @@ def build_runtime(
     if cancellation is _MISSING:
         cancellation = build_cancellation(settings)
     if verifier is None:
-        verifier = build_verifier(settings, registry=registry, vcs=vcs, budget=review_budget)
+        verifier = build_verifier(settings, registry=registry, vcs=vcs)
     graph = build_graph(
         vcs=vcs,
         reviewers=reviewers,

@@ -61,6 +61,7 @@ _CATALOG = {
     "verifier_max_findings",
     "verifier_max_tool_calls",
     "verifier_max_context_bytes",
+    "verifier_budget_tokens",
     "verifier_require_verified_for",
     "review_tools_roles",
     "review_tools_max_turns",
