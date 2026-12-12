@@ -716,7 +716,7 @@ solo `correctness`) acierta 11 de 13 y `auto` no parte ningún caso de entonces;
 no mueve la fábrica. `l-nomina` supera un lote a propósito, para que ese
 reparto llegue a ejecutarse; parte de sus defectos están en ficheros que el
 diff no toca ([ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md)).
-La [067](iniciativas/067-banco-del-gold-set/spec.md) está implementada: cada
+La [067](iniciativas/archivo/067-banco-del-gold-set/spec.md) está implementada: cada
 configuración tiene su grabación y el hash de la guía, una medida inválida no
 es un recall, y `auto` sin grupos se anota como el mismo camino. La celda con
 informe que no es la fábrica trae el veredicto de `compare()` contra ella.

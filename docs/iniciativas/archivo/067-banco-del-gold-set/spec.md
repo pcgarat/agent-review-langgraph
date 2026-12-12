@@ -4,7 +4,8 @@
 
 > **Estado:** implementada
 >
-> **Implementada:** 2026-12-12. El runner pasa la configuración a `build_graph`.
+> **Implementada:** 2026-12-12. La configuración vive en `tests/eval/banco.py`
+> y `scripts/eval.py` se la pasa a `build_graph`. La PR #101 está en `main`.
 > `make eval` sigue en verde e imprime la compuerta del P0 en la salida de
 > error; `STRICT=1` sale 1. `make eval-banco` escribe «mismo camino» y
 > `grupos=0` en los cinco casos de la hoja. `l-nomina`, que entra después,
@@ -29,30 +30,30 @@ modos.
 ## No-objetivos
 
 - Cambiar el matcher ni la dominancia de `compare()`
-  ([ADR-0025](../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)).
+  ([ADR-0025](../../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)).
 - Calcular el recall en el escritorio. El lanzamiento sigue sin medirlo
-  ([ADR-0064](../../adr/0064-goldset-en-el-escritorio.md)).
+  ([ADR-0064](../../../adr/0064-goldset-en-el-escritorio.md)).
 - Mover la fábrica de `llm_diff_strategy`, del lote o de la guía de
   `correctness`. Publicar `auto` sigue siendo aparte
-  ([060](../archivo/060-revision-por-grupos/spec.md)).
+  ([060](../060-revision-por-grupos/spec.md)).
 - Reescribir la guía contra estos cinco casos. Eso se aprende el examen.
 - Meter una búsqueda con proveedor dentro de `make ci`.
 - Añadir un caso nuevo al corpus. Si hace falta uno que no quepa en un lote,
   es otra iniciativa.
 - Sustituir el *gold set* de la
-  [064](../archivo/064-gold-set-sintetico/spec.md).
+  [064](../064-gold-set-sintetico/spec.md).
 
 ## Decisiones
 
 | ID | Decisión | Por qué |
 |---|---|---|
 | D1 | Tres bucles y un medidor. La **guardia** repite la grabación de una configuración y aplica compuertas. El **banco** cruza los casos con varias configuraciones. La **búsqueda** prueba una palanca contra el modelo real, fuera de CI. Los tres llaman a `harness.measure`. | Un recall medio no dice si faltó un P0, si el modo ni siquiera partió, ni si el prompt ya no es el grabado. Juntarlo en un solo comando esconde esas tres preguntas. |
-| D2 | Una **configuración de evaluación** es un documento: estrategia, caracteres de lote, herramientas, verificador, roster, id de modelo y hash de la guía. El runner se lo pasa al grafo. `scripts/eval.py` hoy no lo hace: arma un solo `correctness` y `build_graph` no recibe `diff_strategy`. | Sin ese documento, `make eval` solo mide `entero` y cualquier otro modo es incomparable. |
-| D3 | Cada configuración tiene su grabación. El fingerprint que no casa aborta: la celda es «medida inválida», no un recall. | [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md). En el replay del 2026-12-11, `auto` reescribe la cabecera de los ficheros nuevos y la grabación de `entero` deja de servir en tres casos. |
+| D2 | Una **configuración de evaluación** es un documento: estrategia, caracteres de lote, herramientas, verificador, roster, id de modelo y hash de la guía. El runner se lo pasa al grafo. Antes, `scripts/eval.py` armaba un solo `correctness` y `build_graph` no recibía `diff_strategy`. | Sin ese documento, `make eval` solo mide `entero` y cualquier otro modo es incomparable. |
+| D3 | Cada configuración tiene su grabación. El fingerprint que no casa aborta: la celda es «medida inválida», no un recall. | [ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md). En el replay del 2026-12-11, `auto` reescribe la cabecera de los ficheros nuevos y la grabación de `entero` deja de servir en tres casos. |
 | D4 | Compuertas, además de `compare()`. Fallan la guardia: una etiqueta `expected` de severidad P0 ausente, una trampa publicada (`fp_labeled` o `fp_p0_p1`), un lote `failed`, o una medida inválida. El recall medio no las tapa. | El 84,6 % de esa corrida convive con el P0 `token-en-bitacora` omitido. |
 | D5 | Si la estrategia es `auto` y el estado no trae grupos, la celda dice **mismo camino**. No es una victoria del reparto ni una derrota. | En este corpus `auto` no parte. Anotarlo mal compararía un modo que no ocurrió. |
 | D6 | La búsqueda cambia una palanca por intento. Se queda el cambio solo si `compare()` dice mejora y ninguna compuerta falla. El ganador se regraba y a partir de ahí lo vigila la guardia. No edita la guía ni los diales de fábrica. | El corpus tiene cinco casos. Afirmar una mejora pequeña con una sola corrida en vivo tampoco vale: el razonamiento varía con temperatura 0. |
-| D7 | No hay `expected_report.json`. La guardia vuelve a medir la grabación de esa configuración. | La [064](../archivo/064-gold-set-sintetico/spec.md) dejó el oráculo en las etiquetas. Congelar el informe acopla la puerta a una redacción. |
+| D7 | No hay `expected_report.json`. La guardia vuelve a medir la grabación de esa configuración. | La [064](../064-gold-set-sintetico/spec.md) dejó el oráculo en las etiquetas. Congelar el informe acopla la puerta a una redacción. |
 
 ## Diseño o contrato
 
@@ -108,9 +109,7 @@ no inventa una corrida.
   error.
 - Los diales de fábrica y la guía de `correctness` no cambian en esta
   iniciativa.
-- `CONTEXT.md`, `docs/desarrollo.md` y `docs/arquitectura.md` cuentan el
-  banco cuando el código exista. Esta spec, mientras esté en borrador, no
-  afirma que ya existan.
+- `CONTEXT.md`, `docs/desarrollo.md` y `docs/arquitectura.md` cuentan el banco.
 
 ## Preguntas abiertas
 
