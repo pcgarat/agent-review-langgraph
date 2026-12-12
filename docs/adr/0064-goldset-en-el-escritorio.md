@@ -1,6 +1,6 @@
 # ADR-0064 — El gold set se lanza desde el escritorio como reviews
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (el recall del lanzamiento, enmendado el 2026-12-12 por [ADR-0071](0071-corridas-del-gold-set.md))
 - **Fecha:** 2026-12-08
 
 ## Contexto
@@ -50,8 +50,10 @@ segundo clic en un no-op, porque el hilo ya estaría terminado
   el motor publicado es `claude`, esta ejecución no lo usa: el gold set mide el
   grafo `llm` ([ADR-0037](0037-la-skill-con-un-backend-ajeno.md)) y Claude
   clonaría un remoto que no está.
-- Una corrida del escritorio no actualiza `expected_report.json` ni dice si el
-  recall subió. Para eso sigue `make eval`.
+- Una corrida del escritorio no actualiza `expected_report.json`. Desde el
+  2026-12-12 el lanzamiento abre una corrida y el worker puntúa `merged` al
+  terminar ([ADR-0071](0071-corridas-del-gold-set.md)). `make eval` sigue
+  siendo la guardia.
 - El segundo clic no reutiliza el hilo. Son dos fichas y dos gastos.
 - Un caso que no carga va a la DLQ sin reintento: el directorio no va a
   arreglarse solo.

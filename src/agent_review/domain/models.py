@@ -660,6 +660,10 @@ class ReviewRequest(BaseModel):
     # diff del directorio y no llama al VCS del despliegue (ADR-0064).
     goldset: str = ""
 
+    # Corrida que agrupa este caso con el resto del clic o del comando (069).
+    # Vacío: el job no se puntúa.
+    eval_run_id: str = ""
+
     # El panel pide borrar esta ejecucion. El worker no invoca el grafo: borra
     # el hilo, el artefacto de Claude y el estado local. Los comentarios del PR
     # se quedan (ADR-0034).

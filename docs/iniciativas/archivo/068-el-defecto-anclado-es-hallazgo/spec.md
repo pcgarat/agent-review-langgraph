@@ -3,6 +3,13 @@
 # El defecto anclado es un hallazgo
 
 > **Estado:** implementada
+>
+> **Implementada:** 2026-12-12. La regla vive en `_cola` y en el parche A3 de
+> `src/agent_review/prompt_assembly.py`. `scripts/eval.py` traduce un
+> `FingerprintMismatch` a salida 2 y a la línea `medida invalida`. Las PRs
+> #105 y #106 están en `main`. El replay del 2026-12-12 acierta 12 de 13:
+> entra `token-en-bitacora`; `transferencia-no-rastreada` se publica en
+> `politica.py:5`.
 
 ## Objetivo
 
@@ -14,7 +21,7 @@ El *replay* de fábrica del 2026-12-11 deja fuera `token-en-bitacora` (P0) y
 `transferencia-no-rastreada` (P1) después de haberlos escrito en
 `residual_risks`. La guía supone una síntesis que este grafo no ejecuta, y el
 presupuesto pedía no adivinar. La decisión está en
-[ADR-0070](../../adr/0070-el-defecto-anclado-es-hallazgo.md).
+[ADR-0070](../../../adr/0070-el-defecto-anclado-es-hallazgo.md).
 
 ## No-objetivos
 
@@ -22,7 +29,7 @@ presupuesto pedía no adivinar. La decisión está en
 - Reescribir la guía de `correctness` contra los casos del *gold set*.
 - Cambiar `llm_diff_strategy`, el lote, el verificador o el roster.
 - Medir `l-nomina`. Sin herramientas, un `ajeno` no se ve
-  ([ADR-0069](../../adr/0069-el-fichero-que-el-diff-no-toca.md)).
+  ([ADR-0069](../../../adr/0069-el-fichero-que-el-diff-no-toca.md)).
 - Dar por subido el recall antes de una grabación nueva.
 
 ## Decisiones
@@ -68,7 +75,7 @@ un recall.
 Enmienda 2026-12-12. La regrabación acierta 12 de 13. `token-en-bitacora`
 entra. `transferencia-no-rastreada` se publica en `politica.py:5` y no casa
 `transferencia.py:30`; el ancla no se mueve
-([ADR-0025](../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)). No queda
+([ADR-0025](../../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)). No queda
 ningún hallazgo sin etiqueta. No se abre el array.
 
 ## Preguntas abiertas

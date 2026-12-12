@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +29,8 @@ import banco  # noqa: E402
 import goldset  # noqa: E402  (depende del sys.path de arriba)
 import harness  # noqa: E402
 
+from agent_review.eval_runs import try_store  # noqa: E402
+from agent_review.eval_score import Scored, remember, score_published  # noqa: E402
 from agent_review.models_registry import ModelRegistry  # noqa: E402
 from agent_review.node_prompts import role_body  # noqa: E402
 from agent_review.policy.engine import PolicyEngine, load_policy  # noqa: E402
@@ -131,8 +134,30 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "banco":
         return _banco(args)
     code = 0
+    scored: list[Scored] = []
+    sink = scored if args.mode == "report" else None
     for case_dir in _case_dirs(args.case):
-        code = max(code, _run_one(args, case_dir, settings))
+        try:
+            code = max(code, _run_one(args, case_dir, settings, sink))
+        except (harness.IncompleteMeasurement, FingerprintMismatch) as exc:
+            if args.mode != "report":
+                raise
+            print(f"medida invalida: {exc}", file=sys.stderr)
+            scored.append(Scored(harness.load_case(case_dir).name, "fabrica", invalid=str(exc)))
+            _persist(
+                settings,
+                command="eval",
+                config=_config_dict(banco.factory_config()),
+                scored=scored,
+            )
+            return 2
+    if args.mode == "report":
+        _persist(
+            settings,
+            command="eval",
+            config=_config_dict(banco.factory_config()),
+            scored=scored,
+        )
     return code
 
 
@@ -140,13 +165,15 @@ def _banco(args: argparse.Namespace) -> int:
     """Fábrica y `auto` sobre los casos. No lee `recorded.json` para `auto`."""
     code = 0
     configs = (banco.factory_config(), banco.auto_config())
+    scored: list[Scored] = []
     for config in configs:
         print(banco.format_config(config))
     for case_dir in _case_dirs(args.case):
         case = harness.load_case(case_dir)
         cells = banco.judge(tuple(banco.measure_cell(case, case_dir, config) for config in configs))
-        for cell in cells:
+        for config, cell in zip(configs, cells, strict=True):
             print(banco.format_cell(cell))
+            scored.append(_scored_cell(case, cell, tools=config.tools))
             if cell.invalid:
                 hits = (banco.GateHit("invalida", cell.invalid),)
             elif cell.report is not None:
@@ -157,6 +184,16 @@ def _banco(args: argparse.Namespace) -> int:
                 print(f"compuerta {hit.code}: {hit.detail}", file=sys.stderr)
             if hits:
                 code = 1
+    _persist(
+        Settings(),
+        command="banco",
+        config={
+            "name": "banco",
+            "guide_sha256": configs[0].guide_sha256,
+            "configs": [_config_dict(item) for item in configs],
+        },
+        scored=scored,
+    )
     return code
 
 
@@ -169,7 +206,12 @@ def _case_dirs(raw: str | None) -> list[Path]:
     return found
 
 
-def _run_one(args: argparse.Namespace, case_dir: Path, settings: Settings) -> int:
+def _run_one(
+    args: argparse.Namespace,
+    case_dir: Path,
+    settings: Settings,
+    sink: list[Scored] | None = None,
+) -> int:
     case = harness.load_case(case_dir)
     reader_factory = _reader_factory(case, settings)
     tool_limits = _tool_limits(settings) if reader_factory is not None else None
@@ -200,6 +242,8 @@ def _run_one(args: argparse.Namespace, case_dir: Path, settings: Settings) -> in
             print(f"{case.name}: no hay grabación que comparar", file=sys.stderr)
             return 2
         _print_oracle(case)
+        if sink is not None:
+            sink.append(Scored(case.name, "fabrica", invalid="sin grabación recorded.json"))
         return 0
     recording = harness.Recording.load(recording_path)
     llm = harness.ReplayLlm(recording, case, role=ROLE)
@@ -214,6 +258,7 @@ def _run_one(args: argparse.Namespace, case_dir: Path, settings: Settings) -> in
         reader_factory=reader_factory,
         tool_limits=tool_limits,
         verifier=verifier if use_verifier else None,
+        sink=sink,
     )
 
 
@@ -246,7 +291,7 @@ def _record(
     # Sin tracker, la grabacion solo sabria el orden global; el tracker etiqueta
     # lote y turno de cada llamada (023 E0e).
     tracker = harness.BatchTracker()
-    report = _evaluate(
+    report, _run = _evaluate(
         case,
         llm=_ProgressLlm(_live_llm(recording=recording, tracker=tracker), role=ROLE),
         mode="live",
@@ -280,8 +325,9 @@ def _report(
     tool_limits: ContextLimits | None = None,
     verifier=None,
     strict: bool = False,
+    sink: list[Scored] | None = None,
 ) -> int:
-    report = _evaluate(
+    report, run = _evaluate(
         case,
         llm=llm,
         mode=mode,
@@ -290,6 +336,19 @@ def _report(
         tool_limits=tool_limits,
         verifier=verifier,
     )
+    if sink is not None:
+        scored = score_published(
+            case,
+            run.published,
+            skipped={
+                path: str(getattr(reason, "value", reason)) for path, reason in run.skipped.items()
+            },
+            tools=reader_factory is not None,
+            groups=run.groups,
+            mode=mode,
+            config_name="fabrica",
+        )
+        sink.append(scored)
     print(harness.to_json(report), end="")
     hits = banco.gate_hits(case, report)
     for hit in hits:
@@ -312,7 +371,7 @@ def _evaluate(
     tool_limits: ContextLimits | None = None,
     verifier=None,
 ):
-    return harness.evaluate(
+    return harness.evaluate_detail(
         case,
         llm=llm,
         policy=_case_policy(case),
@@ -372,6 +431,80 @@ class _ProgressLlm:
             flush=True,
         )
         return reply
+
+
+def _config_dict(config: banco.EvalConfig) -> dict[str, object]:
+    return {
+        "name": config.name,
+        "diff_strategy": config.diff_strategy,
+        "batch_max_chars": config.batch_max_chars,
+        "tools": config.tools,
+        "verifier": config.verifier,
+        "roster": list(config.roster),
+        "model_id": config.model_id,
+        "guide_sha256": config.guide_sha256,
+    }
+
+
+def _persist(
+    settings: Settings,
+    *,
+    command: str,
+    config: dict[str, object],
+    scored: list[Scored],
+) -> None:
+    if not scored:
+        return
+    store = try_store(settings.database_url, timeout=1)
+    if store is None:
+        print("la corrida no se guardó: la base no responde", file=sys.stderr)
+        return
+    try:
+        run_id = remember(
+            store,
+            mode="replay",
+            origin="cli",
+            command=command,
+            config=config,
+            guide_hash=str(config.get("guide_sha256") or ""),
+            scored=scored,
+        )
+    except Exception as exc:
+        print(f"la corrida no se guardó: {exc}", file=sys.stderr)
+        return
+    print(f"corrida {run_id}", file=sys.stderr)
+
+
+def _scored_cell(case: harness.Case, cell: banco.Cell, *, tools: bool) -> Scored:
+    if cell.report is None:
+        return Scored(
+            cell.case,
+            cell.config,
+            invalid=cell.invalid or "sin grabación",
+            groups=cell.groups,
+            path=cell.path,
+            verdict=cell.verdict,
+        )
+    scored = score_published(
+        case,
+        cell.published,
+        skipped=cell.skipped,
+        tools=tools,
+        groups=cell.groups,
+        path=cell.path,
+        config_name=cell.config,
+    )
+    hits = banco.gate_hits(case, cell.report)
+    return Scored(
+        case_name=case.name,
+        config_name=cell.config,
+        report=asdict(cell.report),
+        gates=tuple({"code": hit.code, "detail": hit.detail} for hit in hits),
+        verdict=cell.verdict,
+        groups=cell.groups,
+        path=cell.path,
+        attribution=scored.attribution,
+    )
 
 
 def _load_report(path: Path) -> harness.Report:

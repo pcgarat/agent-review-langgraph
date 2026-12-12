@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
 
+from agent_review.eval_runs import MemoryEvalRunStore
 from agent_review.queue import InMemoryReviewQueue
 from agent_review.web import main as web_main
 
@@ -31,16 +32,24 @@ def test_lista_y_encola_con_la_clave_ya_resuelta(tmp_path: Path) -> None:
     with client as c:
         web_main.app.state.goldset_root = tmp_path
         web_main.app.state.goldset_queue = queue
+        web_main.app.state.eval_run_store = MemoryEvalRunStore()
         listed = c.get("/api/goldset", headers={"X-Panel-Session": sesion_id()})
         response = c.post("/api/goldset/launch", headers={"X-Panel-Session": sesion_id()})
+    store = web_main.app.state.eval_run_store
     web_main.app.state.goldset_root = None
     web_main.app.state.goldset_queue = None
+    web_main.app.state.eval_run_store = None
     assert listed.status_code == 200
     assert listed.json() == {"cases": [{"name": "mini", "title": "mini-titulo", "pr_id": 4}]}
     assert response.status_code == 202
     body = response.json()
     assert body["status"] == "encolada"
     assert body["actor"] == "ana"
+    assert body["run_id"].startswith("ev-")
+    saved = store.get(body["run_id"])
+    assert saved is not None
+    assert saved.conclusion == ""
+    assert saved.cells[0].status == "abierta"
     run = body["runs"][0]
     assert run["case"] == "mini"
     assert run["repo"] == "goldset/mini"
@@ -51,6 +60,7 @@ def test_lista_y_encola_con_la_clave_ya_resuelta(tmp_path: Path) -> None:
     assert queued.engine == "llm"
     assert queued.goldset == "mini"
     assert queued.launch is False
+    assert queued.eval_run_id == body["run_id"]
 
 
 def test_sin_casos_no_encola(tmp_path: Path) -> None:
@@ -91,3 +101,36 @@ def test_un_caso_ilegible_es_400(tmp_path: Path) -> None:
         response = c.get("/api/goldset", headers={"X-Panel-Session": sesion_id()})
     web_main.app.state.goldset_root = None
     assert response.status_code == 400
+
+
+def test_la_corrida_se_lee_y_un_id_ajeno_es_404() -> None:
+    store = MemoryEvalRunStore()
+    run_id = store.open_run(
+        mode="replay",
+        origin="cli",
+        command="eval",
+        config={"name": "fabrica"},
+        guide_hash="sha256:1",
+        cells=[("s-reembolso", "fabrica", "")],
+        frozen=True,
+    )
+    store.close_cell(
+        run_id,
+        case_name="s-reembolso",
+        config_name="fabrica",
+        report={"metrics": {"recall": 1}},
+    )
+    client = TestClient(web_main.app)
+    with client as c:
+        web_main.app.state.eval_run_store = store
+        listed = c.get("/api/eval-runs", headers={"X-Panel-Session": sesion_id()})
+        detail = c.get(f"/api/eval-runs/{run_id}", headers={"X-Panel-Session": sesion_id()})
+        missing = c.get("/api/eval-runs/ev-noesta", headers={"X-Panel-Session": sesion_id()})
+    web_main.app.state.eval_run_store = None
+    assert listed.status_code == 200
+    assert listed.json()["runs"][0]["id"] == run_id
+    assert "report" not in listed.json()["runs"][0]
+    assert detail.status_code == 200
+    assert detail.json()["conclusion"] == "base"
+    assert detail.json()["cells"][0]["report"]["metrics"]["recall"] == 1
+    assert missing.status_code == 404

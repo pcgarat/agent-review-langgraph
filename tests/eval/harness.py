@@ -1502,6 +1502,41 @@ def evaluate(
     Ata el runner (`run_case`), las metricas (`measure`) y las huellas de la
     grabacion para que el informe declare de donde salio cada respuesta.
     """
+    report, _run = evaluate_detail(
+        case,
+        llm=llm,
+        policy=policy,
+        mode=mode,
+        recording=recording,
+        coverage=coverage,
+        reader_factory=reader_factory,
+        tool_limits=tool_limits,
+        verifier=verifier,
+        verifier_max_findings=verifier_max_findings,
+        guide=guide,
+        diff_strategy=diff_strategy,
+        batch_max_chars=batch_max_chars,
+    )
+    return report
+
+
+def evaluate_detail(
+    case: Case,
+    *,
+    llm: LlmPort,
+    policy: PolicyEngine,
+    mode: str = "replay",
+    recording: Recording | None = None,
+    coverage: float | None = None,
+    reader_factory: ReviewerReaderFactory | None = None,
+    tool_limits: ContextLimits | None = None,
+    verifier: VerifierPort | None = None,
+    verifier_max_findings: int = 5,
+    guide: str | None = None,
+    diff_strategy: str = "entero",
+    batch_max_chars: int = 20_000,
+) -> tuple[Report, Run]:
+    """El informe y la corrida. La corrida trae los hallazgos y los ficheros omitidos."""
     run = run_case(
         case,
         llm=llm,
@@ -1524,7 +1559,7 @@ def evaluate(
             "revisa la grabacion o el harness, o corre en vivo"
         )
     fingerprints = fingerprints_by_role(recording) if recording is not None else {}
-    return measure(
+    report = measure(
         case,
         run.published,
         mode=mode,
@@ -1536,6 +1571,7 @@ def evaluate(
         skipped=run.skipped,
         cache_by_batch=cache_by_batch(recording),
     )
+    return report, run
 
 
 # ---------------------------------------------------------------------------

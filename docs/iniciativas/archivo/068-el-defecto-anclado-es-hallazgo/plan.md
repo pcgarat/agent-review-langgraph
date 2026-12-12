@@ -15,7 +15,7 @@ La regrabación espera credencial.
   fichero de la skill se queda.
 - No se borra `recorded.json`. El aborto por *fingerprint* es la señal de que
   esa respuesta ya no mide este prompt
-  ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)).
+  ([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)).
 - `l-nomina` sigue sin grabación. Esta iniciativa no la crea.
 
 ## Orden y dependencias
