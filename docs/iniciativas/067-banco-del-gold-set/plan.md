@@ -23,6 +23,10 @@ banco no reutiliza `recorded.json`. La búsqueda no llama al proveedor.
 - **La búsqueda no tiene bucle.** Sin un número de repeticiones no hay
   ganador que guardar, así que el comando sale 2 y no abre el registro de
   modelos.
+- **El veredicto no compara la fábrica consigo misma.** `compare()` de un
+  informe contra el mismo informe sale «no concluyente». La celda de la
+  fábrica dice `base`. Otra configuración solo recibe `mejora`, `empeora` o
+  `no concluyente` cuando las dos tienen informe.
 
 ## Orden y dependencias
 

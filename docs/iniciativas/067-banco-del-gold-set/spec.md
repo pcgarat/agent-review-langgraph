@@ -8,7 +8,10 @@
 > `make eval` sigue en verde e imprime la compuerta del P0 en la salida de
 > error; `STRICT=1` sale 1. `make eval-banco` escribe «mismo camino» y
 > `grupos=0` en los cinco casos de la hoja. `l-nomina`, que entra después,
-> sí arma grupos. `make eval-buscar` no llama al proveedor.
+> sí arma grupos. `make eval-buscar` no llama al proveedor. El documento lleva
+> el hash de la guía. La celda de la fábrica es la base; otra, si las dos
+> tienen informe, trae el veredicto de `compare()`. Sin informe no hay
+> veredicto.
 
 ## Objetivo
 
@@ -70,7 +73,11 @@ proveedor.
 
 El banco nombra cada configuración y lee solo su grabación. La matriz es caso
 × configuración. Cada celda trae el informe, el veredicto de `compare()` contra
-la configuración de fábrica, y `grupos` (un entero, o «mismo camino»).
+la configuración de fábrica, y `grupos` (un entero, o «mismo camino»). La
+fábrica no se compara consigo misma: su veredicto es la base. Una celda sin
+informe no tiene veredicto. El hash de la guía es el de la hoja de
+`correctness` que monta el runner; si no casa, la celda es medida inválida y
+no se abre la grabación.
 
 La búsqueda no tiene objetivo escondido en el código: quien la lanza declara
 la palanca y el tope de llamadas. Sin credencial, el comando sale con error y

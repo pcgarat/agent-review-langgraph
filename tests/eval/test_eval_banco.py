@@ -122,3 +122,54 @@ def test_buscar_no_llama_al_proveedor(capsys) -> None:
     assert "LLM_API_KEY" in capsys.readouterr().err
     assert banco.buscar(env={"LLM_API_KEY": "presente"}) == 2
     assert "no se llama al proveedor" in capsys.readouterr().err
+
+
+def test_el_documento_lleva_el_hash_de_la_guia() -> None:
+    fabrica = banco.factory_config()
+    auto = banco.auto_config()
+    assert fabrica.guide_sha256.startswith("sha256:")
+    assert len(fabrica.guide_sha256) == len("sha256:") + 64
+    assert auto.guide_sha256 == fabrica.guide_sha256
+    assert f"guía={fabrica.guide_sha256}" in banco.format_config(fabrica)
+
+
+def test_una_guia_distinta_no_abre_la_grabacion(monkeypatch) -> None:
+    case, directory = _case("s-reintento")
+    seen: list[str] = []
+
+    def load(path):
+        seen.append(path.name)
+        raise AssertionError(path)
+
+    monkeypatch.setattr(harness.Recording, "load", load)
+    config = replace(banco.factory_config(), guide_sha256="sha256:otra")
+    cell = banco.measure_cell(case, directory, config)
+    assert seen == []
+    assert cell.report is None
+    assert cell.invalid == "la guía no es la del documento"
+    assert not cell.measured
+
+
+def test_el_veredicto_sale_de_compare_contra_la_fabrica() -> None:
+    case, _directory = _case("s-reembolso")
+    vacio = harness.measure(case, ())
+    mejor = replace(
+        vacio,
+        metrics={**vacio.metrics, "precision": 1.0, "recall": 1.0, "coverage": 1.0},
+        counts={**vacio.counts, "fp_p0_p1": 0},
+    )
+    peor = replace(mejor, metrics={**mejor.metrics, "recall": 0.0})
+    fabrica = banco.Cell(case=case.name, config="fabrica", groups=0, path="entero", report=mejor)
+    auto = banco.Cell(
+        case=case.name,
+        config="auto",
+        groups=0,
+        path=banco.MISMO_CAMINO,
+        report=peor,
+    )
+    judged = banco.judge((fabrica, auto))
+    assert judged[0].verdict == banco.VEREDICTO_BASE
+    assert judged[1].verdict == "empeora"
+    assert "veredicto=empeora" in banco.format_cell(judged[1])
+    invalida = replace(auto, report=None, invalid="sin grabación")
+    assert banco.judge((fabrica, invalida))[1].verdict == ""

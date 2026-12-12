@@ -21,3 +21,4 @@
 ## B3 Documentos
 
 - [x] **B8** `docs/desarrollo.md`, `docs/arquitectura.md` y el índice cuentan el banco. Los diales de fábrica y la guía de `correctness` no cambian
+- [x] **B9** El documento lleva el hash de la guía. La celda trae el veredicto de `compare()` contra la fábrica; la fábrica es `base` y una celda sin informe no tiene veredicto
