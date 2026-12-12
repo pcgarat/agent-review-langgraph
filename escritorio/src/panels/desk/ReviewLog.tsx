@@ -204,7 +204,6 @@ function ReviewLogView({ published, ...props }: ReviewLogProps & { published: un
                     size="small"
                     icon={CHANNELS[id].icon}
                     aria-label={`Abrir ${CHANNELS[id].title.toLocaleLowerCase('es')}`}
-                    aria-pressed={strip.open.includes(id)}
                     onClick={() => setStrip((current) => openChannel(current, id))}
                   />
                 </Tooltip>
@@ -219,7 +218,7 @@ function ReviewLogView({ published, ...props }: ReviewLogProps & { published: un
             id={channelDomId(props.reviewKey, active, 'panel')}
             aria-labelledby={channelDomId(props.reviewKey, active, 'tab')}
           >
-            <PanelErrorBoundary panelId={active} onClose={() => closeTab(active)}>
+            <PanelErrorBoundary key={active} panelId={active} onClose={closeTab}>
               {isChannel(active) ? (
                 <LogBody id={active} model={model} nodeId={props.nodeId ?? null} />
               ) : (

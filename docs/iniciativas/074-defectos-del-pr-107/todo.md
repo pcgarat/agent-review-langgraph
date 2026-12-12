@@ -23,17 +23,17 @@
 
 ## Bloque B — el escritorio
 
-- [ ] **DF5** H43: en pausa sale Cancelar («Cancelar lo pendiente» en una pausa
+- [x] **DF5** H43: en pausa sale Cancelar («Cancelar lo pendiente» en una pausa
       de fix, «Cancelar la review» en una humana) junto a Eliminar y Relanzar.
       Mientras corre, solo Cancelar. Se cambia el test que fijaba lo contrario.
-- [ ] **DF6** H42 (cliente): el `onOk` del modal vuelve a mirar `running` y no
+- [x] **DF6** H42 (cliente): el `onOk` del modal vuelve a mirar `running` y no
       envía si la review se puso en marcha.
-- [ ] **DF7** H34: el `PanelErrorBoundary` de la barra lleva `key={active}` y
+- [x] **DF7** H34: el `PanelErrorBoundary` de la barra lleva `key={active}` y
       «Cerrar panel» cierra el `panelId` que falló.
-- [ ] **DF8** H45: los iconos de canal no llevan `aria-pressed`.
-- [ ] **DF9** H6: el menú contextual del nodo se recoloca si se sale por la
+- [x] **DF8** H45: los iconos de canal no llevan `aria-pressed`.
+- [x] **DF9** H6: el menú contextual del nodo se recoloca si se sale por la
       derecha o por abajo, también al abrirlo por teclado.
-- [ ] **DF10** `docs/operacion.md` §5: la barra de la ficha en pausa.
+- [x] **DF10** `docs/operacion.md` §5: la barra de la ficha en pausa.
 
 **Checkpoint B.** Los criterios de H43, H34, H45, H6 y la guarda del modal.
 `make escritorio-check` en verde.

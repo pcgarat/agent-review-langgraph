@@ -569,6 +569,8 @@ El panel (`web/`) es CQRS-lite ([ADR-0020](adr/0020-panel-como-servicio-aparte.m
    job con generación menor no corre. Un lanzamiento nuevo adopta la vigente al
    resolver el SHA. Los comentarios del PR se quedan. `POST /api/reviews/{key}/relaunch`
    es ese borrado y, al terminar, un lanzamiento nuevo con el motor publicado.
+   Ninguno de los dos sube la generación si un worker tiene la review en su lista
+   `processing` (`ReviewQueue.in_flight`): responden `409` antes de tocar nada.
 7. **Un descarte sin recorrido no es un 404.** Si `trace` no existe y la clave
    está en la DLQ, el detalle pinta el motivo y el campo `error` (log de los
    intentos). El worker lo acumula en `reviews:failure:<review_key>` y lo copia
