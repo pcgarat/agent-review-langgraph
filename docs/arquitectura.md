@@ -697,9 +697,10 @@ suscriptor vivo.
 | 4 — Autonomía por política | No empezada | `fix_auto`, Jira, memoria de aceptados, métricas, mutation testing |
 
 El estado vivo de cada iniciativa y sus tareas están en
-[`iniciativas/README.md`](iniciativas/README.md). Implementada:
-[074](iniciativas/074-defectos-del-pr-107/spec.md) (los defectos reales del
-PR 107). En borrador, sin código:
+[`iniciativas/README.md`](iniciativas/README.md). Archivada el 2026-12-12:
+[074](iniciativas/archivo/074-defectos-del-pr-107/spec.md) (los defectos reales del
+PR 107): el panel no borra una review en vuelo, un caso del gold set roto da `409`
+y Cancelar vuelve en pausa. En borrador, sin código:
 [073](iniciativas/073-verificador-que-lee/spec.md) (el verificador lee antes
 de juzgar), [071](iniciativas/071-comentario-con-cupo/spec.md)
 (el comentario publica un cupo),

@@ -15,7 +15,7 @@ Dos bloques, uno por capa, para que cada uno se revise solo:
    `ReviewCommands.tsx`, `ReviewLog.tsx` y `ReviewCard.tsx`.
 
 Ninguno de los dos toca prompts, el grafo ni la huella del *replay*, así que
-no choca con la [070](../archivo/070-admision-sin-adivinar/spec.md) ni necesita
+no choca con la [070](../070-admision-sin-adivinar/spec.md) ni necesita
 regrabar.
 
 ## Decisiones de implementación
