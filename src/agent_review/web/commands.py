@@ -60,6 +60,7 @@ class CommandEffect(StrEnum):
     RESUMED = "resumed"
     DECIDED = "decided"  # decision humana explicita encolada (022)
     FORGOTTEN = "forgotten"  # borrado local encolado; el worker lo aplica (ADR-0034)
+    RELAUNCHED = "relaunched"  # el mismo borrado y, al terminar, un lanzamiento nuevo
 
 
 class CancellationMarker(Protocol):
@@ -82,6 +83,8 @@ class ReviewCommands(Protocol):
     def retry(self, review_key: str, *, actor: str) -> CommandEffect: ...
 
     def forget(self, review_key: str, *, actor: str) -> CommandEffect: ...
+
+    def relaunch(self, review_key: str, *, actor: str, engine: str) -> CommandEffect: ...
 
     def resume(self, review_key: str, *, actor: str) -> CommandEffect: ...
 
@@ -175,6 +178,36 @@ class CommandService:
         )
         logger.info("Borrado encolado para %s (actor=%s)", review_key, actor)
         return CommandEffect.FORGOTTEN
+
+    def relaunch(self, review_key: str, *, actor: str, engine: str) -> CommandEffect:
+        """El mismo borrado que Eliminar y, al terminar, un lanzamiento nuevo.
+
+        El lanzamiento lo encola el worker cuando el borrado ya ha corrido, en
+        el mismo job: dos peticiones seguidas podrían lanzar antes de borrar.
+        """
+        if engine not in ("llm", "claude"):
+            raise CommandError(f"Motor {engine!r} desconocido")
+        request = _request_to_forget(review_key)
+        goldset = request.repo.split("/", 1)[1] if request.repo.startswith("goldset/") else ""
+        generation = self._queue.bump_generation(review_key)
+        self._queue.withdraw(review_key)
+        self._queue.enqueue(
+            request.model_copy(
+                update={
+                    "forget": True,
+                    "relaunch": True,
+                    "engine": engine,
+                    "goldset": goldset,
+                    "generation": generation,
+                    "attempts": 0,
+                    "cancelled": False,
+                }
+            )
+        )
+        logger.info(
+            "Relanzamiento encolado para %s (actor=%s, motor=%s)", review_key, actor, engine
+        )
+        return CommandEffect.RELAUNCHED
 
     def resume(self, review_key: str, *, actor: str) -> CommandEffect:
         """Reencola la reanudacion de una pausa humana (spec §5.5).

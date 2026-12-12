@@ -107,33 +107,36 @@ describe('comandos de la review', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
 
-  it('el operador ve cancelar cuando el estado lo permite', () => {
+  it('en curso cancela y deja eliminar y relanzar inactivos', () => {
     const running = renderCommands(withTrace('in_progress'))
-    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Relanzar' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
     running.unmount()
 
-    const done = renderCommands(withTrace('completed'))
-    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Olvidar' })).toBeInTheDocument()
-    done.unmount()
-
-    renderCommands(detail())
-    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
-
     const queued = renderCommands(detail({ tracked: true }))
-    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeDisabled()
     queued.unmount()
   })
 
-  it('la pausa cambia el texto de cancelar', () => {
-    const fix = renderCommands(withTrace('paused', 'fix'))
-    expect(screen.getByRole('button', { name: 'Cancelar lo pendiente' })).toBeInTheDocument()
+  it('parada permite eliminar y relanzar, y no cancelar', () => {
+    const done = renderCommands(withTrace('completed'))
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
-    fix.unmount()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Relanzar' })).toBeEnabled()
+    done.unmount()
 
-    renderCommands(withTrace('paused', 'human'))
-    expect(screen.getByRole('button', { name: 'Cancelar la review' })).toBeInTheDocument()
+    const paused = renderCommands(withTrace('paused', 'human'))
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Relanzar' })).toBeEnabled()
+    paused.unmount()
+
+    renderCommands(detail())
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeEnabled()
   })
 
   it('reintentar si la review está en la DLQ, tenga o no recorrido', () => {
@@ -173,18 +176,31 @@ describe('comandos de la review', () => {
     expect(harness.post).toHaveBeenCalledWith('/api/reviews/cqm/emotivoo-v2%3A41%3Aaaa111%3Aci/retry')
   })
 
-  it('olvidar pide confirmación antes de borrar', async () => {
+  it('eliminar pide confirmación antes de borrar', async () => {
     harness.post.mockResolvedValue({ effect: 'forgotten', review_key: KEY, actor: 'ana' })
     renderCommands(withTrace('completed'))
-    fireEvent.click(screen.getByRole('button', { name: 'Olvidar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }))
     const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveTextContent('Olvidar esta review')
+    expect(dialog).toHaveTextContent('Eliminar esta review')
     expect(dialog).toHaveTextContent(KEY)
+    expect(dialog).toHaveTextContent('Los comentarios ya publicados')
     expect(harness.post).not.toHaveBeenCalled()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Olvidar' }))
-    expect(await screen.findByText('Borrado encolado')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(await screen.findByText('Eliminación encolada')).toBeInTheDocument()
     expect(harness.post).toHaveBeenCalledTimes(1)
     expect(harness.post).toHaveBeenCalledWith('/api/reviews/cqm/emotivoo-v2%3A41%3Aaaa111%3Aci/forget')
+  })
+
+  it('relanzar confirma y pide el borrado seguido de un lanzamiento', async () => {
+    harness.post.mockResolvedValue({ effect: 'relaunched', review_key: KEY, actor: 'ana' })
+    renderCommands(withTrace('completed'))
+    fireEvent.click(screen.getByRole('button', { name: 'Relanzar' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('Relanzar esta review')
+    expect(harness.post).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Relanzar' }))
+    expect(await screen.findByText('Relanzamiento encolado')).toBeInTheDocument()
+    expect(harness.post).toHaveBeenCalledWith('/api/reviews/cqm/emotivoo-v2%3A41%3Aaaa111%3Aci/relaunch')
   })
 
   it('si falla, el aviso dice el motivo y no se cierra solo', async () => {
@@ -209,8 +225,8 @@ describe('comandos de la review', () => {
 
   it('un acierto avisa con el efecto que devolvió el servidor', async () => {
     harness.post.mockResolvedValue({ effect: 'cancelled_pending', review_key: KEY, actor: 'ana' })
-    renderCommands(withTrace('paused', 'fix'))
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar lo pendiente' }))
+    renderCommands(withTrace('in_progress'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     expect(await screen.findByText('Cancelado lo pendiente')).toBeInTheDocument()
     expect(screen.getByText(/los comentarios del pull request se quedan/)).toBeInTheDocument()
   })

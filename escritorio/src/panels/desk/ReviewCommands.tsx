@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { App, Button, Flex, Typography } from 'antd'
+import { DeleteOutlined, ReloadOutlined, StopOutlined, UndoOutlined } from '@ant-design/icons'
+import { App, Button, Flex, Tooltip, Typography } from 'antd'
 
 import { api, ApiError } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
@@ -7,7 +8,7 @@ import { useReviewSession, type ReviewSession } from '@/panels/desk/reviewSessio
 import { useSession } from '@/session/session'
 
 /**
- * Cancelar, reintentar y olvidar junto al estado de la review. El lector no ve botones.
+ * Eliminar, relanzar y cancelar junto al estado de la review. El lector no ve botones.
  *
  * `reviewKey` y `detail`, si vienen, mandan. Si no, se leen de la sesión que la
  * ficha publica al terminar el GET. `onSettled` corre al terminar el POST,
@@ -35,12 +36,13 @@ export interface ReviewCommandsProps {
   onSettled?: () => void
 }
 
-type Command = 'cancel' | 'retry' | 'forget'
+type Command = 'cancel' | 'retry' | 'forget' | 'relaunch'
 
 const VERB: Record<Command, string> = {
   cancel: 'cancelar',
   retry: 'reintentar',
-  forget: 'olvidar',
+  forget: 'eliminar',
+  relaunch: 'relanzar',
 }
 
 const EFFECT: Record<string, { title: string; description: string }> = {
@@ -57,8 +59,12 @@ const EFFECT: Record<string, { title: string; description: string }> = {
     description: 'Vuelve a la cola con los intentos a cero.',
   },
   forgotten: {
-    title: 'Borrado encolado',
-    description: 'El worker retirará el hilo y el artefacto. Los comentarios publicados se quedan.',
+    title: 'Eliminación encolada',
+    description: 'El worker retirará el hilo, el artefacto y el estado local. Los comentarios publicados se quedan.',
+  },
+  relaunched: {
+    title: 'Relanzamiento encolado',
+    description: 'Se borra esta ejecución y se encola otra desde cero. Los comentarios publicados se quedan.',
   },
 }
 
@@ -77,16 +83,13 @@ function commandPath(reviewKey: string, command: Command): string {
   return `/api/reviews/${key}/${command}`
 }
 
-function cancelLabel(detail: ReviewCommandDetail): string | null {
-  const trace = detail.trace
-  if (trace?.state === 'completed') return null
-  if (trace == null) {
-    if (detail.in_dead === true || detail.tracked !== true) return null
-    return 'Cancelar'
-  }
-  if (trace.pause_kind === 'fix') return 'Cancelar lo pendiente'
-  if (trace.pause_kind === 'human') return 'Cancelar la review'
-  return 'Cancelar'
+/** En curso o en cola. Una pausa, un descarte o una review terminada están parados. */
+function isRunning(detail: ReviewCommandDetail): boolean {
+  const state = detail.trace?.state ?? ''
+  if (state === 'completed' || state === 'paused') return false
+  if (detail.in_dead === true || detail.paused != null) return false
+  if (state === 'in_progress') return true
+  return detail.tracked === true
 }
 
 function retryAllowed(detail: ReviewCommandDetail): boolean {
@@ -180,8 +183,9 @@ function CommandBar({
   const [pending, setPending] = useState<Command | null>(null)
   const busy = useRef(false)
   const confirming = useRef(false)
-  const label = cancelLabel(detail)
+  const running = isRunning(detail)
   const retry = retryAllowed(detail)
+  const stopped = !running && pending === null
 
   async function run(command: Command) {
     if (busy.current) return
@@ -211,47 +215,93 @@ function CommandBar({
     }
   }
 
-  function askForget() {
-    if (busy.current || confirming.current) return
+  function ask(command: 'forget' | 'relaunch') {
+    if (busy.current || confirming.current || running) return
     confirming.current = true
+    const wipe = command === 'forget'
     modal.confirm({
-      title: 'Olvidar esta review',
+      title: wipe ? 'Eliminar esta review' : 'Relanzar esta review',
       content: (
         <div>
           <p>
-            Se borrarán el hilo y el artefacto locales de <Typography.Text code>{reviewKey}</Typography.Text>.
+            {wipe
+              ? 'Se borrarán el hilo, el artefacto, el histórico y el razonamiento de '
+              : 'Se borrará esta ejecución y se encolará otra desde cero de '}
+            <Typography.Text code>{reviewKey}</Typography.Text>.
           </p>
           <p style={{ marginBottom: 0 }}>
-            Los comentarios ya publicados en el pull request no se tocan. Esta acción no se puede deshacer desde el
-            panel.
+            Los comentarios ya publicados en el pull request se quedan: el panel no puede quitarlos. Esta acción no se
+            deshace desde aquí.
           </p>
         </div>
       ),
-      okText: 'Olvidar',
-      okButtonProps: { danger: true },
+      okText: wipe ? 'Eliminar' : 'Relanzar',
+      okButtonProps: wipe ? { danger: true } : undefined,
       cancelText: 'No, dejarla',
       afterClose: () => {
         confirming.current = false
       },
-      onOk: () => run('forget'),
+      onOk: () => run(command),
     })
   }
 
+  const parked = running ? 'Solo cuando la review está parada' : undefined
+
   return (
     <Flex gap={8} wrap role="group" aria-label="Comandos de la review" style={{ flex: '0 0 auto', padding: '8px 12px' }}>
-      {label !== null ? (
+      <Tooltip title={parked}>
+        <span>
+          <Button
+            size="small"
+            color="danger"
+            variant="solid"
+            icon={<DeleteOutlined />}
+            aria-label="Eliminar"
+            disabled={!stopped}
+            loading={pending === 'forget'}
+            onClick={() => ask('forget')}
+          >
+            Eliminar
+          </Button>
+        </span>
+      </Tooltip>
+      <Tooltip title={parked}>
+        <span>
+          <Button
+            size="small"
+            color="primary"
+            variant="solid"
+            icon={<ReloadOutlined />}
+            aria-label="Relanzar"
+            disabled={!stopped}
+            loading={pending === 'relaunch'}
+            onClick={() => ask('relaunch')}
+          >
+            Relanzar
+          </Button>
+        </span>
+      </Tooltip>
+      {running ? (
         <Button
           size="small"
+          color="orange"
+          variant="solid"
+          icon={<StopOutlined />}
+          aria-label="Cancelar"
           disabled={pending !== null}
           loading={pending === 'cancel'}
           onClick={() => void run('cancel')}
         >
-          {label}
+          Cancelar
         </Button>
       ) : null}
       {retry ? (
         <Button
           size="small"
+          color="green"
+          variant="outlined"
+          icon={<UndoOutlined />}
+          aria-label="Reintentar"
           disabled={pending !== null}
           loading={pending === 'retry'}
           onClick={() => void run('retry')}
@@ -259,9 +309,6 @@ function CommandBar({
           Reintentar
         </Button>
       ) : null}
-      <Button size="small" danger disabled={pending !== null} loading={pending === 'forget'} onClick={askForget}>
-        Olvidar
-      </Button>
     </Flex>
   )
 }

@@ -668,6 +668,8 @@ class ReviewRequest(BaseModel):
     # el hilo, el artefacto de Claude y el estado local. Los comentarios del PR
     # se quedan (ADR-0034).
     forget: bool = False
+    # Con `forget`: al terminar el borrado, el worker encola un lanzamiento nuevo.
+    relaunch: bool = False
 
     # Generacion de la ejecucion. «Eliminar» la sube; un job con una menor no
     # corre, para que un rezagado no rehaga lo que se acaba de borrar.

@@ -566,6 +566,21 @@ def test_eliminar_sube_la_generacion_y_encola_el_borrado() -> None:
     assert queue.dequeue() is None
 
 
+def test_relanzar_encola_el_borrado_con_el_motor_publicado() -> None:
+    service, queue, _paused, _marker = _service()
+
+    effect = service.relaunch(_REVIEW_KEY, actor="ana", engine="claude")
+
+    assert effect.value == "relaunched"
+    job = queue.dequeue()
+    assert job is not None
+    assert job.forget is True
+    assert job.relaunch is True
+    assert job.engine == "claude"
+    assert job.review_key == _REVIEW_KEY
+    assert queue.dequeue() is None
+
+
 def test_eliminar_una_clave_sin_commit_no_encola() -> None:
     service, queue, _paused, _marker = _service()
     with pytest.raises(CommandError):
