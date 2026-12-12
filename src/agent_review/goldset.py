@@ -93,6 +93,8 @@ def load_case(name: str, *, root: Path | None = None) -> GoldsetCase:
     directory = _case_dir(name, root)
     data = _read_labels(directory / "labels.yaml", name)
     diff_path = directory / "diff.patch"
+    if not diff_path.is_file():
+        raise GoldsetError(f"el caso {name} no tiene diff.patch")
     diff = diff_path.read_text(encoding="utf-8")
     if diff.strip() == "":
         raise GoldsetError(f"el caso {name} no tiene diff")

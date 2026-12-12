@@ -7,16 +7,16 @@
 
 ## Bloque A — el servidor
 
-- [ ] **DF1** `ReviewQueue.in_flight(review_key)`: Redis recorre
+- [x] **DF1** `ReviewQueue.in_flight(review_key)`: Redis recorre
       `{cola}:processing:*` sin los `:hb`; la cola en memoria recuerda el job
       entre `dequeue` y `ack`. Tests de las dos.
-- [ ] **DF2** H42: `forget` y `relaunch` responden `409` si la review está en
+- [x] **DF2** H42: `forget` y `relaunch` responden `409` si la review está en
       vuelo, antes de `bump_generation`. La que solo está en cola se sigue
       retirando. Tests del servicio y del endpoint.
-- [ ] **DF3** H29: `load_case` trata un `diff.patch` ausente como
+- [x] **DF3** H29: `load_case` trata un `diff.patch` ausente como
       `GoldsetError`; `relaunch` carga el caso antes de borrar y responde `409`
       si no carga; `_enqueue_fresh_launch` deja el motivo en el diario.
-- [ ] **DF4** `docs/operacion.md` §5: los `409` nuevos de `forget` y
+- [x] **DF4** `docs/operacion.md` §5: los `409` nuevos de `forget` y
       `relaunch`.
 
 **Checkpoint A.** Los criterios de H42 (servidor) y H29. `make test` en verde.

@@ -960,6 +960,41 @@ def test_relanzar_borra_y_encola_un_lanzamiento_nuevo(tmp_path: Path) -> None:
     assert queue.dequeue() is None
 
 
+def test_relanzar_un_caso_que_desaparecio_lo_dice_en_el_diario(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Graph:
+        def __init__(self) -> None:
+            self.checkpointer = type("Saver", (), {"delete_thread": lambda self, thread_id: None})()
+
+        def invoke(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("relanzar no invoca el grafo en el borrado")
+
+    monkeypatch.setattr("agent_review.goldset.goldset_root", lambda: tmp_path)
+    queue = InMemoryReviewQueue()
+    request = ReviewRequest(
+        repo="goldset/borrado",
+        pr_id=1,
+        head_sha="head",
+        pipeline_id="gold-1",
+        forget=True,
+        relaunch=True,
+        goldset="borrado",
+    )
+    _consume(
+        queue,
+        _Graph(),
+        request,
+        max_attempts=3,
+        claude_store=ClaudeArtifactStore(root=tmp_path),
+    )
+
+    assert queue.dequeue() is None
+    [line] = queue.journal(request.review_key)
+    assert "No se relanzó el caso borrado" in line
+    assert "no está en el gold set" in line
+
+
 def test_un_lanzamiento_nuevo_adopta_la_generacion_vigente() -> None:
     class _Stop:
         def __init__(self) -> None:

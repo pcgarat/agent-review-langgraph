@@ -183,6 +183,15 @@ class ReviewQueue(Protocol):
         """
         ...
 
+    def in_flight(self, review_key: str) -> bool:
+        """True si algún worker tiene un job de esa ejecucion sin confirmar.
+
+        Mira las listas de procesamiento, no el progreso: entre dos nodos el
+        progreso puede estar vacio y la lista no. Un job de un worker muerto
+        cuenta hasta que otro lo reclame, porque va a volver a correr.
+        """
+        ...
+
 
 class _Inflight:
     """Saca un job a una lista propia y lo devuelve a la cola si nadie lo confirma.
@@ -259,18 +268,26 @@ class _Inflight:
         self._owner._client.lrem(self._processing, 1, payload)
 
     def reclaim(self) -> int:
-        client = self._owner._client
         moved = 0
-        prefix = f"{self._source}:processing:"
         keys = [self._processing]
-        for key in client.scan_iter(match=f"{prefix}*"):
-            if key == self._processing or str(key).endswith(":hb"):
-                continue
-            keys.append(str(key))
+        keys += [key for key in self._processing_keys() if key != self._processing]
         for key in keys:
             if self._should_reclaim(key, own=key == self._processing):
                 moved += self._move_back(key)
         return moved
+
+    def holds(self, review_key: str) -> bool:
+        client = self._owner._client
+        return any(
+            _review_key_of(raw) == review_key
+            for key in self._processing_keys()
+            for raw in client.lrange(key, 0, -1)
+        )
+
+    def _processing_keys(self) -> list[str]:
+        prefix = f"{self._source}:processing:"
+        keys = (_as_text(key) for key in self._owner._client.scan_iter(match=f"{prefix}*"))
+        return [key for key in keys if not key.endswith(":hb")]
 
     def _should_reclaim(self, key: str, *, own: bool) -> bool:
         client = self._owner._client
@@ -379,6 +396,9 @@ class RedisReviewQueue:
 
     def touch_inflight(self) -> None:
         self._flight.touch()
+
+    def in_flight(self, review_key: str) -> bool:
+        return self._flight.holds(review_key)
 
     def dead_letter(self, request: ReviewRequest, *, reason: str, error: str = "") -> None:
         self._client.rpush(
@@ -533,6 +553,7 @@ class InMemoryReviewQueue:
         self._failures: dict[str, list[str]] = {}
         self._journal: dict[str, list[str]] = {}
         self._generation: dict[str, int] = {}
+        self._inflight: str | None = None
 
     def enqueue(self, request: ReviewRequest) -> None:
         self._items.append(request.model_dump_json())
@@ -543,13 +564,18 @@ class InMemoryReviewQueue:
             return None
         payload = self._items.popleft()
         try:
-            return ReviewRequest.model_validate_json(payload)
+            request = ReviewRequest.model_validate_json(payload)
         except ValueError:
             self._dead.append(_raw_dead_letter_payload(payload, reason="Job ilegible"))
             return None
+        self._inflight = request.review_key
+        return request
 
     def ack(self) -> None:
-        return None
+        self._inflight = None
+
+    def in_flight(self, review_key: str) -> bool:
+        return self._inflight == review_key
 
     def reclaim_inflight(self) -> int:
         return 0

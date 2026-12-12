@@ -167,8 +167,12 @@ class CommandService:
         en la cola, para que no arranquen y rehagan lo que se va a borrar. El
         worker, al tomar el job, borra el hilo y el artefacto. Los comentarios
         ya publicados en el PR se quedan.
+
+        Una review que un worker esta ejecutando no se borra (`409`): con el
+        worker secuencial, terminaria y publicaria antes del borrado.
         """
         request = _request_to_forget(review_key)
+        self._refuse_in_flight(review_key)
         generation = self._queue.bump_generation(review_key)
         self._queue.withdraw(review_key)
         self._queue.enqueue(
@@ -184,11 +188,16 @@ class CommandService:
 
         El lanzamiento lo encola el worker cuando el borrado ya ha corrido, en
         el mismo job: dos peticiones seguidas podrían lanzar antes de borrar.
+
+        Un caso del gold set que ya no carga no se relanza ni se borra (`409`).
         """
         if engine not in ("llm", "claude"):
             raise CommandError(f"Motor {engine!r} desconocido")
         request = _request_to_forget(review_key)
         goldset = request.repo.split("/", 1)[1] if request.repo.startswith("goldset/") else ""
+        if goldset:
+            _check_case(goldset)
+        self._refuse_in_flight(review_key)
         generation = self._queue.bump_generation(review_key)
         self._queue.withdraw(review_key)
         self._queue.enqueue(
@@ -265,6 +274,12 @@ class CommandService:
         )
         return CommandEffect.DECIDED
 
+    def _refuse_in_flight(self, review_key: str) -> None:
+        if self._queue.in_flight(review_key):
+            raise CommandError(
+                f"{review_key} sigue en un worker; espera a que termine o cancélala antes"
+            )
+
     def _decide_sealed(
         self, review_key: str, *, actor: str, items: list[FindingDecision]
     ) -> CommandEffect:
@@ -296,6 +311,15 @@ def _fix_cancellation(paused: PausedReview) -> ReviewRequest:
         for job in paused.fix_request.jobs
     ]
     return paused.request.model_copy(update={"fix_resolution": FixResolutions(items=items)})
+
+
+def _check_case(name: str) -> None:
+    from agent_review.goldset import GoldsetError, load_case
+
+    try:
+        load_case(name)
+    except GoldsetError as exc:
+        raise CommandError(f"No se puede relanzar el caso {name}: {exc}") from exc
 
 
 def _request_to_forget(review_key: str) -> ReviewRequest:

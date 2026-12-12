@@ -2561,8 +2561,14 @@ def _enqueue_fresh_launch(queue: ReviewQueue, request: ReviewRequest) -> None:
 
         try:
             fresh = request_for(load_case(request.goldset))
-        except GoldsetError:
+        except GoldsetError as exc:
             logger.exception("No se pudo relanzar el caso %s", request.goldset)
+            _journal(
+                queue,
+                request.review_key,
+                f"No se relanzó el caso {request.goldset}: {exc}. "
+                "La ejecución anterior ya se borró.",
+            )
             return
         queue.enqueue(fresh)
         logger.info("Caso %s relanzado como %s", request.goldset, fresh.review_key)
