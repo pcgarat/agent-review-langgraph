@@ -776,7 +776,9 @@ reviews (Lanzar, Reviews, Evaluaciones, Bandeja y el grafo). En una review, el p
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
 ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
 las que tenía acceso y si tenía el sandbox. El grafo es el
-que `scope` guardó en `graph_shape`. En el motor `llm`, el nodo `reviewer` de
+que `scope` guardó en `graph_shape`. Al abrir la ficha el grafo queda centrado.
+Los controles son iconos (acercar, alejar, encajar) y, cuando hay recorrido, un
+interruptor que deja solo los nodos que se ejecutaron y cierra el hueco. En el motor `llm`, el nodo `reviewer` de
 esa forma se dibuja como un cuadrado por persona con modelo, en fila: al
 elegirlo, el panel derecho y el razonamiento son solo los suyos. La que esta
 ejecución no llamó se ve más transparente

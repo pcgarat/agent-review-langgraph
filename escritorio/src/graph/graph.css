@@ -165,25 +165,11 @@
 
 .graph-canvas__controls {
   display: flex;
-  gap: 4px;
-}
-
-.graph-canvas__controls button {
-  font: inherit;
-  cursor: pointer;
-  color: var(--ant-color-text);
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 2px 4px;
   background: var(--ant-color-bg-elevated);
   border: 1px solid var(--ant-color-border);
   border-radius: var(--ant-border-radius);
-  padding: 2px 8px;
-}
-
-.graph-canvas__controls button:hover {
-  border-color: var(--ant-color-primary);
-  color: var(--ant-color-primary);
-}
-
-.graph-canvas__controls button:focus-visible {
-  outline: 2px solid var(--ant-color-primary);
-  outline-offset: 2px;
 }

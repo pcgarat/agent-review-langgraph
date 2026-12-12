@@ -178,6 +178,7 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
                     forma={graphShape(data.trace)}
                     elegido={nodeId}
                     medidas={measuresWithPersonas(data.trace?.nodes ?? [], data.trace?.reviewers ?? [])}
+                    centerKey={reviewKey}
                     onNodeClick={setNodeId}
                     onNodeContextMenu={(id, point) => setMenu({ nodeId: id, ...point })}
                     personas={reviewerPersonas(data.engine, data.models)}

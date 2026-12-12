@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react'
+import { ExpandOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
+import { Button, Switch, Tooltip } from 'antd'
 import {
   Background,
   Handle,
@@ -17,7 +27,7 @@ import {
 import '@xyflow/react/dist/style.css'
 
 import type { NodeMeasure } from '@/graph/nodeMeasures'
-import { projectGraph } from '@/graph/project'
+import { onlyExecuted, projectGraph } from '@/graph/project'
 import type { Engine, GraphShape, GraphTrace, Phase, ProjectedGraph } from '@/graph/types'
 
 import './graph.css'
@@ -40,6 +50,8 @@ export interface GraphCanvasProps {
   elegido?: string | null
   /** Tiempo, tokens y caché de los nodos que ya corrieron. */
   medidas?: Readonly<Record<string, NodeMeasure>>
+  /** Cambia al abrir otra ficha: el grafo vuelve al centro. */
+  centerKey?: string
 }
 
 interface StepData extends Record<string, unknown> {
@@ -132,20 +144,48 @@ function toEdges(projected: ProjectedGraph): Edge[] {
 
 const nodeTypes = { step: StepView }
 
-function ZoomBar() {
+function ZoomBar({
+  ranOnly,
+  onRanOnly,
+  showRanOnly,
+}: {
+  ranOnly: boolean
+  onRanOnly: (value: boolean) => void
+  showRanOnly: boolean
+}) {
   const { zoomIn, zoomOut, fitView } = useReactFlow()
   return (
     <Panel position="top-left" className="graph-canvas__controls nopan nodrag">
-      <button type="button" aria-label="Acercar" onClick={() => void zoomIn()}>
-        Acercar
-      </button>
-      <button type="button" aria-label="Alejar" onClick={() => void zoomOut()}>
-        Alejar
-      </button>
-      <button type="button" aria-label="Encajar" onClick={() => void fitView({ padding: 0.15 })}>
-        Encajar
-      </button>
+      <IconButton label="Acercar" icon={<ZoomInOutlined />} onClick={() => void zoomIn()} />
+      <IconButton label="Alejar" icon={<ZoomOutOutlined />} onClick={() => void zoomOut()} />
+      <IconButton label="Encajar" icon={<ExpandOutlined />} onClick={() => void fitView({ padding: 0.2 })} />
+      {showRanOnly ? (
+        <Tooltip title="Solo ejecutados">
+          <Switch
+            size="small"
+            checked={ranOnly}
+            onChange={onRanOnly}
+            aria-label="Solo ejecutados"
+          />
+        </Tooltip>
+      ) : null}
     </Panel>
+  )
+}
+
+function IconButton({
+  label,
+  icon,
+  onClick,
+}: {
+  label: string
+  icon: ReactNode
+  onClick: () => void
+}) {
+  return (
+    <Tooltip title={label}>
+      <Button type="text" size="small" aria-label={label} icon={icon} onClick={onClick} />
+    </Tooltip>
   )
 }
 
@@ -170,11 +210,19 @@ function CanvasBody({
   forma,
   elegido,
   medidas,
+  centerKey,
 }: GraphCanvasProps) {
-  const projected = useMemo(
+  const full = useMemo(
     () => projectGraph(motor, traza, personas, forma),
     [motor, traza, personas, forma],
   )
+  const [ranOnly, setRanOnly] = useState(false)
+  const cardKey = useRef(centerKey)
+  if (cardKey.current !== centerKey) {
+    cardKey.current = centerKey
+    setRanOnly(false)
+  }
+  const projected = useMemo(() => (ranOnly ? onlyExecuted(full) : full), [ranOnly, full])
   const [nodes, setNodes] = useState(() => toNodes(projected, medidas))
   const [edges, setEdges] = useState(() => toEdges(projected))
   const chosen = useRef<string | null>(null)
@@ -243,6 +291,29 @@ function CanvasBody({
   )
 
   const frame = useRef<HTMLDivElement>(null)
+  const { fitView } = useReactFlow()
+  const fitRef = useRef(fitView)
+  fitRef.current = fitView
+  const viewKey = `${centerKey ?? ''}::${ranOnly ? 'ran' : 'all'}::${projected.nodes.map((node) => node.id).join(',')}`
+  useEffect(() => {
+    const root = frame.current
+    if (root == null) return
+    let done = false
+    const fit = () => {
+      if (done || root.clientWidth < 8 || root.clientHeight < 8) return
+      done = true
+      void fitRef.current({ padding: 0.2, duration: 0 })
+      observer.disconnect()
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(root)
+    fit()
+    return () => {
+      done = true
+      observer.disconnect()
+    }
+  }, [viewKey])
+
   useEffect(() => {
     const root = frame.current
     if (root === null || onNodeContextMenu === undefined) return
@@ -300,7 +371,7 @@ function CanvasBody({
         else choose(null)
       }}
     >
-      <ZoomBar />
+      <ZoomBar ranOnly={ranOnly} onRanOnly={setRanOnly} showRanOnly={traza != null} />
       <Background color="var(--ant-color-border-secondary)" />
     </ReactFlow>
     </div>

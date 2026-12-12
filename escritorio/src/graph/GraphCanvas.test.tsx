@@ -62,14 +62,33 @@ describe('lienzo del grafo', () => {
     }
   })
 
-  it('ofrece acercar, alejar y encajar', () => {
+  it('ofrece acercar, alejar y encajar como iconos', async () => {
     renderCanvas()
-    fireEvent.click(screen.getByRole('button', { name: 'Acercar' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Alejar' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Encajar' }))
-    expect(screen.getByRole('button', { name: 'Acercar' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Alejar' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Encajar' })).toBeEnabled()
+    for (const name of ['Acercar', 'Alejar', 'Encajar']) {
+      const button = screen.getByRole('button', { name })
+      fireEvent.click(button)
+      expect(button).toBeEnabled()
+      expect(button).not.toHaveTextContent(name)
+    }
+    expect(screen.queryByRole('switch', { name: 'Solo ejecutados' })).not.toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Encajar' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Encajar')
+  })
+
+  it('el interruptor deja solo los nodos que se ejecutaron', () => {
+    renderCanvas({
+      traza: {
+        state: 'completed',
+        nodes: [{ name: 'scope' }],
+        next: [],
+      },
+    })
+    expect(screen.getByLabelText('Fusión, apagado')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Solo ejecutados' }))
+    expect(screen.queryByLabelText(/Fusión/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Alcance, hecho')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Solo ejecutados' }))
+    expect(screen.getByLabelText('Fusión, apagado')).toBeInTheDocument()
   })
 
   it('avisa qué nodo se elige con el teclado', () => {
