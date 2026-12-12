@@ -65,6 +65,7 @@ describe('panel del log', () => {
   afterEach(() => {
     clearReviewSession()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('sin flags solo está el diario', () => {
@@ -73,8 +74,8 @@ describe('panel del log', () => {
     const diary = screen.getByRole('region', { name: 'Diario' })
     expect(diary.querySelector('pre')?.textContent).toBe('nota\n\nlínea del worker')
     expect(screen.getByRole('tab', { name: 'Diario', selected: true })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Abrir diario' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Abrir razonamiento' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Abrir diario' })).not.toHaveAttribute('aria-pressed')
+    expect(screen.getByRole('button', { name: 'Abrir razonamiento' })).not.toHaveAttribute('aria-pressed')
     expect(screen.queryByRole('button', { name: 'Abrir consola' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Abrir transcripción' })).not.toBeInTheDocument()
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
@@ -156,7 +157,7 @@ describe('panel del log', () => {
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la sesión')
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('journal de la sesión')
     expect(screen.getByRole('button', { name: 'Abrir consola' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Abrir razonamiento' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('tab', { name: 'Razonamiento' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Abrir transcripción' })).not.toBeInTheDocument()
 
     openChannel('consola')
@@ -275,7 +276,7 @@ describe('panel del log', () => {
 
     expect(screen.queryByRole('tab', { name: 'Diario' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Diario' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Abrir diario' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Abrir diario' })).not.toHaveAttribute('aria-pressed')
     expect(screen.getByRole('tablist', { name: 'Canales de la review' })).toBeInTheDocument()
 
     openChannel('razonamiento')
@@ -290,7 +291,38 @@ describe('panel del log', () => {
     expect(screen.getByRole('tab', { name: 'Diario', selected: true })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la review')
   })
+
+  it('ningún icono de canal se anuncia como alternancia', () => {
+    renderLog({ console_available: true, claude: { events_available: true } })
+    openChannel('razonamiento')
+    const toolbar = screen.getByRole('toolbar', { name: 'Abrir un canal' })
+    for (const button of toolbar.querySelectorAll('button')) {
+      expect(button).not.toHaveAttribute('aria-pressed')
+    }
+  })
+
+  it('el fallo de una pestaña no tapa las demás y cerrar cierra la que falló', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const onCloseTab = vi.fn()
+    const tabs = [{ id: 'verify', title: 'Log de verify', content: <Broken /> }]
+    renderLog({ notes: ['nota sana'], reviewKey: KEY, tabs, reveal: { id: 'verify', token: 1 }, onCloseTab })
+
+    expect(screen.getByText('Este panel ha fallado')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Diario' }))
+    expect(screen.queryByText('Este panel ha fallado')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota sana')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Log de verify' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar panel' }))
+    expect(onCloseTab).toHaveBeenCalledWith('verify')
+    expect(screen.queryByRole('tab', { name: 'Log de verify' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Diario', selected: true })).toBeInTheDocument()
+  })
 })
+
+function Broken(): never {
+  throw new Error('pestaña rota')
+}
 
 function sourceClosed(source: FakeEventSource | undefined): boolean {
   return source?.readyState === 2
