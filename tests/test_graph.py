@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+from pathlib import Path
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.domain.models import (
     AutofixClass,
     Finding,
@@ -21,6 +23,16 @@ from agent_review.idempotency import InMemoryIdempotencyStore
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
+
+# Diff mínimo con la línea 3 añadida: lo que el merge necesita para calcular el
+# alcance de contexto (070).
+_FOO_DIFF = (
+    "diff --git a/tests/FooTest.php b/tests/FooTest.php\n"
+    "--- a/tests/FooTest.php\n"
+    "+++ b/tests/FooTest.php\n"
+    "@@ -3,1 +3,1 @@\n"
+    "+falta assert\n"
+)
 
 
 class FakeVcs:
@@ -190,6 +202,77 @@ def test_grafo_de_duplica_hallazgos_de_dos_personas() -> None:
     assert len(outcome.decisions) == 1
     assert len(vcs.inlines) == 1
     assert vcs.comments, "debe publicar el resumen en el PR"
+
+
+def test_el_merge_calcula_el_alcance_e_ignora_al_modelo() -> None:
+    # 070 D3: la línea está en las añadidas del diff de la review, así que el
+    # hallazgo es `in_diff` aunque el modelo haya dicho `outside_diff`.
+    from agent_review.domain.models import ContextScope
+
+    finding = make_finding().model_copy(update={"context_scope": ContextScope.OUTSIDE_DIFF})
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(
+        vcs=vcs, reviewers=[StaticReviewer("correctness", [finding])], policy=policy
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    [merged] = result["merged"]
+    assert merged.context_scope is ContextScope.IN_DIFF
+
+
+def test_el_merge_marca_outside_diff_aunque_el_modelo_diga_in_diff() -> None:
+    # 070 D3: la línea no es añadida del diff de la review.
+    from agent_review.domain.models import ContextScope
+
+    finding = make_finding().model_copy(update={"context_scope": ContextScope.IN_DIFF})
+    diff = (
+        "diff --git a/tests/FooTest.php b/tests/FooTest.php\n"
+        "--- a/tests/FooTest.php\n"
+        "+++ b/tests/FooTest.php\n"
+        "@@ -3,2 +3,3 @@\n"
+        " contexto viejo\n"
+        "+falta assert\n"
+    )
+    vcs = FakeVcs(
+        diff=diff,
+        anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)},
+    )
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(
+        vcs=vcs, reviewers=[StaticReviewer("correctness", [finding])], policy=policy
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    [merged] = result["merged"]
+    assert merged.context_scope is ContextScope.OUTSIDE_DIFF
+    assert "fuera del diff" in vcs.comments[0][2]
+
+
+def test_el_merge_conserva_el_alcance_de_tooling() -> None:
+    # 070 D3 / plan: un grupo grounded no se recalcula; tooling ya lo calculó con
+    # su reancla y recalcular con la línea recolocada le cambiaría el resultado.
+    from agent_review.adapters.tooling_reviewer import ToolingReviewer
+    from agent_review.domain.models import ContextScope
+
+    phpstan = (Path(__file__).parent / "fixtures" / "phpstan" / "analysis.json").read_text(
+        encoding="utf-8"
+    )
+    diff = (Path(__file__).parent / "fixtures" / "diff_emotivoo.diff").read_text(encoding="utf-8")
+    tooling = ToolingReviewer(phpstan_json=phpstan)
+    vcs = FakeVcs(diff=diff)
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[tooling],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    assert result["grounded_findings"], "el hallazgo de tooling debe quedar grounded"
+    merged = {item.file: item for item in result["merged"]}
+    # Tooling reancló a una añadida (la que señaló no lo era): su valor no se
+    # recalcula, y ese es el resultado que conserva. El otro sí cayó en añadida.
+    transfer = merged["src/BackOffice/Application/Wallet/Transfer.php"]
+    assert transfer.context_scope is ContextScope.OUTSIDE_DIFF
+    test_file = merged["tests/BackOffice/Wallet/TransferTest.php"]
+    assert test_file.context_scope is ContextScope.IN_DIFF
 
 
 def test_scope_lee_cada_fichero_una_vez_con_dos_personas() -> None:
@@ -1492,12 +1575,10 @@ def _inline_body(vcs: FakeVcs) -> str:
 
 
 def test_render_muestra_etiqueta_preexistente_sin_cambiar_severidad() -> None:
-    # 008 CX10 / D7: etiqueta visible; severity y accion intactas.
-    from agent_review.domain.models import ContextScope
-
-    finding = make_finding(severity=Severity.P2).model_copy(
-        update={"pre_existing": True, "context_scope": ContextScope.OUTSIDE_DIFF}
-    )
+    # 008 CX10 / D7: etiqueta visible; severity y accion intactas. Desde 070 el
+    # alcance lo calcula el merge, asi que el modelo no puede pintar «fuera del
+    # diff» sobre una linea anadida.
+    finding = make_finding(severity=Severity.P2).model_copy(update={"pre_existing": True})
     vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
     graph = build_graph(
         vcs=vcs,
@@ -1507,11 +1588,10 @@ def test_render_muestra_etiqueta_preexistente_sin_cambiar_severidad() -> None:
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     body = _inline_body(vcs)
     assert "_preexistente_" in body
-    assert "_fuera del diff_" in body
+    assert "_fuera del diff_" not in body
     assert "**[P2]" in body
     assert "_Accion: report_" in body
     assert "preexistente" in vcs.comments[0][2]
-    assert "fuera del diff" in vcs.comments[0][2]
 
 
 def test_inline_no_repite_el_titulo_en_el_cuerpo() -> None:
@@ -1788,6 +1868,7 @@ def test_merge_conserva_el_veredicto_mas_fuerte() -> None:
     merged, _ = _merge_findings(
         [weak, strong],
         {"a": "correctness", "b": "security"},
+        files=parse_unified_diff(_FOO_DIFF),
     )
     assert len(merged) == 1
     assert merged[0].verification is Verification.VERIFIED_GROUNDED
@@ -1811,6 +1892,7 @@ def test_merge_conserva_protected_subject_y_la_severidad_mas_grave() -> None:
     merged, _ = _merge_findings(
         [largo, protegido],
         {"largo": "correctness", "protegido": "security"},
+        files=parse_unified_diff(_FOO_DIFF),
     )
     assert len(merged) == 1
     assert merged[0].severity is Severity.P0
@@ -2022,3 +2104,39 @@ def test_las_notas_de_una_persona_tienen_tope_de_lineas() -> None:
     assert "riesgo 7" in text
     assert "riesgo 8" not in text
     assert "y 1 más" in text
+
+
+def test_un_fichero_de_otro_lote_es_in_diff_si_su_linea_esta_en_el_pr() -> None:
+    """070 C1, criterio de hecho: la etiqueta no depende del reparto en lotes.
+
+    El grafo parte el diff en dos lotes (`batch_max_chars` bajo). La persona del
+    lote A cita una línea añadida del fichero del lote B: el merge calcula con el
+    diff **de la review**, así que la línea existe y el hallazgo es `in_diff`.
+    """
+    from agent_review.domain.models import ContextScope
+
+    diff_a = (
+        "diff --git a/src/a.py b/src/a.py\n"
+        "--- a/src/a.py\n+++ b/src/a.py\n"
+        "@@ -0,0 +1,1 @@\n"
+        "+uno();\n"
+    )
+    diff_b = (
+        "diff --git a/src/b.py b/src/b.py\n"
+        "--- a/src/b.py\n+++ b/src/b.py\n"
+        "@@ -0,0 +1,1 @@\n"
+        "+dos();\n"
+    )
+    finding = make_finding(file="src/b.py").model_copy(
+        update={"id": "cruce-de-lote", "line": 1, "evidence": ["src/b.py:1 dos();"]}
+    )
+    vcs = FakeVcs(diff=diff_a + diff_b)
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [finding])],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        batch_max_chars=len(diff_a) + 1,
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    [merged] = result["merged"]
+    assert merged.context_scope is ContextScope.IN_DIFF

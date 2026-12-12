@@ -16,6 +16,7 @@ import httpx
 import pytest
 from test_worker import FakeVcs, _CountingReviewer, _escalating_finding, _hitl_graph
 
+from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.openai_llm import OpenAiCompatibleLlm
 from agent_review.api.main import _release_quietly
 from agent_review.checkpointer import (
@@ -242,6 +243,15 @@ def test_pista_cita_los_ids_con_espacios() -> None:
 # --- 10. El merge no depende del orden del fan-out ---------------------------
 
 
+# El alcance de contexto es un hecho del merge (070): el diff tiene que ir.
+_DIFF = (
+    "diff --git a/a.php b/a.php\n"
+    "--- a/a.php\n+++ b/a.php\n"
+    "@@ -8,8 +8,8 @@\n"
+    " x\n x\n x\n x\n x\n x\n x\n x\n"
+)
+
+
 def _finding(fid: str, line: int, evidence: int = 1) -> Finding:
     return _escalating_finding().model_copy(
         update={
@@ -259,7 +269,12 @@ def test_merge_es_determinista_y_no_fusiona_la_misma_persona() -> None:
     sources = {"a10": "A", "a14": "A", "b12": "B"}
 
     results = {
-        tuple(sorted(f.id for f in _merge_findings(list(order), sources)[0]))
+        tuple(
+            sorted(
+                f.id
+                for f in _merge_findings(list(order), sources, files=parse_unified_diff(_DIFF))[0]
+            )
+        )
         for order in permutations([a10, a14, b12])
     }
 

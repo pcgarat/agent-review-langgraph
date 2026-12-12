@@ -115,6 +115,10 @@ class Case:
     # ensamblar L1 fiel; el replay del caso de juguete no los necesita.
     fixtures: Path | None = None
     base_fixtures: Path | None = None
+    # Lo que el PR declara (070 D5), del bloque `pr:` de `labels.yaml`. Sin él, el
+    # título es el nombre del caso y el cuerpo va vacío: como antes.
+    pr_title: str = ""
+    pr_description: str = ""
 
     def labels(self) -> tuple[Label, ...]:
         return (*self.expected, *self.must_not_report, *self.acceptable)
@@ -164,6 +168,7 @@ def load_case(directory: str | Path) -> Case:
     data = _read_yaml(base / "labels.yaml")
     diff = (base / "diff.patch").read_text(encoding="utf-8")
     scope = data.get("scope") or {}
+    pr = data.get("pr") or {}
     head_root = base / "fixtures" / "head"
     base_root = base / "fixtures" / "base"
     case = Case(
@@ -182,6 +187,8 @@ def load_case(directory: str | Path) -> Case:
         acceptable=tuple(_label(item) for item in data.get(LBL_ACCEPTABLE) or []),
         fixtures=head_root if head_root.is_dir() else None,
         base_fixtures=base_root if base_root.is_dir() else None,
+        pr_title=str(pr.get("title") or "") if isinstance(pr, dict) else "",
+        pr_description=str(pr.get("description") or "") if isinstance(pr, dict) else "",
     )
     _validate_labels(case)
     return case
@@ -1300,7 +1307,8 @@ class CaseVcs:
         return PullRequestInfo(
             repo=repo,
             pr_id=pr_id,
-            title=self.case.name,
+            title=self.case.pr_title or self.case.name,
+            description=self.case.pr_description,
             source_branch="feature",
             destination_branch="main",
             author="author",
@@ -1407,6 +1415,7 @@ def run_case(
     guide: str | None = None,
     diff_strategy: str = "entero",
     batch_max_chars: int = 20_000,
+    budget_total: int | None = None,
 ) -> Run:
     """Corre el **grafo real** sobre el caso con las personas y el VCS inyectados.
 
@@ -1452,6 +1461,7 @@ def run_case(
         verification_enabled=False,
         diff_strategy=diff_strategy,
         batch_max_chars=batch_max_chars,
+        budget_total=budget_total,
     ).compile()
     state = graph.invoke(
         {
@@ -1496,6 +1506,7 @@ def evaluate(
     guide: str | None = None,
     diff_strategy: str = "entero",
     batch_max_chars: int = 20_000,
+    budget_total: int | None = None,
 ) -> Report:
     """Corre el grafo sobre el caso y devuelve el informe (E7/E9).
 
@@ -1516,6 +1527,7 @@ def evaluate(
         guide=guide,
         diff_strategy=diff_strategy,
         batch_max_chars=batch_max_chars,
+        budget_total=budget_total,
     )
     return report
 
@@ -1535,6 +1547,7 @@ def evaluate_detail(
     guide: str | None = None,
     diff_strategy: str = "entero",
     batch_max_chars: int = 20_000,
+    budget_total: int | None = None,
 ) -> tuple[Report, Run]:
     """El informe y la corrida. La corrida trae los hallazgos y los ficheros omitidos."""
     run = run_case(
@@ -1549,6 +1562,7 @@ def evaluate_detail(
         guide=guide,
         diff_strategy=diff_strategy,
         batch_max_chars=batch_max_chars,
+        budget_total=budget_total,
     )
     # En *replay* un lote fallido no es una medida: es un fallo del harness o de la
     # grabacion. Publicarlo como recall seria medir el pasado con un numero (R2c).

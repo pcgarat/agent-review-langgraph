@@ -476,9 +476,9 @@ def test_el_modelo_no_puede_autoverificarse() -> None:
     assert finding.failure_scenario == "escenario de prueba"
 
 
-def test_context_scope_del_modelo_se_lee_y_lo_desconocido_cae_a_none() -> None:
-    from agent_review.domain.models import ContextScope
-
+def test_el_alcance_del_modelo_no_se_copia() -> None:
+    # 070 D3: lo calcula el merge con el diff de la review. La persona lo deja
+    # en `None` diga lo que diga el modelo.
     fuera = _finding_json(context_scope="outside_diff")
     raro = _finding_json(context_scope="quizas", line=13, title="Otro hallazgo")
     findings = (
@@ -486,7 +486,7 @@ def test_context_scope_del_modelo_se_lee_y_lo_desconocido_cae_a_none() -> None:
         .review(repo="r", pr_id=1, diff=DIFF)
         .findings
     )
-    assert [f.context_scope for f in findings] == [ContextScope.OUTSIDE_DIFF, None]
+    assert [f.context_scope for f in findings] == [None, None]
 
 
 def test_l0_ignora_pre_existing_del_modelo() -> None:
@@ -528,15 +528,14 @@ def test_el_prompt_pide_escenario_y_alcance_y_no_requires_verification() -> None
 
 
 def test_system_pide_humildad_outside_diff() -> None:
-    # 008 CX9 / D6: regla en el system; un hallazgo outside_diff sobrevive.
-    from agent_review.domain.models import ContextScope
-
+    # 008 CX9 / D6: regla en el system; un hallazgo outside_diff sobrevive. Desde
+    # 070 el valor que el modelo declare no llega al hallazgo publicado.
     llm = FakeLlm(_response(_finding_json(context_scope="outside_diff")))
     reviewer = LlmReviewer(llm=llm)
     [finding] = reviewer.review(repo="r", pr_id=1, diff=DIFF).findings
     assert "outside_diff" in llm.calls[0][0]
     assert "no inventes" in llm.calls[0][0]
-    assert finding.context_scope is ContextScope.OUTSIDE_DIFF
+    assert finding.context_scope is None
     assert finding.severity is Severity.P2
 
 

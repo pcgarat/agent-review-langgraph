@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-16
+Última modificación: 2026-12-12 | Creado: 2026-10-16
 
 # 11 — Recorrido de una review, caso a caso
 
@@ -60,8 +60,12 @@ casi vacía: los campos se van llenando por el camino.
 
 ```python
 def merge(state: ReviewState) -> ReviewState:
-    merged = _merge_findings(state["findings"], ...)
-    return {"merged": merged}          # solo lo que cambia
+    merged, grounded_ids, groups = _merge_groups(
+        state["findings"],
+        state["finding_sources"],
+        files=parse_unified_diff(state["diff"]),   # el diff de la review, no el lote
+    )
+    return {"merged": merged, "grounded_findings": grounded_ids}  # solo lo que cambia
 ```
 
 Un nodo **no** devuelve el estado entero, solo las claves que quiere tocar. LangGraph

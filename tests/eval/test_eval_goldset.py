@@ -101,6 +101,9 @@ def test_la_grabacion_es_la_de_la_hoja_y_no_hay_baseline() -> None:
         assert (case_dir / "recorded.json").is_file()
         for name in ("recorded_tools.json", "expected_report.json"):
             assert not (case_dir / name).exists()
+    # El caso de la 070 guarda además la referencia con la cola de antes, que no
+    # es baseline: su uso es comparar las dos medidas.
+    assert (goldset.GOLD_DIR / "l-despensa" / "recorded_referencia.json").is_file()
 
 
 @pytest.mark.parametrize("case_dir", _cases(), ids=lambda path: path.name)
@@ -375,9 +378,9 @@ def test_l_nomina_no_cabe_en_un_lote_y_entra_por_grupos() -> None:
 
 
 def test_el_replay_de_la_regrabacion_mide() -> None:
-    """La grabación del 2026-12-12 casa el prompt de ADR-0070.
+    """La grabación del 2026-12-12 casa el prompt de ADR-0070 y ADR-0072.
 
-    Cinco informes con recall y el oráculo de `l-nomina`, que sigue sin grabación.
+    Seis informes con recall y el oráculo de `l-nomina`, que sigue sin grabación.
     """
     proc = subprocess.run(
         [sys.executable, "scripts/eval.py", "report"],
@@ -387,6 +390,6 @@ def test_el_replay_de_la_regrabacion_mide() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.count('"recall"') == 5
+    assert proc.stdout.count('"recall"') == 6
+    assert proc.stdout.count("sin grabación") == 1
     assert "l-nomina" in proc.stdout
-    assert "sin grabación" in proc.stdout

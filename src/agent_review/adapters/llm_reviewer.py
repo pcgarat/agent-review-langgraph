@@ -30,7 +30,6 @@ from agent_review.adapters.tool_loop import (
 from agent_review.diff_page import DiffPages
 from agent_review.domain.contracts import ContractError, validate_finding
 from agent_review.domain.models import (
-    ContextScope,
     Finding,
     FindingReadings,
     ReviewContext,
@@ -817,6 +816,10 @@ class LlmReviewer:
                     repo=self._repo,
                     pr_id=self._pr_id,
                     intent=self._context.intent if self._context is not None else "",
+                    pr_title=self._context.pr_title if self._context is not None else "",
+                    pr_description=(
+                        self._context.pr_description if self._context is not None else ""
+                    ),
                     files=tuple(paths or ()),
                     numbered_diff=numbered,
                     context_l1=f"CONTEXT:{l1}" if l1 else "",
@@ -1310,7 +1313,9 @@ def _to_finding(
         # El modelo propone hipotesis: no puede autopromoverse (007 §5.4). Lo que
         # devuelva en `verification`/`verification_evidence` se ignora.
         "verification": Verification.UNVERIFIED.value,
-        "context_scope": _context_scope(entry.get("context_scope")),
+        # 070 D3: el alcance lo calcula el merge con el diff de la review. Lo que
+        # diga el modelo aquí no se copia; el campo se rellena más tarde.
+        "context_scope": None,
     }
     try:
         return validate_finding(payload)
@@ -1322,11 +1327,6 @@ def _to_finding(
 def _severity(value: object) -> str:
     text = str(value or "P3").upper()
     return text if text in {sev.value for sev in Severity} else "P3"
-
-
-def _context_scope(value: object) -> str | None:
-    text = str(value or "").strip().lower()
-    return text if text in {scope.value for scope in ContextScope} else None
 
 
 def _confidence(value: object) -> int:

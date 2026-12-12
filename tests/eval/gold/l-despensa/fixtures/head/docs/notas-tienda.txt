@@ -1,0 +1,5 @@
+# Contrato de la tienda
+
+- La despensa guarda artículos y no sabe de pedidos.
+- `pedido.cerrar` valida existencias y caducidad antes de tocar la despensa.
+- El envío es gratis a partir del umbral.

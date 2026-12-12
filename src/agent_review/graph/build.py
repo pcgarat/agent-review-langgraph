@@ -15,7 +15,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import RetryPolicy, Send, interrupt
 from pydantic import ValidationError
 
-from agent_review.adapters.diff_parser import parse_unified_diff
+from agent_review.adapters.diff_parser import FileDiff, parse_unified_diff
 from agent_review.adapters.tool_loop import LoopResult, citation_line, citation_path
 from agent_review.diff_source import DiffSource, DiffUnreadable
 from agent_review.domain.models import (
@@ -88,7 +88,7 @@ from agent_review.ports.fixer import FixerPort
 from agent_review.ports.llm import LlmPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.reviewer import ReviewerPort
-from agent_review.ports.vcs import ReviewMarker, VcsPort
+from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
 from agent_review.reviewer_prompts import PERSONA_ROLES
@@ -100,6 +100,7 @@ from agent_review.scope import (
     prioritize_diff,
     split_diff,
 )
+from agent_review.verification.l0 import context_scope_for
 
 logger = logging.getLogger(__name__)
 
@@ -370,8 +371,12 @@ def graph_shape_of(graph: Any) -> dict[str, object]:
 
 def _launch_facts(
     vcs: VcsPort, request: ReviewRequest, shape: Mapping[str, object]
-) -> tuple[str, str, dict[str, object]]:
-    """URL, rama y forma del grafo que `scope` deja en el estado."""
+) -> tuple[PullRequestInfo, dict[str, object]]:
+    """El PR (URL, rama, título y cuerpo) y la forma del grafo que `scope` deja.
+
+    `scope` es el único nodo que pide el PR (070 D5): el título y el cuerpo
+    viajan en el estado para que la intención y las personas los lean.
+    """
     pr = vcs.get_pull_request(request.repo, request.pr_id)
     raw_nodes = shape.get("nodes")
     nodes = (
@@ -389,7 +394,7 @@ def _launch_facts(
             ):
                 edges.append([edge[0], edge[1]])
     graph_shape: dict[str, object] = {"nodes": nodes, "edges": edges}
-    return pr.url or "", pr.source_branch or "", graph_shape
+    return pr, graph_shape
 
 
 def _fixer_tokens(fixer: object) -> int:
@@ -641,6 +646,7 @@ def _merge_findings(
     sources: dict[str, str],
     *,
     grounded_personas: frozenset[str] = frozenset(),
+    files: Mapping[str, FileDiff],
 ) -> tuple[list[Finding], list[str]]:
     """Deduplica y conserva la evidencia mas rica de cada grupo.
 
@@ -660,7 +666,7 @@ def _merge_findings(
     del LLM y aun asi el id queda stamped, para que L2 no lo vuelva a pagar.
     """
     merged, grounded_ids, _groups = _merge_groups(
-        findings, sources, grounded_personas=grounded_personas
+        findings, sources, grounded_personas=grounded_personas, files=files
     )
     return merged, grounded_ids
 
@@ -670,8 +676,16 @@ def _merge_groups(
     sources: dict[str, str],
     *,
     grounded_personas: frozenset[str] = frozenset(),
+    files: Mapping[str, FileDiff],
 ) -> tuple[list[Finding], list[str], list[list[Finding]]]:
-    """`_merge_findings` y, además, el grupo de cada representante, en su orden."""
+    """`_merge_findings` y, además, el grupo de cada representante, en su orden.
+
+    `files` es el diff de la review ya parseado y es obligatorio: estampa
+    `context_scope` en cada representante que no sea grounded (070 D3). El cálculo
+    es del código, no del modelo: lo que el modelo dijo se ignora y el valor de
+    tooling se conserva. Sin el diff no se puede distinguir una línea añadida del
+    PR de una de otro lote, así que no hay una rama «sin calcular».
+    """
 
     def source_of(finding: Finding) -> str:
         return sources.get(_finding_id(finding), "")
@@ -733,10 +747,17 @@ def _merge_groups(
         )
         if protected is not None and protected is not representative.protected_subject:
             update["protected_subject"] = protected
+        grounded = any(source_of(member) in grounded_personas for member in group)
+        # 070 D3: el alcance es un hecho L0 del merge, no lo que dijo el modelo. Un
+        # grupo grounded conserva el suyo: tooling ya lo calculó con su reancla.
+        if not grounded:
+            update["context_scope"] = context_scope_for(
+                files, representative.file, representative.line
+            )
         if update:
             representative = representative.model_copy(update=update)
         merged.append(representative)
-        if any(source_of(member) in grounded_personas for member in group):
+        if grounded:
             grounded_ids.append(_finding_id(representative))
     return merged, grounded_ids, groups
 
@@ -1185,7 +1206,7 @@ def build_graph(
         try:
             diff = vcs.get_diff(request.repo, request.pr_id)
         except DiffUnreadable as exc:
-            pr_url, source_branch, graph_shape = _launch_facts(vcs, request, shape)
+            pr, graph_shape = _launch_facts(vcs, request, shape)
             return {
                 "request": request,
                 "diff": "",
@@ -1195,8 +1216,8 @@ def build_graph(
                 "fix_recipes": list(recipes),
                 "fix_max_attempts": int(policy.guards.get("max_fix_attempts", 2) or 1),
                 "budget_total": budget_total,
-                "pr_url": pr_url,
-                "source_branch": source_branch,
+                "pr_url": pr.url or "",
+                "source_branch": pr.source_branch or "",
                 "graph_shape": graph_shape,
             }
         # Ruido fuera (lockfiles, generados, vendor) y el resto ordenado por
@@ -1243,13 +1264,21 @@ def build_graph(
             surfaces=surfaces,
             standards_probe=_standards_probe(vcs, request),
         )
-        review_context = review_context.model_copy(update={"llm_peers": len(gate.admitted)})
-        if gate.declined:
-            logger.info("Puerta: no entran %s", ", ".join(gate.declined))
         # Las recetas y targets se fijan aqui (una vez por review, del perfil) y
         # viajan en el estado: `build_fix_wait` los necesita para armar la wave sin
         # conocer la configuracion.
-        pr_url, source_branch, graph_shape = _launch_facts(vcs, request, shape)
+        pr, graph_shape = _launch_facts(vcs, request, shape)
+        if gate.declined:
+            logger.info("Puerta: no entran %s", ", ".join(gate.declined))
+        # 070 D5: el título y el cuerpo del PR viajan con el resto del contexto,
+        # que ya llega a cada persona. `scope` es el único que pide el PR.
+        review_context = review_context.model_copy(
+            update={
+                "llm_peers": len(gate.admitted),
+                "pr_title": pr.title or "",
+                "pr_description": pr.description or "",
+            }
+        )
         update: ReviewState = {
             "request": request,
             "diff": diff,
@@ -1262,8 +1291,8 @@ def build_graph(
             "coverage": coverage,
             "admitted_personas": dict(gate.admitted),
             "declined_personas": list(gate.declined),
-            "pr_url": pr_url,
-            "source_branch": source_branch,
+            "pr_url": pr.url or "",
+            "source_branch": pr.source_branch or "",
             "graph_shape": graph_shape,
         }
         if grouped:
@@ -1636,6 +1665,7 @@ def build_graph(
             state.get("findings", []),
             state.get("finding_sources", {}),
             grounded_personas=grounded_personas,
+            files=parse_unified_diff(state.get("diff") or ""),
         )
         deduped = len(state.get("findings", [])) - len(merged)
         if deduped:
@@ -1942,12 +1972,22 @@ def build_graph(
         diff, paths = _paths(state)
         if orchestrator is None:
             return None, 0
+        # 070 D5: la intención sale del título y del cuerpo del PR, no del diff
+        # recortado. Un estado sin esas claves se lee como un PR sin cuerpo.
+        raw_ctx = state.get("review_context")
+        context = ReviewContext.model_validate(raw_ctx) if raw_ctx is not None else ReviewContext()
+        request = ReviewRequest.model_validate(state["request"])
         reply = complete_step(
             orchestrator,
             step,
             PromptCall(
                 guide=step_guide(step),
+                repo=request.repo,
+                pr_id=request.pr_id,
+                pr_url=str(state.get("pr_url") or ""),
                 intent=str(state.get("review_intent") or ""),
+                pr_title=context.pr_title,
+                pr_description=context.pr_description,
                 files=paths,
                 numbered_diff=clipped_diff(diff),
                 notebook=notebook,
@@ -2155,15 +2195,15 @@ def build_claude_graph(
         request = ReviewRequest.model_validate(state["request"])
         diff = vcs.get_diff(request.repo, request.pr_id)
         diff, coverage = prioritize_diff(diff, merge_ignore_patterns(scope_ignore), classes)
-        pr_url, source_branch, graph_shape = _launch_facts(vcs, request, shape)
+        pr, graph_shape = _launch_facts(vcs, request, shape)
         return {
             "request": request,
             "diff": diff,
             "findings": [],
             "source_status": {},
             "coverage": coverage,
-            "pr_url": pr_url,
-            "source_branch": source_branch,
+            "pr_url": pr.url or "",
+            "source_branch": pr.source_branch or "",
             "graph_shape": graph_shape,
         }
 
@@ -2231,6 +2271,7 @@ def build_claude_graph(
             state.get("findings", []),
             state.get("finding_sources", {}),
             grounded_personas=grounded_personas,
+            files=parse_unified_diff(state.get("diff") or ""),
         )
         return {"merged": merged, "grounded_findings": grounded_ids}
 

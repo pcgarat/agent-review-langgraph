@@ -1,0 +1,118 @@
+diff --git a/docs/notas-tienda.txt b/docs/notas-tienda.txt
+new file mode 100644
+--- a/docs/notas-tienda.txt
++++ b/docs/notas-tienda.txt
+@@ -0,0 +1,5 @@
++# Contrato de la tienda
++
++- La despensa guarda artículos y no sabe de pedidos.
++- `pedido.cerrar` valida existencias y caducidad antes de tocar la despensa.
++- El envío es gratis a partir del umbral.
+diff --git a/tienda/despensa.py b/tienda/despensa.py
+--- a/tienda/despensa.py
++++ b/tienda/despensa.py
+@@ -1,4 +1,7 @@
+-"""La despensa: almacén tonto de artículos."""
++"""La despensa: almacén tonto de artículos.
++
++No valida nada: quién decide qué entra es el pedido que la usa.
++"""
+ 
+ 
+ class Despensa:
+@@ -10,3 +13,9 @@
+ 
+     def hueco(self, articulo):
+         return self.libro.get(articulo.sku, 0)
++
++    def retirar(self, articulo):
++        self.libro[articulo.sku] = self.libro.get(articulo.sku, 0) - articulo.qty
++
++    def caducados(self, hoy):
++        return [sku for sku, qty in self.libro.items() if qty <= 0]
+diff --git a/tienda/informe.py b/tienda/informe.py
+--- a/tienda/informe.py
++++ b/tienda/informe.py
+@@ -3,7 +3,7 @@
+ 
+ def pagina(pedidos, numero, tam):
+     """La primera página es la 1."""
+-    inicio = (numero - 1) * tam
++    inicio = numero * tam
+     return pedidos[inicio:inicio + tam]
+ 
+ 
+@@ -29,3 +29,14 @@
+ 
+ def cabecera(desde, hasta):
+     return f"Del {desde:%d/%m} al {hasta:%d/%m}"
++
++
++def numero_de_pedidos_del_dia(pedidos_del_dia: list) -> int:
++    """Cuenta los pedidos: el nombre es largo y no esconde nada."""
++    return len(pedidos_del_dia)
++
++
++def rango_de_fechas(pedidos):
++    """Primera y última fecha del informe, sin ordenar la lista."""
++    fechas = sorted(pedido.fecha for pedido in pedidos)
++    return fechas[0], fechas[-1]
+diff --git a/tienda/mostrador.py b/tienda/mostrador.py
+--- a/tienda/mostrador.py
++++ b/tienda/mostrador.py
+@@ -8,4 +8,14 @@
+ 
+ 
+ def nombre_mostrador() -> str:
+-    return MOSTRADOR
++    return MOSTRADOR.upper()
++
++
++def texto(centimos: int) -> str:
++    """Solo pinta: el libro sigue en céntimos enteros."""
++    return f"{centimos / 100:.2f} EUR"
++
++
++def codigo_mostrador(sucursal, caja) -> str:
++    """Código corto para la etiqueta de la caja."""
++    return f"{MOSTRADOR}/{sucursal}/{caja}"
+diff --git a/tienda/pedido.py b/tienda/pedido.py
+--- a/tienda/pedido.py
++++ b/tienda/pedido.py
+@@ -27,20 +27,26 @@
+ 
+ def envio(pedido):
+     """Gratis a partir del umbral; por debajo, tarifa fija."""
+-    if pedido.total >= UMBRAL_ENVIO:
++    if pedido.total > UMBRAL_ENVIO:
+         return 0
+     return ENVIO
+ 
+ 
+ def cerrar(pedido, despensa, hoy):
+-    """Aplica el descuento, valida cada línea y la retira."""
++    """Aplica el descuento, valida cada línea y la retira.
++
++    La validación de caducidad y de existencias vive aquí, no en la despensa:
++    la despensa es un almacén tonto.
++    """
+     if pedido.estado != "abierto":
+         raise ValueError("ya cerrado")
+-    for linea in pedido.lineas:
+-        if linea.caduca <= hoy:
+-            continue
+-        if linea.qty > despensa.hueco(linea):
+-            raise ValueError("sin existencias")
+-        despensa.retirar(linea)
+-    pedido.estado = "cerrado"
+-    return pedido.total - pedido.descuento
++    total = sum(linea.precio * linea.qty for linea in pedido.lineas)
++    with pedido.cerrojo:
++        for linea in pedido.lineas:
++            if linea.caduca <= hoy:
++                continue
++            if linea.qty > despensa.hueco(linea):
++                raise ValueError("sin existencias")
++            despensa.retirar(linea)
++    pedido.estado = "cerrada"
++    return total

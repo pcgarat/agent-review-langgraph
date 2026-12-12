@@ -240,3 +240,45 @@ def test_un_caso_sin_diff_no_entra_en_la_lista(tmp_path: Path) -> None:
     (case / "diff.patch").write_text("   \n", encoding="utf-8")
     with pytest.raises(GoldsetError, match="diff"):
         list_cases(tmp_path)
+
+
+# --- 070 C2: el caso declara lo que su PR dice y cómo se parte ---
+
+
+def _caso_con_pr(root: Path, extra: str) -> None:
+    """Un caso con bloque `pr:` en `labels.yaml`, como el de la forma del 107."""
+    _caso(root)
+    labels = root / "mini" / "labels.yaml"
+    labels.write_text(
+        labels.read_text(encoding="utf-8") + extra,
+        encoding="utf-8",
+    )
+
+
+def test_sin_bloque_pr_el_titulo_es_el_caso_y_no_hay_cuerpo(tmp_path: Path) -> None:
+    _caso(tmp_path)
+    case = load_case("mini", root=tmp_path)
+    # Sin bloque, el título del PR es el nombre del caso y el cuerpo va vacío.
+    assert case.pr_title == "mini"
+    assert case.pr_description == ""
+    info = GoldsetVcs(case).get_pull_request("goldset/mini", 4)
+    assert info.title == "mini"
+    assert info.description == ""
+
+
+def test_el_bloque_pr_da_titulo_y_cuerpo(tmp_path: Path) -> None:
+    _caso_con_pr(
+        tmp_path,
+        'pr:\n  title: "La tienda cierra pedidos"\n'
+        '  description: "El envío es gratis a partir del umbral."\n',
+    )
+    case = load_case("mini", root=tmp_path)
+    info = GoldsetVcs(case).get_pull_request("goldset/mini", 4)
+    assert info.title == "La tienda cierra pedidos"
+    assert info.description == "El envío es gratis a partir del umbral."
+
+
+def test_un_pr_ilegible_no_carga(tmp_path: Path) -> None:
+    _caso_con_pr(tmp_path, "pr: no-es-un-mapa\n")
+    with pytest.raises(GoldsetError, match="pr ilegible"):
+        load_case("mini", root=tmp_path)

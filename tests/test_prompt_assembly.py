@@ -78,7 +78,7 @@ def test_sin_herramientas_el_presupuesto_no_promete_un_bucle() -> None:
 
 def test_el_defecto_anclado_es_hallazgo() -> None:
     sin = render(assemble_prompt("correctness", _call(), root=_ROOT), "system")
-    assert "emit that finding" in sin
+    assert "already show the wrong result is a finding" in sin
     assert "whose line you did not see" in sin
     assert "es un hallazgo" in sin
     assert "No hay un pase posterior" in sin
@@ -92,9 +92,62 @@ def test_el_defecto_anclado_es_hallazgo() -> None:
         ),
         "system",
     )
-    assert "do not leave it only in `residual_risks`" in con
+    assert "already show the wrong result" in con
+    assert "have not read the caller" in con
+    assert "read that code, or leave it in" in con
     assert "Never guess a finding you did not inspect." in con
     assert "No hay un pase posterior" in con
+
+
+def test_la_admision_no_adivina_al_llamador() -> None:
+    # 070 D1: el defecto cuyo resultado ya está en el mensaje se emite; el que solo
+    # aparece al suponer cómo se comporta un código ausente se queda en la nota.
+    # La frase vieja («no lo dejes en la nota porque el llamador sigue sin leer»)
+    # ya no está en ninguna de las dos ramas.
+    for tools in (False, True):
+        system = render(
+            assemble_prompt(
+                "correctness",
+                _call(tools=tools, limits=ContextLimits(max_turns=4, max_calls=8)),
+                root=_ROOT,
+            ),
+            "system",
+        )
+        assert "caller is still unread" not in system
+        assert "no lo dejes" not in system
+    sin = render(assemble_prompt("correctness", _call(), root=_ROOT), "system")
+    assert "stays in `residual_risks`; it is not a finding" in sin
+    con = render(
+        assemble_prompt(
+            "correctness",
+            _call(tools=True, limits=ContextLimits(max_turns=4, max_calls=8, calls_per_turn=3)),
+            root=_ROOT,
+        ),
+        "system",
+    )
+    assert "is not a finding: read that code" in con
+
+
+def test_la_cola_no_describe_context_scope() -> None:
+    # 070 D3: el alcance lo calcula el merge; la cola deja de pedirlo al modelo.
+    system = render(assemble_prompt("correctness", _call(), root=_ROOT), "system")
+    assert "context_scope" not in system
+
+
+def test_la_cola_manda_lo_que_no_es_defecto_a_la_nota() -> None:
+    # 070 D4: hueco de test, helper duplicado y coste sin resultado observable no
+    # son hallazgo.
+    for tools in (False, True):
+        system = render(
+            assemble_prompt(
+                "correctness",
+                _call(tools=tools, limits=ContextLimits(max_turns=4, max_calls=8)),
+                root=_ROOT,
+            ),
+            "system",
+        )
+        assert "Un hueco de test, un helper duplicado o un coste" in system
+        assert "`testing_gaps` o a `residual_risks`" in system
 
 
 def test_el_contexto_lleva_el_pr_y_el_diff_numerado() -> None:
@@ -122,6 +175,28 @@ def test_el_contexto_lleva_el_pr_y_el_diff_numerado() -> None:
     assert "carries its number in the new file" in context
     assert "CONTEXT: src/a.py" in material
     assert "ya visto: nada" in material
+
+
+def test_el_pr_context_lleva_titulo_y_cuerpo() -> None:
+    # 070 D5: las personas leen lo que declara el autor, no lo que el diff sugiere.
+    call = _call(pr_title="Pausa las reviews", pr_description="Eliminar y Relanzar siguen activos.")
+    context = assemble_prompt("correctness", call, root=_ROOT)[4].text
+    assert "title: Pausa las reviews" in context
+    assert "body:\nEliminar y Relanzar siguen activos." in context
+
+
+def test_un_pr_sin_cuerpo_lo_dice_y_no_pide_inventarlo() -> None:
+    context = assemble_prompt("correctness", _call(pr_title="Sin cuerpo"), root=_ROOT)[4].text
+    assert "body:\nEste PR no trae cuerpo." in context
+
+
+def test_el_cuerpo_del_pr_se_recorta() -> None:
+    from agent_review.prompt_assembly import clip_description
+
+    largo = "a" * 9_000
+    recortado = clip_description(largo)
+    assert len(recortado) < len(largo)
+    assert recortado.endswith("[recorte]")
 
 
 def test_un_manifiesto_roto_no_ensambla(tmp_path: Path) -> None:

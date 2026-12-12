@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
@@ -71,6 +72,10 @@ class GoldsetCase:
     diff: str
     head: Path | None
     base: Path | None
+    # Lo que el PR declara (070 D5). Sin bloque `pr:` en `labels.yaml`, el título es
+    # el nombre del caso y el cuerpo va vacío, como antes de este cambio.
+    pr_title: str = ""
+    pr_description: str = ""
 
 
 def list_cases(root: Path | None = None) -> tuple[GoldsetCase, ...]:
@@ -100,6 +105,7 @@ def load_case(name: str, *, root: Path | None = None) -> GoldsetCase:
         raise GoldsetError(f"el caso {name} no tiene diff")
     head = _contained_tree(directory / "fixtures" / "head", directory)
     base = _contained_tree(directory / "fixtures" / "base", directory)
+    pr_title, pr_description = _pr_block(data.get("pr"), name)
     return GoldsetCase(
         name=name,
         title=str(data["case"]),
@@ -109,6 +115,8 @@ def load_case(name: str, *, root: Path | None = None) -> GoldsetCase:
         diff=diff,
         head=head,
         base=base,
+        pr_title=pr_title,
+        pr_description=pr_description,
     )
 
 
@@ -242,7 +250,8 @@ class GoldsetVcs:
         return PullRequestInfo(
             repo=repo,
             pr_id=pr_id,
-            title=self.case.title,
+            title=self.case.pr_title or self.case.title,
+            description=self.case.pr_description,
             source_branch=self.case.name,
             destination_branch="goldset",
             author="goldset",
@@ -356,6 +365,24 @@ def _read_labels(path: Path, name: str) -> dict[str, Any]:
     if not isinstance(title, str) or title.strip() == "":
         raise GoldsetError(f"el caso {name} no declara case")
     return loaded
+
+
+def _pr_block(value: object, name: str) -> tuple[str, str]:
+    """`pr:` del caso: título y cuerpo que devuelve su VCS (070).
+
+    Sin bloque, el título es el nombre del caso y el cuerpo va vacío: un caso
+    antiguo se lee como hoy.
+    """
+    if value is None:
+        return name, ""
+    if not isinstance(value, Mapping):
+        raise GoldsetError(f"el caso {name} tiene un pr ilegible")
+    title = value.get("title")
+    description = value.get("description")
+    return (
+        title.strip() if isinstance(title, str) else name,
+        description.strip() if isinstance(description, str) else "",
+    )
 
 
 def _read_text(path: Path, name: str) -> str:

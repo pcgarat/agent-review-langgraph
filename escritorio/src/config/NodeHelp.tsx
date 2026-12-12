@@ -149,9 +149,9 @@ function PersonaPage({ role }: { role: Exclude<NodeId, 'cli' | 'verifier' | 'fix
       <Heading>Qué se hace con la respuesta</Heading>
       <Paragraph>
         El JSON se valida contra el contrato del hallazgo. L0 exige que la primera evidencia cite una
-        línea que está en el diff; si no, el hallazgo se tira. <Text code>context_scope: outside_diff</Text>{' '}
-        es la vía para decir que la afirmación depende de código que no está en el diff ni en{' '}
-        <Text code>CONTEXT</Text>, sin inventar su semántica. Un P0, P1 o P2 sin{' '}
+        línea que está en el diff; si no, el hallazgo se tira. El alcance de contexto
+        (<Text code>context_scope</Text>) no lo fija el modelo: lo calcula el merge con las líneas
+        añadidas del diff del PR, así que no hace falta rellenarlo. Un P0, P1 o P2 sin{' '}
         <Text code>failure_scenario</Text> concreto se descarta. El tope{' '}
         <Text code>llm_max_findings</Text> se aplica después de L0, al total del revisor, primero lo
         más grave. La fábrica ya no lo anuncia.

@@ -313,6 +313,10 @@ class ReviewContext(BaseModel):
     review_comments: tuple[str, ...] = ()
     # Cuerpo de las soluciones que casan con el diff (065 D7). Solo las lee `learnings`.
     solutions: dict[str, str] = Field(default_factory=dict)
+    # Título y cuerpo del PR (070 D5). Vacío: un estado anterior a este cambio, o un
+    # PR sin cuerpo. Los leen la intención y el `pr-context` de cada persona.
+    pr_title: str = ""
+    pr_description: str = ""
 
 
 class ToolUsage(BaseModel):
