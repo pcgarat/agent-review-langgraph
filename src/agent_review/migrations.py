@@ -1733,6 +1733,45 @@ def _groups_dials(conn: Any) -> None:
     _write_revision(conn, groups_document, "migracion-0022")
 
 
+def _eval_runs(conn: Any) -> None:
+    """Corridas del gold set (069). Borrar la corrida borra sus celdas."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS eval_runs ("
+        "id text PRIMARY KEY, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "closed_at timestamptz, "
+        "mode text NOT NULL, "
+        "origin text NOT NULL, "
+        "command text NOT NULL, "
+        "status text NOT NULL, "
+        "config jsonb NOT NULL, "
+        "codigo text NOT NULL DEFAULT '', "
+        "commit text NOT NULL DEFAULT '', "
+        "guide_hash text NOT NULL DEFAULT '', "
+        "graph_shape jsonb, "
+        "dial_snapshot jsonb, "
+        "conclusion text NOT NULL DEFAULT '', "
+        "frozen boolean NOT NULL DEFAULT false)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS eval_run_cases ("
+        "run_id text NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE, "
+        "case_name text NOT NULL, "
+        "config_name text NOT NULL, "
+        "review_key text NOT NULL DEFAULT '', "
+        "status text NOT NULL, "
+        "report jsonb, "
+        "gates jsonb NOT NULL DEFAULT '[]', "
+        "verdict text NOT NULL DEFAULT '', "
+        "invalid text NOT NULL DEFAULT '', "
+        "groups integer, "
+        "path text NOT NULL DEFAULT '', "
+        "attribution jsonb NOT NULL DEFAULT '[]', "
+        "trace jsonb, "
+        "PRIMARY KEY (run_id, case_name, config_name))"
+    )
+
+
 def _group_reviews(conn: Any) -> None:
     """Resultado de cada par persona × grupo (060 D10). La clave es la de la spec."""
     conn.execute(
@@ -2054,6 +2093,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(20, "dial_del_orquestador", _orchestrator_dial),
     Migration(21, "resultados_de_grupo", _group_reviews),
     Migration(22, "diales_de_grupos", _groups_dials),
+    Migration(23, "corridas_del_gold_set", _eval_runs),
 )
 
 

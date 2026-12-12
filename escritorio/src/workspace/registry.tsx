@@ -5,6 +5,8 @@ import type { MenuId, SectionId } from '@/config/catalog'
 import type { NodeId } from '@/config/nodes'
 import { BandejaNav } from '@/panels/desk/BandejaNav'
 import { DecisionCard } from '@/panels/desk/DecisionCard'
+import { EvalCard } from '@/panels/desk/EvalCard'
+import { EvalNav } from '@/panels/desk/EvalNav'
 import { LaunchCard } from '@/panels/desk/LaunchCard'
 import { LaunchNav } from '@/panels/desk/LaunchNav'
 import { ReviewCard } from '@/panels/desk/ReviewCard'
@@ -25,7 +27,8 @@ export type PanelParams =
   | { panel: 'nodeHelp'; role: NodeId }
   | { panel: 'stackLog' }
   | { panel: 'containerLog'; service: string; nonce: number }
-  | { panel: 'lanzar' | 'reviews' | 'bandeja' | 'launch' | 'decision' }
+  | { panel: 'lanzar' | 'reviews' | 'evaluaciones' | 'bandeja' | 'launch' | 'decision' }
+  | { panel: 'eval'; runId: string }
   | {
       panel: 'review'
       /** Clave de la pestaña extra `review:<clave>`. La ficha principal no la lleva. */
@@ -37,6 +40,8 @@ export const panelComponents = {
   settings: SettingsPanel as FC<IDockviewPanelProps<PanelParams>>,
   launchNav: LaunchNav as FC<IDockviewPanelProps<PanelParams>>,
   reviewsNav: ReviewsNav as FC<IDockviewPanelProps<PanelParams>>,
+  evalNav: EvalNav as FC<IDockviewPanelProps<PanelParams>>,
+  eval: EvalCard as FC<IDockviewPanelProps<PanelParams>>,
   bandejaNav: BandejaNav as FC<IDockviewPanelProps<PanelParams>>,
   launch: LaunchCard as FC<IDockviewPanelProps<PanelParams>>,
   review: ReviewCard as FC<IDockviewPanelProps<PanelParams>>,

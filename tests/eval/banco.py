@@ -109,6 +109,8 @@ class Cell:
     report: Report | None = None
     # Vacío si no hay dos informes. `base` es la fábrica, no un valor de `compare()`.
     verdict: str = ""
+    # Hallazgos de `merged`. No viajan al texto de la celda: sirven para atribuir.
+    published: tuple[object, ...] = ()
 
     @property
     def measured(self) -> bool:
@@ -216,7 +218,7 @@ def measure_cell(
         operations=run.operations,
         skipped=run.skipped,
     )
-    return replace(base, groups=run.groups, report=report)
+    return replace(base, groups=run.groups, report=report, published=run.published)
 
 
 def judge(cells: Sequence[Cell]) -> tuple[Cell, ...]:

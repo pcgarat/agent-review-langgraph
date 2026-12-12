@@ -43,6 +43,7 @@ from agent_review.config_store import ConfigReadError
 from agent_review.decision import require_decision_item
 from agent_review.domain.history import ReviewSummary
 from agent_review.domain.models import FindingDecision
+from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
 from agent_review.goldset import GoldsetEmpty, GoldsetError, launch_cases, list_cases
 from agent_review.history_store import ReviewHistory
 from agent_review.ports.reasoning import ReasoningReader
@@ -766,6 +767,47 @@ async def launch_review(
     }
 
 
+def _eval_store(request: Request) -> EvalRunStore:
+    """El almacén de corridas. Los tests dejan uno en `app.state`."""
+    existing = getattr(request.app.state, "eval_run_store", None)
+    if isinstance(existing, EvalRunStore):
+        return existing
+    store = PostgresEvalRunStore(_settings().database_url)
+    request.app.state.eval_run_store = store
+    return store
+
+
+@app.get("/api/eval-runs")
+def list_eval_runs(
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Corridas, de la más reciente a la más antigua, sin los informes."""
+    del session
+    try:
+        runs = _eval_store(request).list_runs()
+    except EvalRunUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "La base no responde") from exc
+    return {"runs": runs}
+
+
+@app.get("/api/eval-runs/{run_id}")
+def get_eval_run(
+    run_id: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Una corrida con sus celdas. Un id que no está es 404."""
+    del session
+    try:
+        run = _eval_store(request).get(run_id)
+    except EvalRunUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "La base no responde") from exc
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay esa corrida")
+    return run.public()
+
+
 def _goldset_root(request: Request) -> Path | None:
     """Los tests apuntan a un directorio. En producción se descubre el del repo."""
     root = getattr(request.app.state, "goldset_root", None)
@@ -816,12 +858,19 @@ def launch_goldset(
     """
     try:
         launched = launch_cases(
-            _goldset_queue(request), actor=session.user, root=_goldset_root(request)
+            _goldset_queue(request),
+            actor=session.user,
+            root=_goldset_root(request),
+            runs=_eval_store(request),
         )
     except GoldsetEmpty as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except GoldsetError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except EvalRunUnavailable as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo abrir la corrida"
+        ) from exc
     except HTTPException:
         raise
     except Exception as exc:
@@ -830,6 +879,7 @@ def launch_goldset(
     return {
         "status": "encolada",
         "actor": session.user,
+        "run_id": launched[0].eval_run_id if launched else "",
         "runs": [
             {
                 "case": item.goldset,

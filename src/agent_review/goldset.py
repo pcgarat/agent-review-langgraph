@@ -1,8 +1,9 @@
 """Casos del gold set como reviews del escritorio.
 
-El informe de recall sigue en `make eval`. Aquí un caso se encola y el worker
-lo corre con los modelos publicados: el diff y los árboles salen del directorio
-versionado, no del VCS del despliegue. No hay comentarios, avisos ni arreglos.
+Un caso se encola y el worker lo corre con los modelos publicados: el diff y
+los árboles salen del directorio versionado, no del VCS del despliegue. No hay
+comentarios, avisos ni arreglos. Si se pasa un almacén, el clic abre una
+corrida y cada job lleva su `eval_run_id` (069).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import yaml
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.domain.models import ReviewRequest
 from agent_review.errors import PermanentError
+from agent_review.eval_runs import EvalRunStore
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, is_denied
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.queue import ReviewQueue
@@ -122,15 +124,34 @@ def request_for(case: GoldsetCase) -> ReviewRequest:
 
 
 def launch_cases(
-    queue: ReviewQueue, *, actor: str, root: Path | None = None
+    queue: ReviewQueue,
+    *,
+    actor: str,
+    root: Path | None = None,
+    runs: EvalRunStore | None = None,
 ) -> list[ReviewRequest]:
-    """Encola todos los casos. Si no hay ninguno, no encola nada."""
+    """Encola todos los casos. Si no hay ninguno, no encola nada.
+
+    Con `runs`, abre la corrida antes de encolar. Si la base no responde, no
+    queda ningún job suelto.
+    """
     cases = list_cases(root)
     if not cases:
         raise GoldsetEmpty("No hay casos en el gold set")
+    pending = [request_for(case) for case in cases]
+    if runs is not None:
+        run_id = runs.open_run(
+            mode="muestra",
+            origin="escritorio",
+            command="launch",
+            config={"name": "publicada"},
+            guide_hash="",
+            cells=[(request.goldset, "publicada", request.review_key) for request in pending],
+            frozen=False,
+        )
+        pending = [request.model_copy(update={"eval_run_id": run_id}) for request in pending]
     launched: list[ReviewRequest] = []
-    for case in cases:
-        request = request_for(case)
+    for request in pending:
         queue.enqueue(request)
         logger.info("Gold set lanzado por %s: %s", actor, request.review_key)
         launched.append(request)

@@ -13,7 +13,7 @@ export type LayoutArea = 'config' | 'desk'
 
 export const NAV_IDS = ['general', 'grafo', 'parametros'] as const satisfies readonly MenuId[]
 
-const DESK_NAV_IDS = ['lanzar', 'reviews', 'bandeja'] as const
+const DESK_NAV_IDS = ['lanzar', 'reviews', 'evaluaciones', 'bandeja'] as const
 const DESK_CARD_IDS = ['launch', 'review', 'decision'] as const
 
 const PERMANENT_IDS = new Set<string>([...NAV_IDS, ...DESK_NAV_IDS, ...DESK_CARD_IDS])
@@ -100,6 +100,7 @@ function ensureDeskNav(api: DockviewApi): void {
   const items = [
     { id: 'lanzar', component: 'launchNav', title: 'Lanzar' },
     { id: 'reviews', component: 'reviewsNav', title: 'Reviews' },
+    { id: 'evaluaciones', component: 'evalNav', title: 'Evaluaciones' },
     { id: 'bandeja', component: 'bandejaNav', title: 'Bandeja' },
   ] as const
   let anchor: string | undefined

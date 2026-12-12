@@ -21,7 +21,7 @@ import {
 } from '@/workspace/layout'
 
 const CONFIG_IDS = ['general', 'grafo', 'parametros', 'settings']
-const DESK_IDS = ['lanzar', 'reviews', 'bandeja', 'launch', 'review', 'decision']
+const DESK_IDS = ['lanzar', 'reviews', 'evaluaciones', 'bandeja', 'launch', 'review', 'decision']
 
 const dock = {
   grid: {

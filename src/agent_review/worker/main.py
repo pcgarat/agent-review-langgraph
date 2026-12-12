@@ -2064,6 +2064,8 @@ def dispatch_job(
     claude_timeout_s: float | None = None,
     claude_model: str | None = None,
     claude_instructions: str | None = None,
+    eval_runs: Any = None,
+    eval_settings: Settings | None = None,
 ) -> None:
     """Una vuelta del bucle. Sin sesión, el job sale de la cola y no hay `invoke`.
 
@@ -2108,6 +2110,8 @@ def dispatch_job(
         claude_timeout_s=claude_timeout_s,
         claude_model=claude_model,
         claude_instructions=claude_instructions,
+        eval_runs=eval_runs,
+        eval_settings=eval_settings,
     )
 
 
@@ -2136,6 +2140,8 @@ def _consume(
     claude_timeout_s: float | None = None,
     claude_model: str | None = None,
     claude_instructions: str | None = None,
+    eval_runs: Any = None,
+    eval_settings: Settings | None = None,
 ) -> None:
     """Procesa un job; ante un fallo transitorio reencola, y al agotar intentos descarta.
 
@@ -2246,6 +2252,14 @@ def _consume(
                     models=models,
                 )
             )
+        _score_eval(
+            eval_runs,
+            request,
+            outcome,
+            graph,
+            eval_settings,
+            dial_snapshot,
+        )
         _journal(queue, request.review_key, _outcome_line(outcome))
     except ClaudeInvalidOutput as exc:
         logger.warning("Stdout de Claude invalido en %s; se reintenta", request.review_key)
@@ -2264,7 +2278,13 @@ def _consume(
                 logger.exception("No se pudo avisar la salida invalida de %s", request.review_key)
         log = _remember_failure(queue, request, exc)
         try:
-            requeued = _requeue_or_drop(queue, request, max_attempts=max_attempts, error=log)
+            requeued = _requeue_or_drop(
+                queue,
+                request,
+                max_attempts=max_attempts,
+                error=log,
+                eval_runs=eval_runs,
+            )
         except Exception:
             logger.exception(
                 "No se pudo reencolar ni mandar a la DLQ %s; el job sigue en vuelo",
@@ -2539,12 +2559,48 @@ def _format_failure(request: ReviewRequest, exc: BaseException) -> str:
     return f"intento {request.attempts + 1}\n{trace}"
 
 
+def _drop_eval(store: Any, request: ReviewRequest, reason: str) -> None:
+    """Cierra la celda sin informe. Un fallo del almacén no mueve el job."""
+    if store is None or not request.eval_run_id:
+        return
+    from agent_review.eval_score import close_invalid
+
+    close_invalid(store, request, reason)
+
+
+def _score_eval(
+    store: Any,
+    request: ReviewRequest,
+    outcome: ReviewOutcome,
+    graph: ReviewGraph,
+    settings: Settings | None,
+    dial_snapshot: Mapping[str, object] | None,
+) -> None:
+    """Puntúa el hilo si ya no está en pausa. El grafo no se entera."""
+    if store is None or not request.eval_run_id or outcome.paused or settings is None:
+        return
+    from agent_review.eval_score import close_live
+
+    snapshot = _thread_snapshot(graph, {"configurable": {"thread_id": request.thread_id}})
+    values = dict(snapshot.values) if snapshot is not None else {}
+    close_live(
+        store,
+        request,
+        outcome.findings,
+        values,
+        settings=settings,
+        saver=getattr(graph, "checkpointer", None),
+        dial_snapshot=dial_snapshot,
+    )
+
+
 def _requeue_or_drop(
     queue: ReviewQueue,
     request: ReviewRequest,
     *,
     max_attempts: int,
     error: str = "",
+    eval_runs: Any = None,
 ) -> bool:
     """Reencola o descarta. True si el job sigue en la cola."""
     if request.attempts + 1 >= max_attempts:
@@ -2556,7 +2612,9 @@ def _requeue_or_drop(
             request.review_key,
             max_attempts,
         )
-        queue.dead_letter(request, reason=f"intentos agotados ({max_attempts})", error=error)
+        reason = f"intentos agotados ({max_attempts})"
+        queue.dead_letter(request, reason=reason, error=error)
+        _drop_eval(eval_runs, request, reason)
         return False
     retry = request.model_copy(update={"attempts": request.attempts + 1})
     queue.enqueue(retry)
@@ -2763,6 +2821,7 @@ def _requeue_quietly(
     *,
     max_attempts: int,
     error: str = "",
+    eval_runs: Any = None,
 ) -> bool:
     """Reencola o descarta. True si el job sigue en la cola.
 
@@ -2771,7 +2830,9 @@ def _requeue_quietly(
     confirmaba un job que no había llegado ni a la cola ni a la DLQ.
     """
     try:
-        return _requeue_or_drop(queue, request, max_attempts=max_attempts, error=error)
+        return _requeue_or_drop(
+            queue, request, max_attempts=max_attempts, error=error, eval_runs=eval_runs
+        )
     except Exception:
         logger.exception(
             "No se pudo reencolar ni mandar a la DLQ %s; el job sigue en vuelo",
@@ -2787,6 +2848,7 @@ def _on_mount_failure(
     *,
     settings: Settings,
     max_attempts: int | None = None,
+    eval_runs: Any = None,
 ) -> None:
     """Un fallo al montar el grafo de una review no pierde el job.
 
@@ -2802,7 +2864,9 @@ def _on_mount_failure(
         logger.error("Review %s: modelos no disponibles (%s)", request.review_key, exc)
         log = _remember_failure(queue, request, exc)
         try:
-            queue.dead_letter(request, reason=f"modelos no disponibles: {exc}", error=log)
+            reason = f"modelos no disponibles: {exc}"
+            queue.dead_letter(request, reason=reason, error=log)
+            _drop_eval(eval_runs, request, reason)
         except Exception:
             logger.exception("No se pudo mandar %s a la DLQ", request.review_key)
             raise
@@ -2820,6 +2884,7 @@ def _on_mount_failure(
     kept = _requeue_quietly(
         queue,
         request,
+        eval_runs=eval_runs,
         max_attempts=max_attempts if max_attempts is not None else settings.max_review_attempts,
         error=log,
     )
@@ -2841,6 +2906,7 @@ def _mount_or_requeue(
     cancellation: Any,
     budget_client: Any,
     max_attempts: int | None = None,
+    eval_runs: Any = None,
 ) -> MountedReview | None:
     """Grafo y foto de esta review, o `None` si no se pudo montar y ya se reencoló.
 
@@ -2862,7 +2928,14 @@ def _mount_or_requeue(
             budget_client=budget_client,
         )
     except Exception as exc:
-        _on_mount_failure(queue, request, exc, settings=settings, max_attempts=max_attempts)
+        _on_mount_failure(
+            queue,
+            request,
+            exc,
+            settings=settings,
+            max_attempts=max_attempts,
+            eval_runs=eval_runs,
+        )
         return None
 
 
@@ -3177,6 +3250,11 @@ def run_forever(
     last_prune = time.monotonic()
     start_heartbeat()
     start_inflight_heartbeat(queue)
+    eval_store = None
+    if owns_runtime:
+        from agent_review.eval_runs import try_store
+
+        eval_store = try_store(settings.database_url, timeout=1)
     while True:
         _keep_going("reclamar jobs en vuelo", queue.reclaim_inflight)
         request = queue.dequeue(timeout_s=poll_s)
@@ -3192,6 +3270,7 @@ def run_forever(
                     logger.error("Gold set de %s inutilizable: %s", request.review_key, exc)
                     try:
                         queue.dead_letter(request, reason=str(exc), error=str(exc))
+                        _drop_eval(eval_store, request, str(exc))
                     except Exception:
                         logger.exception("No se pudo descartar %s", request.review_key)
                         should_ack = False
@@ -3218,6 +3297,7 @@ def run_forever(
                         cancellation=cancellation,
                         budget_client=budget_client,
                         max_attempts=current.max_review_attempts,
+                        eval_runs=eval_store,
                     )
                     if mounted is None:
                         continue
@@ -3258,6 +3338,8 @@ def run_forever(
                     claude_timeout_s=claude_timeout_s,
                     claude_model=claude_model,
                     claude_instructions=claude_instructions,
+                    eval_runs=eval_store,
+                    eval_settings=current,
                 )
             except Exception:
                 logger.exception(

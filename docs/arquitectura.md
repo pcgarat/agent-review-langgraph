@@ -466,9 +466,12 @@ repo y deja en `reviews:jobs` un `ReviewRequest` con `launch=True`,
 `pipeline_id=panel` y el SHA vacío. No llama al VCS.
 
 También puede encolar el gold set
-([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Cada caso sale con el SHA ya
-puesto, `engine=llm`, `repo=goldset/<caso>` y un `pipeline_id` nuevo. El worker
-monta el VCS del directorio `tests/eval/gold/<caso>`, no el del despliegue.
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md),
+[ADR-0071](adr/0071-corridas-del-gold-set.md)). Cada caso sale con el SHA ya
+puesto, `engine=llm`, `repo=goldset/<caso>`, un `pipeline_id` nuevo y el
+`eval_run_id` de la corrida que acaba de abrir. El worker monta el VCS del
+directorio `tests/eval/gold/<caso>`, no el del despliegue, y al terminar puntúa
+`merged`.
 
 ### 4.2 Bucle del worker
 
@@ -621,6 +624,7 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:active:<review_key>` | Hash de **progreso del worker** (019 W10): un campo por nodo en curso con `{node, started_at, branches}`. El panel lee de aquí qué corre ahora y pinta el tiempo de ejecución a partir de `started_at` (cierra D16). Sin `PROGRESS_ENABLED` no se escribe | `PROGRESS_TTL_S` (1 h) |
 | Redis | `reviews:reasoning:<review_key>` | *Stream* del **razonamiento de los revisores** (021): un evento por inicio, trozo de texto (agrupado), fin o fallo de cada lote, con persona, lote *i/N*, ficheros y `usage`. Lo escribe el worker con `REASONING_STREAM_ENABLED` y lo lee el panel por SSE. `MAXLEN ~` por `REASONING_MAX_BYTES` | `REASONING_TTL_S` (10 días) |
 | Redis | `reviews:history` / `reviews:history:data` | **Histórico de reviews terminadas** (021): *sorted set* `review_key` → instante de cierre y hash `review_key` → `ReviewSummary` en JSON, con el motor y los modelos con los que corrió (036). Lo escribe el worker al cerrar cada review (una reentrega actualiza la entrada) y lo lee el panel | Poda por fecha con el dial `checkpoint_retention_days` (30 días), al escribir y en el barrido |
+| Postgres | `eval_runs` / `eval_run_cases` | Corridas del gold set (069, migración 23, [ADR-0071](adr/0071-corridas-del-gold-set.md)): la foto y la conclusión en la primera, una celda por caso y configuración en la segunda. `ON DELETE CASCADE`. Se conservan las 100 más recientes. No usa `checkpoint_retention_days` | — |
 | Postgres | `group_reviews` | Resultado de un par persona × grupo (060 D10, migración 21): clave `(repo, pr_id, diff_hash, persona, prompt_fingerprint, model)`. El JSON guarda los hallazgos y, si el par dejó ficheros sin leer, esos saltos y si agotó el presupuesto. Una fila antigua que solo es una lista de hallazgos se lee como par completo. El push siguiente no llama al modelo si la clave está; L0 vuelve a anclar y tira el que no ancla, y restaura los saltos en la cobertura. `seams` usa el hash de los hunks de interfaz. La conexión espera como mucho 10 s | — |
 | Redis | `reviews:cancel:<review_key>` | Marca de **cancelación** (019 §5.4): la escribe el panel y la leen la frontera de nodo y `_consume` al desencolar, que abortan la review. Tras abortar queda como *tombstone* para abortar los jobs rezagados (sin hilo arrancarían desde `START`); solo «Reintentar» la retira. Una pausa de fix no se marca | `CANCEL_TTL_S` (7 días) |
 | Redis | `reviews:notices` | Cola de avisos al canal (`ChatNotice` en JSON): outbox del egress (C10). `kind` `published`, `pause` o `withdraw` (retirar la tarjeta ya respondida) | — |
@@ -738,8 +742,9 @@ enseña el mismo acceso de cada rol
 ([ADR-0063](adr/0063-acceso-del-nodo.md)).
 [063](iniciativas/archivo/063-goldset-en-el-escritorio/spec.md) también: el escritorio
 encola el gold set y cada caso se abre con esa misma ficha
-([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). El informe de recall no se
-mueve: sigue en `make eval`.
+([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Desde
+[ADR-0071](adr/0071-corridas-del-gold-set.md) ese clic también abre una corrida
+y el panel Evaluaciones la lista. La guardia sigue siendo `make eval`.
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde
@@ -767,7 +772,7 @@ es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
-reviews (Lanzar, Reviews, Bandeja y el grafo). En una review, el panel derecho
+reviews (Lanzar, Reviews, Evaluaciones, Bandeja y el grafo). En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
 ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
 las que tenía acceso y si tenía el sandbox. El grafo es el
