@@ -10,12 +10,13 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-La 070 está aprobada, con plan y tareas. Las otras ocho están en borrador:
-no hay código hasta que una persona apruebe su spec. Salen de la review del PR 107: 65 hallazgos publicados, 6
+La 070 y la 074 están aprobadas, con plan y tareas. Las otras siete están en
+borrador: no hay código hasta que una persona apruebe su spec. Salen de la review del PR 107: 65 hallazgos publicados, 6
 reales.
 
 La 074 arregla esos seis defectos y no depende de las demás. En Cancelar en
-pausa manda la spec 019 (decidido el 2026-12-12).
+pausa manda la spec 019 (decidido el 2026-12-12). Se hace en paralelo a la 070:
+no toca prompts ni el grafo.
 
 Las demás mejoran la review automática o su observabilidad. El orden de
 implementación propuesto es 073, 070, 076, 071, 072 y 075. La 073 es la que filtra;
@@ -30,7 +31,7 @@ retirarse si la 075 basta. En la 077 manda la puerta sobre `select`
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 074 | [Los defectos reales del PR 107](074-defectos-del-pr-107/spec.md) | borrador |
+| 074 | [Los defectos reales del PR 107](074-defectos-del-pr-107/spec.md) | aprobada, en curso. [Plan](074-defectos-del-pr-107/plan.md) en dos bloques: servidor y escritorio |
 | 073 | [El verificador lee antes de juzgar](073-verificador-que-lee/spec.md) | borrador |
 | 070 | [La admisión no adivina al llamador](070-admision-sin-adivinar/spec.md) | aprobada, sin código. [Plan](070-admision-sin-adivinar/plan.md) en tres bloques; el de la cola va después de la 073 |
 | 071 | [El comentario publica un cupo](071-comentario-con-cupo/spec.md) | borrador. Su orden usa el veredicto de la 073 |
@@ -48,6 +49,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **076**. La Fase 4
+Siguiente número libre: **079**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

@@ -699,9 +699,10 @@ suscriptor vivo.
 El estado vivo de cada iniciativa y sus tareas están en
 [`iniciativas/README.md`](iniciativas/README.md). Aprobada, sin código:
 [070](iniciativas/070-admision-sin-adivinar/spec.md) (la admisión no adivina
-al llamador). En borrador, sin código:
+al llamador). Aprobada, en curso:
 [074](iniciativas/074-defectos-del-pr-107/spec.md) (los defectos reales del
-PR 107), [073](iniciativas/073-verificador-que-lee/spec.md) (el verificador lee antes
+PR 107). En borrador, sin código:
+[073](iniciativas/073-verificador-que-lee/spec.md) (el verificador lee antes
 de juzgar), [071](iniciativas/071-comentario-con-cupo/spec.md)
 (el comentario publica un cupo),
 [072](iniciativas/072-informe-del-hallazgo/spec.md) (el informe de lo que se
