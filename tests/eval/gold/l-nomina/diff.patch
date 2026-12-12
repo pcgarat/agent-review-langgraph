@@ -16,7 +16,7 @@ new file mode 100644
 +
 +def base_contingencias_comunes(salario: int, paga_extra_cobrada: int) -> int:
 +    devengado = devengado_sin_paga(salario, paga_extra_cobrada)
-+    if devengado < 0 or paga_extra_cobrada < 0:
++    if devengado < 0 or paga_extra_cobrada < 0 or paga_extra_cobrada > devengado:
 +        raise ValueError("importe")
 +    return devengado - paga_extra_cobrada
 +
@@ -350,7 +350,7 @@ diff --git a/nomina/prorrata.py b/nomina/prorrata.py
 new file mode 100644
 --- a/nomina/prorrata.py
 +++ b/nomina/prorrata.py
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,16 @@
 +"""Prorrata de la paga extra."""
 +
 +from nomina.anio_comercial import dias_de_prorrata
@@ -359,13 +359,14 @@ new file mode 100644
 +def prorrata_paga_extra(anual_extra: int, dias: int) -> int:
 +    if anual_extra < 0 or dias < 0:
 +        raise ValueError("prorrata")
-+    if dias > dias_de_prorrata():
++    tope = dias_de_prorrata()
++    if dias > tope:
 +        raise ValueError("dias")
-+    return anual_extra * dias // 360
++    return anual_extra * dias // tope
 +
 +
 +def paga_completa(anual_extra: int) -> int:
-+    return prorrata_paga_extra(anual_extra, 360)
++    return prorrata_paga_extra(anual_extra, dias_de_prorrata())
 diff --git a/nomina/retencion.py b/nomina/retencion.py
 new file mode 100644
 --- a/nomina/retencion.py
@@ -814,15 +815,15 @@ new file mode 100644
 --- a/tesoreria/fichero.py
 +++ b/tesoreria/fichero.py
 @@ -0,0 +1,9 @@
-+"""Fichero de pago al banco, en euros enteros."""
++"""Fichero de pago al banco, en euros enteros. El céntimo vuelve en el resto."""
 +
-+from tesoreria.norma import admite_el_fichero
++from tesoreria.norma import admite_el_fichero, cerrar_con_arrastre
 +
 +
-+def euros_de_fichero(centimos: int) -> int:
-+    if not admite_el_fichero(centimos):
++def euros_de_fichero(centimos: int, resto_anterior: int = 0) -> tuple[int, int]:
++    if not admite_el_fichero(centimos) or resto_anterior < 0:
 +        raise ValueError("centimos")
-+    return centimos // 100
++    return cerrar_con_arrastre(centimos, resto_anterior)
 diff --git a/tesoreria/iban.py b/tesoreria/iban.py
 new file mode 100644
 --- a/tesoreria/iban.py

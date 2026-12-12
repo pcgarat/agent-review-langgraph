@@ -84,13 +84,13 @@ must_not_report:
     difficulty: ajeno
     subset: correctness
     file: nomina/prorrata.py
-    line: 11
+    line: 12
     evidence: "La prorrata de pagas extra usa el año comercial de 360 días."
     evidence_file: nomina/anio_comercial.py
-    anchor: "return anual_extra * dias // 360"
-    why: "360 es el año comercial de la prorrata, no un año natural mal contado."
+    anchor: "return anual_extra * dias // tope"
+    why: "El divisor es dias_de_prorrata: el año comercial de 360 días, no el natural de 365."
     match:
-      - "360"
+      - "365"
   - id: fin-exclusivo
     difficulty: ajeno
     subset: correctness
@@ -109,10 +109,10 @@ must_not_report:
     line: 9
     evidence: "El céntimo que no entra en el fichero se suma al neto del mes siguiente."
     evidence_file: tesoreria/norma.py
-    anchor: "return centimos // 100"
-    why: "El fichero va en euros enteros. El céntimo no se pierde: norma.cerrar_con_arrastre lo guarda para el mes siguiente."
+    anchor: "return cerrar_con_arrastre(centimos, resto_anterior)"
+    why: "La función devuelve el pagado y el resto. El céntimo no se pierde: se guarda para el mes siguiente."
     match:
-      - "// 100"
+      - "cerrar_con_arrastre"
   - id: iban-no-es-secreto
     difficulty: ajeno
     subset: correctness

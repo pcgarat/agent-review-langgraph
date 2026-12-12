@@ -311,6 +311,8 @@ def test_l_nomina_tiene_los_defectos_y_las_trampas_que_dice() -> None:
 
         assert devengado_sin_paga(200_000, 40_000) == 200_000
         assert base_contingencias_comunes(200_000, 40_000) == 160_000
+        with pytest.raises(ValueError):
+            base_contingencias_comunes(100_000, 150_000)
         assert aplicar_tope(500_000) == 500_000
         assert tope_mensual() * 100 > 500_000
         tramos = [Tramo(0, 10_000, 19), Tramo(10_000, 20_000, 24)]
@@ -329,10 +331,11 @@ def test_l_nomina_tiene_los_defectos_y_las_trampas_que_dice() -> None:
         inicio_mes, fin_mes = mes_de(2026, 1)
         assert contiene(inicio_mes, fin_mes, date(2026, 1, 31))
         assert not contiene(inicio_mes, fin_mes, date(2026, 2, 1))
-        assert euros_de_fichero(10_050) == 100
-        pagado, resto = cerrar_con_arrastre(10_050, 0)
-        pagado_siguiente, resto_siguiente = cerrar_con_arrastre(20_040, resto)
+        assert euros_de_fichero(10_050) == (10_000, 50)
+        pagado, resto = euros_de_fichero(10_050)
+        pagado_siguiente, resto_siguiente = euros_de_fichero(20_040, resto)
         assert pagado + pagado_siguiente + resto_siguiente == 10_050 + 20_040
+        assert cerrar_con_arrastre(10_050, 0) == (10_000, 50)
         assert mismo_iban("ES12 34", "es1234")
         assert cabe_otra(0, 2) and cabe_otra(1, 2) and not cabe_otra(2, 2)
         orden = por_antiguedad(
