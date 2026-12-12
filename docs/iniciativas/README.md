@@ -10,10 +10,7 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-- **067** [Banco del gold set](067-banco-del-gold-set/spec.md). Spec
-  implementada. `make eval` imprime las compuertas, `make eval-banco` compara
-  la fábrica con `auto` y `make eval-buscar` no llama al proveedor. El todo
-  no tiene casillas abiertas.
+Ninguna.
 
 ## Pendientes humanos o externos
 

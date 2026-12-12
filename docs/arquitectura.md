@@ -716,7 +716,7 @@ solo `correctness`) acierta 11 de 13 y `auto` no parte ningún caso de entonces;
 no mueve la fábrica. `l-nomina` supera un lote a propósito, para que ese
 reparto llegue a ejecutarse; parte de sus defectos están en ficheros que el
 diff no toca ([ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md)).
-La [067](iniciativas/067-banco-del-gold-set/spec.md) está implementada: cada
+La [067](iniciativas/archivo/067-banco-del-gold-set/spec.md) está implementada: cada
 configuración tiene su grabación, una medida inválida no es un recall, y
 `auto` sin grupos se anota como el mismo camino. `l-nomina` sí arma grupos.
 [061](iniciativas/archivo/061-ficha-de-la-review/spec.md) está implementada: la ficha
