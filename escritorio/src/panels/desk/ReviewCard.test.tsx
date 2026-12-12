@@ -118,6 +118,10 @@ describe('ficha de una review', () => {
     expect(document.querySelector('.ant-splitter-vertical')).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('nota de la review')
     expect(screen.getByRole('region', { name: 'Diario' })).toHaveTextContent('anotación del worker')
+    expect(screen.getByTestId('review-bottom')).toHaveAttribute('data-open', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar Diario' }))
+    expect(screen.getByTestId('review-bottom')).toHaveAttribute('data-open', 'false')
+    expect(screen.getByTestId('review-bottom')).toHaveStyle({ height: 'auto' })
   })
 
   it('publica la sesión al terminar el GET', async () => {

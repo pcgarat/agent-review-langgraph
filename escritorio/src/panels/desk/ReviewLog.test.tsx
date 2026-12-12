@@ -261,8 +261,17 @@ describe('panel del log', () => {
   })
 
   it('cerrar el diario lo quita y el icono lo vuelve a abrir', () => {
-    renderLog({ notes: ['nota de la review'], journal: [], reasoning_available: true, reviewKey: KEY })
+    const onExpandedChange = vi.fn()
+    renderLog({
+      notes: ['nota de la review'],
+      journal: [],
+      reasoning_available: true,
+      reviewKey: KEY,
+      onExpandedChange,
+    })
+    expect(onExpandedChange).toHaveBeenCalledWith(true)
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar Diario' }))
+    expect(onExpandedChange).toHaveBeenLastCalledWith(false)
 
     expect(screen.queryByRole('tab', { name: 'Diario' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Diario' })).not.toBeInTheDocument()

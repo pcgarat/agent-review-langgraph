@@ -85,6 +85,9 @@ interface ReviewDetail {
   claude?: ClaudeChannel | null
 }
 
+const OPEN_LOG = '36%'
+const BAR_HEIGHT = 48
+
 const column: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -100,6 +103,11 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
   const [logs, setLogs] = useState<NodeLogTab[]>([])
   const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
   const [menu, setMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null)
+  const [logOpen, setLogOpen] = useState(true)
+  const [bottomSize, setBottomSize] = useState<number | string>(OPEN_LOG)
+  const [barHeight, setBarHeight] = useState(BAR_HEIGHT)
+  const openSize = useRef<number | string>(OPEN_LOG)
+  const logSlot = useRef<HTMLDivElement>(null)
   const nodeKey = useRef(reviewKey)
   if (nodeKey.current !== reviewKey) {
     nodeKey.current = reviewKey
@@ -107,7 +115,39 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
     setLogs([])
     setReveal(null)
     setMenu(null)
+    setLogOpen(true)
+    setBottomSize(OPEN_LOG)
+    openSize.current = OPEN_LOG
   }
+
+  const onLogExpanded = useCallback((expanded: boolean) => {
+    setLogOpen(expanded)
+    setBottomSize(expanded ? openSize.current : barHeight)
+  }, [barHeight])
+
+  const onSplit = useCallback((sizes: number[]) => {
+    const bottom = sizes[1]
+    if (bottom === undefined || bottom < 120) return
+    openSize.current = bottom
+    setBottomSize(bottom)
+  }, [])
+
+  useEffect(() => {
+    const slot = logSlot.current
+    if (slot === null || logOpen) return
+    const read = () => {
+      const next = Math.ceil(slot.scrollHeight)
+      if (next > 0 && next < 120) setBarHeight(next)
+    }
+    read()
+    const observer = new ResizeObserver(read)
+    observer.observe(slot)
+    return () => observer.disconnect()
+  }, [logOpen])
+
+  useEffect(() => {
+    if (!logOpen) setBottomSize(barHeight)
+  }, [barHeight, logOpen])
 
   useEffect(() => {
     if (!hasKey(reviewKey)) {
@@ -168,7 +208,7 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
       {data !== null ? (
         <>
           {/* El lienzo queda encima del diario: sin minHeight 0 crece y lo empuja. */}
-          <Splitter orientation="vertical" style={{ flex: '1 1 auto', minHeight: 0 }}>
+          <Splitter orientation="vertical" style={{ flex: '1 1 auto', minHeight: 0 }} onResize={onSplit}>
             <Splitter.Panel defaultSize="64%" min="24%" style={{ minHeight: 0, overflow: 'hidden' }}>
               <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
                 <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
@@ -202,30 +242,44 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
                 </Splitter.Panel>
               </Splitter>
             </Splitter.Panel>
-            <Splitter.Panel defaultSize="36%" min={88} max="70%" style={{ minHeight: 0, overflow: 'hidden' }}>
-              <ReviewLog
-                key={reviewKey}
-                reviewKey={reviewKey}
-                nodeId={nodeId}
-                notes={data.notes ?? []}
-                journal={data.journal ?? []}
-                console_available={data.console_available === true}
-                reasoning_available={data.reasoning_available === true}
-                claude={data.claude ?? null}
-                tabs={logs.map((log) => ({
-                  id: log.id,
-                  title: `Log de ${log.title}`,
-                  content: (
-                    <NodeActivityLog
-                      nodeId={log.id}
-                      reviewKey={reviewKey}
-                      reasoningAvailable={data.reasoning_available === true}
-                    />
-                  ),
-                }))}
-                reveal={reveal}
-                onCloseTab={(id) => setLogs((current) => current.filter((item) => item.id !== id))}
-              />
+            <Splitter.Panel
+              size={logOpen ? bottomSize : barHeight}
+              min={logOpen ? 120 : barHeight}
+              max={logOpen ? '70%' : barHeight}
+              resizable={logOpen}
+              style={{ minHeight: 0, overflow: 'hidden' }}
+            >
+              <div
+                ref={logSlot}
+                data-testid="review-bottom"
+                data-open={logOpen ? 'true' : 'false'}
+                style={{ height: logOpen ? '100%' : 'auto', minHeight: 0 }}
+              >
+                <ReviewLog
+                  key={reviewKey}
+                  reviewKey={reviewKey}
+                  nodeId={nodeId}
+                  notes={data.notes ?? []}
+                  journal={data.journal ?? []}
+                  console_available={data.console_available === true}
+                  reasoning_available={data.reasoning_available === true}
+                  claude={data.claude ?? null}
+                  tabs={logs.map((log) => ({
+                    id: log.id,
+                    title: `Log de ${log.title}`,
+                    content: (
+                      <NodeActivityLog
+                        nodeId={log.id}
+                        reviewKey={reviewKey}
+                        reasoningAvailable={data.reasoning_available === true}
+                      />
+                    ),
+                  }))}
+                  reveal={reveal}
+                  onCloseTab={(id) => setLogs((current) => current.filter((item) => item.id !== id))}
+                  onExpandedChange={onLogExpanded}
+                />
+              </div>
             </Splitter.Panel>
           </Splitter>
           <NodeContextMenu

@@ -538,16 +538,19 @@ body {
 .review-log {
   display: flex;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
 }
 
-.review-log--open,
-.review-log--closed {
+.review-log--open {
+  height: 100%;
   flex: 1 1 auto;
-  max-height: none;
+}
+
+.review-log--closed {
+  flex: 0 0 auto;
+  height: auto;
 }
 
 .review-log > .dv-groupview {

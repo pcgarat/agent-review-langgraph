@@ -49,6 +49,8 @@ export interface ReviewLogProps {
   /** Pide mostrar una de esas pestañas. `token` cambia en cada petición. */
   reveal?: { id: string; token: number } | null
   onCloseTab?: (id: string) => void
+  /** `false` cuando no queda ninguna pestaña abierta: la ficha encoge la barra. */
+  onExpandedChange?: (expanded: boolean) => void
 }
 
 interface SessionFields {
@@ -124,6 +126,11 @@ function ReviewLogView({ published, ...props }: ReviewLogProps & { published: un
     setStrip({ open, active })
   }
   const reveal = props.reveal
+  const onExpandedChange = props.onExpandedChange
+  const expanded = active !== null
+  useEffect(() => {
+    onExpandedChange?.(expanded)
+  }, [expanded, onExpandedChange])
   useEffect(() => {
     if (reveal == null || reveal.id === '') return
     setStrip((current) => openChannel(current, logKey(reveal.id)))

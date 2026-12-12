@@ -790,7 +790,7 @@ ejecución no llamó se ve más transparente
 ([ADR-0067](adr/0067-revisores-en-linea.md)). El botón derecho sobre un nodo abre
 **Ver log**: una pestaña de esa misma barra, con la visita, los textos de la
 foto del arranque, los pasos, el razonamiento y la salida, cada bloque cerrado
-hasta que se abre. El panel inferior de la ficha se arrastra en vertical.
+hasta que se abre. Con una pestaña abierta, el panel inferior se arrastra en vertical; al cerrarlas vuelve a la altura de la barra.
 `web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA

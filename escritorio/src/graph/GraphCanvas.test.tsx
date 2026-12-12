@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ConfigProvider } from 'antd'
 
-import { GraphCanvas, type GraphCanvasProps } from '@/graph/GraphCanvas'
+import { GraphCanvas, shouldCenter, type GraphCanvasProps } from '@/graph/GraphCanvas'
 
 class DOMMatrixReadOnlyStub {
   m22: number
@@ -49,6 +49,15 @@ function renderCanvas(props: Partial<GraphCanvasProps> = {}) {
     </ConfigProvider>,
   )
 }
+
+describe('encaje del grafo', () => {
+  it('espera a que el lienzo y un nodo ya midan', () => {
+    expect(shouldCenter({ width: 800, height: 600 }, [0, 0])).toBe(false)
+    expect(shouldCenter({ width: 4, height: 600 }, [48])).toBe(false)
+    expect(shouldCenter({ width: 800, height: 0 }, [48])).toBe(false)
+    expect(shouldCenter({ width: 800, height: 600 }, [0, 48])).toBe(true)
+  })
+})
 
 describe('lienzo del grafo', () => {
   it('no deja arrastrar los nodos y sí los deja elegir', () => {

@@ -144,6 +144,16 @@ function toEdges(projected: ProjectedGraph): Edge[] {
 
 const nodeTypes = { step: StepView }
 
+/** El encaje espera a que el lienzo y al menos un nodo ya tengan tamaño. */
+export function shouldCenter(box: { width: number; height: number }, heights: readonly number[]): boolean {
+  return box.width >= 8 && box.height >= 8 && heights.some((height) => height > 0)
+}
+
+function measuredHeight(node: StepNode): number {
+  const height = node.measured?.height
+  return typeof height === 'number' && height > 0 ? height : 0
+}
+
 function ZoomBar({
   ranOnly,
   onRanOnly,
@@ -294,25 +304,33 @@ function CanvasBody({
   const { fitView } = useReactFlow()
   const fitRef = useRef(fitView)
   fitRef.current = fitView
+  const nodesRef = useRef(nodes)
+  nodesRef.current = nodes
   const viewKey = `${centerKey ?? ''}::${ranOnly ? 'ran' : 'all'}::${projected.nodes.map((node) => node.id).join(',')}`
+  const fittedKey = useRef<string | null>(null)
+  const seenKey = useRef(viewKey)
+  if (seenKey.current !== viewKey) {
+    seenKey.current = viewKey
+    fittedKey.current = null
+  }
   useEffect(() => {
     const root = frame.current
     if (root == null) return
-    let done = false
-    const fit = () => {
-      if (done || root.clientWidth < 8 || root.clientHeight < 8) return
-      done = true
+    const tryFit = () => {
+      if (fittedKey.current === viewKey) return
+      const ready = shouldCenter(
+        { width: root.clientWidth, height: root.clientHeight },
+        nodesRef.current.map((node) => measuredHeight(node)),
+      )
+      if (!ready) return
+      fittedKey.current = viewKey
       void fitRef.current({ padding: 0.2, duration: 0 })
-      observer.disconnect()
     }
-    const observer = new ResizeObserver(fit)
+    tryFit()
+    const observer = new ResizeObserver(tryFit)
     observer.observe(root)
-    fit()
-    return () => {
-      done = true
-      observer.disconnect()
-    }
-  }, [viewKey])
+    return () => observer.disconnect()
+  }, [viewKey, nodes])
 
   useEffect(() => {
     const root = frame.current
