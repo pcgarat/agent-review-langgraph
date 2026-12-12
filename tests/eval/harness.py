@@ -1383,6 +1383,8 @@ class Run:
     skipped: dict[str, SkipReason] = field(default_factory=dict)
     usage: dict[str, int] = field(default_factory=dict)
     operations: dict[str, int] = field(default_factory=dict)
+    # Grupos que armó `auto`. Cero en `entero` y cuando el efectivo cabe en un lote.
+    groups: int = 0
 
     @property
     def failed(self) -> dict[str, SkipReason]:
@@ -1403,6 +1405,8 @@ def run_case(
     verifier: VerifierPort | None = None,
     verifier_max_findings: int = 5,
     guide: str | None = None,
+    diff_strategy: str = "entero",
+    batch_max_chars: int = 20_000,
 ) -> Run:
     """Corre el **grafo real** sobre el caso con las personas y el VCS inyectados.
 
@@ -1431,6 +1435,7 @@ def run_case(
         llm=llm,
         name="correctness",
         max_findings=int(case.scope.get("review_max_findings", 10)),
+        batch_max_chars=batch_max_chars,
         reader_factory=reader_factory,
         tool_limits=tool_limits,
         guide=guide,
@@ -1445,6 +1450,8 @@ def run_case(
         verifier=verifier,
         verifier_max_findings=verifier_max_findings,
         verification_enabled=False,
+        diff_strategy=diff_strategy,
+        batch_max_chars=batch_max_chars,
     ).compile()
     state = graph.invoke(
         {
@@ -1470,6 +1477,7 @@ def run_case(
         # Peticiones servidas por herramienta y modo: el revisor las acumula por
         # review (023 M1); sin bucle de herramientas el mapa viene vacio.
         operations=reviewer.operation_counts,
+        groups=len(state.get("groups") or []),
     )
 
 
@@ -1486,6 +1494,8 @@ def evaluate(
     verifier: VerifierPort | None = None,
     verifier_max_findings: int = 5,
     guide: str | None = None,
+    diff_strategy: str = "entero",
+    batch_max_chars: int = 20_000,
 ) -> Report:
     """Corre el grafo sobre el caso y devuelve el informe (E7/E9).
 
@@ -1502,6 +1512,8 @@ def evaluate(
         verifier=verifier,
         verifier_max_findings=verifier_max_findings,
         guide=guide,
+        diff_strategy=diff_strategy,
+        batch_max_chars=batch_max_chars,
     )
     # En *replay* un lote fallido no es una medida: es un fallo del harness o de la
     # grabacion. Publicarlo como recall seria medir el pasado con un numero (R2c).

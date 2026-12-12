@@ -1,4 +1,4 @@
-Última modificación: 2026-12-11 | Creado: 2026-10-11
+Última modificación: 2026-12-12 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -713,8 +713,9 @@ publicar `auto` reduce el diff y, si no cabe en un lote, lo parte en grupos.
 La fábrica de `llm_diff_strategy` sigue en `entero`. Las cifras 8, 4 y 8 000
 se quedaron: no se midieron tres PR. El replay del 2026-12-11 (`make eval`,
 solo `correctness`) acierta 11 de 13 y `auto` no parte ningún caso; no mueve
-la fábrica. Comparar configuraciones es la
-[067](iniciativas/067-banco-del-gold-set/spec.md), en borrador.
+la fábrica. La [067](iniciativas/067-banco-del-gold-set/spec.md) está
+implementada: cada configuración tiene su grabación, una medida inválida no
+es un recall, y `auto` sin grupos se anota como el mismo camino.
 [061](iniciativas/archivo/061-ficha-de-la-review/spec.md) está implementada: la ficha
 enseña el gasto y la salida, y el grafo es el del arranque
 ([ADR-0062](adr/0062-ficha-de-la-review.md)).
