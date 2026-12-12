@@ -1,8 +1,9 @@
 """El gold set sintético carga, y el head hace lo que dicen las etiquetas.
 
-Cada caso tiene `recorded.json` de la hoja (059, CP22). No hay variante con
-herramientas ni baseline de informe. Aquí se comprueba el oráculo (ancla,
-dificultad, tamaño) y el comportamiento del código plantado.
+Los cinco casos de la hoja tienen `recorded.json` del 2026-12-11. Desde
+ADR-0070 ese prompt no casa y el replay aborta; la 068 T4 lo regraba. No hay
+variante con herramientas ni baseline de informe. Aquí se comprueba el oráculo
+(ancla, dificultad, tamaño) y el comportamiento del código plantado.
 """
 
 from __future__ import annotations
@@ -373,7 +374,12 @@ def test_l_nomina_no_cabe_en_un_lote_y_entra_por_grupos() -> None:
     assert len(grupos) >= 2
 
 
-def test_eval_repite_la_grabacion_de_la_hoja() -> None:
+def test_eval_aborta_la_grabacion_anterior_a_la_admision() -> None:
+    """La grabación del 2026-12-11 no casa el prompt de ADR-0070.
+
+    Al cerrar T4 de la 068 (regrabar los cinco casos) esta prueba vuelve a
+    exigir código 0, cinco `recall` y el oráculo de `l-nomina`.
+    """
     proc = subprocess.run(
         [sys.executable, "scripts/eval.py", "report"],
         cwd=ROOT,
@@ -381,7 +387,7 @@ def test_eval_repite_la_grabacion_de_la_hoja() -> None:
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.count("sin grabación") == 1
-    assert "l-nomina" in proc.stdout
-    assert proc.stdout.count('"recall"') == 5
+    assert proc.returncode == 2, proc.stderr
+    assert "medida invalida" in proc.stderr
+    assert "no casa la grabacion" in proc.stderr
+    assert '"recall"' not in proc.stdout

@@ -250,14 +250,22 @@ def _apply_patches(body: str, *, tools: bool, limits: ContextLimits) -> str:
 def _budget(tools: bool, limits: ContextLimits) -> str:
     if not tools:
         return (
-            "- You have no tools. Review only what this message contains, and name what "
-            "you could not check in `residual_risks`; never guess a finding you did not inspect."
+            "- You have no tools. Review only what this message contains. "
+            "If you can name the file, the line and the wrong result from this message, "
+            "emit that finding and put the blast radius you could not read "
+            "(who persists it, who calls it) in `residual_risks` and `context_scope`, "
+            "beside the finding. "
+            "Use `residual_risks` for a gap you cannot anchor that way. "
+            "Never guess a finding whose line you did not see."
         )
     return (
         f"- Budget: you have at most {limits.max_turns} turns, {limits.max_calls} tool "
         f"requests and {limits.calls_per_turn} requests per turn. When the budget runs out, "
-        "stop inspecting, return the findings you have grounded, and name what you did not "
-        "reach in `residual_risks`; never guess a finding you did not inspect."
+        "stop inspecting and return the findings you have grounded. "
+        "A defect whose file, line and wrong result you already saw is a finding; "
+        "do not leave it only in `residual_risks` because a caller is still unread. "
+        "Name the files you did not reach in `residual_risks`. "
+        "Never guess a finding you did not inspect."
     )
 
 
@@ -271,6 +279,12 @@ def _cola(max_findings: int) -> str:
         "Sin él, el hallazgo se descarta.\n"
         "- `context_scope` es opcional: `in_diff` si basta el diff, `outside_diff` si la "
         "afirmación depende de código que no está en el diff.\n"
+        "- Si este mensaje basta para nombrar fichero, línea y el resultado incorrecto, "
+        "es un hallazgo. El alcance que no pudiste leer (quién lo persiste, quién lo llama) "
+        "va en `residual_risks` y en `context_scope`, junto al hallazgo, no en su lugar.\n"
+        "- No hay un pase posterior que convierta un `residual_risks` en hallazgo. "
+        "Un defecto anclado se emite como hallazgo; la confianza 50 no lo baja a esa nota.\n"
+        "- `residual_risks` nombra solo lo que no puedes anclar así.\n"
         "- `line` es el número que lleva delante la línea en el diff. "
         "Las líneas borradas no llevan número.\n"
         f"- Como máximo {max_findings} hallazgos.\n"

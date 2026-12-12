@@ -76,6 +76,27 @@ def test_sin_herramientas_el_presupuesto_no_promete_un_bucle() -> None:
     assert "tools announced" not in system
 
 
+def test_el_defecto_anclado_es_hallazgo() -> None:
+    sin = render(assemble_prompt("correctness", _call(), root=_ROOT), "system")
+    assert "emit that finding" in sin
+    assert "whose line you did not see" in sin
+    assert "es un hallazgo" in sin
+    assert "No hay un pase posterior" in sin
+    assert "name what you could not check" not in sin
+
+    con = render(
+        assemble_prompt(
+            "correctness",
+            _call(tools=True, limits=ContextLimits(max_turns=4, max_calls=8, calls_per_turn=3)),
+            root=_ROOT,
+        ),
+        "system",
+    )
+    assert "do not leave it only in `residual_risks`" in con
+    assert "Never guess a finding you did not inspect." in con
+    assert "No hay un pase posterior" in con
+
+
 def test_el_contexto_lleva_el_pr_y_el_diff_numerado() -> None:
     call = _call(
         repo="acme/api",

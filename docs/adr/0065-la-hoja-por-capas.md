@@ -35,7 +35,9 @@ editaba un `persona` que el modelo no recibía.
    están en el plan de la 059 y en el manifiesto. La cola añade el español de
    los cuatro campos de prosa, `failure_scenario` en P0–P2, `context_scope`
    opcional, la numeración del diff y el tope de hallazgos, y le dice al modelo
-   que manda si choca con el extracto. `validate_manifest` recorre el
+   que manda si choca con el extracto. Desde el 2026-12-12 la cola también dice
+   cuándo un defecto anclado es un hallazgo y no una nota
+   ([ADR-0070](0070-el-defecto-anclado-es-hallazgo.md)). `validate_manifest` recorre el
    manifiesto al arrancar el worker y `web`: si falta un fichero, una etiqueta
    o un tramo no está una sola vez, el proceso no arranca.
 3. **La ficha de una persona edita solo la guía.** La clave es `guide`, no
