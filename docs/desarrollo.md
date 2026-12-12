@@ -1,4 +1,4 @@
-Última modificación: 2026-12-11 | Creado: 2026-10-11
+Última modificación: 2026-12-12 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -64,11 +64,19 @@ valores por defecto. Añadir un campo a `Settings` no obliga a tocar el `conftes
 ### Evaluación de la review (gold set)
 
 El corpus está en `tests/eval/gold/` ([ADR-0066](adr/0066-gold-set-sintetico.md),
-[064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Cinco casos sintéticos, no una
+[ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md),
+[064](iniciativas/archivo/064-gold-set-sintetico/spec.md)). Seis casos sintéticos, no una
 copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
-`fixtures/base` y `fixtures/head`. Cada caso tiene `recorded.json` de la hoja
-(059, 2026-12-08): `make eval` lo repite sin red. No hay `recorded_tools.json`
-ni `expected_report.json`. La medida anterior del PR #3 se retiró.
+`fixtures/base` y `fixtures/head`. Los cinco de la hoja (059, 2026-12-08) tienen
+`recorded.json` y `make eval` los repite sin red. `l-nomina` no tiene grabación:
+no se ha medido contra un modelo, y `make eval` imprime su oráculo. No hay
+`recorded_tools.json` ni `expected_report.json`. La medida anterior del PR #3 se retiró.
+
+`l-nomina` no cabe en un lote (`llm_batch_max_chars`, 20 000). Con el dial en
+`entero` el revisor lo parte en lotes; con `auto`, `prepare_auto` arma grupos.
+Varios defectos y varias trampas son `ajeno`: el otro dato está en un fichero
+idéntico en `base` y en `head`, así que el diff no lo trae. Sin herramientas de
+lectura ese fichero no se ve.
 
 ```bash
 make eval                  # oráculo de todos los casos: tamaños y etiquetas, sin medida

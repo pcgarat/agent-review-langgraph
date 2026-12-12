@@ -1,4 +1,4 @@
-Última modificación: 2026-12-11 | Creado: 2026-10-11
+Última modificación: 2026-12-12 | Creado: 2026-10-11
 
 # Contexto y lenguaje del dominio
 
@@ -271,8 +271,8 @@ Teams. **Nunca escribe en el repositorio revisado.**
 |---|---|
 | ***Gold set*** | Los casos sintéticos de `tests/eval/gold/` ([ADR-0066](docs/adr/0066-gold-set-sintetico.md)). El oráculo es la etiqueta. El PR #3 de la [006](docs/iniciativas/archivo/006-eval-de-la-review/spec.md) ya no está. |
 | **Lanzamiento del gold set** | Encolar cada caso como una review del motor `llm`. El worker lee el diff y los árboles del caso, no el VCS del despliegue; no publica, no avisa y no propone arreglos. Cada clic es una ejecución nueva (`goldset/<caso>`) y su ficha es la de cualquier review. El recall no se calcula ahí: sigue en `make eval` ([ADR-0064](docs/adr/0064-goldset-en-el-escritorio.md)). |
-| **Caso de evaluación** | Un directorio del *gold set*: `labels.yaml` (procedencia, `size`, `scope`, etiquetas con `difficulty`), `diff.patch`, `fixtures/` (`head` y `base`) y `recorded.json` de la hoja. No hay `expected_report.json`. |
-| **Dificultad** (`difficulty`) | Qué hace falta para ver el defecto o para descartar la trampa: `obvio` (cabe en el hunk), `local` (el mismo fichero, fuera del contexto de 3 líneas), `cruce` (otro fichero del diff) o `sutil` (la línea parece correcta). |
+| **Caso de evaluación** | Un directorio del *gold set*: `labels.yaml` (procedencia, `size`, `scope`, etiquetas con `difficulty`), `diff.patch` y `fixtures/` (`head` y `base`). `recorded.json` de la hoja está cuando el caso ya se midió. No hay `expected_report.json`. |
+| **Dificultad** (`difficulty`) | Qué hace falta para ver el defecto o para descartar la trampa: `obvio` (cabe en el hunk), `local` (el mismo fichero, fuera del contexto de 3 líneas), `cruce` (otro fichero del diff), `sutil` (la línea parece correcta) o `ajeno` (un fichero que el diff no toca, igual en `base` y en `head`; [ADR-0069](docs/adr/0069-el-fichero-que-el-diff-no-toca.md)). |
 | **Etiqueta (`expected`/`must_not_report`/`acceptable`)** | Veredicto humano por hallazgo: debe salir, no debe salir (con motivo) o es cierto pero sin valor. Un hallazgo no etiquetado cuenta como falso positivo. |
 | ***Replay*** | Correr el grafo real con un `LlmPort` que devuelve las respuestas grabadas, abortando si el *fingerprint* del prompt o del caso no casa. Es el modo de CI. |
 | ***Fingerprint*** | Huella del prompt (rol + `system` + prompt + `max_tokens`) y del caso (nombre + diff + `scope`). Una grabación vieja con un prompt nuevo aborta en vez de medir el pasado ([ADR-0017](docs/adr/0017-replay-determinista-con-fingerprint.md)). |

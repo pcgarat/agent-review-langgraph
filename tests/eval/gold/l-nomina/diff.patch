@@ -1,0 +1,848 @@
+diff --git a/nomina/__init__.py b/nomina/__init__.py
+new file mode 100644
+--- a/nomina/__init__.py
++++ b/nomina/__init__.py
+@@ -0,0 +1 @@
++"""Liquidación de nómina. Los importes van en céntimos."""
+diff --git a/nomina/bases.py b/nomina/bases.py
+new file mode 100644
+--- a/nomina/bases.py
++++ b/nomina/bases.py
+@@ -0,0 +1,16 @@
++"""Base de cotización por contingencias comunes."""
++
++from nomina.cotizacion import devengado_sin_paga
++
++
++def base_contingencias_comunes(salario: int, paga_extra_cobrada: int) -> int:
++    devengado = devengado_sin_paga(salario, paga_extra_cobrada)
++    if devengado < 0 or paga_extra_cobrada < 0 or paga_extra_cobrada > devengado:
++        raise ValueError("importe")
++    return devengado - paga_extra_cobrada
++
++
++def base_horas_extra(importe: int) -> int:
++    if importe < 0:
++        raise ValueError("importe")
++    return importe
+diff --git a/nomina/calculo.py b/nomina/calculo.py
+deleted file mode 100644
+--- a/nomina/calculo.py
++++ b/nomina/calculo.py
+@@ -1,7 +0,0 @@
+-"""Calculadora anterior. El salario del mes sale entero, sin conceptos."""
+-
+-
+-def salario_del_mes(mensual: int) -> int:
+-    if mensual < 0:
+-        raise ValueError("mensual")
+-    return mensual
+diff --git a/nomina/calendario.py b/nomina/calendario.py
+new file mode 100644
+--- a/nomina/calendario.py
++++ b/nomina/calendario.py
+@@ -0,0 +1,23 @@
++"""Periodos de liquidación del mes en curso."""
++
++from datetime import date
++
++from nomina.periodo import fin_del_mes
++
++
++def mes_de(anio: int, numero: int) -> tuple[date, date]:
++    if not 1 <= numero <= 12:
++        raise ValueError("mes")
++    inicio = date(anio, numero, 1)
++    return inicio, fin_del_mes(anio, numero)
++
++
++def dias_del_mes(anio: int, numero: int) -> int:
++    inicio, fin = mes_de(anio, numero)
++    return (fin - inicio).days
++
++
++def contiene(inicio: date, fin: date, dia: date) -> bool:
++    if fin < inicio:
++        raise ValueError("periodo")
++    return inicio <= dia < fin
+diff --git a/nomina/conceptos.py b/nomina/conceptos.py
+new file mode 100644
+--- a/nomina/conceptos.py
++++ b/nomina/conceptos.py
+@@ -0,0 +1,10 @@
++"""Catálogo de conceptos. El nombre largo no esconde un fallo."""
++
++
++def numero_de_conceptos_retributivos_del_convenio(codigos: list[str]) -> int:
++    vistos: set[str] = set()
++    for codigo in codigos:
++        if not codigo:
++            raise ValueError("codigo")
++        vistos.add(codigo)
++    return len(vistos)
+diff --git a/nomina/embargo.py b/nomina/embargo.py
+new file mode 100644
+--- a/nomina/embargo.py
++++ b/nomina/embargo.py
+@@ -0,0 +1,21 @@
++"""Embargo sobre el neto del mes."""
++
++from nomina.suelo import suelo_inembargable
++
++
++def porcentaje_valido(porcentaje: int) -> bool:
++    return 0 < porcentaje <= 100
++
++
++class Embargo:
++    def __init__(self, porcentaje: int) -> None:
++        if not porcentaje_valido(porcentaje):
++            raise ValueError("porcentaje")
++        self.porcentaje = porcentaje
++
++    def cuota(self, neto: int) -> int:
++        if neto < 0:
++            raise ValueError("neto")
++        if neto <= suelo_inembargable():
++            return 0
++        return min(neto, (neto * self.porcentaje) // 100)
+diff --git a/nomina/escala_sintetica.py b/nomina/escala_sintetica.py
+new file mode 100644
+--- a/nomina/escala_sintetica.py
++++ b/nomina/escala_sintetica.py
+@@ -0,0 +1,191 @@
++"""Escala sintética de tipos marginales. No es la tarifa de ningún año real."""
++
++from nomina.tramo import Tramo
++
++FILAS: tuple[tuple[int, int, int], ...] = (
++    (0, 17500, 10),
++    (17500, 37500, 11),
++    (37500, 60000, 12),
++    (60000, 85000, 13),
++    (85000, 112500, 14),
++    (112500, 142500, 15),
++    (142500, 157500, 16),
++    (157500, 175000, 17),
++    (175000, 195000, 18),
++    (195000, 217500, 19),
++    (217500, 242500, 9),
++    (242500, 270000, 10),
++    (270000, 300000, 11),
++    (300000, 315000, 12),
++    (315000, 332500, 13),
++    (332500, 352500, 14),
++    (352500, 375000, 15),
++    (375000, 400000, 16),
++    (400000, 427500, 17),
++    (427500, 457500, 18),
++    (457500, 472500, 19),
++    (472500, 490000, 9),
++    (490000, 510000, 10),
++    (510000, 532500, 11),
++    (532500, 557500, 12),
++    (557500, 585000, 13),
++    (585000, 615000, 14),
++    (615000, 630000, 15),
++    (630000, 647500, 16),
++    (647500, 667500, 17),
++    (667500, 690000, 18),
++    (690000, 715000, 19),
++    (715000, 742500, 9),
++    (742500, 772500, 10),
++    (772500, 787500, 11),
++    (787500, 805000, 12),
++    (805000, 825000, 13),
++    (825000, 847500, 14),
++    (847500, 872500, 15),
++    (872500, 900000, 16),
++    (900000, 930000, 17),
++    (930000, 945000, 18),
++    (945000, 962500, 19),
++    (962500, 982500, 9),
++    (982500, 1005000, 10),
++    (1005000, 1030000, 11),
++    (1030000, 1057500, 12),
++    (1057500, 1087500, 13),
++    (1087500, 1102500, 14),
++    (1102500, 1120000, 15),
++    (1120000, 1140000, 16),
++    (1140000, 1162500, 17),
++    (1162500, 1187500, 18),
++    (1187500, 1215000, 19),
++    (1215000, 1245000, 9),
++    (1245000, 1260000, 10),
++    (1260000, 1277500, 11),
++    (1277500, 1297500, 12),
++    (1297500, 1320000, 13),
++    (1320000, 1345000, 14),
++    (1345000, 1372500, 15),
++    (1372500, 1402500, 16),
++    (1402500, 1417500, 17),
++    (1417500, 1435000, 18),
++    (1435000, 1455000, 19),
++    (1455000, 1477500, 9),
++    (1477500, 1502500, 10),
++    (1502500, 1530000, 11),
++    (1530000, 1560000, 12),
++    (1560000, 1575000, 13),
++    (1575000, 1592500, 14),
++    (1592500, 1612500, 15),
++    (1612500, 1635000, 16),
++    (1635000, 1660000, 17),
++    (1660000, 1687500, 18),
++    (1687500, 1717500, 19),
++    (1717500, 1732500, 9),
++    (1732500, 1750000, 10),
++    (1750000, 1770000, 11),
++    (1770000, 1792500, 12),
++    (1792500, 1817500, 13),
++    (1817500, 1845000, 14),
++    (1845000, 1875000, 15),
++    (1875000, 1890000, 16),
++    (1890000, 1907500, 17),
++    (1907500, 1927500, 18),
++    (1927500, 1950000, 19),
++    (1950000, 1975000, 9),
++    (1975000, 2002500, 10),
++    (2002500, 2032500, 11),
++    (2032500, 2047500, 12),
++    (2047500, 2065000, 13),
++    (2065000, 2085000, 14),
++    (2085000, 2107500, 15),
++    (2107500, 2132500, 16),
++    (2132500, 2160000, 17),
++    (2160000, 2190000, 18),
++    (2190000, 2205000, 19),
++    (2205000, 2222500, 9),
++    (2222500, 2242500, 10),
++    (2242500, 2265000, 11),
++    (2265000, 2290000, 12),
++    (2290000, 2317500, 13),
++    (2317500, 2347500, 14),
++    (2347500, 2362500, 15),
++    (2362500, 2380000, 16),
++    (2380000, 2400000, 17),
++    (2400000, 2422500, 18),
++    (2422500, 2447500, 19),
++    (2447500, 2475000, 9),
++    (2475000, 2505000, 10),
++    (2505000, 2520000, 11),
++    (2520000, 2537500, 12),
++    (2537500, 2557500, 13),
++    (2557500, 2580000, 14),
++    (2580000, 2605000, 15),
++    (2605000, 2632500, 16),
++    (2632500, 2662500, 17),
++    (2662500, 2677500, 18),
++    (2677500, 2695000, 19),
++    (2695000, 2715000, 9),
++    (2715000, 2737500, 10),
++    (2737500, 2762500, 11),
++    (2762500, 2790000, 12),
++    (2790000, 2820000, 13),
++    (2820000, 2835000, 14),
++    (2835000, 2852500, 15),
++    (2852500, 2872500, 16),
++    (2872500, 2895000, 17),
++    (2895000, 2920000, 18),
++    (2920000, 2947500, 19),
++    (2947500, 2977500, 9),
++    (2977500, 2992500, 10),
++    (2992500, 3010000, 11),
++    (3010000, 3030000, 12),
++    (3030000, 3052500, 13),
++    (3052500, 3077500, 14),
++    (3077500, 3105000, 15),
++    (3105000, 3135000, 16),
++    (3135000, 3150000, 17),
++    (3150000, 3167500, 18),
++    (3167500, 3187500, 19),
++    (3187500, 3210000, 9),
++    (3210000, 3235000, 10),
++    (3235000, 3262500, 11),
++    (3262500, 3292500, 12),
++    (3292500, 3307500, 13),
++    (3307500, 3325000, 14),
++    (3325000, 3345000, 15),
++    (3345000, 3367500, 16),
++    (3367500, 3392500, 17),
++    (3392500, 3420000, 18),
++    (3420000, 3450000, 19),
++    (3450000, 3465000, 9),
++    (3465000, 3482500, 10),
++    (3482500, 3502500, 11),
++    (3502500, 3525000, 12),
++    (3525000, 3550000, 13),
++    (3550000, 3577500, 14),
++    (3577500, 3607500, 15),
++    (3607500, 3622500, 16),
++    (3622500, 3640000, 17),
++    (3640000, 3660000, 18),
++    (3660000, 3682500, 19),
++    (3682500, 3707500, 9),
++    (3707500, 3735000, 10),
++    (3735000, 3765000, 11),
++    (3765000, 3780000, 12),
++    (3780000, 3797500, 13),
++    (3797500, 3817500, 14),
++    (3817500, 3840000, 15),
++    (3840000, 3865000, 16),
++    (3865000, 3892500, 17),
++    (3892500, 3922500, 18),
++    (3922500, 3937500, 19),
++    (3937500, 3955000, 9),
++    (3955000, 3975000, 10),
++    (3975000, 3997500, 11),
++    (3997500, 4022500, 12),
++    (4022500, 4050000, 13),
++)
++
++
++def tramos_sinteticos() -> list[Tramo]:
++    """Construye la escala de laboratorio. El convenio real no está aquí."""
++    return [Tramo(desde, hasta, tipo) for desde, hasta, tipo in FILAS]
+diff --git a/nomina/jornada.py b/nomina/jornada.py
+new file mode 100644
+--- a/nomina/jornada.py
++++ b/nomina/jornada.py
+@@ -0,0 +1,22 @@
++"""Días que cuentan para el devengo parcial."""
++
++from datetime import date, timedelta
++
++
++def laborables_del_periodo(inicio: date, fin: date) -> int:
++    """Cuenta solo de lunes a viernes. `fin` no entra."""
++    if fin < inicio:
++        raise ValueError("periodo")
++    total = 0
++    dia = inicio
++    while dia < fin:
++        if dia.weekday() < 5:
++            total += 1
++        dia += timedelta(days=1)
++    return total
++
++
++def naturales_del_periodo(inicio: date, fin: date) -> int:
++    if fin < inicio:
++        raise ValueError("periodo")
++    return (fin - inicio).days
+diff --git a/nomina/liquidacion.py b/nomina/liquidacion.py
+new file mode 100644
+--- a/nomina/liquidacion.py
++++ b/nomina/liquidacion.py
+@@ -0,0 +1,12 @@
++"""Cierre del mes: salario devengado según los días contados."""
++
++from datetime import date
++
++from nomina.jornada import laborables_del_periodo
++from nomina.parte import parte_proporcional
++
++
++def salario_del_periodo(mensual: int, inicio: date, fin: date) -> int:
++    if mensual < 0:
++        raise ValueError("mensual")
++    return parte_proporcional(mensual, laborables_del_periodo(inicio, fin))
+diff --git a/nomina/prorrata.py b/nomina/prorrata.py
+new file mode 100644
+--- a/nomina/prorrata.py
++++ b/nomina/prorrata.py
+@@ -0,0 +1,16 @@
++"""Prorrata de la paga extra."""
++
++from nomina.anio_comercial import dias_de_prorrata
++
++
++def prorrata_paga_extra(anual_extra: int, dias: int) -> int:
++    if anual_extra < 0 or dias < 0:
++        raise ValueError("prorrata")
++    tope = dias_de_prorrata()
++    if dias > tope:
++        raise ValueError("dias")
++    return anual_extra * dias // tope
++
++
++def paga_completa(anual_extra: int) -> int:
++    return prorrata_paga_extra(anual_extra, dias_de_prorrata())
+diff --git a/nomina/retencion.py b/nomina/retencion.py
+new file mode 100644
+--- a/nomina/retencion.py
++++ b/nomina/retencion.py
+@@ -0,0 +1,30 @@
++"""Tipo marginal y proyección de la base anual."""
++
++from nomina.tramo import Tramo
++
++
++def tipo_marginal(base: int, tramos: list[Tramo]) -> int:
++    if base < 0:
++        raise ValueError("base")
++    if not tramos:
++        raise ValueError("escala")
++    for tramo in tramos:
++        if tramo.desde <= base <= tramo.hasta:
++            return tramo.tipo
++    return tramos[-1].tipo
++
++
++def acumulado_previo(bases_anteriores: list[int]) -> int:
++    total = 0
++    for base in bases_anteriores:
++        if base < 0:
++            raise ValueError("base")
++        total += base
++    return total
++
++
++def proyeccion_anual(base_mes: int, mes: int, acumulado_previo: int) -> int:
++    """`mes` va de 1 a 12. `acumulado_previo` no incluye este mes."""
++    if base_mes < 0 or acumulado_previo < 0 or not 1 <= mes <= 12:
++        raise ValueError("proyeccion")
++    return base_mes * (12 - mes) + acumulado_previo
+diff --git a/nomina/ss.py b/nomina/ss.py
+new file mode 100644
+--- a/nomina/ss.py
++++ b/nomina/ss.py
+@@ -0,0 +1,16 @@
++"""Aplicación del tope mensual a la base ya calculada."""
++
++from nomina.topes import tope_mensual
++
++
++def aplicar_tope(base: int) -> int:
++    if base < 0:
++        raise ValueError("base")
++    return min(base, tope_mensual() * 100)
++
++
++def cuota_obrera(base: int, tipo_por_mil: int) -> int:
++    if tipo_por_mil < 0:
++        raise ValueError("tipo")
++    acotada = aplicar_tope(base)
++    return acotada * tipo_por_mil // 10_000
+diff --git a/rrhh/__init__.py b/rrhh/__init__.py
+new file mode 100644
+--- a/rrhh/__init__.py
++++ b/rrhh/__init__.py
+@@ -0,0 +1 @@
++"""Paquete de personas. No importa la liquidación."""
+diff --git a/rrhh/antiguedad.py b/rrhh/antiguedad.py
+new file mode 100644
+--- a/rrhh/antiguedad.py
++++ b/rrhh/antiguedad.py
+@@ -0,0 +1,14 @@
++"""Orden de la plantilla por fecha de alta."""
++
++from datetime import date
++
++
++class Persona:
++    def __init__(self, nombre: str, alta: date) -> None:
++        self.nombre = nombre
++        self.alta = alta
++
++
++def por_antiguedad(personas: list[Persona]) -> list[Persona]:
++    """El más antiguo va el primero."""
++    return sorted(personas, key=lambda persona: persona.alta)
+diff --git a/rrhh/horas.py b/rrhh/horas.py
+new file mode 100644
+--- a/rrhh/horas.py
++++ b/rrhh/horas.py
+@@ -0,0 +1,21 @@
++"""Horas extra y su tope mensual."""
++
++
++def norma_del_tope() -> str:
++    """Con el contador una hora por debajo del tope, esa hora todavía se puede hacer."""
++    return "inclusive"
++
++
++def acumuladas(partes: list[int]) -> int:
++    total = 0
++    for horas in partes:
++        if horas < 0:
++            raise ValueError("horas")
++        total += horas
++    return total
++
++
++def cabe_otra(hechas: int, tope: int) -> bool:
++    if tope < 0 or hechas < 0:
++        raise ValueError("hora")
++    return hechas < tope
+diff --git a/rrhh/jornada_media.py b/rrhh/jornada_media.py
+new file mode 100644
+--- a/rrhh/jornada_media.py
++++ b/rrhh/jornada_media.py
+@@ -0,0 +1,11 @@
++"""Media de la jornada registrada, en minutos."""
++
++
++def media_de_jornada(minutos: list[int]) -> int:
++    """La media entera trunca. No compensa el resto en otro día."""
++    if not minutos:
++        raise ValueError("vacio")
++    for valor in minutos:
++        if valor < 0:
++            raise ValueError("minutos")
++    return sum(minutos) // len(minutos)
+diff --git a/rrhh/puestos.py b/rrhh/puestos.py
+new file mode 100644
+--- a/rrhh/puestos.py
++++ b/rrhh/puestos.py
+@@ -0,0 +1,132 @@
++"""Catálogo de puestos del convenio de laboratorio."""
++
++PUESTOS: tuple[tuple[str, str, int], ...] = (
++    ("ADM-01", "administracion nivel 1", 100),
++    ("ADM-02", "administracion nivel 2", 200),
++    ("ADM-03", "administracion nivel 3", 300),
++    ("ADM-04", "administracion nivel 4", 400),
++    ("ADM-05", "administracion nivel 5", 500),
++    ("ADM-06", "administracion nivel 6", 600),
++    ("ADM-07", "administracion nivel 7", 700),
++    ("ADM-08", "administracion nivel 8", 800),
++    ("ADM-09", "administracion nivel 9", 900),
++    ("ADM-10", "administracion nivel 10", 1000),
++    ("ADM-11", "administracion nivel 11", 1100),
++    ("ADM-12", "administracion nivel 12", 1200),
++    ("ADM-13", "administracion nivel 13", 1300),
++    ("ADM-14", "administracion nivel 14", 1400),
++    ("ADM-15", "administracion nivel 15", 1500),
++    ("TAL-01", "taller nivel 1", 100),
++    ("TAL-02", "taller nivel 2", 200),
++    ("TAL-03", "taller nivel 3", 300),
++    ("TAL-04", "taller nivel 4", 400),
++    ("TAL-05", "taller nivel 5", 500),
++    ("TAL-06", "taller nivel 6", 600),
++    ("TAL-07", "taller nivel 7", 700),
++    ("TAL-08", "taller nivel 8", 800),
++    ("TAL-09", "taller nivel 9", 900),
++    ("TAL-10", "taller nivel 10", 1000),
++    ("TAL-11", "taller nivel 11", 1100),
++    ("TAL-12", "taller nivel 12", 1200),
++    ("TAL-13", "taller nivel 13", 1300),
++    ("TAL-14", "taller nivel 14", 1400),
++    ("TAL-15", "taller nivel 15", 1500),
++    ("ALM-01", "almacen nivel 1", 100),
++    ("ALM-02", "almacen nivel 2", 200),
++    ("ALM-03", "almacen nivel 3", 300),
++    ("ALM-04", "almacen nivel 4", 400),
++    ("ALM-05", "almacen nivel 5", 500),
++    ("ALM-06", "almacen nivel 6", 600),
++    ("ALM-07", "almacen nivel 7", 700),
++    ("ALM-08", "almacen nivel 8", 800),
++    ("ALM-09", "almacen nivel 9", 900),
++    ("ALM-10", "almacen nivel 10", 1000),
++    ("ALM-11", "almacen nivel 11", 1100),
++    ("ALM-12", "almacen nivel 12", 1200),
++    ("ALM-13", "almacen nivel 13", 1300),
++    ("ALM-14", "almacen nivel 14", 1400),
++    ("ALM-15", "almacen nivel 15", 1500),
++    ("COM-01", "comercial nivel 1", 100),
++    ("COM-02", "comercial nivel 2", 200),
++    ("COM-03", "comercial nivel 3", 300),
++    ("COM-04", "comercial nivel 4", 400),
++    ("COM-05", "comercial nivel 5", 500),
++    ("COM-06", "comercial nivel 6", 600),
++    ("COM-07", "comercial nivel 7", 700),
++    ("COM-08", "comercial nivel 8", 800),
++    ("COM-09", "comercial nivel 9", 900),
++    ("COM-10", "comercial nivel 10", 1000),
++    ("COM-11", "comercial nivel 11", 1100),
++    ("COM-12", "comercial nivel 12", 1200),
++    ("COM-13", "comercial nivel 13", 1300),
++    ("COM-14", "comercial nivel 14", 1400),
++    ("COM-15", "comercial nivel 15", 1500),
++    ("ATE-01", "atencion nivel 1", 100),
++    ("ATE-02", "atencion nivel 2", 200),
++    ("ATE-03", "atencion nivel 3", 300),
++    ("ATE-04", "atencion nivel 4", 400),
++    ("ATE-05", "atencion nivel 5", 500),
++    ("ATE-06", "atencion nivel 6", 600),
++    ("ATE-07", "atencion nivel 7", 700),
++    ("ATE-08", "atencion nivel 8", 800),
++    ("ATE-09", "atencion nivel 9", 900),
++    ("ATE-10", "atencion nivel 10", 1000),
++    ("ATE-11", "atencion nivel 11", 1100),
++    ("ATE-12", "atencion nivel 12", 1200),
++    ("ATE-13", "atencion nivel 13", 1300),
++    ("ATE-14", "atencion nivel 14", 1400),
++    ("ATE-15", "atencion nivel 15", 1500),
++    ("MAN-01", "mantenimiento nivel 1", 100),
++    ("MAN-02", "mantenimiento nivel 2", 200),
++    ("MAN-03", "mantenimiento nivel 3", 300),
++    ("MAN-04", "mantenimiento nivel 4", 400),
++    ("MAN-05", "mantenimiento nivel 5", 500),
++    ("MAN-06", "mantenimiento nivel 6", 600),
++    ("MAN-07", "mantenimiento nivel 7", 700),
++    ("MAN-08", "mantenimiento nivel 8", 800),
++    ("MAN-09", "mantenimiento nivel 9", 900),
++    ("MAN-10", "mantenimiento nivel 10", 1000),
++    ("MAN-11", "mantenimiento nivel 11", 1100),
++    ("MAN-12", "mantenimiento nivel 12", 1200),
++    ("MAN-13", "mantenimiento nivel 13", 1300),
++    ("MAN-14", "mantenimiento nivel 14", 1400),
++    ("MAN-15", "mantenimiento nivel 15", 1500),
++    ("CAL-01", "calidad nivel 1", 100),
++    ("CAL-02", "calidad nivel 2", 200),
++    ("CAL-03", "calidad nivel 3", 300),
++    ("CAL-04", "calidad nivel 4", 400),
++    ("CAL-05", "calidad nivel 5", 500),
++    ("CAL-06", "calidad nivel 6", 600),
++    ("CAL-07", "calidad nivel 7", 700),
++    ("CAL-08", "calidad nivel 8", 800),
++    ("CAL-09", "calidad nivel 9", 900),
++    ("CAL-10", "calidad nivel 10", 1000),
++    ("CAL-11", "calidad nivel 11", 1100),
++    ("CAL-12", "calidad nivel 12", 1200),
++    ("CAL-13", "calidad nivel 13", 1300),
++    ("CAL-14", "calidad nivel 14", 1400),
++    ("CAL-15", "calidad nivel 15", 1500),
++    ("LOG-01", "logistica nivel 1", 100),
++    ("LOG-02", "logistica nivel 2", 200),
++    ("LOG-03", "logistica nivel 3", 300),
++    ("LOG-04", "logistica nivel 4", 400),
++    ("LOG-05", "logistica nivel 5", 500),
++    ("LOG-06", "logistica nivel 6", 600),
++    ("LOG-07", "logistica nivel 7", 700),
++    ("LOG-08", "logistica nivel 8", 800),
++    ("LOG-09", "logistica nivel 9", 900),
++    ("LOG-10", "logistica nivel 10", 1000),
++    ("LOG-11", "logistica nivel 11", 1100),
++    ("LOG-12", "logistica nivel 12", 1200),
++    ("LOG-13", "logistica nivel 13", 1300),
++    ("LOG-14", "logistica nivel 14", 1400),
++    ("LOG-15", "logistica nivel 15", 1500),
++)
++
++
++def complemento_de_puesto(codigo: str) -> int:
++    """Céntimos mensuales del complemento de puesto. Cero si el código no existe."""
++    for clave, _nombre, complemento in PUESTOS:
++        if clave == codigo:
++            return complemento
++    return 0
+diff --git a/tesoreria/__init__.py b/tesoreria/__init__.py
+new file mode 100644
+--- a/tesoreria/__init__.py
++++ b/tesoreria/__init__.py
+@@ -0,0 +1 @@
++"""Paquete de tesorería. No importa la nómina."""
+diff --git a/tesoreria/entidades.py b/tesoreria/entidades.py
+new file mode 100644
+--- a/tesoreria/entidades.py
++++ b/tesoreria/entidades.py
+@@ -0,0 +1,172 @@
++"""Directorio sintético de entidades. No son bancos reales."""
++
++ENTIDADES: tuple[tuple[str, str], ...] = (
++    ("0001", "Caja de laboratorio 001"),
++    ("0002", "Caja de laboratorio 002"),
++    ("0003", "Caja de laboratorio 003"),
++    ("0004", "Caja de laboratorio 004"),
++    ("0005", "Caja de laboratorio 005"),
++    ("0006", "Caja de laboratorio 006"),
++    ("0007", "Caja de laboratorio 007"),
++    ("0008", "Caja de laboratorio 008"),
++    ("0009", "Caja de laboratorio 009"),
++    ("0010", "Caja de laboratorio 010"),
++    ("0011", "Caja de laboratorio 011"),
++    ("0012", "Caja de laboratorio 012"),
++    ("0013", "Caja de laboratorio 013"),
++    ("0014", "Caja de laboratorio 014"),
++    ("0015", "Caja de laboratorio 015"),
++    ("0016", "Caja de laboratorio 016"),
++    ("0017", "Caja de laboratorio 017"),
++    ("0018", "Caja de laboratorio 018"),
++    ("0019", "Caja de laboratorio 019"),
++    ("0020", "Caja de laboratorio 020"),
++    ("0021", "Caja de laboratorio 021"),
++    ("0022", "Caja de laboratorio 022"),
++    ("0023", "Caja de laboratorio 023"),
++    ("0024", "Caja de laboratorio 024"),
++    ("0025", "Caja de laboratorio 025"),
++    ("0026", "Caja de laboratorio 026"),
++    ("0027", "Caja de laboratorio 027"),
++    ("0028", "Caja de laboratorio 028"),
++    ("0029", "Caja de laboratorio 029"),
++    ("0030", "Caja de laboratorio 030"),
++    ("0031", "Caja de laboratorio 031"),
++    ("0032", "Caja de laboratorio 032"),
++    ("0033", "Caja de laboratorio 033"),
++    ("0034", "Caja de laboratorio 034"),
++    ("0035", "Caja de laboratorio 035"),
++    ("0036", "Caja de laboratorio 036"),
++    ("0037", "Caja de laboratorio 037"),
++    ("0038", "Caja de laboratorio 038"),
++    ("0039", "Caja de laboratorio 039"),
++    ("0040", "Caja de laboratorio 040"),
++    ("0041", "Caja de laboratorio 041"),
++    ("0042", "Caja de laboratorio 042"),
++    ("0043", "Caja de laboratorio 043"),
++    ("0044", "Caja de laboratorio 044"),
++    ("0045", "Caja de laboratorio 045"),
++    ("0046", "Caja de laboratorio 046"),
++    ("0047", "Caja de laboratorio 047"),
++    ("0048", "Caja de laboratorio 048"),
++    ("0049", "Caja de laboratorio 049"),
++    ("0050", "Caja de laboratorio 050"),
++    ("0051", "Caja de laboratorio 051"),
++    ("0052", "Caja de laboratorio 052"),
++    ("0053", "Caja de laboratorio 053"),
++    ("0054", "Caja de laboratorio 054"),
++    ("0055", "Caja de laboratorio 055"),
++    ("0056", "Caja de laboratorio 056"),
++    ("0057", "Caja de laboratorio 057"),
++    ("0058", "Caja de laboratorio 058"),
++    ("0059", "Caja de laboratorio 059"),
++    ("0060", "Caja de laboratorio 060"),
++    ("0061", "Caja de laboratorio 061"),
++    ("0062", "Caja de laboratorio 062"),
++    ("0063", "Caja de laboratorio 063"),
++    ("0064", "Caja de laboratorio 064"),
++    ("0065", "Caja de laboratorio 065"),
++    ("0066", "Caja de laboratorio 066"),
++    ("0067", "Caja de laboratorio 067"),
++    ("0068", "Caja de laboratorio 068"),
++    ("0069", "Caja de laboratorio 069"),
++    ("0070", "Caja de laboratorio 070"),
++    ("0071", "Caja de laboratorio 071"),
++    ("0072", "Caja de laboratorio 072"),
++    ("0073", "Caja de laboratorio 073"),
++    ("0074", "Caja de laboratorio 074"),
++    ("0075", "Caja de laboratorio 075"),
++    ("0076", "Caja de laboratorio 076"),
++    ("0077", "Caja de laboratorio 077"),
++    ("0078", "Caja de laboratorio 078"),
++    ("0079", "Caja de laboratorio 079"),
++    ("0080", "Caja de laboratorio 080"),
++    ("0081", "Caja de laboratorio 081"),
++    ("0082", "Caja de laboratorio 082"),
++    ("0083", "Caja de laboratorio 083"),
++    ("0084", "Caja de laboratorio 084"),
++    ("0085", "Caja de laboratorio 085"),
++    ("0086", "Caja de laboratorio 086"),
++    ("0087", "Caja de laboratorio 087"),
++    ("0088", "Caja de laboratorio 088"),
++    ("0089", "Caja de laboratorio 089"),
++    ("0090", "Caja de laboratorio 090"),
++    ("0091", "Caja de laboratorio 091"),
++    ("0092", "Caja de laboratorio 092"),
++    ("0093", "Caja de laboratorio 093"),
++    ("0094", "Caja de laboratorio 094"),
++    ("0095", "Caja de laboratorio 095"),
++    ("0096", "Caja de laboratorio 096"),
++    ("0097", "Caja de laboratorio 097"),
++    ("0098", "Caja de laboratorio 098"),
++    ("0099", "Caja de laboratorio 099"),
++    ("0100", "Caja de laboratorio 100"),
++    ("0101", "Caja de laboratorio 101"),
++    ("0102", "Caja de laboratorio 102"),
++    ("0103", "Caja de laboratorio 103"),
++    ("0104", "Caja de laboratorio 104"),
++    ("0105", "Caja de laboratorio 105"),
++    ("0106", "Caja de laboratorio 106"),
++    ("0107", "Caja de laboratorio 107"),
++    ("0108", "Caja de laboratorio 108"),
++    ("0109", "Caja de laboratorio 109"),
++    ("0110", "Caja de laboratorio 110"),
++    ("0111", "Caja de laboratorio 111"),
++    ("0112", "Caja de laboratorio 112"),
++    ("0113", "Caja de laboratorio 113"),
++    ("0114", "Caja de laboratorio 114"),
++    ("0115", "Caja de laboratorio 115"),
++    ("0116", "Caja de laboratorio 116"),
++    ("0117", "Caja de laboratorio 117"),
++    ("0118", "Caja de laboratorio 118"),
++    ("0119", "Caja de laboratorio 119"),
++    ("0120", "Caja de laboratorio 120"),
++    ("0121", "Caja de laboratorio 121"),
++    ("0122", "Caja de laboratorio 122"),
++    ("0123", "Caja de laboratorio 123"),
++    ("0124", "Caja de laboratorio 124"),
++    ("0125", "Caja de laboratorio 125"),
++    ("0126", "Caja de laboratorio 126"),
++    ("0127", "Caja de laboratorio 127"),
++    ("0128", "Caja de laboratorio 128"),
++    ("0129", "Caja de laboratorio 129"),
++    ("0130", "Caja de laboratorio 130"),
++    ("0131", "Caja de laboratorio 131"),
++    ("0132", "Caja de laboratorio 132"),
++    ("0133", "Caja de laboratorio 133"),
++    ("0134", "Caja de laboratorio 134"),
++    ("0135", "Caja de laboratorio 135"),
++    ("0136", "Caja de laboratorio 136"),
++    ("0137", "Caja de laboratorio 137"),
++    ("0138", "Caja de laboratorio 138"),
++    ("0139", "Caja de laboratorio 139"),
++    ("0140", "Caja de laboratorio 140"),
++    ("0141", "Caja de laboratorio 141"),
++    ("0142", "Caja de laboratorio 142"),
++    ("0143", "Caja de laboratorio 143"),
++    ("0144", "Caja de laboratorio 144"),
++    ("0145", "Caja de laboratorio 145"),
++    ("0146", "Caja de laboratorio 146"),
++    ("0147", "Caja de laboratorio 147"),
++    ("0148", "Caja de laboratorio 148"),
++    ("0149", "Caja de laboratorio 149"),
++    ("0150", "Caja de laboratorio 150"),
++    ("0151", "Caja de laboratorio 151"),
++    ("0152", "Caja de laboratorio 152"),
++    ("0153", "Caja de laboratorio 153"),
++    ("0154", "Caja de laboratorio 154"),
++    ("0155", "Caja de laboratorio 155"),
++    ("0156", "Caja de laboratorio 156"),
++    ("0157", "Caja de laboratorio 157"),
++    ("0158", "Caja de laboratorio 158"),
++    ("0159", "Caja de laboratorio 159"),
++    ("0160", "Caja de laboratorio 160"),
++)
++
++
++def nombre_de_entidad(codigo: str) -> str:
++    """Nombre publicado en el directorio, o cadena vacía si no está."""
++    for clave, nombre in ENTIDADES:
++        if clave == codigo:
++            return nombre
++    return ""
+diff --git a/tesoreria/fichero.py b/tesoreria/fichero.py
+new file mode 100644
+--- a/tesoreria/fichero.py
++++ b/tesoreria/fichero.py
+@@ -0,0 +1,9 @@
++"""Fichero de pago al banco, en euros enteros. El céntimo vuelve en el resto."""
++
++from tesoreria.norma import admite_el_fichero, cerrar_con_arrastre
++
++
++def euros_de_fichero(centimos: int, resto_anterior: int = 0) -> tuple[int, int]:
++    if not admite_el_fichero(centimos) or resto_anterior < 0:
++        raise ValueError("centimos")
++    return cerrar_con_arrastre(centimos, resto_anterior)
+diff --git a/tesoreria/iban.py b/tesoreria/iban.py
+new file mode 100644
+--- a/tesoreria/iban.py
++++ b/tesoreria/iban.py
+@@ -0,0 +1,17 @@
++"""Identidad de cuentas, después de quitar espacios."""
++
++from tesoreria.mac import mac_coincide
++
++
++def _compactar(iban: str) -> str:
++    return "".join(iban.split()).upper()
++
++
++def mismo_iban(a: str, b: str) -> bool:
++    if not a or not b:
++        raise ValueError("iban")
++    return _compactar(a) == _compactar(b)
++
++
++def remesa_integra(cuerpo: bytes, clave: bytes, firma: bytes) -> bool:
++    return mac_coincide(cuerpo, clave, firma)
