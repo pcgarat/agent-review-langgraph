@@ -52,13 +52,13 @@ Tres bloques, en el orden de la decisión 8 de la [spec](spec.md):
   título y el cuerpo salen como `<título del PR>` y `<cuerpo del PR>`, igual
   que `<diff del lote>`.
 - **El caso de precisión es sintético**
-  ([ADR-0066](../../adr/0066-gold-set-sintetico.md)). Reproduce la forma del
+  ([ADR-0066](../../../adr/0066-gold-set-sintetico.md)). Reproduce la forma del
   107, no su código. `labels.yaml` gana un bloque `pr:` con `title` y
   `description`, que `CaseVcs.get_pull_request` devuelve. Sin ese bloque, el
   título es el nombre del caso y el cuerpo va vacío, como hoy. Si el harness
   no deja fijar el tope de lote por caso, el caso lo declara en `scope`.
 - **Un ADR nuevo extiende el 0070.**
-  [ADR-0070](../../adr/0070-el-defecto-anclado-es-hallazgo.md) sigue
+  [ADR-0070](../../../adr/0070-el-defecto-anclado-es-hallazgo.md) sigue
   aceptado. El nuevo, con el siguiente número libre, dice la segunda rama y
   lo enlaza.
 
@@ -73,9 +73,9 @@ flowchart LR
 ```
 
 - C1 y C2 no dependen de nadie y pueden ir antes de la
-  [073](../073-verificador-que-lee/spec.md). C2 además le da su medida.
+  [073](../../073-verificador-que-lee/spec.md). C2 además le da su medida.
 - C3 va después de C2. Además sigue el orden del
-  [índice](../README.md): después de la 073, que es la segunda red de la
+  [índice](../../README.md): después de la 073, que es la segunda red de la
   decisión 2.
 - La referencia vale para el texto con el que se grabó. Si entre C2 y C3
   entra otro cambio de huella, como la 073, se regraba la referencia antes de

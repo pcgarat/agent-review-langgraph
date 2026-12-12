@@ -14,7 +14,7 @@ En el comentario del [PR 107](https://github.com/pcgarat/agent-review-langgraph/
 eso se incumplió. Varios P2 describen un fallo que aparece «si el padre
 reconstruye el objeto en cada render» o «si el job se reentrega», sin haber
 leído ese padre ni ese job. La cola de
-[ADR-0070](../../adr/0070-el-defecto-anclado-es-hallazgo.md) les dice que un
+[ADR-0070](../../../adr/0070-el-defecto-anclado-es-hallazgo.md) les dice que un
 llamador aún no leído no degrada un defecto ya anclado. En un diff pequeño del
 gold set esa frase salva bugs reales. En un PR grande convierte cada
 condicional en hallazgo.
@@ -24,8 +24,8 @@ hallazgos con el commit revisado (`196f918`): 6 reales, todos P3. Los
 condicionales sobre un llamador son unos 7. Hay 28 falsos que leen mal código
 que el PR sí traía, casi siempre en otro lote, y 19 que no son defectos. Esta
 spec ataca la parte que depende del texto que recibe el modelo. El filtro que
-lee es la [073](../073-verificador-que-lee/spec.md), y el reparto en lotes es
-la deuda D37 de [arquitectura §7](../../arquitectura.md).
+lee es la [073](../../073-verificador-que-lee/spec.md), y el reparto en lotes es
+la deuda D37 de [arquitectura §7](../../../arquitectura.md).
 
 La etiqueta «fuera del diff» tiene que significar que la línea citada no está
 en el diff del PR. Hoy el modelo la pone cuando el fichero no estaba en su
@@ -41,15 +41,15 @@ defecto.
 
 ## No-objetivos
 
-- Reescribir [ADR-0070](../../adr/0070-el-defecto-anclado-es-hallazgo.md). Al
+- Reescribir [ADR-0070](../../../adr/0070-el-defecto-anclado-es-hallazgo.md). Al
   aprobarse, un ADR nuevo lo extiende. El defecto cuyas líneas ya muestran el
   resultado incorrecto sigue siendo hallazgo.
 - Promover o interpretar la prosa de `residual_risks`. No hay array nuevo.
 - Editar la guía de la skill (`image/claude/skills/**`). La cola manda, como
   en la 068.
 - Tirar los hallazgos de confianza 50. El cupo y el informe son
-  [071](../071-comentario-con-cupo/spec.md) y
-  [072](../072-informe-del-hallazgo/spec.md).
+  [071](../../071-comentario-con-cupo/spec.md) y
+  [072](../../072-informe-del-hallazgo/spec.md).
 - Cambiar el matcher del gold set ni mover un ancla.
 - Cambiar la skill del motor `claude`. El nodo `intent` es del grafo `llm`.
 
@@ -64,7 +64,7 @@ defecto.
    llamador sigue sin leer».
 2. No hay un parser de la prosa. Un «si el llamador…» mal escrito no se
    detecta con una expresión regular. La segunda red es el verificador de la
-   [073](../073-verificador-que-lee/spec.md), que lee el código del que
+   [073](../../073-verificador-que-lee/spec.md), que lee el código del que
    depende la premisa. (Corregido el 2026-12-12: el borrador encargaba esa red
    al informe de la 072, que no lee.)
 3. `context_scope` lo calcula el merge, una sola vez, con las líneas añadidas
@@ -89,14 +89,14 @@ defecto.
    prompt de las personas, así que cambia la huella, como la decisión 1: la
    misma regrabación sirve para las dos.
 6. Cambiar la cola cambia la huella del replay
-   ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)).
+   ([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)).
    `make eval` aborta hasta `make eval RECORD=1`. La grabación nueva tiene
    que seguir publicando `token-en-bitacora` y el defecto de la transferencia.
    Si uno de los dos vuelve a la nota, la cola está mal y no se da por hecha.
 7. El caso de precisión con la forma del 107 entra en esta spec (decidido el
    2026-12-12, al aprobar). Se escribe y se graba **antes** de tocar la cola,
    con el texto de hoy: esa grabación es la referencia contra la que se mide
-   la decisión 1. La [073](../073-verificador-que-lee/spec.md) también se mide
+   la decisión 1. La [073](../../073-verificador-que-lee/spec.md) también se mide
    con él.
 8. El trabajo se parte en tres bloques (decidido el 2026-12-12, al aprobar):
    primero la etiqueta (decisión 3), que no cambia la huella; después el caso

@@ -10,13 +10,13 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-La 070 y la 074 están implementadas. Las otras siete están en borrador: no hay
-código hasta que una persona apruebe su spec. Salen de la review del PR 107: 65
-hallazgos publicados, 6 reales.
+La 074 está implementada. Las otras siete están en borrador: no hay código hasta
+que una persona apruebe su spec. Salen de la review del PR 107: 65 hallazgos
+publicados, 6 reales.
 
 La 074 arregla esos seis defectos y no depende de las demás. En Cancelar en
-pausa manda la spec 019 (decidido el 2026-12-12). Se hizo en paralelo a la 070:
-no toca prompts ni el grafo.
+pausa manda la spec 019 (decidido el 2026-12-12). Se hizo en paralelo a la 070
+(archivada): no toca prompts ni el grafo.
 
 Las demás mejoran la review automática o su observabilidad. El orden de
 implementación propuesto es 073, 076, 071, 072 y 075. La 073 es la que filtra;
@@ -39,12 +39,6 @@ retirarse si la 075 basta. En la 077 manda la puerta sobre `select`
 | 076 | [El inline llega a GitHub](076-inline-con-commit/spec.md) | borrador. Tope de 3 inline hasta la 071 y la 073 |
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
 | 078 | [Cada nodo deja su registro](078-registro-de-nodo/spec.md) | borrador. Depende de la 075; retirable |
-
-Implementadas sin pendientes: [070](070-admision-sin-adivinar/spec.md), el 2026-12-12.
-La etiqueta la calcula el merge, el cuerpo del PR llega a la intención y a las
-personas, y la cola separa el defecto ya visible del que solo existe al suponer
-código ausente. El caso `l-despensa` guarda su referencia grabada con la cola de
-antes.
 
 ## Pendientes humanos o externos
 

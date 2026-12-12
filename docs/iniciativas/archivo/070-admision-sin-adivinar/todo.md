@@ -22,7 +22,7 @@
 
 ## C3 — El cuerpo del PR y la cola
 
-- [x] **AD9** ADR nuevo que extiende [ADR-0070](../../adr/0070-el-defecto-anclado-es-hallazgo.md): el resultado ya visible se emite; el que depende de código ausente se queda en la nota. Índice de ADR
+- [x] **AD9** ADR nuevo que extiende [ADR-0070](../../../adr/0070-el-defecto-anclado-es-hallazgo.md): el resultado ya visible se emite; el que depende de código ausente se queda en la nota. Índice de ADR
 - [x] **AD10** `scope` guarda `pr_title` y `pr_description` en `ReviewContext`, sacados de `_launch_facts`. Test: una sola llamada a `get_pull_request`; un estado sin esas claves se lee como PR sin cuerpo
 - [x] **AD11** `PromptCall` y `_pr_metadata` llevan título y cuerpo (recortado a 8 000 caracteres), o «Este PR no trae cuerpo.». Llegan a `intent` y a las personas; la vista de la ficha enseña marcadores
 - [x] **AD12** `_cola` y `_budget`, con y sin herramientas: las dos ramas, la regla de la decisión 4, sin la frase del llamador aún no leído y sin describir `context_scope`. Tests del ensamblado

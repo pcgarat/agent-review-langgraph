@@ -25,7 +25,7 @@ haya y se juntan las repeticiones.
 
 Esta spec no redacta mejor cada hallazgo. Eso es
 [072](../072-informe-del-hallazgo/spec.md). Tampoco cambia qué emite el
-modelo. Eso es [070](../070-admision-sin-adivinar/spec.md). Aquí se decide
+modelo. Eso es [070](../archivo/070-admision-sin-adivinar/spec.md). Aquí se decide
 qué de lo ya emitido entra en el comentario.
 
 ## No-objetivos

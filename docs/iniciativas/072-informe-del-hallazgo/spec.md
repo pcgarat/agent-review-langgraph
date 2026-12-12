@@ -18,7 +18,7 @@ El informe lo escribe un nodo, sobre el conjunto que ya pasó el cupo de
 Dependencias: la 071 y la [073](../073-verificador-que-lee/spec.md)
 implementadas. Sin el cupo, este nodo volvería a redactar la lista entera.
 Sin el verificador, redactaría bien lo que no se ha comprobado. De la
-[070](../070-admision-sin-adivinar/spec.md) solo hace falta la decisión 5: el
+[070](../archivo/070-admision-sin-adivinar/spec.md) solo hace falta la decisión 5: el
 título y el cuerpo del PR en el estado.
 
 Revisión del 2026-12-12. El borrador encargaba a este nodo descartar lo que

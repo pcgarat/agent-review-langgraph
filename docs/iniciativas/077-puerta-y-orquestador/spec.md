@@ -36,7 +36,7 @@ select». Una de las dos cosas está mal escrita.
 - Que la ficha pinte «No se ejecutó» para una persona que corrió. Es un bug del
   recorrido y lo arregla la [075](../075-recorrido-que-cuenta/spec.md).
 - Qué hallazgos emite una persona. Es la
-  [070](../070-admision-sin-adivinar/spec.md).
+  [070](../archivo/070-admision-sin-adivinar/spec.md).
 - El presupuesto del verificador. Es la [073](../073-verificador-que-lee/spec.md).
 - Cambiar las reglas de la puerta (`agent_review.gate`).
 
