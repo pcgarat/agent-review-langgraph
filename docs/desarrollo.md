@@ -92,7 +92,7 @@ uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembo
 ```
 
 `make eval` es la guardia de la configuración de fábrica
-([067](iniciativas/067-banco-del-gold-set/spec.md)): `entero`, lote de 20 000,
+([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)): `entero`, lote de 20 000,
 sin herramientas, solo `correctness`. Escribe el informe en la salida estándar
 y las compuertas en la de error. Sale 0 aunque falte un P0: el replay de
 2026-12-11 deja fuera `token-en-bitacora` y la orden sigue en verde.
@@ -831,7 +831,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **Una medida inválida del gold set no es un recall de cero.** Cada
   configuración lee solo su grabación. Si `auto` no arma grupos, el banco dice
   «mismo camino»
-  ([067](iniciativas/067-banco-del-gold-set/spec.md)).
+  ([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)).
 - **Sin `llm_model_orchestrator`, el roster es el de la puerta.** Con él,
   `select` propone y el código decide: un rol que no existe o no tiene modelo
   no se despacha, `correctness` se recupera, y `arch` en `full` entra por la
