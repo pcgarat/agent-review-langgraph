@@ -1,5 +1,5 @@
 import { graphMap } from '@/graph/maps'
-import { projectGraph } from '@/graph/project'
+import { onlyExecuted, projectGraph } from '@/graph/project'
 import type { Engine, GraphTrace, Phase } from '@/graph/types'
 
 const LLM_NODES = [
@@ -238,6 +238,34 @@ describe('proyección del grafo', () => {
     )
     expect(got.correctness).toBe('hecho')
     expect(got.security).toBe('apagado')
+  })
+
+  it('solo ejecutados quita los apagados y salta al siguiente que corrió', () => {
+    const full = projectGraph(
+      'llm',
+      {
+        state: 'completed',
+        nodes: [{ name: 'scope' }, { name: 'reviewer' }, { name: 'verify' }],
+        next: [],
+        reviewers: [
+          { name: 'correctness', executed: true },
+          { name: 'security', executed: false },
+        ],
+      },
+      ['correctness', 'security'],
+    )
+    const ran = onlyExecuted(full)
+    expect(ran.nodes.map((node) => node.id)).toEqual(['scope', 'correctness', 'verify'])
+    expect(ran.nodes.find((node) => node.id === 'security')).toBeUndefined()
+    expect(ran.nodes.find((node) => node.id === 'merge')).toBeUndefined()
+    expect(ran.edges).toEqual([
+      { id: 'scope->correctness', source: 'scope', target: 'correctness' },
+      { id: 'correctness->verify', source: 'correctness', target: 'verify' },
+    ])
+    const scope = ran.nodes.find((node) => node.id === 'scope')
+    const verify = ran.nodes.find((node) => node.id === 'verify')
+    expect(scope?.position.y).toBe(0)
+    expect((verify?.position.y ?? 0) > (scope?.position.y ?? 0)).toBe(true)
   })
 
   it('el motor llm conserva el retorno de fix_wait a fix_dispatch', () => {

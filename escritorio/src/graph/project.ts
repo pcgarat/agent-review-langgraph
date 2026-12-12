@@ -1,10 +1,21 @@
 import { NODE_LABELS, PERSONA_LABELS, graphMap, type Point } from '@/graph/maps'
-import type { Engine, GraphShape, GraphTrace, Phase, ProjectedGraph, ProjectedNode } from '@/graph/types'
+import type {
+  Engine,
+  GraphShape,
+  GraphTrace,
+  Phase,
+  ProjectedEdge,
+  ProjectedGraph,
+  ProjectedNode,
+} from '@/graph/types'
 
 /** Ancho del nodo de columna. La fila de personas se centra sobre él. */
 const COLUMN_WIDTH = 200
 const PERSONA_SIZE = 120
 const PERSONA_GAP = 12
+const ROW = 96
+
+const RAN: ReadonlySet<Phase> = new Set(['hecho', 'en curso', 'en pausa'])
 
 /**
  * Nodos, aristas y fase de un motor. Sin traza, el grafo entero está pendiente.
@@ -36,6 +47,84 @@ export function projectGraph(
     target,
   }))
   return { nodes, edges }
+}
+
+/**
+ * Quita lo que esta ejecución no llamó y cierra el hueco.
+ * Una arista que solo pasaba por nodos ocultos salta al siguiente que sí corrió.
+ */
+export function onlyExecuted(graph: ProjectedGraph): ProjectedGraph {
+  const kept = new Set(graph.nodes.filter((node) => RAN.has(node.phase)).map((node) => node.id))
+  if (kept.size === graph.nodes.length) return graph
+  const nodes = compact(graph.nodes.filter((node) => kept.has(node.id)))
+  return { nodes, edges: bridge(graph.edges, kept) }
+}
+
+function compact(nodes: readonly ProjectedNode[]): ProjectedNode[] {
+  const rows = new Map<number, ProjectedNode[]>()
+  for (const node of nodes) {
+    const row = rows.get(node.position.y) ?? []
+    row.push(node)
+    rows.set(node.position.y, row)
+  }
+  return [...rows.keys()].sort((a, b) => a - b).flatMap((y, index) => {
+    const row = [...(rows.get(y) ?? [])].sort((a, b) => a.position.x - b.position.x)
+    const nextY = index * ROW
+    const only = row[0]
+    if (row.length === 1 && only !== undefined && only.kind !== 'persona') {
+      return [{ ...only, position: { x: only.position.x, y: nextY } }]
+    }
+    const width = row.length * PERSONA_SIZE + (row.length - 1) * PERSONA_GAP
+    const start = COLUMN_WIDTH / 2 - width / 2
+    return row.map((node, place) => ({
+      ...node,
+      position: { x: start + place * (PERSONA_SIZE + PERSONA_GAP), y: nextY },
+    }))
+  })
+}
+
+function bridge(edges: readonly ProjectedEdge[], kept: ReadonlySet<string>): ProjectedEdge[] {
+  const outgoing = new Map<string, string[]>()
+  for (const edge of edges) {
+    const list = outgoing.get(edge.source) ?? []
+    list.push(edge.target)
+    outgoing.set(edge.source, list)
+  }
+  const seen = new Set<string>()
+  const next: ProjectedEdge[] = []
+  for (const source of kept) {
+    for (const target of firstKept(source, outgoing, kept)) {
+      const id = `${source}->${target}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      next.push({ id, source, target })
+    }
+  }
+  return next
+}
+
+function firstKept(
+  source: string,
+  outgoing: ReadonlyMap<string, readonly string[]>,
+  kept: ReadonlySet<string>,
+): string[] {
+  const direct = outgoing.get(source) ?? []
+  const keptDirect = direct.filter((id) => kept.has(id))
+  if (keptDirect.length > 0) return [...keptDirect]
+  const found: string[] = []
+  const stack = [...direct]
+  const visited = new Set<string>([source])
+  while (stack.length > 0) {
+    const id = stack.pop()
+    if (id === undefined || visited.has(id)) continue
+    visited.add(id)
+    if (kept.has(id)) {
+      found.push(id)
+      continue
+    }
+    for (const step of outgoing.get(id) ?? []) stack.push(step)
+  }
+  return found
 }
 
 /**

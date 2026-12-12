@@ -1,0 +1,78 @@
+.node-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px 12px 12px;
+}
+
+.node-log__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.node-log__label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.node-log__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ant-color-text);
+}
+
+.node-log__when {
+  flex: none;
+  color: var(--ant-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.node-log__body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--ant-font-family-code);
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 8px 10px;
+  border-radius: var(--ant-border-radius);
+  background: var(--ant-color-fill-alter);
+  color: var(--ant-color-text);
+}
+
+.node-log__body[data-tone='invoke'] {
+  background: var(--ant-color-primary-bg);
+}
+
+.node-log__body[data-tone='system'],
+.node-log__body[data-tone='guide'],
+.node-log__body[data-tone='lens'],
+.node-log__body[data-tone='persona'],
+.node-log__body[data-tone='instructions'] {
+  background: var(--ant-color-info-bg);
+}
+
+.node-log__body[data-tone='steps'] {
+  background: var(--ant-color-warning-bg);
+}
+
+.node-log__body[data-tone='reasoning'] {
+  background: var(--ant-color-fill-secondary);
+}
+
+.node-log__body[data-tone='output'] {
+  background: var(--ant-color-success-bg);
+}
+
+.node-log__body[data-failed='true'] {
+  background: var(--ant-color-error-bg);
+  color: var(--ant-color-error-text);
+}
+

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ConfigProvider } from 'antd'
 
-import { GraphCanvas, type GraphCanvasProps } from '@/graph/GraphCanvas'
+import { GraphCanvas, shouldCenter, type GraphCanvasProps } from '@/graph/GraphCanvas'
 
 class DOMMatrixReadOnlyStub {
   m22: number
@@ -50,6 +50,15 @@ function renderCanvas(props: Partial<GraphCanvasProps> = {}) {
   )
 }
 
+describe('encaje del grafo', () => {
+  it('espera a que el lienzo y un nodo ya midan', () => {
+    expect(shouldCenter({ width: 800, height: 600 }, [0, 0])).toBe(false)
+    expect(shouldCenter({ width: 4, height: 600 }, [48])).toBe(false)
+    expect(shouldCenter({ width: 800, height: 0 }, [48])).toBe(false)
+    expect(shouldCenter({ width: 800, height: 600 }, [0, 48])).toBe(true)
+  })
+})
+
 describe('lienzo del grafo', () => {
   it('no deja arrastrar los nodos y sí los deja elegir', () => {
     renderCanvas()
@@ -62,14 +71,33 @@ describe('lienzo del grafo', () => {
     }
   })
 
-  it('ofrece acercar, alejar y encajar', () => {
+  it('ofrece acercar, alejar y encajar como iconos', async () => {
     renderCanvas()
-    fireEvent.click(screen.getByRole('button', { name: 'Acercar' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Alejar' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Encajar' }))
-    expect(screen.getByRole('button', { name: 'Acercar' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Alejar' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Encajar' })).toBeEnabled()
+    for (const name of ['Acercar', 'Alejar', 'Encajar']) {
+      const button = screen.getByRole('button', { name })
+      fireEvent.click(button)
+      expect(button).toBeEnabled()
+      expect(button).not.toHaveTextContent(name)
+    }
+    expect(screen.queryByRole('switch', { name: 'Solo ejecutados' })).not.toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Encajar' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Encajar')
+  })
+
+  it('el interruptor deja solo los nodos que se ejecutaron', () => {
+    renderCanvas({
+      traza: {
+        state: 'completed',
+        nodes: [{ name: 'scope' }],
+        next: [],
+      },
+    })
+    expect(screen.getByLabelText('Fusión, apagado')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Solo ejecutados' }))
+    expect(screen.queryByLabelText(/Fusión/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Alcance, hecho')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Solo ejecutados' }))
+    expect(screen.getByLabelText('Fusión, apagado')).toBeInTheDocument()
   })
 
   it('avisa qué nodo se elige con el teclado', () => {
@@ -77,6 +105,15 @@ describe('lienzo del grafo', () => {
     renderCanvas({ onNodeClick })
     fireEvent.keyDown(screen.getByLabelText('Alcance, pendiente'), { key: 'Enter' })
     expect(onNodeClick).toHaveBeenCalledWith('scope')
+  })
+
+  it('el botón derecho y Mayús+F10 avisan el nodo', () => {
+    const onNodeContextMenu = vi.fn()
+    renderCanvas({ onNodeContextMenu })
+    fireEvent.contextMenu(screen.getByLabelText('Alcance, pendiente'))
+    expect(onNodeContextMenu).toHaveBeenCalledWith('scope', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }))
+    fireEvent.keyDown(screen.getByLabelText('Alcance, pendiente'), { key: 'F10', shiftKey: true })
+    expect(onNodeContextMenu).toHaveBeenLastCalledWith('scope', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }))
   })
 
   it('avisa qué nodo se elige con el puntero', () => {

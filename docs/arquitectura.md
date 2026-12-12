@@ -772,15 +772,26 @@ es de root en `var/` y `data/`. La sesión de Claude
 vale hasta que su token falla
 ([ADR-0041](adr/0041-el-sistema-arranca-entero.md)).
 El escritorio (`escritorio/`) es la interfaz: publica los diales y opera las
-reviews (Lanzar, Reviews, Evaluaciones, Bandeja y el grafo). En una review, el panel derecho
+reviews (Lanzar, Reviews, Evaluaciones, Bandeja y el grafo). En Reviews la vista es un
+desplegable. En una review, el panel derecho
 enseña el gasto, la hora, la URL, la rama, la duración y las cifras de la
 ejecución; con un nodo elegido, lo de ese nodo, su salida, las herramientas a
-las que tenía acceso y si tenía el sandbox. El grafo es el
-que `scope` guardó en `graph_shape`. En el motor `llm`, el nodo `reviewer` de
+las que tenía acceso y si tenía el sandbox. Debajo del grafo, la ficha tiene
+una barra de pestañas con el mismo cromo que las del puesto: el diario entra
+abierto y se puede cerrar; a la derecha de la barra, unos iconos abren el
+diario, el razonamiento y, si el detalle los anuncia, la consola y la
+transcripción de Claude. El grafo es el
+que `scope` guardó en `graph_shape`. Al abrir la ficha el grafo queda centrado.
+Los controles son iconos (acercar, alejar, encajar) y, cuando hay recorrido, un
+interruptor que deja solo los nodos que se ejecutaron y cierra el hueco. En el motor `llm`, el nodo `reviewer` de
 esa forma se dibuja como un cuadrado por persona con modelo, en fila: al
 elegirlo, el panel derecho y el razonamiento son solo los suyos. La que esta
 ejecución no llamó se ve más transparente
-([ADR-0067](adr/0067-revisores-en-linea.md)). `web` sirve la API y no un build
+([ADR-0067](adr/0067-revisores-en-linea.md)). El botón derecho sobre un nodo abre
+**Ver log**: una pestaña de esa misma barra, con la visita, los textos de la
+foto del arranque, los pasos, el razonamiento y la salida, cada bloque cerrado
+hasta que se abre. Con una pestaña abierta, el panel inferior se arrastra en vertical; al cerrarlas vuelve a la altura de la barra.
+`web` sirve la API y no un build
 de interfaz. Se abre en desarrollo con `make escritorio-dev`.
 [058](iniciativas/archivo/058-panel-de-control/spec.md) está implementada: la SPA
 se retiró y el escritorio cubre ese puesto.

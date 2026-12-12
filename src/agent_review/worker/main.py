@@ -2175,6 +2175,8 @@ def _consume(
                 progress=progress,
             )
             _drop_eval(eval_runs, request, "olvidada")
+            if request.relaunch:
+                _enqueue_fresh_launch(queue, request)
             return
         # La cola aun muestra el job sin SHA. Cancelarlo marca esa clave; se
         # mira antes de llamar al VCS para no resolver un lanzamiento ya abortado.
@@ -2550,6 +2552,34 @@ def _outcome_line(outcome: ReviewOutcome) -> str:
     missing = [f"{name}={status.value}" for name, status in outcome.unavailable_sources.items()]
     detail = ", ".join([*missing, *unread]) or "sin detalle"
     return f"Review incompleta {outcome.request.review_key}; sin cobertura de: {detail}"
+
+
+def _enqueue_fresh_launch(queue: ReviewQueue, request: ReviewRequest) -> None:
+    """Un lanzamiento nuevo, después de que el borrado ya haya corrido."""
+    if request.goldset:
+        from agent_review.goldset import GoldsetError, load_case, request_for
+
+        try:
+            fresh = request_for(load_case(request.goldset))
+        except GoldsetError:
+            logger.exception("No se pudo relanzar el caso %s", request.goldset)
+            return
+        queue.enqueue(fresh)
+        logger.info("Caso %s relanzado como %s", request.goldset, fresh.review_key)
+        return
+    from agent_review.web.launch import PANEL_PIPELINE_IDS
+
+    engine = request.engine if request.engine in PANEL_PIPELINE_IDS else "llm"
+    fresh = ReviewRequest(
+        repo=request.repo,
+        pr_id=request.pr_id,
+        head_sha="",
+        pipeline_id=PANEL_PIPELINE_IDS[engine],
+        launch=True,
+        engine=engine,
+    )
+    queue.enqueue(fresh)
+    logger.info("Review %s#%s relanzada con el motor %s", request.repo, request.pr_id, engine)
 
 
 def _forget_failure(queue: ReviewQueue, review_key: str) -> None:

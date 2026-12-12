@@ -74,6 +74,21 @@ function renderNav(containerApi: DockviewApi = dock().api) {
   )
 }
 
+function viewControl() {
+  const box = screen.getByRole('combobox', { name: 'Filtros de reviews' }).closest('.ant-select')
+  if (box === null) throw new Error('falta el desplegable de vistas')
+  return box
+}
+
+function openViews() {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filtros de reviews' }))
+}
+
+async function chooseView(name: string) {
+  openViews()
+  fireEvent.click(await screen.findByTitle(name))
+}
+
 beforeEach(() => {
   vi.mocked(api.get).mockReset()
 })
@@ -97,31 +112,31 @@ describe('pestaña Reviews', () => {
     expect(within(ongoing).queryByRole('button', { name: /org\/repo:7/ })).toBeNull()
     expect(api.get).toHaveBeenCalledWith('/api/state')
     expect(api.get).toHaveBeenCalledWith('/api/history?limit=500')
-    expect(screen.getByRole('button', { name: 'En curso y últimas' })).toHaveAttribute('aria-pressed', 'true')
+    expect(viewControl()).toHaveTextContent('En curso y últimas')
   })
 
   it('un filtro deja solo ese estado', async () => {
     mockLists()
     renderNav()
     await screen.findByRole('region', { name: 'En curso' })
-    fireEvent.click(screen.getByRole('button', { name: 'En cola' }))
-    const only = screen.getByRole('region', { name: 'En cola' })
+    await chooseView('En cola')
+    const only = await screen.findByRole('region', { name: 'En cola' })
     expect(within(only).getByRole('button', { name: /org\/repo:1/ })).toBeTruthy()
     expect(within(only).queryByRole('button', { name: /org\/repo:2/ })).toBeNull()
     expect(within(only).queryByRole('button', { name: /org\/repo:7/ })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Últimas terminadas' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'En cola' })).toHaveAttribute('aria-pressed', 'true')
+    expect(viewControl()).toHaveTextContent('En cola')
   })
 
   it('el filtro de descartes enseña el número aunque esté elegida otra vista', async () => {
     mockLists()
     renderNav()
     await screen.findByRole('region', { name: 'En curso' })
-    const discards = screen.getByRole('button', { name: 'Descartes 2' })
-    expect(discards).toHaveAttribute('aria-pressed', 'false')
-    expect(discards).toHaveTextContent('2')
-    fireEvent.click(screen.getByRole('button', { name: 'En marcha' }))
-    expect(screen.getByRole('button', { name: 'Descartes 2' })).toHaveAttribute('aria-pressed', 'false')
+    openViews()
+    expect(await screen.findByTitle('Descartes 2')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle('En marcha'))
+    openViews()
+    expect(await screen.findByTitle('Descartes 2')).toBeInTheDocument()
   })
 
   it('elegir una fila actualiza la ficha principal si ya está abierta', async () => {
@@ -201,7 +216,7 @@ describe('pestaña Reviews', () => {
     const shell = screen.getByRole('status', { name: 'Cargando reviews' })
     expect(shell).toHaveAttribute('aria-busy', 'true')
     expect(shell.querySelectorAll('.reviews-nav__row--skeleton')).toHaveLength(6)
-    expect(shell.querySelectorAll('.ant-skeleton-button')).toHaveLength(4)
+    expect(shell.querySelectorAll('.reviews-nav__head .ant-skeleton-input')).toHaveLength(1)
     expect(shell.querySelector('.ant-spin')).toBeNull()
   })
 

@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Alert, Button, Flex, Skeleton, Splitter, Typography } from 'antd'
+import { createPortal } from 'react-dom'
+import { Alert, Button, Flex, Menu, Skeleton, Splitter, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api, ApiError } from '@/api/client'
 import { NODE_SPECS } from '@/config/nodes'
 import { GraphCanvas, type Engine, type GraphShape, type GraphTrace } from '@/graph'
+import { NODE_LABELS, PERSONA_LABELS } from '@/graph/maps'
 import { measuresWithPersonas, tuneOf } from '@/graph/nodeMeasures'
 import type { LaunchSnapshot } from '@/panels/desk/Photo'
 import { ReviewCommands, type ReviewCommandDetail } from '@/panels/desk/ReviewCommands'
 import { ReviewFacts } from '@/panels/desk/ReviewFacts'
 import type { ReviewAccount } from '@/panels/desk/reviewFacts'
+import { NodeActivityLog } from '@/panels/desk/NodeActivityLog'
 import { ReviewLog, type ClaudeChannel } from '@/panels/desk/ReviewLog'
 import { ReviewPauseLink } from '@/panels/desk/ReviewPauseLink'
 import { clearReviewSession, getReviewSession, publishReviewSession } from '@/panels/desk/reviewSession'
 import { ReviewSide } from '@/panels/desk/ReviewSide'
 import type { PanelParams } from '@/workspace/registry'
+
+import './nodeActivity.css'
 
 /** La clave lleva `/` y `:`; se codifica por segmento, igual que la SPA. */
 function reviewPath(reviewKey: string): string {
@@ -80,6 +85,9 @@ interface ReviewDetail {
   claude?: ClaudeChannel | null
 }
 
+const OPEN_LOG = '36%'
+const BAR_HEIGHT = 48
+
 const column: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -92,11 +100,54 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
   const reviewKey = params.panel === 'review' ? params.reviewKey : undefined
   const { data, error, pending, retry, reload } = useReviewDetail(reviewKey)
   const [nodeId, setNodeId] = useState<string | null>(null)
+  const [logs, setLogs] = useState<NodeLogTab[]>([])
+  const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
+  const [menu, setMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null)
+  const [logOpen, setLogOpen] = useState(true)
+  const [bottomSize, setBottomSize] = useState<number | string>(OPEN_LOG)
+  const [barHeight, setBarHeight] = useState(BAR_HEIGHT)
+  const openSize = useRef<number | string>(OPEN_LOG)
+  const logSlot = useRef<HTMLDivElement>(null)
   const nodeKey = useRef(reviewKey)
   if (nodeKey.current !== reviewKey) {
     nodeKey.current = reviewKey
     setNodeId(null)
+    setLogs([])
+    setReveal(null)
+    setMenu(null)
+    setLogOpen(true)
+    setBottomSize(OPEN_LOG)
+    openSize.current = OPEN_LOG
   }
+
+  const onLogExpanded = useCallback((expanded: boolean) => {
+    setLogOpen(expanded)
+    setBottomSize(expanded ? openSize.current : barHeight)
+  }, [barHeight])
+
+  const onSplit = useCallback((sizes: number[]) => {
+    const bottom = sizes[1]
+    if (bottom === undefined || bottom < 120) return
+    openSize.current = bottom
+    setBottomSize(bottom)
+  }, [])
+
+  useEffect(() => {
+    const slot = logSlot.current
+    if (slot === null || logOpen) return
+    const read = () => {
+      const next = Math.ceil(slot.scrollHeight)
+      if (next > 0 && next < 120) setBarHeight(next)
+    }
+    read()
+    const observer = new ResizeObserver(read)
+    observer.observe(slot)
+    return () => observer.disconnect()
+  }, [logOpen])
+
+  useEffect(() => {
+    if (!logOpen) setBottomSize(barHeight)
+  }, [barHeight, logOpen])
 
   useEffect(() => {
     if (!hasKey(reviewKey)) {
@@ -157,57 +208,92 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
       {data !== null ? (
         <>
           {/* El lienzo queda encima del diario: sin minHeight 0 crece y lo empuja. */}
-          <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
-            <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
-              <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
-                <div style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
-                  <GraphCanvas
-                    motor={canvasEngine(data.engine)}
-                    traza={graphTrace(data)}
-                    forma={graphShape(data.trace)}
-                    elegido={nodeId}
-                    medidas={measuresWithPersonas(data.trace?.nodes ?? [], data.trace?.reviewers ?? [])}
-                    onNodeClick={setNodeId}
-                    personas={reviewerPersonas(data.engine, data.models)}
-                  />
-                </div>
-              </Splitter.Panel>
-              <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'hidden' }}>
-                <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
-                  {nodeId === null ? (
-                    <ReviewFacts account={accountOf(data)} />
-                  ) : (
-                    <ReviewSide
-                      nodeId={nodeId}
-                      reviewKey={reviewKey}
+          <Splitter orientation="vertical" style={{ flex: '1 1 auto', minHeight: 0 }} onResize={onSplit}>
+            <Splitter.Panel defaultSize="64%" min="24%" style={{ minHeight: 0, overflow: 'hidden' }}>
+              <Splitter orientation="horizontal" style={{ height: '100%', minHeight: 0 }}>
+                <Splitter.Panel defaultSize="62%" min="20%" style={{ minHeight: 0, overflow: 'hidden' }}>
+                  <div style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}>
+                    <GraphCanvas
+                      motor={canvasEngine(data.engine)}
+                      traza={graphTrace(data)}
+                      forma={graphShape(data.trace)}
+                      elegido={nodeId}
+                      medidas={measuresWithPersonas(data.trace?.nodes ?? [], data.trace?.reviewers ?? [])}
+                      centerKey={reviewKey}
+                      onNodeClick={setNodeId}
+                      onNodeContextMenu={(id, point) => setMenu({ nodeId: id, ...point })}
                       personas={reviewerPersonas(data.engine, data.models)}
-                      onPhoto={() => setNodeId(null)}
                     />
-                  )}
-                </div>
-              </Splitter.Panel>
-            </Splitter>
-          </div>
-          <div
-            style={{
-              flex: '0 1 auto',
-              maxHeight: '40%',
-              minHeight: 0,
-              overflow: 'auto',
-              borderTop: '1px solid var(--ant-color-border-secondary)',
+                  </div>
+                </Splitter.Panel>
+                <Splitter.Panel min="16%" style={{ minHeight: 0, overflow: 'hidden' }}>
+                  <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: '8px 12px' }}>
+                    {nodeId === null ? (
+                      <ReviewFacts account={accountOf(data)} />
+                    ) : (
+                      <ReviewSide
+                        nodeId={nodeId}
+                        reviewKey={reviewKey}
+                        personas={reviewerPersonas(data.engine, data.models)}
+                        onPhoto={() => setNodeId(null)}
+                      />
+                    )}
+                  </div>
+                </Splitter.Panel>
+              </Splitter>
+            </Splitter.Panel>
+            <Splitter.Panel
+              size={logOpen ? bottomSize : barHeight}
+              min={logOpen ? 120 : barHeight}
+              max={logOpen ? '70%' : barHeight}
+              resizable={logOpen}
+              style={{ minHeight: 0, overflow: 'hidden' }}
+            >
+              <div
+                ref={logSlot}
+                data-testid="review-bottom"
+                data-open={logOpen ? 'true' : 'false'}
+                style={{ height: logOpen ? '100%' : 'auto', minHeight: 0 }}
+              >
+                <ReviewLog
+                  key={reviewKey}
+                  reviewKey={reviewKey}
+                  nodeId={nodeId}
+                  notes={data.notes ?? []}
+                  journal={data.journal ?? []}
+                  console_available={data.console_available === true}
+                  reasoning_available={data.reasoning_available === true}
+                  claude={data.claude ?? null}
+                  tabs={logs.map((log) => ({
+                    id: log.id,
+                    title: `Log de ${log.title}`,
+                    content: (
+                      <NodeActivityLog
+                        nodeId={log.id}
+                        reviewKey={reviewKey}
+                        reasoningAvailable={data.reasoning_available === true}
+                      />
+                    ),
+                  }))}
+                  reveal={reveal}
+                  onCloseTab={(id) => setLogs((current) => current.filter((item) => item.id !== id))}
+                  onExpandedChange={onLogExpanded}
+                />
+              </div>
+            </Splitter.Panel>
+          </Splitter>
+          <NodeContextMenu
+            menu={menu}
+            onClose={() => setMenu(null)}
+            onOpen={(id) => {
+              const title = PERSONA_LABELS[id] ?? NODE_LABELS[id] ?? id
+              setLogs((current) => (current.some((item) => item.id === id) ? current : [...current, { id, title }]))
+              setLogOpen(true)
+              setBottomSize(openSize.current)
+              setReveal({ id, token: Date.now() })
+              setMenu(null)
             }}
-          >
-            <ReviewLog
-              key={reviewKey}
-              reviewKey={reviewKey}
-              nodeId={nodeId}
-              notes={data.notes ?? []}
-              journal={data.journal ?? []}
-              console_available={data.console_available === true}
-              reasoning_available={data.reasoning_available === true}
-              claude={data.claude ?? null}
-            />
-          </div>
+          />
         </>
       ) : null}
       <ReviewCommands
@@ -221,6 +307,60 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
         api={containerApi}
       />
     </div>
+  )
+}
+
+interface NodeLogTab {
+  id: string
+  title: string
+}
+
+function NodeContextMenu({
+  menu,
+  onClose,
+  onOpen,
+}: {
+  menu: { nodeId: string; x: number; y: number } | null
+  onClose: () => void
+  onOpen: (nodeId: string) => void
+}) {
+  const frame = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  useEffect(() => {
+    if (menu === null) return
+    frame.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeRef.current()
+    }
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Node && frame.current?.contains(target)) return
+      closeRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointer)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointer)
+    }
+  }, [menu])
+
+  if (menu === null) return null
+  return createPortal(
+    <div
+      ref={frame}
+      role="presentation"
+      style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 80 }}
+    >
+      <Menu
+        selectable={false}
+        items={[{ key: 'ver-log', label: 'Ver log' }]}
+        onClick={() => onOpen(menu.nodeId)}
+      />
+    </div>,
+    document.body,
   )
 }
 

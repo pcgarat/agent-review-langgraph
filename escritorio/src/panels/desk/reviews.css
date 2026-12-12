@@ -13,49 +13,13 @@
   padding: 8px 12px 0;
 }
 
-.reviews-nav__filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.reviews-nav__view {
+  width: 100%;
 }
 
-.reviews-nav__filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 2px 8px;
-  border: none;
-  border-radius: var(--ant-border-radius);
-  background: transparent;
-  color: var(--ant-color-text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.reviews-nav__filter:hover {
-  background: var(--ant-color-fill-secondary);
-}
-
-.reviews-nav__filter[aria-pressed='true'],
-.reviews-nav__filter[aria-pressed='true']:hover {
-  background: var(--ant-color-primary-bg);
-  color: var(--ant-color-primary);
-}
-
-.reviews-nav__filter:focus-visible,
 .reviews-nav__row:focus-visible {
   outline: 2px solid var(--ant-color-primary);
   outline-offset: 1px;
-}
-
-.reviews-nav__count {
-  color: var(--ant-color-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-
-.reviews-nav__filter[aria-pressed='true'] .reviews-nav__count {
-  color: var(--ant-color-primary);
 }
 
 .reviews-nav__body {
@@ -127,9 +91,4 @@
 
 .reviews-nav__row--skeleton:hover {
   background: transparent;
-}
-
-.reviews-nav__row--skeleton .ant-skeleton-input {
-  min-width: 0;
-  width: 100%;
 }

@@ -941,6 +941,32 @@ def forget_review(
     return result
 
 
+@app.post("/api/reviews/{review_key:path}/relaunch")
+def relaunch_review(
+    review_key: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+    commands: Annotated[CommandService, Depends(get_commands)],
+) -> dict[str, object]:
+    """Borra la ejecución y, al terminar, encola un lanzamiento nuevo.
+
+    El motor es el publicado ahora, el mismo que usaría `POST /api/launch`.
+    """
+    try:
+        engine = published_settings(request, _settings()).review_engine
+    except ConfigReadError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo leer el motor publicado"
+        ) from exc
+    result = _run_command(
+        lambda key, *, actor: commands.relaunch(key, actor=actor, engine=engine),
+        review_key,
+        session,
+    )
+    _drop_claude_activity(review_key)
+    return result
+
+
 @app.post("/api/reviews/{review_key:path}/resume")
 def resume_review(
     review_key: str,

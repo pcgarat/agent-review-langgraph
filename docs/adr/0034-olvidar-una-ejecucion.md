@@ -29,6 +29,10 @@ así que no puede quitar comentarios del pull request.
   checkout de `claude-runner` se reutiliza.
 - Los comentarios ya publicados en el pull request se quedan. La marca de dedupe
   sigue en ellos: un hallazgo ya publicado no se vuelve a escribir.
+- **Relanzar** (2026-12-12). Es el mismo borrado, con `relaunch=True`. Cuando el
+  worker termina de borrar, encola un lanzamiento nuevo: motor publicado, pipeline
+  `panel` o `panel-claude`, sin SHA. Un caso del gold set encola otro caso. Va en
+  el mismo job para que el lanzamiento no arranque antes del borrado.
 
 ## Consecuencias
 

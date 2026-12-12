@@ -914,12 +914,50 @@ def test_consume_olvida_la_ejecucion_sin_invocar_el_grafo(tmp_path: Path) -> Non
     assert f"{request.review_key}:partial" in graph.checkpointer.deleted
     assert store.load(repo=request.repo, pr_id=request.pr_id, head_sha=request.head_sha) is None
     assert queue.dead_letter_count == 0
+    assert queue.dequeue() is None
 
     class _Boom:
         def invoke(self, *_args: object, **_kwargs: object) -> None:
             raise AssertionError("un job de la generacion anterior no corre")
 
     _consume(queue, _Boom(), request.model_copy(update={"generation": 0}), max_attempts=3)
+
+
+def test_relanzar_borra_y_encola_un_lanzamiento_nuevo(tmp_path: Path) -> None:
+    class _Graph:
+        def __init__(self) -> None:
+            self.checkpointer = type("Saver", (), {"delete_thread": lambda self, thread_id: None})()
+
+        def invoke(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("relanzar no invoca el grafo en el borrado")
+
+    queue = InMemoryReviewQueue()
+    request = ReviewRequest(
+        repo="cqm/demo",
+        pr_id=18,
+        head_sha="abc",
+        pipeline_id="ci",
+        forget=True,
+        relaunch=True,
+        engine="claude",
+    )
+    _consume(
+        queue,
+        _Graph(),
+        request,
+        max_attempts=3,
+        claude_store=ClaudeArtifactStore(root=tmp_path),
+    )
+    fresh = queue.dequeue()
+    assert fresh is not None
+    assert fresh.launch is True
+    assert fresh.forget is False
+    assert fresh.head_sha == ""
+    assert fresh.engine == "claude"
+    assert fresh.pipeline_id == "panel-claude"
+    assert fresh.repo == "cqm/demo"
+    assert fresh.pr_id == 18
+    assert queue.dequeue() is None
 
 
 def test_un_lanzamiento_nuevo_adopta_la_generacion_vigente() -> None:
