@@ -703,9 +703,13 @@ al llamador). En borrador, sin código:
 [074](iniciativas/074-defectos-del-pr-107/spec.md) (los defectos reales del
 PR 107), [073](iniciativas/073-verificador-que-lee/spec.md) (el verificador lee antes
 de juzgar), [071](iniciativas/071-comentario-con-cupo/spec.md)
-(el comentario publica un cupo) y
+(el comentario publica un cupo),
 [072](iniciativas/072-informe-del-hallazgo/spec.md) (el informe de lo que se
-publica). El motor `claude` de
+publica), [075](iniciativas/075-recorrido-que-cuenta/spec.md) (el recorrido cuenta
+lo que pasó), [076](iniciativas/076-inline-con-commit/spec.md) (el inline llega a
+GitHub), [077](iniciativas/077-puerta-y-orquestador/spec.md) (la puerta y el
+orquestador dicen lo mismo) y [078](iniciativas/078-registro-de-nodo/spec.md) (cada
+nodo deja su registro). El motor `claude` de
 [025](iniciativas/archivo/025-revisor-claude-cli/spec.md) está implementado: grafo,
 tarjeta de lote, `claude-runner` y sesión en el panel.
 [028](iniciativas/archivo/028-claude-revisa-con-la-skill/spec.md) también: la skill revisa
@@ -894,6 +898,10 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D36 | **El verificador se queda sin presupuesto** | `verify` gasta del mismo contador que las personas (`llm_budget_tokens_per_pr`). En la review del PR 107 las personas lo agotaron (3,6 M de 2 M) y `run_tool_loop` forzó el turno final de las 20 verificaciones desde el primero: 0 ficheros leídos, tres falsos confirmados con citas del hunk y ningún refutado. Además, una ruta abreviada en `unread_cited` (`worker/main.py`) cierra el hallazgo como `unproven` sin llamar al modelo, y un `unproven` se publica (`on_unverified: degrade`). El comentario no avisa. Lo cubre la [073](iniciativas/073-verificador-que-lee/spec.md), en borrador. |
 | D37 | **Los lotes separan al llamador del llamado** | `llm_batch_max_chars` parte el diff por tamaño, sin mirar qué fichero llama a cuál. En el PR 107, `ReviewCard.tsx` y `ReviewLog.tsx` cayeron en lotes distintos, y «no pude leer X en este lote» se repite decenas de veces en las notas. Unos 55 de los 65 hallazgos se zanjaban con código del propio PR. Sin iniciativa. |
 | D38 | **Cancelar no sale en pausa** | La [019 §5.4](iniciativas/archivo/019-panel-de-operacion/spec.md) pide que la UI ofrezca «cancelar lo pendiente» en una review ya publicada y, en una pausa de fix, cancelar sin esperar al TTL. Desde el PR 107 la ficha solo enseña Cancelar mientras la review corre (`isRunning` trata la pausa como parada), y `docs/operacion.md` §5 lo documenta así. El backend sigue soportando `cancelled_pending`. Decidido el 2026-12-12: manda la 019, así que el código está mal. Lo arregla la [074](iniciativas/074-defectos-del-pr-107/spec.md), en borrador. |
+| D39 | **El recorrido da a cada nodo la duración del anterior** | `_build_trace` (`trace.py:155`) atribuye bien las escrituras (`ran_from`), pero toma la ventana del checkpoint anterior. En el PR 107 la ficha pinta `merge` 593 s (real 2 ms), `verify` 0 s (real 149,7 s), `policy` 149,7 s (real 5 ms) y `publish` 1 ms (real 17,8 s). Además crea una visita de `merge` por cada rama del fan-out. `_personas_of` pinta «No se ejecutó» a una persona declinada que corrió, y el tope `llm_max_findings` recorta sin dejar rastro en el estado. Lo cubre la [075](iniciativas/075-recorrido-que-cuenta/spec.md), en borrador. |
+| D40 | **Los inline no llegan a GitHub** | `GithubVcs.post_inline_comment` no manda `commit_id` y el puerto no lo transporta. GitHub responde 422 a todos (13 en el relanzamiento del PR 107). `publish` manda el hallazgo al resumen y el trace dice «Comentario en el PR». Lo cubre la [076](iniciativas/076-inline-con-commit/spec.md), en borrador. |
+| D41 | **ADR-0068: el título y el cuerpo dicen cosas distintas** | El título dice que la puerta manda sobre `select`. El cuerpo y el código (`orchestrator.py:100`) dejan que `select` despache una persona declinada. En el PR 107, `project_standards` corrió así: 302.629 tokens, 0 hallazgos. Decidido el 2026-12-12: manda la puerta, así que el código está mal. Lo arregla la [077](iniciativas/077-puerta-y-orquestador/spec.md), en borrador. |
+| D42 | **El gasto de la review pasa del total** | En el PR 107 las personas gastaron 3,19 M con `llm_budget_tokens_per_pr` en 2 M. El `False` de `reserve` es vinculante, pero el turno final de salvamento se hace sin reserva (`tool_loop.py`, B4). Con 11 personas y 9 lotes cada una, esos turnos bastan para explicar el exceso; no está medido. Sin iniciativa. |
 
 ---
 

@@ -84,6 +84,9 @@ qué de lo ya emitido entra en el comentario.
    desempatan, para que dos corridas iguales publiquen lo mismo. Sin la 073,
    el primer criterio no separa nada: en el 107 el verificador no leyó y sus
    tres confirmaciones eran falsas.
+   La [073](../073-verificador-que-lee/spec.md) ordena sus candidatos con esta
+   misma función sin el primer escalón, y la que se implemente antes la crea.
+   *(Decidido el 2026-12-12.)*
 9. Un hallazgo que el gate de la 073 deja en `hold` no ocupa sitio. El
    recuento lo cuenta aparte, como «sin verificar».
 

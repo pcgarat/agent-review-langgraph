@@ -89,9 +89,13 @@ verificador no leyó.
 6. **El umbral se amplía a P2 en el YAML de este despliegue**
    (`severity_gate.require_verified_for: [P0, P1, P2]`). Es configuración,
    no código: el valor de fábrica no cambia. Con el tope
-   `verifier_max_findings`, los candidatos se ordenan por severidad, después
-   por número de personas que coinciden y después por confianza. Los que el
-   tope deja fuera quedan sin verificar y, con `hold`, no se publican.
+   `verifier_max_findings`, los candidatos se ordenan con el mismo criterio
+   que el cupo de la [071](../071-comentario-con-cupo/spec.md) (decisión 8),
+   sin su primer escalón, que es el veredicto de este nodo: severidad, después
+   personas distintas del bloque (071, decisión 7), después confianza, y
+   fichero y línea para desempatar. Una sola función sirve a los dos nodos:
+   se verifica lo que va a entrar. Los que el tope deja fuera quedan sin
+   verificar y, con `hold`, no se publican. *(Decidido el 2026-12-12.)*
 7. **El comentario avisa.** Si el presupuesto de las personas o el del
    verificador se agotó, el resumen lo dice en una línea, con cuántos
    hallazgos no se pudieron verificar.
@@ -157,9 +161,22 @@ Los motivos de la decisión 2 y del fallo del modelo son cadenas fijas que
 
 ## Preguntas abiertas
 
-- El total de fábrica de `verifier_budget_tokens`. Una propuesta:
-  `verifier_max_findings × 40 000`, que con el tope de 20 da 800 000. Se
-  decide al aprobar.
-- Si el orden de candidatos de la decisión 6 debe ser el mismo que el del
-  cupo de la 071. Sería lo coherente: se verifica lo que va a entrar. Se
-  decide al aprobar las dos.
+Ninguna. Decidido el 2026-12-12:
+
+- **El total de fábrica de `verifier_budget_tokens` es 800 000.** Son 40 000
+  por hallazgo con el tope de 20 de este despliegue. Hoy, sin leer, cuesta unos
+  5 000 por hallazgo (99 201 en 20); leyendo, la estimación de los riesgos es
+  unas diez veces eso, así que los últimos candidatos pueden quedarse sin
+  presupuesto. Como van ordenados por severidad, los que se pierden son los
+  menos graves, y la decisión 7 lo avisa. Es un valor fijo, no una fórmula
+  sobre `verifier_max_findings`: un dial calculado sería un segundo sitio que
+  mantener. Se revisa con el gasto de las primeras reviews reales.
+- **El orden de candidatos es el del cupo de la 071**, sin el escalón del
+  veredicto (decisión 6). Si la 073 se implementa antes que la 071, la función
+  de bloques y orden nace aquí y la 071 la reutiliza.
+- `degrade` baja **un
+escalón** (P0 → P1, P1 → P2, P2 → P3) en vez de saltar a `degrade_to: P3`. Un P1 sin
+verificar no debe publicarse junto a lo más leve. Afecta a quien no adopte `hold`
+(decisión 4) y a los `unproven` por presupuesto o fallo que la decisión 5 publica
+degradados. La forma en el YAML se fija en el plan, y el ADR de la decisión 8 lo
+recoge.

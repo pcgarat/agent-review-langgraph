@@ -2,48 +2,50 @@
 
 # Tareas — El recorrido cuenta lo que pasó (075)
 
-> Lista de la [spec](spec.md) y el [plan](plan.md). Añadir en este mismo documento el
-> ID al empezar una tarea y marcarla `[x]` en el commit que la cierra.
+> Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
+> cierra cada tarea. Rehecha el 2026-12-12 con la enmienda de la spec: T1, T6 y T8
+> cambian de contenido y entran T9–T12. Ninguna estaba empezada.
 
-## Bloque A — el origen
+## Bloque A — lo que miente
 
-- [ ] **T1** El razonamiento se etiqueta con la persona (`llm_reviewer.py:717`).
+- [ ] **T6** Ventana de tiempo de la tarea en `_build_trace` y una sola visita por
+      arista `branch:to:` repetida.
+- [ ] **T9** `_personas_of`: la evidencia manda sobre `declined_personas`.
+- [ ] **T1** El razonamiento vacío dice por qué («no emite», «ya no se conserva»,
+      «todavía»).
+
+**Checkpoint A.** `merge` en milisegundos y una vez; `verify` con su duración.
+`make ci` verde.
+
+## Bloque B — lo que falta
+
 - [ ] **T2** Ramas de `depth`, `intent`, `learnings_match`, `select`, `seams`,
-      `notify` y `notify_fix` en `_output_of()`.
+      `notify` y `notify_fix` en `_output_of()`, y textos de `hitl` y de la cadena de
+      fix sin trabajo.
 - [ ] **T3** Test de contrato: todo nodo del grafo tiene rama en `_output_of`.
 - [ ] **T4** `TraceNode.writes` poblado con los canales del paso.
+- [ ] **T5** `output_truncated` en `TraceNode`.
+- [ ] **T10** `findings_capped` por persona.
+- [ ] **T11** `merge_dropped` con los duplicados quitados.
 
-**Checkpoint A.** Una review muestra el razonamiento de cada persona y la decisión de
-los nodos del prólogo. `make ci` verde.
+**Checkpoint B.** Los nodos del prólogo enseñan su decisión; `policy` avisa del
+recorte; la persona dice cuántos hallazgos dejó fuera el tope.
 
-## Bloque B — lo que miente
-
-- [ ] **T5** `output_truncated` en `TraceNode` y en `_annotate_batch`.
-- [ ] **T6** `fan_in` y `duration_unknown` en `_build_trace`; la ficha no pinta
-      duración de barrera.
-
-**Checkpoint B.** `merge` dice «espera del fan-out»; `policy` avisa del recorte.
-
-## Bloque C — la vista
+## Bloque C — la vista y el tiempo por persona
 
 - [ ] **T7** `nodeActivity.ts` y `NodeActivityLog.tsx` pintan los campos nuevos y las
       secciones de `policy` y `verify`.
-- [ ] **T8** `node_clock` en `node_wrapper` y en `trace.py`, con caída al cálculo
-      actual.
+- [ ] **T8** `persona_clock` y duración por persona en la ficha.
+- [ ] **T12** Documentos vivos al día (tabla del plan).
 
-**Checkpoint C.** `make ci` y `make docs-check` en verde. Documentos vivos al día.
-
-## Documentación (mismo commit que el código que la cambia)
-
-- [ ] **D1** `docs/arquitectura.md` §3–4: `node_clock` y el recorrido.
-- [ ] **D2** `docs/desarrollo.md` §4: invariante «todo nodo tiene rama en
-      `_output_of`».
-- [ ] **D3** `CONTEXT.md`: vocabulario de «recorrido» y «log de nodo» si cambia.
+**Checkpoint C.** `make ci` y `make docs-check` en verde.
 
 ## Fuera de la iniciativa, anotado
 
-- La puerta de admisión (`roster()` deja pasar lo que `select` propone) → 070 o
-  propia.
-- El verificador sin herramientas → [073](../073-verificador-que-lee/spec.md).
-- El `commit_id` que falta en los inline → 071 o propia.
+- Quién decide el roster, la puerta o `select` →
+  [077](../077-puerta-y-orquestador/spec.md).
+- El verificador sin presupuesto → [073](../073-verificador-que-lee/spec.md).
+- El `commit_id` que falta en los inline → [076](../076-inline-con-commit/spec.md).
+- Registro escrito por el nodo y descriptor por nodo →
+  [078](../078-registro-de-nodo/spec.md).
 - Un Relanzar borra el recorrido → deuda en `arquitectura §7` si duele.
