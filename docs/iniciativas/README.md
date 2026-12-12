@@ -10,7 +10,28 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-Ninguna.
+La 070 está aprobada, con plan y tareas. Las otras cinco están en borrador:
+no hay plan ni código hasta que una persona apruebe su spec. Salen de la review del PR 107: 65 hallazgos publicados, 6
+reales.
+
+La 074 arregla esos seis defectos y no depende de las demás. En Cancelar en
+pausa manda la spec 019 (decidido el 2026-12-12).
+
+Las otras cinco mejoran la review automática o su observabilidad. El orden de
+implementación propuesto es 073, 070, 071, 072 y 075. La 073 es la que filtra;
+sin ella, el cupo de la 071 ordena ruido. La 072 no se empieza sin la 071 y la
+073 hechas, y puede retirarse si con ellas ya no hace falta. La 075 es
+independiente de todas: arregla lo que el recorrido y el log de un nodo cuentan
+de sí mismos, y sale del análisis de esa misma ejecución.
+
+| | Iniciativa | Estado |
+|---|---|---|
+| 074 | [Los defectos reales del PR 107](074-defectos-del-pr-107/spec.md) | borrador |
+| 073 | [El verificador lee antes de juzgar](073-verificador-que-lee/spec.md) | borrador |
+| 070 | [La admisión no adivina al llamador](070-admision-sin-adivinar/spec.md) | aprobada, sin código. [Plan](070-admision-sin-adivinar/plan.md) en tres bloques; el de la cola va después de la 073 |
+| 071 | [El comentario publica un cupo](071-comentario-con-cupo/spec.md) | borrador. Su orden usa el veredicto de la 073 |
+| 072 | [El informe de lo que se publica](072-informe-del-hallazgo/spec.md) | borrador. Depende de la 071 y la 073 |
+| 075 | [El recorrido cuenta lo que pasó](075-recorrido-que-cuenta/spec.md) | borrador. Independiente del resto |
 
 ## Pendientes humanos o externos
 
@@ -20,6 +41,6 @@ No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado
 Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
 031 y 038. La historia queda en git.
 
-Siguiente número libre: **070**. La Fase 4
+Siguiente número libre: **076**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

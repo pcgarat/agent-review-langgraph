@@ -697,7 +697,15 @@ suscriptor vivo.
 | 4 — Autonomía por política | No empezada | `fix_auto`, Jira, memoria de aceptados, métricas, mutation testing |
 
 El estado vivo de cada iniciativa y sus tareas están en
-[`iniciativas/README.md`](iniciativas/README.md). El motor `claude` de
+[`iniciativas/README.md`](iniciativas/README.md). Aprobada, sin código:
+[070](iniciativas/070-admision-sin-adivinar/spec.md) (la admisión no adivina
+al llamador). En borrador, sin código:
+[074](iniciativas/074-defectos-del-pr-107/spec.md) (los defectos reales del
+PR 107), [073](iniciativas/073-verificador-que-lee/spec.md) (el verificador lee antes
+de juzgar), [071](iniciativas/071-comentario-con-cupo/spec.md)
+(el comentario publica un cupo) y
+[072](iniciativas/072-informe-del-hallazgo/spec.md) (el informe de lo que se
+publica). El motor `claude` de
 [025](iniciativas/archivo/025-revisor-claude-cli/spec.md) está implementado: grafo,
 tarjeta de lote, `claude-runner` y sesión en el panel.
 [028](iniciativas/archivo/028-claude-revisa-con-la-skill/spec.md) también: la skill revisa
@@ -883,6 +891,9 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D30 | **La grabación perdía los intentos fallidos** | **Resuelta (023 C0c).** Una llamada que el puerto lanzaba (`LlmTruncatedError` por agotar `max_tokens`, `LlmTransientError` por un corte) no dejaba entrada, así que el *replay* se saltaba un turno que en vivo ocurrió y abortaba por *fingerprint*: una corrida con un solo reintento era irreproducible. `record_call` acepta ahora `error`, `RecordedCall` lo guarda (`tipo: mensaje`) y `ReplayLlm` levanta el mismo tipo con el mismo mensaje. Los tokens de un intento fallido no se graban porque el puerto no los reporta. |
 | D34 | **`twg_site` y `twg_user` no llegan a `twg`** | Son diales (migración `0012`), pero `TwgVcs` pasa al subproceso el entorno del worker, donde ya no están: `twg` usa lo que tenga su propia configuración. Solo la prueba del token de Credenciales lee `twg_user`. Tampoco `web` aplica el dial `log_level`: configura el log con el de fábrica. Descubierto en 053; sin iniciativa. |
 | D35 | **Un PR de más de 20 000 líneas no se revisa en GitHub** | **Resuelta (060 B0).** Un 406 cuyo cuerpo dice que el diff no cabe abre el clon (`GET /workspaces/{id}/diff`). Otro 406 no lo abre. Un 200 con cuerpo vacío es un diff, no «esta fuente no sirve»: no se sustituye por los parches. El `git diff` se lee a trozos y, si pasa de 32 MiB, se mata y la fuente falla. Una ruta vetada no entra en el texto, tampoco cuando el bloque es un renombre cuyo origen está vetado; esas rutas quedan ignoradas. Sin clon, valen los parches de la lista, ya sin las vetadas, y sus anclas salen de ese texto, no de otra llamada a la API. Sin ninguna fuente, el PR recibe un comentario y la review termina sin reintento. `scope`, el anclaje y el fix leen el mismo texto, por PR y `head`. |
+| D36 | **El verificador se queda sin presupuesto** | `verify` gasta del mismo contador que las personas (`llm_budget_tokens_per_pr`). En la review del PR 107 las personas lo agotaron (3,6 M de 2 M) y `run_tool_loop` forzó el turno final de las 20 verificaciones desde el primero: 0 ficheros leídos, tres falsos confirmados con citas del hunk y ningún refutado. Además, una ruta abreviada en `unread_cited` (`worker/main.py`) cierra el hallazgo como `unproven` sin llamar al modelo, y un `unproven` se publica (`on_unverified: degrade`). El comentario no avisa. Lo cubre la [073](iniciativas/073-verificador-que-lee/spec.md), en borrador. |
+| D37 | **Los lotes separan al llamador del llamado** | `llm_batch_max_chars` parte el diff por tamaño, sin mirar qué fichero llama a cuál. En el PR 107, `ReviewCard.tsx` y `ReviewLog.tsx` cayeron en lotes distintos, y «no pude leer X en este lote» se repite decenas de veces en las notas. Unos 55 de los 65 hallazgos se zanjaban con código del propio PR. Sin iniciativa. |
+| D38 | **Cancelar no sale en pausa** | La [019 §5.4](iniciativas/archivo/019-panel-de-operacion/spec.md) pide que la UI ofrezca «cancelar lo pendiente» en una review ya publicada y, en una pausa de fix, cancelar sin esperar al TTL. Desde el PR 107 la ficha solo enseña Cancelar mientras la review corre (`isRunning` trata la pausa como parada), y `docs/operacion.md` §5 lo documenta así. El backend sigue soportando `cancelled_pending`. Decidido el 2026-12-12: manda la 019, así que el código está mal. Lo arregla la [074](iniciativas/074-defectos-del-pr-107/spec.md), en borrador. |
 
 ---
 
