@@ -720,7 +720,7 @@ solo `correctness`) acierta 12 de 13. Entra `token-en-bitacora`.
 `transferencia-no-rastreada` se publica en `politica.py:5` y no casa el ancla
 de `transferencia.py:30`
 ([ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md),
-[068](iniciativas/068-el-defecto-anclado-es-hallazgo/spec.md)). `auto` no parte
+[068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md)). `auto` no parte
 ningún caso de la hoja; no mueve la fábrica. `l-nomina` supera un lote a propósito, para que ese
 reparto llegue a ejecutarse; parte de sus defectos están en ficheros que el
 diff no toca ([ADR-0069](adr/0069-el-fichero-que-el-diff-no-toca.md)).
