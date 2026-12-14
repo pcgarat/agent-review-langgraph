@@ -73,13 +73,12 @@ if has_cmd twg; then
 elif [ -x "${HOME}/.local/bin/twg" ]; then
   ok "twg en \${HOME}/.local/bin/twg"
 else
-  warn "twg no encontrado en el PATH ni en \${HOME}/.local/bin/twg"
+  ok "twg no esta en el host: no hace falta (la imagen lo trae; make status prueba Bitbucket por REST)"
 fi
 if [ -x "$TWG_IN_BIN" ]; then
-  ok "bin/twg presente (el contenedor lo usara como adaptador)"
+  ok "bin/twg presente: la imagen lo usara en vez de la version fija"
 else
-  warn "bin/twg no existe: el contenedor arrancara sin twg y no podra leer el diff"
-  printf '              dejalo con: cp ~/.local/bin/twg %s\n' "bin/twg"
+  ok "la imagen descargara la version fija de twg al construir"
 fi
 
 printf -- '\n-- resumen --\n'

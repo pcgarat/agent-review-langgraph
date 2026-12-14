@@ -15,7 +15,6 @@ La primera vez, con el mínimo para publicar una review, está en el
 qué hace cada paso y el mapa de servicios.
 
 ```bash
-cp ~/.local/bin/twg bin/twg       # solo con VCS_PROVIDER=twg; la imagen lo enlaza
 make up                           # el escritorio y lo que necesita; el resto se arranca desde él
 make status                       # contenedores, URLs y prueba de credenciales
 make logs                         # logs del worker (S=<servicio> para otro)
@@ -109,8 +108,11 @@ existiendo para probar y guardar en el fichero cifrado; `make up` no lo llama.
 - `make env` sigue descifrando `secrets/dev.env` a `.env`. `make up` ya no lo
   usa: fija `POSTGRES_PASSWORD` y quita de `.env` lo que ya guarda
   `data/stack.env`. El entorno del perfil `stack` es `data/stack.env`.
-- `REQUIRE_TWG=true` como `build-arg` hace que la imagen falle al construirse si
-  falta el binario.
+- La imagen trae `twg` siempre, con GitHub o con Bitbucket: el `Dockerfile` descarga
+  `TWG_VERSION` (1.3.5) de `https://teamwork-graph.atlassian.com/cli/` y el build
+  falla si el SHA256 no es el fijado (`TWG_SHA256_AMD64`, `TWG_SHA256_ARM64`). Subir
+  de versión es cambiar los tres `ARG` con los valores de `SHA256SUMS-v<versión>`. Un
+  `bin/twg` local sustituye a la descarga y no se comprueba.
 - Las dos copias del `Dockerfile` llevan `references/` de `ce-code-review`: la
   etapa `escritorio-build` lo copia para la ayuda de cada nodo, y la etapa `app`
   lo deja en `/app/ce-code-review/references`. El worker y `web` no arrancan si

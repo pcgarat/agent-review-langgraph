@@ -34,7 +34,7 @@ data/*
 node_modules/
 escritorio/dist/
 
-# Binario local de twg (se copia a mano; ver bin/README.md)
+# Binario local de twg: opcional, sustituye a la version fija de la imagen (bin/README.md)
 bin/twg
 
 # Enlazado local de skills y preferencias de Claude Code. Los symlinks de skills

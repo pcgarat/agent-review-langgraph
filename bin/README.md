@@ -1,6 +1,8 @@
-# Binarios locales que se montan en la imagen (ver Dockerfile).
+# Binarios locales para la imagen (ver Dockerfile).
 #
-# Coloca aqui el binario de twg para que el contenedor lo use:
-#   cp ~/.local/bin/twg bin/twg
+# La imagen descarga una version fija de twg y comprueba su SHA256 al construir:
+# no hace falta copiar nada aqui. Un `bin/twg` sustituye a esa descarga, solo para
+# probar otra version:
+#   cp ~/.local/bin/twg bin/twg && docker compose build
 #
-# El binario no se versiona: su autenticacion vive en el host, no en la imagen.
+# El binario no se versiona.
