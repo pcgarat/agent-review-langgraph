@@ -139,8 +139,8 @@ origen de la primera importación. Lo que el perfil `stack` necesita para el VCS
 
 | Proveedor | Variables |
 |---|---|
-| **Bitbucket** (`VCS_PROVIDER=twg`, por defecto) | `TWG_BBC_TOKEN`, API token *scoped* del actor de servicio (no la sesión personal), con `TWG_USER`, `BITBUCKET_WORKSPACE` y `BITBUCKET_REPO` |
-| **GitHub** (`VCS_PROVIDER=github`) | `GITHUB_TOKEN`, PAT *fine-grained* con `pull_requests: write` y `contents: read`, con `GITHUB_OWNER` y `GITHUB_REPO`; no hace falta `twg` |
+| **Bitbucket** (`VCS_PROVIDER=twg`) | `TWG_BBC_TOKEN`, API token *scoped* del actor de servicio (no la sesión personal), con `TWG_USER`, `BITBUCKET_WORKSPACE` y `BITBUCKET_REPO` |
+| **GitHub** (`VCS_PROVIDER=github`, por defecto) | `GITHUB_TOKEN`, PAT *fine-grained* con `pull_requests: write` y `contents: read`, con `GITHUB_OWNER` y `GITHUB_REPO`; no hace falta `twg` |
 
 El contrato completo de secretos, qué es obligatorio en producción y cómo se
 rota está en [`docs/operacion.md`](docs/operacion.md) §2 y §3.

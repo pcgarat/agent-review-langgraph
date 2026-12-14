@@ -4,6 +4,7 @@ from pathlib import Path
 
 import httpx
 import yaml
+from dials import SIN_MODELOS
 
 from agent_review.models_registry import ModelRegistry
 from agent_review.settings import Settings
@@ -28,6 +29,7 @@ def _settings(tmp_path: Path, text: str = _CONFIG, **overrides) -> Settings:
     """El registro es el dial `models_registry` (040 D7)."""
     del tmp_path
     base = {
+        **SIN_MODELOS,
         "llm_reviewer_enabled": True,
         "models_registry": yaml.safe_load(text),
         "llm_model_correctness": "modelo-a",

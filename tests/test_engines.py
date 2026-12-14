@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from dials import sin_modelos
 from pydantic import ValidationError
 
 from agent_review.config_store import MemoryConfigStore
@@ -38,7 +39,9 @@ def _models(**known: str | None) -> dict[str, str | None]:
 
 def _settings(**overrides: object) -> Settings:
     # Las personas con modelo encendidas, como deja la migración 0004 (040 D9).
-    values: dict[str, object] = {"llm_reviewer_enabled": True, **overrides}
+    # Ningún rol con modelo salvo los que el caso nombra: los de fábrica apuntan a
+    # la siembra, que este registro no tiene.
+    values = sin_modelos(**{"llm_reviewer_enabled": True, **overrides})
     return Settings(_env_file=None, **values)
 
 
@@ -75,7 +78,6 @@ def test_el_motor_va_primero_en_la_pagina() -> None:
 
 
 def test_el_modelo_del_cli_vacio_es_anthropic() -> None:
-    assert _settings().claude_model == "claude"
     assert _settings(claude_model="").claude_model == "claude"
 
 

@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from dials import SIN_MODELOS, sin_modelos
 from diff_helpers import added_lines_diff
 from documents import yaml_document
 
@@ -282,7 +283,7 @@ class _DiffVcs:
 def _settings_for(tmp_path: Path) -> Settings:
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n", encoding="utf-8")
-    return Settings(repo_profile=yaml_document(profile))
+    return Settings(**sin_modelos(repo_profile=yaml_document(profile)))
 
 
 def test_build_reviewers_activa_tooling_desde_el_perfil(tmp_path: Path) -> None:
@@ -292,7 +293,7 @@ def test_build_reviewers_activa_tooling_desde_el_perfil(tmp_path: Path) -> None:
 
 
 def test_build_reviewers_cae_a_null_sin_perfil(tmp_path: Path) -> None:
-    settings = Settings(repo_profile=yaml_document(tmp_path / "no-existe.yaml"))
+    settings = Settings(**sin_modelos(repo_profile=yaml_document(tmp_path / "no-existe.yaml")))
     reviewers = build_reviewers(settings)
     assert [r.name for r in reviewers] == ["null"]
 
@@ -302,7 +303,8 @@ def test_build_reviewers_cae_a_null_con_perfil_invalido(tmp_path: Path) -> None:
     # Un perfil publicado fuera de contrato (no pasaría la validación del panel,
     # pero puede venir de una migración vieja): la persona estática no se monta.
     invalid = {"repo": "r", "checks": ["typecheck"]}
-    assert [r.name for r in build_reviewers(Settings(repo_profile=invalid))] == ["null"]
+    settings = Settings(**sin_modelos(repo_profile=invalid))
+    assert [r.name for r in build_reviewers(settings)] == ["null"]
 
 
 _PROFILE_WITH_CHECKS = "repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n"
@@ -313,13 +315,18 @@ _ONE_MODEL = {
     "providers": {"p": {"base_url": "https://example.test/v1", "api_key": "${LLM_API_KEY}"}},
     "models": {"gpt-x": {"provider": "p", "kind": "chat"}},
 }
-_GPT = {"llm_model_correctness": "gpt-x", "llm_model_fixer": "gpt-x", "llm_model_verifier": ""}
+_GPT = sin_modelos(llm_model_correctness="gpt-x", llm_model_fixer="gpt-x")
 
 
-def test_build_reviewers_llm_desactivado_por_defecto(tmp_path: Path) -> None:
+def test_build_reviewers_llm_apagado_solo_monta_las_deterministas(tmp_path: Path) -> None:
     profile = tmp_path / "profile.yaml"
     profile.write_text(_PROFILE_WITH_CHECKS, encoding="utf-8")
-    settings = Settings(repo_profile=yaml_document(profile), models_registry=_ONE_MODEL)
+    settings = Settings(
+        repo_profile=yaml_document(profile),
+        models_registry=_ONE_MODEL,
+        llm_reviewer_enabled=False,
+        **_GPT,
+    )
     names = [r.name for r in build_reviewers(settings)]
     assert names == ["standards"]
 
@@ -345,9 +352,7 @@ def test_build_reviewers_llm_habilitado_sin_modelo_no_se_crea(tmp_path: Path) ->
         repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
         models_registry=_ONE_MODEL,
-        llm_model_correctness="",
-        llm_model_fixer="",
-        llm_model_verifier="",
+        **SIN_MODELOS,
     )
     assert [r.name for r in build_reviewers(settings)] == ["standards"]
 
@@ -372,10 +377,7 @@ def test_build_reviewers_bindea_cada_rol_a_su_modelo(tmp_path: Path) -> None:
         repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
-        llm_model_correctness="modelo-a",
-        llm_model_security="modelo-b",
-        llm_model_fixer="",
-        llm_model_verifier="",
+        **sin_modelos(llm_model_correctness="modelo-a", llm_model_security="modelo-b"),
     )
     names = [r.name for r in build_reviewers(settings)]
     assert names == ["standards", "correctness", "security"]
@@ -400,11 +402,7 @@ def test_build_reviewers_reparte_el_tope_blando_por_persona(tmp_path: Path) -> N
         repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
-        llm_model_correctness="m",
-        llm_model_security="m",
-        llm_model_arch="m",
-        llm_model_fixer="",
-        llm_model_verifier="",
+        **sin_modelos(llm_model_correctness="m", llm_model_security="m", llm_model_arch="m"),
         llm_budget_tokens_per_pr=300_000,
     )
     reviewers = build_reviewers(settings)
@@ -424,9 +422,7 @@ def test_build_reviewers_una_sola_persona_recibe_el_total(tmp_path: Path) -> Non
         llm_reviewer_enabled=True,
         llm_api_key="k",
         models_registry=_ONE_MODEL,
-        llm_model_correctness="gpt-x",
-        llm_model_fixer="",
-        llm_model_verifier="",
+        **sin_modelos(llm_model_correctness="gpt-x"),
         llm_budget_tokens_per_pr=300_000,
     )
     reviewer = next(r for r in build_reviewers(settings) if r.name == "correctness")
@@ -448,15 +444,13 @@ def test_build_reviewers_herramientas_opt_in_por_rol(tmp_path: Path) -> None:
         "  m: {provider: p, kind: chat}\n",
         encoding="utf-8",
     )
-    base = dict(
+    base = sin_modelos(
         repo_profile=yaml_document(profile),
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
         llm_api_key="k",
         llm_model_correctness="m",
         llm_model_security="m",
-        llm_model_fixer="",
-        llm_model_verifier="",
     )
     sin = build_reviewers(Settings(**base, review_tools_roles=""))
     assert all(
@@ -477,17 +471,17 @@ def test_build_reviewers_herramientas_opt_in_por_rol(tmp_path: Path) -> None:
     by_name = {r.name: r for r in con if isinstance(r, LlmReviewer)}
     assert by_name["correctness"]._reader_factory is not None
     assert by_name["correctness"]._tool_limits is not None
-    assert by_name["correctness"]._tool_limits.max_turns == 4
+    assert by_name["correctness"]._tool_limits.max_turns == 40
     # 023 F1: los topes y las palancas llegan al reviewer desde `Settings`, no se
     # leen dentro del bucle.
     assert by_name["correctness"]._tool_limits.calls_per_turn == 5
     assert by_name["correctness"]._tool_options.strict_calls is True
-    assert by_name["correctness"]._tool_options.grep_mode == "literal"
+    assert by_name["correctness"]._tool_options.grep_mode == "regex"
     assert by_name["security"]._reader_factory is None
 
 
 def test_build_registry_sin_habilitar_no_bindea_roles() -> None:
-    registry = build_registry(Settings())
+    registry = build_registry(Settings(llm_reviewer_enabled=False))
     assert registry.port_for("correctness") is None
     assert registry.config.models == {}
 
@@ -528,7 +522,7 @@ def test_outcome_expone_verifications_y_el_log_cuenta(caplog: pytest.LogCaptureF
 
 def test_build_verifier_sin_binding_devuelve_none() -> None:
     # 009 VF8: sin rol verifier el grafo recibe None (paso directo).
-    assert build_verifier(Settings()) is None
+    assert build_verifier(Settings(llm_model_verifier="")) is None
 
 
 def test_build_verifier_con_binding_construye_el_puerto(tmp_path: Path) -> None:
@@ -628,9 +622,7 @@ models:
         llm_reviewer_enabled=True,
         models_registry=yaml_document(config),
         llm_api_key="sk-test",
-        llm_model_correctness="modelo-a",
-        llm_model_verifier="modelo-v",
-        llm_model_fixer="",
+        **sin_modelos(llm_model_correctness="modelo-a", llm_model_verifier="modelo-v"),
         database_url="",
     )
     build_runtime(settings)
@@ -643,8 +635,8 @@ def test_el_registro_sale_del_dial_y_no_de_llm_model() -> None:
     Sin nada publicado, el de fábrica (lo que sembró la migración 0006).
     """
     registry = build_registry(Settings(llm_reviewer_enabled=True, llm_api_key="k"))
-    assert registry.model_for("correctness") == "deepseek-v4-flash-revisor"
-    assert registry.model_for("verifier") == "gemma4"
+    assert registry.model_for("correctness") == "deepseek-v4-flash"
+    assert registry.model_for("verifier") == "deepseek-v4-flash-revisor"
     custom = build_registry(
         Settings(llm_reviewer_enabled=True, llm_api_key="k", models_registry=_ONE_MODEL, **_GPT)
     )
@@ -2068,7 +2060,7 @@ def test_el_montaje_de_claude_manda_el_techo_y_el_modelo_y_sella_la_foto() -> No
     request = ReviewRequest(repo="cqm/emotivoo-v2", pr_id=9, head_sha="deadbeef")
 
     mounted = _review_runtime(
-        Settings(_env_file=None, review_engine="claude", database_url=""),
+        Settings(_env_file=None, review_engine="claude", claude_model="claude", database_url=""),
         store,
         None,
         request,

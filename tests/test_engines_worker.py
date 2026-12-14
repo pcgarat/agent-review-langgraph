@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from dials import sin_modelos
 
 from agent_review.adapters.claude_client import HttpClaudeRunner
 from agent_review.config_store import MemoryConfigStore
@@ -53,12 +54,17 @@ def _settings(**overrides: object) -> Settings:
 
     Las personas con modelo, encendidas como deja la migración 0004 (040 D9).
     """
-    values: dict[str, object] = {"llm_reviewer_enabled": True, **overrides}
+    # El de fábrica apunta a la siembra, que este registro de prueba no tiene: se
+    # parte de ningún rol con modelo y se encienden correctness y el verificador.
+    values = sin_modelos(
+        **{
+            "llm_reviewer_enabled": True,
+            "llm_model_correctness": "modelo-a",
+            "llm_model_verifier": "modelo-b",
+            **overrides,
+        }
+    )
     values.setdefault("models_registry", _CONFIG.model_dump(mode="json"))
-    # El de fábrica apunta a la siembra, que este registro de prueba no tiene.
-    values.setdefault("llm_model_correctness", "modelo-a")
-    values.setdefault("llm_model_verifier", "modelo-b")
-    values.setdefault("llm_model_fixer", "")
     return Settings(_env_file=None, database_url="", **values)
 
 

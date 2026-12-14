@@ -215,7 +215,9 @@ def test_la_sesion_caducada_se_retira_y_el_aviso_se_repite(tmp_path: Path) -> No
 
     path = tmp_path / "session.json"
     write_session(path, _TOKEN, ttl_s=10, now=0)
-    settings = Settings(_env_file=None, claude_session_path=str(path), claude_runner_token="")
+    settings = Settings(
+        _env_file=None, claude_model="", claude_session_path=str(path), claude_runner_token=""
+    )
     with TestClient(build_app(settings)) as client:
         respuesta = client.get("/session")
     assert respuesta.json() == {"active": False, "reason": "session"}
@@ -356,7 +358,9 @@ def test_un_429_del_cluster_se_reencola_y_no_parkea(tmp_path: Path) -> None:
 def test_get_session_dice_si_y_por_que_no(tmp_path: Path) -> None:
     path = tmp_path / "session.json"
     write_session(path, _TOKEN, ttl_s=3600)
-    settings = Settings(_env_file=None, claude_session_path=str(path), claude_runner_token="")
+    settings = Settings(
+        _env_file=None, claude_model="", claude_session_path=str(path), claude_runner_token=""
+    )
     with TestClient(build_app(settings)) as client:
         respuesta = client.get("/session")
     assert respuesta.json() == {"active": True, "reason": None}

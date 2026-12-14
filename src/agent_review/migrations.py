@@ -157,8 +157,11 @@ AUTONOMY_POLICY_SEED: Mapping[str, Any] = {
 # `degrade_to: step`. La semilla (`AUTONOMY_POLICY_SEED`) no cambia: es lo que
 # escribió la migración 0005 y la historia no se reescribe. Un despliegue con la
 # política ya publicada conserva la suya hasta que alguien la edite (bloque H).
+# `default_action: escalate` es la acción del despliegue de referencia: lo que
+# ninguna regla resuelve lo decide una persona.
 AUTONOMY_POLICY_FACTORY: Mapping[str, Any] = {
     **AUTONOMY_POLICY_SEED,
+    "default_action": "escalate",
     "severity_gate": {
         **AUTONOMY_POLICY_SEED["severity_gate"],
         "degrade_to": "step",

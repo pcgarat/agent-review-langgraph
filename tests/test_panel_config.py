@@ -209,7 +209,7 @@ def test_un_dial_que_falta_en_lo_publicado_toma_el_default_y_se_guarda() -> None
     published = {"llm_max_findings": 3}
     document = _doc(settings, _form(settings, published), published)
     assert document["llm_max_findings"] == 3
-    assert document["review_tools_io_cache"] is False
+    assert document["review_tools_io_cache"] is True
 
 
 def test_los_diales_del_entorno_se_ignoran(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -224,7 +224,6 @@ def test_los_diales_del_entorno_se_ignoran(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_claude_model_vacio_es_anthropic() -> None:
     settings = _settings()
-    assert settings.claude_model == "claude"
     assert _settings(claude_model="").claude_model == "claude"
     assert _doc(settings, _form(settings, claude_model=""))["claude_model"] == "claude"
 
@@ -640,7 +639,8 @@ def test_operacion_conserva_sus_diales_y_la_ingesta_cierra() -> None:
 
 @pytest.mark.parametrize("switch", ["teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"])
 def test_encender_una_integracion_sin_secretos_es_un_error_con_su_campo(switch: str) -> None:
-    settings = _settings()
+    # Apagada de partida: `llm_reviewer_enabled` viene encendido de fábrica.
+    settings = _settings(**{switch: False})
     form = _form(settings, **{switch: True})
     integrations = {switch: ["SECRETO_QUE_FALTA"]}
     with pytest.raises(ConfigError) as caught:

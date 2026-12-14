@@ -252,7 +252,9 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
         if name == "autonomy_policy":
             # 073 D4: el valor de fábrica es la semilla con `degrade_to: step`; la
             # migración conserva la semilla (es historia).
+            # Y `default_action: escalate`, la del despliegue de referencia.
             factory = seed_copy(seed)
+            factory["default_action"] = "escalate"
             factory["severity_gate"] = {**factory["severity_gate"], "degrade_to": "step"}
             assert getattr(settings, name) == factory
             assert getattr(settings, name) != seed

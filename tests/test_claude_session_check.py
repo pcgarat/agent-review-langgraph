@@ -268,6 +268,8 @@ def _settings(tmp_path: Path, **extra: object) -> Settings:
         "claude_workspace_root": str(tmp_path / "ws"),
         "claude_runner_token": "bearer-del-runner",
         "claude_check_token": "bearer-de-comprobacion",
+        # Sin elección (Anthropic): el de fábrica es un modelo del clúster.
+        "claude_model": "",
         **extra,
     }
     return Settings(_env_file=None, **valores)  # type: ignore[arg-type]

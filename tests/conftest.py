@@ -68,6 +68,10 @@ def aislar_entorno_del_host(
     # Postgres" que ya prevé el codigo, no un mock: lo que se prueba no cambia.
     # Redis no se toca: su conexion es perezosa y vaciarlo desmonta la bandeja.
     monkeypatch.setenv("DATABASE_URL", "")
+    # El proveedor de fábrica es `github`, que exige `GITHUB_TOKEN` a todo lo que
+    # monta el VCS. La suite corre como un despliegue `twg`, que no lo exige en
+    # desarrollo; un test de GitHub lo pide con `vcs_provider="github"`.
+    monkeypatch.setenv("VCS_PROVIDER", "twg")
     # Un `Settings` cacheado antes de este test (p. ej. el que disparo el fallo)
     # arrastraria valores del host: se descarta para reevaluar el estado limpio.
     get_settings.cache_clear()

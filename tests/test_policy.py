@@ -406,8 +406,10 @@ def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
     factory = Settings(_env_file=None).autonomy_policy
     assert "max_autonomy" not in factory
     assert AUTONOMY_POLICY_SEED["severity_gate"]["degrade_to"] == "P3"
+    assert AUTONOMY_POLICY_SEED["default_action"] == "report"
     assert factory == {
         **{key: value for key, value in versioned.items() if key != "max_autonomy"},
+        "default_action": "escalate",
         "severity_gate": {
             **versioned["severity_gate"],
             "degrade_to": "step",

@@ -126,9 +126,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.compare and args.case is None:
         raise SystemExit("--compare pide --case: cada caso compara contra su propio baseline")
-    settings = Settings()
-    if args.tools:
-        settings = settings.model_copy(update={"review_tools_roles": ROLE})
+    # El dial de fábrica enciende las herramientas para todas las personas; la
+    # medida sin `--tools` sigue siendo la de una llamada por lote (008).
+    settings = Settings().model_copy(update={"review_tools_roles": ROLE if args.tools else ""})
     if args.mode == "buscar":
         return banco.buscar()
     if args.mode == "banco":

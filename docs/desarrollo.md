@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-10-11
+Última modificación: 2026-12-14 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -169,7 +169,9 @@ El harness los carga solos: `CaseVcs` sirve el árbol a L1 (008) y `fixture_read
 construye el `FixtureContextReader` determinista del bucle de herramientas. La variante
 con herramientas es **opt-in** con `--tools` (`make eval TOOLS=1`), el mismo rol que
 el dial `review_tools_roles` del worker, y graba
-en `recorded_tools.json` para no pisar el baseline de 008.
+en `recorded_tools.json` para no pisar el baseline de 008. Sin `--tools` el eval
+apaga ese dial aunque de fábrica esté encendido: la medida base es una llamada por
+lote.
 
 El caso puede fijar su reparto en `labels.yaml` con `scope.diff_strategy` y
 `scope.batch_max_chars` (070 C2): sin ellos manda la fábrica. Hace falta en cuanto el
@@ -313,7 +315,7 @@ proceso no arranca. El subproceso recibe `DISABLE_UPDATES=1` y
 `--setting-sources user`. El argv pide `/ce-code-review mode:agent base:<merge-base>`,
 permite `Read`, `Grep`, `Glob` y `Bash`, deniega edición, `WebFetch` y
 `WebSearch`, y usa `--permission-mode dontAsk`. Los techos son los diales
-`claude_max_turns` (de fábrica 0, apagado) y `claude_timeout_s` (3600). El panel los
+`claude_max_turns` (de fábrica 200) y `claude_timeout_s` (21600). El panel los
 publica (sección Claude: el tiempo entre 1 y 21600 s no se apaga; los turnos, 0 o
 1–2000) y el worker los manda en `POST /run`; sin ellos, el runner usa los de
 fábrica. El `settings.json` del config
