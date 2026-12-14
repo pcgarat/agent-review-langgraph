@@ -3,6 +3,8 @@ import { App, ConfigProvider } from 'antd'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { exampleDocument } from '@/config/fixture'
+import { chooseProvider, getStackDraft, resetStackDraft, setStackEnv } from '@/config/stackDraft'
+import { EXAMPLE_STACK_ENV } from '@/panels/StackSection'
 import { useWorkspace, WorkspaceProvider } from '@/config/workspace'
 import { SessionProvider } from '@/session/session'
 
@@ -14,6 +16,7 @@ function Harness() {
     <>
       <div data-testid="status">{workspace.status}</div>
       <div data-testid="changes">{workspace.changes.join(',')}</div>
+      <div data-testid="pending">{workspace.pendingCount}</div>
       <div data-testid="section">{workspace.section}</div>
       <div data-testid="failure">{workspace.failure?.title ?? ''}</div>
       <div data-testid="failure-body">{workspace.failure?.body ?? ''}</div>
@@ -162,5 +165,84 @@ describe('espacio de trabajo: diales documento', () => {
     expect(screen.getByTestId('failure-body')).toHaveTextContent('muestra lo publicado')
     expect(screen.getByTestId('failure-reload')).toHaveTextContent(/^$/)
     expect(screen.getByTestId('changes')).toHaveTextContent(/^$/)
+  })
+})
+
+describe('espacio de trabajo: el proveedor de data/stack.env', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    resetStackDraft()
+  })
+
+  /** Servidor falso: apunta cada POST y deja elegir la respuesta de `data/stack.env`. */
+  function stubServer(stackStatus = 200) {
+    const posts: Array<{ url: string; body: unknown }> = []
+    const githubEnv = {
+      fields: EXAMPLE_STACK_ENV.fields.map((field) =>
+        field.name === 'VCS_PROVIDER' ? { ...field, value: 'github' } : field,
+      ),
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/api/session') return Promise.resolve(json({ user: 'ana', role: 'operador' }))
+        if (url === '/api/stack/pending') return Promise.resolve(json({ available: true, services: [] }))
+        if (init?.method === 'POST') {
+          posts.push({ url, body: JSON.parse(String(init.body)) })
+          if (url === '/api/stack/env') {
+            return Promise.resolve(stackStatus === 200 ? json(githubEnv) : json({ detail: 'no' }, stackStatus))
+          }
+          return Promise.resolve(json({ revision: exampleDocument.revision + 1 }))
+        }
+        return Promise.resolve(json(exampleDocument))
+      }),
+    )
+    return posts
+  }
+
+  async function ready() {
+    renderWorkspace('live')
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
+    act(() => {
+      setStackEnv(EXAMPLE_STACK_ENV)
+      chooseProvider('github')
+    })
+  }
+
+  it('publicar solo el proveedor escribe data/stack.env y no toca los diales', async () => {
+    const posts = stubServer()
+    await ready()
+    expect(screen.getByTestId('pending')).toHaveTextContent('1')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('pending')).toHaveTextContent('0'))
+    expect(posts).toEqual([{ url: '/api/stack/env', body: { values: { VCS_PROVIDER: 'github' } } }])
+    expect(getStackDraft().choice).toBeNull()
+  })
+
+  it('con un dial, primero data/stack.env y después la configuración', async () => {
+    const posts = stubServer()
+    await ready()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    expect(screen.getByTestId('pending')).toHaveTextContent('2')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(posts.map((post) => post.url)).toEqual(['/api/stack/env', '/config']))
+  })
+
+  it('si data/stack.env no se puede escribir, no se publica nada y el borrador sigue', async () => {
+    const posts = stubServer(500)
+    await ready()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('failure')).toHaveTextContent('No se pudo guardar el proveedor'))
+    expect(posts.map((post) => post.url)).toEqual(['/api/stack/env'])
+    expect(screen.getByTestId('pending')).toHaveTextContent('2')
+    expect(getStackDraft().choice).toBe('github')
   })
 })

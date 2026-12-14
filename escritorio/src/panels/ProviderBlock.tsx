@@ -1,37 +1,30 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Card, Flex, Input, Segmented, Skeleton, Tag, Typography } from 'antd'
+import { useEffect, useState } from 'react'
+import { Alert, Card, Flex, Input, Segmented, Skeleton, Tag, Typography } from 'antd'
 
 import { api } from '@/api/client'
 import type { StackEnv, StackField } from '@/api/types'
 import type { VcsProvider } from '@/config/catalog'
+import {
+  FACTORY_PROVIDER,
+  PROVIDER_LABEL,
+  PROVIDER_TOKEN,
+  chooseProvider,
+  savedProvider,
+  setProviderToken,
+  setStackEnv,
+  useStackDraft,
+} from '@/config/stackDraft'
 import { useWorkspace } from '@/config/workspace'
 import { EXAMPLE_STACK_ENV } from '@/panels/StackSection'
-import { refreshPending } from '@/restart/pending'
 import { useSession } from '@/session/session'
 
-export const PROVIDER_LABEL: Record<VcsProvider, string> = { twg: 'Bitbucket', github: 'GitHub' }
-
-/** Token que va con cada proveedor (053 D4). */
-export const PROVIDER_TOKEN: Record<VcsProvider, string> = {
-  twg: 'TWG_BBC_TOKEN',
-  github: 'GITHUB_TOKEN',
-}
-
-function asProvider(value: string | undefined): VcsProvider | null {
-  return value === 'twg' || value === 'github' ? value : null
-}
-
-/** Lo guardado en `data/stack.env`. Vacío cuenta como el valor de fábrica, `twg`. */
-export function savedProvider(env: StackEnv | null): VcsProvider | null {
-  if (env === null) return null
-  const field = env.fields.find((item) => item.name === 'VCS_PROVIDER')
-  if (field === undefined) return null
-  return asProvider(field.value?.trim().toLowerCase()) ?? 'twg'
-}
+export { PROVIDER_LABEL, PROVIDER_TOKEN, savedProvider }
 
 /**
- * Bloque Proveedor de Repositorio (053 D1–D4). Guarda en `data/stack.env`, no
- * publica. Avisa a la ficha del proveedor elegido para que enseñe sus diales.
+ * Bloque Proveedor de Repositorio (053 D1–D4). La elección y el token van al
+ * borrador de `data/stack.env`: salen en el panel de cambios y los escribe
+ * «Publicar», con los diales. Avisa a la ficha del proveedor elegido para que
+ * enseñe sus diales.
  */
 export function ProviderBlock({
   announced,
@@ -40,25 +33,26 @@ export function ProviderBlock({
   announced: VcsProvider | null
   onProvider: (provider: VcsProvider | null) => void
 }) {
-  const example = useWorkspace().mode === 'example'
+  const workspace = useWorkspace()
+  const example = workspace.mode === 'example'
   const { isOperador } = useSession()
-  const { message } = App.useApp()
-  const [env, setEnv] = useState<StackEnv | null>(example ? EXAMPLE_STACK_ENV : null)
-  const [loading, setLoading] = useState(!example)
-  const [choice, setChoice] = useState<VcsProvider | null>(null)
-  const [token, setToken] = useState('')
-  const [saving, setSaving] = useState(false)
+  const { env, choice, token } = useStackDraft()
+  const [loading, setLoading] = useState(env === null)
 
   useEffect(() => {
-    if (example) return
+    if (example) {
+      // El ejemplo no tiene servidor: se pinta el fichero de muestra salvo que el
+      // borrador ya tenga uno (volver a la sección no lo pisa).
+      if (env === null) setStackEnv(EXAMPLE_STACK_ENV)
+      setLoading(false)
+      return
+    }
     let alive = true
     api
       .get<StackEnv>('/api/stack/env')
-      .then((loaded) => {
-        if (alive) setEnv(loaded)
-      })
+      .then((loaded) => setStackEnv(loaded))
       .catch(() => {
-        if (alive) setEnv(null)
+        if (alive) setStackEnv(null)
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -66,46 +60,23 @@ export function ProviderBlock({
     return () => {
       alive = false
     }
+    // Solo al montar (y `env` no es dependencia a propósito): después lo
+    // actualiza «Publicar».
   }, [example])
 
   const saved = savedProvider(env)
-  const current = choice ?? saved ?? announced ?? 'twg'
+  const current = choice ?? saved ?? announced ?? FACTORY_PROVIDER
+  const locked = !isOperador || workspace.publishing
 
   useEffect(() => {
     onProvider(env === null ? null : current)
   }, [current, env, onProvider])
 
   // Al desmontarse (buscar, cambiar de sección) la ficha vuelve al proveedor
-  // anunciado: una elección sin guardar no filtra otras secciones.
+  // anunciado. La elección sigue en el panel de cambios.
   useEffect(() => () => onProvider(null), [onProvider])
 
   const tokenField: StackField | undefined = env?.fields.find((item) => item.name === PROVIDER_TOKEN[current])
-
-  const save = useCallback(async () => {
-    if (example) {
-      message.info('En el ejemplo no se guarda.')
-      return
-    }
-    const values: Record<string, string> = {}
-    if (current !== saved) values.VCS_PROVIDER = current
-    if (token.trim() !== '') values[PROVIDER_TOKEN[current]] = token.trim()
-    if (Object.keys(values).length === 0) {
-      message.info('No hay nada nuevo que guardar.')
-      return
-    }
-    setSaving(true)
-    try {
-      setEnv(await api.post<StackEnv>('/api/stack/env', { values }))
-      setChoice(null)
-      setToken('')
-      message.success('Guardado. El panel de cambios dice qué hay que reiniciar.')
-      void refreshPending()
-    } catch {
-      message.error('No se pudo guardar.')
-    } finally {
-      setSaving(false)
-    }
-  }, [current, example, message, saved, token])
 
   if (loading) {
     return <Skeleton active title paragraph={{ rows: 2 }} />
@@ -142,23 +113,21 @@ export function ProviderBlock({
               <Segmented
                 aria-label="Proveedor"
                 value={current}
-                disabled={!isOperador || saving}
-                onChange={(value) => {
-                  setChoice(value as VcsProvider)
-                  // El token escrito es del proveedor de antes: no se guarda con la clave del nuevo.
-                  setToken('')
-                }}
+                disabled={locked}
+                // El token escrito es del proveedor de antes: elegir otro lo vacía.
+                onChange={(value) => chooseProvider(value as VcsProvider)}
                 options={[
                   { label: PROVIDER_LABEL.twg, value: 'twg' },
                   { label: PROVIDER_LABEL.github, value: 'github' },
                 ]}
               />
               {running ? <Tag color="warning">En marcha: {PROVIDER_LABEL[announced]}</Tag> : null}
-              {choice !== null && choice !== saved ? <Tag>Sin guardar</Tag> : null}
+              {choice !== null && choice !== saved ? <Tag>Sin publicar</Tag> : null}
             </Flex>
           </div>
           <p className="setting-row__help">
-            Cuenta al volver a crear los contenedores. Los diales de debajo son los del proveedor elegido.
+            Se guarda en data/stack.env con «Publicar», en el panel de cambios, y cuenta al volver a crear
+            los contenedores. Los diales de debajo son los del proveedor elegido.
           </p>
         </article>
         {tokenField !== undefined ? (
@@ -176,9 +145,9 @@ export function ProviderBlock({
                   aria-label={tokenField.title}
                   autoComplete="new-password"
                   value={token}
-                  disabled={!isOperador || saving}
+                  disabled={locked}
                   placeholder={tokenField.set ? 'Dejar en blanco conserva el valor' : 'Sin configurar'}
-                  onChange={(event) => setToken(event.target.value)}
+                  onChange={(event) => setProviderToken(event.target.value)}
                   style={{ maxWidth: 360 }}
                   visibilityToggle
                 />
@@ -187,14 +156,6 @@ export function ProviderBlock({
             <p className="setting-row__help">{tokenField.help}</p>
           </article>
         ) : null}
-        <Flex className="setting-row" align="center" gap={8} wrap>
-          <Typography.Text type="secondary" style={{ flex: 1 }}>
-            Guardar escribe data/stack.env, no publica. Los diales de debajo se publican aparte.
-          </Typography.Text>
-          <Button onClick={() => void save()} loading={saving} disabled={!isOperador}>
-            Guardar proveedor
-          </Button>
-        </Flex>
       </Card>
     </section>
   )

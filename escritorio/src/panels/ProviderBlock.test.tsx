@@ -3,6 +3,7 @@ import { App, ConfigProvider } from 'antd'
 import { useState } from 'react'
 
 import type { VcsProvider } from '@/config/catalog'
+import { resetStackDraft } from '@/config/stackDraft'
 import { WorkspaceProvider } from '@/config/workspace'
 import { ProviderBlock, savedProvider } from '@/panels/ProviderBlock'
 import { SessionProvider } from '@/session/session'
@@ -36,11 +37,13 @@ function renderBlock(announced: VcsProvider | null = null) {
 }
 
 describe('bloque Proveedor de Repositorio', () => {
-  it('lo guardado manda; vacío cuenta como Bitbucket', () => {
+  beforeEach(() => resetStackDraft())
+
+  it('lo guardado manda; vacío cuenta como GitHub, el de fábrica', () => {
     const field = { name: 'VCS_PROVIDER', title: '', help: '', generated: false, secret: false, set: true }
     expect(savedProvider(null)).toBeNull()
     expect(savedProvider({ fields: [{ ...field, value: 'github' }] })).toBe('github')
-    expect(savedProvider({ fields: [{ ...field, value: '' }] })).toBe('twg')
+    expect(savedProvider({ fields: [{ ...field, value: '' }] })).toBe('github')
   })
 
   it('elegir GitHub cambia el token y avisa a la ficha', () => {
@@ -51,7 +54,7 @@ describe('bloque Proveedor de Repositorio', () => {
     expect(screen.getByTestId('chosen')).toHaveTextContent('github')
     expect(screen.getByLabelText('Token de GitHub')).toBeInTheDocument()
     expect(screen.queryByLabelText('Token de Bitbucket')).not.toBeInTheDocument()
-    expect(screen.getByText('Sin guardar')).toBeInTheDocument()
+    expect(screen.getByText('Sin publicar')).toBeInTheDocument()
   })
 
   it('cambiar de proveedor vacía el token escrito', () => {
@@ -74,10 +77,25 @@ describe('bloque Proveedor de Repositorio', () => {
     expect(screen.getByText('En marcha: GitHub')).toBeInTheDocument()
   })
 
-  it('en el ejemplo no guarda', async () => {
+  it('no tiene botón propio: se aplica con Publicar', () => {
     renderBlock()
     fireEvent.click(screen.getByText('GitHub'))
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar proveedor' }))
-    expect(await screen.findByText('En el ejemplo no se guarda.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Guardar proveedor' })).not.toBeInTheDocument()
+  })
+
+  it('la elección sigue pendiente al volver a la sección', () => {
+    const { unmount } = renderBlock()
+    fireEvent.click(screen.getByText('GitHub'))
+    unmount()
+    renderBlock()
+    expect(screen.getByTestId('chosen')).toHaveTextContent('github')
+    expect(screen.getByText('Sin publicar')).toBeInTheDocument()
+  })
+
+  it('volver a elegir el guardado deshace la elección', () => {
+    renderBlock()
+    fireEvent.click(screen.getByText('GitHub'))
+    fireEvent.click(screen.getByText('Bitbucket'))
+    expect(screen.queryByText('Sin publicar')).not.toBeInTheDocument()
   })
 })

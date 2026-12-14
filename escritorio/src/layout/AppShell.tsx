@@ -129,16 +129,16 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     if (api === null) return
     const frame = window.requestAnimationFrame(() => holdNavWidth(api))
     return () => window.cancelAnimationFrame(frame)
-  }, [api, workspace.changes.length])
+  }, [api, workspace.pendingCount])
 
   useEffect(() => {
-    if (workspace.changes.length === 0) return
+    if (workspace.pendingCount === 0) return
     const onLeave = (event: BeforeUnloadEvent) => {
       event.preventDefault()
     }
     window.addEventListener('beforeunload', onLeave)
     return () => window.removeEventListener('beforeunload', onLeave)
-  }, [workspace.changes.length])
+  }, [workspace.pendingCount])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -222,9 +222,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
               {workspace.document === null ? 'Sin revisión' : `Revisión ${workspace.document.revision}`}
             </span>
             <span aria-live="polite">
-              {workspace.changes.length === 0
-                ? 'Nada pendiente'
-                : `${workspace.changes.length} sin publicar`}
+              {workspace.pendingCount === 0 ? 'Nada pendiente' : `${workspace.pendingCount} sin publicar`}
             </span>
             <span>{roleLabel}</span>
           </footer>
