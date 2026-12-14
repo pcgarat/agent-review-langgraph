@@ -392,9 +392,12 @@ def test_la_politica_se_carga_desde_un_documento_o_una_ruta() -> None:
         load_policy({"rules": [{"action": "volar"}]})
 
 
-def test_la_politica_de_fabrica_es_la_versionada_sin_techo() -> None:
+def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
+    # 073 D4: el valor de fábrica es la semilla con `degrade_to: step`; la semilla
+    # (lo que escribió la migración 0005) no cambia.
     import yaml
 
+    from agent_review.migrations import AUTONOMY_POLICY_SEED
     from agent_review.policy.engine import load_policy
     from agent_review.settings import Settings
 
@@ -402,7 +405,16 @@ def test_la_politica_de_fabrica_es_la_versionada_sin_techo() -> None:
         versioned = yaml.safe_load(handle)
     factory = Settings(_env_file=None).autonomy_policy
     assert "max_autonomy" not in factory
-    assert factory == {key: value for key, value in versioned.items() if key != "max_autonomy"}
+    assert AUTONOMY_POLICY_SEED["severity_gate"]["degrade_to"] == "P3"
+    assert AUTONOMY_POLICY_SEED["default_action"] == "report"
+    assert factory == {
+        **{key: value for key, value in versioned.items() if key != "max_autonomy"},
+        "default_action": "escalate",
+        "severity_gate": {
+            **versioned["severity_gate"],
+            "degrade_to": "step",
+        },
+    }
     # Sin techo en la política, el del motor es `report`: el del YAML de entonces.
     assert load_policy(factory).raw()["max_autonomy"] == "report"
 
@@ -425,3 +437,118 @@ def test_publicar_la_politica_valida_los_campos_de_cada_regla() -> None:
     for document, message in bad:
         with pytest.raises(PolicyError, match=message):
             validate_policy_document(document)
+
+
+# --- 073 D4/D5: `hold`, `step` y el motivo del `unproven` ------------------------
+
+
+def _gate_engine(on_unverified: str, degrade_to: str | None = None) -> PolicyEngine:
+    gate: dict[str, object] = {
+        "require_verified_for": ["P0", "P1"],
+        "verified": ["verified_static", "verified_grounded", "verified_executed"],
+        "on_unverified": on_unverified,
+        "on_refuted": "drop",
+    }
+    if degrade_to is not None:
+        gate["degrade_to"] = degrade_to
+    return PolicyEngine(
+        {"version": 1, "default_action": "report", "severity_gate": gate, "rules": []}
+    )
+
+
+def test_sin_degrade_to_el_escalon_es_el_de_fabrica() -> None:
+    engine = _gate_engine("degrade")
+    assert engine.severity_gate["degrade_to"] == "step"
+
+
+def test_step_baja_un_escalon() -> None:
+    engine = PolicyEngine(
+        {
+            "version": 1,
+            "default_action": "report",
+            "severity_gate": {
+                "require_verified_for": ["P0", "P1", "P2", "P3"],
+                "verified": ["verified_static", "verified_grounded", "verified_executed"],
+                "on_unverified": "degrade",
+                "degrade_to": "step",
+                "on_refuted": "drop",
+            },
+            "rules": [],
+        }
+    )
+    for original, expected in (
+        (Severity.P0, Severity.P1),
+        (Severity.P1, Severity.P2),
+        (Severity.P2, Severity.P3),
+        (Severity.P3, Severity.P3),
+    ):
+        result = engine.decide(make_finding(severity=original))
+        assert result.severity is expected
+        assert result.matched_rule == "gate:degrade"
+        assert "un escalon" in result.severity_reason
+
+
+def test_un_degrade_to_fijo_sigue_saltando_a_esa_severidad(policy: PolicyEngine) -> None:
+    result = policy.decide(make_finding(severity=Severity.P1))
+    assert result.severity is Severity.P3
+    assert result.matched_rule == "gate:degrade"
+
+
+def test_hold_no_publica_un_unproven_que_leyo() -> None:
+    engine = _gate_engine("hold")
+    result = engine.decide(make_finding(severity=Severity.P1))
+    assert result.publication is PublicationMode.DROP
+    assert result.matched_rule == "gate:hold"
+    assert result.action is FindingAction.REPORT
+    assert result.severity is Severity.P1
+
+
+def test_hold_publica_degradado_lo_que_no_pudo_leer() -> None:
+    from agent_review.domain.models import UNREAD_FAILED, UNREAD_NO_BUDGET, UNREAD_NO_VERIFIER
+
+    engine = _gate_engine("hold")
+    for cause in (UNREAD_NO_BUDGET, UNREAD_NO_VERIFIER, f"{UNREAD_FAILED}: timeout"):
+        result = engine.decide(make_finding(severity=Severity.P1), unverified_cause=cause)
+        assert result.publication is PublicationMode.FULL, cause
+        assert result.severity is Severity.P2, cause
+        assert result.matched_rule == "gate:degrade", cause
+        assert cause in result.severity_reason
+
+
+def test_hold_con_degrade_to_fijo_no_publica_con_el_motivo_de_lectura() -> None:
+    # El escalón y el motivo son independientes: `hold` sigue escondiendo.
+    engine = _gate_engine("hold", "P3")
+    result = engine.decide(make_finding(severity=Severity.P1))
+    assert result.publication is PublicationMode.DROP
+
+
+def test_degrade_publica_el_unproven_aunque_haya_leido() -> None:
+    # Con `degrade` el motivo no cambia nada: un P1 sin verificar baja un escalón.
+    engine = _gate_engine("degrade")
+    assert engine.decide(make_finding(severity=Severity.P1)).severity is Severity.P2
+
+
+def test_on_unverified_invalido_falla_al_construir() -> None:
+    from agent_review.policy.engine import PolicyError
+
+    with pytest.raises(PolicyError, match="on_unverified"):
+        _gate_engine("publicar")
+
+
+def test_could_not_read_reconoce_los_motivos_fijos() -> None:
+    from agent_review.domain.models import (
+        UNREAD_FAILED,
+        UNREAD_NO_BUDGET,
+        UNREAD_NO_VERIFIER,
+        could_not_read,
+    )
+
+    assert could_not_read(UNREAD_NO_BUDGET)
+    assert could_not_read(UNREAD_NO_VERIFIER)
+    assert could_not_read(UNREAD_FAILED)
+    assert could_not_read(f"{UNREAD_FAILED}: el proveedor respondio 500")
+    # Un `unproven` por otra causa sí leyó: no es «no pudo leer».
+    assert not could_not_read("cita no servida o ausente")
+    assert not could_not_read("verificador fallo de otra manera")
+    assert not could_not_read("")
+    assert not could_not_read(None)

@@ -338,6 +338,8 @@ def _seed_redis() -> fakeredis.FakeRedis:
     client_.set("budget:reserved:r:1:abc:1", 300)
     # El contador del fix (017 B11) no es la review: no debe aparecer en el panel.
     client_.set("budget:fix:r:1:abc:1", 99)
+    # Ni el del verificador (073 D1).
+    client_.set("budget:verify:r:1:abc:1", 77)
 
     human = PausedReview(
         review_key="r:1:abc:1",
@@ -411,7 +413,9 @@ def test_read_model_lee_el_estado_de_redis() -> None:
     assert state.paused.fix[0].jobs[0]["run_key"] == "r:2:def:2:f1:1"
     assert state.dead[0].reason == "twg caido"
     assert "twg caido" in state.dead[0].error
-    assert [item.review_key for item in state.budget] == ["r:1:abc:1"], "el fix no es la review"
+    assert [item.review_key for item in state.budget] == ["r:1:abc:1"], (
+        "ni el fix ni el verificador son la review"
+    )
     assert state.budget[0].committed == 1200
     assert state.budget[0].reserved == 300
     assert state.budget[0].remaining == 3500

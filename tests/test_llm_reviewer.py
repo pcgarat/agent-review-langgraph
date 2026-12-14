@@ -1009,31 +1009,34 @@ def test_sin_sink_no_se_pide_el_razonamiento() -> None:
 
 def test_review_tools_settings_defaults_y_lista() -> None:
     # 014 RH1: vacio = sin roles; lista separada por comas; topes por lote.
-    # 023 F1: las palancas existen con su default y el comportamiento es el de hoy.
+    # De fábrica todas las personas leen con herramientas y el bucle sirve con las
+    # palancas encendidas: es la configuración del despliegue de referencia.
     import pytest
     from pydantic import ValidationError
 
     from agent_review.adapters.tool_loop import ReviewToolsOptions
     from agent_review.ports.context import ContextLimits
+    from agent_review.reviewer_prompts import PERSONA_ROLES
     from agent_review.settings import Settings
 
-    empty = Settings(_env_file=None)
-    assert empty.review_tools_roles_list == []
-    assert empty.review_tools_max_turns == 4
-    assert empty.review_tools_max_calls == 8
-    assert empty.review_tools_max_bytes == 60_000
-    assert empty.review_tools_calls_per_turn == 3
-    assert empty.review_tools_grep_mode == "literal"
-    assert empty.review_tools_read_outline is False
-    assert empty.review_tools_read_state is False
-    assert empty.review_tools_truncation_notice is True
-    assert empty.review_tools_strict_calls is False
-    assert empty.review_tools_precache_context is True
-    assert empty.review_tools_io_cache is False
-    assert empty.review_tools_notebook_chars == 4_000
-    assert empty.review_tools_diff_page_chars == 8_000
-    assert empty.review_tools_diff_pages_per_batch == 1
-    assert empty.review_tools_diff_pages_per_review == 4
+    assert Settings(_env_file=None, review_tools_roles="").review_tools_roles_list == []
+    factory = Settings(_env_file=None)
+    assert set(factory.review_tools_roles_list) == set(PERSONA_ROLES)
+    assert factory.review_tools_max_turns == 40
+    assert factory.review_tools_max_calls == 8
+    assert factory.review_tools_max_bytes == 60_000
+    assert factory.review_tools_calls_per_turn == 3
+    assert factory.review_tools_grep_mode == "regex"
+    assert factory.review_tools_read_outline is True
+    assert factory.review_tools_read_state is True
+    assert factory.review_tools_truncation_notice is True
+    assert factory.review_tools_strict_calls is False
+    assert factory.review_tools_precache_context is True
+    assert factory.review_tools_io_cache is True
+    assert factory.review_tools_notebook_chars == 4_000
+    assert factory.review_tools_diff_page_chars == 8_000
+    assert factory.review_tools_diff_pages_per_batch == 1
+    assert factory.review_tools_diff_pages_per_review == 4
 
     configured = Settings(
         _env_file=None,
@@ -1050,24 +1053,19 @@ def test_review_tools_settings_defaults_y_lista() -> None:
     with pytest.raises(ValidationError, match="review_tools_grep_mode"):
         Settings(_env_file=None, review_tools_grep_mode="glob")
 
-    # Los defaults del bucle coinciden con ContextLimits (016/014 H5) y con las
-    # opciones de servicio (023 F1).
-    limits = ContextLimits(
-        max_turns=empty.review_tools_max_turns,
-        max_calls=empty.review_tools_max_calls,
-        max_bytes=empty.review_tools_max_bytes,
-        calls_per_turn=empty.review_tools_calls_per_turn,
-    )
-    assert limits.max_turns == 4
-    assert limits.calls_per_turn == 3
+    # Un bucle montado sin `Settings` (tests, verificador sin topes propios) sigue
+    # con los topes y las palancas neutros de 016/014 H5 y 023 F1: el worker
+    # siempre le pasa los diales.
+    limits = ContextLimits()
+    assert (limits.max_turns, limits.max_calls, limits.calls_per_turn) == (4, 8, 3)
     assert ReviewToolsOptions() == ReviewToolsOptions(
-        grep_mode=empty.review_tools_grep_mode,
-        read_outline=empty.review_tools_read_outline,
-        read_state=empty.review_tools_read_state,
-        truncation_notice=empty.review_tools_truncation_notice,
-        strict_calls=empty.review_tools_strict_calls,
-        io_cache=empty.review_tools_io_cache,
-        precache_context=empty.review_tools_precache_context,
+        grep_mode="literal",
+        read_outline=False,
+        read_state=False,
+        truncation_notice=True,
+        strict_calls=False,
+        io_cache=False,
+        precache_context=True,
     )
 
 

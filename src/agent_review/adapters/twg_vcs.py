@@ -41,9 +41,10 @@ def check_twg(
 ) -> str | None:
     """Comprueba que el binario de `twg` existe y responde, en el arranque.
 
-    El contenedor se construye copiando `bin/twg` *si existe*: sin este chequeo,
-    un `twg` ausente solo se descubre al procesar la primera review, y esa review
-    falla como si fuera un problema del PR. Falla ruidoso (A2) en vez de eso.
+    La imagen lo trae (versión fija del `Dockerfile`), pero `twg_bin` es un dial y
+    puede apuntar a otro sitio: sin este chequeo, un `twg` ausente solo se descubre
+    al procesar la primera review, y esa review falla como si fuera un problema del
+    PR. Falla ruidoso (A2) en vez de eso.
     Devuelve el identificador de version, o `None` si `required=False` y no esta.
     """
     try:
@@ -58,8 +59,8 @@ def check_twg(
     except FileNotFoundError:
         if required:
             raise TwgError(
-                f"No se encontro el binario '{twg_bin}'. Copia twg en bin/ (ver bin/README.md) "
-                "o instalalo de forma reproducible antes de arrancar."
+                f"No se encontro el binario '{twg_bin}'. La imagen lo instala al construir: "
+                "reconstruyela (`docker compose build`) o revisa el dial `twg_bin`."
             ) from None
         return None
     if completed.returncode != 0:

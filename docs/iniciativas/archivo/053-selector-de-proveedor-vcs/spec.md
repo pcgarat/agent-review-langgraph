@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-12-07
+Última modificación: 2026-12-14 | Creado: 2026-12-07
 
 # Selector de proveedor en Repositorio
 
@@ -57,14 +57,14 @@ Y en el panel de cambios sin publicar (a la derecha):
 
 | # | Decisión | Por qué |
 |---|---|---|
-| D1 | Arriba de Repositorio va un bloque **Proveedor** con un `Segmented` de dos opciones: Bitbucket (`twg`) y GitHub (`github`). Al guardarlo, escribe `VCS_PROVIDER` en `data/stack.env` con el `POST /api/stack/env` que ya existe. | Es donde el operador lo busca. El valor sigue viviendo en el mismo fichero. |
+| D1 | Arriba de Repositorio va un bloque **Proveedor** con un `Segmented` de dos opciones: Bitbucket (`twg`) y GitHub (`github`). Al guardarlo, escribe `VCS_PROVIDER` en `data/stack.env` con el `POST /api/stack/env` que ya existe. *(Enmienda 2026-12-14: lo escribe «Publicar», ver D8.)* | Es donde el operador lo busca. El valor sigue viviendo en el mismo fichero. |
 | D2 | La sección filtra los diales por el proveedor **guardado** en `data/stack.env`, no por el anunciado. Sin fichero legible, filtra por el anunciado. Si tampoco hay anuncio, enseña los dos bloques, como hoy. | Rompe el círculo: se puede preparar GitHub antes de arrancar con GitHub. |
 | D3 | Si el guardado no coincide con el anunciado, el bloque Proveedor lo dice en una línea («En marcha: Bitbucket»). El botón para aplicarlo es el del panel de cambios (D10). | Un solo sitio para reiniciar. |
 | D4 | Cada bloque de proveedor lleva su token como fila de contraseña: GitHub → `GITHUB_TOKEN`; Bitbucket → `TWG_BBC_TOKEN`. Etiqueta «Puesto» o «Vacío», nunca el valor. Un campo vacío no cambia lo guardado. | Es lo que faltaba para dejar GitHub configurado desde una pantalla. |
 | D5 | `VCS_PROVIDER`, `GITHUB_TOKEN` y `TWG_BBC_TOKEN` salen de la lista de Arranque. Cada `StackField` declara su sección (`arranque` o `repositorio`) y el escritorio pinta cada una en la suya. | Una información vive en un sitio. |
 | D6 | `GET /api/stack/env` devuelve también `value` en los campos con `secret: false`, y añade `section`. Un secreto sigue sin viajar. A un lector solo le llega el `value` de los campos con `choices` (`VCS_PROVIDER`). *(Enmienda 2026-12-07, de la revisión.)* | El selector tiene que saber qué hay guardado. |
 | D7 | `POST /api/stack/env` rechaza con `400` un `VCS_PROVIDER` que no sea `twg` ni `github`. Hoy acepta cualquier texto y el stack no arranca. | Mismo conjunto que valida `settings.py` (`_VCS_PROVIDERS`). |
-| D8 | Repositorio tiene dos formas de guardar. Los diales (cuenta, repositorio, API…) se **publican** con el resto de diales. El proveedor y el token se **guardan** en `data/stack.env` con un botón Guardar propio del bloque, como en Arranque. El texto de pie de la sección lo explica. | Son almacenes distintos (Postgres y fichero), y el secreto no puede entrar en el historial de `panel_config`. |
+| D8 | Repositorio tiene dos formas de guardar. Los diales (cuenta, repositorio, API…) se **publican** con el resto de diales. El proveedor y el token se **guardan** en `data/stack.env` con un botón Guardar propio del bloque, como en Arranque. El texto de pie de la sección lo explica. *(Enmienda 2026-12-14: el bloque ya no tiene botón. El proveedor y el token salen en el panel de cambios como «Repositorio · data/stack.env», y «Publicar» los escribe en `data/stack.env` antes de publicar los diales; si esa escritura falla, no publica nada. «Descartar» y «Deshacer» también los quitan. Siguen siendo almacenes distintos: el token nunca entra en `panel_config`. Motivo: con un botón aparte, cambiar el selector y salir por «Publicar» perdía el cambio sin avisar.)* | Son almacenes distintos (Postgres y fichero), y el secreto no puede entrar en el historial de `panel_config`. |
 | D9 | Cada dial que solo cuenta al arrancar declara en `settings.py` qué servicios lo leen (`Dial(..., restart={"worker"})`). `GET /api/config` lo manda como `startup: {dial: [servicios]}`. | Una sola fuente. Con ella, el panel avisa antes de publicar. |
 | D10 | Lo que hay que reiniciar lo calcula el servidor, no la memoria del navegador ([ADR-0059](../../../adr/0059-reinicio-pendiente-calculado.md)). Un servicio tiene reinicio pendiente por un **dial** si el valor publicado hoy de un dial que lee no es el que estaba publicado cuando arrancó: un cambio deshecho no pide nada. *(Enmienda 2026-12-07, de la revisión: antes contaba cualquier publicación posterior al arranque que cambiara el dial.)* Lo tiene por el **entorno** si una variable de su contenedor ya no coincide con la que daría Compose hoy, por ejemplo tras guardar `VCS_PROVIDER`. | Sobrevive a recargar la página, a otro operador y a un reinicio hecho a mano. |
 | D11 | El panel de cambios aparece si hay cambios sin publicar **o** reinicios pendientes. Antes de publicar dice «Al publicar habrá que reiniciar: worker». Con algo pendiente dice qué servidores y por qué dato, con un botón **Reiniciar**. | Es lo que se pidió al aprobar la spec. |
@@ -129,6 +129,7 @@ variable nunca viaja: solo su nombre. `stack-status` añade
   enseña algo pendiente.
 - **Dos botones en una misma sección.** Publicar y Guardar conviven. Si el
   texto no es claro, el operador puede creer que Publicar guarda el token.
+  *(Enmienda 2026-12-14: ya no hay dos botones; ver D8.)*
 - **Reloj.** El arranque viene de Docker y la publicación, de Postgres. Si los
   relojes no coinciden, el aviso puede tardar en desaparecer o no salir. En un
   mismo host comparten reloj.

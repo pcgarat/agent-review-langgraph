@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Alert, App, Button, Flex, Typography } from 'antd'
 
 import type { PendingService } from '@/api/types'
-import type { SectionId } from '@/config/catalog'
+import { sectionSpec, type SectionId } from '@/config/catalog'
 import { displayValue } from '@/config/display'
 import { useWorkspace } from '@/config/workspace'
 import { applyRestarts, previewRestarts, refreshPending, restartPlan, usePending } from '@/restart/pending'
@@ -49,7 +49,7 @@ export function PendingChanges({ onReveal, onOpenLog }: PendingChangesProps) {
     return () => window.clearInterval(timer)
   }, [live, waiting])
 
-  if (document === null || (workspace.changes.length === 0 && !waiting)) return null
+  if (document === null || (workspace.pendingCount === 0 && !waiting)) return null
 
   const labelOf = (name: string) => workspace.rows.find((row) => row.name === name)?.label ?? name
   const preview = previewRestarts(workspace.changes, document.startup)
@@ -69,7 +69,7 @@ export function PendingChanges({ onReveal, onOpenLog }: PendingChangesProps) {
     }
   }
 
-  const entries = workspace.changes.flatMap((name) => {
+  const dialEntries = workspace.changes.flatMap((name) => {
     const row = workspace.rows.find((item) => item.name === name)
     if (row === undefined) return []
     return [
@@ -81,9 +81,22 @@ export function PendingChanges({ onReveal, onOpenLog }: PendingChangesProps) {
         published: displayValue(row, document.initial[name]),
         next: displayValue(row, workspace.values[name]),
         issue: workspace.issue(row),
+        undo: () => workspace.restore(name),
       },
     ]
   })
+  // El proveedor y su token no son diales: van a `data/stack.env`, en la misma publicación.
+  const stackEntries = workspace.stackChanges.map((change) => ({
+    name: change.name,
+    label: change.label,
+    section: 'repositorio' as SectionId,
+    sectionTitle: `${sectionSpec('repositorio').title} · data/stack.env`,
+    published: change.published,
+    next: change.next,
+    issue: null,
+    undo: () => workspace.restoreStack(change.name),
+  }))
+  const entries = [...stackEntries, ...dialEntries]
   const count = entries.length
   const countLabel = count === 1 ? '1 cambio' : `${count} cambios`
 
@@ -118,7 +131,7 @@ export function PendingChanges({ onReveal, onOpenLog }: PendingChangesProps) {
             </Button>
           </Flex>
         ) : null}
-        {preview.size > 0 ? (
+        {preview.size > 0 || stackEntries.length > 0 ? (
           <Alert
             type="info"
             showIcon
@@ -126,6 +139,12 @@ export function PendingChanges({ onReveal, onOpenLog }: PendingChangesProps) {
             title="Al publicar habrá que reiniciar"
             description={
               <ul className="pending-restart__list">
+                {stackEntries.length > 0 ? (
+                  <li key="stack-env">
+                    <strong>data/stack.env</strong>: {stackEntries.map((entry) => entry.label).join(', ')} (se
+                    vuelven a crear los servicios que lo leen)
+                  </li>
+                ) : null}
                 {[...preview.entries()].map(([service, dials]) => (
                   <li key={service}>
                     <strong>{service}</strong>: {dials.map(labelOf).join(', ')}
@@ -186,7 +205,7 @@ export function PendingChanges({ onReveal, onOpenLog }: PendingChangesProps) {
                   {entry.label}
                 </button>
                 <Button
-                  onClick={() => workspace.restore(entry.name)}
+                  onClick={entry.undo}
                   disabled={workspace.publishing}
                   aria-label={`Deshacer ${entry.label}`}
                 >

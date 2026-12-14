@@ -20,6 +20,9 @@ from agent_review.adapters.tool_loop import LoopResult, citation_line, citation_
 from agent_review.diff_source import DiffSource, DiffUnreadable
 from agent_review.domain.models import (
     PENDING_ACTIONS,
+    UNREAD_FAILED,
+    UNREAD_NO_BUDGET,
+    UNREAD_NO_VERIFIER,
     ApprovalRequest,
     ContextScope,
     Decision,
@@ -91,6 +94,7 @@ from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
+from agent_review.ranking import blocks, rank_key
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -174,6 +178,10 @@ class ReviewState(TypedDict, total=False):
     orchestrator_unread: list[str]
     # Títulos que `requires_verification` mandaba al verificador y el tope dejó fuera.
     verification_omitted: list[str]
+    # Personas distintas de cada bloque de anclas cercanas (`_finding_id` →
+    # nombres), por `_block_personas` en el merge (073 D6). El verificador ordena
+    # sus candidatos con ella.
+    block_personas: dict[str, list[str]]
     requires_verification: Annotated[dict[str, bool], _merge_flags]
     # Estado de las fuentes estaticas por reviewer. Sin reducer: se sustituye, y
     # cada rama solo escribe el suyo (el fan-out escribe dicts sobre claves
@@ -787,6 +795,22 @@ def _merged(state: ReviewState) -> list[Finding]:
     return state.get("merged") or state.get("findings", [])
 
 
+def _block_personas(merged: Sequence[Finding], sources: Mapping[str, str]) -> dict[str, list[str]]:
+    """Personas distintas de cada bloque, por `_finding_id` (073 D6).
+
+    El verificador ordena sus candidatos con las personas del bloque; el merge las
+    calcula una vez para que el nodo no repita la agrupación por hallazgo.
+    """
+    grouped = blocks(merged, sources)
+    if all(len(block.findings) == 1 for block in grouped):
+        return {}
+    return {
+        _finding_id(finding): sorted(block.personas)
+        for block in grouped
+        for finding in block.findings
+    }
+
+
 # Escenario de tres partes: entrada/estado → file:line → resultado (007 D1 / 009 §5.5).
 _SCENARIO_ARROW = re.compile(r"\s*(?:→|->)\s*")
 _SCENARIO_FILE_LINE = re.compile(r"[^:\s]+:\d+")
@@ -929,14 +953,17 @@ def _verification_candidates(
     threshold: frozenset[Severity],
     max_findings: int,
     required: Mapping[str, bool] | None = None,
+    block_personas: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[set[str], list[str]]:
     """Ids a verificar y los títulos que el tope dejó fuera pese a pedirlo (065 D14).
 
-    Entra quien está en el umbral o trae `requires_verification`. El tope sigue
-    cortando por gravedad. Lo que el tope deja fuera y la persona había pedido
-    se nombra en el resumen.
+    Entra quien está en el umbral o trae `requires_verification`. El tope corta en
+    el orden de `rank_key` sin el escalón del veredicto (073 D6): severidad,
+    personas distintas del bloque, confianza, fichero y línea. Lo que el tope deja
+    fuera y la persona había pedido se nombra en el resumen.
     """
     asked = {finding_id for finding_id, flag in (required or {}).items() if flag}
+    personas = block_personas or {}
     eligible = [
         finding
         for finding in findings
@@ -944,7 +971,13 @@ def _verification_candidates(
         and _finding_id(finding) not in existing
         and (finding.severity in threshold or _finding_id(finding) in asked)
     ]
-    eligible.sort(key=lambda finding: _SEVERITY_ORDER[finding.severity])
+    eligible.sort(
+        key=lambda finding: rank_key(
+            finding,
+            frozenset(personas.get(_finding_id(finding), ())),
+            with_verdict=False,
+        )
+    )
     limit = max(0, max_findings)
     chosen = eligible[:limit]
     omitted = [finding.title for finding in eligible[limit:] if _finding_id(finding) in asked]
@@ -1065,6 +1098,41 @@ def _select_note(
     return "\n".join(lines)
 
 
+def _budget_lines(state: ReviewState) -> list[str]:
+    """Aviso de lo que quedó sin verificar en el resumen (073 D5/D7).
+
+    Si las personas se quedaron sin saldo (`budget_exhausted`) o el verificador no
+    pudo leer (sin saldo, fallo del modelo), lo dice con cuántos hallazgos
+    quedaron sin verificar. Sin la línea, el lector no puede saberlo.
+    """
+    exhausted = sorted(state.get("budget_exhausted") or [])
+    verifications = state.get("verifications") or {}
+    unread_budget = 0
+    unread_failed = 0
+    for result in verifications.values():
+        if result.verdict is not Verdict.UNPROVEN:
+            continue
+        reason = result.reason.strip()
+        if reason == UNREAD_NO_BUDGET:
+            unread_budget += 1
+        elif reason == UNREAD_FAILED or reason.startswith(UNREAD_FAILED + ": "):
+            unread_failed += 1
+    if not exhausted and not unread_budget and not unread_failed:
+        return []
+    parts: list[str] = []
+    if exhausted:
+        parts.append(f"las personas agotaron su presupuesto ({', '.join(exhausted)})")
+    if unread_budget:
+        parts.append(f"{_count(unread_budget)} sin verificar por presupuesto")
+    if unread_failed:
+        parts.append(f"{_count(unread_failed)} sin verificar por un fallo del verificador")
+    return ["### Presupuesto", "", "- " + "; ".join(parts) + ".", ""]
+
+
+def _count(total: int) -> str:
+    return f"{total} hallazgo" if total == 1 else f"{total} hallazgos"
+
+
 def _orchestrator_lines(state: ReviewState) -> list[str]:
     depth = state.get("review_depth")
     if not depth:
@@ -1086,6 +1154,27 @@ def _orchestrator_lines(state: ReviewState) -> list[str]:
     if omitted:
         lines.extend([f"El verificador no llegó, por el tope, a: {', '.join(omitted)}.", ""])
     return lines
+
+
+def _unverified_cause(
+    verifications: Mapping[str, VerificationResult],
+    finding: Finding,
+    *,
+    has_verifier: bool = True,
+) -> str | None:
+    """Motivo del `unproven` de un hallazgo, o `None` si no hay veredicto (073 D5).
+
+    Sin verificador en la review, `hold` se comporta como `degrade` (la enmienda
+    del 2026-12-12): no hubo quien pudiera leer nada. Sin entrada en
+    `verifications` pudo dejarlo fuera el tope: el gate lo esconde con `hold`, que
+    es lo que dice la decisión 6 de la spec.
+    """
+    if not has_verifier:
+        return UNREAD_NO_VERIFIER
+    result = verifications.get(_finding_id(finding))
+    if result is None or result.verdict is not Verdict.UNPROVEN:
+        return None
+    return result.reason or None
 
 
 def build_graph(
@@ -1677,6 +1766,11 @@ def build_graph(
         required = _group_required(merged, groups, state.get("requires_verification") or {})
         if required:
             update["requires_verification"] = required
+        sources = state.get("finding_sources") or {}
+        block_sources = {_finding_id(f): sources.get(_finding_id(f), "") for f in merged}
+        block_personas = _block_personas(merged, block_sources)
+        if block_personas:
+            update["block_personas"] = block_personas
         return update
 
     def verify(state: ReviewState) -> ReviewState:
@@ -1711,6 +1805,7 @@ def build_graph(
             threshold=threshold,
             max_findings=verifier_max_findings,
             required=state.get("requires_verification"),
+            block_personas=state.get("block_personas"),
         )
         stamped: list[Finding] = []
         for finding in merged:
@@ -1751,7 +1846,7 @@ def build_graph(
                 raw = VerificationResult(
                     finding_id=finding_id,
                     verdict=Verdict.UNPROVEN,
-                    reason=f"verificador fallo: {exc}",
+                    reason=f"{UNREAD_FAILED}: {exc}",
                 )
             result = _downgrade_protected(finding, _adjudicate(raw))
             results[finding_id] = result
@@ -1770,8 +1865,8 @@ def build_graph(
             update["verification_omitted"] = omitted
         if spent:
             update["node_tokens"] = {"verify": spent}
-            # El verificador gasta del presupuesto de la review, no del fix.
-            update["tokens_spent"] = {"verify": spent}
+            # El verificador gasta de su propio contador (`budget:verify`, 073 D1):
+            # no toca `tokens_spent`, que es el gasto contra el de la review.
         if saw_reads:
             update["tool_usage"] = {"verify": reads}
         if saw_cached:
@@ -1781,12 +1876,18 @@ def build_graph(
     def apply_policy(state: ReviewState) -> ReviewState:
         decisions: list[Decision] = []
         seen: set[tuple[str, int, str]] = set()
+        verifications = state.get("verifications") or {}
         for finding in _merged(state):
             key = _merge_key(finding)
             if key in seen:
                 continue
             seen.add(key)
-            result = policy.decide(finding)
+            result = policy.decide(
+                finding,
+                unverified_cause=_unverified_cause(
+                    verifications, finding, has_verifier=verifier is not None
+                ),
+            )
             decisions.append(
                 Decision(
                     finding_id=_finding_id(finding),
@@ -2590,6 +2691,7 @@ def _publish_review(
         notes=[
             *_render_persona_notes(state.get("persona_notes")),
             *_orchestrator_lines(state),
+            *_budget_lines(state),
             *group_lines,
         ],
     )

@@ -10,7 +10,7 @@ import {
 } from 'react'
 
 import { api, ApiError } from '@/api/client'
-import type { ConfigDocument } from '@/api/types'
+import type { ConfigDocument, StackEnv } from '@/api/types'
 import { menuOf, rowsFrom, type MenuId, type ParameterRow, type SectionId } from '@/config/catalog'
 import { rememberSection } from '@/config/navMemory'
 import {
@@ -25,8 +25,19 @@ import {
   type FormState,
 } from '@/config/draft'
 import { exampleDocument } from '@/config/fixture'
-import { describeSaveFailure, rejectedField, type SaveFailure } from '@/config/failures'
+import { describeSaveFailure, rejectedField, withStackSaved, type SaveFailure } from '@/config/failures'
 import { readStoredSection, storeSection } from '@/config/sectionMemory'
+import {
+  clearStackDraft,
+  resetStackDraft,
+  restoreStack,
+  setStackEnv,
+  stackChanges,
+  stackValues,
+  useStackDraft,
+  type StackChange,
+} from '@/config/stackDraft'
+import { refreshPending } from '@/restart/pending'
 import { useSession } from '@/session/session'
 
 interface EditedForm {
@@ -57,6 +68,10 @@ interface WorkspaceValue {
   rows: ParameterRow[]
   values: Draft
   changes: string[]
+  /** Lo de `data/stack.env` sin publicar (el proveedor y su token). */
+  stackChanges: StackChange[]
+  /** Diales y `data/stack.env`: lo que lista el panel de cambios. */
+  pendingCount: number
   publishing: boolean
   failure: SaveFailure | null
   section: SectionId
@@ -72,6 +87,8 @@ interface WorkspaceValue {
   update: (name: string, value: DraftValue) => void
   /** Vuelve el campo a lo publicado. */
   restore: (name: string) => void
+  /** Deshace una fila de `data/stack.env`. */
+  restoreStack: (name: string) => void
   /** Pone en el campo el default del código. No publica. */
   toFactory: (name: string) => void
   touch: (name: string) => void
@@ -150,6 +167,13 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     return changedNames({ revision: document.revision, values }, document, rows)
   }, [document, edited, rows, values])
 
+  const stackDraft = useStackDraft()
+  const pendingStack = useMemo(() => stackChanges(stackDraft), [stackDraft])
+  // El borrador de `data/stack.env` vive fuera de React: muere con el espacio de
+  // trabajo (salir, o pasar del ejemplo al servidor) para no heredarlo otro.
+  useEffect(() => () => resetStackDraft(), [mode])
+  const pendingCount = changes.length + pendingStack.length
+
   const baseForm = useCallback((): FormState => {
     if (document === null) return { revision: 0, values: {} }
     if (draftWins(edited, document.revision)) {
@@ -214,6 +238,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
 
   const discard = useCallback(() => {
     setEdited(null)
+    clearStackDraft()
     setFailure(null)
     setRejected(null)
     setAttempted(false)
@@ -230,6 +255,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       })
       return
     }
+    if (pendingCount === 0) return
     setAttempted(true)
     const form = baseForm()
     const invalid = rows.filter(
@@ -268,6 +294,11 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
         globalThis.document.getElementById(`param-${unreadable.name}`)?.focus()
         return
       }
+      if (pendingStack.length > 0) {
+        clearStackDraft()
+        void message.info('En el ejemplo no se guarda data/stack.env.')
+      }
+      if (changes.length === 0) return
       setEdited({ revision: document.revision + 1, values: form.values, dirty: false })
       setDocument({
         ...document,
@@ -285,7 +316,11 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     }
 
     setPublishing(true)
-    void api
+    // Si `data/stack.env` ya se escribió y fallan los diales, el aviso lo dice.
+    let stackWritten = false
+    const noted = (failure: SaveFailure) => (stackWritten ? withStackSaved(failure) : failure)
+    const publishDials = () =>
+      api
       .post<{ revision: number }>('/config', savePayload(form, document, rows))
       .then(async (result) => {
         setEdited({ revision: result.revision, values: form.values, dirty: false })
@@ -304,7 +339,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
         }
       })
       .catch(async (error: unknown) => {
-        const described = describeSaveFailure(error)
+        const described = noted(describeSaveFailure(error))
         setFailure(described)
         const blamed = rejectedField(error)
         setRejected(blamed)
@@ -321,18 +356,63 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
             const next = await api.get<ConfigDocument>('/api/config')
             setDocument(next)
             setEdited(null)
-            setFailure({
-              title: described.title,
-              body: 'El formulario muestra lo publicado. Los cambios que no habías publicado se han descartado.',
-              reload: false,
-            })
+            setFailure(
+              noted({
+                title: described.title,
+                body: 'El formulario muestra lo publicado. Los cambios que no habías publicado se han descartado.',
+                reload: false,
+              }),
+            )
           } catch {
             // La relectura falló: el aviso pide recargar y el borrador sigue.
           }
         }
       })
-      .finally(() => setPublishing(false))
-  }, [baseForm, document, isOperador, message, mode, publishing, rows, setSection])
+
+    // `data/stack.env` primero: si no se puede escribir, no se publica nada y el
+    // panel conserva los dos borradores.
+    const writeStack = async (): Promise<boolean> => {
+      if (pendingStack.length === 0) return true
+      try {
+        setStackEnv(await api.post<StackEnv>('/api/stack/env', { values: stackValues(stackDraft) }))
+        stackWritten = true
+        clearStackDraft()
+        void refreshPending()
+        return true
+      } catch {
+        setFailure({
+          title: 'No se pudo guardar el proveedor',
+          body: 'data/stack.env no ha cambiado y no se ha publicado nada. Vuelve a intentarlo.',
+          reload: false,
+        })
+        return false
+      }
+    }
+
+    void (async () => {
+      if (!(await writeStack())) return
+      if (changes.length > 0) {
+        await publishDials()
+      } else {
+        setFailure(null)
+        setAttempted(false)
+        void message.success('Guardado en data/stack.env. El panel dice qué hay que reiniciar.')
+      }
+    })().finally(() => setPublishing(false))
+  }, [
+    baseForm,
+    changes.length,
+    document,
+    isOperador,
+    message,
+    mode,
+    pendingCount,
+    pendingStack.length,
+    publishing,
+    rows,
+    setSection,
+    stackDraft,
+  ])
 
   const value = useMemo<WorkspaceValue>(
     () => ({
@@ -343,6 +423,8 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       rows,
       values,
       changes,
+      stackChanges: pendingStack,
+      pendingCount,
       publishing,
       failure,
       section,
@@ -350,12 +432,13 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       query,
       attempted,
       touched,
-      canPublish: isOperador && changes.length > 0 && !publishing && status === 'ready',
+      canPublish: isOperador && pendingCount > 0 && !publishing && status === 'ready',
       setSection,
       showMenu,
       setQuery,
       update,
       restore,
+      restoreStack,
       toFactory,
       touch,
       issue,
@@ -371,6 +454,8 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       rows,
       values,
       changes,
+      pendingStack,
+      pendingCount,
       publishing,
       failure,
       section,

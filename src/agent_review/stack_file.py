@@ -176,7 +176,7 @@ NAMES = frozenset(field.name for field in FIELDS)
 _CHOICES = {field.name: field.choices for field in FIELDS if field.choices}
 
 DEFAULTS: dict[str, str] = {
-    "VCS_PROVIDER": "twg",
+    "VCS_PROVIDER": "github",
     "CLAUDE_RUNNER_URL": "http://claude-runner:8098",
     "CLAUDE_GATEWAY_URL": "http://nan-gateway:4000",
     "SANDBOX_RUNNER_URL": "http://sandbox-runner:8099",

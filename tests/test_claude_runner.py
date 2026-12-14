@@ -1090,9 +1090,10 @@ def test_solo_la_imagen_del_runner_instala_el_cli() -> None:
 
 
 def test_los_techos_por_defecto_cubren_el_fan_out() -> None:
-    assert Settings.model_fields["claude_max_turns"].default == 0
-    assert Settings.model_fields["claude_timeout_s"].default == 3600.0
+    assert Settings.model_fields["claude_max_turns"].default == 200
+    assert Settings.model_fields["claude_timeout_s"].default == 21600.0
     # Ya no van en el compose: son diales y los siembra la migración 0002 (039).
+    # La semilla es historia y no cambia con el valor de fábrica.
     from agent_review.migrations import SEED_VALUES
 
     assert SEED_VALUES["claude_max_turns"] == 0

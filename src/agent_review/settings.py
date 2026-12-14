@@ -287,7 +287,7 @@ class Settings(BaseSettings):
     # Proveedor de VCS del despliegue: `twg` (Bitbucket via el CLI de Atlassian)
     # o `github` (API REST). El grafo no lo conoce; solo el `build_vcs` del worker
     # y la verificacion de repo de la API leen esta clave.
-    vcs_provider: str = "twg"
+    vcs_provider: str = "github"
 
     # Motor de la review (025, 036). `llm` compila el grafo de personas. `claude`
     # no lo reutiliza: su grafo es otro builder. Lo publicado manda; cada review
@@ -317,55 +317,55 @@ class Settings(BaseSettings):
     # anteriores. Otro valor: un modelo del registro, que el panel valida al publicar.
     llm_model_correctness: Annotated[
         str, Dial("Motor", "Modelo de la persona correctness (motor llm). Vacío: no corre.")
-    ] = "deepseek-v4-flash-revisor"
+    ] = "deepseek-v4-flash"
     llm_model_security: Annotated[
         str, Dial("Motor", "Modelo de la persona security (motor llm). Vacío: no corre.")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_arch: Annotated[
         str, Dial("Motor", "Modelo de la persona arch (motor llm). Vacío: no corre.")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_project_standards: Annotated[
         str, Dial("Motor", "Modelo de la persona project_standards (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_testing: Annotated[
         str, Dial("Motor", "Modelo de la persona testing (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_maintainability: Annotated[
         str, Dial("Motor", "Modelo de la persona maintainability (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_performance: Annotated[
         str, Dial("Motor", "Modelo de la persona performance (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_api_contract: Annotated[
         str, Dial("Motor", "Modelo de la persona api_contract (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_data_migration: Annotated[
         str, Dial("Motor", "Modelo de la persona data_migration (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_reliability: Annotated[
         str, Dial("Motor", "Modelo de la persona reliability (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_adversarial: Annotated[
         str, Dial("Motor", "Modelo de la persona adversarial (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_previous_comments: Annotated[
         str, Dial("Motor", "Modelo de la persona previous_comments (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_julik_frontend_races: Annotated[
         str, Dial("Motor", "Modelo de la persona julik_frontend_races (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_swift_ios: Annotated[
         str, Dial("Motor", "Modelo de la persona swift_ios (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_agent_native: Annotated[
         str, Dial("Motor", "Modelo de la persona agent_native (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_learnings: Annotated[
         str, Dial("Motor", "Modelo de la persona learnings (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_deployment_verification: Annotated[
         str, Dial("Motor", "Modelo de la persona deployment_verification (motor llm).")
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_verifier: Annotated[
         str,
         Dial(
@@ -373,10 +373,10 @@ class Settings(BaseSettings):
             "Modelo del verificador (motor llm). Vacío: no corre. "
             "No puede ser el de una persona encendida.",
         ),
-    ] = "gemma4"
+    ] = "deepseek-v4-flash-revisor"
     llm_model_fixer: Annotated[
         str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm). Vacío: no corre.")
-    ] = "deepseek-v4-flash"
+    ] = "off"
     # Un dial para profundidad, intención y selección (065). Vacío y `off` no
     # llaman al modelo: el roster es el de la puerta. Un documento anterior no
     # trae la clave y se queda en este default, sin migración.
@@ -387,7 +387,7 @@ class Settings(BaseSettings):
             "Modelo del orquestador (profundidad, intención y selección) en el motor llm. "
             "Vacío u off: no hay llamada y el roster es el de la puerta.",
         ),
-    ] = ""
+    ] = "deepseek-v4-flash"
     llm_model_seams: Annotated[
         str,
         Dial(
@@ -406,7 +406,7 @@ class Settings(BaseSettings):
             "Modelo del CLI (motor claude). claude: Anthropic, con la sesión de /claude. "
             "El resto: un modelo del clúster a través del gateway.",
         ),
-    ] = "claude"
+    ] = "deepseek-v4-flash"
     # Raiz de los artefactos ya validados del motor claude. La ruta relativa
     # (repo + pr + head_sha) la elige el worker; el CLI no escribe el fichero.
     claude_artifact_root: str = "var/claude"
@@ -422,7 +422,7 @@ class Settings(BaseSettings):
             f"Entre {CLAUDE_PANEL_TIMEOUT_MIN_S:g} y {CLAUDE_PANEL_TIMEOUT_MAX_S:g}. "
             "Si se agotan, el job se parkea (ceiling) y no se reintenta.",
         ),
-    ] = 3600.0
+    ] = 21600.0
     claude_max_turns: Annotated[
         int,
         Dial(
@@ -431,7 +431,7 @@ class Settings(BaseSettings):
             f"Entre 1 y {CLAUDE_PANEL_TURNS_MAX} si está activo. "
             "Si se agotan, el job se parkea (ceiling) y no se reintenta.",
         ),
-    ] = 0
+    ] = 200
     claude_bin: str = "claude"
     # Arbol de trabajo del servicio. Distinto del clon bare (`read-ws-`) y de
     # la raiz donde el worker guarda el JSON ya validado.
@@ -513,7 +513,7 @@ class Settings(BaseSettings):
     bitbucket_workspace: Annotated[
         str,
         Dial("Repositorio", "Espacio de Bitbucket. Cuenta al volver a arrancar.", restart=_WORKER),
-    ] = ""
+    ] = "cqm"
     bitbucket_repo: Annotated[
         str,
         Dial(
@@ -521,7 +521,7 @@ class Settings(BaseSettings):
             "Repositorio de Bitbucket. Cuenta al volver a arrancar.",
             restart=_WORKER,
         ),
-    ] = ""
+    ] = "emotivoo-v2"
     # Credencial de servicio de twg para `twg bb` (Bitbucket). Es un API token
     # scoped de un actor de servicio, no el OAuth de una persona: no caduca cada
     # hora y se revoca sin tocar a nadie. twg lo lee de `TWG_BBC_TOKEN`
@@ -535,10 +535,10 @@ class Settings(BaseSettings):
     # Site y usuario del actor de servicio; los consume twg directamente.
     twg_site: Annotated[
         str, Dial("Repositorio", "Sitio de Atlassian. Cuenta al volver a arrancar.")
-    ] = ""
+    ] = "cqm.atlassian.net"
     twg_user: Annotated[
         str, Dial("Repositorio", "Usuario de servicio de twg. Cuenta al volver a arrancar.")
-    ] = ""
+    ] = "fgarat@cqmrewards.com"
     # API token de Atlassian (Jira/Confluence). Solo necesario si se usa
     # `twg jira` (escalado a workitem); twg lo lee de `TWG_TOKEN`. Fase 4: entra en
     # el inventario de secretos, no en el contrato de arranque de hoy.
@@ -552,11 +552,11 @@ class Settings(BaseSettings):
     # token es un PAT fine-grained con `pull_requests: write` + `contents: read`.
     github_owner: Annotated[
         str, Dial("Repositorio", "Cuenta de GitHub. Cuenta al volver a arrancar.", restart=_WORKER)
-    ] = ""
+    ] = "pcgarat"
     github_repo: Annotated[
         str,
         Dial("Repositorio", "Repositorio de GitHub. Cuenta al volver a arrancar.", restart=_WORKER),
-    ] = ""
+    ] = "agent-review-langgraph"
     github_token: Annotated[
         str,
         Secret(origin="tercero", required_in=frozenset({"api", "worker"}), feature="vcs_github"),
@@ -653,7 +653,7 @@ class Settings(BaseSettings):
             "Anota el paso en curso para el panel. Cuenta al volver a arrancar.",
             restart=_WORKER,
         ),
-    ] = False
+    ] = True
     # TTL de la marca de progreso: por encima del peor caso de un nodo con
     # reintentos. Una marca caducada no se confunde con un trabajo vivo.
     progress_ttl_s: Annotated[
@@ -670,7 +670,7 @@ class Settings(BaseSettings):
             "El panel enseña lo que el modelo piensa. Cuenta al volver a arrancar.",
             restart=_WORKER,
         ),
-    ] = False
+    ] = True
     reasoning_ttl_s: Annotated[
         float, Dial("Panel", "Segundos que se guarda el razonamiento de una revisión.")
     ] = 10 * 24 * 3600.0
@@ -706,7 +706,7 @@ class Settings(BaseSettings):
             "Marca que este despliegue tiene panel. Lo usa el diagnóstico. "
             "Cuenta al volver a arrancar.",
         ),
-    ] = False
+    ] = True
     # Puerto del panel dentro del contenedor; lo publica el perfil `panel`.
     panel_port: int = 8090
     # El panel pregunta a `stack-status` (ADR-0051). Vacío: Servidores enseña los
@@ -881,7 +881,7 @@ class Settings(BaseSettings):
             "orden (gana la primera que casa) y guardas de los fixes.",
             loader="agent_review.policy.engine:validate_policy_document",
         ),
-    ] = Field(default_factory=_seed("AUTONOMY_POLICY_SEED"))
+    ] = Field(default_factory=_seed("AUTONOMY_POLICY_FACTORY"))
     # Techo global de autonomía (040 D2): una sola fuente, el dial. La política
     # (`autonomy_policy`) conserva las reglas, el gate y los `guards`.
     max_autonomy: Annotated[
@@ -1045,7 +1045,7 @@ class Settings(BaseSettings):
             "personas deterministas. Se aplica a las reviews nuevas. Solo se puede "
             "encender si el despliegue tiene los secretos de los modelos.",
         ),
-    ] = False
+    ] = True
     # Registro declarativo de proveedores y modelos (040 D7). El modelo de cada
     # rol es el dial `llm_model_<rol>`.
     # secretos no van aquí: `api_key` es una referencia `${VAR}` a un campo
@@ -1092,8 +1092,10 @@ class Settings(BaseSettings):
         int,
         Dial(
             "Presupuesto y lotes",
-            "Tope de tokens de esa review, compartido por personas, fixer y "
-            "verificador. Al llegar, lo que falte queda budget_exhausted.",
+            "Tope de tokens de esa review, compartido por las personas y el "
+            "orquestador. El verificador tiene su propio contador "
+            "(`verifier_budget_tokens`). Al llegar, lo que falte queda "
+            "budget_exhausted.",
         ),
     ] = 2000000
     # Tamano maximo de un lote del `LlmReviewer`, en caracteres de diff (012 C2): se
@@ -1152,7 +1154,7 @@ class Settings(BaseSettings):
             "Reintentos de un lote si el proveedor corta, cierra vacío o cierra sin "
             "JSON. Agotados, el lote sale failed y la review sigue.",
         ),
-    ] = 2
+    ] = 4
     # Tope de caracteres del bloque L1 (fichero completo + docs del perfil) por
     # lote (008 CX8 / D12). El diff del lote no se recorta; lo que no cabe se omite.
     llm_context_max_chars: Annotated[
@@ -1181,15 +1183,27 @@ class Settings(BaseSettings):
             "Cuántos hallazgos de la review pasa el verificador, los más graves "
             "primero. El resto queda unverified.",
         ),
-    ] = 5
+    ] = 20
     verifier_max_tool_calls: Annotated[
         int,
         Dial("Verificador", "Llamadas a herramientas del verificador por hallazgo."),
-    ] = 8
+    ] = 80
     verifier_max_context_bytes: Annotated[
         int,
         Dial("Verificador", "Bytes de contexto que el verificador puede pedir por hallazgo."),
     ] = 60_000
+    # 073 D1: el verificador no comparte el contador de las personas. Con las
+    # personas agotadas (3,19 M en el PR 107) `verify` no leía nada; su propio
+    # contador (`budget:verify:*`) le deja leer siempre que le quede saldo.
+    verifier_budget_tokens: Annotated[
+        int,
+        Dial(
+            "Verificador",
+            "Tope de tokens del verificador por review, en su propio contador. "
+            "Separado de `llm_budget_tokens_per_pr`: las personas no pueden "
+            "gastarlo.",
+        ),
+    ] = 800_000
     # Umbral de candidatos mientras 011 no declare `severity_gate` (Q10). Lista
     # separada por comas; el nodo prefiere la clave de la política si existe.
     verifier_require_verified_for: Annotated[
@@ -1199,7 +1213,7 @@ class Settings(BaseSettings):
             "Severidades que exigen veredicto positivo. Si autonomy.yaml declara "
             "severity_gate.require_verified_for, manda el YAML.",
         ),
-    ] = "P0,P1"
+    ] = "P0,P1,P2,P3"
 
     # Revisor con herramientas de lectura (014 H4/H5): opt-in por rol. Vacío =
     # una llamada por lote como en 008 (cero cambio de coste). Topes por lote del
@@ -1211,14 +1225,19 @@ class Settings(BaseSettings):
             "Roles LLM que pueden leer y hacer grep mientras revisan. "
             "Vacío: una llamada por lote, sin herramientas.",
         ),
-    ] = ""
+    ] = (
+        "correctness,project_standards,performance,reliability,"
+        "julik_frontend_races,learnings,deployment_verification,swift_ios,"
+        "adversarial,api_contract,testing,security,arch,maintainability,"
+        "data_migration,previous_comments,agent_native"
+    )
     review_tools_max_turns: Annotated[
         int,
         Dial(
             "Bucle de lectura",
             "Turnos con herramientas por lote, sin contar el turno final forzado.",
         ),
-    ] = 4
+    ] = 40
     review_tools_max_calls: Annotated[
         int, Dial("Bucle de lectura", "Peticiones de herramientas por lote.")
     ] = 8
@@ -1237,7 +1256,7 @@ class Settings(BaseSettings):
             "Modo por defecto de grep: literal o regex. Un regex pedido explícito "
             "se atiende igual con el default literal.",
         ),
-    ] = "literal"
+    ] = "regex"
     # Habilita `mode="outline"` en `read_file` (R1). Apagado, pedirlo se sirve como
     # `full` y se avisa: el modelo no gasta una llamada en balde sin saberlo.
     review_tools_read_outline: Annotated[
@@ -1246,7 +1265,7 @@ class Settings(BaseSettings):
             "Bucle de lectura",
             "Permite mode=outline en read_file. Apagado, ese modo se sirve como full y se avisa.",
         ),
-    ] = False
+    ] = True
     # Bloque de lecturas de la review en el bucle (S1). Apagado, no viaja al prompt;
     # las citas se siguen validando con el registro.
     review_tools_read_state: Annotated[
@@ -1255,7 +1274,7 @@ class Settings(BaseSettings):
             "Bucle de lectura",
             "Incluye en el prompt el bloque de lecturas ya hechas en la review.",
         ),
-    ] = False
+    ] = True
     # Aviso de corte con el tamaño real (R1). Apagado, el corte se aplica igual pero
     # no se anuncia: solo válido para reproducir el *prompt* viejo.
     review_tools_truncation_notice: Annotated[
@@ -1296,7 +1315,7 @@ class Settings(BaseSettings):
             "Bucle de lectura",
             "Reutiliza lecturas de la misma review. Ahorra lectura del repo, no tokens del prompt.",
         ),
-    ] = False
+    ] = True
     # Cuaderno y página de diff (042). El cuaderno lo reciben todas las personas
     # LLM; la página solo se anuncia si el rol tiene herramientas y el cupo por
     # lote es mayor que 0. Un 0 apaga esa pieza.

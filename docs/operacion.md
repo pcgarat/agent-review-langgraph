@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-10-11
+Última modificación: 2026-12-14 | Creado: 2026-10-11
 
 # Operación
 
@@ -15,7 +15,6 @@ La primera vez, con el mínimo para publicar una review, está en el
 qué hace cada paso y el mapa de servicios.
 
 ```bash
-cp ~/.local/bin/twg bin/twg       # solo con VCS_PROVIDER=twg; la imagen lo enlaza
 make up                           # el escritorio y lo que necesita; el resto se arranca desde él
 make status                       # contenedores, URLs y prueba de credenciales
 make logs                         # logs del worker (S=<servicio> para otro)
@@ -109,8 +108,11 @@ existiendo para probar y guardar en el fichero cifrado; `make up` no lo llama.
 - `make env` sigue descifrando `secrets/dev.env` a `.env`. `make up` ya no lo
   usa: fija `POSTGRES_PASSWORD` y quita de `.env` lo que ya guarda
   `data/stack.env`. El entorno del perfil `stack` es `data/stack.env`.
-- `REQUIRE_TWG=true` como `build-arg` hace que la imagen falle al construirse si
-  falta el binario.
+- La imagen trae `twg` siempre, con GitHub o con Bitbucket: el `Dockerfile` descarga
+  `TWG_VERSION` (1.3.5) de `https://teamwork-graph.atlassian.com/cli/` y el build
+  falla si el SHA256 no es el fijado (`TWG_SHA256_AMD64`, `TWG_SHA256_ARM64`). Subir
+  de versión es cambiar los tres `ARG` con los valores de `SHA256SUMS-v<versión>`. Un
+  `bin/twg` local sustituye a la descarga y no se comprueba.
 - Las dos copias del `Dockerfile` llevan `references/` de `ce-code-review`: la
   etapa `escritorio-build` lo copia para la ayuda de cada nodo, y la etapa `app`
   lo deja en `/app/ce-code-review/references`. El worker y `web` no arrancan si
@@ -286,16 +288,16 @@ AppArmor.
 |---|---|
 | Entorno | `ENVIRONMENT` (`development`; `production` activa el *fail-closed*), `LOG_LEVEL` (`INFO`) |
 | Motor `claude` | El motor y los modelos son diales (`review_engine`, `llm_model_<rol>`, `claude_model`; ver «Diales»). `claude` compila el otro grafo ([025](iniciativas/archivo/025-revisor-claude-cli/spec.md)): el worker llama al `claude-runner` antes del grafo, guarda el stdout si es una lista de hallazgos y no vuelve a llamar si ese `head_sha` ya es válido con la misma plantilla. Sin sesión, el job pasa a `reviews:claude:parked` y el bucle sigue (una reanudación con decisión no). El job que agota el cupo de Anthropic parkea y no se reintenta; los siguientes esperan como `quota-wait` hasta que caduca el aviso. Un 429 del clúster no es ese cupo: el gateway lo reintenta tres veces dentro de la llamada y, si sigue, ese job y los siguientes esperan 300 s como `cluster-wait`, sin gastar intentos. Con el gateway caído esperan como `gateway` y vuelven cuando responde ([ADR-0038](adr/0038-el-cluster-se-espera.md)). `CLAUDE_ARTIFACT_ROOT` (`var/claude`): JSON ya validado. `CLAUDE_RUNNER_URL` (Compose: `http://claude-runner:8098`). El sandbox de red es obligatorio. Con Anthropic el único dominio es `api.anthropic.com`; con un modelo del clúster, el nombre del gateway. `CLAUDE_GATEWAY_URL` (`http://nan-gateway:4000`) y `CLAUDE_GATEWAY_TOKEN` (vacío: lee `CLAUDE_GATEWAY_TOKEN_FILE`, que Compose fija en `/run/gateway/token`) solo entran en el hijo cuando el destino es el clúster. `CLAUDE_GATEWAY_MODEL` (`deepseek-v4-flash`) es el modelo con el que el worker sondea el gateway para soltar lo aparcado como `gateway`; no elige el modelo de una review. `NAN_API_KEY` no sale de `nan-gateway`. La ficha sigue la conversación por SSE y la descarga entera con sesión ([ADR-0033](adr/0033-skill-fuera-del-nucleo.md)). `CLAUDE_BIN` (`claude`; la imagen lo instala con el paquete apt `claude-code`). `CLAUDE_WORKSPACE_ROOT`: árbol del servicio, distinto del clon *bare*. `CLAUDE_SESSION_PATH` y `CLAUDE_SESSION_TTL_S` (0): fichero de sesión y techo en segundos que anota quien lo escribe; 0 es sin caducidad, y el token vale mientras una llamada real funcione (037 D7). `PANEL_PUBLIC_URL`: enlace del aviso |
-| VCS | El repo, `TWG_BIN`, `TWG_SITE`, `TWG_USER`, `TWG_TIMEOUT_S` y `GITHUB_API_URL` son diales de Despliegue → Repositorio (migración `0012`). En el entorno quedan `VCS_PROVIDER` (lo lee también el runner) y los tokens: `TWG_BBC_TOKEN`, `TWG_TOKEN`, `GITHUB_TOKEN`. Repositorio tiene arriba el bloque **Proveedor**: un selector Bitbucket o GitHub y el token del elegido, que se guardan en `data/stack.env` con su botón, sin publicar. Debajo enseña los diales del proveedor elegido, aunque el que corre sea otro ([053](iniciativas/archivo/053-selector-de-proveedor-vcs/spec.md)). `TWG_TOKEN` sigue en Arranque. `web` no recibe `VCS_PROVIDER` por entorno: lo lee de `data/stack.env` en cada lanzamiento, con la identidad publicada. `TWG_BBC_TOKEN_FILE` (`/var/vcs-token/twg-bbc-token`) es la ruta del fichero que, si existe, sustituye al token de arranque; Compose la fija y no es un secreto ([047](iniciativas/archivo/047-credenciales-que-caducan/spec.md)). Con el orquestador encendido, GitHub lee los comentarios de review del PR (`review_comments`); Bitbucket responde que no se sabe y `previous_comments` no entra |
+| VCS | El repo, `TWG_BIN`, `TWG_SITE`, `TWG_USER`, `TWG_TIMEOUT_S` y `GITHUB_API_URL` son diales de Despliegue → Repositorio (migración `0012`). De fábrica apuntan al despliegue de referencia: GitHub `pcgarat/agent-review-langgraph` y Bitbucket `cqm/emotivoo-v2` en `cqm.atlassian.net`. En el entorno quedan `VCS_PROVIDER` (`github` de fábrica; lo lee también el runner) y los tokens: `TWG_BBC_TOKEN`, `TWG_TOKEN`, `GITHUB_TOKEN`. Repositorio tiene arriba el bloque **Proveedor**: un selector Bitbucket o GitHub y el token del elegido. No son diales ni van a Postgres: salen en el panel de cambios como «Repositorio · data/stack.env» y «Publicar» los escribe en `data/stack.env` antes de publicar los diales; si esa escritura falla, no se publica nada, y si fallan los diales después, el aviso dice que el fichero sí se guardó. «Salir» los olvida: un token sin publicar no pasa a la sesión siguiente. Después, el panel avisa de los servicios que hay que volver a crear. El token no se enseña en el panel. Debajo enseña los diales del proveedor elegido, aunque el que corre sea otro ([053](iniciativas/archivo/053-selector-de-proveedor-vcs/spec.md)). `TWG_TOKEN` sigue en Arranque. `web` no recibe `VCS_PROVIDER` por entorno: lo lee de `data/stack.env` en cada lanzamiento, con la identidad publicada. `TWG_BBC_TOKEN_FILE` (`/var/vcs-token/twg-bbc-token`) es la ruta del fichero que, si existe, sustituye al token de arranque; Compose la fija y no es un secreto ([047](iniciativas/archivo/047-credenciales-que-caducan/spec.md)). Con el orquestador encendido, GitHub lee los comentarios de review del PR (`review_comments`); Bitbucket responde que no se sabe y `previous_comments` no entra |
 | Infraestructura | `REDIS_URL`, `DATABASE_URL`, `POSTGRES_PASSWORD` |
 | Ingesta | `TOOLING_WEBHOOK_SECRET`, `TOOLING_OUTPUT_TEMPLATE` (`var/tooling/{pr_id}/{head_sha}/{tool}.json`), `TOOLING_OUTPUT_ROOT` (`.`), `EXPECTED_TOOLS` (`phpstan`; manda el perfil salvo override explícito), `INGEST_TTL_READY_S` (1200), `INGEST_TTL_PENDING_S` (86400), `MAX_TOOLING_PAYLOAD_BYTES` (5 MiB) |
 | Canal (Teams) | El interruptor es el dial `teams_enabled` («Diales»). `TEAMS_CHANNEL_ID` (vacío: lo captura la primera actividad de tipo `channel`; con valor, solo ese id se recuerda y acepta acciones, [ADR-0043](adr/0043-canal-de-teams-fijado.md)), `TEAMS_NOTICES_KEY` (`reviews:notices`), `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` (identidad del bot; el tenant también filtra las acciones de tarjeta, §5), `TEAMS_BOT_PORT` (3978), `TEAMS_BOT_SHARED_SECRET` (bearer de `/healthz`). El intervalo de lectura es el dial `teams_bot_poll_s` (5) |
 | HITL | `REVIEWS_DECISION_TOKEN`. El TTL de la decisión y la retención son diales. En el escritorio están en Revisión → Vida de una revisión, junto con la caducidad de una cancelación |
 | Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
-| Progreso y panel (019) | `PROGRESS_ENABLED` (`false`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar el dial `decision_ttl_s`, que no lo comprueba nadie: ver [arquitectura §7](arquitectura.md#7-deuda-y-discrepancias-conocidas)) |
-| Panel (019, 043) | `PANEL_ENABLED` (lo mira el diagnóstico; la entrada es una cuenta, no un secreto), `PANEL_PORT` (8090): en `.env`, solo el puerto del host; dentro de la red `web` escucha siempre en 8090, que es a donde llaman nginx y `make status`. `SANDBOX_CONSOLE_BUFFER_LINES` (2000). `SANDBOX_RUNNER_URL` la fija Compose en `http://sandbox-runner:8099`. `SANDBOX_CONSOLE_TOKEN` y `CLAUDE_CHECK_TOKEN` los lee `web` de `data/stack.env` en cada uso; sin el bearer la consola da `404`. Quien entra y su rol viven en Postgres |
+| Progreso y panel (019) | `PROGRESS_ENABLED` (`true`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar el dial `decision_ttl_s`, que no lo comprueba nadie: ver [arquitectura §7](arquitectura.md#7-deuda-y-discrepancias-conocidas)) |
+| Panel (019, 043) | `PANEL_ENABLED` (`true`; lo mira el diagnóstico; la entrada es una cuenta, no un secreto), `PANEL_PORT` (8090): en `.env`, solo el puerto del host; dentro de la red `web` escucha siempre en 8090, que es a donde llaman nginx y `make status`. `SANDBOX_CONSOLE_BUFFER_LINES` (2000). `SANDBOX_RUNNER_URL` la fija Compose en `http://sandbox-runner:8099`. `SANDBOX_CONSOLE_TOKEN` y `CLAUDE_CHECK_TOKEN` los lee `web` de `data/stack.env` en cada uso; sin el bearer la consola da `404`. Quien entra y su rol viven en Postgres |
 | Contenedores (045) | `STACK_STATUS_URL` (vacío: el panel no pregunta y Servidores dice «Sin lectura»; Compose la fija en `http://stack-status:8097`), `STACK_STATUS_PORT` (8097), `STACK_STATUS_SOCKET` (`/var/run/docker.sock`) y `STACK_ENV_FILE` (vacío: `GET`/`POST /api/stack/env` dan `503`; Compose la fija en `/var/desk/stack.env` en `web` y en la ruta del host en `stack-status`; `web` monta la carpeta `./data` y, si el fichero falta, lo crea al arrancar, en 0600 y del dueño de la carpeta). `stack-status` lee además `STACK_COMPOSE_DIR`, `STACK_COMPOSE` y `STACK_DOTENV`, que Compose fija. No van en `secrets/dev.env`: no son secretos y el valor de Compose basta. `ENVIRONMENT` del perfil sale de `data/stack.env`; el de `web` y `stack-status`, de `.env` o del entorno de `make up` |
-| Razonamiento (021) | `REASONING_STREAM_ENABLED` (`false`: el worker escribe en Redis lo que razonan los revisores en cada lote y el panel lo muestra en vivo en el detalle de la review), `REASONING_TTL_S` (864000: 10 días), `REASONING_MAX_BYTES` (10485760: tope aproximado por review) |
+| Razonamiento (021) | `REASONING_STREAM_ENABLED` (`true`: el worker escribe en Redis lo que razonan los revisores en cada lote y el panel lo muestra en vivo en el detalle de la review), `REASONING_TTL_S` (864000: 10 días), `REASONING_MAX_BYTES` (10485760: tope aproximado por review) |
 | LLM | `LLM_API_KEY` (la clave que referencia el registro de modelos con `${LLM_API_KEY}`). El interruptor (`llm_reviewer_enabled`), el registro (`models_registry`), los topes, los lotes y el verificador son diales: «Diales» |
 | Fix y sandbox | El interruptor es el dial `sandbox_enabled`. `SANDBOX_RUNNER_URL` (p. ej. `http://sandbox-runner:8099`), `SANDBOX_RUNNER_TOKEN`, `SANDBOX_GIT_TOKEN`, `SANDBOX_REGISTRY_HOST`/`_USER`/`_TOKEN`, `SANDBOX_DOCKER_BIN`, `SANDBOX_TIMEOUT_S` (1200; manda el perfil), `SANDBOX_WORKSPACE_TTL_S` (1800: TTL de un workspace de lectura), `SANDBOX_MAX_WORKSPACES` (4: tope de clones abiertos a la vez), `FIX_RECIPES` (solo si no hay perfil). La entrega, el tope de líneas y los intentos de un parche son diales. En el escritorio, el formato, el tamaño, las comprobaciones y el cierre de un parche están en Grafo → Parches; el interruptor y el runner, en Despliegue → Sandbox. El token del registro solo se entrega a `SANDBOX_REGISTRY_HOST` ([ADR-0049](adr/0049-lo-publicado-no-redirige-un-secreto.md)) |
 | Handoff (fix-worker) | `REDIS_URL` (cola), `SANDBOX_RUNNER_URL`/`_TOKEN`, `FIX_VERIFY_TTL_S` (7200), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30). Los intentos de una wave llegan en el job (`FixJob.max_attempts`) |
@@ -330,31 +332,32 @@ producción el `web` y el worker no arrancan.
 | Motor | `review_engine` | `llm` | `llm` (grafo de personas) o `claude` (la skill en `claude-runner`). Cada review fija motor y modelos al empezar y los conserva al reanudar o reintentar ([ADR-0042](adr/0042-motor-y-modelo-por-review.md)) |
 | Motor | `llm_diff_strategy` | `entero` | `entero`: cada persona lee el diff de hoy. `auto`: el diff de la review es el efectivo y, si no cabe en un lote, se parte en grupos. Se copia al arrancar, como el motor. Con `claude` el grafo no lo lee |
 | Motor | `llm_model_seams` | vacío | Modelo de la pasada de costuras. Vacío u `off` no la corre. Solo entra con `auto`, dos grupos o más y una arista entre ellos |
-| Motor | `llm_model_<rol>` | vacío, salvo `correctness` (`deepseek-v4-flash-revisor`), `fixer` (`deepseek-v4-flash`) y `verifier` (`gemma4`) | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier`, `fixer` y `orchestrator`. Vacío y `off` dejan el rol sin modelo; otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. `llm_model_orchestrator` es un solo dial para `depth`, `intent` y `select` ([ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)): vacío u `off`, no hay llamada y el roster es el de la puerta. Un documento anterior no trae la clave y se queda vacío, sin migración. En el escritorio, sección Nodos, la ficha muestra el dial. Sin modelo, el switch queda apagado y el selector dice «Elige un modelo». El desplegable tiene una sola opción para apagar, «No corre», y guarda `off`, igual que el switch. Un vacío ya publicado se ve igual: la ficha apagada. La `0017` copió a cada dial vacío el binding que tenía el registro |
+| Motor | `llm_model_<rol>` | `deepseek-v4-flash` en cada persona y en `orchestrator`; `deepseek-v4-flash-revisor` en `verifier`; `off` en `fixer`; vacío en `seams` | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier`, `fixer` y `orchestrator`. Vacío y `off` dejan el rol sin modelo; otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. `llm_model_orchestrator` es un solo dial para `depth`, `intent` y `select` ([ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)): vacío u `off`, no hay llamada y el roster es el de la puerta. Un documento anterior no trae la clave y se queda vacío, sin migración. En el escritorio, sección Nodos, la ficha muestra el dial. Sin modelo, el switch queda apagado y el selector dice «Elige un modelo». El desplegable tiene una sola opción para apagar, «No corre», y guarda `off`, igual que el switch. Un vacío ya publicado se ve igual: la ficha apagada. La `0017` copió a cada dial vacío el binding que tenía el registro |
 | Motor | `models_registry` | la siembra de `0006` con la tabla de `0016`, sin `bindings` | Dial documento: proveedores y modelos («Diales documento»). El modelo de cada rol es `llm_model_<rol>`. Un documento con `bindings` responde 400 y nombra la migración `0017` y Nodos |
-| Motor | `claude_model` | `claude` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
+| Motor | `claude_model` | `deepseek-v4-flash` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
 | Nodos | `node_prompts` | guía leída del fichero en cada persona; `system` e `instructions` de fábrica en el verificador y el corrector; `instructions` en `cli` | Dial documento ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md), [ADR-0065](adr/0065-la-hoja-por-capas.md)). Una persona solo tiene `guide` (no vacía, hasta 32 000 caracteres): la ficha la edita y viaja dentro de la hoja. Publicar `system`, `lens`, `instructions` o `persona` en una persona responde `400`. «Restaurar valores» copia el fichero. El verificador y el corrector tienen `system` e `instructions`; `cli`, solo `instructions`. Publicar `persona` en esos tres responde `400`. La ficha no pinta esos textos: el markdown está en la ayuda, de solo lectura, y el modelo no lo recibe. El código añade el payload, el protocolo de herramientas y la guarda del CLI. Si al montar falta el rol, el lector pone la fábrica. Un documento anterior, restaurado del historial, se convierte con la regla de `0019`: la guía es la publicada si ya hay texto y, si no, el fichero |
-| Claude | `claude_timeout_s` | `3600` | Segundos de pared del CLI (1–21600). No se apaga |
-| Claude | `claude_max_turns` | `0` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
+| Claude | `claude_timeout_s` | `21600` | Segundos de pared del CLI (1–21600). No se apaga |
+| Claude | `claude_max_turns` | `200` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
-| Política | `autonomy_policy` | el de `0005` | Dial documento: reglas, gate de severidad y guardas («Diales documento») |
+| Política | `autonomy_policy` | el de `0005` con `default_action: escalate` y `degrade_to: step` | Dial documento: reglas, gate de severidad y guardas («Diales documento») |
 | Política | `scope_ignore` | vacío | Patrones extra, separados por comas, que el alcance ignora |
 | Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona, aplicados después de L0 (los más graves primero). La fábrica ya no anuncia el tope; si un texto publicado aún trae `{max_findings}`, se sustituye por este número |
-| Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review**, compartido por todas las personas, el fixer y el verificador L2; al agotarse, lo que falte se registra como `budget_exhausted` (§2) |
+| Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review** de las personas y el orquestador; al agotarse, lo que falte se registra como `budget_exhausted` (§2). El fix y el verificador tienen contadores propios (`budget:fix` y `budget:verify`) |
 | Presupuesto y lotes | `llm_batch_max_chars` | `20000` | Tamaño de un lote en caracteres de diff; un fichero que no cabe se trocea por hunks y solo un hunk que no cabe sale `too_large` |
 | Presupuesto y lotes | `scope_moved_min_lines` | `8` | Líneas mínimas de un bloque movido al reducir el diff. La 060 se cerró sin medir tres PR; el 8 se queda |
 | Presupuesto y lotes | `scope_group_max_batches` | `4` | Lotes de un grupo antes de partirlo por directorio. La 060 se cerró sin esa medida; el 4 se queda |
 | Presupuesto y lotes | `scope_map_max_chars` | `8000` | Caracteres del mapa del cambio. Lo que no cabe se cede y se dice |
 | Presupuesto y lotes | `large_review_max_chars` | `200000` | Por encima, el resumen propone partir el PR por los grupos. Por debajo, la review también es parcial si corta el presupuesto |
 | Presupuesto y lotes | `llm_max_concurrent_calls` | `4` | Llamadas al mismo proveedor a la vez, en este proceso. Vale también con `entero` |
-| Presupuesto y lotes | `llm_batch_retries` | `2` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al diff del lote. El cuaderno, si lo hay, sigue detrás. Agotados, el lote sale `failed` y la review sigue |
+| Presupuesto y lotes | `llm_batch_retries` | `4` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al diff del lote. El cuaderno, si lo hay, sigue detrás. Agotados, el lote sale `failed` y la review sigue |
 | Presupuesto y lotes | `llm_context_max_chars` | `40000` | Tope del bloque L1 (fichero completo + `context_docs` del perfil) por lote; el diff no se recorta |
 | Presupuesto y lotes | `llm_context_safety_margin` | `0.10` | Margen sobre la estimación de tokens al comprobar si el prompt cabe en la ventana declarada del modelo. 0 compara el estimado crudo. No se lee del entorno |
-| Verificador | `verifier_max_findings` | `5` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada |
-| Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `8`, `60000` | Topes del bucle *ReAct* por hallazgo |
-| Verificador | `verifier_require_verified_for` | `P0,P1` | Respaldo si `autonomy_policy` no declara `severity_gate.require_verified_for` |
-| Bucle de lectura | `review_tools_roles` | vacío | Roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008. El resto, en «Revisor con herramientas» |
-| Operación | `llm_reviewer_enabled` | `false` (`0004` sembró `true`) | Personas LLM, verificador y fixer del motor `llm`. Apagado, solo corren las deterministas. Se aplica a las reviews nuevas: un hilo que ya fijó modelos los conserva |
+| Verificador | `verifier_max_findings` | `20` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada. El orden es severidad, personas distintas del bloque de anclas cercanas, confianza y fichero/línea ([073](iniciativas/073-verificador-que-lee/spec.md) D6) |
+| Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `80`, `60000` | Topes del bucle *ReAct* por hallazgo |
+| Verificador | `verifier_budget_tokens` | `800000` | Tope de tokens del verificador por review, en su **propio** contador (`budget:verify:<clave>`). Separado de `llm_budget_tokens_per_pr`: las personas no pueden gastarlo. Sin saldo ni para el primer turno, el hallazgo queda `unproven` sin llamar al modelo ([073](iniciativas/073-verificador-que-lee/spec.md) D1/D2) |
+| Verificador | `verifier_require_verified_for` | `P0,P1,P2,P3` | Respaldo si `autonomy_policy` no declara `severity_gate.require_verified_for` |
+| Bucle de lectura | `review_tools_roles` | todas las personas | Roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008. El resto, en «Revisor con herramientas» |
+| Operación | `llm_reviewer_enabled` | `true` | Personas LLM, verificador y fixer del motor `llm`. Apagado, solo corren las deterministas. Se aplica a las reviews nuevas: un hilo que ya fijó modelos los conserva |
 | Operación | `teams_enabled` | `false` | Avisos y decisiones por Teams. El worker lo lee al tomar cada job |
 | Operación | `sandbox_enabled` | `false` | Verificar los parches en el `sandbox-runner`. Apagado, un fix queda `NOT_VERIFIABLE`. Una wave ya encolada termina; la siguiente no se produce |
 | Operación | `fix_delivery` | `diff` | Entrega de un parche verificado: `diff` o `suggestion` (si el VCS la pinta) |
@@ -433,10 +436,16 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   válidas en `when`: `protected_subject`, `severity`, `autofix_class`, `confidence` y
   `paths`; una desconocida se rechaza al publicar. No lleva `max_autonomy`, que es su
   propio dial: publicarla con él responde `400`. El bloque `severity_gate`
-  ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md)) es el umbral compartido
-  con L2 (`require_verified_for: [P0, P1]`) y la política de publicación: un `P0`/`P1`
-  sin veredicto positivo se degrada a `P3` con acción `report`; un `refuted` con
-  `on_refuted: drop` no se publica (sigue en `merged` para la métrica).
+  ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md), extendido por
+  [ADR-0074](adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md)) es el
+  umbral compartido con L2 (`require_verified_for: [P0, P1]`) y la política de
+  publicación: un `P0`/`P1` sin veredicto positivo se degrada con `on_unverified:
+  degrade` (por defecto) o se esconde con `on_unverified: hold` —queda en `merged`,
+  no se publica ni entra en `fix_dispatch`—; un `refuted` con `on_refuted: drop` no
+  se publica (sigue en `merged` para la métrica). `degrade_to` acepta `P0`…`P3` o
+  `step` (el de fábrica): un escalón abajo. Con `hold`, lo que el verificador no
+  pudo leer (presupuesto o fallo) se publica igualmente degradado, y el resumen lo
+  cuenta.
 - **`models_registry`** («Registro de modelos» en el escritorio; en `/config`, el YAML): el registro de modelos
   ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
   [ADR-0061](adr/0061-un-solo-sitio-por-modelo.md)). Declara proveedores y
@@ -530,21 +539,22 @@ El *prompt* del bucle anuncia **siempre** todas las capacidades del puerto (modo
 `ref`, `files_only`, `depth`): esos diales deciden el coste y la forma de servir,
 nunca la disponibilidad. `read_diff` no es del puerto: el sistema lo anuncia solo si
 el rol tiene herramientas y el cupo por lote es mayor que 0. Con todos en su valor
-de fábrica, el comportamiento servido es el de hoy. Son de la sección «Bucle de lectura».
+de fábrica, todas las personas leen con `grep` en `regex`, índice de símbolos, bloque
+de lecturas y caché de E/S. Son de la sección «Bucle de lectura».
 
 | Dial | De fábrica | Qué hace | Apagado ⇒ qué pasa |
 |---|---|---|---|
-| `review_tools_max_turns` | `4` | turnos con herramientas por lote (sin contar el final forzado) | — |
+| `review_tools_max_turns` | `40` | turnos con herramientas por lote (sin contar el final forzado) | — |
 | `review_tools_max_calls` | `8` | total de peticiones por lote | — |
 | `review_tools_max_bytes` | `60000` | bytes servidos por lote | — |
 | `review_tools_calls_per_turn` | `3` | peticiones atendidas en un mismo turno | se sube junto con `review_tools_max_calls`: con más por turno y el mismo total, el lote se agota antes |
-| `review_tools_grep_mode` | `literal` | modo por defecto de `grep` (`literal` \| `regex`) | el adaptador sirve literal aunque el *prompt* anuncie `regex`; pedirlo explícito **sí** funciona |
-| `review_tools_read_outline` | `off` | habilita `mode="outline"` en `read_file` | pedirlo cae a `full` y se avisa |
-| `review_tools_read_state` | `off` | bloque de lecturas de la review en el *prompt* | no viaja el bloque; las citas se siguen validando con el registro |
+| `review_tools_grep_mode` | `regex` | modo por defecto de `grep` (`literal` \| `regex`) | el adaptador sirve literal aunque el *prompt* anuncie `regex`; pedirlo explícito **sí** funciona |
+| `review_tools_read_outline` | `on` | habilita `mode="outline"` en `read_file` | pedirlo cae a `full` y se avisa |
+| `review_tools_read_state` | `on` | bloque de lecturas de la review en el *prompt* | no viaja el bloque; las citas se siguen validando con el registro |
 | `review_tools_truncation_notice` | `on` | aviso de corte con el tamaño real del fichero | el corte se aplica igual pero **no** se anuncia: solo para reproducir el *prompt* viejo |
 | `review_tools_strict_calls` | `off` | error explícito por petición no atendida | el excedente se descarta con un `AVISO` en el `<tool_result>` |
 | `review_tools_precache_context` | `on` | L1 precargado en el bucle | baja el *prompt* base del lote; el modelo debe leer lo que necesite (cuesta turnos) |
-| `review_tools_io_cache` | `off` | caché de E/S por review (ahorra E/S, no *prompt*) | cada lote vuelve a leer del repositorio |
+| `review_tools_io_cache` | `on` | caché de E/S por review (ahorra E/S, no *prompt*) | cada lote vuelve a leer del repositorio |
 | `review_tools_notebook_chars` | `4000` | caracteres del cuaderno de lotes ya cerrados, al final del mensaje desde el segundo lote. Lo reciben todas las personas | `0` no lo añade |
 | `review_tools_diff_page_chars` | `8000` | caracteres de una página de `read_diff`. Un hunk que no cabe se corta y la línea incompleta no se sirve | una página que no cabe no se sirve |
 | `review_tools_diff_pages_per_batch` | `1` | páginas de `read_diff` que un lote puede servir. Un intento del lote que falla devuelve lo que gastó y el reintento vuelve a recibir el cuerpo | `0` no anuncia la herramienta |
@@ -553,8 +563,8 @@ de fábrica, el comportamiento servido es el de hoy. Son de la sección «Bucle 
 Desde 023, todos estos diales **actúan**: el modo de `grep` y las peticiones por turno
 fijan defaults, `review_tools_strict_calls` cambia el descarte por un error explícito, y
 los de lectura, corte, precarga y caché cambian lo servido o el *prompt* con el sentido
-de la tabla. Con `review_tools_grep_mode=literal` (el de fábrica) un `mode="regex"`
-explícito del modelo se atiende igual; el dial solo fija el default. Ninguno cambia lo
+de la tabla. Con `review_tools_grep_mode=literal` un `mode="regex"` explícito del
+modelo se atiende igual; el dial solo fija el default. Ninguno cambia lo
 que el *prompt* anuncia de `read_file`, `grep` y `list_dir`. `list_dir` dice que
 `glob` y `depth` equivalen a `Glob`. `git_blame`, `git_log` y `git_show` no son
 un dial: el protocolo las nombra solo si el lector anuncia `git.blame`,

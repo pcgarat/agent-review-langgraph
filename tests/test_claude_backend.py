@@ -51,7 +51,7 @@ def _request(head_sha: str) -> ReviewRequest:
 
 
 def test_sin_eleccion_es_anthropic() -> None:
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, claude_model="")
     backend = resolve_backend(None, settings)
     assert backend.kind == "anthropic"
     assert backend.model == ""
@@ -162,7 +162,8 @@ def _settings_de_pasada(tmp_path: Path, **extra: object) -> Settings:
         claude_workspace_root=str(tmp_path / "ws"),
         claude_bin="claude",
         claude_runner_token="",
-        **extra,
+        # Sin elección: el de fábrica es un modelo del clúster.
+        **{"claude_model": "", **extra},
     )
 
 
@@ -243,6 +244,7 @@ def test_el_runner_sin_fichero_sigue_en_anthropic(tmp_path: Path) -> None:
     """Paridad: sin elección, la jaula es la de Anthropic."""
     settings = Settings(
         _env_file=None,
+        claude_model="",
         claude_session_path=str(tmp_path / "session.json"),
     )
     app_runner = build_app(settings)

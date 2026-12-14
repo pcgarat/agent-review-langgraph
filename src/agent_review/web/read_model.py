@@ -49,7 +49,7 @@ PAUSED_KEY_PREFIX = "reviews:paused"
 BUDGET_KEY_PREFIX = "budget"
 # Sub-claves del presupuesto que no son el contador de una review (017 B11): el
 # contador del fix y lo reservado sin confirmar no se listan como reviews.
-_BUDGET_SKIP_PREFIXES = ("reserved:", "fix:")
+_BUDGET_SKIP_PREFIXES = ("reserved:", "fix:", "verify:")
 _TRACE_READER_RETRY = timedelta(seconds=30)
 
 _T = TypeVar("_T")

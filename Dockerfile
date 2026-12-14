@@ -31,15 +31,32 @@ RUN apt-get update \
        fi \
     && rm -rf /var/lib/apt/lists/*
 
-# El CLI twg se usa como adaptador de Bitbucket y Jira.
-# Se copia el binario desde bin/ si esta presente. Nunca se descarga desde una
-# URL no verificada. El worker valida `twg --version` en el arranque (A2): con
-# REQUIRE_TWG=true, la imagen falla al construir si falta el binario, de modo que
-# el fallo se ve en el build y no en la primera review.
-ARG REQUIRE_TWG=false
+# El CLI twg es el adaptador de Bitbucket y Jira. Va siempre en la imagen: el
+# proveedor se cambia desde el escritorio sin reconstruir, y un servidor nuevo no
+# tiene nada instalado. Se descarga una versión fija de la release pública de
+# Atlassian y se comprueba su SHA256 (los publica `SHA256SUMS-v<versión>` en la
+# misma URL); si no casa, el build falla. Un `bin/twg` local sustituye a la
+# descarga, para probar otra versión. El worker sigue validando `twg --version`
+# al arrancar (A2).
+ARG TWG_VERSION=1.3.5
+ARG TWG_SHA256_AMD64=d66d93220f440f006279c6687274ed4c924835da4ec205cc818bc17f6dd91c08
+ARG TWG_SHA256_ARM64=b226f6e52f8137a2a3562c172d3a8b608a72bbb9078af845c3618468ea1170f0
 COPY bin/ /opt/twg/
-RUN if [ -x /opt/twg/twg ]; then ln -sf /opt/twg/twg /usr/local/bin/twg; fi \
-    && if [ "$REQUIRE_TWG" = "true" ]; then twg --version; fi
+RUN set -eu; \
+    if [ ! -x /opt/twg/twg ]; then \
+      arch="$(dpkg --print-architecture)"; \
+      case "$arch" in \
+        amd64) asset=x64; sha="$TWG_SHA256_AMD64" ;; \
+        arm64) asset=arm64; sha="$TWG_SHA256_ARM64" ;; \
+        *) echo "twg: arquitectura no soportada: $arch" >&2; exit 1 ;; \
+      esac; \
+      python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+        "https://teamwork-graph.atlassian.com/cli/twg-linux-${asset}-v${TWG_VERSION}" /opt/twg/twg; \
+      echo "${sha}  /opt/twg/twg" | sha256sum -c -; \
+      chmod 0755 /opt/twg/twg; \
+    fi; \
+    ln -sf /opt/twg/twg /usr/local/bin/twg; \
+    twg --version
 
 WORKDIR /app
 

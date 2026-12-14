@@ -148,7 +148,10 @@ def test_tope_de_llamadas_y_bytes_deja_unproven(tmp_path: Path) -> None:
 
 
 def test_reserve_false_deja_unproven(tmp_path: Path) -> None:
-    # 009 VF7 / 017 B7: presupuesto compartido; reserve False corta como un tope.
+    # 073 D2: sin saldo para el primer turno no hay llamada; un veredicto escrito
+    # sin poder leer gasta tokens y no informa.
+    from agent_review.domain.models import UNREAD_NO_BUDGET
+
     class RejectBudget:
         def reserve(self, review_key: str, tokens: int) -> bool:
             del review_key, tokens
@@ -167,7 +170,8 @@ def test_reserve_false_deja_unproven(tmp_path: Path) -> None:
         _finding(), repo="r", head_sha="abc", diff=DIFF, review_key="r:1"
     )
     assert result.verdict is Verdict.UNPROVEN
-    assert llm.calls, "el turno de salvamento sigue llamando al modelo"
+    assert result.reason == UNREAD_NO_BUDGET
+    assert llm.calls == [], "sin turno con herramientas no hay llamada"
 
 
 def test_caso_c_bucle_fix_wait_queda_refutado(tmp_path: Path) -> None:
@@ -373,14 +377,15 @@ def test_con_el_cupo_agotado_queda_unproven_y_nombra_la_ruta(tmp_path: Path) -> 
     assert "`README.md`" in result.reason
 
 
-def test_una_ruta_citada_que_no_existe_cierra_sin_llamar(tmp_path: Path) -> None:
+def test_una_ruta_citada_que_no_existe_ni_esta_en_el_diff_se_ignora(tmp_path: Path) -> None:
+    # 073 D3 (enmienda del 2026-12-12): una cita que ni casa con el diff ni existe
+    # se ignora; el hallazgo pasa al modelo en vez de cerrarse sin llamar.
     llm = ScriptedLlm(_confirmed())
     result = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
         _finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("src/inventado.py:9")
     )
-    assert result.verdict is Verdict.UNPROVEN
-    assert "src/inventado.py" in result.reason
-    assert llm.calls == []
+    assert result.verdict is Verdict.CONFIRMED
+    assert len(llm.calls) == 1
 
 
 def test_una_ruta_que_ahora_no_se_puede_leer_no_cierra_el_hallazgo(tmp_path: Path) -> None:
@@ -424,3 +429,128 @@ def test_citar_una_linea_del_hunk_vale_como_cita_servida(tmp_path: Path) -> None
     assert _adjudicate(raw).verdict is Verdict.CONFIRMED
     outside = raw.model_copy(update={"evidence": [f"{APP}:9 otra"]})
     assert _adjudicate(outside).verdict is Verdict.UNPROVEN
+
+
+# --- 073 A/B: presupuesto propio y rutas abreviadas ------------------------------
+
+
+class _RecordingBudget:
+    """`BudgetPort` en memoria que anota reservas y devoluciones."""
+
+    def __init__(self, total: int) -> None:
+        self.total = total
+        self.committed = 0
+        self.reserved = 0
+        self.reservations: list[int] = []
+        self.releases: list[int] = []
+
+    def reserve(self, review_key: str, tokens: int) -> bool:
+        del review_key
+        if self.committed + self.reserved + tokens > self.total:
+            return False
+        self.reserved += tokens
+        self.reservations.append(tokens)
+        return True
+
+    def commit(self, review_key: str, reserved: int, actual: int) -> None:
+        del review_key
+        self.reserved = max(0, self.reserved - reserved)
+        self.releases.append(reserved)
+        self.committed += actual
+
+    def remaining(self, review_key: str) -> int:
+        del review_key
+        return max(0, self.total - self.committed - self.reserved)
+
+
+def test_con_el_presupuesto_de_la_review_agotado_el_verificador_sigue_leyendo(
+    tmp_path: Path,
+) -> None:
+    # 073 D1: el verificador gasta de su contador. Con el de la review lleno, el
+    # suyo sigue teniendo turnos con herramientas.
+    review_budget = _RecordingBudget(total=10)
+    assert review_budget.reserve("r:1", 10)
+    review_budget.commit("r:1", 10, 10)  # agotado: no queda saldo
+    verifier_budget = _RecordingBudget(total=1_000_000)
+    llm = ScriptedLlm(
+        _tools({"tool": "read_file", "path": APP}),
+        _verdict(verdict="refuted", evidence=[f"{APP}:3 needle = 1"]),
+    )
+    result = LlmVerifier(llm, build_fixture_reader(tmp_path), budget=verifier_budget).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, review_key="r:1"
+    )
+    assert result.verdict is Verdict.REFUTED
+    assert APP in result.files_read
+    assert verifier_budget.committed > 0
+    assert len(llm.calls) == 2
+
+
+def test_con_el_presupuesto_del_verificador_agotado_no_hay_llamada(tmp_path: Path) -> None:
+    from agent_review.domain.models import UNREAD_NO_BUDGET
+
+    budget = _RecordingBudget(total=1)
+    budget.reserve("r:1", 1)
+    budget.commit("r:1", 1, 1)  # agotado: no cabe ni el primer turno
+    llm = ScriptedLlm(_verdict(verdict="refuted"))
+    result = LlmVerifier(llm, build_fixture_reader(tmp_path), budget=budget).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, review_key="r:1"
+    )
+    assert result.verdict is Verdict.UNPROVEN
+    assert result.reason == UNREAD_NO_BUDGET
+    assert llm.calls == []
+
+
+def test_la_comprobacion_previa_devuelve_la_reserva(tmp_path: Path) -> None:
+    # 073 D2: se reserva y se devuelve en el acto; solo cuenta lo que se gasta.
+    budget = _RecordingBudget(total=1_000_000)
+    llm = ScriptedLlm(_verdict(verdict="refuted"))
+    LlmVerifier(llm, build_fixture_reader(tmp_path), budget=budget).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, review_key="r:1"
+    )
+    assert budget.reservations[0] == budget.releases[0]
+    assert budget.reserved == 0
+
+
+def test_resolve_cited_igual_sufijo_unico_y_sin_forma_de_ruta() -> None:
+    from agent_review.adapters.llm_verifier import resolve_cited
+
+    diff_paths = ["src/agent_review/worker/main.py", "src/agent_review/graph/build.py"]
+    assert resolve_cited("src/agent_review/worker/main.py", diff_paths) == (
+        "src/agent_review/worker/main.py"
+    )
+    assert resolve_cited("worker/main.py", diff_paths) == "src/agent_review/worker/main.py"
+    # Dos candidatas: no se adivina.
+    two = ["a/worker/main.py", "b/worker/main.py"]
+    assert resolve_cited("worker/main.py", two) is None
+    # Sin forma de ruta de fichero.
+    assert resolve_cited("/api/reviews/org/repo", diff_paths) is None
+    assert resolve_cited("main", diff_paths) is None
+    assert resolve_cited("dos palabras.py", diff_paths) is None
+
+
+def test_una_cita_abreviada_se_resuelve_contra_el_diff(tmp_path: Path) -> None:
+    # 073 D3: `app.py` casa con `src/app.py` del diff y se conserva para leerla.
+    llm = ScriptedLlm(
+        _tools({"tool": "read_file", "path": APP}),
+        _confirmed(evidence=[f"{APP}:3 needle = 1"]),
+    )
+    result = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("app.py:3")
+    )
+    assert result.verdict is Verdict.CONFIRMED
+    assert APP in result.files_read
+
+
+def test_una_ruta_completa_fuera_del_diff_que_existe_se_conserva(tmp_path: Path) -> None:
+    # Enmienda del 2026-12-12: el llamador de otro fichero no está en el diff y
+    # hay que leerlo para confirmar.
+    reader = build_fixture_reader(tmp_path)
+    llm = ScriptedLlm(
+        _tools({"tool": "read_file", "path": "README.md"}),
+        _confirmed(evidence=[f"{APP}:3 needle = 1"]),
+    )
+    result = LlmVerifier(llm, reader).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, readings=_readings("README.md:1")
+    )
+    assert result.verdict is Verdict.CONFIRMED
+    assert "README.md" in result.files_read

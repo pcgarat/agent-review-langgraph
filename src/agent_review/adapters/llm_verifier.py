@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tool_loop import LoopResult, citation_path, run_tool_loop
 from agent_review.domain.models import (
+    UNREAD_NO_BUDGET,
     Finding,
     FindingReadings,
     ToolUsage,
@@ -16,7 +17,7 @@ from agent_review.domain.models import (
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.orchestrator import protected_subject_policy
 from agent_review.output_budgets import VERIFIER_MAX_TOKENS
-from agent_review.ports.budget import BudgetPort
+from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
     ContextReaderPort,
@@ -25,6 +26,7 @@ from agent_review.ports.context import (
 )
 from agent_review.ports.llm import LlmPort
 from agent_review.scope import split_diff
+from agent_review.tokens import estimate_tokens
 
 # Fabrica por review: (repo, head_sha, base_sha, diff) → lector anclado al commit.
 OpenReader = Callable[[str, str, str, str], ContextReaderPort]
@@ -110,10 +112,12 @@ class LlmVerifier:
         self.last_tool_usage = None
         self.last_cached: int | None = None
         readings = readings or FindingReadings()
-        unread = _unread_paths(readings)
+        unread = _keep_unread(list(readings.unread_cited), diff, reader)
         hunk = _hunk_for(finding.file, diff) if diff else ""
         ranges = {finding.file: _hunk_ranges(hunk)} if hunk else {}
-        missing = next((path for path in unread if _exists(reader, path) is False), None)
+        missing = next(
+            (path for path in unread if _exists(reader, _cited_path(path)) is False), None
+        )
         if missing is not None:
             return VerificationResult(
                 finding_id=_finding_id(finding),
@@ -121,6 +125,20 @@ class LlmVerifier:
                 reason=f"la ruta citada `{missing}` no existe en head o no se puede leer",
                 diff_ranges=ranges,
             )
+        # 073 D2: sin turno con herramientas no hay llamada. El bucle cede el
+        # primer turno al final forzado cuando `reserve` falla, y un veredicto
+        # escrito sin poder leer gasta tokens y no informa. Se reserva y se
+        # devuelve en el acto: solo se comprueba el saldo del primer turno.
+        turn_prompt = _build_prompt(finding, diff, self._instructions, readings, unread)
+        probe = estimate_tokens(self._system, turn_prompt) + self._max_tokens
+        if not reserve_tokens(self._budget, review_key, probe):
+            return VerificationResult(
+                finding_id=_finding_id(finding),
+                verdict=Verdict.UNPROVEN,
+                reason=UNREAD_NO_BUDGET,
+                diff_ranges=ranges,
+            )
+        release_tokens(self._budget, review_key, probe)
 
         def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
             if str(data.get("verdict", "")).strip().lower() != Verdict.CONFIRMED.value:
@@ -137,7 +155,7 @@ class LlmVerifier:
         loop = run_tool_loop(
             self._llm,
             system=self._system,
-            prompt=_build_prompt(finding, diff, self._instructions, readings),
+            prompt=turn_prompt,
             reader=reader,
             limits=self._limits,
             is_final=_is_verdict,
@@ -157,13 +175,39 @@ class LlmVerifier:
         result = _to_result(finding, loop).model_copy(update={"diff_ranges": ranges})
         pending = _not_read(unread, loop)
         if result.verdict is Verdict.CONFIRMED and pending:
-            note = "no leyó " + ", ".join(f"`{path}`" for path in pending)
+            note = "no leyó " + ", ".join(f"`{_cited_path(path)}`" for path in pending)
             note += ", que el revisor citó sin leer"
             reason = f"{result.reason}; {note}" if result.reason else note
             return result.model_copy(
                 update={"verdict": Verdict.UNPROVEN, "reason": reason, "failure_scenario": None}
             )
         return result
+
+
+def _keep_unread(citations: Sequence[str], diff: str, reader: ContextReaderPort) -> list[str]:
+    """Citas de `unread_cited` que de verdad se pueden leer (073 D3).
+
+    Cada cita se resuelve contra el diff conservando su `:línea`
+    (`worker/main.py:12` → `src/.../worker/main.py:12`). Una que no casa con el
+    diff se pregunta a `_exists`: si existe (o no se sabe) se conserva —es el
+    llamador de otro fichero— y si no existe se ignora, así que no cierra el
+    hallazgo. La que casa con el diff se conserva aunque `_exists` la niegue: la
+    comprobación de existencia la hace el propio `verify`.
+    """
+    if not citations:
+        return []
+    diff_paths = [path for path, _ in split_diff(diff)] if diff else []
+    kept: list[str] = []
+    for citation in citations:
+        path = citation_path(citation) or citation.strip()
+        if not path:
+            continue
+        resolved = resolve_cited(path, diff_paths) if diff_paths else None
+        if resolved is not None:
+            kept.append(resolved + citation.strip()[len(path) :])
+        elif _exists(reader, path) is not False:
+            kept.append(citation.strip())
+    return list(dict.fromkeys(kept))
 
 
 def _is_verdict(data: dict[str, Any]) -> bool:
@@ -174,14 +218,47 @@ def _is_verdict(data: dict[str, Any]) -> bool:
 
 
 def _unread_paths(readings: FindingReadings) -> list[str]:
-    """Rutas distintas de `unread_cited`, en su orden."""
+    """Rutas distintas de `unread_cited`, en su orden. Sin resolver (051 D3)."""
     paths = (citation_path(item) or item.strip() for item in readings.unread_cited)
     return list(dict.fromkeys(path for path in paths if path))
 
 
+def resolve_cited(citation: str, diff_paths: Sequence[str]) -> str | None:
+    """Resuelve una cita abreviada contra las rutas del diff (073 D3).
+
+    `worker/main.py` casan con `src/agent_review/worker/main.py` si es la única
+    ruta del diff que acaba en `/worker/main.py`. Devuelve la ruta del diff igual o
+    la única que acaba en `/<cita>`; `None` si no casa, si casan varias o si el
+    texto no tiene forma de ruta de fichero (sin extensión, `/` inicial o con
+    espacios). Pura: el llamador decide qué hacer con el `None`.
+    """
+    text = citation.strip()
+    candidates = list(dict.fromkeys(path for path in diff_paths if path))
+    if text in candidates:
+        return text
+    if not _looks_like_path(text):
+        return None
+    suffix = "/" + text.lstrip("./")
+    matches = [path for path in candidates if path.endswith(suffix)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _looks_like_path(text: str) -> bool:
+    """¿Tiene forma de ruta de fichero relativa con extensión?"""
+    if not text or text.startswith("/") or any(ch.isspace() for ch in text):
+        return False
+    name = text.rsplit("/", 1)[-1]
+    return "." in name and not name.startswith(".") and not name.endswith(".")
+
+
+def _cited_path(citation: str) -> str:
+    """Ruta de una cita `ruta:línea` (la cita entera si no la declara)."""
+    return citation_path(citation) or citation.strip()
+
+
 def _not_read(paths: list[str], loop: LoopResult) -> list[str]:
     read = set(loop.readings.files_read())
-    return [path for path in paths if path not in read]
+    return [path for path in paths if _cited_path(path) not in read]
 
 
 def _exists(reader: ContextReaderPort, path: str) -> bool | None:
@@ -219,10 +296,15 @@ def _build_prompt(
     diff: str,
     instructions: str = VERIFIER_INSTRUCTIONS,
     readings: FindingReadings | None = None,
+    unread: Sequence[str] | None = None,
 ) -> str:
     files = [path for path, _ in split_diff(diff)] if diff else []
     hunk = _hunk_for(finding.file, diff) if diff else ""
     readings = readings or FindingReadings()
+    # 073 D3: el prompt lleva las rutas ya resueltas contra el diff; si no, el
+    # modelo pide `worker/main.py` y el lector no lo sirve.
+    unresolved = list(readings.unread_cited)
+    cited = list(unread) if unread is not None else unresolved
     payload = {
         "finding": {
             "id": finding.id,
@@ -239,9 +321,9 @@ def _build_prompt(
         # 048 D6: lo que el revisor leyó (`served`) y lo que citó sin leer
         # (`unread_cited`). Para confirmar hay que leer las rutas de la segunda.
         "served": list(readings.served),
-        "unread_cited": list(readings.unread_cited),
+        "unread_cited": cited,
     }
-    if readings.unread_cited:
+    if cited:
         payload["unread_cited_note"] = (
             "El revisor cito estas rutas sin leerlas. Leelas antes de confirmar; "
             "un refuted no lo exige."

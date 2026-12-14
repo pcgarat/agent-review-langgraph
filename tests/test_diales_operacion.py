@@ -12,6 +12,7 @@ import importlib
 from typing import Any
 
 import pytest
+from dials import sin_modelos
 from fastapi.testclient import TestClient
 
 from agent_review.config_store import MemoryConfigStore
@@ -142,11 +143,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 def _mount(store: MemoryConfigStore, request: ReviewRequest) -> Any:
     return worker._review_runtime(
-        _settings(
-            llm_model_correctness="modelo-a",
-            llm_model_fixer="",
-            llm_model_verifier="",
-        ),
+        _settings(**sin_modelos(llm_model_correctness="modelo-a")),
         store,
         None,
         request,
@@ -193,8 +190,7 @@ def test_el_interruptor_del_llm_se_aplica_a_las_reviews_nuevas(
 
 def test_el_worker_monta_el_registro_aunque_el_dial_este_apagado() -> None:
     """El arranque no mira el interruptor: es un dial (040 D9)."""
-    settings = _settings(llm_api_key="sk-real")
-    assert settings.llm_reviewer_enabled is False
+    settings = _settings(llm_api_key="sk-real", llm_reviewer_enabled=False)
     assert worker.build_registry(settings).model_for("correctness") is None
     assert (
         worker.build_registry(settings, gated=False).model_for("correctness")
@@ -354,10 +350,10 @@ def test_encender_el_sandbox_con_sus_secretos_se_publica(panel: Any) -> None:
 def test_sin_anuncio_del_worker_no_se_enciende_una_integracion(panel: Any) -> None:
     client, store, _announced = panel
     values = initial_values(get_settings(), {})
-    values["llm_reviewer_enabled"] = True
+    values["sandbox_enabled"] = True
     response = client.post("/config", json={"revision": 0, "values": values})
     assert response.status_code == 400
-    assert response.json()["detail"]["field"] == "llm_reviewer_enabled"
+    assert response.json()["detail"]["field"] == "sandbox_enabled"
 
 
 def test_el_worker_anuncia_lo_que_falta_por_integracion() -> None:

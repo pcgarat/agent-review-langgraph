@@ -190,7 +190,7 @@ def test_los_diales_documento_se_leen_como_objetos(store: MemoryConfigStore) -> 
         assert isinstance(body["factory"][name], dict)
     assert body["factory"]["repo_profile"]["repo"] == "cqm/emotivoo-v2"
     assert "bindings" not in body["factory"]["models_registry"]
-    assert body["factory"]["llm_model_verifier"] == "gemma4"
+    assert body["factory"]["llm_model_verifier"] == "deepseek-v4-flash-revisor"
     assert "max_autonomy" not in body["factory"]["autonomy_policy"]
 
 
@@ -349,7 +349,8 @@ def test_la_vista_de_la_guia_no_guarda(store: MemoryConfigStore) -> None:
     sections = response.json()["sections"]
     assert names == ["guia", "normas", "contrato", "protocolo", "contexto", "material"]
     assert "Caza el fallo de la cuenta." in sections[0]["text"]
-    assert sections[3]["text"] == ""
+    # De fábrica correctness lee con herramientas: el protocolo va en la vista.
+    assert "SOLO LECTURA" in sections[3]["text"]
     assert "<diff del lote>" in sections[4]["text"]
     assert store.read().revision == 0
     denied = client.post("/api/config/node-prompts/verifier/preview", json={"guide": "x"})

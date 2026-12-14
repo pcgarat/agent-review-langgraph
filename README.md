@@ -106,21 +106,11 @@ Encender el resto va después, cuando este camino ya publica en un PR real.
 Hace falta Docker con el plugin Compose, `uv`, `sops`, `age` y tu llave privada
 de age en `~/.config/sops/age/keys.txt` (la ruta por defecto de sops; no hay que
 exportar nada). La llave no está en el repo: pídela o genera la tuya
-([`secrets/README.md`](secrets/README.md)). Para el repo de Bitbucket que viene
-por defecto hace falta también el binario [`twg`](bin/README.md).
+([`secrets/README.md`](secrets/README.md)). El proveedor por defecto es GitHub. Para
+Bitbucket no hay que instalar nada: la imagen trae [`twg`](bin/README.md), una versión
+fija descargada de Atlassian y comprobada con su SHA256 al construir.
 
-### 1. Meter `twg` en la imagen
-
-Solo con `VCS_PROVIDER=twg`. El binario se copia **al construir** la imagen; si
-falta, el fallo aparece en la primera review, no en el arranque.
-
-```bash
-cp ~/.local/bin/twg bin/twg
-```
-
-`bin/twg` no se versiona. El detalle está en [`bin/README.md`](bin/README.md).
-
-### 2. Levantar el sistema
+### 1. Levantar el sistema
 
 ```bash
 make up
@@ -139,13 +129,13 @@ origen de la primera importación. Lo que el perfil `stack` necesita para el VCS
 
 | Proveedor | Variables |
 |---|---|
-| **Bitbucket** (`VCS_PROVIDER=twg`, por defecto) | `TWG_BBC_TOKEN`, API token *scoped* del actor de servicio (no la sesión personal), con `TWG_USER`, `BITBUCKET_WORKSPACE` y `BITBUCKET_REPO` |
-| **GitHub** (`VCS_PROVIDER=github`) | `GITHUB_TOKEN`, PAT *fine-grained* con `pull_requests: write` y `contents: read`, con `GITHUB_OWNER` y `GITHUB_REPO`; no hace falta `twg` |
+| **Bitbucket** (`VCS_PROVIDER=twg`) | `TWG_BBC_TOKEN`, API token *scoped* del actor de servicio (no la sesión personal), con `TWG_USER`, `BITBUCKET_WORKSPACE` y `BITBUCKET_REPO` |
+| **GitHub** (`VCS_PROVIDER=github`, por defecto) | `GITHUB_TOKEN`, PAT *fine-grained* con `pull_requests: write` y `contents: read`, con `GITHUB_OWNER` y `GITHUB_REPO`; no hace falta `twg` |
 
 El contrato completo de secretos, qué es obligatorio en producción y cómo se
 rota está en [`docs/operacion.md`](docs/operacion.md) §2 y §3.
 
-### 3. Comprobar que responde
+### 2. Comprobar que responde
 
 ```bash
 make status        # contenedores, URLs y prueba de cada credencial
@@ -157,7 +147,7 @@ las reviews sobreviven. `make reset` borra las reviews y conserva la
 configuración. `make help` enseña las órdenes del día a día y `make help-all`,
 todas.
 
-### 4. Lanzar la primera review
+### 3. Lanzar la primera review
 
 Hace falta un PR real del repo configurado y un artefacto de PHPStan. El script
 de smoke levanta el stack si no está arriba, firma el cuerpo y lo entrega como

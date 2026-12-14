@@ -2,7 +2,7 @@
 
 # El verificador lee antes de juzgar
 
-> **Estado:** borrador
+> **Estado:** implementada (2026-12-12)
 
 ## Objetivo
 
@@ -76,6 +76,10 @@ verificador no leyó.
    `src/agent_review/worker/main.py`), se usa esa. Si ninguna o varias casan, o
    si no tiene forma de ruta de fichero, se ignora y no cierra el hallazgo.
    Solo una ruta resuelta que no existe en `head` cierra en el acto, como hoy.
+   *(Enmienda del 2026-12-12, al aprobar.)* La regla es para las rutas
+   abreviadas. Una ruta completa que no está en el diff pero existe en `head`
+   (el llamador de otro fichero) se conserva tal cual: hay que leerla para
+   confirmar, como hoy. Solo se ignora la que ni casa con el diff ni existe.
 4. **`on_unverified: hold`.** El gate de
    [ADR-0024](../../adr/0024-gate-de-severidad-en-la-politica.md) gana un
    tercer valor. Un hallazgo del umbral que acaba `unproven` después de leer
@@ -86,6 +90,9 @@ verificador no leyó.
    falta de presupuesto (decisión 2) o por fallo del modelo se trata como
    `degrade`. El comentario dice cuántos quedaron así. Esconder un P0 porque el
    verificador no pudo trabajar sería peor que publicarlo degradado.
+   *(Enmienda del 2026-12-12, al aprobar.)* Por lo mismo, si el rol
+   `verifier` no tiene modelo, `hold` se comporta como `degrade` en toda la
+   review: no hubo verificador que pudiera leer nada.
 6. **El umbral se amplía a P2 en el YAML de este despliegue**
    (`severity_gate.require_verified_for: [P0, P1, P2]`). Es configuración,
    no código: el valor de fábrica no cambia. Con el tope
@@ -151,13 +158,16 @@ Los motivos de la decisión 2 y del fallo del modelo son cadenas fijas que
 - Con `on_unverified: hold`, un `unproven` después de leer no aparece en el
   comentario ni en `fix_dispatch` y sigue en `merged`. Un `unproven` por
   presupuesto o por fallo se publica degradado.
-- `on_unverified: degrade` se comporta como hoy, y el YAML sin la clave
-  también.
+- `on_unverified: degrade` publica el `unproven` un escalón más abajo
+  (P1 → P2), y el YAML sin la clave también. Un `degrade_to` fijo (`P3`)
+  sigue saltando a esa severidad, como hoy. *(Enmendado el 2026-12-12, al
+  aprobar: decía «se comporta como hoy», que contradecía el escalón.)*
 - El resumen dice cuántos hallazgos se quedaron sin verificar por
   presupuesto.
-- `.env.example`, `docs/operacion.md` §2 y la descripción del dial
+- `docs/operacion.md` §2 y la descripción del dial
   `llm_budget_tokens_per_pr` dicen que el verificador ya no comparte ese
-  tope.
+  tope. *(Enmendado el 2026-12-12: `.env.example` ya no existe; los diales
+  viven en la base desde la 040.)*
 
 ## Preguntas abiertas
 

@@ -175,7 +175,7 @@ services:
       # es el override de solo lectura y es lo unico que ve este proceso con
       # ese nombre. El worker lo recibe vacio.
       CLAUDE_GIT_TOKEN: ${CLAUDE_GIT_TOKEN:-}
-      VCS_PROVIDER: ${VCS_PROVIDER:-twg}
+      VCS_PROVIDER: ${VCS_PROVIDER:-github}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       TWG_BBC_TOKEN: ${TWG_BBC_TOKEN:-}
       TWG_BBC_TOKEN_FILE: /var/vcs-token/twg-bbc-token

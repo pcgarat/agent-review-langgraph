@@ -114,7 +114,7 @@ def test_web_crea_el_fichero_si_falta_y_queda_del_dueno_de_la_carpeta(tmp_path: 
     fichero, carpeta = path.stat(), tmp_path.stat()
     assert (fichero.st_uid, fichero.st_gid) == (carpeta.st_uid, carpeta.st_gid)
     values = read_file(path)
-    assert values["VCS_PROVIDER"] == "twg"
+    assert values["VCS_PROVIDER"] == "github"
     assert values["CLAUDE_RUNNER_TOKEN"]
 
 
