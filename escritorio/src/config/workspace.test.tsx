@@ -3,7 +3,7 @@ import { App, ConfigProvider } from 'antd'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { exampleDocument } from '@/config/fixture'
-import { chooseProvider, getStackDraft, resetStackDraft, setStackEnv } from '@/config/stackDraft'
+import { chooseProvider, getStackDraft, resetStackDraft, setProviderToken, setStackEnv } from '@/config/stackDraft'
 import { EXAMPLE_STACK_ENV } from '@/panels/StackSection'
 import { useWorkspace, WorkspaceProvider } from '@/config/workspace'
 import { SessionProvider } from '@/session/session'
@@ -175,7 +175,7 @@ describe('espacio de trabajo: el proveedor de data/stack.env', () => {
   })
 
   /** Servidor falso: apunta cada POST y deja elegir la respuesta de `data/stack.env`. */
-  function stubServer(stackStatus = 200) {
+  function stubServer(stackStatus = 200, configStatus = 200) {
     const posts: Array<{ url: string; body: unknown }> = []
     const githubEnv = {
       fields: EXAMPLE_STACK_ENV.fields.map((field) =>
@@ -193,6 +193,7 @@ describe('espacio de trabajo: el proveedor de data/stack.env', () => {
           if (url === '/api/stack/env') {
             return Promise.resolve(stackStatus === 200 ? json(githubEnv) : json({ detail: 'no' }, stackStatus))
           }
+          if (configStatus !== 200) return Promise.resolve(json({ detail: 'no' }, configStatus))
           return Promise.resolve(json({ revision: exampleDocument.revision + 1 }))
         }
         return Promise.resolve(json(exampleDocument))
@@ -244,5 +245,93 @@ describe('espacio de trabajo: el proveedor de data/stack.env', () => {
     expect(posts.map((post) => post.url)).toEqual(['/api/stack/env'])
     expect(screen.getByTestId('pending')).toHaveTextContent('2')
     expect(getStackDraft().choice).toBe('github')
+  })
+
+  it('el token viaja con la clave del proveedor elegido', async () => {
+    const posts = stubServer()
+    await ready()
+    act(() => setProviderToken(' ghp-nuevo '))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('pending')).toHaveTextContent('0'))
+    expect(posts).toEqual([
+      { url: '/api/stack/env', body: { values: { VCS_PROVIDER: 'github', GITHUB_TOKEN: 'ghp-nuevo' } } },
+    ])
+  })
+
+  it('publicar solo un token escribe data/stack.env y no toca los diales', async () => {
+    const posts = stubServer()
+    renderWorkspace('live')
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
+    act(() => {
+      setStackEnv(EXAMPLE_STACK_ENV)
+      setProviderToken('de-bitbucket')
+    })
+    expect(screen.getByTestId('pending')).toHaveTextContent('1')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('pending')).toHaveTextContent('0'))
+    expect(posts).toEqual([{ url: '/api/stack/env', body: { values: { TWG_BBC_TOKEN: 'de-bitbucket' } } }])
+    expect(screen.getByTestId('failure')).toHaveTextContent(/^$/)
+  })
+
+  it('si fallan los diales después de data/stack.env, el aviso dice que el fichero sí se guardó', async () => {
+    const posts = stubServer(200, 503)
+    await ready()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('failure')).toHaveTextContent('No se pudo guardar'))
+    expect(posts.map((post) => post.url)).toEqual(['/api/stack/env', '/config'])
+    const body = screen.getByTestId('failure-body')
+    expect(body).toHaveTextContent('data/stack.env sí se guardó')
+    expect(body).not.toHaveTextContent('No se escribió nada')
+    // El proveedor ya está escrito; el dial sigue pendiente.
+    expect(screen.getByTestId('pending')).toHaveTextContent('1')
+    expect(screen.getByTestId('changes')).toHaveTextContent('llm_max_findings')
+  })
+
+  it('sin borrador de data/stack.env, un fallo de los diales no lo menciona', async () => {
+    stubServer(200, 503)
+    renderWorkspace('live')
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('failure-body')).toHaveTextContent('No se escribió nada'))
+    expect(screen.getByTestId('failure-body')).not.toHaveTextContent('data/stack.env')
+  })
+
+  it('salir del espacio de trabajo olvida el borrador', async () => {
+    stubServer()
+    const { unmount } = renderWorkspace('live')
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
+    act(() => {
+      setStackEnv(EXAMPLE_STACK_ENV)
+      chooseProvider('github')
+      setProviderToken('secreto')
+    })
+    unmount()
+    expect(getStackDraft()).toEqual({ env: null, choice: null, token: '' })
+  })
+
+  it('en el ejemplo, con diales y proveedor, se publican los diales y el borrador se descarta', async () => {
+    renderWorkspace('example')
+    act(() => {
+      setStackEnv(EXAMPLE_STACK_ENV)
+      chooseProvider('github')
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    expect(screen.getByTestId('pending')).toHaveTextContent('2')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    expect(screen.getByTestId('pending')).toHaveTextContent('0')
+    expect(screen.getByTestId('findings')).toHaveTextContent('3')
+    expect(getStackDraft().choice).toBeNull()
   })
 })

@@ -12,13 +12,12 @@ import {
   savedProvider,
   setProviderToken,
   setStackEnv,
+  stackEnvVersion,
   useStackDraft,
 } from '@/config/stackDraft'
 import { useWorkspace } from '@/config/workspace'
 import { EXAMPLE_STACK_ENV } from '@/panels/StackSection'
 import { useSession } from '@/session/session'
-
-export { PROVIDER_LABEL, PROVIDER_TOKEN, savedProvider }
 
 /**
  * Bloque Proveedor de Repositorio (053 D1–D4). La elección y el token van al
@@ -48,12 +47,16 @@ export function ProviderBlock({
       return
     }
     let alive = true
+    // Si entretanto «Publicar» escribió el fichero (o se salió), esta lectura es
+    // más vieja y se tira. Si falla, se conserva lo leído antes: sin él, lo
+    // pendiente desaparecería del panel de cambios.
+    const version = stackEnvVersion()
     api
       .get<StackEnv>('/api/stack/env')
-      .then((loaded) => setStackEnv(loaded))
-      .catch(() => {
-        if (alive) setStackEnv(null)
+      .then((loaded) => {
+        if (stackEnvVersion() === version) setStackEnv(loaded)
       })
+      .catch(() => undefined)
       .finally(() => {
         if (alive) setLoading(false)
       })

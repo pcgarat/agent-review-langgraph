@@ -43,6 +43,8 @@ export interface StackChange {
 const INITIAL: StackDraftState = { env: null, choice: null, token: '' }
 
 let state: StackDraftState = INITIAL
+/** Sube con cada escritura de `env`: una lectura que llega tarde no pisa otra más nueva. */
+let envVersion = 0
 const listeners = new Set<() => void>()
 
 function set(next: Partial<StackDraftState>): void {
@@ -75,8 +77,26 @@ export function savedProvider(env: StackEnv | null): VcsProvider | null {
   return asProvider(field.value?.trim().toLowerCase()) ?? FACTORY_PROVIDER
 }
 
+export function stackEnvVersion(): number {
+  return envVersion
+}
+
+/**
+ * Lo leído o escrito de `data/stack.env`. Si cambia el proveedor guardado, el
+ * borrador se ajusta: elegir lo que ya está guardado deja de ser un cambio, y un
+ * token escrito para otro proveedor se vacía (no se publica con la clave ajena).
+ */
 export function setStackEnv(env: StackEnv | null): void {
-  set({ env })
+  envVersion += 1
+  if (env === null) {
+    set({ env })
+    return
+  }
+  const before = state.choice ?? savedProvider(state.env)
+  const saved = savedProvider(env)
+  const choice = state.choice === saved ? null : state.choice
+  const after = choice ?? saved
+  set({ env, choice, token: before === null || before === after ? state.token : '' })
 }
 
 /** Elegir el guardado deshace la elección. El token escrito era del otro: se vacía. */
@@ -98,9 +118,14 @@ export function clearStackDraft(): void {
   set({ choice: null, token: '' })
 }
 
-/** Para las pruebas: también olvida lo leído. */
+/**
+ * Olvida el borrador y lo leído. Lo llama `WorkspaceProvider` al desmontarse
+ * (salir) o al cambiar entre el ejemplo y el servidor: un token sin publicar no
+ * pasa a la sesión siguiente.
+ */
 export function resetStackDraft(): void {
   state = INITIAL
+  envVersion += 1
   for (const listener of listeners) listener()
 }
 

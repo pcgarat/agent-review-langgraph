@@ -25,10 +25,11 @@ import {
   type FormState,
 } from '@/config/draft'
 import { exampleDocument } from '@/config/fixture'
-import { describeSaveFailure, rejectedField, type SaveFailure } from '@/config/failures'
+import { describeSaveFailure, rejectedField, withStackSaved, type SaveFailure } from '@/config/failures'
 import { readStoredSection, storeSection } from '@/config/sectionMemory'
 import {
   clearStackDraft,
+  resetStackDraft,
   restoreStack,
   setStackEnv,
   stackChanges,
@@ -168,6 +169,9 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
 
   const stackDraft = useStackDraft()
   const pendingStack = useMemo(() => stackChanges(stackDraft), [stackDraft])
+  // El borrador de `data/stack.env` vive fuera de React: muere con el espacio de
+  // trabajo (salir, o pasar del ejemplo al servidor) para no heredarlo otro.
+  useEffect(() => () => resetStackDraft(), [mode])
   const pendingCount = changes.length + pendingStack.length
 
   const baseForm = useCallback((): FormState => {
@@ -312,6 +316,9 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
     }
 
     setPublishing(true)
+    // Si `data/stack.env` ya se escribió y fallan los diales, el aviso lo dice.
+    let stackWritten = false
+    const noted = (failure: SaveFailure) => (stackWritten ? withStackSaved(failure) : failure)
     const publishDials = () =>
       api
       .post<{ revision: number }>('/config', savePayload(form, document, rows))
@@ -332,7 +339,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
         }
       })
       .catch(async (error: unknown) => {
-        const described = describeSaveFailure(error)
+        const described = noted(describeSaveFailure(error))
         setFailure(described)
         const blamed = rejectedField(error)
         setRejected(blamed)
@@ -349,11 +356,13 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
             const next = await api.get<ConfigDocument>('/api/config')
             setDocument(next)
             setEdited(null)
-            setFailure({
-              title: described.title,
-              body: 'El formulario muestra lo publicado. Los cambios que no habías publicado se han descartado.',
-              reload: false,
-            })
+            setFailure(
+              noted({
+                title: described.title,
+                body: 'El formulario muestra lo publicado. Los cambios que no habías publicado se han descartado.',
+                reload: false,
+              }),
+            )
           } catch {
             // La relectura falló: el aviso pide recargar y el borrador sigue.
           }
@@ -366,6 +375,7 @@ export function WorkspaceProvider({ mode, children }: { mode: 'live' | 'example'
       if (pendingStack.length === 0) return true
       try {
         setStackEnv(await api.post<StackEnv>('/api/stack/env', { values: stackValues(stackDraft) }))
+        stackWritten = true
         clearStackDraft()
         void refreshPending()
         return true

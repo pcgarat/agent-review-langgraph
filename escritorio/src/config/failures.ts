@@ -100,3 +100,15 @@ export function describeSaveFailure(error: unknown): SaveFailure {
     reload: false,
   }
 }
+
+/**
+ * Fallo de los diales cuando `data/stack.env` ya se escribió en el mismo
+ * «Publicar»: el aviso no puede decir que no se guardó nada.
+ */
+export function withStackSaved(failure: SaveFailure): SaveFailure {
+  const body = failure.body.replace(/\s*No se escribió nada\.$/, '')
+  return {
+    ...failure,
+    body: `${body} data/stack.env sí se guardó (proveedor y token); solo faltan los diales.`,
+  }
+}
