@@ -298,6 +298,19 @@ def test_build_reviewers_cae_a_null_sin_perfil(tmp_path: Path) -> None:
     assert [r.name for r in reviewers] == ["null"]
 
 
+def test_build_reviewers_sin_roles_activos_no_monta_el_vcs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # El bucle de lectura viene encendido de fábrica, pero sin un rol con modelo
+    # nadie lee: montar el VCS (y comprobar twg) sobraría.
+    def no_vcs(settings: Settings) -> object:
+        raise AssertionError("no debía montarse el VCS")
+
+    worker_module = importlib.import_module("agent_review.worker.main")
+    monkeypatch.setattr(worker_module, "build_vcs", no_vcs)
+    assert build_reviewers(_settings_for(tmp_path))[0].name == "standards"
+
+
 def test_build_reviewers_cae_a_null_con_perfil_invalido(tmp_path: Path) -> None:
     del tmp_path
     # Un perfil publicado fuera de contrato (no pasaría la validación del panel,
@@ -341,7 +354,7 @@ def test_build_reviewers_anade_correctness_si_se_habilita(tmp_path: Path) -> Non
         models_registry=_ONE_MODEL,
         **_GPT,
     )
-    names = [r.name for r in build_reviewers(settings)]
+    names = [r.name for r in build_reviewers(settings, vcs=_DiffVcs(DIFF))]
     assert names == ["standards", "correctness"]
 
 
@@ -379,7 +392,7 @@ def test_build_reviewers_bindea_cada_rol_a_su_modelo(tmp_path: Path) -> None:
         models_registry=yaml_document(config),
         **sin_modelos(llm_model_correctness="modelo-a", llm_model_security="modelo-b"),
     )
-    names = [r.name for r in build_reviewers(settings)]
+    names = [r.name for r in build_reviewers(settings, vcs=_DiffVcs(DIFF))]
     assert names == ["standards", "correctness", "security"]
 
 
@@ -405,7 +418,7 @@ def test_build_reviewers_reparte_el_tope_blando_por_persona(tmp_path: Path) -> N
         **sin_modelos(llm_model_correctness="m", llm_model_security="m", llm_model_arch="m"),
         llm_budget_tokens_per_pr=300_000,
     )
-    reviewers = build_reviewers(settings)
+    reviewers = build_reviewers(settings, vcs=_DiffVcs(DIFF))
     limites = {r.name: r._budget_limit for r in reviewers if isinstance(r, LlmReviewer)}
     assert limites == {"correctness": 200_000, "security": 200_000, "arch": 200_000}
     # El contador es **uno** compartido por el fan-out, no uno por persona (B1/B10).
@@ -425,7 +438,8 @@ def test_build_reviewers_una_sola_persona_recibe_el_total(tmp_path: Path) -> Non
         **sin_modelos(llm_model_correctness="gpt-x"),
         llm_budget_tokens_per_pr=300_000,
     )
-    reviewer = next(r for r in build_reviewers(settings) if r.name == "correctness")
+    reviewers = build_reviewers(settings, vcs=_DiffVcs(DIFF))
+    reviewer = next(r for r in reviewers if r.name == "correctness")
     assert isinstance(reviewer, LlmReviewer)
     assert reviewer._budget_limit == 600_000, "2 * total con una sola persona da holgura"
 
@@ -695,7 +709,7 @@ def test_worker_hasta_formato_publica_salida_del_perfil(tmp_path: Path) -> None:
     # la ruta que resuelve, para ejercitar la ruta por defecto de extremo a extremo.
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n", encoding="utf-8")
-    settings = Settings(repo_profile=yaml_document(profile))
+    settings = Settings(**sin_modelos(repo_profile=yaml_document(profile)))
     source = FileToolingOutputSource(template=settings.tooling_output_template, root=tmp_path)
     artifact = source.path_for("phpstan", repo="cqm/emotivoo-v2", pr_id=5, head_sha="abc")
     artifact.parent.mkdir(parents=True, exist_ok=True)
@@ -721,7 +735,7 @@ def test_worker_head_sha_vacio_no_publica_en_silencio(tmp_path: Path) -> None:
     # la persona falla ruidoso, process_request propaga la excepcion y no publica.
     profile = tmp_path / "profile.yaml"
     profile.write_text("repo: cqm/emotivoo-v2\nchecks:\n  typecheck: make stan\n", encoding="utf-8")
-    settings = Settings(repo_profile=yaml_document(profile))
+    settings = Settings(**sin_modelos(repo_profile=yaml_document(profile)))
     source = FileToolingOutputSource(template=settings.tooling_output_template, root=tmp_path)
     vcs = _DiffVcs(DIFF)
     reviewers = build_reviewers(settings, tooling_source=source)

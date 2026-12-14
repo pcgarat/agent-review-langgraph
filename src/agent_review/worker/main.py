@@ -333,7 +333,9 @@ def build_reviewers(
     # todo el presupuesto y las demas no revisan.
     limit = 2 * settings.llm_budget_tokens_per_pr // len(roles) if roles else None
     reasoning_sink = build_reasoning_sink(settings) if roles else None
-    tools_roles = frozenset(settings.review_tools_roles_list)
+    # Solo los roles que van a correr: sin uno que lea, no se monta el VCS (ni se
+    # comprueba twg) para nada.
+    tools_roles = frozenset(settings.review_tools_roles_list) & frozenset(roles)
     tools_vcs = (vcs or build_vcs(settings)) if tools_roles else None
     denylist = context_denylist(profile) if tools_roles else ()
     tool_limits = (
