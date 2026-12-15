@@ -86,6 +86,6 @@ en `tool_usage.verify` y el gasto en `budget:verify`.
 
 ## Cierre
 
-- [x] **VL17** Fila D36 fuera de `docs/arquitectura.md` §7, spec
-      `implementada`, `docs/iniciativas/README.md` y `docs/arquitectura.md` §6
-      al día.
+- [ ] **VL17** Fila D36 fuera de `docs/arquitectura.md` §7,
+      `docs/iniciativas/README.md` y `docs/arquitectura.md` §6 al día. La spec
+      pasa a `implementada` al cerrar el bloque H.

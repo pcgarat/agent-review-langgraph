@@ -5,7 +5,12 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from agent_review.adapters.diff_parser import parse_unified_diff
-from agent_review.adapters.tool_loop import LoopResult, citation_path, run_tool_loop
+from agent_review.adapters.tool_loop import (
+    LoopResult,
+    _with_protocol,
+    citation_path,
+    run_tool_loop,
+)
 from agent_review.domain.models import (
     UNREAD_NO_BUDGET,
     Finding,
@@ -23,6 +28,7 @@ from agent_review.ports.context import (
     ContextReaderPort,
     ReadUnavailable,
     ToolError,
+    reader_capabilities,
 )
 from agent_review.ports.llm import LlmPort
 from agent_review.scope import split_diff
@@ -128,9 +134,18 @@ class LlmVerifier:
         # 073 D2: sin turno con herramientas no hay llamada. El bucle cede el
         # primer turno al final forzado cuando `reserve` falla, y un veredicto
         # escrito sin poder leer gasta tokens y no informa. Se reserva y se
-        # devuelve en el acto: solo se comprueba el saldo del primer turno.
+        # devuelve en el acto: solo se comprueba el saldo del primer turno. La
+        # estimación lleva el mismo `system` efectivo que usará el bucle (con el
+        # protocolo de herramientas pegado): si faltara, la comprobación pasaría
+        # y el primer `reserve` del bucle fallaría, cayendo al turno final.
         turn_prompt = _build_prompt(finding, diff, self._instructions, readings, unread)
-        probe = estimate_tokens(self._system, turn_prompt) + self._max_tokens
+        effective_system = _with_protocol(
+            self._system,
+            read_state=False,
+            read_diff=False,
+            capabilities=reader_capabilities(reader),
+        )
+        probe = estimate_tokens(effective_system, turn_prompt) + self._max_tokens
         if not reserve_tokens(self._budget, review_key, probe):
             return VerificationResult(
                 finding_id=_finding_id(finding),
@@ -215,12 +230,6 @@ def _is_verdict(data: dict[str, Any]) -> bool:
     if "tools" in data and "verdict" not in data:
         return False
     return str(data.get("verdict", "")).strip().lower() in _VERDICTS
-
-
-def _unread_paths(readings: FindingReadings) -> list[str]:
-    """Rutas distintas de `unread_cited`, en su orden. Sin resolver (051 D3)."""
-    paths = (citation_path(item) or item.strip() for item in readings.unread_cited)
-    return list(dict.fromkeys(path for path in paths if path))
 
 
 def resolve_cited(citation: str, diff_paths: Sequence[str]) -> str | None:

@@ -540,15 +540,36 @@ def test_could_not_read_reconoce_los_motivos_fijos() -> None:
         UNREAD_FAILED,
         UNREAD_NO_BUDGET,
         UNREAD_NO_VERIFIER,
+        UNREAD_NOT_SELECTED,
         could_not_read,
+        unread_not_selected,
     )
 
     assert could_not_read(UNREAD_NO_BUDGET)
     assert could_not_read(UNREAD_NO_VERIFIER)
     assert could_not_read(UNREAD_FAILED)
     assert could_not_read(f"{UNREAD_FAILED}: el proveedor respondio 500")
+    # Un detalle vacío deja `"verificador fallo:"`: sigue siendo un fallo.
+    assert could_not_read(f"{UNREAD_FAILED}:")
+    assert could_not_read(f"{UNREAD_FAILED}: ")
+    # Un hallazgo que el tope dejó fuera no llegó a leer, pero la decisión 6 lo
+    # esconde igual con `hold`: no es «no pudo leer», y tiene motivo propio.
+    assert not could_not_read(UNREAD_NOT_SELECTED)
+    assert unread_not_selected(UNREAD_NOT_SELECTED)
+    assert not unread_not_selected(UNREAD_NO_BUDGET)
     # Un `unproven` por otra causa sí leyó: no es «no pudo leer».
     assert not could_not_read("cita no servida o ausente")
     assert not could_not_read("verificador fallo de otra manera")
     assert not could_not_read("")
     assert not could_not_read(None)
+
+
+def test_hold_esconde_el_hallazgo_que_el_tope_dejo_fuera() -> None:
+    # 073 D6: un hallazgo del umbral sin veredicto (el tope lo dejó fuera) no se
+    # publica con `hold`; el motivo propio no lo convierte en «no pudo leer».
+    from agent_review.domain.models import UNREAD_NOT_SELECTED
+
+    engine = _gate_engine("hold")
+    result = engine.decide(make_finding(severity=Severity.P1), unverified_cause=UNREAD_NOT_SELECTED)
+    assert result.publication is PublicationMode.DROP
+    assert result.matched_rule == "gate:hold"

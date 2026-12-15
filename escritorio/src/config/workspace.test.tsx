@@ -294,6 +294,32 @@ describe('espacio de trabajo: el proveedor de data/stack.env', () => {
     expect(screen.getByTestId('changes')).toHaveTextContent('llm_max_findings')
   })
 
+  it('si data/stack.env se escribió y los diales dan 400, el aviso también lo dice', async () => {
+    const posts = stubServer(200, 400)
+    await ready()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('failure')).toHaveTextContent('Hay un valor que no encaja'))
+    expect(posts.map((post) => post.url)).toEqual(['/api/stack/env', '/config'])
+    expect(screen.getByTestId('failure-body')).toHaveTextContent('data/stack.env sí se guardó')
+  })
+
+  it('si data/stack.env se escribió y los diales dan 409, el aviso lo dice sin repetir la coletilla', async () => {
+    const posts = stubServer(200, 409)
+    await ready()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar hallazgos' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('failure')).toHaveTextContent('La revisión cambió'))
+    expect(posts.map((post) => post.url)).toEqual(['/api/stack/env', '/config'])
+    const body = screen.getByTestId('failure-body').textContent ?? ''
+    expect(body).toContain('data/stack.env sí se guardó')
+    expect(body).not.toContain('No se escribió nada')
+  })
+
   it('sin borrador de data/stack.env, un fallo de los diales no lo menciona', async () => {
     stubServer(200, 503)
     renderWorkspace('live')
