@@ -202,6 +202,15 @@ def test_el_panel_escucha_en_8090_dentro_de_la_red() -> None:
     assert "proxy_read_timeout 3600s;" in api
 
 
+
+def test_el_escritorio_vuelve_a_resolver_web() -> None:
+    """Recrear `web` le cambia la IP: nginx no puede quedarse con la del arranque."""
+    nginx = (_ROOT / "escritorio" / "nginx.conf").read_text(encoding="utf-8")
+    assert "resolver 127.0.0.11 valid=10s" in nginx
+    assert "set $web http://web:8090;" in nginx
+    assert "proxy_pass http://web" not in nginx
+    assert nginx.count("proxy_pass $web;") == 4
+
 def test_las_variables_del_panel_estan_en_el_fichero_versionado() -> None:
     text = _ENV_VERSIONADO.read_text(encoding="utf-8")
     for key in (
