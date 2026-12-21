@@ -577,6 +577,8 @@ PROBADAS = frozenset(
 # `tercero` nueva tiene que estar en `probar` o aquí (lo comprueba un test).
 NO_SE_PRUEBAN: Mapping[str, str] = {
     "TWG_TOKEN": "es de Fase 4 (`twg jira`): nada la usa hoy",
+    # Hasta la LS4 de la 079, que añade su prueba y la quita de aquí.
+    "LANGSMITH_API_KEY": "nada la usa todavía; su prueba llega con la LS4 de la 079",
 }
 
 

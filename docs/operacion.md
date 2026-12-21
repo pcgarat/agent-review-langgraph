@@ -1,4 +1,4 @@
-Última modificación: 2026-12-14 | Creado: 2026-10-11
+Última modificación: 2026-12-21 | Creado: 2026-10-11
 
 # Operación
 
@@ -700,6 +700,7 @@ encapsula la lista `settings.PLACEHOLDER_VALUES`.
 | `CLAUDE_RUNNER_TOKEN` | Bearer entre el worker y `claude-runner` | Siempre en el worker y en `claude-runner`: el worker monta los dos motores ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md) D3). `make up` lo genera | Agente |
 | `CLAUDE_CHECK_TOKEN` | Bearer de **solo** `POST /session/check` de `claude-runner`: lo usa el `web` para probar un token de Claude antes de guardarlo. No abre `POST /run` | Siempre en producción, en `web` y `claude-runner` | Agente |
 | `NAN_API_KEY` | Clave de `api.nan.builders` para `nan-gateway`. Vacía: ese proceso usa `LLM_API_KEY`. No entra en el runner. La API, el worker y el sandbox la reciben vacía aunque esté en el `.env` | No, si `LLM_API_KEY` ya está | Agente |
+| `LANGSMITH_API_KEY` | Clave de LangSmith (región UE) de tipo «Tracing Only»: solo escribe trazas, no las lee. La usará el worker con la [079](iniciativas/079-trazas-en-langsmith/spec.md); hoy nada la lee y va en `SECRETOS_EXTRA` hasta que `Settings` la declare (LS3). Caduca al año: se crea otra en Settings → API Keys de LangSmith y se cambia con `make env-edit` | No | Agente |
 | `CLAUDE_GATEWAY_TOKEN` | Override del `master_key` de `nan-gateway`. Vacío: `claude-runner` lee el fichero que crea `nan-gateway-token` (`CLAUDE_GATEWAY_TOKEN_FILE`). No es la clave del clúster. El hijo lo recibe como `ANTHROPIC_AUTH_TOKEN` solo cuando el destino es el clúster | No | Agente |
 | `CLAUDE_GIT_TOKEN` | Override de solo lectura para el checkout. Vacío: el runner reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN` ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)). El subproceso `claude` no lo hereda | No, si el token de VCS ya está | Agente |
 | `SANDBOX_REGISTRY_HOST` / `_USER` / `_TOKEN` | `pull` de la imagen del CI. El token solo se envía a `SANDBOX_REGISTRY_HOST` (en este despliegue, `crg.apkg.io`). Otro host en `ci_image` falla el pull sin login | Para verificar | Infra |
