@@ -114,6 +114,23 @@ def test_un_entero_vacio_es_400_y_no_publica_cero(store: MemoryConfigStore) -> N
     assert store.read().revision == 0
 
 
+@pytest.mark.parametrize(
+    "url", ["javascript:alert(1)", "eu.smith.langchain.com/o/1", "ftp://smith.langchain.com"]
+)
+def test_la_url_del_proyecto_de_langsmith_que_no_es_http_es_400(
+    store: MemoryConfigStore, url: str
+) -> None:
+    """079 D9: la ficha la pone en un `href`; solo vale una URL `http(s)` con host."""
+    values = initial_values(get_settings(), {})
+    values["langsmith_project_url"] = url
+
+    response = client.post("/config", json={"revision": 0, "values": values})
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["field"] == "langsmith_project_url"
+    assert store.read().revision == 0
+
+
 def test_un_cuerpo_que_no_es_objeto_es_400_no_422(store: MemoryConfigStore) -> None:
     """Un array da `422` con pydantic; el resto de comandos del panel da `400`."""
     assert client.post("/config", json=[1, 2, 3]).status_code == 400

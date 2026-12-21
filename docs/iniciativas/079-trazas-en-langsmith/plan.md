@@ -56,7 +56,8 @@ documentos. Con el dial apagado, cada bloque se puede desplegar sin efecto.
    (spec, decisión 3) y no puede pedir los UUID a la API. `review_detail.py` compone
    la URL del hilo con el dial `langsmith_project_url` y el `thread_id` de la
    review. Con el dial de LangSmith apagado o la URL vacía, no hay enlace. El
-   formato del sufijo del hilo se comprueba en la interfaz con la primera traza.
+   formato del sufijo del hilo se comprueba en la interfaz con la primera traza. La URL va a un `href`: publicar una que no sea `http(s)` con host responde
+   `400` (`panel_config`), y la ficha descarta su consulta y su fragmento.
 8. **Los tests no salen a la red.** Un cliente falso que acumula los *runs* en
    memoria (o `Client` con un `session` falso) fija el árbol. El test de
    «inalcanzable» usa un endpoint `http://127.0.0.1:9` con tope de `flush` corto.

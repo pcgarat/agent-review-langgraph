@@ -19,6 +19,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from agent_review import tracing
 from agent_review.claude_activity import activity_paths, review_target
 from agent_review.domain.trace import ReviewTrace
 from agent_review.ports.reasoning import ReasoningReader
@@ -126,6 +127,9 @@ class ReviewDetail(BaseModel):
     dial_revision_changed: bool = False
     pinned_drift: str | None = None
     launch: Launch | None = None
+    # «Abrir en LangSmith» (079 D9): el hilo de esta `review_key`. `None` con el
+    # dial de LangSmith apagado o sin `langsmith_project_url` publicado.
+    langsmith_url: str | None = None
 
 
 # Las dependencias de inyección viven en `web.deps`: `main` incluye este router
@@ -177,6 +181,7 @@ def review_detail(
         dial_segments=segments,
         dial_revision_changed=len({segment.revision for segment in segments}) > 1,
         launch=launch,
+        langsmith_url=tracing.thread_url(settings, review_key),
         # Solo en una review que aún puede correr: en una terminada, el aviso
         # saldría en todo el historial en cuanto se publicara otro motor.
         pinned_drift=(pinned_drift(engine, models, settings) if ops.tracked else None),

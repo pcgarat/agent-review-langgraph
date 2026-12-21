@@ -83,6 +83,8 @@ interface ReviewDetail {
   console_available?: boolean
   reasoning_available?: boolean
   claude?: ClaudeChannel | null
+  /** Hilo de la review en LangSmith (079 D9). Nulo sin dial o sin URL publicada. */
+  langsmith_url?: string | null
 }
 
 const OPEN_LOG = '36%'
@@ -185,6 +187,11 @@ export function ReviewCard({ params, containerApi }: IDockviewPanelProps<PanelPa
             <Typography.Text>Estado {stateText(data)}</Typography.Text>
             {data.trace ? (
               <Typography.Text>{traceClock(data.trace.updated_at) ?? 'sin hora'}</Typography.Text>
+            ) : null}
+            {typeof data.langsmith_url === 'string' && data.langsmith_url !== '' ? (
+              <Typography.Link href={data.langsmith_url} target="_blank" rel="noreferrer noopener">
+                Abrir en LangSmith
+              </Typography.Link>
             ) : null}
           </>
         ) : null}

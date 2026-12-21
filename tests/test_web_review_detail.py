@@ -232,6 +232,7 @@ def test_la_ficha_con_todo_poblado_incluye_canales_y_claude(
         "dial_revision_changed",
         "pinned_drift",
         "launch",
+        "langsmith_url",
     }
     assert body["paused"]["kind"] == "fix"
     assert body["console_available"] is True
@@ -779,3 +780,62 @@ def test_sin_diferencias_la_ficha_no_avisa(
     body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
 
     assert body["pinned_drift"] is None
+
+
+# --- 079 D9: «Abrir en LangSmith» ------------------------------------------------
+
+_PROJECT_URL = "https://eu.smith.langchain.com/o/0f1e/projects/p/9a8b"
+
+
+def _publish(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> None:
+    store = MemoryConfigStore()
+    store.publish(expected=0, overrides=overrides, actor="ana")
+    monkeypatch.setattr(app.state, "config_store", store, raising=False)
+
+
+def test_sin_dial_de_langsmith_la_ficha_no_enlaza(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+    _publish(monkeypatch, langsmith_project_url=_PROJECT_URL)
+
+    assert client.get(f"/api/reviews/{_REVIEW_KEY}").json()["langsmith_url"] is None
+
+
+def test_con_el_dial_y_sin_url_publicada_la_ficha_no_enlaza(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La clave es de solo escritura: sin la URL copiada no hay con qué componerla."""
+    model.traces[_REVIEW_KEY] = _trace()
+    _publish(monkeypatch, langsmith_enabled=True)
+
+    assert client.get(f"/api/reviews/{_REVIEW_KEY}").json()["langsmith_url"] is None
+
+
+def test_con_el_dial_y_la_url_la_ficha_enlaza_al_hilo_de_la_review(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterio 9: la URL del proyecto, sin sus filtros, más el hilo codificado."""
+    model.traces[_REVIEW_KEY] = _trace()
+    _publish(
+        monkeypatch,
+        langsmith_enabled=True,
+        langsmith_project_url=f"{_PROJECT_URL}/?timeModel=%7B%7D#runs",
+    )
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["langsmith_url"] == f"{_PROJECT_URL}/t/cqm%2Femotivoo-v2%3A42%3Aabc%3A7"
+
+
+def test_la_ficha_enlaza_aunque_la_review_aun_no_tenga_recorrido(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Una review en cola ya tiene hilo: el enlace no depende del checkpointer."""
+    model.in_flight.add(_REVIEW_KEY)
+    _publish(monkeypatch, langsmith_enabled=True, langsmith_project_url=_PROJECT_URL)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["trace"] is None
+    assert body["langsmith_url"].startswith(f"{_PROJECT_URL}/t/")

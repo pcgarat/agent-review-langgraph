@@ -21,6 +21,7 @@ import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from agent_review.adapters.text_utils import redact_text
 
@@ -456,3 +457,30 @@ def usage_metadata(reply: LlmReply) -> dict[str, Any]:
     if reply.reasoning_tokens:
         usage["output_token_details"] = {"reasoning": reply.reasoning_tokens}
     return usage
+
+
+# --- el enlace de la ficha (bloque D) --------------------------------------------
+
+# Sufijo de un hilo bajo la URL del proyecto en la interfaz de LangSmith. Se
+# comprueba con la primera traza real (plan, decisión 7; LS14).
+_THREAD_SUFFIX = "/t/"
+
+
+def thread_url(settings: Settings, thread_id: str) -> str | None:
+    """URL del hilo en LangSmith, o `None` si la ficha no debe enlazar (decisión 9).
+
+    La clave es de solo escritura y no puede pedir los UUID de la organización y
+    del proyecto: la base es el dial `langsmith_project_url`, que una persona copia
+    de la interfaz. Con el dial de LangSmith apagado o la URL vacía, no hay enlace.
+    La consulta y el fragmento de la URL copiada (filtros, vista) se descartan.
+    """
+    if not settings.langsmith_enabled:
+        return None
+    base = settings.langsmith_project_url.strip()
+    if not base:
+        return None
+    parts = urlsplit(base)
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        return None
+    path = parts.path.rstrip("/") + _THREAD_SUFFIX + quote(thread_id, safe="")
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))

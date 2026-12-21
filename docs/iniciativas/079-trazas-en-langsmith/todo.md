@@ -45,7 +45,7 @@ falso. Criterios 2, 4 y 5 en tests.
 
 ## Bloque D — la ficha
 
-- [ ] **LS12** «Abrir en LangSmith» en la ficha, con la URL compuesta desde el dial
+- [x] **LS12** «Abrir en LangSmith» en la ficha, con la URL compuesta desde el dial
       `langsmith_project_url`; sin URL, no aparece.
 
 **Checkpoint D.** Criterio 9 en tests.

@@ -217,6 +217,7 @@ def document_for(
         value = _coerce(name, raw, fields[name].annotation)
         if value != initial[name]:
             _reject_out_of_range(name, value)
+            _reject_bad_url(name, value)
             _reject_integration_without_secrets(name, value, integrations)
         document[name] = value
     return document
@@ -398,6 +399,20 @@ def _reject_out_of_range(name: str, value: object) -> None:
     low, high = bounds
     if value < low or value > high:
         raise ConfigError(name, f"tiene que estar entre {low:g} y {high:g}")
+
+
+# Diales que la interfaz pone en un `href` (079 D9): vacíos o una URL `http(s)`.
+_URL_DIALS = frozenset({"langsmith_project_url"})
+
+
+def _reject_bad_url(name: str, value: object) -> None:
+    if name not in _URL_DIALS or not isinstance(value, str) or not value.strip():
+        return
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(value.strip())
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise ConfigError(name, "tiene que ser una URL http(s) con host, o vacía")
 
 
 def _coerce(name: str, value: object, annotation: object) -> object:
