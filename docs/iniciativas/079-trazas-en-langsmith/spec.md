@@ -157,7 +157,19 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    solo copia `configurable.thread_id` si `metadata` no lo trae ya. Se descarta: el
    hilo de LangSmith tiene que ser el mismo hilo del checkpointer, y la pasada
    degradada es otro. «Hilo de LangSmith» se nombra así en `CONTEXT.md`, junto a
-   **Hilo**. Otros metadatos: `repo`, `pr_id`, `head_sha`, motor,
+   **Hilo**.
+
+   *Enmienda (2026-12-21, LS13):* la interfaz de LangSmith lista un hilo cuyo
+   identificador lleva `/`, pero no lo abre («An unexpected error occurred while
+   loading this thread»). Se comprobó con dos trazas de prueba iguales salvo el
+   hilo: la de `prueba-sin-barra-079` abre y la de `prueba/con-barra-079` no. Toda
+   `review_key` empieza por `owner/repo`. Por eso el hilo de LangSmith es el del
+   checkpointer con `~` en vez de `/` (`tracing.langsmith_thread`), y el worker lo
+   pasa como `metadata={"thread_id": …}` en el `RunnableConfig` del `invoke`. Es
+   justo lo que antes se descartaba, ahora por otro motivo. La correspondencia
+   sigue siendo uno a uno, porque `~` no cabe en un nombre de repositorio de
+   GitHub ni de Bitbucket. El checkpointer conserva su hilo. La pasada degradada
+   sigue siendo otro hilo. Otros metadatos: `repo`, `pr_id`, `head_sha`, motor,
    modelo de cada rol y versión de la política. Etiquetas: el motor y `degradada`
    si lo es.
 6. **La traza nunca tumba una review.** El SDK envía por lotes en un hilo de fondo,

@@ -241,6 +241,16 @@ def client_key(settings: Settings) -> _ClientKey | None:
     )
 
 
+def langsmith_thread(thread_id: str) -> str:
+    """El hilo del checkpointer tal como lo agrupa LangSmith (decisión 5, enmienda).
+
+    La interfaz de LangSmith lista un hilo con `/` pero no lo abre, y toda
+    `review_key` empieza por `owner/repo`. `~` no cabe en un nombre de repositorio
+    de GitHub ni de Bitbucket, así que la sustitución no confunde dos hilos.
+    """
+    return thread_id.replace("/", "~")
+
+
 def job_metadata(
     settings: Settings,
     request: ReviewRequest,
@@ -248,15 +258,16 @@ def job_metadata(
 ) -> dict[str, object]:
     """Lo que permite filtrar las trazas de una review (decisión 5).
 
-    `thread_id` es el del checkpointer: LangGraph ya lo pone en sus *runs*, y aquí
-    cubre los que nacen fuera del grafo, como la llamada al runner. `review_key`
-    junta la pasada completa y la degradada, que son hilos distintos.
+    `thread_id` es el hilo de LangSmith (`langsmith_thread`). El worker lo pasa
+    también en los metadatos del `graph.invoke`, y aquí cubre los *runs* que nacen
+    fuera del grafo, como la llamada al runner. `review_key` junta la pasada
+    completa y la degradada, que son hilos distintos.
     """
     snapshot = dial_snapshot or {}
     engine = snapshot.get("engine") or settings.review_engine
     metadata: dict[str, object] = {
         "review_key": request.review_key,
-        "thread_id": request.thread_id,
+        "thread_id": langsmith_thread(request.thread_id),
         "repo": request.repo,
         "pr_id": request.pr_id,
         "head_sha": request.head_sha,
@@ -461,8 +472,8 @@ def usage_metadata(reply: LlmReply) -> dict[str, Any]:
 
 # --- el enlace de la ficha (bloque D) --------------------------------------------
 
-# Sufijo de un hilo bajo la URL del proyecto en la interfaz de LangSmith. Se
-# comprueba con la primera traza real (plan, decisión 7; LS14).
+# Sufijo de un hilo bajo la URL del proyecto en la interfaz de LangSmith,
+# comprobado con la primera traza real el 2026-12-21 (plan, decisión 7).
 _THREAD_SUFFIX = "/t/"
 
 
@@ -482,5 +493,5 @@ def thread_url(settings: Settings, thread_id: str) -> str | None:
     parts = urlsplit(base)
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         return None
-    path = parts.path.rstrip("/") + _THREAD_SUFFIX + quote(thread_id, safe="")
+    path = parts.path.rstrip("/") + _THREAD_SUFFIX + quote(langsmith_thread(thread_id), safe="")
     return urlunsplit((parts.scheme, parts.netloc, path, "", ""))

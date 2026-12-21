@@ -307,14 +307,15 @@ def test_una_review_deja_el_arbol_de_sus_nodos(recorded: list[RecordingClient]) 
 
     metadata = _metadata(root)
     assert metadata["review_key"] == request.review_key
-    assert metadata["thread_id"] == request.thread_id
+    assert metadata["thread_id"] == "cqm~emotivoo-v2:1:abc:7"
     assert metadata["repo"] == "cqm/emotivoo-v2"
     assert metadata["engine"] == "llm"
     assert metadata["model_reviewer"] == "modelo-x"
     assert "model_verifier" not in metadata
     assert "llm" in (root.get("tags") or [])
-    # Cada nodo hereda el hilo: así LangSmith junta las pasadas de la review.
-    assert all(_metadata(run).get("thread_id") == request.thread_id for run in runs)
+    # Cada nodo hereda el hilo: así LangSmith junta las pasadas de la review. Sin
+    # `/`, que la interfaz de LangSmith lista pero no abre (decisión 5, enmienda).
+    assert all(_metadata(run).get("thread_id") == "cqm~emotivoo-v2:1:abc:7" for run in runs)
 
 
 def test_el_fan_out_cuelga_cada_persona_de_su_traza(recorded: list[RecordingClient]) -> None:
@@ -411,7 +412,9 @@ def test_pausa_y_reanudacion_comparten_el_hilo(recorded: list[RecordingClient]) 
     roots = _roots(recorded[0].runs())
     assert len(roots) == 2
     assert roots[0]["trace_id"] != roots[1]["trace_id"]
-    assert {_metadata(root)["thread_id"] for root in roots} == {request.thread_id}
+    assert {_metadata(root)["thread_id"] for root in roots} == {
+        tracing.langsmith_thread(request.thread_id)
+    }
 
 
 def test_la_pasada_degradada_es_otro_hilo_con_la_misma_review(
@@ -422,7 +425,7 @@ def test_la_pasada_degradada_es_otro_hilo_con_la_misma_review(
     _review(_settings(), request, _graph(_Vcs()))
 
     [root] = _roots(recorded[0].runs())
-    assert _metadata(root)["thread_id"] == f"{request.review_key}:partial"
+    assert _metadata(root)["thread_id"] == "cqm~emotivoo-v2:1:abc:7:partial"
     assert _metadata(root)["review_key"] == request.review_key
     assert "degradada" in root["tags"]
 
@@ -966,5 +969,32 @@ def test_una_review_del_motor_claude_deja_sus_nodos_y_la_llamada_al_runner(
     [call] = _named(runs, "claude-runner")
     assert call.get("parent_run_id") is None
     assert {"scope", "reviewer", "publish"} <= {run["name"] for run in runs}
-    assert {_metadata(root)["thread_id"] for root in _roots(runs)} == {request.thread_id}
+    assert {_metadata(root)["thread_id"] for root in _roots(runs)} == {
+        tracing.langsmith_thread(request.thread_id)
+    }
     assert "claude" in call["tags"]
+
+
+# --- el hilo de LangSmith ---------------------------------------------------------
+
+
+def test_el_hilo_de_langsmith_no_lleva_barra() -> None:
+    """Enmienda a la decisión 5: LangSmith lista un hilo con `/` pero no lo abre."""
+    assert tracing.langsmith_thread("cqm/emotivoo-v2:42:abc:7") == "cqm~emotivoo-v2:42:abc:7"
+    assert tracing.langsmith_thread("goldset/s-reembolso:1:head:gold-1:partial") == (
+        "goldset~s-reembolso:1:head:gold-1:partial"
+    )
+
+
+def test_el_checkpointer_conserva_su_hilo(recorded: list[RecordingClient]) -> None:
+    """Solo cambia el hilo de LangSmith: el estado sigue bajo la `review_key`."""
+    graph = _graph(_Vcs())
+    request = _request()
+    _review(_settings(), request, graph)
+
+    state = graph.get_state({"configurable": {"thread_id": request.thread_id}})
+    assert state.values["request"].review_key == request.review_key
+    renamed = graph.get_state(
+        {"configurable": {"thread_id": tracing.langsmith_thread(request.thread_id)}}
+    )
+    assert not renamed.values

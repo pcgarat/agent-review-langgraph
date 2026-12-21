@@ -825,7 +825,8 @@ def test_con_el_dial_y_la_url_la_ficha_enlaza_al_hilo_de_la_review(
 
     body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
 
-    assert body["langsmith_url"] == f"{_PROJECT_URL}/t/cqm%2Femotivoo-v2%3A42%3Aabc%3A7"
+    # El hilo de LangSmith lleva `~` en vez de `/`: con `/` la interfaz no lo abre.
+    assert body["langsmith_url"] == f"{_PROJECT_URL}/t/cqm~emotivoo-v2%3A42%3Aabc%3A7"
 
 
 def test_la_ficha_enlaza_aunque_la_review_aun_no_tenga_recorrido(

@@ -1068,7 +1068,12 @@ def process_request(
     del PR (spec §4.4).
     """
     logger.info("Procesando review %s (intento %d)", request.review_key, request.attempts + 1)
-    config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
+    config: RunnableConfig = {
+        "configurable": {"thread_id": request.thread_id},
+        # El hilo de LangSmith (079, decisión 5): LangGraph copia el del
+        # checkpointer a los metadatos de sus *runs* solo si este no viene.
+        "metadata": {"thread_id": tracing.langsmith_thread(request.thread_id)},
+    }
     snapshot = _thread_snapshot(graph, config)
     if snapshot is not None and snapshot.interrupts:
         return _resume_paused(
