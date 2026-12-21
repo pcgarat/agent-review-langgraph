@@ -34,11 +34,11 @@ falso. Criterios 2, 4 y 5 en tests.
 
 ## Bloque C — las fronteras
 
-- [ ] **LS8** `TracedLlm` en `ModelRegistry._build`, con `usage_metadata`,
+- [x] **LS8** `TracedLlm` en `ModelRegistry._build`, con `usage_metadata`,
       `ls_provider`, `ls_model_name` y `LlmError` relanzado.
-- [ ] **LS9** `@traceable` en `_serve_one` de `tool_loop.py`.
-- [ ] **LS10** *Run* por llamada en `HttpClaudeRunner.run`, con su duración.
-- [ ] **LS11** Tests: `usage`, `LlmError`, *fingerprint* de las grabaciones, ningún
+- [x] **LS9** *Run* `tool` en `_serve_one` de `tool_loop.py` (`tracing.boundary_run`).
+- [x] **LS10** *Run* por llamada en `HttpClaudeRunner.run`, con su duración.
+- [x] **LS11** Tests: `usage`, `LlmError`, *fingerprint* de las grabaciones, ningún
       secreto en un *run*, modo `metadatos` con `usage_metadata`.
 
 **Checkpoint C.** Criterios 3 y 7 en tests. `make ci` verde.

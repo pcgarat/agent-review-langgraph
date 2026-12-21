@@ -26,8 +26,10 @@ from agent_review.adapters.text_utils import redact_text
 
 if TYPE_CHECKING:
     from langsmith import Client
+    from langsmith.run_trees import RunTree
 
     from agent_review.domain.models import ReviewRequest
+    from agent_review.ports.llm import LlmReply
     from agent_review.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -109,6 +111,10 @@ def build_anonymizer(secrets: Sequence[str]) -> Callable[[Any], Any]:
     from langsmith.anonymizer import create_anonymizer
 
     def replace(text: str, path: list[str | int]) -> str:
+        if _is_model_text(path):
+            # El prompt y la respuesta del modelo pasan enteros, con la redacción: son
+            # lo que se viene a mirar, y la ventana del modelo ya los acota.
+            return redact(text, secrets)
         if any(isinstance(step, str) and step in LARGE_KEYS for step in path):
             return summarize(text)
         send = _SEND_REPR.match(text)
@@ -119,6 +125,18 @@ def build_anonymizer(secrets: Sequence[str]) -> Callable[[Any], Any]:
         return redact(text, secrets)
 
     return create_anonymizer(replace, max_depth=_MAX_DEPTH)
+
+
+def _is_model_text(path: Sequence[str | int]) -> bool:
+    """`messages[i].content` de la entrada o `choices[i].message.content` de la salida.
+
+    Son las rutas que escribe `llm_inputs` y `llm_outputs`. Ninguna clave del estado
+    del grafo se llama `messages` ni `choices`.
+    """
+    match list(path):
+        case ["messages", int(), "content"] | ["choices", int(), "message", "content"]:
+            return True
+    return False
 
 
 class _ClientKey(NamedTuple):
@@ -309,3 +327,132 @@ def flush(timeout: float = FLUSH_TIMEOUT_S) -> None:
 def close(timeout: float = FLUSH_TIMEOUT_S) -> None:
     """Vacía y cierra el cliente al apagar el worker. Nunca lanza."""
     CLIENTS.close(timeout)
+
+
+# --- fronteras que LangGraph no ve (bloque C) ------------------------------------
+
+
+class BoundaryRun:
+    """El *run* de una frontera, o nada si la traza está apagada.
+
+    `finish` deja las salidas y los tokens. Nunca lanza: un fallo del SDK al
+    cerrar se registra y la llamada sigue (decisión 6).
+    """
+
+    def __init__(self, run: RunTree | None = None) -> None:
+        self._run = run
+
+    @property
+    def active(self) -> bool:
+        return self._run is not None
+
+    def finish(
+        self,
+        outputs: Mapping[str, Any],
+        *,
+        usage_metadata: Mapping[str, Any] | None = None,
+    ) -> None:
+        if self._run is None:
+            return
+        try:
+            if usage_metadata is not None:
+                self._run.set(usage_metadata=dict(usage_metadata))  # type: ignore[arg-type]
+            self._run.end(outputs=dict(outputs))
+        except Exception:
+            logger.warning("No se pudo cerrar el run %s", self._run.name, exc_info=True)
+
+
+_OFF = BoundaryRun()
+
+
+@contextmanager
+def boundary_run(
+    name: str,
+    *,
+    run_type: str,
+    inputs: Mapping[str, Any],
+    metadata: Mapping[str, Any] | None = None,
+) -> Generator[BoundaryRun]:
+    """Un *run* hijo del nodo en curso para lo que LangGraph no ve.
+
+    El modelo, las lecturas del bucle y la llamada al runner pasan por aquí: es el
+    único sitio que importa `langsmith` fuera del cliente. Fuera de un contexto de
+    traza no crea nada y cuesta mirar un `contextvar`. Si el SDK falla al abrir o al
+    cerrar, la llamada sigue sin *run*. Una excepción de la llamada cierra el *run*
+    con error y se relanza tal cual.
+    """
+    from langsmith import trace
+    from langsmith.utils import tracing_is_enabled
+
+    if not tracing_is_enabled():
+        yield _OFF
+        return
+    try:
+        span = trace(
+            name,
+            run_type=run_type,  # type: ignore[arg-type]
+            inputs=dict(inputs),
+            metadata=dict(metadata or {}),
+        )
+        run = span.__enter__()
+    except Exception:
+        logger.warning("No se pudo abrir el run %s; sigue sin él", name, exc_info=True)
+        yield _OFF
+        return
+    try:
+        yield BoundaryRun(run)
+    except BaseException as exc:
+        _exit_quietly(span, exc)
+        raise
+    _exit_quietly(span, None)
+
+
+def _exit_quietly(span: Any, exc: BaseException | None) -> None:
+    try:
+        if exc is None:
+            span.__exit__(None, None, None)
+        else:
+            span.__exit__(type(exc), exc, exc.__traceback__)
+    except Exception:
+        logger.warning("No se pudo cerrar un run de LangSmith", exc_info=True)
+
+
+def llm_inputs(system: str, prompt: str) -> dict[str, Any]:
+    """Entrada de un *run* `llm` en el formato de chat que LangSmith pinta."""
+    return {
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ]
+    }
+
+
+def llm_outputs(reply: LlmReply) -> dict[str, Any]:
+    """Salida de un *run* `llm`: la de `/chat/completions`, que es lo que respondió."""
+    return {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": reply.text},
+                "finish_reason": reply.finish_reason,
+            }
+        ]
+    }
+
+
+def usage_metadata(reply: LlmReply) -> dict[str, Any]:
+    """El `usage` de la respuesta en el formato de LangSmith (decisión 4).
+
+    El SDK no traduce el bloque `usage` de OpenAI. `completion_tokens` ya incluye
+    el razonamiento, como `output_tokens` en LangSmith. `cached_tokens` en `None`
+    es «no medido», no 0: entonces no se manda.
+    """
+    usage: dict[str, Any] = {
+        "input_tokens": reply.prompt_tokens,
+        "output_tokens": reply.completion_tokens,
+        "total_tokens": reply.total_tokens,
+    }
+    if reply.cached_tokens is not None:
+        usage["input_token_details"] = {"cache_read": reply.cached_tokens}
+    if reply.reasoning_tokens:
+        usage["output_token_details"] = {"reasoning": reply.reasoning_tokens}
+    return usage

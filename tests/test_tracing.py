@@ -1,4 +1,4 @@
-"""Trazas de la review en LangSmith (079, bloque B).
+"""Trazas de la review en LangSmith (079, bloques B y C).
 
 Ningún test sale a la red. El cliente que graba es un `Client` real con las opciones
 de producción (`client_options`): solo cambia el último paso, el envío, así que el
@@ -7,19 +7,30 @@ anonimizador y el recorte que se prueban son los de verdad.
 
 from __future__ import annotations
 
+import importlib
 import json
+import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import requests
+import yaml
+from context_fakes import APP, APP_TEXT, build_fixture_reader
 from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import Client, traceable
 from langsmith import utils as ls_utils
 from langsmith.schemas import LangSmithInfo
 
 from agent_review import tracing
+from agent_review.adapters.claude_artifact import ClaudeArtifactReviewer, ClaudeArtifactStore
+from agent_review.adapters.claude_client import HttpClaudeRunner
+from agent_review.adapters.openai_llm import OpenAiCompatibleLlm
+from agent_review.adapters.tool_loop import ReviewToolsOptions, run_tool_loop
 from agent_review.domain.models import (
     AutofixClass,
     DecisionOutcome,
@@ -32,8 +43,13 @@ from agent_review.domain.models import (
     Severity,
 )
 from agent_review.graph.build import build_graph
+from agent_review.models_config import load_models_config
+from agent_review.models_registry import ModelRegistry, TracedLlm
 from agent_review.paused_store import InMemoryPausedStore
 from agent_review.policy.engine import PolicyEngine
+from agent_review.ports.claude import ClaudeQuotaExceeded
+from agent_review.ports.context import ContextLimits
+from agent_review.ports.llm import LlmReply, LlmTruncatedError
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
 from agent_review.queue import InMemoryReviewQueue
 from agent_review.settings import Settings
@@ -547,3 +563,408 @@ def test_known_secrets_son_los_del_contrato() -> None:
     assert _SECRET in secrets
     assert _KEY in secrets
     assert "https://eu.api.smith.langchain.com" not in secrets
+
+
+# --- bloque C: las fronteras -----------------------------------------------------
+
+
+class _Model:
+    """`LlmPort` falso: guarda lo que recibe y responde con `usage`."""
+
+    def __init__(
+        self,
+        replies: list[LlmReply] | None = None,
+        error: BaseException | None = None,
+    ) -> None:
+        self.replies = replies or [
+            LlmReply(
+                text='{"findings": []}',
+                prompt_tokens=120,
+                completion_tokens=40,
+                reasoning_tokens=25,
+                cached_tokens=100,
+                finish_reason="stop",
+            )
+        ]
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    def complete(self, **kwargs: Any) -> LlmReply:
+        self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return self.replies[min(len(self.calls), len(self.replies)) - 1]
+
+
+def _traced(inner: Any) -> TracedLlm:
+    return TracedLlm(inner, name="modelo-a", provider="nan", api_model="deepseek-v4-flash")
+
+
+@traceable(name="reviewer")
+def _in_node(call: Callable[[], Any]) -> Any:
+    """Hace de nodo: el *run* de la frontera tiene que colgar de él."""
+    return call()
+
+
+def _named(runs: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    return [run for run in runs if run["name"] == name]
+
+
+def _seconds(run: dict[str, Any]) -> float:
+    """Duración de un *run*: el SDK manda las fechas como texto ISO."""
+    start, end = (datetime.fromisoformat(str(run[key])) for key in ("start_time", "end_time"))
+    return (end - start).total_seconds()
+
+
+def _sent(client: RecordingClient) -> str:
+    return json.dumps(client.posts + client.patches, default=str)
+
+
+def test_el_modelo_deja_un_run_llm_con_su_usage(recorded: list[RecordingClient]) -> None:
+    """LS8: prompt, respuesta, tokens traducidos y proveedor, colgado de su nodo."""
+    model = _traced(_Model())
+    with tracing.job_context(_settings(), _request()):
+        reply = _in_node(
+            lambda: model.complete(system="Eres un revisor.", prompt="Revisa.", max_tokens=900)
+        )
+
+    assert reply.text == '{"findings": []}'
+    runs = recorded[0].runs()
+    [node] = _named(runs, "reviewer")
+    [llm] = _named(runs, "modelo-a")
+    assert llm["run_type"] == "llm"
+    assert str(llm["parent_run_id"]) == str(node["id"])
+    assert llm["inputs"]["messages"] == [
+        {"role": "system", "content": "Eres un revisor."},
+        {"role": "user", "content": "Revisa."},
+    ]
+    assert llm["outputs"]["choices"][0]["message"]["content"] == '{"findings": []}'
+    assert llm["outputs"]["choices"][0]["finish_reason"] == "stop"
+    metadata = _metadata(llm)
+    assert metadata["ls_provider"] == "nan"
+    assert metadata["ls_model_name"] == "deepseek-v4-flash"
+    assert metadata["ls_max_tokens"] == 900
+    assert metadata["usage_metadata"] == {
+        "input_tokens": 120,
+        "output_tokens": 40,
+        "total_tokens": 160,
+        "input_token_details": {"cache_read": 100},
+        "output_token_details": {"reasoning": 25},
+    }
+    assert _seconds(llm) >= 0
+
+
+def test_cache_no_medida_no_se_inventa_un_cero() -> None:
+    usage = tracing.usage_metadata(LlmReply(text="", prompt_tokens=3, completion_tokens=1))
+    assert usage == {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}
+
+
+def test_el_registro_envuelve_el_adaptador_y_traduce_el_usage_del_proveedor(
+    recorded: list[RecordingClient],
+) -> None:
+    """`ModelRegistry._build` siempre devuelve `TracedLlm`; el `usage` sale del JSON real."""
+    config = load_models_config(
+        yaml.safe_load(
+            "version: 1\n"
+            "providers:\n"
+            "  nan: {base_url: 'https://api.nan.test/v1', api_key: sk-prueba}\n"
+            "models:\n"
+            "  modelo-a: {provider: nan, kind: chat, api_model: deepseek-v4-flash}\n"
+        )
+    )
+    registry = ModelRegistry(config, env={}, roles={"correctness": "modelo-a"})
+    port = registry.port_for("correctness")
+    assert isinstance(port, TracedLlm)
+    assert isinstance(port.inner, OpenAiCompatibleLlm)
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "hola"}, "finish_reason": "stop"}],
+                "usage": {
+                    "prompt_tokens": 50,
+                    "completion_tokens": 9,
+                    "prompt_tokens_details": {"cached_tokens": 32},
+                    "completion_tokens_details": {"reasoning_tokens": 4},
+                },
+            },
+        )
+
+    port.inner._client = httpx.Client(transport=httpx.MockTransport(provider))
+    with tracing.job_context(_settings(), _request()):
+        reply = port.complete(system="s", prompt="p", max_tokens=100)
+
+    [llm] = _named(recorded[0].runs(), "modelo-a")
+    usage = _metadata(llm)["usage_metadata"]
+    assert usage["input_tokens"] == reply.prompt_tokens == 50
+    assert usage["output_tokens"] == reply.completion_tokens == 9
+    assert usage["input_token_details"] == {"cache_read": 32}
+    assert usage["output_token_details"] == {"reasoning": reply.reasoning_tokens}
+    assert _metadata(llm)["ls_model_name"] == "deepseek-v4-flash"
+
+
+def test_un_llm_error_cierra_el_run_con_error_y_se_relanza_tal_cual(
+    recorded: list[RecordingClient],
+) -> None:
+    """LS8: el bucle distingue el corte por presupuesto; el decorador no lo cambia."""
+    original = LlmTruncatedError("corte sin contenido", capped_from=4000)
+    model = _traced(_Model(error=original))
+    with tracing.job_context(_settings(), _request()), pytest.raises(LlmTruncatedError) as raised:
+        model.complete(system="s", prompt="p", max_tokens=100)
+
+    assert raised.value is original
+    assert raised.value.capped_from == 4000
+    [llm] = _named(recorded[0].runs(), "modelo-a")
+    assert "LlmTruncatedError" in llm["error"]
+    assert "usage_metadata" not in _metadata(llm)
+
+
+def test_sin_traza_el_decorador_no_emite_y_delega_igual(recorded: list[RecordingClient]) -> None:
+    inner = _Model()
+    model = _traced(inner)
+    reply = model.complete(system="s", prompt="p", max_tokens=10)
+    with tracing.job_context(_settings(langsmith_enabled=False), _request()):
+        model.complete(system="s", prompt="p", max_tokens=10)
+
+    assert reply.total_tokens == 160
+    assert len(inner.calls) == 2
+    assert recorded == []
+    # Lo que el adaptador expone además de `complete` sigue a la vista.
+    assert model.calls is inner.calls
+
+
+def test_un_fallo_del_sdk_al_abrir_el_run_no_tumba_la_llamada(
+    monkeypatch: pytest.MonkeyPatch, recorded: list[RecordingClient]
+) -> None:
+    import langsmith
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("SDK roto")
+
+    monkeypatch.setattr(langsmith, "trace", broken)
+    inner = _Model()
+    with tracing.job_context(_settings(), _request()):
+        reply = _traced(inner).complete(system="s", prompt="p", max_tokens=10)
+    assert reply.text == '{"findings": []}'
+    assert len(inner.calls) == 1
+
+
+def _harness() -> Any:
+    """El harness del gold set vive en `tests/eval`, fuera del `sys.path` de este fichero."""
+    folder = str(Path(__file__).resolve().parent / "eval")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    return importlib.import_module("harness")
+
+
+def test_las_grabaciones_del_gold_set_no_cambian_con_el_decorador(
+    recorded: list[RecordingClient],
+) -> None:
+    """LS11 y ADR-0017: con y sin `TracedLlm`, la misma llamada y el mismo *fingerprint*."""
+    harness = _harness()
+    call = {
+        "system": "Eres un revisor.",
+        "prompt": "Revisa el PR.",
+        "max_tokens": 4000,
+        "json_mode": "json_schema",
+        "response_schema": {"type": "object"},
+    }
+
+    def record(port: Any) -> Any:
+        recording = harness.Recording(case="pr_3", case_fingerprint="sha256:caso", calls={})
+        harness.RecordingLlm(port, recording, role="correctness").complete(**call)
+        return recording
+
+    bare = _Model()
+    plain = record(bare)
+    wrapped = _Model()
+    with tracing.job_context(_settings(), _request(goldset="pr_3")):
+        traced = record(_traced(wrapped))
+
+    assert _named(recorded[0].runs(), "modelo-a"), "la llamada se trazó"
+    assert list(traced.calls) == list(plain.calls)
+    assert wrapped.calls == bare.calls
+    assert "on_reasoning" not in wrapped.calls[0], "solo se pasa si alguien escucha"
+
+
+def test_ninguna_frontera_saca_un_secreto(recorded: list[RecordingClient]) -> None:
+    """Criterio 7: modelo, lectura y runner pasan por el anonimizador."""
+    model = _traced(_Model(replies=[LlmReply(text=f"eco {_SECRET}", prompt_tokens=1)]))
+
+    def runner_ok(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(200, json={"stdout": f"stdout con {_SECRET}"})
+
+    runner = HttpClaudeRunner(
+        url="http://claude-runner",
+        token=_SECRET,
+        timeout_s=1,
+        client=httpx.Client(transport=httpx.MockTransport(runner_ok)),
+    )
+    with tracing.job_context(_settings(), _request()):
+        model.complete(system=f"clave {_SECRET}", prompt="ghp_" + "x" * 36, max_tokens=10)
+        runner.run(repo="r", pr_id=1, head_sha="h", base_sha="b", instructions=f"usa {_SECRET}")
+
+    sent = _sent(recorded[0])
+    assert {"modelo-a", "claude-runner"} <= {run["name"] for run in recorded[0].runs()}
+    assert _SECRET not in sent
+    assert "ghp_xxxx" not in sent
+
+
+def test_el_prompt_del_modelo_pasa_entero_aunque_sea_grande(
+    recorded: list[RecordingClient],
+) -> None:
+    """Decisión 3 del plan: el tope de 256 KiB es para el estado, no para el prompt."""
+    prompt = (_CODE + "\n") * (tracing.MAX_TEXT_BYTES // len(_CODE) + 10)
+    assert len(prompt.encode()) > tracing.MAX_TEXT_BYTES
+    with tracing.job_context(_settings(), _request()):
+        _traced(_Model()).complete(system="s", prompt=prompt, max_tokens=10)
+
+    [llm] = _named(recorded[0].runs(), "modelo-a")
+    assert llm["inputs"]["messages"][1]["content"] == prompt
+
+
+def test_modo_metadatos_conserva_los_tokens_del_modelo(recorded: list[RecordingClient]) -> None:
+    """LS11: sin prompt ni respuesta, pero con `usage_metadata` y el modelo."""
+    with tracing.job_context(_settings(langsmith_payloads="metadatos"), _request()):
+        _traced(_Model()).complete(system="s", prompt=_CODE, max_tokens=10)
+
+    [llm] = _named(recorded[0].runs(), "modelo-a")
+    assert _CODE not in _sent(recorded[0])
+    assert '{"findings": []}' not in _sent(recorded[0])
+    assert _metadata(llm)["usage_metadata"]["output_tokens"] == 40
+    assert _metadata(llm)["ls_model_name"] == "deepseek-v4-flash"
+
+
+def test_cada_lectura_del_bucle_es_un_run_tool_con_ruta_y_tamano(
+    tmp_path: Path, recorded: list[RecordingClient]
+) -> None:
+    """LS9: la herramienta da nombre al *run*; el contenido no viaja, el tamaño sí."""
+    model = _traced(
+        _Model(
+            replies=[
+                LlmReply(text=json.dumps({"tools": [{"tool": "read_file", "path": APP}]})),
+                LlmReply(text=json.dumps({"tools": [{"tool": "borrar", "path": APP}]})),
+                LlmReply(text=json.dumps({"findings": []})),
+            ]
+        )
+    )
+    with tracing.job_context(_settings(), _request()):
+        _in_node(
+            lambda: run_tool_loop(
+                model,
+                system="Eres un revisor.",
+                prompt="Revisa el PR.",
+                reader=build_fixture_reader(tmp_path),
+                limits=ContextLimits(),
+                options=ReviewToolsOptions(),
+                is_final=lambda data: "findings" in data,
+                review_key="r:1",
+            )
+        )
+
+    runs = recorded[0].runs()
+    [node] = _named(runs, "reviewer")
+    [read] = _named(runs, "read_file")
+    [unknown] = _named(runs, "borrar")
+    assert read["run_type"] == "tool"
+    assert str(read["parent_run_id"]) == str(node["id"])
+    assert read["inputs"] == {"tool": "read_file", "args": {"tool": "read_file", "path": APP}}
+    assert read["outputs"]["bytes_served"] >= len(APP_TEXT.strip())
+    assert read["outputs"]["error"] is False
+    assert unknown["outputs"]["error"] is True
+    assert len(_named(runs, "modelo-a")) == 3
+    # El fichero leído va en el prompt del turno siguiente, no en el *run* de la lectura.
+    assert APP_TEXT.strip() not in json.dumps(read, default=str)
+
+
+def test_la_llamada_al_runner_es_un_run_con_su_duracion(recorded: list[RecordingClient]) -> None:
+    """LS10: la duración y el resultado; ni tokens ni el token del runner."""
+
+    def ok(request: httpx.Request) -> httpx.Response:
+        del request
+        time.sleep(0.01)
+        return httpx.Response(200, json={"stdout": "[]"})
+
+    runner = HttpClaudeRunner(
+        url="http://claude-runner",
+        token="t",
+        timeout_s=1,
+        client=httpx.Client(transport=httpx.MockTransport(ok)),
+    )
+    with tracing.job_context(_settings(), _request()):
+        assert runner.run(repo="r", pr_id=1, head_sha="h", base_sha="b", model="opus") == "[]"
+
+    [run] = _named(recorded[0].runs(), "claude-runner")
+    assert run["outputs"] == {"stdout": "[]"}
+    assert run["inputs"]["head_sha"] == "h"
+    assert _metadata(run)["ls_model_name"] == "opus"
+    assert "usage_metadata" not in _metadata(run)
+    assert _seconds(run) >= 0.01
+
+
+def test_un_fallo_del_runner_queda_en_el_run_y_se_relanza(
+    recorded: list[RecordingClient],
+) -> None:
+    def cupo(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(429, text="quota")
+
+    runner = HttpClaudeRunner(
+        url="http://claude-runner",
+        token="t",
+        timeout_s=1,
+        client=httpx.Client(transport=httpx.MockTransport(cupo)),
+    )
+    with tracing.job_context(_settings(), _request()), pytest.raises(ClaudeQuotaExceeded):
+        runner.run(repo="r", pr_id=1, head_sha="h", base_sha="b")
+
+    [run] = _named(recorded[0].runs(), "claude-runner")
+    assert "ClaudeQuotaExceeded" in run["error"]
+
+
+def test_una_review_del_motor_claude_deja_sus_nodos_y_la_llamada_al_runner(
+    tmp_path: Path, recorded: list[RecordingClient]
+) -> None:
+    """Criterio 3: la llamada va antes del grafo, como traza propia en el mismo hilo."""
+    calls: list[str] = []
+
+    def ok(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content)["head_sha"])
+        stdout = json.dumps({"status": "complete", "findings": [], "pre_existing_findings": []})
+        return httpx.Response(200, json={"stdout": stdout})
+
+    store = ClaudeArtifactStore(root=tmp_path)
+    runner = HttpClaudeRunner(
+        url="http://claude-runner",
+        token="t",
+        timeout_s=1,
+        client=httpx.Client(transport=httpx.MockTransport(ok)),
+    )
+    graph = build_graph(
+        vcs=_Vcs(),
+        reviewers=[ClaudeArtifactReviewer(store)],
+        policy=PolicyEngine({"version": 7, "default_action": "report", "rules": []}),
+    ).compile(checkpointer=InMemorySaver())
+    request = _request()
+    snapshot = {"engine": "claude", "models": {}}
+
+    with tracing.job_context(_settings(), request, snapshot):
+        outcome = process_request(
+            graph,
+            request,
+            claude_runner=runner,
+            claude_store=store,
+            dial_snapshot=snapshot,
+        )
+
+    assert not outcome.paused
+    assert calls == [request.head_sha]
+    runs = recorded[0].runs()
+    [call] = _named(runs, "claude-runner")
+    assert call.get("parent_run_id") is None
+    assert {"scope", "reviewer", "publish"} <= {run["name"] for run in runs}
+    assert {_metadata(root)["thread_id"] for root in _roots(runs)} == {request.thread_id}
+    assert "claude" in call["tags"]

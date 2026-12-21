@@ -74,6 +74,16 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    en `claude_client.py`. El worker solo llama a `tracing.py`. Ningún nodo importa
    `langsmith`. Si un día se cambia de plataforma, se cambian esas fronteras o se
    exporta por OpenTelemetry.
+
+   *Enmienda (2026-12-21, LS8–LS10):* las fronteras tampoco importan `langsmith`.
+   Las tres abren su *run* con `tracing.boundary_run`, que no lanza por la traza y
+   relanza tal cual el error de la llamada. Así solo `tracing.py` conoce el SDK.
+   Un `@traceable` en `_serve_one` no podía nombrar el *run* con la herramienta,
+   que se conoce dentro. El *run* del modelo escribe `system` y `prompt` como
+   `messages` y la respuesta como `choices`, el formato de chat que LangSmith
+   pinta. Esas dos rutas pasan enteras, sin el tope de 256 KiB del estado: la
+   ventana del modelo ya las acota. La llamada al runner va antes del grafo, así
+   que es una traza raíz propia con el mismo `thread_id`: cae en el mismo hilo.
 2. **Se enciende con un dial, no con el entorno.** `LANGSMITH_TRACING=true` en el
    entorno se lee al arrancar y obligaría a reiniciar. Los diales viven en la base de
    datos y se aplican al siguiente job
@@ -226,7 +236,7 @@ Qué se ve en el hilo de una review del motor `llm`:
 | Traza | `graph.invoke` de una pasada | LangGraph |
 | Nodo | `scope`, `depth`, `intent`, `select`, `reviewer` (una por persona), `merge`, `verify`, `policy`, `hitl`, `publish`… | LangGraph |
 | Modelo | cada turno del bucle de herramientas, del verificador y del fixer | `TracedLlm` |
-| Herramienta | lecturas del bucle (`read_file`, `read_diff`, `grep`, `list_dir`, `outline`) | `@traceable` en `tool_loop.py`, con la ruta y el tamaño |
+| Herramienta | lecturas del bucle (`read_file`, `read_diff`, `grep`, `list_dir`, `git_*`) | `tracing.boundary_run` en `_serve_one` de `tool_loop.py`, con la ruta y el tamaño |
 
 Sin el dial encendido, `tracing_context(enabled=False)` y el comportamiento es el de
 hoy: ni un byte sale y no hay coste.

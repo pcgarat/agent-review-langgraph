@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import httpx
 
+from agent_review import tracing
 from agent_review.ports.claude import (
     ClaudeCeiling,
     ClaudeClusterLimited,
@@ -46,6 +47,47 @@ class HttpClaudeRunner:
         timeout_s: float | None = None,
         model: str | None = None,
         instructions: str | None = None,
+    ) -> str:
+        # Un *run* por llamada en LangSmith (079): la duración y el resultado. El
+        # runner no reporta `usage`, así que no hay tokens.
+        inputs: dict[str, object] = {
+            "repo": repo,
+            "pr_id": pr_id,
+            "head_sha": head_sha,
+            "base_sha": base_sha,
+            "max_turns": max_turns,
+            "timeout_s": timeout_s,
+            "model": model,
+            "instructions": instructions,
+        }
+        metadata = {"ls_model_name": model} if model else None
+        with tracing.boundary_run(
+            "claude-runner", run_type="chain", inputs=inputs, metadata=metadata
+        ) as run:
+            stdout = self._post_run(
+                repo=repo,
+                pr_id=pr_id,
+                head_sha=head_sha,
+                base_sha=base_sha,
+                max_turns=max_turns,
+                timeout_s=timeout_s,
+                model=model,
+                instructions=instructions,
+            )
+            run.finish({"stdout": stdout})
+        return stdout
+
+    def _post_run(
+        self,
+        *,
+        repo: str,
+        pr_id: int,
+        head_sha: str,
+        base_sha: str,
+        max_turns: int | None,
+        timeout_s: float | None,
+        model: str | None,
+        instructions: str | None,
     ) -> str:
         headers: dict[str, str] = {}
         if self._token and not is_missing(self._token):

@@ -35,9 +35,9 @@ documentos. Con el dial apagado, cada bloque se puede desplegar sin efecto.
    anonimizador, que es la única función que el SDK llama cuando hay uno (spec,
    enmienda a la decisión 7). Un texto bajo una clave grande del estado (`diff`,
    `contents`, `docs`, `solutions`, `change_map`), el `repr` de un `Send` y
-   cualquier texto de más de 256 KiB salen como `<n bytes sha256:…>`. Las claves del
-   *run* del modelo (`system`, `prompt`) pasan enteras en modo `completo`, con la
-   redacción. En modo `metadatos` el cliente lleva `hide_inputs=True` y
+   cualquier texto de más de 256 KiB salen como `<n bytes sha256:…>`. El prompt y la
+   respuesta del modelo (`messages[i].content` y `choices[i].message.content`)
+   pasan enteros en modo `completo`, con la redacción. En modo `metadatos` el cliente lleva `hide_inputs=True` y
    `hide_outputs=True`; `usage_metadata` viaja en los metadatos y se conserva.
 4. **El anonimizador sale de `secrets_for`.** Los valores que tapa son los secretos
    que el proceso declara en su contrato (ADR-0022), los mismos que hoy tapa
@@ -60,6 +60,13 @@ documentos. Con el dial apagado, cada bloque se puede desplegar sin efecto.
 8. **Los tests no salen a la red.** Un cliente falso que acumula los *runs* en
    memoria (o `Client` con un `session` falso) fija el árbol. El test de
    «inalcanzable» usa un endpoint `http://127.0.0.1:9` con tope de `flush` corto.
+
+9. **Una sola puerta para las fronteras** (LS8–LS10). `tracing.boundary_run` abre
+   el *run* de lo que LangGraph no ve y `finish` deja salidas y tokens. Ni lanza
+   por la traza ni toca el error de la llamada. Sustituye a los `@traceable` de
+   las fronteras: el *run* de una lectura se llama como su herramienta, que solo
+   se conoce dentro de `_serve_one`, y así `langsmith` solo se importa en
+   `tracing.py` (spec, enmienda a la decisión 1).
 
 ## Orden y dependencias
 
@@ -107,8 +114,8 @@ por tests.
 - **LS8.** `TracedLlm` en `models_registry.py`: *run* `llm` con `system` y `prompt`,
   `usage_metadata` traducido de `LlmReply`, `ls_provider` y `ls_model_name`, error
   con `LlmError` relanzado tal cual.
-- **LS9.** `@traceable(run_type="tool")` en `_serve_one` de `tool_loop.py`, con la
-  herramienta, la ruta y los bytes servidos.
+- **LS9.** *Run* `tool` en `_serve_one` de `tool_loop.py` (`tracing.boundary_run`,
+  decisión 9), con la herramienta, la ruta y los bytes servidos.
 - **LS10.** *Run* por llamada en `HttpClaudeRunner.run` (`claude_client.py`), con la
   duración y el resultado, sin tokens.
 - **LS11.** Tests: traducción del `usage`, `LlmError` relanzado, grabaciones del gold
@@ -150,7 +157,7 @@ por tests.
 | `docs/arquitectura.md` §2 | `tracing.py` y las fronteras que importan `langsmith` |
 | `docs/arquitectura.md` §7 | D14 acotada: queda el interior del CLI y el `fix-worker` |
 | `docs/desarrollo.md` §2 | Zona de tests de trazas |
-| `docs/desarrollo.md` §3 | Cómo trazar una frontera nueva (`@traceable` y el filtro de claves) |
+| `docs/desarrollo.md` §3 | Cómo trazar una frontera nueva (`tracing.boundary_run` y el filtro de claves) |
 | `docs/desarrollo.md` §4 | Invariante: la traza nunca tumba una review |
 | `docs/adr/0075-…` | Trazas por contexto, sin puerto propio; alternativas: Langfuse, `TracingPort` |
 | `CONTEXT.md` | «Hilo de LangSmith», junto a **Hilo** |

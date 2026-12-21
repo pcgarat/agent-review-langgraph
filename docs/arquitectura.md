@@ -123,7 +123,8 @@ src/agent_review/
 ├── api/  worker/  cli.py   Procesos (raíces de composición)
 └── settings.py profile.py errors.py queue.py idempotency.py pending_store.py
     paused_store.py checkpointer.py scope.py decision.py trace.py
-    tracing.py      Trazas en LangSmith (079): cliente, contexto del job y redacción
+    tracing.py      Trazas en LangSmith (079): cliente, contexto del job, redacción y
+                    el run de las fronteras (modelo, lecturas, runner)
 ```
 
 La interfaz no vive en Python: es el escritorio (`escritorio/`, Vite, React y
