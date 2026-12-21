@@ -170,6 +170,15 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    los tiempos y los tokens, sin código. El filtro de salidas deja pasar
    `usage_metadata` tal cual: sin él, el *run* del modelo pierde los tokens, que es
    justo lo que este modo promete conservar.
+
+   *Enmienda (2026-12-21, LS5):* el SDK no puede hacer las dos cosas a la vez. Con
+   `anonymizer`, `Client` no llama a `hide_inputs` ni a `hide_outputs` como
+   funciones (`_hide_run_inputs`). Por eso el anonimizador hace también el recorte
+   de la decisión 8, por la ruta de cada texto. En modo `metadatos` el cliente
+   lleva `hide_inputs=True` y `hide_outputs=True`: las entradas y salidas salen
+   vacías, sin tamaño ni huella. Los tokens no se pierden, porque
+   `run.set(usage_metadata=…)` los guarda en los metadatos del *run*, que solo
+   pasan por la redacción.
 8. **El estado del grafo no viaja entero.** LangGraph registra como entrada y salida
    de cada nodo el estado que recibe y lo que escribe. En esta review el estado lleva
    el diff y los hallazgos, y el fan-out lo repite por persona. Un filtro de entradas
@@ -179,6 +188,12 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    un límite por *run* documentado, pero hay informes de *runs* de más de 20 MB que
    se descartan enteros, no recortados. Un nodo que no aparece en el árbol hace
    que la traza mienta.
+
+   *Enmienda (2026-12-21, LS7):* el *router* del fan-out devuelve `Send`, que el SDK
+   serializa con su `repr`: el estado de la rama, con el diff, en un solo texto que
+   ninguna clave nombra. El anonimizador lo reconoce y deja el nodo de destino con
+   el tamaño y la huella. Un texto de más de 256 KiB bajo cualquier clave sale
+   también como resumen, como red para un campo grande con otro nombre.
 9. **La ficha enlaza a la traza.** Con el dial encendido, la ficha de la review
    ([ADR-0062](../../adr/0062-ficha-de-la-review.md)) muestra «Abrir en LangSmith»,
    que lleva al hilo de esa `review_key`. Sin dial, no aparece. La URL de un hilo

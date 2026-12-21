@@ -21,11 +21,11 @@ enseña la prueba; `make ci` verde.
 
 ## Bloque B — el núcleo
 
-- [ ] **LS5** `agent_review/tracing.py`: caché de clientes, anonimizador, filtros de
+- [x] **LS5** `agent_review/tracing.py`: caché de clientes, anonimizador, filtros de
       entradas y salidas, `job_context` y `flush`.
-- [ ] **LS6** `job_context` alrededor de `process_request` en `_consume`, con
+- [x] **LS6** `job_context` alrededor de `process_request` en `_consume`, con
       metadatos y etiquetas; `flush` con tope al terminar el job y al apagarse.
-- [ ] **LS7** Tests del núcleo: dial apagado (también con `LANGSMITH_TRACING=true`),
+- [x] **LS7** Tests del núcleo: dial apagado (también con `LANGSMITH_TRACING=true`),
       endpoint inalcanzable y `429`, árbol de nodos, anidamiento del fan-out, pausa y
       reanudación en el mismo hilo.
 

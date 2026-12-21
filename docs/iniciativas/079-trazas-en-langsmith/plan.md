@@ -31,11 +31,14 @@ documentos. Con el dial apagado, cada bloque se puede desplegar sin efecto.
    `anonymizer`, `hide_inputs` y `hide_outputs` de `tracing.py` y con
    `auto_batch_tracing` por defecto (decisión 6 de la spec). Si cambia el par, se
    crea otro y el anterior se cierra con `flush` y tope.
-3. **El filtro de estado decide por nombre de clave.** `hide_inputs` y
-   `hide_outputs` reciben el diccionario, no el tipo de *run*. Las claves grandes del
-   estado (`diff`, contenidos de fichero) se cambian por `{"bytes": n, "sha256": …}`.
-   Las del *run* del modelo (`system`, `prompt`) pasan enteras en modo `completo`. En
-   modo `metadatos` se resume todo salvo `usage_metadata`, que pasa tal cual.
+3. **El filtro de estado decide por la ruta de la clave.** Va dentro del
+   anonimizador, que es la única función que el SDK llama cuando hay uno (spec,
+   enmienda a la decisión 7). Un texto bajo una clave grande del estado (`diff`,
+   `contents`, `docs`, `solutions`, `change_map`), el `repr` de un `Send` y
+   cualquier texto de más de 256 KiB salen como `<n bytes sha256:…>`. Las claves del
+   *run* del modelo (`system`, `prompt`) pasan enteras en modo `completo`, con la
+   redacción. En modo `metadatos` el cliente lleva `hide_inputs=True` y
+   `hide_outputs=True`; `usage_metadata` viaja en los metadatos y se conserva.
 4. **El anonimizador sale de `secrets_for`.** Los valores que tapa son los secretos
    que el proceso declara en su contrato (ADR-0022), los mismos que hoy tapa
    `redact_text`, más patrones de credenciales (`ghp_`, `github_pat_`, `sk-`,
