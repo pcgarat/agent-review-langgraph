@@ -30,6 +30,27 @@ from agent_review.stack_launch import (
 )
 
 
+def test_todo_secreto_de_tercero_tiene_su_campo() -> None:
+    """Un secreto de tercero que no es campo no llega al perfil `stack`.
+
+    `make up` solo importa de lo cifrado las claves de `FIELDS`, y Arranque solo
+    pinta esas. Le pasó a `LANGSMITH_API_KEY` (079): cifrada, pero el worker sin
+    ella.
+    """
+    from agent_review.settings import secret_declarations
+
+    third_party = {
+        name for name, secret in secret_declarations().items() if secret.origin == "tercero"
+    }
+    assert third_party <= stack_file.NAMES, sorted(third_party - stack_file.NAMES)
+
+
+def test_make_up_importa_la_clave_de_langsmith(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    ensure_file(path, {"LANGSMITH_API_KEY": "lsv2_pt_" + "a" * 32})
+    assert read_file(path)["LANGSMITH_API_KEY"] == "lsv2_pt_" + "a" * 32
+
+
 def test_el_resumen_no_lleva_el_valor(tmp_path: Path) -> None:
     path = tmp_path / "stack.env"
     write_file(path, {"TWG_BBC_TOKEN": "secreto-real", "VCS_PROVIDER": "twg"})
