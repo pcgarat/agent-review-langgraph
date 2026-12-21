@@ -576,6 +576,56 @@ models:
     assert verifier._open_reader is not None
 
 
+def test_build_verifier_tiene_su_propio_contador_y_cliente(tmp_path: Path) -> None:
+    # 073 D1: el verificador gasta de `budget:verify` con su total, y reutiliza
+    # el cliente de presupuesto compartido (no abre otro socket por review).
+    from agent_review.adapters.budget_redis import VERIFY_KEY_PREFIX
+    from agent_review.adapters.llm_verifier import LlmVerifier
+
+    config = tmp_path / "models.yaml"
+    config.write_text(
+        """\
+version: 1
+providers:
+  nan:
+    base_url: https://api.nan.builders/v1
+    api_key: ${LLM_API_KEY}
+models:
+  modelo-v: {provider: nan, kind: chat}
+""",
+        encoding="utf-8",
+    )
+    settings = Settings(
+        llm_reviewer_enabled=True,
+        models_registry=yaml_document(config),
+        llm_api_key="sk-test",
+        llm_model_verifier="modelo-v",
+        verifier_budget_tokens=123_456,
+        redis_url="redis://redis:6379/0",
+    )
+    fake_client = _register_script_client()
+    registry = build_registry(settings)
+    verifier = build_verifier(settings, registry=registry, vcs=FakeVcs(), budget_client=fake_client)
+    assert isinstance(verifier, LlmVerifier)
+    budget = verifier._budget
+    assert budget is not None
+    assert budget._prefix == VERIFY_KEY_PREFIX
+    assert budget._total == 123_456
+    assert budget._client is fake_client
+
+
+class _Scripts:
+    """Cliente minimo que solo responde a `register_script`."""
+
+    def register_script(self, script: str) -> object:
+        del script
+        return object()
+
+
+def _register_script_client() -> object:
+    return _Scripts()
+
+
 def _patch_build_runtime(monkeypatch: pytest.MonkeyPatch, captured: dict[str, object]) -> None:
     """Parchea el módulo real del worker (no el `main` reexportado en `__init__`)."""
     import sys

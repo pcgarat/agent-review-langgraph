@@ -1213,7 +1213,7 @@ class Settings(BaseSettings):
             "Severidades que exigen veredicto positivo. Si autonomy.yaml declara "
             "severity_gate.require_verified_for, manda el YAML.",
         ),
-    ] = "P0,P1,P2,P3"
+    ] = "P0,P1"
 
     # Revisor con herramientas de lectura (014 H4/H5): opt-in por rol. Vacío =
     # una llamada por lote como en 008 (cero cambio de coste). Topes por lote del

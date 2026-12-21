@@ -2,7 +2,7 @@
 
 # El verificador lee antes de juzgar
 
-> **Estado:** implementada (2026-12-12)
+> **Estado:** aprobada (2026-12-12). Bloques A–E implementados; pendiente el bloque H (publicar la política del despliegue desde la ficha).
 
 ## Objetivo
 

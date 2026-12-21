@@ -23,6 +23,7 @@ from agent_review.domain.models import (
     UNREAD_FAILED,
     UNREAD_NO_BUDGET,
     UNREAD_NO_VERIFIER,
+    UNREAD_NOT_SELECTED,
     ApprovalRequest,
     ContextScope,
     Decision,
@@ -799,16 +800,17 @@ def _block_personas(merged: Sequence[Finding], sources: Mapping[str, str]) -> di
     """Personas distintas de cada bloque, por `_finding_id` (073 D6).
 
     El verificador ordena sus candidatos con las personas del bloque; el merge las
-    calcula una vez para que el nodo no repita la agrupación por hallazgo.
+    calcula una vez para que el nodo no repita la agrupación por hallazgo. Cada
+    hallazgo lleva siempre su bloque, aunque sea de un solo miembro, para que el
+    desempate «personas distintas del bloque» no dependa de que exista otro
+    bloque en la review.
     """
     grouped = blocks(merged, sources)
-    if all(len(block.findings) == 1 for block in grouped):
-        return {}
-    return {
-        _finding_id(finding): sorted(block.personas)
-        for block in grouped
-        for finding in block.findings
-    }
+    out: dict[str, list[str]] = {}
+    for block in grouped:
+        for finding in block.findings:
+            out[_finding_id(finding)] = sorted(block.personas)
+    return out
 
 
 # Escenario de tres partes: entrada/estado → file:line → resultado (007 D1 / 009 §5.5).
@@ -1109,15 +1111,18 @@ def _budget_lines(state: ReviewState) -> list[str]:
     verifications = state.get("verifications") or {}
     unread_budget = 0
     unread_failed = 0
+    not_selected = 0
     for result in verifications.values():
         if result.verdict is not Verdict.UNPROVEN:
             continue
         reason = result.reason.strip()
         if reason == UNREAD_NO_BUDGET:
             unread_budget += 1
-        elif reason == UNREAD_FAILED or reason.startswith(UNREAD_FAILED + ": "):
+        elif reason == UNREAD_NOT_SELECTED:
+            not_selected += 1
+        elif reason == UNREAD_FAILED or reason.startswith(UNREAD_FAILED + ":"):
             unread_failed += 1
-    if not exhausted and not unread_budget and not unread_failed:
+    if not exhausted and not unread_budget and not unread_failed and not not_selected:
         return []
     parts: list[str] = []
     if exhausted:
@@ -1126,6 +1131,8 @@ def _budget_lines(state: ReviewState) -> list[str]:
         parts.append(f"{_count(unread_budget)} sin verificar por presupuesto")
     if unread_failed:
         parts.append(f"{_count(unread_failed)} sin verificar por un fallo del verificador")
+    if not_selected:
+        parts.append(f"{_count(not_selected)} sin verificar: fuera del tope del verificador")
     return ["### Presupuesto", "", "- " + "; ".join(parts) + ".", ""]
 
 
@@ -1166,13 +1173,16 @@ def _unverified_cause(
 
     Sin verificador en la review, `hold` se comporta como `degrade` (la enmienda
     del 2026-12-12): no hubo quien pudiera leer nada. Sin entrada en
-    `verifications` pudo dejarlo fuera el tope: el gate lo esconde con `hold`, que
-    es lo que dice la decisión 6 de la spec.
+    `verifications` pudo dejarlo fuera el tope: se devuelve `UNREAD_NOT_SELECTED`,
+    que `could_not_read` no reconoce, así que con `hold` se esconde (decisión 6)
+    y el resumen lo cuenta aparte de «no pudo leer».
     """
     if not has_verifier:
         return UNREAD_NO_VERIFIER
     result = verifications.get(_finding_id(finding))
-    if result is None or result.verdict is not Verdict.UNPROVEN:
+    if result is None:
+        return UNREAD_NOT_SELECTED
+    if result.verdict is not Verdict.UNPROVEN:
         return None
     return result.reason or None
 

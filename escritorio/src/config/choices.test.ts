@@ -1,6 +1,6 @@
 import { engineChoices, shownRoleModel, withCurrent, withShownModel } from '@/config/choices'
 import { rowsFrom } from '@/config/catalog'
-import { describeSaveFailure } from '@/config/failures'
+import { describeSaveFailure, withStackSaved } from '@/config/failures'
 import { ApiError } from '@/api/client'
 import { exampleDocument } from '@/config/fixture'
 
@@ -75,5 +75,30 @@ describe('fallos al publicar', () => {
     expect(describeSaveFailure(stale).title).toMatch(/otra versión/)
     expect(describeSaveFailure(race).body).toMatch(/revisión vigente es la 9/)
     expect(describeSaveFailure(stale).reload).toBe(true)
+  })
+})
+
+describe('withStackSaved', () => {
+  it('quita la coletilla de «no se escribió nada» y añade que el fichero sí se guardó', () => {
+    const base = {
+      title: 'No se pudo guardar',
+      body: 'El almacén no respondió. No se escribió nada.',
+      reload: false,
+    }
+    const noted = withStackSaved(base)
+    expect(noted.body).toBe(
+      'El almacén no respondió. data/stack.env sí se guardó (proveedor y token); solo faltan los diales.',
+    )
+  })
+
+  it('con un cuerpo que no termina en esa frase la añade sin dejar la frase vieja', () => {
+    const noted = withStackSaved({
+      title: 'Alguien publicó antes',
+      body: 'La revisión vigente es la 9. Recarga, revisa lo publicado y vuelve a aplicar tus cambios.',
+      reload: true,
+    })
+    expect(noted.body).toContain('data/stack.env sí se guardó')
+    expect(noted.body).not.toContain('No se escribió nada')
+    expect(noted.reload).toBe(true)
   })
 })

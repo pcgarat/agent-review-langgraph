@@ -592,14 +592,16 @@ def build_verifier(
     registry: ModelRegistry | None = None,
     vcs: VcsPort | None = None,
     budget: BudgetPort | None = None,
+    budget_client: Any = None,
 ) -> VerifierPort | None:
     """Verificador adversarial L2 si el rol `verifier` tiene modelo (009 VF8).
 
     Sin binding el nodo `verify` es paso directo. Con el, abre un lector de
     contexto por review (`build_reader_factory`, 016) y gasta de **su propio**
     contador (`budget:verify`, 073 D1): no el de la review ni el del fix. Sin
-    `budget` explícito se construye con `verifier_budget_tokens`. Los topes del
-    bucle salen de Settings (VF7).
+    `budget` explícito se construye con `verifier_budget_tokens` y el cliente
+    compartido (`budget_client`, el mismo de la review). Los topes del bucle
+    salen de Settings (VF7).
     """
     registry = registry if registry is not None else build_registry(settings)
     llm = registry.port_for("verifier")
@@ -620,6 +622,7 @@ def build_verifier(
             settings,
             key_prefix=VERIFY_KEY_PREFIX,
             total=settings.verifier_budget_tokens,
+            client=budget_client,
         )
     prompts = role_body(settings.node_prompts, "verifier")
     return LlmVerifier(
@@ -761,7 +764,7 @@ def build_runtime(
     if cancellation is _MISSING:
         cancellation = build_cancellation(settings)
     if verifier is None:
-        verifier = build_verifier(settings, registry=registry, vcs=vcs)
+        verifier = build_verifier(settings, registry=registry, vcs=vcs, budget_client=budget_client)
     graph = build_graph(
         vcs=vcs,
         reviewers=reviewers,

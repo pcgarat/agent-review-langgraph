@@ -554,3 +554,41 @@ def test_una_ruta_completa_fuera_del_diff_que_existe_se_conserva(tmp_path: Path)
     )
     assert result.verdict is Verdict.CONFIRMED
     assert "README.md" in result.files_read
+
+
+def test_la_comprobacion_previa_incluye_el_protocolo_de_herramientas(tmp_path: Path) -> None:
+    # 073 D2: el primer turno real lleva el protocolo de herramientas pegado al
+    # system; la comprobación previa usa el mismo system efectivo para no pasar
+    # y caer luego al turno final forzado.
+    from agent_review.adapters.llm_verifier import _build_prompt, _with_protected_policy
+    from agent_review.adapters.tool_loop import _with_protocol
+    from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
+    from agent_review.ports.context import reader_capabilities
+    from agent_review.tokens import estimate_tokens
+
+    reader = build_fixture_reader(tmp_path)
+    finding = _finding()
+    readings = _readings()
+    system = _with_protected_policy(VERIFIER_SYSTEM)
+    prompt = _build_prompt(finding, DIFF, VERIFIER_INSTRUCTIONS, readings, [])
+    effective = _with_protocol(
+        system, read_state=False, read_diff=False, capabilities=reader_capabilities(reader)
+    )
+    # El total cubre el system efímero (con protocolo) y el prompt, pero no si se
+    # midiera solo el system base: la reserva del turno real lo necesita.
+    assert estimate_tokens(effective, prompt) > estimate_tokens(system, prompt)
+    probe = estimate_tokens(effective, prompt) + 100
+    budget = _RecordingBudget(total=probe)
+    llm = ScriptedLlm(_verdict(verdict="refuted"))
+    result = LlmVerifier(llm, reader, budget=budget, max_tokens=100).verify(
+        finding,
+        repo="r",
+        head_sha="abc",
+        diff=DIFF,
+        review_key="r:1",
+        readings=readings,
+    )
+    # La comprobación previa cabe con el system efectivo. Si midiera el base, el
+    # primer `reserve` del bucle fallaría y saldría «sin veredicto», no «refuted».
+    assert result.verdict is Verdict.REFUTED
+    assert len(llm.calls) == 1

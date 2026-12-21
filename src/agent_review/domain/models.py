@@ -94,8 +94,10 @@ class VerificationResult(BaseModel):
 UNREAD_NO_BUDGET = "sin presupuesto para leer"
 UNREAD_FAILED = "verificador fallo"
 UNREAD_NO_VERIFIER = "sin verificador en esta review"
-# Texto con que el nodo añade el detalle tras `UNREAD_FAILED` (p. ej. el error).
-_UNREAD_DETAIL = ": "
+# 073 D6: hallazgo del umbral que el tope `verifier_max_findings` dejó sin
+# verificar. El veredicto no es que no pudo leer: es que no llegó a mirarlo.
+# Con `hold` no se publica (decisión 6); el motivo es propio para contarlo aparte.
+UNREAD_NOT_SELECTED = "sin verificar: fuera del tope del verificador"
 
 
 def could_not_read(reason: str | None) -> bool:
@@ -103,14 +105,22 @@ def could_not_read(reason: str | None) -> bool:
 
     Cubre el presupuesto agotado, un fallo del modelo y la ausencia de
     verificador. Un `unproven` por otro motivo (cita no servida, sin escenario)
-    sí leyó: el gate puede esconderlo.
+    sí leyó: el gate puede esconderlo. Un hallazgo que el tope dejó fuera no
+    llegó a leer, pero la decisión 6 lo esconde igual con `hold`: no entra aquí.
     """
     text = (reason or "").strip()
     if not text:
         return False
     if text in (UNREAD_NO_BUDGET, UNREAD_NO_VERIFIER):
         return True
-    return text == UNREAD_FAILED or text.startswith(UNREAD_FAILED + _UNREAD_DETAIL)
+    # El nodo añade el error tras dos puntos (`UNREAD_FAILED: exc`); un detalle
+    # vacío deja `UNREAD_FAILED:` y sigue siendo un fallo del verificador.
+    return text == UNREAD_FAILED or text.startswith(UNREAD_FAILED + ":")
+
+
+def unread_not_selected(reason: str | None) -> bool:
+    """¿El motivo dice que el tope de candidatos lo dejó fuera (073 D6)?"""
+    return (reason or "").strip() == UNREAD_NOT_SELECTED
 
 
 class FindingReadings(BaseModel):

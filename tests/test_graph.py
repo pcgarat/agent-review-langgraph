@@ -2264,3 +2264,55 @@ def test_el_resumen_avisa_de_los_hallazgos_sin_verificar_por_presupuesto() -> No
     summary = vcs.comments[-1][2]
     assert "sin verificar por presupuesto" in summary
     assert "1 hallazgo" in summary
+
+
+def test_hold_publica_degradado_el_fallo_con_detalle_vacio() -> None:
+    # 073 D5: un fallo del modelo cuyo error es vacío sigue siendo «no pudo leer».
+    from agent_review.domain.models import UNREAD_FAILED
+
+    result, vcs = _run_hold(f"{UNREAD_FAILED}:")
+    decision = result["decisions"][0]
+    assert decision.publication.value == "full"
+    assert decision.severity is Severity.P2
+    assert "un fallo del verificador" in vcs.comments[-1][2]
+
+
+def test_hold_esconde_el_unproven_sin_entrada_porque_el_tope_lo_dejo_fuera() -> None:
+    # 073 D6: el hallazgo del umbral que el tope no pasó al verificador no se
+    # publica con `hold`, y el resumen lo cuenta como «fuera del tope».
+    verifier = _UnprovenVerifier("cita no servida o ausente")
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
+        policy=_hold_policy(),
+        verifier=verifier,
+        verifier_max_findings=0,
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile()
+    result = graph.invoke(
+        {
+            "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+            "findings": [],
+        }
+    )
+    decision = result["decisions"][0]
+    assert decision.publication.value == "drop"
+    assert decision.matched_rule == "gate:hold"
+    assert verifier.calls == 0
+    assert all("Falta test" not in body for _, _, body in vcs.comments)
+
+
+def test_block_personas_lleva_su_persona_aunque_el_bloque_tenga_un_miembro() -> None:
+    # 073 D6: los singletons conservan a su persona; el desempate no depende de
+    # que exista otro bloque en la review.
+    from agent_review.graph.build import _block_personas
+
+    one = make_finding(title="uno", severity=Severity.P2, file="src/a.py").model_copy(
+        update={"id": "uno"}
+    )
+    two = make_finding(title="dos", severity=Severity.P2, file="src/b.py").model_copy(
+        update={"id": "dos"}
+    )
+    personas = _block_personas([one, two], {"uno": "correctness", "dos": "security"})
+    assert personas == {"uno": ["correctness"], "dos": ["security"]}
