@@ -1,4 +1,4 @@
-Última modificación: 2026-12-05 | Creado: 2026-10-11
+Última modificación: 2026-12-21 | Creado: 2026-10-11
 
 # 09 — Streaming y observabilidad
 
@@ -180,10 +180,23 @@ básica; el streaming sería la capa de UX si algún día hay interfaz.
 
 ### 4.5 Trazas de verdad: LangSmith
 
-La observabilidad "de verdad" (árbol de spans por nodo, entradas/salidas, coste en
-tokens, latencia) la da **LangSmith** u otra plataforma OTel-compatible. Se activa por
-variables de entorno y no requiere tocar el grafo. El diseño del repo lo deja anotado
-como pendiente no bloqueante (`docs/arquitectura.md` §7, D14).
+La observabilidad "de verdad" (árbol de *runs* por nodo, entradas y salidas, tokens,
+latencia) la da **LangSmith**. LangGraph emite un *run* por nodo por su sistema de
+*callbacks*, sin tocar el grafo.
+
+La forma de manual es activarlo por variables de entorno (`LANGSMITH_TRACING=true`).
+En `reviews` no se hace así: el worker envuelve cada review en
+`langsmith.tracing_context(enabled=…, client=…, project_name=…)` con los diales del
+job ([079](../iniciativas/079-trazas-en-langsmith/spec.md),
+[ADR-0075](../adr/0075-trazas-por-contexto-sin-puerto-propio.md)). El contexto manda
+sobre el entorno: con el dial apagado, `enabled=False` deja el proceso callado aunque
+herede `LANGSMITH_TRACING=true`, y un cambio de dial vale al siguiente job sin
+reiniciar.
+
+Lo que LangGraph no ve lo abre su frontera: la llamada al modelo (por `httpx`, fuera
+de LangChain), las lecturas del bucle de herramientas y la llamada al
+`claude-runner`. El recorrido de una review en LangSmith está en el
+[módulo 12 §13](12-recorrido-con-todas-las-iniciativas.md#13-la-traza-de-una-review).
 
 ### 4.6 Qué instrumentar en un agente como este
 
@@ -214,6 +227,7 @@ vivo. La observabilidad se hace con:
 - **Logging por nodo**: cada nodo de `src/agent_review/graph/build.py` registra lo relevante
   (merge de duplicados, publicaciones, fuentes ausentes).
 - **Un worker que registra cada review procesada** (`src/agent_review/worker/main.py`).
+- **Trazas en LangSmith**, con el dial `langsmith_enabled` (§4.5).
 
 Ejemplo representativo de logging en el nodo `merge`:
 

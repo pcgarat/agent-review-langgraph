@@ -1,4 +1,4 @@
-Última modificación: 2026-12-07 | Creado: 2026-10-16
+Última modificación: 2026-12-21 | Creado: 2026-10-16
 
 # 12 — Recorrido de una review con todas las iniciativas entregadas
 
@@ -11,6 +11,10 @@ descriptiva, no prospectiva.
 
 > **Retiradas el 2026-12-06:** 010, 014, 015, 018, 023, 031 y 038. El texto las
 > nombra como estaban escritas en octubre; ya no son plan.
+>
+> **Trazas:** la 018 (Langfuse) la sustituyó la
+> [079](../iniciativas/079-trazas-en-langsmith/spec.md) (LangSmith), ya entregada.
+> La §5.3 y la §13 describen lo de hoy, no la 018.
 >
 > **Documento prospectivo.** Salvo lo ya entregado (016 y 017), esto no describe el
 > código de hoy; para eso están [`arquitectura.md`](../arquitectura.md) y el módulo
@@ -197,8 +201,9 @@ se publica como `P1`.
 | ⑧ | `publish` | Igual que hoy, más: línea de **veredicto** en cada inline, etiquetas «preexistente» / «fuera del diff» / «degradado», escenario del verificador si confirmó, y cabecera de **review parcial** si la cobertura lo es | 011, 012, 009, 008 | Sí |
 | ⑨–⑫ | `fix_wait` … `notify` | Igual que hoy. El fixer descuenta de **su** contador de presupuesto | 017 | Como hoy |
 
-Y una envoltura que no aparece en el dibujo: **cada nodo** abre un span de traza al
-entrar y lo cierra al salir (018 T3). Se aplica en `build_graph`, no en cada función.
+Y una envoltura que no aparece en el dibujo: **cada nodo** deja un *run* en
+LangSmith cuando el dial `langsmith_enabled` está encendido (079). Lo emite
+LangGraph solo, sin tocar `build_graph` ni cada función.
 
 ---
 
@@ -296,11 +301,11 @@ flowchart TB
     FX --> BF["BudgetPort"]
     B --> R1[("Redis<br/>budget:{review_key}")]
     BF --> R2[("Redis<br/>budget:fix:{review_key}")]
-    G -.-> T["TracingPort"]
+    G -.-> T["tracing_context<br/>(diales del job, 079)"]
     LR -.->|"TracedLlm"| T
     V -.->|"TracedLlm"| T
-    FX -.->|"TracedLlm"| T
-    T --> LF[("Langfuse<br/>trace_id = f(review_key)")]
+    TL -.->|"una lectura, un run"| T
+    T --> LF[("LangSmith<br/>hilo = review_key con ~")]
 ```
 
 ### 5.1 Presupuesto (017, ya entregada)
@@ -361,13 +366,17 @@ lo sirve su **workspace de lectura**: un clon *bare* consultado con `git show`,
 forma idempotente por `(repo, head_sha)` y **no viaja en el estado**: una pausa HITL
 de días no deja clones vivos.
 
-### 5.3 Trazas (018)
+### 5.3 Trazas (079, ya entregada)
 
-Con `TRACING_ENABLED=true`, cada review produce **un árbol** en Langfuse. El
-`trace_id` se deriva de la `review_key`, así que el `worker` y el `fix-worker`
-escriben en el mismo árbol sin hablarse, igual que comparten el hilo por el
-`thread_id`. La traza es *best-effort*: si Langfuse está caído, se registra y la
-review sigue. El recorrido completo está en la [§13](#13-la-traza-de-una-review).
+Con el dial `langsmith_enabled` encendido, cada `graph.invoke` de una review deja
+**una traza** en LangSmith. Las trazas de la primera pasada y de sus reanudaciones
+comparten **hilo de LangSmith**: la `review_key` con `~` en vez de `/`, porque
+LangSmith no abre un hilo con `/`. El worker abre el contexto con los diales del
+job, no con variables de entorno
+([ADR-0075](../adr/0075-trazas-por-contexto-sin-puerto-propio.md)). La traza es
+*best-effort*: si LangSmith está caído o rechaza el envío, se registra y la review
+sigue. El `fix-worker` no se traza. El recorrido completo está en la
+[§13](#13-la-traza-de-una-review).
 
 ---
 
@@ -760,9 +769,9 @@ Cambios de la foto final:
 - **Presupuesto propio.** El `LlmFixer` descuenta de `budget:fix:{review_key}`, no
   del contador de la review. Si la aprobación tarda más que el TTL de la review, el
   fix sigue teniendo saldo.
-- **Una sola traza.** El `fix-worker` calcula el mismo `trace_id` a partir de la
-  `review_key` y cuelga sus spans (llamada al fixer, `POST /verify` al runner) del
-  mismo árbol que la review.
+- **Sin traza del fix.** La 018 colgaba del árbol de la review los *spans* del
+  `fix-worker` (llamada al fixer, `POST /verify` al runner). La 079 no lo traza: la
+  reanudación que encola el `fix-worker` sí sale, como otra traza del mismo hilo.
 - **El runner hace dos trabajos.** Además de `/verify` (ejecuta los checks del
   parche en un contenedor endurecido), sirve `/workspaces` (lectura sin ejecución)
   al worker de reviews. Son endpoints distintos con riesgos distintos
@@ -867,9 +876,9 @@ es cómo se comporta cada pieza nueva cuando falla:
 | **El modelo del verificador**, de forma permanente | Los candidatos quedan `unverified`; el gate los degrada | Un fallo del verificador no puede tumbar un P1 real: nunca `refuted` sin contra-evidencia |
 | **Una persona LLM** a mitad del bucle | La `RetryPolicy` repite la persona entera; las reservas del intento fallido se devuelven (`commit(reservado, 0)`) | Sin la devolución, cada reintento inflaría el contador (017 B8) |
 | **El worker muere tras `verify`** | `invoke(None)` continúa desde el checkpoint: ni las personas ni el verificador se pagan dos veces | Lo mismo que el bug B2 del módulo 11, ahora con más trabajo caro detrás del checkpoint |
-| **Langfuse** | La emisión falla, se registra y la review sigue | La observabilidad no puede ser causa de fallo (018 T6) |
+| **LangSmith** | El envío en fondo falla o se rechaza (cupo del plan), se registra y la review sigue | La observabilidad no puede ser causa de fallo (079, decisión 6) |
 | **Redis en `production`** | La API responde `503`, el CLI sale con error y el worker no arranca. Fuera de `production`, el fallback a memoria se mantiene | Un fallback silencioso daba verdes falsos (015 S4) |
-| **Configuración inválida** | El worker no arranca: `verifier` con el mismo modelo que un rol de revisión, `severity_gate` mal formado, claves de Langfuse sin resolver con trazas activas | *Fail-fast*: un arranque roto es mejor que un sello de goma silencioso |
+| **Configuración inválida** | El worker no arranca: `verifier` con el mismo modelo que un rol de revisión, `severity_gate` mal formado. Publicar `langsmith_enabled` sin `LANGSMITH_API_KEY` responde `400` | *Fail-fast*: un arranque roto es mejor que un sello de goma silencioso |
 
 El cambio de fondo respecto a hoy: el checkpoint tras `verify` protege **mucho más
 gasto**. Entre `scope` y `policy` puede haber decenas de llamadas (lotes, turnos,
@@ -880,52 +889,55 @@ verificaciones). La semántica de re-invocación del
 
 ## 13. La traza de una review
 
-Con `TRACING_ENABLED=true`, el caso B produce este árbol en Langfuse:
+Con `langsmith_enabled` encendido, el caso B deja esta traza en LangSmith (079):
 
 ```mermaid
 flowchart TD
-    T["trace · review_key<br/>repo:42:abc123:9001"]
+    T["traza · graph.invoke<br/>hilo cqm~emotivoo-v2:42:abc123:9001"]
     T --> S1["scope · 1,2 s"]
-    S1 --> S1a["vcs.get_diff"]
-    S1 --> S1b["vcs.get_file ×10 (contexto L1)"]
     T --> S2["reviewer · standards"]
     T --> S3["reviewer · wiring"]
     T --> S4["reviewer · correctness"]
-    S4 --> S4a["llm · lote 1 · turno 1<br/>prompt · respuesta · usage"]
-    S4 --> S4b["workspace.grep · read_file"]
-    S4 --> S4c["llm · lote 1 · turno 2"]
-    S4 --> S4d["… lotes 2 y 3"]
+    S4 --> S4a["llm · deepseek-v4-flash<br/>messages · choices · usage_metadata"]
+    S4 --> S4b["tool · grep · read_file<br/>ruta y bytes servidos"]
+    S4 --> S4c["llm · siguiente turno"]
     T --> S5["reviewer · security"]
     T --> S6["reviewer · arch"]
     T --> S7["merge"]
     T --> S8["verify"]
-    S8 --> S8a["llm verifier · H3 (+ lecturas)"]
-    S8 --> S8b["llm verifier · H4"]
-    S8 --> S8c["llm verifier · H5"]
+    S8 --> S8a["llm · verificador · H3 (+ lecturas)"]
+    S8 --> S8b["llm · verificador · H4"]
     T --> S9["policy"]
-    T --> S10["publish · vcs.comment ×5 + resumen"]
+    T --> S10["publish"]
     T --> S11["notify"]
 ```
 
 Lo que da esta vista y no dan los logs:
 
-- **El orden real y la duración** de cada tramo. Las cinco personas aparecen en
-  paralelo, y `merge` empieza cuando termina la última: el superstep, visto.
-- **El prompt y la respuesta exactos** de cada llamada, con redacción de patrones de
-  secretos activada por defecto. Es donde nacen los falsos positivos.
-- **El gasto real** por llamada (`usage`), que suma lo mismo que el contador de 017.
+- **El orden real y la duración** de cada tramo. Las personas aparecen en paralelo,
+  cada una en su rama del `Send`, y `merge` empieza cuando termina la última: el
+  superstep, visto.
+- **El prompt y la respuesta exactos** de cada llamada, con los secretos tapados.
+  Es donde nacen los falsos positivos.
+- **Los tokens** de cada llamada (`usage_metadata`): entrada, salida, caché y
+  razonamiento. No hay coste: el proveedor cobra una tarifa plana.
 
 Y lo que no da: el **estado** del grafo. Eso sigue en el checkpointer
-(`get_state_history`). Traza y checkpoint se cruzan por la misma clave: `thread_id` y
-`trace_id` salen los dos de la `review_key`.
+(`get_state_history`). En la traza, el estado de cada nodo sale recortado: el diff
+y los ficheros, como tamaño y huella. Traza y checkpoint se cruzan por el hilo: el
+del checkpointer es la `review_key`, y el de LangSmith, la misma con `~`.
 
-Dos detalles de diseño que conviene entender:
+Tres detalles de diseño que conviene entender:
 
-- La llamada al modelo se instrumenta con un **decorador sobre el puerto**
-  (`TracedLlm` envuelve cualquier `LlmPort`), porque el adaptador habla `httpx`
-  directo y la auto-instrumentación de LangChain no lo vería.
-- Los nodos se instrumentan **al registrarlos** en `build_graph`, no editando cada
-  función. Doce nodos instrumentados a mano serían doce sitios donde olvidarlo.
+- **Los nodos no se instrumentan.** LangGraph emite un *run* por nodo a través de
+  sus *callbacks*, y el worker solo abre el contexto de traza alrededor de la
+  review.
+- **La llamada al modelo se instrumenta en el registro** (`TracedLlm` envuelve cada
+  puerto que construye `ModelRegistry`), porque el adaptador habla `httpx` directo
+  y LangGraph no la vería.
+- **Una pausa y su reanudación son dos trazas del mismo hilo.** Cada `graph.invoke`
+  es una traza raíz. En el motor `claude`, la llamada al runner va antes del grafo y
+  sale como otra traza del mismo hilo.
 
 ---
 

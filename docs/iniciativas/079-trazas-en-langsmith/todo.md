@@ -52,13 +52,13 @@ falso. Criterios 2, 4 y 5 en tests.
 
 ## Bloque E — en vivo y documentos
 
-- [ ] **LS13** Persona: organización de LangSmith en la región UE, plan Developer
+- [x] **LS13** Persona: organización de LangSmith en la región UE, plan Developer
       sin método de pago, clave «Tracing Only» en `make env-edit` (después de LS3),
       diales publicados y `langsmith_project_url` tras la primera traza.
 - [ ] **LS14** Review real del PR 107: tamaño y número de *runs* anotados en la
       spec; criterios 1 y 2 comprobados en LangSmith; el enlace de la ficha abre el
       hilo.
-- [ ] **LS15** ADR-0075 y documentos vivos al día (tabla del plan).
+- [x] **LS15** ADR-0075 y documentos vivos al día (tabla del plan).
 - [ ] **LS16** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
 
 **Checkpoint E.** Criterios 1–11 de la spec. `make ci` y `make docs-check` en verde.
