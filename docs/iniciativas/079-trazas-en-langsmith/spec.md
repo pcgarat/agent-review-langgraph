@@ -108,8 +108,10 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    las pruebas de `scripts/credenciales.py` (`make status`, `make up`).
    **La clave es de tipo «Tracing Only»** (decidido el 2026-12-21): pertenece a la
    organización y solo escribe trazas. Si se filtra, no sirve para leer el código
-   de los PR que guardan. Por eso la prueba no puede leer: valida la clave con una
-   escritura vacía, y el endpoint exacto se fija en LS4. Tampoco puede depender del
+   de los PR que guardan. Por eso la prueba no puede leer: valida la clave con un
+   lote vacío en `POST /runs/batch`, que con una clave buena responde `422` («empty
+   batch») sin crear nada y con una mala o de otra región, `403` (comprobado el
+   2026-12-21). Tampoco puede depender del
    dial `langsmith_endpoint`: `credenciales.py` lee `Settings`, no la base de datos,
    y una clave de una región da 401 en la otra. Prueba la clave contra las dos APIs
    regionales y dice cuál la acepta. Así detecta además un dial que apunta a la

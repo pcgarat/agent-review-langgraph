@@ -38,6 +38,16 @@ ROOT = Path(__file__).resolve().parents[1]
 _TIMEOUT_S = 8.0
 # Lo que `nan-gateway` usa para hablar con el clúster (config/nan-gateway.yaml).
 NAN_MODELS_URL = "https://api.nan.builders/v1/models"
+# APIs regionales de LangSmith (079). La clave solo vale en la región de su
+# organización; la nuestra es la UE (079 Q1), así que se prueba primero.
+LANGSMITH_APIS: tuple[tuple[str, str], ...] = (
+    ("UE", "https://eu.api.smith.langchain.com"),
+    ("EE. UU.", "https://api.smith.langchain.com"),
+)
+# Un lote vacío: con una clave buena, LangSmith responde 422 («empty batch») sin
+# crear nada; con una mala o de otra región, 403. Comprobado el 2026-12-21.
+_LANGSMITH_LOTE_VACIO = b'{"post":[],"patch":[]}'
+_LANGSMITH_ACEPTADA = frozenset({200, 202, 422})
 
 _PROBE_PY = """
 import os, urllib.error, urllib.request
@@ -490,6 +500,31 @@ def probar_teams(settings: Settings, io: IO) -> list[Prueba]:
     return pruebas
 
 
+def probar_langsmith(settings: Settings, io: IO) -> Prueba:
+    """La clave «Tracing Only» solo escribe: se prueba con un lote vacío (079 D3).
+
+    No lee el dial `langsmith_endpoint` (vive en la base, no en el entorno): prueba
+    las dos regiones y dice en cuál vale. Un rechazo en una región no es definitivo
+    hasta probar la otra; un fallo de red o del servicio corta y queda sin probar.
+    """
+    nombre = "LANGSMITH_API_KEY"
+    clave = settings.langsmith_api_key
+    if is_missing(clave):
+        return Prueba(nombre, "falta", "sin configurar")
+    for region, base in LANGSMITH_APIS:
+        result = io.http(
+            "POST",
+            f"{base}/runs/batch",
+            headers={"x-api-key": clave, "Content-Type": "application/json"},
+            body=_LANGSMITH_LOTE_VACIO,
+        )
+        if result.status in _LANGSMITH_ACEPTADA:
+            return Prueba(nombre, "ok", f"aceptada en la región {region} (HTTP {result.status})")
+        if result.status not in {401, 403}:
+            return _http(nombre, result, ok=_LANGSMITH_ACEPTADA)
+    return Prueba(nombre, "rechazada", "credencial rechazada en todas las regiones")
+
+
 def probar_git(nombre: str, token: str, settings: Settings, io: IO) -> Prueba:
     """`git ls-remote` del repo configurado con `token`, sin ponerlo en la URL."""
     if is_missing(token):
@@ -567,6 +602,7 @@ PROBADAS = frozenset(
         "TEAMS_BOT_ID",
         "TEAMS_BOT_TENANT_ID",
         "TEAMS_BOT_TOKEN",
+        "LANGSMITH_API_KEY",
         "SANDBOX_GIT_TOKEN",
         "CLAUDE_GIT_TOKEN",
         "SANDBOX_REGISTRY_TOKEN",
@@ -577,8 +613,6 @@ PROBADAS = frozenset(
 # `tercero` nueva tiene que estar en `probar` o aquí (lo comprueba un test).
 NO_SE_PRUEBAN: Mapping[str, str] = {
     "TWG_TOKEN": "es de Fase 4 (`twg jira`): nada la usa hoy",
-    # Hasta la LS4 de la 079, que añade su prueba y la quita de aquí.
-    "LANGSMITH_API_KEY": "nada la usa todavía; su prueba llega con la LS4 de la 079",
 }
 
 
@@ -619,6 +653,10 @@ def probar(valores: Mapping[str, str], io: IO) -> list[Prueba]:
     if integration_present(settings, "teams_enabled"):
         for prueba in probar_teams(settings, io):
             pruebas.append(_con(prueba, "el canal de Teams no funcionará"))
+    if integration_present(settings, "langsmith_enabled"):
+        pruebas.append(
+            _con(probar_langsmith(settings, io), "las reviews no dejarán traza en LangSmith")
+        )
     opcionales = (
         ("SANDBOX_GIT_TOKEN", settings.sandbox_git_token),
         ("CLAUDE_GIT_TOKEN", settings.claude_git_token),

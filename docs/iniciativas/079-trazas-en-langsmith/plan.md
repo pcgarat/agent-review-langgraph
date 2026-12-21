@@ -66,16 +66,18 @@ documentos. Con el dial apagado, cada bloque se puede desplegar sin efecto.
 - **LS2.** `redact_text` a `adapters/text_utils.py`; `claude_cli.py` lo reexporta o
   importa. Sin cambio de comportamiento.
 - **LS3.** Diales `langsmith_enabled`, `langsmith_project`, `langsmith_endpoint`,
-  `langsmith_payloads` y `langsmith_project_url` en `Settings` con `Dial("Operación", …)`. Secreto
+  `langsmith_payloads` y `langsmith_project_url` en `Settings`, en una sección propia
+  «Trazas» (backend, Despliegue → Trazas del escritorio y migración `0025`, que los
+  siembra: «Operación» es la de la semilla `0004`). Secreto
   `LANGSMITH_API_KEY` con `Secret(origin="tercero", required_in=frozenset({"worker"}),
   feature="langsmith")`. `_FEATURES["langsmith"]` e
   `INTEGRATION_SWITCHES["langsmith_enabled"]`. `LANGSMITH_API_KEY` en el
   `encrypted_regex` de `.sops.yaml` y `make env-reencrypt`. Valores en la migración
   de diales si el registro lo exige.
-- **LS4.** Prueba en `scripts/credenciales.py`: una escritura vacía con la clave
-  (es de solo escritura) contra las dos APIs regionales; dice cuál la acepta y
-  avisa si el dial apunta a la otra. Primero se comprueba qué endpoint acepta una
-  escritura vacía sin crear nada.
+- **LS4.** Prueba en `scripts/credenciales.py`: un lote vacío en `POST /runs/batch`
+  con la clave (es de solo escritura) contra las dos APIs regionales; `422` es
+  aceptada y no crea nada. Dice en qué región vale; no puede leer el dial, que vive
+  en la base.
 
 **Checkpoint A.** Publicar `langsmith_enabled = true` sin clave responde `400`.
 `make status` enseña la prueba de LangSmith. `make ci` verde.

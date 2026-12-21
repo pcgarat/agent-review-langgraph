@@ -71,12 +71,6 @@ SECRETOS_EXTRA: dict[str, Extra] = {
     "DATABASE_URL": Extra(
         "campo no secreto, pero la URL lleva dentro la contrasena de Postgres", None
     ),
-    # Provisional hasta la LS3 de la 079, que la declara en `Settings` con `Secret` y
-    # la quita de aquí: la clave ya está en el fichero y tiene que ir cifrada.
-    "LANGSMITH_API_KEY": Extra(
-        "clave de LangSmith (079); aún no la lee la app, la declara `Settings` en la LS3",
-        "tercero",
-    ),
 }
 
 # Claves legibles que no son campos de `Settings` (las lee compose o el panel).

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from agent_review.domain.models import ProtectedSubject
 
@@ -112,3 +113,18 @@ def guess_protected_subject(text: str) -> ProtectedSubject | None:
         if hint in lowered:
             return subject
     return None
+
+
+def redact_text(text: str, secrets: Sequence[str]) -> str:
+    """Sustituye secretos en texto que puede salir del proceso o del checkout.
+
+    Vive aquí y no en el adaptador del CLI porque también la usa la traza (079): un
+    secreto de menos de 8 caracteres no se tapa, para no destrozar el texto.
+    """
+    cleaned = text
+    for secret in secrets:
+        token = secret.strip()
+        if len(token) < 8:
+            continue
+        cleaned = cleaned.replace(token, "***")
+    return cleaned

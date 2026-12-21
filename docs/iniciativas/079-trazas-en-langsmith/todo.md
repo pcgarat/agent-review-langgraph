@@ -7,13 +7,13 @@
 
 ## Bloque A — el contrato
 
-- [ ] **LS1** `langsmith>=0.14.7` como dependencia directa.
-- [ ] **LS2** `redact_text` a `adapters/text_utils.py`, sin cambio de comportamiento.
-- [ ] **LS3** Diales `langsmith_enabled`, `langsmith_project`, `langsmith_endpoint`,
+- [x] **LS1** `langsmith>=0.14.7` como dependencia directa.
+- [x] **LS2** `redact_text` a `adapters/text_utils.py`, sin cambio de comportamiento.
+- [x] **LS3** Diales `langsmith_enabled`, `langsmith_project`, `langsmith_endpoint`,
       `langsmith_payloads` y `langsmith_project_url`; secreto `LANGSMITH_API_KEY`
       (también en `encrypted_regex`); `_FEATURES["langsmith"]` e
       `INTEGRATION_SWITCHES["langsmith_enabled"]`.
-- [ ] **LS4** Prueba de la clave en `scripts/credenciales.py`, con una escritura
+- [x] **LS4** Prueba de la clave en `scripts/credenciales.py`, con una escritura
       vacía (la clave es de solo escritura), contra las dos APIs regionales.
 
 **Checkpoint A.** `langsmith_enabled = true` sin clave responde `400`; `make status`

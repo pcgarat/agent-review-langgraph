@@ -63,6 +63,8 @@ _FEATURES: Mapping[str, Callable[[Settings, str], bool]] = {
     # El servicio que clona y el worker la exigen siempre: el worker monta los dos
     # motores y el panel elige por review (036 D3).
     "claude_engine": lambda _s, process: process in {"claude-runner", "worker"},
+    # Trazas en LangSmith (079). Solo el worker envía.
+    "langsmith": lambda s, _process: integration_present(s, "langsmith_enabled"),
 }
 
 # Contrato extra por proceso que no cabe en el descriptor: el registro declarativo de
@@ -745,6 +747,53 @@ class Settings(BaseSettings):
             "Sandbox",
             "Usuario del registro. Vacío: no se hace login. Cuenta en la siguiente verificación.",
         ),
+    ] = ""
+
+    # Trazas de la review en LangSmith (079). Interruptor de integración (040 D9):
+    # el worker lo lee al tomar cada job y publicar `true` sin la clave responde
+    # `400`. El resto son diales del mismo job.
+    langsmith_enabled: Annotated[
+        bool,
+        Dial(
+            "Trazas",
+            "Enviar la traza de cada review a LangSmith. Se aplica al siguiente job. Solo "
+            "se puede encender si el despliegue tiene LANGSMITH_API_KEY.",
+        ),
+    ] = False
+    langsmith_project: Annotated[
+        str,
+        Dial("Trazas", "Proyecto de LangSmith donde caen las trazas. Se aplica al siguiente job."),
+    ] = "agent-review"
+    # La clave solo vale en la región de su organización (079 Q1: la UE).
+    langsmith_endpoint: Annotated[
+        str,
+        Dial(
+            "Trazas",
+            "API de LangSmith de la región de la organización; la clave solo vale en la "
+            "suya. Se aplica al siguiente job.",
+        ),
+    ] = "https://eu.api.smith.langchain.com"
+    langsmith_payloads: Annotated[
+        Literal["completo", "metadatos"],
+        Dial(
+            "Trazas",
+            "completo: prompts, respuestas y estado recortado, con los secretos tapados. "
+            "metadatos: solo el árbol, los tiempos y los tokens. Se aplica al siguiente job.",
+        ),
+    ] = "completo"
+    # La clave es de solo escritura y no puede pedir los UUID a la API (079 D9).
+    langsmith_project_url: Annotated[
+        str,
+        Dial(
+            "Trazas",
+            "URL del proyecto en la interfaz de LangSmith, con los identificadores de la "
+            "organización y del proyecto. Vacía: la ficha no enlaza a la traza.",
+        ),
+    ] = ""
+    # Clave «Tracing Only»: de la organización y de solo escritura (079 D3).
+    langsmith_api_key: Annotated[
+        str,
+        Secret(origin="tercero", required_in=frozenset({"worker"}), feature="langsmith"),
     ] = ""
     # Host para el que está emitido `SANDBOX_REGISTRY_TOKEN`. No es un dial: el
     # perfil publicado elige tag y digest, no el registro que recibe la credencial.
@@ -1628,6 +1677,7 @@ INTEGRATION_SWITCHES: Mapping[str, tuple[str, ...]] = {
     "teams_enabled": ("teams",),
     "sandbox_enabled": ("sandbox",),
     "llm_reviewer_enabled": ("llm_registry",),
+    "langsmith_enabled": ("langsmith",),
 }
 
 

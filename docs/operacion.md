@@ -292,6 +292,7 @@ AppArmor.
 | Infraestructura | `REDIS_URL`, `DATABASE_URL`, `POSTGRES_PASSWORD` |
 | Ingesta | `TOOLING_WEBHOOK_SECRET`, `TOOLING_OUTPUT_TEMPLATE` (`var/tooling/{pr_id}/{head_sha}/{tool}.json`), `TOOLING_OUTPUT_ROOT` (`.`), `EXPECTED_TOOLS` (`phpstan`; manda el perfil salvo override explícito), `INGEST_TTL_READY_S` (1200), `INGEST_TTL_PENDING_S` (86400), `MAX_TOOLING_PAYLOAD_BYTES` (5 MiB) |
 | Canal (Teams) | El interruptor es el dial `teams_enabled` («Diales»). `TEAMS_CHANNEL_ID` (vacío: lo captura la primera actividad de tipo `channel`; con valor, solo ese id se recuerda y acepta acciones, [ADR-0043](adr/0043-canal-de-teams-fijado.md)), `TEAMS_NOTICES_KEY` (`reviews:notices`), `TEAMS_BOT_ID` / `_TENANT_ID` / `_TOKEN` (identidad del bot; el tenant también filtra las acciones de tarjeta, §5), `TEAMS_BOT_PORT` (3978), `TEAMS_BOT_SHARED_SECRET` (bearer de `/healthz`). El intervalo de lectura es el dial `teams_bot_poll_s` (5) |
+| Trazas (079) | El interruptor es el dial `langsmith_enabled` («Diales»). `LANGSMITH_API_KEY` es la única variable: el proyecto, la región, el contenido y el enlace son diales de Despliegue → Trazas. La clave es de tipo «Tracing Only» (§3) |
 | HITL | `REVIEWS_DECISION_TOKEN`. El TTL de la decisión y la retención son diales. En el escritorio están en Revisión → Vida de una revisión, junto con la caducidad de una cancelación |
 | Handoff E7 | `FIX_VERIFY_TTL_S` (7200: una wave sin resolver vence → `NOT_VERIFIABLE`), `FIX_POLL_S` (5), `FIX_SWEEP_S` (30), `FIX_WAIT_MAX_AGE_S` (259200: poda de hilos `fix_wait` vencidos, nunca `human`) |
 | Progreso y panel (019) | `PROGRESS_ENABLED` (`true`: activa el progreso del worker en Redis, cierra D16), `PROGRESS_TTL_S` (3600), `PROGRESS_KEY` (`reviews:active`; el panel de operación lee de aquí el nodo en curso), `CANCEL_TTL_S` (604800: vida de la marca de cancelación, que queda como *tombstone* tras abortar; debe superar el dial `decision_ttl_s`, que no lo comprueba nadie: ver [arquitectura §7](arquitectura.md#7-deuda-y-discrepancias-conocidas)) |
@@ -369,6 +370,11 @@ producción el `web` y el worker no arrancan.
 | Operación | `checkpoint_retention_days` | `30` | Días que se guardan el hilo y el histórico de una review terminada. Un hilo en pausa humana no se poda |
 | Operación | `node_retry_max_attempts`, `node_retry_initial_interval_s`, `node_retry_backoff_factor`, `node_retry_max_interval_s` | `3`, `0.5`, `2.0`, `8.0` | Reintento de un paso del grafo sin sacar el job de la cola; `1` intento lo desactiva |
 | Operación | `repo_profile` | el de `0007` | Dial documento: el perfil del repo («Diales documento») |
+| Trazas | `langsmith_enabled` | `false` | Envía la traza de cada review a LangSmith ([079](iniciativas/079-trazas-en-langsmith/spec.md)). Interruptor de integración: solo se enciende con `LANGSMITH_API_KEY`. El worker lo lee al tomar cada job |
+| Trazas | `langsmith_project` | `agent-review` | Proyecto de LangSmith. Se crea solo con la primera traza |
+| Trazas | `langsmith_endpoint` | `https://eu.api.smith.langchain.com` | API de la región de la organización (la UE). La clave solo vale en la suya |
+| Trazas | `langsmith_payloads` | `completo` | `completo`: prompts, respuestas y estado recortado, con los secretos tapados. `metadatos`: solo árbol, tiempos y tokens |
+| Trazas | `langsmith_project_url` | vacío | URL del proyecto en la interfaz de LangSmith, copiada tras la primera traza. Vacía: la ficha no enlaza a la traza |
 
 El rol `operador` publica en `/config` o en el escritorio. El `lector` ve la pantalla y
 no guarda. Cada control nace con el valor **publicado**. **Restaurar** lo devuelve a
@@ -392,8 +398,8 @@ retención, en Revisión → Vida de una revisión; el reintento de un paso y el
 lote, en Grafo → Reintentos; el formato, el tamaño, las comprobaciones y el
 cierre de un parche, en Grafo → Parches. El escritorio no tiene sección Operación.
 
-Los tres **interruptores** (`teams_enabled`, `sandbox_enabled` y
-`llm_reviewer_enabled`) solo se pueden encender si el despliegue tiene la
+Los cuatro **interruptores** (`teams_enabled`, `sandbox_enabled`,
+`llm_reviewer_enabled` y `langsmith_enabled`) solo se pueden encender si el despliegue tiene la
 integración. El worker anuncia en `reviews:worker:engines` (`integrations`) qué le
 falta para cada una: las variables de §3 sin valor o, para el LLM, las referencias
 `${VAR}` del registro sin resolver. Encender una integración con algo en esa lista, o
@@ -700,7 +706,7 @@ encapsula la lista `settings.PLACEHOLDER_VALUES`.
 | `CLAUDE_RUNNER_TOKEN` | Bearer entre el worker y `claude-runner` | Siempre en el worker y en `claude-runner`: el worker monta los dos motores ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md) D3). `make up` lo genera | Agente |
 | `CLAUDE_CHECK_TOKEN` | Bearer de **solo** `POST /session/check` de `claude-runner`: lo usa el `web` para probar un token de Claude antes de guardarlo. No abre `POST /run` | Siempre en producción, en `web` y `claude-runner` | Agente |
 | `NAN_API_KEY` | Clave de `api.nan.builders` para `nan-gateway`. Vacía: ese proceso usa `LLM_API_KEY`. No entra en el runner. La API, el worker y el sandbox la reciben vacía aunque esté en el `.env` | No, si `LLM_API_KEY` ya está | Agente |
-| `LANGSMITH_API_KEY` | Clave de LangSmith (región UE) de tipo «Tracing Only»: solo escribe trazas, no las lee. La usará el worker con la [079](iniciativas/079-trazas-en-langsmith/spec.md); hoy nada la lee y va en `SECRETOS_EXTRA` hasta que `Settings` la declare (LS3). Caduca al año: se crea otra en Settings → API Keys de LangSmith y se cambia con `make env-edit` | No | Agente |
+| `LANGSMITH_API_KEY` | Clave de LangSmith (región UE) de tipo «Tracing Only»: es de la organización y solo escribe trazas; no sirve para leerlas. La lee el worker si `langsmith_enabled` está encendido ([079](iniciativas/079-trazas-en-langsmith/spec.md)). `make status` la prueba con un lote vacío contra las dos regiones (`422` es aceptada) y dice en cuál vale. Caduca al año: se crea otra en Settings → API Keys de LangSmith y se cambia con `make env-edit` | Con `langsmith_enabled` | Agente |
 | `CLAUDE_GATEWAY_TOKEN` | Override del `master_key` de `nan-gateway`. Vacío: `claude-runner` lee el fichero que crea `nan-gateway-token` (`CLAUDE_GATEWAY_TOKEN_FILE`). No es la clave del clúster. El hijo lo recibe como `ANTHROPIC_AUTH_TOKEN` solo cuando el destino es el clúster | No | Agente |
 | `CLAUDE_GIT_TOKEN` | Override de solo lectura para el checkout. Vacío: el runner reutiliza `GITHUB_TOKEN` o `TWG_BBC_TOKEN` ([ADR-0032](adr/0032-clonado-claude-con-el-token-de-vcs.md)). El subproceso `claude` no lo hereda | No, si el token de VCS ya está | Agente |
 | `SANDBOX_REGISTRY_HOST` / `_USER` / `_TOKEN` | `pull` de la imagen del CI. El token solo se envía a `SANDBOX_REGISTRY_HOST` (en este despliegue, `crg.apkg.io`). Otro host en `ci_image` falla el pull sin login | Para verificar | Infra |

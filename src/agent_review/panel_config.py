@@ -44,6 +44,8 @@ SECTIONS: tuple[str, ...] = (
     "Teams",
     "Runner",
     "Sandbox",
+    # Trazas en LangSmith (079): interruptor, proyecto, región, contenido y enlace.
+    "Trazas",
     "Ingesta",
 )
 

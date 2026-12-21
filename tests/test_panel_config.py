@@ -85,6 +85,11 @@ _CATALOG = {
     "teams_enabled",
     "sandbox_enabled",
     "llm_reviewer_enabled",
+    "langsmith_enabled",
+    "langsmith_project",
+    "langsmith_endpoint",
+    "langsmith_payloads",
+    "langsmith_project_url",
     "fix_delivery",
     "max_fix_lines",
     "fixer_window_lines",
@@ -637,7 +642,9 @@ def test_operacion_conserva_sus_diales_y_la_ingesta_cierra() -> None:
     assert {"decision_ttl_s", "node_retry_max_interval_s", "fix_delivery"} <= operacion
 
 
-@pytest.mark.parametrize("switch", ["teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"])
+@pytest.mark.parametrize(
+    "switch", ["teams_enabled", "sandbox_enabled", "llm_reviewer_enabled", "langsmith_enabled"]
+)
 def test_encender_una_integracion_sin_secretos_es_un_error_con_su_campo(switch: str) -> None:
     # Apagada de partida: `llm_reviewer_enabled` viene encendido de fábrica.
     settings = _settings(**{switch: False})

@@ -318,3 +318,67 @@ def test_credenciales_sin_terminal_sale_con_uno_y_no_guarda(
     assert codigo == 1
     assert llamadas == []
     assert any("GITHUB_TOKEN" in linea for linea in dicho)
+
+
+# --- LangSmith (079) ----------------------------------------------------------------
+
+
+class LangSmithIO(FakeIO):
+    """Responde como LangSmith a un lote vacío: 422 en la región de la clave, 403 fuera."""
+
+    def __init__(self, regiones: Mapping[str, int | None]) -> None:
+        super().__init__()
+        self.regiones = dict(regiones)
+        self.cabeceras: list[Mapping[str, str]] = []
+        self.cuerpos: list[bytes | None] = []
+
+    def http(self, method, url, *, headers=None, body=None):  # noqa: ANN001, ANN201
+        self.llamadas.append(f"{method} {url}")
+        self.cabeceras.append(dict(headers or {}))
+        self.cuerpos.append(body)
+        base = url.removesuffix("/runs/batch")
+        return cred.ProbeResult(self.regiones.get(base), "ConnectError")
+
+
+_UE, _US = (base for _region, base in cred.LANGSMITH_APIS)
+
+
+def _langsmith(io: LangSmithIO, clave: str = "lsv2_tr_clave_de_prueba") -> object:
+    return cred.probar_langsmith(cred.settings_de(_valores(LANGSMITH_API_KEY=clave)), io)
+
+
+def test_langsmith_se_prueba_escribiendo_un_lote_vacio_en_la_ue() -> None:
+    io = LangSmithIO({_UE: 422, _US: 403})
+    prueba = _langsmith(io)
+    assert (prueba.estado, prueba.detalle) == ("ok", "aceptada en la región UE (HTTP 422)")
+    assert io.llamadas == [f"POST {_UE}/runs/batch"]
+    assert io.cabeceras[0]["x-api-key"] == "lsv2_tr_clave_de_prueba"
+    assert io.cuerpos[0] == b'{"post":[],"patch":[]}'
+    assert "lsv2_tr" not in prueba.detalle
+
+
+def test_langsmith_dice_la_region_en_la_que_vale() -> None:
+    io = LangSmithIO({_UE: 403, _US: 422})
+    prueba = _langsmith(io)
+    assert (prueba.estado, prueba.detalle) == ("ok", "aceptada en la región EE. UU. (HTTP 422)")
+    assert len(io.llamadas) == 2
+
+
+def test_langsmith_rechazada_en_las_dos_regiones() -> None:
+    prueba = _langsmith(LangSmithIO({_UE: 403, _US: 403}))
+    assert prueba.estado == "rechazada"
+
+
+def test_langsmith_sin_red_queda_sin_probar() -> None:
+    prueba = _langsmith(LangSmithIO({_UE: None, _US: 422}))
+    assert prueba.estado == "sin_probar"
+
+
+def test_langsmith_solo_se_prueba_si_el_entorno_trae_la_clave() -> None:
+    io = LangSmithIO({_UE: 422})
+    sin_clave = [p.nombre for p in cred.probar(_valores(), io)]
+    assert "LANGSMITH_API_KEY" not in sin_clave
+    con_clave = cred.probar(_valores(LANGSMITH_API_KEY="lsv2_tr_clave_de_prueba"), io)
+    prueba = next(p for p in con_clave if p.nombre == "LANGSMITH_API_KEY")
+    assert prueba.estado == "ok"
+    assert prueba.si_se_salta == "las reviews no dejarán traza en LangSmith"
