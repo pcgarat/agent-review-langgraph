@@ -37,7 +37,7 @@ select». Una de las dos cosas está mal escrita.
   recorrido y lo arregla la [075](../075-recorrido-que-cuenta/spec.md).
 - Qué hallazgos emite una persona. Es la
   [070](../archivo/070-admision-sin-adivinar/spec.md).
-- El presupuesto del verificador. Es la [073](../073-verificador-que-lee/spec.md).
+- El presupuesto del verificador. Es la [073](../archivo/073-verificador-que-lee/spec.md).
 - Cambiar las reglas de la puerta (`agent_review.gate`).
 
 ## Decisiones

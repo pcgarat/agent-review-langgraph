@@ -73,7 +73,7 @@ flowchart LR
 ```
 
 - C1 y C2 no dependen de nadie y pueden ir antes de la
-  [073](../../073-verificador-que-lee/spec.md). C2 además le da su medida.
+  [073](../073-verificador-que-lee/spec.md). C2 además le da su medida.
 - C3 va después de C2. Además sigue el orden del
   [índice](../../README.md): después de la 073, que es la segunda red de la
   decisión 2.

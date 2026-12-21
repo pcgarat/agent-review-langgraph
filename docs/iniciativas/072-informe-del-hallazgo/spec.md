@@ -15,7 +15,7 @@ El informe lo escribe un nodo, sobre el conjunto que ya pasó el cupo de
 [071](../071-comentario-con-cupo/spec.md), no uno por hallazgo y no sobre los
 65. Redactar el ruido lo haría más convincente.
 
-Dependencias: la 071 y la [073](../073-verificador-que-lee/spec.md)
+Dependencias: la 071 y la [073](../archivo/073-verificador-que-lee/spec.md)
 implementadas. Sin el cupo, este nodo volvería a redactar la lista entera.
 Sin el verificador, redactaría bien lo que no se ha comprobado. De la
 [070](../archivo/070-admision-sin-adivinar/spec.md) solo hace falta la decisión 5: el

@@ -14,7 +14,7 @@ cambian lo que se publica con su resultado:
 2. **Rutas abreviadas** (decisión 3). Una función pura resuelve cada ruta de
    `unread_cited` contra el diff antes de `_exists`.
 3. **Orden de candidatos** (decisión 6). Nace aquí la función de orden que la
-   [071](../071-comentario-con-cupo/spec.md) reutiliza para su cupo, sin el
+   [071](../../071-comentario-con-cupo/spec.md) reutiliza para su cupo, sin el
    escalón del veredicto.
 4. **El gate** (decisiones 4, 5 y 8 y el escalón de las preguntas
    abiertas). `on_unverified: hold`, `degrade_to: step` y el ADR que extiende

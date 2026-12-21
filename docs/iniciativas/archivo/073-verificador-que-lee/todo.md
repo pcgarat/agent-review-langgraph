@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-12-12
+Última modificación: 2026-12-21 | Creado: 2026-12-12
 
 # Tareas — El verificador lee antes de juzgar (073)
 
@@ -77,15 +77,16 @@ en verde.
 
 ## Bloque H — el despliegue (persona)
 
-- [ ] **VL16** Publicar desde la ficha la política con
+- [x] **VL16** Publicar desde la ficha la política con
       `require_verified_for: [P0, P1, P2]`, `on_unverified: hold` y
-      `degrade_to: step`, después de desplegar los bloques A–E.
+      `degrade_to: step`, después de desplegar los bloques A–E. Publicada el
+      2026-12-21 (revisión 44 de `panel_config`).
 
 **Checkpoint H.** La primera review real después del cambio muestra lecturas
 en `tool_usage.verify` y el gasto en `budget:verify`.
 
 ## Cierre
 
-- [ ] **VL17** Fila D36 fuera de `docs/arquitectura.md` §7,
+- [x] **VL17** Fila D36 fuera de `docs/arquitectura.md` §7,
       `docs/iniciativas/README.md` y `docs/arquitectura.md` §6 al día. La spec
       pasa a `implementada` al cerrar el bloque H.

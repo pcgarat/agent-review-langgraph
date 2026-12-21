@@ -20,7 +20,7 @@ El cupo acorta el comentario, pero no lo hace más fiable. Contrastados con el
 commit revisado, de los 65 hallazgos del 107 son reales 6, todos P3, y había
 42 P2. Un cupo de ocho ordenado solo por severidad habría publicado ocho P2
 falsos y ninguno de los seis reales. Lo que filtra es la
-[073](../073-verificador-que-lee/spec.md). Aquí se ordena con la señal que
+[073](../archivo/073-verificador-que-lee/spec.md). Aquí se ordena con la señal que
 haya y se juntan las repeticiones.
 
 Esta spec no redacta mejor cada hallazgo. Eso es
@@ -84,7 +84,7 @@ qué de lo ya emitido entra en el comentario.
    desempatan, para que dos corridas iguales publiquen lo mismo. Sin la 073,
    el primer criterio no separa nada: en el 107 el verificador no leyó y sus
    tres confirmaciones eran falsas.
-   La [073](../073-verificador-que-lee/spec.md) ordena sus candidatos con esta
+   La [073](../archivo/073-verificador-que-lee/spec.md) ordena sus candidatos con esta
    misma función sin el primer escalón, y la que se implemente antes la crea.
    *(Decidido el 2026-12-12.)*
 9. Un hallazgo que el gate de la 073 deja en `hold` no ocupa sitio. El

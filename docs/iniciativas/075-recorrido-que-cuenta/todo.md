@@ -44,7 +44,7 @@ recorte; la persona dice cuántos hallazgos dejó fuera el tope.
 
 - Quién decide el roster, la puerta o `select` →
   [077](../077-puerta-y-orquestador/spec.md).
-- El verificador sin presupuesto → [073](../073-verificador-que-lee/spec.md).
+- El verificador sin presupuesto → [073](../archivo/073-verificador-que-lee/spec.md).
 - El `commit_id` que falta en los inline → [076](../076-inline-con-commit/spec.md).
 - Registro escrito por el nodo y descriptor por nodo →
   [078](../078-registro-de-nodo/spec.md).

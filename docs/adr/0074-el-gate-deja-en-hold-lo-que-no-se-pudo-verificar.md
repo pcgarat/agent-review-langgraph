@@ -16,7 +16,7 @@ y se publica, y un P2 sin verificar sale tal cual si el umbral no lo nombra.
 El verificador no filtró por dos motivos, los dos ajenos al gate: gastaba del
 contador de las personas, que estaba agotado, y las rutas abreviadas de
 `unread_cited` cerraban el hallazgo sin llamar al modelo
-([073](../iniciativas/073-verificador-que-lee/spec.md)). Arreglado eso, el gate
+([073](../iniciativas/archivo/073-verificador-que-lee/spec.md)). Arreglado eso, el gate
 necesita una tercera salida para lo que el verificador leyó y no pudo confirmar:
 publicarlo es lo que ensució el PR.
 

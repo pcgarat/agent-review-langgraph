@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-10-11
+Última modificación: 2026-12-21 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -10,10 +10,9 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 
 ## Activas
 
-La 073 está aprobada el 2026-12-12: los bloques A–E están implementados y solo
-   le queda el bloque H, que es configuración del despliegue y lo hace una persona
-   desde la ficha. Las otras seis
-   están en borrador: no hay código hasta que una persona apruebe su spec. Salen de
+La 073 quedó implementada el 2026-12-21: bloques A–E en el código y bloque H
+publicado desde la ficha, y se archivó junto a la 074. Las siete activas
+están en borrador: no hay código hasta que una persona apruebe su spec. Seis salen de
 la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -31,7 +30,6 @@ retirarse si la 075 basta. En la 077 manda la puerta sobre `select`
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 073 | [El verificador lee antes de juzgar](073-verificador-que-lee/spec.md) | aprobada el 2026-12-12; bloques A–E implementados, falta publicar la política del bloque H desde la ficha |
 | 071 | [El comentario publica un cupo](071-comentario-con-cupo/spec.md) | borrador. Su orden usa el veredicto de la 073 |
 | 072 | [El informe de lo que se publica](072-informe-del-hallazgo/spec.md) | borrador. Depende de la 071 y la 073 |
 | 075 | [El recorrido cuenta lo que pasó](075-recorrido-que-cuenta/spec.md) | borrador, enmendada el 2026-12-12. Independiente del resto |

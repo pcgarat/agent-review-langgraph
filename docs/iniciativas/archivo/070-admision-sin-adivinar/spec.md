@@ -24,7 +24,7 @@ hallazgos con el commit revisado (`196f918`): 6 reales, todos P3. Los
 condicionales sobre un llamador son unos 7. Hay 28 falsos que leen mal código
 que el PR sí traía, casi siempre en otro lote, y 19 que no son defectos. Esta
 spec ataca la parte que depende del texto que recibe el modelo. El filtro que
-lee es la [073](../../073-verificador-que-lee/spec.md), y el reparto en lotes es
+lee es la [073](../073-verificador-que-lee/spec.md), y el reparto en lotes es
 la deuda D37 de [arquitectura §7](../../../arquitectura.md).
 
 La etiqueta «fuera del diff» tiene que significar que la línea citada no está
@@ -64,7 +64,7 @@ defecto.
    llamador sigue sin leer».
 2. No hay un parser de la prosa. Un «si el llamador…» mal escrito no se
    detecta con una expresión regular. La segunda red es el verificador de la
-   [073](../../073-verificador-que-lee/spec.md), que lee el código del que
+   [073](../073-verificador-que-lee/spec.md), que lee el código del que
    depende la premisa. (Corregido el 2026-12-12: el borrador encargaba esa red
    al informe de la 072, que no lee.)
 3. `context_scope` lo calcula el merge, una sola vez, con las líneas añadidas
@@ -96,7 +96,7 @@ defecto.
 7. El caso de precisión con la forma del 107 entra en esta spec (decidido el
    2026-12-12, al aprobar). Se escribe y se graba **antes** de tocar la cola,
    con el texto de hoy: esa grabación es la referencia contra la que se mide
-   la decisión 1. La [073](../../073-verificador-que-lee/spec.md) también se mide
+   la decisión 1. La [073](../073-verificador-que-lee/spec.md) también se mide
    con él.
 8. El trabajo se parte en tres bloques (decidido el 2026-12-12, al aprobar):
    primero la etiqueta (decisión 3), que no cambia la huella; después el caso

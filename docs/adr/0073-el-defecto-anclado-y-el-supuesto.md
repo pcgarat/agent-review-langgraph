@@ -41,7 +41,7 @@ el hallazgo es la suposición, no el defecto.
    Hace falta el resultado incorrecto que alguien pueda observar.
 3. **La segunda red es el verificador, no un parser.** Un «si el llamador…» mal
    escrito no se detecta con una expresión regular. El verificador de la
-   [iniciativa 073](../iniciativas/073-verificador-que-lee/spec.md) lee el
+   [iniciativa 073](../iniciativas/archivo/073-verificador-que-lee/spec.md) lee el
    código del que depende la premisa.
 4. **`context_scope` lo calcula el código.** El merge, una sola vez, con las
    líneas añadidas del diff de la review: la línea citada está entre ellas →

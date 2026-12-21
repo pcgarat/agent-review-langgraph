@@ -53,7 +53,7 @@ hallazgos llevan `confidence == 50` y `publish` los manda al resumen
    2026-12-12.)*
 5. **Se implementa sin esperar a la 071, con el tope bajo.** *(Decidido el
    2026-12-12.)* Hasta que la [071](../071-comentario-con-cupo/spec.md) y la
-   [073](../073-verificador-que-lee/spec.md) estén implementadas, este despliegue
+   [073](../archivo/073-verificador-que-lee/spec.md) estén implementadas, este despliegue
    publica con `max_inline_comments = 3`. Es configuración, no código: el valor de
    fábrica no cambia. Al cerrar las dos se vuelve a mirar el tope.
 

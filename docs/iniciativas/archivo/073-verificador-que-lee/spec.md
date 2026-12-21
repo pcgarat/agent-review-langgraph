@@ -1,8 +1,10 @@
-Última modificación: 2026-12-12 | Creado: 2026-12-12
+Última modificación: 2026-12-21 | Creado: 2026-12-12
 
 # El verificador lee antes de juzgar
 
-> **Estado:** aprobada (2026-12-12). Bloques A–E implementados; pendiente el bloque H (publicar la política del despliegue desde la ficha).
+> **Estado:** implementada (2026-12-12)
+>
+> **Implementada:** 2026-12-21. Bloques A–E en `src/agent_review/adapters/llm_verifier.py`, `domain/models.py`, `policy/engine.py`, `graph/build.py`, `worker/main.py` y `ranking.py`; bloque H publicado desde la ficha (revisión 44 de `panel_config`: `require_verified_for: [P0, P1, P2]`, `on_unverified: hold`, `degrade_to: step`).
 
 ## Objetivo
 
@@ -48,10 +50,10 @@ verificador no leyó.
 ## No-objetivos
 
 - Cambiar el reparto en lotes. Que el llamador quede en otro lote es la causa
-  de muchos condicionales (D37 en [arquitectura §7](../../arquitectura.md)),
+  de muchos condicionales (D37 en [arquitectura §7](../../../arquitectura.md)),
   pero es otro cambio.
-- Redactar el texto publicado. Eso es [072](../072-informe-del-hallazgo/spec.md).
-- Cambiar el cupo del comentario. Eso es [071](../071-comentario-con-cupo/spec.md).
+- Redactar el texto publicado. Eso es [072](../../072-informe-del-hallazgo/spec.md).
+- Cambiar el cupo del comentario. Eso es [071](../../071-comentario-con-cupo/spec.md).
 - Tocar la regla de `_adjudicate`. Un veredicto sin cita servida sigue siendo
   `unproven`. Lo que cambia es que el verificador pueda leer.
 - Elegir el modelo del verificador. Lo decide la operación con el dial
@@ -81,7 +83,7 @@ verificador no leyó.
    (el llamador de otro fichero) se conserva tal cual: hay que leerla para
    confirmar, como hoy. Solo se ignora la que ni casa con el diff ni existe.
 4. **`on_unverified: hold`.** El gate de
-   [ADR-0024](../../adr/0024-gate-de-severidad-en-la-politica.md) gana un
+   [ADR-0024](../../../adr/0024-gate-de-severidad-en-la-politica.md) gana un
    tercer valor. Un hallazgo del umbral que acaba `unproven` después de leer
    sigue en `merged`, no se publica, no entra en `fix_dispatch` y cuenta en el
    recuento de la 071 como «sin verificar». `degrade` sigue siendo el valor
@@ -97,7 +99,7 @@ verificador no leyó.
    (`severity_gate.require_verified_for: [P0, P1, P2]`). Es configuración,
    no código: el valor de fábrica no cambia. Con el tope
    `verifier_max_findings`, los candidatos se ordenan con el mismo criterio
-   que el cupo de la [071](../071-comentario-con-cupo/spec.md) (decisión 8),
+   que el cupo de la [071](../../071-comentario-con-cupo/spec.md) (decisión 8),
    sin su primer escalón, que es el veredicto de este nodo: severidad, después
    personas distintas del bloque (071, decisión 7), después confianza, y
    fichero y línea para desempatar. Una sola función sirve a los dos nodos:

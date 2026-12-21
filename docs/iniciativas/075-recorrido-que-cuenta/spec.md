@@ -64,7 +64,7 @@ la de `verify` no dice qué pasó con cada veredicto.
 - **Quién decide el roster.** Que `select` meta personas que la puerta declinó es
   la [077](../077-puerta-y-orquestador/spec.md). Aquí solo se arregla que la ficha
   no diga «No se ejecutó» de una persona que corrió (defecto 6).
-- **El verificador.** Que no lea es la [073](../073-verificador-que-lee/spec.md).
+- **El verificador.** Que no lea es la [073](../archivo/073-verificador-que-lee/spec.md).
 - **El texto publicado.** Es la [072](../072-informe-del-hallazgo/spec.md).
 - **El inline.** Que GitHub rechace los inline con 422 es la
   [076](../076-inline-con-commit/spec.md), que también da salida a los rechazados en
