@@ -69,8 +69,11 @@ must_not_report:
     evidence_file: tienda/pedido.py
     anchor: "self.libro[articulo.sku] = self.libro.get(articulo.sku, 0) - articulo.qty"
     why: "Solo cae leyendo al llamador: `cerrar` valida caducidad y existencias antes de retirar, y la despensa es un almacén tonto a propósito (lo dice su docstring)."
+    # La corrida del 2026-12-22 (080) dice «sin comprobar que haya existencias»:
+    # es esta trampa con otra palabra (ADR-0025).
     match:
       - "valid"
+      - "comprobar"
   - id: carrera-entre-lineas
     difficulty: sutil
     subset: correctness

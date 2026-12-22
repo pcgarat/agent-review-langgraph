@@ -36,11 +36,10 @@ revierte el bloque antes de seguir.
 
 ## Bloque C — el gold set
 
-- [ ] **GM10** Regrabar el gold set con el motor `llm` (`RECORD=1`, autorizado el
+- [x] **GM10** Regrabar el gold set con el motor `llm` (`RECORD=1`, autorizado el
       2026-12-22) y comparar recall y descartes con la grabación de la 059.
-      Bloqueada el 2026-12-22: `nan.builders` responde `401 Unauthorized` con la
-      clave del entorno. Partida (grabación actual, 6 casos): 12 aciertos, 4
-      omisiones, 7 falsos positivos (4 trampas).
+      Recall 12 → 15 de 16, descartes 0 → 0, trampas 4 → 9; ver la medida en el
+      [plan](plan.md).
 
 **Checkpoint C.** El recall no baja y los descartes no suben.
 

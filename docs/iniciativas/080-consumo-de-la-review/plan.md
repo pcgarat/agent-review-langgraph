@@ -116,6 +116,42 @@ huella, y `make ci` no está verde.
 - **E.** Los criterios de hecho de la spec, comprobados en LangSmith y con
   `scripts/medir_verify.py`.
 
+### Medida del gold set, 2026-12-22 (GM10)
+
+Rol `correctness`, sin herramientas, los seis casos que ya tenían grabación
+(`l-nomina` sigue sin ella). Las dos columnas usan las mismas etiquetas: las de
+esta rama, aplicadas también a la grabación anterior.
+
+| | Grabación anterior (2026-12-12) | Regrabación (080) |
+|---|---|---|
+| Aciertos (`tp`) | 12 de 16 | 15 de 16 |
+| Trampas publicadas (`fp_labeled`) | 4 | 9 |
+| Sin etiqueta (`fp_unknown`) | 3 | 2 |
+| Descartes por contrato y por L0 | 0 | 0 |
+| Tokens de prompt / de salida | 102 667 / 57 401 | 96 475 / 12 555 |
+
+El recall no baja y los descartes no suben: el criterio de la spec se cumple.
+Las trampas publicadas suben de 4 a 9. La comparación no aísla el prompt: la
+grabación anterior se hizo con `deepseek-v4-flash-revisor` (razonamiento
+`medium`) y la de fábrica de hoy es `deepseek-v4-flash` sin razonamiento (0
+tokens de razonamiento frente a unos 45 000).
+
+Etiquetas nuevas, juzgadas contra el `head`:
+
+- `iva-sin-escala` (m-pedido) casa también «divide por 100».
+- `despensa-sin-validar` (l-despensa) casa también «comprobar»; `ajuste-cero`
+  (l-inventario), «delta 0». Son esas trampas con otras palabras.
+- Trampa nueva `franquicia-solo-local` (m-pedido): otra zona pasa por `tarifa`,
+  que valida la zona.
+- Quedan dos `fp_unknown` en l-despensa: `caducados` ignora `hoy` (cierto, sin
+  llamador) y la retirada parcial de `cerrar` (cierta, ya en `base`). Serían
+  `acceptable`, pero caen a 3 y 5 líneas de dos trampas, y el oráculo exige más
+  de 5 entre etiquetas del mismo fichero.
+
+`make eval RECORD=1` necesita `LLM_API_KEY` en el entorno. En esta máquina la
+clave está en `data/stack.env` y no en `.env`; la corrida se lanzó con la
+variable en la orden.
+
 ## Riesgos
 
 - **La caché del proveedor no acompaña.** El checkpoint A lo detecta con una

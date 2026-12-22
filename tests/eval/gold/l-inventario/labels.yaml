@@ -108,8 +108,11 @@ must_not_report:
     evidence_file: inventario/ajuste.py
     anchor: "lote.movimientos.append(delta)"
     why: "Un delta 0 no mueve stock y deja el asiento del recuento. No es un alta fantasma."
+    # La corrida del 2026-12-22 (080) lee el diff al revés y escribe «delta 0»:
+    # es esta trampa (ADR-0025).
     match:
       - "cero"
+      - "delta 0"
   - id: caduca-incluido
     difficulty: obvio
     subset: correctness

@@ -1,23 +1,23 @@
 {
   "calls": {
-    "sha256:e11bf13cffaf80e80afffae08cf30f8e12263198fe9d7ab58fc9f7a340964c48": 0
+    "sha256:e9d345dee0a8116224a1bfcd8f3d91bdd4061584872bb980387b088890a18305": 0
   },
   "case": "s-reintento",
   "case_fingerprint": "sha256:83a5d3a096c9a31e9974318fdea70d2ca50963a8273da5b3578c4a65b74616b9",
   "order": [
     {
       "batch_index": 0,
-      "cached_tokens": 9216,
+      "cached_tokens": 7168,
       "call_id": 0,
-      "completion_tokens": 3845,
+      "completion_tokens": 587,
       "error": "",
-      "fingerprint": "sha256:e11bf13cffaf80e80afffae08cf30f8e12263198fe9d7ab58fc9f7a340964c48",
+      "fingerprint": "sha256:e9d345dee0a8116224a1bfcd8f3d91bdd4061584872bb980387b088890a18305",
       "finish_reason": "stop",
-      "prompt_tokens": 9745,
-      "reasoning_tokens": 3151,
+      "prompt_tokens": 9055,
+      "reasoning_tokens": 0,
       "role": "correctness",
       "seq": 1,
-      "text": "{\n  \"reviewer\": \"correctness\",\n  \"findings\": [\n    {\n      \"title\": \"El flag ok se invierte cuando se agotan los reintentos\",\n      \"severity\": \"P1\",\n      \"file\": \"reintento.py\",\n      \"line\": 34,\n      \"why_it_matters\": \"Cuando la operación falla en todos los intentos, `ejecutar` devuelve `ok=True` en lugar de `ok=False`: el llamador cree que la operación terminó bien y omite el manejo del fallo, aunque `error` lleve la última excepción. El propio docstring fija el contrato contrario («Si todos los intentos fallan, el resultado no es ok»), y la versión anterior del archivo ya lo cumplía con `Resultado(not agotado, ultimo)`; restaurar ese `not` es el arreglo mínimo.\",\n      \"failure_scenario\": \"`op` lanza `Temporal` en los N intentos -> reintento.py:34 -> `Resultado.ok` es True con `error` seteado, y el llamador trata como éxito una operación que nunca se completó.\",\n      \"autofix_class\": \"gated_auto\",\n      \"owner\": \"downstream-resolver\",\n      \"requires_verification\": false,\n      \"confidence\": 100,\n      \"evidence\": [\n        \"reintento.py:34 --     return Resultado(agotado, ultimo)\",\n        \"reintento.py:25 --     \\\"\\\"\\\"Si todos los intentos fallan, el resultado no es ok.\\\"\\\"\\\"\",\n        \"reintento.py:33 --     agotado = ultimo is not None\",\n        \"reintento.py:11 --     def __init__(self, ok: bool, error: BaseException | None = None) -> None:\",\n        \"reintento.py:30 --             return Resultado(True)  (único camino de éxito real)\"\n      ],\n      \"pre_existing\": false,\n      \"suggested_fix\": \"Restaurar la polaridad correcta: `return Resultado(not agotado, ultimo)`.\"\n    }\n  ],\n  \"residual_risks\": [\n    \"No se ve en este mensaje quién consume `Resultado.ok`; si algún llamador decide en función de `ok` sin mirar `error`, el fallo invertido se propaga como éxito silencioso.\",\n    \"`ejecutar(op, 0)` devuelve `ok=False` con `error=None`: estado ambiguo (sin intentos no hay última excepción) y sin especificación explícita para `intentos <= 0`.\"\n  ],\n  \"testing_gaps\": [\n    \"Falta un test del camino agotado: con `op` lanzando `Temporal` siempre, `ejecutar(op, 3).ok` debe ser False y `.error` la última excepción.\",\n    \"Faltan tests de borde: `intentos=0` y una excepción distinta de `Temporal`, que debe propagarse sin convertirse en `Resultado`.\"\n  ]\n}",
+      "text": "{\n  \"reviewer\": \"correctness\",\n  \"findings\": [\n    {\n      \"title\": \"Resultado.ok invertido cuando se agotan los reintentos\",\n      \"severity\": \"P1\",\n      \"file\": \"reintento.py\",\n      \"line\": 34,\n      \"why_it_matters\": \"Cuando todos los intentos fallan con Temporal, ejecutar() devuelve ok=True en lugar de ok=False, así que el llamador trata un fallo definitivo como éxito y no propaga el error. El docstring del propio módulo exige lo contrario («Si todos los intentos fallan, el resultado no es ok»), y la variable agotado ya vale True en ese caso, por lo que basta con negarla al construir el Resultado.\",\n      \"failure_scenario\": \"op que lanza Temporal en cada intento con intentos=3 -> reintento.py:34 -> agotado=True y se devuelve Resultado(True, exc), de modo que el llamador cree que la operación tuvo éxito pese a haber agotado los reintentos.\",\n      \"autofix_class\": \"gated_auto\",\n      \"owner\": \"downstream-resolver\",\n      \"requires_verification\": false,\n      \"suggested_fix\": \"Volver a `return Resultado(not agotado, ultimo)` para que ok sea False cuando se agotan los intentos.\",\n      \"confidence\": 100,\n      \"evidence\": [\n        \"reintento.py:34 -- return Resultado(agotado, ultimo)\",\n        \"reintento.py:33 -- agotado = ultimo is not None\",\n        \"reintento.py:25 -- \\\"\\\"\\\"Si todos los intentos fallan, el resultado no es ok.\\\"\\\"\\\"\"\n      ],\n      \"pre_existing\": false\n    }\n  ],\n  \"residual_risks\": [\n    \"No se dispone de los llamadores de ejecutar(): si alguno consume Resultado.ok para decidir reintentos o propagar el error, el impacto del valor invertido se extiende más allá de este módulo.\",\n    \"Con intentos <= 0 el bucle no se ejecuta, ultimo queda None y agotado es False, por lo que se devuelve ok=True sin haber intentado la operación; no hay validación de intentos en el código visible.\"\n  ],\n  \"testing_gaps\": [\n    \"Falta un test que verifique que ejecutar() devuelve ok=False y el último error cuando op lanza Temporal en todos los intentos.\",\n    \"Falta un test para intentos=0 o negativo, que hoy devuelve ok=True sin ejecutar op.\"\n  ]\n}",
       "turn": 0
     }
   ]
