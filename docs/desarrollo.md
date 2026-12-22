@@ -398,7 +398,7 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    ahí quedan `PERSONA_ROLES` y las constantes que leen las migraciones
    anteriores. La guía dice qué emitir y qué callar; no le mandes devolver vacío
    si el cambio no es de su área
-   ([ADR-0065](adr/0065-la-hoja-por-capas.md)). Declara su superficie en
+   ([ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)). Declara su superficie en
    `agent_review/gate.py` (clase de fichero, `SURFACE_PATTERNS` o churn): sin
    ella, la puerta de entrada no la admite nunca, salvo que el perfil le dé
    patrones en `scope.surfaces`. Añade el markdown a
@@ -953,7 +953,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   verificador, el corrector y `cli` no tienen `persona`: publicarla responde
   400, y su markdown está en la ayuda, de solo lectura. Su `system` y sus
   `instructions` siguen en el dial y el modelo los recibe
-  ([ADR-0065](adr/0065-la-hoja-por-capas.md)).
+  ([ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)).
 - **Un dial vive en un solo sitio.** Su valor es el documento de `panel_config` y, si
   falta, el de fábrica. Ningún proceso lo lee del entorno ni de un fichero de
   `config/`, y `make env-check` y `tests/test_compose.py` impiden que vuelva a

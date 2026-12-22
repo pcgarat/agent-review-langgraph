@@ -60,7 +60,8 @@ PEER_PATCHES: tuple[tuple[str, str, str, str], ...] = (
 )
 
 # Tramos literales del bloque `## Template`. El plan de la 059 fija el sustituto.
-_PATCHES: tuple[tuple[str, str, str], ...] = (
+# Sin fin (`None`), el tramo es el inicio entero: una línea que sale tal cual.
+_PATCHES: tuple[tuple[str, str, str | None], ...] = (
     (
         "A1",
         "You produce up to two outputs depending on whether a run ID was provided:",
@@ -91,6 +92,24 @@ _PATCHES: tuple[tuple[str, str, str], ...] = (
         "(The `Changed files:` and `Diff:` values above",
         "before reviewing.)",
     ),
+    # 080 D1: el nombre va con la guía, al final del mensaje de usuario. En el
+    # contexto rompería el prefijo que comparten las personas del mismo lote.
+    ("A7", "Reviewer name: {reviewer_name}\n", None),
+    # 080 D2: órdenes de otro sistema que este motor no cumple. Todas salen enteras.
+    # La síntesis de la skill descarta la confianza 50; aquí manda la cola.
+    ("A8", "Synthesis suppresses anchors", "become actionable findings.\n\n"),
+    ("A9", "- You are a leaf reviewer", "required output format only.\n"),
+    ("A10", "- Set `autofix_class` and `owner` per", "classify for caller routing only.\n"),
+    ("A11", "In `pr-remote` / `branch-remote` scope, gather", "mismatched workspace tree. "),
+    ("A12", " PR-comment output and `mode:agent`", "in a separate section."),
+)
+
+# Tramos de `diff-scope.md` (080 D2): cómo obtener un diff que aquí ya llega en el
+# mensaje, y la frase que remite a esas reglas. Salen enteros.
+_SCOPE_PATCHES: tuple[tuple[str, str, str], ...] = (
+    ("S1", "## Scope Discovery\n", "PR scope mode requires it (below).\n\n"),
+    ("S2", "## Remote scope (", "as evidence for findings on changed files.\n\n"),
+    ("S3", "\n\nIn `pr-remote` / `branch-remote` scope these tiers", "instead of local search."),
 )
 
 
@@ -143,8 +162,8 @@ def validate_manifest(root: Path) -> None:
     """Falla si falta un fichero, una etiqueta o un tramo no está una sola vez."""
     template = _read(root / _TEMPLATE)
     body = _template_body(template)
-    for name in (_SCOPE, _SCHEMA):
-        _read(root / name)
+    _scope_rules(_read(root / _SCOPE))
+    _read(root / _SCHEMA)
     for tag in _TAGS:
         _tag(body, tag)
     for patch_id, start, end in _PATCHES:
@@ -182,14 +201,19 @@ def ensure_manifest() -> None:
 def assemble_prompt(
     role: str, call: PromptCall, *, root: Path | None = None
 ) -> tuple[PromptSection, ...]:
-    """Las seis capas, en orden. `root` es la de los tests; si no, la de la imagen."""
+    """Las seis capas, en orden. `root` es la de los tests; si no, la de la imagen.
+
+    Primero lo que comparten todas las personas de la review (sistema) y del lote
+    (contexto y material); al final, la guía y el nombre de la persona, para que la
+    caché del proveedor sirva el prefijo común a todas (080 D1, ADR-0076).
+    """
     root = references_root() if root is None else root
     validate_manifest(root)
     body = _template_body(_read(root / _TEMPLATE))
     limits = call.limits or ContextLimits()
     body = _apply_patches(body, tools=call.tools, limits=limits)
     body = body.replace("{persona_file}", call.guide.strip())
-    body = body.replace("{diff_scope_rules}", _read(root / _SCOPE).strip())
+    body = body.replace("{diff_scope_rules}", _scope_rules(_read(root / _SCOPE)))
     body = body.replace("{schema}", _read(root / _SCHEMA).strip())
     body = body.replace(_VERIFICATION_SCHEMA, _VERIFICATION_MEANING)
     body = body.replace("{pr_metadata}", _pr_metadata(call))
@@ -202,13 +226,14 @@ def assemble_prompt(
     normas = f"{first}\n\n{_tag(rest, 'calibration')}\n\n{_tag(body, 'scope-rules')}"
     contrato = f"{_tag(body, 'output-contract')}\n\n{_cola(call.max_findings)}"
     contexto = f"{_tag(body, 'pr-context')}\n\n{_tag(body, 'review-context')}"
+    guia = f"Reviewer name: {role}\n\n{_tag(body, 'persona')}"
     return (
-        PromptSection("guia", "dial", "system", _tag(body, "persona")),
         PromptSection("normas", "skill", "system", normas),
         PromptSection("contrato", "codigo", "system", contrato),
         PromptSection("protocolo", "codigo", "system", call.protocol.strip()),
         PromptSection("contexto", "codigo", "user", contexto),
         PromptSection("material", "codigo", "user", _material(call)),
+        PromptSection("guia", "dial", "user", guia),
     )
 
 
@@ -243,12 +268,26 @@ def _apply_patches(body: str, *, tools: bool, limits: ContextLimits) -> str:
             "(The diff above is the batch under review. Each added or context line "
             "carries its number in the new file.)"
         ),
+        "A7": "",
+        "A8": "",
+        "A9": "",
+        "A10": "",
+        "A11": "",
+        "A12": "",
     }
     patched = body
     for patch_id, start, end in _PATCHES:
         span = _span(patched, patch_id, start, end)
         patched = patched.replace(span, replacements[patch_id], 1)
     return patched
+
+
+def _scope_rules(text: str) -> str:
+    """`diff-scope.md` sin los tramos de `_SCOPE_PATCHES`. Falla si uno no está una vez."""
+    patched = text
+    for patch_id, start, end in _SCOPE_PATCHES:
+        patched = patched.replace(_span(patched, patch_id, start, end), "", 1)
+    return patched.strip()
 
 
 def _budget(tools: bool, limits: ContextLimits) -> str:
@@ -374,10 +413,12 @@ def _tag(text: str, tag: str) -> str:
     return text[start + 1 : end + len(close)]
 
 
-def _span(text: str, patch_id: str, start: str, end: str) -> str:
+def _span(text: str, patch_id: str, start: str, end: str | None) -> str:
     at = text.find(start)
     if at < 0 or text.count(start) != 1:
         raise ManifestError(f"el parche {patch_id} no encuentra su inicio una sola vez")
+    if end is None:
+        return start
     stop = text.find(end, at + len(start))
     if stop < 0 or text.count(end) != 1:
         raise ManifestError(f"el parche {patch_id} no encuentra su fin una sola vez")

@@ -93,6 +93,13 @@ flowchart LR
   regraba una sola vez.
 - C espera a A y B. E, a todo.
 
+*Enmienda del 2026-12-22, al implementar:* B se hizo justo después de A, sin
+esperar al checkpoint A. Así el gold set se regraba una sola vez, y la review
+real del PR 107 (GM5) mide A y B juntos. B apenas mueve la entrada sin caché:
+su texto va en el sistema, que ya se cachea. Hasta GM10, los dos tests que
+reproducen la grabación (`test_eval_banco`, `test_eval_goldset`) fallan por la
+huella, y `make ci` no está verde.
+
 ## Checkpoints
 
 - **A.** `make ci` verde. Un test fija que dos personas producen el mismo sistema y

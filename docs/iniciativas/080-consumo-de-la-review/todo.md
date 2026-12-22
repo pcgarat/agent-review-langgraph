@@ -7,14 +7,14 @@
 
 ## Bloque A — la hoja común
 
-- [ ] **GM1** `assemble_prompt` con el orden nuevo: `normas`, `contrato`,
+- [x] **GM1** `assemble_prompt` con el orden nuevo: `normas`, `contrato`,
       `protocolo`, `contexto`, `material`, `guia`. La guía lleva delante
       `Reviewer name: <rol>`.
-- [ ] **GM2** Tramo `A7` del manifiesto: quita `Reviewer name: {reviewer_name}` de
+- [x] **GM2** Tramo `A7` del manifiesto: quita `Reviewer name: {reviewer_name}` de
       `<review-context>`.
-- [ ] **GM3** Tests: el orden y los canales; dos personas comparten sistema y
+- [x] **GM3** Tests: el orden y los canales; dos personas comparten sistema y
       usuario hasta la guía; la vista de la ficha devuelve el orden nuevo.
-- [ ] **GM4** ADR-0076; ADR-0065 a `Sustituido por ADR-0076`; índice de ADR;
+- [x] **GM4** ADR-0076; ADR-0065 a `Sustituido por ADR-0076`; índice de ADR;
       `CONTEXT.md`, `arquitectura.md` y `operacion.md` §5.
 - [ ] **GM5** Persona: review real del PR 107 en `2b0ecb4` con los mismos diales;
       entrada sin caché de `reviewer` frente a la traza de partida, anotada en la
@@ -25,12 +25,12 @@ revierte el bloque antes de seguir.
 
 ## Bloque B — la hoja más corta
 
-- [ ] **GM6** `_SCOPE_PATCHES` (`S1` a `S3`) sobre `diff-scope.md`, comprobados
+- [x] **GM6** `_SCOPE_PATCHES` (`S1` a `S3`) sobre `diff-scope.md`, comprobados
       por `validate_manifest`.
-- [ ] **GM7** Tramos `A8` a `A12` de `<output-contract>`.
-- [ ] **GM8** Tests: ningún tramo en el sistema; un ancla que falta o se repite
+- [x] **GM7** Tramos `A8` a `A12` de `<output-contract>`.
+- [x] **GM8** Tests: ningún tramo en el sistema; un ancla que falta o se repite
       impide arrancar.
-- [ ] **GM9** ADR-0076 con los tramos.
+- [x] **GM9** ADR-0076 con los tramos.
 
 **Checkpoint B.** `make ci` verde.
 
@@ -38,6 +38,9 @@ revierte el bloque antes de seguir.
 
 - [ ] **GM10** Regrabar el gold set con el motor `llm` (`RECORD=1`, autorizado el
       2026-12-22) y comparar recall y descartes con la grabación de la 059.
+      Bloqueada el 2026-12-22: `nan.builders` responde `401 Unauthorized` con la
+      clave del entorno. Partida (grabación actual, 6 casos): 12 aciertos, 4
+      omisiones, 7 falsos positivos (4 trampas).
 
 **Checkpoint C.** El recall no baja y los descartes no suben.
 

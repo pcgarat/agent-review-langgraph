@@ -214,10 +214,12 @@ class _Orchestrator:
     def __init__(self, answers: list[str]) -> None:
         self._answers = answers
         self.systems: list[str] = []
+        self.prompts: list[str] = []
 
     def complete(self, *, system: str, prompt: str, max_tokens: int, **kwargs: object) -> LlmReply:
-        del prompt, max_tokens, kwargs
+        del max_tokens, kwargs
         self.systems.append(system)
+        self.prompts.append(prompt)
         text = self._answers.pop(0)
         return LlmReply(text=text, prompt_tokens=2, completion_tokens=1)
 
@@ -248,7 +250,7 @@ def test_lite_no_llama_a_intent_ni_a_select_y_deja_fuera_a_testing() -> None:
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     assert len(port.systems) == 1
-    assert "corre la persona local" not in port.systems[0]
+    assert "corre la persona local" not in port.prompts[0]
     assert called == ["correctness", "security"]
 
 
@@ -277,8 +279,9 @@ def test_un_depth_ilegible_recupera_correctness_y_arch_por_la_puerta() -> None:
     ).compile()
     result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     assert called == ["correctness", "arch"]
-    assert "corre la persona local" in port.systems[-1]
-    assert "Stage 3d" not in port.systems[-1]
+    # 080 D1: la guía del paso va al final del mensaje de usuario.
+    assert "corre la persona local" in port.prompts[-1]
+    assert "Stage 3d" not in port.prompts[-1]
     assert result["review_depth"] == "full"
     assert result["orchestrator_unread"] == ["depth"]
     assert result["review_intent"] == "deja la cuenta en cero"

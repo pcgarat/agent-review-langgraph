@@ -381,11 +381,12 @@ def test_la_vista_de_la_guia_no_guarda(store: MemoryConfigStore) -> None:
     assert response.status_code == 200
     names = [section["name"] for section in response.json()["sections"]]
     sections = response.json()["sections"]
-    assert names == ["guia", "normas", "contrato", "protocolo", "contexto", "material"]
-    assert "Caza el fallo de la cuenta." in sections[0]["text"]
+    assert names == ["normas", "contrato", "protocolo", "contexto", "material", "guia"]
+    assert sections[5]["channel"] == "user"
+    assert "Caza el fallo de la cuenta." in sections[5]["text"]
     # De fábrica correctness lee con herramientas: el protocolo va en la vista.
-    assert "SOLO LECTURA" in sections[3]["text"]
-    assert "<diff del lote>" in sections[4]["text"]
+    assert "SOLO LECTURA" in sections[2]["text"]
+    assert "<diff del lote>" in sections[3]["text"]
     assert store.read().revision == 0
     denied = client.post("/api/config/node-prompts/verifier/preview", json={"guide": "x"})
     assert denied.status_code == 400

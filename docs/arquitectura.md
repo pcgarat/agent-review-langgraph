@@ -213,10 +213,14 @@ flowchart LR
 El texto que publica el panel sale del dial `node_prompts`
 ([ADR-0047](adr/0047-instrucciones-por-nodo.md),
 [041](iniciativas/archivo/041-instrucciones-por-nodo/spec.md),
-[ADR-0065](adr/0065-la-hoja-por-capas.md)). En una persona del fan-out el dial
+[ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)). En una persona del fan-out el dial
 solo guarda la **guía** (`guide`). `assemble_prompt` arma las seis capas y el
-worker las concatena por canal: el sistema es la guía, las normas comunes, el
-contrato y, si el rol usa el bucle, el protocolo de herramientas. La cola del
+worker las concatena por canal. El sistema son las normas comunes, el contrato
+y, si el rol usa el bucle, el protocolo de herramientas: es el mismo para todas
+las personas. El mensaje de usuario lleva el contexto del PR, el material del
+lote (diff, documentos y, al final, el cuaderno de la persona) y, lo último, la
+guía con el nombre de la persona. Así el proveedor puede servir de caché el
+prefijo común a todas las personas del lote. La cola del
 contrato manda si choca con la guía: un defecto anclado (fichero, línea y
 resultado incorrecto) es un hallazgo, y el alcance no leído va en
 `residual_risks` a su lado

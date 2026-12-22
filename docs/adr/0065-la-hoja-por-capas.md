@@ -1,6 +1,6 @@
 # ADR-0065 — La persona recibe la hoja por capas y la ficha edita la guía
 
-- **Estado:** Aceptado
+- **Estado:** Sustituido por [ADR-0076](0076-lo-comun-primero-y-la-guia-al-final.md)
 - **Fecha:** 2026-12-08
 
 Spec: [059](../iniciativas/archivo/059-capas-del-prompt/spec.md) (D1, D2, D4, D7, D9).

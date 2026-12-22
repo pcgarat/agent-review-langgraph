@@ -2262,8 +2262,9 @@ def test_la_guia_con_herramientas_lleva_el_protocolo_una_sola_vez(tmp_path: Path
     assert system.count("SOLO LECTURA") == 1
     assert system.count("LECTURAS (esta") == 1
     assert system.count("read_diff") == 1
-    assert "<persona>" in system
-    assert system.index("<persona>") < system.index("SOLO LECTURA")
+    # 080 D1: la guía va al final del mensaje de usuario, después del protocolo.
+    assert "<persona>" not in system
+    assert "<persona>" in llm.calls[0]["prompt"]
 
 
 def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
@@ -2284,7 +2285,8 @@ def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
     assert result.residual_risks == ["queda el reintento"]
     assert result.testing_gaps == ["no hay caso del saldo cero"]
     system, prompt, _tokens = llm.calls[0]
-    assert "Caza el fallo de la cuenta." in system
+    assert "Caza el fallo de la cuenta." not in system
+    assert prompt.rstrip().endswith("Caza el fallo de la cuenta.\n</persona>")
     assert "<calibration>" in system
     assert "van en español" in system
     assert "DIFF:" not in prompt

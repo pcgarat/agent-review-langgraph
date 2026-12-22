@@ -1585,11 +1585,13 @@ def test_el_runner_con_herramientas_publica_por_el_grafo(tmp_path: Path) -> None
 def test_con_guia_el_sistema_es_la_hoja(tmp_path: Path) -> None:
     case = _toy_case(tmp_path)
     seen: list[str] = []
+    prompts: list[str] = []
 
     class _Port:
         def complete(self, *, system, prompt, max_tokens, json_mode=None, response_schema=None):
-            del prompt, max_tokens, json_mode, response_schema
+            del max_tokens, json_mode, response_schema
             seen.append(system)
+            prompts.append(prompt)
             return LlmReply(text=_finding_payload(), prompt_tokens=100, completion_tokens=50)
 
     run_case(
@@ -1600,8 +1602,10 @@ def test_con_guia_el_sistema_es_la_hoja(tmp_path: Path) -> None:
         guide="Caza el fallo de la cuenta.",
     )
     assert seen
-    assert "<persona>" in seen[0]
-    assert "Caza el fallo de la cuenta." in seen[0]
+    assert "<calibration>" in seen[0]
+    # 080 D1: la guía cierra el mensaje de usuario, no abre el sistema.
+    assert "<persona>" not in seen[0]
+    assert "Caza el fallo de la cuenta." in prompts[0]
 
 
 def test_un_byte_de_la_skill_cambia_la_huella(tmp_path: Path) -> None:
