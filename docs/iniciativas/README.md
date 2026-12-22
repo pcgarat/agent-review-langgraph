@@ -1,4 +1,4 @@
-Última modificación: 2026-12-21 | Creado: 2026-10-11
+Última modificación: 2026-12-22 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -11,7 +11,8 @@ Las cerradas sin pendientes se mueven a `archivo/`.
 ## Activas
 
 La 073 quedó implementada el 2026-12-21: bloques A–E en el código y bloque H
-publicado desde la ficha, y se archivó junto a la 074. Las siete activas
+publicado desde la ficha, y se archivó junto a la 074. La 079 quedó implementada el
+2026-12-22 y espera al merge del PR #116 para archivarse. Las otras siete activas
 están en borrador: no hay código hasta que una persona apruebe su spec. Seis salen de
 la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
@@ -27,8 +28,10 @@ es independiente de todas: arregla lo que el recorrido y el log de un nodo cuent
 de sí mismos (enmendada el 2026-12-12). La 078 va detrás de la 075 y puede
 retirarse si la 075 basta. En la 077 manda la puerta sobre `select`
 (decidido el 2026-12-12). La 079 (trazas en LangSmith) no sale del PR 107 ni
-depende de ninguna. Aprobada el 2026-12-21: LangSmith gestionado en la región UE,
-en el plan gratuito y sin método de pago.
+depende de ninguna: LangSmith gestionado en la región UE, en el plan gratuito y sin
+método de pago. La 080 (consumo de la review) sale de la
+traza en LangSmith de la review del PR 107 del 2026-12-21. No depende de
+ninguna: la medida ya está tomada.
 
 | | Iniciativa | Estado |
 |---|---|---|
@@ -38,7 +41,8 @@ en el plan gratuito y sin método de pago.
 | 076 | [El inline llega a GitHub](076-inline-con-commit/spec.md) | borrador. Tope de 3 inline hasta la 071 y la 073 |
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
 | 078 | [Cada nodo deja su registro](078-registro-de-nodo/spec.md) | borrador. Depende de la 075; retirable |
-| 079 | [Trazas de la review en LangSmith](079-trazas-en-langsmith/spec.md) | aprobada el 2026-12-21, con plan y 16 tareas. SaaS UE, plan gratuito sin método de pago |
+| 079 | [Trazas de la review en LangSmith](079-trazas-en-langsmith/spec.md) | implementada el 2026-12-22, sus 17 tareas cerradas. Se archiva con el merge del PR #116 |
+| 080 | [La review gasta menos](080-consumo-de-la-review/spec.md) | borrador. Caché compartida entre personas, hoja más corta y `verify` en paralelo |
 
 ## Pendientes humanos o externos
 

@@ -2,7 +2,7 @@
 
 # Trazas de la review en LangSmith
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 ## Objetivo
 
@@ -282,12 +282,28 @@ hoy: ni un byte sale y no hay coste.
 | **R7. Secretos en el diff.** El anonimizador solo tapa lo que reconoce. | Mismo riesgo que en la 018 (R4). El proyecto de LangSmith se trata con la sensibilidad del repo revisado. Con el plan gratuito hay un solo asiento: solo lo ve su titular. |
 | **R8. LangSmith cambia de modelo.** El paso a «agentes» de noviembre de 2026 deja `address` como beta por *workspace*. | Todo lo que sabe de LangSmith vive en `tracing.py`. Se usa un proyecto (Q6). Si la organización nueva solo admitiera agentes, se pasa a `address` en `tracing.py`, con `langsmith>=0.14.9`, y se anota aquí. |
 
+*Medida (2026-12-22, LS14):* la review del PR 107 del 2026-12-21 (head `2b0ecb4`,
+motor `llm`, diez personas, `langsmith_payloads = completo`) dejó la traza
+`01a29ae6-3238-70a9-b282-498052728d0b`, la única de su hilo. Tiene 550 *runs*: 30 de
+nodo, 280 del modelo (204 de `deepseek-v4-flash` y 76 del verificador) y 240 de
+lecturas (138 `read_file`, 98 `grep`, 4 `list_dir`). Los 58 *runs* con error son los
+`429` del proveedor, que también llegan. El árbol está entero: la raíz cierra y
+están todos los nodos hasta `notify`. Entradas, salidas y metadatos ocupan unos
+31 MB tal como los guarda LangSmith, ya redactados. El *run* mayor es la raíz, con
+636 KB. R2: la decisión 8 basta, porque ningún *run* se acerca a los 20 MB de los
+informes. R4: 550 *runs* quedan muy por debajo del tope de 25.000 por traza. Cada
+*run* del modelo lleva su prompt, su respuesta y su `usage`, con la caché y el
+razonamiento, y sin coste (criterio 1).
+
 ## Criterios de hecho
 
 1. Con `langsmith_enabled = true`, una review real del motor `llm` deja en LangSmith
    un hilo con su `review_key`: los nodos con su duración, cada llamada al modelo
    con su prompt, su respuesta y su `usage` (tokens; sin coste, decisión 4).
 2. Una review que pausa y se reanuda tiene sus dos pasadas en el mismo hilo.
+   *Enmienda (2026-12-22, LS14):* queda cubierto por
+   `test_pausa_y_reanudacion_comparten_el_hilo` (`tests/test_tracing.py`). La review
+   del PR 107 no pausó (`max_autonomy = report`) y su hilo tiene una sola traza.
 3. Una review del motor `claude` deja sus nodos y un *run* por llamada al runner,
    con su duración.
 4. Con el dial apagado no sale ninguna petición a LangSmith, tampoco con
