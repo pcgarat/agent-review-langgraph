@@ -20,8 +20,9 @@ import pytest
 import yaml
 
 from agent_review.adapters.claude_artifact import ClaudeArtifactStore
-from agent_review.adapters.claude_cli import SubprocessClaudeRunner, claude_argv, redact_text
+from agent_review.adapters.claude_cli import SubprocessClaudeRunner, claude_argv
 from agent_review.adapters.claude_client import HttpClaudeRunner
+from agent_review.adapters.text_utils import redact_text
 from agent_review.claude_activity import (
     ClaudeActivity,
     activity_paths,

@@ -298,6 +298,7 @@ def test_los_origenes_declarados_son_los_esperados() -> None:
         "TEAMS_BOT_ID",
         "TEAMS_BOT_TENANT_ID",
         "TEAMS_BOT_TOKEN",
+        "LANGSMITH_API_KEY",
         "SANDBOX_REGISTRY_TOKEN",
         "SANDBOX_GIT_TOKEN",
         "LLM_API_KEY",
@@ -393,7 +394,13 @@ def test_lo_que_falta_por_integracion_es_lo_que_anuncia_el_worker() -> None:
     from agent_review.settings import integrations_status
 
     nada = integrations_status(Settings(_env_file=None, sandbox_runner_url=""))
-    assert set(nada) == {"teams_enabled", "sandbox_enabled", "llm_reviewer_enabled"}
+    assert set(nada) == {
+        "teams_enabled",
+        "sandbox_enabled",
+        "llm_reviewer_enabled",
+        "langsmith_enabled",
+    }
+    assert nada["langsmith_enabled"] == ["LANGSMITH_API_KEY"]
     assert "TEAMS_BOT_ID" in nada["teams_enabled"]
     assert {"SANDBOX_GIT_TOKEN", "SANDBOX_RUNNER_TOKEN", "SANDBOX_RUNNER_URL"} <= set(
         nada["sandbox_enabled"]
@@ -410,6 +417,12 @@ def test_lo_que_falta_por_integracion_es_lo_que_anuncia_el_worker() -> None:
             sandbox_runner_token="runner",
             sandbox_runner_url="http://sandbox-runner:8099",
             llm_api_key="sk-real",
+            langsmith_api_key="lsv2_tr_real",
         )
     )
-    assert completo == {"teams_enabled": [], "sandbox_enabled": [], "llm_reviewer_enabled": []}
+    assert completo == {
+        "teams_enabled": [],
+        "sandbox_enabled": [],
+        "llm_reviewer_enabled": [],
+        "langsmith_enabled": [],
+    }

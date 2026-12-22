@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_review import tracing
 from agent_review.output_budgets import TOOL_LOOP_MAX_TOKENS
 from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
 from agent_review.ports.context import (
@@ -565,6 +566,33 @@ def _serve_one(
         args = {**args, "start": args["start_line"]}
     if "end" not in args and "end_line" in args:
         args = {**args, "end": args["end_line"]}
+    # Un *run* por lectura en LangSmith (079): la herramienta, sus parámetros y el
+    # tamaño. El contenido no va: ya está en el prompt del turno siguiente.
+    before = result.bytes_served
+    with tracing.boundary_run(
+        tool or "?", run_type="tool", inputs={"tool": tool, "args": args}
+    ) as run:
+        output = _dispatch_tool(tool, args, reader, limits, result, options, read_diff=read_diff)
+        run.finish(
+            {
+                "chars": len(output),
+                "bytes_served": result.bytes_served - before,
+                "error": output.startswith(_TOOL_ERROR_PREFIX),
+            }
+        )
+    return output
+
+
+def _dispatch_tool(
+    tool: str,
+    args: dict[str, Any],
+    reader: ContextReaderPort,
+    limits: ContextLimits,
+    result: LoopResult,
+    options: ReviewToolsOptions,
+    *,
+    read_diff: Callable[[Mapping[str, Any]], str] | None,
+) -> str:
     if tool == "read_diff":
         # No es una lectura del repositorio: no suma tool_calls ni bytes (042 D3).
         # Sí ocupa un hueco del turno, porque entra en el corte `tools[:per_turn]`.
@@ -920,8 +948,11 @@ def _refused(reason: str) -> str:
     )
 
 
+_TOOL_ERROR_PREFIX = "<tool_result>ERROR: "
+
+
 def _tool_error(message: str) -> str:
-    return f"<tool_result>ERROR: {message}</tool_result>"
+    return f"{_TOOL_ERROR_PREFIX}{message}</tool_result>"
 
 
 def _exhausted(result: LoopResult, limits: ContextLimits) -> bool:

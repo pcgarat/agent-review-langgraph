@@ -93,6 +93,11 @@ FIELDS: tuple[StackField, ...] = (
     StackField("TEAMS_BOT_TENANT_ID", "Tenant del bot", "Directorio del bot de Teams."),
     StackField("TEAMS_BOT_TOKEN", "Secreto del bot", "Client secret del bot de Teams."),
     StackField(
+        "LANGSMITH_API_KEY",
+        "Clave de LangSmith",
+        "«Tracing Only» de la organización, en su región. Vacía: no hay trazas.",
+    ),
+    StackField(
         "CLAUDE_RUNNER_URL",
         "URL del runner",
         "Dentro de la red. El worker la usa al arrancar.",

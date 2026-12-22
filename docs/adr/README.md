@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-10-11
+Última modificación: 2026-12-21 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -83,6 +83,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0072](0072-lienzo-por-capas.md) | El lienzo coloca el grafo por capas: el orden se lee de arriba abajo y un atajo no cruza las cajas | Aceptado |
 | [0073](0073-el-defecto-anclado-y-el-supuesto.md) | Extiende el 0070: el defecto cuyas líneas muestran el resultado se emite; el que solo existe al suponer código ausente va a la nota. `context_scope` lo calcula el merge | Aceptado |
 | [0074](0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md) | Extiende el 0024: `on_unverified: hold` esconde lo que el verificador no confirmó leyendo; `degrade_to: step` baja un escalón. Lo que no pudo leer se publica degradado | Aceptado |
+| [0075](0075-trazas-por-contexto-sin-puerto-propio.md) | Trazas en LangSmith por contexto y por dial, sin puerto propio: solo `tracing.py` importa el SDK, las fronteras pasan por `boundary_run` y la traza nunca tumba una review | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

@@ -26,8 +26,8 @@ from agent_review.adapters.claude_cli import (
     SubprocessClaudeRunner,
     TokenCheck,
     check_token,
-    redact_text,
 )
+from agent_review.adapters.text_utils import redact_text
 from agent_review.claude_activity import ClaudeActivity
 from agent_review.claude_backend import (
     ResolvedBackend,

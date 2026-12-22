@@ -35,6 +35,7 @@ from agent_review.migrations import (
     effective_max_autonomy,
     groups_document,
     instructions_without_cap,
+    langsmith_document,
     lens_document,
     max_autonomy_document,
     operation_document,
@@ -109,7 +110,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
         )
     )
     migrated = groups_document(orchestrator_document(output_caps_document(migrated)))
-    migrated = verifier_budget_document(migrated)
+    migrated = langsmith_document(verifier_budget_document(migrated))
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     assert set(migrated) == names - {"llm_context_safety_margin"}

@@ -127,6 +127,34 @@ describe('ficha de una review', () => {
     expect(screen.getByTestId('review-bottom')).toHaveAttribute('data-open', 'true')
   })
 
+  it('enlaza al hilo de LangSmith solo si la ficha trae la URL', async () => {
+    const detail = {
+      review_key: 'acme/widget:428:abc123',
+      trace: null,
+      tracked: true,
+      notes: [],
+      journal: [],
+      engine: 'llm',
+      models: {},
+      running: [],
+      launch: null,
+    }
+    const url = 'https://eu.smith.langchain.com/o/1/projects/p/2/t/acme%2Fwidget%3A428%3Aabc123'
+    harness.get.mockResolvedValue({ ...detail, langsmith_url: url })
+    const { unmount } = renderCard({ panel: 'review', reviewKey: 'acme/widget:428:abc123' })
+    const link = await screen.findByRole('link', { name: 'Abrir en LangSmith' })
+    expect(link).toHaveAttribute('href', url)
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noreferrer noopener')
+    unmount()
+
+    harness.get.mockResolvedValue({ ...detail, langsmith_url: null })
+    renderCard({ panel: 'review', reviewKey: 'acme/widget:428:abc123' })
+    // «Motor …» solo sale con el detalle cargado: la ausencia no es una carga a medias.
+    expect(await screen.findByText(/^Motor /)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Abrir en LangSmith' })).not.toBeInTheDocument()
+  })
+
   it('publica la sesión al terminar el GET', async () => {
     harness.get.mockResolvedValue({
       review_key: 'acme/widget:428:abc123',

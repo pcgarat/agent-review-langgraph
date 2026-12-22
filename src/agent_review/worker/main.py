@@ -16,6 +16,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, RetryPolicy
 
+from agent_review import tracing
 from agent_review.adapters.agent_mode import AgentModeRejected, adapt_agent_mode
 from agent_review.adapters.claude_artifact import ClaudeArtifactReviewer, ClaudeArtifactStore
 from agent_review.adapters.claude_client import HttpClaudeRunner
@@ -1067,7 +1068,12 @@ def process_request(
     del PR (spec §4.4).
     """
     logger.info("Procesando review %s (intento %d)", request.review_key, request.attempts + 1)
-    config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
+    config: RunnableConfig = {
+        "configurable": {"thread_id": request.thread_id},
+        # El hilo de LangSmith (079, decisión 5): LangGraph copia el del
+        # checkpointer a los metadatos de sus *runs* solo si este no viene.
+        "metadata": {"thread_id": tracing.langsmith_thread(request.thread_id)},
+    }
     snapshot = _thread_snapshot(graph, config)
     if snapshot is not None and snapshot.interrupts:
         return _resume_paused(
@@ -2083,6 +2089,7 @@ def dispatch_job(
     claude_instructions: str | None = None,
     eval_runs: Any = None,
     eval_settings: Settings | None = None,
+    trace_settings: Settings | None = None,
 ) -> None:
     """Una vuelta del bucle. Sin sesión, el job sale de la cola y no hay `invoke`.
 
@@ -2129,6 +2136,7 @@ def dispatch_job(
         claude_instructions=claude_instructions,
         eval_runs=eval_runs,
         eval_settings=eval_settings,
+        trace_settings=trace_settings,
     )
 
 
@@ -2159,6 +2167,7 @@ def _consume(
     claude_instructions: str | None = None,
     eval_runs: Any = None,
     eval_settings: Settings | None = None,
+    trace_settings: Settings | None = None,
 ) -> None:
     """Procesa un job; ante un fallo transitorio reencola, y al agotar intentos descarta.
 
@@ -2173,6 +2182,9 @@ def _consume(
     donde no hay frontera de nodo que la mire. La marca **no** se retira: es el
     *tombstone* que aborta aquí mismo cualquier job rezagado de la review (ver
     `worker.cancel`).
+
+    La review corre dentro del contexto de traza de `trace_settings` (079): con el
+    dial apagado o sin ajustes, apagado. El `finally` vacía lo pendiente con tope.
     """
     requeued = False
     pending_key = request.review_key
@@ -2247,24 +2259,25 @@ def _consume(
                 "y el techo de esta ejecución es solo informar.",
             )
         _journal(queue, request.review_key, f"Intento {request.attempts + 1}")
-        outcome = process_request(
-            graph,
-            request,
-            paused=paused,
-            chat=chat,
-            vcs=vcs,
-            fix_queue=fix_queue,
-            fix_ttl_s=fix_ttl_s,
-            claude_runner=claude_runner,
-            claude_store=claude_store,
-            dial_snapshot=dial_snapshot,
-            note=lambda text: _journal(queue, request.review_key, text),
-            progress=progress,
-            claude_max_turns=claude_max_turns,
-            claude_timeout_s=claude_timeout_s,
-            claude_model=claude_model,
-            claude_instructions=claude_instructions,
-        )
+        with tracing.job_context(trace_settings, request, dial_snapshot):
+            outcome = process_request(
+                graph,
+                request,
+                paused=paused,
+                chat=chat,
+                vcs=vcs,
+                fix_queue=fix_queue,
+                fix_ttl_s=fix_ttl_s,
+                claude_runner=claude_runner,
+                claude_store=claude_store,
+                dial_snapshot=dial_snapshot,
+                note=lambda text: _journal(queue, request.review_key, text),
+                progress=progress,
+                claude_max_turns=claude_max_turns,
+                claude_timeout_s=claude_timeout_s,
+                claude_model=claude_model,
+                claude_instructions=claude_instructions,
+            )
         # Una review que ya no espera a nadie entra en el histórico del panel (021 R9).
         # Una reentrega del mismo job actualiza su entrada, no la duplica.
         if history is not None and not outcome.paused:
@@ -2375,6 +2388,7 @@ def _consume(
         )
     finally:
         clear_progress(progress, request.review_key)
+        tracing.flush()
         if not requeued:
             _forget_failure(queue, pending_key)
             if request.review_key != pending_key:
@@ -3024,6 +3038,9 @@ class MountedReview(NamedTuple):
     profile: dict[str, Any] | None = None
     # Prompt publicado del rol `cli`. Vacío con el motor llm.
     cli_instructions: str = ""
+    # Lo publicado con el motor y los modelos de la review: la traza (079) lee aquí
+    # sus diales y la versión de la política.
+    settings: Settings | None = None
 
 
 def _review_runtime(
@@ -3091,6 +3108,7 @@ def _review_runtime(
         cli_model=cli_model,
         profile=load_profile(effective),
         cli_instructions=str(role_body(effective.node_prompts, "cli")["instructions"]),
+        settings=effective,
     )
 
 
@@ -3357,6 +3375,7 @@ def run_forever(
                 claude_model: str | None = settings.claude_model
                 claude_instructions: str | None = None
                 job_fix_queue: FixQueue | None = fix_queue
+                trace_settings: Settings | None = current
                 if owns_runtime:
                     mounted = _mount_or_requeue(
                         settings,
@@ -3382,6 +3401,7 @@ def run_forever(
                     engine = mounted.engine
                     claude_model = mounted.cli_model
                     claude_instructions = mounted.cli_instructions or None
+                    trace_settings = mounted.settings or current
                 job_runner = http_runner if engine == "claude" else None
                 if engine == "claude" and job_runner is None and not request.forget:
                     _engine_unavailable(queue, request)
@@ -3414,6 +3434,7 @@ def run_forever(
                     claude_instructions=claude_instructions,
                     eval_runs=eval_store,
                     eval_settings=current,
+                    trace_settings=trace_settings,
                 )
             except Exception:
                 logger.exception(
@@ -3586,7 +3607,11 @@ def _touch_heartbeat(path: str = HEARTBEAT_PATH) -> None:
 
 
 def main() -> None:
-    run_forever()
+    try:
+        run_forever()
+    finally:
+        # Lo que quedó en la cola de trazas sale antes de apagar (079, decisión 6).
+        tracing.close()
 
 
 if __name__ == "__main__":

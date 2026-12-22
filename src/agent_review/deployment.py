@@ -66,6 +66,7 @@ SECTION_ORDER = (
     "runner",
     "sandbox",
     "ingesta",
+    "trazas",
 )
 
 
@@ -383,6 +384,14 @@ CATALOG: tuple[Slot, ...] = (
         "Decisión",
         "Token de decisión",
         "Autoriza una decisión por la API. El valor no se muestra.",
+    ),
+    Slot(
+        "langsmith_api_key",
+        "trazas",
+        "LangSmith",
+        "Clave de LangSmith",
+        "Clave de la organización que solo escribe trazas; no sirve para leerlas. "
+        "El valor no se muestra.",
     ),
 )
 

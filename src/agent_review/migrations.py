@@ -1768,6 +1768,32 @@ def _verifier_budget_dial(conn: Any) -> None:
     _write_revision(conn, verifier_budget_document, "migracion-0024")
 
 
+# 079: diales de las trazas en LangSmith. Copiados aquí a propósito, como las
+# demás semillas: una migración describe el pasado.
+_LANGSMITH_0025: Mapping[str, object] = {
+    "langsmith_enabled": False,
+    "langsmith_project": "agent-review",
+    "langsmith_endpoint": "https://eu.api.smith.langchain.com",
+    "langsmith_payloads": "completo",
+    "langsmith_project_url": "",
+}
+
+
+def langsmith_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0025`: las trazas en LangSmith, apagadas (079).
+
+    No pisa un valor ya publicado.
+    """
+    document = dict(published or {})
+    for name, value in _LANGSMITH_0025.items():
+        document.setdefault(name, value)
+    return document
+
+
+def _langsmith_dials(conn: Any) -> None:
+    _write_revision(conn, langsmith_document, "migracion-0025")
+
+
 def _eval_runs(conn: Any) -> None:
     """Corridas del gold set (069). Borrar la corrida borra sus celdas."""
     conn.execute(
@@ -2130,6 +2156,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(22, "diales_de_grupos", _groups_dials),
     Migration(23, "corridas_del_gold_set", _eval_runs),
     Migration(24, "presupuesto_del_verificador", _verifier_budget_dial),
+    Migration(25, "trazas_en_langsmith", _langsmith_dials),
 )
 
 

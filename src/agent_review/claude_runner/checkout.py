@@ -264,7 +264,7 @@ _GIT_ENV_ALLOW = (
 
 
 def _redact(text: str, token: str) -> str:
-    from agent_review.adapters.claude_cli import redact_text
+    from agent_review.adapters.text_utils import redact_text
 
     return redact_text((text or "").strip(), [token])[-500:]
 

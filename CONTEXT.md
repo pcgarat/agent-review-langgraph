@@ -1,4 +1,4 @@
-Última modificación: 2026-12-14 | Creado: 2026-10-11
+Última modificación: 2026-12-21 | Creado: 2026-10-11
 
 # Contexto y lenguaje del dominio
 
@@ -30,6 +30,7 @@ Teams. **Nunca escribe en el repositorio revisado.**
 | **Ejecución** | Una review disparada por un pipeline concreto del CI. Dos pipelines sobre el mismo commit son **dos ejecuciones** y publican dos reviews. | `ReviewRequest.review_key` = `repo:pr:sha:pipeline_id` |
 | **Clave de ingesta** | `repo:pr:sha:tool`. Identifica un evento de CI que entrega un artefacto. | `ReviewRequest.ingest_key(tool)` |
 | **Hilo** | Estado durable de una ejecución en el checkpointer. Es la `review_key`, salvo la pasada degradada, que añade `:partial`. | `ReviewRequest.thread_id` |
+| **Hilo de LangSmith** | Las trazas de un mismo **Hilo** agrupadas en LangSmith: la primera pasada y sus reanudaciones. Es el hilo con `~` en vez de `/` (`cqm~emotivoo-v2:42:<sha>:7`), porque LangSmith no abre un hilo con `/`. La pasada degradada es otro hilo de LangSmith; `review_key` en los metadatos las junta ([079](docs/iniciativas/079-trazas-en-langsmith/spec.md)). | `tracing.langsmith_thread` |
 | **Token de dedupe** | `reviews:<sha256(review_key)[:12]>`. Firma lo que una ejecución publica. | `ReviewRequest.dedupe_token` |
 | **Marca** | Comentario HTML con el token dentro de lo publicado. **Marca de resumen** `<!-- token:ok -->` o `:partial`; **marca inline** `<!-- token:i:<8 base32> -->` por hallazgo. Se leen del PR para no publicar dos veces. | `_summary_token`, `_inline_token` en `graph/build.py` |
 

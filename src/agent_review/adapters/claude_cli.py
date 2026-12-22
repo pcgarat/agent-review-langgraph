@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
+from agent_review.adapters.text_utils import redact_text
 from agent_review.ports.claude import (
     ClaudeCeiling,
     ClaudeClusterLimited,
@@ -67,17 +68,6 @@ _QUOTA_MARKERS = (
 # agotamiento es ese campo, no una mención en prosa: el informe de una review
 # puede citar `error_max_turns` o `quota` sin haberlos agotado.
 _CEILING_SUBTYPES = frozenset({"error_max_turns"})
-
-
-def redact_text(text: str, secrets: Sequence[str]) -> str:
-    """Sustituye secretos en texto que puede salir del proceso o del checkout."""
-    cleaned = text
-    for secret in secrets:
-        token = secret.strip()
-        if len(token) < 8:
-            continue
-        cleaned = cleaned.replace(token, "***")
-    return cleaned
 
 
 def child_env(parent: Mapping[str, str]) -> dict[str, str]:

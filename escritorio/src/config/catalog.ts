@@ -38,6 +38,7 @@ export type SectionId =
   | 'runner'
   | 'sandbox'
   | 'ingesta'
+  | 'trazas'
   | 'credenciales'
 
 export type VcsProvider = 'twg' | 'github'
@@ -205,6 +206,15 @@ export const SECTIONS: readonly SectionSpec[] = [
     menu: 'parametros',
     title: 'Ingesta',
     summary: 'Artefactos del CI y token de decisión. Los plazos de un parche están en Grafo, en Parches.',
+    always: true,
+  },
+  {
+    id: 'trazas',
+    menu: 'parametros',
+    title: 'Trazas',
+    summary:
+      'Envío de la traza de cada revisión a LangSmith y enlace desde la ficha. ' +
+      'Solo se enciende si el despliegue tiene la clave.',
     always: true,
   },
   {
@@ -838,6 +848,42 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     help:
       'Revisores, verificador y corrector con modelo. Apagado, solo corren las comprobaciones fijas. ' +
       'Cuenta para las revisiones nuevas.',
+  },
+  langsmith_enabled: {
+    label: 'Trazas en LangSmith',
+    section: 'trazas',
+    group: 'LangSmith',
+    help:
+      'Envía la traza de cada revisión a LangSmith. Solo se puede encender si el despliegue tiene la clave. ' +
+      'Cuenta en el siguiente trabajo.',
+  },
+  langsmith_project: {
+    label: 'Proyecto de LangSmith',
+    section: 'trazas',
+    group: 'LangSmith',
+    help: 'Proyecto donde caen las trazas. Se crea solo con la primera. Cuenta en el siguiente trabajo.',
+  },
+  langsmith_endpoint: {
+    label: 'API de LangSmith',
+    section: 'trazas',
+    group: 'LangSmith',
+    help: 'Dirección de la API de la región de la organización. La clave solo vale en la suya.',
+  },
+  langsmith_payloads: {
+    label: 'Contenido de la traza',
+    section: 'trazas',
+    group: 'LangSmith',
+    options: [
+      { value: 'completo', label: 'Completo, con secretos tapados' },
+      { value: 'metadatos', label: 'Solo árbol, tiempos y tokens' },
+    ],
+    help: 'Cuánto sale a LangSmith. Completo deja ver por qué un revisor se equivocó; metadatos, solo dónde se va el tiempo.',
+  },
+  langsmith_project_url: {
+    label: 'Enlace al proyecto',
+    section: 'trazas',
+    group: 'LangSmith',
+    help: 'URL del proyecto en LangSmith, copiada del navegador tras la primera traza. Vacía: la ficha no enlaza.',
   },
   fix_delivery: {
     label: 'Formato del parche',

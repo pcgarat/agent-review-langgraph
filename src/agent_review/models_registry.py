@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from agent_review import tracing
 from agent_review.adapters.openai_llm import OpenAiCompatibleLlm
 from agent_review.models_config import (
     ModelsConfig,
@@ -16,7 +17,7 @@ from agent_review.models_config import (
     load_models_config,
     resolved_api_key,
 )
-from agent_review.ports.llm import LlmPort
+from agent_review.ports.llm import JsonMode, LlmPort, LlmReply
 from agent_review.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -159,7 +160,7 @@ class ModelRegistry:
     def _build(self, model_name: str) -> LlmPort:
         model = self._config.models[model_name]
         provider = self._config.provider_of(model_name)
-        return OpenAiCompatibleLlm(
+        port = OpenAiCompatibleLlm(
             api_key=resolved_api_key(provider, self._env),
             model=self._config.api_model_of(model_name),
             base_url=provider.base_url,
@@ -171,6 +172,13 @@ class ModelRegistry:
             max_output_tokens=model.max_output_tokens,
             output_budget_param=model.output_budget_param,
             safety_margin=self._safety_margin,
+        )
+        # Siempre envuelto (079): fuera de un contexto de traza no emite nada.
+        return TracedLlm(
+            port,
+            name=model_name,
+            provider=model.provider,
+            api_model=self._config.api_model_of(model_name),
         )
 
     def probe(self, *, client: Any | None = None) -> list[Problem]:
@@ -254,6 +262,67 @@ class ModelRegistry:
         except Exception as exc:
             logger.warning("No se pudo consultar %s: %s", url, exc)
             return None, None
+
+
+class TracedLlm:
+    """`LlmPort` que deja un *run* `llm` por llamada en LangSmith (079, decisión 4).
+
+    Entrada: `system` y `prompt`; salida: el texto, el `finish_reason` y el `usage`
+    traducido a `usage_metadata`. Sin coste: `nan.builders` cobra tarifa plana. Un
+    `LlmError` cierra el *run* con error y se relanza tal cual. No toca los
+    argumentos: las grabaciones del gold set (ADR-0017) ven la misma llamada.
+
+    Fuera de un contexto de traza solo cuesta mirar un `contextvar`, así que el
+    registro envuelve siempre y no hay un segundo camino de construcción.
+    """
+
+    def __init__(self, inner: LlmPort, *, name: str, provider: str, api_model: str) -> None:
+        self._inner = inner
+        self._name = name
+        self._metadata = {"ls_provider": provider, "ls_model_name": api_model}
+
+    @property
+    def inner(self) -> LlmPort:
+        return self._inner
+
+    def __getattr__(self, name: str) -> Any:
+        # Lo que el adaptador exponga además de `complete` (`last_tokens`…) sigue
+        # visible a quien lo mira con `getattr`.
+        if name == "_inner":
+            raise AttributeError(name)
+        return getattr(self._inner, name)
+
+    def complete(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        max_tokens: int,
+        json_mode: JsonMode | None = None,
+        response_schema: dict[str, Any] | None = None,
+        on_reasoning: Callable[[str], None] | None = None,
+    ) -> LlmReply:
+        # Solo se pasa si alguien escucha (021 R2), como hacen los llamadores.
+        extra = {"on_reasoning": on_reasoning} if on_reasoning is not None else {}
+        metadata = {**self._metadata, "ls_max_tokens": max_tokens}
+        if json_mode is not None:
+            metadata["json_mode"] = json_mode
+        with tracing.boundary_run(
+            self._name,
+            run_type="llm",
+            inputs=tracing.llm_inputs(system, prompt),
+            metadata=metadata,
+        ) as run:
+            reply = self._inner.complete(
+                system=system,
+                prompt=prompt,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+                response_schema=response_schema,
+                **extra,
+            )
+            run.finish(tracing.llm_outputs(reply), usage_metadata=tracing.usage_metadata(reply))
+        return reply
 
 
 class RegistryProvider:

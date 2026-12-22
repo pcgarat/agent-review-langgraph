@@ -20,6 +20,10 @@ dependencies = [
     # Framework. Version fijada por minor: es muy nuevo y puede romper en un
     # cambio menor. Solo lo importa `agent_review.teams_bot.sdk_client`.
     "microsoft-teams-apps>=2.1,<2.2",
+    # Trazas de la review en LangSmith (079). Ya venía por `langchain-core`; directa
+    # para fijar el mínimo comprobado. Solo la importan `tracing.py` y las fronteras
+    # que LangGraph no ve.
+    "langsmith>=0.14.7",
 ]
 
 [project.optional-dependencies]
