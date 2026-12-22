@@ -257,7 +257,7 @@ panel; el worker no lo monta.
 `scripts/medir_verify.py` vuelve a correr el nodo `verify` con los candidatos de una
 review guardada, una vez por cada ancho de `verifier_max_concurrent`, e imprime una
 línea JSON por corrida: pared, candidatos, tokens, caché, lecturas y veredictos
-([080](iniciativas/080-consumo-de-la-review/spec.md)). Lee el último checkpoint del
+([080](iniciativas/archivo/080-consumo-de-la-review/spec.md)). Lee el último checkpoint del
 hilo y no escribe en él ni publica. Sí llama al modelo: cada corrida gasta de un
 contador del verificador propio (otro `pipeline_id`, así que otra `review_key`).
 Necesita la red de la pila; con el código del árbol de trabajo encima del de la
@@ -371,7 +371,7 @@ producción el `web` y el worker no arrancan.
 | Presupuesto y lotes | `llm_batch_retries` | `4` | Reintentos de un lote ante un corte del proveedor, un cierre sin contenido o sin JSON; cada reintento añade un aviso al diff del lote. El cuaderno, si lo hay, sigue detrás. Agotados, el lote sale `failed` y la review sigue |
 | Presupuesto y lotes | `llm_context_max_chars` | `40000` | Tope del bloque L1 (fichero completo + `context_docs` del perfil) por lote; el diff no se recorta |
 | Presupuesto y lotes | `llm_context_safety_margin` | `0.10` | Margen sobre la estimación de tokens al comprobar si el prompt cabe en la ventana declarada del modelo. 0 compara el estimado crudo. No se lee del entorno |
-| Verificador | `verifier_max_concurrent` | `3` | Hallazgos que `verify` comprueba a la vez ([080](iniciativas/080-consumo-de-la-review/spec.md) D3). Cada llamada sigue bajo `llm_max_concurrent_calls`. Con `1`, en serie y sin hilos. El resultado sale en el orden de los candidatos, no en el de llegada |
+| Verificador | `verifier_max_concurrent` | `3` | Hallazgos que `verify` comprueba a la vez ([080](iniciativas/archivo/080-consumo-de-la-review/spec.md) D3). Cada llamada sigue bajo `llm_max_concurrent_calls`. Con `1`, en serie y sin hilos. El resultado sale en el orden de los candidatos, no en el de llegada |
 | Verificador | `verifier_max_findings` | `20` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada. El orden es severidad, personas distintas del bloque de anclas cercanas, confianza y fichero/línea ([073](iniciativas/archivo/073-verificador-que-lee/spec.md) D6). Con `on_unverified: hold`, los que el tope deja fuera no se publican (decisión 6) y el resumen lo cuenta aparte |
 | Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `80`, `60000` | Topes del bucle *ReAct* por hallazgo |
 | Verificador | `verifier_budget_tokens` | `800000` | Tope de tokens del verificador por review, en su **propio** contador (`budget:verify:<clave>`). Separado de `llm_budget_tokens_per_pr`: las personas no pueden gastarlo. Sin saldo ni para el primer turno, el hallazgo queda `unproven` sin llamar al modelo ([073](iniciativas/archivo/073-verificador-que-lee/spec.md) D1/D2) |
@@ -556,7 +556,7 @@ reenvía la lente o el documento, recibe 400.
 | 23 | `corridas_del_gold_set` | Crea `eval_runs` y `eval_run_cases`: cada corrida del gold set y sus celdas caso × configuración ([069](iniciativas/archivo/069-corridas-del-gold-set/spec.md)). Borrar una corrida borra sus celdas. No toca el documento de diales |
 | 24 | `presupuesto_del_verificador` | Revisión nueva (`migracion-0024`) que hace `setdefault` de `verifier_budget_tokens` = `800000` ([073](iniciativas/archivo/073-verificador-que-lee/spec.md) D1). No pisa un valor publicado |
 | 25 | `trazas_en_langsmith` | Revisión nueva (`migracion-0025`) que hace `setdefault` de los cinco diales de LangSmith, apagados (`langsmith_enabled` = `false`, región UE) ([079](iniciativas/archivo/079-trazas-en-langsmith/spec.md)). No pisa un valor publicado |
-| 26 | `verificador_en_paralelo` | Revisión nueva (`migracion-0026`) que hace `setdefault` de `verifier_max_concurrent` = `3` ([080](iniciativas/080-consumo-de-la-review/spec.md) D3). No pisa un valor publicado |
+| 26 | `verificador_en_paralelo` | Revisión nueva (`migracion-0026`) que hace `setdefault` de `verifier_max_concurrent` = `3` ([080](iniciativas/archivo/080-consumo-de-la-review/spec.md) D3). No pisa un valor publicado |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
 ficheros y las variables de las que salieron ya no existen. `0011` y `0019` leen

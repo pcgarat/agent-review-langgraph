@@ -892,7 +892,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
 - **El resultado de `verify` no depende del orden de llegada.** Con candidatos en
   paralelo, `verifications`, `merged` y las sumas se arman en el orden de los
   candidatos, y cada rama corre en una copia del contexto del nodo
-  ([080](iniciativas/080-consumo-de-la-review/spec.md) D3).
+  ([080](iniciativas/archivo/080-consumo-de-la-review/spec.md) D3).
 - **Antes de la guía, el prompt de una persona no depende del rol.** El sistema
   es el mismo para todas las personas de la review, y el contexto y el material
   sin el cuaderno, para todas las del lote. Un byte del rol antes de la guía
