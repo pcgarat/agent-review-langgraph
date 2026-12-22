@@ -714,8 +714,8 @@ lo que pasó), [076](iniciativas/076-inline-con-commit/spec.md) (el inline llega
 GitHub), [077](iniciativas/077-puerta-y-orquestador/spec.md) (la puerta y el
 orquestador dicen lo mismo), [078](iniciativas/078-registro-de-nodo/spec.md) (cada
 nodo deja su registro) y [080](iniciativas/080-consumo-de-la-review/spec.md) (la
-review gasta menos). Implementada el 2026-12-22, pendiente de archivar:
-[079](iniciativas/079-trazas-en-langsmith/spec.md) (trazas de la review en
+review gasta menos). Implementada y archivada el 2026-12-22:
+[079](iniciativas/archivo/079-trazas-en-langsmith/spec.md) (trazas de la review en
 LangSmith, [ADR-0075](adr/0075-trazas-por-contexto-sin-puerto-propio.md)). El motor `claude` de
 [025](iniciativas/archivo/025-revisor-claude-cli/spec.md) está implementado: grafo,
 tarjeta de lote, `claude-runner` y sesión en el panel.
@@ -886,7 +886,7 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D11 | **Worker secuencial** | La verificación de ~20 min ya no bloquea la cola: E7 desacopla por el `fix-worker` y un `interrupt`. Queda secuencial solo el resto del grafo (LLM, publicación). |
 | D12 | **Detalles de la API** | `/profile/{repo_name}` ignora el nombre; un `pr_id` no numérico da 500; los handlers `async` hacen I/O bloqueante. |
 | D13 | **Marcas en PRs largos** | `twg prs comment query -n 200`: a partir del comentario 200 el dedupe no ve marcas antiguas. |
-| D14 | **Observabilidad** | **Parcial:** con el dial `langsmith_enabled`, cada review deja en LangSmith sus nodos, cada llamada al modelo con su prompt, su respuesta, sus tokens y su latencia, las lecturas del bucle y la llamada al runner ([079](iniciativas/079-trazas-en-langsmith/spec.md), [ADR-0075](adr/0075-trazas-por-contexto-sin-puerto-propio.md)). El **recorrido** se lee además del checkpointer con `trace.read_trace`, y el **panel** de operación ([019](iniciativas/archivo/019-panel-de-operacion/spec.md)) muestra cola, en vuelo, pausas, descartes y gasto. Falta: el interior del CLI de Claude (solo se ve la llamada al runner, sin tokens), el `fix-worker` y el `sandbox-runner`, y métricas agregadas sobre tráfico real. |
+| D14 | **Observabilidad** | **Parcial:** con el dial `langsmith_enabled`, cada review deja en LangSmith sus nodos, cada llamada al modelo con su prompt, su respuesta, sus tokens y su latencia, las lecturas del bucle y la llamada al runner ([079](iniciativas/archivo/079-trazas-en-langsmith/spec.md), [ADR-0075](adr/0075-trazas-por-contexto-sin-puerto-propio.md)). El **recorrido** se lee además del checkpointer con `trace.read_trace`, y el **panel** de operación ([019](iniciativas/archivo/019-panel-de-operacion/spec.md)) muestra cola, en vuelo, pausas, descartes y gasto. Falta: el interior del CLI de Claude (solo se ve la llamada al runner, sin tokens), el `fix-worker` y el `sandbox-runner`, y métricas agregadas sobre tráfico real. |
 | D15 | **Pausa degradada huérfana** | Si la pasada degradada pausa y después también pausa la completa, la completa ocupa la entrada del inbox (misma `review_key`). La reconciliación borra el hilo `:partial` superado. Vigilar que no queden hilos `:partial` pausados sin entrada. |
 | D16 | **Heartbeat sin progreso** | **Resuelta (019).** El latido de compose sigue midiendo solo que el proceso vive, pero el worker deja en `reviews:active:<review_key>` el nodo en curso y su `started_at` (hash de progreso, W10) y el **panel** muestra ese nodo con su tiempo de ejecución: se distingue «vivo» de «avanzando». El latido se queda como healthcheck a propósito ([ADR-0020](adr/0020-panel-como-servicio-aparte.md)): no debe depender de Redis. |
 | D19 | **Anclaje por cercanía** | **Resuelto (008 L0):** el `LlmReviewer` ya no recoloca por cercanía; cita de contexto/borrada va al resumen y cita inventada se descarta. `ToolingReviewer` sigue con `best_line` (grounded). |
