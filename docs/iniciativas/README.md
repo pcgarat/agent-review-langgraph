@@ -15,39 +15,51 @@ publicado desde la ficha, y se archivó junto a la 074. La
 [079](archivo/079-trazas-en-langsmith/spec.md) (trazas en LangSmith) quedó
 implementada el 2026-12-22 con los PR #116 y #117, y se archivó el mismo día. La
 [080](archivo/080-consumo-de-la-review/spec.md) (la review gasta menos) quedó
-implementada el 2026-12-22 con el PR #119 y se archivó el mismo día. Las seis
-activas están en borrador: no hay código hasta que una persona apruebe su spec.
+implementada el 2026-12-22 con el PR #119 y se archivó el mismo día. La 071 y la
+076 se aprobaron el 2026-12-22; la 076 tiene el código hecho y le falta una
+tarea humana. Las otras dos activas están en borrador: no hay código hasta que
+una persona apruebe su spec. La 072 y la 078 se retiraron el
+2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
 
 Todas mejoran la review automática o su observabilidad. El orden de
-implementación propuesto es 073, 076, 071, 072 y 075. La 073 es la que filtra;
-sin ella, el cupo de la 071 ordena ruido. La 076 arregla el inline en GitHub y no
-espera a la 071: hasta que la 071 y la 073 estén hechas, se publica con
-`max_inline_comments = 3` (decidido el 2026-12-12). La 072 no se empieza
-sin la 071 y la 073 hechas, y puede retirarse si con ellas ya no hace falta. La 075
-es independiente de todas: arregla lo que el recorrido y el log de un nodo cuentan
-de sí mismos (enmendada el 2026-12-12). La 078 va detrás de la 075 y puede
-retirarse si la 075 basta. En la 077 manda la puerta sobre `select`
-(decidido el 2026-12-12).
+implementación propuesto, revisado el 2026-12-22 con la 073 ya implementada, es
+076, 071, 075 y 077.
+
+1. **076.** Era un bug: ningún inline llegaba a GitHub y el fallo era mudo. El
+   código está hecho desde el 2026-12-22. Hasta que la 071 esté hecha, se publica
+   con `max_inline_comments = 3` (decidido el 2026-12-12), en los dos motores.
+2. **071.** Es lo que más cambia para quien lee el PR. La 073 ya filtra, y la
+   función de orden y agrupación que comparten está en `ranking.py`.
+3. **075.** No cambia lo que se publica, pero hoy el recorrido da duraciones
+   falsas y nodos vacíos, y es la ficha con la que se diagnostica todo lo demás.
+4. **077.** Ahorra gasto en un caso concreto (una persona declinada que `select`
+   despacha) y alinea ADR-0068 con el código. Manda la puerta sobre `select`
+   (decidido el 2026-12-12). Exige regrabar el replay.
+
+La 072 (un nodo con modelo que redactaba el texto publicado) y la 078 (un
+registro escrito por cada nodo) se retiraron el 2026-12-22, antes de medir. Lo
+que la 072 tenía de fondo ya lo hacen la 073 (descartar lo que no se sostiene) y
+la 071 (juntar lo cercano); lo que la 078 arreglaba lo cubre el test de contrato
+de la 075. Si el comentario con cupo o la ficha se quedan cortos, se abre una
+iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 071 | [El comentario publica un cupo](071-comentario-con-cupo/spec.md) | borrador. Su orden usa el veredicto de la 073 |
-| 072 | [El informe de lo que se publica](072-informe-del-hallazgo/spec.md) | borrador. Depende de la 071 y la 073 |
+| 071 | [El comentario publica un cupo](071-comentario-con-cupo/spec.md) | aprobada el 2026-12-22, con plan y todo. Cupo de 8 ([ADR-0077](../adr/0077-el-resumen-publica-un-cupo.md)) |
 | 075 | [El recorrido cuenta lo que pasó](075-recorrido-que-cuenta/spec.md) | borrador, enmendada el 2026-12-12. Independiente del resto |
-| 076 | [El inline llega a GitHub](076-inline-con-commit/spec.md) | borrador. Tope de 3 inline hasta la 071 y la 073 |
+| 076 | [El inline llega a GitHub](076-inline-con-commit/spec.md) | aprobada el 2026-12-22, código hecho. Tope de 3 publicado (IC9). Falta IC10 (ver un inline real), humana |
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
-| 078 | [Cada nodo deja su registro](078-registro-de-nodo/spec.md) | borrador. Depende de la 075; retirable |
 
 ## Pendientes humanos o externos
 
 **P7.** Rotar la API key de `nan.builders` que quedó expuesta en el chat de diseño.
 No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado.
 
-Números retirados el 2026-12-06, que no se reutilizan: 010, 014, 015, 018, 023,
-031 y 038. La historia queda en git.
+Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
+(2026-12-06), y 072 y 078 (2026-12-22). La historia queda en git.
 
 Siguiente número libre: **081**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la

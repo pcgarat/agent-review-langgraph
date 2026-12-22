@@ -98,7 +98,9 @@ def test_el_vcs_sirve_los_dos_lados_y_no_escribe(tmp_path: Path) -> None:
     assert vcs.get_pull_request("goldset/mini", 4).url == ""
     assert vcs.list_review_markers("goldset/mini", 4) == []
     vcs.post_comment("goldset/mini", 4, "no sale")
-    vcs.post_inline_comment("goldset/mini", 4, path="src/a.py", line=1, body="tampoco")
+    vcs.post_inline_comment(
+        "goldset/mini", 4, path="src/a.py", line=1, body="tampoco", commit_id="abc"
+    )
     assert vcs.resolve_inline_anchor("goldset/mini", 4, path="src/a.py", text="nuevo") is not None
 
 

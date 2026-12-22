@@ -96,9 +96,13 @@ def test_post_inline_comment_sin_pending(monkeypatch) -> None:
         return ""
 
     monkeypatch.setattr(adapter, "_run", fake_run)
-    adapter.post_inline_comment("r", 1, path="a.php", line=3, body="hola", from_line=2)
+    adapter.post_inline_comment(
+        "r", 1, path="a.php", line=3, body="hola", commit_id="abc", from_line=2
+    )
     assert seen
     assert "--from-line" in seen[0]
+    # Bitbucket ancla al diff del PR: el commit no viaja (076 D2).
+    assert "abc" not in seen[0]
 
 
 def test_list_review_markers_extrae_raw(monkeypatch) -> None:

@@ -374,9 +374,11 @@ def _summarize(
         return {"publish": publish, "other": len(decisions) - publish}, []
     if name == "publish":
         inline = writes.get("inlined_count")
+        failed = writes.get("inline_failed")
         return {
             "published": 1 if writes.get("published") else 0,
             "inline": inline if isinstance(inline, int) else 0,
+            "failed": failed if isinstance(failed, int) else 0,
         }, []
     return None, []
 
@@ -592,10 +594,15 @@ def _hitl_output(grouped: dict[str, list[Any]]) -> str:
 def _publish_output(grouped: dict[str, list[Any]]) -> str:
     published = _last(grouped, "published")
     inline = _last(grouped, "inlined_count")
+    failed = _last(grouped, "inline_failed")
     if published is True:
+        text = "Comentario en el PR"
         if isinstance(inline, int) and inline > 0:
-            return f"Comentario en el PR · {inline} en línea"
-        return "Comentario en el PR"
+            text += f" · {inline} en línea"
+        if isinstance(failed, int) and failed > 0:
+            # 076 D4: el rechazo del VCS sale en la ficha, no en el PR.
+            text += f" · {failed} rechazados por el VCS"
+        return text
     if published is False:
         return "No se escribió en el PR."
     return ""

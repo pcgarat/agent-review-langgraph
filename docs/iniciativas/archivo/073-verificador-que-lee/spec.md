@@ -1,4 +1,4 @@
-Última modificación: 2026-12-21 | Creado: 2026-12-12
+Última modificación: 2026-12-22 | Creado: 2026-12-12
 
 # El verificador lee antes de juzgar
 
@@ -52,7 +52,7 @@ verificador no leyó.
 - Cambiar el reparto en lotes. Que el llamador quede en otro lote es la causa
   de muchos condicionales (D37 en [arquitectura §7](../../../arquitectura.md)),
   pero es otro cambio.
-- Redactar el texto publicado. Eso es [072](../../072-informe-del-hallazgo/spec.md).
+- Redactar el texto publicado. Eso era la 072, retirada el 2026-12-22.
 - Cambiar el cupo del comentario. Eso es [071](../../071-comentario-con-cupo/spec.md).
 - Tocar la regla de `_adjudicate`. Un veredicto sin cita servida sigue siendo
   `unproven`. Lo que cambia es que el verificador pueda leer.

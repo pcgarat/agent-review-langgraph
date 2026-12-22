@@ -242,8 +242,10 @@ def test_caso_c_bucle_fix_wait_queda_refutado(tmp_path: Path) -> None:
         def post_comment(self, repo, pr_id, body):  # noqa: ANN001
             del repo, pr_id, body
 
-        def post_inline_comment(self, repo, pr_id, *, path, line, body, from_line=None):  # noqa: ANN001
-            del repo, pr_id, path, line, body, from_line
+        def post_inline_comment(  # noqa: ANN001
+            self, repo, pr_id, *, path, line, body, commit_id, from_line=None
+        ):
+            del repo, pr_id, path, line, body, commit_id, from_line
 
         def post_task(self, repo, pr_id, body):  # noqa: ANN001
             del repo, pr_id, body

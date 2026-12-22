@@ -109,9 +109,15 @@ class VcsPort(Protocol):
         path: str,
         line: int,
         body: str,
+        commit_id: str,
         from_line: int | None = None,
     ) -> None:
-        """Comentario anclado a una linea del diff. Publico (nunca pending)."""
+        """Comentario anclado a una linea del diff. Publico (nunca pending).
+
+        `commit_id` es el commit revisado (`ReviewRequest.head_sha`). GitHub lo
+        exige y rechaza el inline si la cabeza del PR ya no es ese commit, porque
+        el ancla sale del diff vivo; Bitbucket lo ignora (076).
+        """
         ...
 
     def post_comment(self, repo: str, pr_id: int, body: str) -> None:

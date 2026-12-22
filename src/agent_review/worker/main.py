@@ -67,6 +67,7 @@ from agent_review.graph.build import (
     build_claude_graph,
     build_graph,
     build_pause,
+    max_inline_of,
     outcome_from_state,
 )
 from agent_review.group_review_store import GroupReviewStore
@@ -866,6 +867,8 @@ def _build_claude_runtime(
 ) -> Any:
     """Compila el grafo claude. No construye personas LLM, verificador ni politica.
 
+    De la politica solo lee el tope de inline (`guards.max_inline_comments`, 076).
+
     `reviewers`, `fixer` y `verifier` de `build_runtime` no aplican: un doble
     inyectado por esa via no se llama. No entra la persona estática: phpstan y
     el resto de artefactos del CI son del motor `llm`. Aquí revisa el CLI.
@@ -895,6 +898,10 @@ def _build_claude_runtime(
         retry_policy=node_retry_policy(settings),
         progress=progress,
         cancel=cancellation.is_cancelled if cancellation is not None else None,
+        # 076 D6: el sello no usa la politica, pero el tope de inline es el suyo.
+        max_inline=max_inline_of(
+            load_policy(settings.autonomy_policy, max_autonomy=settings.max_autonomy)
+        ),
     )
     return graph.compile(checkpointer=saver)
 
