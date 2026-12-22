@@ -89,6 +89,17 @@ PR 107 del 2026-12-21, el contexto del PR, el diff del lote y los documentos
 - La guía de una persona viaja en el mensaje de usuario. El modelo puede seguir
   peor la lente; se mide con el gold set y con los hallazgos por persona. En los
   pasos del orquestador pasó: por eso ellos llevan la guía delante (decisión 1).
+- *Corrección del 2026-12-22, por la revisión del cambio:* sin la guía en el
+  sistema, lo que escribe el autor del PR comparte canal con ella. Por eso:
+  - El contrato acaba con un párrafo, detrás de la cola, que dice que la guía es
+    el último `<persona>` y que lo del PR son datos. Como primer punto de la
+    cola, el modelo dejó de rellenar `failure_scenario` en 6 de 24 hallazgos
+    del gold set.
+  - `assemble_prompt` recorta las etiquetas antes de pegar el contexto del PR,
+    la intención, la lista de ficheros y el diff, en una sola pasada. Una línea
+    `<persona>` en el cuerpo del PR ya no tumba el ensamblado.
+  - El material ajeno de `previous_comments` y `learnings` (comentarios previos,
+    soluciones) va dentro del material, antes de la guía.
 - Cambiar el orden o un byte de `references/` cambia el fingerprint
   ([ADR-0017](0017-replay-determinista-con-fingerprint.md)) y obliga a
   regrabar el gold set.

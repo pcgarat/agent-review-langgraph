@@ -219,6 +219,32 @@ veces más.
 clave está en `data/stack.env` y no en `.env`; la corrida se lanzó con la
 variable en la orden.
 
+### Revisión del cambio, 2026-12-22 (GM20 a GM22)
+
+La revisión de la rama encontró tres cosas, todas arregladas con su test:
+
+- El material ajeno de `previous_comments` y `learnings` iba detrás de la guía.
+- Sin la guía en el sistema, nada decía que lo del PR son datos. Además, una
+  línea `<persona>` en el cuerpo del PR hacía fallar el ensamblado, porque las
+  etiquetas se recortaban después de pegar lo del PR.
+- La reserva prepagada del verificador quedaba retenida si el bucle fallaba
+  antes del primer turno.
+
+El aviso de que lo del PR son datos cambia el sistema y obliga a regrabar. Como
+primer punto de la cola, la regrabación perdió `failure_scenario` en 6 de 24
+hallazgos y tres lotes no publicaron nada. Como párrafo aparte, detrás de la
+cola, 0 de 28. Con esa versión:
+
+| | 059 | GM10 | GM21 |
+|---|---|---|---|
+| Recall (`tp`) | 12/16 | 15/16 | 15/16 |
+| Trampas publicadas | 4 | 9 | 7 |
+| Sin etiquetar | 3 | 2 | 5 |
+| Descartes | 0 | 0 | 0 |
+
+El recall no baja y los descartes no suben. Los 5 sin etiquetar no se han
+revisado todavía.
+
 ## Riesgos
 
 - **La caché del proveedor no acompaña.** El checkpoint A lo detecta con una

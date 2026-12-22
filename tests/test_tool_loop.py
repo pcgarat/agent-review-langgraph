@@ -1296,3 +1296,34 @@ def test_si_el_modelo_falla_la_reserva_previa_se_devuelve(tmp_path: Path) -> Non
         )
     assert budget.reservations == []
     assert budget.commits == [("r:1", 777, 0)]
+
+
+def test_si_el_lector_falla_antes_del_primer_turno_la_reserva_previa_se_devuelve(
+    tmp_path: Path,
+) -> None:
+    class Caido(OSError):
+        pass
+
+    reader = build_fixture_reader(tmp_path)
+
+    def capabilities() -> frozenset[str]:
+        raise Caido("el runner no responde")
+
+    reader.capabilities = capabilities  # type: ignore[attr-defined]
+    budget = MemoryBudget(10_000_000)
+    llm = ScriptedLlm(json.dumps({"findings": []}))
+    with pytest.raises(Caido):
+        run_tool_loop(
+            llm,
+            system="Eres un revisor.",
+            prompt="Revisa el PR.",
+            reader=reader,
+            limits=ContextLimits(),
+            is_final=_is_final,
+            budget=budget,
+            review_key="r:1",
+            prepaid=777,
+        )
+    assert llm.calls == []
+    assert budget.reservations == []
+    assert budget.commits == [("r:1", 777, 0)]

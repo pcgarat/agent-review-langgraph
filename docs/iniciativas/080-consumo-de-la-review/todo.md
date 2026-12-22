@@ -73,3 +73,16 @@ revierte el bloque antes de seguir.
 
 **Checkpoint E.** Los criterios de hecho de la spec. `make ci` y `make docs-check`
 en verde.
+
+## Bloque F — lo que encontró la revisión del cambio (2026-12-22)
+
+- [x] **GM20** `previous_comments` y `learnings`: el material ajeno va en `material`,
+      antes de la guía; la guía sigue siendo lo último.
+- [x] **GM21** Lo del PR son datos: párrafo al final del contrato, y las etiquetas
+      se recortan antes de pegar lo del PR (`_fill`). Una línea `<persona>` en el
+      cuerpo del PR tumbaba el ensamblado. Gold set regrabado.
+- [x] **GM22** `run_tool_loop` devuelve lo prepagado si falla antes del primer
+      turno.
+
+**Checkpoint F.** `make ci` en verde y el gold set sin pérdida de recall ni
+descartes.

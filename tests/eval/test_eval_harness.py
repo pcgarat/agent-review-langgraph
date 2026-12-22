@@ -1604,7 +1604,8 @@ def test_con_guia_el_sistema_es_la_hoja(tmp_path: Path) -> None:
     assert seen
     assert "<calibration>" in seen[0]
     # 080 D1: la guía cierra el mensaje de usuario, no abre el sistema.
-    assert "<persona>" not in seen[0]
+    assert "\n<persona>\n" not in seen[0]
+    assert "Caza el fallo de la cuenta." not in seen[0]
     assert "Caza el fallo de la cuenta." in prompts[0]
 
 

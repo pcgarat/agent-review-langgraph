@@ -898,6 +898,10 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   sin el cuaderno, para todas las del lote. Un byte del rol antes de la guía
   rompe la caché compartida
   ([ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)).
+- **La hoja recorta sus etiquetas antes de pegar lo que escribe el autor del PR.**
+  Contexto del PR, intención, lista de ficheros y diff se rellenan después, en
+  una sola pasada (`_fill`). Una etiqueta en el cuerpo del PR o en el diff es
+  texto, no una capa. Nada ajeno va detrás de la guía de una persona (ADR-0076).
 - **Un paso del orquestador abre el sistema con su guía** (`guide_first`). Con la
   guía al final del mensaje de usuario, `depth` cambió de `full` a `focused` en
   el PR 107 (ADR-0076, corrección del 2026-12-22).

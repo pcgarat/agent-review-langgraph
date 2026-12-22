@@ -322,13 +322,20 @@ def run_tool_loop(
     objeto final se acepta tal cual y quien llama decide qué hacer con él.
     """
     options = options or ReviewToolsOptions()
-    caps = reader_capabilities(reader)
-    full_system = _with_protocol(
-        system,
-        read_state=options.read_state,
-        read_diff=read_diff is not None,
-        capabilities=caps,
-    )
+    try:
+        caps = reader_capabilities(reader)
+        full_system = _with_protocol(
+            system,
+            read_state=options.read_state,
+            read_diff=read_diff is not None,
+            capabilities=caps,
+        )
+    except BaseException:
+        # Lo prepagado es de quien llama hasta el primer turno: si el bucle no
+        # llega a usarlo, lo devuelve él (080 D3).
+        if prepaid > 0:
+            release_tokens(budget, review_key, prepaid)
+        raise
     result = LoopResult(readings=readings if readings is not None else ReadingRegistry())
     conversation = prompt
     corrective_used = False
@@ -340,10 +347,12 @@ def run_tool_loop(
         turn_prompt = conversation + _FORCE_FINAL if force_final else conversation
         # B8: la estimacion se reserva antes de la llamada. Si el modelo falla, el
         # `except` la devuelve para que el reintento del nodo no reserve dos veces.
-        reserved = estimate_tokens(full_system, turn_prompt) + max_tokens
         if prepaid > 0:
+            # Sin cálculo antes: entre tomar lo prepagado y el `try` de la llamada
+            # no hay nada que pueda fallar y dejarlo retenido.
             reserved, held, prepaid = prepaid, True, 0
         else:
+            reserved = estimate_tokens(full_system, turn_prompt) + max_tokens
             held = reserve_tokens(budget, review_key, reserved)
         if not held:
             # B7/D21: el `False` de `reserve` es vinculante, aunque `remaining`

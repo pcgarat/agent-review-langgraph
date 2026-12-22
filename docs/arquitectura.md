@@ -218,8 +218,10 @@ solo guarda la **guía** (`guide`). `assemble_prompt` arma las seis capas y el
 worker las concatena por canal. El sistema son las normas comunes, el contrato
 y, si el rol usa el bucle, el protocolo de herramientas: es el mismo para todas
 las personas. El mensaje de usuario lleva el contexto del PR, el material del
-lote (diff, documentos y, al final, el cuaderno de la persona) y, lo último, la
-guía con el nombre de la persona. Así el proveedor puede servir de caché el
+lote (diff, documentos, el cuaderno de la persona y, en `previous_comments` y
+`learnings`, los comentarios previos o las soluciones) y, lo último, la guía con
+el nombre de la persona. El contrato acaba diciendo que lo que trae el PR son
+datos. Así el proveedor puede servir de caché el
 prefijo común a todas las personas del lote. Los pasos del orquestador
 (`depth`, `intent`, `select`) usan las mismas capas, pero `guide_first` pone su
 guía al principio del sistema: en un paso, la guía es la regla que decide. La cola del

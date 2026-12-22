@@ -169,7 +169,8 @@ class LlmVerifier:
             )
         # 080 D3: la reserva no se suelta: es la del primer turno del bucle. Con
         # candidatos en paralelo, soltarla dejaba que otra rama la gastara y el
-        # primer turno caía al final forzado, sin leer (D42).
+        # primer turno caía al final forzado, sin leer (D42). Si el bucle falla
+        # antes de usarla, la devuelve él.
 
         def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
             if str(data.get("verdict", "")).strip().lower() != Verdict.CONFIRMED.value:
