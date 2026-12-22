@@ -1,0 +1,68 @@
+Última modificación: 2026-12-22 | Creado: 2026-12-22
+
+# Tareas — La review gasta menos (080)
+
+> Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
+> cierra cada tarea.
+
+## Bloque A — la hoja común
+
+- [ ] **GM1** `assemble_prompt` con el orden nuevo: `normas`, `contrato`,
+      `protocolo`, `contexto`, `material`, `guia`. La guía lleva delante
+      `Reviewer name: <rol>`.
+- [ ] **GM2** Tramo `A7` del manifiesto: quita `Reviewer name: {reviewer_name}` de
+      `<review-context>`.
+- [ ] **GM3** Tests: el orden y los canales; dos personas comparten sistema y
+      usuario hasta la guía; la vista de la ficha devuelve el orden nuevo.
+- [ ] **GM4** ADR-0076; ADR-0065 a `Sustituido por ADR-0076`; índice de ADR;
+      `CONTEXT.md`, `arquitectura.md` y `operacion.md` §5.
+- [ ] **GM5** Persona: review real del PR 107 en `2b0ecb4` con los mismos diales;
+      entrada sin caché de `reviewer` frente a la traza de partida, anotada en la
+      spec.
+
+**Checkpoint A.** `make ci` verde y la entrada sin caché baja. Si no baja, se
+revierte el bloque antes de seguir.
+
+## Bloque B — la hoja más corta
+
+- [ ] **GM6** `_SCOPE_PATCHES` (`S1` a `S3`) sobre `diff-scope.md`, comprobados
+      por `validate_manifest`.
+- [ ] **GM7** Tramos `A8` a `A12` de `<output-contract>`.
+- [ ] **GM8** Tests: ningún tramo en el sistema; un ancla que falta o se repite
+      impide arrancar.
+- [ ] **GM9** ADR-0076 con los tramos.
+
+**Checkpoint B.** `make ci` verde.
+
+## Bloque C — el gold set
+
+- [ ] **GM10** Regrabar el gold set con el motor `llm` (`RECORD=1`, autorizado el
+      2026-12-22) y comparar recall y descartes con la grabación de la 059.
+
+**Checkpoint C.** El recall no baja y los descartes no suben.
+
+## Bloque D — `verify` en paralelo
+
+- [ ] **GM11** `run_tool_loop(prepaid=…)`: el primer turno usa la reserva hecha.
+- [ ] **GM12** `LlmVerifier`: `fork()` y la comprobación de saldo retenida hasta
+      el bucle.
+- [ ] **GM13** Dial `verifier_max_concurrent` (3, mínimo 1): `Settings`,
+      `catalog.ts`, `_CATALOG` y `operacion.md` §2.
+- [ ] **GM14** Nodo `verify` en paralelo con `copy_context`, resultado en el orden
+      de los candidatos y parada al primer transitorio.
+- [ ] **GM15** Tests: orden y fingerprint estables con llegadas desordenadas; sumas
+      de tokens, caché y lecturas; contexto de la traza en cada rama; transitorio;
+      saldo retenido con ramas a la vez; con 1, sin hilos.
+- [ ] **GM16** `arquitectura.md` §3 y `desarrollo.md` §2 y §4.
+
+**Checkpoint D.** `make ci` verde.
+
+## Bloque E — la medida y el cierre
+
+- [ ] **GM17** `scripts/medir_verify.py` y su entrada en `operacion.md` §1.
+- [ ] **GM18** Persona: dos relanzamientos del PR 107 y la medida de `verify`;
+      cifras y criterios anotados en la spec.
+- [ ] **GM19** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
+
+**Checkpoint E.** Los criterios de hecho de la spec. `make ci` y `make docs-check`
+en verde.

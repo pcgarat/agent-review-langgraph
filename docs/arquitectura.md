@@ -713,8 +713,9 @@ publica), [075](iniciativas/075-recorrido-que-cuenta/spec.md) (el recorrido cuen
 lo que pasó), [076](iniciativas/076-inline-con-commit/spec.md) (el inline llega a
 GitHub), [077](iniciativas/077-puerta-y-orquestador/spec.md) (la puerta y el
 orquestador dicen lo mismo), [078](iniciativas/078-registro-de-nodo/spec.md) (cada
-nodo deja su registro) y [080](iniciativas/080-consumo-de-la-review/spec.md) (la
-review gasta menos). Implementada y archivada el 2026-12-22:
+nodo deja su registro). Aprobada el 2026-12-22, con plan y sin código todavía:
+[080](iniciativas/080-consumo-de-la-review/spec.md) (la review gasta menos).
+Implementada y archivada el 2026-12-22:
 [079](iniciativas/archivo/079-trazas-en-langsmith/spec.md) (trazas de la review en
 LangSmith, [ADR-0075](adr/0075-trazas-por-contexto-sin-puerto-propio.md)). El motor `claude` de
 [025](iniciativas/archivo/025-revisor-claude-cli/spec.md) está implementado: grafo,

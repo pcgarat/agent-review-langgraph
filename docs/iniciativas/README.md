@@ -40,7 +40,7 @@ ninguna: la medida ya está tomada.
 | 076 | [El inline llega a GitHub](076-inline-con-commit/spec.md) | borrador. Tope de 3 inline hasta la 071 y la 073 |
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
 | 078 | [Cada nodo deja su registro](078-registro-de-nodo/spec.md) | borrador. Depende de la 075; retirable |
-| 080 | [La review gasta menos](080-consumo-de-la-review/spec.md) | borrador. Caché compartida entre personas, hoja más corta y `verify` en paralelo |
+| 080 | [La review gasta menos](080-consumo-de-la-review/spec.md) | aprobada el 2026-12-22, con plan y todo. Caché compartida entre personas, hoja más corta y `verify` en paralelo |
 
 ## Pendientes humanos o externos
 

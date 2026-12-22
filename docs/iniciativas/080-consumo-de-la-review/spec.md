@@ -2,7 +2,7 @@
 
 # La review gasta menos
 
-> **Estado:** borrador
+> **Estado:** aprobada
 
 ## Objetivo
 
@@ -82,22 +82,32 @@ ninguno confirmado.
   correcto: en el PR 107 había 6 reales entre 65
   ([074](../archivo/074-defectos-del-pr-107/spec.md)). Esta iniciativa cambia
   cuánto cuesta verificar, no el criterio.
+- **El razonamiento del verificador.** Sacó 82 k tokens en la traza, y el
+  paralelo no los baja. Se decide después de medir el paralelo, en otra
+  iniciativa (decidido el 2026-12-22).
 
 ## Decisiones
 
-Propuestas. Las dudas que bloquean están en «Preguntas abiertas».
+Aprobadas el 2026-12-22, con las respuestas de «Preguntas abiertas».
 
 1. **Primero lo común, al final la persona.** El orden de las capas pasa a ser:
 
    - Sistema: normas, contrato y protocolo. Son iguales para todas las personas
      de la review.
    - Usuario: contexto del PR, material del lote y, al final, la guía de la
-     persona, su nombre y su cuaderno.
+     persona, su nombre y su cuaderno. El cuaderno se queda antes de la guía:
+     ver la enmienda del 2026-12-22 en «Diseño o contrato».
 
    Nada antes de la guía depende del rol. Hoy lo único que lo rompe es
    `Reviewer name: {reviewer_name}`, dentro de `<review-context>`: sale de ahí y
-   va junto a la guía. Sustituye la decisión 1 de
-   [ADR-0065](../../adr/0065-la-hoja-por-capas.md); va en un ADR nuevo.
+   va junto a la guía. Va en el ADR-0076, y
+   [ADR-0065](../../adr/0065-la-hoja-por-capas.md) pasa a `Sustituido por
+   ADR-0076`. El ADR-0076 recoge las capas enteras, con el orden nuevo, para que
+   la decisión viva en un solo sitio.
+
+   El orden vale para todo lo que monta `assemble_prompt`: las personas, `seams`
+   y los pasos del orquestador (`depth`, `intent`, `select`), que también llevan
+   su guía en el mensaje de usuario.
 
    Descartado: dejar la guía al final del sistema. El material del lote va después
    y seguiría sin compartirse.
@@ -111,15 +121,30 @@ Propuestas. Las dudas que bloquean están en «Preguntas abiertas».
    y `learnings` también dependen de la persona. Hoy ya van al final del mensaje
    de usuario y siguen ahí, después de la guía.
 2. **La hoja del motor `llm` pierde lo que no usa.** Con el mismo mecanismo de
-   ADR-0065 (decisión 2), con parches anclados del manifiesto. Salen «Scope
-   Discovery» y «Remote scope» de `diff-scope.md`. Lo que sobre en
-   `<output-contract>` se decide leyendo el tramo (pregunta 3).
+   ADR-0065 (decisión 2), con parches anclados del manifiesto. Salen:
 
-   El ahorro de `diff-scope.md` es pequeño: unos 1 500 caracteres (unos 370
-   tokens) de un sistema que ya se cachea y que, con la decisión 1, pasa a ser
-   común a todas las personas. No mueve la entrada sin caché. Lo que puede
-   pesar está en `<output-contract>`: 28 702 caracteres en cada llamada, aunque
-   vayan en caché.
+   - De `diff-scope.md`, «Scope Discovery» y «Remote scope»: explican cómo
+     obtener un diff que aquí ya llega en el mensaje.
+   - De `<output-contract>`, cinco tramos (decidido el 2026-12-22):
+     - «Synthesis suppresses anchors…»: describe la síntesis de la skill y dice
+       que la confianza 50 se descarta, al revés que la cola.
+     - La regla «You are a leaf reviewer inside an already-running
+       compound-engineering review workflow…».
+     - La regla que manda a `references/action-class-rubric.md`, que este motor
+       no sirve.
+     - En «Line provenance», la frase de `pr-remote` / `branch-remote`.
+     - En el falso positivo «Pre-existing issues», la frase de «PR-comment
+       output» y `mode:agent`.
+
+   El resto de `<output-contract>` se queda. El esquema hace falta en el
+   prompt, porque la llamada pide `json_object` y no un esquema estructurado. El
+   lector de herramientas ofrece `git blame`, así que «Line provenance» se
+   aplica.
+
+   El ahorro es pequeño: unos 2 600 caracteres (unos 650 tokens) de un sistema
+   que ya se cachea y que, con la decisión 1, pasa a ser común a todas las
+   personas. No mueve la entrada sin caché. Lo que justifica los parches de
+   `<output-contract>` es quitar una contradicción y órdenes de otro sistema.
 3. **`verify` en paralelo.** Un dial nuevo, `verifier_max_concurrent` (3 por
    defecto), fija cuántos candidatos se verifican a la vez. Todos siguen bajo
    `llm_max_concurrent_calls`. El resultado se ensambla en el orden de los
@@ -131,11 +156,22 @@ Propuestas. Las dudas que bloquean están en «Preguntas abiertas».
 
 - **`prompt_assembly.assemble_prompt`** devuelve las mismas seis secciones en este
   orden: normas, contrato y protocolo en `system`, y contexto, material y guía en
-  `user`. El material deja el cuaderno para después de la guía. La vista de la
+  `user`. La guía lleva delante `Reviewer name: <rol>`. La vista de la
   ficha (`POST /api/config/node-prompts/{rol}/preview`) usa la misma lista y
   enseña el orden nuevo sin tocarla.
+
+  *Enmienda del 2026-12-22, al escribir el plan:* el cuaderno se queda en el
+  material, antes de la guía. El cuaderno y la guía dependen los dos de la
+  persona, así que su orden no cambia lo que se comparte. Así el ensamblado
+  sigue en seis capas y la guía queda lo último del mensaje, junto a la
+  respuesta.
+- **El tramo de `<review-context>`.** La línea `Reviewer name: {reviewer_name}`
+  se quita con un tramo anclado más del manifiesto.
 - **Manifiesto.** Parches nuevos en `_PATCHES` para los tramos de
-  `diff-scope.md`, más los de `<output-contract>` que salgan de la pregunta 3.
+  `diff-scope.md`, más los cinco de `<output-contract>` de la decisión 2. En
+  `diff-scope.md` sale también la última frase de «Evidence Tools», que remite
+  a «Remote scope» (enmienda del 2026-12-22: sin ella, la frase apunta a una
+  sección que ya no está).
   `validate_manifest` los exige una sola vez, como hoy.
 - **Fingerprint y grabaciones.** Cambiar el orden y la hoja cambia el fingerprint
   ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)). Las
@@ -198,7 +234,7 @@ Propuestas. Las dudas que bloquean están en «Preguntas abiertas».
 
 ## Criterios de hecho
 
-Umbrales propuestos (pregunta 5). Se miden frente a la traza de partida, como
+Umbrales aprobados el 2026-12-22. Se miden frente a la traza de partida, como
 cuenta «Diseño o contrato»:
 
 - La entrada sin caché de `reviewer` baja al menos un 40 % (de 1,63 M a ≤ 0,98 M)
@@ -208,29 +244,18 @@ cuenta «Diseño o contrato»:
 - Con `verify` en paralelo, `node_tokens.verify` y `cached_tokens.verify` suman lo
   mismo que la traza, y las llamadas del verificador cuelgan del nodo en
   LangSmith.
-- La hoja común del motor `llm` no lleva «Scope Discovery» ni «Remote scope».
+- La hoja común del motor `llm` no lleva ninguno de los tramos de la decisión 2.
 - El gold set regrabado no baja el recall ni sube los descartes frente a la
   grabación de la [059](../archivo/059-capas-del-prompt/spec.md).
 - `make ci` en verde, incluido `make docs-check`.
 
 ## Preguntas abiertas
 
-1. **¿Se acepta la guía en el mensaje de usuario?** Es la condición para compartir
-   el lote entre personas. Si no, la decisión 1 se queda en compartir solo la hoja
-   común, que ya se cachea por persona, y el ahorro es pequeño.
-2. **Razonamiento del verificador:** ¿`reasoning_effort: low`, un tope de salida
-   por candidato o nada hasta medir el paralelo? En la traza, `verify` sacó 82 k
-   tokens de razonamiento, y el paralelo no los baja: acorta la pared, no el
-   gasto. Si entra, necesita su propio criterio de hecho; si no, pasa a
-   No-objetivos.
-3. **¿Qué tramos de `<output-contract>` sobran en el motor `llm`?** Son 28 702
-   caracteres, la capa más grande. Se decide leyéndolos, antes del plan. Un
-   candidato: «Line provenance» pide `git blame` y habla de `pr-remote`.
-4. **ADR-0065:** ¿pasa a `Sustituido por` el ADR nuevo, o se anota con fecha que
-   su decisión 1 queda sustituida y el resto sigue? La regla `documentacion`
-   reserva la nota con fecha para matices menores, y el orden de las capas no lo
-   es. Con esa lectura, el ADR nuevo (0076) recoge el orden y el 0065 pasa a
-   `Sustituido por ADR-0076`.
-5. **¿Valen los umbrales de «Criterios de hecho»?**
-6. **Regrabar el gold set llama al modelo** (`RECORD=1`). ¿Se autoriza al
-   implementar?
+Resueltas el 2026-12-22:
+
+1. Sí: la guía va al final del mensaje de usuario (decisión 1).
+2. Fuera de la 080: pasa a No-objetivos.
+3. Salen los cinco tramos de la decisión 2.
+4. ADR-0076 nuevo, y ADR-0065 pasa a `Sustituido por ADR-0076`.
+5. Los umbrales de «Criterios de hecho» valen tal cual.
+6. Autorizado: el gold set se regraba con el motor `llm` cuando llegue la tarea.
