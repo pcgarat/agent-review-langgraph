@@ -14,7 +14,7 @@ herramientas se comió el presupuesto (deuda D14 de
 La [018](https://github.com/pcgarat/agent-review-langgraph/blob/130c25475ac3638fb5e6255f6d87f58694b797a8/docs/iniciativas/018-trazas-de-la-review/spec.md)
 proponía Langfuse v3 self-hosted detrás de un `TracingPort`, con cuatro servicios
 más en el compose. Se retiró el 2026-12-06. La
-[079](../iniciativas/079-trazas-en-langsmith/spec.md) lo resuelve con LangSmith
+[079](../iniciativas/archivo/079-trazas-en-langsmith/spec.md) lo resuelve con LangSmith
 gestionado, en la región UE y en el plan gratuito.
 
 ## Decisión

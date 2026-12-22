@@ -1,4 +1,4 @@
-Última modificación: 2026-12-21 | Creado: 2026-10-16
+Última modificación: 2026-12-22 | Creado: 2026-10-16
 
 # 12 — Recorrido de una review con todas las iniciativas entregadas
 
@@ -13,7 +13,7 @@ descriptiva, no prospectiva.
 > nombra como estaban escritas en octubre; ya no son plan.
 >
 > **Trazas:** la 018 (Langfuse) la sustituyó la
-> [079](../iniciativas/079-trazas-en-langsmith/spec.md) (LangSmith), ya entregada.
+> [079](../iniciativas/archivo/079-trazas-en-langsmith/spec.md) (LangSmith), ya entregada.
 > La §5.3 y la §13 describen lo de hoy, no la 018.
 >
 > **Documento prospectivo.** Salvo lo ya entregado (016 y 017), esto no describe el

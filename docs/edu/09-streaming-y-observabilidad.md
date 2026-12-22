@@ -1,4 +1,4 @@
-Última modificación: 2026-12-21 | Creado: 2026-10-11
+Última modificación: 2026-12-22 | Creado: 2026-10-11
 
 # 09 — Streaming y observabilidad
 
@@ -187,7 +187,7 @@ latencia) la da **LangSmith**. LangGraph emite un *run* por nodo por su sistema 
 La forma de manual es activarlo por variables de entorno (`LANGSMITH_TRACING=true`).
 En `reviews` no se hace así: el worker envuelve cada review en
 `langsmith.tracing_context(enabled=…, client=…, project_name=…)` con los diales del
-job ([079](../iniciativas/079-trazas-en-langsmith/spec.md),
+job ([079](../iniciativas/archivo/079-trazas-en-langsmith/spec.md),
 [ADR-0075](../adr/0075-trazas-por-contexto-sin-puerto-propio.md)). El contexto manda
 sobre el entorno: con el dial apagado, `enabled=False` deja el proceso callado aunque
 herede `LANGSMITH_TRACING=true`, y un cambio de dial vale al siguiente job sin

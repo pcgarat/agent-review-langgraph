@@ -907,7 +907,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   manda sobre un `LANGSMITH_TRACING=true` del entorno. Las fronteras (modelo,
   lecturas, runner) abren su *run* con `tracing.boundary_run`, que tampoco lanza
   por la traza y relanza tal cual el error de la llamada
-  ([079](iniciativas/079-trazas-en-langsmith/spec.md), decisión 6).
+  ([079](iniciativas/archivo/079-trazas-en-langsmith/spec.md), decisión 6).
 - **Una medida inválida del gold set no es un recall de cero.** Cada
   configuración lee solo su grabación. Si `auto` no arma grupos, el banco dice
   «mismo camino»

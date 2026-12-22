@@ -15,7 +15,7 @@ revise los hallazgos de uno en uno.
 
 Es la review del PR 107 del 2026-12-21: head `2b0ecb4`, diff de 148 511 bytes, diez
 personas y 8 lotes por persona. Su traza en LangSmith
-([079](../079-trazas-en-langsmith/spec.md)) es
+([079](../archivo/079-trazas-en-langsmith/spec.md)) es
 `01a29ae6-3238-70a9-b282-498052728d0b`.
 
 | Nodo | Llamadas | Entrada | De ella, en caché | Salida | Pared |

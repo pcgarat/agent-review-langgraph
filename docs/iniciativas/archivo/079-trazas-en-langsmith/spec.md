@@ -2,14 +2,16 @@
 
 # Trazas de la review en LangSmith
 
-> **Estado:** implementada
+> **Estado:** implementada (2026-12-22)
+>
+> **Implementada:** 2026-12-22, PR #116 (código) y #117 (cierre). Vive en `src/agent_review/tracing.py` (cliente, contexto del job, redacción y enlace), las fronteras (`TracedLlm` en `models_registry.py`, `tool_loop.py`, `claude_client.py`), `worker/main.py` y la ficha (`web/review_detail.py`). Decisión en [ADR-0075](../../../adr/0075-trazas-por-contexto-sin-puerto-propio.md); diales y secreto en `docs/operacion.md` §2 y §3, tests en `docs/desarrollo.md` §2.
 
 ## Objetivo
 
 Abrir una review y ver su recorrido entero en LangSmith: cada nodo con su duración
 real, cada llamada al modelo con su prompt, su respuesta, sus tokens y su latencia,
 y las reanudaciones tras una pausa bajo la misma review. Es la parte de la deuda
-D14 ([`arquitectura.md`](../../arquitectura.md) §7) que el escritorio no cubre: hoy
+D14 ([`arquitectura.md`](../../../arquitectura.md) §7) que el escritorio no cubre: hoy
 no hay trazas de prompt, ni `usage` ni latencia por llamada.
 
 La ficha del escritorio sigue siendo la vista de operación. LangSmith es la vista
@@ -38,16 +40,16 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
 ## No-objetivos
 
 - **El gold set en LangSmith.** Datasets y *experiments* solaparían las corridas de
-  la [069](../archivo/069-corridas-del-gold-set/spec.md), que viven en Postgres y
+  la [069](../069-corridas-del-gold-set/spec.md), que viven en Postgres y
   tienen su pantalla. Si interesa, es otra iniciativa, después de esta.
 - **Sustituir el recorrido del escritorio.** `trace.py`, la ficha y lo que arreglan
-  la [075](../075-recorrido-que-cuenta/spec.md) y la
-  [078](../078-registro-de-nodo/spec.md) siguen funcionando sin LangSmith. El
+  la [075](../../075-recorrido-que-cuenta/spec.md) y la
+  [078](../../078-registro-de-nodo/spec.md) siguen funcionando sin LangSmith. El
   sistema no depende de la traza para operar.
 - **El interior del CLI de Claude.** El `claude-runner` corre el CLI con entorno
   cerrado, perfil de AppArmor y salida por la pasarela
-  ([ADR-0028](../../adr/0028-cli-claude-fuera-del-worker.md),
-  [ADR-0040](../../adr/0040-perfil-apparmor-del-runner.md)). Abrirle salida a
+  ([ADR-0028](../../../adr/0028-cli-claude-fuera-del-worker.md),
+  [ADR-0040](../../../adr/0040-perfil-apparmor-del-runner.md)). Abrirle salida a
   LangSmith es otra decisión de seguridad. Aquí el motor `claude` deja un *run* por
   llamada al runner, con su duración y sin tokens: ni el artefacto ni
   `claude_client.py` reportan `usage` hoy, y contarlo es otro cambio. El
@@ -87,8 +89,8 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
 2. **Se enciende con un dial, no con el entorno.** `LANGSMITH_TRACING=true` en el
    entorno se lee al arrancar y obligaría a reiniciar. Los diales viven en la base de
    datos y se aplican al siguiente job
-   ([ADR-0044](../../adr/0044-los-diales-viven-en-la-base-de-datos.md),
-   [ADR-0046](../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El
+   ([ADR-0044](../../../adr/0044-los-diales-viven-en-la-base-de-datos.md),
+   [ADR-0046](../../../adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). El
    worker envuelve cada `graph.invoke` en
    `langsmith.tracing_context(enabled=…, client=…, project_name=…, metadata=…)` con lo
    publicado en ese job. Comprobado el 2026-12-21 con una sonda sobre `langsmith`
@@ -98,7 +100,7 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    entorno. Diales nuevos:
    - `langsmith_enabled` (bool, `false`): interruptor de integración. Entra en
      `INTEGRATION_SWITCHES`: publicarlo en `true` sin la clave responde `400`, como
-     Teams o el sandbox ([040 D9](../archivo/040-la-interfaz-manda/spec.md)).
+     Teams o el sandbox ([040 D9](../040-la-interfaz-manda/spec.md)).
    - `langsmith_project` (str, `agent-review`): dónde caen las trazas. Desde
      noviembre de 2026 LangSmith organiza las trazas por «agente» y entorno, y
      `project_name` sigue valiendo. Se usa el proyecto (Q6).
@@ -119,8 +121,8 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    required_in=frozenset({"worker"}), feature="langsmith")`. La condición
    `"langsmith"` se añade a `_FEATURES` y el interruptor a `INTEGRATION_SWITCHES`
    (`"langsmith_enabled": ("langsmith",)`). Entra en el contrato *fail-closed*
-   ([ADR-0022](../../adr/0022-contrato-de-secretos-declarado.md)), en el fichero
-   cifrado con SOPS ([ADR-0039](../../adr/0039-secretos-versionados-con-sops.md)) y en
+   ([ADR-0022](../../../adr/0022-contrato-de-secretos-declarado.md)), en el fichero
+   cifrado con SOPS ([ADR-0039](../../../adr/0039-secretos-versionados-con-sops.md)) y en
    las pruebas de `scripts/credenciales.py` (`make status`, `make up`).
    **La clave es de tipo «Tracing Only»** (decidido el 2026-12-21): pertenece a la
    organización y solo escribe trazas. Si se filtra, no sirve para leer el código
@@ -148,14 +150,14 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    alta su precio en el *workspace* sin tocar el código. Un
    `LlmError` cierra el *run* con error y se relanza tal cual. El adaptador HTTP no
    sabe nada de LangSmith. Las grabaciones del gold set
-   ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)) no cambian: el
+   ([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)) no cambian: el
    decorador no toca el prompt.
 5. **Cada hilo del checkpointer es un hilo de LangSmith.** Cada `graph.invoke` (primera pasada, reanudación tras
    `interrupt`, reintento) es una traza raíz distinta. LangGraph pone su
    `configurable.thread_id` en los metadatos de todos los *runs*, y LangSmith agrupa
    en un hilo las trazas con el mismo `thread_id` (comprobado en la sonda). No hace
    falta un `trace_id` determinista como en la 018. El hilo del checkpointer es la
-   `review_key` ([ADR-0005](../../adr/0005-identidad-de-la-ejecucion.md)). La pasada
+   `review_key` ([ADR-0005](../../../adr/0005-identidad-de-la-ejecucion.md)). La pasada
    degradada lleva el sufijo `:partial` y sale como hilo aparte. Por eso cada traza
    lleva además `review_key` en los metadatos, para que las dos pasadas se
    encuentren con un filtro. Juntarlas en un solo hilo sería pasar
@@ -228,7 +230,7 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    el tamaño y la huella. Un texto de más de 256 KiB bajo cualquier clave sale
    también como resumen, como red para un campo grande con otro nombre.
 9. **La ficha enlaza a la traza.** Con el dial encendido, la ficha de la review
-   ([ADR-0062](../../adr/0062-ficha-de-la-review.md)) muestra «Abrir en LangSmith»,
+   ([ADR-0062](../../../adr/0062-ficha-de-la-review.md)) muestra «Abrir en LangSmith»,
    que lleva al hilo de esa `review_key`. Sin dial, no aparece. La URL de un hilo
    lleva los UUID de la organización y del proyecto, no su nombre. La clave de solo
    escritura (decisión 3) no puede pedirlos a la API. Por eso la base de la URL es el
@@ -314,13 +316,13 @@ razonamiento, y sin coste (criterio 1).
 8. La traza del PR 107 llega entera (ningún *run* descartado) y su tamaño y su
    número de *runs* quedan anotados en la spec.
 9. La ficha enlaza al hilo cuando el dial está encendido.
-10. Documentos al día: [`operacion.md`](../../operacion.md) §2 y §3 (diales, secreto
-    y rotación), [`arquitectura.md`](../../arquitectura.md) §7 (D14 se acota),
-    [`desarrollo.md`](../../desarrollo.md) §3 (cómo trazar una frontera nueva),
+10. Documentos al día: [`operacion.md`](../../../operacion.md) §2 y §3 (diales, secreto
+    y rotación), [`arquitectura.md`](../../../arquitectura.md) §7 (D14 se acota),
+    [`desarrollo.md`](../../../desarrollo.md) §3 (cómo trazar una frontera nueva),
     `CONTEXT.md` si «traza» o «hilo» se usan con otro sentido, un ADR para «trazas por
-    contexto, sin puerto propio», [`edu/09`](../../edu/09-streaming-y-observabilidad.md)
+    contexto, sin puerto propio», [`edu/09`](../../../edu/09-streaming-y-observabilidad.md)
     §4.5, que hoy dice que LangSmith se activa por variables de entorno, y
-    [`edu/12`](../../edu/12-recorrido-con-todas-las-iniciativas.md), que cuenta un
+    [`edu/12`](../../../edu/12-recorrido-con-todas-las-iniciativas.md), que cuenta un
     Langfuse con `TRACING_ENABLED` que no existe.
 11. `make docs-check` en verde.
 
