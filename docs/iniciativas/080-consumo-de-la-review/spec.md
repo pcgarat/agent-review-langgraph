@@ -105,9 +105,16 @@ Aprobadas el 2026-12-22, con las respuestas de «Preguntas abiertas».
    ADR-0076`. El ADR-0076 recoge las capas enteras, con el orden nuevo, para que
    la decisión viva en un solo sitio.
 
-   El orden vale para todo lo que monta `assemble_prompt`: las personas, `seams`
-   y los pasos del orquestador (`depth`, `intent`, `select`), que también llevan
-   su guía en el mensaje de usuario.
+   El orden vale para las personas y `seams`.
+
+   *Enmienda del 2026-12-22, al medir:* los pasos del orquestador (`depth`,
+   `intent`, `select`) no siguen este orden y llevan la guía delante del
+   sistema. La versión aprobada los incluía. En los dos relanzamientos del
+   PR 107, `depth` eligió `focused` y entraron 3 personas en vez de 10. Con el
+   estado de la partida, `depth` eligió `focused` 8 de 8 veces con la guía al
+   final, y `full` 8 de 8 con la guía delante, tanto con el código de la 080
+   como con el anterior. Los tramos de la decisión 2 no influyen. Los pasos no
+   comparten prefijo entre ellos, así que no pierden caché.
 
    Descartado: dejar la guía al final del sistema. El material del lote va después
    y seguiría sin compartirse.

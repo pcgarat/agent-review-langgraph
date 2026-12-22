@@ -10,6 +10,7 @@ from agent_review.prompt_assembly import (
     ManifestError,
     PromptCall,
     assemble_prompt,
+    guide_first,
     references_root,
     render,
     validate_manifest,
@@ -31,6 +32,22 @@ def _call(**kwargs: object) -> PromptCall:
     base: dict[str, object] = {"guide": "Caza el fallo de la cuenta."}
     base.update(kwargs)
     return PromptCall(**base)  # type: ignore[arg-type]
+
+
+def test_un_paso_abre_el_sistema_con_su_guia() -> None:
+    """080, enmienda del 2026-12-22: la guía de un paso decide; va delante."""
+    call = _call(guide="Elige la profundidad.")
+    sections = guide_first(assemble_prompt("depth", call, root=_ROOT))
+    assert [(section.name, section.channel) for section in sections] == [
+        ("guia", "system"),
+        ("normas", "system"),
+        ("contrato", "system"),
+        ("protocolo", "system"),
+        ("contexto", "user"),
+        ("material", "user"),
+    ]
+    assert render(sections, "system").startswith("Reviewer name: depth")
+    assert "Elige la profundidad." not in render(sections, "user")
 
 
 def test_seis_capas_en_orden() -> None:

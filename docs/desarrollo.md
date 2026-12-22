@@ -898,6 +898,9 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   sin el cuaderno, para todas las del lote. Un byte del rol antes de la guía
   rompe la caché compartida
   ([ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)).
+- **Un paso del orquestador abre el sistema con su guía** (`guide_first`). Con la
+  guía al final del mensaje de usuario, `depth` cambió de `full` a `focused` en
+  el PR 107 (ADR-0076, corrección del 2026-12-22).
 - **La marca de resumen es la última escritura de `publish`.** El aviso de pausa no
   lleva marca.
 - **`hitl` no lleva `RetryPolicy`.**
@@ -958,7 +961,7 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   ([ADR-0042](adr/0042-motor-y-modelo-por-review.md),
   [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)).
 - **Lo que la ficha edita, viaja.** En una persona, la ficha edita solo `guide`
-  y ese texto entra en el sistema, dentro de la hoja. Publicar `system`,
+  y ese texto entra al final del mensaje de usuario, dentro de la hoja. Publicar `system`,
   `lens`, `instructions` o `persona` en una persona responde 400. El
   verificador, el corrector y `cli` no tienen `persona`: publicarla responde
   400, y su markdown está en la ayuda, de solo lectura. Su `system` y sus

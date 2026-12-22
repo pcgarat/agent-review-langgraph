@@ -250,7 +250,7 @@ def test_lite_no_llama_a_intent_ni_a_select_y_deja_fuera_a_testing() -> None:
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     assert len(port.systems) == 1
-    assert "corre la persona local" not in port.prompts[0]
+    assert "corre la persona local" not in port.systems[0]
     assert called == ["correctness", "security"]
 
 
@@ -279,9 +279,11 @@ def test_un_depth_ilegible_recupera_correctness_y_arch_por_la_puerta() -> None:
     ).compile()
     result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     assert called == ["correctness", "arch"]
-    # 080 D1: la guía del paso va al final del mensaje de usuario.
-    assert "corre la persona local" in port.prompts[-1]
-    assert "Stage 3d" not in port.prompts[-1]
+    # 080, enmienda del 2026-12-22: en un paso, la guía abre el sistema.
+    assert port.systems[-1].startswith("Reviewer name: select")
+    assert "corre la persona local" in port.systems[-1]
+    assert "corre la persona local" not in port.prompts[-1]
+    assert "Stage 3d" not in port.systems[-1]
     assert result["review_depth"] == "full"
     assert result["orchestrator_unread"] == ["depth"]
     assert result["review_intent"] == "deja la cuenta en cero"

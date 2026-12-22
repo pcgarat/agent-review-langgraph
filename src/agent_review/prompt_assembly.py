@@ -237,6 +237,23 @@ def assemble_prompt(
     )
 
 
+def guide_first(sections: tuple[PromptSection, ...]) -> tuple[PromptSection, ...]:
+    """Las capas de un paso del orquestador: la guía abre el sistema.
+
+    En un paso, la guía es la regla que decide (la profundidad, la intención, el
+    reparto). Al final del mensaje de usuario el modelo la sigue peor: con el
+    PR 107, `depth` eligió `focused` 8 de 8 veces frente a `full` 8 de 8 con la
+    guía delante. Los pasos no comparten prefijo entre ellos, así que el orden de
+    las personas no les ahorra nada (080, enmienda del 2026-12-22; ADR-0076).
+    """
+    guia = [section for section in sections if section.name == "guia"]
+    resto = [section for section in sections if section.name != "guia"]
+    return (
+        *(PromptSection(s.name, s.owner, "system", s.text) for s in guia),
+        *resto,
+    )
+
+
 def render(sections: tuple[PromptSection, ...], channel: Literal["system", "user"]) -> str:
     """Concatena un canal, sin las capas vacías."""
     parts = [

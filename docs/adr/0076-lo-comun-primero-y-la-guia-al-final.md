@@ -30,9 +30,18 @@ PR 107 del 2026-12-21, el contexto del PR, el diff del lote y los documentos
      `<persona>…</persona>`. Es lo único que cambia entre personas antes del
      cuaderno, y lo último del mensaje.
 
-   Vale para todo lo que monta `assemble_prompt`: las personas del fan-out,
-   `seams` y los pasos del orquestador. La vista de la ficha, los tests y el
-   worker usan esa lista.
+   Vale para las personas del fan-out y `seams`. La vista de la ficha, los
+   tests y el worker usan esa lista.
+
+   *Corrección del 2026-12-22:* los pasos del orquestador (`depth`, `intent`,
+   `select`) no siguen este orden. `guide_first` les pone la guía como primera
+   capa del sistema, delante de las normas. En un paso, la guía es la regla que
+   decide, y al final del mensaje de usuario el modelo la siguió peor. Con el
+   estado de la review de partida del PR 107, `depth` eligió `focused` 8 de 8
+   veces con la guía al final, y `full` 8 de 8 con la guía delante, también
+   con el código anterior. Con `focused` entran 3 personas en vez de 10. Los
+   pasos no comparten prefijo entre ellos, así que el orden de las personas no
+   les ahorraba caché.
 2. **Las normas y el contrato salen de la skill, con parches con ancla.** Las
    normas son la primera línea de la plantilla, `<calibration>` y
    `diff-scope.md` dentro de `<scope-rules>`. El contrato es `<output-contract>`
@@ -77,8 +86,9 @@ PR 107 del 2026-12-21, el contexto del PR, el diff del lote y los documentos
 - El prefijo común (sistema, contexto y material sin el cuaderno) es idéntico
   byte a byte entre personas del mismo lote. Un test lo fija. Que el proveedor
   lo sirva de caché es de mejor esfuerzo: la medida está en la spec de la 080.
-- La guía viaja en el mensaje de usuario. El modelo puede seguir peor la lente;
-  se mide con el gold set y con los hallazgos por persona.
+- La guía de una persona viaja en el mensaje de usuario. El modelo puede seguir
+  peor la lente; se mide con el gold set y con los hallazgos por persona. En los
+  pasos del orquestador pasó: por eso ellos llevan la guía delante (decisión 1).
 - Cambiar el orden o un byte de `references/` cambia el fingerprint
   ([ADR-0017](0017-replay-determinista-con-fingerprint.md)) y obliga a
   regrabar el gold set.

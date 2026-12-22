@@ -220,7 +220,9 @@ y, si el rol usa el bucle, el protocolo de herramientas: es el mismo para todas
 las personas. El mensaje de usuario lleva el contexto del PR, el material del
 lote (diff, documentos y, al final, el cuaderno de la persona) y, lo último, la
 guía con el nombre de la persona. Así el proveedor puede servir de caché el
-prefijo común a todas las personas del lote. La cola del
+prefijo común a todas las personas del lote. Los pasos del orquestador
+(`depth`, `intent`, `select`) usan las mismas capas, pero `guide_first` pone su
+guía al principio del sistema: en un paso, la guía es la regla que decide. La cola del
 contrato manda si choca con la guía: un defecto anclado (fichero, línea y
 resultado incorrecto) es un hallazgo, y el alcance no leído va en
 `residual_risks` a su lado
