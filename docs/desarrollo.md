@@ -230,7 +230,8 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Lectura de contexto (016, 066) | `test_context_ports` (contrato paramétrico de los tres adaptadores, `FixtureContextReader` y el dialecto portable de 023), `test_outline` (índice de símbolos: AST, heurística declarada y fichero no indexable), `test_context_vcs`, `test_context_workspace` (también `blame`/`log`/`commit` y el rechazo si el runner no anuncia la capacidad), `test_read_workspace` (workspace *bare*, la línea del merge-base, un sha de fuera y los tres endpoints), `test_context_factory` (elección y degradación), `test_context_cache` (la caché de E/S cubre `read_file` y las tres lecturas git), `test_tool_loop` (bucle, topes, citas, registro de lecturas, presupuesto y el protocolo git solo con runner) |
 | Cuaderno y página de diff (042) | `test_notebook` (orden, recorte, lista de ficheros y qué deja entrar `_notebook_block`), `test_diff_page` (corte por hunk, cupos, ruta y numeración de un hunk partido), `test_llm_reviewer` y `test_tool_loop` (el cuaderno desde el segundo lote en los dos caminos, sin lo que L0 tiró, sin ficheros `failed` o `too_large` y sin lo de un lote partido; `read_diff` sin contar como lectura) |
 | Presupuesto (017) | `test_budget` (contrato paramétrico de `InMemoryBudget` y `RedisBudget` sobre `fakeredis`, reserva/confirmación y el consumo desde el bucle), `test_llm_reviewer` y `test_llm_fixer` (reserva, tope blando, corte y devolución en el error), `test_worker` (reparto `2×total/N` en `build_reviewers` y el contador propio del verificador), `test_graph` (el hecho del corte en el `ReviewOutcome`) |
-| Verificador que lee (073) | `test_llm_verifier` (con el presupuesto de la review agotado sigue leyendo; con el del verificador agotado no hay llamada y el motivo es «sin presupuesto para leer»; la comprobación previa mide el system con el protocolo de herramientas y devuelve la reserva; `resolve_cited` con sufijo único, dos candidatas y sin forma de ruta; la ruta completa fuera del diff que existe se conserva), `test_ranking` (bloques de anclas cercanas, personas distintas y el orden estable con y sin el escalón del veredicto), `test_policy` (`hold`, `step`, `degrade_to` fijo, `could_not_read`, el fallo con detalle vacío y el hallazgo que el tope dejó fuera), `test_graph` (con `hold` el `unproven` leído sigue en `merged`, no se publica ni entra en `fix_dispatch`; el de presupuesto sale degradado; sin verificador `hold` no esconde; el resumen avisa; `_block_personas` conserva la persona de un bloque de un miembro), `test_worker` (`build_verifier` con contador `budget:verify` y el cliente compartido) y `test_web` (el contador `budget:verify` no se lista como review) |
+| `verify` en paralelo (080) | `test_verify_paralelo` (con ancho 1 o sin `fork`, en serie y sin hilos; nunca más ramas que el ancho, una bifurcación por rama; cada rama hereda el `contextvar` del nodo; un error para el reparto y relanza el del primer candidato; `verifications`, `merged`, tokens, caché y lecturas iguales en serie y en paralelo con llegadas desordenadas), `test_tool_loop` (la reserva previa del primer turno se ajusta o se devuelve), `test_prompt_assembly` (dos personas comparten sistema y usuario hasta la guía; los tramos de la 080 no viajan; un ancla nueva que falta impide arrancar), `test_migrations` (`0026` no pisa lo publicado) |
+| Verificador que lee (073) | `test_llm_verifier` (con el presupuesto de la review agotado sigue leyendo; con el del verificador agotado no hay llamada y el motivo es «sin presupuesto para leer»; la comprobación previa mide el system con el protocolo de herramientas y su reserva es la del primer turno, sin soltarse antes (080); `fork` no comparte el último gasto; `resolve_cited` con sufijo único, dos candidatas y sin forma de ruta; la ruta completa fuera del diff que existe se conserva), `test_ranking` (bloques de anclas cercanas, personas distintas y el orden estable con y sin el escalón del veredicto), `test_policy` (`hold`, `step`, `degrade_to` fijo, `could_not_read`, el fallo con detalle vacío y el hallazgo que el tope dejó fuera), `test_graph` (con `hold` el `unproven` leído sigue en `merged`, no se publica ni entra en `fix_dispatch`; el de presupuesto sale degradado; sin verificador `hold` no esconde; el resumen avisa; `_block_personas` conserva la persona de un bloque de un miembro), `test_worker` (`build_verifier` con contador `budget:verify` y el cliente compartido) y `test_web` (el contador `budget:verify` no se lista como review) |
 | Razonamiento (021) | `test_reasoning` (sink y lector Redis sobre `fakeredis`: agrupación de trozos, TTL, tope, lotes paralelos, Redis caído), `test_openai_llm` (*streaming*, oyente roto, corte a mitad), `test_llm_reviewer` (diff numerado y eventos por lote) y `test_web` (SSE y cierre). En el escritorio, el panel inferior de la ficha es una barra de pestañas: el diario entra abierto y se cierra; los iconos de la derecha abren el diario, el razonamiento y, si el detalle los anuncia, la consola y la transcripción |
 | Histórico (021) | `test_history` (resumen completa/parcial/incompleta, almacén en memoria y sobre `fakeredis`, poda, Redis caído, el worker anota solo lo que no queda pausado) y `test_web` (`/api/history`: filtros, orden y lista vacía). El escritorio los lista en Reviews |
 | Escritorio (038, 056, 062) | `escritorio/src/**/*.test.ts(x)` con Vitest y Testing Library: catálogo, borrador del formulario, espacio de trabajo (publicar, el `400` de un dial, los diales documento y el `409` que pinta lo recién leído), el registro de modelos (documento, fichas, renombrado y techo), el orden nombre-control-explicación, el acceso a herramientas y al sandbox del nodo (`nodeAccess.test.ts`, la ficha y Nodos), el grafo, que abre un cuadrado por persona del revisor, lo coloca por capas (de arriba abajo; un atajo sale por fuera y a trazos), se centra al abrir la ficha y puede ocultar los nodos que no corrieron (`onlyExecuted`), y el log de un nodo (`nodeActivity.test.ts`: la ficha abre la pestaña con el botón derecho y las secciones nacen cerradas). `make escritorio-check`, incluido en `make ci` cuando existe `escritorio/package.json` |
@@ -398,7 +399,7 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    ahí quedan `PERSONA_ROLES` y las constantes que leen las migraciones
    anteriores. La guía dice qué emitir y qué callar; no le mandes devolver vacío
    si el cambio no es de su área
-   ([ADR-0065](adr/0065-la-hoja-por-capas.md)). Declara su superficie en
+   ([ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)). Declara su superficie en
    `agent_review/gate.py` (clase de fichero, `SURFACE_PATTERNS` o churn): sin
    ella, la puerta de entrada no la admite nunca, salvo que el perfil le dé
    patrones en `scope.surfaces`. Añade el markdown a
@@ -888,6 +889,22 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   el path `a/` y las líneas `rename`/`copy`. Si el cuerpo pasa de 32 MiB, el
   proceso se mata y esa fuente no sirve: no se devuelve un diff truncado.
 - **Un nodo con efectos externos es idempotente**, porque se reintenta.
+- **El resultado de `verify` no depende del orden de llegada.** Con candidatos en
+  paralelo, `verifications`, `merged` y las sumas se arman en el orden de los
+  candidatos, y cada rama corre en una copia del contexto del nodo
+  ([080](iniciativas/080-consumo-de-la-review/spec.md) D3).
+- **Antes de la guía, el prompt de una persona no depende del rol.** El sistema
+  es el mismo para todas las personas de la review, y el contexto y el material
+  sin el cuaderno, para todas las del lote. Un byte del rol antes de la guía
+  rompe la caché compartida
+  ([ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)).
+- **La hoja recorta sus etiquetas antes de pegar lo que escribe el autor del PR.**
+  Contexto del PR, intención, lista de ficheros y diff se rellenan después, en
+  una sola pasada (`_fill`). Una etiqueta en el cuerpo del PR o en el diff es
+  texto, no una capa. Nada ajeno va detrás de la guía de una persona (ADR-0076).
+- **Un paso del orquestador abre el sistema con su guía** (`guide_first`). Con la
+  guía al final del mensaje de usuario, `depth` cambió de `full` a `focused` en
+  el PR 107 (ADR-0076, corrección del 2026-12-22).
 - **La marca de resumen es la última escritura de `publish`.** El aviso de pausa no
   lleva marca.
 - **`hitl` no lleva `RetryPolicy`.**
@@ -948,12 +965,12 @@ El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` v
   ([ADR-0042](adr/0042-motor-y-modelo-por-review.md),
   [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)).
 - **Lo que la ficha edita, viaja.** En una persona, la ficha edita solo `guide`
-  y ese texto entra en el sistema, dentro de la hoja. Publicar `system`,
+  y ese texto entra al final del mensaje de usuario, dentro de la hoja. Publicar `system`,
   `lens`, `instructions` o `persona` en una persona responde 400. El
   verificador, el corrector y `cli` no tienen `persona`: publicarla responde
   400, y su markdown está en la ayuda, de solo lectura. Su `system` y sus
   `instructions` siguen en el dial y el modelo los recibe
-  ([ADR-0065](adr/0065-la-hoja-por-capas.md)).
+  ([ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)).
 - **Un dial vive en un solo sitio.** Su valor es el documento de `panel_config` y, si
   falta, el de fábrica. Ningún proceso lo lee del entorno ni de un fichero de
   `config/`, y `make env-check` y `tests/test_compose.py` impiden que vuelva a

@@ -1248,3 +1248,82 @@ def test_git_show_de_un_lector_sin_la_capacidad_es_error(tmp_path: Path) -> None
     result = _run(llm, build_fixture_reader(tmp_path))
     assert result.tool_calls == 0
     assert "herramienta desconocida: git_show" in llm.calls[1]["prompt"]
+
+
+# --- Reserva hecha por quien llama (080 D3) ----------------------------------------
+
+
+def test_con_reserva_previa_el_primer_turno_no_reserva(tmp_path: Path) -> None:
+    budget = MemoryBudget(10_000_000)
+    llm = ScriptedLlm(_tools(_read(APP)), json.dumps({"findings": []}))
+    run_tool_loop(
+        llm,
+        system="Eres un revisor.",
+        prompt="Revisa el PR.",
+        reader=build_fixture_reader(tmp_path),
+        limits=ContextLimits(),
+        is_final=_is_final,
+        budget=budget,
+        review_key="r:1",
+        prepaid=777,
+    )
+    # El primer turno ajusta la reserva previa; solo el segundo reserva.
+    assert len(budget.reservations) == 1
+    assert budget.commits[0] == ("r:1", 777, 15)
+    assert budget.commits[1] == ("r:1", budget.reservations[0][1], 15)
+
+
+def test_si_el_modelo_falla_la_reserva_previa_se_devuelve(tmp_path: Path) -> None:
+    class Boom(Exception):
+        pass
+
+    class Fallon(ScriptedLlm):
+        def complete(self, **kwargs: Any) -> LlmReply:
+            raise Boom("transitorio")
+
+    budget = MemoryBudget(10_000_000)
+    with pytest.raises(Boom):
+        run_tool_loop(
+            Fallon(),
+            system="Eres un revisor.",
+            prompt="Revisa el PR.",
+            reader=build_fixture_reader(tmp_path),
+            limits=ContextLimits(),
+            is_final=_is_final,
+            budget=budget,
+            review_key="r:1",
+            prepaid=777,
+        )
+    assert budget.reservations == []
+    assert budget.commits == [("r:1", 777, 0)]
+
+
+def test_si_el_lector_falla_antes_del_primer_turno_la_reserva_previa_se_devuelve(
+    tmp_path: Path,
+) -> None:
+    class Caido(OSError):
+        pass
+
+    reader = build_fixture_reader(tmp_path)
+
+    def capabilities() -> frozenset[str]:
+        raise Caido("el runner no responde")
+
+    reader.capabilities = capabilities  # type: ignore[attr-defined]
+    budget = MemoryBudget(10_000_000)
+    llm = ScriptedLlm(json.dumps({"findings": []}))
+    with pytest.raises(Caido):
+        run_tool_loop(
+            llm,
+            system="Eres un revisor.",
+            prompt="Revisa el PR.",
+            reader=reader,
+            limits=ContextLimits(),
+            is_final=_is_final,
+            budget=budget,
+            review_key="r:1",
+            prepaid=777,
+        )
+    assert llm.calls == []
+    assert budget.reservations == []
+    assert budget.commits == [("r:1", 777, 0)]

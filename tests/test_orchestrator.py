@@ -214,10 +214,12 @@ class _Orchestrator:
     def __init__(self, answers: list[str]) -> None:
         self._answers = answers
         self.systems: list[str] = []
+        self.prompts: list[str] = []
 
     def complete(self, *, system: str, prompt: str, max_tokens: int, **kwargs: object) -> LlmReply:
-        del prompt, max_tokens, kwargs
+        del max_tokens, kwargs
         self.systems.append(system)
+        self.prompts.append(prompt)
         text = self._answers.pop(0)
         return LlmReply(text=text, prompt_tokens=2, completion_tokens=1)
 
@@ -277,7 +279,10 @@ def test_un_depth_ilegible_recupera_correctness_y_arch_por_la_puerta() -> None:
     ).compile()
     result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     assert called == ["correctness", "arch"]
+    # 080, enmienda del 2026-12-22: en un paso, la guía abre el sistema.
+    assert port.systems[-1].startswith("Reviewer name: select")
     assert "corre la persona local" in port.systems[-1]
+    assert "corre la persona local" not in port.prompts[-1]
     assert "Stage 3d" not in port.systems[-1]
     assert result["review_depth"] == "full"
     assert result["orchestrator_unread"] == ["depth"]

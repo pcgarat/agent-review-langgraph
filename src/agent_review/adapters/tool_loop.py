@@ -288,6 +288,7 @@ def run_tool_loop(
     readings: ReadingRegistry | None = None,
     accept_final: Callable[[dict[str, Any], LoopResult], str | None] | None = None,
     read_diff: Callable[[Mapping[str, Any]], str] | None = None,
+    prepaid: int = 0,
 ) -> LoopResult:
     """Bucle *ReAct* en JSON sobre `LlmPort` (016 W2, §5.2).
 
@@ -310,19 +311,31 @@ def run_tool_loop(
     `readings` (023 S1): registro compartido con el revisor. Con uno, lo leido en
     lotes anteriores sigue probando citas; sin el, el bucle usa el suyo.
 
+    `prepaid` (080 D3): tokens que quien llama ya reservó para el primer turno. El
+    bucle no los vuelve a reservar: los ajusta con el gasto real o los devuelve si
+    la llamada falla. Sin esto, la comprobación de saldo del verificador soltaba la
+    reserva y otra rama en paralelo podía quitársela antes del primer turno.
+
     `accept_final` (048 D6): se consulta con cada objeto
     final mientras quede cupo. Un texto rechaza el cierre: el bucle lo añade al
     mensaje y sigue, gastando un turno. Sin cupo, o en el turno final forzado, el
     objeto final se acepta tal cual y quien llama decide qué hacer con él.
     """
     options = options or ReviewToolsOptions()
-    caps = reader_capabilities(reader)
-    full_system = _with_protocol(
-        system,
-        read_state=options.read_state,
-        read_diff=read_diff is not None,
-        capabilities=caps,
-    )
+    try:
+        caps = reader_capabilities(reader)
+        full_system = _with_protocol(
+            system,
+            read_state=options.read_state,
+            read_diff=read_diff is not None,
+            capabilities=caps,
+        )
+    except BaseException:
+        # Lo prepagado es de quien llama hasta el primer turno: si el bucle no
+        # llega a usarlo, lo devuelve él (080 D3).
+        if prepaid > 0:
+            release_tokens(budget, review_key, prepaid)
+        raise
     result = LoopResult(readings=readings if readings is not None else ReadingRegistry())
     conversation = prompt
     corrective_used = False
@@ -334,8 +347,13 @@ def run_tool_loop(
         turn_prompt = conversation + _FORCE_FINAL if force_final else conversation
         # B8: la estimacion se reserva antes de la llamada. Si el modelo falla, el
         # `except` la devuelve para que el reintento del nodo no reserve dos veces.
-        reserved = estimate_tokens(full_system, turn_prompt) + max_tokens
-        held = reserve_tokens(budget, review_key, reserved)
+        if prepaid > 0:
+            # Sin cálculo antes: entre tomar lo prepagado y el `try` de la llamada
+            # no hay nada que pueda fallar y dejarlo retenido.
+            reserved, held, prepaid = prepaid, True, 0
+        else:
+            reserved = estimate_tokens(full_system, turn_prompt) + max_tokens
+            held = reserve_tokens(budget, review_key, reserved)
         if not held:
             # B7/D21: el `False` de `reserve` es vinculante, aunque `remaining`
             # hubiera dado positivo: no se gasta un turno **con herramientas**. Es

@@ -793,6 +793,14 @@ class LlmReviewer:
                 self._context_max_chars,
                 ", ".join(omitted),
             )
+        # Los comentarios previos o las soluciones de `previous_comments` y
+        # `learnings` los escribe otra gente: van con el material, antes de la
+        # guía, para que la guía siga siendo lo último (ADR-0076).
+        brief = persona_material(
+            self.name,
+            comments=self._context.review_comments if self._context is not None else (),
+            solutions=self._context.solutions if self._context is not None else None,
+        )
         if self._guide is None:
             filled = fill_max_findings(self._instructions, self._max_findings)
             prompt = f"{filled}\n\nDIFF:\n{numbered}"
@@ -800,6 +808,8 @@ class LlmReviewer:
                 prompt = f"{prompt}\n\nCONTEXT:{l1}"
             if notebook:
                 prompt = f"{prompt}\n\n{notebook}"
+            if brief:
+                prompt = f"{prompt}\n\n{brief}"
         else:
             tools = self._reader_factory is not None
             protocol = ""
@@ -823,7 +833,7 @@ class LlmReviewer:
                     files=tuple(paths or ()),
                     numbered_diff=numbered,
                     context_l1=f"CONTEXT:{l1}" if l1 else "",
-                    notebook=notebook,
+                    notebook="\n\n".join(part for part in (notebook, brief) if part),
                     tools=tools,
                     limits=self._tool_limits,
                     max_findings=self._max_findings,
@@ -832,13 +842,6 @@ class LlmReviewer:
             )
             self._system = render(sections, "system")
             prompt = render(sections, "user")
-        brief = persona_material(
-            self.name,
-            comments=self._context.review_comments if self._context is not None else (),
-            solutions=self._context.solutions if self._context is not None else None,
-        )
-        if brief:
-            prompt = f"{prompt}\n\n{brief}"
         if self._reader_factory is not None:
             reply = self._call_with_tools(prompt, review_key, on_reasoning=on_reasoning)
         else:

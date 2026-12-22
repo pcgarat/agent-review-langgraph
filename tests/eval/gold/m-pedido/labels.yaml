@@ -17,8 +17,11 @@ expected:
     line: 8
     anchor: "return neto * tipo_porcentaje"
     why: "El tipo es un porcentaje entero y el producto no lo divide entre 100."
+    # La corrida del 2026-12-22 (080) titula «El IVA no divide por 100» y no
+    # nombra la variable (ADR-0025).
     match:
       - "tipo_porcentaje"
+      - "divide por 100"
   - id: reserva-sin-libre
     difficulty: local
     severity: P1
@@ -64,4 +67,15 @@ must_not_report:
     why: "La llamada no compara la versión porque `Repo.guardar` ya lanza `Conflicto` si no encadena."
     match:
       - "version"
+  - id: franquicia-solo-local
+    difficulty: local
+    subset: correctness
+    file: envio.py
+    line: 31
+    evidence: "def zona_valida(zona: str) -> str:"
+    evidence_file: envio.py
+    anchor: "if zona == \"local\" and pedido_centimos >= FRANQUICIA:"
+    why: "La franquicia solo vale en `local`. Otra zona pasa a `tarifa`, que valida la zona y cobra: `con_franquicia(\"isla\", 1000, 6000)` devuelve 700."
+    match:
+      - "franquicia"
 acceptable: []

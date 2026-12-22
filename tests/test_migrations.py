@@ -48,6 +48,7 @@ from agent_review.migrations import (
     seed_copy,
     seeded_document,
     verifier_budget_document,
+    verifier_concurrent_document,
     with_document,
 )
 from agent_review.models_config import ModelsConfigError, load_models_config
@@ -111,6 +112,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     )
     migrated = groups_document(orchestrator_document(output_caps_document(migrated)))
     migrated = langsmith_document(verifier_budget_document(migrated))
+    migrated = verifier_concurrent_document(migrated)
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     assert set(migrated) == names - {"llm_context_safety_margin"}
@@ -962,3 +964,9 @@ def test_0019_avisa_el_campo_que_deja_de_viajar(caplog: pytest.LogCaptureFixture
     assert any("security" in message and "lens" in message for message in messages)
     assert any("security" in message and "system" in message for message in messages)
     assert not any("instructions" in message for message in messages)
+
+
+def test_0026_siembra_el_paralelo_del_verificador_sin_pisar() -> None:
+    assert verifier_concurrent_document(None)["verifier_max_concurrent"] == 3
+    kept = verifier_concurrent_document({"verifier_max_concurrent": 1})
+    assert kept["verifier_max_concurrent"] == 1

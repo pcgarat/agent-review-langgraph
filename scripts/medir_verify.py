@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Mide el nodo ``verify`` con los candidatos de una review guardada (080 GM17).
+
+Lee del checkpoint de Postgres el último estado de un hilo, vacía
+``verifications`` y vuelve a correr ``verify`` una vez por cada ancho de
+``--anchos`` (``verifier_max_concurrent``). Imprime, por corrida, una línea JSON:
+pared, candidatos, tokens, caché, lecturas y veredictos.
+
+No escribe en el hilo ni publica nada. Sí llama al modelo y gasta del contador
+del verificador: cada corrida usa un ``pipeline_id`` propio (``medida-<ancho>-<t>``),
+así que su ``review_key`` y su saldo no son los de la review original.
+
+Corre dentro de la red de la pila, con el código del árbol de trabajo encima del
+de la imagen::
+
+    docker compose run --rm --no-deps \\
+      -v "$PWD/src:/app/src:ro" -v "$PWD/scripts:/app/scripts:ro" \\
+      -e PYTHONPATH=/app/src worker \\
+      python scripts/medir_verify.py --hilo '<thread_id>' --anchos 1,3
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from agent_review.checkpointer import build_reader_checkpointer
+from agent_review.engines import published_settings
+from agent_review.graph.build import build_graph
+from agent_review.policy.engine import load_policy
+from agent_review.settings import Settings
+from agent_review.worker.main import build_registry, build_vcs, build_verifier
+
+
+def _args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--hilo", required=True, help="thread_id de la review guardada")
+    parser.add_argument(
+        "--anchos",
+        default="1,3",
+        help="anchos de verifier_max_concurrent, separados por comas (por defecto 1,3)",
+    )
+    return parser.parse_args(argv)
+
+
+def _anchos(texto: str) -> list[int]:
+    anchos = [int(parte) for parte in texto.split(",") if parte.strip()]
+    if not anchos or any(ancho < 1 for ancho in anchos):
+        raise SystemExit("--anchos: enteros mayores o iguales que 1")
+    return anchos
+
+
+def _estado(settings: Settings, hilo: str) -> dict[str, Any]:
+    saver = build_reader_checkpointer(settings.database_url)
+    if saver is None:
+        raise SystemExit("sin DATABASE_URL: no hay checkpoints que leer")
+    tupla = saver.get_tuple({"configurable": {"thread_id": hilo}})
+    if tupla is None:
+        raise SystemExit(f"no hay checkpoint del hilo {hilo!r}")
+    estado = dict(tupla.checkpoint.get("channel_values") or {})
+    if "request" not in estado:
+        raise SystemExit(f"el hilo {hilo!r} no tiene `request`: no es una review")
+    return estado
+
+
+def _con_clave_propia(estado: Mapping[str, Any], ancho: int) -> dict[str, Any]:
+    """El estado sin veredictos y con una `review_key` que no gasta el saldo original."""
+    copia = dict(estado)
+    copia["verifications"] = {}
+    request = copia["request"]
+    datos = request.model_dump() if hasattr(request, "model_dump") else dict(request)
+    # La clave sale de repo, PR, commit y `pipeline_id`: con otro `pipeline_id`
+    # el contador `budget:verify:<review_key>` es uno nuevo.
+    datos["pipeline_id"] = f"medida-{ancho}-{int(time.time())}"
+    copia["request"] = datos
+    return copia
+
+
+def _veredicto(resultado: Any) -> str:
+    verdict = getattr(resultado, "verdict", None)
+    if verdict is None and isinstance(resultado, Mapping):
+        verdict = resultado.get("verdict")
+    return str(getattr(verdict, "value", verdict))
+
+
+def medir(settings: Settings, estado: Mapping[str, Any], ancho: int) -> dict[str, Any]:
+    registry = build_registry(settings)
+    vcs = build_vcs(settings)
+    verifier = build_verifier(settings, registry=registry, vcs=vcs)
+    if verifier is None:
+        raise SystemExit("el rol `verifier` no tiene modelo: no hay nada que medir")
+    grafo = build_graph(
+        vcs=vcs,
+        reviewers=[],
+        policy=load_policy(settings.autonomy_policy, max_autonomy=settings.max_autonomy),
+        verifier=verifier,
+        verifier_max_findings=settings.verifier_max_findings,
+        verifier_max_concurrent=ancho,
+        verifier_require_verified_for=settings.verifier_require_verified_for_list,
+    )
+    nodo = grafo.nodes["verify"].runnable
+    entrada = _con_clave_propia(estado, ancho)
+    inicio = time.monotonic()
+    salida = nodo.invoke(entrada)
+    pared = time.monotonic() - inicio
+    veredictos = salida.get("verifications") or {}
+    lecturas = (salida.get("tool_usage") or {}).get("verify")
+    return {
+        "ancho": ancho,
+        "pared_s": round(pared, 1),
+        "candidatos": len(veredictos),
+        "tokens": (salida.get("node_tokens") or {}).get("verify", 0),
+        "cache": (salida.get("cached_tokens") or {}).get("verify", 0),
+        "turnos": getattr(lecturas, "turns", 0),
+        "lecturas": getattr(lecturas, "tool_calls", 0),
+        "veredictos": dict(Counter(_veredicto(v) for v in veredictos.values())),
+        "fuera_del_tope": len(salida.get("verification_omitted") or []),
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _args(argv)
+    anchos = _anchos(args.anchos)
+    settings = published_settings(Settings())
+    estado = _estado(settings, args.hilo)
+    for ancho in anchos:
+        print(json.dumps(medir(settings, estado, ancho), ensure_ascii=False), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

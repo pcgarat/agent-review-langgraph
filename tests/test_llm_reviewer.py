@@ -2262,8 +2262,10 @@ def test_la_guia_con_herramientas_lleva_el_protocolo_una_sola_vez(tmp_path: Path
     assert system.count("SOLO LECTURA") == 1
     assert system.count("LECTURAS (esta") == 1
     assert system.count("read_diff") == 1
-    assert "<persona>" in system
-    assert system.index("<persona>") < system.index("SOLO LECTURA")
+    # 080 D1: la guía va al final del mensaje de usuario, después del protocolo.
+    assert "\n<persona>\n" not in system
+    assert "Caza el fallo de la cuenta." not in system
+    assert "\n<persona>\n" in llm.calls[0]["prompt"]
 
 
 def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
@@ -2284,7 +2286,8 @@ def test_la_guia_ensambla_la_hoja_y_guarda_las_notas() -> None:
     assert result.residual_risks == ["queda el reintento"]
     assert result.testing_gaps == ["no hay caso del saldo cero"]
     system, prompt, _tokens = llm.calls[0]
-    assert "Caza el fallo de la cuenta." in system
+    assert "Caza el fallo de la cuenta." not in system
+    assert prompt.rstrip().endswith("Caza el fallo de la cuenta.\n</persona>")
     assert "<calibration>" in system
     assert "van en español" in system
     assert "DIFF:" not in prompt
@@ -2310,11 +2313,15 @@ def test_el_material_ajeno_solo_entra_en_la_persona_que_lo_cita() -> None:
     _, prompt, _tokens = comments.calls[0]
     assert "mira el null" in prompt
     assert "no dejes el null" not in prompt
+    # Lo que escribe otra gente va antes de la guía: la guía es lo último (ADR-0076).
+    assert prompt.index("mira el null") < prompt.index("Cita el hilo.")
+    assert prompt.rstrip().endswith("Cita el hilo.\n</persona>")
     learnings = FakeLlm(_response())
     LlmReviewer(llm=learnings, name="learnings", guide="Cita la solucion.").review(
         repo="r", pr_id=1, diff=DIFF, context=context
     )
     assert "no dejes el null" in learnings.calls[0][1]
+    assert learnings.calls[0][1].rstrip().endswith("Cita la solucion.\n</persona>")
     assert "mira el null" not in learnings.calls[0][1]
     other = FakeLlm(_response())
     LlmReviewer(llm=other, name="correctness", guide="Caza el fallo.").review(

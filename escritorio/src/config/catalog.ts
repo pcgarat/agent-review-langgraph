@@ -663,6 +663,16 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     integer: true,
     help: 'Cuántos hallazgos pasan por el verificador, los más graves primero. El resto queda sin verificar.',
   },
+  verifier_max_concurrent: {
+    label: 'Hallazgos a la vez',
+    section: 'verificador',
+    engine: 'llm',
+    integer: true,
+    bounds: { min: 1, max: 16 },
+    help:
+      'Cuántos hallazgos comprueba el verificador a la vez, entre 1 y 16. Con 1, de uno en uno. ' +
+      'Todas las llamadas siguen bajo «Llamadas a la vez».',
+  },
   verifier_max_tool_calls: {
     label: 'Consultas por hallazgo',
     section: 'verificador',

@@ -20,6 +20,7 @@ from agent_review.prompt_assembly import (
     PromptSection,
     apply_peer_patch,
     assemble_prompt,
+    guide_first,
     references_root,
     render,
 )
@@ -248,7 +249,7 @@ def complete_step(port: LlmPort, step: str, call: PromptCall) -> StepReply:
         PromptSection(section.name, section.owner, section.channel, _CONTRACTS[step])
         if section.name == "contrato"
         else section
-        for section in assemble_prompt(step, call)
+        for section in guide_first(assemble_prompt(step, call))
     ]
     try:
         reply = port.complete(

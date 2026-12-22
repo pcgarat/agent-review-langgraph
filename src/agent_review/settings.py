@@ -1233,6 +1233,16 @@ class Settings(BaseSettings):
             "primero. El resto queda unverified.",
         ),
     ] = 20
+    # 080 D3: candidatos que `verify` lleva a la vez. Todos siguen bajo
+    # `llm_max_concurrent_calls`; con 1, el nodo va en serie y no abre hilos.
+    verifier_max_concurrent: Annotated[
+        int,
+        Dial(
+            "Verificador",
+            "Hallazgos que el verificador comprueba a la vez. 1 los comprueba de uno "
+            "en uno. El orden del resultado no depende de este valor.",
+        ),
+    ] = 3
     verifier_max_tool_calls: Annotated[
         int,
         Dial("Verificador", "Llamadas a herramientas del verificador por hallazgo."),
