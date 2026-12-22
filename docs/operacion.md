@@ -252,6 +252,24 @@ panel; el worker no lo monta.
 > El socket del runner es el del demonio rootless del **UID 1000** del host. Si el
 > runner corre con otro usuario, hay que ajustar la ruta en `docker-compose.yml`.
 
+### Medir el verificador
+
+`scripts/medir_verify.py` vuelve a correr el nodo `verify` con los candidatos de una
+review guardada, una vez por cada ancho de `verifier_max_concurrent`, e imprime una
+línea JSON por corrida: pared, candidatos, tokens, caché, lecturas y veredictos
+([080](iniciativas/080-consumo-de-la-review/spec.md)). Lee el último checkpoint del
+hilo y no escribe en él ni publica. Sí llama al modelo: cada corrida gasta de un
+contador del verificador propio (otro `pipeline_id`, así que otra `review_key`).
+Necesita la red de la pila; con el código del árbol de trabajo encima del de la
+imagen:
+
+```bash
+docker compose run --rm --no-deps -T \
+  -v "$PWD/src:/app/src:ro" -v "$PWD/scripts:/app/scripts:ro" \
+  -e PYTHONPATH=/app/src worker \
+  python scripts/medir_verify.py --hilo '<thread_id>' --anchos 1,3
+```
+
 ---
 
 ## 2. Configuración
@@ -535,6 +553,9 @@ reenvía la lente o el documento, recibe 400.
 | 20 | `dial_del_orquestador` | Revisión nueva (`migracion-0020`) que hace `setdefault` de `llm_model_orchestrator` = `""`. Un valor ya publicado no se pisa. Vacío es no llamar al modelo ([ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)) |
 | 21 | `resultados_de_grupo` | Crea `group_reviews`: el resultado de un par persona × grupo, con la clave de la [060](iniciativas/archivo/060-revision-por-grupos/spec.md) D10. No toca el documento de diales |
 | 22 | `diales_de_grupos` | Revisión nueva (`migracion-0022`) que hace `setdefault` de `llm_diff_strategy` = `entero` y del resto de diales del reparto con su fábrica. Un valor ya publicado no se pisa |
+| 23 | `corridas_del_gold_set` | Crea `eval_runs` y `eval_run_cases`: cada corrida del gold set y sus celdas caso × configuración ([069](iniciativas/archivo/069-corridas-del-gold-set/spec.md)). Borrar una corrida borra sus celdas. No toca el documento de diales |
+| 24 | `presupuesto_del_verificador` | Revisión nueva (`migracion-0024`) que hace `setdefault` de `verifier_budget_tokens` = `800000` ([073](iniciativas/archivo/073-verificador-que-lee/spec.md) D1). No pisa un valor publicado |
+| 25 | `trazas_en_langsmith` | Revisión nueva (`migracion-0025`) que hace `setdefault` de los cinco diales de LangSmith, apagados (`langsmith_enabled` = `false`, región UE) ([079](iniciativas/archivo/079-trazas-en-langsmith/spec.md)). No pisa un valor publicado |
 | 26 | `verificador_en_paralelo` | Revisión nueva (`migracion-0026`) que hace `setdefault` de `verifier_max_concurrent` = `3` ([080](iniciativas/080-consumo-de-la-review/spec.md) D3). No pisa un valor publicado |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los

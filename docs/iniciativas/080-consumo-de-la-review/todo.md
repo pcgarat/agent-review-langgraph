@@ -62,7 +62,7 @@ revierte el bloque antes de seguir.
 
 ## Bloque E — la medida y el cierre
 
-- [ ] **GM17** `scripts/medir_verify.py` y su entrada en `operacion.md` §1.
+- [x] **GM17** `scripts/medir_verify.py` y su entrada en `operacion.md` §1.
 - [ ] **GM18** Persona: dos relanzamientos del PR 107 y la medida de `verify`;
       cifras y criterios anotados en la spec.
 - [ ] **GM19** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
