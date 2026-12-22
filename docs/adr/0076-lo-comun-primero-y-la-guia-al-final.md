@@ -3,7 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-22
 
-Spec: [080](../iniciativas/080-consumo-de-la-review/spec.md) (D1, D2). Sustituye a
+Spec: [080](../iniciativas/archivo/080-consumo-de-la-review/spec.md) (D1, D2). Sustituye a
 [ADR-0065](0065-la-hoja-por-capas.md). Cambia el orden de las capas y los tramos
 que salen de la hoja. Lo demás de ADR-0065 sigue igual y se repite aquí, para que
 la decisión viva en un solo sitio.

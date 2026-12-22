@@ -3,6 +3,10 @@
 # La review gasta menos
 
 > **Estado:** implementada
+> **Implementada:** 2026-12-22, PR #119. La hoja por capas en `prompt_assembly.py`
+> ([ADR-0076](../../../adr/0076-lo-comun-primero-y-la-guia-al-final.md)), `verify` en
+> paralelo en `graph/build.py` (dial `verifier_max_concurrent`) y la medida en
+> `scripts/medir_verify.py`. Las cifras están en el [plan](plan.md).
 
 ## Objetivo
 
@@ -15,7 +19,7 @@ revise los hallazgos de uno en uno.
 
 Es la review del PR 107 del 2026-12-21: head `2b0ecb4`, diff de 148 511 bytes, diez
 personas y 8 lotes por persona. Su traza en LangSmith
-([079](../archivo/079-trazas-en-langsmith/spec.md)) es
+([079](../079-trazas-en-langsmith/spec.md)) es
 `01a29ae6-3238-70a9-b282-498052728d0b`.
 
 | Nodo | Llamadas | Entrada | De ella, en caché | Salida | Pared |
@@ -32,7 +36,7 @@ ninguno confirmado.
 
 1. **La caché no se comparte entre personas.** `assemble_prompt` abre el sistema
    con la guía de la persona
-   ([ADR-0065](../../adr/0065-la-hoja-por-capas.md), decisión 1). El prefijo de dos
+   ([ADR-0065](../../../adr/0065-la-hoja-por-capas.md), decisión 1). El prefijo de dos
    personas diverge en el primer carácter. El contexto del PR, el diff del lote y
    los documentos, unos 13 000 tokens, se pagan sin caché diez veces por lote, una
    por persona. Lo que sí se cachea es el sistema de cada persona consigo misma
@@ -64,14 +68,14 @@ ninguno confirmado.
 - **Qué personas entran.** Diez de diecisiete entran por reglas baratas («entra
   siempre», «hay ficheros de código»). `security` y `performance` gastaron unos
   290 000 tokens cada una y no dejaron ningún hallazgo. Es terreno de la puerta y
-  del orquestador ([077](../077-puerta-y-orquestador/spec.md)), no de esta
+  del orquestador ([077](../../077-puerta-y-orquestador/spec.md)), no de esta
   iniciativa.
 - **Los 429 del proveedor.** Hubo 58 (el 29 % de las llamadas de `reviewer`). No
   gastan tokens, pero alargan la pared y cuentan como `stream_cuts`. Aquí solo
   importa no empeorarlos (Riesgos).
 - **El tope de presupuesto.** `tokens_spent` de las personas suma 3,10 M con
   `budget_total` de 2 M, y solo `adversarial` salió `budget_exhausted`. Es la
-  deuda D42 de [`arquitectura.md`](../../arquitectura.md) §7, que no tiene
+  deuda D42 de [`arquitectura.md`](../../../arquitectura.md) §7, que no tiene
   iniciativa. Sus 3,19 M salen de una corrida anterior del mismo PR (11 personas,
   9 lotes), no de la de partida. Esta iniciativa baja el gasto, pero no arregla
   el tope. Tampoco debe empeorarlo: ver «Diseño o contrato», `verify` en paralelo.
@@ -80,7 +84,7 @@ ninguno confirmado.
 - **El modelo y el motor `claude`.**
 - **Que el verificador confirme más.** Que no confirme ningún hallazgo puede ser
   correcto: en el PR 107 había 6 reales entre 65
-  ([074](../archivo/074-defectos-del-pr-107/spec.md)). Esta iniciativa cambia
+  ([074](../074-defectos-del-pr-107/spec.md)). Esta iniciativa cambia
   cuánto cuesta verificar, no el criterio.
 - **El razonamiento del verificador.** Sacó 82 k tokens en la traza, y el
   paralelo no los baja. Se decide después de medir el paralelo, en otra
@@ -101,7 +105,7 @@ Aprobadas el 2026-12-22, con las respuestas de «Preguntas abiertas».
    Nada antes de la guía depende del rol. Hoy lo único que lo rompe es
    `Reviewer name: {reviewer_name}`, dentro de `<review-context>`: sale de ahí y
    va junto a la guía. Va en el ADR-0076, y
-   [ADR-0065](../../adr/0065-la-hoja-por-capas.md) pasa a `Sustituido por
+   [ADR-0065](../../../adr/0065-la-hoja-por-capas.md) pasa a `Sustituido por
    ADR-0076`. El ADR-0076 recoge las capas enteras, con el orden nuevo, para que
    la decisión viva en un solo sitio.
 
@@ -181,7 +185,7 @@ Aprobadas el 2026-12-22, con las respuestas de «Preguntas abiertas».
   sección que ya no está).
   `validate_manifest` los exige una sola vez, como hoy.
 - **Fingerprint y grabaciones.** Cambiar el orden y la hoja cambia el fingerprint
-  ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)). Las
+  ([ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)). Las
   grabaciones del gold set dejan de reproducirse y hay que regrabarlas
   (pregunta 6). Paralelizar `verify` no cambia ningún prompt, y la reproducción
   busca cada respuesta por su fingerprint, no por el orden de llegada.
@@ -198,7 +202,7 @@ Aprobadas el 2026-12-22, con las respuestas de «Preguntas abiertas».
     comprobación tiene que retener el saldo hasta que el bucle reserve su primer
     turno, o las ramas tienen que repartirse el saldo antes de empezar.
   - *Contexto de la traza.* El trazado se activa por contexto
-    ([ADR-0075](../../adr/0075-trazas-por-contexto-sin-puerto-propio.md)) y un
+    ([ADR-0075](../../../adr/0075-trazas-por-contexto-sin-puerto-propio.md)) y un
     hilo nuevo no hereda los `contextvars`. Cada rama corre dentro de una copia
     del contexto del nodo (`contextvars.copy_context().run`). Si no, sus llamadas
     salen sin padre en LangSmith o, con el dial apagado, obedecen a un
@@ -206,9 +210,9 @@ Aprobadas el 2026-12-22, con las respuestas de «Preguntas abiertas».
   - *Error transitorio.* Si una rama lanza un error transitorio, el nodo deja de
     lanzar candidatos nuevos, espera a las ramas en curso y relanza, como hoy.
 - **Dial.** `verifier_max_concurrent` sigue «Un dial nuevo» de
-  [`desarrollo.md`](../../desarrollo.md) §3: el campo en `Settings` con
+  [`desarrollo.md`](../../../desarrollo.md) §3: el campo en `Settings` con
   `Dial(...)`, su nombre en `escritorio/src/config/catalog.ts` y en `_CATALOG` de
-  `tests/test_panel_config.py`, y la tabla de [`operacion.md`](../../operacion.md)
+  `tests/test_panel_config.py`, y la tabla de [`operacion.md`](../../../operacion.md)
   §2. El grafo lo lee de los `Settings` efectivos de la review.
 - **La medida.** Se relanza la review del PR 107 en `2b0ecb4` con los mismos diales,
   dos veces, porque la caché del proveedor varía de una corrida a otra. Se compara
@@ -253,7 +257,7 @@ cuenta «Diseño o contrato»:
   LangSmith.
 - La hoja común del motor `llm` no lleva ninguno de los tramos de la decisión 2.
 - El gold set regrabado no baja el recall ni sube los descartes frente a la
-  grabación de la [059](../archivo/059-capas-del-prompt/spec.md).
+  grabación de la [059](../059-capas-del-prompt/spec.md).
 - `make ci` en verde, incluido `make docs-check`.
 
 **Resultado, 2026-12-22.** Se cumplen todos. Las cifras, en el
