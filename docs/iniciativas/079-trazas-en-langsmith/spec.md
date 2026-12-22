@@ -1,4 +1,4 @@
-Última modificación: 2026-12-21 | Creado: 2026-12-21
+Última modificación: 2026-12-22 | Creado: 2026-12-21
 
 # Trazas de la review en LangSmith
 
@@ -104,6 +104,12 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
      `project_name` sigue valiendo. Se usa el proyecto (Q6).
    - `langsmith_endpoint` (str, `https://eu.api.smith.langchain.com`): la API de la
      región UE (Q1).
+
+     *Enmienda (2026-12-22, LS17):* el endpoint recibe la clave y los prompts. Solo
+     vale la API `https` de LangSmith (`api.smith.langchain.com` o una regional,
+     `*.api.smith.langchain.com`) sin usuario ni puerto. Otro valor, vacío incluido,
+     responde `400` al publicar. Vacío, el SDK caería en la API de EE. UU. Un valor
+     guardado de antes deja el job sin traza.
    - `langsmith_payloads` (`completo` | `metadatos`, `completo`): cuánto contenido
      sale (Q2).
    - `langsmith_project_url` (str, vacío): la URL del proyecto en la interfaz de
@@ -193,6 +199,11 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    `usage_metadata` tal cual: sin él, el *run* del modelo pierde los tokens, que es
    justo lo que este modo promete conservar.
 
+   *Enmienda (2026-12-22, LS17):* los patrones solo casan al principio de una
+   palabra: `sk-` dentro de `desk-booking` tapaba el nombre del repo, también en el
+   `thread_id` de los metadatos. Los secretos conocidos suman el token de twg
+   sustituido desde el panel (`TWG_BBC_TOKEN_FILE`), que es el que usa el worker.
+
    *Enmienda (2026-12-21, LS5):* el SDK no puede hacer las dos cosas a la vez. Con
    `anonymizer`, `Client` no llama a `hide_inputs` ni a `hide_outputs` como
    funciones (`_hide_run_inputs`). Por eso el anonimizador hace también el recorte
@@ -223,6 +234,11 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
    escritura (decisión 3) no puede pedirlos a la API. Por eso la base de la URL es el
    dial `langsmith_project_url`, y la ficha le añade el hilo. Si ese dial está
    vacío, no hay enlace. Ni la API ni el escritorio tocan la clave.
+
+   *Enmienda (2026-12-22, LS17):* sin pasada completa en el checkpointer y con la
+   degradada, el enlace va al hilo `:partial`, que es donde está la traza. Compose
+   deja `LANGSMITH_API_KEY` vacía en `api` y `sandbox-runner`, que la recibían de
+   `data/stack.env` sin usarla.
 
 ## Diseño o contrato
 

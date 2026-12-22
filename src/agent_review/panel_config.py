@@ -218,6 +218,7 @@ def document_for(
         if value != initial[name]:
             _reject_out_of_range(name, value)
             _reject_bad_url(name, value)
+            _reject_bad_endpoint(name, value)
             _reject_integration_without_secrets(name, value, integrations)
         document[name] = value
     return document
@@ -413,6 +414,17 @@ def _reject_bad_url(name: str, value: object) -> None:
     parts = urlsplit(value.strip())
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         raise ConfigError(name, "tiene que ser una URL http(s) con host, o vacía")
+
+
+def _reject_bad_endpoint(name: str, value: object) -> None:
+    """`langsmith_endpoint` recibe la clave y los prompts: solo la API de LangSmith."""
+    if name != "langsmith_endpoint" or not isinstance(value, str):
+        return
+    from agent_review.tracing import endpoint_problem
+
+    problem = endpoint_problem(value)
+    if problem is not None:
+        raise ConfigError(name, problem)
 
 
 def _coerce(name: str, value: object, annotation: object) -> object:

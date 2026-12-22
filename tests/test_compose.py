@@ -296,6 +296,9 @@ def test_el_egress_del_gateway_no_lo_puede_abrir_litellm() -> None:
         env = services[name].get("environment", {})
         assert env.get("NAN_API_KEY", "") == "", name
     assert "NAN_API_KEY" in services["nan-gateway"]["environment"]
+    # La clave de LangSmith solo la usa el worker (079).
+    for name in ("api", "sandbox-runner"):
+        assert services[name]["environment"].get("LANGSMITH_API_KEY") == "", name
 
 
 def test_el_runner_no_espera_al_gateway() -> None:

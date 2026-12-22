@@ -1,4 +1,4 @@
-Última modificación: 2026-12-21 | Creado: 2026-12-21
+Última modificación: 2026-12-22 | Creado: 2026-12-21
 
 # Tareas — Trazas de la review en LangSmith (079)
 
@@ -59,6 +59,10 @@ falso. Criterios 2, 4 y 5 en tests.
       spec; criterios 1 y 2 comprobados en LangSmith; el enlace de la ficha abre el
       hilo.
 - [x] **LS15** ADR-0075 y documentos vivos al día (tabla del plan).
+- [x] **LS17** Defectos de la revisión de la rama: `langsmith_endpoint` solo acepta
+      la API de LangSmith; los patrones de la redacción no tapan `desk-…`; el token
+      de twg sustituido entra en los secretos; la ficha enlaza al hilo degradado si
+      no hubo pasada completa; `api` y `sandbox-runner` sin la clave.
 - [ ] **LS16** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
 
 **Checkpoint E.** Criterios 1–11 de la spec. `make ci` y `make docs-check` en verde.

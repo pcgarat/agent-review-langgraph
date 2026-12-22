@@ -52,13 +52,17 @@ MAX_TEXT_BYTES = 256 * 1024
 # review anida hallazgos dentro de resultados dentro de mapas.
 _MAX_DEPTH = 64
 
-# Credenciales habituales que el proceso no conoce por valor (decisión 7).
+# Credenciales habituales que el proceso no conoce por valor (decisión 7). Solo al
+# principio de una palabra: sin el límite, `sk-` casa dentro de `desk-booking` y tapa
+# el nombre del repo en los metadatos, `thread_id` incluido.
 _TOKEN_PATTERNS = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:"
     r"gh[pousr]_[A-Za-z0-9]{20,}"
     r"|github_pat_[A-Za-z0-9_]{20,}"
     r"|sk-[A-Za-z0-9_-]{16,}"
     r"|xox[abposr]-[A-Za-z0-9-]{10,}"
     r"|lsv2_[a-z]{2}_[A-Za-z0-9_]{16,}"
+    r")"
 )
 _AUTHORIZATION = re.compile(
     r"(?i)(authorization[\"']?\s*[:=]\s*[\"']?)(?:(?:bearer|basic|token)\s+)?[^\s\"',}]+"
@@ -88,9 +92,11 @@ def known_secrets(settings: Settings) -> tuple[str, ...]:
     """Valores de los secretos declarados en el contrato (ADR-0022) que trae el proceso.
 
     Los mismos que tapa `redact_text` en el CLI. Un campo `plain` (una URL, el nombre
-    de una cola) no es un secreto.
+    de una cola) no es un secreto. Suma el token de twg sustituido desde el panel: el
+    worker usa el del fichero, y `TWG_BBC_TOKEN` se queda con el anterior.
     """
     from agent_review.settings import is_missing, secret_declarations
+    from agent_review.vcs_token import read_token
 
     values: list[str] = []
     for name, secret in secret_declarations().items():
@@ -99,6 +105,9 @@ def known_secrets(settings: Settings) -> tuple[str, ...]:
         value = str(getattr(settings, name.lower(), "") or "")
         if not is_missing(value):
             values.append(value)
+    rotated = read_token(settings.twg_bbc_token_file)
+    if rotated is not None:
+        values.append(rotated)
     return tuple(sorted(set(values)))
 
 
@@ -222,11 +231,38 @@ def _close_quietly(client: Client, timeout: float) -> None:
 CLIENTS = _Clients()
 
 
+# Hosts de la API de LangSmith: el global y los regionales (`eu.api…`). El endpoint
+# recibe `LANGSMITH_API_KEY` y los prompts; un dial libre los mandaría a cualquier
+# host, como un `base_url` del registro con un secreto de tercero.
+_LANGSMITH_API_HOST = "api.smith.langchain.com"
+
+
+def endpoint_problem(value: str) -> str | None:
+    """Por qué `value` no vale como `langsmith_endpoint`, o `None` si vale.
+
+    Vacío no vale: el SDK lo toma por ausente y cae en la API de EE. UU.
+    """
+    parts = urlsplit(value.strip())
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not (
+        host == _LANGSMITH_API_HOST or host.endswith("." + _LANGSMITH_API_HOST)
+    ):
+        return f"tiene que ser la API https de LangSmith (https://…{_LANGSMITH_API_HOST})"
+    if parts.username or parts.password or parts.port is not None:
+        return "no puede llevar usuario, contraseña ni puerto"
+    return None
+
+
 def client_key(settings: Settings) -> _ClientKey | None:
     """El cliente que pide lo publicado, o `None` si la traza está apagada."""
     from agent_review.settings import is_missing
 
     if not settings.langsmith_enabled:
+        return None
+    problem = endpoint_problem(settings.langsmith_endpoint)
+    if problem is not None:
+        # Publicar uno así responde 400; esto es un valor anterior a esa comprobación.
+        logger.warning("langsmith_endpoint no vale (%s); sin traza", problem)
         return None
     if is_missing(settings.langsmith_api_key):
         # Publicar el dial sin la clave responde 400; esto es un despliegue que la

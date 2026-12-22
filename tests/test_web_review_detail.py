@@ -840,3 +840,30 @@ def test_la_ficha_enlaza_aunque_la_review_aun_no_tenga_recorrido(
 
     assert body["trace"] is None
     assert body["langsmith_url"].startswith(f"{_PROJECT_URL}/t/")
+
+
+def test_sin_pasada_completa_la_ficha_enlaza_al_hilo_degradado(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La pasada degradada traza bajo `:partial`: el hilo de `review_key` está vacío."""
+    model.traces[f"{_REVIEW_KEY}:partial"] = _trace()
+    # El recorrido de la ficha es el del hilo completo; el journal la mantiene viva.
+    model.journal_lines[_REVIEW_KEY] = ["pasada degradada: los artefactos no llegaron"]
+    _publish(monkeypatch, langsmith_enabled=True, langsmith_project_url=_PROJECT_URL)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["trace"] is None
+    assert body["langsmith_url"] == f"{_PROJECT_URL}/t/cqm~emotivoo-v2%3A42%3Aabc%3A7%3Apartial"
+
+
+def test_con_pasada_completa_la_ficha_enlaza_al_hilo_completo(
+    model: FakeReadModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model.traces[_REVIEW_KEY] = _trace()
+    model.traces[f"{_REVIEW_KEY}:partial"] = _trace()
+    _publish(monkeypatch, langsmith_enabled=True, langsmith_project_url=_PROJECT_URL)
+
+    body = client.get(f"/api/reviews/{_REVIEW_KEY}").json()
+
+    assert body["langsmith_url"] == f"{_PROJECT_URL}/t/cqm~emotivoo-v2%3A42%3Aabc%3A7"

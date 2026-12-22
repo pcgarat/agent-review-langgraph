@@ -131,6 +131,23 @@ def test_la_url_del_proyecto_de_langsmith_que_no_es_http_es_400(
     assert store.read().revision == 0
 
 
+@pytest.mark.parametrize(
+    "endpoint", ["", "https://attacker.example", "http://eu.api.smith.langchain.com"]
+)
+def test_el_endpoint_de_langsmith_que_no_es_su_api_es_400(
+    store: MemoryConfigStore, endpoint: str
+) -> None:
+    """El endpoint recibe `LANGSMITH_API_KEY` y los prompts: solo la API de LangSmith."""
+    values = initial_values(get_settings(), {})
+    values["langsmith_endpoint"] = endpoint
+
+    response = client.post("/config", json={"revision": 0, "values": values})
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["field"] == "langsmith_endpoint"
+    assert store.read().revision == 0
+
+
 def test_un_cuerpo_que_no_es_objeto_es_400_no_422(store: MemoryConfigStore) -> None:
     """Un array da `422` con pydantic; el resto de comandos del panel da `400`."""
     assert client.post("/config", json=[1, 2, 3]).status_code == 400

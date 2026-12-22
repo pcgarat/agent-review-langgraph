@@ -469,10 +469,17 @@ def test_consume_sin_ajustes_de_traza_no_traza(recorded: list[RecordingClient]) 
 
 def test_langsmith_inalcanzable_no_tumba_la_review(monkeypatch: pytest.MonkeyPatch) -> None:
     """Criterio 5: el envío en fondo falla y la review termina igual, sin esperar."""
+
+    def unreachable(self: Any, request: Any, **kwargs: Any) -> Any:
+        raise requests.ConnectionError("LangSmith no responde")
+
+    # El endpoint es el publicado (solo vale la API de LangSmith); falla la red.
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", unreachable)
     tracing.CLIENTS.close(0)
     vcs = _Vcs()
     started = time.monotonic()
-    outcome = _review(_settings(langsmith_endpoint="http://127.0.0.1:9"), _request(), _graph(vcs))
+    outcome = _review(_settings(), _request(), _graph(vcs))
+    assert tracing.CLIENTS._client is not None, "la review montó el cliente"
     tracing.flush(timeout=0.5)
     tracing.close(timeout=0.5)
 
@@ -566,6 +573,62 @@ def test_known_secrets_son_los_del_contrato() -> None:
     assert _SECRET in secrets
     assert _KEY in secrets
     assert "https://eu.api.smith.langchain.com" not in secrets
+
+
+def test_known_secrets_incluye_el_token_de_twg_sustituido(tmp_path: Path) -> None:
+    """El worker usa el token del fichero; `TWG_BBC_TOKEN` se queda con el anterior."""
+    rotated = "ATATT3xFfGF0rotadodesdeelpanel"
+    token_file = tmp_path / "twg-token"
+    token_file.write_text(rotated + "\n", encoding="utf-8")
+
+    secrets = tracing.known_secrets(_settings(twg_bbc_token_file=str(token_file)))
+
+    assert rotated in secrets
+    assert _SECRET in secrets
+    assert rotated not in tracing.redact(f"error con {rotated}", secrets)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "acme~desk-booking-application:12:abcdef",
+        "task-implementation-details",
+        "risk-assessment-for-the-change",
+    ],
+)
+def test_redact_no_tapa_palabras_que_contienen_un_prefijo_de_token(text: str) -> None:
+    """`sk-` dentro de `desk-` no es una clave: el hilo y el repo salen intactos."""
+    assert tracing.redact(text, []) == text
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["https://eu.api.smith.langchain.com", "https://api.smith.langchain.com/"],
+)
+def test_endpoint_de_langsmith_valido(endpoint: str) -> None:
+    assert tracing.endpoint_problem(endpoint) is None
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "",
+        "   ",
+        "http://eu.api.smith.langchain.com",
+        "https://attacker.example",
+        "https://api.smith.langchain.com.attacker.example",
+        "https://evilapi.smith.langchain.com",
+        "https://user:pass@eu.api.smith.langchain.com",
+        "https://eu.api.smith.langchain.com:8443",
+    ],
+)
+def test_endpoint_de_langsmith_que_no_vale(endpoint: str) -> None:
+    """El endpoint recibe la clave y los prompts: solo la API https de LangSmith.
+
+    Vacío tampoco: el SDK lo toma por ausente y manda las trazas a EE. UU.
+    """
+    assert tracing.endpoint_problem(endpoint) is not None
+    assert tracing.client_key(_settings(langsmith_endpoint=endpoint)) is None
 
 
 # --- bloque C: las fronteras -----------------------------------------------------

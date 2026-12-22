@@ -12,6 +12,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # La clave de LangSmith solo la usa el worker (079).
+      LANGSMITH_API_KEY: ""
     volumes:
       # La API deposita aqui los artefactos que el worker lee (Fase 1).
       - ./var:/app/var
@@ -131,6 +133,8 @@ services:
       TWG_BBC_TOKEN: ""
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # La clave de LangSmith solo la usa el worker (079).
+      LANGSMITH_API_KEY: ""
       # Workspaces de lectura (iniciativa 016): TTL de un clon *bare* abierto y
       # tope de clones simultaneos. Explicito aqui porque solo el runner los
       # aplica; el valor del `.env` los puede subir.
