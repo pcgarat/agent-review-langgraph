@@ -55,7 +55,7 @@ falso. Criterios 2, 4 y 5 en tests.
 - [x] **LS13** Persona: organización de LangSmith en la región UE, plan Developer
       sin método de pago, clave «Tracing Only» en `make env-edit` (después de LS3),
       diales publicados y `langsmith_project_url` tras la primera traza.
-- [ ] **LS14** Review real del PR 107: tamaño y número de *runs* anotados en la
+- [x] **LS14** Review real del PR 107: tamaño y número de *runs* anotados en la
       spec; criterios 1 y 2 comprobados en LangSmith; el enlace de la ficha abre el
       hilo.
 - [x] **LS15** ADR-0075 y documentos vivos al día (tabla del plan).
@@ -63,7 +63,7 @@ falso. Criterios 2, 4 y 5 en tests.
       la API de LangSmith; los patrones de la redacción no tapan `desk-…`; el token
       de twg sustituido entra en los secretos; la ficha enlaza al hilo degradado si
       no hubo pasada completa; `api` y `sandbox-runner` sin la clave.
-- [ ] **LS16** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
+- [x] **LS16** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
 
 **Checkpoint E.** Criterios 1–11 de la spec. `make ci` y `make docs-check` en verde.
 
