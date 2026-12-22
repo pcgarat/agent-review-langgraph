@@ -46,17 +46,18 @@ revierte el bloque antes de seguir.
 
 ## Bloque D — `verify` en paralelo
 
-- [ ] **GM11** `run_tool_loop(prepaid=…)`: el primer turno usa la reserva hecha.
-- [ ] **GM12** `LlmVerifier`: `fork()` y la comprobación de saldo retenida hasta
+- [x] **GM11** `run_tool_loop(prepaid=…)`: el primer turno usa la reserva hecha.
+- [x] **GM12** `LlmVerifier`: `fork()` y la comprobación de saldo retenida hasta
       el bucle.
-- [ ] **GM13** Dial `verifier_max_concurrent` (3, mínimo 1): `Settings`,
-      `catalog.ts`, `_CATALOG` y `operacion.md` §2.
-- [ ] **GM14** Nodo `verify` en paralelo con `copy_context`, resultado en el orden
+- [x] **GM13** Dial `verifier_max_concurrent` (3, mínimo 1): `Settings`,
+      `catalog.ts`, `_CATALOG`, `operacion.md` §2 y la migración `0026`, que
+      exige `test_la_siembra_cubre_el_catalogo_y_es_valida`.
+- [x] **GM14** Nodo `verify` en paralelo con `copy_context`, resultado en el orden
       de los candidatos y parada al primer transitorio.
-- [ ] **GM15** Tests: orden y fingerprint estables con llegadas desordenadas; sumas
+- [x] **GM15** Tests: orden y fingerprint estables con llegadas desordenadas; sumas
       de tokens, caché y lecturas; contexto de la traza en cada rama; transitorio;
       saldo retenido con ramas a la vez; con 1, sin hilos.
-- [ ] **GM16** `arquitectura.md` §3 y `desarrollo.md` §2 y §4.
+- [x] **GM16** `arquitectura.md` §3 y `desarrollo.md` §2 y §4.
 
 **Checkpoint D.** `make ci` verde.
 

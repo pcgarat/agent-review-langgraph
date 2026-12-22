@@ -786,6 +786,7 @@ def build_runtime(
         progress=progress,
         cancel=cancellation.is_cancelled if cancellation is not None else None,
         verifier_max_findings=settings.verifier_max_findings,
+        verifier_max_concurrent=settings.verifier_max_concurrent,
         verifier_require_verified_for=settings.verifier_require_verified_for_list,
         orchestrator=registry.port_for("orchestrator"),
         list_solutions=(

@@ -1794,6 +1794,21 @@ def _langsmith_dials(conn: Any) -> None:
     _write_revision(conn, langsmith_document, "migracion-0025")
 
 
+# 080 D3: candidatos que `verify` comprueba a la vez. Copiado a propósito.
+_VERIFIER_CONCURRENT_0026 = 3
+
+
+def verifier_concurrent_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0026`: `verify` en paralelo (080 D3). No pisa lo publicado."""
+    document = dict(published or {})
+    document.setdefault("verifier_max_concurrent", _VERIFIER_CONCURRENT_0026)
+    return document
+
+
+def _verifier_concurrent_dial(conn: Any) -> None:
+    _write_revision(conn, verifier_concurrent_document, "migracion-0026")
+
+
 def _eval_runs(conn: Any) -> None:
     """Corridas del gold set (069). Borrar la corrida borra sus celdas."""
     conn.execute(
@@ -2157,6 +2172,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(23, "corridas_del_gold_set", _eval_runs),
     Migration(24, "presupuesto_del_verificador", _verifier_budget_dial),
     Migration(25, "trazas_en_langsmith", _langsmith_dials),
+    Migration(26, "verificador_en_paralelo", _verifier_concurrent_dial),
 )
 
 

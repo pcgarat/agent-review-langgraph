@@ -288,6 +288,7 @@ def run_tool_loop(
     readings: ReadingRegistry | None = None,
     accept_final: Callable[[dict[str, Any], LoopResult], str | None] | None = None,
     read_diff: Callable[[Mapping[str, Any]], str] | None = None,
+    prepaid: int = 0,
 ) -> LoopResult:
     """Bucle *ReAct* en JSON sobre `LlmPort` (016 W2, §5.2).
 
@@ -309,6 +310,11 @@ def run_tool_loop(
 
     `readings` (023 S1): registro compartido con el revisor. Con uno, lo leido en
     lotes anteriores sigue probando citas; sin el, el bucle usa el suyo.
+
+    `prepaid` (080 D3): tokens que quien llama ya reservó para el primer turno. El
+    bucle no los vuelve a reservar: los ajusta con el gasto real o los devuelve si
+    la llamada falla. Sin esto, la comprobación de saldo del verificador soltaba la
+    reserva y otra rama en paralelo podía quitársela antes del primer turno.
 
     `accept_final` (048 D6): se consulta con cada objeto
     final mientras quede cupo. Un texto rechaza el cierre: el bucle lo añade al
@@ -335,7 +341,10 @@ def run_tool_loop(
         # B8: la estimacion se reserva antes de la llamada. Si el modelo falla, el
         # `except` la devuelve para que el reintento del nodo no reserve dos veces.
         reserved = estimate_tokens(full_system, turn_prompt) + max_tokens
-        held = reserve_tokens(budget, review_key, reserved)
+        if prepaid > 0:
+            reserved, held, prepaid = prepaid, True, 0
+        else:
+            held = reserve_tokens(budget, review_key, reserved)
         if not held:
             # B7/D21: el `False` de `reserve` es vinculante, aunque `remaining`
             # hubiera dado positivo: no se gasta un turno **con herramientas**. Es

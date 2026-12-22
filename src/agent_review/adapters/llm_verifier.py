@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -22,7 +23,7 @@ from agent_review.domain.models import (
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.orchestrator import protected_subject_policy
 from agent_review.output_budgets import VERIFIER_MAX_TOKENS
-from agent_review.ports.budget import BudgetPort, release_tokens, reserve_tokens
+from agent_review.ports.budget import BudgetPort, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
     ContextReaderPort,
@@ -88,6 +89,19 @@ class LlmVerifier:
         # La última llamada. El nodo `verify` los suma; cero si no llegó al modelo.
         self.last_tokens = 0
         self.last_tool_usage: ToolUsage | None = None
+        self.last_cached: int | None = None
+
+    def fork(self) -> LlmVerifier:
+        """Otra instancia para verificar a la vez (080 D3).
+
+        Comparte el modelo, el lector, los límites, el presupuesto y los textos; no
+        comparte `last_*`, que el nodo lee justo después de cada `verify`.
+        """
+        clone = copy.copy(self)
+        clone.last_tokens = 0
+        clone.last_tool_usage = None
+        clone.last_cached = None
+        return clone
 
     def verify(
         self,
@@ -116,7 +130,7 @@ class LlmVerifier:
             reader = fixed
         self.last_tokens = 0
         self.last_tool_usage = None
-        self.last_cached: int | None = None
+        self.last_cached = None
         readings = readings or FindingReadings()
         unread = _keep_unread(list(readings.unread_cited), diff, reader)
         hunk = _hunk_for(finding.file, diff) if diff else ""
@@ -153,7 +167,9 @@ class LlmVerifier:
                 reason=UNREAD_NO_BUDGET,
                 diff_ranges=ranges,
             )
-        release_tokens(self._budget, review_key, probe)
+        # 080 D3: la reserva no se suelta: es la del primer turno del bucle. Con
+        # candidatos en paralelo, soltarla dejaba que otra rama la gastara y el
+        # primer turno caía al final forzado, sin leer (D42).
 
         def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
             if str(data.get("verdict", "")).strip().lower() != Verdict.CONFIRMED.value:
@@ -178,6 +194,7 @@ class LlmVerifier:
             review_key=review_key,
             max_tokens=self._max_tokens,
             accept_final=accept if unread else None,
+            prepaid=probe if self._budget is not None and review_key else 0,
         )
         self.last_tokens = loop.usage
         self.last_cached = loop.cached_tokens

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import contextvars
 import hashlib
 import logging
 import operator
@@ -8,6 +9,8 @@ import re
 import shlex
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -410,6 +413,66 @@ def _fixer_tokens(fixer: object) -> int:
     """Contador acumulado del fixer, o 0 si el puerto no lo lleva."""
     value = getattr(fixer, "tokens_used", 0)
     return value if isinstance(value, int) and value > 0 else 0
+
+
+@dataclass(frozen=True)
+class _Checked:
+    """Lo que deja la verificación de un candidato: veredicto y gasto de su llamada."""
+
+    result: VerificationResult
+    tokens: int
+    cached: int | None
+    usage: ToolUsage | None
+
+
+def _check_all(
+    verifier: Any,
+    jobs: Sequence[tuple[str, Finding, dict[str, Any]]],
+    check: Callable[[Any, Finding, dict[str, Any]], _Checked],
+    *,
+    width: int,
+) -> dict[str, _Checked]:
+    """Verifica los candidatos, hasta `width` a la vez (080 D3).
+
+    Cada rama usa su propia bifurcación del verificador (`fork`), porque el nodo lee
+    `last_*` después de cada llamada, y corre en una copia del contexto del nodo,
+    para que sus llamadas cuelguen de él en la traza y respeten el dial de LangSmith
+    (ADR-0075). Sin `fork`, con `width` 1 o con un solo candidato, va en serie.
+
+    Un error transitorio para el reparto: no sale ningún candidato más, se espera a
+    los que están en curso y se relanza el del primer candidato que falló.
+    """
+    fork = getattr(verifier, "fork", None)
+    if width <= 1 or len(jobs) <= 1 or not callable(fork):
+        return {finding_id: check(verifier, finding, extra) for finding_id, finding, extra in jobs}
+    order = {finding_id: index for index, (finding_id, _f, _e) in enumerate(jobs)}
+    queue = list(jobs)
+    done: dict[str, _Checked] = {}
+    failed: dict[str, BaseException] = {}
+    running: dict[Future[_Checked], str] = {}
+    with ThreadPoolExecutor(max_workers=min(width, len(jobs))) as pool:
+
+        def launch() -> None:
+            finding_id, finding, extra = queue.pop(0)
+            context = contextvars.copy_context()
+            running[pool.submit(context.run, check, fork(), finding, extra)] = finding_id
+
+        while queue and len(running) < width:
+            launch()
+        while running:
+            finished, _pending = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                finding_id = running.pop(future)
+                try:
+                    done[finding_id] = future.result()
+                except BaseException as exc:
+                    failed[finding_id] = exc
+            while queue and not failed and len(running) < width:
+                launch()
+    if failed:
+        first = min(failed, key=order.__getitem__)
+        raise failed[first]
+    return done
 
 
 def _call_tokens(port: object) -> int:
@@ -1208,6 +1271,7 @@ def build_graph(
     progress: ProgressPort | None = None,
     cancel: CancelCheck | None = None,
     verifier_max_findings: int = 5,
+    verifier_max_concurrent: int = 1,
     verifier_require_verified_for: Sequence[str] | None = None,
     orchestrator: LlmPort | None = None,
     list_solutions: Callable[[str, str, str, str], Sequence[str]] | None = None,
@@ -1817,27 +1881,28 @@ def build_graph(
             required=state.get("requires_verification"),
             block_personas=state.get("block_personas"),
         )
-        stamped: list[Finding] = []
+        jobs: list[tuple[str, Finding, dict[str, Any]]] = []
+        queued: set[str] = set()
         for finding in merged:
             finding_id = _finding_id(finding)
-            if finding_id in grounded:
-                stamped.append(finding)
+            if finding_id in grounded or finding_id in results or finding_id not in candidates:
                 continue
-            if finding_id in results:
-                stamped.append(_apply_verdict(finding, results[finding_id]))
+            if finding_id in queued:
+                # El mismo hallazgo dos veces en `merged`: un solo veredicto.
                 continue
-            if finding_id not in candidates:
-                # Fuera del umbral, tope o ya resuelto: unverified sin llamada (V7/V11).
-                stamped.append(finding)
-                continue
+            queued.add(finding_id)
             # Solo se pasan si hay algo que contrastar: un verificador de antes de
             # 048 (o un doble de test) no tiene por qué aceptar el argumento.
             seed = (state.get("finding_readings") or {}).get(finding_id)
             extra: dict[str, Any] = (
                 {"readings": FindingReadings.model_validate(seed)} if seed is not None else {}
             )
+            jobs.append((finding_id, finding, extra))
+
+        def check(port: Any, finding: Finding, extra: dict[str, Any]) -> _Checked:
+            finding_id = _finding_id(finding)
             try:
-                raw = verifier.verify(
+                raw = port.verify(
                     finding,
                     repo=request.repo,
                     head_sha=request.head_sha,
@@ -1858,17 +1923,38 @@ def build_graph(
                     verdict=Verdict.UNPROVEN,
                     reason=f"{UNREAD_FAILED}: {exc}",
                 )
-            result = _downgrade_protected(finding, _adjudicate(raw))
-            results[finding_id] = result
-            stamped.append(_apply_verdict(finding, result))
-            spent += _call_tokens(verifier)
-            measured = getattr(verifier, "last_cached", None)
-            if isinstance(measured, int):
-                cached += measured
+            measured = getattr(port, "last_cached", None)
+            piece = getattr(port, "last_tool_usage", None)
+            return _Checked(
+                result=_downgrade_protected(finding, _adjudicate(raw)),
+                tokens=_call_tokens(port),
+                cached=measured if isinstance(measured, int) else None,
+                usage=piece if isinstance(piece, ToolUsage) else None,
+            )
+
+        checked = _check_all(verifier, jobs, check, width=verifier_max_concurrent)
+        stamped: list[Finding] = []
+        for finding in merged:
+            finding_id = _finding_id(finding)
+            if finding_id in grounded:
+                stamped.append(finding)
+                continue
+            if finding_id in checked:
+                results[finding_id] = checked[finding_id].result
+            if finding_id in results:
+                stamped.append(_apply_verdict(finding, results[finding_id]))
+                continue
+            # Fuera del umbral, tope o ya resuelto: unverified sin llamada (V7/V11).
+            stamped.append(finding)
+        # Las sumas van en el orden de los candidatos, no en el de llegada.
+        for finding_id, _finding, _extra in jobs:
+            outcome = checked[finding_id]
+            spent += outcome.tokens
+            if outcome.cached is not None:
+                cached += outcome.cached
                 saw_cached = True
-            piece = getattr(verifier, "last_tool_usage", None)
-            if isinstance(piece, ToolUsage):
-                reads = _add_usage(reads, piece)
+            if outcome.usage is not None:
+                reads = _add_usage(reads, outcome.usage)
                 saw_reads = True
         update: ReviewState = {"verifications": results, "merged": stamped}
         if omitted:

@@ -68,8 +68,9 @@ Tres cambios independientes en el código y una medida al final:
    más candidatos. Se espera a los que están en curso y se relanza el primero, en
    el orden de los candidatos. Un error permanente sigue dejando `unproven` (V5).
 9. **El dial** `verifier_max_concurrent: int = 3`, sección del verificador, mayor
-   o igual que 1. No hace falta migración: los despliegues usan el de fábrica.
-   Con 1, el nodo va en serie y no crea hilos.
+   o igual que 1. Con 1, el nodo va en serie y no crea hilos. *Enmienda del
+   2026-12-22:* lleva migración (`0026`, `verificador_en_paralelo`), porque un test
+   exige que la siembra cubra el catálogo entero.
 10. **La medida de `verify`** es un script, `scripts/medir_verify.py`. Lee del
     checkpoint de Postgres el estado de la review de partida (`thread_id` del PR 107
     de la traza), vacía `verifications` y corre el nodo `verify` dos veces, con el

@@ -500,15 +500,53 @@ def test_con_el_presupuesto_del_verificador_agotado_no_hay_llamada(tmp_path: Pat
     assert llm.calls == []
 
 
-def test_la_comprobacion_previa_devuelve_la_reserva(tmp_path: Path) -> None:
-    # 073 D2: se reserva y se devuelve en el acto; solo cuenta lo que se gasta.
+def test_la_comprobacion_previa_es_la_reserva_del_primer_turno(tmp_path: Path) -> None:
+    # 073 D2 y 080 D3: la comprobación reserva y esa reserva es la del primer turno;
+    # al final solo cuenta lo que se gasta.
     budget = _RecordingBudget(total=1_000_000)
     llm = ScriptedLlm(_verdict(verdict="refuted"))
     LlmVerifier(llm, build_fixture_reader(tmp_path), budget=budget).verify(
         _finding(), repo="r", head_sha="abc", diff=DIFF, review_key="r:1"
     )
-    assert budget.reservations[0] == budget.releases[0]
+    assert len(budget.reservations) == 1
+    assert budget.releases == budget.reservations
     assert budget.reserved == 0
+    assert budget.committed == 15
+
+
+def test_la_reserva_no_se_suelta_entre_la_comprobacion_y_el_primer_turno(
+    tmp_path: Path,
+) -> None:
+    # 080 D3: si la comprobación soltara su reserva antes del primer turno, otra
+    # rama en paralelo podría gastarla y este turno caería al final forzado.
+    budget = _RecordingBudget(total=1_000_000)
+    seen: list[tuple[list[int], list[int]]] = []
+
+    class Watching(ScriptedLlm):
+        def complete(self, **kwargs: Any) -> LlmReply:
+            seen.append((list(budget.reservations), list(budget.releases)))
+            return super().complete(**kwargs)
+
+    LlmVerifier(Watching(_verdict()), build_fixture_reader(tmp_path), budget=budget).verify(
+        _finding(), repo="r", head_sha="abc", diff=DIFF, review_key="r:1"
+    )
+    reservations, releases = seen[0]
+    assert len(reservations) == 1
+    assert releases == []
+
+
+def test_fork_comparte_el_modelo_y_no_el_ultimo_gasto(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_verdict(verdict="refuted"))
+    verifier = LlmVerifier(llm, build_fixture_reader(tmp_path))
+    verifier.verify(_finding(), repo="r", head_sha="abc", diff=DIFF)
+    clone = verifier.fork()
+    assert clone is not verifier
+    assert clone.last_tokens == 0
+    assert clone.last_cached is None
+    assert clone.last_tool_usage is None
+    assert verifier.last_tokens == 15
+    clone.verify(_finding(), repo="r", head_sha="abc", diff=DIFF)
+    assert len(llm.calls) == 2
 
 
 def test_resolve_cited_igual_sufijo_unico_y_sin_forma_de_ruta() -> None:
