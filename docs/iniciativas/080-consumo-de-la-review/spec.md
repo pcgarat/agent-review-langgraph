@@ -72,7 +72,9 @@ ninguno confirmado.
 - **El tope de presupuesto.** `tokens_spent` de las personas suma 3,10 M con
   `budget_total` de 2 M, y solo `adversarial` salió `budget_exhausted`. Es la
   deuda D42 de [`arquitectura.md`](../../arquitectura.md) §7, que no tiene
-  iniciativa. Esta iniciativa baja el gasto, pero no arregla el tope.
+  iniciativa. Sus 3,19 M salen de una corrida anterior del mismo PR (11 personas,
+  9 lotes), no de la de partida. Esta iniciativa baja el gasto, pero no arregla
+  el tope. Tampoco debe empeorarlo: ver «Diseño o contrato», `verify` en paralelo.
 - **El tamaño del lote.** `llm_batch_max_chars = 20000` tiene sus motivos (021
   R12/R15) y no se toca.
 - **El modelo y el motor `claude`.**
@@ -99,18 +101,31 @@ Propuestas. Las dudas que bloquean están en «Preguntas abiertas».
 
    Descartado: dejar la guía al final del sistema. El material del lote va después
    y seguiría sin compartirse.
+
+   Descartado: pasar el contexto y el material del lote al sistema, con la guía al
+   final del sistema. Comparte la caché igual y la guía no sale del sistema, pero
+   sube al canal del sistema lo que escribe el autor del PR (cuerpo y diff), que no
+   es de fiar.
+
+   El cuaderno (`notebook`) y lo que `persona_material` añade a `previous_comments`
+   y `learnings` también dependen de la persona. Hoy ya van al final del mensaje
+   de usuario y siguen ahí, después de la guía.
 2. **La hoja del motor `llm` pierde lo que no usa.** Con el mismo mecanismo de
    ADR-0065 (decisión 2), con parches anclados del manifiesto. Salen «Scope
    Discovery» y «Remote scope» de `diff-scope.md`. Lo que sobre en
-   `<output-contract>` se decide leyendo el tramo (P3).
+   `<output-contract>` se decide leyendo el tramo (pregunta 3).
+
+   El ahorro de `diff-scope.md` es pequeño: unos 1 500 caracteres (unos 370
+   tokens) de un sistema que ya se cachea y que, con la decisión 1, pasa a ser
+   común a todas las personas. No mueve la entrada sin caché. Lo que puede
+   pesar está en `<output-contract>`: 28 702 caracteres en cada llamada, aunque
+   vayan en caché.
 3. **`verify` en paralelo.** Un dial nuevo, `verifier_max_concurrent` (3 por
    defecto), fija cuántos candidatos se verifican a la vez. Todos siguen bajo
    `llm_max_concurrent_calls`. El resultado se ensambla en el orden de los
    candidatos, no en el de llegada: `verifications`, `merged` y el fingerprint
-   no dependen de quién termine antes. El contador propio del verificador
-   (`budget:verify:*`) ya reserva de forma atómica, así que admite ramas a la vez.
-4. **El razonamiento del verificador, con tope.** Pendiente de P2: bajar el
-   esfuerzo, poner un tope por candidato o esperar a medir el paralelo.
+   no dependen de quién termine antes. Hoy el verificador no admite ramas a la
+   vez: hay que hacer antes lo que cuenta «Diseño o contrato».
 
 ## Diseño o contrato
 
@@ -120,17 +135,47 @@ Propuestas. Las dudas que bloquean están en «Preguntas abiertas».
   ficha (`POST /api/config/node-prompts/{rol}/preview`) usa la misma lista y
   enseña el orden nuevo sin tocarla.
 - **Manifiesto.** Parches nuevos en `_PATCHES` para los tramos de
-  `diff-scope.md`, más los de `<output-contract>` que salgan de P3.
+  `diff-scope.md`, más los de `<output-contract>` que salgan de la pregunta 3.
   `validate_manifest` los exige una sola vez, como hoy.
 - **Fingerprint y grabaciones.** Cambiar el orden y la hoja cambia el fingerprint
   ([ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)). Las
-  grabaciones del gold set dejan de reproducirse y hay que regrabarlas (P6).
-  Paralelizar `verify` no cambia ningún prompt.
-- **Dial.** `verifier_max_concurrent` en `settings.py`, `.env.example` y la tabla de
-  [`operacion.md`](../../operacion.md) §2.
-- **La medida.** Se relanza la review del PR 107 en `2b0ecb4` con los mismos diales
-  y se compara su traza de LangSmith con la de partida, nodo a nodo: llamadas,
-  entrada, caché, salida y pared.
+  grabaciones del gold set dejan de reproducirse y hay que regrabarlas
+  (pregunta 6). Paralelizar `verify` no cambia ningún prompt, y la reproducción
+  busca cada respuesta por su fingerprint, no por el orden de llegada.
+- **`verify` en paralelo: lo que hay que cambiar antes.**
+  - *Estado por llamada.* `LlmVerifier` guarda la última llamada en la instancia
+    (`last_tokens`, `last_cached`, `last_tool_usage`) y el nodo los lee justo
+    después (`verify` en `graph/build.py`). Con ramas a la vez se pisan. Cada
+    candidato usa su propia instancia, o `verify` devuelve el uso junto al
+    resultado.
+  - *Comprobación de saldo.* La reserva de `budget:verify:*` es atómica, pero el
+    verificador antes reserva una estimación y la suelta en el acto (073 D2).
+    Con ramas a la vez, todas pueden pasar esa comprobación y fallar después en
+    la primera reserva del bucle, que cae al turno final sin reserva (D42). La
+    comprobación tiene que retener el saldo hasta que el bucle reserve su primer
+    turno, o las ramas tienen que repartirse el saldo antes de empezar.
+  - *Contexto de la traza.* El trazado se activa por contexto
+    ([ADR-0075](../../adr/0075-trazas-por-contexto-sin-puerto-propio.md)) y un
+    hilo nuevo no hereda los `contextvars`. Cada rama corre dentro de una copia
+    del contexto del nodo (`contextvars.copy_context().run`). Si no, sus llamadas
+    salen sin padre en LangSmith o, con el dial apagado, obedecen a un
+    `LANGSMITH_TRACING=true` heredado. Lo cubre un test.
+  - *Error transitorio.* Si una rama lanza un error transitorio, el nodo deja de
+    lanzar candidatos nuevos, espera a las ramas en curso y relanza, como hoy.
+- **Dial.** `verifier_max_concurrent` sigue «Un dial nuevo» de
+  [`desarrollo.md`](../../desarrollo.md) §3: el campo en `Settings` con
+  `Dial(...)`, su nombre en `escritorio/src/config/catalog.ts` y en `_CATALOG` de
+  `tests/test_panel_config.py`, y la tabla de [`operacion.md`](../../operacion.md)
+  §2. El grafo lo lee de los `Settings` efectivos de la review.
+- **La medida.** Se relanza la review del PR 107 en `2b0ecb4` con los mismos diales,
+  dos veces, porque la caché del proveedor varía de una corrida a otra. Se compara
+  la traza de LangSmith de cada relanzamiento con la de partida, nodo a nodo:
+  llamadas, entrada, caché, salida y pared. Para `reviewer` se mira también la
+  caché por lote y por persona.
+- **La medida de `verify`.** La decisión 1 cambia lo que encuentran las
+  personas, así que un relanzamiento no trae los mismos candidatos. `verify` se
+  mide aparte: se verifican de nuevo los 20 candidatos de la traza de partida, en
+  serie y en paralelo, con el mismo verificador.
 
 ## Riesgos
 
@@ -144,18 +189,25 @@ Propuestas. Las dudas que bloquean están en «Preguntas abiertas».
   checkpoint: si no baja la entrada sin caché, se revierte antes de seguir.
 - **Más presión sobre el proveedor.** `verify` en paralelo puede subir los 429. El
   semáforo `llm_max_concurrent_calls` lo acota, y el relanzamiento los cuenta.
+- **Menos caché en `verify`.** El sistema del verificador es el mismo para todos
+  los candidatos. En paralelo, las primeras ramas arrancan antes de que esté
+  escrito en la caché, como les pasa a las personas en el lote 1.
 - **Más parches, más fragilidad.** Si un volcado de la skill mueve una frase
   anclada, el worker no arranca (ADR-0065, Consecuencias). Cada parche nuevo
   añade un ancla.
 
 ## Criterios de hecho
 
-Umbrales propuestos (P5). Se miden en el relanzamiento del PR 107 frente a la
-traza de partida:
+Umbrales propuestos (pregunta 5). Se miden frente a la traza de partida, como
+cuenta «Diseño o contrato»:
 
-- La entrada sin caché de `reviewer` baja al menos un 40 % (de 1,63 M a ≤ 0,98 M).
-- La pared de `verify` baja al menos a la mitad (de 7 min 9 s a ≤ 3 min 35 s) con
-  los mismos candidatos.
+- La entrada sin caché de `reviewer` baja al menos un 40 % (de 1,63 M a ≤ 0,98 M)
+  en los dos relanzamientos del PR 107.
+- La pared de `verify` con los 20 candidatos de partida baja al menos a la mitad
+  (de 7 min 9 s a ≤ 3 min 35 s), y sus tokens no suben más de un 10 %.
+- Con `verify` en paralelo, `node_tokens.verify` y `cached_tokens.verify` suman lo
+  mismo que la traza, y las llamadas del verificador cuelgan del nodo en
+  LangSmith.
 - La hoja común del motor `llm` no lleva «Scope Discovery» ni «Remote scope».
 - El gold set regrabado no baja el recall ni sube los descartes frente a la
   grabación de la [059](../archivo/059-capas-del-prompt/spec.md).
@@ -167,11 +219,18 @@ traza de partida:
    el lote entre personas. Si no, la decisión 1 se queda en compartir solo la hoja
    común, que ya se cachea por persona, y el ahorro es pequeño.
 2. **Razonamiento del verificador:** ¿`reasoning_effort: low`, un tope de salida
-   por candidato o nada hasta medir el paralelo?
+   por candidato o nada hasta medir el paralelo? En la traza, `verify` sacó 82 k
+   tokens de razonamiento, y el paralelo no los baja: acorta la pared, no el
+   gasto. Si entra, necesita su propio criterio de hecho; si no, pasa a
+   No-objetivos.
 3. **¿Qué tramos de `<output-contract>` sobran en el motor `llm`?** Son 28 702
-   caracteres, la capa más grande. Se decide leyéndolos, antes del plan.
+   caracteres, la capa más grande. Se decide leyéndolos, antes del plan. Un
+   candidato: «Line provenance» pide `git blame` y habla de `pr-remote`.
 4. **ADR-0065:** ¿pasa a `Sustituido por` el ADR nuevo, o se anota con fecha que
-   su decisión 1 queda sustituida y el resto sigue?
+   su decisión 1 queda sustituida y el resto sigue? La regla `documentacion`
+   reserva la nota con fecha para matices menores, y el orden de las capas no lo
+   es. Con esa lectura, el ADR nuevo (0076) recoge el orden y el 0065 pasa a
+   `Sustituido por ADR-0076`.
 5. **¿Valen los umbrales de «Criterios de hecho»?**
 6. **Regrabar el gold set llama al modelo** (`RECORD=1`). ¿Se autoriza al
    implementar?
