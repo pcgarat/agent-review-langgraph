@@ -16,7 +16,7 @@
       usuario hasta la guía; la vista de la ficha devuelve el orden nuevo.
 - [x] **GM4** ADR-0076; ADR-0065 a `Sustituido por ADR-0076`; índice de ADR;
       `CONTEXT.md`, `arquitectura.md` y `operacion.md` §5.
-- [ ] **GM5** Persona: review real del PR 107 en `2b0ecb4` con los mismos diales;
+- [x] **GM5** Persona: review real del PR 107 en `2b0ecb4` con los mismos diales;
       entrada sin caché de `reviewer` frente a la traza de partida, anotada en la
       spec.
 
@@ -63,11 +63,13 @@ revierte el bloque antes de seguir.
 ## Bloque E — la medida y el cierre
 
 - [x] **GM17** `scripts/medir_verify.py` y su entrada en `operacion.md` §1.
-- [ ] **GM18** Persona: dos relanzamientos del PR 107 y la medida de `verify`;
-      cifras y criterios anotados en la spec. La medida de `verify` está hecha
-      (2026-12-22, en el [plan](plan.md)): 2 min 46 s frente a 7 min 9 s.
-      Faltan los dos relanzamientos.
-- [ ] **GM19** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
+- [x] **GM18** Persona: dos relanzamientos del PR 107 y la medida de `verify`;
+      cifras y criterios anotados en la spec. Hechos el 2026-12-22 (en el
+      [plan](plan.md)): `verify` 2 min 46 s frente a 7 min 9 s; `reviewer` −54 % y
+      −55 % de entrada sin caché. Los dos primeros relanzamientos destaparon que
+      `depth` elegía `focused` con la guía al final; arreglado y relanzado.
+- [x] **GM19** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
+      Se archiva tras el merge.
 
 **Checkpoint E.** Los criterios de hecho de la spec. `make ci` y `make docs-check`
 en verde.

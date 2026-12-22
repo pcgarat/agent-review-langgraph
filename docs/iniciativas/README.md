@@ -28,9 +28,8 @@ sin la 071 y la 073 hechas, y puede retirarse si con ellas ya no hace falta. La 
 es independiente de todas: arregla lo que el recorrido y el log de un nodo cuentan
 de sí mismos (enmendada el 2026-12-12). La 078 va detrás de la 075 y puede
 retirarse si la 075 basta. En la 077 manda la puerta sobre `select`
-(decidido el 2026-12-12). La 080 (consumo de la review) sale de la
-traza en LangSmith de la review del PR 107 del 2026-12-21. No depende de
-ninguna: la medida ya está tomada.
+(decidido el 2026-12-12). La 080 (consumo de la review) está
+implementada y medida con el PR 107; se archiva cuando su PR se mergee.
 
 | | Iniciativa | Estado |
 |---|---|---|
@@ -40,7 +39,7 @@ ninguna: la medida ya está tomada.
 | 076 | [El inline llega a GitHub](076-inline-con-commit/spec.md) | borrador. Tope de 3 inline hasta la 071 y la 073 |
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
 | 078 | [Cada nodo deja su registro](078-registro-de-nodo/spec.md) | borrador. Depende de la 075; retirable |
-| 080 | [La review gasta menos](080-consumo-de-la-review/spec.md) | aprobada el 2026-12-22, con plan y todo. Caché compartida entre personas, hoja más corta y `verify` en paralelo |
+| 080 | [La review gasta menos](080-consumo-de-la-review/spec.md) | implementada el 2026-12-22; se archiva tras el merge. Caché compartida entre personas (−54 % de entrada sin caché en `reviewer`), hoja más corta y `verify` en paralelo (de 7 min 9 s a 2 min 46 s) |
 
 ## Pendientes humanos o externos
 

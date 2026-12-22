@@ -158,16 +158,62 @@ Etiquetas nuevas, juzgadas contra el `head`:
 | | Traza de partida | Hoy, en serie (1) | Hoy, en paralelo (3) |
 |---|---|---|---|
 | Pared | 7 min 9 s | 8 min 13 s | 2 min 46 s |
-| Tokens | 0,71 M | 0,81 M | 0,80 M |
+| Tokens (entrada + salida) | 0,81 M | 0,81 M | 0,80 M |
 | Caché | 0,32 M | 0,33 M | 0,47 M |
 | Turnos / lecturas | — | 62 / 133 | 61 / 137 |
 | Veredictos | 16 `unproven`, 4 `refuted` | 13 `unproven`, 7 `refuted` | 11 `unproven`, 8 `refuted`, 1 `confirmed` |
 
 La pared en paralelo es el 39 % de la de partida: cumple el criterio
-(≤ 3 min 35 s). Frente a la serie del mismo día, los tokens bajan un 0,8 %. Frente a
-la traza suben un 13 %, pero la serie de hoy sube lo mismo (14 %): la diferencia
-es del modelo entre corridas, no del paralelo. La caché sube con el paralelo (de
-0,33 M a 0,47 M). Los veredictos cambian entre corridas, también en serie.
+(≤ 3 min 35 s). Los tokens son `node_tokens.verify`, entrada más salida: 810 404 en
+la partida, 808 467 en serie y 802 089 en paralelo (−1 %). Cumple el criterio
+(≤ +10 %). *Corrección del 2026-12-22:* la primera versión de esta tabla comparaba
+con los 0,71 M de entrada de la traza, sin la salida, y daba un +13 % que no
+existe. La caché sube con el paralelo (de 0,33 M a 0,47 M). Los veredictos
+cambian entre corridas, también en serie.
+
+### Relanzamientos del PR 107, 2026-12-22 (GM5, GM18)
+
+Cuatro reviews de `2b0ecb4` con los diales de la partida (revisión 49, que solo
+añade `verifier_max_concurrent = 3`), encoladas como el lanzamiento del panel con
+`pipeline_id` `medida-080-1` a `medida-080-4`. Cada una tiene su hilo y su saldo, y
+el hilo de partida no se toca. Las cifras salen de la traza de LangSmith de cada
+una, sumada por nodo (`langgraph_node` de cada llamada). `node_tokens` y
+`cached_tokens` del checkpoint coinciden con la traza en `verify`.
+
+Las dos primeras no valen para el criterio. `depth` eligió `focused` y entraron 3
+personas en vez de 10. La causa fue la guía del paso al final del mensaje de
+usuario: con el estado de la partida, `focused` 8 de 8 veces; con la guía delante,
+`full` 8 de 8, con el código de la 080 y con el anterior. Se arregló con
+`guide_first` (enmienda de D1 en la spec, corrección de ADR-0076) y se relanzó dos
+veces más.
+
+| | Partida | `medida-080-3` | `medida-080-4` |
+|---|---|---|---|
+| `depth` / personas | `full` / 10 | `full` / 10 | `full` / 10 |
+| `reviewer`: llamadas (429) | 201 (58) | 187 (40) | 194 (44) |
+| `reviewer`: entrada | 3,47 M | 3,60 M | 3,57 M |
+| `reviewer`: en caché | 1,84 M (53 %) | 2,84 M (79 %) | 2,83 M (79 %) |
+| `reviewer`: **sin caché** | **1,63 M** | **0,76 M (−54 %)** | **0,74 M (−55 %)** |
+| `reviewer`: salida / pared | 63 k / 2 min 49 s | 50 k / 2 min 52 s | 43 k / 2 min 50 s |
+| `verify`: candidatos / llamadas | 20 / 76 | 20 / 67 | 20 / 66 |
+| `verify`: tokens / caché | 0,81 M / 0,32 M | 0,81 M / 0,33 M | 0,80 M / 0,28 M |
+| `verify`: pared | 7 min 9 s | 3 min 40 s | 5 min 34 s |
+| Orquestador (3 pasos) | 57 k, 8 s | 56 k, 8 s | 56 k, 15 s |
+| Total | 10 min 25 s | 7 min 6 s | 8 min 59 s |
+| Hallazgos / sin saldo | 66 / `adversarial` | 49 / 3 personas | 45 / `adversarial` |
+
+- La entrada sin caché de `reviewer` baja más del 40 % en los dos: cumple. La
+  pared de `reviewer` no cambia; la marcan los 429 del proveedor.
+- La pared de `verify` en los relanzamientos depende de los candidatos, que son
+  otros. El criterio se mide con los de la partida (tabla anterior). En
+  `medida-080-4` el verificador razonó 123 k tokens frente a 82 k de la partida.
+- Las 66 y 67 llamadas del verificador cuelgan del nodo `verify` en la traza:
+  ninguna queda fuera de un nodo.
+- `medida-080-1` y `-2` (`focused`, 3 personas) se cortaron por el tope de
+  400 000 de cada persona y quedaron incompletas. Su `reviewer` sí llevó el 71 % y
+  el 88 % a caché.
+- Cada relanzamiento publicó un comentario de resumen en el PR 107, ninguno en
+  línea.
 
 `make eval RECORD=1` necesita `LLM_API_KEY` en el entorno. En esta máquina la
 clave está en `data/stack.env` y no en `.env`; la corrida se lanzó con la

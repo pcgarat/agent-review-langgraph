@@ -2,7 +2,7 @@
 
 # La review gasta menos
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 ## Objetivo
 
@@ -255,6 +255,20 @@ cuenta «Diseño o contrato»:
 - El gold set regrabado no baja el recall ni sube los descartes frente a la
   grabación de la [059](../archivo/059-capas-del-prompt/spec.md).
 - `make ci` en verde, incluido `make docs-check`.
+
+**Resultado, 2026-12-22.** Se cumplen todos. Las cifras, en el
+[plan](plan.md) («Medida de `verify`» y «Relanzamientos del PR 107»):
+
+- `reviewer` sin caché: 0,76 M (−54 %) y 0,74 M (−55 %) en los relanzamientos
+  `medida-080-3` y `-4`. Los dos primeros no cuentan: `depth` eligió `focused`
+  por la guía al final del mensaje, y se corrigió (enmienda de D1).
+- `verify` con los 20 candidatos de partida: 2 min 46 s, y 802 089 tokens frente
+  a 810 404 (−1 %, entrada más salida en los dos lados).
+- `node_tokens.verify` y `cached_tokens.verify` coinciden con la traza en los dos
+  relanzamientos, y las llamadas del verificador cuelgan del nodo `verify`.
+- La hoja sin los tramos de D2: lo fija `tests/test_prompt_assembly.py`.
+- Gold set: recall de 12/16 a 15/16 y ningún descarte (GM10, en el plan).
+- `make ci` en verde.
 
 ## Preguntas abiertas
 
