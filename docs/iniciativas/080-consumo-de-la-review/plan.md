@@ -148,6 +148,27 @@ Etiquetas nuevas, juzgadas contra el `head`:
   `acceptable`, pero caen a 3 y 5 líneas de dos trampas, y el oráculo exige más
   de 5 entre etiquetas del mismo fichero.
 
+### Medida de `verify`, 2026-12-22 (GM18, primera parte)
+
+`scripts/medir_verify.py` sobre el hilo de partida
+(`pcgarat/agent-review-langgraph:107:2b0ecb4…:panel`), los mismos 20 candidatos
+(6 más quedan fuera del tope), con el verificador de fábrica
+(`deepseek-v4-flash-revisor`, razonamiento `medium`).
+
+| | Traza de partida | Hoy, en serie (1) | Hoy, en paralelo (3) |
+|---|---|---|---|
+| Pared | 7 min 9 s | 8 min 13 s | 2 min 46 s |
+| Tokens | 0,71 M | 0,81 M | 0,80 M |
+| Caché | 0,32 M | 0,33 M | 0,47 M |
+| Turnos / lecturas | — | 62 / 133 | 61 / 137 |
+| Veredictos | 16 `unproven`, 4 `refuted` | 13 `unproven`, 7 `refuted` | 11 `unproven`, 8 `refuted`, 1 `confirmed` |
+
+La pared en paralelo es el 39 % de la de partida: cumple el criterio
+(≤ 3 min 35 s). Frente a la serie del mismo día, los tokens bajan un 0,8 %. Frente a
+la traza suben un 13 %, pero la serie de hoy sube lo mismo (14 %): la diferencia
+es del modelo entre corridas, no del paralelo. La caché sube con el paralelo (de
+0,33 M a 0,47 M). Los veredictos cambian entre corridas, también en serie.
+
 `make eval RECORD=1` necesita `LLM_API_KEY` en el entorno. En esta máquina la
 clave está en `data/stack.env` y no en `.env`; la corrida se lanzó con la
 variable en la orden.

@@ -64,7 +64,9 @@ revierte el bloque antes de seguir.
 
 - [x] **GM17** `scripts/medir_verify.py` y su entrada en `operacion.md` §1.
 - [ ] **GM18** Persona: dos relanzamientos del PR 107 y la medida de `verify`;
-      cifras y criterios anotados en la spec.
+      cifras y criterios anotados en la spec. La medida de `verify` está hecha
+      (2026-12-22, en el [plan](plan.md)): 2 min 46 s frente a 7 min 9 s.
+      Faltan los dos relanzamientos.
 - [ ] **GM19** Cierre: spec `implementada`, índice, `arquitectura.md` §6 y panel.
 
 **Checkpoint E.** Los criterios de hecho de la spec. `make ci` y `make docs-check`
