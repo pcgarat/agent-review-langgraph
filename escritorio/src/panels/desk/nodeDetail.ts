@@ -271,11 +271,14 @@ function summaryCaption(name: string, summary: Readonly<Record<string, number>>)
     }
     case 'stamp':
       return `${NUMBER.format(n('publish'))} para publicar`
-    case 'publish':
+    case 'publish': {
       if (n('published') === 0) return 'No se escribió en el PR'
-      return n('inline') > 0
-        ? `Comentario en el PR · ${NUMBER.format(n('inline'))} en línea`
-        : 'Comentario en el PR'
+      const parts = ['Comentario en el PR']
+      if (n('inline') > 0) parts.push(`${NUMBER.format(n('inline'))} en línea`)
+      // 076: un inline que el VCS rechazó va al resumen; la ficha lo cuenta.
+      if (n('failed') > 0) parts.push(`${NUMBER.format(n('failed'))} rechazados por el VCS`)
+      return parts.join(' · ')
+    }
     default:
       return null
   }

@@ -369,7 +369,7 @@ def test_la_traza_cuenta_lo_que_hizo_cada_paso(tmp_path: Path) -> None:
     ]
     assert by_name["merge"].summary == {"before": 1, "after": 1}
     assert by_name["stamp"].summary == {"publish": 1, "other": 0}
-    assert by_name["publish"].summary == {"published": 1, "inline": 1}
+    assert by_name["publish"].summary == {"published": 1, "inline": 1, "failed": 0}
     assert by_name["hitl"].summary is None
 
 
@@ -383,3 +383,65 @@ def test_la_traza_de_un_hilo_sin_descartes_no_falla(tmp_path: Path) -> None:
     persona = next(node for node in trace.nodes if node.name == "reviewer")
     assert persona.summary == {"returned": 0, "contract": 0, "l0": 0, "kept": 0}
     assert persona.discarded == []
+
+
+def test_el_tope_de_inline_es_el_que_recibe_el_grafo(tmp_path: Path) -> None:
+    # 076 D6: el motor claude publica con `guards.max_inline_comments`, no con un 20 fijo.
+    from agent_review.ports.vcs import InlineAnchor
+
+    vcs = FakeVcs(
+        anchors={
+            "tests/FooTest.php": _ancla(),
+            "tests/BarTest.php": InlineAnchor(path="tests/BarTest.php", line=3),
+        }
+    )
+    store = _store(tmp_path)
+    graph = build_claude_graph(
+        vcs=vcs, reviewers=[ClaudeArtifactReviewer(store)], max_inline=1
+    ).compile(checkpointer=InMemorySaver())
+    uno = make_finding("Uno").model_copy(update={"id": "uno"})
+    dos = make_finding("Dos", file="tests/BarTest.php").model_copy(
+        update={"id": "dos", "evidence": ["tests/BarTest.php:3 falta assert"]}
+    )
+    _invoke(graph, store, [uno, dos])
+    graph.invoke(
+        Command(
+            resume=_decision([("uno", DecisionOutcome.APPROVED), ("dos", DecisionOutcome.APPROVED)])
+        ),
+        config=_config(),
+    )
+
+    assert len(vcs.inlines) == 1
+    assert vcs.comments, "el otro va al resumen"
+
+
+def test_el_worker_pasa_al_motor_claude_el_tope_de_la_politica(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    worker_main = sys.modules["agent_review.worker.main"]
+    capturado: dict[str, object] = {}
+
+    def fake_build_claude_graph(**kwargs):  # noqa: ANN003
+        capturado["max_inline"] = kwargs["max_inline"]
+
+        class _Builder:
+            def compile(self, checkpointer=None):  # noqa: ANN001
+                del checkpointer
+                return "compiled"
+
+        return _Builder()
+
+    monkeypatch.setattr(worker_main, "build_claude_graph", fake_build_claude_graph)
+    monkeypatch.setattr(worker_main, "build_checkpointer", lambda *a, **k: object())
+    monkeypatch.setattr(worker_main, "build_vcs", lambda settings: object())
+    monkeypatch.setattr(worker_main, "build_chat", lambda settings: None)
+    monkeypatch.setattr(worker_main, "build_progress", lambda settings: None)
+    monkeypatch.setattr(worker_main, "build_cancellation", lambda settings: None)
+    politica = Settings().autonomy_policy
+    politica = {**politica, "guards": {**politica["guards"], "max_inline_comments": 3}}
+
+    build_runtime(Settings(review_engine="claude", database_url="", autonomy_policy=politica))
+
+    assert capturado["max_inline"] == 3

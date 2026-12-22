@@ -507,6 +507,12 @@ def validate_policy_document(document: Mapping[str, Any]) -> PolicyEngine:
     guards = document.get("guards", {})
     if guards is not None and not isinstance(guards, dict):
         raise PolicyError("guards debe ser un mapa")
+    if guards and "max_inline_comments" in guards:
+        # Lo leen los dos motores al montar (076 D6): un valor roto pararía todas
+        # las reviews en vez de responder 400 al publicar.
+        cap = guards["max_inline_comments"]
+        if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+            raise PolicyError(f"guards.max_inline_comments debe ser un entero no negativo: {cap!r}")
     rules = document.get("rules", [])
     if not isinstance(rules, list):
         raise PolicyError("rules debe ser una lista")

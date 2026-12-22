@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-10-16
+Última modificación: 2026-12-22 | Creado: 2026-10-16
 
 # 11 — Recorrido de una review, caso a caso
 
@@ -224,7 +224,7 @@ cuando no le toca.
 | ④ | `policy` | `merged` | `decisions` | — (puro, lee la política publicada) | No |
 | ⑤ | `hitl` | `decisions`, `human_decisions` | `human_decisions` | `interrupt` | **Nunca** |
 | ⑥ | `fix_dispatch` | `merged`, `decisions`, `human_decisions`, `fixes` | `fixes` | LLM fixer, lee ficheros del VCS | Sí |
-| ⑦ | `publish` | casi todo | `published`, `inlined_count` | Comenta en el PR | Sí |
+| ⑦ | `publish` | casi todo | `published`, `inlined_count`, `inline_failed` | Comenta en el PR | Sí |
 | ⑧ | `fix_wait` | `fixes`, `fix_resolution` | `fixes`, `fix_resolution=None` | `interrupt` | **Nunca** |
 | ⑨ | `publish_fix` | `fixes`, `merged` | — | Comenta en el PR | Sí |
 | ⑩ | `notify_fix` | `fixes` | — | Encola aviso para Teams | Sí |

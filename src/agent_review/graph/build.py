@@ -112,6 +112,15 @@ from agent_review.verification.l0 import context_scope_for
 
 logger = logging.getLogger(__name__)
 
+# Tope de inline cuando la politica no trae `guards.max_inline_comments`.
+DEFAULT_MAX_INLINE = 20
+
+
+def max_inline_of(policy: PolicyEngine) -> int:
+    """`guards.max_inline_comments` de la politica, el tope de los dos motores."""
+    return int(policy.guards.get("max_inline_comments", DEFAULT_MAX_INLINE))
+
+
 _SEVERITY_ORDER = {
     Severity.P0: 0,
     Severity.P1: 1,
@@ -259,6 +268,9 @@ class ReviewState(TypedDict, total=False):
     # continua desde el checkpoint) retome justo el aviso.
     published: bool
     inlined_count: int
+    # Inline que el VCS rechazo con un error no transitorio (076): el hallazgo va
+    # al resumen igual, y la ficha lo cuenta para que el fallo no sea mudo.
+    inline_failed: int
     # Fase 3: resultado del fix por hallazgo. Reducer de merge por `finding_id`
     # (como `_merge_sources`): un fix no re-ejecutado conserva su resultado.
     fixes: Annotated[dict[str, FixResult], _merge_fixes]
@@ -2144,7 +2156,7 @@ def build_graph(
         return _publish_review(
             state,
             vcs=vcs,
-            max_inline=int(policy.guards.get("max_inline_comments", 20)),
+            max_inline=max_inline_of(policy),
             delivery=delivery,
         )
 
@@ -2353,9 +2365,6 @@ def build_graph(
 
 
 _STAMP_REASON = "elegir si se publica"
-# Mismo tope que `guards.max_inline_comments` por defecto. Este grafo no lee
-# la politica: el sello no pasa por `PolicyEngine`.
-_CLAUDE_MAX_INLINE = 20
 
 
 def build_claude_graph(
@@ -2368,12 +2377,15 @@ def build_claude_graph(
     retry_policy: RetryPolicy | None = None,
     progress: ProgressPort | None = None,
     cancel: CancelCheck | None = None,
+    max_inline: int = DEFAULT_MAX_INLINE,
 ) -> StateGraph[ReviewState]:
     """Grafo del motor `claude` (025).
 
     scope → reviewer → merge → stamp → hitl → publish → notify. El cargador del
     artefacto entra como una persona mas. No hay `verify`, ni `policy`, ni
-    `fix_dispatch`.
+    `fix_dispatch`. `max_inline` es `guards.max_inline_comments` de la politica
+    publicada (076 D6): el sello no pasa por `PolicyEngine`, pero el tope es el
+    mismo que en el motor `llm`.
     """
     if not reviewers:
         raise ValueError("el grafo claude necesita al menos la persona del artefacto")
@@ -2504,7 +2516,7 @@ def build_claude_graph(
                 return update
 
     def publish(state: ReviewState) -> ReviewState:
-        return _publish_review(state, vcs=vcs, max_inline=_CLAUDE_MAX_INLINE, delivery=None)
+        return _publish_review(state, vcs=vcs, max_inline=max_inline, delivery=None)
 
     def notify(state: ReviewState) -> ReviewState:
         return _notify_review(state, vcs=vcs, chat=chat)
@@ -2602,7 +2614,7 @@ def _publish_review(
             "No se pudo leer el diff de este PR, así que no hay review.\n\n"
             f"{unavailable_diff}\n",
         )
-        return {"published": True, "inlined_count": 0}
+        return {"published": True, "inlined_count": 0, "inline_failed": 0}
     findings = _merged(state)
     decisions = state.get("decisions", [])
     human = state.get("human_decisions")
@@ -2705,6 +2717,7 @@ def _publish_review(
 
     inlined: list[Finding] = []
     summary_only: list[Finding] = []
+    inline_failed = 0
 
     for finding in ordered:
         decision = by_id[_finding_id(finding)]
@@ -2762,6 +2775,7 @@ def _publish_review(
                 path=anchor.path,
                 line=anchor.line,
                 body=body,
+                commit_id=request.head_sha,
                 from_line=anchor.from_line,
             )
             published.append(ReviewMarker(id="", body=body))
@@ -2770,6 +2784,7 @@ def _publish_review(
             if _inline_failure_is_transient(exc):
                 raise
             logger.exception("Fallo al publicar inline %s:%s", finding.file, finding.line)
+            inline_failed += 1
             summary_only.append(finding)
 
     summary = _render_summary(
@@ -2793,7 +2808,7 @@ def _publish_review(
     )
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)
-    return {"published": True, "inlined_count": len(inlined)}
+    return {"published": True, "inlined_count": len(inlined), "inline_failed": inline_failed}
 
 
 def _notify_review(

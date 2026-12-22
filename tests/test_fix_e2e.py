@@ -67,9 +67,17 @@ class _Vcs:
         return InlineAnchor(path=path, line=2)
 
     def post_inline_comment(
-        self, repo: str, pr_id: int, *, path: str, line: int, body: str, from_line=None
+        self,
+        repo: str,
+        pr_id: int,
+        *,
+        path: str,
+        line: int,
+        body: str,
+        commit_id: str,
+        from_line=None,
     ) -> None:
-        del repo, pr_id, path, line, from_line
+        del repo, pr_id, path, line, commit_id, from_line
         self.inlines.append(body)
 
     def post_comment(self, repo: str, pr_id: int, body: str) -> None:

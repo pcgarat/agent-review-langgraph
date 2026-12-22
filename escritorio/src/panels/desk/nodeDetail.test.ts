@@ -86,6 +86,21 @@ describe('detalle de un nodo', () => {
     expect(JSON.stringify(reviewer)).not.toContain('read_file')
   })
 
+  it('publish cuenta los inline que el VCS rechazó', () => {
+    const detail: ReviewSessionDetail = {
+      ...DONE,
+      trace: {
+        state: 'completed',
+        next: [],
+        nodes: [{ name: 'publish', summary: { published: 1, inline: 2, failed: 1 } }],
+      },
+    }
+    expect(nodeDetail({ nodeId: 'publish', detail, published: PUBLISHED })).toMatchObject({
+      kind: 'done',
+      cifras: 'Comentario en el PR · 2 en línea · 1 rechazados por el VCS',
+    })
+  })
+
   it('una persona enseña sus cifras y la que no corrió dice que no se ejecutó', () => {
     const detail: ReviewSessionDetail = {
       ...DONE,

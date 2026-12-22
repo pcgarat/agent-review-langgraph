@@ -272,11 +272,23 @@ class GithubVcsAdapter:
         path: str,
         line: int,
         body: str,
+        commit_id: str,
         from_line: int | None = None,
     ) -> None:
         del repo
+        # 076 D7: el ancla sale del diff vivo del PR (`resolve_inline_anchor`). Si
+        # la cabeza ya no es el commit revisado, esa línea no es la de `commit_id`
+        # y GitHub la pondría en otro sitio o respondería 422. No se publica.
+        head = self.get_pull_request("", pr_id).head_sha
+        if head and head != commit_id:
+            raise GithubError(
+                f"El PR {pr_id} avanzó a {head[:12]} y el inline es de {commit_id[:12]}: "
+                f"no se ancla {path}:{line}"
+            )
+        # Sin `commit_id`, la API de review comments responde 422 (076).
         payload: dict[str, object] = {
             "body": body,
+            "commit_id": commit_id,
             "path": path,
             "line": line,
             "side": "RIGHT",

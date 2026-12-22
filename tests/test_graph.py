@@ -44,6 +44,8 @@ class FakeVcs:
     ) -> None:
         self.comments: list[tuple[str, int, str]] = []
         self.inlines: list[tuple[str, int, str, int, str]] = []
+        # Commit de cada inline, en el mismo orden que `inlines` (076).
+        self.commit_ids: list[str] = []
         self._anchors = anchors or {}
         self._diff = diff
         # El PR recuerda lo publicado, como haria Bitbucket: el publish lo lee
@@ -104,10 +106,12 @@ class FakeVcs:
         path: str,
         line: int,
         body: str,
+        commit_id: str,
         from_line: int | None = None,
     ) -> None:
         del from_line
         self.inlines.append((repo, pr_id, path, line, body))
+        self.commit_ids.append(commit_id)
         # Bitbucket conserva el comentario: el siguiente publish lo vera.
         self.markers.append(ReviewMarker(id=f"i{len(self.markers)}", body=body))
 
@@ -1532,13 +1536,20 @@ def test_reintento_tras_fallo_transitorio_del_inline_lo_cuelga() -> None:
             path: str,
             line: int,
             body: str,
+            commit_id: str,
             from_line: int | None = None,
         ) -> None:
             if self.fail_bar and path == "tests/BarTest.php":
                 self.fail_bar = False
                 raise TransientError("inline caido")
             super().post_inline_comment(
-                repo, pr_id, path=path, line=line, body=body, from_line=from_line
+                repo,
+                pr_id,
+                path=path,
+                line=line,
+                body=body,
+                commit_id=commit_id,
+                from_line=from_line,
             )
 
     primero = make_finding(title="Ya anclado", file="tests/FooTest.php").model_copy(
@@ -2316,3 +2327,53 @@ def test_block_personas_lleva_su_persona_aunque_el_bloque_tenga_un_miembro() -> 
     )
     personas = _block_personas([one, two], {"uno": "correctness", "dos": "security"})
     assert personas == {"uno": ["correctness"], "dos": ["security"]}
+
+
+def test_publish_ancla_el_inline_al_commit_revisado() -> None:
+    # 076 D1: GitHub exige `commit_id`; es el commit contra el que se resolvió el ancla.
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile()
+
+    graph.invoke(
+        {"request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"}, "findings": []}
+    )
+
+    assert vcs.commit_ids == ["abc"]
+
+
+def test_un_inline_rechazado_por_el_vcs_se_cuenta_y_va_al_resumen() -> None:
+    # 076 D3 y D4: un 422 no es transitorio. El hallazgo sigue al resumen, pero el
+    # recorrido dice cuántos rechazó el VCS en vez de un «Comentario en el PR» mudo.
+    from agent_review.adapters.github_vcs import GithubError
+    from agent_review.trace import read_trace
+
+    class _RejectingVcs(FakeVcs):
+        def post_inline_comment(self, *args: object, **kwargs: object) -> None:
+            del args, kwargs
+            raise GithubError("GitHub rechazo comentario inline (422): commit_id")
+
+    vcs = _RejectingVcs(
+        anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)}
+    )
+    reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    saver = InMemorySaver()
+    graph = build_graph(vcs=vcs, reviewers=reviewers, policy=policy).compile(checkpointer=saver)
+    config = {"configurable": {"thread_id": "rechazo"}}
+
+    result = graph.invoke(
+        {"request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"}, "findings": []},
+        config=config,
+    )
+
+    assert result["inline_failed"] == 1
+    assert result["inlined_count"] == 0
+    assert vcs.inlines == []
+    assert "Falta test" in vcs.comments[-1][2]
+    trace = read_trace(saver, "rechazo")
+    assert trace is not None
+    publish = next(node for node in trace.nodes if node.name == "publish")
+    assert publish.output == "Comentario en el PR · 1 rechazados por el VCS"
+    assert publish.summary == {"published": 1, "inline": 0, "failed": 1}

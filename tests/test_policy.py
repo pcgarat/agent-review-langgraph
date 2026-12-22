@@ -424,6 +424,7 @@ def test_publicar_la_politica_valida_los_campos_de_cada_regla() -> None:
 
     ok = {"rules": [{"when": {"severity": ["P1"], "paths": "src/**"}, "action": "report"}]}
     validate_policy_document(ok)
+    validate_policy_document({"guards": {"max_inline_comments": 3}})
     bad = [
         ({"max_autonomy": "fix_auto"}, "dial aparte"),
         ({"rules": {"a": 1}}, "lista"),
@@ -433,6 +434,10 @@ def test_publicar_la_politica_valida_los_campos_de_cada_regla() -> None:
         ({"rules": [{"when": {"confidence": ["alta"]}, "action": "report"}]}, "entero"),
         ({"rules": [{"when": {"paths": [1]}, "action": "report"}]}, "glob"),
         ({"guards": ["x"]}, "guards"),
+        ({"guards": {"max_inline_comments": None}}, "max_inline_comments"),
+        ({"guards": {"max_inline_comments": "tres"}}, "max_inline_comments"),
+        ({"guards": {"max_inline_comments": -1}}, "max_inline_comments"),
+        ({"guards": {"max_inline_comments": True}}, "max_inline_comments"),
     ]
     for document, message in bad:
         with pytest.raises(PolicyError, match=message):

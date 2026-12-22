@@ -247,9 +247,11 @@ class TwgVcsAdapter:
         path: str,
         line: int,
         body: str,
+        commit_id: str,
         from_line: int | None = None,
     ) -> None:
-        del repo
+        # Bitbucket ancla al diff del PR: no pide el commit (076 D2).
+        del repo, commit_id
         args = [
             "prs",
             "comment",

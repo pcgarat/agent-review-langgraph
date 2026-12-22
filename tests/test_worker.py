@@ -108,9 +108,10 @@ class FakeVcs:
         path: str,
         line: int,
         body: str,
+        commit_id: str,
         from_line: int | None = None,
     ) -> None:
-        del repo, pr_id, line, from_line
+        del repo, pr_id, line, commit_id, from_line
         self.inlines.append(f"{path}:{body}")
 
     def post_comment(self, repo: str, pr_id: int, body: str) -> None:
@@ -263,9 +264,17 @@ class _DiffVcs:
         return InlineAnchor(path=key, line=line) if line else None
 
     def post_inline_comment(
-        self, repo: str, pr_id: int, *, path: str, line: int, body: str, from_line=None
+        self,
+        repo: str,
+        pr_id: int,
+        *,
+        path: str,
+        line: int,
+        body: str,
+        commit_id: str,
+        from_line=None,
     ) -> None:
-        del repo, pr_id, from_line
+        del repo, pr_id, commit_id, from_line
         self.inlines.append(f"{path}:{line}")
 
     def post_comment(self, repo: str, pr_id: int, body: str) -> None:

@@ -459,7 +459,9 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   ([ADR-0003](adr/0003-autonomia-como-politica-por-hallazgo.md)): `default_action`,
   `severity_gate`, `rules` en orden (gana la primera que casa) y `guards`. Claves
   válidas en `when`: `protected_subject`, `severity`, `autofix_class`, `confidence` y
-  `paths`; una desconocida se rechaza al publicar. No lleva `max_autonomy`, que es su
+  `paths`; una desconocida se rechaza al publicar, igual que un
+  `guards.max_inline_comments` que no sea un entero no negativo (lo leen los dos
+  motores, 076). No lleva `max_autonomy`, que es su
   propio dial: publicarla con él responde `400`. El bloque `severity_gate`
   ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md), extendido por
   [ADR-0074](adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md)) es el

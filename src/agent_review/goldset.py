@@ -320,9 +320,10 @@ class GoldsetVcs:
         path: str,
         line: int,
         body: str,
+        commit_id: str,
         from_line: int | None = None,
     ) -> None:
-        del repo, pr_id, path, line, body, from_line
+        del repo, pr_id, path, line, body, commit_id, from_line
 
     def post_comment(self, repo: str, pr_id: int, body: str) -> None:
         del repo, pr_id, body

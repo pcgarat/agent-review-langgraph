@@ -154,16 +154,51 @@ def test_resolve_inline_anchor_sin_coincidencia() -> None:
     assert adapter.resolve_inline_anchor("", 417, path="otro.php", text="x") is None
 
 
+def test_post_inline_comment_manda_el_commit() -> None:
+    """Sin `commit_id`, GitHub responde 422 a todo inline (076)."""
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"head": {"sha": "deadbeef"}})
+        captured["body"] = httpx.Response(200, content=request.content).json()
+        return httpx.Response(201, json={"id": 1})
+
+    _adapter(handler).post_inline_comment(
+        "", 417, path="src/Foo.php", line=2, body="hola", commit_id="deadbeef"
+    )
+    assert captured["body"]["commit_id"] == "deadbeef"
+
+
+def test_post_inline_comment_no_ancla_si_el_pr_avanzo() -> None:
+    """El ancla sale del diff vivo: con otra cabeza no vale para `commit_id` (076 D7)."""
+    posts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posts.append(str(request.url))
+            return httpx.Response(201, json={"id": 1})
+        return httpx.Response(200, json={"head": {"sha": "nuevo"}, "base": {"sha": "b"}})
+
+    with pytest.raises(GithubError, match="avanzó"):
+        _adapter(handler).post_inline_comment(
+            "", 417, path="src/Foo.php", line=2, body="hola", commit_id="viejo"
+        )
+    assert posts == []
+
+
 def test_post_inline_comment_usa_side_right() -> None:
     captured: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"head": {"sha": "abc"}})
         captured["url"] = str(request.url)
         captured["body"] = httpx.Response(200, content=request.content).json()
         return httpx.Response(201, json={"id": 1})
 
     adapter = _adapter(handler)
-    adapter.post_inline_comment("", 417, path="src/Foo.php", line=2, body="hola")
+    adapter.post_inline_comment("", 417, path="src/Foo.php", line=2, body="hola", commit_id="abc")
     assert captured["url"].endswith("/pulls/417/comments")
     assert captured["body"]["side"] == "RIGHT"
     assert captured["body"]["line"] == 2
@@ -174,11 +209,13 @@ def test_post_inline_comment_con_rango_usa_start_line() -> None:
     captured: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"head": {"sha": "abc"}})
         captured["body"] = httpx.Response(200, content=request.content).json()
         return httpx.Response(201, json={"id": 1})
 
     _adapter(handler).post_inline_comment(
-        "", 417, path="src/Foo.php", line=5, body="hola", from_line=3
+        "", 417, path="src/Foo.php", line=5, body="hola", commit_id="abc", from_line=3
     )
     assert captured["body"]["start_line"] == 3
     assert captured["body"]["start_side"] == "RIGHT"
