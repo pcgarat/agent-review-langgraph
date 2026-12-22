@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-12-12
+Última modificación: 2026-12-22 | Creado: 2026-12-12
 
 # El inline llega a GitHub
 
@@ -30,7 +30,7 @@ hallazgos llevan `confidence == 50` y `publish` los manda al resumen
 - Decidir qué hallazgos van en línea. La regla de confianza 50, el tope
   `max_inline_comments` y el cupo son de la
   [071](../071-comentario-con-cupo/spec.md).
-- El texto de cada comentario. Es la [072](../072-informe-del-hallazgo/spec.md).
+- El texto de cada comentario. No cambia.
 - Cambiar cómo publica Bitbucket. Su adaptador recibe el campo nuevo y conserva
   su payload.
 - Reintentar un 422. No es transitorio: un reintento daría el mismo error.

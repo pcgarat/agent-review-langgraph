@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-12-12
+Última modificación: 2026-12-22 | Creado: 2026-12-12
 
 # El recorrido cuenta lo que pasó
 
@@ -65,13 +65,14 @@ la de `verify` no dice qué pasó con cada veredicto.
   la [077](../077-puerta-y-orquestador/spec.md). Aquí solo se arregla que la ficha
   no diga «No se ejecutó» de una persona que corrió (defecto 6).
 - **El verificador.** Que no lea es la [073](../archivo/073-verificador-que-lee/spec.md).
-- **El texto publicado.** Es la [072](../072-informe-del-hallazgo/spec.md).
+- **El texto publicado.** Lo que entra en el comentario es la
+  [071](../071-comentario-con-cupo/spec.md).
 - **El inline.** Que GitHub rechace los inline con 422 es la
   [076](../076-inline-con-commit/spec.md), que también da salida a los rechazados en
   la pestaña de `publish`.
 - **Un registro escrito por cada nodo y un descriptor por nodo en el escritorio.**
-  Es la [078](../078-registro-de-nodo/spec.md). Aquí primero se consigue que el dato
-  exista.
+  Lo proponía la 078, retirada el 2026-12-22: con las ramas de `_output_of` y el
+  test de contrato de la decisión 2 basta.
 - **Saltarse la cadena de fix y `notify` cuando no hay nada que hacer.** Cuestan ~1
   ms cada uno. Lo que molesta es la pestaña vacía, y eso lo arregla la decisión 10.
 - **Cambiar el formato del trace para terceros.** `ReviewTrace` sigue siendo el

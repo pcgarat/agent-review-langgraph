@@ -85,6 +85,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0074](0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md) | Extiende el 0024: `on_unverified: hold` esconde lo que el verificador no confirmó leyendo; `degrade_to: step` baja un escalón. Lo que no pudo leer se publica degradado | Aceptado |
 | [0075](0075-trazas-por-contexto-sin-puerto-propio.md) | Trazas en LangSmith por contexto y por dial, sin puerto propio: solo `tracing.py` importa el SDK, las fronteras pasan por `boundary_run` y la traza nunca tumba una review | Aceptado |
 | [0076](0076-lo-comun-primero-y-la-guia-al-final.md) | La hoja por capas abre con lo común a todas las personas y acaba con la guía, en el mensaje de usuario | Aceptado |
+| [0077](0077-el-resumen-publica-un-cupo.md) | Extiende el 0006: el resumen publica como máximo ocho bloques que no son P0, ordenados por veredicto y severidad, y deja las notas de las personas en el estado | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

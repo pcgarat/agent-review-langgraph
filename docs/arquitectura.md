@@ -714,14 +714,14 @@ PR 107): el panel no borra una review en vuelo, un caso del gold set roto da `40
 y Cancelar vuelve en pausa. Implementada el 2026-12-21 y archivada el mismo día:
 [073](iniciativas/archivo/073-verificador-que-lee/spec.md) (el verificador lee antes
 de juzgar), con los bloques A–E en el código y el bloque H (la política del
-despliegue) publicado desde la ficha. En borrador, sin código: [071](iniciativas/071-comentario-con-cupo/spec.md)
-(el comentario publica un cupo),
-[072](iniciativas/072-informe-del-hallazgo/spec.md) (el informe de lo que se
-publica), [075](iniciativas/075-recorrido-que-cuenta/spec.md) (el recorrido cuenta
+despliegue) publicado desde la ficha. Aprobada el 2026-12-22, sin código todavía:
+[071](iniciativas/071-comentario-con-cupo/spec.md) (el comentario publica un cupo,
+[ADR-0077](adr/0077-el-resumen-publica-un-cupo.md)). En borrador, sin código:
+[075](iniciativas/075-recorrido-que-cuenta/spec.md) (el recorrido cuenta
 lo que pasó), [076](iniciativas/076-inline-con-commit/spec.md) (el inline llega a
 GitHub), [077](iniciativas/077-puerta-y-orquestador/spec.md) (la puerta y el
-orquestador dicen lo mismo), [078](iniciativas/078-registro-de-nodo/spec.md) (cada
-nodo deja su registro). Implementadas y archivadas el 2026-12-22:
+orquestador dicen lo mismo). Retiradas el 2026-12-22, sin código: la 072 (el
+informe de lo que se publica) y la 078 (cada nodo deja su registro). Implementadas y archivadas el 2026-12-22:
 [080](iniciativas/archivo/080-consumo-de-la-review/spec.md) (la review gasta menos,
 [ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md), PR #119) y
 [079](iniciativas/archivo/079-trazas-en-langsmith/spec.md) (trazas de la review en

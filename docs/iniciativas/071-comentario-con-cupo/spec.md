@@ -1,8 +1,8 @@
-Última modificación: 2026-12-12 | Creado: 2026-12-12
+Última modificación: 2026-12-22 | Creado: 2026-12-12
 
 # El comentario publica un cupo
 
-> **Estado:** borrador
+> **Estado:** aprobada (2026-12-22)
 
 ## Objetivo
 
@@ -23,8 +23,8 @@ falsos y ninguno de los seis reales. Lo que filtra es la
 [073](../archivo/073-verificador-que-lee/spec.md). Aquí se ordena con la señal que
 haya y se juntan las repeticiones.
 
-Esta spec no redacta mejor cada hallazgo. Eso es
-[072](../072-informe-del-hallazgo/spec.md). Tampoco cambia qué emite el
+Esta spec no redacta mejor cada hallazgo: la 072, que lo hacía con un modelo,
+se retiró el 2026-12-22. Tampoco cambia qué emite el
 modelo. Eso es [070](../archivo/070-admision-sin-adivinar/spec.md). Aquí se decide
 qué de lo ya emitido entra en el comentario.
 
@@ -45,8 +45,8 @@ qué de lo ya emitido entra en el comentario.
   [ADR-0024](../../adr/0024-gate-de-severidad-en-la-politica.md) no se toca.
 - Pintar las notas en el escritorio. Siguen en `persona_notes`. Una vista
   nueva, si al aprobar se echan de menos, es otra iniciativa.
-- Cambiar el cuerpo de cada viñeta. Hasta la 072, el resumen sigue usando
-  título y `why_it_matters`.
+- Cambiar el cuerpo de cada viñeta. El resumen sigue usando título y
+  `why_it_matters`.
 
 ## Decisiones
 
@@ -63,8 +63,8 @@ qué de lo ya emitido entra en el comentario.
 3. La línea de nombres no explica por qué entró cada una ni lista las que
    tenían modelo y no tenían superficie. Ese detalle es el que hoy ocupa el
    bloque «Personas».
-4. El cupo es una constante del publish, no un dial. Ocho es el número de
-   esta spec. Si no vale, se cambia aquí antes de aprobar.
+4. El cupo es una constante del publish, no un dial, y vale ocho.
+   *(Decidido el 2026-12-22.)*
 5. El corte es el mismo para los grafos `llm` y `claude`. En `claude`, el
    silencio sin elección sigue mandando: lo que no está aprobado no entra
    ni en el cupo ni en el recuento publicado.
@@ -77,7 +77,7 @@ qué de lo ya emitido entra en el comentario.
    con el más grave y una línea «y N más en las líneas …», y ocupa un solo
    sitio del cupo. En el 107, el `reveal` de `ReviewLog.tsx:134-137` era
    cinco viñetas y el SSE de `NodeActivityLog.tsx:85`, tres. La agrupación es
-   determinista y no necesita la 072.
+   determinista.
 8. **Orden dentro del cupo.** Primero lo que el verificador confirmó leyendo
    (`verified_grounded`), después por severidad efectiva, después por número
    de personas distintas del bloque y después por confianza. Fichero y línea
@@ -126,6 +126,13 @@ entra, y dentro de esos se reparte inline y resumen con las reglas de hoy
   de canal», dos tesis distintas (las dos falsas). El segundo queda como
   «y 1 más» dentro del bloque, no desaparece. Se acepta: es mejor que cinco
   viñetas del mismo `reveal`.
+- **El mismo hecho en sitios lejanos ocupa varios bloques.** La agrupación
+  solo junta anclas cercanas del mismo fichero. En el 107, la pausa con
+  Eliminar y Relanzar habilitados salió desde `ReviewCommands.tsx:89`,
+  `ReviewCommands.tsx:295` y `commands.py:182`: con el cupo, tres bloques.
+  Juntarlos por sentido era la 072, retirada el 2026-12-22. Se acepta, y se
+  mira en la review real de la tarea CU14: si se repite, es otra iniciativa.
+  *(Añadido el 2026-12-22.)*
 - Sin la 073, el cupo ordena ruido. El comentario es más corto, pero no más
   fiable. El orden de implementación lo tiene en cuenta: la 073 va antes.
 
@@ -152,6 +159,5 @@ entra, y dentro de esos se reparte inline y resumen con las reglas de hoy
 
 ## Preguntas abiertas
 
-El número ocho. Si al leerlo quieres otro, se cambia en esta decisión antes
-de aprobar. No se añade un dial para evitar un ajuste que nadie va a medir
-en el primer corte.
+Ninguna. El número ocho se decidió el 2026-12-22 (decisión 4). No se añade un
+dial para evitar un ajuste que nadie va a medir en el primer corte.
