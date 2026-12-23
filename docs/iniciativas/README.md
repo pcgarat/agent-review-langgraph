@@ -24,7 +24,7 @@ quedó implementada con el PR #123 y se archivó el 2026-12-23. El tope de inlin
 se queda en 3 (CU13), y su comprobación sobre el 107 (CU14) abrió la 081. La
 [075](archivo/075-recorrido-que-cuenta/spec.md) (el recorrido cuenta lo que
 pasó) entró con el PR #125 y se archivó el 2026-12-23. La 083 se aprobó el
-2026-12-23 y está en implementación: bloques A, B y C hechos. La 077, la 081 y la 082 siguen en
+2026-12-23 y está en implementación: bloques A–D hechos. La 077, la 081 y la 082 siguen en
 borrador: no hay código hasta que una persona apruebe su spec. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
@@ -55,7 +55,7 @@ iniciativa nueva con ese dato.
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
 | 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
 | 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Va después de la 083 |
-| 083 | [El gold set se maneja entero desde el escritorio](083-gold-set-desde-el-escritorio/spec.md) | aprobada el 2026-12-23, en implementación: bloques A–C de GE1–GE19 hechos. Todo `make eval` y `make eval-banco` en el escritorio; base de la 082 |
+| 083 | [El gold set se maneja entero desde el escritorio](083-gold-set-desde-el-escritorio/spec.md) | aprobada el 2026-12-23, en implementación: bloques A–D de GE1–GE19 hechos. Todo `make eval` y `make eval-banco` en el escritorio; base de la 082 |
 
 ## Pendientes humanos o externos
 
