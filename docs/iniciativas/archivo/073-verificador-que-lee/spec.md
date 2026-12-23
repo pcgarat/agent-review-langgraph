@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-12
+Última modificación: 2026-12-23 | Creado: 2026-12-12
 
 # El verificador lee antes de juzgar
 
@@ -53,7 +53,7 @@ verificador no leyó.
   de muchos condicionales (D37 en [arquitectura §7](../../../arquitectura.md)),
   pero es otro cambio.
 - Redactar el texto publicado. Eso era la 072, retirada el 2026-12-22.
-- Cambiar el cupo del comentario. Eso es [071](../../071-comentario-con-cupo/spec.md).
+- Cambiar el cupo del comentario. Eso es [071](../071-comentario-con-cupo/spec.md).
 - Tocar la regla de `_adjudicate`. Un veredicto sin cita servida sigue siendo
   `unproven`. Lo que cambia es que el verificador pueda leer.
 - Elegir el modelo del verificador. Lo decide la operación con el dial
@@ -99,7 +99,7 @@ verificador no leyó.
    (`severity_gate.require_verified_for: [P0, P1, P2]`). Es configuración,
    no código: el valor de fábrica no cambia. Con el tope
    `verifier_max_findings`, los candidatos se ordenan con el mismo criterio
-   que el cupo de la [071](../../071-comentario-con-cupo/spec.md) (decisión 8),
+   que el cupo de la [071](../071-comentario-con-cupo/spec.md) (decisión 8),
    sin su primer escalón, que es el veredicto de este nodo: severidad, después
    personas distintas del bloque (071, decisión 7), después confianza, y
    fichero y línea para desempatar. Una sola función sirve a los dos nodos:

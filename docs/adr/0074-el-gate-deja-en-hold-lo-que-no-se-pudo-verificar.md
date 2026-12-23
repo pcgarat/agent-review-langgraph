@@ -51,7 +51,7 @@ publicarlo es lo que ensució el PR.
   y el verificador no leyó ninguno de los seis reales, así que no hay evidencia de
   qué haría con ellos. Se mide con el caso de precisión de la 070.
 - `hold` con `verifier_max_findings` corto (5 de fábrica) esconde todo lo que pase
-  del quinto además del umbral. El recuento del comentario ([071](../iniciativas/071-comentario-con-cupo/spec.md))
+  del quinto además del umbral. El recuento del comentario ([071](../iniciativas/archivo/071-comentario-con-cupo/spec.md))
   lo dice como «sin verificar»; este repo sube el tope a 20.
 - `step` cambia lo publicado a quien restaure valores: un P1 sin verificar sale
   como P2, no como P3.

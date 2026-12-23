@@ -36,7 +36,7 @@ hallazgos llevan `confidence == 50` y `publish` los manda al resumen
 
 - Decidir qué hallazgos van en línea. La regla de confianza 50, el tope
   `max_inline_comments` y el cupo son de la
-  [071](../../071-comentario-con-cupo/spec.md).
+  [071](../071-comentario-con-cupo/spec.md).
 - El texto de cada comentario. No cambia.
 - Cambiar cómo publica Bitbucket. Su adaptador (`TwgVcs`) recibe el campo nuevo y
   conserva su payload.
@@ -60,7 +60,7 @@ hallazgos llevan `confidence == 50` y `publish` los manda al resumen
    hacer nada con ese dato y el operador lo ve en la ficha. *(Decidido el
    2026-12-12.)*
 5. **Se implementa sin esperar a la 071, con el tope bajo.** *(Decidido el
-   2026-12-12.)* Hasta que la [071](../../071-comentario-con-cupo/spec.md) y la
+   2026-12-12.)* Hasta que la [071](../071-comentario-con-cupo/spec.md) y la
    [073](../073-verificador-que-lee/spec.md) estén implementadas, este despliegue
    publica con `max_inline_comments = 3`. Es configuración, no código: el valor de
    fábrica no cambia. Al cerrar las dos se vuelve a mirar el tope.

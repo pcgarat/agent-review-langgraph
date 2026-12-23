@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-22
+Última modificación: 2026-12-23 | Creado: 2026-12-22
 
 # Plan
 
@@ -10,7 +10,7 @@ que `publish` escribe en el PR; el último cierra los documentos:
 1. **El corte** (decisiones 1, 7, 8 y 9). Una función pura de `ranking.py`
    toma la lista publicable, la agrupa en bloques, la ordena y devuelve los
    que entran, los que no y cuántos dejó el gate en `hold`. La agrupación y el
-   orden ya existen: la [073](../archivo/073-verificador-que-lee/spec.md) creó
+   orden ya existen: la [073](../073-verificador-que-lee/spec.md) creó
    `blocks()` y `rank_key()`. Falta el corte.
 2. **`publish` publica bloques** (decisión 1 y Diseño). `_publish_review` llama
    al corte antes de repartir entre inline y resumen. Solo la cabeza de un
@@ -98,7 +98,7 @@ aprobar la spec. El resto de D, al terminar C.
 - **El grafo `claude` cambia de comentario.** Su skill ya sintetiza, así que
   el cupo casi nunca corta, pero la cabecera y la línea de nombres cambian.
 - **El gold set no lo nota.** El matcher lee `merged`, no el comentario
-  ([ADR-0025](../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)). El cupo no
+  ([ADR-0025](../../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)). El cupo no
   cambia el recall. Esto es deliberado, pero significa que el gold set no
   sirve para medir esta iniciativa: se mira un PR real.
 - **Teams no cambia.** `_render_teams_body` cuenta sobre `merged`. Si el aviso
