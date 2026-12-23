@@ -87,6 +87,19 @@ def test_la_consola_y_un_trabajo_guardan_la_misma_corrida(
     assert _comparable(job_run) == _comparable(cli_run)
 
 
+@pytest.mark.parametrize("mode", ["report", "banco"])
+def test_lo_que_no_llama_al_modelo_se_guarda_como_replay(mode: str) -> None:
+    """El banco solo reproduce grabaciones: guardarlo `live` diría que gastó."""
+    store = MemoryEvalRunStore()
+    run_eval(
+        EvalRequest(mode=mode, cases=("s-reembolso",)),
+        out=io.StringIO(),
+        err=io.StringIO(),
+        store=store,
+    )
+    assert _only_run(store)["mode"] == "replay"
+
+
 def test_la_peticion_viaja_como_diccionario_sin_perder_nada() -> None:
     request = EvalRequest(
         mode="record",
@@ -311,6 +324,22 @@ def test_promover_escribe_la_candidata_en_su_caso_y_la_marca(tmp_path: Path) -> 
     assert found.promoted_at is not None
     with pytest.raises(EvalRefused, match="ya se promovió"):
         eval_jobs.promote(candidata, recordings=grabaciones, root=root)
+
+
+def test_promover_desde_la_consola_escribe_en_la_raiz_que_se_le_da(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`make eval-promover` corre en un contenedor que monta el gold set en otra ruta."""
+    root = _gold_copy(tmp_path)
+    grabaciones = MemoryRecordingStore()
+    candidata = _candidate_of(grabaciones, root / "s-reembolso")
+    monkeypatch.setattr(eval_jobs, "try_recordings", lambda *_args, **_kwargs: grabaciones)
+    antes = (GOLD / "s-reembolso" / "recorded.json").read_bytes()
+    module = _eval_cli()
+    assert module.main(["promover", "--candidata", candidata, "--raiz", str(root)]) == 0
+    assert "otra respuesta" in (root / "s-reembolso" / "recorded.json").read_text(encoding="utf-8")
+    assert (GOLD / "s-reembolso" / "recorded.json").read_bytes() == antes
+    assert "tests/eval/gold/s-reembolso/recorded.json" in capsys.readouterr().out
 
 
 def test_promover_se_niega_si_el_caso_cambio_desde_la_grabacion(tmp_path: Path) -> None:

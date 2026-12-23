@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,7 +16,6 @@ from agent_review.eval_queue import (
     RUNNING,
     EvalJob,
     EvalQueue,
-    InMemoryEvalQueue,
     RedisEvalQueue,
     clip_log,
     update_status,
@@ -34,12 +34,23 @@ ABANDONED = (
 )
 
 
-def build_queue(settings: Settings) -> EvalQueue:
+def build_queue(
+    settings: Settings,
+    *,
+    retry_s: float = 2.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> EvalQueue:
+    """La cola de Redis, cuando responda.
+
+    No hay cola en memoria de reserva: `web` encola en Redis, y un worker que
+    leyera otra cola dejaría cada medida «en cola» para siempre. Sin latido
+    mientras espera, el healthcheck lo marca enfermo.
+    """
     queue = RedisEvalQueue(url=settings.redis_url)
-    if queue.available():
-        return queue
-    logger.warning("Redis no disponible en el worker de evaluación; cola en memoria")
-    return InMemoryEvalQueue()
+    while not queue.available():
+        logger.warning("Redis no responde; el worker de evaluación espera %.0f s", retry_s)
+        sleep(retry_s)
+    return queue
 
 
 def job_request(job: EvalJob) -> EvalRequest:

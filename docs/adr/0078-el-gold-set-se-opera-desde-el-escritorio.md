@@ -42,7 +42,9 @@ cambia la base de todas las medidas siguientes.
    no escribe en el repositorio. La grabación va a Postgres (`eval_recordings`)
    con el modelo, la fecha y la corrida que la produjo. Sirve para un *replay*
    antes de promoverla. `make eval-promover CANDIDATA=<id>` la escribe en su
-   caso para el commit, solo si la huella casa. La consola sigue escribiendo el
+   caso para el commit, solo si la huella casa. Esa orden corre en un
+   contenedor de un solo uso de `eval-worker`, en la red del stack y con el
+   usuario de quien la lanza: Postgres no publica puerto. La consola sigue escribiendo el
    fichero. La diferencia está en el campo `sink` de la petición, no en una
    rama por origen.
 5. **Una corrida con candidata no es la base.** Su configuración guarda
@@ -64,8 +66,10 @@ También revisa el no-objetivo de la 069 sobre regrabar desde el panel.
 ## Consecuencias
 
 - Hay un servicio más en el perfil `stack`. `eval-worker` lee
-  `data/stack.env` porque medir en vivo necesita la clave del modelo. No
-  recibe el token de clonado ni la clave del clúster, y no traza en LangSmith.
+  `data/stack.env` porque medir en vivo necesita la clave del modelo
+  (`LLM_API_KEY`). Compose deja vacío cualquier otro secreto de ese fichero:
+  tokens de VCS, del sandbox, del runner, de Teams, de decisión, del webhook,
+  la clave del clúster y la de LangSmith.
 - En el compose local, `web`, `worker` y `eval-worker` montan `./tests/eval`
   en solo lectura. Un caso nuevo aparece sin reconstruir la imagen, y el
   escritorio no puede escribir en esa carpeta. Fuera del compose local manda la

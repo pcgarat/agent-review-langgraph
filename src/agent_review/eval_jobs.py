@@ -692,7 +692,7 @@ def _persist(
     try:
         run_id = remember(
             store,
-            mode="replay" if ctx.request.mode == "report" else "live",
+            mode="live" if ctx.request.mode in ("live", "record") else "replay",
             origin=ctx.request.origin,
             command=command,
             config=config,

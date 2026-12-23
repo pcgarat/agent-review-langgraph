@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from agent_review.stack_file import FIELDS
+
 _ROOT = Path(__file__).resolve().parents[1]
 _COMPOSE = _ROOT / "docker-compose.yml"
 # Fichero versionado de desarrollo (035); los NOMBRES no van cifrados.
@@ -534,13 +536,19 @@ def test_el_eval_worker_tiene_su_cola_y_no_escribe_el_gold_set() -> None:
     assert service["command"] == "python -m agent_review.evalworker.main"
     assert service["profiles"] == ["stack"]
     assert "ports" not in service
-    env = service["environment"]
-    assert env["NAN_API_KEY"] == ""
-    assert env["LANGSMITH_API_KEY"] == ""
-    assert env["CLAUDE_GIT_TOKEN"] == ""
     assert "/tmp/reviews-eval-worker-heartbeat" in " ".join(service["healthcheck"]["test"])
     for name in ("web", "worker", "eval-worker"):
         assert "./tests/eval:/app/tests/eval:ro" in services[name]["volumes"], name
     for name in ("api", "fix-worker", "sandbox-runner"):
         volumes = services[name].get("volumes", [])
         assert not any("tests/eval" in str(item) for item in volumes), name
+
+
+def test_el_eval_worker_solo_recibe_la_clave_del_modelo() -> None:
+    """Lee data/stack.env para LLM_API_KEY; cualquier otro secreto del fichero llega vacío."""
+    env = _compose()["services"]["eval-worker"]["environment"]
+    secretos = {field.name for field in FIELDS if field.secret} - {"LLM_API_KEY"}
+    assert secretos, "stack_file no declara secretos"
+    for name in sorted(secretos):
+        assert env.get(name) == "", name
+    assert "LLM_API_KEY" not in env

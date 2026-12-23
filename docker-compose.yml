@@ -132,11 +132,29 @@ services:
     environment:
       DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
       REDIS_URL: redis://redis:6379/0
-      # Ganan a `env_file`: la medida no clona ni publica, y la clave del
-      # clúster solo la ve nan-gateway. Sin trazas en LangSmith (079).
+      # Ganan a `env_file`. De los secretos de data/stack.env solo le hace
+      # falta LLM_API_KEY, para medir en vivo y regrabar. La medida no clona,
+      # no publica, no avisa ni decide; la clave del clúster solo la ve
+      # nan-gateway, y no traza en LangSmith (079). Un secreto nuevo del
+      # fichero se añade aquí vacío (test_compose lo comprueba).
+      TWG_BBC_TOKEN: ""
+      TWG_TOKEN: ""
+      GITHUB_TOKEN: ""
       CLAUDE_GIT_TOKEN: ""
       NAN_API_KEY: ""
+      SANDBOX_GIT_TOKEN: ""
+      SANDBOX_REGISTRY_TOKEN: ""
+      TEAMS_BOT_ID: ""
+      TEAMS_BOT_TENANT_ID: ""
+      TEAMS_BOT_TOKEN: ""
       LANGSMITH_API_KEY: ""
+      CLAUDE_RUNNER_TOKEN: ""
+      CLAUDE_CHECK_TOKEN: ""
+      SANDBOX_RUNNER_TOKEN: ""
+      SANDBOX_CONSOLE_TOKEN: ""
+      TEAMS_BOT_SHARED_SECRET: ""
+      TOOLING_WEBHOOK_SECRET: ""
+      REVIEWS_DECISION_TOKEN: ""
     volumes:
       - ./tests/eval:/app/tests/eval:ro
     depends_on:

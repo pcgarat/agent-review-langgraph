@@ -241,7 +241,7 @@ panel; el worker no lo monta.
 |---|---|---|---|
 | `api` | `8000` publicado | `./var` (lectura y escritura) | Deposita los artefactos. `GET /profile/{repo}` lee el perfil publicado de Postgres |
 | `worker` | — | `./var` (solo lectura); `./tests/eval` (solo lectura); volumen `claude_artifacts` en `/var/claude-artifacts`; `vcs_token` en `/var/vcs-token` (lectura) | Necesita `twg` en la imagen si el proveedor es `twg`. `CLAUDE_GIT_TOKEN` llega vacío. No monta `claude_session`. Monta `vcs_token` en solo lectura: si hay fichero, ese token sustituye a `TWG_BBC_TOKEN` en cada llamada a `twg` ([047](iniciativas/archivo/047-credenciales-que-caducan/spec.md), [ADR-0054](adr/0054-el-token-de-twg-se-sustituye-en-caliente.md)). `CLAUDE_ARTIFACT_ROOT` apunta al volumen: `./var` es `:ro` y no admite un montaje anidado |
-| `eval-worker` | — | `./tests/eval` (solo lectura) | Ejecuta las medidas del gold set que encola el escritorio (`reviews:evals`), de una en una, con el mismo `run_eval()` que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Lee `data/stack.env`, porque medir en vivo y regrabar necesitan la clave del modelo. `CLAUDE_GIT_TOKEN`, `NAN_API_KEY` y `LANGSMITH_API_KEY` llegan vacíos: no clona, no habla con el clúster y no traza. Escribe corridas y candidatas en Postgres, nunca en `tests/eval`. Si se reinicia con un trabajo a medias, al arrancar lo manda a `reviews:evals:dead` y no lo repite. Latido `/tmp/reviews-eval-worker-heartbeat` (60 s) |
+| `eval-worker` | — | `./tests/eval` (solo lectura) | Ejecuta las medidas del gold set que encola el escritorio (`reviews:evals`), de una en una, con el mismo `run_eval()` que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Lee `data/stack.env`, porque medir en vivo y regrabar necesitan la clave del modelo (`LLM_API_KEY`). El resto de los secretos de ese fichero llegan vacíos: no clona, no publica, no avisa, no decide, no habla con el clúster ni con el runner y no traza. Un secreto nuevo de `data/stack.env` se añade vacío en su `environment` (`test_compose` lo comprueba). Espera a que Redis responda antes de leer la cola; mientras tanto no escribe el latido. Escribe corridas y candidatas en Postgres, nunca en `tests/eval`. Si se reinicia con un trabajo a medias, al arrancar lo manda a `reviews:evals:dead` y no lo repite. Latido `/tmp/reviews-eval-worker-heartbeat` (60 s) |
 | `fix-worker` | — | — | Consume la wave y verifica. **Sin** `env_file`: solo recibe las variables que lee (Redis, runner, timeouts). El perfil del repo y los intentos de la wave llegan dentro de cada job, sellados por el worker con lo publicado (040). **Sin** `docker.sock`, credenciales de VCS, Postgres, clave del LLM ni `REVIEWS_DECISION_TOKEN` |
 | `web` | `8090` en la red; en el host, `PANEL_PORT` | `./tests/eval` (solo lectura); volumen `claude_session` en `/var/claude-session` y `vcs_token` en `/var/vcs-token` | API del panel (la interfaz es el servicio `escritorio`): lee estado de Redis, el recorrido del checkpointer, publica los diales (027) y lanza reviews con la URL del PR ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Valida al publicarlos los diales documento (política, registro de modelos y perfil) con los mismos cargadores que el worker; no monta `config/`. **Sin** `env_file`: no recibe credencial de VCS ni clave del LLM, pero sí el nombre del repo (`VCS_PROVIDER` y `BITBUCKET_*` o `GITHUB_OWNER`/`GITHUB_REPO`, sin token) para rechazar la URL de otro repo. Escribe la sesión de Claude (0600) y, en el volumen `vcs_token`, el token de twg sustituido. No recibe `TWG_BBC_TOKEN`. No recibe diales: los lee de Postgres (039) |
 | `teams-bot` | `3978` solo interno | — | Consume la outbox y sirve `POST /api/messages`. **Sin** `ports` (el ingress/TLS lo publica) ni `env_file`: solo recibe Redis e identidad del bot. **Sin** credenciales de VCS, LLM ni Postgres |
@@ -879,15 +879,21 @@ pendiente, un id es ajeno, se usó `expired` o el resultado no vale en esa pausa
 
 Una grabación hecha desde el escritorio es una candidata en Postgres
 (`eval_recordings`). Para que entre en el repositorio, alguien la promueve desde
-la consola, con Postgres accesible (`DATABASE_URL`):
+la consola, con el stack en marcha:
 
 ```bash
 make eval-promover CANDIDATA=gr-1a2b3c4d   # escribe la candidata en su caso
 git diff tests/eval/gold/                  # y se revisa antes del commit
 ```
 
-La orden escribe el `recorded*.json` del caso y marca la candidata como
-promovida. Sale `2` con el motivo, sin escribir nada, en cuatro casos: la base
+Postgres no publica puerto, así que la orden corre en un contenedor de un solo
+uso de `eval-worker` (`docker compose run --no-deps`), en la red del stack y con
+tu usuario y tu grupo. Monta `tests/eval/gold` con escritura en
+`/promover/gold`, y `src` y `scripts` del árbol de trabajo en solo lectura
+encima de los de la imagen. Escribe el `recorded*.json` del caso y marca la
+candidata como promovida. Sin `CANDIDATA`, sale `2` sin lanzar el contenedor.
+Fuera de compose, con una base accesible por `DATABASE_URL`, es
+`uv run --extra dev python scripts/eval.py promover --candidata <id>`. Sale `2` con el motivo, sin escribir nada, en cuatro casos: la base
 no responde, la candidata no existe o ya se promovió, el caso no está, o su
 huella ya no casa con el caso. La vista de la candidata en el escritorio da
 esta misma orden lista para copiar

@@ -160,3 +160,15 @@ def test_una_vuelta_confirma_el_trabajo_aunque_falle(
     worker.poll_once(queue, poll_s=1)
     assert queue.pending() == 0
     assert queue.abandon_inflight() == []
+
+
+def test_sin_redis_el_worker_espera_y_no_lee_otra_cola(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Una cola en memoria de reserva dejaría lo que encola `web` «en cola» para siempre."""
+    respuestas = iter([False, False, True])
+    monkeypatch.setattr(RedisEvalQueue, "available", lambda self: next(respuestas))
+    esperas: list[float] = []
+    built = worker.build_queue(
+        worker.Settings(redis_url="redis://redis:6379/0"), retry_s=0.5, sleep=esperas.append
+    )
+    assert isinstance(built, RedisEvalQueue)
+    assert esperas == [0.5, 0.5]

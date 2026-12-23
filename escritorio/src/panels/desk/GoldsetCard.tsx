@@ -101,13 +101,15 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     if (busy.current) return
     busy.current = true
     setPending(true)
+    // La candidata solo cuenta en Replay: en otro modo, los casos son los marcados.
+    const withCandidate = mode === 'report' ? candidate : ''
     const body: EvalJobBody = {
       mode,
-      cases: candidate !== '' ? [] : selected,
+      cases: withCandidate !== '' ? [] : selected,
       tools,
       verifier,
       strict,
-      candidate: mode === 'report' ? candidate : '',
+      candidate: withCandidate,
     }
     try {
       const started = await postConfirmed<{ job_id: string }>(
@@ -261,7 +263,10 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             </Typography.Title>
             <Segmented<EvalMode>
               value={mode}
-              onChange={(value) => setMode(value)}
+              onChange={(value) => {
+                setMode(value)
+                setCandidate('')
+              }}
               options={(['report', 'live', 'record', 'banco'] as const).map((value) => ({
                 value,
                 label: MODE_LABELS[value],

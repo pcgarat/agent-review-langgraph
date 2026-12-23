@@ -52,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
         help="id de la grabación candidata que promueve `promover` (gr-...)",
     )
     parser.add_argument(
+        "--raiz",
+        default=None,
+        help="directorio de casos donde escribe `promover`; por defecto, el del gold set",
+    )
+    parser.add_argument(
         "--case",
         default=None,
         help="directorio de un caso; por defecto, todos los de tests/eval/gold",
@@ -100,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         _harness, banco = load_modules()
         return int(banco.buscar())
     if args.mode == "promover":
-        return _promover(args.candidata)
+        return _promover(args.candidata, Path(args.raiz) if args.raiz else None)
     try:
         request = EvalRequest(
             mode=args.mode,
@@ -116,16 +121,18 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(str(exc)) from None
 
 
-def _promover(candidate_id: str | None) -> int:
+def _promover(candidate_id: str | None, root: Path | None = None) -> int:
     if not candidate_id:
         print("promover pide --candidata <id> (make eval-promover CANDIDATA=<id>)", file=sys.stderr)
         return 2
     try:
-        target = promote(candidate_id)
+        target = promote(candidate_id, root=root)
     except EvalRefused as exc:
         print(f"no se promueve: {exc}", file=sys.stderr)
         return 2
-    print(f"Escrita la candidata {candidate_id} en {target}. Revisa `git diff` y haz el commit.")
+    # En el contenedor de `make eval-promover` la ruta real es la del repo.
+    shown = f"tests/eval/gold/{target.parent.name}/{target.name}"
+    print(f"Escrita la candidata {candidate_id} en {shown}. Revisa `git diff` y haz el commit.")
     return 0
 
 

@@ -111,6 +111,13 @@ def test_eval_conserva_las_combinaciones_de_antes() -> None:
         assert esperado in _make("-n", "eval", *variables), variables
 
 
-def test_eval_promover_pasa_la_candidata() -> None:
+def test_eval_promover_corre_en_la_red_del_stack_y_escribe_en_el_repo() -> None:
+    """Postgres no publica puerto: la promoción va en un contenedor de eval-worker."""
     receta = _make("-n", "eval-promover", "CANDIDATA=gr-1234abcd")
-    assert 'scripts/eval.py promover --candidata "gr-1234abcd"' in receta
+    assert "run --rm --no-deps -T --user" in receta
+    assert '/tests/eval/gold:/promover/gold"' in receta
+    assert "/src:/app/src:ro" in receta
+    assert (
+        'eval-worker python scripts/eval.py promover --candidata "gr-1234abcd" '
+        "--raiz /promover/gold"
+    ) in receta

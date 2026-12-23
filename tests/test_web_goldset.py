@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
+from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
 
@@ -116,6 +119,40 @@ def test_sin_confirmar_no_encola_y_dice_lo_que_costaria(tmp_path: Path) -> None:
         assert estimate["at_least"] is True
     assert queue.dequeue() is None
     assert store.list_runs() == []
+
+
+def test_el_lanzamiento_no_bloquea_el_bucle_de_eventos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Redis y Postgres van en otro hilo: uno lento no para el resto de la API."""
+    _caso(tmp_path)
+    hilos: dict[str, int] = {}
+    leer_confirmacion = web_main._confirmed
+
+    async def confirmed(request: Any) -> bool:
+        hilos["bucle"] = threading.get_ident()
+        return await leer_confirmacion(request)
+
+    def launch_cases(*_args: Any, **_kwargs: Any) -> list[Any]:
+        hilos["lanzamiento"] = threading.get_ident()
+        return []
+
+    monkeypatch.setattr(web_main, "_confirmed", confirmed)
+    monkeypatch.setattr(web_main, "launch_cases", launch_cases)
+    with TestClient(web_main.app) as c:
+        web_main.app.state.goldset_root = tmp_path
+        web_main.app.state.goldset_queue = InMemoryReviewQueue()
+        web_main.app.state.eval_run_store = MemoryEvalRunStore()
+        response = c.post(
+            "/api/goldset/launch",
+            headers={"X-Panel-Session": sesion_id()},
+            json={"confirm": True},
+        )
+    web_main.app.state.goldset_root = None
+    web_main.app.state.goldset_queue = None
+    web_main.app.state.eval_run_store = None
+    assert response.status_code == 202
+    assert hilos["lanzamiento"] != hilos["bucle"]
 
 
 def test_el_lector_no_lanza(tmp_path: Path) -> None:

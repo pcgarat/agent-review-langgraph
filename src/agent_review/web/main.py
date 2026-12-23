@@ -847,9 +847,18 @@ async def launch_goldset(
 
     El SHA ya va en el job: la respuesta trae `review_key`. El worker no llama
     al VCS del despliegue. Gasta tokens: sin `confirm` responde `409` con la
-    estimación (083 D2), como `POST /api/eval/jobs`.
+    estimación (083 D2), como `POST /api/eval/jobs`. Es asíncrona solo para
+    leer el cuerpo: el disco, Redis y Postgres van en un hilo aparte para no
+    parar el bucle de eventos.
     """
-    if not await _confirmed(request):
+    confirmed = await _confirmed(request)
+    return await run_in_threadpool(_launch_goldset, request, session, confirmed=confirmed)
+
+
+def _launch_goldset(
+    request: Request, session: Session, *, confirmed: bool
+) -> dict[str, object] | JSONResponse:
+    if not confirmed:
         try:
             cases = list_cases(_goldset_root(request))
         except GoldsetError as exc:

@@ -168,6 +168,27 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('button', { name: 'Gastar y lanzar' })).toBeNull()
   })
 
+  it('una candidata elegida en replay no se lleva los casos marcados al regrabar', async () => {
+    harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: ESTIMACION })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
+    const options = await screen.findAllByText(/Candidata gr-0000abcd/)
+    const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
+    fireEvent.click(option as Element)
+    expect(await screen.findByText('Solo el caso de la candidata.')).toBeTruthy()
+    fireEvent.click(screen.getByText('Regrabar'))
+    const row = screen.getByText('m-pedido').closest('tr') as HTMLElement
+    fireEvent.click(row.querySelector('input[type="checkbox"]') as Element)
+    expect(await screen.findByText('Casos: m-pedido.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    expect(harness.post).toHaveBeenCalledWith(
+      '/api/eval/jobs',
+      expect.objectContaining({ mode: 'record', cases: ['m-pedido'], candidate: '' }),
+    )
+  })
+
   it('el lector ve los casos pero no mide', async () => {
     harness.isOperador = false
     renderCard()
