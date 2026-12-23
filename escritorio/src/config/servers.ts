@@ -31,6 +31,11 @@ export const SERVERS: readonly ServerSpec[] = [
     help: 'Pide al sandbox que compruebe un parche. No publica nada y no tiene las credenciales del repositorio.',
   },
   {
+    name: 'eval-worker',
+    title: 'Worker de evaluación',
+    help: 'Mide el gold set cuando se pide desde el escritorio, de uno en uno y en su propia cola. Una grabación queda como candidata; no escribe en el repositorio.',
+  },
+  {
     name: 'sandbox-runner',
     title: 'Sandbox',
     help: 'Clona el cambio y corre la verificación en un contenedor efímero, con un Docker distinto del de este stack.',
@@ -94,6 +99,7 @@ export const RESTARTABLE: ReadonlySet<string> = new Set([
   'api',
   'worker',
   'fix-worker',
+  'eval-worker',
   'sandbox-runner',
   'claude-runner',
   'teams-bot',

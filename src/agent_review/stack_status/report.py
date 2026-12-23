@@ -57,7 +57,7 @@ class ContainerLogReport(BaseModel):
 # Los que vuelven solos. No están el panel, los datos, el gateway ni el de un solo uso
 # (ADR-0052). `stack-status` tampoco: reiniciarse a sí mismo cortaría la petición.
 RESTARTABLE_SERVICES = frozenset(
-    {"api", "worker", "fix-worker", "sandbox-runner", "claude-runner", "teams-bot"}
+    {"api", "worker", "fix-worker", "eval-worker", "sandbox-runner", "claude-runner", "teams-bot"}
 )
 # Mismo conjunto hoy, otro nombre: leer el log no es reiniciar (ADR-0060).
 LOGGABLE_SERVICES = RESTARTABLE_SERVICES

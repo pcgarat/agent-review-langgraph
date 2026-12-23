@@ -47,6 +47,7 @@ _INTERNAL = {
     "redis": "red interna redis:6379",
     "worker": "sin puerto",
     "fix-worker": "sin puerto",
+    "eval-worker": "sin puerto",
 }
 _JUMPHOSTS = ("api", "worker", "web", "fix-worker", "sandbox-runner", "claude-runner")
 

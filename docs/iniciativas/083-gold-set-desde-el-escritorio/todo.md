@@ -26,13 +26,13 @@ se promueve con `make`.
 
 ## Bloque B — cola y proceso propios
 
-- [ ] **GE6** Cola `reviews:evals` y `reviews:evals:dead` (Redis y memoria), con
+- [x] **GE6** Cola `reviews:evals` y `reviews:evals:dead` (Redis y memoria), con
       el patrón de `reviews:fixes`.
-- [ ] **GE7** Servicio `eval-worker` en el compose: consume la cola de uno en
+- [x] **GE7** Servicio `eval-worker` en el compose: consume la cola de uno en
       uno, publica el avance en `reviews:evals:progress:<job>`, cierra la
       corrida, manda a la DLQ con motivo y cierra como `invalida` una corrida
       que quedó abierta al arrancar.
-- [ ] **GE8** `./tests/eval` montado en solo lectura en `web`, `worker` y
+- [x] **GE8** `./tests/eval` montado en solo lectura en `web`, `worker` y
       `eval-worker` en el compose local.
 
 **Checkpoint B.** Un trabajo encolado a mano deja su corrida; un fallo va a la
