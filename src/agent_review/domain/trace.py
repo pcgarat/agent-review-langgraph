@@ -39,8 +39,8 @@ class TraceNode(BaseModel):
     # El paso pasó por un `interrupt` (`hitl`, `fix_wait`): la ventana incluye la
     # espera a la persona o a la wave, no es trabajo del nodo.
     waited: bool = False
-    # Claves del estado que escribio el nodo (canales de LangGraph, no valores):
-    # suficiente para saber que aporto cada paso sin arrastrar el estado entero.
+    # Canales del estado que escribió el paso, sin `branch:*` ni internos de
+    # LangGraph (075 D3). En un fan-out, los de la tarea de esta visita.
     writes: list[str] = Field(default_factory=list)
     # Cifras de lo que hizo el nodo (034), sacadas de lo que escribió su tarea.
     # `None`: el nodo no tiene resumidor, aún no cerró o corrió en paralelo.
@@ -57,6 +57,8 @@ class TraceNode(BaseModel):
     readings: ToolUsage | None = None
     # Texto acotado de lo que el nodo dejó. Vacío si no hay nada que enseñar.
     output: str = ""
+    # Caracteres que se perdieron al acotar `output` (075 D5). `None`: completo.
+    output_truncated: int | None = None
 
 
 class PersonaStep(BaseModel):
@@ -77,6 +79,14 @@ class PersonaStep(BaseModel):
     readings: ToolUsage | None = None
     output: str = ""
     summary: dict[str, int] | None = None
+    # Segundos desde el checkpoint del fan-out hasta que la rama devolvió (075 D6).
+    # `None`: el hilo es anterior o la rama no terminó.
+    duration_s: float | None = None
+    # `[antes, tope]` si llegó a `max_findings` (075 D9). Antes > tope: el código
+    # recortó; antes == tope: el modelo pudo callarse alguno.
+    findings_capped: list[int] | None = None
+    # Riesgos residuales y huecos de tests que declaró y no son hallazgos (075 D14).
+    notes: list[str] = Field(default_factory=list)
 
 
 class GraphShape(BaseModel):

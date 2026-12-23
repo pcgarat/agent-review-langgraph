@@ -35,7 +35,15 @@ from agent_review.domain.models import (
 from agent_review.domain.trace import ReviewTrace, TraceNode
 from agent_review.graph.build import ReviewState, build_graph
 from agent_review.policy.engine import PolicyEngine
-from agent_review.trace import _build_trace, _personas_of, _retries, read_trace
+from agent_review.trace import (
+    OUTPUT_NODES,
+    _build_trace,
+    _Context,
+    _personas_of,
+    _retries,
+    _safe_output,
+    read_trace,
+)
 from agent_review.worker.main import process_request
 
 # Orden real del grafo llm (docs/arquitectura.md §3) hasta que pausa.
@@ -640,3 +648,161 @@ def test_una_persona_declinada_que_corrio_se_ejecuto() -> None:
     assert steps["previous_comments"].executed is False
     assert steps["previous_comments"].declined is False
     assert steps["correctness"].declined is False
+
+
+def test_todo_nodo_de_los_dos_grafos_tiene_rama_en_output_of() -> None:
+    """Contrato (075 D2): un nodo nuevo sin rama falla aquí, no en la ficha."""
+    from agent_review.graph.build import build_claude_graph
+
+    llm = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_OneFinding()],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    )
+    claude = build_claude_graph(vcs=FakeVcs(), reviewers=[_OneFinding()])
+    nodes = set(llm.nodes) | set(claude.nodes)
+    assert nodes - OUTPUT_NODES == set()
+
+
+def test_un_recorrido_completo_cuenta_lo_que_hizo_cada_nodo() -> None:
+    """Dos personas con el mismo hallazgo, sin orquestador, sin Teams ni fixes."""
+
+    def _same(finding_id: str) -> Finding:
+        return _escalating_finding().model_copy(update={"id": finding_id})
+
+    class _Capped:
+        name = "correctness"
+
+        def review(self, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            return ReviewerResult(
+                findings=[_same("w1")],
+                tokens_used=5,
+                findings_capped=(23, 10),
+                residual_risks=["la caché no caduca"],
+                testing_gaps=["sin test de la carrera"],
+            )
+
+    class _Twin:
+        name = "otra"
+
+        def review(self, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            return ReviewerResult(findings=[_same("w2")], tokens_used=3)
+
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="cuenta")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_Capped(), _Twin()],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    ).compile(checkpointer=_memory_saver())
+    process_request(graph, request)
+    trace = read_trace(graph.checkpointer, request.thread_id)
+
+    assert trace is not None
+    out = {node.name: node.output for node in trace.nodes}
+    assert out["depth"] == "Orquestador apagado: no decidió."
+    assert out["select"] == "Orquestador apagado: no decidió."
+    assert out["merge"].startswith("2 → 1")
+    assert "- fuera: Naming (" in out["merge"]
+    assert out["hitl"] == "No hizo falta decisión humana."
+    assert out["fix_dispatch"] == "Sin fixes que despachar."
+    assert out["notify"] == "Canal de Teams desactivado."
+    assert out["notify_fix"] == "Canal de Teams desactivado."
+    assert "[" in out["policy"], "la línea de policy trae su regla"
+    for node in trace.nodes:
+        assert all(not name.startswith(("__", "branch:")) for name in node.writes)
+        assert node.output_truncated is None
+    host = [node for node in trace.nodes if node.name == "reviewer"][-1]
+    assert {"findings", "persona_clock"} <= set(host.writes)
+    by_name = {step.name: step for step in trace.reviewers}
+    capped = by_name["correctness"]
+    assert capped.findings_capped == [23, 10]
+    assert capped.notes == ["Riesgo: la caché no caduca", "Hueco de tests: sin test de la carrera"]
+    assert capped.duration_s is not None and capped.duration_s >= 0
+    assert by_name["otra"].findings_capped is None
+
+
+def test_la_visita_de_seams_lleva_solo_lo_suyo() -> None:
+    """`seams` corre en el paso del fan-out; su tarea se separa por `task_id` (D11)."""
+    sends = [Send("reviewer", {"reviewer": "a"}), Send("reviewer", {"reviewer": "b"})]
+    sends.append(Send("seams", {}))
+    fan_out: list[tuple[str, str, object]] = [
+        ("ta", "node_tokens", {"reviewer": 10}),
+        ("ta", "persona_clock", {"a": 1.0}),
+        ("ta", "branch:to:merge", None),
+        ("tb", "node_tokens", {"reviewer": 20}),
+        ("tb", "persona_clock", {"b": 1.0}),
+        ("tb", "branch:to:merge", None),
+        ("tc", "node_tokens", {"seams": 7}),
+        ("tc", "persona_clock", {"seams": 1.0}),
+        ("tc", "findings", [_escalating_finding()]),
+        ("tc", "branch:to:merge", None),
+    ]
+    tuples = [
+        _tuple("2026-12-12T10:00:03+00:00", []),
+        _tuple("2026-12-12T10:00:02+00:00", [("tm", "merged", [])]),
+        _tuple("2026-12-12T10:00:01+00:00", fan_out),
+        _tuple("2026-12-12T10:00:00+00:00", [("ts", "__pregel_tasks", send) for send in sends]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    assert [node.name for node in trace.nodes] == ["reviewer", "reviewer", "seams", "merge"]
+    seams = trace.nodes[2]
+    assert seams.tokens == 7
+    assert "Naming" in seams.output
+    host = trace.nodes[1]
+    assert host.tokens == 30
+    assert "Naming" not in host.output
+
+
+def test_una_salida_recortada_dice_cuanto_perdio() -> None:
+    decisions = [
+        {
+            "finding_id": f"f{n:03d}",
+            "action": "publish",
+            "reason": "x" * 80,
+            "matched_rule": "rule:1",
+        }
+        for n in range(67)
+    ]
+    text, lost = _safe_output("policy", {"decisions": [decisions]})
+    assert text.endswith("…")
+    assert lost is not None and lost > 0
+    short, none = _safe_output("policy", {"decisions": [decisions[:1]]})
+    assert none is None
+    assert "rule:1" in short
+
+
+def test_publish_cuenta_el_cupo_y_notify_lo_que_hizo() -> None:
+    text, _ = _safe_output(
+        "publish", {"published": [True], "quota_left_out": [57], "inlined_count": [3]}
+    )
+    assert text == "Comentario en el PR · 57 no entraron en el cupo · 3 en línea"
+    sent, _ = _safe_output("notify", {"notified": [{"notify": "enviado"}]})
+    assert sent == "Aviso enviado al canal de Teams."
+    old, _ = _safe_output("notify", {})
+    assert old == ""
+
+
+def test_verify_dice_que_hizo_la_politica_y_que_dejo_el_tope() -> None:
+    context = _Context(
+        values={"decisions": [{"finding_id": "f1", "action": "drop", "severity": "P2"}]}
+    )
+    text, _ = _safe_output(
+        "verify",
+        {
+            "verifications": [{"f1": {"finding_id": "f1", "verdict": "refuted", "reason": "no"}}],
+            "verification_omitted": [["Otro título"]],
+        },
+        context,
+    )
+    assert "f1: refuted — no → drop como P2" in text
+    assert "El tope dejó sin verificar: Otro título." in text
+
+
+def test_una_pausa_sin_reanudar_espera() -> None:
+    text, _ = _safe_output("hitl", {}, _Context(waited=True))
+    assert text == "Esperando la decisión humana."
+    wave, _ = _safe_output("fix_wait", {}, _Context(waited=True))
+    assert wave == "Esperando la wave de fixes."

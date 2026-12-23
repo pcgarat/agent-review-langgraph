@@ -8,6 +8,7 @@ import operator
 import re
 import shlex
 import subprocess
+import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -223,6 +224,18 @@ class ReviewState(TypedDict, total=False):
     # Llamadas recortadas por el techo de salida, por persona (049 D8). El mismo
     # reducer: cada rama escribe la suya y un reintento suma. Cero no se escribe.
     output_capped: Annotated[dict[str, int], _merge_tokens]
+    # Recorrido (075). Los escribe el nodo que tiene el dato y solo los lee la ficha.
+    # Sello (epoch) en que cada rama del fan-out devolvió; el inicio es el
+    # checkpoint del fan-out, el mismo para todas (D6).
+    persona_clock: Annotated[dict[str, float], _merge_last]
+    # Hallazgos que la persona tenía antes del tope y el tope, si llegó a él (D9).
+    findings_capped: Annotated[dict[str, list[int]], _merge_last]
+    # Duplicados que quitó el merge: `finding_id`, título y persona (D10).
+    merge_dropped: list[dict[str, str]]
+    # Qué hizo cada aviso: `enviado`, `apagado`, `nada que avisar` o `falló` (D10).
+    notified: Annotated[dict[str, str], _merge_last]
+    # Hallazgos que no entraron en el cupo del comentario (071), el `left_out` (D13).
+    quota_left_out: int
     # Foto de los diales del panel (027). El worker la escribe al empezar la review.
     # Un hilo anterior no la tiene: se monta con `Settings`.
     dial_snapshot: dict[str, object]
@@ -317,6 +330,11 @@ def _merge_coverage(
 
 
 def _merge_sources(left: dict[str, str] | None, right: dict[str, str] | None) -> dict[str, str]:
+    return {**(left or {}), **(right or {})}
+
+
+def _merge_last(left: dict[str, Any] | None, right: dict[str, Any] | None) -> dict[str, Any]:
+    """Une por clave y la escritura nueva gana: una rama reintentada se reescribe."""
     return {**(left or {}), **(right or {})}
 
 
@@ -844,6 +862,41 @@ def _merge_groups(
         if grounded:
             grounded_ids.append(_finding_id(representative))
     return merged, grounded_ids, groups
+
+
+def _stamp_branch(update: ReviewState, name: str) -> ReviewState:
+    """Sella cuándo devolvió la rama `name` (075 D6). Sin persona no hay sello.
+
+    El inicio no se guarda: es el checkpoint del fan-out, el mismo para todas las
+    ramas. Así el reloj cubre los reintentos de la `RetryPolicy`, que vuelven a
+    llamar a la función, y la espera al proveedor.
+    """
+    if not name:
+        return update
+    return {**update, "persona_clock": {name: time.time()}}
+
+
+def _merge_dropped(
+    merged: list[Finding], groups: list[list[Finding]], sources: Mapping[str, str]
+) -> list[dict[str, str]]:
+    """Los miembros de cada grupo que no son su representante (075 D10)."""
+    dropped: list[dict[str, str]] = []
+    for representative, group in zip(merged, groups, strict=True):
+        kept = _finding_id(representative)
+        skipped_head = False
+        for member in group:
+            member_id = _finding_id(member)
+            if member_id == kept and not skipped_head:
+                skipped_head = True
+                continue
+            dropped.append(
+                {
+                    "finding_id": member_id,
+                    "title": member.title,
+                    "persona": sources.get(member_id, ""),
+                }
+            )
+    return dropped
 
 
 def _group_readings(
@@ -1661,6 +1714,10 @@ def build_graph(
         )
 
     def reviewer(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
+        """Una rama del fan-out, con su sello de fin (075 D6)."""
+        return _stamp_branch(_branch(state, runtime), str(state.get("reviewer") or ""))
+
+    def _branch(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
         name = state["reviewer"]
         reviewer = next((r for r in reviewers if r.name == name), None)
         if reviewer is None:
@@ -1737,6 +1794,8 @@ def build_graph(
             update["stream_cuts"] = {reviewer.name: result.stream_cuts}
         if result.output_capped:
             update["output_capped"] = {reviewer.name: result.output_capped}
+        if result.findings_capped is not None:
+            update["findings_capped"] = {reviewer.name: list(result.findings_capped)}
         if result.tool_usage is not None:
             update["tool_usage"] = {reviewer.name: result.tool_usage}
         if result.residual_risks or result.testing_gaps:
@@ -1761,6 +1820,10 @@ def build_graph(
         return update
 
     def seams(state: ReviewState) -> ReviewState:
+        """Pasada de costuras, con su sello de fin (075 D6 y D11)."""
+        return _stamp_branch(_seams(state), "seams")
+
+    def _seams(state: ReviewState) -> ReviewState:
         """Pasada de costuras. No corre si el dispatch no la manda."""
         if seams_llm is None:
             return {"findings": []}
@@ -1827,6 +1890,8 @@ def build_graph(
         if result.tokens_used:
             update["tokens_spent"] = {"seams": result.tokens_used}
             update["node_tokens"] = {"seams": result.tokens_used}
+        if result.findings_capped is not None:
+            update["findings_capped"] = {"seams": list(result.findings_capped)}
         return update
 
     def merge(state: ReviewState) -> ReviewState:
@@ -1853,6 +1918,7 @@ def build_graph(
         block_personas = _block_personas(merged, block_sources)
         if block_personas:
             update["block_personas"] = block_personas
+        update["merge_dropped"] = _merge_dropped(merged, groups, sources)
         return update
 
     def verify(state: ReviewState) -> ReviewState:
@@ -2122,11 +2188,11 @@ def build_graph(
     def notify_fix(state: ReviewState) -> ReviewState:
         """Aviso compacto en Teams del resultado del fix (Q3: nodo propio, breve)."""
         if chat is None:
-            return {}
+            return {"notified": {"notify_fix": _NOTIFY_OFF}}
         fixes = state.get("fixes", {})
         resolved = {k: v for k, v in fixes.items() if _is_terminal_fix(v.status)}
         if not resolved:
-            return {}
+            return {"notified": {"notify_fix": _NOTIFY_NOTHING}}
         request = ReviewRequest.model_validate(state["request"])
         try:
             pr = vcs.get_pull_request(request.repo, request.pr_id)
@@ -2146,7 +2212,8 @@ def build_graph(
                 request.repo,
                 request.pr_id,
             )
-        return {}
+            return {"notified": {"notify_fix": _NOTIFY_FAILED}}
+        return {"notified": {"notify_fix": _NOTIFY_SENT}}
 
     def publish(state: ReviewState) -> ReviewState:
         return _publish_review(
@@ -2427,6 +2494,10 @@ def build_claude_graph(
         ]
 
     def reviewer(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
+        """Una rama del fan-out, con su sello de fin (075 D6)."""
+        return _stamp_branch(_branch(state, runtime), str(state.get("reviewer") or ""))
+
+    def _branch(state: ReviewState, runtime: Runtime[None]) -> ReviewState:
         name = state["reviewer"]
         reviewer = next((r for r in reviewers if r.name == name), None)
         if reviewer is None:
@@ -2540,6 +2611,12 @@ def build_claude_graph(
 
 _SILENCE_BODY = "No se escribió en el PR: no había nada elegido para publicar."
 
+# Lo que dejó cada aviso en `notified` (075 D10): la ficha lo cuenta tal cual.
+_NOTIFY_SENT = "enviado"
+_NOTIFY_OFF = "apagado"
+_NOTIFY_NOTHING = "nada que avisar"
+_NOTIFY_FAILED = "falló"
+
 
 def _notify_silence(
     state: ReviewState,
@@ -2567,7 +2644,8 @@ def _notify_silence(
             request.repo,
             request.pr_id,
         )
-    return {}
+        return {"notified": {"notify": _NOTIFY_FAILED}}
+    return {"notified": {"notify": _NOTIFY_SENT}}
 
 
 def _inline_failure_is_transient(exc: BaseException) -> bool:
@@ -2806,7 +2884,12 @@ def _publish_review(
     )
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)
-    return {"published": True, "inlined_count": len(inlined), "inline_failed": inline_failed}
+    return {
+        "published": True,
+        "inlined_count": len(inlined),
+        "inline_failed": inline_failed,
+        "quota_left_out": left_out,
+    }
 
 
 def _summary_only(finding: Finding, decision: Decision, human: HitlDecision | None) -> bool:
@@ -2847,11 +2930,11 @@ def _notify_review(
     esta publicada en el PR.
     """
     if chat is None:
-        return {}
+        return {"notified": {"notify": _NOTIFY_OFF}}
     if not state.get("published"):
         if state.get("silence_without_choice"):
             return _notify_silence(state, vcs=vcs, chat=chat)
-        return {}
+        return {"notified": {"notify": _NOTIFY_NOTHING}}
     request = ReviewRequest.model_validate(state["request"])
     try:
         pr = vcs.get_pull_request(request.repo, request.pr_id)
@@ -2880,7 +2963,8 @@ def _notify_review(
             request.repo,
             request.pr_id,
         )
-    return {}
+        return {"notified": {"notify": _NOTIFY_FAILED}}
+    return {"notified": {"notify": _NOTIFY_SENT}}
 
 
 def _published_markers(vcs: VcsPort, request: ReviewRequest) -> list[ReviewMarker]:

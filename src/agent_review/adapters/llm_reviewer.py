@@ -601,6 +601,11 @@ class LlmReviewer:
         reviewed = [path for path in order if path not in missing]
         skipped = {path: missing[path] for path in order if path in missing}
         capped = self._cap(findings)
+        reached = (
+            (len(findings), self._max_findings)
+            if self._max_findings > 0 and len(findings) >= self._max_findings
+            else None
+        )
         if self._allowed_files is not None:
             outside = [finding for finding in capped if finding.file not in self._allowed_files]
             if outside:
@@ -624,6 +629,7 @@ class LlmReviewer:
             cached_tokens=self.cached_tokens,
             stream_cuts=self.stream_cuts,
             output_capped=self.output_capped,
+            findings_capped=reached,
             residual_risks=list(self._residual),
             testing_gaps=list(self._gaps),
             coverage=ReviewCoverage(
@@ -741,7 +747,12 @@ class LlmReviewer:
         """`max_findings` sobre el total de la persona, primero lo mas grave (012 §5.3)."""
         if len(findings) <= self._max_findings:
             return findings
-        logger.info("correctness: tope de %d hallazgos alcanzado", self._max_findings)
+        logger.info(
+            "%s: tope de %d hallazgos alcanzado (%d fuera)",
+            self.name,
+            self._max_findings,
+            len(findings) - self._max_findings,
+        )
         ranked = sorted(findings, key=lambda f: _SEVERITY_RANK[f.severity])
         return ranked[: self._max_findings]
 

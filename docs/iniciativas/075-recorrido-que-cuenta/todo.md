@@ -19,20 +19,20 @@
 
 ## Bloque B — lo que falta
 
-- [ ] **T8** `persona_clock` y `duration_s` por persona.
-- [ ] **T14** La visita de `seams` lleva solo lo suyo.
-- [ ] **T10** `findings_capped` por persona (`[antes, tope]`).
-- [ ] **T11** `merge_dropped` con los duplicados quitados.
-- [ ] **T15** `notified`: `notify` y `notify_fix` dicen qué hicieron.
-- [ ] **T16** `quota_left_out`: `publish` dice cuántos no entraron en el cupo.
-- [ ] **T2** Ramas de `depth`, `intent`, `learnings_match`, `select`, `seams`,
+- [x] **T8** `persona_clock` y `duration_s` por persona.
+- [x] **T14** La visita de `seams` lleva solo lo suyo.
+- [x] **T10** `findings_capped` por persona (`[antes, tope]`).
+- [x] **T11** `merge_dropped` con los duplicados quitados.
+- [x] **T15** `notified`: `notify` y `notify_fix` dicen qué hicieron.
+- [x] **T16** `quota_left_out`: `publish` dice cuántos no entraron en el cupo.
+- [x] **T2** Ramas de `depth`, `intent`, `learnings_match`, `select`, `seams`,
       `notify` y `notify_fix` en `_output_of()`, y textos de nodo sin trabajo.
-- [ ] **T3** Test de contrato: todo nodo de los dos grafos tiene rama en
+- [x] **T3** Test de contrato: todo nodo de los dos grafos tiene rama en
       `_output_of`.
-- [ ] **T4** `TraceNode.writes` poblado con los canales del paso.
-- [ ] **T5** `output_truncated` en `TraceNode`.
-- [ ] **T17** `policy` y `verify` exponen su decisión.
-- [ ] **T18** La persona enseña sus notas.
+- [x] **T4** `TraceNode.writes` poblado con los canales del paso.
+- [x] **T5** `output_truncated` en `TraceNode`.
+- [x] **T17** `policy` y `verify` exponen su decisión.
+- [x] **T18** La persona enseña sus notas.
 
 **Checkpoint B.** Los nodos del prólogo enseñan su decisión; `policy` avisa del
 recorte; la persona dice cuántos hallazgos dejó fuera el tope; `publish` cuenta el

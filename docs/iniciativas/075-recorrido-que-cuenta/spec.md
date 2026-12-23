@@ -257,7 +257,10 @@ la de `verify` no dice qué pasó con cada veredicto.
 13. **`publish` dice qué se quedó fuera del cupo.** *Nueva 2026-12-23*
     (defecto 12). `publish` escribe `quota_left_out: int`, el mismo `left_out` que
     pinta el comentario. Su pestaña pasa a «Comentario en el PR · 8 en el comentario
-    · 57 no entran · 3 en línea».
+    · 57 no entran · 3 en línea». *Enmienda de implementación 2026-12-23:* con un
+    solo entero en el estado, la pestaña dice «Comentario en el PR · 57 no entraron
+    en el cupo · 3 en línea». Cuántos entraron ya lo cuenta la cabecera del
+    comentario.
 14. **La pestaña de la persona enseña sus notas.** *Nueva 2026-12-23* (defecto 12).
     `PersonaStep` gana `notes: list[str]`, con los riesgos residuales y los huecos de
     tests de `persona_notes`. Es lo que la 071 dejó pendiente al quitarlos del PR.

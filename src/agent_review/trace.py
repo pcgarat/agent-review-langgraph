@@ -169,6 +169,7 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
     incluye la espera, y se marca `waited`.
     """
     nodes: list[TraceNode] = []
+    values = tuples[0].checkpoint.get("channel_values") or {}
     # La lista `tuples` viene de mas nuevo a mas viejo: se recorre al reves para
     # emitir los nodos en su orden real de ejecucion. El checkpoint mas nuevo no
     # anota destinos que hayan corrido: los suyos aun no tienen checkpoint propio.
@@ -197,12 +198,11 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
                 discarded=discarded,
             )
             batch.append(node)
-        _annotate_batch(batch, ran_from.pending_writes)
+        _annotate_batch(batch, ran_from.pending_writes, values)
         nodes.extend(batch)
 
     _stamp_output_capped(nodes, tuples)
     state, pending = _state_of(tuples, nodes)
-    values = tuples[0].checkpoint.get("channel_values") or {}
     account = _account(values, nodes)
     reviewers = _personas_of(values, nodes)
     return ReviewTrace(
@@ -402,20 +402,58 @@ def _field(value: Any, key: str) -> Any:
 _OUTPUT_LIMIT = 4000
 
 
-def _annotate_batch(batch: list[TraceNode], pending: list[PendingWrite] | None) -> None:
+def _annotate_batch(
+    batch: list[TraceNode], pending: list[PendingWrite] | None, values: dict[str, Any]
+) -> None:
     """Cuelga del último nodo del paso el gasto, las lecturas y la salida.
 
     Un fan-out deja varias visitas con el mismo nombre y las escrituras juntas.
-    El total va en la última: quien suma por nombre no lo cuenta dos veces.
+    El total va en la última: quien suma por nombre no lo cuenta dos veces. La
+    tarea de `seams`, que corre en el mismo paso, se separa por su `task_id`: es
+    la que sella `persona_clock` con su nombre (075 D11). Un hilo anterior, sin
+    ese sello, lo deja todo en la última visita.
     """
     if not batch:
         return
-    host = batch[-1]
-    host.tokens = _tokens_in(pending)
-    host.cached_tokens = _sum_channel(pending, "cached_tokens")
-    host.stream_cuts = _sum_channel(pending, "stream_cuts") or 0
-    host.readings = _reads_in(pending)
-    host.output = _safe_output(host.name, _grouped(pending))
+    writes = list(pending or [])
+    seams = next((node for node in batch if node.name == _SEAMS), None)
+    if seams is not None and len(batch) > 1:
+        tasks = {
+            task
+            for task, channel, value in writes
+            if channel == "persona_clock" and isinstance(value, dict) and _SEAMS in value
+        }
+        if tasks:
+            _annotate(seams, [write for write in writes if write[0] in tasks], values)
+            host = next(node for node in reversed(batch) if node.name != _SEAMS)
+            _annotate(host, [write for write in writes if write[0] not in tasks], values)
+            return
+    _annotate(batch[-1], writes, values)
+
+
+_SEAMS = "seams"
+
+
+def _annotate(node: TraceNode, pending: list[PendingWrite], values: dict[str, Any]) -> None:
+    node.tokens = _tokens_in(pending)
+    node.cached_tokens = _sum_channel(pending, "cached_tokens")
+    node.stream_cuts = _sum_channel(pending, "stream_cuts") or 0
+    node.readings = _reads_in(pending)
+    node.writes = _channels_of(pending)
+    node.output, node.output_truncated = _safe_output(
+        node.name, _grouped(pending), _Context(values=values, waited=node.waited)
+    )
+
+
+def _channels_of(pending: list[PendingWrite]) -> list[str]:
+    """Canales del estado que escribió el paso, sin los internos (075 D3)."""
+    names: list[str] = []
+    for _task_id, channel, _value in pending:
+        if not isinstance(channel, str) or channel.startswith(("__", "branch:")):
+            continue
+        if channel not in names:
+            names.append(channel)
+    return names
 
 
 def _tokens_in(pending: list[PendingWrite] | None) -> int:
@@ -485,12 +523,26 @@ def _grouped(pending: list[PendingWrite] | None) -> dict[str, list[Any]]:
     return grouped
 
 
-def _safe_output(name: str, grouped: dict[str, list[Any]]) -> str:
+class _Context:
+    """Lo que una rama de `_output_of` necesita además de las escrituras del paso."""
+
+    def __init__(self, *, values: dict[str, Any] | None = None, waited: bool = False) -> None:
+        self.values = values or {}
+        self.waited = waited
+
+
+def _safe_output(
+    name: str, grouped: dict[str, list[Any]], context: _Context | None = None
+) -> tuple[str, int | None]:
+    """Salida acotada del nodo y cuántos caracteres se perdieron al acotarla (D5)."""
     try:
-        return _clip(_output_of(name, grouped))
+        text = _output_of(name, grouped, context or _Context()).strip()
     except Exception:
         logger.debug("No se pudo leer la salida de %s", name, exc_info=True)
-        return ""
+        return "", None
+    clipped = _clip(text)
+    lost = len(text) - (len(clipped) - 1) if clipped != text else None
+    return clipped, lost
 
 
 def _clip(text: str) -> str:
@@ -500,26 +552,47 @@ def _clip(text: str) -> str:
     return text[: _OUTPUT_LIMIT - 1].rstrip() + "…"
 
 
-def _output_of(name: str, grouped: dict[str, list[Any]]) -> str:
+# Nodos del prólogo del orquestador (065). Sin orquestador no escriben nada.
+_PROLOGUE = frozenset({"depth", "intent", "learnings_match", "select"})
+_FIX_CHAIN = frozenset({"fix_dispatch", "fix_wait", "publish_fix"})
+_NOTIFY = frozenset({"notify", "notify_fix"})
+# Todos los nodos con rama en `_output_of`. El test de contrato lo contrasta con
+# los dos grafos (075 D2): un nodo nuevo sin rama falla ahí, no en la ficha.
+OUTPUT_NODES = frozenset(
+    {"scope", "reviewer", "seams", "merge", "verify", "policy", "stamp", "hitl", "publish"}
+    | _PROLOGUE
+    | _FIX_CHAIN
+    | _NOTIFY
+)
+
+
+def _output_of(name: str, grouped: dict[str, list[Any]], context: _Context) -> str:
     if name == "scope":
         return _scope_output(grouped)
-    if name in {"reviewer", "merge"}:
-        key = "findings" if name == "reviewer" else "merged"
-        lines = [_finding_line(item) for item in _as_list(grouped, key)]
+    if name in _PROLOGUE:
+        return _prologue_output(name, grouped, context)
+    if name in {"reviewer", _SEAMS}:
+        lines = [_finding_line(item) for item in _as_list(grouped, "findings")]
         lines.extend(_discard_line(item) for item in _as_list(grouped, "discarded"))
-        return "\n".join(line for line in lines if line)
+        text = "\n".join(line for line in lines if line)
+        if not text and name == _SEAMS and grouped:
+            return "Sin hallazgos en las costuras entre grupos."
+        return text
+    if name == "merge":
+        return _merge_output(grouped)
     if name == "verify":
-        lines = [_verdict_line(item) for item in _as_list(grouped, "verifications")]
-        return "\n".join(line for line in lines if line)
+        return _verify_output(grouped, context)
     if name in {"policy", "stamp"}:
         lines = [_decision_line(item) for item in _as_list(grouped, "decisions")]
         return "\n".join(line for line in lines if line)
     if name == "hitl":
-        return _hitl_output(grouped)
+        return _hitl_output(grouped, context)
     if name == "publish":
         return _publish_output(grouped)
-    if name in {"fix_dispatch", "fix_wait", "publish_fix"}:
-        return _fix_output(grouped)
+    if name in _FIX_CHAIN:
+        return _fix_output(name, grouped, context)
+    if name in _NOTIFY:
+        return _notify_output(name, grouped)
     return ""
 
 
@@ -540,6 +613,96 @@ def _scope_output(grouped: dict[str, list[Any]]) -> str:
     if isinstance(declined, list) and declined:
         lines.append("No entran: " + ", ".join(str(name) for name in declined))
     return "\n".join(lines)
+
+
+def _prologue_output(name: str, grouped: dict[str, list[Any]], context: _Context) -> str:
+    """Lo que decidió un paso del orquestador (075 D2)."""
+    if not grouped:
+        values = context.values
+        if "review_depth" not in values and "skill_roster" not in values:
+            return "Orquestador apagado: no decidió."
+        return "No escribió nada."
+    unread = _last(grouped, "orchestrator_unread")
+    unread_note = (
+        " La respuesta del modelo no se leyó."
+        if isinstance(unread, list) and name in unread
+        else ""
+    )
+    lines: list[str] = []
+    if name == "depth":
+        depth = _text(_last(grouped, "review_depth")) or "full"
+        reason = _text(_last(grouped, "review_depth_reason"))
+        lines.append(f"Profundidad: {depth}" + (f" — {reason}" if reason else "") + ".")
+    elif name == "intent":
+        intent = _text(_last(grouped, "review_intent"))
+        lines.append(f"Intención: {intent}" if intent else "Sin intención declarada.")
+    elif name == "learnings_match":
+        matches = [str(item) for item in _last(grouped, "learnings_matches") or []]
+        if matches:
+            lines.append(f"Casan {len(matches)} aprendizajes:")
+            lines.extend(f"- {path}" for path in matches)
+        else:
+            lines.append("Ningún aprendizaje de docs/solutions casa con el diff.")
+    roster = _last(grouped, "skill_roster")
+    if isinstance(roster, dict) and roster:
+        lines.append("Despacha:")
+        lines.extend(f"- {role}: {reason}" for role, reason in roster.items())
+    elif name == "select":
+        lines.append("Sin roster propio: despacha la puerta.")
+    if unread_note:
+        lines.append(unread_note.strip())
+    return "\n".join(lines)
+
+
+def _merge_output(grouped: dict[str, list[Any]]) -> str:
+    """Antes y después del merge y qué duplicados quitó (075 D10)."""
+    merged = _as_list(grouped, "merged")
+    dropped = [item for item in _as_list(grouped, "merge_dropped") if isinstance(item, dict)]
+    lines: list[str] = []
+    if "merge_dropped" in grouped:
+        lines.append(f"{len(merged) + len(dropped)} → {len(merged)}")
+        for item in dropped:
+            title = _text(item.get("title")) or _text(item.get("finding_id")) or "hallazgo"
+            persona = _text(item.get("persona"))
+            lines.append(f"- fuera: {title}" + (f" ({persona})" if persona else ""))
+    lines.extend(_finding_line(item) for item in merged)
+    return "\n".join(line for line in lines if line)
+
+
+def _verify_output(grouped: dict[str, list[Any]], context: _Context) -> str:
+    """Cada veredicto y lo que la política hizo con él; lo que el tope dejó (D7)."""
+    decided = {
+        _text(_field(item, "finding_id")): item for item in context.values.get("decisions") or []
+    }
+    lines: list[str] = []
+    for item in _as_list(grouped, "verifications"):
+        line = _verdict_line(item)
+        decision = decided.get(_text(_field(item, "finding_id")))
+        if decision is not None:
+            action = _label(_field(decision, "action"))
+            severity = _label(_field(decision, "severity"))
+            tail = f" → {action}" + (f" como {severity}" if severity not in ("", "None") else "")
+            line += tail
+        lines.append(line)
+    omitted = [str(item) for item in _last(grouped, "verification_omitted") or []]
+    if omitted:
+        lines.append("El tope dejó sin verificar: " + ", ".join(omitted) + ".")
+    return "\n".join(line for line in lines if line)
+
+
+_NOTIFY_TEXT = {
+    "enviado": "Aviso enviado al canal de Teams.",
+    "apagado": "Canal de Teams desactivado.",
+    "nada que avisar": "Nada que avisar.",
+    "falló": "El aviso a Teams falló; se registró y la review siguió.",
+}
+
+
+def _notify_output(name: str, grouped: dict[str, list[Any]]) -> str:
+    """Qué hizo el aviso (075 D10). Un hilo anterior no lo guardó."""
+    notified = _last(grouped, "notified")
+    status = _text(notified.get(name)) if isinstance(notified, dict) else ""
+    return _NOTIFY_TEXT.get(status, status)
 
 
 def _finding_line(item: Any) -> str:
@@ -573,13 +736,23 @@ def _decision_line(item: Any) -> str:
     action = _label(_field(item, "action"))
     reason = _text(_field(item, "reason"))
     head = f"- {finding_id}: {action}" if action else f"- {finding_id}"
-    return f"{head} — {reason}" if reason else head
+    line = f"{head} — {reason}" if reason else head
+    # 075 D7: la regla que disparó la decisión y por qué esa severidad.
+    rule = _text(_field(item, "matched_rule"))
+    severity = _label(_field(item, "severity"))
+    severity_reason = _text(_field(item, "severity_reason"))
+    extra = [rule] if rule else []
+    if severity not in ("", "None"):
+        extra.append(f"{severity}: {severity_reason}" if severity_reason else severity)
+    return f"{line} [{'; '.join(extra)}]" if extra else line
 
 
-def _hitl_output(grouped: dict[str, list[Any]]) -> str:
+def _hitl_output(grouped: dict[str, list[Any]], context: _Context) -> str:
     human = _last(grouped, "human_decisions")
     if human is None:
-        return ""
+        if context.waited:
+            return "Esperando la decisión humana."
+        return "No hizo falta decisión humana."
     actor = _text(_field(human, "actor"))
     lines = [f"Decidió {actor}."] if actor else []
     items = _field(human, "items") or []
@@ -595,8 +768,12 @@ def _publish_output(grouped: dict[str, list[Any]]) -> str:
     published = _last(grouped, "published")
     inline = _last(grouped, "inlined_count")
     failed = _last(grouped, "inline_failed")
+    left_out = _last(grouped, "quota_left_out")
     if published is True:
         text = "Comentario en el PR"
+        if isinstance(left_out, int) and left_out > 0:
+            # 075 D13: lo que el cupo de la 071 dejó fuera del comentario.
+            text += f" · {left_out} no entraron en el cupo"
         if isinstance(inline, int) and inline > 0:
             text += f" · {inline} en línea"
         if isinstance(failed, int) and failed > 0:
@@ -608,7 +785,7 @@ def _publish_output(grouped: dict[str, list[Any]]) -> str:
     return ""
 
 
-def _fix_output(grouped: dict[str, list[Any]]) -> str:
+def _fix_output(name: str, grouped: dict[str, list[Any]], context: _Context) -> str:
     lines: list[str] = []
     for value in grouped.get("fixes", []):
         if not isinstance(value, dict):
@@ -616,7 +793,23 @@ def _fix_output(grouped: dict[str, list[Any]]) -> str:
         for finding_id, result in value.items():
             status = _label(_field(result, "status"))
             lines.append(f"- {finding_id}: {status}" if status else f"- {finding_id}")
-    return "\n".join(lines)
+    if lines:
+        return "\n".join(lines)
+    if name == "fix_wait" and context.waited:
+        return "Esperando la wave de fixes."
+    if name == "publish_fix":
+        # `publish_fix` no escribe en el estado: lo que tenía para publicar son los
+        # fixes que acabaron, y eso sí queda en `fixes`.
+        fixes = context.values.get("fixes")
+        done = [
+            key
+            for key, result in (fixes.items() if isinstance(fixes, dict) else [])
+            if _label(_field(result, "status")) not in ("", "None", "pending_verification")
+        ]
+        if done:
+            return f"{len(done)} fixes terminados: su resultado va al PR."
+        return "Sin fixes que publicar."
+    return "Sin fixes que despachar."
 
 
 def _as_list(grouped: dict[str, list[Any]], key: str) -> list[Any]:
@@ -690,6 +883,11 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
             continue
         names.append(text)
     closed = any(node.name == "reviewer" for node in nodes)
+    clock = _float_dict(values.get("persona_clock"))
+    starts = {node.name: node.entered_at for node in nodes if node.name in {"reviewer", _SEAMS}}
+    reached = _capped_dict(values.get("findings_capped"))
+    raw_notes = values.get("persona_notes")
+    notes_by = raw_notes if isinstance(raw_notes, dict) else {}
     admitted_set = {str(name) for name in admitted_names}
     declined_set = set(declined)
     steps: list[PersonaStep] = []
@@ -734,9 +932,55 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
                 readings=_as_usage(usage.get(name)),
                 output=output,
                 summary=summary,
+                duration_s=_branch_seconds(
+                    clock.get(name), starts.get(_SEAMS if name == _SEAMS else "reviewer")
+                ),
+                findings_capped=reached.get(name),
+                notes=_persona_notes(notes_by.get(name)),
             )
         )
     return steps
+
+
+def _float_dict(raw: Any) -> dict[str, float]:
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(key): float(value)
+        for key, value in raw.items()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+
+
+def _capped_dict(raw: Any) -> dict[str, list[int]]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, list[int]] = {}
+    for key, value in raw.items():
+        if (
+            isinstance(value, (list, tuple))
+            and len(value) == 2
+            and all(isinstance(item, int) for item in value)
+        ):
+            out[str(key)] = [int(value[0]), int(value[1])]
+    return out
+
+
+def _branch_seconds(end: float | None, start: datetime | None) -> float | None:
+    """Duración de una rama: del checkpoint del fan-out a su sello (075 D6)."""
+    if end is None or start is None:
+        return None
+    seconds = end - start.timestamp()
+    return round(seconds, 3) if seconds >= 0 else None
+
+
+def _persona_notes(raw: Any) -> list[str]:
+    """Riesgos y huecos de tests de la persona, con su etiqueta (075 D14)."""
+    if not isinstance(raw, dict):
+        return []
+    lines = [f"Riesgo: {item}" for item in raw.get("residual_risks") or [] if _text(item)]
+    lines.extend(f"Hueco de tests: {item}" for item in raw.get("testing_gaps") or [] if _text(item))
+    return lines
 
 
 def _owner(sources: dict[str, Any], finding: Any) -> str:
