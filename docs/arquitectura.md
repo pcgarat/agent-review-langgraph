@@ -744,8 +744,8 @@ archivada el 2026-12-23: [076](iniciativas/archivo/076-inline-con-commit/spec.md
 cuenta lo que pasó). En borrador, sin código: [077](iniciativas/077-puerta-y-orquestador/spec.md)
 (la puerta y el orquestador dicen lo mismo),
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
-solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
-evaluador propone mejoras y las mide) y
+solo sitio del cupo) y [082](iniciativas/082-evaluador-que-propone/spec.md) (el
+evaluador propone mejoras y las mide). Aprobada el 2026-12-23, sin código:
 [083](iniciativas/083-gold-set-desde-el-escritorio/spec.md) (el gold set se
 maneja entero desde el escritorio). Retiradas el 2026-12-22, sin código: la 072 (el
 informe de lo que se publica) y la 078 (cada nodo deja su registro). Implementadas y archivadas el 2026-12-22:
