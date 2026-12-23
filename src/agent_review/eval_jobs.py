@@ -757,3 +757,40 @@ def _load_report(harness: Any, path: Path) -> Any:
         acceptable=tuple(data.get("acceptable", [])),
         inverted=tuple(data.get("inverted", [])),
     )
+
+
+def promote(
+    candidate_id: str,
+    *,
+    recordings: RecordingStore | None = None,
+    root: Path | None = None,
+) -> Path:
+    """Escribe la candidata en su caso y la marca promovida (083 D4).
+
+    Se niega si el caso ya no es el que se grabó: una grabación con otra huella
+    no se reproduce y dejaría la guardia sin medida.
+    """
+    store = recordings or try_recordings(Settings().database_url)
+    if store is None:
+        raise EvalRefused("las grabaciones candidatas viven en Postgres y la base no responde")
+    candidate = store.get(candidate_id)
+    if candidate is None:
+        raise EvalRefused(f"no existe la candidata {candidate_id}")
+    if candidate.promoted_at is not None:
+        raise EvalRefused(
+            f"la candidata {candidate.id} ya se promovió el {candidate.promoted_at:%Y-%m-%d %H:%M}"
+        )
+    case_dir = (root or goldset_root()) / candidate.case_name
+    if not (case_dir / "labels.yaml").is_file():
+        raise EvalRefused(f"no está el caso {candidate.case_name} en {case_dir.parent}")
+    harness, _banco = load_modules()
+    current = harness.case_fingerprint(harness.load_case(case_dir))
+    if current != candidate.case_fingerprint:
+        raise EvalRefused(
+            f"el caso {candidate.case_name} cambió desde que se grabó la candidata "
+            f"({candidate.case_fingerprint} frente a {current}): vuelve a grabarlo"
+        )
+    target = case_dir / candidate.recording_name
+    target.write_text(candidate.dump(), encoding="utf-8")
+    store.mark_promoted(candidate.id)
+    return target

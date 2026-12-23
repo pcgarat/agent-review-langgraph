@@ -15,7 +15,7 @@
 - [x] **GE3** Migración 27 `eval_recordings`; grabar desde un trabajo deja una
       candidata; `Recording` desde un diccionario; la configuración de la corrida
       dice `recording` (`versionada` o `candidata:<id>`).
-- [ ] **GE4** `make eval-promover CANDIDATA=<id>` escribe la candidata en su caso
+- [x] **GE4** `make eval-promover CANDIDATA=<id>` escribe la candidata en su caso
       y marca `promoted_at`. Se niega si la huella del caso no casa.
 - [ ] **GE5** Estimación de llamadas sin modelo (casos × lotes, más verificador),
       con «al menos» cuando hay herramientas.

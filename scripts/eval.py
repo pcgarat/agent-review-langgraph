@@ -29,6 +29,7 @@ from agent_review.eval_jobs import (  # noqa: E402
     EvalRequest,
     load_modules,
     measure_errors,
+    promote,
     run_eval,
 )
 
@@ -39,8 +40,16 @@ def main(argv: list[str] | None = None) -> int:
         "mode",
         nargs="?",
         default="report",
-        choices=("report", "record", "live", "banco", "buscar"),
-        help="report (replay), record (regraba), live (modelo real), banco o buscar",
+        choices=("report", "record", "live", "banco", "buscar", "promover"),
+        help=(
+            "report (replay), record (regraba), live (modelo real), banco, buscar o "
+            "promover (escribe una grabación candidata en su caso)"
+        ),
+    )
+    parser.add_argument(
+        "--candidata",
+        default=None,
+        help="id de la grabación candidata que promueve `promover` (gr-...)",
     )
     parser.add_argument(
         "--case",
@@ -90,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "buscar":
         _harness, banco = load_modules()
         return int(banco.buscar())
+    if args.mode == "promover":
+        return _promover(args.candidata)
     try:
         request = EvalRequest(
             mode=args.mode,
@@ -103,6 +114,19 @@ def main(argv: list[str] | None = None) -> int:
         return run_eval(request).code
     except EvalRefused as exc:
         raise SystemExit(str(exc)) from None
+
+
+def _promover(candidate_id: str | None) -> int:
+    if not candidate_id:
+        print("promover pide --candidata <id> (make eval-promover CANDIDATA=<id>)", file=sys.stderr)
+        return 2
+    try:
+        target = promote(candidate_id)
+    except EvalRefused as exc:
+        print(f"no se promueve: {exc}", file=sys.stderr)
+        return 2
+    print(f"Escrita la candidata {candidate_id} en {target}. Revisa `git diff` y haz el commit.")
+    return 0
 
 
 if __name__ == "__main__":

@@ -109,3 +109,8 @@ def test_eval_conserva_las_combinaciones_de_antes() -> None:
     }
     for variables, esperado in casos.items():
         assert esperado in _make("-n", "eval", *variables), variables
+
+
+def test_eval_promover_pasa_la_candidata() -> None:
+    receta = _make("-n", "eval-promover", "CANDIDATA=gr-1234abcd")
+    assert 'scripts/eval.py promover --candidata "gr-1234abcd"' in receta

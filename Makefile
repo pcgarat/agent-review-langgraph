@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
-	eval eval-banco eval-buscar apparmor twg-credentials env env-edit env-check env-reencrypt \
+	eval eval-banco eval-promover eval-buscar apparmor twg-credentials env env-edit env-check env-reencrypt \
 	permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
@@ -133,6 +133,9 @@ eval: ## Gold set: replay sin red (TOOLS=1, VERIFIER=1, RECORD=1, LIVE=1, EVAL_C
 
 eval-banco: ## Matriz fábrica y auto. auto no lee recorded.json
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py banco
+
+eval-promover: ## Escribe una grabación candidata del escritorio en su caso (CANDIDATA=gr-...)
+	$(UV) run --extra $(EXTRAS) python scripts/eval.py promover --candidata "$(CANDIDATA)"
 
 eval-buscar: ## Sale con error y no llama al proveedor
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py buscar

@@ -272,3 +272,67 @@ def test_sin_base_no_se_graba_una_candidata_ni_se_llama_al_modelo(
 def test_una_candidata_solo_sirve_para_un_replay() -> None:
     with pytest.raises(EvalRefused, match="solo sirve para un replay"):
         EvalRequest(mode="live", candidate="gr-1")
+
+
+# --- Promover una candidata (GE4) -------------------------------------------
+
+
+def _gold_copy(tmp_path: Path, case_name: str = "s-reembolso") -> Path:
+    import shutil
+
+    root = tmp_path / "gold"
+    shutil.copytree(GOLD / case_name, root / case_name)
+    return root
+
+
+def _candidate_of(grabaciones: MemoryRecordingStore, case_dir: Path) -> str:
+    contenido = json.loads((case_dir / "recorded.json").read_text(encoding="utf-8"))
+    contenido["order"][0]["text"] = "otra respuesta"
+    return grabaciones.add(
+        case_name=case_dir.name,
+        recording_name="recorded.json",
+        case_fingerprint=str(contenido["case_fingerprint"]),
+        config={},
+        model="m",
+        content=contenido,
+    )
+
+
+def test_promover_escribe_la_candidata_en_su_caso_y_la_marca(tmp_path: Path) -> None:
+    root = _gold_copy(tmp_path)
+    grabaciones = MemoryRecordingStore()
+    candidata = _candidate_of(grabaciones, root / "s-reembolso")
+    destino = eval_jobs.promote(candidata, recordings=grabaciones, root=root)
+    assert destino == root / "s-reembolso" / "recorded.json"
+    found = grabaciones.get(candidata)
+    assert found is not None
+    assert destino.read_text(encoding="utf-8") == found.dump()
+    assert "otra respuesta" in destino.read_text(encoding="utf-8")
+    assert found.promoted_at is not None
+    with pytest.raises(EvalRefused, match="ya se promovió"):
+        eval_jobs.promote(candidata, recordings=grabaciones, root=root)
+
+
+def test_promover_se_niega_si_el_caso_cambio_desde_la_grabacion(tmp_path: Path) -> None:
+    root = _gold_copy(tmp_path)
+    grabaciones = MemoryRecordingStore()
+    candidata = _candidate_of(grabaciones, root / "s-reembolso")
+    parche = root / "s-reembolso" / "diff.patch"
+    parche.write_text(parche.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    antes = (root / "s-reembolso" / "recorded.json").read_bytes()
+    with pytest.raises(EvalRefused, match="cambió desde que se grabó"):
+        eval_jobs.promote(candidata, recordings=grabaciones, root=root)
+    assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+    found = grabaciones.get(candidata)
+    assert found is not None and found.promoted_at is None
+
+
+def test_promover_sin_candidata_o_sin_base_sale_2(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _eval_cli()
+    assert module.main(["promover"]) == 2
+    assert "pide --candidata" in capsys.readouterr().err
+    monkeypatch.setattr(eval_jobs, "try_recordings", lambda *_args, **_kwargs: None)
+    assert module.main(["promover", "--candidata", "gr-1"]) == 2
+    assert "la base no responde" in capsys.readouterr().err
