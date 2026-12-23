@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-22
+Última modificación: 2026-12-23 | Creado: 2026-12-22
 
 # Tareas — El comentario publica un cupo (071)
 
@@ -51,8 +51,8 @@
 - [x] **CU11** ADR-0077: el resumen deja de ser el cuaderno (extiende el 0006).
 - [ ] **CU12** `docs/arquitectura.md` (fila de `publish`), `CONTEXT.md` («cupo»,
       «bloque») y `docs/desarrollo.md` si cambia algún invariante.
-- [ ] **CU13** Revisar `max_inline_comments` (076 D5). Mientras la 076 no esté
-      implementada, el tope de 3 sigue.
+- [ ] **CU13** Revisar `max_inline_comments` (076 D5). El despliegue publica con
+      3 desde la 076; se vuelve a mirar al cerrar esta iniciativa.
 - [ ] **CU14** *(Humana.)* Mirar el comentario de una review real de un PR grande
       con el cupo puesto: si se lee, y si un mismo hecho de sitios lejanos ocupa
       varios bloques (riesgo de la spec). Si es así, se abre otra iniciativa.

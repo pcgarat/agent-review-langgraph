@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-10-11
+Última modificación: 2026-12-23 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -15,10 +15,11 @@ publicado desde la ficha, y se archivó junto a la 074. La
 [079](archivo/079-trazas-en-langsmith/spec.md) (trazas en LangSmith) quedó
 implementada el 2026-12-22 con los PR #116 y #117, y se archivó el mismo día. La
 [080](archivo/080-consumo-de-la-review/spec.md) (la review gasta menos) quedó
-implementada el 2026-12-22 con el PR #119 y se archivó el mismo día. La 071 y la
-076 se aprobaron el 2026-12-22; la 076 tiene el código hecho y le falta una
-tarea humana. Las otras dos activas están en borrador: no hay código hasta que
-una persona apruebe su spec. La 072 y la 078 se retiraron el
+implementada el 2026-12-22 con el PR #119 y se archivó el mismo día. La
+[076](archivo/076-inline-con-commit/spec.md) (el inline llega a GitHub) quedó
+implementada con el PR #121, con el tope de 3 inline publicado y un inline real
+visto, y se archivó el 2026-12-23. La 071 se aprobó el 2026-12-22. Las otras dos
+activas están en borrador: no hay código hasta que una persona apruebe su spec. La 072 y la 078 se retiraron el
 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
@@ -26,16 +27,14 @@ archivada el 2026-12-12.
 
 Todas mejoran la review automática o su observabilidad. El orden de
 implementación propuesto, revisado el 2026-12-22 con la 073 ya implementada, es
-076, 071, 075 y 077.
+071, 075 y 077. La 076, que iba primera, está archivada.
 
-1. **076.** Era un bug: ningún inline llegaba a GitHub y el fallo era mudo. El
-   código está hecho desde el 2026-12-22. Hasta que la 071 esté hecha, se publica
-   con `max_inline_comments = 3` (decidido el 2026-12-12), en los dos motores.
-2. **071.** Es lo que más cambia para quien lee el PR. La 073 ya filtra, y la
-   función de orden y agrupación que comparten está en `ranking.py`.
-3. **075.** No cambia lo que se publica, pero hoy el recorrido da duraciones
+1. **071.** Es lo que más cambia para quien lee el PR. La 073 ya filtra, y la
+   función de orden y agrupación que comparten está en `ranking.py`. Hasta que
+   esté hecha, el despliegue publica con `max_inline_comments = 3` (076 D5).
+2. **075.** No cambia lo que se publica, pero hoy el recorrido da duraciones
    falsas y nodos vacíos, y es la ficha con la que se diagnostica todo lo demás.
-4. **077.** Ahorra gasto en un caso concreto (una persona declinada que `select`
+3. **077.** Ahorra gasto en un caso concreto (una persona declinada que `select`
    despacha) y alinea ADR-0068 con el código. Manda la puerta sobre `select`
    (decidido el 2026-12-12). Exige regrabar el replay.
 
@@ -50,7 +49,6 @@ iniciativa nueva con ese dato.
 |---|---|---|
 | 071 | [El comentario publica un cupo](071-comentario-con-cupo/spec.md) | aprobada el 2026-12-22, con plan y todo. Cupo de 8 ([ADR-0077](../adr/0077-el-resumen-publica-un-cupo.md)) |
 | 075 | [El recorrido cuenta lo que pasó](075-recorrido-que-cuenta/spec.md) | borrador, enmendada el 2026-12-12. Independiente del resto |
-| 076 | [El inline llega a GitHub](076-inline-con-commit/spec.md) | aprobada el 2026-12-22, código hecho. Tope de 3 publicado (IC9). Falta IC10 (ver un inline real), humana |
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
 
 ## Pendientes humanos o externos

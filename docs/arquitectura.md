@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-10-11
+Última modificación: 2026-12-23 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -716,10 +716,9 @@ y Cancelar vuelve en pausa. Implementada el 2026-12-21 y archivada el mismo día
 de juzgar), con los bloques A–E en el código y el bloque H (la política del
 despliegue) publicado desde la ficha. Aprobada el 2026-12-22, sin código todavía:
 [071](iniciativas/071-comentario-con-cupo/spec.md) (el comentario publica un cupo,
-[ADR-0077](adr/0077-el-resumen-publica-un-cupo.md)). Aprobada el 2026-12-22, con
-el código hecho, el tope de 3 publicado y una tarea humana abierta (mirar un
-inline real): [076](iniciativas/076-inline-con-commit/spec.md) (el inline llega a
-GitHub). En
+[ADR-0077](adr/0077-el-resumen-publica-un-cupo.md)). Implementada con el PR #121 y
+archivada el 2026-12-23: [076](iniciativas/archivo/076-inline-con-commit/spec.md)
+(el inline llega a GitHub). En
 borrador, sin código: [075](iniciativas/075-recorrido-que-cuenta/spec.md) (el
 recorrido cuenta lo que pasó) y [077](iniciativas/077-puerta-y-orquestador/spec.md)
 (la puerta y el orquestador dicen lo mismo). Retiradas el 2026-12-22, sin código: la 072 (el
