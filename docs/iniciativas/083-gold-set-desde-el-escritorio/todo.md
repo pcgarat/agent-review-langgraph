@@ -17,7 +17,7 @@
       dice `recording` (`versionada` o `candidata:<id>`).
 - [x] **GE4** `make eval-promover CANDIDATA=<id>` escribe la candidata en su caso
       y marca `promoted_at`. Se niega si la huella del caso no casa.
-- [ ] **GE5** Estimación de llamadas sin modelo (casos × lotes, más verificador),
+- [x] **GE5** Estimación de llamadas sin modelo (casos × lotes, más verificador),
       con «al menos» cuando hay herramientas.
 
 **Checkpoint A.** `make eval`, `make eval RECORD=1` y `make eval-banco` dan la

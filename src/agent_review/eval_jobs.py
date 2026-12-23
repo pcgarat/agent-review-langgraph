@@ -794,3 +794,73 @@ def promote(
     target.write_text(candidate.dump(), encoding="utf-8")
     store.mark_promoted(candidate.id)
     return target
+
+
+# Hallazgos que el verificador juzga por caso, como `run_case` por defecto.
+VERIFIER_MAX_FINDINGS = 5
+
+
+def estimate(request: EvalRequest) -> dict[str, object]:
+    """Cuántas llamadas al modelo costará la petición, sin llamarlo (083 D2).
+
+    Un *replay* (también con una candidata) y el banco no gastan. Medir en vivo o
+    grabar cuesta una llamada del revisor por lote, con la misma partición del
+    grafo. Es una cota por abajo: un lote que el modelo no cierra se parte en dos,
+    y con herramientas cada lote es al menos un turno. El verificador juzga como
+    mucho cinco hallazgos por caso.
+    """
+    spends = request.mode in ("live", "record")
+    if not spends:
+        return {
+            "spends": False,
+            "cases": len(_case_dirs(request.cases)) if not request.candidate else 1,
+            "reviewer_calls": 0,
+            "verifier_calls_max": 0,
+            "calls": 0,
+            "at_least": False,
+            "detail": [],
+        }
+    harness, banco = load_modules()
+    ctx = _Ctx(
+        request=request,
+        harness=harness,
+        banco=banco,
+        out=sys.stdout,
+        err=sys.stderr,
+        store=None,
+        progress=None,
+    )
+    detail: list[dict[str, object]] = []
+    for case_dir in _case_dirs(request.cases):
+        case = harness.load_case(case_dir)
+        detail.append({"case": case.name, "batches": _planned_batches(ctx, case)})
+    reviewer = sum(int(str(item["batches"])) for item in detail)
+    verifier = VERIFIER_MAX_FINDINGS * len(detail) if request.verifier else 0
+    return {
+        "spends": True,
+        "cases": len(detail),
+        "reviewer_calls": reviewer,
+        "verifier_calls_max": verifier,
+        "calls": reviewer + verifier,
+        "at_least": True,
+        "detail": detail,
+    }
+
+
+def _planned_batches(ctx: _Ctx, case: Any) -> int:
+    """Lotes del revisor en este caso: grupos de `auto`, o lotes del diff entero."""
+    from agent_review.adapters.llm_reviewer import count_batches
+    from agent_review.scope import merge_file_classes, merge_ignore_patterns, prioritize_diff
+
+    batch_chars = _case_batch_chars(ctx, case)
+    strategy = _case_diff_strategy(ctx, case)
+    if strategy == "auto":
+        config = replace(
+            ctx.banco.factory_config(), diff_strategy="auto", batch_max_chars=batch_chars
+        )
+        groups = int(ctx.banco.planned_groups(case, config))
+        if groups:
+            return groups
+    raw = ctx.harness.CaseVcs(case).get_diff(case.repo, case.pr_id)
+    diff, _coverage = prioritize_diff(raw, merge_ignore_patterns(""), merge_file_classes(None))
+    return max(count_batches(diff, batch_chars), 1)

@@ -336,3 +336,48 @@ def test_promover_sin_candidata_o_sin_base_sale_2(
     monkeypatch.setattr(eval_jobs, "try_recordings", lambda *_args, **_kwargs: None)
     assert module.main(["promover", "--candidata", "gr-1"]) == 2
     assert "la base no responde" in capsys.readouterr().err
+
+
+# --- Estimación de gasto (GE5) ----------------------------------------------
+
+
+def test_un_replay_no_gasta(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _no(*_args: object, **_kwargs: object) -> Any:
+        raise AssertionError("no se llama al modelo")
+
+    monkeypatch.setattr(eval_jobs, "_live_llm", _no)
+    for pedida in (EvalRequest(), EvalRequest(mode="banco"), EvalRequest(candidate="gr-1")):
+        estimada = eval_jobs.estimate(pedida)
+        assert estimada["spends"] is False
+        assert estimada["calls"] == 0
+
+
+def test_grabar_cuesta_al_menos_un_lote_por_llamada_del_revisor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _no(*_args: object, **_kwargs: object) -> Any:
+        raise AssertionError("la estimación no llama al modelo")
+
+    monkeypatch.setattr(eval_jobs, "_live_llm", _no)
+    harness, _banco = eval_jobs.load_modules()
+    estimada = eval_jobs.estimate(EvalRequest(mode="record"))
+    assert estimada["spends"] is True
+    assert estimada["at_least"] is True
+    assert estimada["cases"] == len(eval_jobs.case_dirs())
+    detalle = {str(item["case"]): int(str(item["batches"])) for item in estimada["detail"]}  # type: ignore[attr-defined]
+    assert all(batches >= 1 for batches in detalle.values())
+    # Cota por abajo: ninguna grabación versionada hizo menos llamadas del revisor.
+    for nombre, batches in detalle.items():
+        fichero = GOLD / nombre / "recorded.json"
+        if not fichero.is_file():
+            continue
+        grabadas = harness.Recording.load(fichero).order or []
+        assert len([call for call in grabadas if call.role == "correctness"]) >= batches, nombre
+    assert estimada["calls"] == estimada["reviewer_calls"] == sum(detalle.values())
+
+
+def test_el_verificador_suma_como_mucho_cinco_llamadas_por_caso() -> None:
+    sin = eval_jobs.estimate(EvalRequest(mode="live", cases=("s-reembolso",)))
+    con = eval_jobs.estimate(EvalRequest(mode="live", cases=("s-reembolso",), verifier=True))
+    assert con["verifier_calls_max"] == eval_jobs.VERIFIER_MAX_FINDINGS
+    assert con["calls"] == int(str(sin["calls"])) + eval_jobs.VERIFIER_MAX_FINDINGS
