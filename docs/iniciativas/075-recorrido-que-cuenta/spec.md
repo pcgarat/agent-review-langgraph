@@ -66,7 +66,7 @@ la de `verify` no dice qué pasó con cada veredicto.
   no diga «No se ejecutó» de una persona que corrió (defecto 6).
 - **El verificador.** Que no lea es la [073](../archivo/073-verificador-que-lee/spec.md).
 - **El texto publicado.** Lo que entra en el comentario es la
-  [071](../071-comentario-con-cupo/spec.md).
+  [071](../archivo/071-comentario-con-cupo/spec.md).
 - **El inline.** Que GitHub rechace los inline con 422 es la
   [076](../archivo/076-inline-con-commit/spec.md), que también da salida a los rechazados en
   la pestaña de `publish`.

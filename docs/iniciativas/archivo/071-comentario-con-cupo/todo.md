@@ -51,10 +51,16 @@
 - [x] **CU11** ADR-0077: el resumen deja de ser el cuaderno (extiende el 0006).
 - [x] **CU12** `docs/arquitectura.md` (fila de `publish`), `CONTEXT.md` («cupo»,
       «bloque») y `docs/desarrollo.md` si cambia algún invariante.
-- [ ] **CU13** Revisar `max_inline_comments` (076 D5). El despliegue publica con
-      3 desde la 076; se vuelve a mirar al cerrar esta iniciativa.
-- [ ] **CU14** *(Humana.)* Mirar el comentario de una review real de un PR grande
+- [x] **CU13** Revisar `max_inline_comments` (076 D5). El despliegue publica con
+      3 desde la 076; se vuelve a mirar al cerrar esta iniciativa. *(2026-12-23:
+      se queda en 3. Con 8, en las reviews del 107 irían en línea 4, 7 y 3, y
+      los que se añaden no están confirmados por el verificador.)*
+- [x] **CU14** *(Humana.)* Mirar el comentario de una review real de un PR grande
       con el cupo puesto: si se lee, y si un mismo hecho de sitios lejanos ocupa
       varios bloques (riesgo de la spec). Si es así, se abre otra iniciativa.
+      *(2026-12-23: se volvió a pintar, sin publicar, el comentario de las cinco
+      reviews `llm` del 107 del checkpointer. Se lee: como mucho 8 viñetas y
+      unos 4000 caracteres. En 3 de 5, una tesis ocupa dos o tres sitios: se
+      abre la [081](../../081-mismo-hecho-un-solo-bloque/spec.md).)*
 
 **Checkpoint D.** Spec `implementada`, índice al día y `make docs-check` en verde.

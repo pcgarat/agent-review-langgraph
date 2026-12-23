@@ -46,7 +46,7 @@ dice.
       `publish`.
 - [x] **IC9** *(Humana.)* Publicar `guards.max_inline_comments: 3` en el dial
       `autonomy_policy` del despliegue. Volver a mirarlo es la CU13 de la
-      [071](../../071-comentario-con-cupo/todo.md).
+      [071](../071-comentario-con-cupo/todo.md).
 - [x] **IC10** *(Humana.)* Una review real contra un PR de GitHub publica al menos
       un inline.
 

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-12
+Última modificación: 2026-12-23 | Creado: 2026-12-12
 
 # La admisión no adivina al llamador
 
@@ -48,7 +48,7 @@ defecto.
 - Editar la guía de la skill (`image/claude/skills/**`). La cola manda, como
   en la 068.
 - Tirar los hallazgos de confianza 50. El cupo y el informe son
-  [071](../../071-comentario-con-cupo/spec.md) y la 072 (retirada el
+  [071](../071-comentario-con-cupo/spec.md) y la 072 (retirada el
   2026-12-22).
 - Cambiar el matcher del gold set ni mover un ancla.
 - Cambiar la skill del motor `claude`. El nodo `intent` es del grafo `llm`.

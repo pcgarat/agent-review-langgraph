@@ -2,7 +2,11 @@
 
 # El comentario publica un cupo
 
-> **Estado:** aprobada (2026-12-22)
+> **Estado:** implementada (2026-12-23)
+
+> **Implementada:** 2026-12-23, con el PR #123. El corte vive en `ranking.quota`;
+> el reparto y el comentario, en `_publish_review` y `_render_summary`
+> (`graph/build.py`). El tope de inline del despliegue se queda en 3 (CU13).
 
 ## Objetivo
 
@@ -20,19 +24,19 @@ El cupo acorta el comentario, pero no lo hace más fiable. Contrastados con el
 commit revisado, de los 65 hallazgos del 107 son reales 6, todos P3, y había
 42 P2. Un cupo de ocho ordenado solo por severidad habría publicado ocho P2
 falsos y ninguno de los seis reales. Lo que filtra es la
-[073](../archivo/073-verificador-que-lee/spec.md). Aquí se ordena con la señal que
+[073](../073-verificador-que-lee/spec.md). Aquí se ordena con la señal que
 haya y se juntan las repeticiones.
 
 Esta spec no redacta mejor cada hallazgo: la 072, que lo hacía con un modelo,
 se retiró el 2026-12-22. Tampoco cambia qué emite el
-modelo. Eso es [070](../archivo/070-admision-sin-adivinar/spec.md). Aquí se decide
+modelo. Eso es [070](../070-admision-sin-adivinar/spec.md). Aquí se decide
 qué de lo ya emitido entra en el comentario.
 
 ## No-objetivos
 
 - Fundir hallazgos por parecido del título, o tocar `merged`. El merge sigue
   siendo el de
-  [ADR-0014](../../adr/0014-criterio-de-merge-entre-personas.md): mismo
+  [ADR-0014](../../../adr/0014-criterio-de-merge-entre-personas.md): mismo
   fichero, mismo título, anclas a cinco líneas, personas distintas. La
   agrupación de la decisión 7 es solo de pintado.
 - Dejar de publicar la confianza 50. La confianza separa poco. De los 6
@@ -42,7 +46,7 @@ qué de lo ya emitido entra en el comentario.
   se sostenían» iban a 50. Esos cuatro eran los que el autor aceptó en el PR,
   y contrastados con el código ninguno era un defecto.)
 - Bajar de severidad dentro de este cupo. Un P2 sigue siendo P2. El gate de
-  [ADR-0024](../../adr/0024-gate-de-severidad-en-la-politica.md) no se toca.
+  [ADR-0024](../../../adr/0024-gate-de-severidad-en-la-politica.md) no se toca.
 - Pintar las notas en el escritorio. Siguen en `persona_notes`. Una vista
   nueva, si al aprobar se echan de menos, es otra iniciativa.
 - Cambiar el cuerpo de cada viñeta. El resumen sigue usando título y
@@ -70,7 +74,7 @@ qué de lo ya emitido entra en el comentario.
    silencio sin elección sigue mandando: lo que no está aprobado no entra
    ni en el cupo ni en el recuento publicado.
 6. Al aprobarse, un ADR nuevo extiende
-   [ADR-0006](../../adr/0006-publicacion-inline-primero-resumen-al-final.md):
+   [ADR-0006](../../../adr/0006-publicacion-inline-primero-resumen-al-final.md):
    el resumen deja de ser el cuaderno. No se reescribe el 0006.
 7. **Un bloque por sitio.** Antes de cortar, los publicables del mismo
    fichero cuyas anclas distan cinco líneas o menos forman un bloque, sean de
@@ -93,7 +97,7 @@ qué de lo ya emitido entra en el comentario.
    2026-12-23). Sin la 073,
    el primer criterio no separa nada: en el 107 el verificador no leyó y sus
    tres confirmaciones eran falsas.
-   La [073](../archivo/073-verificador-que-lee/spec.md) ordena sus candidatos con esta
+   La [073](../073-verificador-que-lee/spec.md) ordena sus candidatos con esta
    misma función sin el primer escalón, y la que se implemente antes la crea.
    *(Decidido el 2026-12-12.)*
 9. Un hallazgo que el gate de la 073 deja en `hold` no ocupa sitio. El
@@ -141,6 +145,8 @@ entra, y dentro de esos se reparte inline y resumen con las reglas de hoy
   `ReviewCommands.tsx:295` y `commands.py:182`: con el cupo, tres bloques.
   Juntarlos por sentido era la 072, retirada el 2026-12-22. Se acepta, y se
   mira en la review real de la tarea CU14: si se repite, es otra iniciativa.
+  *(Resultado del 2026-12-23: se repite en 3 de las 5 reviews `llm` del 107;
+  lo recoge la [081](../../081-mismo-hecho-un-solo-bloque/spec.md).)*
   *(Añadido el 2026-12-22.)*
 - Sin la 073, el cupo ordena ruido. El comentario es más corto, pero no más
   fiable. El orden de implementación lo tiene en cuenta: la 073 va antes.
