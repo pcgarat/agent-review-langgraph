@@ -22,6 +22,8 @@ from typing import Any, Protocol, runtime_checkable
 logger = logging.getLogger(__name__)
 
 RUN_CAP = 100
+# Una corrida hecha con una grabación candidata no es la base de la guardia (083).
+VERSIONADA = "versionada"
 OUTPUT_CAP = 2_000
 _LINE = 5
 _INVISIBLE = frozenset({"local", "cruce", "ajeno"})
@@ -467,6 +469,7 @@ class MemoryEvalRunStore:
                 and run.mode == "replay"
                 and run.status == "cerrada"
                 and run.conclusion != "invalida"
+                and str(run.config.get("recording") or VERSIONADA) == VERSIONADA
             ),
             key=lambda run: run.closed_at or run.created_at,
             reverse=True,
@@ -728,6 +731,7 @@ class PostgresEvalRunStore:
                 "JOIN eval_runs r ON r.id = c.run_id "
                 "WHERE r.command = 'eval' AND r.mode = 'replay' AND r.status = 'cerrada' "
                 "AND r.conclusion <> 'invalida' AND c.case_name = %s "
+                "AND coalesce(r.config->>'recording', 'versionada') = 'versionada' "
                 "AND c.config_name = 'fabrica' AND c.report IS NOT NULL "
                 "ORDER BY r.closed_at DESC NULLS LAST LIMIT 1",
                 (case_name,),

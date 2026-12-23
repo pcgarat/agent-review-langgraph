@@ -12,11 +12,12 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, TextIO
 
-from agent_review.eval_runs import EvalRunStore, try_store
+from agent_review.eval_recordings import Candidate, RecordingStore, try_recordings
+from agent_review.eval_runs import VERSIONADA, EvalRunStore, try_store
 from agent_review.eval_score import Scored, remember, score_published
 from agent_review.goldset import goldset_root
 from agent_review.models_registry import ModelRegistry
@@ -45,7 +46,8 @@ class EvalRequest:
     `cases` vacío recorre todo el gold set. Cada entrada es un directorio o el
     nombre de un caso. `compare` es la ruta de un baseline en fichero: solo la
     consola la usa. `sink` dice dónde va una grabación: el fichero del caso
-    (consola) o una candidata en Postgres (escritorio).
+    (consola) o una candidata en Postgres (escritorio). `candidate` hace el
+    *replay* con esa candidata en lugar de la grabación versionada.
     """
 
     mode: str = "report"
@@ -57,6 +59,7 @@ class EvalRequest:
     compare: str | None = None
     sink: str = "file"
     origin: str = "cli"
+    candidate: str = ""
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -65,6 +68,8 @@ class EvalRequest:
             raise EvalRefused(f"destino desconocido {self.sink!r}; vale {', '.join(SINKS)}")
         if self.compare and len(self.cases) != 1:
             raise EvalRefused("--compare pide --case: cada caso compara contra su propio baseline")
+        if self.candidate and self.mode != "report":
+            raise EvalRefused("una candidata solo sirve para un replay")
 
     def to_dict(self) -> dict[str, object]:
         body = asdict(self)
@@ -96,6 +101,9 @@ class _Ctx:
     err: TextIO
     store: EvalRunStore | None
     progress: Progress | None
+    recordings: RecordingStore | None = None
+    candidate: Candidate | None = None
+    created: list[str] = field(default_factory=list)
     run_id: str | None = None
 
     def say(self, text: str = "", *, end: str = "\n") -> None:
@@ -135,6 +143,7 @@ def run_eval(
     err: TextIO | None = None,
     store: EvalRunStore | None = None,
     progress: Progress | None = None,
+    recordings: RecordingStore | None = None,
 ) -> EvalOutcome:
     """Corre la petición. Imprime lo de la consola y guarda la corrida.
 
@@ -151,6 +160,7 @@ def run_eval(
         err=err or sys.stderr,
         store=store,
         progress=progress,
+        recordings=recordings,
     )
     if request.mode == "banco":
         code = _banco(ctx)
@@ -158,10 +168,11 @@ def run_eval(
     # El dial de fábrica enciende las herramientas para todas las personas; la
     # medida sin `tools` sigue siendo la de una llamada por lote (008).
     settings = Settings().model_copy(update={"review_tools_roles": ROLE if request.tools else ""})
+    dirs = _case_dirs(_prepare_recordings(ctx, settings))
     code = 0
     scored: list[Scored] = []
-    sink = scored if request.mode in ("report", "live") else None
-    dirs = _case_dirs(request.cases)
+    # Un replay, una medida en vivo y una grabación dejan su corrida.
+    sink: list[Scored] | None = scored
     for index, case_dir in enumerate(dirs):
         ctx.step(case_dir.name, index, len(dirs), "empieza")
         try:
@@ -174,19 +185,59 @@ def run_eval(
             _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
             return EvalOutcome(2, ctx.run_id)
         ctx.step(case_dir.name, index, len(dirs), "termina")
-    if sink is not None:
-        _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
+    _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
+    if ctx.run_id and ctx.recordings is not None:
+        for candidate_id in ctx.created:
+            ctx.recordings.attach_run(candidate_id, ctx.run_id)
     return EvalOutcome(code, ctx.run_id)
 
 
+def _prepare_recordings(ctx: _Ctx, settings: Settings) -> tuple[str, ...]:
+    """Abre las candidatas si la petición las usa y fija los casos de un replay con una.
+
+    Se comprueba antes de la primera llamada: una grabación que no tiene dónde
+    guardarse no se paga.
+    """
+    request = ctx.request
+    wants = bool(request.candidate) or (request.mode == "record" and request.sink == "candidate")
+    if not wants:
+        return request.cases
+    if ctx.recordings is None:
+        ctx.recordings = try_recordings(settings.database_url)
+    if ctx.recordings is None:
+        raise EvalRefused("las grabaciones candidatas viven en Postgres y la base no responde")
+    if not request.candidate:
+        return request.cases
+    candidate = ctx.recordings.get(request.candidate)
+    if candidate is None:
+        raise EvalRefused(f"no existe la candidata {request.candidate}")
+    if candidate.recording_name != request.recording:
+        raise EvalRefused(
+            f"la candidata {candidate.id} es una {candidate.recording_name}; "
+            f"la medida pide {request.recording}"
+        )
+    if request.cases and [Path(item).name for item in request.cases] != [candidate.case_name]:
+        raise EvalRefused(f"la candidata {candidate.id} es del caso {candidate.case_name}")
+    ctx.candidate = candidate
+    return (candidate.case_name,)
+
+
 def _request_config(ctx: _Ctx) -> dict[str, object]:
-    """El documento de la fábrica, con lo que la petición enciende."""
+    """El documento de la fábrica, con lo que la petición enciende.
+
+    Un replay dice con qué grabación se hizo; una grabación, adónde fue.
+    """
     config = replace(
         ctx.banco.factory_config(),
         tools=ctx.request.tools,
         verifier=ctx.request.verifier,
     )
-    return _config_dict(config)
+    body = _config_dict(config)
+    if ctx.request.mode == "report":
+        body["recording"] = f"candidata:{ctx.candidate.id}" if ctx.candidate else VERSIONADA
+    elif ctx.request.mode == "record":
+        body["recorded_to"] = "candidata" if ctx.request.sink == "candidate" else "fichero"
+    return body
 
 
 def _banco(ctx: _Ctx) -> int:
@@ -304,6 +355,7 @@ def _run_one(
             recording_path,
             reader_factory=reader_factory,
             tool_limits=tool_limits,
+            sink=sink,
         )
     if request.mode == "live":
         return _report(
@@ -320,7 +372,9 @@ def _run_one(
             ),
             sink=sink,
         )
-    if not recording_path.exists():
+    if ctx.candidate is not None:
+        recording = harness.Recording.from_dict(ctx.candidate.content)
+    elif not recording_path.exists():
         if request.compare:
             ctx.warn(f"{case.name}: no hay grabación que comparar")
             return 2
@@ -328,7 +382,8 @@ def _run_one(
         if sink is not None:
             sink.append(Scored(case.name, "fabrica", invalid="sin grabación recorded.json"))
         return 0
-    recording = harness.Recording.load(recording_path)
+    else:
+        recording = harness.Recording.load(recording_path)
     llm = harness.ReplayLlm(recording, case, role=ROLE)
     verifier = harness.fixture_verifier(case, harness.ReplayLlm(recording, case, role="verifier"))
     return _report(
@@ -364,6 +419,7 @@ def _record(
     *,
     reader_factory: Any,
     tool_limits: ContextLimits | None,
+    sink: list[Scored] | None = None,
 ) -> int:
     harness = ctx.harness
     recording = harness.Recording(
@@ -374,7 +430,7 @@ def _record(
     # Sin tracker, la grabacion solo sabria el orden global; el tracker etiqueta
     # lote y turno de cada llamada (023 E0e).
     tracker = harness.BatchTracker()
-    report, _run = _evaluate(
+    report, run = _evaluate(
         ctx,
         case,
         llm=_ProgressLlm(
@@ -397,12 +453,55 @@ def _record(
             else None
         ),
     )
-    recording_path.write_text(recording.dump(), encoding="utf-8")
+    if sink is not None:
+        sink.append(_score(case, run, tools=reader_factory is not None, mode="live"))
+    where = _keep_recording(ctx, case, recording_path, recording)
     ctx.say(
-        f"Grabadas {len(recording.calls)} llamada(s) en {recording_path} "
+        f"Grabadas {len(recording.calls)} llamada(s) en {where} "
         f"· {len(report.matched) + len(report.unmatched)} hallazgo(s) publicado(s)"
     )
     return 0
+
+
+def _keep_recording(ctx: _Ctx, case: Any, recording_path: Path, recording: Any) -> str:
+    """El fichero del caso desde la consola; una candidata desde un trabajo (083 D4)."""
+    if ctx.request.sink == "file":
+        recording_path.write_text(recording.dump(), encoding="utf-8")
+        return str(recording_path)
+    assert ctx.recordings is not None  # lo abre `_prepare_recordings`
+    models = _models(ctx)
+    config = {**_request_config(ctx), "models": models}
+    candidate_id = ctx.recordings.add(
+        case_name=case.name,
+        recording_name=recording_path.name,
+        case_fingerprint=str(recording.case_fingerprint),
+        config=config,
+        model=models.get(ROLE, ""),
+        content=json.loads(recording.dump()),
+    )
+    ctx.created.append(candidate_id)
+    return f"la candidata {candidate_id} ({case.name}/{recording_path.name})"
+
+
+def _models(ctx: _Ctx) -> dict[str, str]:
+    """Modelo de cada rol que grabó. Las grabaciones versionadas no lo guardan."""
+    registry = ModelRegistry.from_settings(Settings(), gated=False)
+    roles = (ROLE, "verifier") if ctx.request.verifier else (ROLE,)
+    return {role: registry.model_for(role) or "" for role in roles}
+
+
+def _score(case: Any, run: Any, *, tools: bool, mode: str) -> Scored:
+    return score_published(
+        case,
+        run.published,
+        skipped={
+            path: str(getattr(reason, "value", reason)) for path, reason in run.skipped.items()
+        },
+        tools=tools,
+        groups=run.groups,
+        mode=mode,
+        config_name="fabrica",
+    )
 
 
 def _report(
@@ -429,18 +528,7 @@ def _report(
         verifier=verifier,
     )
     if sink is not None:
-        scored = score_published(
-            case,
-            run.published,
-            skipped={
-                path: str(getattr(reason, "value", reason)) for path, reason in run.skipped.items()
-            },
-            tools=reader_factory is not None,
-            groups=run.groups,
-            mode=mode,
-            config_name="fabrica",
-        )
-        sink.append(scored)
+        sink.append(_score(case, run, tools=reader_factory is not None, mode=mode))
     ctx.say(harness.to_json(report), end="")
     hits = ctx.banco.gate_hits(case, report)
     for hit in hits:
@@ -604,7 +692,7 @@ def _persist(
     try:
         run_id = remember(
             store,
-            mode="live" if ctx.request.mode == "live" else "replay",
+            mode="replay" if ctx.request.mode == "report" else "live",
             origin=ctx.request.origin,
             command=command,
             config=config,

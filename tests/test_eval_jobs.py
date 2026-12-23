@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 
 from agent_review import eval_jobs
 from agent_review.eval_jobs import EvalRefused, EvalRequest, run_eval
+from agent_review.eval_recordings import MemoryRecordingStore
 from agent_review.eval_runs import MemoryEvalRunStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,3 +140,135 @@ def test_sin_casos_el_motivo_llega_como_excepcion(
     monkeypatch.setattr(eval_jobs, "goldset_root", lambda: tmp_path)
     with pytest.raises(EvalRefused, match="no hay casos"):
         eval_jobs.case_dirs(())
+
+
+# --- Grabaciones candidatas (GE3) -------------------------------------------
+
+
+def _fake_live(monkeypatch: pytest.MonkeyPatch, case_name: str) -> None:
+    """El «modelo» responde con la grabación versionada: grabar sin red."""
+    harness, _banco = eval_jobs.load_modules()
+    case = harness.load_case(GOLD / case_name)
+    versioned = harness.Recording.load(GOLD / case_name / "recorded.json")
+
+    def _live(_ctx: Any, *, recording: Any, role: str = "correctness", tracker: Any = None) -> Any:
+        port = harness.ReplayLlm(versioned, case, role=role)
+        if recording is None:
+            return port
+        return harness.RecordingLlm(port, recording, role=role, tracker=tracker)
+
+    monkeypatch.setattr(eval_jobs, "_live_llm", _live)
+
+
+def test_grabar_desde_un_trabajo_deja_una_candidata_y_no_toca_el_caso(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_live(monkeypatch, "s-reembolso")
+    fichero = GOLD / "s-reembolso" / "recorded.json"
+    antes = fichero.read_bytes()
+    runs = MemoryEvalRunStore()
+    grabaciones = MemoryRecordingStore()
+    out = io.StringIO()
+    outcome = run_eval(
+        EvalRequest(mode="record", cases=("s-reembolso",), sink="candidate", origin="escritorio"),
+        out=out,
+        err=io.StringIO(),
+        store=runs,
+        recordings=grabaciones,
+    )
+    assert outcome.code == 0
+    assert fichero.read_bytes() == antes
+    [candidata] = grabaciones.list("s-reembolso")
+    assert candidata.recording_name == "recorded.json"
+    assert candidata.run_id == outcome.run_id
+    assert candidata.config["recorded_to"] == "candidata"
+    assert f"la candidata {candidata.id}" in out.getvalue()
+    # Mismas respuestas que la versionada: los mismos bytes al promoverla.
+    assert candidata.dump() == antes.decode("utf-8")
+    run = runs.get(str(outcome.run_id))
+    assert run is not None
+    assert run.mode == "live"
+
+
+def test_un_replay_con_una_candidata_lo_dice_y_no_es_la_base_de_la_guardia() -> None:
+    harness, _banco = eval_jobs.load_modules()
+    contenido = json.loads((GOLD / "s-reembolso" / "recorded.json").read_text(encoding="utf-8"))
+    grabaciones = MemoryRecordingStore()
+    candidata = grabaciones.add(
+        case_name="s-reembolso",
+        recording_name="recorded.json",
+        case_fingerprint=str(contenido["case_fingerprint"]),
+        config={},
+        model="m",
+        content=contenido,
+    )
+    runs = MemoryEvalRunStore()
+    outcome = run_eval(
+        EvalRequest(candidate=candidata, origin="escritorio"),
+        out=io.StringIO(),
+        err=io.StringIO(),
+        store=runs,
+        recordings=grabaciones,
+    )
+    assert outcome.code == 0
+    run = runs.get(str(outcome.run_id))
+    assert run is not None
+    assert run.config["recording"] == f"candidata:{candidata}"
+    assert [cell.case_name for cell in run.cells] == ["s-reembolso"]
+    assert run.cells[0].report is not None
+    assert runs.latest_guardia_report("s-reembolso") is None
+
+    versionada = run_eval(
+        EvalRequest(cases=("s-reembolso",)), out=io.StringIO(), err=io.StringIO(), store=runs
+    )
+    base = runs.get(str(versionada.run_id))
+    assert base is not None
+    assert base.config["recording"] == "versionada"
+    assert runs.latest_guardia_report("s-reembolso") == base.cells[0].report
+    assert harness.Recording.from_dict(contenido).case_fingerprint == contenido["case_fingerprint"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "motivo"),
+    [
+        ({"candidate": "gr-nada"}, "no existe la candidata"),
+        ({"cases": ("m-cupones",)}, "es del caso s-reembolso"),
+        ({"tools": True, "recording": "recorded_tools.json"}, "la medida pide recorded_tools"),
+    ],
+)
+def test_una_candidata_que_no_casa_con_la_peticion_se_rechaza(
+    fields: dict[str, Any], motivo: str
+) -> None:
+    grabaciones = MemoryRecordingStore()
+    candidata = grabaciones.add(
+        case_name="s-reembolso",
+        recording_name="recorded.json",
+        case_fingerprint="x",
+        config={},
+        model="m",
+        content={"case": "s-reembolso", "case_fingerprint": "x", "calls": {}, "order": []},
+    )
+    pedida = EvalRequest(**{"candidate": candidata, **fields})
+    with pytest.raises(EvalRefused, match=motivo):
+        run_eval(pedida, out=io.StringIO(), err=io.StringIO(), recordings=grabaciones)
+
+
+def test_sin_base_no_se_graba_una_candidata_ni_se_llama_al_modelo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _no(*_args: object, **_kwargs: object) -> Any:
+        raise AssertionError("no se llama al modelo")
+
+    monkeypatch.setattr(eval_jobs, "_live_llm", _no)
+    monkeypatch.setattr(eval_jobs, "try_recordings", lambda *_args, **_kwargs: None)
+    with pytest.raises(EvalRefused, match="la base no responde"):
+        run_eval(
+            EvalRequest(mode="record", cases=("s-reembolso",), sink="candidate"),
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+
+
+def test_una_candidata_solo_sirve_para_un_replay() -> None:
+    with pytest.raises(EvalRefused, match="solo sirve para un replay"):
+        EvalRequest(mode="live", candidate="gr-1")

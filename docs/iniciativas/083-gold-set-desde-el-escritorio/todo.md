@@ -12,7 +12,7 @@
       `banco`, sin cambiar su salida ni su código de salida.
 - [x] **GE2** Test de paridad: la misma petición por la consola y por un trabajo
       guarda la misma corrida, salvo `origin`.
-- [ ] **GE3** Migración 27 `eval_recordings`; grabar desde un trabajo deja una
+- [x] **GE3** Migración 27 `eval_recordings`; grabar desde un trabajo deja una
       candidata; `Recording` desde un diccionario; la configuración de la corrida
       dice `recording` (`versionada` o `candidata:<id>`).
 - [ ] **GE4** `make eval-promover CANDIDATA=<id>` escribe la candidata en su caso
