@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener: () => undefined,
+  removeListener: () => undefined,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  dispatchEvent: () => false,
+}))
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
+
+import { CandidateCard } from '@/panels/desk/CandidateCard'
+
+const harness = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+
+vi.mock('@/api/client', async () => {
+  const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
+  return {
+    ...actual,
+    api: {
+      get: (...args: unknown[]) => harness.get(...args),
+      post: (...args: unknown[]) => harness.post(...args),
+      del: vi.fn(),
+    },
+  }
+})
+
+vi.mock('@/session/session', () => ({ useSession: () => ({ isOperador: true }) }))
+
+describe('candidata', () => {
+  beforeEach(() => {
+    harness.get.mockReset()
+    harness.post.mockReset()
+    harness.get.mockImplementation((path: string) => {
+      if (path.startsWith('/api/eval/candidates/'))
+        return Promise.resolve({
+          candidate: {
+            id: 'gr-0000abcd',
+            case: 's-reembolso',
+            recording: 'recorded.json',
+            case_fingerprint: 'x',
+            created_at: '2026-12-23T10:00:00+00:00',
+            model: 'modelo-x',
+            run_id: 'ev-11111111',
+            calls: 1,
+            promoted_at: null,
+          },
+          fingerprint_ok: true,
+          promote: 'make eval-promover CANDIDATA=gr-0000abcd',
+          versioned: { name: 'recorded.json', calls: 1 },
+          same: false,
+          diff: ['--- a', '+++ b', '-texto viejo', '+texto nuevo'],
+          diff_truncated: false,
+        })
+      return new Promise(() => {})
+    })
+  })
+
+  it('enseña la diferencia, la orden de promover y la usa en un replay', async () => {
+    render(
+      <ConfigProvider>
+        <App>
+          <CandidateCard
+            api={{} as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'candidate', candidateId: 'gr-0000abcd' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    expect(await screen.findByText('make eval-promover CANDIDATA=gr-0000abcd')).toBeTruthy()
+    expect(screen.getByText('+texto nuevo')).toBeTruthy()
+    expect(screen.getByText(/modelo-x/)).toBeTruthy()
+    harness.post.mockResolvedValueOnce({ job_id: 'ej-2' })
+    fireEvent.click(screen.getByRole('button', { name: 'Usar en replay' }))
+    await waitFor(() =>
+      expect(harness.post).toHaveBeenCalledWith('/api/eval/jobs', { mode: 'report', candidate: 'gr-0000abcd' }),
+    )
+    expect(await screen.findByText(/Trabajo ej-2/)).toBeTruthy()
+  })
+})

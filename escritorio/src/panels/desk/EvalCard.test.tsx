@@ -1,0 +1,111 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
+
+vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener: () => undefined,
+  removeListener: () => undefined,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  dispatchEvent: () => false,
+}))
+
+import { fireEvent, render, screen } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
+
+import { EvalCard, strictVerdict } from '@/panels/desk/EvalCard'
+
+const harness = vi.hoisted(() => ({ get: vi.fn() }))
+
+vi.mock('@/api/client', async () => {
+  const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
+  return { ...actual, api: { get: (...args: unknown[]) => harness.get(...args), post: vi.fn(), del: vi.fn() } }
+})
+
+function cell(overrides: Record<string, unknown> = {}) {
+  return {
+    case: 's-reembolso',
+    config: 'fabrica',
+    review_key: '',
+    invalid: '',
+    verdict: '',
+    path: '',
+    report: { metrics: { recall: 1 } },
+    gates: [],
+    attribution: [],
+    ...overrides,
+  }
+}
+
+describe('corrida', () => {
+  beforeEach(() => {
+    harness.get.mockReset()
+    harness.get.mockImplementation((path: string) => {
+      if (path === '/api/eval-runs/ev-11111111')
+        return Promise.resolve({
+          id: 'ev-11111111',
+          conclusion: 'compuertas',
+          codigo: 'sha256:abc',
+          commit: '',
+          mode: 'replay',
+          origin: 'escritorio',
+          command: 'eval',
+          config_document: { recording: 'candidata:gr-0000abcd' },
+          cells: [cell({ gates: [{ code: 'p0', detail: 'corte-exclusivo' }] })],
+        })
+      if (path === '/api/eval-runs')
+        return Promise.resolve({
+          runs: [
+            { id: 'ev-11111111', created_at: null, conclusion: 'compuertas', command: 'eval', mode: 'replay' },
+            { id: 'ev-22222222', created_at: null, conclusion: 'base', command: 'eval', mode: 'replay' },
+          ],
+        })
+      if (path === '/api/eval-runs/ev-11111111/compare/ev-22222222')
+        return Promise.resolve({
+          cells: [
+            { case: 's-reembolso', config: 'fabrica', recall: 1, baseline_recall: 0.5, verdict: 'mejora', reason: '' },
+          ],
+        })
+      return Promise.reject(new Error(path))
+    })
+  })
+
+  it('la guardia estricta se dice con palabras; sin grabación no cuenta', () => {
+    expect(strictVerdict([cell()]).ok).toBe(true)
+    expect(strictVerdict([cell({ invalid: 'sin grabación recorded.json', report: null })]).ok).toBe(true)
+    const fallo = strictVerdict([cell({ gates: [{ code: 'trampa', detail: 'x' }] })])
+    expect(fallo.ok).toBe(false)
+    expect(fallo.text).toContain('s-reembolso')
+  })
+
+  it('dice que se midió con una candidata, enseña la compuerta y compara con otra corrida', async () => {
+    render(
+      <ConfigProvider>
+        <App>
+          <EvalCard
+            api={{} as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'eval', runId: 'ev-11111111' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    expect(await screen.findByText('con la candidata gr-0000abcd')).toBeTruthy()
+    expect(screen.getByText('p0')).toBeTruthy()
+    expect(screen.getByText(/la guardia estricta fallaría/)).toBeTruthy()
+    const select = screen.getByRole('combobox', { name: 'Corrida con la que comparar' })
+    fireEvent.mouseDown(select)
+    const options = await screen.findAllByText(/ev-22222222/)
+    const visible = options.find((node) => node.closest('.ant-select-item-option') !== null)
+    fireEvent.click(visible ?? options[options.length - 1]!)
+    expect(await screen.findByText('mejora')).toBeTruthy()
+    expect(screen.getByText('0.5')).toBeTruthy()
+  })
+})

@@ -1,0 +1,184 @@
+import { useEffect, useRef, useState } from 'react'
+import { Alert, App, Button, Descriptions, Flex, Skeleton, Tag, Typography, theme } from 'antd'
+import type { IDockviewPanelProps } from 'dockview-react'
+
+import { api } from '@/api/client'
+import { openEval } from '@/panels/desk/evalTabs'
+import { failureText, type CandidateSummary } from '@/panels/desk/goldset'
+import { JobProgress } from '@/panels/desk/JobProgress'
+import { useSession } from '@/session/session'
+import type { PanelParams } from '@/workspace/registry'
+
+interface CandidateDetail {
+  candidate: CandidateSummary
+  fingerprint_ok: boolean | null
+  promote: string
+  versioned: { name: string; calls: number } | null
+  same: boolean
+  diff: string[]
+  diff_truncated: boolean
+}
+
+function DiffLines({ lines }: { lines: string[] }) {
+  const { token } = theme.useToken()
+  return (
+    <pre
+      aria-label="Diferencia con la versionada"
+      style={{
+        margin: 0,
+        maxHeight: 480,
+        overflow: 'auto',
+        fontSize: token.fontSizeSM,
+        background: token.colorFillAlter,
+        padding: token.paddingXS,
+        borderRadius: token.borderRadiusSM,
+      }}
+    >
+      {lines.map((line, index) => {
+        const color =
+          line.startsWith('+') && !line.startsWith('+++')
+            ? token.colorSuccessText
+            : line.startsWith('-') && !line.startsWith('---')
+              ? token.colorErrorText
+              : undefined
+        return (
+          <div key={index} style={color ? { color } : undefined}>
+            {line || ' '}
+          </div>
+        )
+      })}
+    </pre>
+  )
+}
+
+/** Una grabación candidata: qué cambia frente a la versionada y cómo se promueve (083 D4). */
+export function CandidateCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
+  const candidateId = params.panel === 'candidate' ? params.candidateId : ''
+  const { notification } = App.useApp()
+  const { isOperador } = useSession()
+  const [detail, setDetail] = useState<CandidateDetail | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [jobId, setJobId] = useState<string | null>(null)
+  const busy = useRef(false)
+
+  useEffect(() => {
+    if (candidateId === '') return
+    let live = true
+    api
+      .get<CandidateDetail>(`/api/eval/candidates/${encodeURIComponent(candidateId)}`)
+      .then((body) => {
+        if (live) {
+          setDetail(body)
+          setError(null)
+        }
+      })
+      .catch((caught: unknown) => {
+        if (live) setError(failureText(caught, 'No se pudo leer la candidata'))
+      })
+    return () => {
+      live = false
+    }
+  }, [candidateId])
+
+  async function replay() {
+    if (busy.current) return
+    busy.current = true
+    try {
+      // Un replay no gasta: la API no pide confirmación.
+      const started = await api.post<{ job_id: string }>('/api/eval/jobs', { mode: 'report', candidate: candidateId })
+      setJobId(started.job_id)
+    } catch (caught) {
+      notification.error({ title: 'No se pudo medir', description: failureText(caught, 'No se pudo medir'), duration: 0 })
+    } finally {
+      busy.current = false
+    }
+  }
+
+  if (error) {
+    return (
+      <div className="panel-scroll">
+        <Alert type="error" title={error} />
+      </div>
+    )
+  }
+  if (detail === null) {
+    return (
+      <div className="panel-scroll">
+        <Skeleton active />
+      </div>
+    )
+  }
+  const item = detail.candidate
+  return (
+    <div className="panel-scroll">
+      <Flex vertical gap={12}>
+        <Typography.Title level={5} style={{ margin: 0 }}>
+          Candidata {item.id}
+        </Typography.Title>
+        <Descriptions
+          size="small"
+          column={1}
+          items={[
+            { key: 'case', label: 'Caso', children: `${item.case} · ${item.recording}` },
+            { key: 'model', label: 'Modelo', children: item.model || 'sin dato' },
+            { key: 'date', label: 'Grabada', children: item.created_at ?? '' },
+            { key: 'calls', label: 'Llamadas', children: `${item.calls}${detail.versioned ? ` (la versionada, ${detail.versioned.calls})` : ''}` },
+            {
+              key: 'run',
+              label: 'Corrida de la grabación',
+              children: item.run_id ? (
+                <Button type="link" size="small" style={{ padding: 0 }} onClick={() => openEval(containerApi, item.run_id)}>
+                  {item.run_id}
+                </Button>
+              ) : (
+                'sin corrida'
+              ),
+            },
+            {
+              key: 'state',
+              label: 'Estado',
+              children: (
+                <Flex wrap gap={4}>
+                  {item.promoted_at ? <Tag color="success">promovida {item.promoted_at.slice(0, 10)}</Tag> : <Tag>sin promover</Tag>}
+                  {detail.fingerprint_ok === false ? <Tag color="error">el caso cambió desde que se grabó</Tag> : null}
+                  {detail.same ? <Tag color="success">igual que la versionada</Tag> : null}
+                  {detail.versioned === null ? <Tag color="warning">el caso no tiene esta grabación</Tag> : null}
+                </Flex>
+              ),
+            },
+          ]}
+        />
+        {isOperador ? (
+          <Flex gap={8} align="center" wrap>
+            <Button type="primary" onClick={() => void replay()} disabled={detail.fingerprint_ok === false}>
+              Usar en replay
+            </Button>
+            <Typography.Text type="secondary">Mide el caso con esta grabación; la corrida lo dice.</Typography.Text>
+          </Flex>
+        ) : null}
+        {jobId !== null ? (
+          <JobProgress key={jobId} jobId={jobId} onOpenRun={(runId) => openEval(containerApi, runId)} />
+        ) : null}
+        <Flex vertical gap={4}>
+          <Typography.Text strong>Promoverla</Typography.Text>
+          <Typography.Text type="secondary">
+            El escritorio no escribe en el repositorio. Desde la consola, con el repositorio delante:
+          </Typography.Text>
+          <Typography.Text code copyable>
+            {detail.promote}
+          </Typography.Text>
+          <Typography.Text type="secondary">Después, revisa git diff y haz el commit.</Typography.Text>
+        </Flex>
+        {detail.same || detail.diff.length === 0 ? null : (
+          <Flex vertical gap={4}>
+            <Typography.Text strong>Diferencia con la versionada</Typography.Text>
+            <DiffLines lines={detail.diff} />
+            {detail.diff_truncated ? (
+              <Typography.Text type="secondary">La diferencia sigue; aquí se cortó.</Typography.Text>
+            ) : null}
+          </Flex>
+        )}
+      </Flex>
+    </div>
+  )
+}

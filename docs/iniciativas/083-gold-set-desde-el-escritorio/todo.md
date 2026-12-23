@@ -54,13 +54,13 @@ DLQ; un caso nuevo aparece sin reconstruir la imagen.
 
 ## Bloque D — escritorio
 
-- [ ] **GE13** Panel «Gold set»: casos, grabaciones y candidatas.
-- [ ] **GE14** Formulario con «Medir» y «Lanzar como reviews»: diálogo de
+- [x] **GE13** Panel «Gold set»: casos, grabaciones y candidatas.
+- [x] **GE14** Formulario con «Medir» y «Lanzar como reviews»: diálogo de
       confirmación con la estimación, avance caso por caso y apertura de la
       corrida.
-- [ ] **GE15** Vista de una candidata: diferencia, «Usar en *replay*» y la orden
+- [x] **GE15** Vista de una candidata: diferencia, «Usar en *replay*» y la orden
       para promoverla.
-- [ ] **GE16** `EvalCard`: compuertas con su veredicto y «Comparar con…» otra
+- [x] **GE16** `EvalCard`: compuertas con su veredicto y «Comparar con…» otra
       corrida.
 
 **Checkpoint D.** Cada fila de la tabla de la spec se hace desde el escritorio;
