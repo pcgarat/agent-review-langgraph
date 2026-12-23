@@ -409,6 +409,9 @@ class ReviewerResult(BaseModel):
     # Llamadas cuyo `max_tokens` recortó el techo del modelo (049 D8). Cero no se
     # escribe: la ficha deja el texto de hoy.
     output_capped: int = 0
+    # `[antes, tope]` si la persona llegó a `max_findings` (075 D9): antes > tope es
+    # que el código recortó; antes == tope, que el modelo pudo callarse alguno.
+    findings_capped: tuple[int, int] | None = None
     coverage: ReviewCoverage | None = None
     tool_usage: ToolUsage | None = None
     discarded: list[DiscardedFinding] = Field(default_factory=list)

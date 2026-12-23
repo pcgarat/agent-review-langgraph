@@ -25,6 +25,8 @@ export interface ReasoningSlice {
   at: string | null
   footer: string | null
   failed: boolean
+  /** `reasoning_tokens` del `end` del lote. `undefined`: el lote no cerró. */
+  reasoningTokens?: number
 }
 
 export interface LogSection {
@@ -75,12 +77,16 @@ export function nodeActivity(
   reasoning: readonly ReasoningSlice[] = [],
   now = Date.now(),
   reasoningChannel = true,
+  reasoningDone = false,
 ): NodeActivity {
   if (detail == null) {
     return { status: 'Sin el detalle de la review.', sections: [] }
   }
   const engine = detail.engine === 'claude' ? 'claude' : 'llm'
-  const persona = detail.trace?.reviewers?.find((item) => item.name === nodeId) ?? null
+  // Un nombre que ya es un nodo del recorrido (seams) no es una persona: su
+  // pestaña es la del nodo, con lo que separó su tarea (075 D11).
+  const isNode = (detail.trace?.nodes ?? []).some((node) => node.name === nodeId)
+  const persona = isNode ? null : (detail.trace?.reviewers?.find((item) => item.name === nodeId) ?? null)
   const visits = persona === null ? graphVisits(detail, nodeId) : personaVisits(detail, nodeId, persona)
   const ownReasoning = reasoning.filter((slice) => slice.node === nodeId || slice.role === nodeId)
   if (visits.length === 0) {
@@ -117,9 +123,7 @@ export function nodeActivity(
         tone: 'reasoning',
         detail: '',
         at: null,
-        body: reasoningChannel
-          ? 'Todavía no hay razonamiento de este nodo.'
-          : 'No hay razonamiento guardado de este nodo.',
+        body: emptyReasoning(reasoningChannel, reasoningDone),
       }),
     )
   }
@@ -131,8 +135,12 @@ interface Visit {
   enteredAt: string | null
   closedAt: string | null
   live: boolean
+  waited: boolean
   summary: Readonly<Record<string, number>> | null
   output: string
+  truncated: number | null
+  /** Lo que solo tiene una persona: la puerta, el tope y sus notas. */
+  persona: PersonaSlice | null
   readings: unknown
   tokens: number | null
   cachedTokens: number | null
@@ -159,13 +167,17 @@ function personaVisits(detail: ReviewSessionDetail, nodeId: string, persona: Per
     persona.executed === true || (persona.output ?? '').trim() !== '' || (persona.tokens ?? 0) > 0
   const live = !evidence && (detail.trace?.state === 'in_progress' || reviewerRuns)
   if (!evidence && !live) return []
+  const enteredAt = parent?.entered_at ?? null
   return [
     {
-      enteredAt: parent?.entered_at ?? null,
-      closedAt: live ? null : (parent?.started_at ?? null),
+      enteredAt,
+      closedAt: live ? null : (branchClose(enteredAt, persona.duration_s) ?? parent?.closed_at ?? null),
       live,
+      waited: false,
       summary: persona.summary ?? null,
       output: persona.output ?? '',
+      truncated: null,
+      persona,
       readings: persona.readings,
       tokens: typeof persona.tokens === 'number' ? persona.tokens : null,
       cachedTokens: persona.cached_tokens ?? null,
@@ -176,20 +188,20 @@ function personaVisits(detail: ReviewSessionDetail, nodeId: string, persona: Per
 }
 
 function visitFromNode(node: ReviewSessionNode, allowLive: boolean): Visit {
-  const entered = node.entered_at ?? node.started_at ?? null
-  const closed = node.started_at ?? null
-  const enteredMs = millis(entered)
-  const closedMs = millis(closed)
-  // Misma hora de entrada y de cierre: el paso aún no escribió un cierre distinto.
-  // Solo cuenta como «en curso» si la review sigue o el worker lo marca.
-  const clockOpen = enteredMs !== null && node.entered_at != null && (closedMs === null || closedMs <= enteredMs)
-  const live = allowLive && clockOpen
+  const entered = node.entered_at ?? null
+  const closed = node.closed_at ?? null
+  // Sin cierre, el paso no terminó. Solo cuenta como «en curso» si la review sigue
+  // o el worker lo marca; si no, está en pausa o falló.
+  const live = allowLive && millis(entered) !== null && millis(closed) === null
   return {
     enteredAt: entered,
-    closedAt: live ? null : closed,
+    closedAt: closed,
     live,
+    waited: node.waited === true,
     summary: node.summary ?? null,
     output: node.output ?? '',
+    truncated: typeof node.output_truncated === 'number' ? node.output_truncated : null,
+    persona: null,
     readings: node.readings ?? node.tool_usage,
     tokens: typeof node.tokens === 'number' ? node.tokens : null,
     cachedTokens: node.cached_tokens ?? null,
@@ -203,14 +215,24 @@ function emptyVisit(enteredAt: string | null, live: boolean): Visit {
     enteredAt,
     closedAt: null,
     live,
+    waited: false,
     summary: null,
     output: '',
+    truncated: null,
+    persona: null,
     readings: null,
     tokens: null,
     cachedTokens: null,
     streamCuts: 0,
     discarded: [],
   }
+}
+
+/** Cierre de una rama: el fan-out más lo que tardó (075 D6). Sin dato, `null`. */
+function branchClose(entered: string | null, seconds: number | null | undefined): string | null {
+  const start = millis(entered)
+  if (start === null || typeof seconds !== 'number') return null
+  return new Date(start + seconds * 1000).toISOString()
 }
 
 function lastNamed(detail: ReviewSessionDetail, name: string): ReviewSessionNode | null {
@@ -228,10 +250,7 @@ function invocation(
   detail: string,
   now: number,
 ): LogSection {
-  const span = durationText(visit.enteredAt, visit.closedAt, now, visit.live)
-  const lines = [
-    span === '' ? 'Sin duración.' : visit.live ? `Lleva ${span}.` : `Duración ${span}.`,
-  ]
+  const lines = [clockText(visit, now)]
   if (promptRole(nodeId, engine) !== null) {
     lines.push('El diff del lote no se guarda en el recorrido.')
   }
@@ -351,6 +370,7 @@ function stepsSection(nodeId: string, visit: Visit, detail: string): LogSection 
   const readings = readingsText(visit.readings)
   if (readings !== '') lines.push(readings)
   for (const line of discardLines(visit.discarded)) lines.push(line)
+  for (const line of personaLines(visit.persona)) lines.push(line)
   if (visit.tokens !== null) {
     lines.push(`${NUMBER.format(visit.tokens)} ${visit.tokens === 1 ? 'token' : 'tokens'}`)
   }
@@ -369,12 +389,26 @@ function stepsSection(nodeId: string, visit: Visit, detail: string): LogSection 
   })
 }
 
+/**
+ * Por qué no hay razonamiento (075 D1). Sin stream guardado, caducó o no se pidió.
+ * Con stream y el SSE ya cerrado sin eventos de este nodo, el nodo no emitió.
+ */
+function emptyReasoning(channel: boolean, done: boolean): string {
+  if (!channel) return 'No hay razonamiento guardado de este nodo: caducó o no se pidió.'
+  if (done) return 'Este nodo no emitió razonamiento.'
+  return 'Todavía no hay razonamiento de este nodo.'
+}
+
 function reasoningSection(slice: ReasoningSlice, nodeId: string): LogSection {
   const lot = `lote ${slice.batch}${slice.total > 0 ? `/${slice.total}` : ''}`
   const who = slice.role !== '' && slice.role !== nodeId ? slice.role : ''
   const files = slice.files.length > 0 ? slice.files.join(', ') : ''
   const head = [who, files].filter((part) => part !== '').join(' · ')
-  const body = [head, slice.text.trim(), slice.footer ?? ''].filter((part) => part !== '').join('\n\n')
+  const silent =
+    slice.text.trim() === '' && slice.reasoningTokens === 0
+      ? 'Este modelo no emitió razonamiento en este lote.'
+      : ''
+  const body = [head, slice.text.trim(), silent, slice.footer ?? ''].filter((part) => part !== '').join('\n\n')
   return section({
     id: `reasoning-${slice.role}-${slice.batch}`,
     tone: 'reasoning',
@@ -385,21 +419,66 @@ function reasoningSection(slice: ReasoningSlice, nodeId: string): LogSection {
   })
 }
 
+/** La puerta y el tope de una persona (075 D8 y D9). */
+function personaLines(persona: PersonaSlice | null): string[] {
+  if (persona === null) return []
+  const lines: string[] = []
+  if (persona.declined === true) lines.push('Declinada por la puerta; la despachó select.')
+  const capped = persona.findings_capped
+  if (capped != null && capped.length === 2) {
+    const [before = 0, cap = 0] = capped
+    lines.push(
+      before > cap
+        ? `${NUMBER.format(before)} → ${NUMBER.format(cap)}: ${count(before - cap, 'hallazgo fuera', 'hallazgos fuera')} por el tope de ${NUMBER.format(cap)}`
+        : `${NUMBER.format(cap)}, el tope: el modelo pudo callarse alguno`,
+    )
+  }
+  return lines
+}
+
 function outputBody(visit: Visit): string {
-  if (visit.live && visit.output.trim() === '') return 'Aún no hay salida.'
-  if (visit.output.trim() === '') return 'Este paso no dejó salida.'
-  return visit.output.trim()
+  const notes = visit.persona?.notes ?? []
+  const parts = [visit.output.trim()]
+  if (notes.length > 0) parts.push(['Notas:', ...notes.map((note) => `- ${note}`)].join('\n'))
+  if (visit.truncated !== null && visit.truncated > 0) {
+    parts.push(`Recortada: ${count(visit.truncated, 'carácter', 'caracteres')}.`)
+  }
+  const body = parts.filter((part) => part !== '').join('\n\n')
+  if (body !== '') return body
+  return visit.live ? 'Aún no hay salida.' : 'Este paso no dejó salida.'
+}
+
+/** Cuánto duró el paso. Una pausa espera; un paso sin cierre no terminó. */
+function clockText(visit: Visit, now: number): string {
+  if (visit.enteredAt === null) return 'Sin duración.'
+  if (visit.live) {
+    const span = durationText(visit.enteredAt, null, now, true)
+    return span === '' ? 'Sin duración.' : `Lleva ${span}.`
+  }
+  if (visit.closedAt === null) {
+    if (visit.waited) return `En pausa desde hace ${durationText(visit.enteredAt, null, now, true)}.`
+    return 'Sin cierre: el paso no terminó.'
+  }
+  const span = durationText(visit.enteredAt, visit.closedAt, now, false)
+  if (span === '') return 'Sin duración.'
+  return visit.waited ? `Esperó ${span}: la pausa cuenta, no es trabajo del nodo.` : `Duración ${span}.`
 }
 
 function statusOf(visits: readonly Visit[], now: number): string {
   const last = visits[visits.length - 1]
   if (last === undefined) return ''
-  const span = durationText(last.enteredAt, last.closedAt, now, last.live)
   const when = whenText(last.enteredAt)
   const count = visits.length > 1 ? `${visits.length} visitas · ` : ''
-  if (last.live) return `${count}En curso desde ${when}${span === '' ? '' : ` · ${span}`}`
-  const closed = whenText(last.closedAt)
-  return `${count}Hecho · ${when} → ${closed}${span === '' ? '' : ` · ${span}`}`
+  if (last.live) {
+    const span = durationText(last.enteredAt, null, now, true)
+    return `${count}En curso desde ${when}${span === '' ? '' : ` · ${span}`}`
+  }
+  if (last.closedAt === null) {
+    return last.waited ? `${count}En pausa desde ${when}` : `${count}Sin cierre · entró ${when}`
+  }
+  const span = durationText(last.enteredAt, last.closedAt, now, false)
+  const verb = last.waited ? 'Esperó' : 'Hecho'
+  return `${count}${verb} · ${when} → ${whenText(last.closedAt)}${span === '' ? '' : ` · ${span}`}`
 }
 
 function section(input: {

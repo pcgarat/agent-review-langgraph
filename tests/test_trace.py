@@ -12,9 +12,10 @@ from __future__ import annotations
 import logging
 
 import pytest
-from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Send
 from test_checkpointer import _approve, _fix_graph, _FixVcs, _OneFinding
 from test_worker import FakeVcs, _CountingReviewer, _escalating_finding, _hitl_graph
 
@@ -34,7 +35,15 @@ from agent_review.domain.models import (
 from agent_review.domain.trace import ReviewTrace, TraceNode
 from agent_review.graph.build import ReviewState, build_graph
 from agent_review.policy.engine import PolicyEngine
-from agent_review.trace import _personas_of, read_trace
+from agent_review.trace import (
+    OUTPUT_NODES,
+    _build_trace,
+    _Context,
+    _personas_of,
+    _retries,
+    _safe_output,
+    read_trace,
+)
 from agent_review.worker.main import process_request
 
 # Orden real del grafo llm (docs/arquitectura.md §3) hasta que pausa.
@@ -279,8 +288,13 @@ def test_recorrido_de_un_hilo_completado() -> None:
     assert [n.index for n in trace.nodes] == list(range(len(trace.nodes)))
     assert trace.updated_at is not None
     first = trace.nodes[0]
-    assert first.entered_at is not None and first.started_at is not None
-    assert first.entered_at <= first.started_at
+    assert first.entered_at is not None and first.closed_at is not None
+    assert first.entered_at <= first.closed_at
+    # `hitl` pausó y se reanudó: su ventana es espera, no trabajo.
+    hitl = next(node for node in trace.nodes if node.name == "hitl")
+    assert hitl.waited is True
+    assert not any(node.waited for node in trace.nodes if node.name not in {"hitl", "fix_wait"})
+    assert trace.nodes[-1].closed_at is not None
 
 
 def test_recorrido_de_un_hilo_pausado_humano() -> None:
@@ -293,6 +307,9 @@ def test_recorrido_de_un_hilo_pausado_humano() -> None:
     # El recorrido llega hasta `hitl`, el nodo que pauso y quedo pendiente.
     assert [n.name for n in trace.nodes] == _PREFIX
     assert trace.next == ["hitl"]
+    # Sin reanudar, `hitl` no tiene cierre.
+    assert trace.nodes[-1].closed_at is None
+    assert trace.nodes[-1].waited is True
 
 
 def test_recorrido_de_una_pausa_de_fix() -> None:
@@ -524,3 +541,344 @@ def test_el_recorrido_no_viaja_por_el_estado() -> None:
     }
     assert "GraphShape" not in allowed
     assert "ReviewReads" not in allowed
+
+
+def _tuple(
+    ts: str, writes: list[tuple[str, str, object]], values: dict[str, object] | None = None
+) -> CheckpointTuple:
+    return CheckpointTuple(
+        config={"configurable": {"thread_id": "t", "checkpoint_id": ts}},
+        checkpoint={"ts": ts, "channel_values": values or {}},  # type: ignore[typeddict-item]
+        metadata={},  # type: ignore[typeddict-item]
+        parent_config=None,
+        pending_writes=writes,
+    )
+
+
+def test_la_ventana_de_un_nodo_es_la_de_su_tarea() -> None:
+    """Un nodo dura lo que hay entre su checkpoint y el siguiente (075 D4).
+
+    `a` corre desde el checkpoint de las 10:00:04 y sus escrituras las aplica el
+    de las 10:00:09; `b` corre de 10:00:09 a 10:00:10. Antes la ficha daba a cada
+    nodo la ventana del anterior.
+    """
+    tuples = [
+        _tuple("2026-12-12T10:00:10+00:00", []),
+        _tuple("2026-12-12T10:00:09+00:00", [("tb", "x", 2)]),
+        _tuple("2026-12-12T10:00:04+00:00", [("ta", "x", 1), ("ta", "branch:to:b", None)]),
+        _tuple("2026-12-12T10:00:00+00:00", [("ts", "branch:to:a", None)]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    a, b = trace.nodes
+    assert (a.name, b.name) == ("a", "b")
+    assert a.entered_at is not None and a.closed_at is not None
+    assert (a.closed_at - a.entered_at).total_seconds() == 5
+    assert b.entered_at is not None and b.closed_at is not None
+    assert (b.closed_at - b.entered_at).total_seconds() == 1
+    assert trace.state == "completed"
+
+
+def test_el_nodo_en_curso_no_tiene_cierre() -> None:
+    tuples = [
+        _tuple("2026-12-12T10:00:04+00:00", [], {"branch:to:b": None}),
+        _tuple("2026-12-12T10:00:00+00:00", [("ta", "branch:to:b", None)]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    [b] = trace.nodes
+    assert b.entered_at is not None
+    assert b.closed_at is None
+    assert trace.state == "in_progress"
+
+
+def test_un_fan_out_de_doce_ramas_deja_un_solo_merge() -> None:
+    """Doce `Send` son doce visitas; doce `branch:to:merge`, una (075 D4 y D12)."""
+    personas = [f"p{n}" for n in range(12)]
+    sends = [Send("reviewer", {"reviewer": name}) for name in personas]
+    fan_out: list[tuple[str, str, object]] = []
+    for name in personas:
+        fan_out.append((f"t-{name}", "findings", []))
+        fan_out.append((f"t-{name}", "tokens_spent", {name: 10}))
+        fan_out.append((f"t-{name}", "branch:to:merge", None))
+    tuples = [
+        _tuple("2026-12-12T10:10:00.010+00:00", []),
+        _tuple(
+            "2026-12-12T10:10:00.008+00:00",
+            [("tm", "merged", []), ("tm", "branch:to:__end__", None)],
+            {"findings": []},
+        ),
+        _tuple("2026-12-12T10:00:01+00:00", fan_out),
+        _tuple("2026-12-12T10:00:00+00:00", [("ts", "__pregel_tasks", send) for send in sends]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    names = [node.name for node in trace.nodes]
+    assert names == ["reviewer"] * 12 + ["merge"]
+    merge = trace.nodes[-1]
+    assert merge.entered_at is not None and merge.closed_at is not None
+    assert (merge.closed_at - merge.entered_at).total_seconds() < 0.01
+    assert merge.summary == {"before": 0, "after": 0}
+    assert trace.retries == 0
+
+
+def test_los_reintentos_cuentan_las_vueltas_del_fix() -> None:
+    nodes = [
+        TraceNode(name=name, index=index)
+        for index, name in enumerate(
+            [
+                "reviewer",
+                "reviewer",
+                "merge",
+                "fix_dispatch",
+                "publish",
+                "fix_wait",
+                "fix_dispatch",
+                "publish",
+                "fix_wait",
+                "publish_fix",
+            ]
+        )
+    ]
+    # Una vuelta del bucle repite tres nodos y cuenta una vez.
+    assert _retries({}, nodes) == 1
+    assert _retries({"request": {"attempts": 2}}, nodes[:3]) == 2
+
+
+def test_una_persona_declinada_que_corrio_se_ejecuto() -> None:
+    """La evidencia manda sobre la puerta (075 D8)."""
+    values = {
+        "admitted_personas": {"correctness": "siempre"},
+        "declined_personas": ["project_standards", "previous_comments"],
+        "tokens_spent": {"correctness": 5, "project_standards": 302629},
+        "findings": [],
+    }
+    closed = [TraceNode(name="reviewer", index=0)]
+    steps = {step.name: step for step in _personas_of(values, closed)}
+
+    assert steps["project_standards"].executed is True
+    assert steps["project_standards"].declined is True
+    assert steps["previous_comments"].executed is False
+    assert steps["previous_comments"].declined is False
+    assert steps["correctness"].declined is False
+
+
+def test_todo_nodo_de_los_dos_grafos_tiene_rama_en_output_of() -> None:
+    """Contrato (075 D2): un nodo nuevo sin rama falla aquí, no en la ficha."""
+    from agent_review.graph.build import build_claude_graph
+
+    llm = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_OneFinding()],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    )
+    claude = build_claude_graph(vcs=FakeVcs(), reviewers=[_OneFinding()])
+    nodes = set(llm.nodes) | set(claude.nodes)
+    assert nodes - OUTPUT_NODES == set()
+
+
+def test_un_recorrido_completo_cuenta_lo_que_hizo_cada_nodo() -> None:
+    """Dos personas con el mismo hallazgo, sin orquestador, sin Teams ni fixes."""
+
+    def _same(finding_id: str) -> Finding:
+        return _escalating_finding().model_copy(update={"id": finding_id})
+
+    class _Capped:
+        name = "correctness"
+
+        def review(self, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            return ReviewerResult(
+                findings=[_same("w1")],
+                tokens_used=5,
+                findings_capped=(23, 10),
+                residual_risks=["la caché no caduca"],
+                testing_gaps=["sin test de la carrera"],
+            )
+
+    class _Twin:
+        name = "otra"
+
+        def review(self, **kwargs: object) -> ReviewerResult:
+            del kwargs
+            return ReviewerResult(findings=[_same("w2")], tokens_used=3)
+
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="cuenta")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_Capped(), _Twin()],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    ).compile(checkpointer=_memory_saver())
+    process_request(graph, request)
+    trace = read_trace(graph.checkpointer, request.thread_id)
+
+    assert trace is not None
+    out = {node.name: node.output for node in trace.nodes}
+    assert out["depth"] == "Orquestador apagado: no decidió."
+    assert out["select"] == "Orquestador apagado: no decidió."
+    assert out["merge"].startswith("2 → 1")
+    assert "- fuera: Naming (" in out["merge"]
+    assert out["hitl"] == "No hizo falta decisión humana."
+    assert out["fix_dispatch"] == "Sin fixes que despachar."
+    assert out["notify"] == "Canal de Teams desactivado."
+    assert out["notify_fix"] == "Canal de Teams desactivado."
+    assert "[" in out["policy"], "la línea de policy trae su regla"
+    for node in trace.nodes:
+        assert all(not name.startswith(("__", "branch:")) for name in node.writes)
+        assert node.output_truncated is None
+    host = [node for node in trace.nodes if node.name == "reviewer"][-1]
+    assert {"findings", "persona_clock"} <= set(host.writes)
+    by_name = {step.name: step for step in trace.reviewers}
+    capped = by_name["correctness"]
+    assert capped.findings_capped == [23, 10]
+    assert capped.notes == ["Riesgo: la caché no caduca", "Hueco de tests: sin test de la carrera"]
+    assert capped.duration_s is not None and capped.duration_s >= 0
+    assert by_name["otra"].findings_capped is None
+
+
+def test_la_visita_de_seams_lleva_solo_lo_suyo() -> None:
+    """`seams` corre en el paso del fan-out; su tarea se separa por `task_id` (D11)."""
+    sends = [Send("reviewer", {"reviewer": "a"}), Send("reviewer", {"reviewer": "b"})]
+    sends.append(Send("seams", {}))
+    fan_out: list[tuple[str, str, object]] = [
+        ("ta", "node_tokens", {"reviewer": 10}),
+        ("ta", "persona_clock", {"a": 1.0}),
+        ("ta", "branch:to:merge", None),
+        ("tb", "node_tokens", {"reviewer": 20}),
+        ("tb", "persona_clock", {"b": 1.0}),
+        ("tb", "branch:to:merge", None),
+        ("tc", "node_tokens", {"seams": 7}),
+        ("tc", "persona_clock", {"seams": 1.0}),
+        ("tc", "findings", [_escalating_finding()]),
+        ("tc", "branch:to:merge", None),
+    ]
+    tuples = [
+        _tuple("2026-12-12T10:00:03+00:00", []),
+        _tuple("2026-12-12T10:00:02+00:00", [("tm", "merged", [])]),
+        _tuple("2026-12-12T10:00:01+00:00", fan_out),
+        _tuple("2026-12-12T10:00:00+00:00", [("ts", "__pregel_tasks", send) for send in sends]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    assert [node.name for node in trace.nodes] == ["reviewer", "reviewer", "seams", "merge"]
+    seams = trace.nodes[2]
+    assert seams.tokens == 7
+    assert "Naming" in seams.output
+    host = trace.nodes[1]
+    assert host.tokens == 30
+    assert "Naming" not in host.output
+
+
+def test_una_salida_recortada_dice_cuanto_perdio() -> None:
+    decisions = [
+        {
+            "finding_id": f"f{n:03d}",
+            "action": "publish",
+            "reason": "x" * 80,
+            "matched_rule": "rule:1",
+        }
+        for n in range(67)
+    ]
+    text, lost = _safe_output("policy", {"decisions": [decisions]})
+    assert text.endswith("…")
+    assert lost is not None and lost > 0
+    short, none = _safe_output("policy", {"decisions": [decisions[:1]]})
+    assert none is None
+    assert "rule:1" in short
+
+
+def test_publish_cuenta_el_cupo_y_notify_lo_que_hizo() -> None:
+    text, _ = _safe_output(
+        "publish", {"published": [True], "quota_left_out": [57], "inlined_count": [3]}
+    )
+    assert text == "Comentario en el PR · 57 no entraron en el cupo · 3 en línea"
+    sent, _ = _safe_output("notify", {"notified": [{"notify": "encolado"}]})
+    assert sent == "Aviso encolado para el canal de Teams."
+    lost, _ = _safe_output("notify", {"notified": [{"notify": "perdido"}]})
+    assert "se perdió" in lost
+    old, _ = _safe_output("notify", {})
+    assert old == ""
+
+
+def test_verify_dice_que_hizo_la_politica_y_que_dejo_el_tope() -> None:
+    context = _Context(
+        values={"decisions": [{"finding_id": "f1", "action": "drop", "severity": "P2"}]}
+    )
+    text, _ = _safe_output(
+        "verify",
+        {
+            "verifications": [{"f1": {"finding_id": "f1", "verdict": "refuted", "reason": "no"}}],
+            "verification_omitted": [["Otro título"]],
+        },
+        context,
+    )
+    assert "f1: refuted — no → drop como P2" in text
+    assert "El tope dejó sin verificar: Otro título." in text
+
+
+def test_una_pausa_sin_reanudar_espera() -> None:
+    text, _ = _safe_output("hitl", {}, _Context(waited=True))
+    assert text == "Esperando la decisión humana."
+    wave, _ = _safe_output("fix_wait", {}, _Context(waited=True))
+    assert wave == "Esperando la wave de fixes."
+
+
+def test_un_nodo_en_curso_sin_escrituras_no_dice_que_no_hizo_nada() -> None:
+    """Los textos de «no hizo nada» son de un paso cerrado (hallazgo de la revisión)."""
+    tuples = [
+        _tuple("2026-12-12T10:00:04+00:00", [], {"branch:to:hitl": None}),
+        _tuple("2026-12-12T10:00:00+00:00", [("tp", "branch:to:hitl", None)]),
+    ]
+    [hitl] = _build_trace("t", tuples).nodes
+    assert hitl.closed_at is None
+    assert hitl.output == ""
+
+    failed = [
+        _tuple("2026-12-12T10:00:04+00:00", [("tf", "__error__", "boom")]),
+        _tuple("2026-12-12T10:00:00+00:00", [("tp", "branch:to:fix_dispatch", None)]),
+    ]
+    [fix] = _build_trace("t", failed).nodes
+    assert fix.output == ""
+
+
+def test_grupos_el_reloj_es_el_mas_tardio_y_los_topes_se_suman() -> None:
+    from agent_review.graph.build import _merge_capped, _merge_latest
+
+    assert _merge_latest({"correctness": 300.0}, {"correctness": 20.0}) == {"correctness": 300.0}
+    assert _merge_latest({"a": 1.0}, {"b": 2.0}) == {"a": 1.0, "b": 2.0}
+    assert _merge_capped({"correctness": [23, 10]}, {"correctness": [12, 10]}) == {
+        "correctness": [35, 20]
+    }
+
+
+def test_el_tope_de_seams_va_en_su_nodo() -> None:
+    context = _Context(values={"findings_capped": {"seams": [14, 10]}})
+    text, _ = _safe_output("seams", {"findings": [[]]}, context)
+    assert text == "Sin hallazgos en las costuras entre grupos.\n14 → 10: 4 fuera por el tope de 10"
+
+
+def test_un_aviso_perdido_no_sale_como_encolado() -> None:
+    class _LostChat:
+        def notify(self, **kwargs: object) -> bool:
+            del kwargs
+            return False
+
+        def notify_decision_pending(self, **kwargs: object) -> None:
+            del kwargs
+
+        def withdraw_decision(self, **kwargs: object) -> None:
+            del kwargs
+
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="perdido")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_OneFinding()],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        chat=_LostChat(),  # type: ignore[arg-type]
+    ).compile(checkpointer=_memory_saver())
+    process_request(graph, request)
+    trace = read_trace(graph.checkpointer, request.thread_id)
+
+    assert trace is not None
+    notify = next(node for node in trace.nodes if node.name == "notify")
+    assert notify.output == "La cola de avisos no respondió: el aviso a Teams se perdió."

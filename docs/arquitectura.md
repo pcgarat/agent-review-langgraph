@@ -426,13 +426,33 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `output_capped` | Suma de dict | Llamadas de esa persona cuyo techo de salida recortó `max_tokens`. Cero no se escribe. La tarjeta «Pasos» lo pinta en el nodo `reviewer`; el motor `claude` no lo escribe |
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
-| `persona_notes` | Merge de dict | Por persona, `residual_risks` y `testing_gaps` que la hoja declara y que no son hallazgos (059). No van al comentario del PR ([071](iniciativas/archivo/071-comentario-con-cupo/spec.md) D2): solo se leen en el estado |
+| `persona_notes` | Merge de dict | Por persona, `residual_risks` y `testing_gaps` que la hoja declara y que no son hallazgos (059). No van al comentario del PR ([071](iniciativas/archivo/071-comentario-con-cupo/spec.md) D2): la ficha los enseña en la pestaña de la persona ([075](iniciativas/075-recorrido-que-cuenta/spec.md) D14) |
+| `persona_clock` | El más tardío gana | Sello (epoch) en que devolvió cada rama del fan-out y `seams`; con el despacho por grupos, la última rama de la persona. El inicio es el checkpoint del fan-out, el mismo para todas, así que el reloj cubre reintentos y esperas al proveedor. La ficha da con él la duración de cada persona, y el recorrido separa la tarea de `seams` por el `task_id` de su sello (075 D6, D11) |
+| `findings_capped` | Suma por persona | `[antes, tope]` de la persona que llegó a `llm_max_findings`; con grupos, la suma de sus pares. El de `seams` sale en su nodo, no en la fila de personas. Antes mayor que el tope: el código recortó; igual: el modelo pudo callarse alguno (075 D9) |
+| `merge_dropped` | Sustituye | Duplicados que quitó `merge`: `finding_id`, título y persona (075 D10). Solo el grafo `llm` |
+| `notified` | El último gana | Qué hizo cada aviso, por nodo (`notify`, `notify_fix`): `encolado` (para el bot, no visto en Teams), `perdido` (la outbox no respondió y `ChatPort.notify` devolvió `False`), `apagado`, `nada que avisar` o `falló` (075 D10) |
+| `quota_left_out` | Sustituye | Hallazgos que no entraron en el cupo del comentario (071), los mismos que cuenta su cabecera (075 D13) |
 | `merged`, `decisions` | Sustituye | Si compartieran campo con `findings`, se reacumularían |
 | `grounded_findings` | Sustituye | Ids ya grounded tras el merge (009); L2 no los vuelve a verificar |
 | `verifications` | Sustituye | Veredictos L2 por `finding_id` (009); el nodo lee lo existente como `existing` (idempotente) |
 | `human_decisions` | Sustituye | Lo escribe `hitl` al reanudar |
 | `fix_wait` (wave) | Sustituye | La wave pendiente; la escribe `fix_wait` al pausar |
 | `published`, `inlined_count`, `inline_failed` | Sustituye | Señal de `publish` a `notify`. `inline_failed` (076) solo lo lee el recorrido |
+
+El **recorrido** (`trace.read_trace`) se calcula al leer, así que los hilos ya
+guardados también salen con estas reglas
+([075](iniciativas/075-recorrido-que-cuenta/spec.md)). Las escrituras pendientes de un
+checkpoint son las de las tareas que corrieron desde él. Por eso un nodo entra con
+el sello de ese checkpoint (`entered_at`) y se cierra con el del siguiente
+(`closed_at`). Sin siguiente, el nodo está en curso, en pausa o fallido. Un nodo que
+pasó por `interrupt` lleva `waited`, y su ventana incluye la espera. Las ramas que
+escriben la misma arista `branch:to:` dan una sola visita. Los `Send` dan una por
+rama. «Reintentos» son los del job más las vueltas de más del bucle del fix
+(cuenta `fix_dispatch`). Un nodo sin cierre y sin escrituras (en curso o fallido)
+no tiene salida. Cada nodo de los dos grafos tiene rama en
+`_output_of`, con texto también para el paso que no hizo nada, y `writes` lista los
+canales del paso sin los internos. Una salida acotada dice en `output_truncated`
+cuántos caracteres perdió.
 | `silence_without_choice` | Sustituye | Solo lo escribe el grafo `claude`. Sin él, una review parcial del motor `llm` sigue comentando el PR |
 | `pause_kind` | Sustituye | Solo lo escribe `stamp` del grafo `claude` (`publication`). `build_approval` lo copia a la tarjeta. El grafo `llm` no lo escribe |
 | `dial_snapshot` | Sustituye | Foto de la configuración publicada (027) que monta la review, con `engine` y `models` (rol → modelo; `cli` con `claude`) desde 036. La escriben los dos grafos al empezar y el worker la reescribe cada vez que toma el job: lo publicado salvo `engine` y `models`, que conserva del hilo, y un tramo `{revision, at}` más en `segments` (040, [ADR-0045](adr/0045-lo-publicado-manda-en-cada-tramo.md)). Un hilo anterior sin `engine` corre con el motor de fábrica (`llm`) |
@@ -719,12 +739,15 @@ despliegue) publicado desde la ficha. Implementada con el PR #123 y archivada el
 [ADR-0077](adr/0077-el-resumen-publica-un-cupo.md)); el tope de inline del
 despliegue se queda en 3. Implementada con el PR #121 y
 archivada el 2026-12-23: [076](iniciativas/archivo/076-inline-con-commit/spec.md)
-(el inline llega a GitHub). En
-borrador, sin código: [075](iniciativas/075-recorrido-que-cuenta/spec.md) (el
-recorrido cuenta lo que pasó), [077](iniciativas/077-puerta-y-orquestador/spec.md)
-(la puerta y el orquestador dicen lo mismo) y
+(el inline llega a GitHub). Aprobada el 2026-12-23, con el código completo y a falta de verla en una review
+real (CU1): [075](iniciativas/075-recorrido-que-cuenta/spec.md) (el recorrido
+cuenta lo que pasó). En borrador, sin código: [077](iniciativas/077-puerta-y-orquestador/spec.md)
+(la puerta y el orquestador dicen lo mismo),
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
-solo sitio del cupo). Retiradas el 2026-12-22, sin código: la 072 (el
+solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
+evaluador propone mejoras y las mide) y
+[083](iniciativas/083-gold-set-desde-el-escritorio/spec.md) (el gold set se
+maneja entero desde el escritorio). Retiradas el 2026-12-22, sin código: la 072 (el
 informe de lo que se publica) y la 078 (cada nodo deja su registro). Implementadas y archivadas el 2026-12-22:
 [080](iniciativas/archivo/080-consumo-de-la-review/spec.md) (la review gasta menos,
 [ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md), PR #119) y
@@ -916,7 +939,6 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D34 | **`twg_site` y `twg_user` no llegan a `twg`** | Son diales (migración `0012`), pero `TwgVcs` pasa al subproceso el entorno del worker, donde ya no están: `twg` usa lo que tenga su propia configuración. Solo la prueba del token de Credenciales lee `twg_user`. Tampoco `web` aplica el dial `log_level`: configura el log con el de fábrica. Descubierto en 053; sin iniciativa. |
 | D35 | **Un PR de más de 20 000 líneas no se revisa en GitHub** | **Resuelta (060 B0).** Un 406 cuyo cuerpo dice que el diff no cabe abre el clon (`GET /workspaces/{id}/diff`). Otro 406 no lo abre. Un 200 con cuerpo vacío es un diff, no «esta fuente no sirve»: no se sustituye por los parches. El `git diff` se lee a trozos y, si pasa de 32 MiB, se mata y la fuente falla. Una ruta vetada no entra en el texto, tampoco cuando el bloque es un renombre cuyo origen está vetado; esas rutas quedan ignoradas. Sin clon, valen los parches de la lista, ya sin las vetadas, y sus anclas salen de ese texto, no de otra llamada a la API. Sin ninguna fuente, el PR recibe un comentario y la review termina sin reintento. `scope`, el anclaje y el fix leen el mismo texto, por PR y `head`. |
 | D37 | **Los lotes separan al llamador del llamado** | `llm_batch_max_chars` parte el diff por tamaño, sin mirar qué fichero llama a cuál. En el PR 107, `ReviewCard.tsx` y `ReviewLog.tsx` cayeron en lotes distintos, y «no pude leer X en este lote» se repite decenas de veces en las notas. Unos 55 de los 65 hallazgos se zanjaban con código del propio PR. Sin iniciativa. |
-| D39 | **El recorrido da a cada nodo la duración del anterior** | `_build_trace` (`trace.py:155`) atribuye bien las escrituras (`ran_from`), pero toma la ventana del checkpoint anterior. En el PR 107 la ficha pinta `merge` 593 s (real 2 ms), `verify` 0 s (real 149,7 s), `policy` 149,7 s (real 5 ms) y `publish` 1 ms (real 17,8 s). Además crea una visita de `merge` por cada rama del fan-out. `_personas_of` pinta «No se ejecutó» a una persona declinada que corrió, y el tope `llm_max_findings` recorta sin dejar rastro en el estado. Lo cubre la [075](iniciativas/075-recorrido-que-cuenta/spec.md), en borrador. |
 | D41 | **ADR-0068: el título y el cuerpo dicen cosas distintas** | El título dice que la puerta manda sobre `select`. El cuerpo y el código (`orchestrator.py:100`) dejan que `select` despache una persona declinada. En el PR 107, `project_standards` corrió así: 302.629 tokens, 0 hallazgos. Decidido el 2026-12-12: manda la puerta, así que el código está mal. Lo arregla la [077](iniciativas/077-puerta-y-orquestador/spec.md), en borrador. |
 | D42 | **El gasto de la review pasa del total** | En el PR 107 las personas gastaron 3,19 M con `llm_budget_tokens_per_pr` en 2 M. El `False` de `reserve` es vinculante, pero el turno final de salvamento se hace sin reserva (`tool_loop.py`, B4). Con 11 personas y 9 lotes cada una, esos turnos bastan para explicar el exceso; no está medido. Sin iniciativa. |
 

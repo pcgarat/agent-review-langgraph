@@ -178,7 +178,18 @@ def test_evidencia_ausente_se_sintetiza_de_la_linea() -> None:
 def test_respeta_el_tope_de_hallazgos() -> None:
     entries = [_finding_json(title=f"H{i}") for i in range(5)]
     reviewer = LlmReviewer(llm=FakeLlm(_response(*entries)), max_findings=2)
-    assert len(reviewer.review(repo="r", pr_id=1, diff=DIFF).findings) == 2
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF)
+    assert len(result.findings) == 2
+    # 075 D9: el recorte deja rastro, antes y tope.
+    assert result.findings_capped == (5, 2)
+
+
+def test_bajo_el_tope_no_deja_rastro_y_justo_en_el_tope_si() -> None:
+    entries = [_finding_json(title=f"H{i}") for i in range(2)]
+    holgado = LlmReviewer(llm=FakeLlm(_response(*entries)), max_findings=3)
+    assert holgado.review(repo="r", pr_id=1, diff=DIFF).findings_capped is None
+    justo = LlmReviewer(llm=FakeLlm(_response(*entries)), max_findings=2)
+    assert justo.review(repo="r", pr_id=1, diff=DIFF).findings_capped == (2, 2)
 
 
 def test_fence_markdown_se_tolera() -> None:

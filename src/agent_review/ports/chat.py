@@ -27,11 +27,12 @@ class ChatPort(Protocol):
         title: str,
         body: str,
         link: str | None = None,
-    ) -> None:
+    ) -> bool | None:
         """Aviso de una review o un fix ya publicado en el PR.
 
         Es un mensaje del hilo: la primera vez abre el hilo raiz del PR; despues
-        va como reply (lo decide el canal, no el worker).
+        va como reply (lo decide el canal, no el worker). `False` dice que el aviso
+        se perdió sin salir del worker; `True` o `None`, que salió (075 D10).
         """
         ...
 

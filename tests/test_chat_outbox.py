@@ -41,7 +41,7 @@ def _approval(review_key: str = "r:1:abc") -> ApprovalRequest:
 
 def test_notify_encola_un_aviso_de_review() -> None:
     outbox = InMemoryChatOutbox()
-    OutboxChatAdapter(outbox=outbox).notify(
+    queued = OutboxChatAdapter(outbox=outbox).notify(
         repo="cqm/emotivoo-v2",
         pr_id=9,
         review_key="cqm/emotivoo-v2:9:deadbeef",
@@ -50,6 +50,7 @@ def test_notify_encola_un_aviso_de_review() -> None:
         link="https://pr/9",
     )
 
+    assert queued is True
     notice = outbox.dequeue()
     assert notice is not None
     assert notice.kind == "published"
@@ -133,8 +134,11 @@ def test_redis_caido_no_tumba_el_worker(monkeypatch: pytest.MonkeyPatch) -> None
         raise redis.exceptions.ConnectionError("servidor reiniciando")
 
     monkeypatch.setattr(outbox._client, "rpush", _boom)
-    # No lanza: el aviso se pierde y se registra.
-    OutboxChatAdapter(outbox=outbox).notify(repo="r", pr_id=1, review_key="k", title="t", body="b")
+    # No lanza: el aviso se pierde, se registra y `notify` lo dice (075 D10).
+    queued = OutboxChatAdapter(outbox=outbox).notify(
+        repo="r", pr_id=1, review_key="k", title="t", body="b"
+    )
+    assert queued is False
 
 
 def test_outbox_propaga_errores_no_transitorios(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -35,7 +35,8 @@ interface ReviewTracePayload {
   nodes: {
     name: string
     entered_at?: string | null
-    started_at?: string | null
+    closed_at?: string | null
+    waited?: boolean
     summary?: Record<string, number> | null
     tokens?: number
     cached_tokens?: number | null

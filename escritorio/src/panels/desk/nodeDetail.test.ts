@@ -113,7 +113,7 @@ describe('detalle de un nodo', () => {
           {
             name: 'reviewer',
             entered_at: '2026-12-07T10:00:00.000Z',
-            started_at: '2026-12-07T10:02:00.000Z',
+            closed_at: '2026-12-07T10:02:00.000Z',
             tokens: 15,
             cached_tokens: 9,
           },

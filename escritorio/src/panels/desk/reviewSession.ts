@@ -6,8 +6,12 @@ import { useSyncExternalStore } from 'react'
  */
 export interface ReviewSessionNode {
   readonly name: string
+  /** Cuándo corrió la tarea del nodo. */
   readonly entered_at?: string | null
-  readonly started_at?: string | null
+  /** Cuándo se aplicaron sus escrituras. Sin él, el nodo no cerró. */
+  readonly closed_at?: string | null
+  /** El paso pasó por una pausa: la ventana es espera, no trabajo. */
+  readonly waited?: boolean
   readonly summary?: Readonly<Record<string, number>> | null
   readonly discarded?: readonly ReviewDiscard[]
   /** Lecturas del bucle, si el GET las trae en el nodo. */
@@ -22,6 +26,8 @@ export interface ReviewSessionNode {
   readonly stream_cuts?: number
   /** Texto de lo que el nodo dejó. */
   readonly output?: string
+  /** Caracteres que se perdieron al acotar `output`. */
+  readonly output_truncated?: number | null
 }
 
 export interface ReviewDiscard {
@@ -34,12 +40,20 @@ export interface ReviewDiscard {
 export interface PersonaSlice {
   readonly name: string
   readonly executed?: boolean | null
+  /** La puerta la declinó y aun así corrió: la despachó `select`. */
+  readonly declined?: boolean
   readonly tokens?: number
   readonly cached_tokens?: number | null
   readonly stream_cuts?: number
   readonly readings?: unknown
   readonly output?: string
   readonly summary?: Readonly<Record<string, number>> | null
+  /** Segundos desde el fan-out hasta que la rama devolvió. */
+  readonly duration_s?: number | null
+  /** `[antes, tope]` si llegó al tope de hallazgos. */
+  readonly findings_capped?: readonly number[] | null
+  /** Riesgos residuales y huecos de tests que declaró. */
+  readonly notes?: readonly string[]
 }
 
 export interface ReviewSessionTrace {
