@@ -40,11 +40,22 @@ cupo.
 
 ## Bloque C — la vista
 
-- [ ] **T7** `nodeActivity.ts` y `NodeActivityLog.tsx` pintan los campos nuevos.
+- [x] **T7** `nodeActivity.ts` y `NodeActivityLog.tsx` pintan los campos nuevos.
 - [x] **T19** El escritorio deja de leer `started_at` del nodo (con T6).
-- [ ] **T12** Documentos vivos al día (tabla del plan).
+- [x] **T12** Documentos vivos al día (tabla del plan).
 
 **Checkpoint C.** `make ci` y `make docs-check` en verde.
+
+## Comprobación en real
+
+Los checkpoints A–C se comprobaron con tests sobre hilos sintéticos y grafos de
+prueba, no con una review de verdad.
+
+- [ ] **CU1** Abrir la ficha de una review del gold set con el motor `llm` y
+      fan-out (skill `goldset`): `merge` sale una vez y en milisegundos; `verify`,
+      con su duración; «Reintentos», a cero; los nodos del prólogo enseñan su
+      decisión; cada persona, su duración; `notify`, lo que hizo. Si sale bien, la
+      spec pasa a `implementada`.
 
 ## Fuera de la iniciativa, anotado
 

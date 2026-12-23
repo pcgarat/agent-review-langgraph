@@ -135,6 +135,9 @@ interface Visit {
   waited: boolean
   summary: Readonly<Record<string, number>> | null
   output: string
+  truncated: number | null
+  /** Lo que solo tiene una persona: la puerta, el tope y sus notas. */
+  persona: PersonaSlice | null
   readings: unknown
   tokens: number | null
   cachedTokens: number | null
@@ -161,14 +164,17 @@ function personaVisits(detail: ReviewSessionDetail, nodeId: string, persona: Per
     persona.executed === true || (persona.output ?? '').trim() !== '' || (persona.tokens ?? 0) > 0
   const live = !evidence && (detail.trace?.state === 'in_progress' || reviewerRuns)
   if (!evidence && !live) return []
+  const enteredAt = parent?.entered_at ?? null
   return [
     {
-      enteredAt: parent?.entered_at ?? null,
-      closedAt: live ? null : (parent?.closed_at ?? null),
+      enteredAt,
+      closedAt: live ? null : (branchClose(enteredAt, persona.duration_s) ?? parent?.closed_at ?? null),
       live,
       waited: false,
       summary: persona.summary ?? null,
       output: persona.output ?? '',
+      truncated: null,
+      persona,
       readings: persona.readings,
       tokens: typeof persona.tokens === 'number' ? persona.tokens : null,
       cachedTokens: persona.cached_tokens ?? null,
@@ -191,6 +197,8 @@ function visitFromNode(node: ReviewSessionNode, allowLive: boolean): Visit {
     waited: node.waited === true,
     summary: node.summary ?? null,
     output: node.output ?? '',
+    truncated: typeof node.output_truncated === 'number' ? node.output_truncated : null,
+    persona: null,
     readings: node.readings ?? node.tool_usage,
     tokens: typeof node.tokens === 'number' ? node.tokens : null,
     cachedTokens: node.cached_tokens ?? null,
@@ -207,12 +215,21 @@ function emptyVisit(enteredAt: string | null, live: boolean): Visit {
     waited: false,
     summary: null,
     output: '',
+    truncated: null,
+    persona: null,
     readings: null,
     tokens: null,
     cachedTokens: null,
     streamCuts: 0,
     discarded: [],
   }
+}
+
+/** Cierre de una rama: el fan-out más lo que tardó (075 D6). Sin dato, `null`. */
+function branchClose(entered: string | null, seconds: number | null | undefined): string | null {
+  const start = millis(entered)
+  if (start === null || typeof seconds !== 'number') return null
+  return new Date(start + seconds * 1000).toISOString()
 }
 
 function lastNamed(detail: ReviewSessionDetail, name: string): ReviewSessionNode | null {
@@ -350,6 +367,7 @@ function stepsSection(nodeId: string, visit: Visit, detail: string): LogSection 
   const readings = readingsText(visit.readings)
   if (readings !== '') lines.push(readings)
   for (const line of discardLines(visit.discarded)) lines.push(line)
+  for (const line of personaLines(visit.persona)) lines.push(line)
   if (visit.tokens !== null) {
     lines.push(`${NUMBER.format(visit.tokens)} ${visit.tokens === 1 ? 'token' : 'tokens'}`)
   }
@@ -398,10 +416,33 @@ function reasoningSection(slice: ReasoningSlice, nodeId: string): LogSection {
   })
 }
 
+/** La puerta y el tope de una persona (075 D8 y D9). */
+function personaLines(persona: PersonaSlice | null): string[] {
+  if (persona === null) return []
+  const lines: string[] = []
+  if (persona.declined === true) lines.push('Declinada por la puerta; la despachó select.')
+  const capped = persona.findings_capped
+  if (capped != null && capped.length === 2) {
+    const [before = 0, cap = 0] = capped
+    lines.push(
+      before > cap
+        ? `${NUMBER.format(before)} → ${NUMBER.format(cap)}: ${count(before - cap, 'hallazgo fuera', 'hallazgos fuera')} por el tope de ${NUMBER.format(cap)}`
+        : `${NUMBER.format(cap)}, el tope: el modelo pudo callarse alguno`,
+    )
+  }
+  return lines
+}
+
 function outputBody(visit: Visit): string {
-  if (visit.live && visit.output.trim() === '') return 'Aún no hay salida.'
-  if (visit.output.trim() === '') return 'Este paso no dejó salida.'
-  return visit.output.trim()
+  const notes = visit.persona?.notes ?? []
+  const parts = [visit.output.trim()]
+  if (notes.length > 0) parts.push(['Notas:', ...notes.map((note) => `- ${note}`)].join('\n'))
+  if (visit.truncated !== null && visit.truncated > 0) {
+    parts.push(`Recortada: ${count(visit.truncated, 'carácter', 'caracteres')}.`)
+  }
+  const body = parts.filter((part) => part !== '').join('\n\n')
+  if (body !== '') return body
+  return visit.live ? 'Aún no hay salida.' : 'Este paso no dejó salida.'
 }
 
 /** Cuánto duró el paso. Una pausa espera; un paso sin cierre no terminó. */

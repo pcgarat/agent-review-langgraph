@@ -330,4 +330,80 @@ describe('log de un nodo', () => {
       expect(failed.sections[0]?.body).toBe('Sin cierre: el paso no terminó.')
     })
   })
+
+  describe('lo que la ficha gana (075 bloque C)', () => {
+    it('una persona dice la puerta, el tope, su duración y sus notas', () => {
+      const model = nodeActivity(
+        'project_standards',
+        detail({
+          trace: {
+            state: 'completed',
+            nodes: [
+              { name: 'reviewer', entered_at: '2026-12-12T10:00:00.000Z', closed_at: '2026-12-12T10:10:00.000Z' },
+            ],
+            reviewers: [
+              {
+                name: 'project_standards',
+                executed: true,
+                declined: true,
+                tokens: 300,
+                output: '- [P2] Algo',
+                duration_s: 95,
+                findings_capped: [23, 10],
+                notes: ['Riesgo: la caché no caduca'],
+              },
+            ],
+          },
+        }),
+        [],
+        NOW,
+      )
+      const body = (tone: string) => model.sections.find((item) => item.tone === tone)?.body ?? ''
+      expect(body('invoke').split('\n')[0]).toBe('Duración 1 min 35 s.')
+      expect(body('steps')).toContain('Declinada por la puerta; la despachó select.')
+      expect(body('steps')).toContain('23 → 10: 13 hallazgos fuera por el tope de 10')
+      expect(body('output')).toBe('- [P2] Algo\n\nNotas:\n- Riesgo: la caché no caduca')
+    })
+
+    it('llegar justo al tope no se presenta como recorte', () => {
+      const model = nodeActivity(
+        'security',
+        detail({
+          trace: {
+            state: 'completed',
+            nodes: [{ name: 'reviewer', entered_at: '2026-12-12T10:00:00.000Z', closed_at: '2026-12-12T10:01:00.000Z' }],
+            reviewers: [{ name: 'security', executed: true, tokens: 5, findings_capped: [10, 10] }],
+          },
+        }),
+        [],
+        NOW,
+      )
+      const steps = model.sections.find((item) => item.tone === 'steps')?.body ?? ''
+      expect(steps).toContain('10, el tope: el modelo pudo callarse alguno')
+    })
+
+    it('una salida recortada dice cuántos caracteres perdió', () => {
+      const model = nodeActivity(
+        'policy',
+        detail({
+          trace: {
+            state: 'completed',
+            nodes: [
+              {
+                name: 'policy',
+                entered_at: '2026-12-12T10:00:00.000Z',
+                closed_at: '2026-12-12T10:00:01.000Z',
+                output: '- f1: publish…',
+                output_truncated: 1234,
+              },
+            ],
+          },
+        }),
+        [],
+        NOW,
+      )
+      const output = model.sections.find((item) => item.tone === 'output')?.body ?? ''
+      expect(output).toBe('- f1: publish…\n\nRecortada: 1234 caracteres.')
+    })
+  })
 })

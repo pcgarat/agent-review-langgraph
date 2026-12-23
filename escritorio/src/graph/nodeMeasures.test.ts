@@ -44,4 +44,13 @@ describe('medidas de una persona', () => {
     expect(measures.reviewer?.time).toBe('4 s')
     expect(measures.correctness?.time).toBe('4 s')
   })
+
+  it('una persona con duración propia usa su reloj (075 D6)', () => {
+    const measures = measuresWithPersonas(
+      [{ name: 'reviewer', entered_at: '2026-12-07T10:00:00.000Z', closed_at: '2026-12-07T10:10:00.000Z' }],
+      [{ name: 'security', executed: true, tokens: 3, duration_s: 95 }],
+    )
+    expect(measures.reviewer?.time).toBe('10 min')
+    expect(measures.security?.time).toBe('1 min 35 s')
+  })
 })

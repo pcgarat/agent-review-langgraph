@@ -33,11 +33,14 @@ export interface PersonaMeasure {
   executed?: boolean | null
   tokens?: number
   cached_tokens?: number | null
+  /** Lo que tardó su rama (075 D6). Sin él, el reloj del revisor. */
+  duration_s?: number | null
 }
 
 /**
  * Medidas de los nodos, más las de cada persona que corrió.
- * El tiempo es el del paso `reviewer`: las ramas comparten ese reloj.
+ * El tiempo es el de su rama; un hilo anterior sin `duration_s` usa el del paso
+ * `reviewer`, que comparten todas las ramas.
  */
 export function measuresWithPersonas(
   steps: readonly MeasureStep[],
@@ -49,7 +52,8 @@ export function measuresWithPersonas(
     if (lane.executed === false) continue
     const tokens = lane.tokens ?? 0
     const cached = lane.cached_tokens === undefined ? null : lane.cached_tokens
-    const time = lane.executed === true ? (shared?.time ?? '') : ''
+    const own = typeof lane.duration_s === 'number' ? formatSpan(lane.duration_s * 1000) : null
+    const time = lane.executed === true ? (own ?? shared?.time ?? '') : ''
     if (time === '' && tokens === 0 && cached == null) continue
     base[lane.name] = { time, tokens, cached }
   }
