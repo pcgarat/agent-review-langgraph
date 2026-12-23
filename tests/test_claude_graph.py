@@ -325,7 +325,10 @@ def test_solo_bloqueantes_deja_el_resto_fuera_del_resumen(tmp_path: Path) -> Non
     assert vcs.comments
     body = vcs.comments[0][2]
     assert "Bloqueante cero" in body
-    assert "Bloqueante uno" in body
+    # 071 D7: el mismo fichero y la misma línea son un bloque; el P1 se nombra
+    # dentro del bloque del P0.
+    assert "y 1 más en la línea 3" in body
+    assert "2 hallazgos en 1 bloque" in body
     assert "Aviso menor" not in body
     assert "descartado" not in body.lower()
 
