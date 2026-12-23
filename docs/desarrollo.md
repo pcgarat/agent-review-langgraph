@@ -899,7 +899,7 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   proceso se mata y esa fuente no sirve: no se devuelve un diff truncado.
 - **Un nodo con efectos externos es idempotente**, porque se reintenta.
 - **Todo nodo de los dos grafos tiene rama en `trace._output_of`**, también para el
-  paso que no hizo nada ([075](iniciativas/075-recorrido-que-cuenta/spec.md) D2).
+  paso que no hizo nada ([075](iniciativas/archivo/075-recorrido-que-cuenta/spec.md) D2).
   Lo fija un test de contrato contra `trace.OUTPUT_NODES`.
 - **El resultado de `verify` no depende del orden de llegada.** Con candidatos en
   paralelo, `verifications`, `merged` y las sumas se arman en el orden de los

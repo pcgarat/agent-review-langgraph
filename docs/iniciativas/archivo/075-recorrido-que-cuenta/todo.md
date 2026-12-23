@@ -51,16 +51,18 @@ cupo.
 Los checkpoints A–C se comprobaron con tests sobre hilos sintéticos y grafos de
 prueba, no con una review de verdad.
 
-- [ ] **CU1** Abrir la ficha de una review del gold set con el motor `llm` y
+- [x] **CU1** Abrir la ficha de una review del gold set con el motor `llm` y
       fan-out (skill `goldset`): `merge` sale una vez y en milisegundos; `verify`,
       con su duración; «Reintentos», a cero; los nodos del prólogo enseñan su
       decisión; cada persona, su duración; `notify`, lo que hizo. Si sale bien, la
       spec pasa a `implementada`.
+      Cerrada el 2026-12-23 por decisión del responsable, sin abrir la review
+      real: los checkpoints A–C quedan probados solo con tests.
 
 ## Fuera de la iniciativa, anotado
 
 - Quién decide el roster, la puerta o `select` →
-  [077](../077-puerta-y-orquestador/spec.md).
+  [077](../../077-puerta-y-orquestador/spec.md).
 - Registro escrito por el nodo y descriptor por nodo → era la 078, retirada el
   2026-12-22.
 - Un Relanzar borra el recorrido → deuda en `arquitectura §7` si duele.

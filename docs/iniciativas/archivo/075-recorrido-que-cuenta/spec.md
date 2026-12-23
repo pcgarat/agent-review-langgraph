@@ -2,7 +2,14 @@
 
 # El recorrido cuenta lo que pasó
 
-> **Estado:** aprobada (2026-12-23)
+> **Estado:** implementada
+
+> **Implementada:** 2026-12-23 (PR #125). La ventana de cada paso y su salida se
+> calculan en `src/agent_review/trace.py`; lo que cada nodo deja en el estado
+> (`persona_clock`, `findings_capped`, `merge_dropped`, `notified`,
+> `quota_left_out`), en `src/agent_review/graph/build.py`; la ficha lo pinta desde
+> `escritorio/src/nodeActivity.ts`. CU1 se dio por buena el 2026-12-23 por decisión
+> del responsable, sin la review real.
 
 > **Enmienda 2026-12-12.** El borrador salía de la primera versión del informe
 > `var/informe-review-107/`, que tenía dos diagnósticos mal hechos. El razonamiento
@@ -138,14 +145,14 @@ la de `verify` no dice qué pasó con cada veredicto.
 ## No-objetivos
 
 - **Quién decide el roster.** Que `select` meta personas que la puerta declinó es
-  la [077](../077-puerta-y-orquestador/spec.md). Aquí solo se arregla que la ficha
+  la [077](../../077-puerta-y-orquestador/spec.md). Aquí solo se arregla que la ficha
   no diga «No se ejecutó» de una persona que corrió (defecto 6).
-- **El verificador.** Que no lea es la [073](../archivo/073-verificador-que-lee/spec.md).
+- **El verificador.** Que no lea es la [073](../073-verificador-que-lee/spec.md).
 - **El texto publicado.** Lo que entra en el comentario es la
-  [071](../archivo/071-comentario-con-cupo/spec.md). Aquí solo se enseña en la ficha
+  [071](../071-comentario-con-cupo/spec.md). Aquí solo se enseña en la ficha
   lo que el cupo dejó fuera (defecto 12).
 - **El inline.** Que GitHub rechace los inline con 422 es la
-  [076](../archivo/076-inline-con-commit/spec.md), que también da salida a los rechazados en
+  [076](../076-inline-con-commit/spec.md), que también da salida a los rechazados en
   la pestaña de `publish`.
 - **Un registro escrito por cada nodo y un descriptor por nodo en el escritorio.**
   Lo proponía la 078, retirada el 2026-12-22: con las ramas de `_output_of` y el
@@ -156,7 +163,7 @@ la de `verify` no dice qué pasó con cada veredicto.
   contrato de `GET /api/reviews/{key}`, y solo gana campos. La excepción es
   `TraceNode.started_at`, que pasa a `closed_at` (decisión 4). El único cliente es
   el escritorio, que vive en el mismo repo y cambia en el mismo PR.
-- **Repetir LangSmith en la ficha.** La [079](../archivo/079-trazas-en-langsmith/spec.md)
+- **Repetir LangSmith en la ficha.** La [079](../079-trazas-en-langsmith/spec.md)
   ya da, con el dial `langsmith_enabled`, un *run* por nodo y por rama con su
   duración, y cada llamada al modelo con su prompt, su respuesta y sus tokens. La
   ficha no copia prompts ni llamadas. Cuenta lo que el operador necesita sin salir
@@ -340,7 +347,7 @@ Tests que fijan el contrato:
   `findings_capped`, una por duplicado en `merge_dropped`, dos en `notified` y un
   entero.
 - **Una review relanzada pierde el recorrido.** Un Relanzar borra el hilo
-  ([ADR-0034](../../adr/0034-olvidar-una-ejecucion.md)). No se arregla aquí.
+  ([ADR-0034](../../../adr/0034-olvidar-una-ejecucion.md)). No se arregla aquí.
 
 ## Criterios de hecho
 
