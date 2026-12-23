@@ -1,4 +1,4 @@
-Última modificación: 2026-12-23 | Creado: 2026-12-23
+Última modificación: 2026-12-24 | Creado: 2026-12-23
 
 # Tareas — El gold set se maneja entero desde el escritorio (083)
 
@@ -68,9 +68,9 @@ DLQ; un caso nuevo aparece sin reconstruir la imagen.
 
 ## Bloque E — documentación
 
-- [ ] **GE17** ADR nuevo «El gold set se opera desde el escritorio»; ADR-0064
+- [x] **GE17** ADR nuevo «El gold set se opera desde el escritorio»; ADR-0064
       anota en su estado que el punto 4 lo enmienda ese ADR.
-- [ ] **GE18** Documentos vivos: `docs/operacion.md` §1 (`eval-worker`, montaje)
+- [x] **GE18** Documentos vivos: `docs/operacion.md` §1 (`eval-worker`, montaje)
       y §5 (endpoints, `make eval-promover`), `docs/arquitectura.md` §3 y §5
       (cola, claves, `eval_recordings`), `docs/desarrollo.md` §2 (paridad),
       `CONTEXT.md` (grabación candidata, trabajo de evaluación, «Medir» frente a

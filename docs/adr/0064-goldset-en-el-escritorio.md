@@ -1,6 +1,6 @@
 # ADR-0064 — El gold set se lanza desde el escritorio como reviews
 
-- **Estado:** Aceptado (el recall del lanzamiento, enmendado el 2026-12-12 por [ADR-0071](0071-corridas-del-gold-set.md))
+- **Estado:** Aceptado (el recall del lanzamiento, enmendado el 2026-12-12 por [ADR-0071](0071-corridas-del-gold-set.md); el punto 4, enmendado el 2026-12-24 por [ADR-0078](0078-el-gold-set-se-opera-desde-el-escritorio.md): el matcher, la guardia y la comparación también se corren desde el escritorio)
 - **Fecha:** 2026-12-08
 
 ## Contexto

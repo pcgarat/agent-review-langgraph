@@ -1,4 +1,4 @@
-Última modificación: 2026-12-23 | Creado: 2026-10-11
+Última modificación: 2026-12-24 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -103,6 +103,7 @@ make eval RECORD=1         # graba recorded.json de cada caso contra el modelo r
 make eval RECORD=1 TOOLS=1 # graba la variante con herramientas (recorded_tools.json)
 make eval-banco            # fábrica y auto; auto no lee recorded.json
 make eval-buscar           # sale con error y no llama al proveedor
+make eval-promover CANDIDATA=gr-…  # escribe en su caso una grabación hecha desde el escritorio
 uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembolso
 ```
 
@@ -143,17 +144,31 @@ la conclusión de esa corrida sigue siendo `muestra`
 ([069](iniciativas/archivo/069-corridas-del-gold-set/spec.md),
 [ADR-0071](adr/0071-corridas-del-gold-set.md)). `make eval` y `make eval-banco`
 guardan la suya si Postgres responde. Si no, el código de salida no cambia.
+`LIVE=1` y `RECORD=1` también guardan la suya (modo `live`); la guardia no la
+toma como base.
+
+Lo que hace `make eval` también se puede pedir desde el escritorio, en el panel
+**Gold set** ([083](iniciativas/083-gold-set-desde-el-escritorio/spec.md),
+[ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)).
+`scripts/eval.py` solo traduce argumentos a un `EvalRequest`, y
+`agent_review.eval_jobs.run_eval()` es el único que mide. La consola lo llama
+directamente. El escritorio pasa por `POST /api/eval/jobs` y el `eval-worker`.
+Desde el escritorio, regrabar no escribe `recorded*.json`: deja una candidata en
+Postgres, que se puede usar en un *replay* y se promueve con
+`make eval-promover`. Un cambio en la forma de medir va en `eval_jobs.py`, no en
+el script.
 
 Las variables sustituyen a los antiguos `eval-tools`, `eval-live`, `eval-record`… (037
 D12); las iniciativas cerradas los citan con ese nombre.
 
-`make eval RECORD=1` es el **único** camino que produce grabaciones. Un cambio que
+`make eval RECORD=1` es el **único** camino que escribe grabaciones en el caso
+(una candidata del escritorio entra con `make eval-promover`). Un cambio que
 altera lo que recibe el modelo invalida el fingerprint y el *replay* aborta en
 vez de medir el pasado
 ([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). La CLI pasa la
 guía de fábrica de `correctness`, la misma que monta el worker sin un dial
-publicado. El harness vive en `tests/eval/harness.py` (sin paquete); la CLI, en
-`scripts/eval.py`.
+publicado. El harness vive en `tests/eval/harness.py` (sin paquete); el núcleo que lo
+corre, en `src/agent_review/eval_jobs.py`; la CLI, en `scripts/eval.py`.
 
 Una grabación guarda `order`: la lista de llamadas en el orden en que ocurrieron,
 con `seq`, `call_id`, `batch_index` y `turn`, y `calls` como índice por *fingerprint*.
@@ -251,6 +266,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
 | Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y el replay de la regrabación del 2026-12-12, [068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md), con el caso de la forma del 107 y su referencia, [070](iniciativas/archivo/070-admision-sin-adivinar/spec.md)), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic, el bloque `pr:` del caso, un enqueue a medias y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch` con `run_id`, `GET /api/eval-runs`, `404` sin casos, `400` ilegible y `403` del lector), `test_eval_runs` (atribución, conclusión, tope de 100 cerradas y una abierta que no se borra), `test_eval_score` (un caso sin hallazgos, una celda de la DLQ sin recall, `remember` que descarta la corrida si un cierre falla, el CLI sin base y un fingerprint que sale 2) |
+| Gold set desde el escritorio (083) | `test_eval_jobs` (**paridad**: con la misma petición, `scripts/eval.py` y un trabajo guardan la misma corrida salvo `origin`; la petición como diccionario; el avance por caso; grabar desde un trabajo deja una candidata y no toca el caso; un *replay* con candidata lo dice y no es base de la guardia; promover y sus negativas; la estimación, que es «al menos»), `test_eval_recordings` (candidatas en memoria y en Postgres, la poda de las 20 sin promover), `test_eval_worker` (lo que quedó en vuelo va a la DLQ y no vuelve a la cola, un *replay* encolado deja corrida y avance, un fallo va a la DLQ con el motivo, el `ack` aunque falle), `test_web_eval_api` (`409` sin `confirm` en lo que gasta, un *replay* sin confirmar, la lista con candidatas y sin base, la diferencia de una candidata, comparar dos corridas), `test_web_goldset` (el `409` del lanzamiento), `test_makefile` (`eval-promover`), `test_compose` (`eval-worker` y el montaje de solo lectura) y en el escritorio `goldset.test`, `GoldsetCard.test`, `CandidateCard.test` y `EvalCard.test` (el diálogo que confirma, el veredicto de la guardia estricta, la comparación). El test de paridad es el que vigila que las dos puertas no se separen: un cambio en `scripts/eval.py` que no pase por `EvalRequest` lo rompe |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
