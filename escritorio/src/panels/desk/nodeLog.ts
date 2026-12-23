@@ -6,7 +6,7 @@ const NUMBER = new Intl.NumberFormat('es-ES')
 export interface LogStep {
   name: string
   entered_at?: string | null
-  started_at?: string | null
+  closed_at?: string | null
   tokens?: number
   output?: string
 }
@@ -43,11 +43,10 @@ export function reasoningNode(role: string, metaNode: unknown): string {
 }
 
 function stepText(step: LogStep, now: number): string {
-  const entered = step.entered_at ?? step.started_at
   const head = [
-    whenText(entered),
+    whenText(step.entered_at),
     NODE_LABELS[step.name] ?? step.name,
-    durationText(step.entered_at, step.started_at, now, false),
+    step.closed_at == null ? 'sin cierre' : durationText(step.entered_at, step.closed_at, now, false),
     tokenText(step.tokens),
   ]
     .filter((part) => part !== '')
@@ -74,9 +73,7 @@ function openVisit(steps: readonly LogStep[], name: string): boolean {
     if (step.name === name) last = step
   }
   if (last === undefined) return false
-  const entered = millis(last.entered_at)
-  const closed = millis(last.started_at)
-  return entered !== null && (closed === null || closed <= entered)
+  return millis(last.entered_at) !== null && millis(last.closed_at) === null
 }
 
 export function whenText(value: string | null | undefined): string {

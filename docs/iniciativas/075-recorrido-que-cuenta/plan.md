@@ -18,10 +18,10 @@ después la vista. Al revés, el frontend tendría que seguir adivinando.
 1. **La ventana se corrige en `_build_trace`, sin marcas nuevas.** Los sellos de
    los checkpoints bastan para los nodos: el error es de índice, no de falta de
    datos. Sirve también para los hilos ya guardados.
-2. **`closed_at` sustituye a `started_at` en el mismo bloque que la ventana.** El
-   escritorio lee los dos nombres durante el bloque A y solo el nuevo al cerrarlo:
-   el `web` y el escritorio se despliegan juntos, pero un navegador abierto con el
-   bundle viejo no debe romperse.
+2. **`closed_at` sustituye a `started_at` en el mismo commit que la ventana.** El
+   `web` y el escritorio se despliegan juntos: el bundle nuevo nunca lee un trace
+   viejo, así que leer los dos nombres no protege de nada. *Enmienda 2026-12-23:*
+   T19 se cerró con T6.
 3. **La pausa se marca con un booleano.** `TraceNode.waited` es `True` si el paso
    del nodo tiene `__interrupt__`. La ficha dice «esperó» en vez de «tardó».
 4. **Los reintentos se cuentan por tramos.** Las visitas consecutivas con el mismo

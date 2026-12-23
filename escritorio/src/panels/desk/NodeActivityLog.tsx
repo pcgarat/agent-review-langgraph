@@ -37,8 +37,8 @@ export function NodeActivityLog({
 }) {
   const session = useReviewSession()
   const detail = session !== null && session.reviewKey === reviewKey ? session.detail : null
-  const reasoning = useNodeReasoning(reviewKey, nodeId, reasoningAvailable && detail !== null)
-  const model = nodeActivity(nodeId, detail, reasoning, Date.now(), reasoningAvailable)
+  const { slices: reasoning, done } = useNodeReasoning(reviewKey, nodeId, reasoningAvailable && detail !== null)
+  const model = nodeActivity(nodeId, detail, reasoning, Date.now(), reasoningAvailable, done)
   const title = PERSONA_LABELS[nodeId] ?? NODE_LABELS[nodeId] ?? nodeId
 
   return (
@@ -74,8 +74,14 @@ export function NodeActivityLog({
   )
 }
 
-function useNodeReasoning(reviewKey: string, nodeId: string, enabled: boolean): ReasoningSlice[] {
+/** Trozos de razonamiento de este nodo y si el SSE ya dijo `fin`. */
+function useNodeReasoning(
+  reviewKey: string,
+  nodeId: string,
+  enabled: boolean,
+): { slices: ReasoningSlice[]; done: boolean } {
   const [slices, setSlices] = useState<ReasoningSlice[]>([])
+  const [done, setDone] = useState(false)
   const url = enabled ? reasoningUrl(reviewKey) : null
 
   useEffect(() => {
@@ -83,7 +89,10 @@ function useNodeReasoning(reviewKey: string, nodeId: string, enabled: boolean): 
     let received = false
     let canReset = true
     const source = new EventSource(url)
-    const reset = () => setSlices([])
+    const reset = () => {
+      setSlices([])
+      setDone(false)
+    }
 
     source.onopen = () => {
       if (!canReset) return
@@ -108,7 +117,10 @@ function useNodeReasoning(reviewKey: string, nodeId: string, enabled: boolean): 
     }
 
     for (const name of ['start', 'reasoning', 'end', 'fallo']) listen(name)
-    source.addEventListener('fin', () => source.close())
+    source.addEventListener('fin', () => {
+      setDone(true)
+      source.close()
+    })
     source.onerror = () => {
       if (source.readyState === 2) source.close()
       else canReset = false
@@ -120,7 +132,7 @@ function useNodeReasoning(reviewKey: string, nodeId: string, enabled: boolean): 
     }
   }, [url, nodeId])
 
-  return slices
+  return { slices, done }
 }
 
 function applySlice(
@@ -173,6 +185,7 @@ function evolve(
       ...current,
       at: current.at ?? at,
       footer: `${findings} hallazgos · ${tokens} tokens de razonamiento`,
+      reasoningTokens: tokens,
     }
   }
   if (name === 'fallo') {

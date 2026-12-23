@@ -193,7 +193,7 @@ describe('ficha de una review', () => {
           {
             name: 'scope',
             entered_at: '2026-12-12T10:00:00.000Z',
-            started_at: '2026-12-12T10:00:04.000Z',
+            closed_at: '2026-12-12T10:00:04.000Z',
             summary: { files: 2, ignored: 0 },
             output: 'Listo el alcance.',
           },

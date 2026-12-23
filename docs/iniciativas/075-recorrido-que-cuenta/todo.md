@@ -8,11 +8,11 @@
 
 ## Bloque A — lo que miente
 
-- [ ] **T6** Ventana de tiempo de la tarea en `_build_trace`, una sola visita por
+- [x] **T6** Ventana de tiempo de la tarea en `_build_trace`, una sola visita por
       arista `branch:to:` repetida, `closed_at` y `waited`.
-- [ ] **T13** «Reintentos» no cuenta las ramas del fan-out.
-- [ ] **T9** `_personas_of`: la evidencia manda sobre `declined_personas`.
-- [ ] **T1** El razonamiento vacío dice por qué.
+- [x] **T13** «Reintentos» no cuenta las ramas del fan-out.
+- [x] **T9** `_personas_of`: la evidencia manda sobre `declined_personas`.
+- [x] **T1** El razonamiento vacío dice por qué.
 
 **Checkpoint A.** `merge` en milisegundos y una vez; `verify` con su duración;
 «Reintentos» a cero sin reintentos. `make ci` verde.
@@ -41,7 +41,7 @@ cupo.
 ## Bloque C — la vista
 
 - [ ] **T7** `nodeActivity.ts` y `NodeActivityLog.tsx` pintan los campos nuevos.
-- [ ] **T19** El escritorio deja de leer `started_at` del nodo.
+- [x] **T19** El escritorio deja de leer `started_at` del nodo (con T6).
 - [ ] **T12** Documentos vivos al día (tabla del plan).
 
 **Checkpoint C.** `make ci` y `make docs-check` en verde.

@@ -118,8 +118,8 @@ def _trace(review_key: str = _REVIEW_KEY) -> ReviewTrace:
         thread_id=review_key,
         state="completed",
         nodes=[
-            TraceNode(name="scope", index=0, started_at=_MOMENT, writes=["scope"]),
-            TraceNode(name="reviewer", index=1, started_at=_MOMENT),
+            TraceNode(name="scope", index=0, closed_at=_MOMENT, writes=["scope"]),
+            TraceNode(name="reviewer", index=1, closed_at=_MOMENT),
         ],
         next=[],
         pause_kind=None,

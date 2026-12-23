@@ -155,26 +155,31 @@ def read_trace(saver: BaseCheckpointSaver[Any] | None, thread_id: str) -> Review
 def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
     """Arma el recorrido a partir del historial, de mas nuevo a mas viejo.
 
-    Invariante que sostiene la derivacion: un checkpoint guarda las **aristas de
-    salida** del nodo que lo escribio (canal `branch:to:<nodo>`, o los `Send` del
-    fan-out en `__pregel_tasks`). Por tanto el nodo que se ejecuto a continuacion
-    del checkpoint `j` es el destino que `j` dejo anotado. El checkpoint de entrada
-    (el mas viejo, `j` = 0) no lo escribio ningun nodo y se salta: su destino (el
-    primer nodo) ya lo aporta el checkpoint mas nuevo.
+    Las escrituras pendientes de un checkpoint son las de las tareas que corrieron
+    **desde** el: entre su sello y el del checkpoint siguiente, que las aplica.
+    Entre esas escrituras van las aristas de salida (`branch:to:<nodo>`, o los
+    `Send` del fan-out en `__pregel_tasks`). Por tanto los destinos que anota el
+    checkpoint `j` son los nodos que corren desde `j + 1` (el inmediatamente mas
+    nuevo), y sus escrituras estan en `j + 1`.
 
-    La marca de tiempo de cada nodo es la del checkpoint que lo **cerro**, o sea el
-    inmediatamente mas nuevo; coincide con el `created_at` que `get_state_history`
-    da para ese paso. El nodo mas joven, que aun no tiene sucesor, usa su propio
-    checkpoint.
+    La ventana de un nodo es la de su tarea (075 D4): entra con el sello del
+    checkpoint desde el que corre y se cierra con el del siguiente. Sin siguiente,
+    el nodo esta en curso, en pausa o fallido, y no tiene cierre. Un nodo que pausa
+    con `interrupt` se cierra con el checkpoint de la reanudacion: su ventana
+    incluye la espera, y se marca `waited`.
     """
     nodes: list[TraceNode] = []
     # La lista `tuples` viene de mas nuevo a mas viejo: se recorre al reves para
-    # emitir los nodos en su orden real de ejecucion, saltando el checkpoint de
-    # entrada (el ultimo de la lista), que no lo escribio ningun nodo.
+    # emitir los nodos en su orden real de ejecucion. El checkpoint mas nuevo no
+    # anota destinos que hayan corrido: los suyos aun no tienen checkpoint propio.
     for index in range(len(tuples) - 1, 0, -1):
         targets = _edge_targets(tuples[index].pending_writes)
         # La tarea corre desde el checkpoint siguiente y sus escrituras quedan en el.
         ran_from = tuples[index - 1]
+        closer = tuples[index - 2] if index >= 2 else None
+        entered = _tuple_ts(ran_from)
+        closed = _tuple_ts(closer) if closer is not None else None
+        waited = any(write[1] == _INTERRUPT_CHANNEL for write in ran_from.pending_writes or [])
         batch: list[TraceNode] = []
         for name in targets:
             summary, discarded = (
@@ -185,8 +190,9 @@ def _build_trace(thread_id: str, tuples: list[CheckpointTuple]) -> ReviewTrace:
             node = TraceNode(
                 name=name,
                 index=len(nodes) + len(batch),
-                entered_at=_tuple_ts(tuples[index]),
-                started_at=_node_ts(tuples, index),
+                entered_at=entered,
+                closed_at=closed,
+                waited=waited,
                 summary=summary,
                 discarded=discarded,
             )
@@ -293,9 +299,12 @@ def _edge_targets(pending: list[PendingWrite] | None) -> list[str]:
     """Nodos a los que apunta un checkpoint: aristas de salida + `Send` del fan-out.
 
     Un paso normal deja una arista `branch:to:<nodo>`; el fan-out (`reviewer`) deja
-    la lista de `Send` en `__pregel_tasks`. `__end__` no es un nodo del grafo.
+    la lista de `Send` en `__pregel_tasks`. `__end__` no es un nodo del grafo. Cada
+    `Send` es una tarea, pero las ramas que escriben la misma arista disparan el
+    nodo una sola vez: la arista repetida da un solo destino (075 D4).
     """
     targets: list[str] = []
+    edges: set[str] = set()
     for _task_id, channel, value in pending or []:
         if channel == "__pregel_tasks":
             sends = value if isinstance(value, (list, tuple)) else [value]
@@ -305,7 +314,8 @@ def _edge_targets(pending: list[PendingWrite] | None) -> list[str]:
                     targets.append(node)
             continue
         match = _BRANCH_RE.match(channel)
-        if match and match.group("node") != _NODE_END:
+        if match and match.group("node") != _NODE_END and match.group("node") not in edges:
+            edges.add(match.group("node"))
             targets.append(match.group("node"))
     return targets
 
@@ -387,16 +397,6 @@ def _field(value: Any, key: str) -> Any:
     if isinstance(value, dict):
         return value.get(key)
     return getattr(value, key, None)
-
-
-def _node_ts(tuples: list[CheckpointTuple], from_index: int) -> datetime | None:
-    """Sello del nodo despachado por el checkpoint `from_index`.
-
-    Es el del checkpoint que lo cerro, o el suyo propio si aun no tiene sucesor
-    (nodo en curso o fallido).
-    """
-    successor = from_index - 1 if from_index > 0 else 0
-    return _tuple_ts(tuples[successor])
 
 
 _OUTPUT_LIMIT = 4000
@@ -703,7 +703,10 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
             or any(owner == name for owner in sources.values())
             or name in source_names
         )
-        if name in declined_set and name not in admitted_set:
+        # La evidencia manda sobre la puerta (075 D8): una persona declinada que
+        # gastó, leyó o encontró algo corrió, porque la despachó `select`.
+        refused = name in declined_set and name not in admitted_set
+        if refused and not evidence:
             executed: bool | None = False
         elif name in admitted_set or evidence:
             executed = True if closed else None
@@ -724,6 +727,7 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
             PersonaStep(
                 name=name,
                 executed=executed,
+                declined=refused and executed is not False,
                 tokens=tokens.get(name, 0),
                 cached_tokens=cached.get(name),
                 stream_cuts=cuts.get(name, 0),
@@ -789,14 +793,22 @@ def _finding_count(values: dict[str, Any]) -> int:
 
 
 def _retries(values: dict[str, Any], nodes: list[TraceNode]) -> int:
+    """Reintentos del job más las vueltas de más de un nodo (el bucle del fix).
+
+    Las visitas seguidas con el mismo nombre son un solo paso: las ramas de un
+    fan-out salen juntas y no son reintentos (075 D12).
+    """
     request = values.get("request")
     attempts = _field(request, "attempts") if request is not None else 0
     if not isinstance(attempts, int):
         attempts = 0
-    counts: dict[str, int] = {}
+    runs: dict[str, int] = {}
+    previous: str | None = None
     for node in nodes:
-        counts[node.name] = counts.get(node.name, 0) + 1
-    extra = sum(count - 1 for count in counts.values() if count > 1)
+        if node.name != previous:
+            runs[node.name] = runs.get(node.name, 0) + 1
+        previous = node.name
+    extra = sum(count - 1 for count in runs.values() if count > 1)
     return attempts + extra
 
 

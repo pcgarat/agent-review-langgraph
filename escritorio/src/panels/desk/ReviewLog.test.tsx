@@ -175,7 +175,7 @@ describe('panel del log', () => {
             {
               name: 'scope',
               entered_at: '2026-12-07T10:00:00.000Z',
-              started_at: '2026-12-07T10:00:04.000Z',
+              closed_at: '2026-12-07T10:00:04.000Z',
               tokens: 0,
               output: '2 ficheros',
             },

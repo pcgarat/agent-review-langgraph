@@ -19,7 +19,7 @@ describe('log de un nodo', () => {
       detail({
         trace: {
           state: 'completed',
-          nodes: [{ name: 'scope', started_at: '2026-12-12T10:00:04.000Z', output: '' }],
+          nodes: [{ name: 'scope', closed_at: '2026-12-12T10:00:04.000Z', output: '' }],
         },
       }),
       [],
@@ -39,7 +39,7 @@ describe('log de un nodo', () => {
             {
               name: 'reviewer',
               entered_at: '2026-12-12T10:00:00.000Z',
-              started_at: '2026-12-12T10:01:00.000Z',
+              closed_at: '2026-12-12T10:01:00.000Z',
             },
           ],
           reviewers: [{ name: 'security', executed: null }],
@@ -68,7 +68,7 @@ describe('log de un nodo', () => {
             {
               name: 'scope',
               entered_at: '2026-12-12T10:00:00.000Z',
-              started_at: '2026-12-12T10:00:04.000Z',
+              closed_at: '2026-12-12T10:00:04.000Z',
               summary: { files: 2, ignored: 1 },
               tokens: 0,
               output: '2 ficheros en el diff',
@@ -117,7 +117,7 @@ describe('log de un nodo', () => {
             {
               name: 'reviewer',
               entered_at: '2026-12-12T10:00:00.000Z',
-              started_at: '2026-12-12T10:02:00.000Z',
+              closed_at: '2026-12-12T10:02:00.000Z',
             },
           ],
           reviewers: [
@@ -156,7 +156,7 @@ describe('log de un nodo', () => {
       detail({
         trace: {
           state: 'completed',
-          nodes: [{ name: 'reviewer', entered_at: '2026-12-12T10:00:00.000Z', started_at: '2026-12-12T10:01:00.000Z' }],
+          nodes: [{ name: 'reviewer', entered_at: '2026-12-12T10:00:00.000Z', closed_at: '2026-12-12T10:01:00.000Z' }],
           reviewers: [{ name: 'security', executed: true, output: '' }],
         },
       }),
@@ -201,7 +201,7 @@ describe('log de un nodo', () => {
             {
               name: 'verify',
               entered_at: '2026-12-12T10:00:00.000Z',
-              started_at: '2026-12-12T10:00:08.000Z',
+              closed_at: '2026-12-12T10:00:08.000Z',
               output: '- f1: confirmed',
             },
           ],
@@ -234,5 +234,100 @@ describe('log de un nodo', () => {
     expect(promptRole('fix_dispatch', 'llm')).toBe('fixer')
     expect(promptRole('reviewer', 'llm')).toBeNull()
     expect(promptRole('reviewer', 'claude')).toBe('cli')
+  })
+
+  describe('razonamiento que no llega (075 D1)', () => {
+    const ran = detail({
+      trace: {
+        state: 'completed',
+        nodes: [
+          { name: 'reviewer', entered_at: '2026-12-12T10:00:00.000Z', closed_at: '2026-12-12T10:02:00.000Z' },
+        ],
+        reviewers: [{ name: 'security', executed: true, tokens: 40 }],
+      },
+    })
+    const reasoningOf = (model: ReturnType<typeof nodeActivity>) =>
+      model.sections.filter((item) => item.tone === 'reasoning').map((item) => item.body)
+
+    it('un lote sin texto y con 0 tokens de razonamiento dice que el modelo no razona', () => {
+      const slice: ReasoningSlice = {
+        role: 'security',
+        node: 'security',
+        batch: 1,
+        total: 9,
+        files: ['src/a.py'],
+        text: '',
+        at: '2026-12-12T10:01:00.000Z',
+        footer: '0 hallazgos · 0 tokens de razonamiento',
+        failed: false,
+        reasoningTokens: 0,
+      }
+      const [body] = reasoningOf(nodeActivity('security', ran, [slice], NOW, true, true))
+      expect(body).toContain('Este modelo no emitió razonamiento en este lote.')
+      expect(body).not.toContain('Todavía')
+    })
+
+    it('sin eventos, el texto depende del canal y del fin del stream', () => {
+      expect(reasoningOf(nodeActivity('security', ran, [], NOW, true, false))).toEqual([
+        'Todavía no hay razonamiento de este nodo.',
+      ])
+      expect(reasoningOf(nodeActivity('security', ran, [], NOW, true, true))).toEqual([
+        'Este nodo no emitió razonamiento.',
+      ])
+      expect(reasoningOf(nodeActivity('security', ran, [], NOW, false, false))[0]).toContain(
+        'No hay razonamiento guardado',
+      )
+    })
+  })
+
+  describe('la ventana del nodo (075 D4)', () => {
+    it('una pausa reanudada dice que esperó', () => {
+      const model = nodeActivity(
+        'hitl',
+        detail({
+          trace: {
+            state: 'completed',
+            nodes: [
+              {
+                name: 'hitl',
+                entered_at: '2026-12-12T10:00:00.000Z',
+                closed_at: '2026-12-12T11:00:00.000Z',
+                waited: true,
+              },
+            ],
+          },
+        }),
+        [],
+        NOW,
+      )
+      expect(model.status.startsWith('Esperó')).toBe(true)
+      expect(model.sections[0]?.body).toContain('Esperó 1 h 0 min')
+    })
+
+    it('una pausa sin reanudar sigue en pausa, y un paso fallido no tiene cierre', () => {
+      const paused = nodeActivity(
+        'hitl',
+        detail({
+          trace: {
+            state: 'paused',
+            nodes: [{ name: 'hitl', entered_at: '2026-12-12T11:00:00.000Z', waited: true }],
+          },
+        }),
+        [],
+        NOW,
+      )
+      expect(paused.status.startsWith('En pausa')).toBe(true)
+      expect(paused.sections[0]?.body).toBe('En pausa desde hace 1 h 0 min.')
+
+      const failed = nodeActivity(
+        'publish',
+        detail({
+          trace: { state: 'completed', nodes: [{ name: 'publish', entered_at: '2026-12-12T11:00:00.000Z' }] },
+        }),
+        [],
+        NOW,
+      )
+      expect(failed.sections[0]?.body).toBe('Sin cierre: el paso no terminó.')
+    })
   })
 })

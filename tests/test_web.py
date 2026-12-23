@@ -176,8 +176,8 @@ def _fake_trace() -> ReviewTrace:
         thread_id=_REVIEW_KEY,
         state="completed",
         nodes=[
-            TraceNode(name="scope", index=0, started_at=_MOMENT),
-            TraceNode(name="reviewer", index=1, started_at=_MOMENT),
+            TraceNode(name="scope", index=0, closed_at=_MOMENT),
+            TraceNode(name="reviewer", index=1, closed_at=_MOMENT),
         ],
         next=[],
         pause_kind=None,

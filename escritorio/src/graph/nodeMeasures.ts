@@ -3,7 +3,7 @@ const NUMBER = new Intl.NumberFormat('es-ES')
 export interface MeasureStep {
   name: string
   entered_at?: string | null
-  started_at?: string | null
+  closed_at?: string | null
   tokens?: number
   cached_tokens?: number | null
   stream_cuts?: number
@@ -42,9 +42,8 @@ export interface PersonaMeasure {
 export function measuresWithPersonas(
   steps: readonly MeasureStep[],
   personas: readonly PersonaMeasure[] = [],
-  now = Date.now(),
 ): Record<string, NodeMeasure> {
-  const base = measuresOf(steps, now)
+  const base = measuresOf(steps)
   const shared = base.reviewer
   for (const lane of personas) {
     if (lane.executed === false) continue
@@ -57,10 +56,7 @@ export function measuresWithPersonas(
   return base
 }
 
-export function measuresOf(
-  steps: readonly MeasureStep[],
-  now = Date.now(),
-): Record<string, NodeMeasure> {
+export function measuresOf(steps: readonly MeasureStep[]): Record<string, NodeMeasure> {
   const grouped = new Map<string, MeasureStep[]>()
   for (const step of steps) {
     const list = grouped.get(step.name) ?? []
@@ -76,9 +72,9 @@ export function measuresOf(
     let sawCached = false
     const countedSpanKeys = new Set<string>()
     for (const visit of visits) {
-      const span = spanMs(visit.entered_at, visit.started_at, now)
+      const span = spanMs(visit.entered_at, visit.closed_at)
       if (span !== null) {
-        const spanKey = `${visit.entered_at ?? ''}\0${visit.started_at ?? ''}`
+        const spanKey = `${visit.entered_at ?? ''}\0${visit.closed_at ?? ''}`
         if (!countedSpanKeys.has(spanKey)) {
           countedSpanKeys.add(spanKey)
           ms += span
@@ -131,14 +127,11 @@ export function formatCount(value: number): string {
   return NUMBER.format(value)
 }
 
-function spanMs(
-  entered: string | null | undefined,
-  closed: string | null | undefined,
-  now: number,
-): number | null {
+/** Un paso sin cierre (en curso, en pausa o fallido) no tiene duración aquí. */
+function spanMs(entered: string | null | undefined, closed: string | null | undefined): number | null {
   const start = millis(entered)
-  if (start === null) return null
-  const end = millis(closed) ?? now
+  const end = millis(closed)
+  if (start === null || end === null) return null
   return Math.max(0, end - start)
 }
 

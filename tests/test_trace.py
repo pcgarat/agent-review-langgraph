@@ -12,9 +12,10 @@ from __future__ import annotations
 import logging
 
 import pytest
-from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Send
 from test_checkpointer import _approve, _fix_graph, _FixVcs, _OneFinding
 from test_worker import FakeVcs, _CountingReviewer, _escalating_finding, _hitl_graph
 
@@ -34,7 +35,7 @@ from agent_review.domain.models import (
 from agent_review.domain.trace import ReviewTrace, TraceNode
 from agent_review.graph.build import ReviewState, build_graph
 from agent_review.policy.engine import PolicyEngine
-from agent_review.trace import _personas_of, read_trace
+from agent_review.trace import _build_trace, _personas_of, _retries, read_trace
 from agent_review.worker.main import process_request
 
 # Orden real del grafo llm (docs/arquitectura.md §3) hasta que pausa.
@@ -279,8 +280,13 @@ def test_recorrido_de_un_hilo_completado() -> None:
     assert [n.index for n in trace.nodes] == list(range(len(trace.nodes)))
     assert trace.updated_at is not None
     first = trace.nodes[0]
-    assert first.entered_at is not None and first.started_at is not None
-    assert first.entered_at <= first.started_at
+    assert first.entered_at is not None and first.closed_at is not None
+    assert first.entered_at <= first.closed_at
+    # `hitl` pausó y se reanudó: su ventana es espera, no trabajo.
+    hitl = next(node for node in trace.nodes if node.name == "hitl")
+    assert hitl.waited is True
+    assert not any(node.waited for node in trace.nodes if node.name not in {"hitl", "fix_wait"})
+    assert trace.nodes[-1].closed_at is not None
 
 
 def test_recorrido_de_un_hilo_pausado_humano() -> None:
@@ -293,6 +299,9 @@ def test_recorrido_de_un_hilo_pausado_humano() -> None:
     # El recorrido llega hasta `hitl`, el nodo que pauso y quedo pendiente.
     assert [n.name for n in trace.nodes] == _PREFIX
     assert trace.next == ["hitl"]
+    # Sin reanudar, `hitl` no tiene cierre.
+    assert trace.nodes[-1].closed_at is None
+    assert trace.nodes[-1].waited is True
 
 
 def test_recorrido_de_una_pausa_de_fix() -> None:
@@ -524,3 +533,110 @@ def test_el_recorrido_no_viaja_por_el_estado() -> None:
     }
     assert "GraphShape" not in allowed
     assert "ReviewReads" not in allowed
+
+
+def _tuple(
+    ts: str, writes: list[tuple[str, str, object]], values: dict[str, object] | None = None
+) -> CheckpointTuple:
+    return CheckpointTuple(
+        config={"configurable": {"thread_id": "t", "checkpoint_id": ts}},
+        checkpoint={"ts": ts, "channel_values": values or {}},  # type: ignore[typeddict-item]
+        metadata={},  # type: ignore[typeddict-item]
+        parent_config=None,
+        pending_writes=writes,
+    )
+
+
+def test_la_ventana_de_un_nodo_es_la_de_su_tarea() -> None:
+    """Un nodo dura lo que hay entre su checkpoint y el siguiente (075 D4).
+
+    `a` corre desde el checkpoint de las 10:00:04 y sus escrituras las aplica el
+    de las 10:00:09; `b` corre de 10:00:09 a 10:00:10. Antes la ficha daba a cada
+    nodo la ventana del anterior.
+    """
+    tuples = [
+        _tuple("2026-12-12T10:00:10+00:00", []),
+        _tuple("2026-12-12T10:00:09+00:00", [("tb", "x", 2)]),
+        _tuple("2026-12-12T10:00:04+00:00", [("ta", "x", 1), ("ta", "branch:to:b", None)]),
+        _tuple("2026-12-12T10:00:00+00:00", [("ts", "branch:to:a", None)]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    a, b = trace.nodes
+    assert (a.name, b.name) == ("a", "b")
+    assert a.entered_at is not None and a.closed_at is not None
+    assert (a.closed_at - a.entered_at).total_seconds() == 5
+    assert b.entered_at is not None and b.closed_at is not None
+    assert (b.closed_at - b.entered_at).total_seconds() == 1
+    assert trace.state == "completed"
+
+
+def test_el_nodo_en_curso_no_tiene_cierre() -> None:
+    tuples = [
+        _tuple("2026-12-12T10:00:04+00:00", [], {"branch:to:b": None}),
+        _tuple("2026-12-12T10:00:00+00:00", [("ta", "branch:to:b", None)]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    [b] = trace.nodes
+    assert b.entered_at is not None
+    assert b.closed_at is None
+    assert trace.state == "in_progress"
+
+
+def test_un_fan_out_de_doce_ramas_deja_un_solo_merge() -> None:
+    """Doce `Send` son doce visitas; doce `branch:to:merge`, una (075 D4 y D12)."""
+    personas = [f"p{n}" for n in range(12)]
+    sends = [Send("reviewer", {"reviewer": name}) for name in personas]
+    fan_out: list[tuple[str, str, object]] = []
+    for name in personas:
+        fan_out.append((f"t-{name}", "findings", []))
+        fan_out.append((f"t-{name}", "tokens_spent", {name: 10}))
+        fan_out.append((f"t-{name}", "branch:to:merge", None))
+    tuples = [
+        _tuple("2026-12-12T10:10:00.010+00:00", []),
+        _tuple(
+            "2026-12-12T10:10:00.008+00:00",
+            [("tm", "merged", []), ("tm", "branch:to:__end__", None)],
+            {"findings": []},
+        ),
+        _tuple("2026-12-12T10:00:01+00:00", fan_out),
+        _tuple("2026-12-12T10:00:00+00:00", [("ts", "__pregel_tasks", send) for send in sends]),
+    ]
+    trace = _build_trace("t", tuples)
+
+    names = [node.name for node in trace.nodes]
+    assert names == ["reviewer"] * 12 + ["merge"]
+    merge = trace.nodes[-1]
+    assert merge.entered_at is not None and merge.closed_at is not None
+    assert (merge.closed_at - merge.entered_at).total_seconds() < 0.01
+    assert merge.summary == {"before": 0, "after": 0}
+    assert trace.retries == 0
+
+
+def test_los_reintentos_cuentan_las_vueltas_del_fix() -> None:
+    nodes = [
+        TraceNode(name=name, index=index)
+        for index, name in enumerate(
+            ["reviewer", "reviewer", "merge", "fix_dispatch", "publish", "fix_wait", "fix_dispatch"]
+        )
+    ]
+    assert _retries({}, nodes) == 1
+
+
+def test_una_persona_declinada_que_corrio_se_ejecuto() -> None:
+    """La evidencia manda sobre la puerta (075 D8)."""
+    values = {
+        "admitted_personas": {"correctness": "siempre"},
+        "declined_personas": ["project_standards", "previous_comments"],
+        "tokens_spent": {"correctness": 5, "project_standards": 302629},
+        "findings": [],
+    }
+    closed = [TraceNode(name="reviewer", index=0)]
+    steps = {step.name: step for step in _personas_of(values, closed)}
+
+    assert steps["project_standards"].executed is True
+    assert steps["project_standards"].declined is True
+    assert steps["previous_comments"].executed is False
+    assert steps["previous_comments"].declined is False
+    assert steps["correctness"].declined is False

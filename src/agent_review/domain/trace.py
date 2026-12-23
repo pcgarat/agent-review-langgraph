@@ -19,21 +19,26 @@ PauseKindName = Literal["human", "fix"]
 class TraceNode(BaseModel):
     """Un nodo ejecutado del recorrido, reconstruido del checkpointer.
 
-    `entered_at` es el checkpoint que lo despachó. `started_at` es el que lo
-    cerró: la diferencia es el tiempo del paso. El nodo **en curso ahora** no
-    se deduce de aquí (el checkpointer es historia): lo dice la marca de
-    progreso del worker.
+    La tarea de un nodo corre desde un checkpoint y sus escrituras quedan en él:
+    `entered_at` es el sello de ese checkpoint y `closed_at` el del siguiente, el
+    que aplicó sus escrituras (075 D4). Sin siguiente, el nodo está en curso, en
+    pausa o fallido: lo dice el estado del hilo. El nodo **en curso ahora** no se
+    deduce de aquí (el checkpointer es historia): lo dice la marca de progreso del
+    worker.
     """
 
     name: str
     # Posicion en el orden real de ejecucion (0 = primer nodo). Es el ordinal del
     # recorrido, no el `step` de LangGraph (que cuenta tambien la entrada).
     index: int
-    # Checkpoint que despachó el nodo: cuándo entró.
+    # Checkpoint desde el que corrió la tarea del nodo: cuándo empezó.
     entered_at: datetime | None = None
-    # Checkpoint que lo cerró. Con `entered_at` da la duración. El nodo en curso
-    # no está aquí: lo dice la marca de progreso del worker.
-    started_at: datetime | None = None
+    # Checkpoint que aplicó sus escrituras: cuándo terminó. Con `entered_at` da la
+    # duración. `None` si el nodo no cerró (en curso, en pausa o fallido).
+    closed_at: datetime | None = None
+    # El paso pasó por un `interrupt` (`hitl`, `fix_wait`): la ventana incluye la
+    # espera a la persona o a la wave, no es trabajo del nodo.
+    waited: bool = False
     # Claves del estado que escribio el nodo (canales de LangGraph, no valores):
     # suficiente para saber que aporto cada paso sin arrastrar el estado entero.
     writes: list[str] = Field(default_factory=list)
@@ -64,6 +69,8 @@ class PersonaStep(BaseModel):
 
     name: str
     executed: bool | None = None
+    # La puerta la declinó y aun así corrió: la despachó `select` (075 D8).
+    declined: bool = False
     tokens: int = 0
     cached_tokens: int | None = None
     stream_cuts: int = 0

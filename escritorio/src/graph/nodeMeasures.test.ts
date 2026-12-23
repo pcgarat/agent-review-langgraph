@@ -7,7 +7,7 @@ describe('medidas de una persona', () => {
         {
           name: 'reviewer',
           entered_at: '2026-12-07T10:00:00.000Z',
-          started_at: '2026-12-07T10:00:04.000Z',
+          closed_at: '2026-12-07T10:00:04.000Z',
           tokens: 15,
           cached_tokens: 9,
         },
@@ -15,8 +15,7 @@ describe('medidas de una persona', () => {
       [
         { name: 'correctness', executed: true, tokens: 10, cached_tokens: 4 },
         { name: 'security', executed: false, tokens: 5, cached_tokens: 5 },
-      ],
-      Date.parse('2026-12-07T11:00:00.000Z'),
+      ]
     )
     expect(measures.correctness).toEqual({ time: '4 s', tokens: 10, cached: 4 })
     expect(measures.security).toBeUndefined()
@@ -26,7 +25,7 @@ describe('medidas de una persona', () => {
   it('no multiplica el tiempo del reviewer cuando el fan-out repite las mismas marcas', () => {
     const stamp = {
       entered_at: '2026-12-07T10:00:00.000Z',
-      started_at: '2026-12-07T10:00:04.000Z',
+      closed_at: '2026-12-07T10:00:04.000Z',
     }
     const branchCount = 4
     const steps = [
@@ -35,10 +34,9 @@ describe('medidas de una persona', () => {
     ]
     const measures = measuresWithPersonas(
       steps,
-      [{ name: 'correctness', executed: true, tokens: 12, cached_tokens: 2 }],
-      Date.parse('2026-12-07T11:00:00.000Z'),
+      [{ name: 'correctness', executed: true, tokens: 12, cached_tokens: 2 }]
     )
-    expect(measuresOf(steps, Date.parse('2026-12-07T11:00:00.000Z')).reviewer).toEqual({
+    expect(measuresOf(steps).reviewer).toEqual({
       time: '4 s',
       tokens: 30,
       cached: 6,

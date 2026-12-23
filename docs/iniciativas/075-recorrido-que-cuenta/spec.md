@@ -175,6 +175,15 @@ la de `verify` no dice qué pasó con cada veredicto.
      hay razonamiento». Terminada: «El razonamiento ya no se conserva»
      (`reasoning_ttl_s`). El texto de canal apagado (`reasoningChannel`) no cambia.
 
+   *Enmienda de implementación 2026-12-23:* `reasoningChannel` ya es «el stream
+   existe» (`reasoning_available`, `review_detail.py:177`), así que «ya no se
+   conserva» es justo el caso del canal apagado: ese texto pasa a «No hay
+   razonamiento guardado de este nodo: caducó o no se pidió». Con stream, lo que
+   separa «todavía» de «no emitió» no es el estado de la review sino el `fin` del
+   SSE: cuando llega y no trajo eventos del nodo, la pestaña dice «Este nodo no
+   emitió razonamiento». Así no lo dice antes de tiempo un nodo cuyo stream aún se
+   está repitiendo.
+
    `llm_reviewer.py` no cambia.
 2. **`_output_of()` cubre todos los nodos del grafo, o falla un test.** Se añaden
    las ramas que faltan (`depth`, `intent`, `learnings_match`, `select`, `seams`,
@@ -265,6 +274,10 @@ class TraceNode(BaseModel):
     writes: list[str] = Field(default_factory=list)      # ahora sí, poblado
     output_truncated: int | None = None                   # chars perdidos, o None
 ```
+
+`TraceNode` gana además `waited: bool` (el paso pasó por `__interrupt__`, decisión
+4), y `PersonaStep`, `declined: bool` (decisión 8). Los dos se añadieron al
+implementar, el 2026-12-23: la ficha necesita el dato y no se puede deducir.
 
 `PersonaStep` gana `duration_s: float | None`, `findings_capped: list[int] | None`
 (`[antes, tope]`) y `notes: list[str]`. `ReviewState` gana cinco canales, y cada
