@@ -1,10 +1,15 @@
-Última modificación: 2026-12-12 | Creado: 2026-12-12
+Última modificación: 2026-12-23 | Creado: 2026-12-12
 
 # Plan — El recorrido cuenta lo que pasó (075)
 
 > Plan de la [spec](spec.md). Doce tareas en tres bloques. Rehecho el 2026-12-12
 > con la enmienda de la spec: T1, T6 y T8 cambian de contenido, y entran T9–T12.
 > La spec sigue en borrador, así que este plan no se ejecuta hasta que se apruebe.
+>
+> **2026-12-23.** La spec se enmendó otra vez: las decisiones 1, 6, 9 y 10 cambian
+> y entran la 11 a la 14. Las preguntas 3 a 5 quedaron decididas ese mismo día
+> (`closed_at`, log de `security` reproducido, `persona_clock` se queda). Este plan
+> no lo recoge todavía. Se rehace cuando se apruebe la spec.
 
 ## Overview
 

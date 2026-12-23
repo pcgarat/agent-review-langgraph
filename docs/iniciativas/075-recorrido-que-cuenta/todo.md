@@ -5,6 +5,11 @@
 > Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
 > cierra cada tarea. Rehecha el 2026-12-12 con la enmienda de la spec: T1, T6 y T8
 > cambian de contenido y entran T9–T12. Ninguna estaba empezada.
+>
+> **2026-12-23.** La spec ganó las decisiones 11 a 14 (`seams` en el fan-out,
+> «Reintentos», cupo de `publish`, notas de la persona), el canal `notified` y el
+> cambio de `started_at` a `closed_at`. Las tareas nuevas entran cuando se
+> apruebe la spec y se rehaga el plan.
 
 ## Bloque A — lo que miente
 
