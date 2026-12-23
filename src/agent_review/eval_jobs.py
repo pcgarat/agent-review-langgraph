@@ -864,3 +864,132 @@ def _planned_batches(ctx: _Ctx, case: Any) -> int:
     raw = ctx.harness.CaseVcs(case).get_diff(case.repo, case.pr_id)
     diff, _coverage = prioritize_diff(raw, merge_ignore_patterns(""), merge_file_classes(None))
     return max(count_batches(diff, batch_chars), 1)
+
+
+# --- Lo que el escritorio enseña del gold set (083 GE9, GE11, GE12) ----------
+
+# Líneas de la diferencia de una candidata que viajan al escritorio.
+DIFF_LINES = 400
+
+
+def case_overview(case_dir: Path) -> dict[str, object]:
+    """Tamaño, etiquetas y grabaciones versionadas de un caso, y si su huella casa.
+
+    Las grabaciones versionadas no guardan ni la fecha ni el modelo (enmienda de
+    la spec): solo si siguen siendo de este caso.
+    """
+    harness, _banco = load_modules()
+    case = harness.load_case(case_dir)
+    fingerprint = harness.case_fingerprint(case)
+    recordings: list[dict[str, object]] = []
+    for path in sorted(case_dir.glob("recorded*.json")):
+        try:
+            recording = harness.Recording.load(path)
+        except Exception as exc:
+            recordings.append({"name": path.name, "error": str(exc)})
+            continue
+        recordings.append(
+            {
+                "name": path.name,
+                "fingerprint_ok": recording.case_fingerprint == fingerprint,
+                "calls": _calls(recording),
+            }
+        )
+    return {
+        "size": case.size,
+        "labels": {
+            "expected": len(case.expected),
+            "must_not_report": len(case.must_not_report),
+            "acceptable": len(case.acceptable),
+        },
+        "fingerprint": fingerprint,
+        "recordings": recordings,
+    }
+
+
+def _calls(recording: Any) -> int:
+    return len(recording.order) if recording.order is not None else len(recording.calls)
+
+
+def candidate_diff(candidate: Candidate, *, root: Path | None = None) -> dict[str, object]:
+    """La candidata frente a la grabación versionada del mismo nombre."""
+    import difflib
+
+    harness, _banco = load_modules()
+    case_dir = (root or goldset_root()) / candidate.case_name
+    versioned = case_dir / candidate.recording_name
+    fingerprint_ok: bool | None = None
+    if (case_dir / "labels.yaml").is_file():
+        current = harness.case_fingerprint(harness.load_case(case_dir))
+        fingerprint_ok = current == candidate.case_fingerprint
+    ours = candidate.dump()
+    body: dict[str, object] = {
+        "candidate": candidate.summary(),
+        "fingerprint_ok": fingerprint_ok,
+        "promote": f"make eval-promover CANDIDATA={candidate.id}",
+        "versioned": None,
+        "same": False,
+        "diff": [],
+        "diff_truncated": False,
+    }
+    if not versioned.is_file():
+        return body
+    theirs = versioned.read_text(encoding="utf-8")
+    lines = list(
+        difflib.unified_diff(
+            theirs.splitlines(),
+            ours.splitlines(),
+            fromfile=f"{candidate.case_name}/{candidate.recording_name} (versionada)",
+            tofile=f"{candidate.case_name}/{candidate.recording_name} ({candidate.id})",
+            lineterm="",
+        )
+    )
+    body["versioned"] = {
+        "name": versioned.name,
+        "calls": _calls(harness.Recording.load(versioned)),
+    }
+    body["same"] = theirs == ours
+    body["diff"] = lines[:DIFF_LINES]
+    body["diff_truncated"] = len(lines) > DIFF_LINES
+    return body
+
+
+def compare_runs(current: Any, baseline: Any) -> list[dict[str, object]]:
+    """Celda a celda con `compare()`: lo que `EVAL_COMPARE` hace contra un fichero.
+
+    Una celda sin informe en alguno de los dos no tiene veredicto: una medida
+    inválida no se convierte en «no concluyente».
+    """
+    from agent_review.eval_score import _report_from
+
+    harness, _banco = load_modules()
+    theirs = {(cell.case_name, cell.config_name): cell for cell in baseline.cells}
+    rows: list[dict[str, object]] = []
+    for cell in current.cells:
+        other = theirs.get((cell.case_name, cell.config_name))
+        row: dict[str, object] = {
+            "case": cell.case_name,
+            "config": cell.config_name,
+            "recall": _recall(cell.report),
+            "baseline_recall": _recall(other.report if other else None),
+            "verdict": "",
+            "reason": "",
+        }
+        if other is None:
+            row["reason"] = "la otra corrida no tiene esta celda"
+        elif cell.report is None or other.report is None:
+            row["reason"] = "una de las dos celdas no tiene medida"
+        else:
+            verdict = harness.compare(
+                _report_from(harness, cell.report), _report_from(harness, other.report)
+            )
+            row["verdict"] = verdict.value
+        rows.append(row)
+    return rows
+
+
+def _recall(report: Mapping[str, Any] | None) -> object:
+    if not report:
+        return None
+    metrics = report.get("metrics")
+    return metrics.get("recall") if isinstance(metrics, Mapping) else None

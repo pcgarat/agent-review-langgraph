@@ -40,13 +40,13 @@ DLQ; un caso nuevo aparece sin reconstruir la imagen.
 
 ## Bloque C — API
 
-- [ ] **GE9** `GET /api/goldset` con las grabaciones versionadas (y si su huella
+- [x] **GE9** `GET /api/goldset` con las grabaciones versionadas (y si su huella
       casa) y las candidatas de cada caso.
-- [ ] **GE10** `POST /api/eval/jobs` (`409` con la estimación si gasta y no trae
+- [x] **GE10** `POST /api/eval/jobs` (`409` con la estimación si gasta y no trae
       `confirm`) y `GET /api/eval/jobs/{id}` con el avance.
-- [ ] **GE11** `GET /api/eval/candidates/{id}` con su diferencia frente a la
+- [x] **GE11** `GET /api/eval/candidates/{id}` con su diferencia frente a la
       versionada.
-- [ ] **GE12** `GET /api/eval-runs/{id}/compare/{other}` celda a celda con
+- [x] **GE12** `GET /api/eval-runs/{id}/compare/{other}` celda a celda con
       `compare()`; `POST /api/goldset/launch` pide `confirm` como GE10.
 
 **Checkpoint C.** Tests de cada respuesta; una medida que gasta no se encola sin

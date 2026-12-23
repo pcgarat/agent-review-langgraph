@@ -216,7 +216,7 @@ describe('ficha de Lanzar', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Lanzar' }))
     expect(await screen.findByText('pr_3, otro')).toBeInTheDocument()
     expect(harness.post).toHaveBeenCalledTimes(1)
-    expect(harness.post).toHaveBeenCalledWith('/api/goldset/launch')
+    expect(harness.post).toHaveBeenCalledWith('/api/goldset/launch', { confirm: true })
     expect(updateParameters).toHaveBeenCalledWith({
       panel: 'review',
       reviewKey: 'goldset/pr_3:3:abc:gold-1',
