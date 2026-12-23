@@ -7,12 +7,12 @@
 
 ## Bloque A — el corte
 
-- [ ] **CU1** `blocks()` acepta `severities` opcional y elige la cabeza por
+- [x] **CU1** `blocks()` acepta `severities` opcional y elige la cabeza por
       severidad efectiva. Sin el argumento, el orden de la 073 no cambia.
-- [ ] **CU2** `PUBLISH_QUOTA = 8` y `quota()` en `ranking.py`: P0 siempre
+- [x] **CU2** `PUBLISH_QUOTA = 8` y `quota()` en `ranking.py`: P0 siempre
       dentro, los ocho primeros del resto por `rank_key(with_verdict=True)` y los
       que no entran aparte.
-- [ ] **CU3** Tests puros de `quota()`: un P0 undécimo entra, nueve P1 dejan uno
+- [x] **CU3** Tests puros de `quota()`: un P0 undécimo entra, nueve P1 dejan uno
       fuera, un `verified_grounded` va por delante de un P2 sin verificar, cinco
       anclas a menos de cinco líneas son un bloque, dos ficheros no se juntan y
       dos corridas dan el mismo resultado.
@@ -21,13 +21,13 @@
 
 ## Bloque B — `publish` publica bloques
 
-- [ ] **CU4** `_publish_review` aplica `quota()` sobre la lista publicable y
+- [x] **CU4** `_publish_review` aplica `quota()` sobre la lista publicable y
       recorre solo las cabezas, en el orden del cupo, al repartir inline y resumen.
-- [ ] **CU5** `_render_inline` y la viñeta del resumen pintan «y N más en las
+- [x] **CU5** `_render_inline` y la viñeta del resumen pintan «y N más en las
       líneas …» con los demás miembros del bloque.
-- [ ] **CU6** Recuento en la cabecera: hallazgos, bloques, en línea, no entran y
+- [x] **CU6** Recuento en la cabecera: hallazgos, bloques, en línea, no entran y
       sin verificar (`matched_rule == "gate:hold"`). Las partes a cero no salen.
-- [ ] **CU7** Tests del grafo: más de ocho bloques publican ocho más los P0; un
+- [x] **CU7** Tests del grafo: más de ocho bloques publican ocho más los P0; un
       `DROP`, un `dropped` y un `hold` no ocupan sitio; un miembro que no es
       cabeza no recibe inline.
 
@@ -35,12 +35,12 @@
 
 ## Bloque C — el comentario deja de ser el cuaderno
 
-- [ ] **CU8** `_render_summary` deja de recibir notas, profundidad, intención y
+- [x] **CU8** `_render_summary` deja de recibir notas, profundidad, intención y
       roster. `_orchestrator_lines` se parte: «No se leyó» y «El verificador no
       llegó» se quedan.
-- [ ] **CU9** El bloque «Personas» pasa a ser la línea «Entraron: …», sin motivos
+- [x] **CU9** El bloque «Personas» pasa a ser la línea «Entraron: …», sin motivos
       ni personas sin superficie. Sin personas no hay línea.
-- [ ] **CU10** `test_ancla_50_que_no_es_p0_va_al_resumen_y_el_p0_sigue_en_linea` y
+- [x] **CU10** `test_ancla_50_que_no_es_p0_va_al_resumen_y_el_p0_sigue_en_linea` y
       los demás tests del resumen se pasan al formato nuevo. `persona_notes`
       sigue en el estado.
 
@@ -49,7 +49,7 @@
 ## Bloque D — ADR, documentos y el tope de inline
 
 - [x] **CU11** ADR-0077: el resumen deja de ser el cuaderno (extiende el 0006).
-- [ ] **CU12** `docs/arquitectura.md` (fila de `publish`), `CONTEXT.md` («cupo»,
+- [x] **CU12** `docs/arquitectura.md` (fila de `publish`), `CONTEXT.md` («cupo»,
       «bloque») y `docs/desarrollo.md` si cambia algún invariante.
 - [ ] **CU13** Revisar `max_inline_comments` (076 D5). El despliegue publica con
       3 desde la 076; se vuelve a mirar al cerrar esta iniciativa.

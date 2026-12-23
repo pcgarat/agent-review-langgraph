@@ -968,7 +968,8 @@ def test_publish_sin_ancla_cae_al_resumen() -> None:
     )
     assert vcs.inlines == []
     assert vcs.comments
-    assert "solo en resumen" in vcs.comments[0][2]
+    assert "1 hallazgo en 1 bloque\n" in vcs.comments[0][2]
+    assert "· report · resumen" in vcs.comments[0][2]
 
 
 def test_publish_linea_fuera_de_anadidas_va_al_resumen_sin_resolver_ancla() -> None:
@@ -1011,7 +1012,8 @@ def test_publish_linea_fuera_de_anadidas_va_al_resumen_sin_resolver_ancla() -> N
     assert vcs.resolve_calls == 0
     assert vcs.inlines == []
     assert vcs.comments
-    assert "solo en resumen" in vcs.comments[0][2]
+    assert "1 hallazgo en 1 bloque\n" in vcs.comments[0][2]
+    assert "· report · resumen" in vcs.comments[0][2]
 
 
 def test_publish_respeta_max_inline_comments() -> None:
@@ -1041,7 +1043,9 @@ def test_publish_respeta_max_inline_comments() -> None:
         }
     )
     assert len(vcs.inlines) == 2
-    assert "1 solo en resumen" in vcs.comments[0][2] or "solo en resumen" in vcs.comments[0][2]
+    resumen = vcs.comments[0][2]
+    assert "3 hallazgos en 3 bloques · 2 en línea" in resumen
+    assert "(`src/f2.py:3`) · report · resumen" in resumen
 
 
 def test_fase1_report_only_no_deja_pending() -> None:
@@ -1539,7 +1543,7 @@ def test_reintento_tras_fallo_transitorio_del_inline_lo_cuelga() -> None:
             commit_id: str,
             from_line: int | None = None,
         ) -> None:
-            if self.fail_bar and path == "tests/BarTest.php":
+            if self.fail_bar and path == "tests/FooTest.php":
                 self.fail_bar = False
                 raise TransientError("inline caido")
             super().post_inline_comment(
@@ -1552,11 +1556,12 @@ def test_reintento_tras_fallo_transitorio_del_inline_lo_cuelga() -> None:
                 from_line=from_line,
             )
 
-    primero = make_finding(title="Ya anclado", file="tests/FooTest.php").model_copy(
-        update={"id": "f-foo"}
-    )
-    pendiente = make_finding(title="Pendiente", file="tests/BarTest.php").model_copy(
+    # 071 D8: a igual severidad, el fichero desempata el orden del cupo.
+    primero = make_finding(title="Ya anclado", file="tests/BarTest.php").model_copy(
         update={"id": "f-bar"}
+    )
+    pendiente = make_finding(title="Pendiente", file="tests/FooTest.php").model_copy(
+        update={"id": "f-foo"}
     )
     vcs = _FlakyInlineVcs()
     graph = build_graph(
@@ -1570,15 +1575,15 @@ def test_reintento_tras_fallo_transitorio_del_inline_lo_cuelga() -> None:
     with pytest.raises(TransientError):
         graph.invoke({"request": request, "findings": []})
 
-    assert [item[2] for item in vcs.inlines] == ["tests/FooTest.php"]
+    assert [item[2] for item in vcs.inlines] == ["tests/BarTest.php"]
     assert vcs.comments == [], "un transitorio no publica el resumen"
 
     graph.invoke({"request": request, "findings": []})
-    assert [item[2] for item in vcs.inlines] == ["tests/FooTest.php", "tests/BarTest.php"]
+    assert [item[2] for item in vcs.inlines] == ["tests/BarTest.php", "tests/FooTest.php"]
     assert len(vcs.comments) == 1
     resumen = vcs.comments[0][2]
-    assert "`tests/BarTest.php:3`) · report · inline" in resumen
-    assert "2 inline · 0 solo en resumen" in resumen
+    assert "`tests/FooTest.php:3`) · report · inline" in resumen
+    assert "2 hallazgos en 2 bloques · 2 en línea" in resumen
 
 
 def _inline_body(vcs: FakeVcs) -> str:
@@ -2008,10 +2013,12 @@ def test_la_puerta_solo_manda_a_las_personas_con_superficie() -> None:
     assert len(static.contexts) == 1, "la persona estática no pasa por la puerta"
     assert getattr(correctness.contexts[0], "llm_peers", None) == 2
     summary = vcs.comments[-1][2]
-    assert "### Personas" in summary
-    assert "Entró testing: hay ficheros de código." in summary
-    assert "Con modelo y sin superficie en este cambio: swift_ios." in summary
-    assert "Entró correctness" not in summary
+    # 071 D3: el comentario solo nombra a quien entró; los motivos y las
+    # personas sin superficie se quedan en el Log del panel.
+    assert "Entraron: correctness, testing." in summary
+    assert "### Personas" not in summary
+    assert "swift_ios" not in summary
+    assert "phpstan" not in summary
 
 
 def test_si_nadie_entra_la_review_sigue_hasta_publicar() -> None:
@@ -2065,9 +2072,10 @@ def test_el_merge_une_las_lecturas_y_el_verificador_las_recibe() -> None:
 
 
 def test_ancla_50_que_no_es_p0_va_al_resumen_y_el_p0_sigue_en_linea() -> None:
-    soft = make_finding(title="Borde flojo", severity=Severity.P2).model_copy(
-        update={"confidence": 50, "id": "soft"}
-    )
+    # En otro fichero: en el mismo sitio sería un bloque con el P0 (071 D7).
+    soft = make_finding(
+        title="Borde flojo", severity=Severity.P2, file="tests/BarTest.php"
+    ).model_copy(update={"confidence": 50, "id": "soft"})
     hard = make_finding(title="Caida", severity=Severity.P0).model_copy(
         update={
             "confidence": 50,
@@ -2082,7 +2090,7 @@ def test_ancla_50_que_no_es_p0_va_al_resumen_y_el_p0_sigue_en_linea() -> None:
         reviewers=[StaticReviewer("correctness", [soft, hard])],
         policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
     ).compile()
-    graph.invoke(
+    result = graph.invoke(
         {
             "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
             "findings": [],
@@ -2100,9 +2108,11 @@ def test_ancla_50_que_no_es_p0_va_al_resumen_y_el_p0_sigue_en_linea() -> None:
     comment = vcs.comments[0][2]
     assert "Borde flojo" in comment
     assert "resumen" in comment.split("Borde flojo", 1)[1].split("\n", 1)[0]
-    assert "### Notas de las personas" in comment
-    assert "Riesgo: queda el reintento" in comment
-    assert "Hueco de test: sin caso del cero" in comment
+    assert "2 hallazgos en 2 bloques · 1 en línea" in comment
+    # 071 D2: las notas no van al comentario; siguen en el estado.
+    assert "Notas de las personas" not in comment
+    assert "queda el reintento" not in comment
+    assert result["persona_notes"]["correctness"]["residual_risks"] == ["queda el reintento"]
 
 
 def test_las_notas_de_una_persona_tienen_tope_de_lineas() -> None:
@@ -2377,3 +2387,233 @@ def test_un_inline_rechazado_por_el_vcs_se_cuenta_y_va_al_resumen() -> None:
     publish = next(node for node in trace.nodes if node.name == "publish")
     assert publish.output == "Comentario en el PR · 1 rechazados por el VCS"
     assert publish.summary == {"published": 1, "inline": 0, "failed": 1}
+
+
+# --- 071: el comentario publica un cupo ------------------------------------------
+
+
+def _cupo_state(
+    findings: list[Finding],
+    *,
+    drop: dict[str, str] | None = None,
+    human: object | None = None,
+    extra: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Estado de `publish` con una decisión por hallazgo y un diff que los ancla.
+
+    `drop` da, por id, la regla de un hallazgo que la política no publica.
+    """
+    from agent_review.domain.models import Decision, FindingAction, PublicationMode
+
+    drop = drop or {}
+    decisions = [
+        Decision(
+            finding_id=f.id,
+            action=FindingAction.REPORT,
+            reason="",
+            matched_rule=drop.get(f.id, "rule:0"),
+            policy_version="1",
+            severity=f.severity,
+            publication=PublicationMode.DROP if f.id in drop else PublicationMode.FULL,
+        )
+        for f in findings
+    ]
+    lines: dict[str, set[int]] = {}
+    for f in findings:
+        lines.setdefault(f.file, set()).add(f.line)
+    diff = "".join(
+        f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+        f"@@ -0,0 +1,{max(found)} @@\n" + "+x\n" * max(found)
+        for path, found in lines.items()
+    )
+    state: dict[str, object] = {
+        "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+        "merged": findings,
+        "decisions": decisions,
+        "diff": diff,
+        "finding_sources": {f.id: "correctness" for f in findings},
+    }
+    if human is not None:
+        state["human_decisions"] = human
+    state.update(extra or {})
+    return state
+
+
+def _cupo_finding(finding_id: str, *, file: str, line: int = 3, severity: Severity) -> Finding:
+    return make_finding(title=f"Hallazgo {finding_id}", file=file, severity=severity).model_copy(
+        update={"id": finding_id, "line": line, "evidence": [f"{file}:{line} x"]}
+    )
+
+
+def _publish(state: dict[str, object], *, max_inline: int = 20) -> FakeVcs:
+    from agent_review.graph.build import _publish_review
+
+    vcs = FakeVcs(anchors={})
+    vcs.resolve_inline_anchor = (  # type: ignore[method-assign]
+        lambda repo, pr_id, *, path, text: InlineAnchor(path=path, line=3)
+    )
+    _publish_review(state, vcs=vcs, max_inline=max_inline, delivery=None)  # type: ignore[arg-type]
+    return vcs
+
+
+def test_mas_de_ocho_bloques_publican_ocho_y_los_p0() -> None:
+    findings = [
+        _cupo_finding(f"p2-{i}", file=f"src/f{i}.py", severity=Severity.P2) for i in range(10)
+    ]
+    findings.append(_cupo_finding("p0", file="src/z.py", severity=Severity.P0))
+    vcs = _publish(_cupo_state(findings))
+    assert len(vcs.inlines) == 9
+    assert "src/z.py" in [item[2] for item in vcs.inlines]
+    [(_, _, summary)] = vcs.comments
+    assert "9 hallazgos en 9 bloques · 9 en línea · 2 no entran" in summary
+    # Lo que no entra no se pinta: ni viñeta ni inline.
+    assert summary.count("- **[") == 9
+
+
+def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
+    from agent_review.domain.models import DecisionOutcome, FindingDecision, HitlDecision
+
+    findings = [
+        _cupo_finding(f"p2-{i}", file=f"src/f{i}.py", severity=Severity.P2) for i in range(8)
+    ]
+    held = _cupo_finding("held", file="src/h.py", severity=Severity.P1)
+    dropped_rule = _cupo_finding("rule", file="src/r.py", severity=Severity.P1)
+    dropped_human = _cupo_finding("human", file="src/u.py", severity=Severity.P1)
+    human = HitlDecision(
+        review_key="k",
+        actor="ana",
+        items=[FindingDecision(finding_id="human", outcome=DecisionOutcome.DROPPED)],
+    )
+    vcs = _publish(
+        _cupo_state(
+            [*findings, held, dropped_rule, dropped_human],
+            drop={"held": "gate:hold", "rule": "rule:3"},
+            human=human,
+        )
+    )
+    paths = [item[2] for item in vcs.inlines]
+    assert len(paths) == 8
+    assert not {"src/h.py", "src/r.py", "src/u.py"} & set(paths)
+    [(_, _, summary)] = vcs.comments
+    assert "8 hallazgos en 8 bloques · 8 en línea · 1 sin verificar" in summary
+    assert "no entra" not in summary
+
+
+def test_un_miembro_que_no_es_cabeza_no_recibe_inline() -> None:
+    head = _cupo_finding("head", file="src/a.py", line=134, severity=Severity.P1)
+    members = [
+        _cupo_finding(f"m{i}", file="src/a.py", line=135 + i, severity=Severity.P2)
+        for i in range(4)
+    ]
+    vcs = _publish(_cupo_state([*members, head]))
+    assert len(vcs.inlines) == 1
+    body = vcs.inlines[0][4]
+    assert "Hallazgo head" in body
+    assert "y 4 más en las líneas 135, 136, 137, 138" in body
+    [(_, _, summary)] = vcs.comments
+    assert "5 hallazgos en 1 bloque · 1 en línea" in summary
+    assert "Hallazgo m0" not in summary
+
+
+def test_el_comentario_no_lleva_el_cuaderno() -> None:
+    findings = [_cupo_finding("uno", file="src/a.py", severity=Severity.P2)]
+    vcs = _publish(
+        _cupo_state(
+            findings,
+            extra={
+                "review_depth": "profunda",
+                "review_depth_reason": "toca la cola",
+                "review_intent": "Mover la cola",
+                "skill_roster": {"correctness": "siempre"},
+                "orchestrator_unread": ["roster"],
+                "persona_notes": {"correctness": {"residual_risks": ["queda el reintento"]}},
+                "admitted_personas": {"correctness": "entra siempre", "security": "hay auth"},
+                "declined_personas": ["swift_ios"],
+            },
+        )
+    )
+    [(_, _, summary)] = vcs.comments
+    for gone in (
+        "Notas de las personas",
+        "### Profundidad",
+        "### Intención",
+        "### Revisores",
+        "### Personas",
+        "queda el reintento",
+        "swift_ios",
+    ):
+        assert gone not in summary
+    # Con orquestador manda el roster, no la puerta.
+    assert "Entraron: correctness." in summary
+    assert "No se leyó: roster." in summary
+    assert "1 hallazgo en 1 bloque · 1 en línea" in summary
+
+
+def test_un_refutado_no_le_quita_el_inline_al_vecino_que_se_sostiene() -> None:
+    from agent_review.domain.models import PublicationMode
+
+    refuted = _cupo_finding("refuted", file="src/a.py", line=10, severity=Severity.P1)
+    sound = _cupo_finding("sound", file="src/a.py", line=12, severity=Severity.P2)
+    state = _cupo_state([refuted, sound])
+    decisions = state["decisions"]
+    assert isinstance(decisions, list)
+    decisions[0] = decisions[0].model_copy(update={"publication": PublicationMode.SUMMARY})
+    vcs = _publish(state)
+    [inline] = vcs.inlines
+    assert "Hallazgo sound" in inline[4]
+    assert "y 1 más en la línea 10" in inline[4]
+
+
+def test_el_fix_verificado_de_un_miembro_va_en_el_inline_de_la_cabeza() -> None:
+    from agent_review.domain.models import (
+        CommandResult,
+        FixResult,
+        FixStatus,
+        ProposedPatch,
+    )
+
+    head = _cupo_finding("head", file="src/a.py", line=20, severity=Severity.P1)
+    member = _cupo_finding("member", file="src/a.py", line=22, severity=Severity.P2)
+    patch = ProposedPatch(
+        finding_id="member",
+        file="src/a.py",
+        diff="diff --git a/src/a.py b/src/a.py\n@@ -22 +22 @@\n-a\n+b\n",
+        start_line=22,
+        end_line=22,
+        replacement="b",
+    )
+    fix = FixResult(
+        finding_id="member",
+        status=FixStatus.VERIFIED,
+        attempts=1,
+        patch=patch,
+        checks=[CommandResult(recipe="test", argv=["make"], exit_code=0, duration_s=1.0)],
+    )
+    vcs = _publish(_cupo_state([head, member], extra={"fixes": {"member": fix}}))
+    [inline] = vcs.inlines
+    body = inline[4]
+    assert "**Fix de la línea 22** (Hallazgo member)" in body
+    assert "```diff\n" in body
+    assert "```suggestion" not in body
+    [(_, _, summary)] = vcs.comments
+    assert "Línea 22: Fix: sugerencia verificada" in summary
+
+
+def test_con_orquestador_entraron_nombra_el_roster() -> None:
+    findings = [_cupo_finding("uno", file="src/a.py", severity=Severity.P2)]
+    vcs = _publish(
+        _cupo_state(
+            findings,
+            extra={
+                "admitted_personas": {
+                    "correctness": "entra siempre",
+                    "security": "entra siempre",
+                    "testing": "hay código",
+                },
+                "skill_roster": {"correctness": "siempre", "security": "siempre"},
+            },
+        )
+    )
+    [(_, _, summary)] = vcs.comments
+    assert "Entraron: correctness, security." in summary
+    assert "testing" not in summary

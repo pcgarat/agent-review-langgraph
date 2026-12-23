@@ -56,9 +56,9 @@ from agent_review.domain.models import (
     VerificationResult,
 )
 from agent_review.errors import PermanentError, is_transient
-from agent_review.fix.delivery import DeliveryFormatter
+from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
-from agent_review.gate import SURFACE_PATTERNS, admit, persona_lines
+from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
 from agent_review.group_diff import group_diff
 from agent_review.group_plan import (
@@ -98,7 +98,7 @@ from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
-from agent_review.ranking import blocks, rank_key
+from agent_review.ranking import blocks, quota, rank_key
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -1216,19 +1216,15 @@ def _count(total: int) -> str:
 
 
 def _orchestrator_lines(state: ReviewState) -> list[str]:
-    depth = state.get("review_depth")
-    if not depth:
+    """Avisos del orquestador de lo que no se revisó (071 D2).
+
+    La profundidad, la intención y el roster son cuaderno: siguen en el estado y
+    no van al comentario. Lo que no se leyó y lo que el verificador no alcanzó sí
+    van, porque dicen lo que la review no cubre.
+    """
+    if not state.get("review_depth"):
         return []
-    reason = state.get("review_depth_reason") or ""
-    lines = ["### Profundidad", "", f"- {depth}" + (f": {reason}" if reason else ""), ""]
-    intent = str(state.get("review_intent") or "").strip()
-    if intent:
-        lines.extend(["### Intención", "", intent, ""])
-    roster_map = state.get("skill_roster") or {}
-    if roster_map:
-        lines.extend(["### Revisores", ""])
-        lines.extend(f"- {role}: {why}" for role, why in roster_map.items())
-        lines.append("")
+    lines: list[str] = []
     unread = state.get("orchestrator_unread") or []
     if unread:
         lines.extend([f"No se leyó: {', '.join(unread)}.", ""])
@@ -2707,38 +2703,39 @@ def _publish_review(
             ", ".join(f"{path}={reason.value}" for path, reason in coverage.skipped.items()),
         )
 
-    ordered = sorted(
-        publishable,
-        key=lambda f: _SEVERITY_ORDER[_effective_severity(f, by_id[_finding_id(f)])],
+    # 071: el comentario publica un cupo de bloques. Lo que no entra sigue en
+    # `merged`; el recuento lo dice. El reparto inline/resumen recorre solo las
+    # cabezas, en el orden del cupo, así que el tope de inline es de las mejores.
+    severities = {
+        _finding_id(f): _effective_severity(f, by_id[_finding_id(f)]) for f in publishable
+    }
+    # Lo que solo puede ir al resumen no encabeza un bloque si un vecino puede ir
+    # entero: el inline y el detalle son del que se sostiene.
+    muted = frozenset(
+        _finding_id(f) for f in publishable if _summary_only(f, by_id[_finding_id(f)], human)
     )
+    inside, outside = quota(
+        publishable, state.get("finding_sources") or {}, severities=severities, muted=muted
+    )
+    ordered = [block.head for block in inside]
+    rest = {_finding_id(block.head): block.findings[1:] for block in inside}
+    left_out = sum(len(block.findings) for block in outside)
+    held = sum(1 for f in findings if by_id[_finding_id(f)].matched_rule == "gate:hold")
     # 008 CX5: lineas anadidas del diff; una cita de contexto/borrada (L0
     # SUMMARY) va al resumen sin pedir ancla al VCS.
     diff_files = parse_unified_diff(state.get("diff") or "")
 
     inlined: list[Finding] = []
-    summary_only: list[Finding] = []
     inline_failed = 0
 
     for finding in ordered:
         decision = by_id[_finding_id(finding)]
-        if human is not None and human.outcome_for(decision.finding_id) is DecisionOutcome.REJECTED:
-            # Descartado por una persona: va al resumen, sin inline.
-            summary_only.append(finding)
-            continue
-        if decision.publication is PublicationMode.SUMMARY:
-            # 011 G10: refutado con on_refuted=summary; nunca inline.
-            summary_only.append(finding)
-            continue
-        if finding.confidence == 50 and _effective_severity(finding, decision) is not Severity.P0:
-            # 059: el ancla 50 que no es P0 es el cubo blando de la skill. Va al resumen.
-            summary_only.append(finding)
+        if _summary_only(finding, decision, human):
             continue
         if len(inlined) >= max_inline:
-            summary_only.append(finding)
             continue
         file_diff = diff_files.get(finding.file)
         if file_diff is None or finding.line not in file_diff.added:
-            summary_only.append(finding)
             continue
         quote = _quote_for_anchor(finding)
         try:
@@ -2751,7 +2748,6 @@ def _publish_review(
             logger.exception("Fallo al resolver ancla %s:%s", finding.file, finding.line)
             anchor = None
         if anchor is None:
-            summary_only.append(finding)
             continue
         body = _render_inline(
             finding,
@@ -2760,6 +2756,8 @@ def _publish_review(
             human=human,
             fix=fixes.get(_finding_id(finding)),
             delivery=delivery,
+            rest=rest[_finding_id(finding)],
+            rest_fixes=fixes,
         )
         if _has_marker(published, _inline_token(request.dedupe_token, _finding_id(finding))):
             # Ya esta publicado (p.ej. el resumen no llego a escribirse por un
@@ -2785,12 +2783,10 @@ def _publish_review(
                 raise
             logger.exception("Fallo al publicar inline %s:%s", finding.file, finding.line)
             inline_failed += 1
-            summary_only.append(finding)
 
     summary = _render_summary(
-        publishable,
+        ordered,
         decisions,
-        summary_only=summary_only,
         inlined=inlined,
         unavailable=unavailable,
         fixes=fixes,
@@ -2798,9 +2794,11 @@ def _publish_review(
         complete=complete,
         human=human,
         coverage=coverage,
-        personas=persona_lines(state.get("admitted_personas"), state.get("declined_personas")),
+        rest=rest,
+        left_out=left_out,
+        held=held,
+        admitted=admitted_line(_reviewed_personas(state)),
         notes=[
-            *_render_persona_notes(state.get("persona_notes")),
             *_orchestrator_lines(state),
             *_budget_lines(state),
             *group_lines,
@@ -2809,6 +2807,30 @@ def _publish_review(
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)
     return {"published": True, "inlined_count": len(inlined), "inline_failed": inline_failed}
+
+
+def _summary_only(finding: Finding, decision: Decision, human: HitlDecision | None) -> bool:
+    """¿Va solo al resumen, nunca en línea, sea cual sea el ancla?"""
+    if human is not None and human.outcome_for(decision.finding_id) is DecisionOutcome.REJECTED:
+        # Descartado por una persona: va al resumen, sin inline.
+        return True
+    if decision.publication is PublicationMode.SUMMARY:
+        # 011 G10: refutado con on_refuted=summary; nunca inline.
+        return True
+    # 059: el ancla 50 que no es P0 es el cubo blando de la skill. Va al resumen.
+    return finding.confidence == 50 and _effective_severity(finding, decision) is not Severity.P0
+
+
+def _reviewed_personas(state: ReviewState) -> Mapping[str, str] | None:
+    """Personas que corrieron: el roster del orquestador si lo hay; si no, la puerta.
+
+    Es la misma elección que hace `dispatch`. Con `lite` o `focused`, la puerta
+    deja pasar a personas que el roster no lanza: nombrarlas diría que revisaron.
+    """
+    roster_map = state.get("skill_roster")
+    if isinstance(roster_map, dict):
+        return roster_map
+    return state.get("admitted_personas")
 
 
 def _notify_review(
@@ -3006,6 +3028,8 @@ def _render_inline(
     human: HitlDecision | None = None,
     fix: FixResult | None = None,
     delivery: DeliveryFormatter | None = None,
+    rest: Sequence[Finding] = (),
+    rest_fixes: Mapping[str, FixResult] | None = None,
 ) -> str:
     # La persona estatica propaga el mensaje crudo de la herramienta como titulo
     # (truncado a 100) y como `why_it_matters` (completo). Repetir ambos ensena
@@ -3023,6 +3047,10 @@ def _render_inline(
         blocks.append(labels)
     if why and not title_is_truncation:
         blocks.append(why)
+    rest_line = _rest_line(rest)
+    if rest_line:
+        # 071 D7: el resto del bloque se nombra aquí; no tiene inline propio.
+        blocks.append(f"_{rest_line}_")
     # 009 V12: el escenario del verificador (o el del proponente si L2 no corro)
     # viaja al inline; sin el, la direccion del fallo no se ve en el PR.
     if finding.failure_scenario:
@@ -3042,12 +3070,32 @@ def _render_inline(
     elif finding.suggested_fix:
         # Sin fix ejecutado (aun), la pista libre de la persona es lo que hay.
         blocks.append(f"**Sugerencia:** {finding.suggested_fix}")
+    blocks.extend(_rest_fix_blocks(rest, rest_fixes or {}))
     body = "\n\n".join(blocks)
     if not token:
         return body
     # Mismo id que la comprobacion de `publish`: con `finding.id` vacio, todos los
     # inlines compartian marca y el segundo se daba por publicado.
     return body + f"\n\n{_inline_token(token, _finding_id(finding))}"
+
+
+def _rest_fix_blocks(rest: Sequence[Finding], fixes: Mapping[str, FixResult]) -> list[str]:
+    """Fix verificado de un miembro del bloque que no es la cabeza (071 D7).
+
+    El miembro no tiene inline propio, así que su parche va en el de la cabeza.
+    Siempre como `diff`: un `suggestion` se aplicaría a las líneas de la cabeza.
+    """
+    out: list[str] = []
+    formatter = DiffFormatter()
+    for member in rest:
+        fix = fixes.get(_finding_id(member))
+        if fix is None or fix.status is not FixStatus.VERIFIED or fix.patch is None:
+            continue
+        rendered = formatter.render(
+            fix.patch, checks=fix.checks, image_digest=fix.image_digest or ""
+        )
+        out.append(f"**Fix de la línea {member.line}** ({member.title}):\n\n{rendered}")
+    return out
 
 
 def _render_fix(fix: FixResult | None, *, delivery: DeliveryFormatter | None) -> str:
@@ -3104,7 +3152,6 @@ def _render_summary(
     findings: list[Finding],
     decisions: list[Decision],
     *,
-    summary_only: list[Finding] | None = None,
     inlined: list[Finding] | None = None,
     unavailable: list[tuple[str, ToolingSourceStatus]] | None = None,
     fixes: dict[str, FixResult] | None = None,
@@ -3112,13 +3159,23 @@ def _render_summary(
     complete: bool = True,
     human: HitlDecision | None = None,
     coverage: ReviewCoverage | None = None,
-    personas: list[str] | None = None,
+    rest: Mapping[str, Sequence[Finding]] | None = None,
+    left_out: int = 0,
+    held: int = 0,
+    admitted: str = "",
     notes: list[str] | None = None,
 ) -> str:
+    """Comentario de resumen: recuento, quién entró, avisos y un bloque por viñeta.
+
+    `findings` son las cabezas de los bloques que entran, en el orden del cupo
+    (071 D8); `rest`, los demás miembros de cada bloque por id de la cabeza. Las
+    notas de las personas, la profundidad, la intención y el roster no van aquí
+    (071 D2): `notes` son solo los avisos de lo que no se revisó.
+    """
     by_key = {d.finding_id: d for d in decisions}
     fixes = fixes or {}
     inlined = inlined or []
-    summary_only = summary_only or []
+    rest = rest or {}
     lines: list[str] = []
     if unavailable:
         lines.extend(_render_incomplete_header(unavailable))
@@ -3128,21 +3185,24 @@ def _render_summary(
         [
             "## Code review automatica",
             "",
-            f"{len(findings)} hallazgos · {len(inlined)} inline · "
-            f"{len(summary_only)} solo en resumen",
+            _summary_count(
+                findings,
+                rest=rest,
+                inlined=len(inlined),
+                left_out=left_out,
+                held=held,
+            ),
             "",
         ]
     )
-    if personas:
-        # 048 D2: quién entró por la puerta y quién no.
-        lines.extend(["### Personas", "", *(f"- {line}" for line in personas), ""])
+    if admitted:
+        # 071 D3: solo los nombres de quien entró, sin motivos.
+        lines.extend([admitted, ""])
     if notes:
         lines.extend(notes)
     if fixes:
         lines.extend(_render_fixes_section(fixes))
-    for finding in sorted(
-        findings, key=lambda f: _SEVERITY_ORDER[_effective_severity(f, by_key.get(_finding_id(f)))]
-    ):
+    for finding in findings:
         decision = by_key.get(_finding_id(finding))
         if decision is None:
             raise ReviewIntegrityError(f"Hallazgo sin decision de politica: {_finding_id(finding)}")
@@ -3153,10 +3213,12 @@ def _render_summary(
         verif = (
             _verification_suffix(finding, decision) if _show_verification(finding, decision) else ""
         )
+        rest_line = _rest_line(rest.get(_finding_id(finding), ()))
+        rest_suffix = f" · {rest_line}" if rest_line else ""
         lines.append(
             f"- **[{severity.value}] {finding.title}** "
             f"(`{finding.file}:{finding.line}`) · {decision.action.value} · {marker}"
-            f"{label_suffix}{verif}"
+            f"{label_suffix}{verif}{rest_suffix}"
         )
         # El detalle ya vive en el inline; no se repite aqui salvo que sea
         # imprescindible (hallazgo que solo figura en el resumen).
@@ -3168,10 +3230,48 @@ def _render_summary(
         fix_line = _fix_reason_line(fixes.get(_finding_id(finding)))
         if fix_line:
             lines.append(f"  {fix_line}")
+        for member in rest.get(_finding_id(finding), ()):
+            member_fix = _fix_reason_line(fixes.get(_finding_id(member)))
+            if member_fix:
+                lines.append(f"  Línea {member.line}: {member_fix}")
         if human is not None and human.outcome_for(decision.finding_id) is DecisionOutcome.REJECTED:
             lines.append("  Descartado por una persona: no se anota inline.")
     summary = "\n".join(lines)
     return summary + _footer(token, complete=complete) if token else summary
+
+
+def _summary_count(
+    heads: Sequence[Finding],
+    *,
+    rest: Mapping[str, Sequence[Finding]],
+    inlined: int,
+    left_out: int,
+    held: int,
+) -> str:
+    """Recuento de la cabecera (071 D1, D9): una parte a cero no se escribe."""
+    total = len(heads) + sum(len(rest.get(_finding_id(head), ())) for head in heads)
+    parts: list[str] = []
+    if total:
+        bloques = "1 bloque" if len(heads) == 1 else f"{len(heads)} bloques"
+        parts.append(f"{_count(total)} en {bloques}")
+    else:
+        parts.append("Sin hallazgos publicables")
+    if inlined:
+        parts.append(f"{inlined} en línea")
+    if left_out:
+        parts.append(f"{left_out} no entra" if left_out == 1 else f"{left_out} no entran")
+    if held:
+        parts.append(f"{held} sin verificar")
+    return " · ".join(parts)
+
+
+def _rest_line(rest: Sequence[Finding]) -> str:
+    """«y N más en las líneas …»: los demás miembros del bloque (071 D7)."""
+    if not rest:
+        return ""
+    where = sorted({finding.line for finding in rest})
+    lines = "la línea" if len(where) == 1 else "las líneas"
+    return f"y {len(rest)} más en {lines} {', '.join(str(line) for line in where)}"
 
 
 _NOTE_LINES = 8

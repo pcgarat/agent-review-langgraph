@@ -9,6 +9,10 @@ from agent_review.domain.models import Finding, Severity, Verification
 # bloque. La agrupación es de pintado y de orden: no toca `merged`.
 BLOCK_MAX_DISTANCE = 5
 
+# 071 D4 / ADR-0077: bloques que entran en el comentario, sin contar los que
+# encabeza un P0. Es una constante del publish, no un dial.
+PUBLISH_QUOTA = 8
+
 _SEVERITY_RANK = {
     Severity.P0: 0,
     Severity.P1: 1,
@@ -30,14 +34,38 @@ class Block:
         return self.findings[0]
 
 
-def blocks(findings: Iterable[Finding], sources: Mapping[str, str]) -> list[Block]:
+def blocks(
+    findings: Iterable[Finding],
+    sources: Mapping[str, str],
+    *,
+    severities: Mapping[str, Severity] | None = None,
+    muted: frozenset[str] = frozenset(),
+) -> list[Block]:
     """Agrupa por fichero las anclas a `BLOCK_MAX_DISTANCE` líneas o menos.
 
     No mira el título ni la persona: dos tesis distintas del mismo sitio son un
-    bloque (071 D7). La cabeza es la más grave y, a igualdad, la primera en el
-    orden de entrada. De cada bloque se conservan las personas distintas, que es
-    la señal del orden (`rank_key`).
+    bloque (071 D7). La cabeza es la más grave y, a igualdad, la de línea menor.
+    Con `severities` (id → severidad efectiva) manda la del gate: `publish` la
+    pasa para que un P1 degradado a P3 no encabece a un P2. Sin ella manda la de
+    la persona, que es lo que necesita la 073 antes de la política. De cada
+    bloque se conservan las personas distintas, que es la señal del orden
+    (`rank_key`). `muted` son los ids que no se pueden publicar enteros (van
+    solo al resumen): no encabezan un bloque si hay otro miembro que sí, para
+    que el inline y el detalle sean del que se sostiene.
     """
+    severities = severities or {}
+
+    def order(finding: Finding) -> tuple[int, int, int, str, str]:
+        finding_id = _finding_id(finding)
+        severity = severities.get(finding_id, finding.severity)
+        return (
+            1 if finding_id in muted else 0,
+            _SEVERITY_RANK[severity],
+            finding.line,
+            finding.title,
+            finding_id,
+        )
+
     ordered = sorted(findings, key=lambda f: (f.file, f.line, _finding_id(f)))
     groups: list[list[Finding]] = []
     for finding in ordered:
@@ -49,7 +77,7 @@ def blocks(findings: Iterable[Finding], sources: Mapping[str, str]) -> list[Bloc
         groups.append([finding])
     return [
         Block(
-            findings=tuple(sorted(group, key=_order)),
+            findings=tuple(sorted(group, key=order)),
             personas=frozenset(
                 persona for f in group if (persona := sources.get(_finding_id(f), ""))
             ),
@@ -64,6 +92,7 @@ def rank_key(
     *,
     with_verdict: bool,
     severity: Severity | None = None,
+    verified: bool | None = None,
 ) -> tuple[int | str, ...]:
     """Clave del orden de candidatos del verificador y del cupo del comentario.
 
@@ -71,12 +100,14 @@ def rank_key(
     confirmó leyendo, después severidad efectiva, después las personas distintas
     del bloque y después la confianza. La 073 usa `with_verdict=False`: su
     veredicto es la salida de la operación, no una entrada. Fichero y línea
-    desempatan para que dos corridas iguales ordenen igual.
+    desempatan para que dos corridas iguales ordenen igual. `verified` sustituye
+    al veredicto del hallazgo: el cupo lo da por bloque.
     """
     effective = severity if severity is not None else finding.severity
     lead: tuple[int | str, ...] = ()
     if with_verdict:
-        lead = (0 if _verified_grounded(finding) else 1,)
+        grounded = _verified_grounded(finding) if verified is None else verified
+        lead = (0 if grounded else 1,)
     return (
         *lead,
         _SEVERITY_RANK[effective],
@@ -90,10 +121,6 @@ def rank_key(
 
 def _verified_grounded(finding: Finding) -> bool:
     return finding.verification is Verification.VERIFIED_GROUNDED
-
-
-def _order(finding: Finding) -> tuple[int, int, str, str]:
-    return (_SEVERITY_RANK[finding.severity], finding.line, finding.title, _finding_id(finding))
 
 
 def _finding_id(finding: Finding) -> str:
@@ -120,3 +147,50 @@ def sorted_by_rank(
             severity=severities.get(_finding_id(f)),
         ),
     )
+
+
+def quota(
+    findings: Sequence[Finding],
+    sources: Mapping[str, str],
+    *,
+    severities: Mapping[str, Severity],
+    muted: frozenset[str] = frozenset(),
+    limit: int = PUBLISH_QUOTA,
+) -> tuple[list[Block], list[Block]]:
+    """Bloques que entran en el comentario y bloques que no (071 D1, D7, D8).
+
+    Agrupa los publicables con la severidad efectiva (y `muted`, ver `blocks`),
+    ordena cada bloque por su cabeza con `rank_key(with_verdict=True)` y se
+    queda con todos los que
+    encabeza un P0 y con los `limit` primeros del resto. Los que entran salen en
+    el orden del cupo, que es el del reparto entre inline y resumen. El escalón
+    del veredicto es del bloque: basta un miembro confirmado leyendo (D8). Es
+    pura: las mismas entradas dan los mismos bloques en el mismo orden.
+    """
+    grouped = blocks(findings, sources, severities=severities, muted=muted)
+
+    def severity(block: Block) -> Severity:
+        return severities.get(_finding_id(block.head), block.head.severity)
+
+    ranked = sorted(
+        grouped,
+        key=lambda block: rank_key(
+            block.head,
+            block.personas,
+            with_verdict=True,
+            severity=severity(block),
+            verified=any(_verified_grounded(f) for f in block.findings),
+        ),
+    )
+    inside: list[Block] = []
+    outside: list[Block] = []
+    free = limit
+    for block in ranked:
+        if severity(block) is Severity.P0:
+            inside.append(block)
+        elif free > 0:
+            inside.append(block)
+            free -= 1
+        else:
+            outside.append(block)
+    return inside, outside

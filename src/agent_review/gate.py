@@ -272,8 +272,21 @@ def standards_candidates(paths: Sequence[str]) -> list[str]:
     ]
 
 
+def admitted_line(admitted: Mapping[str, str] | None) -> str:
+    """«Entraron: …» del comentario del PR: solo los nombres (071 D3).
+
+    Recibe las personas que corrieron (el roster del orquestador o, sin él, las
+    que admitió la puerta). Sin motivos y sin las personas con modelo y sin
+    superficie: ese detalle es el de `persona_lines`, que sigue en el Log del
+    panel. Sin personas no hay línea.
+    """
+    if not admitted:
+        return ""
+    return f"Entraron: {', '.join(admitted)}."
+
+
 def persona_lines(admitted: Mapping[str, str] | None, declined: Sequence[str] | None) -> list[str]:
-    """Quién entró, por qué y quién no, para el resumen y el Log del panel.
+    """Quién entró, por qué y quién no, para el Log del panel.
 
     Las personas que entran siempre no se listan: su línea no diría nada. «Sin
     hallazgos» y «no entró» no se pueden leer igual.

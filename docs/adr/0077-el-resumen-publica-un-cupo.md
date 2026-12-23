@@ -26,6 +26,9 @@ Extiende el 0006, que no se reescribe:
 - Un **bloque** son los publicables del mismo fichero con anclas a cinco líneas
   o menos, sean de la persona que sean. Ocupa un solo sitio, se pinta con el más
   grave y nombra las líneas de los demás. Solo la cabeza puede ir en línea.
+  *(Matiz del 2026-12-23: la cabeza es el más grave de los que pueden
+  publicarse enteros, y el escalón del veredicto cuenta si cualquier miembro
+  está confirmado.)*
 - **Orden:** primero lo confirmado leyendo (`verified_grounded`), después
   severidad efectiva, personas distintas del bloque y confianza. Fichero y línea
   desempatan. Es la misma función con la que la 073 ordena sus candidatos.
