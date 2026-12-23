@@ -21,9 +21,9 @@ implementada con el PR #121, con el tope de 3 inline publicado y un inline real
 visto, y se archivó el 2026-12-23. La
 [071](archivo/071-comentario-con-cupo/spec.md) (el comentario publica un cupo)
 quedó implementada con el PR #123 y se archivó el 2026-12-23. El tope de inline
-se queda en 3 (CU13), y su comprobación sobre el 107 (CU14) abrió la 081. Las
-tres activas están en borrador: no hay código hasta que una persona apruebe su
-spec. La 072 y la 078 se retiraron el 2026-12-22.
+se queda en 3 (CU13), y su comprobación sobre el 107 (CU14) abrió la 081. La
+075 se aprobó el 2026-12-23 y está en implementación. La 077 y la 081 siguen en
+borrador: no hay código hasta que una persona apruebe su spec. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -50,7 +50,7 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 075 | [El recorrido cuenta lo que pasó](075-recorrido-que-cuenta/spec.md) | borrador, enmendada el 2026-12-12 y el 2026-12-23 (cuatro defectos nuevos), sin preguntas abiertas. Independiente del resto |
+| 075 | [El recorrido cuenta lo que pasó](075-recorrido-que-cuenta/spec.md) | aprobada el 2026-12-23; en implementación. Independiente del resto |
 | 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
 | 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
 

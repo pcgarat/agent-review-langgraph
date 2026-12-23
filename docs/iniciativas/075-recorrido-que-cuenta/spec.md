@@ -2,7 +2,7 @@
 
 # El recorrido cuenta lo que pasó
 
-> **Estado:** borrador
+> **Estado:** aprobada (2026-12-23)
 
 > **Enmienda 2026-12-12.** El borrador salía de la primera versión del informe
 > `var/informe-review-107/`, que tenía dos diagnósticos mal hechos. El razonamiento
@@ -30,8 +30,8 @@
 >
 > Entran las decisiones 11 a 14. Las tres preguntas que abrió esta revisión se
 > cerraron el mismo día: `started_at` pasa a `closed_at`, el log de `security` se
-> reprodujo con el stream guardado del 107 y `persona_clock` se queda. El plan y el
-> todo se rehacen cuando se apruebe.
+> reprodujo con el stream guardado del 107 y `persona_clock` se queda. Aprobada el
+> 2026-12-23; el plan y el todo se rehicieron ese día.
 
 ## Objetivo
 
