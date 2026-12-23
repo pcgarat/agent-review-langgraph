@@ -275,9 +275,10 @@ def standards_candidates(paths: Sequence[str]) -> list[str]:
 def admitted_line(admitted: Mapping[str, str] | None) -> str:
     """«Entraron: …» del comentario del PR: solo los nombres (071 D3).
 
-    Sin motivos y sin las personas con modelo y sin superficie: ese detalle es
-    el de `persona_lines`, que sigue en el Log del panel. Sin personas no hay
-    línea.
+    Recibe las personas que corrieron (el roster del orquestador o, sin él, las
+    que admitió la puerta). Sin motivos y sin las personas con modelo y sin
+    superficie: ese detalle es el de `persona_lines`, que sigue en el Log del
+    panel. Sin personas no hay línea.
     """
     if not admitted:
         return ""

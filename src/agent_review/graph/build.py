@@ -56,7 +56,7 @@ from agent_review.domain.models import (
     VerificationResult,
 )
 from agent_review.errors import PermanentError, is_transient
-from agent_review.fix.delivery import DeliveryFormatter
+from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
 from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
@@ -2709,7 +2709,14 @@ def _publish_review(
     severities = {
         _finding_id(f): _effective_severity(f, by_id[_finding_id(f)]) for f in publishable
     }
-    inside, outside = quota(publishable, state.get("finding_sources") or {}, severities=severities)
+    # Lo que solo puede ir al resumen no encabeza un bloque si un vecino puede ir
+    # entero: el inline y el detalle son del que se sostiene.
+    muted = frozenset(
+        _finding_id(f) for f in publishable if _summary_only(f, by_id[_finding_id(f)], human)
+    )
+    inside, outside = quota(
+        publishable, state.get("finding_sources") or {}, severities=severities, muted=muted
+    )
     ordered = [block.head for block in inside]
     rest = {_finding_id(block.head): block.findings[1:] for block in inside}
     left_out = sum(len(block.findings) for block in outside)
@@ -2723,14 +2730,7 @@ def _publish_review(
 
     for finding in ordered:
         decision = by_id[_finding_id(finding)]
-        if human is not None and human.outcome_for(decision.finding_id) is DecisionOutcome.REJECTED:
-            # Descartado por una persona: va al resumen, sin inline.
-            continue
-        if decision.publication is PublicationMode.SUMMARY:
-            # 011 G10: refutado con on_refuted=summary; nunca inline.
-            continue
-        if finding.confidence == 50 and _effective_severity(finding, decision) is not Severity.P0:
-            # 059: el ancla 50 que no es P0 es el cubo blando de la skill. Va al resumen.
+        if _summary_only(finding, decision, human):
             continue
         if len(inlined) >= max_inline:
             continue
@@ -2757,6 +2757,7 @@ def _publish_review(
             fix=fixes.get(_finding_id(finding)),
             delivery=delivery,
             rest=rest[_finding_id(finding)],
+            rest_fixes=fixes,
         )
         if _has_marker(published, _inline_token(request.dedupe_token, _finding_id(finding))):
             # Ya esta publicado (p.ej. el resumen no llego a escribirse por un
@@ -2796,7 +2797,7 @@ def _publish_review(
         rest=rest,
         left_out=left_out,
         held=held,
-        admitted=admitted_line(state.get("admitted_personas")),
+        admitted=admitted_line(_reviewed_personas(state)),
         notes=[
             *_orchestrator_lines(state),
             *_budget_lines(state),
@@ -2806,6 +2807,30 @@ def _publish_review(
     if not _has_marker(published, _summary_token(request.dedupe_token, complete)):
         vcs.post_comment(request.repo, request.pr_id, summary)
     return {"published": True, "inlined_count": len(inlined), "inline_failed": inline_failed}
+
+
+def _summary_only(finding: Finding, decision: Decision, human: HitlDecision | None) -> bool:
+    """¿Va solo al resumen, nunca en línea, sea cual sea el ancla?"""
+    if human is not None and human.outcome_for(decision.finding_id) is DecisionOutcome.REJECTED:
+        # Descartado por una persona: va al resumen, sin inline.
+        return True
+    if decision.publication is PublicationMode.SUMMARY:
+        # 011 G10: refutado con on_refuted=summary; nunca inline.
+        return True
+    # 059: el ancla 50 que no es P0 es el cubo blando de la skill. Va al resumen.
+    return finding.confidence == 50 and _effective_severity(finding, decision) is not Severity.P0
+
+
+def _reviewed_personas(state: ReviewState) -> Mapping[str, str] | None:
+    """Personas que corrieron: el roster del orquestador si lo hay; si no, la puerta.
+
+    Es la misma elección que hace `dispatch`. Con `lite` o `focused`, la puerta
+    deja pasar a personas que el roster no lanza: nombrarlas diría que revisaron.
+    """
+    roster_map = state.get("skill_roster")
+    if isinstance(roster_map, dict):
+        return roster_map
+    return state.get("admitted_personas")
 
 
 def _notify_review(
@@ -3004,6 +3029,7 @@ def _render_inline(
     fix: FixResult | None = None,
     delivery: DeliveryFormatter | None = None,
     rest: Sequence[Finding] = (),
+    rest_fixes: Mapping[str, FixResult] | None = None,
 ) -> str:
     # La persona estatica propaga el mensaje crudo de la herramienta como titulo
     # (truncado a 100) y como `why_it_matters` (completo). Repetir ambos ensena
@@ -3044,12 +3070,32 @@ def _render_inline(
     elif finding.suggested_fix:
         # Sin fix ejecutado (aun), la pista libre de la persona es lo que hay.
         blocks.append(f"**Sugerencia:** {finding.suggested_fix}")
+    blocks.extend(_rest_fix_blocks(rest, rest_fixes or {}))
     body = "\n\n".join(blocks)
     if not token:
         return body
     # Mismo id que la comprobacion de `publish`: con `finding.id` vacio, todos los
     # inlines compartian marca y el segundo se daba por publicado.
     return body + f"\n\n{_inline_token(token, _finding_id(finding))}"
+
+
+def _rest_fix_blocks(rest: Sequence[Finding], fixes: Mapping[str, FixResult]) -> list[str]:
+    """Fix verificado de un miembro del bloque que no es la cabeza (071 D7).
+
+    El miembro no tiene inline propio, así que su parche va en el de la cabeza.
+    Siempre como `diff`: un `suggestion` se aplicaría a las líneas de la cabeza.
+    """
+    out: list[str] = []
+    formatter = DiffFormatter()
+    for member in rest:
+        fix = fixes.get(_finding_id(member))
+        if fix is None or fix.status is not FixStatus.VERIFIED or fix.patch is None:
+            continue
+        rendered = formatter.render(
+            fix.patch, checks=fix.checks, image_digest=fix.image_digest or ""
+        )
+        out.append(f"**Fix de la línea {member.line}** ({member.title}):\n\n{rendered}")
+    return out
 
 
 def _render_fix(fix: FixResult | None, *, delivery: DeliveryFormatter | None) -> str:
@@ -3184,6 +3230,10 @@ def _render_summary(
         fix_line = _fix_reason_line(fixes.get(_finding_id(finding)))
         if fix_line:
             lines.append(f"  {fix_line}")
+        for member in rest.get(_finding_id(finding), ()):
+            member_fix = _fix_reason_line(fixes.get(_finding_id(member)))
+            if member_fix:
+                lines.append(f"  Línea {member.line}: {member_fix}")
         if human is not None and human.outcome_for(decision.finding_id) is DecisionOutcome.REJECTED:
             lines.append("  Descartado por una persona: no se anota inline.")
     summary = "\n".join(lines)

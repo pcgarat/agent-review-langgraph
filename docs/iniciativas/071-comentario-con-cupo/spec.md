@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-12
+Última modificación: 2026-12-23 | Creado: 2026-12-12
 
 # El comentario publica un cupo
 
@@ -61,7 +61,8 @@ qué de lo ya emitido entra en el comentario.
    `review_intent` y el resto que ya escribe el orquestador). El log del
    panel que ya repite quién entró no se reescribe.
 3. La línea de nombres no explica por qué entró cada una ni lista las que
-   tenían modelo y no tenían superficie. Ese detalle es el que hoy ocupa el
+   tenían modelo y no tenían superficie. Con orquestador, nombra el roster, que
+   es quien corrió, y no lo que admitió la puerta (enmienda del 2026-12-23). Ese detalle es el que hoy ocupa el
    bloque «Personas».
 4. El cupo es una constante del publish, no un dial, y vale ocho.
    *(Decidido el 2026-12-22.)*
@@ -78,10 +79,18 @@ qué de lo ya emitido entra en el comentario.
    sitio del cupo. En el 107, el `reveal` de `ReviewLog.tsx:134-137` era
    cinco viñetas y el SSE de `NodeActivityLog.tsx:85`, tres. La agrupación es
    determinista.
+   *(Enmienda del 2026-12-23, tras revisar el código.)* «El más grave» es el
+   más grave de los que pueden publicarse enteros. Uno rechazado por una
+   persona, refutado con `summary` o de confianza 50 sin P0 solo encabeza si
+   no hay otro: si no, le quitaría el inline y el detalle a un vecino que se
+   sostiene. El fix verificado de un miembro va en el inline de la cabeza,
+   como `diff`.
 8. **Orden dentro del cupo.** Primero lo que el verificador confirmó leyendo
    (`verified_grounded`), después por severidad efectiva, después por número
    de personas distintas del bloque y después por confianza. Fichero y línea
-   desempatan, para que dos corridas iguales publiquen lo mismo. Sin la 073,
+   desempatan, para que dos corridas iguales publiquen lo mismo. El primer
+   escalón es del bloque: basta un miembro confirmado (enmienda del
+   2026-12-23). Sin la 073,
    el primer criterio no separa nada: en el 107 el verificador no leyó y sus
    tres confirmaciones eran falsas.
    La [073](../archivo/073-verificador-que-lee/spec.md) ordena sus candidatos con esta

@@ -2543,6 +2543,77 @@ def test_el_comentario_no_lleva_el_cuaderno() -> None:
         "swift_ios",
     ):
         assert gone not in summary
-    assert "Entraron: correctness, security." in summary
+    # Con orquestador manda el roster, no la puerta.
+    assert "Entraron: correctness." in summary
     assert "No se leyó: roster." in summary
     assert "1 hallazgo en 1 bloque · 1 en línea" in summary
+
+
+def test_un_refutado_no_le_quita_el_inline_al_vecino_que_se_sostiene() -> None:
+    from agent_review.domain.models import PublicationMode
+
+    refuted = _cupo_finding("refuted", file="src/a.py", line=10, severity=Severity.P1)
+    sound = _cupo_finding("sound", file="src/a.py", line=12, severity=Severity.P2)
+    state = _cupo_state([refuted, sound])
+    decisions = state["decisions"]
+    assert isinstance(decisions, list)
+    decisions[0] = decisions[0].model_copy(update={"publication": PublicationMode.SUMMARY})
+    vcs = _publish(state)
+    [inline] = vcs.inlines
+    assert "Hallazgo sound" in inline[4]
+    assert "y 1 más en la línea 10" in inline[4]
+
+
+def test_el_fix_verificado_de_un_miembro_va_en_el_inline_de_la_cabeza() -> None:
+    from agent_review.domain.models import (
+        CommandResult,
+        FixResult,
+        FixStatus,
+        ProposedPatch,
+    )
+
+    head = _cupo_finding("head", file="src/a.py", line=20, severity=Severity.P1)
+    member = _cupo_finding("member", file="src/a.py", line=22, severity=Severity.P2)
+    patch = ProposedPatch(
+        finding_id="member",
+        file="src/a.py",
+        diff="diff --git a/src/a.py b/src/a.py\n@@ -22 +22 @@\n-a\n+b\n",
+        start_line=22,
+        end_line=22,
+        replacement="b",
+    )
+    fix = FixResult(
+        finding_id="member",
+        status=FixStatus.VERIFIED,
+        attempts=1,
+        patch=patch,
+        checks=[CommandResult(recipe="test", argv=["make"], exit_code=0, duration_s=1.0)],
+    )
+    vcs = _publish(_cupo_state([head, member], extra={"fixes": {"member": fix}}))
+    [inline] = vcs.inlines
+    body = inline[4]
+    assert "**Fix de la línea 22** (Hallazgo member)" in body
+    assert "```diff\n" in body
+    assert "```suggestion" not in body
+    [(_, _, summary)] = vcs.comments
+    assert "Línea 22: Fix: sugerencia verificada" in summary
+
+
+def test_con_orquestador_entraron_nombra_el_roster() -> None:
+    findings = [_cupo_finding("uno", file="src/a.py", severity=Severity.P2)]
+    vcs = _publish(
+        _cupo_state(
+            findings,
+            extra={
+                "admitted_personas": {
+                    "correctness": "entra siempre",
+                    "security": "entra siempre",
+                    "testing": "hay código",
+                },
+                "skill_roster": {"correctness": "siempre", "security": "siempre"},
+            },
+        )
+    )
+    [(_, _, summary)] = vcs.comments
+    assert "Entraron: correctness, security." in summary
+    assert "testing" not in summary

@@ -205,3 +205,29 @@ def test_dos_corridas_iguales_dan_los_mismos_bloques() -> None:
     first = quota(findings, {"x": "correctness"}, severities={})
     second = quota(list(reversed(findings)), {"x": "correctness"}, severities={})
     assert [_heads(part) for part in first] == [_heads(part) for part in second]
+
+
+def test_lo_que_solo_va_al_resumen_no_encabeza_si_un_vecino_puede() -> None:
+    refuted = _finding("refuted", line=10, severity=Severity.P1)
+    sound = _finding("sound", line=12, severity=Severity.P2)
+    grouped = blocks([refuted, sound], {}, muted=frozenset({"refuted"}))
+    assert grouped[0].head.id == "sound"
+    # Si todos van solo al resumen, manda la severidad.
+    both = blocks([refuted, sound], {}, muted=frozenset({"refuted", "sound"}))
+    assert both[0].head.id == "refuted"
+
+
+def test_un_miembro_confirmado_sube_todo_el_bloque() -> None:
+    p2 = _apart("p2_", 8, severity=Severity.P2)
+    head = _finding("head", line=5, file="src/z.py", severity=Severity.P1)
+    confirmed = _finding(
+        "confirmed",
+        line=7,
+        file="src/z.py",
+        severity=Severity.P2,
+        verification=Verification.VERIFIED_GROUNDED,
+    )
+    inside, outside = quota([*p2, head, confirmed], {}, severities={})
+    assert _heads(inside)[0] == "head"
+    assert len(outside) == 1
+    assert "head" not in _heads(outside)
