@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-21
+Última modificación: 2026-12-23 | Creado: 2026-12-21
 
 # Trazas de la review en LangSmith
 
@@ -43,7 +43,7 @@ en la región UE, en el plan gratuito y sin método de pago (Q4).
   la [069](../069-corridas-del-gold-set/spec.md), que viven en Postgres y
   tienen su pantalla. Si interesa, es otra iniciativa, después de esta.
 - **Sustituir el recorrido del escritorio.** `trace.py`, la ficha y lo que arreglan
-  la [075](../../075-recorrido-que-cuenta/spec.md) siguen funcionando sin LangSmith. El
+  la [075](../075-recorrido-que-cuenta/spec.md) siguen funcionando sin LangSmith. El
   sistema no depende de la traza para operar.
 - **El interior del CLI de Claude.** El `claude-runner` corre el CLI con entorno
   cerrado, perfil de AppArmor y salida por la pasarela

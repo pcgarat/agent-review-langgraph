@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-12-12
+Última modificación: 2026-12-23 | Creado: 2026-12-12
 
 # La puerta y el orquestador dicen lo mismo
 
@@ -34,7 +34,7 @@ select». Una de las dos cosas está mal escrita.
 ## No-objetivos
 
 - Que la ficha pinte «No se ejecutó» para una persona que corrió. Es un bug del
-  recorrido y lo arregla la [075](../075-recorrido-que-cuenta/spec.md).
+  recorrido y lo arregla la [075](../archivo/075-recorrido-que-cuenta/spec.md).
 - Qué hallazgos emite una persona. Es la
   [070](../archivo/070-admision-sin-adivinar/spec.md).
 - El presupuesto del verificador. Es la [073](../archivo/073-verificador-que-lee/spec.md).
@@ -69,7 +69,7 @@ select». Una de las dos cosas está mal escrita.
 
 - `roster(depth, admitted, *, proposed, …)` filtra `proposed` contra `admitted`
   antes del filtro de modelo y devuelve también los rechazados. `select` escribe
-  `roster_rejected`. La [075](../075-recorrido-que-cuenta/spec.md) le da salida en
+  `roster_rejected`. La [075](../archivo/075-recorrido-que-cuenta/spec.md) le da salida en
   el log de `select`.
 - `_select_note` gana dos bloques, «Declinadas por la puerta» y «Presupuesto».
 - `select` (o `dispatch`) actualiza `review_context.llm_peers` con el número de
