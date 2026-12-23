@@ -85,6 +85,15 @@ export const MODE_LABELS: Record<EvalMode, string> = {
 }
 
 /** «al menos 10 llamadas al modelo en 7 casos, y hasta 35 más del verificador». */
+/** Fecha y hora locales, `AAAA-MM-DD HH:mm`. La API las da en UTC con zona. */
+export function shortDate(value: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export function estimateText(estimate: Estimate): string {
   if (!estimate.spends) return 'No llama al modelo: no gasta tokens.'
   const casos = estimate.cases === 1 ? '1 caso' : `${estimate.cases} casos`

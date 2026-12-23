@@ -10,6 +10,7 @@ import {
   estimateText,
   failureText,
   postConfirmed,
+  shortDate,
   type EvalJobBody,
   type EvalMode,
   type Estimate,
@@ -45,10 +46,6 @@ function labelsText(row: GoldsetCase): string {
   if (!row.labels) return ''
   const { expected, must_not_report: traps } = row.labels
   return `${expected} esperada${expected === 1 ? '' : 's'} · ${traps} trampa${traps === 1 ? '' : 's'}`
-}
-
-function shortDate(value: string | null): string {
-  return value ? value.slice(0, 16).replace('T', ' ') : ''
 }
 
 /** Casos del gold set y el formulario que hace lo mismo que `make eval` (083). */

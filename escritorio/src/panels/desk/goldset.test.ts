@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import { estimateText, postConfirmed, type Estimate } from '@/panels/desk/goldset'
+import { estimateText, postConfirmed, shortDate, type Estimate } from '@/panels/desk/goldset'
 
 const harness = vi.hoisted(() => ({ post: vi.fn() }))
 
@@ -29,6 +29,22 @@ describe('estimación', () => {
 
   it('un replay no gasta', () => {
     expect(estimateText({ ...GASTA, spends: false })).toBe('No llama al modelo: no gasta tokens.')
+  })
+})
+
+describe('shortDate', () => {
+  it('pasa la hora UTC de la API a la hora local', () => {
+    const value = '2026-12-23T23:53:53.286965+00:00'
+    const local = new Date(value)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    expect(shortDate(value)).toBe(
+      `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())} ${pad(local.getHours())}:${pad(local.getMinutes())}`,
+    )
+  })
+
+  it('sin fecha no inventa una, y una ilegible sale tal cual', () => {
+    expect(shortDate(null)).toBe('')
+    expect(shortDate('ayer')).toBe('ayer')
   })
 })
 

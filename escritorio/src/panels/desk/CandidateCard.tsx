@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { openEval } from '@/panels/desk/evalTabs'
-import { failureText, type CandidateSummary } from '@/panels/desk/goldset'
+import { failureText, shortDate, type CandidateSummary } from '@/panels/desk/goldset'
 import { JobProgress } from '@/panels/desk/JobProgress'
 import { useSession } from '@/session/session'
 import type { PanelParams } from '@/workspace/registry'
@@ -121,7 +121,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
           items={[
             { key: 'case', label: 'Caso', children: `${item.case} · ${item.recording}` },
             { key: 'model', label: 'Modelo', children: item.model || 'sin dato' },
-            { key: 'date', label: 'Grabada', children: item.created_at ?? '' },
+            { key: 'date', label: 'Grabada', children: shortDate(item.created_at) },
             { key: 'calls', label: 'Llamadas', children: `${item.calls}${detail.versioned ? ` (la versionada, ${detail.versioned.calls})` : ''}` },
             {
               key: 'run',
@@ -139,7 +139,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
               label: 'Estado',
               children: (
                 <Flex wrap gap={4}>
-                  {item.promoted_at ? <Tag color="success">promovida {item.promoted_at.slice(0, 10)}</Tag> : <Tag>sin promover</Tag>}
+                  {item.promoted_at ? <Tag color="success">promovida {shortDate(item.promoted_at)}</Tag> : <Tag>sin promover</Tag>}
                   {detail.fingerprint_ok === false ? <Tag color="error">el caso cambió desde que se grabó</Tag> : null}
                   {detail.same ? <Tag color="success">igual que la versionada</Tag> : null}
                   {detail.versioned === null ? <Tag color="warning">el caso no tiene esta grabación</Tag> : null}
@@ -162,7 +162,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         <Flex vertical gap={4}>
           <Typography.Text strong>Promoverla</Typography.Text>
           <Typography.Text type="secondary">
-            El escritorio no escribe en el repositorio. Desde la consola, con el repositorio delante:
+            El escritorio no escribe en el repositorio. Desde la consola, en el repositorio y con el stack en marcha:
           </Typography.Text>
           <Typography.Text code copyable>
             {detail.promote}

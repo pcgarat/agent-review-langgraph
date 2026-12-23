@@ -1,8 +1,8 @@
-Última modificación: 2026-12-23 | Creado: 2026-12-23
+Última modificación: 2026-12-24 | Creado: 2026-12-23
 
 # El gold set se maneja entero desde el escritorio
 
-> **Estado:** aprobada (2026-12-23)
+> **Estado:** implementada (2026-12-24; aprobada el 2026-12-23)
 
 ## Objetivo
 

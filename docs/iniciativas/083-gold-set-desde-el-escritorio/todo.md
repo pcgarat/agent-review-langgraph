@@ -80,8 +80,17 @@ DLQ; un caso nuevo aparece sin reconstruir la imagen.
 
 ## Comprobación en real
 
-- [ ] **GE19** Con el compose local: *replay* de todos los casos desde el
+- [x] **GE19** Con el compose local: *replay* de todos los casos desde el
       escritorio sin llamar al proveedor y con la misma corrida que `make eval`;
       regrabar un caso pide confirmación y deja una candidata; un *replay* con
       ella; `make eval-promover` y `git diff` del caso. Si sale bien, la spec
-      pasa a `implementada`.
+      pasa a `implementada`. *Hecho el 2026-12-24:* el *replay* de los siete
+      casos (`ev-e0462033`) da en las seis celdas con grabación los mismos
+      `matched`, `missing`, `counts`, métricas y compuertas que `make eval`, y
+      `l-nomina` sale sin grabación en los dos. Regrabar `s-reembolso` sin
+      `confirm` da `409` («al menos 1 llamada») y no encola; con él, una llamada
+      y la candidata `gr-c519c0f9`, sin tocar el caso. El *replay* con ella
+      (`ev-a00818e2`) lo dice, y la guardia sigue tomando `ev-e0462033`.
+      `make eval-promover` escribió el caso a nombre del usuario, `make eval` lo
+      reproduce, una segunda promoción sale 2, y el cambio se revirtió. Paneles
+      vistos en claro y oscuro.
