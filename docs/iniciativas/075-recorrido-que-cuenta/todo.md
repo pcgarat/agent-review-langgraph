@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-12
+Última modificación: 2026-12-23 | Creado: 2026-12-12
 
 # Tareas — El recorrido cuenta lo que pasó (075)
 
@@ -45,7 +45,7 @@ recorte; la persona dice cuántos hallazgos dejó fuera el tope.
 - Quién decide el roster, la puerta o `select` →
   [077](../077-puerta-y-orquestador/spec.md).
 - El verificador sin presupuesto → [073](../archivo/073-verificador-que-lee/spec.md).
-- El `commit_id` que falta en los inline → [076](../076-inline-con-commit/spec.md).
+- El `commit_id` que falta en los inline → [076](../archivo/076-inline-con-commit/spec.md).
 - Registro escrito por el nodo y descriptor por nodo → era la 078, retirada el
   2026-12-22.
 - Un Relanzar borra el recorrido → deuda en `arquitectura §7` si duele.

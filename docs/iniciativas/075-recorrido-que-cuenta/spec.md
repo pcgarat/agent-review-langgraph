@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-12
+Última modificación: 2026-12-23 | Creado: 2026-12-12
 
 # El recorrido cuenta lo que pasó
 
@@ -68,7 +68,7 @@ la de `verify` no dice qué pasó con cada veredicto.
 - **El texto publicado.** Lo que entra en el comentario es la
   [071](../071-comentario-con-cupo/spec.md).
 - **El inline.** Que GitHub rechace los inline con 422 es la
-  [076](../076-inline-con-commit/spec.md), que también da salida a los rechazados en
+  [076](../archivo/076-inline-con-commit/spec.md), que también da salida a los rechazados en
   la pestaña de `publish`.
 - **Un registro escrito por cada nodo y un descriptor por nodo en el escritorio.**
   Lo proponía la 078, retirada el 2026-12-22: con las ramas de `_output_of` y el
