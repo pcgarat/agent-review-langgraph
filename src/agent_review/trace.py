@@ -440,8 +440,14 @@ def _annotate(node: TraceNode, pending: list[PendingWrite], values: dict[str, An
     node.stream_cuts = _sum_channel(pending, "stream_cuts") or 0
     node.readings = _reads_in(pending)
     node.writes = _channels_of(pending)
+    grouped = _grouped(pending)
+    if node.closed_at is None and not node.waited and not grouped:
+        # En curso o fallido sin escribir nada: no hay salida que contar. Los
+        # textos de «no hizo nada» son de un paso que terminó.
+        node.output, node.output_truncated = "", None
+        return
     node.output, node.output_truncated = _safe_output(
-        node.name, _grouped(pending), _Context(values=values, waited=node.waited)
+        node.name, grouped, _Context(values=values, waited=node.waited)
     )
 
 
@@ -575,9 +581,20 @@ def _output_of(name: str, grouped: dict[str, list[Any]], context: _Context) -> s
         lines = [_finding_line(item) for item in _as_list(grouped, "findings")]
         lines.extend(_discard_line(item) for item in _as_list(grouped, "discarded"))
         text = "\n".join(line for line in lines if line)
-        if not text and name == _SEAMS and grouped:
-            return "Sin hallazgos en las costuras entre grupos."
-        return text
+        if name != _SEAMS:
+            return text
+        if not text and grouped:
+            text = "Sin hallazgos en las costuras entre grupos."
+        # `seams` es un nodo, no una persona de la ficha: su tope va aquí (075 D9).
+        capped = _capped_dict(context.values.get("findings_capped")).get(_SEAMS)
+        if capped is not None:
+            before, cap = capped
+            text += (
+                f"\n{before} → {cap}: {before - cap} fuera por el tope de {cap}"
+                if before > cap
+                else f"\n{cap}, el tope: el modelo pudo callarse alguno"
+            )
+        return text.strip()
     if name == "merge":
         return _merge_output(grouped)
     if name == "verify":
@@ -691,7 +708,8 @@ def _verify_output(grouped: dict[str, list[Any]], context: _Context) -> str:
 
 
 _NOTIFY_TEXT = {
-    "enviado": "Aviso enviado al canal de Teams.",
+    "encolado": "Aviso encolado para el canal de Teams.",
+    "perdido": "La cola de avisos no respondió: el aviso a Teams se perdió.",
     "apagado": "Canal de Teams desactivado.",
     "nada que avisar": "Nada que avisar.",
     "falló": "El aviso a Teams falló; se registró y la review siguió.",
@@ -1037,23 +1055,17 @@ def _finding_count(values: dict[str, Any]) -> int:
 
 
 def _retries(values: dict[str, Any], nodes: list[TraceNode]) -> int:
-    """Reintentos del job más las vueltas de más de un nodo (el bucle del fix).
+    """Reintentos del job más las vueltas de más del bucle del fix (075 D12).
 
-    Las visitas seguidas con el mismo nombre son un solo paso: las ramas de un
-    fan-out salen juntas y no son reintentos (075 D12).
+    Cada vuelta repite `fix_dispatch`, `publish` y `fix_wait`, y cuenta una vez:
+    la marca es `fix_dispatch`. Las ramas de un fan-out no son reintentos.
     """
     request = values.get("request")
     attempts = _field(request, "attempts") if request is not None else 0
     if not isinstance(attempts, int):
         attempts = 0
-    runs: dict[str, int] = {}
-    previous: str | None = None
-    for node in nodes:
-        if node.name != previous:
-            runs[node.name] = runs.get(node.name, 0) + 1
-        previous = node.name
-    extra = sum(count - 1 for count in runs.values() if count > 1)
-    return attempts + extra
+    rounds = sum(1 for node in nodes if node.name == "fix_dispatch")
+    return attempts + max(0, rounds - 1)
 
 
 def _review_reads(raw: Any) -> ReviewReads:

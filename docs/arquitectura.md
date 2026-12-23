@@ -427,10 +427,10 @@ LangGraph lee para inyectar el `Runtime` de `reviewer` y lo que mantiene la
 | `budget_total` | Sustituye | Tope del contador compartido, escrito por `scope`; el saldo del `ReviewOutcome` se deriva de él |
 | `coverage` | `ReviewCoverage.combine` | La crea `scope`; cada persona que revisa por lotes añade lo que leyó. Un fichero cuenta como revisado si alguien lo leyó |
 | `persona_notes` | Merge de dict | Por persona, `residual_risks` y `testing_gaps` que la hoja declara y que no son hallazgos (059). No van al comentario del PR ([071](iniciativas/archivo/071-comentario-con-cupo/spec.md) D2): la ficha los enseña en la pestaña de la persona ([075](iniciativas/075-recorrido-que-cuenta/spec.md) D14) |
-| `persona_clock` | El último gana | Sello (epoch) en que devolvió cada rama del fan-out y `seams`. El inicio es el checkpoint del fan-out, el mismo para todas, así que el reloj cubre reintentos y esperas al proveedor. La ficha da con él la duración de cada persona, y el recorrido separa la tarea de `seams` por el `task_id` de su sello (075 D6, D11) |
-| `findings_capped` | El último gana | `[antes, tope]` de la persona que llegó a `llm_max_findings`. Antes mayor que el tope: el código recortó; igual: el modelo pudo callarse alguno (075 D9) |
+| `persona_clock` | El más tardío gana | Sello (epoch) en que devolvió cada rama del fan-out y `seams`; con el despacho por grupos, la última rama de la persona. El inicio es el checkpoint del fan-out, el mismo para todas, así que el reloj cubre reintentos y esperas al proveedor. La ficha da con él la duración de cada persona, y el recorrido separa la tarea de `seams` por el `task_id` de su sello (075 D6, D11) |
+| `findings_capped` | Suma por persona | `[antes, tope]` de la persona que llegó a `llm_max_findings`; con grupos, la suma de sus pares. El de `seams` sale en su nodo, no en la fila de personas. Antes mayor que el tope: el código recortó; igual: el modelo pudo callarse alguno (075 D9) |
 | `merge_dropped` | Sustituye | Duplicados que quitó `merge`: `finding_id`, título y persona (075 D10). Solo el grafo `llm` |
-| `notified` | El último gana | Qué hizo cada aviso, por nodo (`notify`, `notify_fix`): `enviado`, `apagado`, `nada que avisar` o `falló` (075 D10) |
+| `notified` | El último gana | Qué hizo cada aviso, por nodo (`notify`, `notify_fix`): `encolado` (para el bot, no visto en Teams), `perdido` (la outbox no respondió y `ChatPort.notify` devolvió `False`), `apagado`, `nada que avisar` o `falló` (075 D10) |
 | `quota_left_out` | Sustituye | Hallazgos que no entraron en el cupo del comentario (071), los mismos que cuenta su cabecera (075 D13) |
 | `merged`, `decisions` | Sustituye | Si compartieran campo con `findings`, se reacumularían |
 | `grounded_findings` | Sustituye | Ids ya grounded tras el merge (009); L2 no los vuelve a verificar |
@@ -447,7 +447,9 @@ el sello de ese checkpoint (`entered_at`) y se cierra con el del siguiente
 (`closed_at`). Sin siguiente, el nodo está en curso, en pausa o fallido. Un nodo que
 pasó por `interrupt` lleva `waited`, y su ventana incluye la espera. Las ramas que
 escriben la misma arista `branch:to:` dan una sola visita. Los `Send` dan una por
-rama, y «Reintentos» no los cuenta. Cada nodo de los dos grafos tiene rama en
+rama. «Reintentos» son los del job más las vueltas de más del bucle del fix
+(cuenta `fix_dispatch`). Un nodo sin cierre y sin escrituras (en curso o fallido)
+no tiene salida. Cada nodo de los dos grafos tiene rama en
 `_output_of`, con texto también para el paso que no hizo nada, y `writes` lista los
 canales del paso sin los internos. Una salida acotada dice en `output_truncated`
 cuántos caracteres perdió.
@@ -740,9 +742,12 @@ archivada el 2026-12-23: [076](iniciativas/archivo/076-inline-con-commit/spec.md
 (el inline llega a GitHub). Aprobada el 2026-12-23, con el código completo y a falta de verla en una review
 real (CU1): [075](iniciativas/075-recorrido-que-cuenta/spec.md) (el recorrido
 cuenta lo que pasó). En borrador, sin código: [077](iniciativas/077-puerta-y-orquestador/spec.md)
-(la puerta y el orquestador dicen lo mismo) y
+(la puerta y el orquestador dicen lo mismo),
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
-solo sitio del cupo). Retiradas el 2026-12-22, sin código: la 072 (el
+solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
+evaluador propone mejoras y las mide) y
+[083](iniciativas/083-gold-set-desde-el-escritorio/spec.md) (el gold set se
+maneja entero desde el escritorio). Retiradas el 2026-12-22, sin código: la 072 (el
 informe de lo que se publica) y la 078 (cada nodo deja su registro). Implementadas y archivadas el 2026-12-22:
 [080](iniciativas/archivo/080-consumo-de-la-review/spec.md) (la review gasta menos,
 [ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md), PR #119) y

@@ -626,10 +626,23 @@ def test_los_reintentos_cuentan_las_vueltas_del_fix() -> None:
     nodes = [
         TraceNode(name=name, index=index)
         for index, name in enumerate(
-            ["reviewer", "reviewer", "merge", "fix_dispatch", "publish", "fix_wait", "fix_dispatch"]
+            [
+                "reviewer",
+                "reviewer",
+                "merge",
+                "fix_dispatch",
+                "publish",
+                "fix_wait",
+                "fix_dispatch",
+                "publish",
+                "fix_wait",
+                "publish_fix",
+            ]
         )
     ]
+    # Una vuelta del bucle repite tres nodos y cuenta una vez.
     assert _retries({}, nodes) == 1
+    assert _retries({"request": {"attempts": 2}}, nodes[:3]) == 2
 
 
 def test_una_persona_declinada_que_corrio_se_ejecuto() -> None:
@@ -779,8 +792,10 @@ def test_publish_cuenta_el_cupo_y_notify_lo_que_hizo() -> None:
         "publish", {"published": [True], "quota_left_out": [57], "inlined_count": [3]}
     )
     assert text == "Comentario en el PR · 57 no entraron en el cupo · 3 en línea"
-    sent, _ = _safe_output("notify", {"notified": [{"notify": "enviado"}]})
-    assert sent == "Aviso enviado al canal de Teams."
+    sent, _ = _safe_output("notify", {"notified": [{"notify": "encolado"}]})
+    assert sent == "Aviso encolado para el canal de Teams."
+    lost, _ = _safe_output("notify", {"notified": [{"notify": "perdido"}]})
+    assert "se perdió" in lost
     old, _ = _safe_output("notify", {})
     assert old == ""
 
@@ -806,3 +821,64 @@ def test_una_pausa_sin_reanudar_espera() -> None:
     assert text == "Esperando la decisión humana."
     wave, _ = _safe_output("fix_wait", {}, _Context(waited=True))
     assert wave == "Esperando la wave de fixes."
+
+
+def test_un_nodo_en_curso_sin_escrituras_no_dice_que_no_hizo_nada() -> None:
+    """Los textos de «no hizo nada» son de un paso cerrado (hallazgo de la revisión)."""
+    tuples = [
+        _tuple("2026-12-12T10:00:04+00:00", [], {"branch:to:hitl": None}),
+        _tuple("2026-12-12T10:00:00+00:00", [("tp", "branch:to:hitl", None)]),
+    ]
+    [hitl] = _build_trace("t", tuples).nodes
+    assert hitl.closed_at is None
+    assert hitl.output == ""
+
+    failed = [
+        _tuple("2026-12-12T10:00:04+00:00", [("tf", "__error__", "boom")]),
+        _tuple("2026-12-12T10:00:00+00:00", [("tp", "branch:to:fix_dispatch", None)]),
+    ]
+    [fix] = _build_trace("t", failed).nodes
+    assert fix.output == ""
+
+
+def test_grupos_el_reloj_es_el_mas_tardio_y_los_topes_se_suman() -> None:
+    from agent_review.graph.build import _merge_capped, _merge_latest
+
+    assert _merge_latest({"correctness": 300.0}, {"correctness": 20.0}) == {"correctness": 300.0}
+    assert _merge_latest({"a": 1.0}, {"b": 2.0}) == {"a": 1.0, "b": 2.0}
+    assert _merge_capped({"correctness": [23, 10]}, {"correctness": [12, 10]}) == {
+        "correctness": [35, 20]
+    }
+
+
+def test_el_tope_de_seams_va_en_su_nodo() -> None:
+    context = _Context(values={"findings_capped": {"seams": [14, 10]}})
+    text, _ = _safe_output("seams", {"findings": [[]]}, context)
+    assert text == "Sin hallazgos en las costuras entre grupos.\n14 → 10: 4 fuera por el tope de 10"
+
+
+def test_un_aviso_perdido_no_sale_como_encolado() -> None:
+    class _LostChat:
+        def notify(self, **kwargs: object) -> bool:
+            del kwargs
+            return False
+
+        def notify_decision_pending(self, **kwargs: object) -> None:
+            del kwargs
+
+        def withdraw_decision(self, **kwargs: object) -> None:
+            del kwargs
+
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc", pipeline_id="perdido")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[_OneFinding()],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        chat=_LostChat(),  # type: ignore[arg-type]
+    ).compile(checkpointer=_memory_saver())
+    process_request(graph, request)
+    trace = read_trace(graph.checkpointer, request.thread_id)
+
+    assert trace is not None
+    notify = next(node for node in trace.nodes if node.name == "notify")
+    assert notify.output == "La cola de avisos no respondió: el aviso a Teams se perdió."

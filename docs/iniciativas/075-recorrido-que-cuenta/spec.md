@@ -243,7 +243,10 @@ la de `verify` no dice qué pasó con cada veredicto.
     que quitó. *Rehecha 2026-12-23* (defecto 11): `notify` y `notify_fix` escriben
     lo que hicieron en un canal `notified: {nodo: resultado}`, con resultado
     `enviado`, `apagado`, `nada que avisar` o `falló`. Sin ese canal, «Canal de
-    Teams desactivado» saldría también cuando el aviso se envió.
+    Teams desactivado» saldría también cuando el aviso se envió. *Enmienda de la
+    revisión del código, 2026-12-23:* el adaptador solo encola para el bot y se
+    traga una outbox caída. `enviado` pasa a `encolado`, entra `perdido`, y
+    `ChatPort.notify` devuelve `False` cuando el aviso no salió del worker.
 11. **Cada visita del fan-out lleva lo de su tarea.** *Nueva 2026-12-23*
     (defecto 9). `_annotate_batch` agrupa las escrituras del paso por `task_id`, que
     va en cada `PendingWrite`. Una tarea con `persona_clock` de `seams` es la visita
@@ -252,7 +255,8 @@ la de `verify` no dice qué pasó con cada veredicto.
     reparto por persona sigue en `PersonaStep`, no en las visitas.
 12. **«Reintentos» cuenta reintentos.** *Nueva 2026-12-23* (defecto 10). `_retries`
     no suma las visitas de `reviewer`, que son ramas, ni las de `merge`, que tras la
-    decisión 4 son una. Quedan `request.attempts` y las vueltas del bucle del fix.
+    decisión 4 son una. Quedan `request.attempts` y las vueltas del bucle del fix,
+    una por cada `fix_dispatch` de más (cada vuelta repite tres nodos).
     Un `RetryPolicy` sigue sin dejar visita, como dice el docstring de `ReviewTrace`.
 13. **`publish` dice qué se quedó fuera del cupo.** *Nueva 2026-12-23*
     (defecto 12). `publish` escribe `quota_left_out: int`, el mismo `left_out` que

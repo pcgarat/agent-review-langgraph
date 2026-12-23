@@ -406,4 +406,30 @@ describe('log de un nodo', () => {
       expect(output).toBe('- f1: publish…\n\nRecortada: 1234 caracteres.')
     })
   })
+
+  it('seams es un nodo aunque también salga en reviewers', () => {
+    const model = nodeActivity(
+      'seams',
+      detail({
+        trace: {
+          state: 'completed',
+          nodes: [
+            { name: 'reviewer', entered_at: '2026-12-12T10:00:00.000Z', closed_at: '2026-12-12T10:05:00.000Z' },
+            {
+              name: 'seams',
+              entered_at: '2026-12-12T10:00:00.000Z',
+              closed_at: '2026-12-12T10:05:00.000Z',
+              output: 'Sin hallazgos en las costuras entre grupos.',
+              tokens: 7,
+            },
+          ],
+          reviewers: [{ name: 'seams', executed: true, tokens: 7 }],
+        },
+      }),
+      [],
+      NOW,
+    )
+    const output = model.sections.find((item) => item.tone === 'output')?.body ?? ''
+    expect(output).toBe('Sin hallazgos en las costuras entre grupos.')
+  })
 })

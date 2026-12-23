@@ -53,4 +53,15 @@ describe('medidas de una persona', () => {
     expect(measures.reviewer?.time).toBe('10 min')
     expect(measures.security?.time).toBe('1 min 35 s')
   })
+
+  it('un nombre que ya es nodo conserva su medida de nodo', () => {
+    const measures = measuresWithPersonas(
+      [
+        { name: 'reviewer', entered_at: '2026-12-07T10:00:00.000Z', closed_at: '2026-12-07T10:10:00.000Z' },
+        { name: 'seams', entered_at: '2026-12-07T10:00:00.000Z', closed_at: '2026-12-07T10:00:30.000Z', tokens: 7 },
+      ],
+      [{ name: 'seams', executed: true, tokens: 99, duration_s: 600 }],
+    )
+    expect(measures.seams).toEqual({ time: '30 s', tokens: 7, cached: null })
+  })
 })

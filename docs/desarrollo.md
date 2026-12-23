@@ -867,7 +867,9 @@ Subir `max_autonomy` es un cambio de comportamiento: publícalo solo con revisi�
 ### El canal de chat (Teams u otro)
 
 El worker solo conoce `ChatPort` (`ports/chat.py`): **encola** un `ChatNotice` vía
-`OutboxChatAdapter` (`chat_outbox.py`). El transporte vive en `teams_bot/`:
+`OutboxChatAdapter` (`chat_outbox.py`). `notify` devuelve `False` si la outbox no
+respondió y el aviso se perdió: `notify` lo deja en `notified` como `perdido` (075).
+Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_bot/`:
 
 1. **Egress:** `TeamsBotService` drena `reviews:notices` y publica con
    `ChannelTransport` (hilo por PR, edición de tarjeta).

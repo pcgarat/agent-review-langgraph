@@ -83,7 +83,10 @@ export function nodeActivity(
     return { status: 'Sin el detalle de la review.', sections: [] }
   }
   const engine = detail.engine === 'claude' ? 'claude' : 'llm'
-  const persona = detail.trace?.reviewers?.find((item) => item.name === nodeId) ?? null
+  // Un nombre que ya es un nodo del recorrido (seams) no es una persona: su
+  // pestaña es la del nodo, con lo que separó su tarea (075 D11).
+  const isNode = (detail.trace?.nodes ?? []).some((node) => node.name === nodeId)
+  const persona = isNode ? null : (detail.trace?.reviewers?.find((item) => item.name === nodeId) ?? null)
   const visits = persona === null ? graphVisits(detail, nodeId) : personaVisits(detail, nodeId, persona)
   const ownReasoning = reasoning.filter((slice) => slice.node === nodeId || slice.role === nodeId)
   if (visits.length === 0) {

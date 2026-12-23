@@ -227,9 +227,12 @@ class ReviewState(TypedDict, total=False):
     # Recorrido (075). Los escribe el nodo que tiene el dato y solo los lee la ficha.
     # Sello (epoch) en que cada rama del fan-out devolvió; el inicio es el
     # checkpoint del fan-out, el mismo para todas (D6).
-    persona_clock: Annotated[dict[str, float], _merge_last]
+    # Con el despacho por grupos una persona corre en varias ramas: manda la que
+    # devolvió más tarde.
+    persona_clock: Annotated[dict[str, float], _merge_latest]
     # Hallazgos que la persona tenía antes del tope y el tope, si llegó a él (D9).
-    findings_capped: Annotated[dict[str, list[int]], _merge_last]
+    # Por grupos, cada par trae los suyos y se suman.
+    findings_capped: Annotated[dict[str, list[int]], _merge_capped]
     # Duplicados que quitó el merge: `finding_id`, título y persona (D10).
     merge_dropped: list[dict[str, str]]
     # Qué hizo cada aviso: `enviado`, `apagado`, `nada que avisar` o `falló` (D10).
@@ -336,6 +339,31 @@ def _merge_sources(left: dict[str, str] | None, right: dict[str, str] | None) ->
 def _merge_last(left: dict[str, Any] | None, right: dict[str, Any] | None) -> dict[str, Any]:
     """Une por clave y la escritura nueva gana: una rama reintentada se reescribe."""
     return {**(left or {}), **(right or {})}
+
+
+def _merge_latest(
+    left: dict[str, float] | None, right: dict[str, float] | None
+) -> dict[str, float]:
+    """Une por clave y se queda con el sello más tardío: la rama que cerró la persona."""
+    merged = dict(left or {})
+    for name, stamp in (right or {}).items():
+        merged[name] = max(merged.get(name, stamp), stamp)
+    return merged
+
+
+def _merge_capped(
+    left: dict[str, list[int]] | None, right: dict[str, list[int]] | None
+) -> dict[str, list[int]]:
+    """Suma `[antes, tope]` por persona: con grupos, cada par recorta lo suyo (075 D9).
+
+    Una rama solo escribe al devolver, así que un reintento de la `RetryPolicy`
+    no suma dos veces.
+    """
+    merged = {name: list(pair) for name, pair in (left or {}).items()}
+    for name, pair in (right or {}).items():
+        before, cap = merged.get(name, [0, 0])
+        merged[name] = [before + pair[0], cap + pair[1]]
+    return merged
 
 
 def _merge_notes(
@@ -2196,7 +2224,7 @@ def build_graph(
         request = ReviewRequest.model_validate(state["request"])
         try:
             pr = vcs.get_pull_request(request.repo, request.pr_id)
-            chat.notify(
+            queued = chat.notify(
                 repo=request.repo,
                 pr_id=request.pr_id,
                 review_key=request.review_key,
@@ -2213,7 +2241,7 @@ def build_graph(
                 request.pr_id,
             )
             return {"notified": {"notify_fix": _NOTIFY_FAILED}}
-        return {"notified": {"notify_fix": _NOTIFY_SENT}}
+        return {"notified": {"notify_fix": _notify_status(queued)}}
 
     def publish(state: ReviewState) -> ReviewState:
         return _publish_review(
@@ -2612,10 +2640,17 @@ def build_claude_graph(
 _SILENCE_BODY = "No se escribió en el PR: no había nada elegido para publicar."
 
 # Lo que dejó cada aviso en `notified` (075 D10): la ficha lo cuenta tal cual.
-_NOTIFY_SENT = "enviado"
+# El adaptador encola el aviso para el bot: «encolado» no es «visto en Teams».
+_NOTIFY_QUEUED = "encolado"
+_NOTIFY_LOST = "perdido"
 _NOTIFY_OFF = "apagado"
 _NOTIFY_NOTHING = "nada que avisar"
 _NOTIFY_FAILED = "falló"
+
+
+def _notify_status(queued: bool | None) -> str:
+    """`False` del puerto es un aviso que no salió del worker (075 D10)."""
+    return _NOTIFY_LOST if queued is False else _NOTIFY_QUEUED
 
 
 def _notify_silence(
@@ -2628,7 +2663,7 @@ def _notify_silence(
     request = ReviewRequest.model_validate(state["request"])
     try:
         pr = vcs.get_pull_request(request.repo, request.pr_id)
-        chat.notify(
+        queued = chat.notify(
             repo=request.repo,
             pr_id=request.pr_id,
             review_key=request.review_key,
@@ -2645,7 +2680,7 @@ def _notify_silence(
             request.pr_id,
         )
         return {"notified": {"notify": _NOTIFY_FAILED}}
-    return {"notified": {"notify": _NOTIFY_SENT}}
+    return {"notified": {"notify": _notify_status(queued)}}
 
 
 def _inline_failure_is_transient(exc: BaseException) -> bool:
@@ -2947,7 +2982,7 @@ def _notify_review(
                 inlined_count=state.get("inlined_count", 0),
             )
         )
-        chat.notify(
+        queued = chat.notify(
             repo=request.repo,
             pr_id=request.pr_id,
             review_key=request.review_key,
@@ -2964,7 +2999,7 @@ def _notify_review(
             request.pr_id,
         )
         return {"notified": {"notify": _NOTIFY_FAILED}}
-    return {"notified": {"notify": _NOTIFY_SENT}}
+    return {"notified": {"notify": _notify_status(queued)}}
 
 
 def _published_markers(vcs: VcsPort, request: ReviewRequest) -> list[ReviewMarker]:

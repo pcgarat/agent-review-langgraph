@@ -50,6 +50,8 @@ export function measuresWithPersonas(
   const shared = base.reviewer
   for (const lane of personas) {
     if (lane.executed === false) continue
+    // Un nombre que ya es un nodo (seams) conserva su medida de nodo.
+    if (steps.some((step) => step.name === lane.name)) continue
     const tokens = lane.tokens ?? 0
     const cached = lane.cached_tokens === undefined ? null : lane.cached_tokens
     const own = typeof lane.duration_s === 'number' ? formatSpan(lane.duration_s * 1000) : null

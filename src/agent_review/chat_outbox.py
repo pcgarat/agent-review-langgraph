@@ -154,7 +154,8 @@ class OutboxChatAdapter:
     def __init__(self, *, outbox: ChatOutbox) -> None:
         self._outbox = outbox
 
-    def _enqueue(self, notice: ChatNotice) -> None:
+    def _enqueue(self, notice: ChatNotice) -> bool:
+        """Encola el aviso. `False` si la outbox no respondió y el aviso se perdió."""
         try:
             self._outbox.enqueue(notice)
         except Exception as exc:  # noqa: BLE001 - el egress no tumba el worker
@@ -165,6 +166,8 @@ class OutboxChatAdapter:
                 notice.review_key,
                 exc,
             )
+            return False
+        return True
 
     def notify(
         self,
@@ -175,8 +178,8 @@ class OutboxChatAdapter:
         title: str,
         body: str,
         link: str | None = None,
-    ) -> None:
-        self._enqueue(
+    ) -> bool:
+        return self._enqueue(
             ChatNotice(
                 kind="published",
                 review_key=review_key,
