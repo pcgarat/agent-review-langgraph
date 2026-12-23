@@ -34,7 +34,11 @@ flowchart LR
    código de medida.
 2. **`scripts/eval.py` solo traduce argumentos.** Las variables de `make eval` no
    cambian, ni su salida por consola ni su código de salida con `STRICT=1`. Lo
-   que cambia es que la consola construye un `EvalRequest`.
+   que cambia es que la consola construye un `EvalRequest`. *Enmienda
+   2026-12-23, al implementar GE1 y GE3:* `LIVE=1` y `RECORD=1` también guardan
+   su corrida (`mode` `live`), porque el escritorio enseña el resultado desde la
+   corrida; la consola gana una línea `corrida ev-…` en stderr. La guardia no las
+   toma como base.
 3. **Grabar desde la consola sigue escribiendo el fichero; desde un trabajo,
    una candidata.** El destino es un campo de la petición (`sink`), no una rama
    por origen dentro del harness.
@@ -97,7 +101,15 @@ flowchart LR
   claro, no con un `ImportError`.
 - **Un trabajo largo y un despliegue.** Si `eval-worker` se reinicia a mitad, la
   corrida queda abierta. Se cierra como `invalida` al arrancar, igual que el
-  worker cierra una celda en la DLQ.
+  worker cierra una celda en la DLQ. *Enmienda 2026-12-23, al implementar GE7:*
+  `run_eval` abre y cierra la corrida al final, así que no queda ninguna
+  abierta. El riesgo real era otro: reentregar el trabajo volvería a gastar sin
+  confirmar. Al arrancar, lo que quedó en procesamiento va a la DLQ con el
+  motivo y su estado pasa a `fallido`; no se repite solo.
+- **La estimación se queda corta también sin herramientas.** *Añadido
+  2026-12-23, al implementar GE5:* un lote que el modelo no cierra se parte en
+  dos (`l-despensa`: 3 lotes estimados, 4 llamadas grabadas). La estimación es
+  siempre «al menos» cuando gasta.
 - **La estimación se queda corta.** Con herramientas, el número de llamadas
   depende del modelo. El diálogo dice «al menos» cuando no hay cota superior.
 - **El montaje en local tapa la imagen.** Un caso con un formato nuevo puede
