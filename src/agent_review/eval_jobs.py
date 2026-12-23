@@ -1,0 +1,671 @@
+"""Una medida del gold set, pedida igual desde la consola y desde el escritorio (083).
+
+`scripts/eval.py` traduce sus argumentos a un `EvalRequest`; el `eval-worker` lo
+saca de su cola. Los dos llaman a `run_eval()`, que imprime lo mismo que la
+consola de siempre y guarda la corrida en Postgres. El harness y el banco siguen
+en `tests/eval` y se cargan como en `eval_score`: son código de medida, no del
+grafo.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any, TextIO
+
+from agent_review.eval_runs import EvalRunStore, try_store
+from agent_review.eval_score import Scored, remember, score_published
+from agent_review.goldset import goldset_root
+from agent_review.models_registry import ModelRegistry
+from agent_review.node_prompts import role_body
+from agent_review.policy.engine import PolicyEngine, load_policy
+from agent_review.ports.context import ContextLimits
+from agent_review.ports.llm import FingerprintMismatch
+from agent_review.settings import Settings
+
+ROLE = "correctness"
+MODES = ("report", "record", "live", "banco")
+SINKS = ("file", "candidate")
+
+# Avance de un trabajo: `{"case", "index", "total", "state"}`. La consola no lo usa.
+Progress = Callable[[Mapping[str, object]], None]
+
+
+class EvalRefused(Exception):
+    """La petición no se puede correr tal como viene. Reintentar no lo cambia."""
+
+
+@dataclass(frozen=True)
+class EvalRequest:
+    """Lo mismo que las variables de `make eval`, con nombre.
+
+    `cases` vacío recorre todo el gold set. Cada entrada es un directorio o el
+    nombre de un caso. `compare` es la ruta de un baseline en fichero: solo la
+    consola la usa. `sink` dice dónde va una grabación: el fichero del caso
+    (consola) o una candidata en Postgres (escritorio).
+    """
+
+    mode: str = "report"
+    cases: tuple[str, ...] = ()
+    tools: bool = False
+    verifier: bool = False
+    strict: bool = False
+    recording: str = "recorded.json"
+    compare: str | None = None
+    sink: str = "file"
+    origin: str = "cli"
+
+    def __post_init__(self) -> None:
+        if self.mode not in MODES:
+            raise EvalRefused(f"modo desconocido {self.mode!r}; vale {', '.join(MODES)}")
+        if self.sink not in SINKS:
+            raise EvalRefused(f"destino desconocido {self.sink!r}; vale {', '.join(SINKS)}")
+        if self.compare and len(self.cases) != 1:
+            raise EvalRefused("--compare pide --case: cada caso compara contra su propio baseline")
+
+    def to_dict(self) -> dict[str, object]:
+        body = asdict(self)
+        body["cases"] = list(self.cases)
+        return body
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EvalRequest:
+        known = {name: data[name] for name in cls.__dataclass_fields__ if name in data}
+        if "cases" in known:
+            known["cases"] = tuple(str(item) for item in known["cases"] or ())
+        return cls(**known)
+
+
+@dataclass(frozen=True)
+class EvalOutcome:
+    """Código de salida de la consola y la corrida guardada, si se guardó."""
+
+    code: int
+    run_id: str | None = None
+
+
+@dataclass
+class _Ctx:
+    request: EvalRequest
+    harness: Any
+    banco: Any
+    out: TextIO
+    err: TextIO
+    store: EvalRunStore | None
+    progress: Progress | None
+    run_id: str | None = None
+
+    def say(self, text: str = "", *, end: str = "\n") -> None:
+        print(text, end=end, file=self.out)
+
+    def warn(self, text: str) -> None:
+        print(text, file=self.err, flush=True)
+
+    def step(self, case: str, index: int, total: int, state: str) -> None:
+        if self.progress is not None:
+            self.progress({"case": case, "index": index, "total": total, "state": state})
+
+
+def load_modules() -> tuple[Any, Any]:
+    """`harness` y `banco` de `tests/eval`. Sin el gold set, un motivo claro."""
+    from agent_review.eval_score import _modules
+
+    try:
+        return _modules()
+    except ImportError as exc:
+        raise EvalRefused(
+            f"no se encuentra el harness del gold set junto a {goldset_root()}: "
+            "la imagen o el montaje no traen tests/eval"
+        ) from exc
+
+
+def measure_errors() -> tuple[type[BaseException], ...]:
+    """Lo que hace inválida una medida: un lote sin revisar o un prompt que no casa."""
+    harness, _banco = load_modules()
+    return (harness.IncompleteMeasurement, FingerprintMismatch)
+
+
+def run_eval(
+    request: EvalRequest,
+    *,
+    out: TextIO | None = None,
+    err: TextIO | None = None,
+    store: EvalRunStore | None = None,
+    progress: Progress | None = None,
+) -> EvalOutcome:
+    """Corre la petición. Imprime lo de la consola y guarda la corrida.
+
+    `store` vacío abre Postgres con `DATABASE_URL`, como siempre hizo la
+    consola. Un `record` o un `live` que no se puede medir levanta la
+    excepción del harness: la consola sale 2, el trabajo va a la DLQ.
+    """
+    harness, banco = load_modules()
+    ctx = _Ctx(
+        request=request,
+        harness=harness,
+        banco=banco,
+        out=out or sys.stdout,
+        err=err or sys.stderr,
+        store=store,
+        progress=progress,
+    )
+    if request.mode == "banco":
+        code = _banco(ctx)
+        return EvalOutcome(code, ctx.run_id)
+    # El dial de fábrica enciende las herramientas para todas las personas; la
+    # medida sin `tools` sigue siendo la de una llamada por lote (008).
+    settings = Settings().model_copy(update={"review_tools_roles": ROLE if request.tools else ""})
+    code = 0
+    scored: list[Scored] = []
+    sink = scored if request.mode in ("report", "live") else None
+    dirs = _case_dirs(request.cases)
+    for index, case_dir in enumerate(dirs):
+        ctx.step(case_dir.name, index, len(dirs), "empieza")
+        try:
+            code = max(code, _run_one(ctx, case_dir, settings, sink))
+        except measure_errors() as exc:
+            if request.mode != "report":
+                raise
+            ctx.warn(f"medida invalida: {exc}")
+            scored.append(Scored(harness.load_case(case_dir).name, "fabrica", invalid=str(exc)))
+            _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
+            return EvalOutcome(2, ctx.run_id)
+        ctx.step(case_dir.name, index, len(dirs), "termina")
+    if sink is not None:
+        _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
+    return EvalOutcome(code, ctx.run_id)
+
+
+def _request_config(ctx: _Ctx) -> dict[str, object]:
+    """El documento de la fábrica, con lo que la petición enciende."""
+    config = replace(
+        ctx.banco.factory_config(),
+        tools=ctx.request.tools,
+        verifier=ctx.request.verifier,
+    )
+    return _config_dict(config)
+
+
+def _banco(ctx: _Ctx) -> int:
+    """Fábrica y `auto` sobre los casos. No lee `recorded.json` para `auto`."""
+    banco = ctx.banco
+    harness = ctx.harness
+    code = 0
+    configs = (banco.factory_config(), banco.auto_config())
+    scored: list[Scored] = []
+    for config in configs:
+        ctx.say(banco.format_config(config))
+    dirs = _case_dirs(ctx.request.cases)
+    for index, case_dir in enumerate(dirs):
+        ctx.step(case_dir.name, index, len(dirs), "empieza")
+        case = harness.load_case(case_dir)
+        cells = banco.judge(tuple(banco.measure_cell(case, case_dir, config) for config in configs))
+        for config, cell in zip(configs, cells, strict=True):
+            ctx.say(banco.format_cell(cell))
+            scored.append(_scored_cell(banco, case, cell, tools=config.tools))
+            hits: tuple[Any, ...]
+            if cell.invalid:
+                hits = (banco.GateHit("invalida", cell.invalid),)
+            elif cell.report is not None:
+                hits = banco.gate_hits(case, cell.report)
+            else:
+                hits = ()
+            for hit in hits:
+                ctx.warn(f"compuerta {hit.code}: {hit.detail}")
+            if hits:
+                code = 1
+        ctx.step(case_dir.name, index, len(dirs), "termina")
+    _persist(
+        ctx,
+        Settings(),
+        command="banco",
+        config={
+            "name": "banco",
+            "guide_sha256": configs[0].guide_sha256,
+            "configs": [_config_dict(item) for item in configs],
+        },
+        scored=scored,
+    )
+    return code
+
+
+def case_dirs(cases: tuple[str, ...] = ()) -> list[Path]:
+    """Directorios de los casos pedidos; todos si no se pide ninguno."""
+    return _case_dirs(cases)
+
+
+def _case_dirs(cases: tuple[str, ...]) -> list[Path]:
+    root = goldset_root()
+    if cases:
+        found: list[Path] = []
+        for raw in cases:
+            path = Path(raw)
+            if not path.is_dir() and (root / raw).is_dir():
+                path = root / raw
+            found.append(path)
+        return found
+    discovered = sorted(path.parent for path in root.glob("*/labels.yaml"))
+    if not discovered:
+        raise EvalRefused(f"no hay casos en {root}")
+    return discovered
+
+
+def _persona_guide() -> str:
+    """Guía de fábrica de `correctness`, la misma que monta el worker sin dial."""
+    return role_body(Settings().node_prompts, ROLE)["guide"]
+
+
+def _tool_limits(settings: Settings) -> ContextLimits:
+    return ContextLimits(
+        max_turns=settings.review_tools_max_turns,
+        max_calls=settings.review_tools_max_calls,
+        max_bytes=settings.review_tools_max_bytes,
+    )
+
+
+def _reader_factory(ctx: _Ctx, case: Any, settings: Settings) -> Any:
+    """Fabrica del caso si el rol esta activado y hay fixtures (014 RH10/RH11).
+
+    `tools` activa el mismo opt-in que el dial `review_tools_roles` del worker
+    (los diales no se leen del entorno, 039 D1); sin fixtures versionados o sin
+    `tools`, el caso corre por el camino de 008 (una llamada por lote), que es el
+    default de la medida.
+    """
+    if ROLE not in settings.review_tools_roles_list:
+        return None
+    if case.fixtures is None:
+        raise EvalRefused(
+            f"el caso no trae `fixtures/head`: no se puede medir {ROLE} con herramientas; "
+            "versiona los ficheros del caso (Q4 de 014) o quita `--tools`"
+        )
+    return ctx.harness.fixture_reader_factory(case)
+
+
+def _run_one(
+    ctx: _Ctx,
+    case_dir: Path,
+    settings: Settings,
+    sink: list[Scored] | None = None,
+) -> int:
+    harness = ctx.harness
+    request = ctx.request
+    case = harness.load_case(case_dir)
+    reader_factory = _reader_factory(ctx, case, settings)
+    tool_limits = _tool_limits(settings) if reader_factory is not None else None
+    recording_path = case_dir / request.recording
+
+    if request.mode == "record":
+        return _record(
+            ctx,
+            case,
+            recording_path,
+            reader_factory=reader_factory,
+            tool_limits=tool_limits,
+        )
+    if request.mode == "live":
+        return _report(
+            ctx,
+            case,
+            llm=harness.UsageMeter(_live_llm(ctx, recording=None)),
+            mode="live",
+            reader_factory=reader_factory,
+            tool_limits=tool_limits,
+            verifier=(
+                harness.fixture_verifier(case, _live_llm(ctx, recording=None, role="verifier"))
+                if request.verifier
+                else None
+            ),
+            sink=sink,
+        )
+    if not recording_path.exists():
+        if request.compare:
+            ctx.warn(f"{case.name}: no hay grabación que comparar")
+            return 2
+        _print_oracle(ctx, case)
+        if sink is not None:
+            sink.append(Scored(case.name, "fabrica", invalid="sin grabación recorded.json"))
+        return 0
+    recording = harness.Recording.load(recording_path)
+    llm = harness.ReplayLlm(recording, case, role=ROLE)
+    verifier = harness.fixture_verifier(case, harness.ReplayLlm(recording, case, role="verifier"))
+    return _report(
+        ctx,
+        case,
+        llm=llm,
+        mode="replay",
+        recording=recording,
+        reader_factory=reader_factory,
+        tool_limits=tool_limits,
+        verifier=verifier if request.verifier else None,
+        sink=sink,
+    )
+
+
+def _print_oracle(ctx: _Ctx, case: Any) -> None:
+    """El caso sin grabación no tiene recall: se enseña el oráculo y nada más."""
+    ctx.say(
+        f"{case.name}  size={case.size}  sin grabación: no hay medida  "
+        f"expected={len(case.expected)}  must_not_report={len(case.must_not_report)}  "
+        f"acceptable={len(case.acceptable)}"
+    )
+    for label in case.expected:
+        ctx.say(f"  esperado  {label.difficulty:<6}  {label.severity}  {label.id}")
+    for label in case.must_not_report:
+        ctx.say(f"  trampa    {label.difficulty:<6}  {label.id}")
+
+
+def _record(
+    ctx: _Ctx,
+    case: Any,
+    recording_path: Path,
+    *,
+    reader_factory: Any,
+    tool_limits: ContextLimits | None,
+) -> int:
+    harness = ctx.harness
+    recording = harness.Recording(
+        case=case.name,
+        case_fingerprint=harness.case_fingerprint(case),
+        calls={},
+    )
+    # Sin tracker, la grabacion solo sabria el orden global; el tracker etiqueta
+    # lote y turno de cada llamada (023 E0e).
+    tracker = harness.BatchTracker()
+    report, _run = _evaluate(
+        ctx,
+        case,
+        llm=_ProgressLlm(
+            _live_llm(ctx, recording=recording, tracker=tracker), role=ROLE, err=ctx.err
+        ),
+        mode="live",
+        recording=recording,
+        reader_factory=reader_factory,
+        tool_limits=tool_limits,
+        verifier=(
+            harness.fixture_verifier(
+                case,
+                _ProgressLlm(
+                    _live_llm(ctx, recording=recording, role="verifier"),
+                    role="verifier",
+                    err=ctx.err,
+                ),
+            )
+            if ctx.request.verifier
+            else None
+        ),
+    )
+    recording_path.write_text(recording.dump(), encoding="utf-8")
+    ctx.say(
+        f"Grabadas {len(recording.calls)} llamada(s) en {recording_path} "
+        f"· {len(report.matched) + len(report.unmatched)} hallazgo(s) publicado(s)"
+    )
+    return 0
+
+
+def _report(
+    ctx: _Ctx,
+    case: Any,
+    *,
+    llm: Any,
+    mode: str,
+    recording: Any = None,
+    reader_factory: Any = None,
+    tool_limits: ContextLimits | None = None,
+    verifier: Any = None,
+    sink: list[Scored] | None = None,
+) -> int:
+    harness = ctx.harness
+    report, run = _evaluate(
+        ctx,
+        case,
+        llm=llm,
+        mode=mode,
+        recording=recording,
+        reader_factory=reader_factory,
+        tool_limits=tool_limits,
+        verifier=verifier,
+    )
+    if sink is not None:
+        scored = score_published(
+            case,
+            run.published,
+            skipped={
+                path: str(getattr(reason, "value", reason)) for path, reason in run.skipped.items()
+            },
+            tools=reader_factory is not None,
+            groups=run.groups,
+            mode=mode,
+            config_name="fabrica",
+        )
+        sink.append(scored)
+    ctx.say(harness.to_json(report), end="")
+    hits = ctx.banco.gate_hits(case, report)
+    for hit in hits:
+        ctx.warn(f"compuerta {hit.code}: {hit.detail}")
+    if ctx.request.compare:
+        baseline = _load_report(harness, Path(ctx.request.compare))
+        ctx.say(
+            f"\nVeredicto frente a {ctx.request.compare}: {harness.compare(report, baseline).value}"
+        )
+    if ctx.request.strict and hits:
+        return 1
+    return 0
+
+
+def _evaluate(
+    ctx: _Ctx,
+    case: Any,
+    *,
+    llm: Any,
+    mode: str,
+    recording: Any = None,
+    reader_factory: Any = None,
+    tool_limits: ContextLimits | None = None,
+    verifier: Any = None,
+) -> Any:
+    return ctx.harness.evaluate_detail(
+        case,
+        llm=llm,
+        policy=_case_policy(case),
+        mode=mode,
+        recording=recording,
+        reader_factory=reader_factory,
+        tool_limits=tool_limits,
+        verifier=verifier,
+        guide=_persona_guide(),
+        diff_strategy=_case_diff_strategy(ctx, case),
+        batch_max_chars=_case_batch_chars(ctx, case),
+        budget_total=_case_budget(case),
+    )
+
+
+def _case_diff_strategy(ctx: _Ctx, case: Any) -> str:
+    """`scope.diff_strategy` del caso manda sobre la fábrica (070 C2).
+
+    Un caso que necesita partirse en lotes lo declara en su `labels.yaml`; el
+    resto sigue con el camino de la fábrica. Un valor que no es una estrategia
+    conocida se rechaza aquí: dentro del grafo caería a `entero` en silencio y el
+    caso mediría un camino que no declara.
+    """
+    value = case.scope.get("diff_strategy")
+    if value is None:
+        return str(ctx.banco.factory_config().diff_strategy)
+    if not isinstance(value, str) or value not in ("entero", "auto"):
+        raise EvalRefused(
+            f"el caso {case.name} declara diff_strategy={value!r}; vale 'entero' o 'auto'"
+        )
+    return value
+
+
+def _case_batch_chars(ctx: _Ctx, case: Any) -> int:
+    """`scope.batch_max_chars` del caso manda sobre la fábrica (070 C2).
+
+    Un tope bajo parte el diff en varios lotes sin inflar el caso: lo que se mide
+    es la forma del PR grande, no el tamaño del fichero.
+    """
+    value = case.scope.get("batch_max_chars")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return int(ctx.banco.factory_config().batch_max_chars)
+
+
+def _case_budget(case: Any) -> int:
+    """`scope.budget_tokens_per_pr` del caso, o el de la fábrica (070 C2).
+
+    Hace falta en cuanto el caso se parte en grupos: sin presupuesto no se lanza
+    ningún par y la corrida sale vacía sin decirlo.
+    """
+    value = case.scope.get("budget_tokens_per_pr")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return Settings().llm_budget_tokens_per_pr
+
+
+def _case_policy(case: Any) -> PolicyEngine:
+    """Politica del caso: la versionada. Desde 012 el `scope` no recorta por numero."""
+    return load_policy(Settings().autonomy_policy)
+
+
+def _live_llm(ctx: _Ctx, *, recording: Any, role: str = ROLE, tracker: Any = None) -> Any:
+    settings = Settings()
+    # `llm_reviewer_enabled` es un dial (040 D9): el eval no lo mira.
+    registry = ModelRegistry.from_settings(settings, gated=False)
+    port = registry.port_for(role)
+    if port is None:
+        raise EvalRefused(
+            f"El rol {role!r} no tiene modelo en el registro (models_registry): publica "
+            "el modelo del rol, o pasa credenciales para `make eval RECORD=1`."
+        )
+    if recording is None:
+        return port
+    return ctx.harness.RecordingLlm(port, recording, role=role, tracker=tracker)
+
+
+class _ProgressLlm:
+    """Envuelve el puerto de grabacion y deja una linea por llamada en stderr.
+
+    Una regrabacion tarda minutos sin ninguna senal intermedia; esto dice por
+    donde va (llamadas y tokens) sin tocar la grabacion ni el informe.
+    """
+
+    def __init__(self, inner: Any, *, role: str, err: TextIO) -> None:
+        self._inner = inner
+        self._role = role
+        self._err = err
+        self._calls = 0
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def complete(self, **kwargs: Any) -> Any:
+        reply = self._inner.complete(**kwargs)
+        self._calls += 1
+        print(
+            f"  [{self._calls}] {self._role}: {reply.total_tokens} tokens "
+            f"(finish={reply.finish_reason or '?'})",
+            file=self._err,
+            flush=True,
+        )
+        return reply
+
+
+def _config_dict(config: Any) -> dict[str, object]:
+    return {
+        "name": config.name,
+        "diff_strategy": config.diff_strategy,
+        "batch_max_chars": config.batch_max_chars,
+        "tools": config.tools,
+        "verifier": config.verifier,
+        "roster": list(config.roster),
+        "model_id": config.model_id,
+        "guide_sha256": config.guide_sha256,
+    }
+
+
+def _persist(
+    ctx: _Ctx,
+    settings: Settings,
+    *,
+    command: str,
+    config: dict[str, object],
+    scored: list[Scored],
+) -> None:
+    if not scored:
+        return
+    store = ctx.store
+    if store is None:
+        store = try_store(settings.database_url, timeout=1)
+    if store is None:
+        ctx.warn("la corrida no se guardó: la base no responde")
+        return
+    try:
+        run_id = remember(
+            store,
+            mode="live" if ctx.request.mode == "live" else "replay",
+            origin=ctx.request.origin,
+            command=command,
+            config=config,
+            guide_hash=str(config.get("guide_sha256") or ""),
+            scored=scored,
+        )
+    except Exception as exc:
+        ctx.warn(f"la corrida no se guardó: {exc}")
+        return
+    ctx.run_id = run_id
+    ctx.warn(f"corrida {run_id}")
+
+
+def _scored_cell(banco: Any, case: Any, cell: Any, *, tools: bool) -> Scored:
+    if cell.report is None:
+        return Scored(
+            cell.case,
+            cell.config,
+            invalid=cell.invalid or "sin grabación",
+            groups=cell.groups,
+            path=cell.path,
+            verdict=cell.verdict,
+        )
+    scored = score_published(
+        case,
+        cell.published,
+        skipped=cell.skipped,
+        tools=tools,
+        groups=cell.groups,
+        path=cell.path,
+        config_name=cell.config,
+    )
+    hits = banco.gate_hits(case, cell.report)
+    return Scored(
+        case_name=case.name,
+        config_name=cell.config,
+        report=asdict(cell.report),
+        gates=tuple({"code": hit.code, "detail": hit.detail} for hit in hits),
+        verdict=cell.verdict,
+        groups=cell.groups,
+        path=cell.path,
+        attribution=scored.attribution,
+    )
+
+
+def _load_report(harness: Any, path: Path) -> Any:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return harness.Report(
+        case=data["case"],
+        mode=data["mode"],
+        fingerprints=data.get("fingerprints", {}),
+        counts=data.get("counts", {}),
+        metrics=data.get("metrics", {}),
+        usage=data.get("usage", {}),
+        cache=data.get("cache", {}),
+        cache_by_batch=data.get("cache_by_batch", {}),
+        operations=data.get("operations", {}),
+        skipped=data.get("skipped", {}),
+        matched=tuple(data.get("matched", [])),
+        unmatched=tuple(data.get("unmatched", [])),
+        missing=tuple(data.get("missing", [])),
+        acceptable=tuple(data.get("acceptable", [])),
+        inverted=tuple(data.get("inverted", [])),
+    )

@@ -7,10 +7,10 @@
 
 ## Bloque A — núcleo compartido
 
-- [ ] **GE1** `EvalRequest` y `run_eval()` en `src/agent_review/eval_jobs.py`;
+- [x] **GE1** `EvalRequest` y `run_eval()` en `src/agent_review/eval_jobs.py`;
       `scripts/eval.py` construye la petición para `report`, `record`, `live` y
       `banco`, sin cambiar su salida ni su código de salida.
-- [ ] **GE2** Test de paridad: la misma petición por la consola y por un trabajo
+- [x] **GE2** Test de paridad: la misma petición por la consola y por un trabajo
       guarda la misma corrida, salvo `origin`.
 - [ ] **GE3** Migración 27 `eval_recordings`; grabar desde un trabajo deja una
       candidata; `Recording` desde un diccionario; la configuración de la corrida
