@@ -221,3 +221,72 @@ def test_comparar_dos_corridas_celda_a_celda(estado: dict[str, Any]) -> None:
     assert cells["m-pedido"]["verdict"] == ""
     assert "no tiene esta celda" in cells["m-pedido"]["reason"]
     assert ajena.status_code == 404
+
+
+# --- 088 AF39: el escritorio elige la configuración ---------------------------
+
+
+def _pedida(estado: dict[str, Any]) -> EvalRequest:
+    return EvalRequest.from_dict(estado["eval_queue"].dequeue().request)
+
+
+@pytest.mark.parametrize(
+    ("pedido", "config", "recording"),
+    [
+        ({}, "grafo", "recorded_grafo.json"),
+        ({"config": "grafo"}, "grafo", "recorded_grafo.json"),
+        ({"config": "correctness"}, "correctness", "recorded.json"),
+        ({"config": "correctness", "tools": True}, "correctness", "recorded_tools.json"),
+        # Sin nombrarla, herramientas o verificador piden `correctness`, como la consola.
+        ({"tools": True}, "correctness", "recorded_tools.json"),
+    ],
+)
+def test_la_medida_lleva_la_configuracion_elegida(
+    estado: dict[str, Any], pedido: dict[str, Any], config: str, recording: str
+) -> None:
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            "/api/eval/jobs", headers=_headers(), json={"cases": ["s-reembolso"], **pedido}
+        )
+    assert response.status_code == 202
+    pedida = _pedida(estado)
+    assert pedida.config == config
+    assert pedida.recording == recording
+
+
+@pytest.mark.parametrize("casilla", ["tools", "verifier"])
+def test_el_grafo_no_acepta_las_casillas_de_correctness(
+    estado: dict[str, Any], casilla: str
+) -> None:
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            "/api/eval/jobs",
+            headers=_headers(),
+            json={"cases": ["s-reembolso"], "config": "grafo", casilla: True},
+        )
+    assert response.status_code == 400
+    assert "correctness" in response.json()["detail"]
+    assert estado["eval_queue"].pending() == 0
+
+
+def test_una_configuracion_desconocida_es_422(estado: dict[str, Any]) -> None:
+    with TestClient(web_main.app) as client:
+        response = client.post("/api/eval/jobs", headers=_headers(), json={"config": "otra"})
+    assert response.status_code == 422
+
+
+def test_la_candidata_impone_su_configuracion(estado: dict[str, Any]) -> None:
+    """Una candidata del grafo se repite con el grafo aunque el formulario diga otra."""
+    candidata = _candidata(estado["eval_recording_store"], name="recorded_grafo.json")
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            "/api/eval/jobs",
+            headers=_headers(),
+            json={"candidate": candidata, "config": "correctness", "verifier": True},
+        )
+    assert response.status_code == 202
+    pedida = _pedida(estado)
+    assert pedida.config == "grafo"
+    assert pedida.recording == "recorded_grafo.json"
+    assert pedida.tools is False
+    assert pedida.verifier is False

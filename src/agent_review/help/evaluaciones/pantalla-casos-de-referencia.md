@@ -45,8 +45,9 @@ Solo lo ve quien tiene el rol de operador. Arriba se elige el modo:
 
 Debajo, según el modo:
 
-- **Leer otros ficheros**: el revisor puede abrir otros ficheros del caso. Ver [leer otros ficheros](glosario#leer-otros-ficheros). No sale en la Comparativa.
-- **Verificador**: un segundo paso repasa los hallazgos. En Repetición y Regrabar marca también «Leer otros ficheros», y esa casilla queda fija. Ver [verificador](glosario#verificador). No sale en la Comparativa.
+- **Qué se mide**: [Grafo de producción](glosario#configuracion-grafo), por defecto, o [De fábrica](glosario#configuracion-de-fabrica), un solo revisor. Una línea gris explica la elegida. Si en Grabación eliges una candidata, la candidata decide (por su grabación) y el selector queda fijo. No sale en la Comparativa.
+- **Leer otros ficheros**: el revisor puede abrir otros ficheros del caso. Ver [leer otros ficheros](glosario#leer-otros-ficheros). Solo con De fábrica.
+- **Verificador**: un segundo paso repasa los hallazgos. En Repetición y Regrabar marca también «Leer otros ficheros», y esa casilla queda fija. Ver [verificador](glosario#verificador). Solo con De fábrica.
 - **Fallar si falla un control**: solo en Repetición; al cambiar de modo se desmarca. La medición termina con error si falla algún [control obligatorio](glosario#control-obligatorio). Ver [prueba de regresión estricta](glosario#prueba-de-regresion-estricta).
 - **Grabación**: solo en Repetición. «Grabación oficial» usa la del repositorio; una candidata mide solo su caso con ella.
 

@@ -17,6 +17,7 @@ No siempre hace falta medir todo. Esta guía explica cómo elegir los casos y qu
 
 - Hace falta el rol de [operador](glosario#operador).
 - La Repetición no gasta. En vivo y Regrabar sí.
+- Por defecto se mide el [grafo de producción](glosario#configuracion-grafo), con su grabación `recorded_grafo.json`. Las casillas «Leer otros ficheros» y «Verificador» solo salen con «Qué se mide: De fábrica».
 - En Repetición, con «Leer otros ficheros» o «Verificador» hace falta que el caso tenga la grabación con lectura de otros ficheros (`recorded_tools.json`). Si no la tiene, no hay medida: grábala antes con Regrabar y «Leer otros ficheros».
 
 ## Paso 1. Marca los casos
@@ -27,7 +28,9 @@ En la [pantalla Casos de referencia](pantalla-casos-de-referencia), marca las ca
 
 **Repetición** para no gastar; **En vivo** para preguntar al modelo de hoy.
 
-## Paso 3. Marca las casillas
+## Paso 3. Elige qué se mide y marca las casillas
+
+En **Qué se mide**, **Grafo de producción** pasa la review entera; **De fábrica**, un solo revisor de correctness. Las dos primeras casillas son de De fábrica.
 
 | Casilla | Qué cambia |
 |---|---|
@@ -54,7 +57,7 @@ Usa «Comparar con…» frente a una repetición de fábrica de los mismos casos
 
 ## Para profundizar
 
-Las casillas son las variables de `make eval`: «Leer otros ficheros» es `TOOLS=1`, «Verificador» es `VERIFIER=1` (que implica `TOOLS=1`) y «Fallar si falla un control» es `STRICT=1`. Los casos marcados son `--case`. La API valida cada nombre contra `tests/eval/gold/` y, leyendo otros ficheros, cambia la grabación a `recorded_tools.json` (`web/eval_api.py`). Leyendo otros ficheros, la medida activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head` con `fixture_reader_factory()`.
+«Qué se mide» es `CONFIG=grafo` o `CONFIG=correctness`. Las casillas son las variables de `make eval`: «Leer otros ficheros» es `TOOLS=1`, «Verificador» es `VERIFIER=1` (que implica `TOOLS=1`) y «Fallar si falla un control» es `STRICT=1`. Los casos marcados son `--case`. La API valida cada nombre contra `tests/eval/gold/` y, leyendo otros ficheros, cambia la grabación a `recorded_tools.json` (`web/eval_api.py`). Leyendo otros ficheros, la medida activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head` con `fixture_reader_factory()`.
 
 ## Ver también
 

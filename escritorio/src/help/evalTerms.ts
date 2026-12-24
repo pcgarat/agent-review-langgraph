@@ -45,6 +45,7 @@ const ORIGIN: Record<string, EvalTerm> = {
 }
 
 const CONFIG: Record<string, EvalTerm> = {
+  grafo: { label: 'Grafo de producción', term: 'configuracion-grafo' },
   fabrica: { label: 'De fábrica', term: 'configuracion-de-fabrica' },
   auto: { label: 'Por grupos', term: 'configuracion-por-grupos' },
   publicada: { label: 'Del despliegue', term: 'configuracion-del-despliegue' },
@@ -120,6 +121,7 @@ export const RAW_CODES: readonly string[] = [
   'no concluyente',
   'replay',
   'live',
+  'grafo',
   'fabrica',
   'auto',
   'publicada',

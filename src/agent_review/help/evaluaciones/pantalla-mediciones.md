@@ -22,7 +22,7 @@ Cada línea tiene dos renglones. El primero dice qué se hizo y sobre qué casos
 2. **El alcance**: con un caso, su nombre; con dos o tres, sus nombres separados por comas; con más, «N casos».
 3. **El [resultado](glosario#resultado)**, como etiqueta de color: [Aprobada](glosario#resultado-aprobada) en verde, [Controles fallidos](glosario#resultado-controles-fallidos) en naranja, [No medible](glosario#resultado-no-medible) en rojo, [Diagnóstico](glosario#resultado-diagnostico) en azul y [En curso](glosario#resultado-en-curso) en gris.
 
-El segundo renglón, en gris, dice cuándo se hizo, en tu hora local («24 dic 2026, 2:40»), y con qué [configuración](glosario#configuracion): «De fábrica», «Por grupos» o «Del despliegue»; en una comparativa, «De fábrica y Por grupos».
+El segundo renglón, en gris, dice cuándo se hizo, en tu hora local («24 dic 2026, 2:40»), y con qué [configuración](glosario#configuracion): «Grafo de producción», «De fábrica», «Por grupos» o «Del despliegue»; en una comparativa, «De fábrica y Por grupos».
 
 Por ejemplo, `Repetición · 7 casos` con la etiqueta naranja «Controles fallidos» es una repetición de los siete casos en la que falló algún control, y `En vivo · s-reembolso` es una medida en vivo de un solo caso. Pasa el ratón por el primer renglón para ver el identificador (`ev-…`), la lista completa de casos y el commit, si se conoce.
 

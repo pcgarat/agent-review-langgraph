@@ -4,11 +4,12 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
-import { formModeOf } from '@/help/evalTerms'
+import { configOf, formModeOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { openCandidate, openEval } from '@/panels/desk/evalTabs'
 import {
   MODE_LABELS,
+  configOfRecording,
   estimateText,
   failureText,
   postConfirmed,
@@ -18,6 +19,7 @@ import {
   type Estimate,
   type GoldsetCase,
   type GoldsetList,
+  type MeasureConfig,
 } from '@/panels/desk/goldset'
 import { JobProgress } from '@/panels/desk/JobProgress'
 import { openGoldsetCards } from '@/panels/desk/reviewTabs'
@@ -28,6 +30,28 @@ import type { PanelParams } from '@/workspace/registry'
 interface GoldsetLaunch {
   runs: { case: string; review_key: string }[]
 }
+
+/** Las dos configuraciones del formulario, con el código que guarda la medición (`grafo`, `fabrica`). */
+interface MeasureOption {
+  value: MeasureConfig
+  code: string
+  help: string
+}
+
+const GRAFO: MeasureOption = {
+  value: 'grafo',
+  code: 'grafo',
+  help: 'El grafo de producción: orquestador, todas las personas, costuras y verificador, con los diales de fábrica. Es lo que mide make eval.',
+}
+
+const MEASURE_CONFIGS: MeasureOption[] = [
+  GRAFO,
+  {
+    value: 'correctness',
+    code: 'fabrica',
+    help: 'Un solo revisor de correctness, sin orquestador. Puede leer otros ficheros y pasar por el verificador.',
+  },
+]
 
 const MODE_HELP: Record<EvalMode, string> = {
   report: 'Repite las respuestas grabadas, sin llamar al modelo: es la prueba de regresión de make eval.',
@@ -60,6 +84,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [mode, setMode] = useState<EvalMode>('report')
+  const [config, setConfig] = useState<MeasureConfig>('grafo')
   const [tools, setTools] = useState(false)
   const [verifier, setVerifier] = useState(false)
   const [strict, setStrict] = useState(false)
@@ -103,11 +128,15 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     setPending(true)
     // La candidata solo cuenta en Replay: en otro modo, los casos son los marcados.
     const withCandidate = mode === 'report' ? candidate : ''
+    // Las casillas son de `correctness`; una candidata impone la configuración de su grabación.
+    const own = list?.cases.flatMap((row) => row.candidates).find((item) => item.id === withCandidate)
+    const correctness = (own ? configOfRecording(own.recording) : config) === 'correctness'
     const body: EvalJobBody = {
       mode,
       cases: withCandidate !== '' ? [] : selected,
-      tools,
-      verifier,
+      config,
+      tools: correctness && tools,
+      verifier: correctness && verifier,
       // «Estricta» solo existe en Replay: en otro modo no viaja aunque quedara marcada (085 D2).
       strict: mode === 'report' && strict,
       candidate: withCandidate,
@@ -172,6 +201,9 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
 
   const candidates = list.cases.flatMap((row) => row.candidates)
   const verifierImpliesTools = verifier && (mode === 'report' || mode === 'record')
+  const chosen = mode === 'report' ? candidates.find((item) => item.id === candidate) : undefined
+  const imposed = chosen ? configOfRecording(chosen.recording) : null
+  const measured = MEASURE_CONFIGS.find((item) => item.value === (imposed ?? config)) ?? GRAFO
 
   return (
     <div className="panel-scroll">
@@ -287,17 +319,46 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             />
             <Typography.Text type="secondary">{MODE_HELP[mode]}</Typography.Text>
             {mode !== 'banco' ? (
+              <>
+                <HelpTip term="configuracion" focusable={false}>
+                  <Typography.Text type="secondary">Qué se mide</Typography.Text>
+                </HelpTip>
+                <Segmented<MeasureConfig>
+                  aria-label="Qué se mide"
+                  value={imposed ?? config}
+                  disabled={imposed !== null}
+                  onChange={(value) => setConfig(value)}
+                  options={MEASURE_CONFIGS.map((item) => ({
+                    value: item.value,
+                    label: (
+                      <HelpTip term={configOf(item.code).term} focusable={false}>
+                        {configOf(item.code).label}
+                      </HelpTip>
+                    ),
+                  }))}
+                />
+                <Typography.Text type="secondary">
+                  {imposed !== null ? 'La candidata decide qué se mide. ' : ''}
+                  {measured.help}
+                </Typography.Text>
+              </>
+            ) : null}
+            {mode !== 'banco' ? (
               <Flex wrap gap={12}>
-                <Checkbox checked={tools || verifierImpliesTools} disabled={verifierImpliesTools} onChange={(event) => setTools(event.target.checked)}>
-                  <HelpTip term="leer-otros-ficheros" focusable={false}>
-                    Leer otros ficheros
-                  </HelpTip>
-                </Checkbox>
-                <Checkbox checked={verifier} onChange={(event) => setVerifier(event.target.checked)}>
-                  <HelpTip term="verificador" focusable={false}>
-                    Verificador
-                  </HelpTip>
-                </Checkbox>
+                {measured.value === 'correctness' ? (
+                  <>
+                    <Checkbox checked={tools || verifierImpliesTools} disabled={verifierImpliesTools} onChange={(event) => setTools(event.target.checked)}>
+                      <HelpTip term="leer-otros-ficheros" focusable={false}>
+                        Leer otros ficheros
+                      </HelpTip>
+                    </Checkbox>
+                    <Checkbox checked={verifier} onChange={(event) => setVerifier(event.target.checked)}>
+                      <HelpTip term="verificador" focusable={false}>
+                        Verificador
+                      </HelpTip>
+                    </Checkbox>
+                  </>
+                ) : null}
                 {mode === 'report' ? (
                   <Checkbox checked={strict} onChange={(event) => setStrict(event.target.checked)}>
                     <HelpTip term="prueba-de-regresion-estricta" focusable={false}>

@@ -574,7 +574,13 @@ def test_la_consola_con_herramientas_pide_correctness(
     ]
 
 
-def test_sin_grabacion_del_grafo_no_hay_medida() -> None:
+def test_sin_grabacion_del_grafo_no_hay_medida(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Una copia sin `recorded_grafo.json`: los casos del repo ya la van teniendo (AF6).
+    root = _gold_copy(tmp_path)
+    (root / "s-reembolso" / "recorded_grafo.json").unlink(missing_ok=True)
+    monkeypatch.setattr(eval_jobs, "goldset_root", lambda: root)
     store = MemoryEvalRunStore()
     out = io.StringIO()
     outcome = run_eval(EvalRequest(cases=("s-reembolso",)), out=out, err=io.StringIO(), store=store)
@@ -743,3 +749,21 @@ def test_una_grabacion_con_lotes_sin_revisar_no_se_guarda(
             recordings=grabaciones,
         )
     assert grabaciones.list("s-reembolso") == []
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("recorded_grafo.json", ("grafo", False)),
+        ("recorded.json", ("correctness", False)),
+        ("recorded_tools.json", ("correctness", True)),
+    ],
+)
+def test_la_grabacion_dice_su_configuracion(name: str, expected: tuple[str, bool]) -> None:
+    assert eval_jobs.config_of_recording(name) == expected
+
+
+def test_sin_configuracion_manda_la_regla_de_la_consola() -> None:
+    assert eval_jobs.default_config(tools=False, verifier=False) == "grafo"
+    assert eval_jobs.default_config(tools=True, verifier=False) == "correctness"
+    assert eval_jobs.default_config(tools=False, verifier=True) == "correctness"

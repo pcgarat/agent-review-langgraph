@@ -48,6 +48,24 @@ def default_recording(config: str, *, tools: bool = False) -> str:
     return "recorded_tools.json" if tools else "recorded.json"
 
 
+def config_of_recording(name: str) -> tuple[str, bool]:
+    """Configuración y `tools` de una grabación por su fichero (088 AF39).
+
+    Una candidata no dice su configuración: la da el fichero al que se promueve.
+    """
+    if name == GRAPH_RECORDING:
+        return CONFIG_GRAFO, False
+    return CONFIG_CORRECTNESS, name == "recorded_tools.json"
+
+
+def default_config(*, tools: bool, verifier: bool) -> str:
+    """La configuración si la petición no la nombra: la de `make eval` (088 AF39).
+
+    Pedir herramientas o verificador es pedir `correctness`, como en la consola.
+    """
+    return CONFIG_CORRECTNESS if tools or verifier else CONFIG_GRAFO
+
+
 # Avance de un trabajo: `{"case", "index", "total", "state"}`. La consola no lo usa.
 Progress = Callable[[Mapping[str, object]], None]
 

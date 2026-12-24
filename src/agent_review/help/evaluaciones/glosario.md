@@ -256,19 +256,28 @@ Sale como etiqueta gris en la ficha de la medición, tras el modo. Una medición
 
 El conjunto de ajustes con el que se midió un caso: cómo se parte el diff, el tamaño del lote, si lee otros ficheros o pasa por el verificador, qué personas y qué modelo.
 
-En la tabla de la medición, la columna «Configuración» dice cuál: [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos».
+En la tabla de la medición, la columna «Configuración» dice cuál: [Grafo de producción](#configuracion-grafo), [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos».
 
 > [!TECH]
-> Es el `EvalConfig` de `tests/eval/banco.py`, guardado en la medición como `config_document`. No es un dial publicado.
+> Se guarda en la medición como `config_document`: `graph_config()` (`eval_jobs.py`) en el grafo de producción y el `EvalConfig` de `tests/eval/banco.py` en las demás. No es un dial publicado.
+
+### Grafo de producción {#configuracion-grafo}
+
+La review entera que corre el despliegue, con sus diales de fábrica: orquestador, todas las personas con modelo, costuras y verificador.
+
+Es lo que mide `make eval` y la opción por defecto de «Qué se mide» en el formulario Medir. Las casillas Leer otros ficheros y Verificador no salen: el grafo ya los monta según sus diales. Su repetición usa su propia grabación (`recorded_grafo.json`); un caso que aún no la tiene sale sin grabación.
+
+> [!TECH]
+> En el código, `grafo` (`make eval CONFIG=grafo`, el valor por defecto). Una grabación de la otra configuración sale no medible con su motivo. Iniciativa 088.
 
 ### De fábrica {#configuracion-de-fabrica}
 
-La configuración de referencia: diff entero, lotes de 20 000 caracteres, sin leer otros ficheros, sin verificador y solo la persona `correctness`.
+La configuración de un solo revisor: diff entero, lotes de 20 000 caracteres, sin leer otros ficheros, sin verificador y solo la persona `correctness`, sin orquestador.
 
-Es lo que mide `make eval` y la referencia contra la que se compara todo lo demás. Si marcas Leer otros ficheros o Verificador, la fila sigue llamándose De fábrica, pero la medición lo dice con sus etiquetas grises.
+En el formulario Medir es la otra opción de «Qué se mide», y es la referencia de la [comparativa](#modo-comparativa). Si marcas Leer otros ficheros o Verificador, la fila sigue llamándose De fábrica, pero la medición lo dice con sus etiquetas grises.
 
 > [!TECH]
-> En el código, `fabrica`.
+> En el código, `fabrica`; en la consola y la API, la configuración `correctness` (`make eval CONFIG=correctness`, o `TOOLS=1` o `VERIFIER=1`, que la implican). Usa `recorded.json` y `recorded_tools.json`.
 
 ### Por grupos {#configuracion-por-grupos}
 
@@ -290,18 +299,18 @@ Sus personas, diales y modelos son los de verdad, no los de fábrica. Por eso su
 
 ### Leer otros ficheros {#leer-otros-ficheros}
 
-Deja que el revisor abra otros ficheros del caso, además del diff, para comprobar lo que sospecha.
+Deja que el revisor abra otros ficheros del caso, además del diff, para comprobar lo que sospecha. Solo sale con De fábrica.
 
-Sin leer otros ficheros, el revisor solo ve las líneas que cambian y un poco de contexto: por eso un defecto de mismo fichero, de otro fichero del cambio o de fuera del cambio le queda [fuera de su vista](#motivo-fuera-de-su-vista). Con lectura, la repetición usa otra grabación (`recorded_tools.json`); si el caso no la tiene, no hay medida.
+Es una casilla de [De fábrica](#configuracion-de-fabrica): el [grafo de producción](#configuracion-grafo) lee ficheros según sus diales. Sin leer otros ficheros, el revisor solo ve las líneas que cambian y un poco de contexto: por eso un defecto de mismo fichero, de otro fichero del cambio o de fuera del cambio le queda [fuera de su vista](#motivo-fuera-de-su-vista). Con lectura, la repetición usa otra grabación (`recorded_tools.json`); si el caso no la tiene, no hay medida.
 
 > [!TECH]
 > En el código, *herramientas* (*tools*). Equivale a `make eval TOOLS=1`: activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head`.
 
 ### Verificador {#verificador}
 
-Un segundo paso que repasa los hallazgos del revisor y descarta los que no se sostienen.
+Un segundo paso que repasa los hallazgos del revisor y descarta los que no se sostienen. Como casilla, solo sale con De fábrica.
 
-En Repetición y Regrabar, marcar el verificador marca también Leer otros ficheros: así lo hace la consola. Puede añadir hasta cinco llamadas al modelo por caso.
+El [grafo de producción](#configuracion-grafo) lo lleva siempre que el verificador tenga modelo; con [De fábrica](#configuracion-de-fabrica) es una casilla. En Repetición y Regrabar, marcar el verificador marca también Leer otros ficheros: así lo hace la consola. Puede añadir hasta cinco llamadas al modelo por caso.
 
 > [!TECH]
 > Equivale a `make eval VERIFIER=1`, que implica `TOOLS=1`. Es el nodo `verify` con el rol `verifier`.

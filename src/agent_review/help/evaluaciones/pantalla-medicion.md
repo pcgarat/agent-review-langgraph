@@ -28,7 +28,7 @@ La ficha de una medición enseña su resultado sobre los casos de referencia: un
 | Columna | Qué enseña |
 |---|---|
 | **Caso** | El [caso](glosario#caso) de referencia |
-| **Configuración** | Con qué [configuración](glosario#configuracion) se midió: De fábrica, Por grupos o Del despliegue |
+| **Configuración** | Con qué [configuración](glosario#configuracion) se midió: Grafo de producción, De fábrica, Por grupos o Del despliegue |
 | **Encontrados** | Cuántos defectos esperados encontró, por ejemplo «2 de 3 · 67 %». «no medible» si ese caso no tiene medida; «sin grabación», en gris, si aún no se ha grabado. Ver [encontrados](glosario#encontrados) |
 | **Veredicto** | Solo en una comparativa, unas reviews completas o una comparación: Referencia, Mejora, Empeora o Sin diferencia clara. Ver [veredicto](glosario#veredicto) |
 | **Controles** | Etiquetas de los [controles obligatorios](glosario#control-obligatorio) que fallaron: P0 no encontrado, Señuelo publicado o Parte sin revisar. Pasa el ratón para ver el detalle. «No medible» en rojo es un [caso no medible](glosario#caso-no-medible) y su tooltip dice el motivo. «sin grabación» en gris es un caso que aún no se ha grabado: no es un fallo ([sin grabación](glosario#sin-grabacion)) |

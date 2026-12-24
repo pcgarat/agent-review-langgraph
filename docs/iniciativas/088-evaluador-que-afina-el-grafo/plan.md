@@ -31,8 +31,10 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   con `TOOLS`/`VERIFIER` y sus ficheros de siempre (`recorded.json`,
   `recorded_tools.json`), así que las grabaciones anteriores siguen valiendo para
   ella. La grabación declara su configuración; usada con la otra, la medida sale
-  `invalida` con su motivo. El escritorio sigue pidiendo `correctness` hasta que
-  pueda elegir (AF39).
+  `invalida` con su motivo. El escritorio elige la
+  configuración desde AF39 (2026-12-24): «Qué se mide» en el formulario Medir,
+  con `grafo` por defecto; la API aplica la regla de la consola si el cuerpo no
+  la trae, y una candidata impone la de su grabación (`config_of_recording`).
 - **Un envoltorio por rol.** `ModelRegistry` cachea los puertos por modelo y el
   puerto no sabe su rol. El harness envuelve cada puerto que entrega con
   `RecordingLlm` o `ReplayLlm` con su rol: `orchestrator` (con `depth`,

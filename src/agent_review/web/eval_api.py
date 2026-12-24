@@ -23,6 +23,8 @@ from agent_review.eval_jobs import (
     candidate_diff,
     case_overview,
     compare_runs,
+    config_of_recording,
+    default_config,
     estimate,
     load_modules,
 )
@@ -55,6 +57,9 @@ class EvalJobBody(BaseModel):
 
     mode: Literal["report", "record", "live", "banco"] = "report"
     cases: list[str] = Field(default_factory=list)
+    # Qué se mide (088 AF39). Sin ella, la regla de la consola: `correctness` si
+    # pide herramientas o verificador, `grafo` si no. Una candidata trae la suya.
+    config: Literal["grafo", "correctness"] | None = None
     tools: bool = False
     verifier: bool = False
     strict: bool = False
@@ -151,10 +156,15 @@ def _request_of(body: EvalJobBody, request: Request) -> EvalRequest:
         if _NAME.fullmatch(name) is None or not (root / name / "labels.yaml").is_file():
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No hay caso {name!r}")
     tools = body.tools
+    verifier = body.verifier
+    config = body.config or default_config(tools=tools, verifier=verifier)
     if body.candidate:
         found = _candidate(request, body.candidate)
-        tools = found.recording_name == "recorded_tools.json"
-    elif body.verifier and body.mode in ("report", "record"):
+        config, tools = config_of_recording(found.recording_name)
+        if config != CONFIG_CORRECTNESS:
+            # Las casillas son de `correctness`: el grafo monta las suyas según los diales.
+            verifier = False
+    elif verifier and body.mode in ("report", "record"):
         # Como `make eval VERIFIER=1`: el verificador implica herramientas.
         tools = True
     try:
@@ -162,11 +172,9 @@ def _request_of(body: EvalJobBody, request: Request) -> EvalRequest:
             mode=body.mode,
             cases=names,
             tools=tools,
-            verifier=body.verifier,
+            verifier=verifier,
             strict=body.strict,
-            recording="recorded_tools.json" if tools else "recorded.json",
-            # El escritorio todavía no elige la configuración (088 AF39).
-            config=CONFIG_CORRECTNESS,
+            config=config,
             sink="candidate",
             origin="escritorio",
             candidate=body.candidate,
