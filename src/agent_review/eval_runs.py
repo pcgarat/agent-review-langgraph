@@ -105,11 +105,26 @@ def attribute(
     declined: Sequence[str],
     roster: Mapping[str, str] | None,
     tools: bool,
+    kept: Sequence[str] | None = None,
+    shown: Sequence[str] | None = None,
+    refuted: Sequence[str] = (),
+    found_by: Mapping[str, str] | None = None,
 ) -> list[dict[str, str]]:
-    """Una causa por etiqueta, la primera que aplica. Un acierto no es un fallo."""
+    """Una causa por etiqueta, la primera que aplica. Un acierto no es un fallo.
+
+    `matched` son las etiquetas que casa `merged`. Si la corrida trae también las
+    que casa lo que deja pasar la política (`kept`) y lo que entra en el cupo
+    (`shown`), una etiqueta que `merged` casa y no llega a publicarse se pierde
+    en un nodo (088 AF9): `verificador` si su hallazgo salió refutado (está en
+    `refuted`) y la política lo tiró, `politica` si lo tiró la política por otro
+    motivo y `cupo` si pasó la política y quedó fuera del comentario. El detalle
+    dice el nodo y el hallazgo (`found_by`). Sin `kept` ni `shown`, como antes.
+    """
     matched_set = set(matched)
     trap_set = set(traps)
     declined_set = set(declined)
+    refuted_set = set(refuted)
+    owners = found_by or {}
     rows: list[dict[str, str]] = []
     for label in labels:
         label_id = str(label.get("id") or "")
@@ -121,7 +136,10 @@ def attribute(
         if kind != "expected":
             continue
         if label_id in matched_set:
-            rows.append({"id": label_id, "cause": "acierto", "detail": ""})
+            cause, node = _lost_after_merge(label_id, kept=kept, shown=shown, refuted=refuted_set)
+            finding = owners.get(label_id, "")
+            detail = f"{node}: {finding}" if node and finding else node
+            rows.append({"id": label_id, "cause": cause, "detail": detail})
             continue
         cause, detail = _cause(
             label,
@@ -133,6 +151,23 @@ def attribute(
         )
         rows.append({"id": label_id, "cause": cause, "detail": detail})
     return rows
+
+
+def _lost_after_merge(
+    label_id: str,
+    *,
+    kept: Sequence[str] | None,
+    shown: Sequence[str] | None,
+    refuted: set[str],
+) -> tuple[str, str]:
+    """La causa y el nodo de una etiqueta que `merged` casa (088 AF9)."""
+    if kept is not None and label_id not in kept:
+        if label_id in refuted:
+            return "verificador", "verify"
+        return "politica", "policy"
+    if shown is not None and label_id not in shown:
+        return "cupo", "publish"
+    return "acierto", ""
 
 
 def _cause(

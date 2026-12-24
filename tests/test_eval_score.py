@@ -29,6 +29,49 @@ def test_un_caso_sin_hallazgos_atribuye_al_revisor() -> None:
     assert scored.report["counts"]["fn"] == 1
 
 
+def test_una_etiqueta_refutada_y_tirada_por_la_politica_es_del_verificador() -> None:
+    # 088 AF9: `merged` la casa; el verificador la refuta y la política la tira.
+    import sys
+
+    from agent_review.domain.models import (
+        AutofixClass,
+        Finding,
+        Owner,
+        Severity,
+        Verification,
+    )
+
+    root = ROOT / "tests" / "eval"
+    sys.path.insert(0, str(root))
+    import harness
+
+    case = harness.load_case(root / "gold" / "s-reembolso")
+    hallazgo = Finding(
+        id="correctness-1",
+        title="El corte deja fuera el día del corte",
+        severity=Severity.P1,
+        file="reembolso.py",
+        line=16,
+        why_it_matters="corte",
+        autofix_class=AutofixClass.ADVISORY,
+        owner=Owner.HUMAN,
+        failure_scenario="escenario",
+        confidence=75,
+        evidence=["reembolso.py:16 corte"],
+        verification=Verification.REFUTED,
+        verification_evidence=["reembolso.py:16 el corte entra"],
+    )
+    refutada = score_published(case, [hallazgo], kept=[], shown=[], config_name="grafo")
+    rows = {row["id"]: row for row in refutada.attribution}
+    assert rows["corte-exclusivo"]["cause"] == "verificador"
+    assert rows["corte-exclusivo"]["detail"] == "verify: correctness-1"
+    assert refutada.report is not None and refutada.report["metrics"]["recall"] == 1.0
+
+    viva = hallazgo.model_copy(update={"verification": Verification.UNVERIFIED, "verification_evidence": []})
+    cupo = score_published(case, [viva], kept=[viva], shown=[], config_name="grafo")
+    assert {row["id"]: row["cause"] for row in cupo.attribution}["corte-exclusivo"] == "cupo"
+
+
 def test_una_celda_de_la_dlq_no_tiene_recall() -> None:
     store = MemoryEvalRunStore()
     request = type(

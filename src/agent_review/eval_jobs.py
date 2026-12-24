@@ -717,6 +717,8 @@ def _score(case: Any, run: Any, *, tools: bool, mode: str, config_name: str = "f
         groups=run.groups,
         mode=mode,
         config_name=config_name,
+        kept=getattr(run, "kept", None),
+        shown=getattr(run, "shown", None),
     )
 
 

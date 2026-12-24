@@ -37,7 +37,7 @@ de producción; los tests del worker siguen en verde.
       entera, con llamadas y tokens. Un rol sin etiquetas en un caso no se
       puntúa en él; uno con menos etiquetas que el mínimo sale `muestra
       insuficiente`.
-- [ ] **AF9** `eval_runs._cause` añade `verificador`, `politica` y `cupo`,
+- [x] **AF9** `eval_runs._cause` añade `verificador`, `politica` y `cupo`,
       con el nodo que perdió la etiqueta. Tests en `test_eval_runs.py`.
 - [ ] **AF10** Las etiquetas de otros roles que el código de los siete casos ya
       tiene entran en `labels.yaml`, sin tocar el código de los casos.

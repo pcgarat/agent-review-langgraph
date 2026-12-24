@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from agent_review.domain.models import Verification
 from agent_review.eval_runs import (
     EvalRunStore,
     attribute,
@@ -110,10 +111,24 @@ def score_published(
     mode: str = "replay",
     baseline: Mapping[str, Any] | None = None,
     config_name: str = "",
+    kept: Sequence[Any] | None = None,
+    shown: Sequence[Any] | None = None,
 ) -> Scored:
-    """Informe, compuertas y atribución de unos hallazgos ya publicados."""
+    """Informe, compuertas y atribución de unos hallazgos ya publicados.
+
+    `findings` es `merged`. Con `kept` (lo que deja pasar la política) y `shown`
+    (lo que entra en el cupo), la atribución dice en qué nodo se perdió una
+    etiqueta que `merged` sí casaba (088 AF9).
+    """
     harness, banco = _modules()
     result = harness.match(case, findings)
+    kept_ids = list(harness.match(case, kept).expected) if kept is not None else None
+    shown_ids = list(harness.match(case, shown).expected) if shown is not None else None
+    refuted = [
+        label_id
+        for label_id, finding in result.expected.items()
+        if getattr(finding, "verification", None) is Verification.REFUTED
+    ]
     report = harness.measure(case, findings, mode=mode, skipped=skipped or None)
     hits = banco.gate_hits(case, report)
     verdict = ""
@@ -137,6 +152,10 @@ def score_published(
                 declined=declined,
                 roster=roster,
                 tools=tools,
+                kept=kept_ids,
+                shown=shown_ids,
+                refuted=refuted,
+                found_by={label_id: f.id for label_id, f in result.expected.items()},
             )
         ),
     )

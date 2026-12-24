@@ -60,6 +60,13 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `correctness` llega (22). El informe por rol va en el JSON de cada caso y en la
   tabla final de la consola; no se guarda en Postgres hasta que el escritorio lo
   enseñe (AF11).
+- **Causas por nodo (2026-12-24, AF9).** La etiqueta que `merged` casa y no
+  llega a lo que deja pasar la política es del `verificador` si su hallazgo
+  salió `refuted`, y de `politica` si no; la que pasa la política y queda fuera
+  del cupo, de `cupo`. Las decide `eval_runs.attribute` con las etiquetas que
+  casan `kept` y `shown` (`publication_plan`); el detalle es `nodo: id`. El
+  banco y el lanzamiento no traen esos puntos y siguen como antes. En los siete
+  casos grabados no sale ninguna: lo que se pierde, se pierde en el revisor.
 - **Una candidata es un fichero en la rama.** Las guías de fábrica de las
   personas salen de la copia de la skill (`image/claude/skills/**`), que no se
   edita. Por eso el analista no edita guías en su sitio: escribe una

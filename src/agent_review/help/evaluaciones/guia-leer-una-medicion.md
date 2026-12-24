@@ -69,7 +69,7 @@ Para cada fila:
 
 ## Para profundizar
 
-El resultado lo calcula `eval_runs.conclude()`: primero mira si falta alguna medida, después el veredicto de la comparativa y después los controles. El motivo de cada anotación sale de `eval_runs._cause()`, que prueba en orden `invisible`, `lote`, `puerta`, `roster` y `ancla`, y deja `revisor` si no encaja ninguno. La ficha está en `escritorio/src/panels/desk/EvalCard.tsx` (ADR-0071, «Una medición del gold set es una corrida»).
+El resultado lo calcula `eval_runs.conclude()`: primero mira si falta alguna medida, después el veredicto de la comparativa y después los controles. El motivo de cada anotación sale de `eval_runs._cause()`, que prueba en orden `invisible`, `lote`, `puerta`, `roster` y `ancla`, y deja `revisor` si no encaja ninguno. Si el grafo la encontró y no se publicó, el motivo es el nodo que la perdió: `verificador`, `politica` o `cupo`. La ficha está en `escritorio/src/panels/desk/EvalCard.tsx` (ADR-0071, «Una medición del gold set es una corrida»).
 
 ## Ver también
 

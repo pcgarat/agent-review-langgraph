@@ -121,6 +121,40 @@ def test_un_fichero_omitido_es_el_lote() -> None:
     assert rows[0] == {"id": "corte", "cause": "lote", "detail": "budget"}
 
 
+def _tras_el_merge(**extra: Any) -> list[dict[str, str]]:
+    base: dict[str, Any] = {
+        "labels": [_label(id="corte")],
+        "matched": ["corte"],
+        "traps": [],
+        "unmatched": [],
+        "skipped": {},
+        "declined": [],
+        "roster": None,
+        "tools": True,
+        "found_by": {"corte": "correctness-1"},
+    }
+    base.update(extra)
+    return attribute(**base)
+
+
+def test_lo_que_merged_casa_y_no_se_publica_se_pierde_en_un_nodo() -> None:
+    # 088 AF9: el verificador, la política y el cupo también pierden etiquetas.
+    refutada = _tras_el_merge(kept=[], shown=[], refuted=["corte"])
+    assert refutada == [{"id": "corte", "cause": "verificador", "detail": "verify: correctness-1"}]
+    politica = _tras_el_merge(kept=[], shown=[])
+    assert politica[0]["cause"] == "politica"
+    assert politica[0]["detail"] == "policy: correctness-1"
+    cupo = _tras_el_merge(kept=["corte"], shown=[])
+    assert cupo[0] == {"id": "corte", "cause": "cupo", "detail": "publish: correctness-1"}
+    publicada = _tras_el_merge(kept=["corte"], shown=["corte"], refuted=["corte"])
+    assert publicada[0] == {"id": "corte", "cause": "acierto", "detail": ""}
+
+
+def test_sin_kept_ni_shown_un_acierto_de_merged_sigue_siendo_acierto() -> None:
+    # Un lanzamiento o el banco no traen los otros puntos de medida.
+    assert _tras_el_merge()[0] == {"id": "corte", "cause": "acierto", "detail": ""}
+
+
 def test_sin_grabacion_no_invalida_la_corrida_si_hay_otro_informe() -> None:
     cells = [
         Cell("s-reembolso", "fabrica", status="cerrada", report={"metrics": {}}),
