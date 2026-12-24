@@ -33,13 +33,17 @@ Medida de fábrica, sin red:
 make eval
 ```
 
-`STRICT=1` hace fallar el proceso si una compuerta falla. `TOOLS=1` y
-`VERIFIER=1` leen otra grabación (`recorded_tools.json`); si no existe, no
-hay medida. `RECORD=1` y `LIVE=1` llaman al modelo: no se usan salvo que se
-pidan. `RECORD=1` es el único camino que escribe `recorded.json`.
+`make eval` mide el grafo de producción (`recorded_grafo.json`).
+`CONFIG=correctness` mide un revisor (`recorded.json`). `STRICT=1` hace
+fallar el proceso si una compuerta falla. `TOOLS=1` y `VERIFIER=1` eligen
+`correctness` y leen `recorded_tools.json`; si no existe, no hay medida.
+`RECORD=1` y `LIVE=1` llaman al modelo: no se usan salvo que se pidan.
+`RECORD=1` escribe `recorded_grafo.json`, o `recorded.json` con
+`CONFIG=correctness`.
 
-Un caso sin `recorded.json` imprime el oráculo y no tiene recall. No se
-inventa un número.
+Un caso sin la grabación de esa configuración imprime el oráculo y no tiene
+recall. No se inventa un número. Una huella que no casa sale «medida
+invalida» y el proceso termina en 2: no es un recall 0.
 
 Desde el escritorio, panel **Gold set**, el formulario «Medir» tiene los
 mismos modos: *Replay* (`make eval`), *En vivo* (`LIVE=1`), *Regrabar*
@@ -57,13 +61,16 @@ commit. No se promueve una candidata sin que la persona lo pida.
 
 ## Qué mide cada camino
 
-`make eval` es la fábrica: diff `entero`, lote de 20 000, sin herramientas,
-sin verificador, sin orquestador, solo la persona `correctness`. El informe
-puntúa los hallazgos de `merge`, antes de `policy`.
+`make eval` es el grafo de producción: orquestador, todas las personas,
+costuras y verificador, con los diales de fábrica. El informe puntúa
+`merged`, lo que deja pasar `policy` y lo publicado.
 
-Con el orquestador apagado, `depth`, `intent`, `learnings_match` y `select`
-no llaman al modelo. `seams` no corre en `entero`. `verify` es un paso
-directo. Esos nodos no se juzgan con este informe.
+`make eval CONFIG=correctness` es la fábrica de un revisor: diff `entero`,
+lote de 20 000, sin herramientas, sin verificador, sin orquestador, solo
+`correctness`. Con el orquestador apagado, `depth`, `intent`,
+`learnings_match` y `select` no llaman al modelo. `seams` no corre en
+`entero`. `verify` es un paso directo. Esos nodos no se juzgan con ese
+informe.
 
 «Lanzar como reviews» sí usa los diales publicados del motor `llm`
 (personas, orquestador, estrategia de diff). Su corrida es `muestra`: el
@@ -75,10 +82,10 @@ Cada caso grabado sale en JSON. Se miran `matched`, `missing`, `counts`
 (`fp_labeled` es una trampa publicada) y `metrics` (`recall`, `precision`,
 `severity_accuracy`). Las compuertas salen por la salida de error.
 
-Un fallo se atribuye al nodo que lo produjo. En la fábrica, el que decide es
-`reviewer`. No se propone encender `claude`, ni el verificador, ni otra
-persona, para explicar un número de esta medida: el verificador no ve un P2,
-y otra persona no mueve el ancla que el matcher exige.
+Un fallo se atribuye al nodo que lo produjo. En `CONFIG=correctness`, el que
+decide es `reviewer`. No se propone encender `claude` para explicar un número
+de esa medida. En el grafo, el verificador no ve un P2, y otra persona no
+mueve el ancla que el matcher exige.
 
 El matcher casa `file` + `line` (distancia ≤ 5) y un fragmento. No lee
 `failure_scenario` ni `evidence`. No se afloja el matcher para contar un

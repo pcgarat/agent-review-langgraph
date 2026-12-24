@@ -1870,6 +1870,23 @@ def _eval_recordings(conn: Any) -> None:
     )
 
 
+def _eval_heldout_cases(conn: Any) -> None:
+    """Casos apartados del gold set (088 D7 y D11): el caso entero en `content`,
+    con una fila por versión. Solo los lee la medida de los apartados en el
+    `eval-worker`; nada de la consola selecciona `content`."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS eval_heldout_cases ("
+        "name text NOT NULL, "
+        "version integer NOT NULL, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "case_fingerprint text NOT NULL, "
+        "files integer NOT NULL, "
+        "bytes bigint NOT NULL, "
+        "content jsonb NOT NULL, "
+        "PRIMARY KEY (name, version))"
+    )
+
+
 def orchestrator_guides_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0028`: `node_prompts` con la guía de `depth`, `intent` y `select`.
 
@@ -2228,6 +2245,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(26, "verificador_en_paralelo", _verifier_concurrent_dial),
     Migration(27, "grabaciones_candidatas", _eval_recordings),
     Migration(28, "guias_del_orquestador", _orchestrator_guides),
+    Migration(29, "casos_apartados", _eval_heldout_cases),
 )
 
 

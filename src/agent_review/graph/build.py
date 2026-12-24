@@ -94,7 +94,7 @@ from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.chat import ChatPort
 from agent_review.ports.context import Reading, ReadingRegistry
 from agent_review.ports.fixer import FixerPort
-from agent_review.ports.llm import LlmPort
+from agent_review.ports.llm import FingerprintMismatch, LlmPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
@@ -2078,6 +2078,11 @@ def build_graph(
                     review_key=request.review_key,
                     **extra,
                 )
+            except FingerprintMismatch:
+                # Un *replay* cuya grabación ya no casa no es un fallo del
+                # verificador: es una medida inválida (ADR-0017). Tragárselo
+                # dejaría el hallazgo `unverified` y puntuaría otra review.
+                raise
             except Exception as exc:
                 # Fallo permanente del modelo: unverified, nunca refuted (V5).
                 if is_transient(exc):
@@ -2823,9 +2828,7 @@ class PublicationPlan:
         return tuple(finding for block in self.inside for finding in block.findings)
 
 
-def publication_plan(
-    state: ReviewState, *, publish_quota: int = PUBLISH_QUOTA
-) -> PublicationPlan:
+def publication_plan(state: ReviewState, *, publish_quota: int = PUBLISH_QUOTA) -> PublicationPlan:
     """Política y cupo sobre `merged`, como en `publish`. Es pura.
 
     Un hallazgo sin decisión de política es un fallo de integridad, igual que al

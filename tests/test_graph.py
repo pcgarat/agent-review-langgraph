@@ -498,6 +498,46 @@ def test_hallazgo_refutado_sigue_en_merged() -> None:
     assert vcs.comments == []
 
 
+def test_fingerprint_mismatch_del_verificador_no_queda_unverified() -> None:
+    # Un *replay* cuya grabación ya no casa no es un fallo del modelo: tragarlo
+    # dejaría el hallazgo unverified y la medida seguiría como si nada (ADR-0017).
+    import pytest
+
+    from agent_review.ports.llm import FingerprintMismatch
+
+    class StaleVerifier:
+        name = "verifier"
+
+        def verify(
+            self,
+            finding,
+            *,
+            repo: str,
+            head_sha: str,
+            base_sha: str = "",
+            diff: str = "",
+            review_key: str = "",
+        ):
+            del finding, repo, head_sha, base_sha, diff, review_key
+            raise FingerprintMismatch("el prompt del rol 'verifier' no casa la grabacion")
+
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
+        policy=policy,
+        verifier=StaleVerifier(),
+    ).compile()
+    with pytest.raises(FingerprintMismatch, match="no casa"):
+        graph.invoke(
+            {
+                "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+                "findings": [],
+            }
+        )
+
+
 def test_confirmed_sin_escenario_queda_unverified() -> None:
     # 009 VF6: CONFIRMED sin failure_scenario de tres partes → UNPROVEN.
     from agent_review.domain.models import Verification

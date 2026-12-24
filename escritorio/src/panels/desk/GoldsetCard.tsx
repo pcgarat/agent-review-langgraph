@@ -146,7 +146,9 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       mode,
       cases: withCandidate !== '' ? [] : selected,
       // La comparativa mide fábrica y por grupos: no lleva configuración.
-      ...(mode === 'banco' ? {} : { config }),
+      // Con candidata manda su grabación: la API rechaza un `config` que no case,
+      // y `completa` ni siquiera cabe en el cuerpo.
+      ...(mode === 'banco' || withCandidate !== '' ? {} : { config }),
       tools: oneReviewer && tools,
       verifier: oneReviewer && verifier,
       // «Estricta» solo existe en Replay: en otro modo no viaja aunque quedara marcada (085 D2).
@@ -211,14 +213,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     )
   }
 
-  // Una candidata del grafo o de un revisor solo se ofrece con su configuración.
-  // La de la grabación completa se ofrece siempre: el formulario no mide `completa`.
-  const candidates = list.cases
-    .flatMap((row) => row.candidates)
-    .filter((item) => {
-      const own = configOfRecording(item.recording)
-      return own === 'completa' || own === config
-    })
+  // Una candidata impone la configuración de su grabación: se ofrecen todas.
+  const candidates = list.cases.flatMap((row) => row.candidates)
   const chosen = mode === 'report' ? candidates.find((item) => item.id === candidate) : undefined
   const imposed = chosen ? configOfRecording(chosen.recording) : null
   const offered = imposed === 'completa' ? [...MEASURE_CONFIGS, COMPLETA] : MEASURE_CONFIGS
@@ -370,7 +366,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             ) : null}
             {mode !== 'banco' ? (
               <Typography.Text type="secondary">
-                {imposed === 'completa' ? 'La candidata decide qué se mide. ' : ''}
+                {imposed !== null ? 'La candidata decide qué se mide. ' : ''}
                 {measured.help}
               </Typography.Text>
             ) : null}

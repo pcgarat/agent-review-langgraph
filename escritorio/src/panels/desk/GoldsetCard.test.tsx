@@ -194,9 +194,9 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     await screen.findByText('s-reembolso')
     expect(screen.queryByRole('checkbox', { name: 'Leer otros ficheros' })).toBeNull()
     expect(screen.queryByRole('checkbox', { name: 'Verificador' })).toBeNull()
-    // La candidata es una recorded.json: con el grafo no se ofrece.
+    // La candidata recorded.json se ofrece: al elegirla impone correctness.
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
-    expect(screen.queryByText(/Candidata gr-0000abcd/)).toBeNull()
+    expect((await screen.findAllByText(/Candidata gr-0000abcd/)).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
     expect(harness.post).toHaveBeenCalledWith(
@@ -266,7 +266,7 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
       '/api/eval/jobs',
       expect.objectContaining({ config: 'grafo', tools: false, verifier: false }),
     )
-    fireEvent.click(screen.getByText('De fábrica'))
+    fireEvent.click(screen.getByText('Un revisor'))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Verificador' }))
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(2))
@@ -286,7 +286,7 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     })
     renderCard()
     await screen.findByText('s-reembolso')
-    fireEvent.click(screen.getByText('De fábrica'))
+    fireEvent.click(screen.getByText('Un revisor'))
     expect(screen.getByRole('checkbox', { name: 'Verificador' })).toBeTruthy()
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
     const options = await screen.findAllByText(/Candidata gr-0000beef/)
@@ -294,6 +294,45 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     fireEvent.click(option as Element)
     expect(await screen.findByText(/La candidata decide qué se mide/)).toBeTruthy()
     expect(screen.queryByRole('checkbox', { name: 'Verificador' })).toBeNull()
+  })
+
+  it('al medir una candidata no manda la configuración del formulario', async () => {
+    harness.post.mockResolvedValue({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
+    const options = await screen.findAllByText(/Candidata gr-0000abcd/)
+    const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
+    fireEvent.click(option as Element)
+    expect(await screen.findByText(/La candidata decide qué se mide/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    const [, body] = harness.post.mock.calls[0] as [string, Record<string, unknown>]
+    expect(body.candidate).toBe('gr-0000abcd')
+    expect('config' in body).toBe(false)
+  })
+
+  it('al medir una candidata de la grabación completa tampoco manda config', async () => {
+    harness.get.mockImplementation((path: string) => {
+      if (path !== '/api/goldset') return Promise.reject(new Error(path))
+      const [first, ...rest] = LISTA.cases
+      if (first === undefined) return Promise.reject(new Error('sin casos'))
+      const completa = { ...first.candidates[0], id: 'gr-0000cafe', recording: 'recorded_completa.json' }
+      return Promise.resolve({ ...LISTA, cases: [{ ...first, candidates: [completa] }, ...rest] })
+    })
+    harness.post.mockResolvedValue({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
+    const options = await screen.findAllByText(/Candidata gr-0000cafe/)
+    const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
+    fireEvent.click(option as Element)
+    expect(await screen.findByText(/La candidata decide qué se mide/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    const [, body] = harness.post.mock.calls[0] as [string, Record<string, unknown>]
+    expect(body.candidate).toBe('gr-0000cafe')
+    expect('config' in body).toBe(false)
   })
 
   it('el lector ve los casos pero no mide', async () => {

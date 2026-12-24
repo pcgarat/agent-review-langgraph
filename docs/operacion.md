@@ -282,6 +282,14 @@ commit, y da sus **pistas** (088 D8). Corre en un contenedor de un solo uso de
 `eval-worker`, como `make eval-promover`; la orden y sus salidas están en
 [§5](#5-api-y-cli).
 
+### Apartar un caso del gold set
+
+`make eval-apartar CASO=<dir>` guarda en Postgres un **caso apartado**, uno que
+el analista no ve (088 D7 y D11), desde un directorio de fuera del repo. Corre
+en un contenedor de un solo uso de `eval-worker`, como `make eval-promover`; la
+orden y sus salidas están en [§5](#5-api-y-cli). `make eval-apartados` mide
+esos casos y los vistos, y solo escribe cifras agregadas y el veredicto.
+
 ---
 
 ## 2. Configuración
@@ -575,6 +583,7 @@ reenvía la lente o el documento, recibe 400.
 | 26 | `verificador_en_paralelo` | Revisión nueva (`migracion-0026`) que hace `setdefault` de `verifier_max_concurrent` = `3` ([080](iniciativas/archivo/080-consumo-de-la-review/spec.md) D3). No pisa un valor publicado |
 | 27 | `grabaciones_candidatas` | Crea `eval_recordings`: las grabaciones del gold set hechas desde el escritorio, con su caso, huella, configuración, modelo, corrida y `promoted_at` ([083](iniciativas/archivo/083-gold-set-desde-el-escritorio/spec.md) D4). No toca el documento de diales |
 | 28 | `guias_del_orquestador` | Revisión nueva (`migracion-0028`) que añade a `node_prompts` la `guide` de `depth`, `intent` y `select` con su fichero de fábrica (`src/agent_review/personas/<paso>.md`), si el paso falta o su guía está vacía. No toca lo publicado ni el resto del documento; sin `node_prompts` publicado no escribe nada ([ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)) |
+| 29 | `casos_apartados` | Crea `eval_heldout_cases`: los casos apartados del gold set, una fila por nombre y versión con el caso entero en `jsonb` ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) D7 y D11). No toca el documento de diales |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
 ficheros y las variables de las que salieron ya no existen. `0011`, `0019` y `0028`
@@ -950,6 +959,51 @@ entran; el verificador va aparte, una llamada por hallazgo candidato y sin
 tope. Dentro corre `scripts/eval.py record --config completa --sink candidate`.
 `--sink candidate` vale para cualquier grabación desde la consola cuando la base
 responde por `DATABASE_URL`.
+
+Un **caso apartado** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)
+D7 y D11) se carga en Postgres (`eval_heldout_cases`) desde un directorio de
+fuera del repo, con el stack en marcha:
+
+```bash
+make eval-apartar CASO=/ruta/fuera/del/repo/x-nuevo   # guarda el caso; otra vez, sube la versión
+make eval-apartados                                  # mide vistos y apartados; solo agregados
+```
+
+El directorio es un caso como los de `tests/eval/gold/` (`labels.yaml`,
+`diff.patch`, `fixtures/base` y `fixtures/head`, y sus grabaciones si las trae),
+y el nombre es el `case` de `labels.yaml`. Antes de lanzar nada, sale `2` sin
+`CASO`, si el directorio no existe o si está dentro del árbol de trabajo o del
+repo principal (los worktrees viven dentro de él). Corre en un contenedor de un
+solo uso de `eval-worker`, en la red del stack, con tu usuario y tu grupo, el
+caso montado en solo lectura en `/apartar/<dir>`, y `src` y `scripts` del árbol
+de trabajo en solo lectura. Valida el caso con el cargador del harness y lo
+guarda entero con la versión siguiente de ese nombre. Solo imprime nombre,
+versión, número de ficheros y tamaño, y no escribe nada en el repo. Sale `2`
+con el motivo, sin guardar nada, si la base no responde, si el harness no carga
+el caso, si el nombre no es letras, cifras, «-» o «_», si se llama como un caso
+del gold set o trae su mismo `diff.patch`
+(estaría en el historial de git), si contiene un enlace o si pasa de 8 MB. Fuera
+de compose, con Postgres accesible por `DATABASE_URL`, es
+`uv run --extra dev python scripts/eval.py apartar --caso <dir>`.
+
+`make eval-apartados` monta el árbol de trabajo en solo lectura, materializa
+los apartados fuera del repo, mide en *replay* el grafo de producción y escribe
+recall, encontrados, señuelos, llamadas y tokens de los vistos y de los
+apartados, más el veredicto (el peor de los dos). El veredicto usa las mismas
+compuertas que `make eval STRICT=1`: un P0 perdido, un señuelo o un P0/P1 falso
+sin anotar, o un lote sin revisar. No nombra casos, etiquetas ni hallazgos.
+Sale `2` si no hay apartados, la base no responde o la medida no se puede
+completar.
+
+El analista (Claude Code) no lee los apartados: `.claude/settings.json`, versionado,
+deniega las órdenes `Bash` que nombran la tabla (`*eval_heldout_cases*`: `psql`,
+`docker compose exec postgres psql …`), los volcados de la base (`*pg_dump*`, que
+también cubre `pg_dumpall`), las lecturas del almacén desde la consola
+(`*agent_review.eval_heldout*`, `*PostgresHeldoutStore*`, `*try_heldout*`) y la
+carga, que es trabajo de una persona (`make eval-apartar*`, `*eval.py apartar*`).
+Evita que los vea por accidente y deja rastro si los busca; una orden que esquive
+esos textos no la para, y la revisión humana del PR sigue siendo la última barrera
+(D11). Una persona en su terminal no tiene esas reglas.
 
 ### Panel de operación (`web`)
 

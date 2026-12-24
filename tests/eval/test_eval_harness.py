@@ -1804,6 +1804,63 @@ def test_el_grafo_de_produccion_graba_y_reproduce_lo_mismo(tmp_path: Path) -> No
     assert report.mode == "live"
 
 
+def test_una_huella_del_verificador_que_no_casa_invalida_el_replay(tmp_path: Path) -> None:
+    # El nodo `verify` traga un fallo permanente del modelo y deja el hallazgo
+    # unverified. Una grabación caducada no es eso: el *replay* tiene que abortar.
+    from dataclasses import replace
+
+    from agent_review.models_registry import ModelRegistry
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(database_url="", redis_url="")
+    roles = ModelRegistry.from_settings(settings, gated=False).roles
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+
+    def _port(role: str) -> _ScriptedPort:
+        if role == "verifier":
+            return _ScriptedPort(json.dumps({"verdict": "unproven", "reason": "guion"}))
+        if role == "orchestrator":
+            return _ScriptedPort(
+                json.dumps({"depth": "full", "reason": "toca código"}),
+                json.dumps({"intent": "subir amor"}),
+                json.dumps({"reviewers": [{"role": "correctness", "reason": "lógica"}]}),
+            )
+        payload = json.loads(_finding_payload())
+        payload["findings"][0]["severity"] = "P1"
+        return _ScriptedPort(json.dumps(payload))
+
+    vivo = harness.CaseModels.recording(roles, recording, _port)
+    harness.evaluate_graph_detail(
+        case, settings=settings, models=vivo, mode="live", recording=recording
+    )
+    assert recording.order is not None
+    mutated = [
+        replace(call, fingerprint="sha256:" + "0" * 64) if call.role == "verifier" else call
+        for call in recording.order
+    ]
+    assert any(call.role == "verifier" for call in recording.order), (
+        "el verificador tenía que llamar"
+    )
+    stale = Recording(
+        case=recording.case,
+        case_fingerprint=recording.case_fingerprint,
+        calls={},
+        order=mutated,
+        config=harness.CONFIG_GRAFO,
+    )
+    replay = harness.CaseModels.replay(roles, stale, case)
+    with pytest.raises(FingerprintMismatch, match="verifier"):
+        harness.evaluate_graph_detail(
+            case, settings=settings, models=replay, mode="replay", recording=stale
+        )
+
+
 def _grabar_grafo(
     case: Case, settings: object, port_for_role: object
 ) -> tuple[Recording, harness.Run]:

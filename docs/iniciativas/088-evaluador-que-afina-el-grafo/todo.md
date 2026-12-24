@@ -110,14 +110,14 @@ ruido.
 
 ## Bloque G — casos apartados
 
-- [ ] **AF28** Migración de la tabla de casos apartados (caso entero en
+- [x] **AF28** Migración de la tabla de casos apartados (caso entero en
       `jsonb`, versión) y su almacén.
-- [ ] **AF29** `make eval-apartar CASO=<dir>` carga un caso desde fuera del
+- [x] **AF29** `make eval-apartar CASO=<dir>` carga un caso desde fuera del
       repo.
-- [ ] **AF30** `make eval-apartados` mide en un `eval-worker` de un solo uso,
+- [x] **AF30** `make eval-apartados` mide en un `eval-worker` de un solo uso,
       con el árbol de trabajo montado en solo lectura, y escribe solo cifras
       agregadas y el veredicto.
-- [ ] **AF31** `.claude/settings.json` deniega las órdenes que leen la tabla de
+- [x] **AF31** `.claude/settings.json` deniega las órdenes que leen la tabla de
       apartados.
 - [ ] **AF32** *(humana)* Escribir al menos dos casos nuevos, cargarlos como
       apartados y no versionarlos.

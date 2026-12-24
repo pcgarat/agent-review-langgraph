@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent_review.errors import is_transient
-from agent_review.ports.llm import LlmPort
+from agent_review.ports.llm import FingerprintMismatch, LlmPort
 from agent_review.prompt_assembly import (
     ManifestError,
     PromptCall,
@@ -299,6 +299,10 @@ def complete_step(port: LlmPort, step: str, call: PromptCall) -> StepReply:
             prompt=render(tuple(sections), "user"),
             max_tokens=_MAX_TOKENS,
         )
+    except FingerprintMismatch:
+        # Un *replay* cuya grabación ya no casa no es un paso ilegible: es una
+        # medida inválida (ADR-0017). Tragárselo degradaría `depth` a `full`.
+        raise
     except Exception as exc:
         if is_transient(exc):
             raise

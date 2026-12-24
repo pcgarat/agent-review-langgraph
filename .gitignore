@@ -41,8 +41,10 @@ bin/twg
 # apuntan a ~/.agents/skills (fuera del repo), asi que no son portables; el
 # contenido real se versiona en .agents/skills + skills-lock.json.
 # Excepcion: .claude/rules/ son enlaces RELATIVOS a .agents/rules (portables).
+# Excepcion: .claude/settings.json solo deniega leer los casos apartados (088 D11).
 .claude/*
 !.claude/rules/
+!.claude/settings.json
 
 # Checkouts aislados (`git worktree`). No se versionan.
 .worktrees/

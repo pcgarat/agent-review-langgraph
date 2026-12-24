@@ -205,6 +205,50 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `make eval-promover`. La lógica vive en `src/agent_review/maestro.py` y el
   script solo traduce argumentos.
 
+- **El almacén de los apartados es la frontera (2026-12-24, AF28).** La
+  migración `0029` crea `eval_heldout_cases`, una fila por nombre y versión
+  con el caso entero en `content` (cada fichero en texto, o en base64 si no
+  es UTF-8). `src/agent_review/eval_heldout.py` solo ofrece tres métodos:
+  `add`, `list`, que nunca selecciona `content` y da nombre, versión,
+  ficheros, tamaño y fechas, y `materialize`, que escribe la última versión
+  de cada caso en un directorio vacío fuera del repo y devuelve rutas, no
+  contenido. Esa es la puerta de AF30. Cargar el mismo nombre siempre sube la
+  versión, aunque el contenido no cambie: es lo conservador y lo que pide la
+  tarea. Un caso que se llama como uno del gold set, o trae su mismo
+  `diff.patch`, se rechaza, porque está en el historial de git (D11). También
+  se rechazan los enlaces, porque podrían traer un fichero del repo, y los
+  casos de más de 8 MB.
+- **`make eval-apartar` comprueba el origen en el anfitrión (2026-12-24,
+  AF29).** Dentro del contenedor el repo es `/app` y no se sabe dónde está el
+  del anfitrión, así que el Makefile rechaza, antes de lanzar nada, un `CASO`
+  dentro del árbol de trabajo o del repo principal (`git rev-parse
+  --git-common-dir`: los worktrees viven dentro de él). `read_case_dir` repite
+  la comprobación con el repo que ve (`/app` en la imagen) y con el gold set.
+  El nombre del apartado es el `case` de `labels.yaml`, no el del directorio,
+  y la orden no tiene `NOMBRE=`: así el caso se materializa con el mismo nombre
+  que el harness carga. La orden solo imprime nombre, versión, ficheros y
+  tamaño; los motivos de rechazo sí pueden citar el caso, porque los lee la
+  persona que lo escribió.
+- **Qué deniega `.claude/settings.json` (2026-12-24, AF31).** `.claude/*`
+  estaba ignorado; `.gitignore` gana la excepción del fichero, que solo lleva
+  `permissions.deny`. Se deniega por texto de la orden, que es lo que ve
+  Claude Code: el nombre de la tabla, los volcados de la base, las clases y el
+  módulo del almacén importados desde la consola, y además la carga
+  (`make eval-apartar`, `eval.py apartar`), aunque no lea la tabla, porque
+  cargar apartados es de una persona (AF32) y obliga a abrir el caso. No se
+  deniega el nombre corto `eval_heldout` ni `psql` entero: bloquearía
+  `pytest tests/test_eval_heldout.py`, los commits del propio código y el
+  diagnóstico de otras tablas. `tests/test_claude_settings.py` fija qué
+  órdenes se deniegan y cuáles no, con `fnmatch` como aproximación del
+  matcher de Claude Code.
+- **La medida de los apartados no nombra casos (2026-12-24, AF30).**
+  `make eval-apartados` materializa fuera del repo, mide el grafo en *replay*
+  y escribe dos líneas de agregados (vistos y apartados) y el veredicto, el
+  peor de los dos (D7). Un caso sin grabación o con huella rota cuenta como
+  no medible, sin decir cuál. Las compuertas son las de `banco.gate_hits`:
+  un P0 perdido, un señuelo o un P0/P1 falso sin anotar tumba el veredicto
+  sin nombrar el caso.
+
 ## Orden y dependencias
 
 ```mermaid

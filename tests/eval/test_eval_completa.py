@@ -117,9 +117,9 @@ def _huella(candidata: Any) -> str:
 # Se recalculan solo si se cambia a propósito lo que `grafo` o `correctness`
 # mandan al modelo, y entonces hay que regrabar sus casos.
 _HUELLAS = {
-    "grafo": "e2798e1c711908e2ba84da3db0979e9846e2c894fe5d2cd969d4f9aa54cbc8c3",
+    "grafo": "93936f49cb1ef66f16f51f22b4dc40c2e184333f8f856bacca5212463e2edfd5",
     "correctness": "4ea2a2d2930ad234aec3b6594607be77fa56d355fabbf4f63bcf59945a0831e5",
-    "correctness-verificador": "dcf10b390d4409b8f436554aa019a0937b61c41d4af6c5d358bcf8bc03e1e030",
+    "correctness-verificador": "614ac91b615053ced4dd0e4639e371f8c8e17463fb53c9714d01e1827dcd512f",
 }
 
 
@@ -162,11 +162,18 @@ def _hallazgo(line: int, severity: str, title: str) -> dict[str, Any]:
         "line": line,
         "severity": severity,
         "title": title,
-        "evidence": [f"reembolso.py:{line} línea añadida"],
+        "evidence": [f"reembolso.py:{line} {_CITAS[line]}"],
     }
 
 
 # Tres hallazgos en líneas añadidas de `s-reembolso`: uno P0, uno P1 y uno P3.
+# La cita tiene que casar con el texto de la línea: desde D47 una cita al hunk
+# del diff no se filtra, y L0 tira el hallazgo si la cita no existe en el fichero.
+_CITAS = {
+    16: "return [dia for dia in compras if dia > corte]",
+    35: 'return f"/{raiz}/{carpeta}/{nombre}.pdf"',
+    47: 'return f"{centimos / 100:.2f} EUR"',
+}
 _TRES = (
     _hallazgo(16, "P0", "El corte deja fuera el día del corte"),
     _hallazgo(35, "P1", "La ruta del recibo cambia de carpeta"),

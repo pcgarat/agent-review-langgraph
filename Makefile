@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
-	eval eval-banco eval-promover eval-completa eval-buscar eval-maestro apparmor twg-credentials env env-edit env-check env-reencrypt \
+	eval eval-banco eval-promover eval-completa eval-buscar eval-maestro eval-apartar eval-apartados apparmor twg-credentials env env-edit env-check env-reencrypt \
 	permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
@@ -176,6 +176,34 @@ eval-maestro: ## Pistas de una review claude frente a una llm del mismo commit (
 	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
 	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
 	  eval-worker python scripts/eval.py maestro --repo "$(REPO)" --pr "$(PR)"$(if $(COMMIT), --commit "$(COMMIT)")$(if $(JSON), --json)
+
+# Un caso apartado (088 AF29) no entra en el repo: se carga desde un directorio
+# de fuera. Corre en un contenedor de un solo uso de eval-worker, como
+# `eval-promover`, con tu usuario, el caso montado en solo lectura y el código
+# del árbol de trabajo. Rechaza, antes de lanzar nada, un directorio dentro de
+# este árbol o del repo principal (los worktrees viven dentro de él). Cargar
+# otra vez el mismo nombre sube la versión.
+EVAL_CASO = $(realpath $(CASO))
+EVAL_REPO_PRINCIPAL = $(or $(patsubst %/.git,%,$(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)),$(CURDIR))
+eval-apartar: ## Guarda un caso apartado en Postgres desde un directorio de fuera del repo (CASO=<dir>)
+	@test -n "$(CASO)" || { echo "eval-apartar pide CASO=<dir> fuera del repo"; exit 2; }
+	@test -n "$(EVAL_CASO)" && test -d "$(EVAL_CASO)" || { echo "eval-apartar: no existe el directorio $(CASO)"; exit 2; }
+	@case "$(EVAL_CASO)/" in "$(CURDIR)"/*|"$(EVAL_REPO_PRINCIPAL)"/*) echo "eval-apartar: $(CASO) está dentro del repo; un caso apartado nunca entra en él"; exit 2;; esac
+	$(COMPOSE) run --rm --no-deps -T --user "$$(id -u):$$(id -g)" \
+	  -v "$(EVAL_CASO):/apartar/$(notdir $(EVAL_CASO)):ro" \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py apartar --caso "/apartar/$(notdir $(EVAL_CASO))"
+
+# La medida de los apartados (088 AF30): el árbol de trabajo en solo lectura,
+# como `eval-promover`, para medir el código de la rama. La salida solo trae
+# cifras agregadas y el veredicto.
+eval-apartados: ## Mide los casos apartados; solo cifras agregadas y el veredicto
+	$(COMPOSE) run --rm --no-deps -T --user "$$(id -u):$$(id -g)" \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -v "$(CURDIR)/tests/eval:/app/tests/eval:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py apartados
 
 ##@ Entorno local (docker compose)
 

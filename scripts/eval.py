@@ -12,6 +12,13 @@ Tres modos, mapeados a los comandos `make`:
 `maestro` (`make eval-maestro`, 088 D8) no mide: compara una review `claude`
 y una `llm` del mismo PR y commit, leídas del historial, y da sus pistas.
 
+`apartar` (`make eval-apartar`, 088 D11) no mide: guarda en Postgres un caso
+apartado desde un directorio de fuera del repo. Solo dice nombre, versión y
+tamaño, nunca lo que el caso contiene.
+
+`apartados` (`make eval-apartados`, 088 AF30) mide los casos apartados en
+*replay* y escribe solo cifras agregadas y el veredicto.
+
 Dos configuraciones (088): `grafo`, por defecto, es el grafo de producción con
 los diales de fábrica y graba en `recorded_grafo.json`; `correctness` es la
 medida de siempre, con `--tools` y `--verifier` y sus ficheros de antes.
@@ -51,11 +58,22 @@ def main(argv: list[str] | None = None) -> int:
         "mode",
         nargs="?",
         default="report",
-        choices=("report", "record", "live", "banco", "buscar", "promover", "maestro"),
+        choices=(
+            "report",
+            "record",
+            "live",
+            "banco",
+            "buscar",
+            "promover",
+            "maestro",
+            "apartar",
+            "apartados",
+        ),
         help=(
             "report (replay), record (regraba), live (modelo real), banco, buscar, "
-            "promover (escribe una grabación candidata en su caso) o maestro (pistas "
-            "de una review claude frente a una llm del mismo commit)"
+            "promover (escribe una grabación candidata en su caso), maestro (pistas "
+            "de una review claude frente a una llm del mismo commit), apartar (guarda "
+            "un caso apartado en Postgres) o apartados (mide los apartados; solo agregados)"
         ),
     )
     parser.add_argument(
@@ -144,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
         "--llm", default="", help="`maestro`: review_key de la review llm del historial"
     )
     parser.add_argument("--json", action="store_true", help="`maestro`: salida en JSON")
+    parser.add_argument(
+        "--caso",
+        default="",
+        help="`apartar`: directorio del caso, fuera del repo (make eval-apartar CASO=<dir>)",
+    )
     args = parser.parse_args(argv)
     if args.compare and args.case is None:
         raise SystemExit("--compare pide --case: cada caso compara contra su propio baseline")
@@ -154,6 +177,10 @@ def main(argv: list[str] | None = None) -> int:
         return _promover(args.candidata, Path(args.raiz) if args.raiz else None)
     if args.mode == "maestro":
         return _maestro(args)
+    if args.mode == "apartar":
+        return _apartar(args.caso)
+    if args.mode == "apartados":
+        return _apartados()
     verifier = args.verifier == "on"
     config = args.config or (CONFIG_CORRECTNESS if args.tools or verifier else CONFIG_GRAFO)
     try:
@@ -217,6 +244,41 @@ def _maestro(args: argparse.Namespace) -> int:
         print(json.dumps(comparison.to_dict(), ensure_ascii=False, indent=2))
     else:
         print(render(comparison))
+    return 0
+
+
+def _apartar(directory: str) -> int:
+    """Guarda un caso apartado (088 D11). No escribe nada en el repo."""
+    from agent_review.eval_heldout import HeldoutRefused, set_aside
+
+    if not directory:
+        print("apartar pide --caso <dir> (make eval-apartar CASO=<dir>)", file=sys.stderr)
+        return 2
+    try:
+        content, version = set_aside(directory)
+    except HeldoutRefused as exc:
+        print(f"no se aparta: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"Apartado {content.name} v{version}: {len(content.files)} ficheros, "
+        f"{content.size} bytes. No se ha escrito nada en el repo."
+    )
+    return 0
+
+
+def _apartados() -> int:
+    """Mide los apartados (088 AF30). Solo agregados y veredicto."""
+    from agent_review.eval_heldout import HeldoutRefused, measure_heldout
+
+    try:
+        print(measure_heldout())
+    except HeldoutRefused as exc:
+        print(f"apartados: {exc}", file=sys.stderr)
+        return 2
+    except Exception:
+        # Un traceback podría llevar el nombre o la ruta de un caso apartado.
+        print("apartados: la medida no se pudo completar", file=sys.stderr)
+        return 2
     return 0
 
 

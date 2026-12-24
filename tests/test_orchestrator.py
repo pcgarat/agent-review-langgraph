@@ -207,6 +207,24 @@ def test_las_coincidencias_usan_el_nombre_del_fichero_y_tienen_tope() -> None:
     assert match_learnings(["README.md"], ["docs/solutions/NOTREADME.md"]) == []
 
 
+def test_una_huella_del_orquestador_que_no_casa_no_deja_el_paso_sin_leer() -> None:
+    # Un *replay* caducado no es un `depth` ilegible: si se tragara, la medida
+    # seguiría como `full` (ADR-0017).
+    import pytest
+
+    from agent_review.orchestrator import complete_step
+    from agent_review.ports.llm import FingerprintMismatch
+    from agent_review.prompt_assembly import PromptCall
+
+    class Stale:
+        def complete(self, **kwargs: object) -> LlmReply:
+            del kwargs
+            raise FingerprintMismatch("el prompt del rol 'orchestrator' no casa")
+
+    with pytest.raises(FingerprintMismatch, match="no casa"):
+        complete_step(Stale(), "depth", PromptCall(guide=step_guide("depth")))
+
+
 def test_el_json_de_cada_paso_se_lee_y_el_resto_no() -> None:
     assert parse_depth('{"depth":"lite","reason":"falla en el sitio"}') == (
         "lite",

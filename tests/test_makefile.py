@@ -171,3 +171,62 @@ def test_eval_completa_sale_en_la_ayuda_con_su_variable() -> None:
     todas = re.sub(r"\x1b\[[0-9;]*m", "", _make("help-all"))
     linea = next(line for line in todas.splitlines() if line.strip().startswith("eval-completa"))
     assert "CASE=" in linea
+
+
+def _make_sin_check(*args: str):
+    import subprocess
+
+    return subprocess.run(
+        ["make", "--no-print-directory", "UV=uv", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=_ROOT,
+    )
+
+
+def test_eval_apartar_monta_el_caso_en_solo_lectura_y_no_el_gold_set(tmp_path: Path) -> None:
+    """088 AF29: el caso viene de fuera del repo y Postgres no publica puerto.
+
+    `COMPOSE=echo` enseña la orden sin lanzar ningún contenedor.
+    """
+    caso = tmp_path / "x-apartado"
+    caso.mkdir()
+    hecho = _make_sin_check("eval-apartar", f"CASO={caso}", "COMPOSE=echo")
+    assert hecho.returncode == 0, hecho.stdout + hecho.stderr
+    receta = hecho.stdout
+    assert "run --rm --no-deps -T --user" in receta
+    assert f'-v "{caso.resolve()}:/apartar/x-apartado:ro"' in receta
+    assert "/src:/app/src:ro" in receta and "/scripts:/app/scripts:ro" in receta
+    assert "/tests/eval/gold" not in receta
+    assert 'eval-worker python scripts/eval.py apartar --caso "/apartar/x-apartado"' in receta
+
+
+def test_eval_apartar_rechaza_el_repo_y_lo_que_no_existe_sin_lanzar_nada(
+    tmp_path: Path,
+) -> None:
+    """Sin `CASO`, con uno que no existe o con uno del repo, sale 2 antes del contenedor.
+
+    Make sale 2 con cualquier receta que falle: lo que prueba que no se lanzó es que
+    la orden del contenedor no sale en la salida (make la imprime antes de correrla),
+    y con `COMPOSE=false` no lanzaría nada aunque llegara.
+    """
+    casos = {
+        (): "pide CASO=",
+        (f"CASO={tmp_path / 'nada'}",): "no existe el directorio",
+        ("CASO=tests/eval/gold/s-reembolso",): "está dentro del repo",
+        (f"CASO={_ROOT / 'docs'}",): "está dentro del repo",
+    }
+    for variables, motivo in casos.items():
+        hecho = _make_sin_check("eval-apartar", *variables, "COMPOSE=false")
+        assert hecho.returncode == 2, variables
+        assert motivo in hecho.stdout, variables
+        assert "run --rm" not in hecho.stdout, variables
+
+
+def test_eval_apartados_mide_en_un_eval_worker_con_el_arbol_en_solo_lectura() -> None:
+    receta = _make("-n", "eval-apartados")
+    assert "run --rm --no-deps -T --user" in receta
+    assert "/src:/app/src:ro" in receta and "/scripts:/app/scripts:ro" in receta
+    assert "/tests/eval:/app/tests/eval:ro" in receta
+    assert receta.rstrip().endswith("eval-worker python scripts/eval.py apartados")
