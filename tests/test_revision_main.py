@@ -395,7 +395,10 @@ def test_b5_mismo_titulo_en_lineas_distintas_no_se_fusiona(with_ids: bool) -> No
     outcome = process_request(graph, ReviewRequest(repo=REPO, pr_id=9, head_sha="deadbeef"))
 
     assert len(outcome.findings) == 2
-    assert len(vcs.inlines) == 2, "cada linea lleva su inline (y su propia marca)"
+    # B5: el merge no se come el segundo. La 081 los pinta en un bloque del
+    # cupo: solo la cabeza va en línea y nombra la otra.
+    assert len(vcs.inlines) == 1
+    assert "y 1 más en la línea 40" in vcs.inlines[0]
 
 
 # --- B8 ---------------------------------------------------------------------

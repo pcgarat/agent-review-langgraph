@@ -7,13 +7,13 @@
 
 ## Bloque A — el cupo une el mismo título
 
-- [ ] **MH1** Clave del título en `ranking.py`: minúsculas, sin tildes, lista
+- [x] **MH1** Clave del título en `ranking.py`: minúsculas, sin tildes, lista
       cerrada de la spec, y mismo título solo si las tuplas coinciden y tienen
       al menos tres palabras.
-- [ ] **MH2** `quota()` une, después de `blocks()`, los bloques del mismo
+- [x] **MH2** `quota()` une, después de `blocks()`, los bloques del mismo
       fichero que comparten un título. Reordena el bloque unido con la clave de
       `blocks()` y une las personas. `blocks()` y `sorted_by_rank` no cambian.
-- [ ] **MH3** Tests de `quota()`: los títulos del menú de `medida-080-1`
+- [x] **MH3** Tests de `quota()`: los títulos del menú de `medida-080-1`
       (`ReviewCard.tsx:251` y `:355`) son un bloque; los del encaje de
       `medida-080-3` y `medida-080-4` siguen separados; dos ficheros con el
       mismo título no se juntan; un título de menos de tres palabras no une
