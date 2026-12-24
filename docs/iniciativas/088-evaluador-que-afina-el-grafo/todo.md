@@ -49,12 +49,12 @@ etiqueta tiene su causa en el escritorio.
 
 ## Bloque C — grabación completa
 
-- [ ] **AF12** Modo `completa` del harness: `select` recibe todas las personas
+- [x] **AF12** Modo `completa` del harness: `select` recibe todas las personas
       que admite la puerta, y el verificador corre sobre todos los candidatos
       no grounded, sin tope, sin filtro de severidad y sin presupuesto.
-- [ ] **AF13** `make eval-completa [CASE=]` avisa del número de llamadas, graba
+- [x] **AF13** `make eval-completa [CASE=]` avisa del número de llamadas, graba
       y deja una candidata de la 083, promovible a `recorded_completa.json`.
-- [ ] **AF14** Test: el veredicto del verificador sobre un hallazgo no depende
+- [x] **AF14** Test: el veredicto del verificador sobre un hallazgo no depende
       de qué otros se verificaron.
 
 **Checkpoint C.** Un caso tiene su grabación completa promovida.

@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
-	eval eval-banco eval-promover eval-buscar apparmor twg-credentials env env-edit env-check env-reencrypt \
+	eval eval-banco eval-promover eval-completa eval-buscar apparmor twg-credentials env env-edit env-check env-reencrypt \
 	permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
@@ -149,6 +149,20 @@ eval-promover: ## Escribe una grabación candidata del escritorio en su caso (CA
 	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
 	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
 	  eval-worker python scripts/eval.py promover --candidata "$(CANDIDATA)" --raiz /promover/gold
+
+# La grabación completa (088 AF13): por caso, todas las personas que admite la
+# puerta y el verificador sobre todos los candidatos, sin tope. Avisa antes del
+# número de llamadas, graba en vivo y deja una candidata en Postgres, que se
+# promueve con `make eval-promover` a `recorded_completa.json`. Por eso corre como
+# `eval-promover`: en un contenedor de un solo uso de eval-worker, con su clave
+# del proveedor y el código del árbol de trabajo encima del de la imagen (el gold
+# set ya lo monta el servicio).
+#   CASE=<caso o tests/eval/gold/<caso>>  uno solo; sin él, todo el gold set
+eval-completa: ## Grabación completa en vivo; deja una candidata promovible (CASE=)
+	$(COMPOSE) run --rm --no-deps -T --user "$$(id -u):$$(id -g)" \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py record --config completa --sink candidate$(if $(CASE), --case "$(CASE)")
 
 eval-buscar: ## Sale con error y no llama al proveedor
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py buscar

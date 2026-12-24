@@ -32,6 +32,7 @@ from agent_review.eval_jobs import (  # noqa: E402
     CONFIG_GRAFO,
     CONFIGS,
     ROLE,
+    SINKS,
     EvalRefused,
     EvalRequest,
     load_modules,
@@ -81,6 +82,16 @@ def main(argv: list[str] | None = None) -> int:
             f"{CONFIG_GRAFO} (por defecto) mide el grafo de producción; "
             f"{CONFIG_CORRECTNESS} la medida de un revisor. --tools o --verifier "
             f"implican {CONFIG_CORRECTNESS}"
+        ),
+    )
+    parser.add_argument(
+        "--sink",
+        choices=SINKS,
+        default="file",
+        help=(
+            "adónde va una grabación: file (por defecto) escribe el fichero del caso; "
+            "candidate la deja como candidata en Postgres (`make eval-completa`, "
+            "configuración completa: la grabación completa del 088)"
         ),
     )
     parser.add_argument(
@@ -135,6 +146,7 @@ def main(argv: list[str] | None = None) -> int:
             recording=args.recording,
             compare=args.compare,
             config=config,
+            sink=args.sink,
         )
         return run_eval(request).code
     except EvalRefused as exc:
