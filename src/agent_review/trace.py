@@ -628,7 +628,13 @@ def _scope_output(grouped: dict[str, list[Any]]) -> str:
         lines.append("Entran: " + ", ".join(str(name) for name in admitted))
     declined = _last(grouped, "declined_personas")
     if isinstance(declined, list) and declined:
-        lines.append("No entran: " + ", ".join(str(name) for name in declined))
+        reasons = _last(grouped, "declined_reasons")
+        if isinstance(reasons, dict) and reasons:
+            # 077 D2: con motivo, una línea por persona; un hilo de antes no lo tiene.
+            lines.append("No entran:")
+            lines.extend(f"- {name}: {reasons.get(name) or 'sin motivo'}" for name in declined)
+        else:
+            lines.append("No entran: " + ", ".join(str(name) for name in declined))
     return "\n".join(lines)
 
 
@@ -666,6 +672,11 @@ def _prologue_output(name: str, grouped: dict[str, list[Any]], context: _Context
         lines.extend(f"- {role}: {reason}" for role, reason in roster.items())
     elif name == "select":
         lines.append("Sin roster propio: despacha la puerta.")
+    rejected = _last(grouped, "roster_rejected")
+    if name == "select" and isinstance(rejected, dict) and rejected:
+        # 077 D1: lo que `select` propuso y la puerta no dejó salir.
+        lines.append("Rechazadas por la puerta:")
+        lines.extend(f"- {role}: {text}" for role, text in rejected.items())
     if unread_note:
         lines.append(unread_note.strip())
     return "\n".join(lines)

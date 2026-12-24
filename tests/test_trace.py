@@ -40,8 +40,10 @@ from agent_review.trace import (
     _build_trace,
     _Context,
     _personas_of,
+    _prologue_output,
     _retries,
     _safe_output,
+    _scope_output,
     read_trace,
 )
 from agent_review.worker.main import process_request
@@ -882,3 +884,40 @@ def test_un_aviso_perdido_no_sale_como_encolado() -> None:
     assert trace is not None
     notify = next(node for node in trace.nodes if node.name == "notify")
     assert notify.output == "La cola de avisos no respondió: el aviso a Teams se perdió."
+
+
+def test_select_ensena_las_rechazadas_por_la_puerta() -> None:
+    # 077 D1: la ficha de `select` dice qué propuso y la puerta no dejó salir.
+    grouped = {
+        "skill_roster": [{"correctness": "entra siempre", "testing": "hay código"}],
+        "roster_rejected": [
+            {"project_standards": "propuesta por select, declinada por la puerta: sin criterios"}
+        ],
+    }
+    out = _prologue_output("select", grouped, _Context())
+    assert out.splitlines() == [
+        "Despacha:",
+        "- correctness: entra siempre",
+        "- testing: hay código",
+        "Rechazadas por la puerta:",
+        "- project_standards: propuesta por select, declinada por la puerta: sin criterios",
+    ]
+    assert "Rechazadas" not in _prologue_output(
+        "select", {**grouped, "roster_rejected": [{}]}, _Context()
+    )
+
+
+def test_scope_da_el_motivo_de_las_que_no_entran() -> None:
+    grouped = {
+        "admitted_personas": [{"correctness": "entra siempre"}],
+        "declined_personas": [["swift_ios", "adversarial"]],
+        "declined_reasons": [{"swift_ios": "ningún fichero casa con sus patrones"}],
+    }
+    assert _scope_output(grouped).splitlines()[-3:] == [
+        "No entran:",
+        "- swift_ios: ningún fichero casa con sus patrones",
+        "- adversarial: sin motivo",
+    ]
+    # Un hilo de antes, sin `declined_reasons`, sigue en una línea.
+    old = {key: value for key, value in grouped.items() if key != "declined_reasons"}
+    assert _scope_output(old).splitlines()[-1] == "No entran: swift_ios, adversarial"

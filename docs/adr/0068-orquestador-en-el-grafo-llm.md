@@ -1,7 +1,7 @@
 # ADR-0068 — Un dial enciende el orquestador y la puerta manda sobre select
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-12-08
+- **Fecha:** 2026-12-08. Matiz el 2026-12-24: con orquestador, la puerta acota el roster ([ADR-0079](0079-la-puerta-acota-el-roster.md)).
 
 ## Contexto
 
@@ -20,7 +20,9 @@ Un solo dial, `llm_model_orchestrator`, sirve a `depth`, `intent` y `select`.
 Vacío u `off`, esos nodos no llaman al modelo y `dispatch` usa la puerta de
 entrada. La migración `0020` solo escribe la clave vacía si faltaba.
 
-Con modelo, `select` propone y `roster` decide. Se queda con roles que existen
+Con modelo, `select` propone y `roster` decide. *Matiz (2026-12-24):* desde el
+[ADR-0079](0079-la-puerta-acota-el-roster.md), lo que `select` propone fuera de la
+puerta no se despacha, salvo `correctness`, `previous_comments` y `learnings`. Se queda con roles que existen
 y tienen modelo, recupera `correctness` si falta, quita `learnings` sin
 coincidencia en `docs/solutions/` y quita `previous_comments` si el VCS no sabe
 los comentarios o dice que no hay. `arch` no sale de ese filtro: en `full`

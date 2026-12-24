@@ -96,10 +96,15 @@ StandardsProbe = Callable[[str], bool | None]
 
 @dataclass(frozen=True)
 class GateResult:
-    """Personas admitidas (rol → motivo, en el orden recibido) y las que no."""
+    """Personas admitidas (rol → motivo, en el orden recibido) y las que no.
+
+    `declined_reasons` dice por qué no entró cada una de `declined` (077 D2), para
+    que `select` no proponga lo que la puerta ya descartó sin saber por qué.
+    """
 
     admitted: dict[str, str] = field(default_factory=dict)
     declined: list[str] = field(default_factory=list)
+    declined_reasons: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -133,15 +138,19 @@ def admit(
     extra = {role: tuple(patterns) for role, patterns in (surfaces or {}).items()}
     admitted: dict[str, str] = {}
     declined: list[str] = []
+    declined_reasons: dict[str, str] = {}
     for role in roles:
         reason = _reason(role, changes, docs, standards_probe) if changes else None
         if reason is None and changes:
             reason = _pattern_reason(changes, extra.get(role, ()), suffix=" (perfil)")
         if reason is None:
             declined.append(role)
+            declined_reasons[role] = _decline_reason(
+                role, changes, standards_probe, profile=bool(extra.get(role))
+            )
         else:
             admitted[role] = reason
-    return GateResult(admitted=admitted, declined=declined)
+    return GateResult(admitted=admitted, declined=declined, declined_reasons=declined_reasons)
 
 
 def _reason(
@@ -181,8 +190,61 @@ def _reason(
         return _pattern_reason(code, SURFACE_PATTERNS[role])
     if role in SURFACE_PATTERNS:
         return _pattern_reason(changes, SURFACE_PATTERNS[role])
-    # `previous_comments` no entra con el motor `llm`: no hay lector de hilos.
+    # `previous_comments` no entra por la puerta: la puerta no lee los hilos del PR.
+    # Sin orquestador no hay quien los lea; con él, los lee `select` y `roster` la
+    # deja entrar si hay comentarios ajenos, sin pasar por aquí (077 D6).
     return None
+
+
+def _decline_reason(
+    role: str,
+    changes: list[_Change],
+    probe: StandardsProbe | None,
+    *,
+    profile: bool,
+) -> str:
+    """Por qué `role` no entró (077 D2). Solo se llama si `_reason` dijo que no.
+
+    Lee los mismos datos que `_reason` y no vuelve a preguntar al VCS: si
+    `project_standards` llega aquí, la sonda ya respondió «no está» en todos los
+    candidatos, o no había sonda.
+    """
+    if not changes:
+        return "el diff no tiene ficheros"
+    code_churn = sum(churn(c.block) for c in changes if c.file_class is FileClass.CODE)
+    if role == "testing":
+        reason = "no hay ficheros de código ni de tests"
+    elif role in ("performance", "reliability", "api_contract"):
+        reason = "no hay ficheros de código ni de configuración"
+    elif role == "maintainability":
+        reason = (
+            f"churn de {code_churn} líneas en código, menos de {MAINTAINABILITY_CHURN},"
+            " y no mueve código"
+        )
+    elif role == "adversarial":
+        reason = f"churn de {code_churn} líneas en código, menos de {ADVERSARIAL_CHURN}"
+    elif role == "project_standards":
+        reason = (
+            "el perfil no declara context_docs y no hay VCS al que preguntar"
+            if probe is None
+            else "sin ficheros de criterios en `head`"
+        )
+    elif role == "learnings":
+        reason = "el perfil no declara context_docs.decisions ni context_docs.extra"
+    elif role == "deployment_verification":
+        if _pattern_reason(changes, SURFACE_PATTERNS["data_migration"]) is None:
+            reason = "ningún fichero es una migración"
+        else:
+            reason = "la migración no tiene DDL arriesgado (DROP, RENAME, NOT NULL)"
+    elif role == "julik_frontend_races":
+        reason = "ningún fichero de código casa con sus patrones"
+    elif role in SURFACE_PATTERNS:
+        reason = "ningún fichero casa con sus patrones"
+    elif role == "previous_comments":
+        reason = "la puerta no lee los hilos del PR"
+    else:
+        reason = "la puerta no tiene regla para este rol"
+    return f"{reason}; tampoco casan los patrones del perfil" if profile else reason
 
 
 _CLASS_LABEL = {

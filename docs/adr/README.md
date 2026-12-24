@@ -87,6 +87,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0076](0076-lo-comun-primero-y-la-guia-al-final.md) | La hoja por capas abre con lo común a todas las personas y acaba con la guía, en el mensaje de usuario | Aceptado |
 | [0077](0077-el-resumen-publica-un-cupo.md) | Extiende el 0006: el resumen publica como máximo ocho bloques que no son P0, ordenados por veredicto y severidad, y deja las notas de las personas en el estado | Aceptado |
 | [0078](0078-el-gold-set-se-opera-desde-el-escritorio.md) | Enmienda el punto 4 del 0064: `make eval` y el escritorio corren el mismo `run_eval()`. La medida va por `reviews:evals` y `eval-worker`, gastar pide `confirm` en la API y lo que se graba desde el escritorio es una candidata en Postgres hasta `make eval-promover` | Aceptado |
+| [0079](0079-la-puerta-acota-el-roster.md) | Con orquestador, la puerta acota el roster: lo que `select` propone fuera de ella no se despacha (salvo `correctness`, `previous_comments` y `learnings`), queda en `roster_rejected`, y `llm_peers` cuenta las que corren. Matiza el 0068 | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

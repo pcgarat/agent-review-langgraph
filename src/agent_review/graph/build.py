@@ -56,7 +56,7 @@ from agent_review.domain.models import (
     Verification,
     VerificationResult,
 )
-from agent_review.errors import PermanentError, is_transient
+from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
 from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line
@@ -76,6 +76,7 @@ from agent_review.group_plan import (
 )
 from agent_review.group_review_store import GroupKey, GroupReviewStore
 from agent_review.orchestrator import (
+    DATA_GATED,
     clipped_diff,
     complete_step,
     foreign_review_comments,
@@ -182,12 +183,16 @@ class ReviewState(TypedDict, total=False):
     # (un hilo de antes), `dispatch` manda a todas.
     admitted_personas: dict[str, str]
     declined_personas: list[str]
+    # Motivo de cada declinada (077 D2): lo lee `select`. Un hilo de antes no lo tiene.
+    declined_reasons: dict[str, str]
     # Orquestador (065). Sin `skill_roster`, `dispatch` usa la puerta. La política
     # no lee estos campos. `orchestrator_unread` son pasos cuya respuesta no se leyó.
     review_depth: str
     review_depth_reason: str
     review_intent: str
     skill_roster: dict[str, str]
+    # Lo que `select` propuso y la puerta había declinado, con el motivo (077 D1).
+    roster_rejected: dict[str, str]
     learnings_matches: list[str]
     orchestrator_unread: list[str]
     # Títulos que `requires_verification` mandaba al verificador y el tope dejó fuera.
@@ -1194,8 +1199,10 @@ def _quote_for_anchor(finding: Finding) -> str:
 def _standards_probe(vcs: VcsPort, request: ReviewRequest) -> Any:
     """`get_file` en `head` con caché por ruta, para la puerta (048 D2).
 
-    `True` si existe, `False` si el VCS responde con un error permanente (un 404) y
-    `None` si el fallo es transitorio: la persona entra.
+    `True` si existe, `False` solo si el VCS responde `NotFound` (un 404) y `None`
+    con cualquier otro fallo (transitorio, permisos, adaptador): no se sabe y la
+    persona entra. Con el orquestador la declinación es vinculante (077 D1), así que
+    un 403 no puede pasar por «no está».
     """
     cache: dict[str, bool | None] = {}
 
@@ -1204,8 +1211,10 @@ def _standards_probe(vcs: VcsPort, request: ReviewRequest) -> Any:
             try:
                 vcs.get_file(request.repo, path, ref=request.head_sha)
                 cache[path] = True
-            except Exception as exc:  # noqa: BLE001 - la puerta nunca tumba la review
-                cache[path] = None if is_transient(exc) else False
+            except NotFound:
+                cache[path] = False
+            except Exception:  # noqa: BLE001 - la puerta nunca tumba la review
+                cache[path] = None
         return cache[path]
 
     return probe
@@ -1237,12 +1246,51 @@ def _roster_note(admitted: Mapping[str, str]) -> str:
     return "\n".join(lines)
 
 
+_DATA_GATED_NOTE = {
+    "previous_comments": "si hay comentarios de review ajenos",
+    "learnings": "si hay coincidencias en docs/solutions/",
+}
+
+
 def _select_note(
     admitted: Mapping[str, str],
     matches: Sequence[str],
     comments: Sequence[str] | None,
+    *,
+    declined: Sequence[str] = (),
+    declined_reasons: Mapping[str, str] | None = None,
+    budget_total: int | None = None,
 ) -> str:
-    lines = [_roster_note(admitted), "Coincidencias en docs/solutions/:"]
+    """Cuaderno de `select`: la puerta, lo que declinó y por qué, y lo que cuesta (077 D2).
+
+    Una propuesta fuera de la puerta no se despacha (077 D1): `select` tiene que
+    saberlo antes de proponer. El tope es el de `LlmReviewer._limit_for` con las
+    admitidas; si `select` deja fuera a alguna, el tope real sube.
+    """
+    lines = [_roster_note(admitted)]
+    reasons = declined_reasons or {}
+    # `previous_comments` y `learnings` no los acota la puerta sino su dato (077 D6):
+    # `roster` los despacha si hay comentarios o coincidencias aunque la puerta los
+    # declinara, así que no van en la lista de las que no salen.
+    binding = [role for role in declined if role not in DATA_GATED]
+    gated = [role for role in declined if role in DATA_GATED]
+    if binding:
+        lines.append("Declinadas por la puerta (no se despachan aunque las propongas):")
+        lines.extend(f"- {role}: {reasons.get(role) or 'sin motivo'}" for role in binding)
+    if gated:
+        lines.append("Dependen de su dato (se despachan si lo hay y las propones):")
+        lines.extend(f"- {role}: {_DATA_GATED_NOTE[role]}" for role in gated)
+    lines.append("Presupuesto:")
+    if budget_total is None:
+        lines.append("- sin tope")
+    else:
+        peers = len(admitted)
+        limit = 2 * budget_total // peers if peers else budget_total
+        lines.append(
+            f"- {budget_total} tokens en total, {peers} personas admitidas, "
+            f"tope de {limit} por persona"
+        )
+    lines.append("Coincidencias en docs/solutions/:")
     if matches:
         lines.extend(f"- {item}" for item in matches)
     else:
@@ -1521,7 +1569,13 @@ def build_graph(
         # conocer la configuracion.
         pr, graph_shape = _launch_facts(vcs, request, shape)
         if gate.declined:
-            logger.info("Puerta: no entran %s", ", ".join(gate.declined))
+            logger.info(
+                "Puerta: no entran %s",
+                "; ".join(
+                    f"{role} ({gate.declined_reasons.get(role, 'sin motivo')})"
+                    for role in gate.declined
+                ),
+            )
         # 070 D5: el título y el cuerpo del PR viajan con el resto del contexto,
         # que ya llega a cada persona. `scope` es el único que pide el PR.
         review_context = review_context.model_copy(
@@ -1543,6 +1597,7 @@ def build_graph(
             "coverage": coverage,
             "admitted_personas": dict(gate.admitted),
             "declined_personas": list(gate.declined),
+            "declined_reasons": dict(gate.declined_reasons),
             "pr_url": pr.url or "",
             "source_branch": pr.source_branch or "",
             "graph_shape": graph_shape,
@@ -2315,10 +2370,23 @@ def build_graph(
         if tokens:
             update["node_tokens"] = {"depth": tokens}
         if normalize_depth(chosen) != "full":
-            update["skill_roster"] = roster(
-                chosen, admitted, with_model=configured, comments=None, learnings=()
-            )
+            picked = roster(chosen, admitted, with_model=configured, comments=None, learnings=())
+            update["skill_roster"] = picked.dispatched
+            context = _with_peers(state.get("review_context"), picked.dispatched)
+            if context is not None:
+                update["review_context"] = context
         return update
+
+    def _with_peers(raw: object, dispatched: Mapping[str, str]) -> ReviewContext | None:
+        """`review_context` con `llm_peers` = personas con modelo que salen (077 D3).
+
+        `correctness` está siempre en el roster, pero sin modelo no sale su `Send`:
+        por eso se cuenta contra `configured` y no `len(dispatched)`.
+        """
+        if raw is None:
+            return None
+        peers = sum(1 for role in dispatched if role in configured)
+        return ReviewContext.model_validate(raw).model_copy(update={"llm_peers": peers})
 
     def after_depth(state: ReviewState) -> str | list[Send]:
         if not orchestrator_on or normalize_depth(state.get("review_depth") or "") == "full":
@@ -2375,27 +2443,43 @@ def build_graph(
         matches = list(state.get("learnings_matches") or [])
         request = ReviewRequest.model_validate(state["request"])
         comments = foreign_review_comments(read_review_comments(vcs, request.repo, request.pr_id))
-        text, tokens = _ask("select", state, notebook=_select_note(admitted, matches, comments))
+        note = _select_note(
+            admitted,
+            matches,
+            comments,
+            declined=list(state.get("declined_personas") or []),
+            declined_reasons=state.get("declined_reasons"),
+            budget_total=state.get("budget_total"),
+        )
+        text, tokens = _ask("select", state, notebook=note)
         proposed = parse_reviewers(text or "")
         unread = list(state.get("orchestrator_unread") or [])
         if proposed is None:
             unread.append("select")
+        picked = roster(
+            state.get("review_depth") or "full",
+            admitted,
+            proposed=proposed,
+            with_model=configured,
+            comments=comments,
+            learnings=matches,
+            declined_reasons=state.get("declined_reasons"),
+        )
         update: ReviewState = {
-            "skill_roster": roster(
-                state.get("review_depth") or "full",
-                admitted,
-                proposed=proposed,
-                with_model=configured,
-                comments=comments,
-                learnings=matches,
-            ),
+            "skill_roster": picked.dispatched,
+            "roster_rejected": picked.rejected,
             "orchestrator_unread": unread,
         }
-        raw = state.get("review_context")
-        if raw is not None and comments:
-            update["review_context"] = ReviewContext.model_validate(raw).model_copy(
-                update={"review_comments": tuple(comments)}
+        if picked.rejected:
+            logger.info(
+                "select: la puerta rechaza %s",
+                "; ".join(f"{role} ({text})" for role, text in picked.rejected.items()),
             )
+        context = _with_peers(state.get("review_context"), picked.dispatched)
+        if context is not None:
+            if comments:
+                context = context.model_copy(update={"review_comments": tuple(comments)})
+            update["review_context"] = context
         if tokens:
             update["node_tokens"] = {"select": tokens}
         return update

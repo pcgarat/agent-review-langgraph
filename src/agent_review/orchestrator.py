@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent_review.errors import is_transient
@@ -72,6 +72,23 @@ def canonical_role(name: str) -> str | None:
     return text if text in PERSONA_ROLES else None
 
 
+# Roles cuya condición es un dato que la puerta no ve (077 D6): los comentarios
+# ajenos del PR y las coincidencias de `docs/solutions/`. `roster` ya los exige.
+DATA_GATED = frozenset({"previous_comments", "learnings"})
+
+
+@dataclass(frozen=True)
+class Roster:
+    """Lo que despacha el orquestador y lo que `select` propuso y la puerta no.
+
+    `dispatched` va en el orden del fan-out, con el motivo de cada rol.
+    `rejected` es rol → «propuesta por select, declinada por la puerta: …» (077 D1).
+    """
+
+    dispatched: dict[str, str]
+    rejected: dict[str, str] = field(default_factory=dict)
+
+
 def roster(
     depth: str | None,
     admitted: Mapping[str, str],
@@ -80,36 +97,51 @@ def roster(
     with_model: Collection[str] | None = None,
     comments: Sequence[object] | None = None,
     learnings: Sequence[str] = (),
-) -> dict[str, str]:
-    """Roles que se despachan, en el orden del fan-out, con el motivo de cada uno.
+    declined_reasons: Mapping[str, str] | None = None,
+) -> Roster:
+    """Roles que se despachan, con el motivo de cada uno, y los rechazados.
 
-    `admitted` es la puerta (rol → motivo). `proposed` es lo que dijo `select`;
+    `admitted` es la puerta (rol → motivo) y manda (077 D1): una propuesta de
+    `select` fuera de ella no sale, salvo `correctness`, que entra siempre, y los
+    de `DATA_GATED`, que dependen de su dato. `proposed` es lo que dijo `select`;
     `None` es la reserva: se parte de la puerta. `with_model` son los roles que
-    tienen modelo; sin esa colección, `focused` no suma `adversarial`. `comments`
-    vacío o `None` quita `previous_comments`. `learnings` vacío quita el rol.
+    tienen modelo; sin esa colección, `focused` no suma `adversarial`, y con ella
+    `adversarial` necesita además la puerta (077 D7). `comments` vacío o `None`
+    quita `previous_comments`. `learnings` vacío quita el rol.
+    `declined_reasons` da el motivo de cada rechazo.
     """
     chosen = normalize_depth(depth)
     if chosen == "lite":
         roles = {"correctness": "profundidad lite"}
         if "security" in admitted:
             roles["security"] = admitted["security"]
-        return _ordered(roles)
+        return Roster(_ordered(roles))
     if chosen == "focused":
         roles = {"correctness": "profundidad focused"}
         if "security" in admitted:
             roles["security"] = admitted["security"]
-        if with_model is not None and "adversarial" in set(with_model):
-            roles["adversarial"] = "profundidad focused"
-        return _ordered(roles)
+        if (
+            with_model is not None
+            and "adversarial" in set(with_model)
+            and "adversarial" in admitted
+        ):
+            roles["adversarial"] = admitted["adversarial"]
+        return Roster(_ordered(roles))
 
     models = None if with_model is None else set(with_model)
     source = list(proposed) if proposed is not None else list(admitted.items())
+    motives = declined_reasons or {}
     roles = {}
+    rejected: dict[str, str] = {}
     for name, reason in source:
         role = canonical_role(name)
         if role is None or role == "arch":
             continue
         if models is not None and role not in models:
+            continue
+        if role not in admitted and role != "correctness" and role not in DATA_GATED:
+            motive = motives.get(role) or "sin motivo"
+            rejected[role] = f"propuesta por select, declinada por la puerta: {motive}"
             continue
         roles[role] = reason.strip() or role
     if "correctness" not in roles:
@@ -120,7 +152,7 @@ def roster(
         roles.pop("previous_comments", None)
     if "arch" in admitted:
         roles["arch"] = admitted["arch"]
-    return _ordered(roles)
+    return Roster(_ordered(roles), _ordered(rejected))
 
 
 def match_learnings(

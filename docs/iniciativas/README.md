@@ -26,8 +26,9 @@ se queda en 3 (CU13), y su comprobación sobre el 107 (CU14) abrió la 081. La
 pasó) entró con el PR #125 y se archivó el 2026-12-23. La
 [083](archivo/083-gold-set-desde-el-escritorio/spec.md) (el gold set se maneja
 entero desde el escritorio) quedó implementada con el PR #127, con la
-comprobación en real hecha, y se archivó el 2026-12-24. La 077, la 081 y la 082 siguen en
-borrador: no hay código hasta que una persona apruebe su spec. La 072 y la 078 se retiraron el 2026-12-22.
+comprobación en real hecha, y se archivó el 2026-12-24. La 077 se aprobó el 2026-12-24
+y está implementada desde el mismo día (PO1–PO12); falta su PR. La 081 y la 082 siguen en borrador: no hay código hasta que una
+persona apruebe su spec. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -53,7 +54,7 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | borrador. Manda la puerta (decidido el 2026-12-12) |
+| 077 | [La puerta y el orquestador dicen lo mismo](077-puerta-y-orquestador/spec.md) | implementada el 2026-12-24 (PO1–PO12, [plan](077-puerta-y-orquestador/plan.md) y [todo](077-puerta-y-orquestador/todo.md)), en la rama `feat/077-puerta-y-orquestador`. Manda la puerta |
 | 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
 | 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Se apoya en la 083, archivada |
 
