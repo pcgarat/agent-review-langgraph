@@ -58,6 +58,6 @@ Checkpoint D: `make docs-check` en verde.
 ## Bloque E — Cierre
 
 - [ ] **EC17** `make ci` en verde y la lista real comprobada en el escritorio.
-- [ ] **EC18** Spec `implementada`, índice y `docs/arquitectura.md` §6 al día.
+- [x] **EC18** Spec `implementada`, índice y `docs/arquitectura.md` §6 al día.
 
 Checkpoint E: la iniciativa se puede archivar tras el merge.

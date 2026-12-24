@@ -771,7 +771,8 @@ Evaluaciones). En borrador, sin código:
 solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
 evaluador propone mejoras y las mide). Aprobada, sin código:
 [085](iniciativas/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
-contar lo que pasó: D43–D45). Aprobada, sin código, y antes que la 085:
+contar lo que pasó: D43–D45). Implementada con el PR #131, pendiente de la
+comprobación en el escritorio:
 [086](iniciativas/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada
 medición con nombre y en español). Implementada con el PR #127 y archivada el 2026-12-24
 ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)):

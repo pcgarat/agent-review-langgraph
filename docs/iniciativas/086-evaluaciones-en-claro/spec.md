@@ -2,7 +2,7 @@
 
 # Evaluaciones en claro: cada medición con nombre y en español
 
-> **Estado:** aprobada (2026-12-24)
+> **Estado:** implementada (2026-12-24, PR #131)
 
 ## Objetivo
 
