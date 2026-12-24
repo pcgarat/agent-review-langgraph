@@ -36,7 +36,7 @@ from agent_review.eval_jobs import (
     GRAPH_RECORDING,  # noqa: F401
 )
 from agent_review.goldset import goldset_settings
-from agent_review.graph.build import build_graph
+from agent_review.graph.build import build_graph, publication_plan
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, is_denied
 from agent_review.ports.llm import (
@@ -176,6 +176,10 @@ class Report:
     missing: tuple[str, ...] = ()
     acceptable: tuple[str, ...] = ()
     inverted: tuple[str, ...] = ()
+    # Tres puntos de medida (088 AF7): `merged` (lo que encontró el grafo),
+    # `policy` (lo que deja pasar la política) y `published` (lo que entra en el
+    # cupo del comentario). `counts` y `metrics` siguen siendo los de `merged`.
+    moments: dict[str, dict[str, float | int | None]] = field(default_factory=dict)
 
 
 def load_case(directory: str | Path) -> Case:
@@ -413,6 +417,7 @@ def measure(
     operations: Mapping[str, int] | None = None,
     skipped: Mapping[str, SkipReason] | None = None,
     cache_by_batch: Mapping[str, Mapping[str, float | int | None]] | None = None,
+    moments: Mapping[str, Sequence[Finding]] | None = None,
 ) -> Report:
     """Traduce una corrida en el informe de seis metricas (E3, spec §5.4).
 
@@ -476,7 +481,32 @@ def measure(
         missing=tuple(sorted(result.missing)),
         acceptable=tuple(sorted(result.acceptable)),
         inverted=tuple(sorted(inverted)),
+        moments={name: _moment(case, findings) for name, findings in (moments or {}).items()},
     )
+
+
+MOMENTS = ("merged", "policy", "published")
+
+
+def _moment(case: Case, findings: Sequence[Finding]) -> dict[str, float | int | None]:
+    """Recall, precision y trampas de un punto de medida (088 AF7).
+
+    Mismas cuentas que la cabecera del informe: la persona estática no entra en
+    recall ni en precision.
+    """
+    result = match(case, findings)
+    tp = [label for label in result.expected if _subset(label, case) != SUBSET_TOOLING]
+    fps = [item for item in _fps(result, case) if item[1] != SUBSET_TOOLING]
+    expected = [label for label in case.expected if label.subset != SUBSET_TOOLING]
+    return {
+        "published": len(findings),
+        "tp": len(result.expected),
+        "fp": len(_fps(result, case)),
+        "fp_labeled": len(result.must_not),
+        "fn": len(result.missing),
+        "recall": _ratio(len(tp), len(expected)),
+        "precision": _ratio(len(tp), len(tp) + len(fps)),
+    }
 
 
 def _skipped_by_reason(skipped: Mapping[str, SkipReason] | None) -> dict[str, int]:
@@ -1577,6 +1607,10 @@ class Run:
     roster: dict[str, str] | None = None
     declined: tuple[str, ...] = ()
     tools: bool = False
+    # Lo que deja pasar la política y lo que entra en el cupo del comentario
+    # (`publication_plan`, 088 AF7). `published` es `merged`.
+    kept: tuple[Finding, ...] = ()
+    shown: tuple[Finding, ...] = ()
 
     @property
     def failed(self) -> dict[str, SkipReason]:
@@ -1658,6 +1692,7 @@ def run_case(
         }
     )
     merged = tuple(state.get("merged", []))
+    plan = publication_plan(state)
     coverage = state.get("coverage")
     usage = getattr(llm, "usage", None)
     tokens = usage.total if isinstance(usage, Usage) else int(getattr(llm, "total_tokens", 0))
@@ -1672,6 +1707,8 @@ def run_case(
         # review (023 M1); sin bucle de herramientas el mapa viene vacio.
         operations=reviewer.operation_counts,
         groups=len(state.get("groups") or []),
+        kept=plan.publishable,
+        shown=plan.shown,
     )
 
 
@@ -1850,6 +1887,7 @@ def run_graph_case(
         config={"max_concurrency": 1},
     )
     coverage = state.get("coverage")
+    plan = publication_plan(state)
     usage = models.usage()
     roster = state.get("skill_roster")
     if not isinstance(roster, dict):
@@ -1872,6 +1910,8 @@ def run_graph_case(
         roster=dict(roster) if isinstance(roster, dict) else None,
         declined=tuple(str(role) for role in state.get("declined_personas") or ()),
         tools=bool(tools_roles),
+        kept=plan.publishable,
+        shown=plan.shown,
     )
 
 
@@ -1922,6 +1962,7 @@ def _report_of(
         operations=run.operations,
         skipped=run.skipped,
         cache_by_batch=cache_by_batch(recording),
+        moments={"merged": run.published, "policy": run.kept, "published": run.shown},
     )
 
 

@@ -407,3 +407,45 @@ def test_dos_corridas_con_el_mismo_titulo_dan_el_mismo_orden() -> None:
     joined = next(block for block in first[0] if "near" in _ids(block) or "far" in _ids(block))
     assert _ids(joined) == {"near", "far"}
     assert joined.head.id == "near"
+
+
+# --- 088 AF7: lo que publish sacaría, sin VCS ----------------------------------
+
+
+def _decision(finding: Finding, publication: str = "full") -> object:
+    from agent_review.domain.models import Decision, FindingAction, PublicationMode
+
+    return Decision(
+        finding_id=finding.id,
+        action=FindingAction.REPORT,
+        reason="r",
+        matched_rule="rule:0",
+        policy_version="v",
+        publication=PublicationMode(publication),
+    )
+
+
+def test_el_plan_de_publicacion_quita_lo_que_la_politica_tira_y_lo_que_no_cabe() -> None:
+    from agent_review.graph.build import publication_plan
+
+    nine = _apart("p1_", 9, severity=Severity.P1)
+    tirado = _finding("tirado", line=10, file="src/otro.py", severity=Severity.P1)
+    state = {
+        "merged": [*nine, tirado],
+        "decisions": [*(_decision(f) for f in nine), _decision(tirado, "drop")],
+    }
+    plan = publication_plan(state)  # type: ignore[arg-type]
+    assert [f.id for f in plan.publishable] == [f.id for f in nine]
+    assert len(plan.inside) == PUBLISH_QUOTA
+    assert len(plan.outside) == 1
+    assert len(plan.shown) == PUBLISH_QUOTA
+    assert "tirado" not in {f.id for f in plan.shown}
+
+
+def test_el_plan_de_publicacion_exige_una_decision_por_hallazgo() -> None:
+    import pytest
+
+    from agent_review.graph.build import ReviewIntegrityError, publication_plan
+
+    with pytest.raises(ReviewIntegrityError):
+        publication_plan({"merged": [_finding("solo", line=1)], "decisions": []})  # type: ignore[arg-type]

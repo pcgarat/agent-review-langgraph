@@ -31,7 +31,7 @@ de producción; los tests del worker siguen en verde.
 
 ## Bloque B — informe por rol y causas por nodo
 
-- [ ] **AF7** El matcher puntúa tres momentos: `merged`, decisiones de
+- [x] **AF7** El matcher puntúa tres momentos: `merged`, decisiones de
       `policy` y lo publicado (inline y comentario de `CaseVcs`).
 - [ ] **AF8** Recall, precision y trampas por rol (`subset`) y para la review
       entera, con llamadas y tokens. Un rol sin etiquetas en un caso no se

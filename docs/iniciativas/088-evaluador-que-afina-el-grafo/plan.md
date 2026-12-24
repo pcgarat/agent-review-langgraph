@@ -44,6 +44,11 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   grafo), las decisiones de `policy` y lo publicado. Lo publicado no se guarda
   en el estado (`published` es un bool): el harness lo lee de `CaseVcs`
   (inline y comentario), y el barrido lo recalcula con `ranking.quota()`.
+  *Enmienda del 2026-12-24 (AF7):* el resumen no lleva una marca por hallazgo,
+  así que leerlo del texto sería frágil. `publish` delega la selección en
+  `graph.build.publication_plan` (pura: política y cupo sobre el estado), y el
+  harness la llama sobre el estado final. La cabecera del informe sigue siendo
+  `merged`; los tres puntos van en `moments`.
 - **La atribución por persona sale del estado.** `findings` y
   `finding_sources` dicen qué persona produjo cada hallazgo antes del merge, y
   `block_personas` quién estuvo en cada bloque. `finding_sources` pierde la

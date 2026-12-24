@@ -100,7 +100,7 @@ from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
-from agent_review.ranking import blocks, quota, rank_key
+from agent_review.ranking import Block, blocks, quota, rank_key
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -2790,6 +2790,69 @@ def _seams_guide() -> str:
     return path.read_text(encoding="utf-8")
 
 
+@dataclass(frozen=True)
+class PublicationPlan:
+    """Lo que `publish` sacaría al PR, sin tocar el VCS (088 AF7).
+
+    `publishable` es lo que deja pasar la política (y la decisión humana, si la
+    hay); `inside` y `outside`, los bloques que entran en el cupo del comentario y
+    los que no. El harness del gold set lo usa para puntuar lo publicado.
+    """
+
+    publishable: tuple[Finding, ...]
+    inside: tuple[Block, ...]
+    outside: tuple[Block, ...]
+
+    @property
+    def shown(self) -> tuple[Finding, ...]:
+        """Los hallazgos de los bloques que entran: cabeza y resto."""
+        return tuple(finding for block in self.inside for finding in block.findings)
+
+
+def publication_plan(state: ReviewState) -> PublicationPlan:
+    """Política y cupo sobre `merged`, como en `publish`. Es pura.
+
+    Un hallazgo sin decisión de política es un fallo de integridad, igual que al
+    publicar.
+    """
+    findings = _merged(state)
+    by_id = {d.finding_id: d for d in state.get("decisions", [])}
+    human = state.get("human_decisions")
+    # 011: los `drop` siguen en `merged` (metrica) pero no se publican.
+    publishable: list[Finding] = []
+    for finding in findings:
+        decision = by_id.get(_finding_id(finding))
+        if decision is None:
+            raise ReviewIntegrityError(f"Hallazgo sin decision de politica: {_finding_id(finding)}")
+        if decision.publication is PublicationMode.DROP:
+            continue
+        # 025: `dropped` no reescribe el sello. En publish es un DROP:
+        # ni inline ni resumen. En el motor claude solo `approved` se publica:
+        # `expired`, `rejected` y `noted` dejan el PR en silencio.
+        if human is not None:
+            outcome = human.outcome_for(_finding_id(finding))
+            if outcome is DecisionOutcome.DROPPED:
+                continue
+            if state.get("silence_without_choice") and outcome is not DecisionOutcome.APPROVED:
+                continue
+        publishable.append(finding)
+    # 071: el comentario publica un cupo de bloques. Lo que no entra sigue en
+    # `merged`; el recuento lo dice. El reparto inline/resumen recorre solo las
+    # cabezas, en el orden del cupo, así que el tope de inline es de las mejores.
+    severities = {
+        _finding_id(f): _effective_severity(f, by_id[_finding_id(f)]) for f in publishable
+    }
+    # Lo que solo puede ir al resumen no encabeza un bloque si un vecino puede ir
+    # entero: el inline y el detalle son del que se sostiene.
+    muted = frozenset(
+        _finding_id(f) for f in publishable if _summary_only(f, by_id[_finding_id(f)], human)
+    )
+    inside, outside = quota(
+        publishable, state.get("finding_sources") or {}, severities=severities, muted=muted
+    )
+    return PublicationPlan(tuple(publishable), tuple(inside), tuple(outside))
+
+
 def _publish_review(
     state: ReviewState,
     *,
@@ -2817,24 +2880,8 @@ def _publish_review(
     group_lines, group_cut, suggest = _group_summary(state, large_chars=_group_limit(state))
     partial = (coverage is not None and coverage.partial) or group_cut
     by_id = {d.finding_id: d for d in decisions}
-    # 011: los `drop` siguen en `merged` (metrica) pero no se publican.
-    publishable: list[Finding] = []
-    for finding in findings:
-        decision = by_id.get(_finding_id(finding))
-        if decision is None:
-            raise ReviewIntegrityError(f"Hallazgo sin decision de politica: {_finding_id(finding)}")
-        if decision.publication is PublicationMode.DROP:
-            continue
-        # 025: `dropped` no reescribe el sello. En publish es un DROP:
-        # ni inline ni resumen. En el motor claude solo `approved` se publica:
-        # `expired`, `rejected` y `noted` dejan el PR en silencio.
-        if human is not None:
-            outcome = human.outcome_for(_finding_id(finding))
-            if outcome is DecisionOutcome.DROPPED:
-                continue
-            if state.get("silence_without_choice") and outcome is not DecisionOutcome.APPROVED:
-                continue
-        publishable.append(finding)
+    plan = publication_plan(state)
+    publishable = list(plan.publishable)
     # Solo el grafo claude escribe el campo. Sin eleccion y sin fuente
     # estatica sin cubrir, no se comenta el PR aunque la cobertura sea parcial.
     if state.get("silence_without_choice") and not publishable and not unavailable:
@@ -2900,20 +2947,9 @@ def _publish_review(
             ", ".join(f"{path}={reason.value}" for path, reason in coverage.skipped.items()),
         )
 
-    # 071: el comentario publica un cupo de bloques. Lo que no entra sigue en
-    # `merged`; el recuento lo dice. El reparto inline/resumen recorre solo las
-    # cabezas, en el orden del cupo, así que el tope de inline es de las mejores.
-    severities = {
-        _finding_id(f): _effective_severity(f, by_id[_finding_id(f)]) for f in publishable
-    }
-    # Lo que solo puede ir al resumen no encabeza un bloque si un vecino puede ir
-    # entero: el inline y el detalle son del que se sostiene.
-    muted = frozenset(
-        _finding_id(f) for f in publishable if _summary_only(f, by_id[_finding_id(f)], human)
-    )
-    inside, outside = quota(
-        publishable, state.get("finding_sources") or {}, severities=severities, muted=muted
-    )
+    # El cupo lo calcula `publication_plan` (071): el reparto inline/resumen
+    # recorre solo las cabezas, en el orden del cupo.
+    inside, outside = list(plan.inside), list(plan.outside)
     ordered = [block.head for block in inside]
     rest = {_finding_id(block.head): block.findings[1:] for block in inside}
     left_out = sum(len(block.findings) for block in outside)

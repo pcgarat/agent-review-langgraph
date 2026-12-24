@@ -1903,3 +1903,40 @@ def test_la_corrida_del_grafo_dice_su_roster_y_si_alguna_persona_lee(tmp_path: P
         case, con_lectura, lambda role: _ScriptedPort(json.dumps({"findings": []}))
     )
     assert run.tools is True
+
+
+def test_el_informe_puntua_tres_momentos() -> None:
+    # 088 AF7: lo que encontró el grafo, lo que deja pasar la política y lo
+    # publicado. La cabecera sigue siendo la de `merged`.
+    case = _case(expected=[Label(id="A", match=("mark_done",))])
+    hallazgo = _finding(fid="a", title="mark_done", line=1)
+    ruido = _finding(fid="z", title="ruido", line=3)
+    report = measure(
+        case,
+        [hallazgo, ruido],
+        moments={"merged": [hallazgo, ruido], "policy": [hallazgo], "published": []},
+    )
+    assert set(report.moments) == {"merged", "policy", "published"}
+    assert report.moments["merged"]["tp"] == report.counts["tp"]
+    assert report.moments["merged"]["recall"] == report.metrics["recall"]
+    assert report.moments["merged"]["precision"] == 0.5
+    assert report.moments["policy"]["precision"] == 1.0
+    assert report.moments["published"]["published"] == 0
+    assert report.moments["published"]["recall"] == 0.0
+
+
+def test_la_corrida_del_grafo_trae_lo_que_pasa_la_politica_y_lo_publicado(
+    tmp_path: Path,
+) -> None:
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    _rec, run = _grabar_grafo(
+        case,
+        Settings(database_url="", redis_url=""),
+        lambda role: _ScriptedPort(json.dumps({"findings": []})),
+    )
+    merged = {f.id for f in run.published}
+    kept = {f.id for f in run.kept}
+    shown = {f.id for f in run.shown}
+    assert shown <= kept <= merged

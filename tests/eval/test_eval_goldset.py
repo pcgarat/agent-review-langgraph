@@ -390,6 +390,7 @@ def test_el_replay_de_la_regrabacion_mide() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.count('"recall"') == 6
+    # Una vez por informe: `moments` repite `recall` en cada punto de medida (088 AF7).
+    assert proc.stdout.count('"recall_by_subset"') == 6
     assert proc.stdout.count("sin grabación") == 1
     assert "l-nomina" in proc.stdout

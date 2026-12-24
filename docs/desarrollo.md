@@ -258,7 +258,13 @@ El informe (`harness.Report`, serializado por `to_json`) no es solo recall: llev
 `operations` (peticiones servidas por herramienta y modo: `read_file:outline`,
 `grep:regex`…) y `skipped` (ficheros omitidos por motivo, incluido `budget`). Los
 tres explican de dónde sale el número, porque una palanca que se paga y no se usa
-no se ve en un total de tokens. Cuando vuelva a haber baseline, uno por
+no se ve en un total de tokens. `moments` puntúa tres puntos de la review
+([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF7): `merged` (lo
+que encontró el grafo), `policy` (lo que deja pasar la política) y `published` (lo
+que entra en el cupo del comentario), cada uno con `tp`, `fp`, `fp_labeled`, `fn`,
+recall y precision. Los dos últimos salen de `graph.build.publication_plan`, la
+misma selección que usa `publish`, sobre el estado final. `counts` y `metrics`
+siguen siendo los de `merged`. Cuando vuelva a haber baseline, uno por
 configuración (sin herramientas y con herramientas) y no se comparan entre sí.
 
 Tamaños: **S** un fichero y menos de 40 líneas de diff, **M** de 4 a 6 ficheros y
@@ -1025,8 +1031,8 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   lleva marca.
 - **El cupo no borra nada.** Lo que no entra en el comentario sigue en `merged`, y
   dos corridas con el mismo `merged` y las mismas decisiones publican los mismos
-  bloques en el mismo orden. El cupo agrupa por cercanía y, en el mismo fichero,
-  une también el mismo título. Solo la cabeza de un bloque recibe inline, con su
+  bloques en el mismo orden (`publication_plan` es pura). El cupo agrupa por
+  cercanía y, en el mismo fichero, une también el mismo título. Solo la cabeza de un bloque recibe inline, con su
   propia marca ([ADR-0077](adr/0077-el-resumen-publica-un-cupo.md)).
 - **`hitl` no lleva `RetryPolicy`.**
 - **La identidad de ejecución, el hilo y el token de dedupe no divergen.**
