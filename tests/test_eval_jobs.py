@@ -574,10 +574,16 @@ def test_la_consola_con_herramientas_pide_correctness(
     ]
 
 
-def test_sin_grabacion_del_grafo_no_hay_medida() -> None:
+def test_sin_grabacion_del_grafo_no_hay_medida(tmp_path: Path) -> None:
+    # Una copia del caso sin `recorded_grafo.json`: los siete del gold set ya lo tienen.
+    import shutil
+
+    caso = tmp_path / "s-reembolso"
+    shutil.copytree(GOLD / "s-reembolso", caso)
+    (caso / "recorded_grafo.json").unlink()
     store = MemoryEvalRunStore()
     out = io.StringIO()
-    outcome = run_eval(EvalRequest(cases=("s-reembolso",)), out=out, err=io.StringIO(), store=store)
+    outcome = run_eval(EvalRequest(cases=(str(caso),)), out=out, err=io.StringIO(), store=store)
     assert outcome.code == 0
     assert "sin grabación: no hay medida" in out.getvalue()
     [cell] = _only_run(store)["cells"]
