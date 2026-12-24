@@ -2,12 +2,12 @@
 
 # El mismo hecho ocupa un solo sitio del cupo
 
-> **Estado:** implementada (2026-12-24)
+> **Estado:** implementada (2026-12-24, PR #134)
 >
-> **Implementada:** 2026-12-24. La clave del título y la unión viven en
-> `ranking.quota`; la cabecera, en `_summary_count`. El checkpointer de CU14
-> no estaba en esta máquina: la remedición usa los títulos publicados de las
-> cuatro reviews `llm` del 22-12 en el PR 107.
+> **Implementada:** 2026-12-24, con el PR #134. La clave del título y la unión
+> viven en `ranking.quota`; la cabecera, en `_summary_count`. El checkpointer
+> de CU14 no estaba en esta máquina: la remedición usa los títulos publicados
+> de las cuatro reviews `llm` del 22-12 en el PR 107.
 
 ## Objetivo
 

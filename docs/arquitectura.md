@@ -766,7 +766,7 @@ cuenta lo que pasó). Implementada con el PR #129 y archivada el 2026-12-24
 dicen lo mismo). Implementada con el PR #130 y archivada el 2026-12-24:
 [084](iniciativas/archivo/084-ayuda-del-escritorio/spec.md) (la ayuda del escritorio:
 botón y `F1`, panel de ayuda, glosario, pantallas, guías y tooltips de
-Evaluaciones). Implementada el 2026-12-24:
+Evaluaciones). Implementada el 2026-12-24, con el PR #134:
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
 solo sitio del cupo: el mismo título, en sitios lejanos del mismo fichero, y la
 cabecera dice «retenidos»). En borrador, sin código:
