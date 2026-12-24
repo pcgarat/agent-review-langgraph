@@ -148,7 +148,7 @@ guardan la suya si Postgres responde. Si no, el código de salida no cambia.
 toma como base.
 
 Lo que hace `make eval` también se puede pedir desde el escritorio, en el panel
-**Gold set** ([083](iniciativas/083-gold-set-desde-el-escritorio/spec.md),
+**Gold set** ([083](iniciativas/archivo/083-gold-set-desde-el-escritorio/spec.md),
 [ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)).
 `scripts/eval.py` solo traduce argumentos a un `EvalRequest`, y
 `agent_review.eval_jobs.run_eval()` es el único que mide. La consola lo llama

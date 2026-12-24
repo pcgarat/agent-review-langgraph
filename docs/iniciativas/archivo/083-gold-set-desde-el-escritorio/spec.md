@@ -3,21 +3,26 @@
 # El gold set se maneja entero desde el escritorio
 
 > **Estado:** implementada (2026-12-24; aprobada el 2026-12-23)
+> **Implementada:** 2026-12-24, PR #127. El núcleo en `src/agent_review/eval_jobs.py`,
+> las candidatas en `eval_recordings.py`, la cola en `eval_queue.py`, el proceso
+> en `evalworker/`, la API en `web/eval_api.py` y los paneles en
+> `escritorio/src/panels/desk/`. La decisión, en
+> [ADR-0078](../../../adr/0078-el-gold-set-se-opera-desde-el-escritorio.md).
 
 ## Objetivo
 
 Que todo lo que hoy se hace con `make eval` y `make eval-banco`, y lo que añada
-el evaluador de la [082](../082-evaluador-que-propone/spec.md), se pueda hacer
+el evaluador de la [082](../../082-evaluador-que-propone/spec.md), se pueda hacer
 también desde el escritorio, con el mismo resultado que en la consola.
 
 Hoy el escritorio hace dos cosas con el gold set:
 
 - **Lanzar** los casos como reviews del motor `llm`, en vivo, y abrir una
   corrida `muestra`
-  ([ADR-0064](../../adr/0064-goldset-en-el-escritorio.md)).
+  ([ADR-0064](../../../adr/0064-goldset-en-el-escritorio.md)).
 - **Ver** las corridas guardadas, con su conclusión, sus celdas y la causa de
   cada etiqueta (`EvalNav`, `EvalCard`,
-  [ADR-0071](../../adr/0071-corridas-del-gold-set.md)).
+  [ADR-0071](../../../adr/0071-corridas-del-gold-set.md)).
 
 Todo lo demás solo se puede hacer desde la consola:
 
@@ -42,7 +47,7 @@ Todo lo demás solo se puede hacer desde la consola:
   corrida.
 - Editar casos del gold set (`labels.yaml`, `diff.patch`, `fixtures/`) desde el
   escritorio. Un caso es código escrito para la medida
-  ([ADR-0066](../../adr/0066-gold-set-sintetico.md)) y entra con un commit.
+  ([ADR-0066](../../../adr/0066-gold-set-sintetico.md)) y entra con un commit.
 - El analista de la 082. Esta iniciativa da el mecanismo y las pantallas del
   gold set; la 082 añade sus propias acciones encima.
 
@@ -51,7 +56,7 @@ Todo lo demás solo se puede hacer desde la consola:
 - **D1 (2026-12-23).** Paridad con la consola: cada orden de la tabla de arriba
   tiene su acción en el escritorio, salvo `eval-buscar`. Esto revisa dos
   no-objetivos anteriores: el de la
-  [069](../archivo/069-corridas-del-gold-set/spec.md) («no se regraba
+  [069](../069-corridas-del-gold-set/spec.md) («no se regraba
   `recorded.json` ni se editan guías o diales desde el panel») y el punto 4 de
   ADR-0064 («el matcher y el baseline siguen en `make eval`»). Al implementar,
   va un ADR nuevo que sustituye esas partes.
@@ -69,7 +74,7 @@ Todo lo demás solo se puede hacer desde la consola:
   mismo formulario, porque miden cosas distintas. «Medir» corre el *harness*
   (`correctness`), da el número comparable con la base y es lo que hace la
   consola. «Lanzar como reviews» es el lanzamiento de hoy
-  ([ADR-0064](../../adr/0064-goldset-en-el-escritorio.md)): corre el grafo
+  ([ADR-0064](../../../adr/0064-goldset-en-el-escritorio.md)): corre el grafo
   publicado entero y abre una ficha por caso, para diagnosticar.
 - **D6 (2026-12-23).** El compose local monta `./tests/eval` en solo lectura en
   `web` y en el worker, para que un caso nuevo se vea sin reconstruir la imagen.

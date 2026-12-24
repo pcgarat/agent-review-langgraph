@@ -1,4 +1,4 @@
-Última modificación: 2026-12-23 | Creado: 2026-12-23
+Última modificación: 2026-12-24 | Creado: 2026-12-23
 
 # El evaluador propone mejoras y las mide
 
@@ -70,7 +70,7 @@ están en el repo, y las propuestas se guardan en la misma base de datos.
   también desde el escritorio: lanzar el análisis sobre una corrida o sobre una
   review, ver las sospechas y las propuestas, lanzar su medida y abrir las
   corridas que la midieron. Se apoya en el mecanismo de la
-  [083](../083-gold-set-desde-el-escritorio/spec.md) (trabajos de evaluación en
+  [083](../archivo/083-gold-set-desde-el-escritorio/spec.md) (trabajos de evaluación en
   el worker y las pantallas del gold set), así que la 082 va después de la 083.
 
 ## Diseño o contrato
