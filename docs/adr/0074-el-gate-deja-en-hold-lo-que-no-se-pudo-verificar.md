@@ -53,6 +53,11 @@ publicarlo es lo que ensució el PR.
 - `hold` con `verifier_max_findings` corto (5 de fábrica) esconde todo lo que pase
   del quinto además del umbral. El recuento del comentario ([071](../iniciativas/archivo/071-comentario-con-cupo/spec.md))
   lo dice como «sin verificar»; este repo sube el tope a 20.
+  *(Matiz del 2026-12-24: la cabecera cuenta esas decisiones `gate:hold`
+  como «1 retenido» o «N retenidos». Las líneas de «Presupuesto» siguen
+  diciendo «sin verificar», porque ahí el verificador no pudo leer y el
+  hallazgo sí se publica.
+  [081](../iniciativas/081-mismo-hecho-un-solo-bloque/spec.md).)*
 - `step` cambia lo publicado a quien restaure valores: un P1 sin verificar sale
   como P2, no como P3.
 - El recuento del comentario debe contar `gate:hold` aparte de lo publicado. La

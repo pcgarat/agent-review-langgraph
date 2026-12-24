@@ -3451,7 +3451,12 @@ def _summary_count(
     left_out: int,
     held: int,
 ) -> str:
-    """Recuento de la cabecera (071 D1, D9): una parte a cero no se escribe."""
+    """Recuento de la cabecera (071 D1, D9): una parte a cero no se escribe.
+
+    `held` cuenta las decisiones `gate:hold`: el verificador leyó y no sostuvo
+    el hallazgo. La cabecera lo dice como «retenido»; las líneas de presupuesto
+    siguen diciendo «sin verificar», porque ahí el verificador no pudo leer.
+    """
     total = len(heads) + sum(len(rest.get(_finding_id(head), ())) for head in heads)
     parts: list[str] = []
     if total:
@@ -3464,7 +3469,7 @@ def _summary_count(
     if left_out:
         parts.append(f"{left_out} no entra" if left_out == 1 else f"{left_out} no entran")
     if held:
-        parts.append(f"{held} sin verificar")
+        parts.append("1 retenido" if held == 1 else f"{held} retenidos")
     return " · ".join(parts)
 
 

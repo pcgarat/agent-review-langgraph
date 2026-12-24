@@ -2,7 +2,8 @@
 
 La función es pura: mismo fichero y anclas a cinco líneas forman un bloque; el
 orden es severidad, personas distintas del bloque, confianza, fichero y línea. La
-071 añade el escalón del veredicto; la 073 no.
+071 añade el escalón del veredicto; la 073 no. La 081 une en el cupo los bloques
+del mismo fichero que dicen el mismo título.
 """
 
 from __future__ import annotations
@@ -14,7 +15,15 @@ from agent_review.domain.models import (
     Severity,
     Verification,
 )
-from agent_review.ranking import PUBLISH_QUOTA, Block, blocks, quota, rank_key, sorted_by_rank
+from agent_review.ranking import (
+    PUBLISH_QUOTA,
+    Block,
+    blocks,
+    quota,
+    rank_key,
+    sorted_by_rank,
+    title_key,
+)
 
 
 def _finding(
@@ -25,10 +34,11 @@ def _finding(
     confidence: int = 75,
     file: str = "src/foo.py",
     verification: Verification = Verification.UNVERIFIED,
+    title: str | None = None,
 ) -> Finding:
     return Finding(
         id=finding_id,
-        title=f"titulo {finding_id}",
+        title=title if title is not None else f"titulo {finding_id}",
         severity=severity,
         file=file,
         line=line,
@@ -231,3 +241,169 @@ def test_un_miembro_confirmado_sube_todo_el_bloque() -> None:
     assert _heads(inside)[0] == "head"
     assert len(outside) == 1
     assert "head" not in _heads(outside)
+
+
+_MENU_SCROLL_O = "El menú contextual no se cierra al hacer scroll o redimensionar"
+_MENU_SCROLL_NI = "El menú contextual no se cierra al hacer scroll ni al redimensionar"
+_MENU_BORDE = "El menú contextual queda fuera de la ventana si el nodo está cerca del borde"
+_ENCAJE_FICHA_3 = "El encaje no se repite al cambiar de ficha con los mismos nodos"
+_ENCAJE_MIDE_3 = "El encaje inicial no se repite si el nodo se mide después"
+_ENCAJE_AUTO_3 = "El encaje automático se dispara en cada cambio de nodos"
+_ENCAJE_FICHA_4 = "El encaje no se repite al cambiar de ficha si los nodos coinciden"
+_ENCAJE_BORRADO_4 = "El borrado deja el grafo sin nodos y el encaje no se repite"
+_ENCAJE_MIDE_4 = "El encaje inicial se pierde si el nodo se mide antes que el lienzo"
+
+
+def _ids(block: Block) -> set[str]:
+    return {finding.id for finding in block.findings}
+
+
+def test_la_clave_del_titulo_quita_tildes_y_palabras_vacias() -> None:
+    assert title_key(_MENU_SCROLL_O) == title_key(_MENU_SCROLL_NI)
+    assert title_key(_MENU_SCROLL_O) == (
+        "menu",
+        "contextual",
+        "no",
+        "cierra",
+        "hacer",
+        "scroll",
+        "redimensionar",
+    )
+    assert "no" in title_key("El menú no se cierra nunca sin aviso")
+    assert "sin" in title_key("Queda sin cerrar el panel inferior")
+    assert "nunca" in title_key("Nunca se cierra el menú contextual")
+    assert title_key("El año no cambia") == ("año", "no", "cambia")
+
+
+def test_los_titulos_del_menu_de_medida_080_1_ocupan_un_bloque() -> None:
+    fuera = _finding(
+        "fuera",
+        line=251,
+        file="escritorio/src/panels/desk/ReviewCard.tsx",
+        severity=Severity.P3,
+        title=_MENU_BORDE,
+    )
+    cierra_251 = _finding(
+        "cierra-251",
+        line=251,
+        file="escritorio/src/panels/desk/ReviewCard.tsx",
+        severity=Severity.P3,
+        title=_MENU_SCROLL_NI,
+    )
+    cierra_355 = _finding(
+        "cierra-355",
+        line=355,
+        file="escritorio/src/panels/desk/ReviewCard.tsx",
+        severity=Severity.P3,
+        title=_MENU_SCROLL_O,
+    )
+    inside, outside = quota([fuera, cierra_251, cierra_355], {}, severities={})
+    assert outside == []
+    assert len(inside) == 1
+    assert _ids(inside[0]) == {"fuera", "cierra-251", "cierra-355"}
+    # `blocks()` sigue sin mirar el título: 251 y 355 quedan separados.
+    assert len(blocks([fuera, cierra_251, cierra_355], {})) == 2
+
+
+def test_los_titulos_del_encaje_siguen_en_bloques_distintos() -> None:
+    file = "escritorio/src/graph/GraphCanvas.tsx"
+    medida_3 = [
+        _finding("auto", line=309, file=file, severity=Severity.P3, title=_ENCAJE_AUTO_3),
+        _finding("ficha3", line=309, file=file, severity=Severity.P3, title=_ENCAJE_FICHA_3),
+        _finding("mide3", line=333, file=file, severity=Severity.P3, title=_ENCAJE_MIDE_3),
+    ]
+    inside, outside = quota(medida_3, {}, severities={})
+    assert outside == []
+    assert len(inside) == 2
+    juntos = next(block for block in inside if len(block.findings) == 2)
+    assert _ids(juntos) == {"auto", "ficha3"}
+    lejos = next(block for block in inside if len(block.findings) == 1)
+    assert _ids(lejos) == {"mide3"}
+
+    medida_4 = [
+        _finding("ficha4", line=309, file=file, severity=Severity.P3, title=_ENCAJE_FICHA_4),
+        _finding("borrado", line=320, file=file, severity=Severity.P3, title=_ENCAJE_BORRADO_4),
+        _finding("mide4", line=333, file=file, severity=Severity.P3, title=_ENCAJE_MIDE_4),
+    ]
+    inside4, outside4 = quota(medida_4, {}, severities={})
+    assert outside4 == []
+    assert len(inside4) == 3
+
+
+def test_titulos_distintos_lejanos_siguen_separados() -> None:
+    left = _finding("left", line=10, title="El panel inferior no se reabre")
+    right = _finding("right", line=40, title="El menú contextual queda abierto")
+    inside, outside = quota([left, right], {}, severities={})
+    assert outside == []
+    assert len(inside) == 2
+
+
+def test_el_mismo_titulo_en_dos_ficheros_no_se_junta() -> None:
+    title = "El menú contextual no se cierra al hacer scroll"
+    left = _finding("left", line=10, file="src/a.py", title=title)
+    right = _finding("right", line=10, file="src/b.py", title=title)
+    inside, outside = quota([left, right], {}, severities={})
+    assert outside == []
+    assert len(inside) == 2
+
+
+def test_un_titulo_de_menos_de_tres_palabras_no_une_anclas_lejanas() -> None:
+    left = _finding("left", line=10, title="Sin tests")
+    right = _finding("right", line=40, title="Sin tests")
+    assert len(title_key("Sin tests")) < 3
+    inside, outside = quota([left, right], {}, severities={})
+    assert outside == []
+    assert len(inside) == 2
+
+
+def test_la_cercania_sigue_juntando_titulos_distintos() -> None:
+    left = _finding("left", line=10, title="El panel inferior no se reabre")
+    right = _finding("right", line=14, title="El menú contextual queda abierto")
+    inside, outside = quota([left, right], {}, severities={})
+    assert outside == []
+    assert len(inside) == 1
+    assert _ids(inside[0]) == {"left", "right"}
+
+
+def test_la_cabeza_del_bloque_unido_es_la_de_severidad_efectiva() -> None:
+    title = "El menú contextual no se cierra al hacer scroll"
+    mild = _finding("mild", line=10, severity=Severity.P3, title=title)
+    severe = _finding("severe", line=40, severity=Severity.P1, title=title)
+    inside, _ = quota([mild, severe], {}, severities={})
+    assert len(inside) == 1
+    assert inside[0].head.id == "severe"
+    # El P1 degradado a P3 no encabeza al P2 lejano del mismo título.
+    degraded = _finding("degraded", line=10, severity=Severity.P1, title=title)
+    other = _finding("other", line=40, severity=Severity.P2, title=title)
+    inside_gate, _ = quota(
+        [degraded, other], {}, severities={"degraded": Severity.P3, "other": Severity.P2}
+    )
+    assert inside_gate[0].head.id == "other"
+
+
+def test_el_bloque_unido_suma_las_personas() -> None:
+    title = "El menú contextual no se cierra al hacer scroll"
+    left = _finding("left", line=10, title=title)
+    right = _finding("right", line=40, title=title)
+    inside, _ = quota(
+        [left, right],
+        {"left": "correctness", "right": "security"},
+        severities={},
+    )
+    assert inside[0].personas == frozenset({"correctness", "security"})
+
+
+def test_dos_corridas_con_el_mismo_titulo_dan_el_mismo_orden() -> None:
+    title = "El menú contextual no se cierra al hacer scroll"
+    findings = [
+        *_apart("a", 6, severity=Severity.P2),
+        _finding("far", line=40, title=title, severity=Severity.P2),
+        _finding("near", line=10, title=title, severity=Severity.P1),
+        _finding("other", line=80, title="El panel inferior no se reabre"),
+    ]
+    first = quota(findings, {"near": "correctness"}, severities={})
+    second = quota(list(reversed(findings)), {"near": "correctness"}, severities={})
+    assert [_heads(part) for part in first] == [_heads(part) for part in second]
+    joined = next(block for block in first[0] if "near" in _ids(block) or "far" in _ids(block))
+    assert _ids(joined) == {"near", "far"}
+    assert joined.head.id == "near"

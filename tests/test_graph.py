@@ -2495,7 +2495,8 @@ def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
     assert len(paths) == 8
     assert not {"src/h.py", "src/r.py", "src/u.py"} & set(paths)
     [(_, _, summary)] = vcs.comments
-    assert "8 hallazgos en 8 bloques · 8 en línea · 1 sin verificar" in summary
+    assert "8 hallazgos en 8 bloques · 8 en línea · 1 retenido" in summary
+    assert "sin verificar" not in summary
     assert "no entra" not in summary
 
 

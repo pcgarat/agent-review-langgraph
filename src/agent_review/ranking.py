@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+import unicodedata
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from agent_review.domain.models import Finding, Severity, Verification
@@ -13,6 +14,49 @@ BLOCK_MAX_DISTANCE = 5
 # encabeza un P0. Es una constante del publish, no un dial.
 PUBLISH_QUOTA = 8
 
+# 081 D1: dos títulos del mismo fichero son el mismo cuando, normalizados,
+# dejan esta tupla y tiene al menos tres palabras. `no`, `sin` y `nunca` se
+# conservan: niegan el hecho.
+_TITLE_STOPWORDS = frozenset(
+    {
+        "el",
+        "la",
+        "los",
+        "las",
+        "un",
+        "una",
+        "unos",
+        "unas",
+        "de",
+        "del",
+        "al",
+        "a",
+        "en",
+        "y",
+        "o",
+        "u",
+        "e",
+        "ni",
+        "se",
+        "su",
+        "sus",
+        "por",
+        "para",
+        "con",
+        "que",
+        "es",
+        "son",
+        "lo",
+        "le",
+        "les",
+        "como",
+        "mas",
+        "si",
+        "ya",
+    }
+)
+_TITLE_MIN_WORDS = 3
+
 _SEVERITY_RANK = {
     Severity.P0: 0,
     Severity.P1: 1,
@@ -23,7 +67,11 @@ _SEVERITY_RANK = {
 
 @dataclass(frozen=True)
 class Block:
-    """Hallazgos de un mismo sitio: un fichero y anclas cercanas (071 D7)."""
+    """Hallazgos de un mismo sitio: un fichero y anclas cercanas (071 D7).
+
+    En el cupo, un bloque puede unir además sitios lejanos del mismo fichero
+    que dicen el mismo título (081 D2). `blocks()` no hace esa unión.
+    """
 
     findings: tuple[Finding, ...]
     personas: frozenset[str]
@@ -55,6 +103,40 @@ def blocks(
     """
     severities = severities or {}
 
+    ordered = sorted(findings, key=lambda f: (f.file, f.line, _finding_id(f)))
+    groups: list[list[Finding]] = []
+    for finding in ordered:
+        if groups and groups[-1][0].file == finding.file:
+            last = groups[-1][-1]
+            if finding.line - last.line <= BLOCK_MAX_DISTANCE:
+                groups[-1].append(finding)
+                continue
+        groups.append([finding])
+    return [_rebuild_block(group, sources, severities=severities, muted=muted) for group in groups]
+
+
+def title_key(title: str) -> tuple[str, ...]:
+    """Tupla de palabras con la que el cupo reconoce el mismo título (081 D1).
+
+    Minúsculas, sin tildes, y cualquier cosa que no sea letra o dígito pasa a
+    espacio. Se tira la lista cerrada de la spec. Dos títulos son el mismo
+    cuando las tuplas coinciden y tienen al menos tres palabras.
+    """
+    folded: list[str] = []
+    for char in unicodedata.normalize("NFD", title.lower()):
+        if char == "\u0303" and folded and folded[-1] == "n":
+            folded[-1] = "ñ"
+            continue
+        if unicodedata.category(char) != "Mn":
+            folded.append(char)
+    cleaned = "".join(char if char.isalnum() else " " for char in folded)
+    return tuple(word for word in cleaned.split() if word not in _TITLE_STOPWORDS)
+
+
+def _member_order(
+    severities: Mapping[str, Severity],
+    muted: frozenset[str],
+) -> Callable[[Finding], tuple[int, int, int, str, str]]:
     def order(finding: Finding) -> tuple[int, int, int, str, str]:
         finding_id = _finding_id(finding)
         severity = severities.get(finding_id, finding.severity)
@@ -66,24 +148,89 @@ def blocks(
             finding_id,
         )
 
-    ordered = sorted(findings, key=lambda f: (f.file, f.line, _finding_id(f)))
-    groups: list[list[Finding]] = []
-    for finding in ordered:
-        if groups and groups[-1][0].file == finding.file:
-            last = groups[-1][-1]
-            if finding.line - last.line <= BLOCK_MAX_DISTANCE:
-                groups[-1].append(finding)
-                continue
-        groups.append([finding])
-    return [
-        Block(
-            findings=tuple(sorted(group, key=order)),
-            personas=frozenset(
-                persona for f in group if (persona := sources.get(_finding_id(f), ""))
-            ),
-        )
-        for group in groups
-    ]
+    return order
+
+
+def _rebuild_block(
+    findings: Sequence[Finding],
+    sources: Mapping[str, str],
+    *,
+    severities: Mapping[str, Severity],
+    muted: frozenset[str],
+) -> Block:
+    ordered = tuple(sorted(findings, key=_member_order(severities, muted)))
+    return Block(
+        findings=ordered,
+        personas=frozenset(
+            persona for finding in ordered if (persona := sources.get(_finding_id(finding), ""))
+        ),
+    )
+
+
+def _merge_same_title(
+    grouped: Sequence[Block],
+    sources: Mapping[str, str],
+    *,
+    severities: Mapping[str, Severity],
+    muted: frozenset[str],
+) -> list[Block]:
+    """Une bloques del mismo fichero que comparten un título (081 D2).
+
+    Parte de los bloques de cercanía y no los parte. La unión es transitiva.
+    El recorrido va por fichero, línea menor e id de la cabeza, para que el
+    orden de entrada no cambie el resultado.
+    """
+    if not grouped:
+        return []
+    parent = list(range(len(grouped)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        root_left, root_right = find(left), find(right)
+        if root_left != root_right:
+            parent[root_right] = root_left
+
+    ordered_indices = sorted(
+        range(len(grouped)),
+        key=lambda index: (
+            grouped[index].head.file,
+            min(finding.line for finding in grouped[index].findings),
+            _finding_id(grouped[index].head),
+        ),
+    )
+    by_file: dict[str, list[int]] = {}
+    for index in ordered_indices:
+        by_file.setdefault(grouped[index].head.file, []).append(index)
+
+    for indices in by_file.values():
+        keyed: list[tuple[int, tuple[str, ...]]] = []
+        for index in indices:
+            seen: set[tuple[str, ...]] = set()
+            for finding in grouped[index].findings:
+                key = title_key(finding.title)
+                if len(key) < _TITLE_MIN_WORDS or key in seen:
+                    continue
+                seen.add(key)
+                keyed.append((index, key))
+        for left_pos, (left_index, left_key) in enumerate(keyed):
+            for right_index, right_key in keyed[left_pos + 1 :]:
+                if left_index != right_index and left_key == right_key:
+                    union(left_index, right_index)
+
+    clusters: dict[int, list[int]] = {}
+    for index in ordered_indices:
+        clusters.setdefault(find(index), []).append(index)
+
+    merged: list[Block] = []
+    for members in clusters.values():
+        findings = [finding for index in members for finding in grouped[index].findings]
+        merged.append(_rebuild_block(findings, sources, severities=severities, muted=muted))
+    return merged
 
 
 def rank_key(
@@ -160,6 +307,7 @@ def quota(
     """Bloques que entran en el comentario y bloques que no (071 D1, D7, D8).
 
     Agrupa los publicables con la severidad efectiva (y `muted`, ver `blocks`),
+    une después los bloques del mismo fichero que comparten un título (081 D2),
     ordena cada bloque por su cabeza con `rank_key(with_verdict=True)` y se
     queda con todos los que
     encabeza un P0 y con los `limit` primeros del resto. Los que entran salen en
@@ -167,7 +315,12 @@ def quota(
     del veredicto es del bloque: basta un miembro confirmado leyendo (D8). Es
     pura: las mismas entradas dan los mismos bloques en el mismo orden.
     """
-    grouped = blocks(findings, sources, severities=severities, muted=muted)
+    grouped = _merge_same_title(
+        blocks(findings, sources, severities=severities, muted=muted),
+        sources,
+        severities=severities,
+        muted=muted,
+    )
 
     def severity(block: Block) -> Severity:
         return severities.get(_finding_id(block.head), block.head.severity)

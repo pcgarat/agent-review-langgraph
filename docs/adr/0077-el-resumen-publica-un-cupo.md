@@ -29,6 +29,11 @@ Extiende el 0006, que no se reescribe:
   *(Matiz del 2026-12-23: la cabeza es el más grave de los que pueden
   publicarse enteros, y el escalón del veredicto cuenta si cualquier miembro
   está confirmado.)*
+  *(Matiz del 2026-12-24: el cupo también une los bloques del mismo fichero
+  en los que algún miembro de uno y algún miembro de otro dicen el mismo
+  título, tras normalizar. `ranking.blocks` no cambia: la 073 sigue
+  ordenando candidatos con los bloques de cercanía.
+  [081](../iniciativas/081-mismo-hecho-un-solo-bloque/spec.md).)*
 - **Orden:** primero lo confirmado leyendo (`verified_grounded`), después
   severidad efectiva, personas distintas del bloque y confianza. Fichero y línea
   desempatan. Es la misma función con la que la 073 ordena sus candidatos.
