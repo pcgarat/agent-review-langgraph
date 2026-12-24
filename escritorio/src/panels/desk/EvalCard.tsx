@@ -48,12 +48,19 @@ interface CompareRow {
   reason: string
 }
 
+/**
+ * Un caso que aún no tiene grabación: no es un fallo, es un caso por grabar.
+ * La misma regla que `eval_runs.conclude()`, y vale para las mediciones viejas
+ * porque el motivo guardado siempre empezó así (085 D1).
+ */
+export function isUnrecorded(cell: Pick<CellRow, 'invalid'>): boolean {
+  return cell.invalid.startsWith('sin grabación')
+}
+
 /** Lo que `STRICT=1` diría con su código de salida, dicho con palabras. */
 export function strictVerdict(cells: CellRow[]): { ok: boolean; text: string } {
   // Un caso sin grabación enseña sus anotaciones y no tumba la prueba, como en la consola.
-  const hit = cells.filter(
-    (cell) => (cell.invalid !== '' && !cell.invalid.startsWith('sin grabación')) || cell.gates.length > 0,
-  )
+  const hit = cells.filter((cell) => (cell.invalid !== '' && !isUnrecorded(cell)) || cell.gates.length > 0)
   if (hit.length === 0) return { ok: true, text: 'Ningún control falla: la prueba de regresión pasaría.' }
   const names = hit.map((cell) => cell.case).join(', ')
   return { ok: false, text: `Falla algún control en ${names}: la prueba de regresión fallaría.` }
@@ -310,7 +317,15 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
             {
               title: <HelpTip term="encontrados">Encontrados</HelpTip>,
               render: (_, row) =>
-                row.invalid ? <HelpTip term="caso-no-medible">no medible</HelpTip> : foundText(row.report),
+                isUnrecorded(row) ? (
+                  <HelpTip term="sin-grabacion" extra={row.invalid}>
+                    <Typography.Text type="secondary">sin grabación</Typography.Text>
+                  </HelpTip>
+                ) : row.invalid ? (
+                  <HelpTip term="caso-no-medible">no medible</HelpTip>
+                ) : (
+                  foundText(row.report)
+                ),
             },
             {
               title: <HelpTip term="veredicto">Veredicto</HelpTip>,
@@ -320,7 +335,11 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
               title: <HelpTip term="control-obligatorio">Controles</HelpTip>,
               render: (_, row) => (
                 <Flex wrap gap={4}>
-                  {row.invalid ? (
+                  {isUnrecorded(row) ? (
+                    <HelpTip term="sin-grabacion" extra={row.invalid}>
+                      <Tag>sin grabación</Tag>
+                    </HelpTip>
+                  ) : row.invalid ? (
                     <HelpTip term={gateOf('invalida').term} extra={row.invalid}>
                       <Tag color="error">{gateOf('invalida').label}</Tag>
                     </HelpTip>

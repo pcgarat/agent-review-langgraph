@@ -180,10 +180,11 @@ def run_eval(
         except measure_errors() as exc:
             if request.mode != "report":
                 raise
+            # Un Replay mide todos los casos: el inválido queda como celda y se
+            # sigue con el siguiente (085 D3). La corrida se guarda una vez.
             ctx.warn(f"medida invalida: {exc}")
             scored.append(Scored(harness.load_case(case_dir).name, "fabrica", invalid=str(exc)))
-            _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
-            return EvalOutcome(2, ctx.run_id)
+            code = 2
         ctx.step(case_dir.name, index, len(dirs), "termina")
     _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
     if ctx.run_id and ctx.recordings is not None:

@@ -34,7 +34,7 @@ Hay dos filas por caso:
 | De fábrica | Referencia: es la fila contra la que se compara, no se compara consigo misma |
 | Por grupos | Mejora, Empeora o Sin diferencia clara frente a la fila De fábrica del mismo caso |
 
-Si Por grupos no tiene grabación, su fila sale no medible «sin grabación» y sin veredicto.
+Si Por grupos no tiene grabación, su fila sale «sin grabación», en gris, y sin veredicto.
 
 ## Paso 4. Lee el resultado
 

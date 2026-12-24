@@ -405,10 +405,12 @@ El detalle del tooltip es el nombre de la anotación perdida.
 
 La review publicó un señuelo, o un falso positivo grave (`P0` o `P1`) que no estaba anotado.
 
-El tooltip dice «se publicó una trampa». Para saber cuál, mira la columna «Por qué se perdió»: los señuelos salen como `nombre: Señuelo publicado`. Si no hay ninguno en la fila, fue un falso P0/P1 sin anotar.
+El tooltip dice cuál de los dos motivos fue: «se publicó un señuelo (ver «Por qué se perdió»)» o «se publicó un P0/P1 falso sin anotar», con el número si son varios. Si pasan las dos cosas en el mismo caso, salen dos etiquetas. Los señuelos concretos están en la columna «Por qué se perdió», como `nombre: Señuelo publicado`.
+
+Una medición guardada antes del 2026-12-24 no distingue los motivos: su tooltip dice «se publicó una trampa». Si en esa fila no hay ningún señuelo en «Por qué se perdió», fue un falso P0/P1 sin anotar.
 
 > [!TECH]
-> Código `trampa`. Falla con `counts.fp_labeled > 0` o `counts.fp_p0_p1 > 0`.
+> Código `trampa`. Falla con `counts.fp_labeled > 0` (señuelos anotados) o `counts.fp_p0_p1_unknown > 0` (P0/P1 falsos que no son un señuelo anotado); un señuelo anotado con severidad P0 solo cuenta en el primero. Lo decide `_decoy_hits()` en `tests/eval/banco.py`.
 
 ### Parte sin revisar {#control-parte-sin-revisar}
 
@@ -423,7 +425,7 @@ Lo que no se revisó no puede dar encontrados: el número de ese caso no es de f
 
 La medida de ese caso no vale: la grabación está desactualizada, faltan lotes o la guía no es la esperada. Pasa el ratón por la etiqueta roja para ver el motivo.
 
-Si el motivo empieza por «sin grabación», no es un fallo: el caso aún no se ha grabado, y la prueba de regresión no lo cuenta. Ver [caso no medible](#caso-no-medible).
+Un caso que aún no tiene grabación no sale con esta etiqueta, sino con la gris [sin grabación](#sin-grabacion). Ver [caso no medible](#caso-no-medible).
 
 > [!TECH]
 > Código `invalida`.
@@ -441,10 +443,10 @@ Pasa si ningún control falla. La media de encontrados no la sustituye: un caso 
 
 Lo que diría la prueba de regresión si se lanzara con «Fallar si falla un control»: que falla en cuanto falla un control.
 
-La ficha de cada medición lo dice en un aviso: verde si pasaría, naranja con la lista de casos si fallaría. En el formulario «Medir», la casilla «Fallar si falla un control» hace que la medición termine con un código de error (1) si falla alguno; el resultado de la medición es el mismo con o sin ella.
+La ficha de cada medición lo dice en un aviso: verde si pasaría, naranja con la lista de casos si fallaría. En el formulario «Medir», la casilla «Fallar si falla un control» hace que la medición termine con un código de error (1) si falla alguno; el resultado de la medición es el mismo con o sin ella. La casilla solo está en Repetición: al cambiar de modo se desmarca y no viaja con la petición.
 
 > [!TECH]
-> Es `STRICT=1` (la *guardia estricta*): el proceso sale con 1. El aviso lo calcula `strictVerdict()` en `EvalCard.tsx` y no cuenta los casos «sin grabación».
+> Es `STRICT=1` (la *guardia estricta*): el proceso sale con 1. El aviso lo calcula `strictVerdict()` en `EvalCard.tsx` y no cuenta los casos [sin grabación](#sin-grabacion) (`isUnrecorded()`). La consola admite `make eval LIVE=1 STRICT=1`; el escritorio solo la manda con Repetición.
 
 ### Caso no medible {#caso-no-medible}
 
@@ -455,12 +457,21 @@ Motivos habituales:
 - La [huella](#huella) ya no coincide: el caso o el prompt cambiaron desde que se grabó. Hay que [regrabar](guia-regrabar-un-caso).
 - Un lote quedó sin revisar.
 - La guía de la persona no es la que dice la configuración.
-- Sin grabación: el caso nunca se grabó. Se enseñan sus anotaciones y no hay número. Este motivo no tumba la prueba de regresión ni hace no medible la medición.
+Un caso no medible no corta la medida: en Repetición, los casos de después se miden igual y la medición tiene una fila por caso. Basta uno para que el resultado sea No medible.
 
-En Repetición, el primer caso con la huella desactualizada corta la medida: los casos de después no se miden.
+Un caso que aún no tiene grabación no es un caso no medible: sale [sin grabación](#sin-grabacion), en gris.
 
 > [!TECH]
-> En el código, *medida inválida*: la celda trae `invalid` con el motivo.
+> En el código, *medida inválida*: la celda trae `invalid` con el motivo, la medida sigue con el caso siguiente y el proceso sale con 2. Las mediciones guardadas antes del 2026-12-24 se cortaban en el primer caso con la huella desactualizada: pueden tener menos filas que casos.
+
+### Sin grabación {#sin-grabacion}
+
+Un caso que aún no tiene grabación: no hay número, pero no es un fallo.
+
+Sale en gris en las columnas «Encontrados» y «Controles». No tumba la prueba de regresión ni hace No medible la medición: dice qué casos faltan por grabar. El tooltip dice qué grabación falta (`recorded.json`, `recorded_tools.json` o `recorded-auto.json`). Para medirlo, [regrábalo](guia-regrabar-un-caso).
+
+> [!TECH]
+> La celda trae `invalid` con un motivo que empieza por «sin grabación». La misma regla deciden `eval_runs.conclude()` y `isUnrecorded()` en `EvalCard.tsx`, así que también vale para las mediciones viejas.
 
 ## Por qué se perdió un defecto
 

@@ -53,7 +53,7 @@ Haz el cambio (guía, prompt, configuración o código), lanza una Repetición o
 
 ## Qué hacer si…
 
-- **Un señuelo no sale en «Por qué se perdió» pero falla el control «Señuelo publicado».** Fue un falso P0/P1 sin anotación. Mira el caso en unas reviews completas.
+- **Un señuelo no sale en «Por qué se perdió» pero falla el control «Señuelo publicado».** Su tooltip dice «se publicó un P0/P1 falso sin anotar»: no es un señuelo, sino un falso positivo grave que nadie anotó. Mira el caso en unas reviews completas.
 - **El motivo es «Mal situado» y el texto es correcto.** El cotejo de hallazgos no se afloja: el hallazgo debe ir en su fichero y cerca de su línea. Es un problema de dónde sitúa el revisor el hallazgo, no del cotejo.
 
 ## Para profundizar

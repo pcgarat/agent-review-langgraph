@@ -17,10 +17,10 @@ vi.stubGlobal('matchMedia', (query: string) => ({
   dispatchEvent: () => false,
 }))
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 
-import { EvalCard, strictVerdict } from '@/panels/desk/EvalCard'
+import { EvalCard, isUnrecorded, strictVerdict } from '@/panels/desk/EvalCard'
 
 const harness = vi.hoisted(() => ({ get: vi.fn() }))
 
@@ -82,9 +82,53 @@ describe('corrida', () => {
   it('la prueba de regresión se dice con palabras; sin grabación no cuenta', () => {
     expect(strictVerdict([cell()]).ok).toBe(true)
     expect(strictVerdict([cell({ invalid: 'sin grabación recorded.json', report: null })]).ok).toBe(true)
+    expect(isUnrecorded(cell({ invalid: 'sin grabación recorded-auto.json' }))).toBe(true)
+    expect(isUnrecorded(cell({ invalid: 'el prompt ya no casa' }))).toBe(false)
+    expect(isUnrecorded(cell())).toBe(false)
     const fallo = strictVerdict([cell({ gates: [{ code: 'trampa', detail: 'x' }] })])
     expect(fallo.ok).toBe(false)
     expect(fallo.text).toContain('s-reembolso')
+  })
+
+  it('un caso sin grabación sale en gris, no como un fallo, también en una medición vieja', async () => {
+    harness.get.mockImplementation((path: string) => {
+      if (path === '/api/eval-runs/ev-33333333')
+        // Una medición guardada antes de la 085: solo trae el motivo.
+        return Promise.resolve({
+          id: 'ev-33333333',
+          conclusion: 'base',
+          codigo: 'sha256:abc',
+          commit: '',
+          cells: [
+            cell(),
+            cell({ case: 'l-nomina', invalid: 'sin grabación recorded.json', report: null }),
+            cell({ case: 'm-pedido', invalid: 'el prompt ya no casa', report: null }),
+          ],
+        })
+      if (path === '/api/eval-runs') return Promise.resolve({ runs: [] })
+      return Promise.reject(new Error(path))
+    })
+    render(
+      <ConfigProvider>
+        <App>
+          <EvalCard
+            api={{ setTitle: vi.fn() } as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'eval', runId: 'ev-33333333' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    const nomina = (await screen.findByText('l-nomina')).closest('tr') as HTMLElement
+    expect(within(nomina).getAllByText('sin grabación')).toHaveLength(2)
+    expect(within(nomina).queryByText('no medible')).toBeNull()
+    expect(within(nomina).queryByText('No medible')).toBeNull()
+    expect(within(nomina).queryByText('invalida')).toBeNull()
+    expect(nomina.querySelector('.ant-tag-error')).toBeNull()
+    // Una medida rota sigue siendo un fallo.
+    const pedido = screen.getByText('m-pedido').closest('tr') as HTMLElement
+    expect(within(pedido).getByText('No medible')).toBeTruthy()
+    expect(screen.getByText(/Falla algún control en m-pedido:/)).toBeTruthy()
   })
 
   it('dice que se midió con una candidata, enseña el control y compara con otra medición', async () => {

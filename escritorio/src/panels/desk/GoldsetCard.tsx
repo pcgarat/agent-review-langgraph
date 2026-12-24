@@ -108,7 +108,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       cases: withCandidate !== '' ? [] : selected,
       tools,
       verifier,
-      strict,
+      // «Estricta» solo existe en Replay: en otro modo no viaja aunque quedara marcada (085 D2).
+      strict: mode === 'report' && strict,
       candidate: withCandidate,
     }
     try {
@@ -273,6 +274,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
               onChange={(value) => {
                 setMode(value)
                 setCandidate('')
+                setStrict(false)
               }}
               options={(['report', 'live', 'record', 'banco'] as const).map((value) => ({
                 value,

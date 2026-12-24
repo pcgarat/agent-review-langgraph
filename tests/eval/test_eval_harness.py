@@ -547,6 +547,16 @@ def test_tooling_queda_fuera_de_precision_y_recall_globales() -> None:
     assert report.metrics["recall_by_subset"]["tooling"] == 1.0
 
 
+def test_un_p0_falso_sin_anotar_cuenta_aparte() -> None:
+    case = _case(expected=[Label(id="A", match=("mark_done",), severity="P1")])
+    published = [_finding(fid="x", title="algo que no es", severity=Severity.P0, line=2)]
+
+    report = measure(case, published)
+
+    assert report.counts["fp_p0_p1"] == 1
+    assert report.counts["fp_p0_p1_unknown"] == 1
+
+
 def test_falsos_p0_p1_y_tp_inverted() -> None:
     case = _case(
         expected=[
@@ -567,6 +577,8 @@ def test_falsos_p0_p1_y_tp_inverted() -> None:
     report = measure(case, published)
 
     assert report.counts["fp_p0_p1"] == 1
+    # El P0 falso es el señuelo anotado `B`: no cuenta como «sin anotar» (085 D4).
+    assert report.counts["fp_p0_p1_unknown"] == 0
     assert report.inverted == ("A",)
     assert report.counts["tp_inverted"] == 1
     # El invertido sigue siendo tp: no mueve precision ni recall (E16).

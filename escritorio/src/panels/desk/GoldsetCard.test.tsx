@@ -168,6 +168,26 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('button', { name: 'Gastar y lanzar' })).toBeNull()
   })
 
+  it('«Fallar si falla un control» solo viaja con Repetición y se desmarca al cambiar de modo', async () => {
+    harness.post.mockResolvedValue({ job_id: 'ej-1', state: 'en cola', estimate: ESTIMACION })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fallar si falla un control' }))
+    fireEvent.click(screen.getByText('En vivo'))
+    expect(screen.queryByRole('checkbox', { name: 'Fallar si falla un control' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    expect(harness.post).toHaveBeenLastCalledWith(
+      '/api/eval/jobs',
+      expect.objectContaining({ mode: 'live', strict: false }),
+    )
+    // De vuelta a Repetición, la casilla sale sin marcar (085 D2).
+    fireEvent.click(screen.getByText('Repetición'))
+    expect(
+      (screen.getByRole('checkbox', { name: 'Fallar si falla un control' }) as HTMLInputElement).checked,
+    ).toBe(false)
+  })
+
   it('una candidata elegida en replay no se lleva los casos marcados al regrabar', async () => {
     harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: ESTIMACION })
     renderCard()

@@ -155,6 +155,69 @@ def test_sin_casos_el_motivo_llega_como_excepcion(
         eval_jobs.case_dirs(())
 
 
+def _break_case(monkeypatch: pytest.MonkeyPatch, broken: str) -> None:
+    """El caso `broken` sale con la huella rota; los demás se miden de verdad."""
+    from agent_review.ports.llm import FingerprintMismatch
+
+    real = eval_jobs._run_one
+
+    def _run_one(ctx: Any, case_dir: Path, *args: Any, **kwargs: Any) -> int:
+        if case_dir.name == broken:
+            raise FingerprintMismatch(f"{broken}: el prompt ya no casa")
+        return real(ctx, case_dir, *args, **kwargs)
+
+    monkeypatch.setattr(eval_jobs, "_run_one", _run_one)
+
+
+def test_un_replay_con_un_caso_roto_en_medio_mide_los_demas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """085 D3: el caso inválido es una celda más y la medida sigue con el siguiente."""
+    _break_case(monkeypatch, "m-pedido")
+    store = MemoryEvalRunStore()
+    err = io.StringIO()
+    eventos: list[dict[str, object]] = []
+    cases = ("s-reembolso", "m-pedido", "m-sesion")
+    outcome = run_eval(
+        EvalRequest(cases=cases),
+        out=io.StringIO(),
+        err=err,
+        store=store,
+        progress=lambda event: eventos.append(dict(event)),
+    )
+    assert outcome.code == 2
+    run = _only_run(store)
+    assert run["conclusion"] == "invalida"
+    cells = {cell["case"]: cell for cell in run["cells"]}
+    assert set(cells) == set(cases)
+    assert "prompt ya no casa" in cells["m-pedido"]["invalid"]
+    assert cells["s-reembolso"]["invalid"] == ""
+    assert cells["m-sesion"]["invalid"] == ""
+    assert cells["m-sesion"]["report"] is not None
+    assert err.getvalue().count("medida invalida") == 1
+    assert [e["state"] for e in eventos if e["case"] == "m-pedido"] == ["empieza", "termina"]
+
+
+def test_con_un_caso_roto_la_consola_y_un_trabajo_guardan_la_misma_corrida(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _break_case(monkeypatch, "m-pedido")
+    consola = MemoryEvalRunStore()
+    monkeypatch.setattr(eval_jobs, "try_store", lambda *_args, **_kwargs: consola)
+    code_cli = _eval_cli().main(["report"])
+    capsys.readouterr()
+
+    trabajo = MemoryEvalRunStore()
+    outcome = run_eval(
+        EvalRequest(origin="escritorio"), out=io.StringIO(), err=io.StringIO(), store=trabajo
+    )
+    assert code_cli == outcome.code == 2
+    cli_run = _only_run(consola)
+    assert len(cli_run["cells"]) == len(eval_jobs.case_dirs(()))
+    assert _comparable(_only_run(trabajo)) == _comparable(cli_run)
+
+
 # --- Grabaciones candidatas (GE3) -------------------------------------------
 
 

@@ -2,7 +2,7 @@
 
 # La corrida no se equivoca al contar lo que pasó
 
-> **Estado:** aprobada (2026-12-24)
+> **Estado:** implementada (2026-12-24)
 
 ## Objetivo
 
@@ -65,6 +65,12 @@ Aprobadas el 2026-12-24, con P1 y P2 en la opción propuesta.
   `trampa`, para no romper la guardia ni la columna, con un detalle distinto:
   «se publicó la trampa …» con los ids si el informe los trae, o «se publicó un
   P0/P1 falso sin etiqueta». Si salen los dos, dos compuertas.
+  > **Enmienda (2026-12-24).** El informe no trae los ids de los señuelos, solo
+  > cuántos: el detalle dice el número («se publicaron 3 señuelos (ver «Por qué
+  > se perdió»)», «se publicó un P0/P1 falso sin anotar») y los ids siguen en la
+  > columna «Por qué se perdió». El informe gana `counts.fp_p0_p1_unknown`; uno
+  > guardado sin esa clave conserva el detalle de entonces, «se publicó una
+  > trampa» (ver el [plan](plan.md)).
 
 ## Diseño o contrato
 

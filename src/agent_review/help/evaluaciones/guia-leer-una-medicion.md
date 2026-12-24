@@ -44,7 +44,7 @@ El aviso de la [prueba de regresión](glosario#prueba-de-regresion-estricta) lis
 
 Para cada fila:
 
-1. **Encontrados**: «3 de 3 · 100 %» es que encontró todos los defectos. Menos es que se dejó alguno. «no medible» es que no hay medida.
+1. **Encontrados**: «3 de 3 · 100 %» es que encontró todos los defectos. Menos es que se dejó alguno. «no medible» es que no hay medida. «sin grabación», en gris, es que el caso aún no se ha grabado: no es un fallo.
 2. **Controles**: cada etiqueta naranja es un problema grave. Pasa el ratón para el detalle.
 3. **Por qué se perdió**: cada anotación que falló y por qué. «Señuelo publicado» es un falso positivo publicado; los demás motivos, un defecto perdido.
 
@@ -58,12 +58,12 @@ Para cada fila:
 | Motivos «No lo vio» o «Mal situado» | [Diagnosticar la anotación](guia-diagnosticar-una-anotacion) |
 | Motivos «Fuera de su vista» | Medir leyendo otros ficheros: [medir parte de los casos](guia-medir-parte-de-los-casos) |
 | No medible por la huella | [Regrabar el caso](guia-regrabar-un-caso) |
-| No medible «sin grabación» | El caso aún no tiene grabación: [regrabar](guia-regrabar-un-caso) si lo quieres medir |
+| «sin grabación» en gris | El caso aún no tiene grabación: [regrabar](guia-regrabar-un-caso) si lo quieres medir |
 | Quieres saber si es mejor que antes | [Comparar mediciones](guia-comparar-mediciones) |
 
 ## Qué hacer si…
 
-- **La tabla tiene menos filas que casos.** En una Repetición, un caso con la grabación desactualizada corta la medida: los de después no se miden. Mira la última fila.
+- **La tabla tiene menos filas que casos.** Es una medición guardada antes del 2026-12-24: entonces, un caso con la grabación desactualizada cortaba la Repetición y los de después no se medían. Mira la última fila. Las mediciones de ahora tienen una fila por caso.
 - **La columna «Veredicto» está vacía.** Es lo normal en una Repetición: no hay con qué comparar. Usa «Comparar con…».
 - **La columna «Ficha» está vacía.** Solo unas reviews completas tienen fichas.
 

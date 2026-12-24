@@ -54,14 +54,14 @@ En la columna «Controles», pasa el ratón por cada etiqueta. En «Por qué se 
 
 ## Qué hacer si…
 
-- **Un caso sale No medible con «sin grabación».** No cuenta para la prueba de regresión: ese caso aún no tiene grabación.
+- **Un caso sale «sin grabación», en gris.** No cuenta para la prueba de regresión: ese caso aún no tiene grabación.
 - **Un caso sale No medible por la huella.** Cambiaste algo que altera lo que se pregunta al modelo o el propio caso. Hay que [regrabar](guia-regrabar-un-caso). Mientras, la prueba de regresión no puede pasar.
-- **La medición tiene menos filas que casos.** El primer caso con la grabación desactualizada corta la repetición.
+- **Varios casos salen No medible por la huella.** La repetición los mide todos y enseña cada uno: regrábalos antes de volver a pasar la prueba.
 - **La medición sale Fallida.** Lee el recuadro rojo y la «Salida».
 
 ## Para profundizar
 
-Es lo mismo que `make eval STRICT=1` en la consola. La medición corre `run_eval()` en el `eval-worker`; con `strict`, `_report()` devuelve 1 si `banco.gate_hits()` encuentra algún control fallido. Un caso no medible devuelve 2. Una medición hecha con una candidata no sirve de referencia para la prueba de regresión: el lanzamiento compara sus casos con la última repetición de la prueba con la grabación oficial (`latest_guardia_report()`; en el código, la prueba de regresión es la `guardia`).
+Es lo mismo que `make eval STRICT=1` en la consola. La medición corre `run_eval()` en el `eval-worker`; con `strict`, `_report()` devuelve 1 si `banco.gate_hits()` encuentra algún control fallido. Un caso no medible devuelve 2, después de medir los demás. Una medición hecha con una candidata no sirve de referencia para la prueba de regresión: el lanzamiento compara sus casos con la última repetición de la prueba con la grabación oficial (`latest_guardia_report()`; en el código, la prueba de regresión es la `guardia`).
 
 ## Ver también
 
