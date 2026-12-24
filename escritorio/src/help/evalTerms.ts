@@ -48,6 +48,8 @@ const CONFIG: Record<string, EvalTerm> = {
   fabrica: { label: 'De fábrica', term: 'configuracion-de-fabrica' },
   auto: { label: 'Por grupos', term: 'configuracion-por-grupos' },
   publicada: { label: 'Del despliegue', term: 'configuracion-del-despliegue' },
+  /** Una comparativa guarda las dos que mide (`_banco()`). */
+  banco: { label: 'De fábrica y Por grupos', term: 'modo-comparativa' },
 }
 
 const VERDICT: Record<string, EvalTerm> = {
@@ -121,6 +123,7 @@ export const RAW_CODES: readonly string[] = [
   'fabrica',
   'auto',
   'publicada',
+  'banco',
   'trampa',
   'lote',
   'acierto',

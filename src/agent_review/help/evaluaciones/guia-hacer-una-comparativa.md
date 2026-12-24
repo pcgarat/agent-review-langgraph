@@ -43,7 +43,8 @@ Si Por grupos no tiene grabación, su fila sale no medible «sin grabación» y 
 | Mejora | Algún caso mejora con Por grupos y ninguno empeora |
 | Empeora | Al menos un caso empeora con Por grupos |
 | Sin diferencia clara | Hay comparaciones, pero ninguna mejora ni empeora clara |
-| Aprobada | No hubo nada que comparar |
+| Aprobada | No hubo nada que comparar y ningún control falló |
+| Controles fallidos | No hubo nada que comparar y falló algún control |
 | No medible | Alguna fila no se pudo medir (sin contar «sin grabación») |
 
 > [!NOTE]

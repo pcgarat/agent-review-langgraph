@@ -161,6 +161,16 @@ def test_el_banco_se_queda_con_el_peor_veredicto() -> None:
     assert conclude("banco", cells) == "empeora"
 
 
+def test_un_banco_sin_comparaciones_no_tapa_un_control_fallido() -> None:
+    cells = [
+        Cell("s-reembolso", "fabrica", status="cerrada", report={"metrics": {}}, verdict="base"),
+        Cell("s-reembolso", "auto", status="cerrada", invalid="sin grabación recorded-auto.json"),
+    ]
+    assert conclude("banco", cells) == "base"
+    cells[0].gates = [{"code": "p0", "detail": "token-en-bitacora"}]
+    assert conclude("banco", cells) == "compuertas"
+
+
 def test_la_salida_de_un_nodo_se_corta() -> None:
     stored = clip_trace(
         {"state": "completed", "nodes": [{"name": "reviewer", "output": "x" * 3000}]}

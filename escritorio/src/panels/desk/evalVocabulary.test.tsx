@@ -91,7 +91,16 @@ const RUNS = ['base', 'compuertas', 'invalida', 'muestra', 'no concluyente', 'me
   commit: '',
   config: ['fabrica', 'auto', 'publicada'][index % 3],
   cases: ['s-uno'],
-}))
+})).concat({
+  id: 'ev-00000099',
+  created_at: '2026-12-24T01:40:00+00:00',
+  conclusion: 'no concluyente',
+  command: 'banco',
+  mode: 'replay',
+  commit: '',
+  config: 'banco',
+  cases: ['s-uno'],
+})
 
 function visibleCodes(): string[] {
   const text = document.body.textContent ?? ''

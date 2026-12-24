@@ -210,7 +210,6 @@ def conclude(command: str, cells: Sequence[Cell]) -> str:
             return "mejora"
         if verdicts:
             return "no concluyente"
-        return "base"
     if any(cell.gates for cell in measured):
         return "compuertas"
     return "base"

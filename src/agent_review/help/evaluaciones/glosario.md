@@ -124,17 +124,17 @@ Se calcula sola al cerrar la medición, mirando todas sus filas. Qué resultados
 | Qué se midió | Resultados posibles |
 |---|---|
 | Medir en Repetición, En vivo o Regrabar | Aprobada, Controles fallidos, No medible |
-| Medir en Comparativa | Aprobada, Mejora, Empeora, Sin diferencia clara, No medible |
+| Medir en Comparativa | Aprobada, Controles fallidos, Mejora, Empeora, Sin diferencia clara, No medible |
 | Lanzar reviews completas | Diagnóstico (o En curso mientras no acaba) |
 
 > [!TECH]
-> En el código, *conclusión* (`conclusion`), con los códigos `base`, `compuertas`, `invalida`, `mejora`, `empeora`, `no concluyente`, `muestra` y vacío. La calcula `eval_runs.conclude()`: primero mira si falta alguna medida (`invalida`), después la comparativa (`compare()`), después los controles.
+> En el código, *conclusión* (`conclusion`), con los códigos `base`, `compuertas`, `invalida`, `mejora`, `empeora`, `no concluyente`, `muestra` y vacío. La calcula `eval_runs.conclude()`: primero mira si falta alguna medida (`invalida`), después la comparativa (`compare()`) y, si no hubo con qué comparar, los controles.
 
 ### Aprobada {#resultado-aprobada}
 
 Todo se pudo medir y ningún control falló: esta medición sirve de referencia.
 
-En una comparativa, Aprobada quiere decir además que no hubo con qué comparar (por ejemplo, porque la configuración por grupos no tenía grabación).
+En una comparativa, Aprobada quiere decir además que no hubo con qué comparar (por ejemplo, porque la configuración por grupos no tenía grabación). Si en ese caso falló algún control, el resultado es Controles fallidos.
 
 > [!TECH]
 > En el código, `base`.
@@ -256,7 +256,7 @@ Sale como etiqueta gris en la ficha de la medición, tras el modo. Una medición
 
 El conjunto de ajustes con el que se midió un caso: cómo se parte el diff, el tamaño del lote, si lee otros ficheros o pasa por el verificador, qué personas y qué modelo.
 
-En la tabla de la medición, la columna «Configuración» dice cuál: [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición.
+En la tabla de la medición, la columna «Configuración» dice cuál: [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos».
 
 > [!TECH]
 > Es el `EvalConfig` de `tests/eval/banco.py`, guardado en la medición como `config_document`. No es un dial publicado.
