@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { Alert, Typography } from 'antd'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -68,10 +68,15 @@ interface HelpMarkdownProps {
   markdown: string
   section: string
   onNavigate: (target: HelpTarget) => void
+  /** Avisa cuando `markdown` ya está en el DOM: el panel baja al ancla entonces. */
+  onRendered?: (markdown: string) => void
 }
 
 /** Una página de la ayuda pintada con antd: sigue el tema y no inyecta HTML. */
-export default function HelpMarkdown({ markdown, section, onNavigate }: HelpMarkdownProps) {
+export default function HelpMarkdown({ markdown, section, onNavigate, onRendered }: HelpMarkdownProps) {
+  useEffect(() => {
+    onRendered?.(markdown)
+  }, [markdown, onRendered])
   const components = useMemo<Components>(
     () => ({
       a: ({ href = '', children }) => {

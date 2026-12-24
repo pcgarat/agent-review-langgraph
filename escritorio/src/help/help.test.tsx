@@ -17,8 +17,8 @@ vi.stubGlobal('matchMedia', (query: string) => ({
   dispatchEvent: () => false,
 }))
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { App, ConfigProvider } from 'antd'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { App, Button, ConfigProvider } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { ApiError } from '@/api/client'
@@ -208,6 +208,16 @@ describe('el panel de ayuda', () => {
     expect(await screen.findByRole('heading', { name: 'Pantalla: corrida', level: 3 })).toBeTruthy()
   })
 
+  it('abre el glosario en el término pedido y vuelve a él al pedirlo otra vez', async () => {
+    const scrolled = Element.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>
+    const toRecall = () => scrolled.mock.contexts.filter((element) => (element as Element).id === 'ayuda-recall').length
+    renderPanel({ section: 'evaluaciones', slug: 'glosario', anchor: 'recall' })
+    await waitFor(() => expect(toRecall()).toBe(1))
+    const index = screen.getByRole('navigation', { name: 'Términos del glosario' })
+    fireEvent.click(within(index).getByText('Recall'))
+    await waitFor(() => expect(toRecall()).toBe(2))
+  })
+
   it('enseña el aviso de una sección sin ayuda', async () => {
     renderPanel({ section: 'inicio', slug: 'index', notice: 'Reviews aún no tiene ayuda.' })
     expect(await screen.findByText('Reviews aún no tiene ayuda.')).toBeTruthy()
@@ -259,6 +269,29 @@ describe('HelpTip', () => {
     expect(screen.getByText('Detalle de la fila.')).toBeTruthy()
     fireEvent.click(more)
     expect(open).toHaveBeenCalledWith({ section: 'evaluaciones', slug: 'glosario', anchor: 'recall' })
+  })
+
+  it('dentro de un botón, «Más en el glosario» no pulsa el botón', async () => {
+    const open = vi.fn()
+    const press = vi.fn()
+    render(
+      <HelpProvider value={{ open, openForActive: () => {} }}>
+        <Button onClick={press}>
+          <HelpTip term="recall" focusable={false}>
+            Medir
+          </HelpTip>
+        </Button>
+      </HelpProvider>,
+    )
+    const anchor = await waitFor(() => {
+      const tip = screen.getByText('Medir').closest('[data-help-term="recall"]')
+      expect(tip).not.toBeNull()
+      return tip as HTMLElement
+    })
+    fireEvent.mouseEnter(anchor)
+    fireEvent.click(await screen.findByRole('button', { name: 'Más en el glosario' }))
+    expect(open).toHaveBeenCalledWith({ section: 'evaluaciones', slug: 'glosario', anchor: 'recall' })
+    expect(press).not.toHaveBeenCalled()
   })
 
   it('sin el término ni detalle, solo el texto', async () => {

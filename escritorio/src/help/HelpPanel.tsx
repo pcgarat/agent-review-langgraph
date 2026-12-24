@@ -84,6 +84,11 @@ export function HelpPanel({ params }: IDockviewPanelProps<PanelParams>) {
   const [page, setPage] = useState<HelpPage | null>(null)
   const [pageError, setPageError] = useState<string | null>(null)
   const [showNav, setShowNav] = useState(true)
+  // El markdown que HelpMarkdown ya tiene en el DOM: llega tarde la primera vez,
+  // porque HelpMarkdown es perezoso y su chunk se baja después de la página.
+  const [renderedMarkdown, setRenderedMarkdown] = useState<string | null>(null)
+  // Cada petición de navegar baja al ancla, aunque sea la misma que se ve.
+  const [scrollTick, setScrollTick] = useState(0)
   const scroller = useRef<HTMLDivElement>(null)
 
   const current = history.entries[history.position] ?? HOME
@@ -103,6 +108,7 @@ export function HelpPanel({ params }: IDockviewPanelProps<PanelParams>) {
   }, [])
 
   const navigate = useCallback((target: HelpTarget) => {
+    setScrollTick((tick) => tick + 1)
     setHistory((prev) => {
       const here = prev.entries[prev.position] ?? HOME
       const next = target.slug === '' ? { ...here, anchor: target.anchor, notice: undefined } : target
@@ -148,9 +154,10 @@ export function HelpPanel({ params }: IDockviewPanelProps<PanelParams>) {
 
   const shown = page !== null && page.section === current.section && page.slug === current.slug ? page : null
 
-  // Al cambiar de página o de ancla, se baja al ancla o se vuelve arriba.
+  // Al cambiar de página o de ancla, o al pedirla otra vez, se baja al ancla o se
+  // vuelve arriba. Solo con la página ya pintada: antes, el ancla aún no existe.
   useEffect(() => {
-    if (shown === null) return
+    if (shown === null || renderedMarkdown !== shown.markdown) return
     const frame = window.requestAnimationFrame(() => {
       const box = scroller.current
       if (box === null) return
@@ -165,7 +172,7 @@ export function HelpPanel({ params }: IDockviewPanelProps<PanelParams>) {
       window.setTimeout(() => element.classList.remove('help-md__target'), 1600)
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [shown, current.anchor, history.position])
+  }, [shown, renderedMarkdown, current.anchor, history.position, scrollTick])
 
   const section = index?.sections.find((item) => item.id === current.section)
 
@@ -318,7 +325,7 @@ export function HelpPanel({ params }: IDockviewPanelProps<PanelParams>) {
               </nav>
             ) : null}
             <Suspense fallback={<Skeleton active paragraph={{ rows: 8 }} />}>
-              <HelpMarkdown markdown={shown.markdown} section={shown.section} onNavigate={navigate} />
+              <HelpMarkdown markdown={shown.markdown} section={shown.section} onNavigate={navigate} onRendered={setRenderedMarkdown} />
             </Suspense>
             {siblings.prev || siblings.next ? (
               <Flex justify="space-between" gap={12} className="help-page__pager">

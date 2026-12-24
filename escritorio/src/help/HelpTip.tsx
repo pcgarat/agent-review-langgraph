@@ -46,8 +46,10 @@ export function HelpTip({ term, extra, section = EVAL_HELP, focusable = true, ch
   const { open } = useHelp()
   const entry = terms?.[term]
   if (entry === undefined && extra === undefined) return <>{children}</>
+  // El tooltip va en un portal, pero sus clics suben por el árbol de React: sin
+  // cortarlos, «Más en el glosario» dentro de un botón también pulsa el botón.
   const title = (
-    <Flex vertical gap={4} style={{ maxWidth: 360 }}>
+    <Flex vertical gap={4} style={{ maxWidth: 360 }} onClick={(event) => event.stopPropagation()}>
       {extra !== undefined ? <div>{extra}</div> : null}
       {entry !== undefined ? (
         <>
