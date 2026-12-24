@@ -275,6 +275,13 @@ docker compose run --rm --no-deps -T \
   python scripts/medir_verify.py --hilo '<thread_id>' --anchos 1,3
 ```
 
+### Sacar pistas del maestro
+
+`make eval-maestro` compara una review `claude` y una `llm` del mismo PR y
+commit, y da sus **pistas** (088 D8). Corre en un contenedor de un solo uso de
+`eval-worker`, como `make eval-promover`; la orden y sus salidas están en
+[§5](#5-api-y-cli).
+
 ---
 
 ## 2. Configuración
@@ -895,6 +902,34 @@ huella ya no casa con el caso. La vista de la candidata en el escritorio da
 esta misma orden lista para copiar
 ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). El resto de
 `make eval` está en [desarrollo §1](desarrollo.md#evaluación-de-la-review-gold-set).
+
+El **maestro** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) D8)
+compara los hallazgos de una review `claude` y una `llm` del mismo PR y commit,
+con el stack en marcha:
+
+```bash
+make eval-maestro REPO=acme/tienda PR=42                 # último commit con las dos
+make eval-maestro REPO=acme/tienda PR=42 COMMIT=1a2b3c   # un commit (SHA o prefijo)
+make eval-maestro REPO=acme/tienda PR=42 JSON=1          # salida en JSON
+```
+
+Elige las dos reviews en el historial (`reviews:history`): sin `COMMIT`, la
+`claude` más reciente que tenga una `llm` del mismo commit, y de cada motor la
+más reciente. Para fijar una ejecución concreta,
+`scripts/eval.py maestro --claude '<review_key>' --llm '<review_key>'`. Lee los
+hallazgos del último checkpoint de cada hilo (o de su `:partial`): `merged` sin
+los que la política marcó `drop`. No llama al modelo ni al VCS, y no escribe
+nada. La salida lista las **pistas**, **defectos que el llm no vio** y **ruido
+que publicó el llm**, y las parejas; con `JSON=1`, el mismo contenido en JSON
+(`claude`, `llm`, `parejas`, `pistas` con `tipo` `no_visto` o `ruido`). Corre en
+un contenedor de un solo uso de `eval-worker`, en la red del stack, con `src` y
+`scripts` del árbol de trabajo en solo lectura; fuera de compose, con Redis y
+Postgres accesibles por `REDIS_URL` y `DATABASE_URL`, es
+`uv run --extra dev python scripts/eval.py maestro --repo <repo> --pr <n>`. Sin
+`REPO` o sin `PR` sale `2` sin lanzar el contenedor. Sale `2` con el motivo si
+Redis o Postgres no responden, si falta la review de uno de los dos motores, si
+no hay ninguna pareja del mismo commit, o si el hilo de una ya se podó por
+retención.
 
 ### Panel de operación (`web`)
 

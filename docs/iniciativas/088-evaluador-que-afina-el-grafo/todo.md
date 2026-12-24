@@ -126,7 +126,7 @@ tiene agregados.
 
 ## Bloque H — el maestro
 
-- [ ] **AF33** `scripts/eval.py maestro`: compara los hallazgos de una review
+- [x] **AF33** `scripts/eval.py maestro`: compara los hallazgos de una review
       `claude` y una `llm` del mismo PR y commit, leídas del historial, y da
       una lista de pistas (defecto que el `llm` no vio, ruido que publicó).
 
