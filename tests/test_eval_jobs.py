@@ -661,3 +661,53 @@ def test_estimar_el_grafo_cuenta_el_orquestador_y_no_llama() -> None:
     assert estimada["calls"] == int(str(estimada["reviewer_calls"])) + 3
     [detalle] = estimada["detail"]  # type: ignore[misc]
     assert int(str(detalle["personas_max"])) > 1
+
+
+def _causas(scored: Any) -> dict[str, str]:
+    return {row["id"]: row["cause"] for row in scored.attribution}
+
+
+def test_la_celda_del_grafo_atribuye_con_su_roster_y_sus_herramientas() -> None:
+    # El grafo de producción no siempre lee ficheros ni despacha a todas las
+    # personas: la atribución lo toma de la corrida, no de un `tools=True` fijo.
+    harness, _banco = eval_jobs.load_modules()
+    case = harness.load_case(GOLD / "m-pedido")
+
+    def corrida(**campos: Any) -> Any:
+        return harness.Run(published=(), tokens=0, inlined=0, **campos)
+
+    sin_lectura = eval_jobs._score(
+        case, corrida(roster={"correctness": "m"}), tools=False, mode="replay"
+    )
+    assert _causas(sin_lectura) == {
+        "iva-sin-escala": "revisor",
+        "reserva-sin-libre": "invisible",
+        "descuento-doble": "invisible",
+    }
+    fuera = eval_jobs._score(case, corrida(roster={"security": "m"}), tools=True, mode="replay")
+    assert set(_causas(fuera).values()) == {"roster"}
+    declinada = eval_jobs._score(
+        case,
+        corrida(roster={"security": "m"}, declined=("correctness",)),
+        tools=True,
+        mode="replay",
+    )
+    assert set(_causas(declinada).values()) == {"puerta"}
+
+
+def test_los_diales_del_entorno_no_cambian_la_configuracion_grafo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # La medida es de fábrica en cualquier máquina: un dial no se lee del entorno
+    # ni del `.env` (039 D1), así que `grafo` no depende de quién la corre.
+    fabrica = eval_jobs.graph_config()
+    monkeypatch.setenv("LLM_DIFF_STRATEGY", "auto")
+    monkeypatch.setenv("LLM_MODEL_SEAMS", "deepseek-v4-flash")
+    monkeypatch.setenv("REVIEW_TOOLS_ROLES", "")
+    monkeypatch.setenv("LLM_BUDGET_TOKENS_PER_PR", "1")
+    assert eval_jobs.graph_config() == fabrica
+    case = eval_jobs.load_modules()[0].load_case(GOLD / "s-reembolso")
+    settings = eval_jobs.graph_settings(case)
+    assert settings.llm_diff_strategy == "entero"
+    assert settings.llm_model_seams == ""
+    assert settings.llm_budget_tokens_per_pr != 1

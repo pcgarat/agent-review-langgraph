@@ -83,14 +83,23 @@ La medida tiene dos configuraciones
   modelo y herramientas según `review_tools_roles`, `seams` si tiene modelo, el
   verificador con los textos del dial y la política bajo el techo `report`. Lo
   monta `review_assembly`, lo mismo que el worker, con el VCS y los fixtures del
-  caso y presupuestos en memoria (`harness.run_graph_case`). Cada rol tiene su
-  puerto (`harness.CaseModels`) y la grabación guarda quién hizo cada llamada.
+  caso y presupuestos en memoria (`harness.run_graph_case`). El lector del caso
+  niega lo que niega el del worker: el `context_denylist` del perfil. Cada rol
+  tiene su puerto (`harness.CaseModels`) y la grabación guarda quién hizo cada
+  llamada. El grafo corre en serie (`max_concurrency=1` y un verificador a la
+  vez): las personas comparten presupuesto y reserva la primera que llega, así
+  que en paralelo cuál se queda sin él dependería de los hilos y el *replay* no
+  reproduciría la grabación. La atribución toma de la corrida las personas que
+  entraron (`skill_roster` o, sin orquestador, la puerta), las declinadas y si
+  alguna lee ficheros. Los diales de la medida son los de fábrica en cualquier
+  máquina: un dial no se lee del entorno ni del `.env`.
   Graba en `recorded_grafo.json`, que ningún caso tiene todavía: hasta regrabar
   (AF6), `make eval` imprime el oráculo. Un caso sin `fixtures/head` no se mide
   con esta configuración.
 - **`correctness`**, la medida de siempre: un revisor, sin orquestador ni
   `seams`, con `TOOLS` y `VERIFIER` como interruptores. Lee `recorded.json` o
-  `recorded_tools.json`. `TOOLS=1` y `VERIFIER=1` la eligen solos.
+  `recorded_tools.json`. `TOOLS=1` y `VERIFIER=1` la eligen solos, también con
+  `LIVE=1`.
 
 La grabación declara su configuración (`config`; sin la clave es `correctness`).
 Usada con la otra, la medida sale inválida con el motivo antes de la primera
@@ -121,6 +130,7 @@ make eval STRICT=1         # sale 1 si una compuerta falla (P0, trampa, lote); 2
 make eval TOOLS=1          # con herramientas, cuando el caso ya tenga grabación
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
 make eval LIVE=1           # corrida real, sin grabar (marca live, fuera de CI)
+make eval LIVE=1 TOOLS=1   # corrida real de correctness con herramientas, no del grafo
 make eval RECORD=1         # graba recorded_grafo.json de cada caso contra el modelo real
 make eval RECORD=1 CONFIG=correctness  # graba recorded.json
 make eval RECORD=1 TOOLS=1 # graba la variante con herramientas (recorded_tools.json)

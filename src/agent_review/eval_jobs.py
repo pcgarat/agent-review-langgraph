@@ -542,7 +542,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
             recording=recording,
         )
         if sink is not None:
-            sink.append(_score(case, run, tools=True, mode="live", config_name=CONFIG_GRAFO))
+            sink.append(_score(case, run, tools=run.tools, mode="live", config_name=CONFIG_GRAFO))
         where = _keep_recording(ctx, case, recording_path, recording)
         ctx.say(
             f"Grabadas {len(recording.order or ())} llamada(s) en {where} "
@@ -556,7 +556,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
             models=harness.CaseModels(models, lambda role: harness.UsageMeter(real(role))),
             mode="live",
         )
-        return _present(ctx, case, report, run, tools=True, sink=sink)
+        return _present(ctx, case, report, run, tools=run.tools, sink=sink)
     if ctx.candidate is not None:
         recording = harness.Recording.from_dict(ctx.candidate.content)
     elif not recording_path.exists():
@@ -578,7 +578,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
         mode="replay",
         recording=recording,
     )
-    return _present(ctx, case, report, run, tools=True, sink=sink)
+    return _present(ctx, case, report, run, tools=run.tools, sink=sink)
 
 
 def _print_oracle(ctx: _Ctx, case: Any) -> None:
@@ -675,6 +675,11 @@ def _models(ctx: _Ctx) -> dict[str, str]:
 
 
 def _score(case: Any, run: Any, *, tools: bool, mode: str, config_name: str = "fabrica") -> Scored:
+    """La celda de una corrida. El grafo trae su roster y sus declinadas (088 AF3).
+
+    En `correctness` la corrida no los trae (`None` y vacío): un solo revisor no
+    tiene puerta ni orquestador.
+    """
     return score_published(
         case,
         run.published,
@@ -682,6 +687,8 @@ def _score(case: Any, run: Any, *, tools: bool, mode: str, config_name: str = "f
             path: str(getattr(reason, "value", reason)) for path, reason in run.skipped.items()
         },
         tools=tools,
+        declined=list(getattr(run, "declined", ()) or ()),
+        roster=getattr(run, "roster", None),
         groups=run.groups,
         mode=mode,
         config_name=config_name,

@@ -52,11 +52,12 @@ from agent_review.ports.llm import (
 from agent_review.ports.reasoning import ReasoningEvent
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
 from agent_review.ports.verifier import VerifierPort
-from agent_review.profile import load_profile
+from agent_review.profile import context_denylist, load_profile
 from agent_review.review_assembly import (
     graph_arguments,
     llm_verifier,
     persona_reviewers,
+    persona_roles,
     review_policy,
 )
 from agent_review.scope import changed_files, classify
@@ -737,13 +738,18 @@ def case_fingerprint(case: Case) -> str:
     return f"sha256:{digest.hexdigest()}"
 
 
-def fixture_reader_factory(case: Case) -> ReviewerReaderFactory | None:
+def fixture_reader_factory(
+    case: Case, *, denylist: tuple[str, ...] = DEFAULT_CONTEXT_DENYLIST
+) -> ReviewerReaderFactory | None:
     """Fabrica de lectura determinista sobre los fixtures del caso (014 H10).
 
     Con `fixtures/head` (y, si el caso lo trae, `fixtures/base`) devuelve un lector
     que sirve exactamente esos bytes turno a turno: el *replay* reproduce el
     *fingerprint* de cada turno (ADR-0017). Sin fixtures, `None`: el caso solo se
     puede correr en el camino de 008 (una llamada por lote).
+
+    `denylist` es lo que el lector se niega a servir. El grafo de producción pasa
+    el del perfil, como el worker (`context_denylist`).
     """
     if case.fixtures is None:
         return None
@@ -753,7 +759,7 @@ def fixture_reader_factory(case: Case) -> ReviewerReaderFactory | None:
         return FixtureContextReader(
             case.fixtures,
             base_root=case.base_fixtures,
-            denylist=DEFAULT_CONTEXT_DENYLIST,
+            denylist=denylist,
         )
 
     return factory
@@ -1564,6 +1570,13 @@ class Run:
     groups: int = 0
     # Gasto por rol (088 AF3). Vacío en `correctness`: hay un solo rol.
     usage_by_role: dict[str, dict[str, int | None]] = field(default_factory=dict)
+    # Para la atribución del grafo de producción (088 AF3): las personas que
+    # entraron (`skill_roster` del orquestador o, sin él, las que admitió la
+    # puerta), las que la puerta declinó y si alguna persona que corrió lee
+    # ficheros. En `correctness` quedan vacíos: los decide quien llama.
+    roster: dict[str, str] | None = None
+    declined: tuple[str, ...] = ()
+    tools: bool = False
 
     @property
     def failed(self) -> dict[str, SkipReason]:
@@ -1772,17 +1785,25 @@ def run_graph_case(
     el caso declara en su `scope` (lo aplica quien llama).
 
     Sin `fixtures/head` no se corre: el grafo de producción lee el repo, y medirlo
-    sin él mediría otro grafo.
+    sin él mediría otro grafo. El lector niega lo que niega el del worker: el
+    `context_denylist` del perfil.
+
+    El grafo corre **en serie**: las personas comparten un presupuesto en el que
+    reserva la primera que llega, y el verificador también. En paralelo, cuál se
+    queda sin presupuesto dependería de los hilos y un *replay* no reproduciría
+    la grabación. En serie reservan en el orden de los `Send`, que es fijo.
     """
-    open_reader = fixture_reader_factory(case)
+    profile = load_profile(settings)
+    open_reader = fixture_reader_factory(case, denylist=context_denylist(profile))
     if open_reader is None:
         raise IncompleteMeasurement(
             f"el caso {case.name} no trae fixtures/head: el grafo de producción lee el repo "
             "del caso; mídelo con la configuración correctness"
         )
+    # Un verificador a la vez: `_check_all` va en serie, en el orden de los candidatos.
+    settings = settings.model_copy(update={"verifier_max_concurrent": 1})
     vcs = vcs if vcs is not None else CaseVcs(case)
     reader: Any = open_reader
-    profile = load_profile(settings)
     reviewers = persona_reviewers(
         settings,
         models=models,
@@ -1824,10 +1845,16 @@ def run_graph_case(
                 "head_sha": case.head_sha,
             },
             "findings": [],
-        }
+        },
+        # Un hilo: las tareas de un paso corren por orden de envío (ver arriba).
+        config={"max_concurrency": 1},
     )
     coverage = state.get("coverage")
     usage = models.usage()
+    roster = state.get("skill_roster")
+    if not isinstance(roster, dict):
+        roster = state.get("admitted_personas")
+    tools_roles = set(settings.review_tools_roles_list) & set(persona_roles(models))
     operations: dict[str, int] = {}
     for reviewer in reviewers:
         for name, count in getattr(reviewer, "operation_counts", {}).items():
@@ -1842,6 +1869,9 @@ def run_graph_case(
         operations=operations,
         groups=len(state.get("groups") or []),
         usage_by_role=models.usage_by_role(),
+        roster=dict(roster) if isinstance(roster, dict) else None,
+        declined=tuple(str(role) for role in state.get("declined_personas") or ()),
+        tools=bool(tools_roles),
     )
 
 

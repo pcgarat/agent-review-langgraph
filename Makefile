@@ -122,14 +122,15 @@ escritorio-dev: ## Vite en :5174 con proxy a un `web` ya levantado en :8090
 #               para no pisar el baseline sin herramientas (014 RH11)
 #   VERIFIER=1  ademas el verificador L2; implica TOOLS
 #   RECORD=1    regraba contra el modelo real (red)
-#   LIVE=1      mide contra el modelo real sin grabar (red)
+#   LIVE=1      mide contra el modelo real sin grabar (red). Con TOOLS=1 o
+#               VERIFIER=1 mide `correctness`, no el grafo entero
 #   STRICT=1    la guardia sale 1 si una compuerta falla
 EVAL_COMPARE ?=
 EVAL_MODE = $(if $(LIVE),live,$(if $(RECORD),record,report))
-EVAL_TOOLS = $(if $(LIVE),,$(or $(TOOLS),$(VERIFIER)))
+EVAL_TOOLS = $(or $(TOOLS),$(VERIFIER))
 EVAL_STRICT = $(if $(STRICT), --strict)
 EVAL_CONFIG = $(or $(CONFIG),$(if $(EVAL_TOOLS),correctness))
-EVAL_ARGS = $(if $(EVAL_CONFIG),--config $(EVAL_CONFIG) )$(if $(EVAL_TOOLS),--tools --recording recorded_tools.json )$(if $(and $(VERIFIER),$(EVAL_TOOLS)),--verifier on )$(if $(and $(EVAL_COMPARE),$(filter report,$(EVAL_MODE))),--compare $(EVAL_COMPARE))$(EVAL_STRICT)
+EVAL_ARGS = $(if $(EVAL_CONFIG),--config $(EVAL_CONFIG) )$(if $(EVAL_TOOLS),--tools $(if $(LIVE),,--recording recorded_tools.json ))$(if $(VERIFIER),--verifier on )$(if $(and $(EVAL_COMPARE),$(filter report,$(EVAL_MODE))),--compare $(EVAL_COMPARE))$(EVAL_STRICT)
 
 eval: ## Gold set: replay sin red (CONFIG=, TOOLS=1, VERIFIER=1, RECORD=1, LIVE=1, EVAL_COMPARE=, STRICT=1)
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py $(EVAL_MODE) $(EVAL_ARGS)

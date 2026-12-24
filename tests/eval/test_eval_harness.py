@@ -1796,3 +1796,110 @@ def test_el_grafo_de_produccion_graba_y_reproduce_lo_mismo(tmp_path: Path) -> No
     assert segunda.usage_by_role == primera.usage_by_role
     assert [f.id for f in segunda.published] == [f.id for f in primera.published]
     assert report.mode == "live"
+
+
+def _grabar_grafo(
+    case: Case, settings: object, port_for_role: object
+) -> tuple[Recording, harness.Run]:
+    from agent_review.models_registry import ModelRegistry
+
+    roles = ModelRegistry.from_settings(settings, gated=False).roles  # type: ignore[arg-type]
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    vivo = harness.CaseModels.recording(roles, recording, port_for_role)  # type: ignore[arg-type]
+    run = harness.run_graph_case(case, settings=settings, models=vivo)  # type: ignore[arg-type]
+    return recording, run
+
+
+def test_el_grafo_de_produccion_lee_con_el_denylist_del_perfil(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Lo que el perfil veta, el lector del caso tampoco lo sirve: como el worker.
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(
+        database_url="",
+        redis_url="",
+        repo_profile={"context_denylist": ["config/secrets/**"]},
+    )
+    pedidos: list[tuple[str, ...]] = []
+    original = harness.fixture_reader_factory
+
+    def espia(caso: Case, *, denylist: tuple[str, ...] = ()) -> object:
+        pedidos.append(denylist)
+        return original(caso, denylist=denylist)
+
+    monkeypatch.setattr(harness, "fixture_reader_factory", espia)
+    _grabar_grafo(case, settings, lambda role: _ScriptedPort(json.dumps({"findings": []})))
+    assert pedidos == [("config/secrets/**",)]
+    secreto = tmp_path / "fixtures" / "head" / "config" / "secrets"
+    secreto.mkdir(parents=True)
+    (secreto / "k.txt").write_text("clave\n", encoding="utf-8")
+    lector = original(case, denylist=("config/secrets/**",))
+    assert lector is not None
+    abierto = lector("r", "H", "B", "")
+    assert abierto.read_file("config/secrets/k.txt") is None
+    assert abierto.read_file("src/x.py") is not None
+
+
+def test_el_grafo_de_produccion_corre_en_serie(tmp_path: Path) -> None:
+    # Las personas comparten presupuesto, y reserva la primera que llega: en
+    # paralelo, quién se queda sin él dependería de los hilos y el replay no
+    # reproduciría la grabación. Ninguna llamada se solapa con otra.
+    import threading
+    import time
+
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(database_url="", redis_url="")
+    cerrojo = threading.Lock()
+    estado = {"activas": 0, "maximo": 0}
+
+    class _Lenta(_ScriptedPort):
+        def complete(self, **kwargs: object) -> LlmReply:  # type: ignore[override]
+            with cerrojo:
+                estado["activas"] += 1
+                estado["maximo"] = max(estado["maximo"], estado["activas"])
+            time.sleep(0.005)
+            try:
+                return super().complete(**kwargs)  # type: ignore[arg-type]
+            finally:
+                with cerrojo:
+                    estado["activas"] -= 1
+
+    recording, _run = _grabar_grafo(
+        case, settings, lambda role: _Lenta(json.dumps({"findings": []}))
+    )
+    roles = {call.role for call in recording.order or ()}
+    assert len(roles) > 2, "el grafo despacha varias personas"
+    assert estado["maximo"] == 1
+    otra, _segunda = _grabar_grafo(
+        case, settings, lambda role: _Lenta(json.dumps({"findings": []}))
+    )
+    assert [c.role for c in otra.order or ()] == [c.role for c in recording.order or ()]
+
+
+def test_la_corrida_del_grafo_dice_su_roster_y_si_alguna_persona_lee(tmp_path: Path) -> None:
+    # La atribución necesita las personas que entraron y si alguna leía ficheros:
+    # sin un rol con herramientas, lo que pide otro fichero es `invisible`.
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    sin_lectura = Settings(database_url="", redis_url="", review_tools_roles="")
+    _rec, run = _grabar_grafo(
+        case, sin_lectura, lambda role: _ScriptedPort(json.dumps({"findings": []}))
+    )
+    assert run.tools is False
+    assert run.roster, "el orquestador o la puerta dicen quién entra"
+
+    con_lectura = Settings(database_url="", redis_url="", review_tools_roles="correctness")
+    _rec, run = _grabar_grafo(
+        case, con_lectura, lambda role: _ScriptedPort(json.dumps({"findings": []}))
+    )
+    assert run.tools is True

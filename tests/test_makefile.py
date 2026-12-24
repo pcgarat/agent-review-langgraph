@@ -113,6 +113,19 @@ def test_eval_conserva_las_combinaciones_de_antes() -> None:
         assert esperado in _make("-n", "eval", *variables), variables
 
 
+def test_eval_en_vivo_con_herramientas_mide_correctness_y_no_el_grafo() -> None:
+    """`LIVE=1 TOOLS=1` no puede caer al grafo entero: gastaría mucho más de lo pedido."""
+    casos = {
+        ("LIVE=1", "TOOLS=1"): "scripts/eval.py live --config correctness --tools",
+        ("LIVE=1", "VERIFIER=1"): "scripts/eval.py live --config correctness --tools --verifier on",
+    }
+    for variables, esperado in casos.items():
+        receta = _make("-n", "eval", *variables)
+        assert esperado in receta, variables
+        # En vivo no se lee ninguna grabación.
+        assert "--recording" not in receta, variables
+
+
 def test_eval_promover_corre_en_la_red_del_stack_y_escribe_en_el_repo() -> None:
     """Postgres no publica puerto: la promoción va en un contenedor de eval-worker."""
     receta = _make("-n", "eval-promover", "CANDIDATA=gr-1234abcd")
