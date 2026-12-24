@@ -11,10 +11,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 import threading
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -26,10 +27,18 @@ from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.adapters.llm_reviewer import LlmReviewer, ReviewerReaderFactory
 from agent_review.adapters.llm_verifier import LlmVerifier
-from agent_review.domain.models import PARTIAL_CLASSES, Finding, SkipReason, ToolingSourceStatus
+from agent_review.domain.models import (
+    PARTIAL_CLASSES,
+    Finding,
+    Severity,
+    SkipReason,
+    ToolingSourceStatus,
+)
 
 # Configuraciones de la medida (088 AF3): viven con la petición que las elige.
 from agent_review.eval_jobs import (
+    COMPLETA_RECORDING,  # noqa: F401
+    CONFIG_COMPLETA,
     CONFIG_CORRECTNESS,
     CONFIG_GRAFO,
     CONFIGS,  # noqa: F401  (las leen los tests y el banco)
@@ -37,6 +46,7 @@ from agent_review.eval_jobs import (
 )
 from agent_review.goldset import goldset_settings
 from agent_review.graph.build import build_graph
+from agent_review.orchestrator import _CONTRACTS as ORCHESTRATOR_CONTRACTS
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, is_denied
 from agent_review.ports.llm import (
@@ -60,6 +70,7 @@ from agent_review.review_assembly import (
     persona_roles,
     review_policy,
 )
+from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import changed_files, classify
 from agent_review.settings import Settings
 
@@ -1375,9 +1386,10 @@ def require_config(recording: Recording, expected: str, *, name: str = "") -> No
     if recording.config == expected:
         return
     which = f"la grabación {name}" if name else "la grabación"
+    command = "make eval-completa" if expected == CONFIG_COMPLETA else "make eval RECORD=1"
     raise FingerprintMismatch(
         f"{which} es de la configuración {recording.config!r} y la medida es "
-        f"{expected!r}: graba una propia con `make eval RECORD=1`"
+        f"{expected!r}: graba una propia con `{command}`"
     )
 
 
@@ -1448,6 +1460,83 @@ class CaseModels:
             if isinstance(usage, Usage) and usage.total:
                 found[role] = usage.as_dict()
         return found
+
+
+# ---------------------------------------------------------------------------
+# Grabación completa (088 AF12): un modo del harness, no del producto.
+# ---------------------------------------------------------------------------
+
+# Sin tope de candidatos del verificador: el corte de `_verification_candidates`
+# no deja fuera a nadie.
+COMPLETA_SIN_TOPE = sys.maxsize
+# Lo que la grabación completa pone en lugar de la respuesta de `depth` y de
+# `select`. La respuesta real queda grabada; el grafo sigue con esta.
+COMPLETA_DEPTH = json.dumps({"depth": "full", "reason": "grabación completa"})
+COMPLETA_SELECT = json.dumps(
+    {"reviewers": [{"role": role, "reason": ""} for role in PERSONA_ROLES if role != "arch"]},
+    ensure_ascii=False,
+)
+
+
+def orchestrator_step(system: str, prompt: str) -> str | None:
+    """Paso del orquestador de una llamada (`depth`, `intent` o `select`), por su contrato.
+
+    Cada paso pega su contrato de salida en el prompt (`orchestrator._CONTRACTS`):
+    es la única marca del paso que viaja en la llamada.
+    """
+    text = f"{system}\n{prompt}"
+    for step, contract in ORCHESTRATOR_CONTRACTS.items():
+        if contract in text:
+            return step
+    return None
+
+
+class CompleteOrchestrator:
+    """Orquestador de la grabación completa (088 D2, AF12).
+
+    Envuelve al puerto del orquestador ya grabado o en *replay*: la llamada sale
+    igual y su respuesta real se graba (o se reproduce) tal cual. Lo que recibe
+    el grafo cambia en dos pasos. `depth` sale `full`, para que corran `intent` y
+    `select` y no se acorte el roster. `select` propone todas las personas, y
+    `orchestrator.roster` deja las que admite la puerta (más `correctness` y las
+    que dependen de su dato, si lo hay): todas las que el grafo podría despachar.
+    `intent` no cambia.
+    """
+
+    def __init__(self, inner: LlmPort) -> None:
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def complete(self, **kwargs: Any) -> LlmReply:
+        reply = self._inner.complete(**kwargs)
+        step = orchestrator_step(str(kwargs.get("system", "")), str(kwargs.get("prompt", "")))
+        if step == "depth":
+            return replace(reply, text=COMPLETA_DEPTH)
+        if step == "select":
+            return replace(reply, text=COMPLETA_SELECT)
+        return reply
+
+
+class VerifyAllPolicy(PolicyEngine):
+    """La misma política, con todas las severidades en el umbral del verificador (AF12).
+
+    `build_graph` lee el umbral de candidatos de `severity_gate` y, si no lo
+    declara, de `verifier_require_verified_for`. Aquí la vista del umbral abarca
+    P0–P3, así que entra todo candidato no grounded. `decide` no cambia: usa la
+    puerta validada (`_gate`), no esta vista, y la política decide igual que en
+    producción.
+    """
+
+    def __init__(self, inner: PolicyEngine) -> None:
+        self.__dict__.update(inner.__dict__)
+
+    @property
+    def severity_gate(self) -> dict[str, Any]:
+        gate = dict(self._severity_gate)
+        gate["require_verified_for"] = [severity.value for severity in Severity]
+        return gate
 
 
 # ---------------------------------------------------------------------------
@@ -1774,6 +1863,7 @@ def run_graph_case(
     settings: Settings,
     models: CaseModels,
     vcs: CaseVcs | None = None,
+    completa: bool = False,
 ) -> Run:
     """Corre el **grafo de producción** sobre el caso (088 AF3).
 
@@ -1792,6 +1882,15 @@ def run_graph_case(
     reserva la primera que llega, y el verificador también. En paralelo, cuál se
     queda sin presupuesto dependería de los hilos y un *replay* no reproduciría
     la grabación. En serie reservan en el orden de los `Send`, que es fijo.
+
+    Con `completa` (088 AF12) corre la grabación completa: `select` despacha
+    todas las personas que admite la puerta (`CompleteOrchestrator`) y el
+    verificador juzga todos los candidatos no grounded, sin tope
+    (`COMPLETA_SIN_TOPE`), sin filtro de severidad (`VerifyAllPolicy`) y sin
+    presupuesto. El presupuesto de las personas se queda: entra en la nota de
+    `select` y en el reparto de `auto`, y cambiarlo movería esas llamadas. Si una
+    persona se queda sin él, la grabación no está completa y no vale. Nada de
+    esto llega al grafo de producción: son puertos y argumentos del harness.
     """
     profile = load_profile(settings)
     open_reader = fixture_reader_factory(case, denylist=context_denylist(profile))
@@ -1823,7 +1922,7 @@ def run_graph_case(
             settings,
             llm=verifier_llm,
             open_reader=reader,
-            budget=InMemoryBudget(settings.verifier_budget_tokens),
+            budget=None if completa else InMemoryBudget(settings.verifier_budget_tokens),
         )
     )
     arguments = graph_arguments(
@@ -1836,6 +1935,8 @@ def run_graph_case(
         policy=review_policy(goldset_settings(settings)),
         verification_enabled=False,
     )
+    if completa:
+        arguments = complete_arguments(arguments)
     graph = build_graph(**arguments).compile()
     state = graph.invoke(
         {
@@ -1849,6 +1950,8 @@ def run_graph_case(
         # Un hilo: las tareas de un paso corren por orden de envío (ver arriba).
         config={"max_concurrency": 1},
     )
+    if completa:
+        _require_complete(case, state)
     coverage = state.get("coverage")
     usage = models.usage()
     roster = state.get("skill_roster")
@@ -1875,6 +1978,44 @@ def run_graph_case(
     )
 
 
+def complete_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Los argumentos de `build_graph` de la grabación completa (088 AF12).
+
+    Parte de los de producción y cambia tres: el orquestador va envuelto en
+    `CompleteOrchestrator`, el tope del verificador desaparece y la política ve
+    todas las severidades en el umbral. Lo demás, incluidos los textos de cada
+    rol, queda igual: las personas reciben los mismos prompts que en `grafo`.
+    """
+    update = dict(arguments)
+    orchestrator = update.get("orchestrator")
+    if orchestrator is not None:
+        update["orchestrator"] = CompleteOrchestrator(orchestrator)
+    update["verifier_max_findings"] = COMPLETA_SIN_TOPE
+    update["policy"] = VerifyAllPolicy(update["policy"])
+    return update
+
+
+def _require_complete(case: Case, state: Mapping[str, Any]) -> None:
+    """Una grabación completa con personas sin presupuesto o candidatos sin juzgar no vale.
+
+    El barrido (D3) elige entre lo grabado: lo que falta aquí faltaría en cada
+    variante, y una variante que lo necesitara saldría sin motivo claro.
+    """
+    exhausted = sorted(str(role) for role in state.get("budget_exhausted") or ())
+    if exhausted:
+        raise IncompleteMeasurement(
+            f"el caso {case.name} agotó el presupuesto de {', '.join(exhausted)}: la "
+            "grabación completa no tiene todas sus llamadas; sube `budget_tokens_per_pr` "
+            "en el scope del caso"
+        )
+    omitted = list(state.get("verification_omitted") or ())
+    if omitted:
+        raise IncompleteMeasurement(
+            f"el caso {case.name} dejó {len(omitted)} candidato(s) sin verificar: la "
+            "grabación completa verifica todos"
+        )
+
+
 def evaluate_graph_detail(
     case: Case,
     *,
@@ -1882,15 +2023,19 @@ def evaluate_graph_detail(
     models: CaseModels,
     mode: str = "replay",
     recording: Recording | None = None,
+    config: str = CONFIG_GRAFO,
 ) -> tuple[Report, Run]:
     """El informe y la corrida del grafo de producción (088 AF3).
 
     Mismas reglas que `evaluate_detail`: en *replay* un lote fallido no es una
-    medida, y el informe declara las huellas de la grabación.
+    medida, y el informe declara las huellas de la grabación. `config` es
+    `grafo` o `completa` (AF12): la grabación tiene que ser de la misma.
     """
+    if config not in (CONFIG_GRAFO, CONFIG_COMPLETA):
+        raise ValueError(f"el grafo de producción no mide la configuración {config!r}")
     if recording is not None and mode == "replay":
-        require_config(recording, CONFIG_GRAFO)
-    run = run_graph_case(case, settings=settings, models=models)
+        require_config(recording, config)
+    run = run_graph_case(case, settings=settings, models=models, completa=config == CONFIG_COMPLETA)
     return _report_of(case, run, mode=mode, recording=recording), run
 
 

@@ -60,9 +60,14 @@ export type EvalMode = 'report' | 'record' | 'live' | 'banco'
 /** Qué se mide (088 AF39): el grafo de producción o un solo revisor `correctness`. */
 export type MeasureConfig = 'grafo' | 'correctness'
 
+/** Lo que puede traer una candidata: también la grabación completa, que solo se graba con `make eval-completa`. */
+export type RecordingConfig = MeasureConfig | 'completa'
+
 /** La configuración de una grabación, por su fichero. Lo mismo que `config_of_recording()`. */
-export function configOfRecording(name: string): MeasureConfig {
-  return name === 'recorded_grafo.json' ? 'grafo' : 'correctness'
+export function configOfRecording(name: string): RecordingConfig {
+  if (name === 'recorded_grafo.json') return 'grafo'
+  if (name === 'recorded_completa.json') return 'completa'
+  return 'correctness'
 }
 
 export interface EvalJobBody {

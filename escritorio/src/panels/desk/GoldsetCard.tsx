@@ -20,6 +20,7 @@ import {
   type GoldsetCase,
   type GoldsetList,
   type MeasureConfig,
+  type RecordingConfig,
 } from '@/panels/desk/goldset'
 import { JobProgress } from '@/panels/desk/JobProgress'
 import { openGoldsetCards } from '@/panels/desk/reviewTabs'
@@ -33,7 +34,7 @@ interface GoldsetLaunch {
 
 /** Las dos configuraciones del formulario, con el código que guarda la medición (`grafo`, `fabrica`). */
 interface MeasureOption {
-  value: MeasureConfig
+  value: RecordingConfig
   code: string
   help: string
 }
@@ -52,6 +53,13 @@ const MEASURE_CONFIGS: MeasureOption[] = [
     help: 'Un solo revisor de correctness, sin orquestador. Puede leer otros ficheros y pasar por el verificador.',
   },
 ]
+
+/** Solo la impone una candidata: el formulario no la ofrece porque se graba con `make eval-completa`. */
+const COMPLETA: MeasureOption = {
+  value: 'completa',
+  code: 'completa',
+  help: 'La grabación completa: todas las personas que admite la puerta y el verificador sin tope.',
+}
 
 const MODE_HELP: Record<EvalMode, string> = {
   report: 'Repite las respuestas grabadas, sin llamar al modelo: es la prueba de regresión de make eval.',
@@ -203,7 +211,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
   const verifierImpliesTools = verifier && (mode === 'report' || mode === 'record')
   const chosen = mode === 'report' ? candidates.find((item) => item.id === candidate) : undefined
   const imposed = chosen ? configOfRecording(chosen.recording) : null
-  const measured = MEASURE_CONFIGS.find((item) => item.value === (imposed ?? config)) ?? GRAFO
+  const offered = imposed === 'completa' ? [...MEASURE_CONFIGS, COMPLETA] : MEASURE_CONFIGS
+  const measured = offered.find((item) => item.value === (imposed ?? config)) ?? GRAFO
 
   return (
     <div className="panel-scroll">
@@ -323,12 +332,14 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 <HelpTip term="configuracion" focusable={false}>
                   <Typography.Text type="secondary">Qué se mide</Typography.Text>
                 </HelpTip>
-                <Segmented<MeasureConfig>
+                <Segmented<RecordingConfig>
                   aria-label="Qué se mide"
                   value={imposed ?? config}
                   disabled={imposed !== null}
-                  onChange={(value) => setConfig(value)}
-                  options={MEASURE_CONFIGS.map((item) => ({
+                  onChange={(value) => {
+                    if (value !== 'completa') setConfig(value)
+                  }}
+                  options={offered.map((item) => ({
                     value: item.value,
                     label: (
                       <HelpTip term={configOf(item.code).term} focusable={false}>

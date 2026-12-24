@@ -755,6 +755,7 @@ def test_una_grabacion_con_lotes_sin_revisar_no_se_guarda(
     ("name", "expected"),
     [
         ("recorded_grafo.json", ("grafo", False)),
+        ("recorded_completa.json", ("completa", False)),
         ("recorded.json", ("correctness", False)),
         ("recorded_tools.json", ("correctness", True)),
     ],

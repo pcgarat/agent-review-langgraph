@@ -934,6 +934,23 @@ Redis o Postgres no responden, si falta la review de uno de los dos motores, si
 no hay ninguna pareja del mismo commit, o si el hilo de una ya se podó por
 retención.
 
+La grabación completa
+([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)) también deja una
+candidata, así que corre igual, en un contenedor de un solo uso de
+`eval-worker` con `src` y `scripts` del árbol de trabajo encima (el gold set ya
+lo monta el servicio) y su `LLM_API_KEY`:
+
+```bash
+make eval-completa CASE=s-reembolso   # un caso; sin CASE, todo el gold set
+make eval-promover CANDIDATA=gr-…     # la escribe como recorded_completa.json
+```
+
+Antes de la primera llamada avisa del mínimo de llamadas y de las personas que
+entran; el verificador va aparte, una llamada por hallazgo candidato y sin
+tope. Dentro corre `scripts/eval.py record --config completa --sink candidate`.
+`--sink candidate` vale para cualquier grabación desde la consola cuando la base
+responde por `DATABASE_URL`.
+
 ### Panel de operación (`web`)
 
 El panel es un proceso aparte (`python -m agent_review.web.main`), el servicio

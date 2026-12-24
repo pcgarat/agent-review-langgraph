@@ -256,7 +256,7 @@ Sale como etiqueta gris en la ficha de la medición, tras el modo. Una medición
 
 El conjunto de ajustes con el que se midió un caso: cómo se parte el diff, el tamaño del lote, si lee otros ficheros o pasa por el verificador, qué personas y qué modelo.
 
-En la tabla de la medición, la columna «Configuración» dice cuál: [Grafo de producción](#configuracion-grafo), [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos».
+En la tabla de la medición, la columna «Configuración» dice cuál: [Grafo de producción](#configuracion-grafo), [Grabación completa](#configuracion-completa), [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos».
 
 > [!TECH]
 > Se guarda en la medición como `config_document`: `graph_config()` (`eval_jobs.py`) en el grafo de producción y el `EvalConfig` de `tests/eval/banco.py` en las demás. No es un dial publicado.
@@ -269,6 +269,15 @@ Es lo que mide `make eval` y la opción por defecto de «Qué se mide» en el fo
 
 > [!TECH]
 > En el código, `grafo` (`make eval CONFIG=grafo`, el valor por defecto). Una grabación de la otra configuración sale no medible con su motivo. Iniciativa 088.
+
+### Grabación completa {#configuracion-completa}
+
+El grafo de producción grabado con todo lo que podría hacer: todas las personas que admite la puerta y el verificador sobre todos los candidatos, sin tope.
+
+No sale como opción del formulario Medir: se graba con `make eval-completa` y queda como candidata. Si eliges una de esas candidatas en Repetición, «Qué se mide» dice Grabación completa y queda fijo. Es la base del barrido y de los exámenes por nodo.
+
+> [!TECH]
+> En el código, `completa` (`make eval-completa`, `recorded_completa.json`). Es un modo del harness, no del producto. Iniciativa 088.
 
 ### De fábrica {#configuracion-de-fabrica}
 

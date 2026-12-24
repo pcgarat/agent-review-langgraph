@@ -72,6 +72,44 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   modo, el harness entrega a `select` un roster con todas las personas que la
   puerta admite, quita el tope y el filtro de severidad del verificador y
   quita los presupuestos. El grafo de producción no gana ningún modo nuevo.
+- **Cómo es el modo completa (2026-12-24, al cerrar AF12–AF14).** Sin tocar
+  `build_graph`: el harness envuelve al orquestador (`CompleteOrchestrator`), que
+  graba la respuesta real de `depth` y `select` y le da al grafo `depth` `full`
+  y un `select` que propone todas las personas; `roster` deja las que admite la
+  puerta, más `correctness` y las que dependen de su dato si lo hay. El paso se
+  reconoce por el contrato de salida que lleva el prompt
+  (`orchestrator._CONTRACTS`). El verificador va sin presupuesto, con
+  `verifier_max_findings` sin tope y con una vista de la política
+  (`VerifyAllPolicy`) que pone P0–P3 en el umbral sin cambiar lo que decide.
+  **El presupuesto de las personas no se quita**, en contra de lo que decía
+  este plan: entra en la nota de `select` y en el reparto de `auto`, así que
+  cambiarlo movería esas llamadas respecto de `grafo`. A cambio, una completa
+  en la que una persona lo agota, o que deja un candidato sin verificar, no
+  vale (`IncompleteMeasurement`). Con el presupuesto de fábrica (2 000 000) no
+  pasa en ningún caso de hoy.
+- **`make eval-completa` corre en un `eval-worker` (2026-12-24, AF13).** La
+  candidata vive en Postgres, que no publica puerto: la orden va como
+  `eval-promover`, con `src` y `scripts` del árbol de trabajo encima de la
+  imagen. El aviso de llamadas sale de un ensayo del grafo completa con un
+  modelo que no encuentra nada: puerta, lotes y personas de verdad, una llamada
+  por lote. Es «al menos»: no cuenta turnos de herramientas ni el verificador,
+  que va sin tope. Una guardia (`test_eval_completa`) fija las huellas de
+  `grafo` y `correctness` sobre `s-reembolso`: el modo no cambia lo que esas
+  configuraciones mandan al modelo.
+- **El `id` que ve el verificador depende del roster (2026-12-24, AF14).** El
+  veredicto de un hallazgo no depende de qué otros se verifican ni del orden:
+  una llamada por hallazgo, en serie, sin los demás en el prompt (test). Pero el
+  prompt lleva el `id` del hallazgo representante del merge, que lleva la
+  persona, y con más personas el representante puede ser otro. El barrido de
+  roster (AF15–AF17) no podrá servir por huella el veredicto grabado en la
+  completa cuando cambie el representante: tendrá que casarlo por hallazgo
+  (fichero, línea y título) o tratarlo como llamada que falta. Un test lo deja
+  escrito: entre `grafo` y la completa solo cambia ese `id`.
+- **`depth` distinto de `full` en el barrido (2026-12-24, AF12).** La completa
+  siempre sigue a `intent` y `select`, y las personas reciben la intención en su
+  contexto. Una variante del barrido con `depth` `lite` o `focused` necesitaría
+  las llamadas de las personas sin intención, que la completa no tiene: saldrá
+  `invalida` por llamada que falta, salvo que D lo resuelva.
 - **El barrido reutiliza el grafo en *replay*.** Una variante de roster se sirve
   como respuesta de `select`; una de verificador, como otro
   `verifier_max_findings` u otro umbral sobre los veredictos grabados; una de

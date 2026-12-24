@@ -290,3 +290,15 @@ def test_la_candidata_impone_su_configuracion(estado: dict[str, Any]) -> None:
     assert pedida.recording == "recorded_grafo.json"
     assert pedida.tools is False
     assert pedida.verifier is False
+
+
+def test_una_candidata_de_la_grabacion_completa_se_repite_como_completa(
+    estado: dict[str, Any],
+) -> None:
+    candidata = _candidata(estado["eval_recording_store"], name="recorded_completa.json")
+    with TestClient(web_main.app) as client:
+        response = client.post("/api/eval/jobs", headers=_headers(), json={"candidate": candidata})
+    assert response.status_code == 202
+    pedida = _pedida(estado)
+    assert pedida.config == "completa"
+    assert pedida.recording == "recorded_completa.json"
