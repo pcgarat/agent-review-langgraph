@@ -21,7 +21,7 @@ summary: Medir contra el modelo real sin grabar, y entender la estimación de ga
 
 ## Paso 1. Elige En vivo
 
-En la [pantalla Casos de referencia](pantalla-casos-de-referencia), formulario «Medir», elige **En vivo**. Marca **Leer otros ficheros** o **Verificador** si los quieres probar.
+En la [pantalla Casos de referencia](pantalla-casos-de-referencia), formulario «Medir», elige **En vivo** y, en «Qué se mide», el **Grafo de producción** o **Un revisor**. Con «Un revisor», marca **Leer otros ficheros** o **Verificador** si los quieres probar. El grafo hace muchas más llamadas: mira la estimación antes de confirmar.
 
 ## Paso 2. Elige los casos
 

@@ -188,10 +188,56 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     ).toBe(false)
   })
 
+  it('por defecto mide el grafo de producción, sin las casillas de un revisor', async () => {
+    harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    expect(screen.queryByRole('checkbox', { name: 'Leer otros ficheros' })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Verificador' })).toBeNull()
+    // La candidata es una recorded.json: con el grafo no se ofrece.
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
+    expect(screen.queryByText(/Candidata gr-0000abcd/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    expect(harness.post).toHaveBeenCalledWith(
+      '/api/eval/jobs',
+      expect.objectContaining({ mode: 'report', config: 'grafo', tools: false, verifier: false }),
+    )
+  })
+
+  it('«Un revisor» enseña las casillas y pide correctness', async () => {
+    harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    fireEvent.click(screen.getByText('Un revisor'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Verificador' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    expect(harness.post).toHaveBeenCalledWith(
+      '/api/eval/jobs',
+      expect.objectContaining({ config: 'correctness', verifier: true }),
+    )
+  })
+
+  it('la comparativa no lleva configuración', async () => {
+    harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    fireEvent.click(screen.getByText('Comparativa'))
+    expect(screen.queryByText('Qué se mide')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    const [, body] = harness.post.mock.calls[0] as [string, Record<string, unknown>]
+    expect(body.mode).toBe('banco')
+    expect('config' in body).toBe(false)
+  })
+
   it('una candidata elegida en replay no se lleva los casos marcados al regrabar', async () => {
     harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: ESTIMACION })
     renderCard()
     await screen.findByText('s-reembolso')
+    // La candidata es una recorded.json: es de un revisor.
+    fireEvent.click(screen.getByText('Un revisor'))
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
     const options = await screen.findAllByText(/Candidata gr-0000abcd/)
     const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)

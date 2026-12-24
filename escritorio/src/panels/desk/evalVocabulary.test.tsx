@@ -66,7 +66,7 @@ const RUN = {
   mode: 'replay',
   origin: 'cli',
   command: 'banco',
-  config_document: {},
+  config_document: { name: 'grafo' },
   cells: [
     cell('fabrica', {
       verdict: 'base',
@@ -78,6 +78,7 @@ const RUN = {
       attribution: CAUSES.map((cause, index) => ({ id: `a${index}`, cause, detail: 'ajeno' })),
     }),
     cell('auto', { verdict: 'no concluyente' }),
+    cell('grafo', { case: 'm-dos' }),
     cell('publicada', { case: 'm-dos', invalid: 'la huella no casa', report: null }),
   ],
 }
@@ -89,7 +90,7 @@ const RUNS = ['base', 'compuertas', 'invalida', 'muestra', 'no concluyente', 'me
   command: index % 2 ? 'eval' : 'launch',
   mode: index % 2 ? 'live' : 'muestra',
   commit: '',
-  config: ['fabrica', 'auto', 'publicada'][index % 3],
+  config: ['fabrica', 'auto', 'publicada', 'grafo'][index % 4],
   cases: ['s-uno'],
 })).concat({
   id: 'ev-00000099',
@@ -149,6 +150,8 @@ describe('vocabulario de Evaluaciones', () => {
     expect(screen.getByText('Señuelo publicado', { selector: '.ant-tag' })).toBeTruthy()
     expect(screen.getByText('No lo eligió el orquestador')).toBeTruthy()
     expect(screen.getAllByText('1 de 2 · 50 %')).not.toHaveLength(0)
+    // La cabecera y la celda dicen qué se midió (088 AF39).
+    expect(screen.getAllByText('Grafo de producción').length).toBeGreaterThanOrEqual(2)
     expect(visibleCodes()).toEqual([])
   })
 })

@@ -33,7 +33,7 @@ interface RunDetail {
   mode?: string
   origin?: string
   command?: string
-  config_document?: { recording?: string; recorded_to?: string; tools?: boolean; verifier?: boolean }
+  config_document?: { name?: string; recording?: string; recorded_to?: string; tools?: boolean; verifier?: boolean }
   cells: CellRow[]
 }
 
@@ -233,6 +233,8 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
   const result = conclusionOf(run.conclusion)
   const mode = run.mode ? runModeOf(run.mode) : null
   const origin = run.origin ? originOf(run.origin) : null
+  // Qué se midió (088 AF39): el grafo de producción, un revisor (`fabrica`) o la comparativa.
+  const measured = run.config_document?.name ? configOf(run.config_document.name) : null
   const summary: RunSummary = {
     id: run.id,
     created_at: run.created_at ?? null,
@@ -259,6 +261,11 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
           {origin ? (
             <HelpTip term={origin.term}>
               <Tag>{origin.label}</Tag>
+            </HelpTip>
+          ) : null}
+          {measured ? (
+            <HelpTip term={measured.term}>
+              <Tag>{measured.label}</Tag>
             </HelpTip>
           ) : null}
           {run.config_document?.tools ? (

@@ -32,7 +32,8 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `recorded_tools.json`), así que las grabaciones anteriores siguen valiendo para
   ella. La grabación declara su configuración; usada con la otra, la medida sale
   `invalida` con su motivo. El escritorio sigue pidiendo `correctness` hasta que
-  pueda elegir (AF39).
+  pueda elegir (AF39). *Hecho el 2026-12-24:* el formulario elige en «Qué se
+  mide», y la API, sin `config`, mide como la consola.
 - **Un envoltorio por rol.** `ModelRegistry` cachea los puertos por modelo y el
   puerto no sabe su rol. El harness envuelve cada puerto que entrega con
   `RecordingLlm` o `ReplayLlm` con su rol: `orchestrator` (con `depth`,

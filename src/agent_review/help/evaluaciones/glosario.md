@@ -256,16 +256,25 @@ Sale como etiqueta gris en la ficha de la medición, tras el modo. Una medición
 
 El conjunto de ajustes con el que se midió un caso: cómo se parte el diff, el tamaño del lote, si lee otros ficheros o pasa por el verificador, qué personas y qué modelo.
 
-En la tabla de la medición, la columna «Configuración» dice cuál: [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos».
+En la tabla de la medición, la columna «Configuración» dice cuál: [Grafo de producción](#configuracion-grafo), [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). La cabecera de la medición también la enseña. En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos». En el formulario «Medir» se elige en «Qué se mide».
 
 > [!TECH]
 > Es el `EvalConfig` de `tests/eval/banco.py`, guardado en la medición como `config_document`. No es un dial publicado.
 
+### Grafo de producción {#configuracion-grafo}
+
+La review entera con los diales de fábrica: el orquestador, todas las personas con modelo, el verificador y la política.
+
+Es lo que mide `make eval` y lo que sale por defecto en «Qué se mide». Lee otros ficheros y verifica según los diales, así que las casillas «Leer otros ficheros» y «Verificador» no salen. La repetición usa la grabación `recorded_grafo.json` de cada caso. Hace muchas más llamadas al modelo que un revisor: en vivo y al regrabar, la estimación lo dice antes.
+
+> [!TECH]
+> En el código, `grafo`. La monta `harness.run_graph_case` con `review_assembly`, lo mismo que el worker, en serie y con los diales de fábrica.
+
 ### De fábrica {#configuracion-de-fabrica}
 
-La configuración de referencia: diff entero, lotes de 20 000 caracteres, sin leer otros ficheros, sin verificador y solo la persona `correctness`.
+La medida de un revisor: diff entero, lotes de 20 000 caracteres, sin leer otros ficheros, sin verificador y solo la persona `correctness`.
 
-Es lo que mide `make eval` y la referencia contra la que se compara todo lo demás. Si marcas Leer otros ficheros o Verificador, la fila sigue llamándose De fábrica, pero la medición lo dice con sus etiquetas grises.
+En «Qué se mide» es «Un revisor», y en la consola, `make eval CONFIG=correctness`. Es la referencia contra la que compara la comparativa. Si marcas Leer otros ficheros o Verificador, la fila sigue llamándose De fábrica, pero la medición lo dice con sus etiquetas grises.
 
 > [!TECH]
 > En el código, `fabrica`.
@@ -292,7 +301,7 @@ Sus personas, diales y modelos son los de verdad, no los de fábrica. Por eso su
 
 Deja que el revisor abra otros ficheros del caso, además del diff, para comprobar lo que sospecha.
 
-Sin leer otros ficheros, el revisor solo ve las líneas que cambian y un poco de contexto: por eso un defecto de mismo fichero, de otro fichero del cambio o de fuera del cambio le queda [fuera de su vista](#motivo-fuera-de-su-vista). Con lectura, la repetición usa otra grabación (`recorded_tools.json`); si el caso no la tiene, no hay medida.
+Solo sale con «Un revisor»: el [grafo de producción](#configuracion-grafo) lee según sus diales. Sin leer otros ficheros, el revisor solo ve las líneas que cambian y un poco de contexto: por eso un defecto de mismo fichero, de otro fichero del cambio o de fuera del cambio le queda [fuera de su vista](#motivo-fuera-de-su-vista). Con lectura, la repetición usa otra grabación (`recorded_tools.json`); si el caso no la tiene, no hay medida.
 
 > [!TECH]
 > En el código, *herramientas* (*tools*). Equivale a `make eval TOOLS=1`: activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head`.
@@ -301,7 +310,7 @@ Sin leer otros ficheros, el revisor solo ve las líneas que cambian y un poco de
 
 Un segundo paso que repasa los hallazgos del revisor y descarta los que no se sostienen.
 
-En Repetición y Regrabar, marcar el verificador marca también Leer otros ficheros: así lo hace la consola. Puede añadir hasta cinco llamadas al modelo por caso.
+La casilla solo sale con «Un revisor»: el [grafo de producción](#configuracion-grafo) ya pasa por el verificador. En Repetición y Regrabar, marcar el verificador marca también Leer otros ficheros: así lo hace la consola. Puede añadir hasta cinco llamadas al modelo por caso.
 
 > [!TECH]
 > Equivale a `make eval VERIFIER=1`, que implica `TOOLS=1`. Es el nodo `verify` con el rol `verifier`.
@@ -606,7 +615,7 @@ No se hace desde el escritorio: es una orden de consola, `make eval-promover`, s
 
 Correr la medida de referencia sobre los casos y guardar una medición con un número comparable con la referencia.
 
-Es el botón principal del formulario de la pantalla Casos de referencia. Mide con la persona `correctness` y la configuración de fábrica, más lo que marques. Ver la [guía de medir parte de los casos](guia-medir-parte-de-los-casos).
+Es el botón principal del formulario de la pantalla Casos de referencia. Mide lo que elijas en «Qué se mide»: el [grafo de producción](#configuracion-grafo) o un revisor, con la [configuración de fábrica](#configuracion-de-fabrica) más lo que marques. Ver la [guía de medir parte de los casos](guia-medir-parte-de-los-casos).
 
 > [!TECH]
 > `POST /api/eval/jobs`. El `eval-worker` corre el mismo `run_eval()` que `make eval` (ADR-0078, «El gold set se opera desde el escritorio»).

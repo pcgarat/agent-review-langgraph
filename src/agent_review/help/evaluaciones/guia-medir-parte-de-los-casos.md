@@ -5,7 +5,7 @@ kind: guia
 summary: Medir solo algunos casos, leyendo otros ficheros o con verificador.
 ---
 
-No siempre hace falta medir todo. Esta guía explica cómo elegir los casos y qué cambian las casillas «Leer otros ficheros» y «Verificador».
+No siempre hace falta medir todo. Esta guía explica cómo elegir los casos, qué se mide y qué cambian las casillas «Leer otros ficheros» y «Verificador».
 
 ## Para qué sirve
 
@@ -27,7 +27,9 @@ En la [pantalla Casos de referencia](pantalla-casos-de-referencia), marca las ca
 
 **Repetición** para no gastar; **En vivo** para preguntar al modelo de hoy.
 
-## Paso 3. Marca las casillas
+## Paso 3. Elige qué se mide y marca las casillas
+
+En «Qué se mide», **Grafo de producción** mide la review entera y usa la grabación `recorded_grafo.json`; no tiene casillas. **Un revisor** mide solo `correctness` y enseña estas:
 
 | Casilla | Qué cambia |
 |---|---|
@@ -54,7 +56,7 @@ Usa «Comparar con…» frente a una repetición de fábrica de los mismos casos
 
 ## Para profundizar
 
-Las casillas son las variables de `make eval`: «Leer otros ficheros» es `TOOLS=1`, «Verificador» es `VERIFIER=1` (que implica `TOOLS=1`) y «Fallar si falla un control» es `STRICT=1`. Los casos marcados son `--case`. La API valida cada nombre contra `tests/eval/gold/` y, leyendo otros ficheros, cambia la grabación a `recorded_tools.json` (`web/eval_api.py`). Leyendo otros ficheros, la medida activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head` con `fixture_reader_factory()`.
+«Qué se mide» es `CONFIG` de `make eval` (`grafo` por defecto, o `correctness`). Las casillas son sus variables: «Leer otros ficheros» es `TOOLS=1`, «Verificador» es `VERIFIER=1` (que implica `TOOLS=1`) y «Fallar si falla un control» es `STRICT=1`. Los casos marcados son `--case`. La API valida cada nombre contra `tests/eval/gold/` y, leyendo otros ficheros, cambia la grabación a `recorded_tools.json` (`web/eval_api.py`). Leyendo otros ficheros, la medida activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head` con `fixture_reader_factory()`.
 
 ## Ver también
 

@@ -222,3 +222,84 @@ def test_comparar_dos_corridas_celda_a_celda(estado: dict[str, Any]) -> None:
     assert cells["m-pedido"]["verdict"] == ""
     assert "no tiene esta celda" in cells["m-pedido"]["reason"]
     assert ajena.status_code == 404
+
+
+# --- 088 AF39: el escritorio elige qué se mide ------------------------------
+
+
+def _encolada(client: TestClient, estado: dict[str, Any], pedido: dict[str, Any]) -> EvalRequest:
+    response = client.post("/api/eval/jobs", headers=_headers(), json=pedido)
+    assert response.status_code == 202, response.json()
+    return EvalRequest.from_dict(estado["eval_queue"].dequeue().request)
+
+
+def test_sin_configuracion_se_mide_como_en_la_consola(estado: dict[str, Any]) -> None:
+    with TestClient(web_main.app) as client:
+        grafo = _encolada(client, estado, {"cases": ["s-reembolso"]})
+        revisor = _encolada(client, estado, {"cases": ["s-reembolso"], "tools": True})
+    assert (grafo.config, grafo.recording) == ("grafo", "recorded_grafo.json")
+    assert (revisor.config, revisor.recording) == ("correctness", "recorded_tools.json")
+
+
+def test_el_escritorio_pide_la_configuracion(estado: dict[str, Any]) -> None:
+    with TestClient(web_main.app) as client:
+        grafo = _encolada(client, estado, {"cases": ["s-reembolso"], "config": "grafo"})
+        revisor = _encolada(client, estado, {"cases": ["s-reembolso"], "config": "correctness"})
+        verificada = _encolada(
+            client, estado, {"cases": ["s-reembolso"], "config": "correctness", "verifier": True}
+        )
+    assert (grafo.config, grafo.tools, grafo.verifier) == ("grafo", False, False)
+    assert (revisor.config, revisor.recording) == ("correctness", "recorded.json")
+    assert (verificada.tools, verificada.recording) == (True, "recorded_tools.json")
+
+
+def test_estimar_el_grafo_en_vivo_cuenta_el_orquestador(estado: dict[str, Any]) -> None:
+    pedido = {"mode": "live", "cases": ["s-reembolso"], "config": "grafo"}
+    with TestClient(web_main.app) as client:
+        response = client.post("/api/eval/jobs", headers=_headers(), json=pedido)
+    assert response.status_code == 409
+    assert response.json()["estimate"]["orchestrator_calls"] >= 1
+
+
+def test_una_candidata_del_grafo_se_mide_con_el_grafo(estado: dict[str, Any]) -> None:
+    candidata = _candidata(estado["eval_recording_store"], name="recorded_grafo.json")
+    with TestClient(web_main.app) as client:
+        pedida = _encolada(client, estado, {"candidate": candidata})
+        otra = client.post(
+            "/api/eval/jobs",
+            headers=_headers(),
+            json={"candidate": candidata, "config": "correctness"},
+        )
+    assert (pedida.config, pedida.recording, pedida.tools) == (
+        "grafo",
+        "recorded_grafo.json",
+        False,
+    )
+    assert otra.status_code == 400
+    assert "se mide con grafo" in otra.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("pedido", "detalle"),
+    [
+        ({"config": "grafo", "tools": True}, "son de la configuración correctness"),
+        ({"config": "grafo", "verifier": True}, "son de la configuración correctness"),
+        ({"mode": "banco", "config": "grafo"}, "no mide el grafo"),
+    ],
+)
+def test_combinaciones_que_no_valen_con_el_grafo(
+    estado: dict[str, Any], pedido: dict[str, Any], detalle: str
+) -> None:
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            "/api/eval/jobs", headers=_headers(), json={"cases": ["s-reembolso"], **pedido}
+        )
+    assert response.status_code == 400
+    assert detalle in response.json()["detail"]
+    assert estado["eval_queue"].pending() == 0
+
+
+def test_la_comparativa_no_lleva_configuracion(estado: dict[str, Any]) -> None:
+    with TestClient(web_main.app) as client:
+        pedida = _encolada(client, estado, {"mode": "banco", "cases": ["s-reembolso"]})
+    assert pedida.config == "correctness"

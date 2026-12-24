@@ -45,11 +45,18 @@ const ORIGIN: Record<string, EvalTerm> = {
 }
 
 const CONFIG: Record<string, EvalTerm> = {
+  grafo: { label: 'Grafo de producción', term: 'configuracion-grafo' },
   fabrica: { label: 'De fábrica', term: 'configuracion-de-fabrica' },
   auto: { label: 'Por grupos', term: 'configuracion-por-grupos' },
   publicada: { label: 'Del despliegue', term: 'configuracion-del-despliegue' },
   /** Una comparativa guarda las dos que mide (`_banco()`). */
   banco: { label: 'De fábrica y Por grupos', term: 'modo-comparativa' },
+}
+
+/** Qué se mide, en el formulario «Medir» (088 AF39). `correctness` guarda sus celdas como `fabrica`. */
+const FORM_CONFIG: Record<string, EvalTerm> = {
+  grafo: { label: 'Grafo de producción', term: 'configuracion-grafo' },
+  correctness: { label: 'Un revisor', term: 'configuracion-de-fabrica' },
 }
 
 const VERDICT: Record<string, EvalTerm> = {
@@ -102,6 +109,8 @@ export const runModeOf = (code: string): EvalTerm => RUN_MODE[code] ?? { label: 
 export const formModeOf = (code: string): EvalTerm => FORM_MODE[code] ?? { label: code, term: 'modo' }
 export const originOf = (code: string): EvalTerm => ORIGIN[code] ?? { label: code, term: 'origen' }
 export const configOf = (code: string): EvalTerm => CONFIG[code] ?? { label: code, term: 'configuracion' }
+export const formConfigOf = (code: string): EvalTerm =>
+  FORM_CONFIG[code] ?? { label: code, term: 'configuracion' }
 export const verdictOf = (code: string): EvalTerm =>
   VERDICT[code] ?? { label: code, term: 'veredicto', color: 'default' }
 export const gateOf = (code: string): EvalTerm => GATE[code] ?? { label: code, term: 'control-obligatorio' }
@@ -120,6 +129,7 @@ export const RAW_CODES: readonly string[] = [
   'no concluyente',
   'replay',
   'live',
+  'grafo',
   'fabrica',
   'auto',
   'publicada',

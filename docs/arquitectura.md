@@ -771,7 +771,7 @@ Evaluaciones). Implementada con el PR #134 y archivada el 2026-12-24:
 solo sitio del cupo: el mismo título, en sitios lejanos del mismo fichero, y la
 cabecera dice «retenidos»). Sustituida por la 088 y archivada el 2026-12-24, sin código:
 [082](iniciativas/archivo/082-evaluador-que-propone/spec.md) (el evaluador propone
-mejoras). Aprobada y en curso (bloque A: AF1–AF6 cerradas, falta AF39): [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
+mejoras). Aprobada y en curso (bloque A cerrado: AF1–AF6 y AF39): [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
 evaluador afina el grafo entero: grabación completa, barrido sin coste, un
 examen por nodo y Claude Code como analista). Implementada con el PR #132 y archivada el 2026-12-24:
 [085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al

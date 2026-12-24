@@ -45,10 +45,11 @@ Solo lo ve quien tiene el rol de operador. Arriba se elige el modo:
 
 Debajo, según el modo:
 
-- **Leer otros ficheros**: el revisor puede abrir otros ficheros del caso. Ver [leer otros ficheros](glosario#leer-otros-ficheros). No sale en la Comparativa.
-- **Verificador**: un segundo paso repasa los hallazgos. En Repetición y Regrabar marca también «Leer otros ficheros», y esa casilla queda fija. Ver [verificador](glosario#verificador). No sale en la Comparativa.
+- **Qué se mide**: [Grafo de producción](glosario#configuracion-grafo), por defecto, o [Un revisor](glosario#configuracion-de-fabrica). No sale en la Comparativa, que mide sus dos configuraciones.
+- **Leer otros ficheros**: el revisor puede abrir otros ficheros del caso. Ver [leer otros ficheros](glosario#leer-otros-ficheros). Solo con «Un revisor».
+- **Verificador**: un segundo paso repasa los hallazgos. En Repetición y Regrabar marca también «Leer otros ficheros», y esa casilla queda fija. Ver [verificador](glosario#verificador). Solo con «Un revisor».
 - **Fallar si falla un control**: solo en Repetición; al cambiar de modo se desmarca. La medición termina con error si falla algún [control obligatorio](glosario#control-obligatorio). Ver [prueba de regresión estricta](glosario#prueba-de-regresion-estricta).
-- **Grabación**: solo en Repetición. «Grabación oficial» usa la del repositorio; una candidata mide solo su caso con ella.
+- **Grabación**: solo en Repetición. «Grabación oficial» usa la del repositorio; una candidata mide solo su caso con ella. Solo salen las candidatas de lo que eliges en «Qué se mide».
 
 Una línea gris resume qué se va a medir: «Todos los casos.», «Casos: m-pedido, s-reembolso.» o «Solo el caso de la candidata.».
 
@@ -82,9 +83,9 @@ Al terminar, la tabla de casos se recarga sola para enseñar las candidatas nuev
 
 ## Para profundizar
 
-La tabla viene de `GET /api/goldset` (`web/eval_api.py`), que lee los casos de `tests/eval/gold/` con el medidor y las candidatas de la tabla `eval_recordings`. «Medir» manda `POST /api/eval/jobs` con el modo, los casos, las casillas y la candidata. Si la petición gasta y no trae `confirm`, la API responde `409` con la estimación (`eval_jobs.estimate()`); el diálogo la enseña y repite la petición con `confirm: true` (`postConfirmed()` en `goldset.ts`). La medición va a la cola `reviews:evals` y la ejecuta el servicio `eval-worker` con el mismo `run_eval()` que `make eval`. El progreso se consulta cada dos segundos en `GET /api/eval/jobs/{id}`; sus estados en el código son `en cola`, `corriendo`, `hecho` y `fallido`.
+La tabla viene de `GET /api/goldset` (`web/eval_api.py`), que lee los casos de `tests/eval/gold/` con el medidor y las candidatas de la tabla `eval_recordings`. «Medir» manda `POST /api/eval/jobs` con el modo, los casos, `config` (`grafo` o `correctness`), las casillas y la candidata. Si la petición gasta y no trae `confirm`, la API responde `409` con la estimación (`eval_jobs.estimate()`); el diálogo la enseña y repite la petición con `confirm: true` (`postConfirmed()` en `goldset.ts`). La medición va a la cola `reviews:evals` y la ejecuta el servicio `eval-worker` con el mismo `run_eval()` que `make eval`. El progreso se consulta cada dos segundos en `GET /api/eval/jobs/{id}`; sus estados en el código son `en cola`, `corriendo`, `hecho` y `fallido`.
 
-Desde el escritorio, Regrabar siempre deja candidatas: la API fija el destino `candidate` y el origen `escritorio`. Con verificador en Repetición o Regrabar, la API enciende la lectura de otros ficheros y usa `recorded_tools.json`, como `make eval VERIFIER=1`. Elegir una candidata hace que la API use su grabación y su caso.
+Desde el escritorio, Regrabar siempre deja candidatas: la API fija el destino `candidate` y el origen `escritorio`. Con «Un revisor» y verificador en Repetición o Regrabar, la API enciende la lectura de otros ficheros y usa `recorded_tools.json`, como `make eval VERIFIER=1`. Elegir una candidata hace que la API use su grabación, su caso y su configuración (`recorded_grafo.json` es del grafo).
 
 «Lanzar reviews completas» es `POST /api/goldset/launch` (`goldset.launch_cases()`): abre una medición con modo `muestra` y encola cada caso como una review del motor `llm` (ADR-0064, «El gold set se lanza desde el escritorio como reviews»; ADR-0078, «El gold set se opera desde el escritorio»).
 

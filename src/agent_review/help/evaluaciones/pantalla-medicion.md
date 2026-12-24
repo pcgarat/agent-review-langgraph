@@ -14,7 +14,7 @@ La ficha de una medición enseña su resultado sobre los casos de referencia: un
 |---|---|
 | El título | El mismo nombre que en la lista: qué se hizo y sobre qué casos, por ejemplo «Repetición · 7 casos». La pestaña añade la hora («Repetición · 7 casos · 2:40»), o la fecha si no es de hoy |
 | Etiqueta de color | El [resultado](glosario#resultado): Aprobada, Controles fallidos, No medible, Mejora, Empeora, Sin diferencia clara, Diagnóstico o En curso |
-| Etiquetas grises | El [modo](glosario#modo) (Repetición, En vivo, Reviews completas), el [origen](glosario#origen) (escritorio, consola) y, si se marcaron, [lee otros ficheros](glosario#leer-otros-ficheros) y [verificador](glosario#verificador) |
+| Etiquetas grises | El [modo](glosario#modo) (Repetición, En vivo, Reviews completas), el [origen](glosario#origen) (escritorio, consola), la [configuración](glosario#configuracion) que se midió (Grafo de producción, De fábrica…) y, si estaban encendidos, [lee otros ficheros](glosario#leer-otros-ficheros) y [verificador](glosario#verificador). En el grafo de producción esas dos dicen lo que tenían los diales |
 | Etiqueta naranja «con la candidata gr-…» | La medida usó una [grabación candidata](glosario#grabacion-candidata). Púlsala para abrirla |
 | Línea gris | La fecha y hora locales, el identificador (`ev-…`), el [commit de la medición](glosario#commit-de-la-medicion) (o «sin commit») y la [versión del código](glosario#version-del-codigo) (`sha256:…`) |
 
@@ -28,7 +28,7 @@ La ficha de una medición enseña su resultado sobre los casos de referencia: un
 | Columna | Qué enseña |
 |---|---|
 | **Caso** | El [caso](glosario#caso) de referencia |
-| **Configuración** | Con qué [configuración](glosario#configuracion) se midió: De fábrica, Por grupos o Del despliegue |
+| **Configuración** | Con qué [configuración](glosario#configuracion) se midió: Grafo de producción, De fábrica, Por grupos o Del despliegue |
 | **Encontrados** | Cuántos defectos esperados encontró, por ejemplo «2 de 3 · 67 %». «no medible» si ese caso no tiene medida; «sin grabación», en gris, si aún no se ha grabado. Ver [encontrados](glosario#encontrados) |
 | **Veredicto** | Solo en una comparativa, unas reviews completas o una comparación: Referencia, Mejora, Empeora o Sin diferencia clara. Ver [veredicto](glosario#veredicto) |
 | **Controles** | Etiquetas de los [controles obligatorios](glosario#control-obligatorio) que fallaron: P0 no encontrado, Señuelo publicado o Parte sin revisar. Pasa el ratón para ver el detalle. «No medible» en rojo es un [caso no medible](glosario#caso-no-medible) y su tooltip dice el motivo. «sin grabación» en gris es un caso que aún no se ha grabado: no es un fallo ([sin grabación](glosario#sin-grabacion)) |
