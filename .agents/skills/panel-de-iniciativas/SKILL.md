@@ -63,15 +63,17 @@ una casilla nueva, entra con su ID y se dice si está en la cola.
 
 El orden por defecto, mientras el usuario no lo cambie:
 
-1. P7, rotar la clave. No tiene iniciativa.
-2. Lo que quede de código o de despliegue de la iniciativa en curso.
-3. Huecos cuyo backend ya está (034, aviso IM17) antes que un editor o un
+1. Lo que quede de código o de despliegue de la iniciativa en curso.
+2. Huecos cuyo backend ya está (034, aviso IM17) antes que un editor o un
    puerto nuevo.
-4. 042, implementar el plan (spec aprobada el 2026-12-07). La lista de
+3. 042, implementar el plan (spec aprobada el 2026-12-07). La lista de
    mensajes no está en esa spec y no entra en la cola.
-5. D6, solo si hay un `production`.
-6. Smokes de `make up` (ME21, AR22, C6, R4, CR9, IM19). No adelantan al
+4. D6, solo si hay un `production`.
+5. Smokes de `make up` (ME21, AR22, C6, R4, CR9, IM19). No adelantan al
    producto.
+
+La P7 (rotar la clave de `nan.builders`) se dio por hecha el 2026-12-24 y ya no
+entra en la cola.
 
 El tablero `agent-review-langgraph`
 (`https://github.com/users/pcgarat/projects/1`) y el issue 00 pueden ir por

@@ -668,10 +668,6 @@ make env-reencrypt  # recifra con el encrypted_regex de .sops.yaml (tras ampliar
 - **Rotar un secreto del perfil** es guardarlo en Arranque y pulsar Arrancar el
   resto. `make env-edit` cambia el inventario cifrado, que solo se importa si
   `data/stack.env` aún no existe.
-- **P7, pendiente.** La API key de `nan.builders` quedó expuesta en el chat de
-  diseño. Hay que rotarla, guardarla en Arranque y con `make env-edit`, y
-  commitear `secrets/dev.env`. Hasta entonces el valor cifrado no se considera
-  secreto.
 - **`make env-edit` valida después de editar** porque `sops edit` deja en claro una
   clave nueva que no esté en el `encrypted_regex` de `.sops.yaml`; el `check` frena
   el commit en la máquina, no en el PR.

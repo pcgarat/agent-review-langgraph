@@ -59,8 +59,8 @@ iniciativa nueva con ese dato.
 
 ## Pendientes humanos o externos
 
-**P7.** Rotar la API key de `nan.builders` que quedó expuesta en el chat de diseño.
-No tiene iniciativa: se hace con `make env-edit` y un commit del fichero cifrado.
+Ninguno. La P7 (rotar la API key de `nan.builders` que quedó expuesta en el chat
+de diseño) se dio por hecha el 2026-12-24.
 
 Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
 (2026-12-06), y 072 y 078 (2026-12-22). La historia queda en git.

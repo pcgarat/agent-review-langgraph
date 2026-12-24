@@ -66,7 +66,7 @@ Si algo falla, se informa de qué falta y no se mueve ni un fichero.
 | El CI pasó | `gh pr checks <n>` en la PR mergeada, o `make ci` en local |
 | El índice cuenta la verdad | la fila de `docs/iniciativas/README.md` coincide con lo que hay |
 
-Una tarea humana pendiente (`P7`, rotación de un secreto, un smoke) **bloquea** el
+Una tarea humana pendiente (rotar un secreto, un smoke) **bloquea** el
 archivo: la iniciativa sigue activa aunque el código esté terminado.
 
 ## 4. Mover

@@ -68,7 +68,9 @@ reposo. Lo único fuera del repo es la llave que descifra.
   pero conviene tenerlo escrito.
 - **`NAN_API_KEY` queda fuera del fichero versionado**: su valor actual es la key
   quemada de P7 y cifrarla no la desexpone. Si está vacía, `nan-gateway` cae a
-  `LLM_API_KEY`, que sí viaja cifrado.
+  `LLM_API_KEY`, que sí viaja cifrado. *Matiz del 2026-12-24:* la P7 se dio por
+  hecha, así que la clave ya no es la quemada. Sigue fuera del fichero
+  versionado; meterla sería otra decisión.
 - ADR-0013 **sigue vigente** en lo esencial (solo variables de entorno, arranque
   fail-closed); lo que cambia es de dónde salen los valores. Su frase sobre un
   gestor de secretos futuro queda sustituida por este ADR.
