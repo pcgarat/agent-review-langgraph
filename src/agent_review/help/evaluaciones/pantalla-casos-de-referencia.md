@@ -45,7 +45,7 @@ Solo lo ve quien tiene el rol de operador. Arriba se elige el modo:
 
 Debajo, según el modo:
 
-- **Qué se mide**: [Grafo de producción](glosario#configuracion-grafo), por defecto, o [Un revisor](glosario#configuracion-de-fabrica). No sale en la Comparativa, que mide sus dos configuraciones.
+- **Qué se mide**: [Grafo de producción](glosario#configuracion-grafo), por defecto, o [Un revisor](glosario#configuracion-de-fabrica). Si en Grabación eliges una candidata de la [grabación completa](glosario#configuracion-completa), «Qué se mide» dice Grabación completa y queda fijo. No sale en la Comparativa, que mide sus dos configuraciones.
 - **Leer otros ficheros**: el revisor puede abrir otros ficheros del caso. Ver [leer otros ficheros](glosario#leer-otros-ficheros). Solo con «Un revisor».
 - **Verificador**: un segundo paso repasa los hallazgos. En Repetición y Regrabar marca también «Leer otros ficheros», y esa casilla queda fija. Ver [verificador](glosario#verificador). Solo con «Un revisor».
 - **Fallar si falla un control**: solo en Repetición; al cambiar de modo se desmarca. La medición termina con error si falla algún [control obligatorio](glosario#control-obligatorio). Ver [prueba de regresión estricta](glosario#prueba-de-regresion-estricta).

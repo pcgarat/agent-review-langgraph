@@ -17,6 +17,7 @@ No siempre hace falta medir todo. Esta guía explica cómo elegir los casos, qu�
 
 - Hace falta el rol de [operador](glosario#operador).
 - La Repetición no gasta. En vivo y Regrabar sí.
+- Por defecto se mide el [grafo de producción](glosario#configuracion-grafo), con su grabación `recorded_grafo.json`. Las casillas «Leer otros ficheros» y «Verificador» solo salen con «Qué se mide: De fábrica».
 - En Repetición, con «Leer otros ficheros» o «Verificador» hace falta que el caso tenga la grabación con lectura de otros ficheros (`recorded_tools.json`). Si no la tiene, no hay medida: grábala antes con Regrabar y «Leer otros ficheros».
 
 ## Paso 1. Marca los casos

@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
-import { formConfigOf, formModeOf } from '@/help/evalTerms'
+import { configOf, formConfigOf, formModeOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { openCandidate, openEval } from '@/panels/desk/evalTabs'
 import {
@@ -20,6 +20,7 @@ import {
   type Estimate,
   type GoldsetCase,
   type GoldsetList,
+  type RecordingConfig,
 } from '@/panels/desk/goldset'
 import { JobProgress } from '@/panels/desk/JobProgress'
 import { openGoldsetCards } from '@/panels/desk/reviewTabs'
@@ -29,6 +30,35 @@ import type { PanelParams } from '@/workspace/registry'
 
 interface GoldsetLaunch {
   runs: { case: string; review_key: string }[]
+}
+
+/** Las dos configuraciones del formulario, con el código que guarda la medición (`grafo`, `fabrica`). */
+interface MeasureOption {
+  value: RecordingConfig
+  code: string
+  help: string
+}
+
+const GRAFO: MeasureOption = {
+  value: 'grafo',
+  code: 'grafo',
+  help: 'El grafo de producción: orquestador, todas las personas, costuras y verificador, con los diales de fábrica. Es lo que mide make eval.',
+}
+
+const MEASURE_CONFIGS: MeasureOption[] = [
+  GRAFO,
+  {
+    value: 'correctness',
+    code: 'fabrica',
+    help: 'Un solo revisor de correctness, sin orquestador. Puede leer otros ficheros y pasar por el verificador.',
+  },
+]
+
+/** Solo la impone una candidata: el formulario no la ofrece porque se graba con `make eval-completa`. */
+const COMPLETA: MeasureOption = {
+  value: 'completa',
+  code: 'completa',
+  help: 'La grabación completa: todas las personas que admite la puerta y el verificador sin tope.',
 }
 
 const MODE_HELP: Record<EvalMode, string> = {
@@ -108,7 +138,10 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     // La candidata solo cuenta en Replay: en otro modo, los casos son los marcados.
     const withCandidate = mode === 'report' ? candidate : ''
     // El grafo monta herramientas y verificador según los diales: las casillas son de un revisor.
-    const oneReviewer = mode !== 'banco' && config === 'correctness'
+    // Una candidata de la grabación completa impone `completa`; el formulario no la ofrece.
+    const own = list?.cases.flatMap((row) => row.candidates).find((item) => item.id === withCandidate)
+    const measuredConfig = own ? configOfRecording(own.recording) : config
+    const oneReviewer = mode !== 'banco' && measuredConfig === 'correctness'
     const body: EvalJobBody = {
       mode,
       cases: withCandidate !== '' ? [] : selected,
@@ -178,11 +211,20 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     )
   }
 
-  // Una candidata solo se repite con la configuración de su grabación.
+  // Una candidata del grafo o de un revisor solo se ofrece con su configuración.
+  // La de la grabación completa se ofrece siempre: el formulario no mide `completa`.
   const candidates = list.cases
     .flatMap((row) => row.candidates)
-    .filter((item) => configOfRecording(item.recording) === config)
-  const verifierImpliesTools = config === 'correctness' && verifier && (mode === 'report' || mode === 'record')
+    .filter((item) => {
+      const own = configOfRecording(item.recording)
+      return own === 'completa' || own === config
+    })
+  const chosen = mode === 'report' ? candidates.find((item) => item.id === candidate) : undefined
+  const imposed = chosen ? configOfRecording(chosen.recording) : null
+  const offered = imposed === 'completa' ? [...MEASURE_CONFIGS, COMPLETA] : MEASURE_CONFIGS
+  const measured = offered.find((item) => item.value === (imposed ?? config)) ?? GRAFO
+  const verifierImpliesTools =
+    measured.value === 'correctness' && verifier && (mode === 'report' || mode === 'record')
 
   return (
     <div className="panel-scroll">
@@ -302,33 +344,39 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 <HelpTip term="configuracion" focusable={false}>
                   <Typography.Text type="secondary">Qué se mide</Typography.Text>
                 </HelpTip>
-                <Segmented<EvalConfig>
+                <Segmented<RecordingConfig>
                   aria-label="Qué se mide"
-                  value={config}
+                  value={imposed ?? config}
+                  disabled={imposed === 'completa'}
                   onChange={(value) => {
-                    setConfig(value)
-                    setCandidate('')
+                    if (value !== 'completa') {
+                      setConfig(value)
+                      setCandidate('')
+                    }
                   }}
-                  options={(['grafo', 'correctness'] as const).map((value) => ({
-                    value,
+                  options={offered.map((item) => ({
+                    value: item.value,
                     label: (
-                      <HelpTip term={formConfigOf(value).term} focusable={false}>
-                        {formConfigOf(value).label}
+                      <HelpTip
+                        term={item.value === 'correctness' ? formConfigOf(item.value).term : configOf(item.code).term}
+                        focusable={false}
+                      >
+                        {item.value === 'correctness' ? formConfigOf(item.value).label : configOf(item.code).label}
                       </HelpTip>
                     ),
                   }))}
                 />
               </Flex>
             ) : null}
-            {mode !== 'banco' && config === 'grafo' ? (
+            {mode !== 'banco' ? (
               <Typography.Text type="secondary">
-                El orquestador, las personas con modelo, el verificador y la política, con los diales de fábrica. Lee
-                otros ficheros y verifica según esos diales.
+                {imposed === 'completa' ? 'La candidata decide qué se mide. ' : ''}
+                {measured.help}
               </Typography.Text>
             ) : null}
             {mode !== 'banco' ? (
               <Flex wrap gap={12}>
-                {config === 'correctness' ? (
+                {measured.value === 'correctness' ? (
                   <>
                     <Checkbox checked={tools || verifierImpliesTools} disabled={verifierImpliesTools} onChange={(event) => setTools(event.target.checked)}>
                       <HelpTip term="leer-otros-ficheros" focusable={false}>

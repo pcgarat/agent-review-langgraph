@@ -49,21 +49,21 @@ etiqueta tiene su causa en el escritorio.
 
 ## Bloque C — grabación completa
 
-- [ ] **AF12** Modo `completa` del harness: `select` recibe todas las personas
+- [x] **AF12** Modo `completa` del harness: `select` recibe todas las personas
       que admite la puerta, y el verificador corre sobre todos los candidatos
       no grounded, sin tope, sin filtro de severidad y sin presupuesto.
-- [ ] **AF13** `make eval-completa [CASE=]` avisa del número de llamadas, graba
+- [x] **AF13** `make eval-completa [CASE=]` avisa del número de llamadas, graba
       y deja una candidata de la 083, promovible a `recorded_completa.json`.
-- [ ] **AF14** Test: el veredicto del verificador sobre un hallazgo no depende
+- [x] **AF14** Test: el veredicto del verificador sobre un hallazgo no depende
       de qué otros se verificaron.
 
 **Checkpoint C.** Un caso tiene su grabación completa promovida.
 
 ## Bloque D — barrido sin coste
 
-- [ ] **AF15** Comprobar si el motivo de `select` llega al prompt de las
+- [x] **AF15** Comprobar si el motivo de `select` llega al prompt de las
       personas; si llega, la variante de roster sirve los motivos grabados.
-- [ ] **AF16** `build_graph` acepta `publish_quota` (por defecto
+- [x] **AF16** `build_graph` acepta `publish_quota` (por defecto
       `PUBLISH_QUOTA`). El worker no lo pasa.
 - [ ] **AF17** `make eval-barrido` corre en *replay* sobre la grabación completa
       las variantes de roster, `verifier_max_findings`, umbral del verificador,
@@ -94,16 +94,17 @@ ruido.
 
 ## Bloque F — guías del orquestador como documentos
 
-- [ ] **AF24** ADR: las guías de `depth`, `intent` y `select` pasan a
+- [x] **AF24** ADR: las guías de `depth`, `intent` y `select` pasan a
       documentos de fábrica del repo; la copia de la skill no se toca.
-- [ ] **AF25** `node_prompts`: `depth`, `intent` y `select` en `ROLES` y
+- [x] **AF25** `node_prompts`: `depth`, `intent` y `select` en `ROLES` y
       `DOCUMENT_ROLES`, con `guide` y fábrica sacada de
       `orchestrator.step_guide`, guardada en `src/agent_review/personas/`.
-- [ ] **AF26** Migración que completa el dial `node_prompts` publicado con los
+- [x] **AF26** Migración que completa el dial `node_prompts` publicado con los
       tres roles.
-- [ ] **AF27** `build_graph` recibe las guías del orquestador y `_ask` deja de
+- [x] **AF27** `build_graph` recibe las guías del orquestador y `_ask` deja de
       leer el disco. El worker pasa las del dial; el harness, las de la
-      candidata.
+      candidata. Hoy el harness pasa las de fábrica: la candidata llega con
+      AF19.
 
 **Checkpoint F.** Una candidata con la guía de `select` cambiada se mide.
 
@@ -126,7 +127,7 @@ tiene agregados.
 
 ## Bloque H — el maestro
 
-- [ ] **AF33** `scripts/eval.py maestro`: compara los hallazgos de una review
+- [x] **AF33** `scripts/eval.py maestro`: compara los hallazgos de una review
       `claude` y una `llm` del mismo PR y commit, leídas del historial, y da
       una lista de pistas (defecto que el `llm` no vio, ruido que publicó).
 

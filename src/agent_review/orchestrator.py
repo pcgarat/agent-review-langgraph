@@ -1,5 +1,8 @@
 """Orquestador del grafo `llm` (065): filtro puro y las tres llamadas.
 
+La guía de cada llamada la recibe `build_graph` (088 AF27); el contrato de
+salida (`_CONTRACTS`) sigue aquí.
+
 `roster` no llama a un modelo. `arch` no sale de este filtro: en `full` entra
 por la puerta. Un `depth` ilegible cuenta como `full`.
 """
@@ -227,7 +230,14 @@ def parse_reviewers(text: str) -> list[tuple[str, str]] | None:
 
 
 def step_guide(step: str, *, root: Path | None = None) -> str:
-    """Extractos de la skill para el paso. `select` ya no pide un peer."""
+    """Extractos de la skill para el paso. `select` ya no pide un peer.
+
+    El grafo ya no lo llama (088 AF27, ADR-0080): la guía de cada paso es su
+    documento de fábrica en `src/agent_review/personas/<paso>.md`, que nació
+    de este extracto, o la publicada en `node_prompts`. Sirve para comparar la
+    fábrica con la copia de la skill y para regenerarla si se decide traer un
+    cambio de la skill.
+    """
     root = references_root() if root is None else root
     if step == "depth":
         modes = _read(root / "modes-and-output.md")

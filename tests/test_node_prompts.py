@@ -97,13 +97,12 @@ def test_un_rol_ausente_se_completa_con_la_fabrica_sin_pisar_lo_editado() -> Non
 
 
 def test_la_persona_de_fabrica_es_el_fichero_y_no_entra_en_el_sistema() -> None:
-    from agent_review.node_prompts import DOCUMENT_ROLES
-    from agent_review.persona_files import persona_texts
+    from agent_review.persona_files import OWNED_PERSONA_ROLES, persona_texts
 
     document = factory_document()
     texts = persona_texts()
     assert texts["arch"].startswith("# Revisor de arquitectura")
-    for role in DOCUMENT_ROLES:
+    for role in OWNED_PERSONA_ROLES:
         assert "persona" not in document[role]
         assert texts[role].strip()
     document["fixer"]["persona"] = "Documento editado en la ficha."

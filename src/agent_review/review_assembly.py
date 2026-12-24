@@ -25,7 +25,7 @@ from agent_review.adapters.tooling_source import FileToolingOutputSource
 from agent_review.errors import is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter, SuggestionFormatter
 from agent_review.models_config import REVIEW_ROLES
-from agent_review.node_prompts import role_body
+from agent_review.node_prompts import orchestrator_guide_texts, role_body
 from agent_review.policy.engine import PolicyEngine, load_policy
 from agent_review.ports.budget import BudgetPort
 from agent_review.ports.context import ContextLimits, ContextReaderPort
@@ -258,6 +258,9 @@ def graph_arguments(
         "verifier_max_concurrent": settings.verifier_max_concurrent,
         "verifier_require_verified_for": settings.verifier_require_verified_for_list,
         "orchestrator": orchestrator,
+        # Guías de `depth`, `intent` y `select` del dial (088 AF27). El harness
+        # usa `Settings()` sin documento publicado: le llegan las de fábrica.
+        "orchestrator_guides": orchestrator_guide_texts(settings.node_prompts),
         "list_solutions": list_solutions if orchestrator is not None else None,
         "diff_strategy": settings.llm_diff_strategy,
         "batch_max_chars": settings.llm_batch_max_chars,

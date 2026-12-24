@@ -255,6 +255,47 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     )
   })
 
+  it('mide el grafo de producción por defecto y las casillas son de «De fábrica» (088 AF39)', async () => {
+    harness.post.mockResolvedValue({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    expect(screen.queryByRole('checkbox', { name: 'Verificador' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
+    expect(harness.post).toHaveBeenLastCalledWith(
+      '/api/eval/jobs',
+      expect.objectContaining({ config: 'grafo', tools: false, verifier: false }),
+    )
+    fireEvent.click(screen.getByText('De fábrica'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Verificador' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(2))
+    expect(harness.post).toHaveBeenLastCalledWith(
+      '/api/eval/jobs',
+      expect.objectContaining({ config: 'correctness', verifier: true }),
+    )
+  })
+
+  it('una candidata decide qué se mide', async () => {
+    harness.get.mockImplementation((path: string) => {
+      if (path !== '/api/goldset') return Promise.reject(new Error(path))
+      const [first, ...rest] = LISTA.cases
+      if (first === undefined) return Promise.reject(new Error('sin casos'))
+      const grafo = { ...first.candidates[0], id: 'gr-0000beef', recording: 'recorded_grafo.json' }
+      return Promise.resolve({ ...LISTA, cases: [{ ...first, candidates: [grafo] }, ...rest] })
+    })
+    renderCard()
+    await screen.findByText('s-reembolso')
+    fireEvent.click(screen.getByText('De fábrica'))
+    expect(screen.getByRole('checkbox', { name: 'Verificador' })).toBeTruthy()
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
+    const options = await screen.findAllByText(/Candidata gr-0000beef/)
+    const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
+    fireEvent.click(option as Element)
+    expect(await screen.findByText(/La candidata decide qué se mide/)).toBeTruthy()
+    expect(screen.queryByRole('checkbox', { name: 'Verificador' })).toBeNull()
+  })
+
   it('el lector ve los casos pero no mide', async () => {
     harness.isOperador = false
     renderCard()

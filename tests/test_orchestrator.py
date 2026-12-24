@@ -704,3 +704,50 @@ def test_la_sonda_de_criterios_solo_da_por_ausente_un_404() -> None:
     assert _standards_probe(_ProbeVcs(PermanentError("403")), request)("CLAUDE.md") is None
     assert _standards_probe(_ProbeVcs(ValueError("x")), request)("CLAUDE.md") is None
     assert _standards_probe(_ProbeVcs(TransientError("x")), request)("CLAUDE.md") is None
+
+
+class _Inputs(StaticReviewer):
+    """Persona que apunta el diff y el contexto con los que la llamaron."""
+
+    seen: dict[str, tuple[str, dict[str, object]]]
+
+    def review(self, **kwargs: object) -> ReviewerResult:
+        context = kwargs.get("context")
+        dumped = context.model_dump() if context is not None else {}  # type: ignore[attr-defined]
+        self.seen[self.name] = (str(kwargs.get("diff")), dumped)
+        return super().review(**kwargs)  # type: ignore[arg-type]
+
+
+def _inputs_of(select: str) -> dict[str, tuple[str, dict[str, object]]]:
+    seen: dict[str, tuple[str, dict[str, object]]] = {}
+    reviewers = []
+    for role in ("correctness", "arch", "testing"):
+        reviewer = _Inputs(role, [])
+        reviewer.seen = seen
+        reviewers.append(reviewer)
+    port = _Orchestrator(['{"depth":"full","reason":"x"}', '{"intent":"cuadra la caja"}', select])
+    build_graph(
+        vcs=_NoStandardsVcs(diff=_DIFF),
+        reviewers=reviewers,
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        orchestrator=port,  # type: ignore[arg-type]
+    ).compile().invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    return seen
+
+
+def test_el_motivo_de_select_no_llega_a_las_personas() -> None:
+    """088 AF15: una variante de roster reutiliza las llamadas grabadas de las personas.
+
+    El motivo de `select` no entra en lo que recibe una persona, y el roster solo
+    cambia `llm_peers`, que reparte el tope de herramientas y no está en el prompt.
+    """
+    one = _inputs_of('{"reviewers":[{"role":"testing","reason":"hay tests"}]}')
+    other = _inputs_of('{"reviewers":[{"role":"testing","reason":"otro motivo cualquiera"}]}')
+    assert one == other
+    fewer = _inputs_of('{"reviewers":[]}')
+    assert sorted(one) == ["arch", "correctness", "testing"]
+    assert sorted(fewer) == ["arch", "correctness"]
+    for role, (diff, context) in fewer.items():
+        assert diff == one[role][0]
+        assert context["llm_peers"] != one[role][1]["llm_peers"]
+        assert {**context, "llm_peers": 0} == {**one[role][1], "llm_peers": 0}

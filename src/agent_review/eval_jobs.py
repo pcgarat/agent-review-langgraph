@@ -34,18 +34,46 @@ SINKS = ("file", "candidate")
 
 # Configuraciones de la medida (088 AF3). `grafo` es el grafo de producción con
 # los diales de fábrica; `correctness`, la medida de siempre (un revisor, con
-# `tools` y `verifier` como interruptores). Cada una tiene su grabación.
+# `tools` y `verifier` como interruptores). `completa` (AF12) es la grabación
+# completa: el grafo de producción con todas las personas que admite la puerta y
+# el verificador sobre todos los candidatos. Cada una tiene su grabación.
 CONFIG_GRAFO = "grafo"
 CONFIG_CORRECTNESS = "correctness"
-CONFIGS = (CONFIG_GRAFO, CONFIG_CORRECTNESS)
+CONFIG_COMPLETA = "completa"
+CONFIGS = (CONFIG_GRAFO, CONFIG_CORRECTNESS, CONFIG_COMPLETA)
+# Las que corren el grafo de producción (`harness.run_graph_case`).
+GRAPH_CONFIGS = (CONFIG_GRAFO, CONFIG_COMPLETA)
 GRAPH_RECORDING = "recorded_grafo.json"
+COMPLETA_RECORDING = "recorded_completa.json"
 
 
 def default_recording(config: str, *, tools: bool = False) -> str:
     """Fichero de grabación de una configuración, si la petición no nombra otro."""
     if config == CONFIG_GRAFO:
         return GRAPH_RECORDING
+    if config == CONFIG_COMPLETA:
+        return COMPLETA_RECORDING
     return "recorded_tools.json" if tools else "recorded.json"
+
+
+def config_of_recording(name: str) -> tuple[str, bool]:
+    """Configuración y `tools` de una grabación por su fichero (088 AF39).
+
+    Una candidata no dice su configuración: la da el fichero al que se promueve.
+    """
+    if name == GRAPH_RECORDING:
+        return CONFIG_GRAFO, False
+    if name == COMPLETA_RECORDING:
+        return CONFIG_COMPLETA, False
+    return CONFIG_CORRECTNESS, name == "recorded_tools.json"
+
+
+def default_config(*, tools: bool, verifier: bool) -> str:
+    """La configuración si la petición no la nombra: la de `make eval` (088 AF39).
+
+    Pedir herramientas o verificador es pedir `correctness`, como en la consola.
+    """
+    return CONFIG_CORRECTNESS if tools or verifier else CONFIG_GRAFO
 
 
 # Avance de un trabajo: `{"case", "index", "total", "state"}`. La consola no lo usa.
@@ -87,7 +115,7 @@ class EvalRequest:
             raise EvalRefused(
                 f"configuración desconocida {self.config!r}; vale {', '.join(CONFIGS)}"
             )
-        if self.config == CONFIG_GRAFO and (self.tools or self.verifier):
+        if self.config in GRAPH_CONFIGS and (self.tools or self.verifier):
             raise EvalRefused(
                 "tools y verifier son de la configuración correctness: el grafo de "
                 "producción ya monta herramientas y verificador según los diales"
@@ -210,6 +238,14 @@ def run_eval(
             f"El grafo de producción hará al menos {cost['calls']} llamada(s) al modelo "
             f"en {cost['cases']} caso(s), más hasta {cost['verifier_calls_max']} del verificador"
         )
+    if request.config == CONFIG_COMPLETA and request.mode in ("record", "live"):
+        # La grabación completa es la más cara: sin tope en el verificador (088 AF13).
+        cost = estimate(replace(request, cases=tuple(str(item) for item in dirs)))
+        ctx.warn(
+            f"La grabación completa hará al menos {cost['calls']} llamada(s) al modelo "
+            f"en {cost['cases']} caso(s) ({cost['personas']} persona(s) en total), más una "
+            "del verificador por cada hallazgo candidato, sin tope"
+        )
     code = 0
     scored: list[Scored] = []
     # Un replay, una medida en vivo y una grabación dejan su corrida.
@@ -277,8 +313,8 @@ def _request_config(ctx: _Ctx) -> dict[str, object]:
 
     Un replay dice con qué grabación se hizo; una grabación, adónde fue.
     """
-    if ctx.request.config == CONFIG_GRAFO:
-        body = graph_config()
+    if ctx.request.config in GRAPH_CONFIGS:
+        body = graph_config(ctx.request.config)
     else:
         config = replace(
             ctx.banco.factory_config(),
@@ -394,7 +430,7 @@ def _run_one(
     settings: Settings,
     sink: list[Scored] | None = None,
 ) -> int:
-    if ctx.request.config == CONFIG_GRAFO:
+    if ctx.request.config in GRAPH_CONFIGS:
         return _run_graph(ctx, case_dir, sink)
     harness = ctx.harness
     request = ctx.request
@@ -455,8 +491,8 @@ def _run_one(
 
 
 def _cell_name(ctx: _Ctx) -> str:
-    """Nombre de la celda en la corrida: la fábrica de `correctness`, o `grafo`."""
-    return CONFIG_GRAFO if ctx.request.config == CONFIG_GRAFO else "fabrica"
+    """Nombre de la celda en la corrida: la fábrica de `correctness`, `grafo` o `completa`."""
+    return ctx.request.config if ctx.request.config in GRAPH_CONFIGS else "fabrica"
 
 
 def graph_settings(case: Any) -> Settings:
@@ -486,11 +522,12 @@ def graph_settings(case: Any) -> Settings:
     return settings.model_copy(update=update) if update else settings
 
 
-def graph_config() -> dict[str, object]:
+def graph_config(name: str = CONFIG_GRAFO) -> dict[str, object]:
     """El documento de la configuración `grafo`: lo que monta la fábrica (088 AF3).
 
     El hash cubre todas las guías y textos de `node_prompts`, no solo la de una
-    persona: cambiar cualquiera cambia lo que se mide.
+    persona: cambiar cualquiera cambia lo que se mide. `completa` (AF12) es la
+    misma fábrica con el modo del harness: lo dice su nombre.
     """
     import hashlib
 
@@ -499,7 +536,7 @@ def graph_config() -> dict[str, object]:
     roster = [role for role in REVIEW_ROLES if registry.model_for(role)]
     prompts = json.dumps(settings.node_prompts, sort_keys=True, ensure_ascii=False)
     return {
-        "name": CONFIG_GRAFO,
+        "name": name,
         "diff_strategy": settings.llm_diff_strategy,
         "batch_max_chars": settings.llm_batch_max_chars,
         "tools": bool(set(settings.review_tools_roles_list) & set(roster)),
@@ -513,9 +550,14 @@ def graph_config() -> dict[str, object]:
 
 
 def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
-    """Un caso con el grafo de producción: *replay*, en vivo o grabando (088 AF3)."""
+    """Un caso con el grafo de producción: *replay*, en vivo o grabando (088 AF3).
+
+    `grafo` y `completa` (AF12) corren igual; la segunda en el modo de la
+    grabación completa del harness, con su propia grabación.
+    """
     harness = ctx.harness
     request = ctx.request
+    config = request.config
     case = harness.load_case(case_dir)
     settings = graph_settings(case)
     registry = ModelRegistry.from_settings(settings, gated=False)
@@ -533,7 +575,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
             case=case.name,
             case_fingerprint=harness.case_fingerprint(case),
             calls={},
-            config=CONFIG_GRAFO,
+            config=config,
         )
 
         def recorder(role: str) -> Any:
@@ -548,10 +590,11 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
             models=harness.CaseModels(models, recorder),
             mode="live",
             recording=recording,
+            config=config,
         )
         _refuse_failed(ctx, case, run)
         if sink is not None:
-            sink.append(_score(case, run, tools=run.tools, mode="live", config_name=CONFIG_GRAFO))
+            sink.append(_score(case, run, tools=run.tools, mode="live", config_name=config))
         where = _keep_recording(ctx, case, recording_path, recording)
         ctx.say(
             f"Grabadas {len(recording.order or ())} llamada(s) en {where} "
@@ -564,6 +607,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
             settings=settings,
             models=harness.CaseModels(models, lambda role: harness.UsageMeter(real(role))),
             mode="live",
+            config=config,
         )
         return _present(ctx, case, report, run, tools=run.tools, sink=sink)
     if ctx.candidate is not None:
@@ -574,9 +618,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
             return 2
         _print_oracle(ctx, case)
         if sink is not None:
-            sink.append(
-                Scored(case.name, CONFIG_GRAFO, invalid=f"sin grabación {request.recording}")
-            )
+            sink.append(Scored(case.name, config, invalid=f"sin grabación {request.recording}"))
         return 0
     else:
         recording = harness.Recording.load(recording_path)
@@ -586,6 +628,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
         models=harness.CaseModels.replay(models, recording, case),
         mode="replay",
         recording=recording,
+        config=config,
     )
     return _present(ctx, case, report, run, tools=run.tools, sink=sink)
 
@@ -693,7 +736,7 @@ def _keep_recording(ctx: _Ctx, case: Any, recording_path: Path, recording: Any) 
 def _models(ctx: _Ctx) -> dict[str, str]:
     """Modelo de cada rol que grabó. Las grabaciones versionadas no lo guardan."""
     registry = ModelRegistry.from_settings(Settings(), gated=False)
-    if ctx.request.config == CONFIG_GRAFO:
+    if ctx.request.config in GRAPH_CONFIGS:
         return dict(sorted(registry.roles.items()))
     roles = (ROLE, "verifier") if ctx.request.verifier else (ROLE,)
     return {role: registry.model_for(role) or "" for role in roles}
@@ -1046,6 +1089,8 @@ def estimate(request: EvalRequest) -> dict[str, object]:
     spends = request.mode in ("live", "record")
     if spends and request.config == CONFIG_GRAFO:
         return _graph_estimate(request)
+    if spends and request.config == CONFIG_COMPLETA:
+        return _completa_estimate(request)
     if not spends:
         return {
             "spends": False,
@@ -1124,6 +1169,67 @@ def _graph_estimate(request: EvalRequest) -> dict[str, object]:
         "reviewer_calls": reviewer,
         "orchestrator_calls": steps_total,
         "verifier_calls_max": verifier,
+        "calls": reviewer + steps_total,
+        "at_least": True,
+        "detail": detail,
+    }
+
+
+class _DryLlm:
+    """Modelo que no encuentra nada y cuenta las llamadas: el ensayo de `completa`."""
+
+    def __init__(self, calls: list[str], role: str) -> None:
+        self._calls = calls
+        self._role = role
+
+    def complete(self, **_kwargs: Any) -> Any:
+        from agent_review.ports.llm import LlmReply
+
+        self._calls.append(self._role)
+        return LlmReply(text=json.dumps({"findings": []}))
+
+
+def _completa_estimate(request: EvalRequest) -> dict[str, object]:
+    """Cota por abajo de la grabación completa, sin llamar al modelo (088 AF13).
+
+    Ensaya el grafo en el modo completa con un modelo que no encuentra nada: la
+    puerta, el reparto en lotes y las personas despachadas son las de verdad, y
+    cada persona hace una llamada por lote. Lo que no se sabe sin el modelo es el
+    resto: los turnos de herramientas y el verificador, que juzga cada hallazgo
+    candidato sin tope.
+    """
+    harness, _banco = load_modules()
+    detail: list[dict[str, object]] = []
+    for case_dir in _case_dirs(request.cases):
+        case = harness.load_case(case_dir)
+        settings = graph_settings(case)
+        registry = ModelRegistry.from_settings(settings, gated=False)
+        calls: list[str] = []
+        models = harness.CaseModels(
+            dict(registry.roles), lambda role, calls=calls: _DryLlm(calls, role)
+        )
+        run = harness.run_graph_case(case, settings=settings, models=models, completa=True)
+        personas = sorted(role for role in (run.roster or {}) if registry.model_for(role))
+        detail.append(
+            {
+                "case": case.name,
+                "personas": len(personas),
+                "roster": personas,
+                "orchestrator_calls": calls.count("orchestrator"),
+                "reviewer_calls": sum(1 for role in calls if role not in ("orchestrator",)),
+                "calls": len(calls),
+            }
+        )
+    reviewer = sum(int(str(item["reviewer_calls"])) for item in detail)
+    steps_total = sum(int(str(item["orchestrator_calls"])) for item in detail)
+    return {
+        "spends": True,
+        "cases": len(detail),
+        "personas": sum(int(str(item["personas"])) for item in detail),
+        "reviewer_calls": reviewer,
+        "orchestrator_calls": steps_total,
+        # Sin tope: una por candidato, y los candidatos no se saben sin el modelo.
+        "verifier_calls_max": None,
         "calls": reviewer + steps_total,
         "at_least": True,
         "detail": detail,

@@ -275,6 +275,13 @@ docker compose run --rm --no-deps -T \
   python scripts/medir_verify.py --hilo '<thread_id>' --anchos 1,3
 ```
 
+### Sacar pistas del maestro
+
+`make eval-maestro` compara una review `claude` y una `llm` del mismo PR y
+commit, y da sus **pistas** (088 D8). Corre en un contenedor de un solo uso de
+`eval-worker`, como `make eval-promover`; la orden y sus salidas están en
+[§5](#5-api-y-cli).
+
 ---
 
 ## 2. Configuración
@@ -359,7 +366,7 @@ producción el `web` y el worker no arrancan.
 | Motor | `llm_model_<rol>` | `deepseek-v4-flash` en cada persona y en `orchestrator`; `deepseek-v4-flash-revisor` en `verifier`; `off` en `fixer`; vacío en `seams` | Modelo de cada rol con `llm`: las personas (`correctness`, `security`, `arch` y las de `ce-code-review`), `verifier`, `fixer` y `orchestrator`. Vacío y `off` dejan el rol sin modelo; otro valor tiene que ser un modelo del registro. Una persona sin modelo no entra en el fan-out. El verificador no comparte modelo con una persona encendida. `llm_model_orchestrator` es un solo dial para `depth`, `intent` y `select` ([ADR-0068](adr/0068-orquestador-en-el-grafo-llm.md)): vacío u `off`, no hay llamada y el roster es el de la puerta. Un documento anterior no trae la clave y se queda vacío, sin migración. En el escritorio, sección Nodos, la ficha muestra el dial. Sin modelo, el switch queda apagado y el selector dice «Elige un modelo». El desplegable tiene una sola opción para apagar, «No corre», y guarda `off`, igual que el switch. Un vacío ya publicado se ve igual: la ficha apagada. La `0017` copió a cada dial vacío el binding que tenía el registro |
 | Motor | `models_registry` | la siembra de `0006` con la tabla de `0016`, sin `bindings` | Dial documento: proveedores y modelos («Diales documento»). El modelo de cada rol es `llm_model_<rol>`. Un documento con `bindings` responde 400 y nombra la migración `0017` y Nodos |
 | Motor | `claude_model` | `deepseek-v4-flash` | Modelo del CLI con `claude`: `claude` (Anthropic) o uno de `CLUSTER_MODELS`. Vacío es `claude`. En el escritorio, en la ficha de Nodos |
-| Nodos | `node_prompts` | guía leída del fichero en cada persona; `system` e `instructions` de fábrica en el verificador y el corrector; `instructions` en `cli` | Dial documento ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md), [ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)). Una persona solo tiene `guide` (no vacía, hasta 32 000 caracteres): la ficha la edita y viaja dentro de la hoja. Publicar `system`, `lens`, `instructions` o `persona` en una persona responde `400`. «Restaurar valores» copia el fichero. El verificador y el corrector tienen `system` e `instructions`; `cli`, solo `instructions`. Publicar `persona` en esos tres responde `400`. La ficha no pinta esos textos: el markdown está en la ayuda, de solo lectura, y el modelo no lo recibe. El código añade el payload, el protocolo de herramientas y la guarda del CLI. Si al montar falta el rol, el lector pone la fábrica. Un documento anterior, restaurado del historial, se convierte con la regla de `0019`: la guía es la publicada si ya hay texto y, si no, el fichero |
+| Nodos | `node_prompts` | guía leída del fichero en cada persona y en `depth`, `intent` y `select`; `system` e `instructions` de fábrica en el verificador y el corrector; `instructions` en `cli` | Dial documento ([ADR-0047](adr/0047-instrucciones-por-nodo.md), [ADR-0048](adr/0048-personas-de-ce-code-review.md), [ADR-0076](adr/0076-lo-comun-primero-y-la-guia-al-final.md)). Una persona solo tiene `guide` (no vacía, hasta 32 000 caracteres): la ficha la edita y viaja dentro de la hoja. Publicar `system`, `lens`, `instructions` o `persona` en una persona responde `400`. «Restaurar valores» copia el fichero. El verificador y el corrector tienen `system` e `instructions`; `cli`, solo `instructions`. Publicar `persona` en esos tres responde `400`. Los pasos del orquestador (`depth`, `intent`, `select`) solo tienen `guide` (no vacía, hasta 32 000 caracteres), que viaja al principio del sistema de su llamada; su fábrica es `src/agent_review/personas/<paso>.md` y su contrato de salida sigue en el código ([ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)). La ficha no pinta esos textos: el markdown está en la ayuda, de solo lectura, y el modelo no lo recibe. El código añade el payload, el protocolo de herramientas y la guarda del CLI. Si al montar falta el rol, el lector pone la fábrica. Un documento anterior, restaurado del historial, se convierte con la regla de `0019`: la guía es la publicada si ya hay texto y, si no, el fichero |
 | Claude | `claude_timeout_s` | `21600` | Segundos de pared del CLI (1–21600). No se apaga |
 | Claude | `claude_max_turns` | `200` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
@@ -454,8 +461,10 @@ además a su sección.
 `node_prompts` se edita en el escritorio, sección Nodos: la guía en las
 personas. El verificador, el corrector y `cli` no tienen editor de texto: su
 `system` e `instructions` siguen en el documento y el modelo los recibe, y el
-markdown del rol está en la ayuda, de solo lectura. La guía de fábrica es el
-fichero de `references/personas/` o, en `arch`, `src/agent_review/personas/arch.md`.
+markdown del rol está en la ayuda, de solo lectura. `depth`, `intent` y `select`
+tampoco tienen ficha: su `guide` se edita en el JSON del dial. La guía de fábrica es el
+fichero de `references/personas/` o, en `arch` y en los pasos del orquestador,
+`src/agent_review/personas/<rol>.md`.
 «Restaurar valores» lo vuelve a leer. Los otros tres diales documento se
 sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
 `0008` copió el texto que había en los adaptadores.
@@ -565,10 +574,11 @@ reenvía la lente o el documento, recibe 400.
 | 25 | `trazas_en_langsmith` | Revisión nueva (`migracion-0025`) que hace `setdefault` de los cinco diales de LangSmith, apagados (`langsmith_enabled` = `false`, región UE) ([079](iniciativas/archivo/079-trazas-en-langsmith/spec.md)). No pisa un valor publicado |
 | 26 | `verificador_en_paralelo` | Revisión nueva (`migracion-0026`) que hace `setdefault` de `verifier_max_concurrent` = `3` ([080](iniciativas/archivo/080-consumo-de-la-review/spec.md) D3). No pisa un valor publicado |
 | 27 | `grabaciones_candidatas` | Crea `eval_recordings`: las grabaciones del gold set hechas desde el escritorio, con su caso, huella, configuración, modelo, corrida y `promoted_at` ([083](iniciativas/archivo/083-gold-set-desde-el-escritorio/spec.md) D4). No toca el documento de diales |
+| 28 | `guias_del_orquestador` | Revisión nueva (`migracion-0028`) que añade a `node_prompts` la `guide` de `depth`, `intent` y `select` con su fichero de fábrica (`src/agent_review/personas/<paso>.md`), si el paso falta o su guía está vacía. No toca lo publicado ni el resto del documento; sin `node_prompts` publicado no escribe nada ([ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)) |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
-ficheros y las variables de las que salieron ya no existen. `0011` y `0019` leen
-el fichero que sigue en el repo: la guía de fábrica es ese markdown.
+ficheros y las variables de las que salieron ya no existen. `0011`, `0019` y `0028`
+leen el fichero que sigue en el repo: la guía de fábrica es ese markdown.
 
 ### Revisor con herramientas (023)
 
@@ -896,6 +906,51 @@ esta misma orden lista para copiar
 ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). El resto de
 `make eval` está en [desarrollo §1](desarrollo.md#evaluación-de-la-review-gold-set).
 
+El **maestro** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) D8)
+compara los hallazgos de una review `claude` y una `llm` del mismo PR y commit,
+con el stack en marcha:
+
+```bash
+make eval-maestro REPO=acme/tienda PR=42                 # último commit con las dos
+make eval-maestro REPO=acme/tienda PR=42 COMMIT=1a2b3c   # un commit (SHA o prefijo)
+make eval-maestro REPO=acme/tienda PR=42 JSON=1          # salida en JSON
+```
+
+Elige las dos reviews en el historial (`reviews:history`): sin `COMMIT`, la
+`claude` más reciente que tenga una `llm` del mismo commit, y de cada motor la
+más reciente. Para fijar una ejecución concreta,
+`scripts/eval.py maestro --claude '<review_key>' --llm '<review_key>'`. Lee los
+hallazgos del último checkpoint de cada hilo (o de su `:partial`): `merged` sin
+los que la política marcó `drop`. No llama al modelo ni al VCS, y no escribe
+nada. La salida lista las **pistas**, **defectos que el llm no vio** y **ruido
+que publicó el llm**, y las parejas; con `JSON=1`, el mismo contenido en JSON
+(`claude`, `llm`, `parejas`, `pistas` con `tipo` `no_visto` o `ruido`). Corre en
+un contenedor de un solo uso de `eval-worker`, en la red del stack, con `src` y
+`scripts` del árbol de trabajo en solo lectura; fuera de compose, con Redis y
+Postgres accesibles por `REDIS_URL` y `DATABASE_URL`, es
+`uv run --extra dev python scripts/eval.py maestro --repo <repo> --pr <n>`. Sin
+`REPO` o sin `PR` sale `2` sin lanzar el contenedor. Sale `2` con el motivo si
+Redis o Postgres no responden, si falta la review de uno de los dos motores, si
+no hay ninguna pareja del mismo commit, o si el hilo de una ya se podó por
+retención.
+
+La grabación completa
+([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)) también deja una
+candidata, así que corre igual, en un contenedor de un solo uso de
+`eval-worker` con `src` y `scripts` del árbol de trabajo encima (el gold set ya
+lo monta el servicio) y su `LLM_API_KEY`:
+
+```bash
+make eval-completa CASE=s-reembolso   # un caso; sin CASE, todo el gold set
+make eval-promover CANDIDATA=gr-…     # la escribe como recorded_completa.json
+```
+
+Antes de la primera llamada avisa del mínimo de llamadas y de las personas que
+entran; el verificador va aparte, una llamada por hallazgo candidato y sin
+tope. Dentro corre `scripts/eval.py record --config completa --sink candidate`.
+`--sink candidate` vale para cualquier grabación desde la consola cuando la base
+responde por `DATABASE_URL`.
+
 ### Panel de operación (`web`)
 
 El panel es un proceso aparte (`python -m agent_review.web.main`), el servicio
@@ -951,7 +1006,7 @@ token, para no lanzar la URL de otro repositorio
 | `POST` | `/api/launch` | `operador` | Lanza una review con la URL del pull request ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Cuerpo `{"url": "https://…/pull/123"}`. `202` `{"status": "encolada", "repo", "pr_id", "pipeline_id", "engine", "actor"}`: no devuelve `review_key` porque el SHA lo lee el worker. `engine` es el motor publicado en ese momento y `pipeline_id`, `panel` con `llm` o `panel-claude` con `claude` (036 D9): el mismo commit se puede revisar con los dos motores. Los modelos no viajan: se leen al montar. `503` también si no se puede leer el motor publicado. El worker, si el orquestador está encendido, pide a GitHub los comentarios de review de ese PR; Bitbucket no los da. `400` si la URL no es un pull request de GitHub o Bitbucket, o el repo no es el del despliegue (el `VCS_PROVIDER` que anuncia el worker en marcha, o el de `data/stack.env` sin anuncio, y la identidad publicada, leídos en cada lanzamiento); `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde. No espera al artefacto del CI |
 | `GET` | `/api/goldset` | Sesión | Casos del gold set: `{"cases": [...], "candidates_available"}`. Cada caso trae `name`, `title`, `pr_id`, `size`, `labels` (cuántas esperadas, trampas y aceptables), `fingerprint`, sus `recordings` versionadas (nombre, si la huella casa con el caso y llamadas) y sus `candidates` (sin contenido). Un caso que el harness no lee trae `error` y no tumba la lista. Sin base, `candidates_available` es falso y las listas de candidatas van vacías. Sin diff. `400` si el directorio no se puede listar. `401` sin sesión |
 | `POST` | `/api/goldset/launch` | `operador` | Encola cada caso como una review del motor `llm` y abre una corrida ([ADR-0064](adr/0064-goldset-en-el-escritorio.md), [ADR-0071](adr/0071-corridas-del-gold-set.md)). Gasta tokens: sin `{"confirm": true}` en el cuerpo responde `409` `{"detail", "estimate"}` y no encola nada ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). `202` `{"status": "encolada", "actor", "run_id", "runs": [{"case", "review_key", "repo", "pr_id"}]}`. El SHA ya va en el job, así que hay `review_key`. Cada clic es una ejecución nueva. `404` si no hay casos; `400` si uno no carga; `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde o no se pudo abrir la corrida |
-| `POST` | `/api/eval/jobs` | `operador` | Encola una medida del gold set en `reviews:evals`, que ejecuta `eval-worker` con el mismo `run_eval()` que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Cuerpo `{"mode", "cases", "config", "tools", "verifier", "strict", "candidate", "confirm"}`. `mode` es `report` (*replay*), `live`, `record` o `banco`, y `cases` vacío es todos. `config` es lo que se mide ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF39): `grafo`, el grafo de producción con `recorded_grafo.json`, o `correctness`, un revisor con `recorded.json` o `recorded_tools.json`. Sin ella, como `make eval`: `tools` o `verifier` piden `correctness`; si no, `grafo`. `tools` y `verifier` son de `correctness`: con `grafo`, `400`. `banco` no lleva configuración (`config: grafo`, `400`). Con `correctness`, `verifier` en `report` o `record` implica `tools`, como `VERIFIER=1`. `candidate` (`gr-…`) hace el *replay* con esa candidata y solo vale con `report`; su grabación decide la configuración, y una `config` distinta es `400`. Lo que se graba es una candidata, nunca `recorded*.json`. Si gasta (`live`, `record`) y falta `confirm: true`, `409` `{"detail", "estimate"}`. La estimación trae `spends`, `cases`, `calls` y `at_least`, y no llama al modelo. `202` `{"job_id", "state": "en cola", "estimate"}`. `400` si un caso no existe, la combinación no vale o un campo sobra; `403` como en el lanzamiento; `503` si Redis no responde |
+| `POST` | `/api/eval/jobs` | `operador` | Encola una medida del gold set en `reviews:evals`, que ejecuta `eval-worker` con el mismo `run_eval()` que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Cuerpo `{"mode", "cases", "config", "tools", "verifier", "strict", "candidate", "confirm"}`. `mode` es `report` (*replay*), `live`, `record` o `banco`, y `cases` vacío es todos. `config` es lo que se mide ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF39): `grafo`, el grafo de producción con `recorded_grafo.json`, o `correctness`, un revisor con `recorded.json` o `recorded_tools.json`. Sin ella, como `make eval`: `tools` o `verifier` piden `correctness`; si no, `grafo`. `tools` y `verifier` son de `correctness`: con `grafo`, `400`. `banco` no lleva configuración (`config: grafo`, `400`). Con `correctness`, `verifier` en `report` o `record` implica `tools`, como `VERIFIER=1`. `candidate` (`gr-…`) hace el *replay* con esa candidata y solo vale con `report`; su grabación decide la configuración, y una `config` distinta es `400`, salvo una de `recorded_completa.json`, que se mide como `completa`. Lo que se graba es una candidata, nunca `recorded*.json`. Si gasta (`live`, `record`) y falta `confirm: true`, `409` `{"detail", "estimate"}`. La estimación trae `spends`, `cases`, `calls` y `at_least`, y no llama al modelo. `202` `{"job_id", "state": "en cola", "estimate"}`. `400` si un caso no existe, la combinación no vale o un campo sobra; `403` como en el lanzamiento; `503` si Redis no responde |
 | `GET` | `/api/eval/jobs/{id}` | Sesión | Estado del trabajo (`ej-…`): `state` (`en cola`, `corriendo`, `hecho`, `fallido`), `progress` (caso, índice y total), `run_id`, `code`, `error` y `log` (los últimos 12 000 caracteres). Dura 7 días. La verdad de la medida es la corrida, no este estado. `404` si no está |
 | `GET` | `/api/eval/candidates/{id}` | Sesión | Una candidata (`gr-…`) frente a la grabación versionada del mismo nombre: `candidate`, `fingerprint_ok`, `versioned`, `same`, `diff` (diff unificado, como mucho 400 líneas, con `diff_truncated`) y `promote`, la orden que la escribe en el caso. `404` si no está; `503` si la base no responde |
 | `GET` | `/api/eval-runs/{id}/compare/{otra}` | Sesión | `{"run", "baseline", "cells"}`: cada celda de la corrida frente a la de la otra con `compare()` (`case`, `config`, `recall`, `baseline_recall`, `verdict` o `reason` si una de las dos no tiene medida). Sustituye a `EVAL_COMPARE` en el escritorio. `404` si falta una; `503` si la base no responde |

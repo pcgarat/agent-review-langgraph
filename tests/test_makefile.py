@@ -136,3 +136,38 @@ def test_eval_promover_corre_en_la_red_del_stack_y_escribe_en_el_repo() -> None:
         'eval-worker python scripts/eval.py promover --candidata "gr-1234abcd" '
         "--raiz /promover/gold"
     ) in receta
+
+
+def test_eval_maestro_corre_en_la_red_del_stack_y_solo_lee() -> None:
+    """088 AF33: el historial y los hilos no publican puerto; no escribe en el repo."""
+    receta = _make("-n", "eval-maestro", "REPO=acme/tienda", "PR=7", "COMMIT=abc", "JSON=1")
+    assert "run --rm --no-deps -T" in receta
+    assert "/src:/app/src:ro" in receta and "/scripts:/app/scripts:ro" in receta
+    assert "/tests/eval/gold" not in receta
+    assert (
+        'eval-worker python scripts/eval.py maestro --repo "acme/tienda" --pr "7" '
+        '--commit "abc" --json'
+    ) in receta
+    sin_commit = _make("-n", "eval-maestro", "REPO=acme/tienda", "PR=7")
+    assert sin_commit.rstrip().endswith('maestro --repo "acme/tienda" --pr "7"')
+
+
+def test_eval_completa_graba_una_candidata_en_la_red_del_stack() -> None:
+    """088 AF13: la candidata vive en Postgres, así que graba desde un eval-worker."""
+    receta = _make("-n", "eval-completa")
+    assert "run --rm --no-deps -T --user" in receta
+    assert "/src:/app/src:ro" in receta
+    assert "/scripts:/app/scripts:ro" in receta
+    assert receta.rstrip().endswith(
+        "eval-worker python scripts/eval.py record --config completa --sink candidate"
+    )
+    uno = _make("-n", "eval-completa", "CASE=s-reembolso")
+    assert uno.rstrip().endswith('--sink candidate --case "s-reembolso"')
+
+
+def test_eval_completa_sale_en_la_ayuda_con_su_variable() -> None:
+    import re
+
+    todas = re.sub(r"\x1b\[[0-9;]*m", "", _make("help-all"))
+    linea = next(line for line in todas.splitlines() if line.strip().startswith("eval-completa"))
+    assert "CASE=" in linea

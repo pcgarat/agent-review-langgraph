@@ -749,3 +749,22 @@ def test_una_grabacion_con_lotes_sin_revisar_no_se_guarda(
             recordings=grabaciones,
         )
     assert grabaciones.list("s-reembolso") == []
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("recorded_grafo.json", ("grafo", False)),
+        ("recorded_completa.json", ("completa", False)),
+        ("recorded.json", ("correctness", False)),
+        ("recorded_tools.json", ("correctness", True)),
+    ],
+)
+def test_la_grabacion_dice_su_configuracion(name: str, expected: tuple[str, bool]) -> None:
+    assert eval_jobs.config_of_recording(name) == expected
+
+
+def test_sin_configuracion_manda_la_regla_de_la_consola() -> None:
+    assert eval_jobs.default_config(tools=False, verifier=False) == "grafo"
+    assert eval_jobs.default_config(tools=True, verifier=False) == "correctness"
+    assert eval_jobs.default_config(tools=False, verifier=True) == "correctness"

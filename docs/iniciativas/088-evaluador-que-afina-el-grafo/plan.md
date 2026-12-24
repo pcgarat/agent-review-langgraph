@@ -31,9 +31,10 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   con `TOOLS`/`VERIFIER` y sus ficheros de siempre (`recorded.json`,
   `recorded_tools.json`), así que las grabaciones anteriores siguen valiendo para
   ella. La grabación declara su configuración; usada con la otra, la medida sale
-  `invalida` con su motivo. El escritorio sigue pidiendo `correctness` hasta que
-  pueda elegir (AF39). *Hecho el 2026-12-24:* el formulario elige en «Qué se
-  mide», y la API, sin `config`, mide como la consola.
+  `invalida` con su motivo. El escritorio elige la
+  configuración desde AF39 (2026-12-24): «Qué se mide» en el formulario Medir,
+  con `grafo` por defecto; la API aplica la regla de la consola si el cuerpo no
+  la trae, y una candidata impone la de su grabación (`config_of_recording`).
 - **Un envoltorio por rol.** `ModelRegistry` cachea los puertos por modelo y el
   puerto no sabe su rol. El harness envuelve cada puerto que entrega con
   `RecordingLlm` o `ReplayLlm` con su rol: `orchestrator` (con `depth`,
@@ -83,7 +84,20 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `_filter_served_evidence` quitaba las citas a líneas del diff que el modelo no
   pidió leer, y L0 tiraba el hallazgo por la cita que quedaba, la del fichero
   llamado. Ahora una cita a una línea de los hunks del diff cuenta como servida.
-  `l-despensa` y `l-nomina` hay que regrabarlos.
+  `l-despensa` y `l-nomina` se regrabaron el 2026-12-24. El mismo cambio mueve
+  las huellas del verificador de los otros cinco casos: hay que regrabarlos
+  también.
+- **El motivo de `select` no llega a las personas (2026-12-24, AF15).** El
+  `Send` de cada persona lleva la petición, el diff y `review_context`; el
+  motivo de `skill_roster` no entra. `select` solo cambia dos campos del
+  contexto: `llm_peers` (cuántas personas con modelo salen), que reparte el
+  tope de herramientas (`_limit_for`) y no está en el texto del prompt, y
+  `review_comments`, que vienen del VCS y no varían con el roster. `intent` sí
+  llega (`context.intent`), pero el barrido no lo cambia. Así una variante de
+  roster reutiliza las llamadas grabadas de las personas sin servir motivos. Lo
+  que sí cambia es el tope de cada persona: el barrido parte de la grabación
+  completa, que no tiene presupuestos (AF12). Lo fija
+  `test_el_motivo_de_select_no_llega_a_las_personas`.
 - **Una candidata es un fichero en la rama.** Las guías de fábrica de las
   personas salen de la copia de la skill (`image/claude/skills/**`), que no se
   edita. Por eso el analista no edita guías en su sitio: escribe una
@@ -95,6 +109,44 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   modo, el harness entrega a `select` un roster con todas las personas que la
   puerta admite, quita el tope y el filtro de severidad del verificador y
   quita los presupuestos. El grafo de producción no gana ningún modo nuevo.
+- **Cómo es el modo completa (2026-12-24, al cerrar AF12–AF14).** Sin tocar
+  `build_graph`: el harness envuelve al orquestador (`CompleteOrchestrator`), que
+  graba la respuesta real de `depth` y `select` y le da al grafo `depth` `full`
+  y un `select` que propone todas las personas; `roster` deja las que admite la
+  puerta, más `correctness` y las que dependen de su dato si lo hay. El paso se
+  reconoce por el contrato de salida que lleva el prompt
+  (`orchestrator._CONTRACTS`). El verificador va sin presupuesto, con
+  `verifier_max_findings` sin tope y con una vista de la política
+  (`VerifyAllPolicy`) que pone P0–P3 en el umbral sin cambiar lo que decide.
+  **El presupuesto de las personas no se quita**, en contra de lo que decía
+  este plan: entra en la nota de `select` y en el reparto de `auto`, así que
+  cambiarlo movería esas llamadas respecto de `grafo`. A cambio, una completa
+  en la que una persona lo agota, o que deja un candidato sin verificar, no
+  vale (`IncompleteMeasurement`). Con el presupuesto de fábrica (2 000 000) no
+  pasa en ningún caso de hoy.
+- **`make eval-completa` corre en un `eval-worker` (2026-12-24, AF13).** La
+  candidata vive en Postgres, que no publica puerto: la orden va como
+  `eval-promover`, con `src` y `scripts` del árbol de trabajo encima de la
+  imagen. El aviso de llamadas sale de un ensayo del grafo completa con un
+  modelo que no encuentra nada: puerta, lotes y personas de verdad, una llamada
+  por lote. Es «al menos»: no cuenta turnos de herramientas ni el verificador,
+  que va sin tope. Una guardia (`test_eval_completa`) fija las huellas de
+  `grafo` y `correctness` sobre `s-reembolso`: el modo no cambia lo que esas
+  configuraciones mandan al modelo.
+- **El `id` que ve el verificador depende del roster (2026-12-24, AF14).** El
+  veredicto de un hallazgo no depende de qué otros se verifican ni del orden:
+  una llamada por hallazgo, en serie, sin los demás en el prompt (test). Pero el
+  prompt lleva el `id` del hallazgo representante del merge, que lleva la
+  persona, y con más personas el representante puede ser otro. El barrido de
+  roster (AF15–AF17) no podrá servir por huella el veredicto grabado en la
+  completa cuando cambie el representante: tendrá que casarlo por hallazgo
+  (fichero, línea y título) o tratarlo como llamada que falta. Un test lo deja
+  escrito: entre `grafo` y la completa solo cambia ese `id`.
+- **`depth` distinto de `full` en el barrido (2026-12-24, AF12).** La completa
+  siempre sigue a `intent` y `select`, y las personas reciben la intención en su
+  contexto. Una variante del barrido con `depth` `lite` o `focused` necesitaría
+  las llamadas de las personas sin intención, que la completa no tiene: saldrá
+  `invalida` por llamada que falta, salvo que D lo resuelva.
 - **El barrido reutiliza el grafo en *replay*.** Una variante de roster se sirve
   como respuesta de `select`; una de verificador, como otro
   `verifier_max_findings` u otro umbral sobre los veredictos grabados; una de
@@ -116,6 +168,42 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   extracto de `orchestrator.step_guide`. `build_graph` recibe las guías y
   `_ask` deja de leer el disco. `_CONTRACTS` sigue en el código. El escritorio
   no gana editor: como el verificador, se editan en el JSON del dial.
+- **Cómo quedan las guías del orquestador (2026-12-24, al cerrar AF24–AF27).**
+  Los ficheros `src/agent_review/personas/{depth,intent,select}.md` son, byte a
+  byte, la salida de `step_guide` de ese día: las grabaciones
+  `recorded_grafo.json` hechas con el código anterior siguen casando, y
+  `tests/test_orchestrator_guides.py` fija el sha256 de cada guía y del
+  `system` y el `prompt` de cada paso. `step_guide` no se borra: el grafo ya no
+  lo llama, pero sirve para comparar la fábrica con la copia de la skill y para
+  regenerarla (borrarlo arrastraba el parche del peer y el manifiesto que se
+  valida al arrancar). Las guías se leen con `persona_files.orchestrator_guides`
+  y no entran en `persona_texts`, para que `0011` no cambie de comportamiento.
+  El harness no cambia: `graph_arguments` pasa las guías de
+  `settings.node_prompts` y el harness monta con `Settings()`, que es la
+  fábrica; la candidata llega con AF19. Un paso sin guía o con la guía vacía
+  usa la de fábrica, en `build_graph`, en `role_body` y en
+  `complete_node_prompts`. La migración que completa el dial es la `0028`; si
+  otro bloque escribe otra migración antes de fusionar, se renumera la que
+  llegue después. El `guide_sha256` de la configuración `grafo` cambia una vez,
+  porque el documento de fábrica gana tres roles, aunque lo que llega al modelo
+  es lo mismo.
+
+- **El maestro empareja por sitio (2026-12-24, AF33).** `make eval-maestro`
+  elige las dos reviews en el historial (`reviews:history`) por `REPO` y `PR`:
+  sin `COMMIT`, la `claude` más reciente que tenga una `llm` del mismo commit;
+  `--claude` y `--llm` fijan una `review_key`. El historial no guarda los
+  hallazgos, así que se leen del último checkpoint del hilo (o de su
+  `:partial`): `merged` sin los `drop` de la política. No se descuenta el cupo
+  ni el tope de inline, y en el motor `claude` no se mira qué eligió publicar
+  la persona: la pista la confirma una persona igualmente. Dos hallazgos son
+  pareja si están en el mismo fichero a `BLOCK_MAX_DISTANCE` líneas o menos, o
+  dicen el mismo título (081 D1). El texto no decide la pareja, porque los dos
+  motores redactan distinto, pero ordena las candidatas de un mismo sitio, uno a
+  uno. No se reutiliza el matcher del harness: casa hallazgos con etiquetas por
+  fragmentos, y aquí no hay etiquetas. Como Postgres no publica puerto, la orden
+  corre en un contenedor de un solo uso de `eval-worker`, como
+  `make eval-promover`. La lógica vive en `src/agent_review/maestro.py` y el
+  script solo traduce argumentos.
 
 ## Orden y dependencias
 

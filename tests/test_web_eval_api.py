@@ -303,3 +303,14 @@ def test_la_comparativa_no_lleva_configuracion(estado: dict[str, Any]) -> None:
     with TestClient(web_main.app) as client:
         pedida = _encolada(client, estado, {"mode": "banco", "cases": ["s-reembolso"]})
     assert pedida.config == "correctness"
+
+
+def test_una_candidata_de_la_grabacion_completa_se_repite_como_completa(
+    estado: dict[str, Any],
+) -> None:
+    candidata = _candidata(estado["eval_recording_store"], name="recorded_completa.json")
+    pedida = None
+    with TestClient(web_main.app) as client:
+        pedida = _encolada(client, estado, {"candidate": candidata})
+    assert pedida.config == "completa"
+    assert pedida.recording == "recorded_completa.json"

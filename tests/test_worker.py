@@ -662,6 +662,15 @@ def _patch_build_runtime(monkeypatch: pytest.MonkeyPatch, captured: dict[str, ob
     monkeypatch.setattr(worker_main, "build_reviewers", lambda *a, **k: [])
 
 
+def test_build_runtime_no_pasa_el_cupo(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 088 AF16: el cupo del comentario es el de `ranking`; solo el barrido lo cambia.
+    captured: dict[str, object] = {}
+    _patch_build_runtime(monkeypatch, captured)
+    build_runtime(Settings(llm_reviewer_enabled=False, database_url=""))
+    assert captured
+    assert "publish_quota" not in captured
+
+
 def test_build_runtime_pasa_verifier_none_sin_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     # 009 VF8: sin binding, build_graph recibe verifier=None.
     captured: dict[str, object] = {}
@@ -2580,6 +2589,7 @@ _GRAPH_ARGS = {
     "verifier_max_concurrent",
     "verifier_require_verified_for",
     "orchestrator",
+    "orchestrator_guides",
     "list_solutions",
     "diff_strategy",
     "batch_max_chars",
@@ -2630,6 +2640,7 @@ def test_build_runtime_fija_los_argumentos_de_build_graph(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_review.fix.delivery import DiffFormatter
+    from agent_review.node_prompts import orchestrator_guide_texts
     from agent_review.profile import (
         context_denylist,
         context_doc_paths,
@@ -2678,6 +2689,7 @@ def test_build_runtime_fija_los_argumentos_de_build_graph(
     assert retry.max_interval == settings.node_retry_max_interval_s
     # Orquestador y costuras con su modelo; lista de soluciones solo con orquestador.
     assert args["orchestrator"] is not None
+    assert args["orchestrator_guides"] == orchestrator_guide_texts(settings.node_prompts)
     assert args["list_solutions"] is not None
     assert args["seams_llm"] is not None
     assert args["seams_model"] == registry.model_for("seams")
@@ -2687,6 +2699,22 @@ def test_build_runtime_fija_los_argumentos_de_build_graph(
     assert args["cancel"] is None
     # El fixer no es de la fábrica compartida: sigue saliendo de `build_fixer`.
     assert (args["fixer"] is None) == (registry.port_for("fixer") is None)
+
+
+def test_el_worker_pasa_al_grafo_la_guia_del_orquestador_publicada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """088 AF27: la guía de `select` publicada en `node_prompts` llega al grafo."""
+    from agent_review.node_prompts import factory_document
+
+    prompts = factory_document()
+    prompts["select"] = {"guide": "Elige solo correctness y security."}
+    settings = _factory_settings(tmp_path, node_prompts=prompts)
+    args = _captured_graph_args(monkeypatch, settings)
+    guides = args["orchestrator_guides"]
+    assert guides["select"] == "Elige solo correctness y security."
+    assert guides["depth"] == factory_document()["depth"]["guide"]
+    assert guides["intent"] == factory_document()["intent"]["guide"]
 
 
 def test_build_runtime_fija_las_personas_y_el_verificador(

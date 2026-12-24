@@ -26,7 +26,7 @@ En la lista de mediciones, pulsa «Casos de referencia». Mira la columna «Grab
 En el formulario «Medir»:
 
 1. Modo **Repetición**.
-2. En «Qué se mide», elige la configuración cuya referencia compruebas: el [grafo de producción](glosario#configuracion-grafo) o «Un revisor», la [de fábrica](glosario#configuracion-de-fabrica). Con «Un revisor», deja **Leer otros ficheros** y **Verificador** sin marcar.
+2. En «Qué se mide», elige la configuración cuya referencia compruebas: el [grafo de producción](glosario#configuracion-grafo) o «Un revisor», la [de fábrica](glosario#configuracion-de-fabrica). Con «Un revisor», deja **Leer otros ficheros** y **Verificador** sin marcar. Un caso que aún no tiene su grabación del grafo sale sin grabación y no tumba la prueba.
 3. Marca **Fallar si falla un control**.
 4. En **Grabación**, deja «Grabación oficial».
 5. No marques ningún caso: la línea gris debe decir «Todos los casos.».
