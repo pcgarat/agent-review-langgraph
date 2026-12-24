@@ -112,6 +112,35 @@ def test_reviewer_valido_se_ancla_al_diff() -> None:
     assert finding.severity is Severity.P2
 
 
+def test_una_cita_al_diff_no_leida_con_herramientas_no_tumba_el_hallazgo() -> None:
+    # 088, deuda D47: el modelo cita la línea del diff, que vio en el prompt, y
+    # después el fichero llamado, que leyó. Quitar la primera dejaba como cita la
+    # del llamado, que no está en el diff, y L0 tiraba el hallazgo.
+    from agent_review.ports.context import Reading, ReadingRegistry
+
+    files = parse_unified_diff(DIFF)
+    entry = _finding_json(
+        evidence=[
+            f"{TRANSFER}:14 throw new InsufficientBalance('no funds');",
+            "src/otro/Saldo.ts:3 el saldo nunca baja de cero",
+        ]
+    )
+    leido = ReadingRegistry([Reading(path="src/otro/Saldo.ts")])
+    finding = _to_finding(entry, files, readings=leido, persona="correctness")
+    assert finding is not None
+    assert finding.line == 14
+    # Una cita a un fichero que ni está en el diff ni se leyó sigue sin probar
+    # nada, y tampoco una línea del fichero del diff fuera de sus hunks.
+    from agent_review.adapters.llm_reviewer import _filter_served_evidence
+
+    citas = [
+        "src/otro/Saldo.ts:3 el saldo nunca baja de cero",
+        f"{TRANSFER}:900 una línea que el diff no trae",
+        f"{TRANSFER}:14 throw new InsufficientBalance('no funds');",
+    ]
+    assert _filter_served_evidence(citas, ReadingRegistry(), files) == citas[2:]
+
+
 def test_el_id_de_fabrica_lleva_el_nombre_de_la_persona() -> None:
     files = parse_unified_diff(DIFF)
     entry = _finding_json()

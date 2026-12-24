@@ -151,10 +151,10 @@ def test_sin_base_el_cli_imprime_el_informe_y_sale_igual(
 ) -> None:
     module = _eval_cli()
     monkeypatch.setattr(eval_jobs, "try_store", lambda *_args, **_kwargs: None)
-    code = module.main(["report", "--case", str(ROOT / "tests" / "eval" / "gold" / "l-nomina")])
+    code = module.main(["report", "--case", str(ROOT / "tests" / "eval" / "gold" / "s-reembolso")])
     captured = capsys.readouterr()
     assert code == 0
-    assert "l-nomina" in captured.out
+    assert "s-reembolso" in captured.out
     assert "la corrida no se guardó: la base no responde" in captured.err
 
 

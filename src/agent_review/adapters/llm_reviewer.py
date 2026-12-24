@@ -1184,19 +1184,38 @@ def _accumulate_usage(acc: ToolUsage, loop: LoopResult) -> ToolUsage:
     )
 
 
-def _filter_served_evidence(evidence: list[str], readings: ReadingRegistry) -> list[str]:
+def _filter_served_evidence(
+    evidence: list[str],
+    readings: ReadingRegistry,
+    files: dict[str, FileDiff],
+) -> list[str]:
     """Quita citas `path:line` que el bucle no sirvio (014 H7, 023 S1).
 
     Una lectura de cuerpo de la misma `ref` que cubre la linea; `outline`, `grep`
-    y las lecturas de `base` no prueban un hallazgo sobre `head`.
+    y las lecturas de `base` no prueban un hallazgo sobre `head`. Una cita a una
+    linea de los hunks del diff (añadida o de contexto) sí está servida: el diff
+    va en el prompt. Quitarla dejaba como primera cita la de un fichero leido
+    fuera del diff, y L0 tiraba el hallazgo (088, deuda D47).
     """
     kept: list[str] = []
     for item in evidence:
         path = citation_path(item)
-        if path and not readings.serves(path, line=citation_line(item)):
+        line = citation_line(item)
+        if path and not _in_diff_hunks(files, path, line) and not readings.serves(path, line=line):
             continue
         kept.append(item)
     return kept
+
+
+def _in_diff_hunks(files: dict[str, FileDiff], path: str, line: int | None) -> bool:
+    """¿La cita apunta a una linea que el prompt ya llevaba en el diff?"""
+    key = file_key(files, path)
+    if key is None:
+        return False
+    if line is None:
+        return True
+    diff = files[key]
+    return line in diff.added or line in diff.context
 
 
 # Cita `ruta:línea` dentro de un texto libre (el `failure_scenario`). La ruta lleva
@@ -1316,7 +1335,7 @@ def _to_finding(
         str(item).strip() for item in _as_list(entry.get("evidence")) if str(item).strip()
     ]
     if readings is not None:
-        evidence_in = _filter_served_evidence(evidence_in, readings)
+        evidence_in = _filter_served_evidence(evidence_in, readings, files)
     cite = cite_text(evidence_in)
     # 008 CX5 / D2 / D13: L0 manda; el `pre_existing` del modelo se ignora.
     l0 = evaluate_l0(file_diff, hint=hint, cite=cite)

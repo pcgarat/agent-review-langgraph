@@ -78,6 +78,12 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `caducados` (`tienda/despensa.py:20`). Ningún rol fuera de `correctness` llega
   a 5 etiquetas. Una búsqueda línea a línea de defectos que ninguna persona
   señaló queda para los casos nuevos.
+- **Citas al diff (2026-12-24, fuera del todo).** Al preparar AF10 salió que el
+  recall 0 de `l-nomina` no era un defecto fuera del diff: con herramientas,
+  `_filter_served_evidence` quitaba las citas a líneas del diff que el modelo no
+  pidió leer, y L0 tiraba el hallazgo por la cita que quedaba, la del fichero
+  llamado. Ahora una cita a una línea de los hunks del diff cuenta como servida.
+  `l-despensa` y `l-nomina` hay que regrabarlos.
 - **Una candidata es un fichero en la rama.** Las guías de fábrica de las
   personas salen de la copia de la skill (`image/claude/skills/**`), que no se
   edita. Por eso el analista no edita guías en su sitio: escribe una

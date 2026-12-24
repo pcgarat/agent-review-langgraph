@@ -94,7 +94,10 @@ La medida tiene dos configuraciones
   alguna lee ficheros. Los diales de la medida son los de fábrica en cualquier
   máquina: un dial no se lee del entorno ni del `.env`.
   Graba en `recorded_grafo.json`, que tienen los siete casos (grabados el
-  2026-12-24). Un caso sin `fixtures/head` no se mide con esta configuración.
+  2026-12-24). Las de `l-despensa` y `l-nomina` salen «no medible» hasta
+  regrabarlas: el revisor ya no tira los hallazgos que citan la línea del diff
+  y después un fichero leído, y el verificador recibe candidatos que la
+  grabación no tiene. Un caso sin `fixtures/head` no se mide con esta configuración.
   Grabar el grafo con la clave del stack, y no con la del `.env` local, es
   correr `scripts/eval.py record` en un contenedor de un solo uso de
   `eval-worker` con `tests/eval` montado con escritura, como `make eval-promover`.
