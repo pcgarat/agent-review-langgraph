@@ -131,8 +131,8 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
   it('enseña las grabaciones con su huella y abre una candidata', async () => {
     const addPanel = renderCard()
     expect(await screen.findByText('s-reembolso')).toBeTruthy()
-    expect(screen.getByText('1 esperada · 1 trampa')).toBeTruthy()
-    expect(screen.getByText(/no casa/)).toBeTruthy()
+    expect(screen.getByText('1 defecto esperado · 1 señuelo')).toBeTruthy()
+    expect(screen.getByText(/desactualizada/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /gr-0000abcd/ }))
     expect(addPanel).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'candidate:gr-0000abcd', component: 'candidate' }),
@@ -154,7 +154,7 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
       '/api/eval/jobs',
       expect.objectContaining({ mode: 'record', confirm: true, cases: [] }),
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Abrir la corrida' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir la medición' }))
     expect(addPanel).toHaveBeenCalledWith(expect.objectContaining({ id: 'eval:ev-12345678' }))
   })
 
@@ -194,6 +194,6 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     renderCard()
     await screen.findByText('s-reembolso')
     expect(screen.queryByRole('button', { name: 'Medir' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Lanzar como reviews' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Lanzar reviews completas' })).toBeNull()
   })
 })

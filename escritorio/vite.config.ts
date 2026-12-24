@@ -4,6 +4,9 @@ import { defineConfig } from 'vitest/config'
 
 const web = process.env.PANEL_WEB_URL ?? 'http://localhost:8090'
 
+// Las horas de los tests no dependen de la máquina: `runLabel` formatea en hora local.
+if (process.env.VITEST) process.env.TZ = 'UTC'
+
 export default defineConfig({
   plugins: [react()],
   resolve: {

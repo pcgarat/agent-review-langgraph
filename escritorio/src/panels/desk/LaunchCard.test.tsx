@@ -89,7 +89,7 @@ describe('ficha de Lanzar', () => {
     harness.engine = 'claude'
     renderCard()
     expect(screen.queryByRole('button', { name: 'Lanzar review' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Lanzar gold set' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Lanzar los casos de referencia' })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'URL del pull request' })).not.toBeInTheDocument()
     expect(screen.getByTestId('graph-canvas')).toHaveAttribute('data-motor', 'claude')
   })
@@ -146,7 +146,7 @@ describe('ficha de Lanzar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lanzar review' }))
     expect(harness.post).not.toHaveBeenCalled()
     expect(screen.getByText('En el ejemplo no se arranca.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Lanzar gold set' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar los casos de referencia' }))
     expect(harness.post).not.toHaveBeenCalled()
   })
 
@@ -187,7 +187,7 @@ describe('ficha de Lanzar', () => {
     }
   })
 
-  it('lanza el gold set, abre las fichas y avisa con los casos', async () => {
+  it('lanza los casos de referencia, abre las fichas y avisa con los casos', async () => {
     const updateParameters = vi.fn()
     const setActive = vi.fn()
     const addPanel = vi.fn()
@@ -212,7 +212,7 @@ describe('ficha de Lanzar', () => {
         </App>
       </ConfigProvider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Lanzar gold set' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar los casos de referencia' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Lanzar' }))
     expect(await screen.findByText('pr_3, otro')).toBeInTheDocument()
     expect(harness.post).toHaveBeenCalledTimes(1)

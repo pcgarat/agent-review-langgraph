@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
-import { formModeTerm } from '@/help/evalTerms'
+import { formModeOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { openCandidate, openEval } from '@/panels/desk/evalTabs'
 import {
@@ -30,10 +30,10 @@ interface GoldsetLaunch {
 }
 
 const MODE_HELP: Record<EvalMode, string> = {
-  report: 'Repite las respuestas grabadas, sin red: la guardia de make eval.',
+  report: 'Repite las respuestas grabadas, sin llamar al modelo: es la prueba de regresión de make eval.',
   live: 'Mide contra el modelo real sin grabar. Gasta tokens.',
-  record: 'Graba de nuevo contra el modelo real. La grabación queda como candidata, no toca el repositorio.',
-  banco: 'Fábrica y auto sobre las grabaciones, con compare(). No gasta.',
+  record: 'Graba de nuevo contra el modelo real. La grabación queda como candidata; no toca el repositorio.',
+  banco: 'Compara la configuración de fábrica con la de por grupos, sobre las grabaciones. No gasta.',
 }
 
 function useExample(): boolean {
@@ -47,10 +47,11 @@ function useExample(): boolean {
 function labelsText(row: GoldsetCase): string {
   if (!row.labels) return ''
   const { expected, must_not_report: traps } = row.labels
-  return `${expected} esperada${expected === 1 ? '' : 's'} · ${traps} trampa${traps === 1 ? '' : 's'}`
+  const defects = expected === 1 ? '1 defecto esperado' : `${expected} defectos esperados`
+  return `${defects} · ${traps} señuelo${traps === 1 ? '' : 's'}`
 }
 
-/** Casos del gold set y el formulario que hace lo mismo que `make eval` (083). */
+/** Los casos de referencia y el formulario que hace lo mismo que `make eval` (083). */
 export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) {
   const { modal, notification } = App.useApp()
   const { isOperador } = useSession()
@@ -73,7 +74,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       setList(await api.get<GoldsetList>('/api/goldset'))
       setError(null)
     } catch (caught) {
-      setError(failureText(caught, 'No se pudo leer el gold set'))
+      setError(failureText(caught, 'No se pudieron leer los casos de referencia'))
     }
   }, [example])
 
@@ -133,18 +134,18 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       const result = await postConfirmed<GoldsetLaunch>(
         '/api/goldset/launch',
         {},
-        ask('Lanzar el gold set como reviews'),
+        ask('Lanzar reviews completas de los casos de referencia'),
       )
       if (result !== null) {
         const keys = (result.runs ?? []).map((run) => run.review_key).filter((key) => key !== '')
         if (keys.length > 0) openGoldsetCards(containerApi, keys)
         requestReviewsRefresh()
-        notification.success({ title: 'Gold set encolado como reviews', description: 'Cada caso tiene su ficha.' })
+        notification.success({ title: 'Reviews completas encoladas', description: 'Cada caso tiene su ficha.' })
       }
     } catch (caught) {
       notification.error({
-        title: 'No se pudo lanzar el gold set',
-        description: failureText(caught, 'No se pudo lanzar el gold set'),
+        title: 'No se pudieron lanzar las reviews completas',
+        description: failureText(caught, 'No se pudieron lanzar las reviews completas'),
         duration: 0,
       })
     } finally {
@@ -156,7 +157,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
   if (example) {
     return (
       <div className="panel-scroll">
-        <Typography.Text>En el ejemplo no hay gold set.</Typography.Text>
+        <Typography.Text>En el ejemplo no hay casos de referencia.</Typography.Text>
       </div>
     )
   }
@@ -209,12 +210,12 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             },
             { title: <HelpTip term="tamano">Tamaño</HelpTip>, dataIndex: 'size' },
             {
-              title: <HelpTip term="etiqueta">Etiquetas</HelpTip>,
+              title: <HelpTip term="anotacion">Anotaciones</HelpTip>,
               render: (_, row) =>
                 row.error ? <Alert type="error" title={row.error} /> : labelsText(row),
             },
             {
-              title: <HelpTip term="grabacion-versionada">Grabaciones</HelpTip>,
+              title: <HelpTip term="grabacion-oficial">Grabaciones</HelpTip>,
               render: (_, row) =>
                 (row.recordings ?? []).length === 0 ? (
                   <Typography.Text type="secondary">sin grabación</Typography.Text>
@@ -224,11 +225,11 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                       <HelpTip
                         key={item.name}
                         term="huella"
-                        extra={item.error ?? (item.fingerprint_ok ? 'La huella casa con el caso.' : 'La huella no casa: regrabar.')}
+                        extra={item.error ?? (item.fingerprint_ok ? 'La huella coincide con el caso.' : 'La huella ya no coincide: hay que regrabar.')}
                       >
                         <Tag color={item.error ? 'error' : item.fingerprint_ok ? 'success' : 'warning'}>
                           {item.name}
-                          {item.error ? ' · ilegible' : item.fingerprint_ok ? '' : ' · no casa'}
+                          {item.error ? ' · ilegible' : item.fingerprint_ok ? '' : ' · desactualizada'}
                         </Tag>
                       </HelpTip>
                     ))}
@@ -248,7 +249,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                       onClick={() => openCandidate(containerApi, item.id)}
                     >
                       {item.id} · {item.recording} · {shortDate(item.created_at)}
-                      {item.promoted_at ? ' · promovida' : ''}
+                      {item.promoted_at ? ' · ya es oficial' : ''}
                     </Button>
                   ))}
                 </Flex>
@@ -276,8 +277,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
               options={(['report', 'live', 'record', 'banco'] as const).map((value) => ({
                 value,
                 label: (
-                  <HelpTip term={formModeTerm(value)} focusable={false}>
-                    {MODE_LABELS[value]}
+                  <HelpTip term={formModeOf(value).term} focusable={false}>
+                    {formModeOf(value).label}
                   </HelpTip>
                 ),
               }))}
@@ -286,8 +287,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             {mode !== 'banco' ? (
               <Flex wrap gap={12}>
                 <Checkbox checked={tools || verifierImpliesTools} disabled={verifierImpliesTools} onChange={(event) => setTools(event.target.checked)}>
-                  <HelpTip term="herramientas" focusable={false}>
-                    Herramientas
+                  <HelpTip term="leer-otros-ficheros" focusable={false}>
+                    Leer otros ficheros
                   </HelpTip>
                 </Checkbox>
                 <Checkbox checked={verifier} onChange={(event) => setVerifier(event.target.checked)}>
@@ -297,8 +298,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 </Checkbox>
                 {mode === 'report' ? (
                   <Checkbox checked={strict} onChange={(event) => setStrict(event.target.checked)}>
-                    <HelpTip term="guardia-estricta" focusable={false}>
-                      Estricta (las compuertas cuentan como fallo)
+                    <HelpTip term="prueba-de-regresion-estricta" focusable={false}>
+                      Fallar si falla un control
                     </HelpTip>
                   </Checkbox>
                 ) : null}
@@ -316,7 +317,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 onChange={(value: string) => setCandidate(value)}
                 style={{ maxWidth: 520 }}
                 options={[
-                  { value: '', label: 'Grabación versionada' },
+                  { value: '', label: 'Grabación oficial' },
                   ...candidates.map((item) => ({
                     value: item.id,
                     label: `Candidata ${item.id} · ${item.case} · ${item.recording}`,
@@ -338,14 +339,15 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 </HelpTip>
               </Button>
               <Button loading={pending} onClick={() => void launchAsReviews()}>
-                <HelpTip term="lanzar-como-reviews" focusable={false}>
-                  Lanzar como reviews
+                <HelpTip term="lanzar-reviews-completas" focusable={false}>
+                  Lanzar reviews completas
                 </HelpTip>
               </Button>
             </Flex>
             <Typography.Text type="secondary">
-              «Medir» corre el harness de correctness y da el número comparable con la base. «Lanzar como
-              reviews» corre todos los casos por el grafo publicado entero y abre una ficha por caso.
+              «Medir» corre el medidor con correctness y da el número que se compara con la referencia.
+              «Lanzar reviews completas» pasa todos los casos por la review publicada entera y abre una ficha
+              por caso.
             </Typography.Text>
             {jobId !== null ? (
               <JobProgress

@@ -1,5 +1,5 @@
 /**
- * El gold set desde el escritorio (083): tipos de la API, la estimación de gasto
+ * Los casos de referencia (el gold set) desde el escritorio (083): tipos de la API, la estimación de gasto
  * y el flujo de confirmación. La API exige `confirm` a lo que gasta: sin él
  * responde `409` con la estimación, el diálogo la enseña y, con el sí, se repite
  * la petición con `confirm: true` (D2).
@@ -78,10 +78,10 @@ export interface JobStatus {
 }
 
 export const MODE_LABELS: Record<EvalMode, string> = {
-  report: 'Replay',
+  report: 'Repetición',
   live: 'En vivo',
   record: 'Regrabar',
-  banco: 'Banco',
+  banco: 'Comparativa',
 }
 
 /** «al menos 10 llamadas al modelo en 7 casos, y hasta 35 más del verificador». */
@@ -154,7 +154,7 @@ function finished(status: JobStatus | null): boolean {
   return status?.state === 'hecho' || status?.state === 'fallido'
 }
 
-/** Sigue un trabajo hasta que acaba. La verdad de la medida es su corrida. */
+/** Sigue un trabajo hasta que acaba. La verdad de la medida es su medición. */
 export function useEvalJob(jobId: string | null): { status: JobStatus | null; error: string | null } {
   const [status, setStatus] = useState<JobStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
