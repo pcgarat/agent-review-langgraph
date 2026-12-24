@@ -41,7 +41,7 @@ de producción; los tests del worker siguen en verde.
       con el nodo que perdió la etiqueta. Tests en `test_eval_runs.py`.
 - [ ] **AF10** Las etiquetas de otros roles que el código de los siete casos ya
       tiene entran en `labels.yaml`, sin tocar el código de los casos.
-- [ ] **AF11** El escritorio enseña las causas nuevas y el informe por rol
+- [x] **AF11** El escritorio enseña las causas nuevas y el informe por rol
       (`EvalCard.tsx`), con su vocabulario en la ayuda (`evalTerms`).
 
 **Checkpoint B.** Una corrida da el informe por rol y por momento, y cada

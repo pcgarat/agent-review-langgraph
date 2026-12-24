@@ -8,6 +8,7 @@ import { HelpTip } from '@/help/HelpTip'
 import { openCandidate } from '@/panels/desk/evalTabs'
 import { failureText } from '@/panels/desk/goldset'
 import { openMainReview } from '@/panels/desk/reviewTabs'
+import { RoleReport, type RoleTotals } from '@/panels/desk/RoleReport'
 import { foundText, percentText, runTabTitle, runTitle, runWhen, type RunSummary } from '@/panels/desk/runLabel'
 import type { PanelParams } from '@/workspace/registry'
 
@@ -35,6 +36,8 @@ interface RunDetail {
   command?: string
   config_document?: { name?: string; recording?: string; recorded_to?: string; tools?: boolean; verifier?: boolean }
   cells: CellRow[]
+  /** Lo de cada rol sumando los casos medidos (088 AF8). Vacío en una medición anterior. */
+  by_role?: Record<string, RoleTotals>
 }
 
 type RunRow = RunSummary
@@ -55,6 +58,19 @@ interface CompareRow {
  */
 export function isUnrecorded(cell: Pick<CellRow, 'invalid'>): boolean {
   return cell.invalid.startsWith('sin grabación')
+}
+
+/**
+ * El detalle de un motivo, con nombre. El de «Fuera de su vista» es la
+ * dificultad; el de un nodo (088 AF9) es `nodo: hallazgo`, y se enseña el hallazgo.
+ */
+export function causeDetail(cause: string, detail: string): string {
+  if (cause === 'invisible') return difficultyOf(detail).label
+  if (cause === 'verificador' || cause === 'politica' || cause === 'cupo') {
+    const finding = detail.split(': ').slice(1).join(': ')
+    return finding ? `hallazgo ${finding}` : ''
+  }
+  return detail
 }
 
 /** Lo que `STRICT=1` diría con su código de salida, dicho con palabras. */
@@ -370,8 +386,7 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
                     .filter((item) => item.cause !== 'acierto')
                     .map((item, index, all) => {
                       const cause = causeOf(item.cause)
-                      // El detalle de «Fuera de su vista» es la dificultad: también con nombre.
-                      const detail = item.cause === 'invisible' ? difficultyOf(item.detail).label : item.detail
+                      const detail = causeDetail(item.cause, item.detail)
                       return (
                         <span key={`${item.id}:${item.cause}`}>
                           {item.id}:{' '}
@@ -396,6 +411,7 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
             },
           ]}
         />
+        <RoleReport byRole={run.by_role ?? {}} />
         <CompareWith runId={run.id} />
       </Flex>
     </div>

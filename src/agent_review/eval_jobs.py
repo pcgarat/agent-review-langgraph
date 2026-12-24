@@ -719,6 +719,8 @@ def _score(case: Any, run: Any, *, tools: bool, mode: str, config_name: str = "f
         config_name=config_name,
         kept=getattr(run, "kept", None),
         shown=getattr(run, "shown", None),
+        sources=getattr(run, "sources", None),
+        usage_by_role=getattr(run, "usage_by_role", None),
     )
 
 

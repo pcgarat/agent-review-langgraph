@@ -374,6 +374,33 @@ Así no se puede «mejorar» publicando más ruido: subir los encontrados a cost
 > [!TECH]
 > En el código, *dominancia*: `harness.compare()`. Una métrica sin medir (`None`) no cuenta ni como subida ni como bajada.
 
+### Punto de medida {#punto-de-medida}
+
+En qué momento de la review se cuenta lo encontrado: **lo encontrado** (lo que juntó el grafo, antes de la política), **tras la política** (lo que la política deja pasar) y **lo publicado** (lo que entra en el cupo del comentario).
+
+«Encontrados» en la tabla de la ficha es siempre lo encontrado. La tabla «Por rol» deja elegir el punto: si «Lo publicado» baja, lo perdió la política o el cupo.
+
+> [!TECH]
+> `moments` en el informe del caso: `merged`, `policy` y `published`, cada uno con `tp`, `fp`, `fp_labeled`, `fn`, recall y precisión (088 AF7). Los dos últimos salen de `graph.build.publication_plan`, la misma selección que usa `publish`.
+
+### Por rol {#informe-por-rol}
+
+Lo que encontró, lo que publicó sin ser cierto y lo que costó cada persona de la review, sumando los casos de la medición.
+
+Cada fila es una persona, más el verificador y el orquestador, que solo cuentan por su coste. Una persona sin anotaciones en los casos no tiene encontrados ni precisión, pero sí señuelos y coste. Las llamadas y los tokens son los de la grabación.
+
+> [!TECH]
+> `by_role` de `GET /api/eval-runs/{id}`, que suma el `by_role` de cada celda con `eval_runs.aggregate_by_role` (088 AF8). La persona de un hallazgo sale de `finding_sources` o del prefijo de su id. Las mediciones anteriores no lo traen y la tabla no sale.
+
+### Muestra por rol {#muestra-por-rol}
+
+Si una persona tiene anotaciones bastantes en los casos para leer su número.
+
+**Suficiente** con cinco o más; **Muestra insuficiente** con menos, y entonces el porcentaje no sostiene una conclusión; **Sin anotaciones** si no tiene ninguna. Con los casos de hoy, solo Corrección llega.
+
+> [!TECH]
+> `sample`: `ok`, `insuficiente` o `sin etiquetas`, con `eval_runs.MIN_ROLE_LABELS = 5`.
+
 ### Comparar con {#comparar}
 
 Pone esta medición frente a otra que elijas y da un veredicto por cada fila que tengan en común.
@@ -558,6 +585,33 @@ Es la señal de que hay que mirar el texto del revisor o su guía. Ver la [guía
 
 > [!TECH]
 > Código `revisor`.
+
+### Lo refutó el verificador {#motivo-refutado}
+
+El grafo encontró el defecto, pero el verificador dijo que era falso y la política no lo publicó.
+
+Solo sale en una medida del grafo de producción. El detalle dice qué hallazgo era. Es la señal de que hay que mirar la guía del verificador, no la del revisor.
+
+> [!TECH]
+> Código `verificador`: el hallazgo que casa la anotación en `merged` salió `refuted` y no está entre lo que deja pasar la política (`eval_runs.attribute`, 088 AF9). El detalle es `verify: <id del hallazgo>`.
+
+### Lo filtró la política {#motivo-filtrado-por-la-politica}
+
+El grafo encontró el defecto, pero la política no lo publicó, sin que el verificador lo refutara.
+
+Pasa, por ejemplo, con un hallazgo que la política descarta por su severidad o su confianza. El detalle dice qué hallazgo era.
+
+> [!TECH]
+> Código `politica`: la decisión de la política sobre ese hallazgo es no publicarlo (`PublicationMode.DROP`). El detalle es `policy: <id del hallazgo>`.
+
+### No entró en el cupo {#motivo-fuera-del-cupo}
+
+La política lo dejaba pasar, pero el comentario publica un número limitado de bloques y este quedó fuera.
+
+El detalle dice qué hallazgo era. Si pasa a menudo, el cupo es pequeño para el caso o el orden pone delante otros hallazgos.
+
+> [!TECH]
+> Código `cupo`: el hallazgo pasa la política y `ranking.quota()` lo deja fuera (`PUBLISH_QUOTA`). El detalle es `publish: <id del hallazgo>`.
 
 ## Grabaciones
 

@@ -13,7 +13,7 @@ import logging
 import re
 import secrets
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +27,12 @@ VERSIONADA = "versionada"
 OUTPUT_CAP = 2_000
 _LINE = 5
 _INVISIBLE = frozenset({"local", "cruce", "ajeno"})
+# Menos etiquetas esperadas que esto, sumando los casos de una corrida, y el rol
+# sale `insuficiente`, sin veredicto (088 D5, AF8).
+MIN_ROLE_LABELS = 5
+# Los puntos de medida del informe (088 AF7): lo que encontró el grafo, lo que
+# deja pasar la política y lo que entra en el cupo.
+MOMENTS = ("merged", "policy", "published")
 _WHITESPACE = re.compile(r"\s+")
 
 
@@ -328,9 +334,69 @@ class Run:
                 "dial_snapshot": self.dial_snapshot,
                 "config_document": self.config,
                 "cells": [cell.public() for cell in self.cells],
+                # Lo de cada rol sumando los casos medidos (088 AF8). Una
+                # corrida anterior no trae `by_role` en sus celdas: vacío.
+                "by_role": aggregate_by_role(
+                    cell.report.get("by_role")
+                    for cell in self.cells
+                    if cell.report is not None and not cell.invalid
+                ),
             }
         )
         return body
+
+
+def aggregate_by_role(
+    entries: Iterable[Mapping[str, Mapping[str, Any]] | None],
+) -> dict[str, dict[str, Any]]:
+    """El informe por rol de una corrida: la suma de sus casos (088 AF8).
+
+    Cada entrada es el `by_role` del informe de un caso. Solo cuentan para recall
+    y precision los casos en que el rol tiene etiquetas. Con menos de
+    `MIN_ROLE_LABELS` etiquetas en total, `sample` es `insuficiente` y el número
+    no sostiene un veredicto.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for by_role in entries:
+        for role, entry in (by_role or {}).items():
+            total = out.setdefault(role, {"labels": 0, "calls": 0, "tokens": 0, "cases": 0})
+            total["labels"] += int(entry.get("labels") or 0)
+            total["calls"] += int(entry.get("calls") or 0)
+            total["tokens"] += int(entry.get("tokens") or 0)
+            total["cases"] += 1
+            for name in MOMENTS:
+                point = entry.get(name)
+                if not isinstance(point, Mapping):
+                    continue
+                sums = total.setdefault(
+                    name, {"findings": 0, "tp": 0, "tp_any": 0, "fp": 0, "fp_labeled": 0}
+                )
+                sums["findings"] += int(point.get("findings") or 0)
+                sums["fp_labeled"] += int(point.get("fp_labeled") or 0)
+                if entry.get("scored"):
+                    sums["tp"] += int(point.get("tp") or 0)
+                    sums["tp_any"] += int(point.get("tp_any") or 0)
+                    sums["fp"] += int(point.get("fp") or 0)
+    for total in out.values():
+        labels = total["labels"]
+        total["sample"] = (
+            "sin etiquetas" if labels == 0 else "insuficiente" if labels < MIN_ROLE_LABELS else "ok"
+        )
+        for name in MOMENTS:
+            sums = total.get(name)
+            if not isinstance(sums, dict):
+                continue
+            sums["recall"] = _ratio(sums["tp"], labels) if labels else None
+            sums["precision"] = (
+                _ratio(sums["tp_any"], sums["tp_any"] + sums["fp"]) if labels else None
+            )
+    return dict(sorted(out.items()))
+
+
+def _ratio(numerator: int, denominator: int) -> float | None:
+    if denominator == 0:
+        return None
+    return round(numerator / denominator, 4)
 
 
 def _stamp(moment: datetime | None) -> str | None:

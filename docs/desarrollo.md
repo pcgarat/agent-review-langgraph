@@ -271,7 +271,11 @@ hallazgos, `tp`, `fp`, `fp_labeled`, recall y precision. Un rol sin etiquetas en
 el caso no se puntúa (recall y precision `null`), pero sí cuenta trampas y coste;
 `verifier` y `orchestrator` entran solo por su coste. Al final de la corrida la
 consola imprime la tabla de `harness.aggregate_by_role`, que suma los casos y
-marca `insuficiente` el rol con menos de `MIN_ROLE_LABELS` (5) etiquetas. Cuando vuelva a haber baseline, uno por
+marca `insuficiente` el rol con menos de `MIN_ROLE_LABELS` (5) etiquetas. La suma
+es `eval_runs.aggregate_by_role`: la celda guardada lleva el informe con `moments`
+y `by_role` (`eval_score.score_published`), y `GET /api/eval-runs/{id}` sirve la
+suma de la corrida, que el escritorio pinta sin recalcular (AF11). Una comparativa
+o un lanzamiento solo traen `merged`, sin coste. Cuando vuelva a haber baseline, uno por
 configuración (sin herramientas y con herramientas) y no se comparan entre sí.
 
 Tamaños: **S** un fichero y menos de 40 líneas de diff, **M** de 4 a 6 ficheros y

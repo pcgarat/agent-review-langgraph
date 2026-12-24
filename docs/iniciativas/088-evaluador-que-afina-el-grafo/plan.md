@@ -58,8 +58,9 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   fija el mínimo. Un rol que suma menos de 5 etiquetas esperadas en la corrida
   sale `insuficiente` (`harness.MIN_ROLE_LABELS`). Con los siete casos solo
   `correctness` llega (22). El informe por rol va en el JSON de cada caso y en la
-  tabla final de la consola; no se guarda en Postgres hasta que el escritorio lo
-  enseñe (AF11).
+  tabla final de la consola. *Con AF11:* la celda lo guarda en su `report`, la
+  suma vive en `eval_runs.aggregate_by_role` (la usan el harness y la API) y el
+  escritorio no recalcula.
 - **Causas por nodo (2026-12-24, AF9).** La etiqueta que `merged` casa y no
   llega a lo que deja pasar la política es del `verificador` si su hallazgo
   salió `refuted`, y de `politica` si no; la que pasa la política y queda fuera

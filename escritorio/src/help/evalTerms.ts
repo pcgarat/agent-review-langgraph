@@ -84,6 +84,24 @@ const CAUSE: Record<string, EvalTerm> = {
   roster: { label: 'No lo eligió el orquestador', term: 'motivo-no-elegido' },
   ancla: { label: 'Mal situado', term: 'motivo-mal-situado' },
   revisor: { label: 'No lo vio', term: 'motivo-no-lo-vio' },
+  // 088 AF9: el grafo lo encontró y un nodo de después lo perdió.
+  verificador: { label: 'Lo refutó el verificador', term: 'motivo-refutado' },
+  politica: { label: 'Lo filtró la política', term: 'motivo-filtrado-por-la-politica' },
+  cupo: { label: 'No entró en el cupo', term: 'motivo-fuera-del-cupo' },
+}
+
+/** Si un rol tiene anotaciones bastantes para leer su número (088 AF8). */
+const SAMPLE: Record<string, EvalTerm> = {
+  'sin etiquetas': { label: 'Sin anotaciones', term: 'muestra-por-rol', color: 'default' },
+  insuficiente: { label: 'Muestra insuficiente', term: 'muestra-por-rol', color: 'warning' },
+  ok: { label: 'Suficiente', term: 'muestra-por-rol', color: 'success' },
+}
+
+/** Los tres puntos de medida del informe (088 AF7). */
+const MOMENT: Record<string, EvalTerm> = {
+  merged: { label: 'Lo encontrado', term: 'punto-de-medida' },
+  policy: { label: 'Tras la política', term: 'punto-de-medida' },
+  published: { label: 'Lo publicado', term: 'punto-de-medida' },
 }
 
 /** La dificultad de una anotación, que sale en el detalle de «Fuera de su vista». */
@@ -116,6 +134,9 @@ export const verdictOf = (code: string): EvalTerm =>
 export const gateOf = (code: string): EvalTerm => GATE[code] ?? { label: code, term: 'control-obligatorio' }
 export const causeOf = (code: string): EvalTerm => CAUSE[code] ?? { label: code, term: 'motivo' }
 export const difficultyOf = (code: string): EvalTerm => DIFFICULTY[code] ?? { label: code, term: 'dificultad' }
+export const sampleOf = (code: string): EvalTerm => SAMPLE[code] ?? { label: code, term: 'muestra-por-rol' }
+export const momentOf = (code: string): EvalTerm => MOMENT[code] ?? { label: code, term: 'punto-de-medida' }
+export const MOMENTS = ['merged', 'policy', 'published'] as const
 export const jobStateOf = (code: string): EvalTerm =>
   JOB_STATE[code] ?? { label: code, term: 'medicion-en-marcha' }
 
@@ -142,6 +163,12 @@ export const RAW_CODES: readonly string[] = [
   'roster',
   'ancla',
   'revisor',
+  'politica',
+  'merged',
+  'policy',
+  'published',
+  'verifier',
+  'orchestrator',
   'cli',
   'corriendo',
   'hecho',

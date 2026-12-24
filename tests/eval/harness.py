@@ -21,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from agent_review import eval_runs
 from agent_review.adapters.budget_memory import InMemoryBudget
 from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
@@ -498,12 +499,12 @@ def measure(
     )
 
 
-MOMENTS = ("merged", "policy", "published")
+MOMENTS = eval_runs.MOMENTS
 
 
 # Menos etiquetas esperadas que esto, sumando los casos de una corrida, y el rol
-# sale `muestra insuficiente`, sin veredicto (088 D5, AF8).
-MIN_ROLE_LABELS = 5
+# sale `insuficiente`, sin veredicto (088 D5, AF8).
+MIN_ROLE_LABELS = eval_runs.MIN_ROLE_LABELS
 
 
 def persona_of(finding: Finding, sources: Mapping[str, str]) -> str:
@@ -608,45 +609,9 @@ def format_by_role(totals: Mapping[str, Mapping[str, Any]]) -> list[str]:
 def aggregate_by_role(reports: Sequence[Report]) -> dict[str, dict[str, Any]]:
     """El informe por rol de una corrida: la suma de sus casos (088 AF8).
 
-    Solo cuentan para recall y precision los casos en que el rol tiene etiquetas.
-    Con menos de `MIN_ROLE_LABELS` etiquetas en total, `sample` es
-    `insuficiente` y el número no sostiene un veredicto.
+    La suma es `eval_runs.aggregate_by_role`, la misma que sirve la API.
     """
-    out: dict[str, dict[str, Any]] = {}
-    for report in reports:
-        for role, entry in report.by_role.items():
-            total = out.setdefault(role, {"labels": 0, "calls": 0, "tokens": 0, "cases": 0})
-            total["labels"] += int(entry.get("labels") or 0)
-            total["calls"] += int(entry.get("calls") or 0)
-            total["tokens"] += int(entry.get("tokens") or 0)
-            total["cases"] += 1
-            for name in MOMENTS:
-                point = entry.get(name)
-                if not isinstance(point, Mapping):
-                    continue
-                sums = total.setdefault(
-                    name, {"findings": 0, "tp": 0, "tp_any": 0, "fp": 0, "fp_labeled": 0}
-                )
-                sums["findings"] += int(point.get("findings") or 0)
-                sums["fp_labeled"] += int(point.get("fp_labeled") or 0)
-                if entry.get("scored"):
-                    sums["tp"] += int(point.get("tp") or 0)
-                    sums["tp_any"] += int(point.get("tp_any") or 0)
-                    sums["fp"] += int(point.get("fp") or 0)
-    for total in out.values():
-        labels = total["labels"]
-        total["sample"] = (
-            "sin etiquetas" if labels == 0 else "insuficiente" if labels < MIN_ROLE_LABELS else "ok"
-        )
-        for name in MOMENTS:
-            sums = total.get(name)
-            if not isinstance(sums, dict):
-                continue
-            sums["recall"] = _ratio(sums["tp"], labels) if labels else None
-            sums["precision"] = (
-                _ratio(sums["tp_any"], sums["tp_any"] + sums["fp"]) if labels else None
-            )
-    return dict(sorted(out.items()))
+    return eval_runs.aggregate_by_role(report.by_role for report in reports)
 
 
 def _moment(case: Case, findings: Sequence[Finding]) -> dict[str, float | int | None]:

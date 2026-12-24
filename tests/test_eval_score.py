@@ -66,8 +66,14 @@ def test_una_etiqueta_refutada_y_tirada_por_la_politica_es_del_verificador() -> 
     assert rows["corte-exclusivo"]["cause"] == "verificador"
     assert rows["corte-exclusivo"]["detail"] == "verify: correctness-1"
     assert refutada.report is not None and refutada.report["metrics"]["recall"] == 1.0
+    # La celda guarda los tres puntos y el reparto por rol (088 AF8).
+    assert refutada.report["moments"]["policy"]["recall"] == 0.0
+    assert refutada.report["by_role"]["correctness"]["merged"]["tp"] == 1
+    assert refutada.report["by_role"]["correctness"]["published"]["tp"] == 0
 
-    viva = hallazgo.model_copy(update={"verification": Verification.UNVERIFIED, "verification_evidence": []})
+    viva = hallazgo.model_copy(
+        update={"verification": Verification.UNVERIFIED, "verification_evidence": []}
+    )
     cupo = score_published(case, [viva], kept=[viva], shown=[], config_name="grafo")
     assert {row["id"]: row["cause"] for row in cupo.attribution}["corte-exclusivo"] == "cupo"
 

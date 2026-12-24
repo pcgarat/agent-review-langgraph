@@ -412,3 +412,64 @@ def test_el_listado_dice_los_casos_de_cada_corrida(run_store: Any) -> None:
     run = run_store.get(banco)
     assert run is not None
     assert run.public()["cases"] == ["m-pedido", "s-reintento"]
+
+
+def test_la_corrida_publica_suma_por_rol_lo_de_sus_celdas() -> None:
+    # 088 AF8/AF11: la API da el informe por rol de la corrida; el escritorio no
+    # suma. Una celda sin medida no cuenta y una corrida anterior trae vacío.
+    def por_rol(labels: int, tp: int) -> dict[str, object]:
+        punto = {"findings": tp, "tp": tp, "tp_any": tp, "fp": 1, "fp_labeled": 0}
+        return {
+            "correctness": {
+                "labels": labels,
+                "scored": True,
+                "calls": 1,
+                "tokens": 10,
+                "merged": punto,
+                "policy": punto,
+                "published": punto,
+            },
+            "verifier": {"labels": 0, "scored": False, "calls": 4, "tokens": 40},
+        }
+
+    store = MemoryEvalRunStore()
+    run_id = store.open_run(
+        mode="replay",
+        origin="cli",
+        command="eval",
+        config={"name": "grafo"},
+        guide_hash="",
+        cells=[("a", "grafo", ""), ("b", "grafo", ""), ("c", "grafo", "")],
+        frozen=True,
+    )
+    store.close_cell(run_id, case_name="a", config_name="grafo", report={"by_role": por_rol(2, 1)})
+    store.close_cell(run_id, case_name="b", config_name="grafo", report={"by_role": por_rol(3, 3)})
+    store.close_cell(run_id, case_name="c", config_name="grafo", invalid="fingerprint")
+    run = store.get(run_id)
+    assert run is not None
+    by_role = run.public()["by_role"]
+    assert isinstance(by_role, dict)
+    assert by_role["correctness"]["labels"] == 5
+    assert by_role["correctness"]["sample"] == "ok"
+    assert by_role["correctness"]["published"]["recall"] == 0.8
+    assert by_role["correctness"]["published"]["precision"] == round(4 / 6, 4)
+    assert by_role["verifier"] == {
+        "labels": 0,
+        "calls": 8,
+        "tokens": 80,
+        "cases": 2,
+        "sample": "sin etiquetas",
+    }
+
+    vieja = store.open_run(
+        mode="replay",
+        origin="cli",
+        command="eval",
+        config={"name": "fabrica"},
+        guide_hash="",
+        cells=[("a", "fabrica", "")],
+        frozen=True,
+    )
+    store.close_cell(vieja, case_name="a", config_name="fabrica", report={"metrics": {}})
+    corrida = store.get(vieja)
+    assert corrida is not None and corrida.public()["by_role"] == {}

@@ -113,15 +113,23 @@ def score_published(
     config_name: str = "",
     kept: Sequence[Any] | None = None,
     shown: Sequence[Any] | None = None,
+    sources: Mapping[str, str] | None = None,
+    usage_by_role: Mapping[str, Mapping[str, int | None]] | None = None,
 ) -> Scored:
     """Informe, compuertas y atribución de unos hallazgos ya publicados.
 
     `findings` es `merged`. Con `kept` (lo que deja pasar la política) y `shown`
     (lo que entra en el cupo), la atribución dice en qué nodo se perdió una
-    etiqueta que `merged` sí casaba (088 AF9).
+    etiqueta que `merged` sí casaba (088 AF9), y el informe lleva los tres puntos
+    de medida y el reparto por rol, con `sources` y `usage_by_role` (AF8).
     """
     harness, banco = _modules()
     result = harness.match(case, findings)
+    moments = (
+        {"merged": findings, "policy": kept, "published": shown}
+        if kept is not None and shown is not None
+        else None
+    )
     kept_ids = list(harness.match(case, kept).expected) if kept is not None else None
     shown_ids = list(harness.match(case, shown).expected) if shown is not None else None
     refuted = [
@@ -129,7 +137,15 @@ def score_published(
         for label_id, finding in result.expected.items()
         if getattr(finding, "verification", None) is Verification.REFUTED
     ]
-    report = harness.measure(case, findings, mode=mode, skipped=skipped or None)
+    report = harness.measure(
+        case,
+        findings,
+        mode=mode,
+        skipped=skipped or None,
+        moments=moments,
+        sources=sources,
+        usage_by_role=usage_by_role,
+    )
     hits = banco.gate_hits(case, report)
     verdict = ""
     if baseline is not None:
@@ -269,6 +285,9 @@ def _close_live(
         path=path,
         mode="live",
         baseline=baseline,
+        # La persona de cada hallazgo, para el informe por rol (088 AF8). Sin
+        # política ni cupo: un lanzamiento solo puntúa `merged`.
+        sources=sources if isinstance(sources := values.get("finding_sources"), Mapping) else None,
     )
     shape = values.get("graph_shape")
     store.close_cell(

@@ -40,6 +40,12 @@ vi.mock('@/api/client', async () => {
 vi.mock('@/config/workspace', () => ({ useWorkspace: () => ({ mode: 'live' }) }))
 
 const CAUSES = ['trampa', 'invisible', 'lote', 'puerta', 'roster', 'ancla', 'revisor']
+// 088 AF9: el nodo que la perdió va en el detalle, `nodo: hallazgo`.
+const NODE_CAUSES = [
+  { cause: 'verificador', detail: 'verify: correctness-1' },
+  { cause: 'politica', detail: 'policy: security-2' },
+  { cause: 'cupo', detail: 'publish: arch-3' },
+]
 
 function cell(config: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -75,12 +81,38 @@ const RUN = {
         { code: 'trampa', detail: 'x' },
         { code: 'lote', detail: 'x' },
       ],
-      attribution: CAUSES.map((cause, index) => ({ id: `a${index}`, cause, detail: 'ajeno' })),
+      attribution: [
+        ...CAUSES.map((cause, index) => ({ id: `a${index}`, cause, detail: 'ajeno' })),
+        ...NODE_CAUSES.map((item, index) => ({ id: `n${index}`, ...item })),
+      ],
     }),
     cell('auto', { verdict: 'no concluyente' }),
     cell('grafo', { case: 'm-dos' }),
     cell('publicada', { case: 'm-dos', invalid: 'la huella no casa', report: null }),
   ],
+  // 088 AF8: el informe por rol de la medición, como lo suma la API.
+  by_role: {
+    correctness: {
+      labels: 22,
+      calls: 21,
+      tokens: 304364,
+      cases: 7,
+      sample: 'ok',
+      merged: { findings: 30, tp: 13, tp_any: 13, fp: 12, fp_labeled: 6, recall: 0.5909, precision: 0.52 },
+      policy: { findings: 28, tp: 13, tp_any: 13, fp: 10, fp_labeled: 5, recall: 0.5909, precision: 0.5652 },
+      published: { findings: 28, tp: 13, tp_any: 13, fp: 10, fp_labeled: 5, recall: 0.5909, precision: 0.5652 },
+    },
+    security: {
+      labels: 2,
+      calls: 14,
+      tokens: 202706,
+      cases: 7,
+      sample: 'insuficiente',
+      merged: { findings: 3, tp: 1, tp_any: 1, fp: 2, fp_labeled: 2, recall: 0.5, precision: 0.3333 },
+    },
+    verifier: { labels: 0, calls: 234, tokens: 757920, cases: 7, sample: 'sin etiquetas' },
+    orchestrator: { labels: 0, calls: 17, tokens: 107651, cases: 7, sample: 'sin etiquetas' },
+  },
 }
 
 const RUNS = ['base', 'compuertas', 'invalida', 'muestra', 'no concluyente', 'mejora', ''].map((conclusion, index) => ({
@@ -152,6 +184,33 @@ describe('vocabulario de Evaluaciones', () => {
     expect(screen.getAllByText('1 de 2 · 50 %')).not.toHaveLength(0)
     // La cabecera y la celda dicen qué se midió (088 AF39).
     expect(screen.getAllByText('Grafo de producción').length).toBeGreaterThanOrEqual(2)
+    // Los motivos de un nodo (088 AF9).
+    expect(screen.getByText('Lo refutó el verificador')).toBeTruthy()
+    expect(screen.getByText('Lo filtró la política')).toBeTruthy()
+    expect(screen.getByText('No entró en el cupo')).toBeTruthy()
+    // El informe por rol (088 AF8), con nombre y sin códigos.
+    expect(screen.getByText('Por rol')).toBeTruthy()
+    expect(screen.getByText('Corrección')).toBeTruthy()
+    expect(screen.getByText('Muestra insuficiente')).toBeTruthy()
+    expect(screen.getByText('Orquestador')).toBeTruthy()
+    expect(screen.getAllByText('Sin anotaciones')).toHaveLength(2)
+    expect(screen.getByText('59 %')).toBeTruthy()
+    expect(screen.getByText(/286 llamadas/)).toBeTruthy()
     expect(visibleCodes()).toEqual([])
+  })
+
+  it('una medición anterior, sin informe por rol, no enseña la tabla', async () => {
+    harness.get.mockImplementation((path: string) =>
+      path === `/api/eval-runs/${RUN.id}` ? Promise.resolve({ ...RUN, by_role: undefined }) : Promise.reject(new Error(path)),
+    )
+    shell(
+      <EvalCard
+        api={{ setTitle: vi.fn() } as never}
+        containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+        params={{ panel: 'eval', runId: RUN.id }}
+      />,
+    )
+    expect(await screen.findByText('Controles fallidos')).toBeTruthy()
+    expect(screen.queryByText('Por rol')).toBeNull()
   })
 })
