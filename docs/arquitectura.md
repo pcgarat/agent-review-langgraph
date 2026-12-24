@@ -768,8 +768,10 @@ dicen lo mismo). Implementada el 2026-12-24, pendiente de PR:
 botón y `F1`, panel de ayuda, glosario, pantallas, guías y tooltips de
 Evaluaciones). En borrador, sin código:
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
-solo sitio del cupo) y [082](iniciativas/082-evaluador-que-propone/spec.md) (el
-evaluador propone mejoras y las mide). Implementada con el PR #127 y archivada el 2026-12-24
+solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
+evaluador propone mejoras y las mide) y
+[085](iniciativas/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
+contar lo que pasó: D43–D45). Implementada con el PR #127 y archivada el 2026-12-24
 ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)):
 [083](iniciativas/archivo/083-gold-set-desde-el-escritorio/spec.md) (el gold set se
 maneja entero desde el escritorio). Retiradas el 2026-12-22, sin código: la 072 (el
@@ -967,9 +969,9 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D35 | **Un PR de más de 20 000 líneas no se revisa en GitHub** | **Resuelta (060 B0).** Un 406 cuyo cuerpo dice que el diff no cabe abre el clon (`GET /workspaces/{id}/diff`). Otro 406 no lo abre. Un 200 con cuerpo vacío es un diff, no «esta fuente no sirve»: no se sustituye por los parches. El `git diff` se lee a trozos y, si pasa de 32 MiB, se mata y la fuente falla. Una ruta vetada no entra en el texto, tampoco cuando el bloque es un renombre cuyo origen está vetado; esas rutas quedan ignoradas. Sin clon, valen los parches de la lista, ya sin las vetadas, y sus anclas salen de ese texto, no de otra llamada a la API. Sin ninguna fuente, el PR recibe un comentario y la review termina sin reintento. `scope`, el anclaje y el fix leen el mismo texto, por PR y `head`. |
 | D37 | **Los lotes separan al llamador del llamado** | `llm_batch_max_chars` parte el diff por tamaño, sin mirar qué fichero llama a cuál. En el PR 107, `ReviewCard.tsx` y `ReviewLog.tsx` cayeron en lotes distintos, y «no pude leer X en este lote» se repite decenas de veces en las notas. Unos 55 de los 65 hallazgos se zanjaban con código del propio PR. Sin iniciativa. |
 | D42 | **El gasto de la review pasa del total** | En el PR 107 las personas gastaron 3,19 M con `llm_budget_tokens_per_pr` en 2 M. El `False` de `reserve` es vinculante, pero el turno final de salvamento se hace sin reserva (`tool_loop.py`, B4). Con 11 personas y 9 lotes cada una, esos turnos bastan para explicar el exceso; no está medido. Sin iniciativa. |
-| D43 | **«sin grabación» se pinta como «inválida»** | Un caso sin `recorded.json` sale en la ficha de la corrida con recall «inválida» y la etiqueta roja `invalida`, pero ni `conclude()` ni `strictVerdict()` lo cuentan como medida inválida, y `CONTEXT.md` reserva ese nombre para lo que no se pudo puntuar. La ayuda de la 084 lo explica; falta decidir si la ficha lo pinta aparte. |
-| D44 | **«Estricta» viaja oculta** | En el panel Gold set, marcar «Estricta» en Replay y cambiar a otro modo oculta la casilla pero deja `strict: true` en la petición; `_report` saldría con 1 también en vivo. |
-| D45 | **Un *replay* se para en el primer caso inválido** | `run_eval` guarda la corrida y termina al primer caso con la huella rota: los siguientes no se miden. No lo dicen `CONTEXT.md` ni el ADR-0071; la ayuda de la 084 sí. |
+| D43 | **«sin grabación» se pinta como «inválida»** | Un caso sin `recorded.json` sale en la ficha de la corrida con recall «inválida» y la etiqueta roja `invalida`, pero ni `conclude()` ni `strictVerdict()` lo cuentan como medida inválida, y `CONTEXT.md` reserva ese nombre para lo que no se pudo puntuar. La ayuda de la 084 lo explica; falta decidir si la ficha lo pinta aparte. Lo arregla la [085](iniciativas/085-corrida-sin-equivocos/spec.md). |
+| D44 | **«Estricta» viaja oculta** | En el panel Gold set, marcar «Estricta» en Replay y cambiar a otro modo oculta la casilla pero deja `strict: true` en la petición; `_report` saldría con 1 también en vivo. Lo arregla la [085](iniciativas/085-corrida-sin-equivocos/spec.md). |
+| D45 | **Un *replay* se para en el primer caso inválido** | `run_eval` guarda la corrida y termina al primer caso con la huella rota: los siguientes no se miden. No lo dicen `CONTEXT.md` ni el ADR-0071; la ayuda de la 084 sí. Lo arregla la [085](iniciativas/085-corrida-sin-equivocos/spec.md). |
 
 ---
 
