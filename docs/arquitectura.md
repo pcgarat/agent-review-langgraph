@@ -756,7 +756,7 @@ despliegue se queda en 3. Implementada con el PR #121 y
 archivada el 2026-12-23: [076](iniciativas/archivo/076-inline-con-commit/spec.md)
 (el inline llega a GitHub). Implementada con el PR #125 y archivada el 2026-12-23:
 [075](iniciativas/archivo/075-recorrido-que-cuenta/spec.md) (el recorrido
-cuenta lo que pasó). Aprobada el 2026-12-24, sin código todavía:
+cuenta lo que pasó). Implementada el 2026-12-24, sin PR todavía:
 [077](iniciativas/077-puerta-y-orquestador/spec.md) (la puerta y el orquestador
 dicen lo mismo). En borrador, sin código:
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un

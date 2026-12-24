@@ -2,7 +2,7 @@
 
 # La puerta y el orquestador dicen lo mismo
 
-> **Estado:** aprobada (2026-12-24)
+> **Estado:** implementada (2026-12-24)
 
 ## Objetivo
 
