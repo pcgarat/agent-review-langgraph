@@ -769,8 +769,8 @@ botón y `F1`, panel de ayuda, glosario, pantallas, guías y tooltips de
 Evaluaciones). En borrador, sin código:
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
 solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
-evaluador propone mejoras y las mide). Implementada el 2026-12-24, pendiente de PR:
-[085](iniciativas/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
+evaluador propone mejoras y las mide). Implementada con el PR #132 y archivada el 2026-12-24:
+[085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
 contar lo que pasó: un caso sin grabación sale en gris, «Fallar si falla un
 control» solo viaja con Repetición, un *replay* mide todos los casos y el control
 de señuelo dice su motivo). Implementada con el PR #131 y archivada el 2026-12-24:

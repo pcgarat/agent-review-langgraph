@@ -2,16 +2,18 @@
 
 # La corrida no se equivoca al contar lo que pasó
 
-> **Estado:** implementada (2026-12-24)
+> **Estado:** implementada (2026-12-24, PR #132)
+>
+> **Implementada:** 2026-12-24. El control de señuelo con su motivo en `tests/eval/banco.py` y su recuento en `tests/eval/harness.py`; el *replay* que mide todos los casos en `src/agent_review/eval_jobs.py`; el gris y «Fallar si falla un control» en `escritorio/src/panels/desk/EvalCard.tsx` y `GoldsetCard.tsx`; la ayuda en `src/agent_review/help/evaluaciones/`.
 
 ## Objetivo
 
 Que la ficha de una corrida y el panel Gold set digan lo mismo que el código que
 mide. Al escribir la ayuda de Evaluaciones
-([084](../archivo/084-ayuda-del-escritorio/spec.md)) salieron cuatro sitios en los que la
+([084](../084-ayuda-del-escritorio/spec.md)) salieron cuatro sitios en los que la
 pantalla, el texto o el proceso cuentan otra cosa de la que pasa, o la cuentan a
 medias. Están anotados como deuda en
-[`arquitectura.md` §7](../../arquitectura.md) (D43–D45) y la ayuda los explica tal
+[`arquitectura.md` §7](../../../arquitectura.md) (D43–D45) y la ayuda los explica tal
 como son hoy. Esta iniciativa los corrige y, al cerrarla, la ayuda y la tabla de
 deuda vuelven a decir la verdad sin explicar excepciones.
 
@@ -22,7 +24,7 @@ deuda vuelven a decir la verdad sin explicar excepciones.
 | R3 (D45) | Un Replay se para en el primer caso con la huella rota o un lote sin revisar: guarda la corrida con ese caso inválido y termina. Los casos de después no se miden y la tabla tiene menos filas que casos. | `eval_jobs.run_eval`, rama `except measure_errors()` |
 | R4 | La compuerta `trampa` salta por dos motivos (una trampa etiquetada publicada, o un P0/P1 falso sin etiqueta) y su detalle dice siempre «se publicó una trampa». El tooltip no distingue cuál fue. | `tests/eval/banco.py`, `gate_hits()` |
 
-> **Enmienda (2026-12-24).** La [086](../archivo/086-evaluaciones-en-claro/spec.md) va
+> **Enmienda (2026-12-24).** La [086](../086-evaluaciones-en-claro/spec.md) va
 > antes y cambia los nombres que ve la persona: «corrida» pasa a «medición»,
 > «compuerta» a «control obligatorio», «trampa» a «señuelo»… Los textos nuevos de
 > esta iniciativa (la etiqueta «sin grabación», los detalles del control de
@@ -34,7 +36,7 @@ deuda vuelven a decir la verdad sin explicar excepciones.
 - Cambiar qué cuenta como compuerta, cómo se calcula el recall o la conclusión.
   Se corrige cómo se enseña y cuántos casos se miden, no la regla.
 - Que el escritorio grabe el caso que falta. Grabar sigue siendo Regrabar y
-  promover ([guía](../../../src/agent_review/help/evaluaciones/guia-regrabar-un-caso.md)).
+  promover ([guía](../../../../src/agent_review/help/evaluaciones/guia-regrabar-un-caso.md)).
 - Las dos observaciones de la 084 que no son discrepancias: que la lista enseña
   las cien corridas más recientes (`RUN_CAP`), que ya dice la ayuda, y que la
   estimación de «Lanzar como reviews» no se vuelve a ver tras confirmar.
