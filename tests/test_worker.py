@@ -2580,6 +2580,7 @@ _GRAPH_ARGS = {
     "verifier_max_concurrent",
     "verifier_require_verified_for",
     "orchestrator",
+    "orchestrator_guides",
     "list_solutions",
     "diff_strategy",
     "batch_max_chars",
@@ -2630,6 +2631,7 @@ def test_build_runtime_fija_los_argumentos_de_build_graph(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_review.fix.delivery import DiffFormatter
+    from agent_review.node_prompts import orchestrator_guide_texts
     from agent_review.profile import (
         context_denylist,
         context_doc_paths,
@@ -2678,6 +2680,7 @@ def test_build_runtime_fija_los_argumentos_de_build_graph(
     assert retry.max_interval == settings.node_retry_max_interval_s
     # Orquestador y costuras con su modelo; lista de soluciones solo con orquestador.
     assert args["orchestrator"] is not None
+    assert args["orchestrator_guides"] == orchestrator_guide_texts(settings.node_prompts)
     assert args["list_solutions"] is not None
     assert args["seams_llm"] is not None
     assert args["seams_model"] == registry.model_for("seams")
@@ -2687,6 +2690,22 @@ def test_build_runtime_fija_los_argumentos_de_build_graph(
     assert args["cancel"] is None
     # El fixer no es de la fábrica compartida: sigue saliendo de `build_fixer`.
     assert (args["fixer"] is None) == (registry.port_for("fixer") is None)
+
+
+def test_el_worker_pasa_al_grafo_la_guia_del_orquestador_publicada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """088 AF27: la guía de `select` publicada en `node_prompts` llega al grafo."""
+    from agent_review.node_prompts import factory_document
+
+    prompts = factory_document()
+    prompts["select"] = {"guide": "Elige solo correctness y security."}
+    settings = _factory_settings(tmp_path, node_prompts=prompts)
+    args = _captured_graph_args(monkeypatch, settings)
+    guides = args["orchestrator_guides"]
+    assert guides["select"] == "Elige solo correctness y security."
+    assert guides["depth"] == factory_document()["depth"]["guide"]
+    assert guides["intent"] == factory_document()["intent"]["guide"]
 
 
 def test_build_runtime_fija_las_personas_y_el_verificador(

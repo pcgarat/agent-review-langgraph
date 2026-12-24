@@ -273,7 +273,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Contrato y dominio | `test_domain`, `test_contracts`, `test_fix_domain` |
 | Política | `test_policy` (reglas, gate, el techo por argumento, la política como documento y su validación al publicar) |
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
-| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_orchestrator` (filtro del roster, extractos sin peer, el grafo con `lite`, el material de `learnings` y `previous_comments`, y la cita de un tema protegido), `test_e2e_tooling` |
+| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_orchestrator` (filtro del roster, extractos sin peer, el grafo con `lite`, el material de `learnings` y `previous_comments`, y la cita de un tema protegido), `test_orchestrator_guides` (la fábrica de `depth`, `intent` y `select` es el extracto de `step_guide` y el `system` y el `prompt` de cada paso no cambian de huella con la guía inyectada, [ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)), `test_e2e_tooling` |
 | L0 / L1 (008, 070) | `test_verification_l0` (anclaje estricto, cita, `pre_existing` y `context_scope_for`: añadida, contexto, ruta ausente), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, el alcance del modelo ignorado, L1 por lote y humildad), `test_graph` (el merge estampa `context_scope` y conserva el de tooling), `test_profile` (`context_docs`) |
 | Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto y la admisión del defecto anclado, [068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md)), `test_llm_reviewer` (esquema de la skill, `failure_scenario`, `residual_risks` y el protocolo una sola vez), `test_tool_loop` (el bucle no repite un protocolo que el sistema ya trae), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019` y el aviso que nombra el campo), `test_web_config_api` (la vista, los diales publicados y el tope de la guía) y `test_graph` (ancla 50, las notas que se quedan en el estado y las lecturas que recibe el verificador) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
@@ -476,6 +476,21 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    En el escritorio, nómbralo en `escritorio/src/config/catalog.ts` y, si el nodo
    enseña el modelo, en `escritorio/src/config/nodes.ts`
    ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)).
+
+### La guía de un paso del orquestador (088)
+
+La guía de fábrica de `depth`, `intent` y `select` es
+`src/agent_review/personas/<paso>.md`, sin cabecera de fecha: «Restaurar
+valores» y la migración `0028` leen esos bytes. El grafo la recibe en
+`build_graph(orchestrator_guides=...)`; el worker pasa la del dial
+(`review_assembly.graph_arguments`) y el harness, la de `Settings()`, que es la
+de fábrica. El contrato de salida (`orchestrator._CONTRACTS`) no se toca desde
+la guía. Cambiar el fichero cambia la huella de las llamadas del orquestador:
+hay que regrabar el gold set y poner las huellas nuevas en
+`tests/test_orchestrator_guides.py`. `orchestrator.step_guide` ya no lo llama
+el grafo; sirve para comparar la fábrica con la copia de la skill o para
+regenerarla si se decide traer un cambio de la skill
+([ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)).
 
 ### Documentos de contexto del perfil (`context_docs`)
 

@@ -96,14 +96,15 @@ ruido.
 
 - [x] **AF24** ADR: las guías de `depth`, `intent` y `select` pasan a
       documentos de fábrica del repo; la copia de la skill no se toca.
-- [ ] **AF25** `node_prompts`: `depth`, `intent` y `select` en `ROLES` y
+- [x] **AF25** `node_prompts`: `depth`, `intent` y `select` en `ROLES` y
       `DOCUMENT_ROLES`, con `guide` y fábrica sacada de
       `orchestrator.step_guide`, guardada en `src/agent_review/personas/`.
-- [ ] **AF26** Migración que completa el dial `node_prompts` publicado con los
+- [x] **AF26** Migración que completa el dial `node_prompts` publicado con los
       tres roles.
-- [ ] **AF27** `build_graph` recibe las guías del orquestador y `_ask` deja de
+- [x] **AF27** `build_graph` recibe las guías del orquestador y `_ask` deja de
       leer el disco. El worker pasa las del dial; el harness, las de la
-      candidata.
+      candidata. Hoy el harness pasa las de fábrica: la candidata llega con
+      AF19.
 
 **Checkpoint F.** Una candidata con la guía de `select` cambiada se mide.
 
