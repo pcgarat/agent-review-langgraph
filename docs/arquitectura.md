@@ -760,9 +760,9 @@ cuenta lo que pasó). En borrador, sin código: [077](iniciativas/077-puerta-y-o
 (la puerta y el orquestador dicen lo mismo),
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
 solo sitio del cupo) y [082](iniciativas/082-evaluador-que-propone/spec.md) (el
-evaluador propone mejoras y las mide). Implementada el 2026-12-24, sin PR todavía
+evaluador propone mejoras y las mide). Implementada con el PR #127 y archivada el 2026-12-24
 ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)):
-[083](iniciativas/083-gold-set-desde-el-escritorio/spec.md) (el gold set se
+[083](iniciativas/archivo/083-gold-set-desde-el-escritorio/spec.md) (el gold set se
 maneja entero desde el escritorio). Retiradas el 2026-12-22, sin código: la 072 (el
 informe de lo que se publica) y la 078 (cada nodo deja su registro). Implementadas y archivadas el 2026-12-22:
 [080](iniciativas/archivo/080-consumo-de-la-review/spec.md) (la review gasta menos,
