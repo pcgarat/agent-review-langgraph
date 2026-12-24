@@ -2,7 +2,7 @@
 
 # La corrida no se equivoca al contar lo que pasó
 
-> **Estado:** borrador
+> **Estado:** aprobada (2026-12-24)
 
 ## Objetivo
 
@@ -36,25 +36,25 @@ deuda vuelven a decir la verdad sin explicar excepciones.
 
 ## Decisiones
 
-Propuestas, pendientes de aprobación:
+Aprobadas el 2026-12-24, con P1 y P2 en la opción propuesta.
 
-- **D1.** **R1 se arregla en el escritorio.** Una sola función decide si una
+- **D1 (2026-12-24).** **R1 se arregla en el escritorio.** Una sola función decide si una
   celda es «sin grabación» (el motivo empieza por `sin grabación`, la misma regla
   que `conclude()`) y la usan la tabla y `strictVerdict()`. Esa celda enseña
   «sin grabación» en gris en la columna Recall y una etiqueta gris `sin grabación`
   en Compuertas, con su propio término en el glosario. Así funciona también con las
   corridas viejas, que no traen otro campo.
-- **D2.** **R2 se arregla en el escritorio.** «Estricta» solo viaja con Replay
+- **D2 (2026-12-24).** **R2 se arregla en el escritorio.** «Estricta» solo viaja con Replay
   (`strict` solo es `true` si el modo es `report`) y se desmarca al cambiar de
   modo, como ya se hace con la candidata. La API no lo rechaza en los demás modos:
   `make eval STRICT=1` lo admite en vivo y el test de paridad exige que las dos
   puertas acepten lo mismo.
-- **D3.** **R3: un Replay mide todos los casos.** Un caso inválido entra como celda
+- **D3 (2026-12-24).** **R3: un Replay mide todos los casos.** Un caso inválido entra como celda
   inválida y la medida sigue con el siguiente. Al final, la corrida se guarda una
   vez y el código de salida es 2 si hubo alguno, como hoy. Cambia también la
   consola (`make eval`), porque es el mismo `run_eval`: el CI sigue fallando con 2,
-  pero ve todos los casos rotos de una vez. Ver P1.
-- **D4.** **R4: el detalle dice el motivo.** `gate_hits()` emite el mismo código
+  pero ve todos los casos rotos de una vez (P1).
+- **D4 (2026-12-24).** **R4: el detalle dice el motivo.** `gate_hits()` emite el mismo código
   `trampa`, para no romper la guardia ni la columna, con un detalle distinto:
   «se publicó la trampa …» con los ids si el informe los trae, o «se publicó un
   P0/P1 falso sin etiqueta». Si salen los dos, dos compuertas.
@@ -102,9 +102,9 @@ Propuestas, pendientes de aprobación:
 
 ## Preguntas abiertas
 
-- **P1.** ¿La consola también mide todos los casos (D3), o se queda con el corte
-  al primero y solo el escritorio sigue? Lo propuesto es que las dos sigan: una
-  sola regla y el test de paridad intacto.
-- **P2.** ¿Un caso sin grabación debería salir del todo de la tabla de la corrida
-  en lugar de pintarse en gris? Lo propuesto (D1) es dejarlo, porque dice qué
+Ninguna. Resueltas el 2026-12-24:
+
+- **P1.** La consola y el escritorio miden todos los casos (D3): una sola regla
+  y el test de paridad intacto.
+- **P2.** Un caso sin grabación se queda en la tabla, en gris (D1): dice qué
   casos faltan por grabar.
