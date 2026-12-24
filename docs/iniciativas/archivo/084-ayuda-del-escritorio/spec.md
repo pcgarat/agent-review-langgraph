@@ -3,6 +3,10 @@
 # La ayuda del escritorio, empezando por Evaluaciones
 
 > **Estado:** implementada (2026-12-24)
+>
+> **Implementada:** 2026-12-24, con el PR #130. El contenido está en
+> `src/agent_review/help/`, la API en `src/agent_review/web/help_api.py` y el
+> botón, el panel y los tooltips en `escritorio/src/help/`.
 
 ## Objetivo
 

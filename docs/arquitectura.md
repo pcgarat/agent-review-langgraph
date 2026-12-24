@@ -138,7 +138,7 @@ sirve la API y no ese build. El servidor no sabe cómo se pinta una review.
 La ayuda del escritorio es la excepción que confirma la regla: su texto vive en
 el servidor (`src/agent_review/help/`, markdown) y `web` la sirve en
 `/api/help`, pero la pinta el escritorio
-([084](iniciativas/084-ayuda-del-escritorio/spec.md)).
+([084](iniciativas/archivo/084-ayuda-del-escritorio/spec.md)).
 
 Patrones: **Ports & Adapters** (el grafo no conoce proveedores), **policy-as-data**
 (los diales documento `autonomy_policy` y `models_registry`), **Strategy** (`FixerPort`, `DeliveryFormatter`,
@@ -763,8 +763,8 @@ archivada el 2026-12-23: [076](iniciativas/archivo/076-inline-con-commit/spec.md
 cuenta lo que pasó). Implementada con el PR #129 y archivada el 2026-12-24
 ([ADR-0079](adr/0079-la-puerta-acota-el-roster.md)):
 [077](iniciativas/archivo/077-puerta-y-orquestador/spec.md) (la puerta y el orquestador
-dicen lo mismo). Implementada el 2026-12-24, pendiente de PR:
-[084](iniciativas/084-ayuda-del-escritorio/spec.md) (la ayuda del escritorio:
+dicen lo mismo). Implementada con el PR #130 y archivada el 2026-12-24:
+[084](iniciativas/archivo/084-ayuda-del-escritorio/spec.md) (la ayuda del escritorio:
 botón y `F1`, panel de ayuda, glosario, pantallas, guías y tooltips de
 Evaluaciones). En borrador, sin código:
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un

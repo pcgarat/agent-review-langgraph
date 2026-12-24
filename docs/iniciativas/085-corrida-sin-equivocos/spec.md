@@ -8,7 +8,7 @@
 
 Que la ficha de una corrida y el panel Gold set digan lo mismo que el código que
 mide. Al escribir la ayuda de Evaluaciones
-([084](../084-ayuda-del-escritorio/spec.md)) salieron cuatro sitios en los que la
+([084](../archivo/084-ayuda-del-escritorio/spec.md)) salieron cuatro sitios en los que la
 pantalla, el texto o el proceso cuentan otra cosa de la que pasa, o la cuentan a
 medias. Están anotados como deuda en
 [`arquitectura.md` §7](../../arquitectura.md) (D43–D45) y la ayuda los explica tal
