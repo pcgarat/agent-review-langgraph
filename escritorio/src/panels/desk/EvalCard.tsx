@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Flex, Select, Skeleton, Table, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Flex, Select, Skeleton, Table, Tag, Typography } from 'antd'
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
+import { causeTerm, conclusionTerm, configTerm, gateTerm, runModeTerm } from '@/help/evalTerms'
+import { HelpTip } from '@/help/HelpTip'
 import { openCandidate } from '@/panels/desk/evalTabs'
 import { failureText } from '@/panels/desk/goldset'
 import { openMainReview } from '@/panels/desk/reviewTabs'
@@ -118,7 +120,9 @@ function CompareWith({ runId }: { runId: string }) {
 
   return (
     <Flex vertical gap={8}>
-      <Typography.Text strong>Comparar con…</Typography.Text>
+      <Typography.Text strong>
+        <HelpTip term="comparar">Comparar con…</HelpTip>
+      </Typography.Text>
       <Select
         aria-label="Corrida con la que comparar"
         placeholder="Elige otra corrida"
@@ -139,15 +143,23 @@ function CompareWith({ runId }: { runId: string }) {
           rowKey={(row) => `${row.case}:${row.config}`}
           dataSource={rows}
           columns={[
-            { title: 'Caso', dataIndex: 'case' },
-            { title: 'Configuración', dataIndex: 'config' },
-            { title: 'Recall', render: (_, row) => recallText(row.recall) },
-            { title: 'Recall de la otra', render: (_, row) => recallText(row.baseline_recall) },
+            { title: <HelpTip term="caso">Caso</HelpTip>, dataIndex: 'case' },
             {
-              title: 'Veredicto',
+              title: <HelpTip term="configuracion">Configuración</HelpTip>,
+              render: (_, row) => <HelpTip term={configTerm(row.config)}>{row.config}</HelpTip>,
+            },
+            { title: <HelpTip term="recall">Recall</HelpTip>, render: (_, row) => recallText(row.recall) },
+            {
+              title: <HelpTip term="comparar">Recall de la otra</HelpTip>,
+              render: (_, row) => recallText(row.baseline_recall),
+            },
+            {
+              title: <HelpTip term="veredicto">Veredicto</HelpTip>,
               render: (_, row) =>
                 row.verdict ? (
-                  <Tag color={VERDICT_COLOR[row.verdict] ?? 'default'}>{row.verdict}</Tag>
+                  <HelpTip term="veredicto">
+                    <Tag color={VERDICT_COLOR[row.verdict] ?? 'default'}>{row.verdict}</Tag>
+                  </HelpTip>
                 ) : (
                   <Typography.Text type="secondary">{row.reason}</Typography.Text>
                 ),
@@ -214,71 +226,124 @@ export function EvalCard({ params, containerApi }: IDockviewPanelProps<PanelPara
           <Typography.Title level={5} style={{ margin: 0 }}>
             {run.id}
           </Typography.Title>
-          <Tag color={CONCLUSION_COLOR[run.conclusion] ?? 'default'}>{run.conclusion || 'abierta'}</Tag>
-          {run.mode ? <Tag>{run.mode}</Tag> : null}
-          {run.origin ? <Tag>{run.origin}</Tag> : null}
-          {run.config_document?.tools ? <Tag>herramientas</Tag> : null}
-          {run.config_document?.verifier ? <Tag>verificador</Tag> : null}
+          <HelpTip term={conclusionTerm(run.conclusion)}>
+            <Tag color={CONCLUSION_COLOR[run.conclusion] ?? 'default'}>{run.conclusion || 'abierta'}</Tag>
+          </HelpTip>
+          {run.mode ? (
+            <HelpTip term={runModeTerm(run.mode)}>
+              <Tag>{run.mode}</Tag>
+            </HelpTip>
+          ) : null}
+          {run.origin ? (
+            <HelpTip term="origen">
+              <Tag>{run.origin}</Tag>
+            </HelpTip>
+          ) : null}
+          {run.config_document?.tools ? (
+            <HelpTip term="herramientas">
+              <Tag>herramientas</Tag>
+            </HelpTip>
+          ) : null}
+          {run.config_document?.verifier ? (
+            <HelpTip term="verificador">
+              <Tag>verificador</Tag>
+            </HelpTip>
+          ) : null}
           {candidate ? (
-            <Tag color="warning" style={{ cursor: 'pointer' }} onClick={() => openCandidate(containerApi, candidate)}>
-              con la candidata {candidate}
-            </Tag>
+            <HelpTip term="grabacion-candidata" focusable={false}>
+              <Tag color="warning" style={{ cursor: 'pointer' }} onClick={() => openCandidate(containerApi, candidate)}>
+                con la candidata {candidate}
+              </Tag>
+            </HelpTip>
           ) : null}
         </Flex>
         <Typography.Text type="secondary">
-          {run.commit ? run.commit.slice(0, 12) : 'sin commit'} · {run.codigo.slice(0, 18)}
+          <HelpTip term="commit-de-la-corrida">{run.commit ? run.commit.slice(0, 12) : 'sin commit'}</HelpTip>
+          {' · '}
+          <HelpTip term="codigo-de-la-corrida">{run.codigo.slice(0, 18)}</HelpTip>
         </Typography.Text>
         {candidate ? (
           <Alert
             type="warning"
-            title="Medida con una grabación candidata: no es la base de la guardia."
+            title={
+              <HelpTip term="grabacion-candidata">
+                Medida con una grabación candidata: no es la base de la guardia.
+              </HelpTip>
+            }
           />
         ) : null}
-        {strict ? <Alert type={strict.ok ? 'success' : 'warning'} title={strict.text} /> : null}
+        {strict ? (
+          <Alert
+            type={strict.ok ? 'success' : 'warning'}
+            title={<HelpTip term="guardia-estricta">{strict.text}</HelpTip>}
+          />
+        ) : null}
         <Table<CellRow>
           size="small"
           pagination={false}
           rowKey={(row) => `${row.case}:${row.config}`}
           dataSource={run.cells}
           columns={[
-            { title: 'Caso', dataIndex: 'case' },
-            { title: 'Configuración', dataIndex: 'config' },
+            { title: <HelpTip term="caso">Caso</HelpTip>, dataIndex: 'case' },
             {
-              title: 'Recall',
-              render: (_, row) => (row.invalid ? 'inválida' : String(row.report?.metrics?.recall ?? '')),
+              title: <HelpTip term="configuracion">Configuración</HelpTip>,
+              render: (_, row) => <HelpTip term={configTerm(row.config)}>{row.config}</HelpTip>,
             },
             {
-              title: 'Veredicto',
+              title: <HelpTip term="recall">Recall</HelpTip>,
               render: (_, row) =>
-                row.verdict ? <Tag color={VERDICT_COLOR[row.verdict] ?? 'default'}>{row.verdict}</Tag> : null,
+                row.invalid ? (
+                  <HelpTip term="medida-invalida">inválida</HelpTip>
+                ) : (
+                  String(row.report?.metrics?.recall ?? '')
+                ),
             },
             {
-              title: 'Compuertas',
+              title: <HelpTip term="veredicto">Veredicto</HelpTip>,
+              render: (_, row) =>
+                row.verdict ? (
+                  <HelpTip term="veredicto">
+                    <Tag color={VERDICT_COLOR[row.verdict] ?? 'default'}>{row.verdict}</Tag>
+                  </HelpTip>
+                ) : null,
+            },
+            {
+              title: <HelpTip term="compuerta">Compuertas</HelpTip>,
               render: (_, row) => (
                 <Flex wrap gap={4}>
                   {row.invalid ? (
-                    <Tooltip title={row.invalid}>
+                    <HelpTip term="compuerta-invalida" extra={row.invalid}>
                       <Tag color="error">invalida</Tag>
-                    </Tooltip>
+                    </HelpTip>
                   ) : null}
                   {row.gates.map((gate) => (
-                    <Tooltip key={`${gate.code}:${gate.detail}`} title={gate.detail}>
+                    <HelpTip key={`${gate.code}:${gate.detail}`} term={gateTerm(gate.code)} extra={gate.detail || undefined}>
                       <Tag color="warning">{gate.code}</Tag>
-                    </Tooltip>
+                    </HelpTip>
                   ))}
                 </Flex>
               ),
             },
             {
-              title: 'Causas',
-              render: (_, row) =>
-                row.attribution
-                  .filter((item) => item.cause !== 'acierto')
-                  .map((item) => `${item.id}: ${item.cause}`)
-                  .join(', '),
+              title: <HelpTip term="causa">Causas</HelpTip>,
+              render: (_, row) => (
+                <Flex wrap gap={4} component="span">
+                  {row.attribution
+                    .filter((item) => item.cause !== 'acierto')
+                    .map((item, index, all) => (
+                      <span key={`${item.id}:${item.cause}`}>
+                        {item.id}:{' '}
+                        <HelpTip term={causeTerm(item.cause)} extra={item.detail || undefined}>
+                          {item.cause}
+                        </HelpTip>
+                        {index < all.length - 1 ? ',' : ''}
+                      </span>
+                    ))}
+                </Flex>
+              ),
             },
             {
-              title: 'Ficha',
+              title: <HelpTip term="ficha">Ficha</HelpTip>,
               render: (_, row) =>
                 row.review_key ? (
                   <Button type="link" onClick={() => openMainReview(containerApi, row.review_key)}>

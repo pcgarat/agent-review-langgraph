@@ -45,6 +45,7 @@ estructura y la nomenclatura están en la regla `documentacion`.
 | El estado de una iniciativa o de una fase | `docs/iniciativas/README.md` y `docs/arquitectura.md` §6 |
 | Una zona nueva de tests | `docs/desarrollo.md` §2 |
 | Una forma nueva de extender el sistema (puerto, adaptador, persona) | `docs/desarrollo.md` §3 |
+| Una pantalla del escritorio que tiene ayuda (columnas, etiquetas, botones, flujos) o un término que enseña | Su página en `src/agent_review/help/<sección>/`, la guía afectada y el glosario de la sección; si el término es del dominio, también `CONTEXT.md` |
 | Un invariante | `docs/desarrollo.md` §4 y, si nace de una decisión, su ADR |
 | Una ruta de documento | Todos los enlaces que apuntan a ella (`make docs-check` los detecta) |
 

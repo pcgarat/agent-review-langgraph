@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Dropdown, Flex, Layout, Segmented, Skeleton } from 'antd'
+import { Button, Dropdown, Flex, Layout, Segmented, Skeleton, Tooltip } from 'antd'
+import { QuestionCircleOutlined } from '@ant-design/icons'
 import {
   DockviewReact,
   type DockviewApi,
@@ -13,6 +14,10 @@ import logoClaro from '@/assets/logo-claro.png'
 import logo from '@/assets/logo.png'
 import { menuOf, sectionSpec, type SectionId } from '@/config/catalog'
 import { useWorkspace } from '@/config/workspace'
+import { activeView, helpTargetFor } from '@/help/context'
+import { HelpProvider, type HelpOpener } from '@/help/HelpContext'
+import { HOME, loadHelpIndex } from '@/help/helpApi'
+import { openHelpPanel } from '@/help/openHelp'
 import { PendingChanges } from '@/panels/PendingChanges'
 import { openStackLog } from '@/workspace/stackLog'
 import { PanelErrorBoundary } from '@/layout/PanelErrorBoundary'
@@ -151,11 +156,39 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [workspace])
 
+  const help = useMemo<HelpOpener>(
+    () => ({
+      open: (target) => {
+        if (api !== null) openHelpPanel(api, target)
+      },
+      openForActive: () => {
+        if (api === null) return
+        // Se mira el foco antes de esperar al índice: abrir la ayuda lo cambia.
+        const view = activeView(api)
+        loadHelpIndex()
+          .then((index) => openHelpPanel(api, helpTargetFor(view, index)))
+          .catch(() => openHelpPanel(api, HOME))
+      },
+    }),
+    [api],
+  )
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'F1' || event.ctrlKey || event.metaKey || event.altKey) return
+      event.preventDefault()
+      help.openForActive()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [help])
+
   const roleLabel =
     workspace.mode === 'example' ? 'Datos de ejemplo' : user?.role === 'operador' ? 'Operador' : 'Lectura'
 
   return (
     <FocusProvider focus={focus}>
+      <HelpProvider value={help}>
       <div className="workspace" data-app-theme={dark ? 'dark' : 'light'} style={themeVars}>
         <Layout style={{ height: '100%', background: 'transparent' }}>
           <Layout.Header className="title-bar">
@@ -173,6 +206,14 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
               ]}
             />
             <Flex gap={8} align="center" style={{ marginInlineStart: 'auto' }}>
+              <Tooltip title="Ayuda de esta pantalla (F1)">
+                <Button
+                  aria-label="Ayuda de esta pantalla"
+                  aria-keyshortcuts="F1"
+                  icon={<QuestionCircleOutlined />}
+                  onClick={() => help.openForActive()}
+                />
+              </Tooltip>
               <Dropdown
                 menu={{
                   items: [
@@ -228,6 +269,7 @@ export function AppShell({ dark, onToggleTheme }: AppShellProps) {
           </footer>
         </Layout>
       </div>
+      </HelpProvider>
     </FocusProvider>
   )
 }

@@ -4,6 +4,8 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
+import { formModeTerm } from '@/help/evalTerms'
+import { HelpTip } from '@/help/HelpTip'
 import { openCandidate, openEval } from '@/panels/desk/evalTabs'
 import {
   MODE_LABELS,
@@ -174,7 +176,12 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       <Flex vertical gap={12}>
         {error ? <Alert type="error" title={error} /> : null}
         {!list.candidates_available ? (
-          <Alert type="warning" title="La base no responde: no se ven las grabaciones candidatas." />
+          <Alert
+            type="warning"
+            title={
+              <HelpTip term="grabacion-candidata">La base no responde: no se ven las grabaciones candidatas.</HelpTip>
+            }
+          />
         ) : null}
         <Table<GoldsetCase>
           size="small"
@@ -192,7 +199,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
           }
           columns={[
             {
-              title: 'Caso',
+              title: <HelpTip term="caso">Caso</HelpTip>,
               render: (_, row) => (
                 <Flex vertical>
                   <Typography.Text strong>{row.name}</Typography.Text>
@@ -200,34 +207,36 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 </Flex>
               ),
             },
-            { title: 'Tamaño', dataIndex: 'size' },
+            { title: <HelpTip term="tamano">Tamaño</HelpTip>, dataIndex: 'size' },
             {
-              title: 'Etiquetas',
+              title: <HelpTip term="etiqueta">Etiquetas</HelpTip>,
               render: (_, row) =>
                 row.error ? <Alert type="error" title={row.error} /> : labelsText(row),
             },
             {
-              title: 'Grabaciones',
+              title: <HelpTip term="grabacion-versionada">Grabaciones</HelpTip>,
               render: (_, row) =>
                 (row.recordings ?? []).length === 0 ? (
                   <Typography.Text type="secondary">sin grabación</Typography.Text>
                 ) : (
                   <Flex wrap gap={4}>
                     {(row.recordings ?? []).map((item) => (
-                      <Tag
+                      <HelpTip
                         key={item.name}
-                        color={item.error ? 'error' : item.fingerprint_ok ? 'success' : 'warning'}
-                        title={item.error ?? (item.fingerprint_ok ? 'La huella casa con el caso' : 'La huella no casa: regrabar')}
+                        term="huella"
+                        extra={item.error ?? (item.fingerprint_ok ? 'La huella casa con el caso.' : 'La huella no casa: regrabar.')}
                       >
-                        {item.name}
-                        {item.error ? ' · ilegible' : item.fingerprint_ok ? '' : ' · no casa'}
-                      </Tag>
+                        <Tag color={item.error ? 'error' : item.fingerprint_ok ? 'success' : 'warning'}>
+                          {item.name}
+                          {item.error ? ' · ilegible' : item.fingerprint_ok ? '' : ' · no casa'}
+                        </Tag>
+                      </HelpTip>
                     ))}
                   </Flex>
                 ),
             },
             {
-              title: 'Candidatas',
+              title: <HelpTip term="grabacion-candidata">Candidatas</HelpTip>,
               render: (_, row) => (
                 <Flex vertical gap={2}>
                   {row.candidates.map((item) => (
@@ -256,7 +265,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
           <>
             <Divider style={{ margin: '4px 0' }} />
             <Typography.Title level={5} style={{ margin: 0 }}>
-              Medir
+              <HelpTip term="medir">Medir</HelpTip>
             </Typography.Title>
             <Segmented<EvalMode>
               value={mode}
@@ -266,24 +275,39 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
               }}
               options={(['report', 'live', 'record', 'banco'] as const).map((value) => ({
                 value,
-                label: MODE_LABELS[value],
+                label: (
+                  <HelpTip term={formModeTerm(value)} focusable={false}>
+                    {MODE_LABELS[value]}
+                  </HelpTip>
+                ),
               }))}
             />
             <Typography.Text type="secondary">{MODE_HELP[mode]}</Typography.Text>
             {mode !== 'banco' ? (
               <Flex wrap gap={12}>
                 <Checkbox checked={tools || verifierImpliesTools} disabled={verifierImpliesTools} onChange={(event) => setTools(event.target.checked)}>
-                  Herramientas
+                  <HelpTip term="herramientas" focusable={false}>
+                    Herramientas
+                  </HelpTip>
                 </Checkbox>
                 <Checkbox checked={verifier} onChange={(event) => setVerifier(event.target.checked)}>
-                  Verificador
+                  <HelpTip term="verificador" focusable={false}>
+                    Verificador
+                  </HelpTip>
                 </Checkbox>
                 {mode === 'report' ? (
                   <Checkbox checked={strict} onChange={(event) => setStrict(event.target.checked)}>
-                    Estricta (las compuertas cuentan como fallo)
+                    <HelpTip term="guardia-estricta" focusable={false}>
+                      Estricta (las compuertas cuentan como fallo)
+                    </HelpTip>
                   </Checkbox>
                 ) : null}
               </Flex>
+            ) : null}
+            {mode === 'report' ? (
+              <HelpTip term="grabacion" focusable={false}>
+                <Typography.Text type="secondary">Grabación</Typography.Text>
+              </HelpTip>
             ) : null}
             {mode === 'report' ? (
               <Select
@@ -309,10 +333,14 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             </Typography.Text>
             <Flex wrap gap={8}>
               <Button type="primary" loading={pending} onClick={() => void measure()}>
-                Medir
+                <HelpTip term="medir" focusable={false}>
+                  Medir
+                </HelpTip>
               </Button>
               <Button loading={pending} onClick={() => void launchAsReviews()}>
-                Lanzar como reviews
+                <HelpTip term="lanzar-como-reviews" focusable={false}>
+                  Lanzar como reviews
+                </HelpTip>
               </Button>
             </Flex>
             <Typography.Text type="secondary">

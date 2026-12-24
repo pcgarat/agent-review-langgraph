@@ -29,7 +29,7 @@ entero desde el escritorio) quedó implementada con el PR #127, con la
 comprobación en real hecha, y se archivó el 2026-12-24. La
 [077](archivo/077-puerta-y-orquestador/spec.md) (la puerta y el orquestador dicen
 lo mismo) quedó implementada con el PR #129 y se archivó el 2026-12-24. La 081 y la 082 siguen en borrador: no hay código hasta que una
-persona apruebe su spec. La 084 (la ayuda del escritorio) se aprobó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
+persona apruebe su spec. La 084 (la ayuda del escritorio) se aprobó y quedó implementada el 2026-12-24 (AY1–AY18); falta su PR. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -54,7 +54,7 @@ iniciativa nueva con ese dato.
 |---|---|---|
 | 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
 | 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Se apoya en la 083, archivada |
-| 084 | [La ayuda del escritorio, empezando por Evaluaciones](084-ayuda-del-escritorio/spec.md) | aprobada el 2026-12-24 ([plan](084-ayuda-del-escritorio/plan.md) y [todo](084-ayuda-del-escritorio/todo.md)), en la rama `feat/084-ayuda-del-escritorio`. Botón de ayuda, ayuda en markdown servida por la API, glosario, pantallas, guías y tooltips de Evaluaciones |
+| 084 | [La ayuda del escritorio, empezando por Evaluaciones](084-ayuda-del-escritorio/spec.md) | implementada el 2026-12-24 (AY1–AY18, [plan](084-ayuda-del-escritorio/plan.md) y [todo](084-ayuda-del-escritorio/todo.md)), en la rama `feat/084-ayuda-del-escritorio`. Botón de ayuda, ayuda en markdown servida por la API, glosario, pantallas, guías y tooltips de Evaluaciones |
 
 ## Pendientes humanos o externos
 

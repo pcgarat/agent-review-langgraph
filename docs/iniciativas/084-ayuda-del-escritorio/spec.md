@@ -2,7 +2,7 @@
 
 # La ayuda del escritorio, empezando por Evaluaciones
 
-> **Estado:** aprobada (2026-12-24)
+> **Estado:** implementada (2026-12-24)
 
 ## Objetivo
 
@@ -87,7 +87,7 @@ y enlazan al índice.
 
 ```
 src/agent_review/help/
-  index.md                    Portada: cómo usar la ayuda, secciones
+  inicio/index.md             Portada: cómo usar la ayuda, secciones
   evaluaciones/
     index.md                  Qué es la sección y mapa de pantallas y guías
     glosario.md               Todos los términos, con {#id} estable
@@ -98,7 +98,8 @@ src/agent_review/help/
     guia-*.md                 Una guía por operación (lista abajo)
 ```
 
-Cada página empieza con un bloque de cabecera YAML (`title`, `order` y, en las
+La portada es la sección `inicio` (enmienda del 2026-12-24: así todas las
+rutas son `{sección}/{página}`). Cada página empieza con un bloque de cabecera YAML (`title`, `order` y, en las
 pantallas, `panel`: el componente de Dockview que la abre). Los términos del
 glosario son encabezados `## Término {#id}`.
 

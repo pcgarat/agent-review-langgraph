@@ -3,6 +3,8 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import type { MenuId, SectionId } from '@/config/catalog'
 import type { NodeId } from '@/config/nodes'
+import type { HelpTarget } from '@/help/helpApi'
+import { HelpPanel } from '@/help/HelpPanel'
 import { BandejaNav } from '@/panels/desk/BandejaNav'
 import { CandidateCard } from '@/panels/desk/CandidateCard'
 import { DecisionCard } from '@/panels/desk/DecisionCard'
@@ -33,6 +35,8 @@ export type PanelParams =
   | { panel: 'eval'; runId: string }
   | { panel: 'goldset' }
   | { panel: 'candidate'; candidateId: string }
+  /** La ayuda (084). `nonce` distingue dos peticiones de la misma página. */
+  | { panel: 'help'; target: HelpTarget; nonce: number }
   | {
       panel: 'review'
       /** Clave de la pestaña extra `review:<clave>`. La ficha principal no la lleva. */
@@ -55,6 +59,7 @@ export const panelComponents = {
   nodeHelp: NodeHelpPanel as FC<IDockviewPanelProps<PanelParams>>,
   stackLog: StackLogPanel as FC<IDockviewPanelProps<PanelParams>>,
   containerLog: ContainerLogPanel as FC<IDockviewPanelProps<PanelParams>>,
+  help: HelpPanel as FC<IDockviewPanelProps<PanelParams>>,
 }
 
 export const KNOWN_COMPONENTS: ReadonlySet<string> = new Set(Object.keys(panelComponents))
