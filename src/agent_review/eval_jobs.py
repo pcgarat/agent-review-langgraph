@@ -137,6 +137,8 @@ class _Ctx:
     candidate: Candidate | None = None
     created: list[str] = field(default_factory=list)
     run_id: str | None = None
+    # Informes de la corrida, para la tabla por rol del final (088 AF8).
+    reports: list[Any] = field(default_factory=list)
 
     def say(self, text: str = "", *, end: str = "\n") -> None:
         print(text, end=end, file=self.out)
@@ -227,6 +229,12 @@ def run_eval(
             )
             code = 2
         ctx.step(case_dir.name, index, len(dirs), "termina")
+    if ctx.reports:
+        # Recall, precision y trampas por rol, con su coste, sumando los casos (088 AF8).
+        cases = len(ctx.reports)
+        ctx.say(f"\nPor rol ({cases} caso{'' if cases == 1 else 's'}):")
+        for line in harness.format_by_role(harness.aggregate_by_role(ctx.reports)):
+            ctx.say(line)
     _persist(ctx, settings, command="eval", config=_request_config(ctx), scored=scored)
     if ctx.run_id and ctx.recordings is not None:
         for candidate_id in ctx.created:
@@ -750,6 +758,7 @@ def _present(
     harness = ctx.harness
     if sink is not None:
         sink.append(_score(case, run, tools=tools, mode=report.mode, config_name=_cell_name(ctx)))
+    ctx.reports.append(report)
     ctx.say(harness.to_json(report), end="")
     hits = ctx.banco.gate_hits(case, report)
     for hit in hits:

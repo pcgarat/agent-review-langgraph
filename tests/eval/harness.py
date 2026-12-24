@@ -37,6 +37,7 @@ from agent_review.eval_jobs import (
 )
 from agent_review.goldset import goldset_settings
 from agent_review.graph.build import build_graph, publication_plan
+from agent_review.models_config import REVIEW_ROLES
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, is_denied
 from agent_review.ports.llm import (
@@ -180,6 +181,10 @@ class Report:
     # `policy` (lo que deja pasar la política) y `published` (lo que entra en el
     # cupo del comentario). `counts` y `metrics` siguen siendo los de `merged`.
     moments: dict[str, dict[str, float | int | None]] = field(default_factory=dict)
+    # Por rol (088 AF8): sus etiquetas (`subset`), llamadas y tokens y, en cada
+    # punto de medida, lo que publicó esa persona. Un rol sin etiquetas en el
+    # caso sale con `scored: false` y sin recall ni precision.
+    by_role: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def load_case(directory: str | Path) -> Case:
@@ -418,6 +423,8 @@ def measure(
     skipped: Mapping[str, SkipReason] | None = None,
     cache_by_batch: Mapping[str, Mapping[str, float | int | None]] | None = None,
     moments: Mapping[str, Sequence[Finding]] | None = None,
+    sources: Mapping[str, str] | None = None,
+    usage_by_role: Mapping[str, Mapping[str, int | None]] | None = None,
 ) -> Report:
     """Traduce una corrida en el informe de seis metricas (E3, spec §5.4).
 
@@ -482,10 +489,164 @@ def measure(
         acceptable=tuple(sorted(result.acceptable)),
         inverted=tuple(sorted(inverted)),
         moments={name: _moment(case, findings) for name, findings in (moments or {}).items()},
+        by_role=_by_role(
+            case,
+            moments or {"merged": published},
+            sources=sources or {},
+            usage_by_role=usage_by_role or {},
+        ),
     )
 
 
 MOMENTS = ("merged", "policy", "published")
+
+
+# Menos etiquetas esperadas que esto, sumando los casos de una corrida, y el rol
+# sale `muestra insuficiente`, sin veredicto (088 D5, AF8).
+MIN_ROLE_LABELS = 5
+
+
+def persona_of(finding: Finding, sources: Mapping[str, str]) -> str:
+    """La persona que publicó el hallazgo: `finding_sources` o, si falta, el prefijo del id.
+
+    El id lleva la persona delante desde la 088 AF5 (`correctness-…`).
+    """
+    source = sources.get(finding.id)
+    if source:
+        return source
+    head = finding.id.split("-", 1)[0]
+    return head if head in REVIEW_ROLES else ""
+
+
+def _by_role(
+    case: Case,
+    moments: Mapping[str, Sequence[Finding]],
+    *,
+    sources: Mapping[str, str],
+    usage_by_role: Mapping[str, Mapping[str, int | None]],
+) -> dict[str, dict[str, Any]]:
+    """Lo de cada rol en el caso (088 AF8).
+
+    Entra un rol si tiene etiquetas, si publicó algo en algún punto o si llamó al
+    modelo (también `verifier`, `orchestrator` y `seams`, por su coste). `tp` son
+    sus etiquetas (`subset`) que casó él; `tp_any`, cualquier etiqueta que casó él,
+    que es lo que cuenta en su precision.
+    """
+    labels: dict[str, int] = {}
+    for label in case.expected:
+        if label.subset != SUBSET_TOOLING:
+            labels[label.subset] = labels.get(label.subset, 0) + 1
+    # El verificador y el orquestador no publican, pero su coste es del informe.
+    roles = set(labels) | set(usage_by_role)
+    for findings in moments.values():
+        roles |= {persona_of(finding, sources) for finding in findings}
+    roles.discard("")
+    roles.discard(SUBSET_TOOLING)
+    out: dict[str, dict[str, Any]] = {}
+    for role in sorted(roles):
+        count = labels.get(role, 0)
+        usage = usage_by_role.get(role, {})
+        entry: dict[str, Any] = {
+            "labels": count,
+            "scored": count > 0,
+            "calls": int(usage.get("calls") or 0),
+            "tokens": int(usage.get("prompt") or 0) + int(usage.get("completion") or 0),
+        }
+        for name, findings in moments.items():
+            own = [finding for finding in findings if persona_of(finding, sources) == role]
+            result = match(case, own)
+            tp = sum(1 for label in result.expected if _subset(label, case) == role)
+            tp_any = sum(1 for label in result.expected if _subset(label, case) != SUBSET_TOOLING)
+            fp = len(_fps(result, case))
+            entry[name] = {
+                "findings": len(own),
+                "tp": tp,
+                "tp_any": tp_any,
+                "fp": fp,
+                "fp_labeled": len(result.must_not),
+                "recall": _ratio(tp, count) if count else None,
+                "precision": _ratio(tp_any, tp_any + fp) if count else None,
+            }
+        out[role] = entry
+    return out
+
+
+def format_by_role(totals: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """La tabla por rol de una corrida, para la consola (088 AF8).
+
+    Recall/precision/trampas en cada punto de medida; `-` donde el rol no tiene
+    etiquetas. Al final, el total de llamadas y tokens.
+    """
+
+    def cell(point: object) -> str:
+        if not isinstance(point, Mapping):
+            return "-"
+        recall, precision = point.get("recall"), point.get("precision")
+        if recall is None:
+            return f"-/-/{point.get('fp_labeled', 0)}"
+        traps = point.get("fp_labeled", 0)
+        return f"{recall:.2f}/{precision if precision is not None else 0:.2f}/{traps}"
+
+    lines = [
+        f"{'rol':<24} {'etiq.':>5} {'muestra':<13} {'llamadas':>8} {'tokens':>9}  "
+        f"{'merged R/P/T':<15} {'policy R/P/T':<15} {'publicado R/P/T':<15}"
+    ]
+    calls = tokens = 0
+    for role, total in totals.items():
+        calls += int(total.get("calls") or 0)
+        tokens += int(total.get("tokens") or 0)
+        lines.append(
+            f"{role:<24} {total.get('labels', 0):>5} {total.get('sample', ''):<13} "
+            f"{total.get('calls', 0):>8} {total.get('tokens', 0):>9}  "
+            f"{cell(total.get('merged')):<15} {cell(total.get('policy')):<15} "
+            f"{cell(total.get('published')):<15}"
+        )
+    lines.append(f"{'total':<24} {'':>5} {'':<13} {calls:>8} {tokens:>9}")
+    return lines
+
+
+def aggregate_by_role(reports: Sequence[Report]) -> dict[str, dict[str, Any]]:
+    """El informe por rol de una corrida: la suma de sus casos (088 AF8).
+
+    Solo cuentan para recall y precision los casos en que el rol tiene etiquetas.
+    Con menos de `MIN_ROLE_LABELS` etiquetas en total, `sample` es
+    `insuficiente` y el número no sostiene un veredicto.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for report in reports:
+        for role, entry in report.by_role.items():
+            total = out.setdefault(role, {"labels": 0, "calls": 0, "tokens": 0, "cases": 0})
+            total["labels"] += int(entry.get("labels") or 0)
+            total["calls"] += int(entry.get("calls") or 0)
+            total["tokens"] += int(entry.get("tokens") or 0)
+            total["cases"] += 1
+            for name in MOMENTS:
+                point = entry.get(name)
+                if not isinstance(point, Mapping):
+                    continue
+                sums = total.setdefault(
+                    name, {"findings": 0, "tp": 0, "tp_any": 0, "fp": 0, "fp_labeled": 0}
+                )
+                sums["findings"] += int(point.get("findings") or 0)
+                sums["fp_labeled"] += int(point.get("fp_labeled") or 0)
+                if entry.get("scored"):
+                    sums["tp"] += int(point.get("tp") or 0)
+                    sums["tp_any"] += int(point.get("tp_any") or 0)
+                    sums["fp"] += int(point.get("fp") or 0)
+    for total in out.values():
+        labels = total["labels"]
+        total["sample"] = (
+            "sin etiquetas" if labels == 0 else "insuficiente" if labels < MIN_ROLE_LABELS else "ok"
+        )
+        for name in MOMENTS:
+            sums = total.get(name)
+            if not isinstance(sums, dict):
+                continue
+            sums["recall"] = _ratio(sums["tp"], labels) if labels else None
+            sums["precision"] = (
+                _ratio(sums["tp_any"], sums["tp_any"] + sums["fp"]) if labels else None
+            )
+    return dict(sorted(out.items()))
 
 
 def _moment(case: Case, findings: Sequence[Finding]) -> dict[str, float | int | None]:
@@ -982,12 +1143,15 @@ class Usage:
     reasoning: int = 0
     cached: int | None = None
     unmeasured_cache: bool = False
+    # Llamadas al modelo (088 AF8): el coste por rol son llamadas y tokens.
+    calls: int = 0
 
     @property
     def total(self) -> int:
         return self.prompt + self.completion
 
     def add(self, reply: LlmReply) -> None:
+        self.calls += 1
         self.prompt += reply.prompt_tokens
         self.completion += reply.completion_tokens
         self.reasoning += reply.reasoning_tokens
@@ -998,6 +1162,7 @@ class Usage:
 
     def merge(self, other: Usage) -> None:
         """Suma el gasto de otro puerto: el de cada rol, en el grafo entero."""
+        self.calls += other.calls
         self.prompt += other.prompt
         self.completion += other.completion
         self.reasoning += other.reasoning
@@ -1476,7 +1641,7 @@ class CaseModels:
         for role, port in sorted(self.ports.items()):
             usage = getattr(port, "usage", None)
             if isinstance(usage, Usage) and usage.total:
-                found[role] = usage.as_dict()
+                found[role] = {**usage.as_dict(), "calls": usage.calls}
         return found
 
 
@@ -1611,6 +1776,8 @@ class Run:
     # (`publication_plan`, 088 AF7). `published` es `merged`.
     kept: tuple[Finding, ...] = ()
     shown: tuple[Finding, ...] = ()
+    # `finding_sources` del estado: qué persona publicó cada hallazgo (088 AF8).
+    sources: dict[str, str] = field(default_factory=dict)
 
     @property
     def failed(self) -> dict[str, SkipReason]:
@@ -1709,6 +1876,7 @@ def run_case(
         groups=len(state.get("groups") or []),
         kept=plan.publishable,
         shown=plan.shown,
+        sources=dict(state.get("finding_sources") or {}),
     )
 
 
@@ -1912,6 +2080,7 @@ def run_graph_case(
         tools=bool(tools_roles),
         kept=plan.publishable,
         shown=plan.shown,
+        sources=dict(state.get("finding_sources") or {}),
     )
 
 
@@ -1963,6 +2132,8 @@ def _report_of(
         skipped=run.skipped,
         cache_by_batch=cache_by_batch(recording),
         moments={"merged": run.published, "policy": run.kept, "published": run.shown},
+        sources=run.sources,
+        usage_by_role=run.usage_by_role,
     )
 
 

@@ -1695,8 +1695,14 @@ def test_case_models_da_a_cada_rol_su_puerto_y_suma_el_gasto(tmp_path: Path) -> 
     assert [call.role for call in recording.order or ()] == ["correctness", "security", "security"]
     assert models.usage().total == 450
     assert models.usage_by_role() == {
-        "correctness": {"prompt": 100, "completion": 50, "reasoning": 0, "cached": None},
-        "security": {"prompt": 200, "completion": 100, "reasoning": 0, "cached": None},
+        "correctness": {
+            "prompt": 100,
+            "completion": 50,
+            "reasoning": 0,
+            "cached": None,
+            "calls": 1,
+        },
+        "security": {"prompt": 200, "completion": 100, "reasoning": 0, "cached": None, "calls": 2},
     }
 
 
@@ -1940,3 +1946,67 @@ def test_la_corrida_del_grafo_trae_lo_que_pasa_la_politica_y_lo_publicado(
     kept = {f.id for f in run.kept}
     shown = {f.id for f in run.shown}
     assert shown <= kept <= merged
+
+
+def test_el_informe_por_rol_puntua_solo_a_quien_tiene_etiquetas() -> None:
+    # 088 AF8: cada rol con sus etiquetas, sus trampas y su coste. Un rol sin
+    # etiquetas no recibe recall ni precision, pero sí cuenta trampas y llamadas.
+    case = _case(
+        expected=[Label(id="A", match=("mark_done",))],
+        must_not_report=[Label(id="T", match=("trampa",))],
+    )
+    suyo = _finding(fid="correctness-1", title="mark_done", line=1)
+    ajeno = _finding(fid="x", title="trampa", line=9)
+    report = measure(
+        case,
+        [suyo, ajeno],
+        moments={"merged": [suyo, ajeno], "policy": [suyo], "published": [suyo]},
+        sources={"x": "security"},
+        usage_by_role={
+            "correctness": {"prompt": 10, "completion": 5, "calls": 1},
+            "verifier": {"prompt": 7, "completion": 3, "calls": 2},
+        },
+    )
+    assert set(report.by_role) == {"correctness", "security", "verifier"}
+    correctness = report.by_role["correctness"]
+    assert correctness["labels"] == 1 and correctness["scored"] is True
+    assert correctness["calls"] == 1 and correctness["tokens"] == 15
+    assert correctness["merged"]["recall"] == 1.0
+    assert correctness["merged"]["precision"] == 1.0
+    security = report.by_role["security"]
+    assert security["scored"] is False
+    assert security["merged"]["fp_labeled"] == 1
+    assert security["merged"]["recall"] is None and security["merged"]["precision"] is None
+    assert security["policy"]["findings"] == 0
+    assert report.by_role["verifier"]["calls"] == 2
+
+
+def test_persona_of_lee_finding_sources_y_si_falta_el_prefijo_del_id() -> None:
+    hallazgo = _finding(fid="security-3", title="t")
+    assert harness.persona_of(hallazgo, {}) == "security"
+    assert harness.persona_of(hallazgo, {"security-3": "arch"}) == "arch"
+    assert harness.persona_of(_finding(fid="f", title="t"), {}) == ""
+
+
+def test_la_corrida_por_rol_suma_casos_y_avisa_de_la_muestra_corta() -> None:
+    def informe(n_labels: int) -> harness.Report:
+        case = _case(expected=[Label(id=f"L{i}", match=(f"cosa{i}",)) for i in range(n_labels)])
+        hallazgo = _finding(fid="correctness-0", title="cosa0", line=1)
+        return measure(
+            case,
+            [hallazgo],
+            moments={"merged": [hallazgo], "policy": [hallazgo], "published": [hallazgo]},
+            usage_by_role={"correctness": {"prompt": 1, "completion": 1, "calls": 1}},
+        )
+
+    corta = harness.aggregate_by_role([informe(2)])
+    assert corta["correctness"]["sample"] == "insuficiente"
+    total = harness.aggregate_by_role([informe(2), informe(3)])
+    correctness = total["correctness"]
+    assert correctness["labels"] == 5 and correctness["sample"] == "ok"
+    assert correctness["cases"] == 2 and correctness["calls"] == 2
+    assert correctness["merged"]["tp"] == 2
+    assert correctness["merged"]["recall"] == 0.4
+    lines = harness.format_by_role(total)
+    assert lines[1].startswith("correctness") and "0.40/1.00/0" in lines[1]
+    assert lines[-1].startswith("total")

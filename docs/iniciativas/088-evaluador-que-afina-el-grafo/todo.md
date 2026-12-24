@@ -33,7 +33,7 @@ de producción; los tests del worker siguen en verde.
 
 - [x] **AF7** El matcher puntúa tres momentos: `merged`, decisiones de
       `policy` y lo publicado (inline y comentario de `CaseVcs`).
-- [ ] **AF8** Recall, precision y trampas por rol (`subset`) y para la review
+- [x] **AF8** Recall, precision y trampas por rol (`subset`) y para la review
       entera, con llamadas y tokens. Un rol sin etiquetas en un caso no se
       puntúa en él; uno con menos etiquetas que el mínimo sale `muestra
       insuficiente`.

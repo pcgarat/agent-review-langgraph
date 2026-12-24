@@ -54,6 +54,12 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `block_personas` quién estuvo en cada bloque. `finding_sources` pierde la
   atribución si dos personas devuelven el mismo id: el id de la clave pasa a
   llevar la persona.
+- **Muestra mínima por rol: 5 etiquetas (2026-12-24, AF8).** La spec (D5) no
+  fija el mínimo. Un rol que suma menos de 5 etiquetas esperadas en la corrida
+  sale `insuficiente` (`harness.MIN_ROLE_LABELS`). Con los siete casos solo
+  `correctness` llega (22). El informe por rol va en el JSON de cada caso y en la
+  tabla final de la consola; no se guarda en Postgres hasta que el escritorio lo
+  enseñe (AF11).
 - **Una candidata es un fichero en la rama.** Las guías de fábrica de las
   personas salen de la copia de la skill (`image/claude/skills/**`), que no se
   edita. Por eso el analista no edita guías en su sitio: escribe una
