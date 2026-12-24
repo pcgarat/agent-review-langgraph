@@ -76,7 +76,7 @@ must_not_report:
       - "comprobar"
   - id: carrera-entre-lineas
     difficulty: sutil
-    subset: correctness
+    subset: reliability
     file: tienda/pedido.py
     line: 45
     evidence: "class Pedido:"

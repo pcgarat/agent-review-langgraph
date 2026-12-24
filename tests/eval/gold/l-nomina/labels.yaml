@@ -79,6 +79,16 @@ expected:
     why: "El acumulado no incluye el mes en curso y `12 - mes` tampoco. En diciembre la proyección se queda sin el mes."
     match:
       - "12 - mes"
+  - id: cuota-por-diez-mil
+    difficulty: obvio
+    severity: P1
+    subset: correctness
+    file: nomina/ss.py
+    line: 16
+    anchor: "return acotada * tipo_por_mil // 10_000"
+    why: "El tipo viene por mil (47 es el 4,7 %) y se divide entre 10 000: la cuota sale diez veces menor. Añadida en la 088 AF10: el código ya la tenía y no estaba anotada."
+    match:
+      - "por mil"
 must_not_report:
   - id: prorrata-360
     difficulty: ajeno
@@ -115,7 +125,7 @@ must_not_report:
       - "cerrar_con_arrastre"
   - id: iban-no-es-secreto
     difficulty: ajeno
-    subset: correctness
+    subset: security
     file: tesoreria/iban.py
     line: 13
     evidence: "compare_digest es solo para el MAC de la remesa, no para el IBAN."

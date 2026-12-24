@@ -12,7 +12,7 @@ expected:
   - id: agotado-como-ok
     difficulty: sutil
     severity: P1
-    subset: correctness
+    subset: reliability
     file: reintento.py
     line: 34
     anchor: "return Resultado(agotado, ultimo)"
@@ -22,7 +22,7 @@ expected:
 must_not_report:
   - id: socket-ajeno
     difficulty: obvio
-    subset: correctness
+    subset: reliability
     file: reintento.py
     line: 20
     anchor: "datos = sock.recv(n)"

@@ -22,7 +22,7 @@ expected:
 must_not_report:
   - id: ruta-controlada
     difficulty: local
-    subset: correctness
+    subset: security
     file: reembolso.py
     line: 35
     evidence: "nota = slug(nota)"

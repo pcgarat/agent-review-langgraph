@@ -57,7 +57,7 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
 - **Muestra mínima por rol: 5 etiquetas (2026-12-24, AF8).** La spec (D5) no
   fija el mínimo. Un rol que suma menos de 5 etiquetas esperadas en la corrida
   sale `insuficiente` (`harness.MIN_ROLE_LABELS`). Con los siete casos solo
-  `correctness` llega (22). El informe por rol va en el JSON de cada caso y en la
+  `correctness` llega (20 tras AF10). El informe por rol va en el JSON de cada caso y en la
   tabla final de la consola. *Con AF11:* la celda lo guarda en su `report`, la
   suma vive en `eval_runs.aggregate_by_role` (la usan el harness y la API) y el
   escritorio no recalcula.
@@ -68,6 +68,16 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   casan `kept` y `shown` (`publication_plan`); el detalle es `nodo: id`. El
   banco y el lanzamiento no traen esos puntos y siguen como antes. En los siete
   casos grabados no sale ninguna: lo que se pierde, se pierde en el revisor.
+- **Etiquetas de otros roles (2026-12-24, AF10).** Salen de los hallazgos sin
+  etiqueta de las grabaciones del grafo, comprobados contra el código. Cambian de
+  rol `token-en-bitacora` y `salir-sin-revocar` (`security`) y `agotado-como-ok`
+  (`reliability`), y siete trampas (`security` o `reliability`). Entra un defecto
+  que faltaba: `cuota-por-diez-mil` en `l-nomina` (`correctness`). Se quedaron
+  fuera dos que el oráculo no admite porque caen a menos de 6 líneas de otra
+  etiqueta: el estado «cerrada» (`l-despensa/tienda/pedido.py:51`) y
+  `caducados` (`tienda/despensa.py:20`). Ningún rol fuera de `correctness` llega
+  a 5 etiquetas. Una búsqueda línea a línea de defectos que ninguna persona
+  señaló queda para los casos nuevos.
 - **Una candidata es un fichero en la rama.** Las guías de fábrica de las
   personas salen de la copia de la skill (`image/claude/skills/**`), que no se
   edita. Por eso el analista no edita guías en su sitio: escribe una

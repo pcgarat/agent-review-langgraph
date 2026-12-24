@@ -266,7 +266,8 @@ recall y precision. Los dos últimos salen de `graph.build.publication_plan`, la
 misma selección que usa `publish`, sobre el estado final. `counts` y `metrics`
 siguen siendo los de `merged`. `by_role` (AF8) parte lo mismo por rol: la persona
 de cada hallazgo sale de `finding_sources` (o del prefijo del id), y cada rol lleva
-sus etiquetas (`subset`), sus llamadas y tokens, y por punto de medida sus
+sus etiquetas (`subset` es el rol que debería encontrarla: `correctness`, `security`,
+`reliability`…), sus llamadas y tokens, y por punto de medida sus
 hallazgos, `tp`, `fp`, `fp_labeled`, recall y precision. Un rol sin etiquetas en
 el caso no se puntúa (recall y precision `null`), pero sí cuenta trampas y coste;
 `verifier` y `orchestrator` entran solo por su coste. Al final de la corrida la

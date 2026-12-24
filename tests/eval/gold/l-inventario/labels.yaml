@@ -59,7 +59,7 @@ expected:
 must_not_report:
   - id: foto-sin-cerrojo
     difficulty: obvio
-    subset: correctness
+    subset: reliability
     file: inventario/lectura.py
     line: 6
     anchor: "return dict(stock)"
