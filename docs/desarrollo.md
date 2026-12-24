@@ -266,6 +266,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
 | Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y el replay de la regrabación del 2026-12-12, [068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md), con el caso de la forma del 107 y su referencia, [070](iniciativas/archivo/070-admision-sin-adivinar/spec.md)), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic, el bloque `pr:` del caso, un enqueue a medias y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch` con `run_id`, `GET /api/eval-runs`, `404` sin casos, `400` ilegible y `403` del lector), `test_eval_runs` (atribución, conclusión, tope de 100 cerradas y una abierta que no se borra), `test_eval_score` (un caso sin hallazgos, una celda de la DLQ sin recall, `remember` que descarta la corrida si un cierre falla, el CLI sin base y un fingerprint que sale 2) |
+| Ayuda del escritorio (084) | `test_web_help_api` (índice con `inicio` primero, página sin cabecera, términos del glosario sin los de un bloque de código, `404` de lo que no está en el índice o no es un nombre válido, `401` sin sesión, cabecera inválida), `test_help_content` (el contenido real: portada, glosario, las cuatro pantallas de Evaluaciones con su panel registrado y diez guías; ningún enlace interno ni ancla rotos, con el mismo algoritmo de anclas que el escritorio; cada `HelpTip` y cada valor de `evalTerms.ts` existe en el glosario; cada definición corta sin enlaces) y en el escritorio `help.test` (anclas, enlaces, qué página abre el botón según el panel activo, el panel con su índice, migas, avisos, atrás, `404` y sin servidor, y el `HelpTip` que abre su entrada) |
 | Gold set desde el escritorio (083) | `test_eval_jobs` (**paridad**: con la misma petición, `scripts/eval.py` y un trabajo guardan la misma corrida salvo `origin`; la petición como diccionario; el avance por caso; grabar desde un trabajo deja una candidata y no toca el caso; un *replay* con candidata lo dice y no es base de la guardia; promover y sus negativas, también con `--raiz`; el banco y el *replay* se guardan `replay`; la estimación, que es «al menos»), `test_eval_recordings` (candidatas en memoria y en Postgres, la poda de las 20 sin promover), `test_eval_worker` (sin Redis espera y no lee una cola en memoria, lo que quedó en vuelo va a la DLQ y no vuelve a la cola, un *replay* encolado deja corrida y avance, un fallo va a la DLQ con el motivo, el `ack` aunque falle), `test_web_eval_api` (`409` sin `confirm` en lo que gasta, un *replay* sin confirmar, la lista con candidatas y sin base, la diferencia de una candidata, comparar dos corridas), `test_web_goldset` (el `409` del lanzamiento y el trabajo fuera del bucle de eventos), `test_makefile` (`eval-promover` en un contenedor de `eval-worker`), `test_compose` (`eval-worker`, el montaje de solo lectura y cada secreto de `data/stack.env` vacío salvo `LLM_API_KEY`) y en el escritorio `goldset.test`, `GoldsetCard.test`, `CandidateCard.test` y `EvalCard.test` (el diálogo que confirma, una candidata que no se lleva los casos al cambiar de modo, el veredicto de la guardia estricta, la comparación). El test de paridad es el que vigila que las dos puertas no se separen: un cambio en `scripts/eval.py` que no pase por `EvalRequest` lo rompe |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
@@ -756,6 +757,35 @@ Lo que el worker o el panel pueden leer de Postgres se edita y se publica
 `section`) y `data/stack.env` la guarda. La fila no muestra el valor de un
 secreto; `choices` limita los valores que se aceptan. Un dial no va en ese fichero. La
 disposición guardada es la versión 4; una anterior se descarta.
+
+### La ayuda de una sección del escritorio (084)
+
+La ayuda vive en `src/agent_review/help/<sección>/`, un markdown por página;
+`web` la sirve en `/api/help` y el panel `help` del escritorio la pinta con
+`react-markdown` y los componentes de antd. El botón de la barra de título y
+`F1` abren la página cuya cabecera declara `panel:` igual al componente de
+Dockview de la pestaña activa (`src/help/context.ts`); si no hay, la portada de
+la sección del menú. Para dar ayuda a una sección nueva:
+
+1. Crea `src/agent_review/help/<sección>/` con `index.md` (`kind: indice`),
+   `glosario.md` (`kind: glosario`), una `pantalla-*.md` por pantalla
+   (`kind: pantalla` y `panel: <componente>`) y las `guia-*.md` que hagan falta.
+   La cabecera YAML lleva `title`, `order`, `kind`, `summary` y, en las
+   pantallas, `panel`. El cuerpo no repite el título como `#`.
+2. Si la sección del menú del panel de control tiene otro nombre, añádelo en
+   `DESK_NAV_SECTION` de `src/help/context.ts`.
+3. En el glosario, cada término es un encabezado con `{#id}`; su primer párrafo
+   es la definición corta del tooltip: texto plano, sin enlaces.
+4. Envuelve los términos de la pantalla en `<HelpTip term="id" section="…">`.
+   Un valor que viene de la API (una conclusión, una causa) se traduce a su id
+   en un mapa como `src/help/evalTerms.ts`.
+5. Enlaces internos sin `.md` (`glosario#recall`, `../inicio/index`); avisos con
+   `> [!TIP]`, `> [!NOTE]`, `> [!WARNING]` o `> [!TECH]` (el detalle técnico).
+   Cada página acaba en «Para profundizar» y «Ver también».
+
+`test_help_content` comprueba los enlaces, las anclas, los paneles y los ids de
+los tooltips; `make docs-check` no mira los enlaces de la ayuda porque van sin
+`.md`.
 
 ### Un lector de contexto nuevo
 El `ContextReaderPort` (`ports/context.py`) da el repo a un modelo que razona: tres

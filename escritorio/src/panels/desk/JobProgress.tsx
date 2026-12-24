@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Alert, Button, Collapse, Flex, Progress, Typography } from 'antd'
 
+import { HelpTip } from '@/help/HelpTip'
 import { estimateText, useEvalJob } from '@/panels/desk/goldset'
 
 /** Un trabajo de evaluación mientras corre, y su corrida cuando acaba. */
@@ -35,7 +36,7 @@ export function JobProgress({
   return (
     <Flex vertical gap={8} aria-label={`Trabajo ${jobId}`}>
       <Typography.Text>
-        Trabajo {jobId} · {status.state}
+        <HelpTip term="trabajo-de-evaluacion">Trabajo {jobId}</HelpTip> · {status.state}
         {progress && status.state === 'corriendo'
           ? ` · caso ${progress.index + 1} de ${progress.total}: ${progress.case}`
           : ''}
@@ -45,7 +46,11 @@ export function JobProgress({
         size="small"
         status={status.state === 'fallido' ? 'exception' : status.state === 'hecho' ? 'success' : 'active'}
       />
-      {status.estimate ? <Typography.Text type="secondary">{estimateText(status.estimate)}</Typography.Text> : null}
+      {status.estimate ? (
+        <Typography.Text type="secondary">
+          <HelpTip term="estimacion-de-gasto">{estimateText(status.estimate)}</HelpTip>
+        </Typography.Text>
+      ) : null}
       {status.state === 'fallido' ? <Alert type="error" title={status.error || 'El trabajo falló'} /> : null}
       {status.state === 'hecho' && status.run_id ? (
         <Flex gap={8} align="center">

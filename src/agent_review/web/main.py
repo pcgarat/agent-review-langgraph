@@ -107,6 +107,7 @@ from agent_review.web.deps import (
     recent_reviews,
 )
 from agent_review.web.eval_api import router as eval_router
+from agent_review.web.help_api import router as help_router
 from agent_review.web.launch import LaunchError, LaunchService
 from agent_review.web.read_model import PanelReadModel, build_panel_read_model
 from agent_review.web.reasoning import reasoning_stream
@@ -1243,6 +1244,7 @@ app.include_router(bandeja_router)
 app.include_router(catalog_router)
 app.include_router(config_router)
 app.include_router(eval_router)
+app.include_router(help_router)
 app.include_router(review_detail_router)
 app.include_router(stack_router)
 

@@ -4,6 +4,8 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
+import { conclusionTerm, runModeTerm } from '@/help/evalTerms'
+import { HelpTip } from '@/help/HelpTip'
 import { openEval, openGoldset } from '@/panels/desk/evalTabs'
 import type { PanelParams } from '@/workspace/registry'
 
@@ -63,7 +65,9 @@ export function EvalNav({ containerApi }: IDockviewPanelProps<PanelParams>) {
       <Flex vertical gap={8}>
         <Flex gap={8}>
           <Button type="primary" size="small" onClick={() => openGoldset(containerApi)}>
-            Gold set
+            <HelpTip term="gold-set" focusable={false}>
+              Gold set
+            </HelpTip>
           </Button>
           <Button size="small" onClick={() => void load()}>
             Recargar
@@ -74,8 +78,21 @@ export function EvalNav({ containerApi }: IDockviewPanelProps<PanelParams>) {
         {runs.map((run) => (
           <Button key={run.id} type="text" onClick={() => openEval(containerApi, run.id)} style={{ textAlign: 'left', height: 'auto' }}>
             <span>
-              {run.conclusion || run.command} · {run.mode}
-              {run.commit ? ` · ${run.commit.slice(0, 7)}` : ''}
+              <HelpTip term={run.conclusion ? conclusionTerm(run.conclusion) : 'corrida'} focusable={false}>
+                {run.conclusion || run.command}
+              </HelpTip>
+              {' · '}
+              <HelpTip term={runModeTerm(run.mode)} focusable={false}>
+                {run.mode}
+              </HelpTip>
+              {run.commit ? (
+                <>
+                  {' · '}
+                  <HelpTip term="commit-de-la-corrida" focusable={false}>
+                    {run.commit.slice(0, 7)}
+                  </HelpTip>
+                </>
+              ) : null}
             </span>
           </Button>
         ))}

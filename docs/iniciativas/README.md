@@ -29,7 +29,7 @@ entero desde el escritorio) quedó implementada con el PR #127, con la
 comprobación en real hecha, y se archivó el 2026-12-24. La
 [077](archivo/077-puerta-y-orquestador/spec.md) (la puerta y el orquestador dicen
 lo mismo) quedó implementada con el PR #129 y se archivó el 2026-12-24. La 081 y la 082 siguen en borrador: no hay código hasta que una
-persona apruebe su spec. La 072 y la 078 se retiraron el 2026-12-22.
+persona apruebe su spec. La 084 (la ayuda del escritorio) se aprobó y quedó implementada el 2026-12-24 (AY1–AY18); falta su PR. La 085 (la corrida no se equivoca al contar lo que pasó) sale de las discrepancias que encontró la 084; se aprobó el 2026-12-24 y aún no tiene código. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -54,6 +54,8 @@ iniciativa nueva con ese dato.
 |---|---|---|
 | 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
 | 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Se apoya en la 083, archivada |
+| 084 | [La ayuda del escritorio, empezando por Evaluaciones](084-ayuda-del-escritorio/spec.md) | implementada el 2026-12-24 (AY1–AY18, [plan](084-ayuda-del-escritorio/plan.md) y [todo](084-ayuda-del-escritorio/todo.md)), en la rama `feat/084-ayuda-del-escritorio`. Botón de ayuda, ayuda en markdown servida por la API, glosario, pantallas, guías y tooltips de Evaluaciones |
+| 085 | [La corrida no se equivoca al contar lo que pasó](085-corrida-sin-equivocos/spec.md) | aprobada el 2026-12-24 ([plan](085-corrida-sin-equivocos/plan.md) y [todo](085-corrida-sin-equivocos/todo.md)), sin código. Abierta por las discrepancias que encontró la 084 (D43–D45 de `arquitectura.md` §7 y el detalle de la compuerta `trampa`) |
 
 ## Pendientes humanos o externos
 
@@ -63,6 +65,6 @@ de diseño) se dio por hecha el 2026-12-24.
 Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
 (2026-12-06), y 072 y 078 (2026-12-22). La historia queda en git.
 
-Siguiente número libre: **084**. La Fase 4
+Siguiente número libre: **086**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

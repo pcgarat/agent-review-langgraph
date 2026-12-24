@@ -46,6 +46,9 @@ docs/
 - Skills de agentes (`.agents/skills/**`).
 - Copia de la skill del runner (`image/claude/skills/**`). No se edita: la imagen
   la vuelca tal cual.
+- La ayuda del escritorio (`src/agent_review/help/<sección>/<página>.md`). Es
+  contenido del producto, no documentación del repo: la sirve la API y la pinta el
+  escritorio. Lleva cabecera YAML, no la de fecha, y sus enlaces van sin `.md`.
 - Documentos de fábrica del verificador, el corrector y `cli`
   (`src/agent_review/personas/*.md`). No son documentación: «Restaurar valores»
   lee esos bytes. No llevan cabecera de fecha. Las personas del fan-out no tienen

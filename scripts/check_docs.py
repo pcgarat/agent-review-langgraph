@@ -33,6 +33,8 @@ ALLOWED = [
     re.compile(r"^\.agents/skills/.+\.md$"),
     re.compile(r"^image/claude/skills/.+\.md$"),
     re.compile(r"^src/agent_review/personas/[a-z0-9_]+\.md$"),
+    # La ayuda del escritorio (084): contenido del producto, lo sirve la API.
+    re.compile(rf"^src/agent_review/help/{SLUG}/{SLUG}\.md$"),
     re.compile(rf"^\.cursor/rules/{SLUG}\.mdc$"),
     re.compile(rf"^\.claude/rules/{SLUG}\.md$"),
     re.compile(rf"^contracts/(README|{SLUG})\.md$"),
@@ -52,6 +54,11 @@ FENCE = re.compile(r"^(```|~~~).*?^\1", re.M | re.S)
 def _vendor_skill(path: str) -> bool:
     """La skill copiada en la imagen no es documentación del repo."""
     return path.startswith(".agents/skills/") or path.startswith("image/claude/skills/")
+
+
+def _help_page(path: str) -> bool:
+    """Los enlaces de la ayuda van sin `.md`: los comprueba `tests/test_help_content.py`."""
+    return path.startswith("src/agent_review/help/")
 
 
 def tracked_markdown() -> list[str]:
@@ -169,7 +176,7 @@ def main() -> int:
             check_adr(path, text, problems)
         if path.endswith("/spec.md"):
             check_spec(path, text, problems)
-        if not _vendor_skill(path):
+        if not _vendor_skill(path) and not _help_page(path):
             check_links(path, text, problems)
     check_initiatives(problems)
     check_adr_numbers(problems)

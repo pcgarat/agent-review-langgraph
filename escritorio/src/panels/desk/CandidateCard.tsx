@@ -3,6 +3,7 @@ import { Alert, App, Button, Descriptions, Flex, Skeleton, Tag, Typography, them
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
+import { HelpTip } from '@/help/HelpTip'
 import { openEval } from '@/panels/desk/evalTabs'
 import { failureText, shortDate, type CandidateSummary } from '@/panels/desk/goldset'
 import { JobProgress } from '@/panels/desk/JobProgress'
@@ -113,19 +114,27 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
     <div className="panel-scroll">
       <Flex vertical gap={12}>
         <Typography.Title level={5} style={{ margin: 0 }}>
-          Candidata {item.id}
+          <HelpTip term="grabacion-candidata">Candidata {item.id}</HelpTip>
         </Typography.Title>
         <Descriptions
           size="small"
           column={1}
           items={[
-            { key: 'case', label: 'Caso', children: `${item.case} · ${item.recording}` },
+            {
+              key: 'case',
+              label: <HelpTip term="caso">Caso</HelpTip>,
+              children: (
+                <>
+                  {item.case} · <HelpTip term="grabacion">{item.recording}</HelpTip>
+                </>
+              ),
+            },
             { key: 'model', label: 'Modelo', children: item.model || 'sin dato' },
             { key: 'date', label: 'Grabada', children: shortDate(item.created_at) },
-            { key: 'calls', label: 'Llamadas', children: `${item.calls}${detail.versioned ? ` (la versionada, ${detail.versioned.calls})` : ''}` },
+            { key: 'calls', label: <HelpTip term="llamadas">Llamadas</HelpTip>, children: `${item.calls}${detail.versioned ? ` (la versionada, ${detail.versioned.calls})` : ''}` },
             {
               key: 'run',
-              label: 'Corrida de la grabación',
+              label: <HelpTip term="corrida">Corrida de la grabación</HelpTip>,
               children: item.run_id ? (
                 <Button type="link" size="small" style={{ padding: 0 }} onClick={() => openEval(containerApi, item.run_id)}>
                   {item.run_id}
@@ -139,10 +148,24 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
               label: 'Estado',
               children: (
                 <Flex wrap gap={4}>
-                  {item.promoted_at ? <Tag color="success">promovida {shortDate(item.promoted_at)}</Tag> : <Tag>sin promover</Tag>}
-                  {detail.fingerprint_ok === false ? <Tag color="error">el caso cambió desde que se grabó</Tag> : null}
-                  {detail.same ? <Tag color="success">igual que la versionada</Tag> : null}
-                  {detail.versioned === null ? <Tag color="warning">el caso no tiene esta grabación</Tag> : null}
+                  <HelpTip term="promover">
+                    {item.promoted_at ? <Tag color="success">promovida {shortDate(item.promoted_at)}</Tag> : <Tag>sin promover</Tag>}
+                  </HelpTip>
+                  {detail.fingerprint_ok === false ? (
+                    <HelpTip term="huella">
+                      <Tag color="error">el caso cambió desde que se grabó</Tag>
+                    </HelpTip>
+                  ) : null}
+                  {detail.same ? (
+                    <HelpTip term="grabacion-versionada">
+                      <Tag color="success">igual que la versionada</Tag>
+                    </HelpTip>
+                  ) : null}
+                  {detail.versioned === null ? (
+                    <HelpTip term="grabacion-versionada">
+                      <Tag color="warning">el caso no tiene esta grabación</Tag>
+                    </HelpTip>
+                  ) : null}
                 </Flex>
               ),
             },
@@ -151,7 +174,9 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         {isOperador ? (
           <Flex gap={8} align="center" wrap>
             <Button type="primary" onClick={() => void replay()} disabled={detail.fingerprint_ok === false}>
-              Usar en replay
+              <HelpTip term="modo-replay" focusable={false}>
+                Usar en replay
+              </HelpTip>
             </Button>
             <Typography.Text type="secondary">Mide el caso con esta grabación; la corrida lo dice.</Typography.Text>
           </Flex>
@@ -160,7 +185,9 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
           <JobProgress key={jobId} jobId={jobId} onOpenRun={(runId) => openEval(containerApi, runId)} />
         ) : null}
         <Flex vertical gap={4}>
-          <Typography.Text strong>Promoverla</Typography.Text>
+          <Typography.Text strong>
+            <HelpTip term="promover">Promoverla</HelpTip>
+          </Typography.Text>
           <Typography.Text type="secondary">
             El escritorio no escribe en el repositorio. Desde la consola, en el repositorio y con el stack en marcha:
           </Typography.Text>
@@ -171,7 +198,9 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         </Flex>
         {detail.same || detail.diff.length === 0 ? null : (
           <Flex vertical gap={4}>
-            <Typography.Text strong>Diferencia con la versionada</Typography.Text>
+            <Typography.Text strong>
+              <HelpTip term="grabacion-versionada">Diferencia con la versionada</HelpTip>
+            </Typography.Text>
             <DiffLines lines={detail.diff} />
             {detail.diff_truncated ? (
               <Typography.Text type="secondary">La diferencia sigue; aquí se cortó.</Typography.Text>
