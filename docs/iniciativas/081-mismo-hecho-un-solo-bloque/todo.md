@@ -26,10 +26,10 @@
 
 ## Bloque B — la cabecera dice retenidos
 
-- [ ] **MH4** `_summary_count` escribe «1 retenido» o «N retenidos» para las
+- [x] **MH4** `_summary_count` escribe «1 retenido» o «N retenidos» para las
       decisiones `gate:hold`. El cero sigue sin escribirse. `_budget_lines` no
       cambia.
-- [ ] **MH5** `test_drop_dropped_y_hold_no_ocupan_sitio` espera «1 retenido».
+- [x] **MH5** `test_drop_dropped_y_hold_no_ocupan_sitio` espera «1 retenido».
       El test del aviso de presupuesto sigue esperando «sin verificar por
       presupuesto».
 
