@@ -56,7 +56,7 @@ from agent_review.domain.models import (
     Verification,
     VerificationResult,
 )
-from agent_review.errors import PermanentError, is_transient
+from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
 from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line
@@ -76,6 +76,7 @@ from agent_review.group_plan import (
 )
 from agent_review.group_review_store import GroupKey, GroupReviewStore
 from agent_review.orchestrator import (
+    DATA_GATED,
     clipped_diff,
     complete_step,
     foreign_review_comments,
@@ -1198,8 +1199,10 @@ def _quote_for_anchor(finding: Finding) -> str:
 def _standards_probe(vcs: VcsPort, request: ReviewRequest) -> Any:
     """`get_file` en `head` con caché por ruta, para la puerta (048 D2).
 
-    `True` si existe, `False` si el VCS responde con un error permanente (un 404) y
-    `None` si el fallo es transitorio: la persona entra.
+    `True` si existe, `False` solo si el VCS responde `NotFound` (un 404) y `None`
+    con cualquier otro fallo (transitorio, permisos, adaptador): no se sabe y la
+    persona entra. Con el orquestador la declinación es vinculante (077 D1), así que
+    un 403 no puede pasar por «no está».
     """
     cache: dict[str, bool | None] = {}
 
@@ -1208,8 +1211,10 @@ def _standards_probe(vcs: VcsPort, request: ReviewRequest) -> Any:
             try:
                 vcs.get_file(request.repo, path, ref=request.head_sha)
                 cache[path] = True
-            except Exception as exc:  # noqa: BLE001 - la puerta nunca tumba la review
-                cache[path] = None if is_transient(exc) else False
+            except NotFound:
+                cache[path] = False
+            except Exception:  # noqa: BLE001 - la puerta nunca tumba la review
+                cache[path] = None
         return cache[path]
 
     return probe
@@ -1241,6 +1246,12 @@ def _roster_note(admitted: Mapping[str, str]) -> str:
     return "\n".join(lines)
 
 
+_DATA_GATED_NOTE = {
+    "previous_comments": "si hay comentarios de review ajenos",
+    "learnings": "si hay coincidencias en docs/solutions/",
+}
+
+
 def _select_note(
     admitted: Mapping[str, str],
     matches: Sequence[str],
@@ -1258,9 +1269,17 @@ def _select_note(
     """
     lines = [_roster_note(admitted)]
     reasons = declined_reasons or {}
-    if declined:
+    # `previous_comments` y `learnings` no los acota la puerta sino su dato (077 D6):
+    # `roster` los despacha si hay comentarios o coincidencias aunque la puerta los
+    # declinara, así que no van en la lista de las que no salen.
+    binding = [role for role in declined if role not in DATA_GATED]
+    gated = [role for role in declined if role in DATA_GATED]
+    if binding:
         lines.append("Declinadas por la puerta (no se despachan aunque las propongas):")
-        lines.extend(f"- {role}: {reasons.get(role) or 'sin motivo'}" for role in declined)
+        lines.extend(f"- {role}: {reasons.get(role) or 'sin motivo'}" for role in binding)
+    if gated:
+        lines.append("Dependen de su dato (se despachan si lo hay y las propones):")
+        lines.extend(f"- {role}: {_DATA_GATED_NOTE[role]}" for role in gated)
     lines.append("Presupuesto:")
     if budget_total is None:
         lines.append("- sin tope")

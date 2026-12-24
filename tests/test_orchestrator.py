@@ -11,20 +11,24 @@ from agent_review.domain.models import (
     Owner,
     ProtectedSubject,
     ReviewerResult,
+    ReviewRequest,
     Severity,
     Verdict,
     Verification,
     VerificationResult,
 )
-from agent_review.errors import NotFound
+from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.gate import STANDARDS_FILES
 from agent_review.graph.build import (
+    _DATA_GATED_NOTE,
     _downgrade_protected,
     _select_note,
+    _standards_probe,
     _verification_candidates,
     build_graph,
 )
 from agent_review.orchestrator import (
+    DATA_GATED,
     match_learnings,
     parse_depth,
     parse_intent,
@@ -661,3 +665,42 @@ def test_el_cuaderno_de_select_sin_declinadas_ni_tope() -> None:
     old = _select_note({}, [], [], declined=["swift_ios"], budget_total=500)
     assert "- swift_ios: sin motivo" in old
     assert "500 tokens en total, 0 personas admitidas, tope de 500 por persona" in old
+
+
+def test_el_cuaderno_no_da_por_declinadas_las_que_dependen_de_su_dato() -> None:
+    # 077 D6: `roster` despacha `previous_comments` y `learnings` si hay dato,
+    # aunque la puerta las declinara; `select` no puede leer que no salen.
+    assert set(_DATA_GATED_NOTE) == DATA_GATED
+    note = _select_note(
+        {"correctness": "entra siempre"},
+        ["docs/solutions/x.md"],
+        ["un comentario"],
+        declined=["swift_ios", "previous_comments", "learnings"],
+        declined_reasons={"swift_ios": "ningún fichero casa con sus patrones"},
+    )
+    binding, _, rest = note.partition("Dependen de su dato")
+    assert "- swift_ios: ningún fichero casa con sus patrones" in binding
+    assert "previous_comments" not in binding
+    assert "learnings" not in binding
+    assert "- previous_comments: si hay comentarios de review ajenos" in rest
+    assert "- learnings: si hay coincidencias en docs/solutions/" in rest
+    only_gated = _select_note({}, [], None, declined=["previous_comments"])
+    assert "Declinadas" not in only_gated
+
+
+class _ProbeVcs(FakeVcs):
+    def __init__(self, error: Exception) -> None:
+        super().__init__(diff=_DIFF)
+        self.error = error
+
+    def get_file(self, repo: str, path: str, *, ref: str) -> str:
+        raise self.error
+
+
+def test_la_sonda_de_criterios_solo_da_por_ausente_un_404() -> None:
+    request = ReviewRequest(repo="r", pr_id=1, head_sha="abc")
+    assert _standards_probe(_ProbeVcs(NotFound("x")), request)("CLAUDE.md") is False
+    # Un 403 o un fallo del adaptador no es «no está»: la persona entra.
+    assert _standards_probe(_ProbeVcs(PermanentError("403")), request)("CLAUDE.md") is None
+    assert _standards_probe(_ProbeVcs(ValueError("x")), request)("CLAUDE.md") is None
+    assert _standards_probe(_ProbeVcs(TransientError("x")), request)("CLAUDE.md") is None

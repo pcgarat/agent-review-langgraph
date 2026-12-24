@@ -100,6 +100,11 @@ Revisado contra el código el 2026-12-24. Además de lo anterior:
   `admitted` (decisión 7). `select` escribe `roster_rejected`.
 - `_select_note` gana dos bloques, «Declinadas por la puerta» (con el motivo) y
   «Presupuesto».
+  *Enmienda 2026-12-24:* `previous_comments` y `learnings` no van en «Declinadas por
+  la puerta», que dice que no se despachan; van en «Dependen de su dato», porque
+  `roster` los despacha si hay dato (decisión 6). Y la sonda de criterios solo da
+  por ausente un `NotFound`: cualquier otro fallo es «no se sabe» y la persona
+  entra, porque con la puerta vinculante un 403 dejaría fuera `project_standards`.
 - El nodo que escribe `skill_roster` (`depth` en `lite` y `focused`, `select` en
   `full`) actualiza `review_context.llm_peers` con el número de roles del roster
   que tienen modelo. `dispatch` es una arista y no escribe estado.
