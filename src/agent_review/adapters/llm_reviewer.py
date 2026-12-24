@@ -184,6 +184,16 @@ def _batches(
     return batches, too_large
 
 
+def count_batches(diff: str, max_chars: int) -> int:
+    """Llamadas sin herramientas que haría el revisor con este diff (083 GE5).
+
+    La misma partición que `review`: la estimación de gasto no se separa de lo que
+    el grafo hace. Un lote que el modelo no cierra se parte y gasta más.
+    """
+    batches, _too_large = _batches(split_diff(diff), max_chars)
+    return len(batches)
+
+
 def _notebook_block(
     findings: Sequence[Finding],
     closed_paths: Sequence[str],

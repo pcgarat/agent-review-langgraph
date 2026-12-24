@@ -1,0 +1,220 @@
+"""El gold set desde el escritorio: casos, trabajos, candidatas y comparar (083 GE9–GE12)."""
+
+from __future__ import annotations
+
+import io
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from panel_accounts import sesion_id
+
+from agent_review.eval_jobs import EvalRequest, run_eval
+from agent_review.eval_queue import InMemoryEvalQueue
+from agent_review.eval_recordings import MemoryRecordingStore
+from agent_review.eval_runs import MemoryEvalRunStore
+from agent_review.web import main as web_main
+
+GOLD = Path(__file__).resolve().parents[1] / "tests" / "eval" / "gold"
+_STATE = ("eval_queue", "eval_recording_store", "eval_run_store", "goldset_root")
+
+
+@pytest.fixture
+def estado() -> Iterator[dict[str, Any]]:
+    state = {
+        "eval_queue": InMemoryEvalQueue(),
+        "eval_recording_store": MemoryRecordingStore(),
+        "eval_run_store": MemoryEvalRunStore(),
+    }
+    for name, value in state.items():
+        setattr(web_main.app.state, name, value)
+    try:
+        yield state
+    finally:
+        for name in _STATE:
+            setattr(web_main.app.state, name, None)
+
+
+def _headers(user: str = "ana") -> dict[str, str]:
+    return {"X-Panel-Session": sesion_id(user)}
+
+
+def _candidata(store: MemoryRecordingStore, *, name: str = "recorded.json", text: str = "") -> str:
+    contenido = json.loads((GOLD / "s-reembolso" / "recorded.json").read_text(encoding="utf-8"))
+    if text:
+        contenido["order"][0]["text"] = text
+    return store.add(
+        case_name="s-reembolso",
+        recording_name=name,
+        case_fingerprint=str(contenido["case_fingerprint"]),
+        config={"tools": name != "recorded.json"},
+        model="modelo-x",
+        content=contenido,
+    )
+
+
+# --- GE9 ----------------------------------------------------------------------
+
+
+def test_la_lista_trae_etiquetas_grabaciones_y_candidatas(estado: dict[str, Any]) -> None:
+    candidata = _candidata(estado["eval_recording_store"])
+    with TestClient(web_main.app) as client:
+        response = client.get("/api/goldset", headers=_headers())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["candidates_available"] is True
+    casos = {row["name"]: row for row in body["cases"]}
+    reembolso = casos["s-reembolso"]
+    assert reembolso["size"] == "S"
+    assert reembolso["labels"]["expected"] >= 1
+    grabaciones = {row["name"]: row for row in reembolso["recordings"]}
+    assert grabaciones["recorded.json"]["fingerprint_ok"] is True
+    assert grabaciones["recorded.json"]["calls"] >= 1
+    [resumen] = reembolso["candidates"]
+    assert resumen["id"] == candidata
+    assert resumen["model"] == "modelo-x"
+    assert "content" not in resumen
+    assert casos["l-nomina"]["recordings"] == []
+
+
+def test_sin_base_la_lista_sale_sin_candidatas(estado: dict[str, Any]) -> None:
+    class _Caida(MemoryRecordingStore):
+        def list(self, case_name: str | None = None) -> list[Any]:
+            raise RuntimeError("la base no responde")
+
+    web_main.app.state.eval_recording_store = _Caida()
+    with TestClient(web_main.app) as client:
+        response = client.get("/api/goldset", headers=_headers())
+    assert response.status_code == 200
+    assert response.json()["candidates_available"] is False
+
+
+# --- GE10 ---------------------------------------------------------------------
+
+
+def test_un_replay_se_encola_sin_confirmar(estado: dict[str, Any]) -> None:
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            "/api/eval/jobs",
+            headers=_headers(),
+            json={"mode": "report", "cases": ["s-reembolso"], "verifier": True},
+        )
+        assert response.status_code == 202
+        body = response.json()
+        assert body["estimate"]["spends"] is False
+        status = client.get(f"/api/eval/jobs/{body['job_id']}", headers=_headers("leo"))
+    assert status.status_code == 200
+    assert status.json()["state"] == "en cola"
+    assert status.json()["actor"] == "ana"
+    job = estado["eval_queue"].dequeue()
+    pedida = EvalRequest.from_dict(job.request)
+    assert pedida.origin == "escritorio"
+    assert pedida.sink == "candidate"
+    # Como `make eval VERIFIER=1`: el verificador implica herramientas.
+    assert pedida.tools is True
+    assert pedida.recording == "recorded_tools.json"
+
+
+@pytest.mark.parametrize("mode", ["record", "live"])
+def test_lo_que_gasta_no_se_encola_sin_confirmar(estado: dict[str, Any], mode: str) -> None:
+    pedido = {"mode": mode, "cases": ["s-reembolso"]}
+    with TestClient(web_main.app) as client:
+        sin = client.post("/api/eval/jobs", headers=_headers(), json=pedido)
+        assert estado["eval_queue"].pending() == 0
+        con = client.post("/api/eval/jobs", headers=_headers(), json={**pedido, "confirm": True})
+    assert sin.status_code == 409
+    estimate = sin.json()["estimate"]
+    assert estimate["spends"] is True
+    assert estimate["calls"] >= 1
+    assert estimate["at_least"] is True
+    assert con.status_code == 202
+    assert estado["eval_queue"].pending() == 1
+
+
+@pytest.mark.parametrize(
+    ("pedido", "user", "code"),
+    [
+        ({"cases": ["no-existe"]}, "ana", 400),
+        ({"cases": ["../fuera"]}, "ana", 400),
+        ({"mode": "buscar"}, "ana", 422),
+        ({"otro": 1}, "ana", 422),
+        ({"mode": "live", "candidate": "gr-00000000"}, "ana", 404),
+        ({}, "leo", 403),
+    ],
+)
+def test_una_medida_mal_pedida_no_se_encola(
+    estado: dict[str, Any], pedido: dict[str, Any], user: str, code: int
+) -> None:
+    with TestClient(web_main.app) as client:
+        response = client.post("/api/eval/jobs", headers=_headers(user), json=pedido)
+    assert response.status_code == code
+    assert estado["eval_queue"].pending() == 0
+
+
+def test_un_replay_con_candidata_toma_sus_herramientas(estado: dict[str, Any]) -> None:
+    candidata = _candidata(estado["eval_recording_store"], name="recorded_tools.json")
+    with TestClient(web_main.app) as client:
+        response = client.post("/api/eval/jobs", headers=_headers(), json={"candidate": candidata})
+    assert response.status_code == 202
+    pedida = EvalRequest.from_dict(estado["eval_queue"].dequeue().request)
+    assert pedida.candidate == candidata
+    assert pedida.tools is True
+    assert pedida.recording == "recorded_tools.json"
+
+
+def test_un_trabajo_que_no_existe_es_404(estado: dict[str, Any]) -> None:
+    with TestClient(web_main.app) as client:
+        assert client.get("/api/eval/jobs/ej-00000000", headers=_headers()).status_code == 404
+        assert client.get("/api/eval/jobs/nada", headers=_headers()).status_code == 404
+
+
+# --- GE11 ---------------------------------------------------------------------
+
+
+def test_una_candidata_trae_su_diferencia_y_la_orden_de_promoverla(
+    estado: dict[str, Any],
+) -> None:
+    igual = _candidata(estado["eval_recording_store"])
+    distinta = _candidata(estado["eval_recording_store"], text="otra respuesta")
+    with TestClient(web_main.app) as client:
+        misma = client.get(f"/api/eval/candidates/{igual}", headers=_headers()).json()
+        otra = client.get(f"/api/eval/candidates/{distinta}", headers=_headers()).json()
+        nada = client.get("/api/eval/candidates/gr-00000000", headers=_headers())
+    assert misma["same"] is True
+    assert misma["diff"] == []
+    assert misma["fingerprint_ok"] is True
+    assert misma["promote"] == f"make eval-promover CANDIDATA={igual}"
+    assert otra["same"] is False
+    assert any("otra respuesta" in line for line in otra["diff"])
+    assert otra["versioned"]["name"] == "recorded.json"
+    assert nada.status_code == 404
+
+
+# --- GE12 ---------------------------------------------------------------------
+
+
+def test_comparar_dos_corridas_celda_a_celda(estado: dict[str, Any]) -> None:
+    runs = estado["eval_run_store"]
+
+    def _corrida(*cases: str) -> str:
+        outcome = run_eval(
+            EvalRequest(cases=cases), out=io.StringIO(), err=io.StringIO(), store=runs
+        )
+        assert outcome.run_id is not None
+        return outcome.run_id
+
+    una = _corrida("s-reembolso", "m-pedido")
+    otra = _corrida("s-reembolso")
+    with TestClient(web_main.app) as client:
+        response = client.get(f"/api/eval-runs/{una}/compare/{otra}", headers=_headers())
+        ajena = client.get(f"/api/eval-runs/{una}/compare/ev-00000000", headers=_headers())
+    assert response.status_code == 200
+    cells = {row["case"]: row for row in response.json()["cells"]}
+    assert cells["s-reembolso"]["verdict"] == "no concluyente"
+    assert cells["s-reembolso"]["recall"] == cells["s-reembolso"]["baseline_recall"]
+    assert cells["m-pedido"]["verdict"] == ""
+    assert "no tiene esta celda" in cells["m-pedido"]["reason"]
+    assert ajena.status_code == 404

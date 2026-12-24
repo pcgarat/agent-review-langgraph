@@ -829,7 +829,11 @@ class Recording:
 
     @classmethod
     def load(cls, path: str | Path) -> Recording:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Recording:
+        """La grabacion ya leida: de un fichero o de una candidata en Postgres (083)."""
         raw_order = data.get("order")
         if raw_order is None:
             return cls(

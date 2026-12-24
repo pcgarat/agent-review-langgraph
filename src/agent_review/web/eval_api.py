@@ -1,0 +1,274 @@
+"""El gold set desde el escritorio (083): casos, trabajos de medida y candidatas.
+
+`web` no mide: encola un trabajo en `reviews:evals` y el `eval-worker` lo corre
+con la misma función que `make eval`. Lo que gasta tokens no se encola sin
+`confirm`: la API lo exige, no solo el botón (D2).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from agent_review.eval_jobs import (
+    EvalRefused,
+    EvalRequest,
+    candidate_diff,
+    case_overview,
+    compare_runs,
+    estimate,
+    load_modules,
+)
+from agent_review.eval_queue import EvalJob, EvalQueue, RedisEvalQueue
+from agent_review.eval_recordings import (
+    Candidate,
+    PostgresRecordingStore,
+    RecordingStore,
+)
+from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
+from agent_review.goldset import GoldsetError, goldset_root, list_cases
+from agent_review.settings import Settings
+from agent_review.web.auth import Session, require_command_session, require_session
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_CANDIDATE = re.compile(r"gr-[0-9a-f]{8}")
+_RUN = re.compile(r"ev-[0-9a-f]{8}")
+_JOB = re.compile(r"ej-[0-9a-f]{8}")
+CONFIRM = "La medida gasta tokens: vuelve a pedirla con confirm"
+
+
+class EvalJobBody(BaseModel):
+    """Lo mismo que las variables de `make eval`. `confirm` es el sí del diálogo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["report", "record", "live", "banco"] = "report"
+    cases: list[str] = Field(default_factory=list)
+    tools: bool = False
+    verifier: bool = False
+    strict: bool = False
+    candidate: str = ""
+    confirm: bool = False
+
+
+def _settings() -> Settings:
+    return Settings()
+
+
+def _root(request: Request) -> Path | None:
+    """Los tests apuntan a un directorio. En producción se descubre el del repo."""
+    root = getattr(request.app.state, "goldset_root", None)
+    return root if isinstance(root, Path) else None
+
+
+def eval_queue(request: Request) -> EvalQueue:
+    """La cola de trabajos. Los tests dejan una en `app.state.eval_queue`."""
+    existing = getattr(request.app.state, "eval_queue", None)
+    if isinstance(existing, EvalQueue):
+        return existing
+    queue = RedisEvalQueue(url=_settings().redis_url)
+    if not queue.available():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Medir el gold set necesita Redis, que no está disponible",
+        )
+    request.app.state.eval_queue = queue
+    return queue
+
+
+def recording_store(request: Request) -> RecordingStore:
+    """Las candidatas. Los tests dejan un almacén en `app.state`."""
+    existing = getattr(request.app.state, "eval_recording_store", None)
+    if isinstance(existing, RecordingStore):
+        return existing
+    store = PostgresRecordingStore(_settings().database_url)
+    request.app.state.eval_recording_store = store
+    return store
+
+
+def _run_store(request: Request) -> EvalRunStore:
+    existing = getattr(request.app.state, "eval_run_store", None)
+    if isinstance(existing, EvalRunStore):
+        return existing
+    store = PostgresEvalRunStore(_settings().database_url)
+    request.app.state.eval_run_store = store
+    return store
+
+
+@router.get("/api/goldset")
+def list_goldset(
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Casos con su tamaño, sus etiquetas, sus grabaciones y sus candidatas.
+
+    No incluye el diff. Un caso que el harness no carga sale con `error`: un
+    caso con un formato nuevo no tumba la lista (riesgo del montaje, D6).
+    """
+    del session
+    root = _root(request)
+    try:
+        cases = list_cases(root)
+    except GoldsetError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    candidates: dict[str, list[dict[str, object]]] = {}
+    candidates_available = True
+    try:
+        for item in recording_store(request).list():
+            candidates.setdefault(item.case_name, []).append(item.summary())
+    except Exception as exc:  # noqa: BLE001 - sin base, la lista sigue
+        logger.warning("No se pudieron leer las candidatas: %s", exc)
+        candidates_available = False
+    base = root or goldset_root()
+    rows: list[dict[str, object]] = []
+    for case in cases:
+        row: dict[str, object] = {"name": case.name, "title": case.title, "pr_id": case.pr_id}
+        try:
+            row.update(case_overview(base / case.name))
+        except Exception as exc:  # noqa: BLE001 - se enseña, no se cae
+            row["error"] = str(exc)
+        row["candidates"] = candidates.get(case.name, [])
+        rows.append(row)
+    return {"cases": rows, "candidates_available": candidates_available}
+
+
+def _request_of(body: EvalJobBody, request: Request) -> EvalRequest:
+    """La petición de `eval_jobs`. Desde aquí una grabación siempre es candidata."""
+    names = tuple(dict.fromkeys(body.cases))
+    root = goldset_root()
+    for name in names:
+        if _NAME.fullmatch(name) is None or not (root / name / "labels.yaml").is_file():
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No hay caso {name!r}")
+    tools = body.tools
+    if body.candidate:
+        found = _candidate(request, body.candidate)
+        tools = found.recording_name == "recorded_tools.json"
+    elif body.verifier and body.mode in ("report", "record"):
+        # Como `make eval VERIFIER=1`: el verificador implica herramientas.
+        tools = True
+    try:
+        return EvalRequest(
+            mode=body.mode,
+            cases=names,
+            tools=tools,
+            verifier=body.verifier,
+            strict=body.strict,
+            recording="recorded_tools.json" if tools else "recorded.json",
+            sink="candidate",
+            origin="escritorio",
+            candidate=body.candidate,
+        )
+    except EvalRefused as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/api/eval/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=None)
+def create_eval_job(
+    body: EvalJobBody,
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, object] | JSONResponse:
+    """Encola una medida. Si gasta y no trae `confirm`, `409` con la estimación."""
+    pedida = _request_of(body, request)
+    try:
+        estimated = estimate(pedida)
+    except EvalRefused as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if estimated["spends"] and not body.confirm:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"detail": CONFIRM, "estimate": estimated},
+        )
+    job = EvalJob(request=pedida.to_dict(), estimate=estimated, actor=session.user)
+    try:
+        eval_queue(request).enqueue(job)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("No se pudo encolar la medida")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    logger.info("Medida del gold set %s encolada por %s", job.job_id, session.user)
+    return {"job_id": job.job_id, "state": "en cola", "estimate": estimated}
+
+
+@router.get("/api/eval/jobs/{job_id}")
+def get_eval_job(
+    job_id: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, Any]:
+    """Estado y avance de un trabajo. La verdad de la medida es su corrida."""
+    del session
+    if _JOB.fullmatch(job_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay ese trabajo")
+    found = eval_queue(request).status(job_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay ese trabajo")
+    return found
+
+
+def _candidate(request: Request, candidate_id: str) -> Candidate:
+    if _CANDIDATE.fullmatch(candidate_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay esa candidata")
+    try:
+        found = recording_store(request).get(candidate_id)
+    except Exception as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "La base no responde") from exc
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay esa candidata")
+    return found
+
+
+@router.get("/api/eval/candidates/{candidate_id}")
+def get_candidate(
+    candidate_id: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """Una candidata con su diferencia frente a la versionada y la orden de promoverla."""
+    del session
+    found = _candidate(request, candidate_id)
+    try:
+        return candidate_diff(found, root=_root(request))
+    except EvalRefused as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
+@router.get("/api/eval-runs/{run_id}/compare/{other_id}")
+def compare_eval_runs(
+    run_id: str,
+    other_id: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
+    """`run_id` frente a `other_id`, celda a celda con `compare()`."""
+    del session
+    if _RUN.fullmatch(run_id) is None or _RUN.fullmatch(other_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay esa corrida")
+    store = _run_store(request)
+    try:
+        current = store.get(run_id)
+        baseline = store.get(other_id)
+    except EvalRunUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "La base no responde") from exc
+    if current is None or baseline is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay esa corrida")
+    try:
+        load_modules()
+    except EvalRefused as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    return {
+        "run": run_id,
+        "baseline": other_id,
+        "cells": compare_runs(current, baseline),
+    }

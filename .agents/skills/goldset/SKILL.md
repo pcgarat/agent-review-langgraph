@@ -4,7 +4,8 @@ description: >
   Corre y lee el gold set siempre con el motor llm, nunca con claude.
   Usar al ejecutar, medir o analizar el gold set: «corre el goldset»,
   «make eval», «evalúa el gold set», lanzar los casos desde el escritorio,
-  o mirar recall, trampas y nodos de una corrida.
+  o mirar recall, trampas y nodos de una corrida. También al medir, regrabar
+  o promover una candidata desde el panel Gold set del escritorio.
 ---
 
 # Gold set
@@ -15,7 +16,10 @@ El motor de una evaluación del gold set es `llm`. No se cambia el dial
 ## Motor
 
 - `make eval` monta el grafo del motor `llm`. No consulta el dial publicado.
-- Un lanzamiento del escritorio (`POST /api/goldset/launch`) encola cada caso
+- «Medir» en el escritorio (`POST /api/eval/jobs`) corre el mismo
+  `run_eval()` que `make eval`, en el `eval-worker`. Tampoco consulta el
+  dial.
+- «Lanzar como reviews» (`POST /api/goldset/launch`) encola cada caso
   con `engine=llm`. El worker lo vuelve a forzar en `bind_goldset_job` y en
   `_review_runtime` antes de montar el grafo. El dial publicado puede seguir
   en `claude`: esa review no lo hereda.
@@ -37,6 +41,20 @@ pidan. `RECORD=1` es el único camino que escribe `recorded.json`.
 Un caso sin `recorded.json` imprime el oráculo y no tiene recall. No se
 inventa un número.
 
+Desde el escritorio, panel **Gold set**, el formulario «Medir» tiene los
+mismos modos: *Replay* (`make eval`), *En vivo* (`LIVE=1`), *Regrabar*
+(`RECORD=1`) y *Banco* (`make eval-banco`), con herramientas, verificador y
+estricta. *En vivo*, *Regrabar* y «Lanzar como reviews» gastan: la API
+responde `409` con la estimación y no encola sin `confirm: true`. Esa
+confirmación la da la persona. No se manda `confirm` en su nombre si no lo ha
+pedido.
+
+Regrabar desde el escritorio no escribe `recorded*.json`: deja una
+**candidata** (`gr-…`) en Postgres. Se mide con un *replay* eligiéndola en
+«Grabación», y esa corrida no es la base de la guardia. Solo entra en el caso
+con `make eval-promover CANDIDATA=<id>`, revisando `git diff` antes del
+commit. No se promueve una candidata sin que la persona lo pida.
+
 ## Qué mide cada camino
 
 `make eval` es la fábrica: diff `entero`, lote de 20 000, sin herramientas,
@@ -47,9 +65,9 @@ Con el orquestador apagado, `depth`, `intent`, `learnings_match` y `select`
 no llaman al modelo. `seams` no corre en `entero`. `verify` es un paso
 directo. Esos nodos no se juzgan con este informe.
 
-El lanzamiento del escritorio sí usa los diales publicados del motor `llm`
-(personas, orquestador, estrategia de diff). El recall de esa corrida no se
-calcula: sigue siendo `make eval`.
+«Lanzar como reviews» sí usa los diales publicados del motor `llm`
+(personas, orquestador, estrategia de diff). Su corrida es `muestra`: el
+número comparable con la base es el de `make eval` o el de «Medir».
 
 ## Leer el informe
 

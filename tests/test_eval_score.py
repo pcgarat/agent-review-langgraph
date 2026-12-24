@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from agent_review import eval_jobs
 from agent_review.eval_runs import MemoryEvalRunStore
 from agent_review.eval_score import Scored, close_invalid, remember, score_published
+from agent_review.ports.llm import FingerprintMismatch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -96,9 +98,10 @@ def _eval_cli():
 
 def test_sin_base_el_cli_imprime_el_informe_y_sale_igual(
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = _eval_cli()
-    module.try_store = lambda *_args, **_kwargs: None
+    monkeypatch.setattr(eval_jobs, "try_store", lambda *_args, **_kwargs: None)
     code = module.main(["report", "--case", str(ROOT / "tests" / "eval" / "gold" / "l-nomina")])
     captured = capsys.readouterr()
     assert code == 0
@@ -108,15 +111,16 @@ def test_sin_base_el_cli_imprime_el_informe_y_sale_igual(
 
 def test_un_fingerprint_guarda_la_corrida_invalida_y_sale_2(
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = _eval_cli()
     store = MemoryEvalRunStore()
-    module.try_store = lambda *_args, **_kwargs: store
+    monkeypatch.setattr(eval_jobs, "try_store", lambda *_args, **_kwargs: store)
 
     def _rompe(*_args: object, **_kwargs: object) -> int:
-        raise module.FingerprintMismatch("el prompt ya no casa")
+        raise FingerprintMismatch("el prompt ya no casa")
 
-    module._run_one = _rompe
+    monkeypatch.setattr(eval_jobs, "_run_one", _rompe)
     code = module.main(["report", "--case", str(ROOT / "tests" / "eval" / "gold" / "l-nomina")])
     captured = capsys.readouterr()
     assert code == 2
@@ -131,11 +135,11 @@ def test_un_fingerprint_guarda_la_corrida_invalida_y_sale_2(
 
 
 def test_cero_hallazgos_guardan_el_informe_y_el_lote() -> None:
-    module = _eval_cli()
+    harness, banco = eval_jobs.load_modules()
     root = ROOT / "tests" / "eval"
-    case = module.harness.load_case(root / "gold" / "s-reembolso")
-    report = module.harness.measure(case, [], mode="replay")
-    cell = module.banco.Cell(
+    case = harness.load_case(root / "gold" / "s-reembolso")
+    report = harness.measure(case, [], mode="replay")
+    cell = banco.Cell(
         case=case.name,
         config="fabrica",
         groups=1,
@@ -144,7 +148,7 @@ def test_cero_hallazgos_guardan_el_informe_y_el_lote() -> None:
         published=(),
         skipped={"reembolso.py": "budget"},
     )
-    scored = module._scored_cell(case, cell, tools=False)
+    scored = eval_jobs._scored_cell(banco, case, cell, tools=False)
     assert scored.invalid == ""
     assert scored.report is not None
     assert scored.report["case"] == case.name

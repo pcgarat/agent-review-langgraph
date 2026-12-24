@@ -58,6 +58,9 @@ services:
     volumes:
       # Artefactos con la salida de herramientas del CI (Fase 1, solo lectura).
       - ./var:/app/var:ro
+      # El gold set del repositorio sobre el de la imagen (083 D6): un caso nuevo
+      # se lanza sin reconstruir. Solo lectura: nadie escribe un caso desde aquí.
+      - ./tests/eval:/app/tests/eval:ro
       # JSON ya validado del motor claude. Volumen propio, no anidado en `./var`.
       - claude_artifacts:/var/claude-artifacts
       - vcs_token:/var/vcs-token:ro
@@ -107,6 +110,60 @@ services:
         condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import os, time, sys; p='/tmp/reviews-fix-worker-heartbeat'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 60 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - reviews
+
+  # 083: worker de evaluación del gold set. Consume `reviews:evals` de uno en uno
+  # con la misma función que `make eval` (`eval_jobs.run_eval`) y deja la corrida
+  # en Postgres. Cola propia (D3): una medida larga no retrasa una review. Lee la
+  # clave del LLM como el worker, porque medir en vivo y regrabar llaman al
+  # modelo. Una grabación va a una candidata (`eval_recordings`), nunca al
+  # repositorio: el gold set se monta en solo lectura (D6).
+  eval-worker:
+    profiles: ["stack"]
+    build: .
+    restart: unless-stopped
+    command: python -m agent_review.evalworker.main
+    env_file: data/stack.env
+    environment:
+      DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
+      REDIS_URL: redis://redis:6379/0
+      # Ganan a `env_file`. De los secretos de data/stack.env solo le hace
+      # falta LLM_API_KEY, para medir en vivo y regrabar. La medida no clona,
+      # no publica, no avisa ni decide; la clave del clúster solo la ve
+      # nan-gateway, y no traza en LangSmith (079). Un secreto nuevo del
+      # fichero se añade aquí vacío (test_compose lo comprueba).
+      TWG_BBC_TOKEN: ""
+      TWG_TOKEN: ""
+      GITHUB_TOKEN: ""
+      CLAUDE_GIT_TOKEN: ""
+      NAN_API_KEY: ""
+      SANDBOX_GIT_TOKEN: ""
+      SANDBOX_REGISTRY_TOKEN: ""
+      TEAMS_BOT_ID: ""
+      TEAMS_BOT_TENANT_ID: ""
+      TEAMS_BOT_TOKEN: ""
+      LANGSMITH_API_KEY: ""
+      CLAUDE_RUNNER_TOKEN: ""
+      CLAUDE_CHECK_TOKEN: ""
+      SANDBOX_RUNNER_TOKEN: ""
+      SANDBOX_CONSOLE_TOKEN: ""
+      TEAMS_BOT_SHARED_SECRET: ""
+      TOOLING_WEBHOOK_SECRET: ""
+      REVIEWS_DECISION_TOKEN: ""
+    volumes:
+      - ./tests/eval:/app/tests/eval:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, time, sys; p='/tmp/reviews-eval-worker-heartbeat'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 60 else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -357,6 +414,9 @@ services:
     volumes:
       - claude_session:/var/claude-session
       - vcs_token:/var/vcs-token
+      # El gold set del repositorio, en solo lectura (083 D6): el escritorio ve un
+      # caso nuevo sin reconstruir la imagen y no puede escribir en él.
+      - ./tests/eval:/app/tests/eval:ro
       # La carpeta, no el fichero (051 D4): si `stack.env` falta, un bind de
       # fichero haría que Docker creara una carpeta de root en su lugar. `web`
       # lo crea al arrancar si no está.

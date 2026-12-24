@@ -113,7 +113,7 @@ export function LaunchCard({ containerApi }: { containerApi?: DockviewApi } = {}
     busy.current = true
     setPending(true)
     try {
-      const result = await api.post<GoldsetLaunch>('/api/goldset/launch')
+      const result = await api.post<GoldsetLaunch>('/api/goldset/launch', { confirm: true })
       const runs = Array.isArray(result.runs) ? result.runs : []
       const keys = runs.map((run) => run.review_key).filter((key) => key !== '')
       if (containerApi !== undefined && keys.length > 0) openGoldsetCards(containerApi, keys)

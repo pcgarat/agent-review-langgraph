@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
-	eval eval-banco eval-buscar apparmor twg-credentials env env-edit env-check env-reencrypt \
+	eval eval-banco eval-promover eval-buscar apparmor twg-credentials env env-edit env-check env-reencrypt \
 	permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
@@ -133,6 +133,18 @@ eval: ## Gold set: replay sin red (TOOLS=1, VERIFIER=1, RECORD=1, LIVE=1, EVAL_C
 
 eval-banco: ## Matriz fábrica y auto. auto no lee recorded.json
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py banco
+
+# La candidata está en el Postgres del compose, que no publica puerto: la orden
+# corre en un contenedor de un solo uso de eval-worker, en la red del stack y con
+# tu usuario. Monta el gold set con escritura en otra ruta (el de la imagen es de
+# solo lectura) y el código del árbol de trabajo encima del de la imagen.
+eval-promover: ## Escribe una grabación candidata del escritorio en su caso (CANDIDATA=gr-...)
+	@test -n "$(CANDIDATA)" || { echo "eval-promover pide CANDIDATA=gr-..."; exit 2; }
+	$(COMPOSE) run --rm --no-deps -T --user "$$(id -u):$$(id -g)" \
+	  -v "$(CURDIR)/tests/eval/gold:/promover/gold" \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py promover --candidata "$(CANDIDATA)" --raiz /promover/gold
 
 eval-buscar: ## Sale con error y no llama al proveedor
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py buscar

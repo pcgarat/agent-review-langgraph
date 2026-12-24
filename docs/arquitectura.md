@@ -1,4 +1,4 @@
-Última modificación: 2026-12-23 | Creado: 2026-10-11
+Última modificación: 2026-12-24 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -24,13 +24,14 @@ flowchart LR
         API["api · FastAPI :8000"]
         WORKER["worker · grafo LangGraph"]
         FIXW["fix-worker<br/>verifica · nunca publica"]
+        EVALW["eval-worker<br/>mide el gold set"]
         BOT["teams-bot<br/>outbox · POST /api/messages"]
         RUNNER["sandbox-runner :8099<br/>(sin puertos publicados)"]
         WEB["web :8090 · API JSON"]
         DESK["escritorio :5174<br/>interfaz"]
         STACK["stack-status<br/>lista, reinicia y lee el log"]
         REDIS[("redis<br/>cola · DLQ · idempotencia<br/>ingesta · inbox · fixes · outbox")]
-        PG[("postgres<br/>checkpoints")]
+        PG[("postgres<br/>checkpoints · diales · corridas")]
         VAR[/"./var · artefactos"/]
         CFG[/"./config · política + perfil + modelos"/]
     end
@@ -60,6 +61,9 @@ flowchart LR
     FIXW -->|"POST /verify (bearer)"| RUNNER
     FIXW -->|"reanudacion + resolucion"| REDIS
     WORKER -->|"POST /workspaces (bearer)"| RUNNER
+    REDIS -->|"reviews:evals"| EVALW
+    EVALW -->|"corrida · candidata"| PG
+    EVALW -->|"correctness (vivo, regrabar)"| LLM
     RUNNER -->|"clona (token solo lectura)"| VCS
     TEAMS -.-> HUMAN
 ```
@@ -82,6 +86,7 @@ flowchart LR
 |---|---|---|
 | `api` (`api/main.py`) | `uvicorn agent_review.api.main:app` | Valida firma y tamaño, filtra `repo`, deposita artefactos, aplica la barrera de ingesta, encola. Expone el canal de decisión y el inbox. No construye el grafo. |
 | `worker` (`worker/main.py`) | `python -m agent_review.worker.main` | Consume la cola **de uno en uno**, ejecuta el grafo con checkpointer, gestiona pausa, reanudación, reintentos y DLQ, y lanza los barridos periódicos. Un lanzamiento del panel (`launch`, sin SHA) lo resuelve contra el VCS antes de invocar el grafo ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). **No** toca el sandbox (E7). |
+| `eval-worker` (`evalworker/main.py`) | `python -m agent_review.evalworker.main` | Consume `reviews:evals` de uno en uno y ejecuta cada medida del gold set con `eval_jobs.run_eval()`, el mismo núcleo que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Escribe el avance en `reviews:evals:progress:<id>`, la corrida en `eval_runs` y lo que graba en `eval_recordings`, nunca en `tests/eval`. Solo llama al modelo en vivo o al regrabar. No toca el checkpointer, el VCS ni el sandbox. Al arrancar, un trabajo que quedó a medias va a la DLQ sin repetirse. |
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree`, y, desde la [066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md), `git blame`/`git log`/`git show` de un commit del rango ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
@@ -503,6 +508,11 @@ puesto, `engine=llm`, `repo=goldset/<caso>`, un `pipeline_id` nuevo y el
 directorio `tests/eval/gold/<caso>`, no el del despliegue, y al terminar puntúa
 `merged`.
 
+Medir el gold set no pasa por este worker. `POST /api/eval/jobs` deja un `EvalJob` en `reviews:evals`, y lo ejecuta el
+`eval-worker` con el mismo `run_eval()` que `make eval`. Si la medida gasta y
+la petición no trae `confirm`, `web` responde `409` antes de encolar
+([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)).
+
 ### 4.2 Bucle del worker
 
 ```
@@ -654,7 +664,12 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:active:<review_key>` | Hash de **progreso del worker** (019 W10): un campo por nodo en curso con `{node, started_at, branches}`. El panel lee de aquí qué corre ahora y pinta el tiempo de ejecución a partir de `started_at` (cierra D16). Sin `PROGRESS_ENABLED` no se escribe | `PROGRESS_TTL_S` (1 h) |
 | Redis | `reviews:reasoning:<review_key>` | *Stream* del **razonamiento de los revisores** (021): un evento por inicio, trozo de texto (agrupado), fin o fallo de cada lote, con persona, lote *i/N*, ficheros y `usage`. Lo escribe el worker con `REASONING_STREAM_ENABLED` y lo lee el panel por SSE. `MAXLEN ~` por `REASONING_MAX_BYTES` | `REASONING_TTL_S` (10 días) |
 | Redis | `reviews:history` / `reviews:history:data` | **Histórico de reviews terminadas** (021): *sorted set* `review_key` → instante de cierre y hash `review_key` → `ReviewSummary` en JSON, con el motor y los modelos con los que corrió (036). Lo escribe el worker al cerrar cada review (una reentrega actualiza la entrada) y lo lee el panel | Poda por fecha con el dial `checkpoint_retention_days` (30 días), al escribir y en el barrido |
-| Postgres | `eval_runs` / `eval_run_cases` | Corridas del gold set (069, migración 23, [ADR-0071](adr/0071-corridas-del-gold-set.md)): la foto y la conclusión en la primera, una celda por caso y configuración en la segunda. `ON DELETE CASCADE`. Se conservan las 100 cerradas más recientes; una abierta no entra en esa poda. No usa `checkpoint_retention_days` | — |
+| Postgres | `eval_runs` / `eval_run_cases` | Corridas del gold set (069, migración 23, [ADR-0071](adr/0071-corridas-del-gold-set.md)): la foto y la conclusión en la primera, una celda por caso y configuración en la segunda. `ON DELETE CASCADE`. Se conservan las 100 cerradas más recientes; una abierta no entra en esa poda. No usa `checkpoint_retention_days`. `config.recording` dice si el *replay* usó la grabación `versionada` o una `candidata:<id>`; la guardia solo toma como base las versionadas | — |
+| Postgres | `eval_recordings` | Grabaciones candidatas (083, migración 27, [ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)): las que graba el `eval-worker`, con caso, nombre de la grabación, huella del caso, configuración, modelo, corrida y contenido (`jsonb`). `make eval-promover` la escribe en el caso y pone `promoted_at`. De cada caso se guardan las 20 sin promover más recientes; una promovida no se poda | — |
+| Redis | `reviews:evals` | Cola de medidas del gold set (`EvalJob`: petición, estimación, actor) | — |
+| Redis | `reviews:evals:processing` | Medida en vuelo, hasta el `ack`. Al arrancar, el `eval-worker` manda lo que encuentra aquí a la DLQ: reentregarla gastaría sin confirmar | — |
+| Redis | `reviews:evals:dead` | DLQ de medidas: trabajo, motivo y error. Se guardan las 100 últimas | — |
+| Redis | `reviews:evals:progress:<job_id>` | Estado de una medida para el escritorio: `en cola`, `corriendo`, `hecho` o `fallido`, el caso en curso, `run_id` y el final del log. La verdad es la corrida | 7 días |
 | Postgres | `group_reviews` | Resultado de un par persona × grupo (060 D10, migración 21): clave `(repo, pr_id, diff_hash, persona, prompt_fingerprint, model)`. El JSON guarda los hallazgos y, si el par dejó ficheros sin leer, esos saltos y si agotó el presupuesto. Una fila antigua que solo es una lista de hallazgos se lee como par completo. El push siguiente no llama al modelo si la clave está; L0 vuelve a anclar y tira el que no ancla, y restaura los saltos en la cobertura. `seams` usa el hash de los hunks de interfaz. La conexión espera como mucho 10 s | — |
 | Redis | `reviews:cancel:<review_key>` | Marca de **cancelación** (019 §5.4): la escribe el panel y la leen la frontera de nodo y `_consume` al desencolar, que abortan la review. Tras abortar queda como *tombstone* para abortar los jobs rezagados (sin hilo arrancarían desde `START`); solo «Reintentar» la retira. Una pausa de fix no se marca | `CANCEL_TTL_S` (7 días) |
 | Redis | `reviews:notices` | Cola de avisos al canal (`ChatNotice` en JSON): outbox del egress (C10). `kind` `published`, `pause` o `withdraw` (retirar la tarjeta ya respondida) | — |
@@ -744,8 +759,9 @@ archivada el 2026-12-23: [076](iniciativas/archivo/076-inline-con-commit/spec.md
 cuenta lo que pasó). En borrador, sin código: [077](iniciativas/077-puerta-y-orquestador/spec.md)
 (la puerta y el orquestador dicen lo mismo),
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
-solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
-evaluador propone mejoras y las mide) y
+solo sitio del cupo) y [082](iniciativas/082-evaluador-que-propone/spec.md) (el
+evaluador propone mejoras y las mide). Implementada el 2026-12-24, sin PR todavía
+([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)):
 [083](iniciativas/083-gold-set-desde-el-escritorio/spec.md) (el gold set se
 maneja entero desde el escritorio). Retiradas el 2026-12-22, sin código: la 072 (el
 informe de lo que se publica) y la 078 (cada nodo deja su registro). Implementadas y archivadas el 2026-12-22:
@@ -799,7 +815,9 @@ enseña el mismo acceso de cada rol
 encola el gold set y cada caso se abre con esa misma ficha
 ([ADR-0064](adr/0064-goldset-en-el-escritorio.md)). Desde
 [ADR-0071](adr/0071-corridas-del-gold-set.md) ese clic también abre una corrida
-y el panel Evaluaciones la lista. La guardia sigue siendo `make eval`.
+y el panel Evaluaciones la lista. La guardia es `make eval` y, desde
+[ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md), el escritorio
+la corre con el mismo código.
 [032](iniciativas/archivo/032-skill-con-modelo-de-la-cluster/spec.md) está implementada:
 el CLI corre con `claude`, `deepseek-v4-flash` o `glm5.3-flash`, y
 `claude-runner` aplica en cada `POST /run` el modelo que manda el worker (desde

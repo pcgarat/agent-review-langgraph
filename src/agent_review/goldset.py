@@ -133,6 +133,28 @@ def request_for(case: GoldsetCase) -> ReviewRequest:
     )
 
 
+GOLDSET_CONFIRM = "Lanzar el gold set gasta tokens: vuelve a pedirlo con confirm"
+
+
+def launch_estimate(cases: int) -> dict[str, object]:
+    """Lo que cuesta lanzar el gold set como reviews, sin llamar al modelo (083 D2).
+
+    Cada caso corre el grafo publicado entero: al menos una llamada por caso, y
+    en la práctica una por persona y lote, más el verificador y el orquestador.
+    No hay cota por arriba que dar sin leer los diales publicados.
+    """
+    return {
+        "spends": cases > 0,
+        "cases": cases,
+        "reviewer_calls": cases,
+        "verifier_calls_max": 0,
+        "calls": cases,
+        "at_least": True,
+        "detail": [],
+        "note": "Cada caso es una review del grafo publicado: una llamada por persona y lote.",
+    }
+
+
 def launch_cases(
     queue: ReviewQueue,
     *,

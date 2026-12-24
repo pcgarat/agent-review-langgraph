@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
-import { openEval } from '@/panels/desk/evalTabs'
+import { openEval, openGoldset } from '@/panels/desk/evalTabs'
 import type { PanelParams } from '@/workspace/registry'
 
 interface RunRow {
@@ -61,7 +61,15 @@ export function EvalNav({ containerApi }: IDockviewPanelProps<PanelParams>) {
   return (
     <div className="panel-scroll">
       <Flex vertical gap={8}>
-        {error ? <Alert type="error" message={error} /> : null}
+        <Flex gap={8}>
+          <Button type="primary" size="small" onClick={() => openGoldset(containerApi)}>
+            Gold set
+          </Button>
+          <Button size="small" onClick={() => void load()}>
+            Recargar
+          </Button>
+        </Flex>
+        {error ? <Alert type="error" title={error} /> : null}
         {runs.length === 0 ? <Typography.Text>No hay corridas.</Typography.Text> : null}
         {runs.map((run) => (
           <Button key={run.id} type="text" onClick={() => openEval(containerApi, run.id)} style={{ textAlign: 'left', height: 'auto' }}>

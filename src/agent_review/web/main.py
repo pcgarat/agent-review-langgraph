@@ -44,7 +44,14 @@ from agent_review.decision import require_decision_item
 from agent_review.domain.history import ReviewSummary
 from agent_review.domain.models import FindingDecision
 from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
-from agent_review.goldset import GoldsetEmpty, GoldsetError, launch_cases, list_cases
+from agent_review.goldset import (
+    GOLDSET_CONFIRM,
+    GoldsetEmpty,
+    GoldsetError,
+    launch_cases,
+    launch_estimate,
+    list_cases,
+)
 from agent_review.history_store import ReviewHistory
 from agent_review.ports.reasoning import ReasoningReader
 from agent_review.queue import RedisReviewQueue, ReviewQueue
@@ -99,6 +106,7 @@ from agent_review.web.deps import (
     get_reasoning,
     recent_reviews,
 )
+from agent_review.web.eval_api import router as eval_router
 from agent_review.web.launch import LaunchError, LaunchService
 from agent_review.web.read_model import PanelReadModel, build_panel_read_model
 from agent_review.web.reasoning import reasoning_stream
@@ -830,32 +838,35 @@ def _goldset_queue(request: Request) -> ReviewQueue:
     return queue
 
 
-@app.get("/api/goldset")
-def list_goldset(
-    request: Request,
-    session: Annotated[Session, Depends(require_session)],
-) -> dict[str, object]:
-    """Casos que se pueden lanzar. No incluye el diff."""
-    del session
-    try:
-        cases = list_cases(_goldset_root(request))
-    except GoldsetError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    return {
-        "cases": [{"name": case.name, "title": case.title, "pr_id": case.pr_id} for case in cases]
-    }
-
-
-@app.post("/api/goldset/launch", status_code=status.HTTP_202_ACCEPTED)
-def launch_goldset(
+@app.post("/api/goldset/launch", status_code=status.HTTP_202_ACCEPTED, response_model=None)
+async def launch_goldset(
     request: Request,
     session: Annotated[Session, Depends(require_command_session)],
-) -> dict[str, object]:
+) -> dict[str, object] | JSONResponse:
     """Encola cada caso como una review. La ficha es la de cualquier review.
 
     El SHA ya va en el job: la respuesta trae `review_key`. El worker no llama
-    al VCS del despliegue.
+    al VCS del despliegue. Gasta tokens: sin `confirm` responde `409` con la
+    estimación (083 D2), como `POST /api/eval/jobs`. Es asíncrona solo para
+    leer el cuerpo: el disco, Redis y Postgres van en un hilo aparte para no
+    parar el bucle de eventos.
     """
+    confirmed = await _confirmed(request)
+    return await run_in_threadpool(_launch_goldset, request, session, confirmed=confirmed)
+
+
+def _launch_goldset(
+    request: Request, session: Session, *, confirmed: bool
+) -> dict[str, object] | JSONResponse:
+    if not confirmed:
+        try:
+            cases = list_cases(_goldset_root(request))
+        except GoldsetError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"detail": GOLDSET_CONFIRM, "estimate": launch_estimate(len(cases))},
+        )
     try:
         launched = launch_cases(
             _goldset_queue(request),
@@ -890,6 +901,15 @@ def launch_goldset(
             for item in launched
         ],
     }
+
+
+async def _confirmed(request: Request) -> bool:
+    """`{"confirm": true}` en el cuerpo. Sin cuerpo, o ilegible, no hay confirmación."""
+    try:
+        body = await request.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("confirm") is True
 
 
 async def _launch_url(request: Request) -> str:
@@ -1222,6 +1242,7 @@ def _run_key_of(model: PanelReadModel, review_key: str) -> str | None:
 app.include_router(bandeja_router)
 app.include_router(catalog_router)
 app.include_router(config_router)
+app.include_router(eval_router)
 app.include_router(review_detail_router)
 app.include_router(stack_router)
 

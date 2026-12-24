@@ -1848,6 +1848,28 @@ def _eval_runs(conn: Any) -> None:
     )
 
 
+def _eval_recordings(conn: Any) -> None:
+    """Grabaciones candidatas del gold set (083 D4). No apuntan a la corrida con FK:
+    las corridas se podan y la candidata sigue sirviendo para un *replay*."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS eval_recordings ("
+        "id text PRIMARY KEY, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "case_name text NOT NULL, "
+        "recording_name text NOT NULL, "
+        "case_fingerprint text NOT NULL, "
+        "config jsonb NOT NULL, "
+        "model text NOT NULL DEFAULT '', "
+        "run_id text NOT NULL DEFAULT '', "
+        "content jsonb NOT NULL, "
+        "promoted_at timestamptz)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS eval_recordings_case "
+        "ON eval_recordings (case_name, created_at DESC)"
+    )
+
+
 def _group_reviews(conn: Any) -> None:
     """Resultado de cada par persona × grupo (060 D10). La clave es la de la spec."""
     conn.execute(
@@ -2173,6 +2195,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(24, "presupuesto_del_verificador", _verifier_budget_dial),
     Migration(25, "trazas_en_langsmith", _langsmith_dials),
     Migration(26, "verificador_en_paralelo", _verifier_concurrent_dial),
+    Migration(27, "grabaciones_candidatas", _eval_recordings),
 )
 
 
