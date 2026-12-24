@@ -61,7 +61,7 @@ etiqueta tiene su causa en el escritorio.
 
 ## Bloque D — barrido sin coste
 
-- [ ] **AF15** Comprobar si el motivo de `select` llega al prompt de las
+- [x] **AF15** Comprobar si el motivo de `select` llega al prompt de las
       personas; si llega, la variante de roster sirve los motivos grabados.
 - [ ] **AF16** `build_graph` acepta `publish_quota` (por defecto
       `PUBLISH_QUOTA`). El worker no lo pasa.

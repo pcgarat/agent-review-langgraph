@@ -50,6 +50,17 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `block_personas` quién estuvo en cada bloque. `finding_sources` pierde la
   atribución si dos personas devuelven el mismo id: el id de la clave pasa a
   llevar la persona.
+- **El motivo de `select` no llega a las personas (2026-12-24, AF15).** El
+  `Send` de cada persona lleva la petición, el diff y `review_context`; el
+  motivo de `skill_roster` no entra. `select` solo cambia dos campos del
+  contexto: `llm_peers` (cuántas personas con modelo salen), que reparte el
+  tope de herramientas (`_limit_for`) y no está en el texto del prompt, y
+  `review_comments`, que vienen del VCS y no varían con el roster. `intent` sí
+  llega (`context.intent`), pero el barrido no lo cambia. Así una variante de
+  roster reutiliza las llamadas grabadas de las personas sin servir motivos. Lo
+  que sí cambia es el tope de cada persona: el barrido parte de la grabación
+  completa, que no tiene presupuestos (AF12). Lo fija
+  `test_el_motivo_de_select_no_llega_a_las_personas`.
 - **Una candidata es un fichero en la rama.** Las guías de fábrica de las
   personas salen de la copia de la skill (`image/claude/skills/**`), que no se
   edita. Por eso el analista no edita guías en su sitio: escribe una
