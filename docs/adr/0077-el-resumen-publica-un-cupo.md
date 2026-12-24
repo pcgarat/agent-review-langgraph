@@ -33,7 +33,7 @@ Extiende el 0006, que no se reescribe:
   en los que algún miembro de uno y algún miembro de otro dicen el mismo
   título, tras normalizar. `ranking.blocks` no cambia: la 073 sigue
   ordenando candidatos con los bloques de cercanía.
-  [081](../iniciativas/081-mismo-hecho-un-solo-bloque/spec.md).)*
+  [081](../iniciativas/archivo/081-mismo-hecho-un-solo-bloque/spec.md).)*
 - **Orden:** primero lo confirmado leyendo (`verified_grounded`), después
   severidad efectiva, personas distintas del bloque y confianza. Fichero y línea
   desempatan. Es la misma función con la que la 073 ordena sus candidatos.

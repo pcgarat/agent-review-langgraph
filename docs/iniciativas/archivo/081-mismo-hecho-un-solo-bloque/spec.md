@@ -13,8 +13,8 @@
 
 Que un mismo defecto, dicho con el mismo título desde varios sitios del mismo
 fichero, ocupe un solo sitio del cupo del comentario
-([071](../archivo/071-comentario-con-cupo/spec.md),
-[ADR-0077](../../adr/0077-el-resumen-publica-un-cupo.md)).
+([071](../071-comentario-con-cupo/spec.md),
+[ADR-0077](../../../adr/0077-el-resumen-publica-un-cupo.md)).
 
 La 071 junta solo las anclas a cinco líneas o menos del mismo fichero, y aceptó
 el riesgo de que el mismo hecho en sitios lejanos ocupara varios bloques. Su
@@ -41,7 +41,7 @@ después. Juntarlos por el efecto escondería esas causas detrás de «y N más�
 ## No-objetivos
 
 - Tocar `merged` o el criterio de merge de
-  [ADR-0014](../../adr/0014-criterio-de-merge-entre-personas.md). Como en la 071,
+  [ADR-0014](../../../adr/0014-criterio-de-merge-entre-personas.md). Como en la 071,
   la agrupación es solo de pintado.
 - Un nodo con modelo que redacte o funda por sentido. Era la 072, retirada el
   2026-12-22.
@@ -97,9 +97,9 @@ mismos bloques en el mismo orden.
 `_budget_lines` no cambia.
 
 Al implementar, el matiz entra en
-[ADR-0077](../../adr/0077-el-resumen-publica-un-cupo.md) (el bloque del cupo
+[ADR-0077](../../../adr/0077-el-resumen-publica-un-cupo.md) (el bloque del cupo
 también une el mismo título) y en
-[ADR-0074](../../adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md)
+[ADR-0074](../../../adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md)
 (el recuento dice «retenidos»). Los documentos vivos que hoy dicen «sin
 verificar» para `gate:hold` pasan a «retenidos»: la fila de `publish` en
 `docs/arquitectura.md` y «Cupo del comentario» en `CONTEXT.md`.
