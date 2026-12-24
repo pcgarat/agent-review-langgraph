@@ -1870,6 +1870,37 @@ def _eval_recordings(conn: Any) -> None:
     )
 
 
+def orchestrator_guides_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0028`: `node_prompts` con la guía de `depth`, `intent` y `select`.
+
+    088 D13 (ADR-0080): esas guías pasan al dial. Un paso que falta, o cuya
+    guía está vacía, entra con su documento de fábrica
+    (`src/agent_review/personas/<paso>.md`), que es el texto que el grafo
+    enviaba antes leyéndolo de la skill. Uno ya publicado no se toca, y el
+    resto del documento tampoco. Sin `node_prompts` publicado no hay nada que
+    completar: rige la fábrica entera.
+    """
+    from agent_review.persona_files import orchestrator_guides
+
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    if not isinstance(raw, Mapping):
+        return document
+    prompts: dict[str, object] = dict(raw)
+    for role, guide in orchestrator_guides().items():
+        current = prompts.get(role)
+        text = current.get("guide") if isinstance(current, Mapping) else None
+        if isinstance(text, str) and text.strip():
+            continue
+        prompts[role] = {"guide": guide}
+    document["node_prompts"] = prompts
+    return document
+
+
+def _orchestrator_guides(conn: Any) -> None:
+    _write_revision(conn, orchestrator_guides_document, "migracion-0028")
+
+
 def _group_reviews(conn: Any) -> None:
     """Resultado de cada par persona × grupo (060 D10). La clave es la de la spec."""
     conn.execute(
@@ -2196,6 +2227,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(25, "trazas_en_langsmith", _langsmith_dials),
     Migration(26, "verificador_en_paralelo", _verifier_concurrent_dial),
     Migration(27, "grabaciones_candidatas", _eval_recordings),
+    Migration(28, "guias_del_orquestador", _orchestrator_guides),
 )
 
 

@@ -93,6 +93,25 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   extracto de `orchestrator.step_guide`. `build_graph` recibe las guías y
   `_ask` deja de leer el disco. `_CONTRACTS` sigue en el código. El escritorio
   no gana editor: como el verificador, se editan en el JSON del dial.
+- **Cómo quedan las guías del orquestador (2026-12-24, al cerrar AF24–AF27).**
+  Los ficheros `src/agent_review/personas/{depth,intent,select}.md` son, byte a
+  byte, la salida de `step_guide` de ese día: las grabaciones
+  `recorded_grafo.json` hechas con el código anterior siguen casando, y
+  `tests/test_orchestrator_guides.py` fija el sha256 de cada guía y del
+  `system` y el `prompt` de cada paso. `step_guide` no se borra: el grafo ya no
+  lo llama, pero sirve para comparar la fábrica con la copia de la skill y para
+  regenerarla (borrarlo arrastraba el parche del peer y el manifiesto que se
+  valida al arrancar). Las guías se leen con `persona_files.orchestrator_guides`
+  y no entran en `persona_texts`, para que `0011` no cambie de comportamiento.
+  El harness no cambia: `graph_arguments` pasa las guías de
+  `settings.node_prompts` y el harness monta con `Settings()`, que es la
+  fábrica; la candidata llega con AF19. Un paso sin guía o con la guía vacía
+  usa la de fábrica, en `build_graph`, en `role_body` y en
+  `complete_node_prompts`. La migración que completa el dial es la `0028`; si
+  otro bloque escribe otra migración antes de fusionar, se renumera la que
+  llegue después. El `guide_sha256` de la configuración `grafo` cambia una vez,
+  porque el documento de fábrica gana tres roles, aunque lo que llega al modelo
+  es lo mismo.
 
 - **El maestro empareja por sitio (2026-12-24, AF33).** `make eval-maestro`
   elige las dos reviews en el historial (`reviews:history`) por `REPO` y `PR`:

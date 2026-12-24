@@ -75,6 +75,7 @@ from agent_review.group_plan import (
     reanchor,
 )
 from agent_review.group_review_store import GroupKey, GroupReviewStore
+from agent_review.node_prompts import orchestrator_guide_texts
 from agent_review.orchestrator import (
     DATA_GATED,
     clipped_diff,
@@ -88,7 +89,6 @@ from agent_review.orchestrator import (
     parse_reviewers,
     read_review_comments,
     roster,
-    step_guide,
 )
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.chat import ChatPort
@@ -1411,6 +1411,7 @@ def build_graph(
     verifier_max_concurrent: int = 1,
     verifier_require_verified_for: Sequence[str] | None = None,
     orchestrator: LlmPort | None = None,
+    orchestrator_guides: Mapping[str, str] | None = None,
     list_solutions: Callable[[str, str, str, str], Sequence[str]] | None = None,
     diff_strategy: str = "entero",
     batch_max_chars: int = 20_000,
@@ -1452,6 +1453,12 @@ def build_graph(
     envuelto por `wrapper.node_wrapper` (el *seam* único, D2), que anota su frontera
     en Redis. Sin puerto, la envoltura solo deja pasar los argumentos: el grafo se
     comporta igual que sin ella (W2).
+
+    `orchestrator_guides` (088 AF27) es la guía de `depth`, `intent` y `select`:
+    el worker pasa la del dial `node_prompts` y el harness, la de la fábrica o
+    la de una candidata. Un paso que falta o viene vacío usa la de fábrica
+    (`src/agent_review/personas/<paso>.md`, ADR-0080). Se resuelve al construir
+    el grafo: `_ask` no lee el disco.
 
     `cancel` (019 W4) es el chequeo de la marca de cancelación, aplicado en la misma
     frontera de nodo: se aborta **entre** nodos, nunca a mitad de uno. Llega como
@@ -2321,6 +2328,9 @@ def build_graph(
         return _notify_review(state, vcs=vcs, chat=chat)
 
     orchestrator_on = orchestrator is not None
+    step_guides = orchestrator_guide_texts(
+        {step: {"guide": text} for step, text in (orchestrator_guides or {}).items()}
+    )
     configured = tuple(reviewer.name for reviewer in reviewers if reviewer.name in PERSONA_ROLES)
 
     def _paths(state: ReviewState) -> tuple[str, tuple[str, ...]]:
@@ -2340,7 +2350,7 @@ def build_graph(
             orchestrator,
             step,
             PromptCall(
-                guide=step_guide(step),
+                guide=step_guides[step],
                 repo=request.repo,
                 pr_id=request.pr_id,
                 pr_url=str(state.get("pr_url") or ""),
