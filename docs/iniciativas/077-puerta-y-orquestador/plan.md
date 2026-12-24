@@ -144,3 +144,51 @@ mismo que el código. `make ci` verde.
   buena.
 - **Gasto.** PO1 y PO12 son dos corridas en vivo del gold set entero con
   orquestador. Es el coste de la medida que pide la spec.
+
+## Resultados
+
+**PO1 (2026-12-24, `ev-a3947425`).** «Lanzar como reviews» con el worker de
+`main` (`8bde33a`), el orquestador publicado (`deepseek-v4-flash`) y diff
+`entero`.
+
+| Caso | Profundidad | Recall | Trampas | Tokens | Declinada y despachada |
+|---|---|---|---|---|---|
+| l-despensa | focused | 1,0 | 1 | 150.549 | — |
+| l-inventario | full | 1,0 | 3 | 688.886 | — |
+| l-nomina | full | 0,17 | 3 | 1.344.234 | — |
+| m-pedido | full | 1,0 | 0 | 238.262 | — |
+| m-sesion | full | 1,0 | 2 | 479.744 | — |
+| s-reembolso | focused | 1,0 | 0 | 52.402 | `adversarial` |
+| s-reintento | focused | 1,0 | 0 | 56.210 | `adversarial` |
+
+En ningún caso `full` propuso `select` una persona declinada: el caso del PR 107
+no se repite en el gold set. Las dos declinadas que corrieron son `adversarial`
+en `focused`, la decisión 7. En los dos casos el hallazgo etiquetado lo encontró
+`correctness`; en `s-reintento`, `adversarial` dijo lo mismo y el merge lo juntó.
+
+**PO12 (2026-12-24, `ev-ea06c173`).** La misma configuración, con el worker de
+la rama (`58e07d2`).
+
+| Caso | Profundidad | Recall (PO1 → PO12) | Trampas | Tokens (PO1 → PO12) | Personas |
+|---|---|---|---|---|---|
+| l-despensa | focused | 1,0 → 0,67 | 1 → 2 | 150.549 → 242.319 | 3 → 3 |
+| l-inventario | full | 1,0 → 1,0 | 3 → 4 | 688.886 → 682.735 | 10 → 10 |
+| l-nomina | full | 0,17 → 0,17 | 3 → 2 | 1.344.234 → 1.521.948 | 10 → 10 |
+| m-pedido | full | 1,0 → 1,0 | 0 → 2 | 238.262 → 317.813 | 6 → 9 |
+| m-sesion | full | 1,0 → 1,0 | 2 → 1 | 479.744 → 405.744 | 8 → 8 |
+| s-reembolso | focused | 1,0 → 1,0 | 0 → 0 | 52.402 → 53.002 | 3 → 2 |
+| s-reintento | focused | 1,0 → 1,0 | 0 → 0 | 56.210 → 28.781 | 3 → 2 |
+
+- La decisión 7 quitó `adversarial` de `s-reembolso` y `s-reintento` sin perder
+  recall. En `s-reintento`, la review gastó la mitad.
+- `select` no propuso ninguna persona declinada, así que `roster_rejected` quedó
+  vacío en los siete casos. La ficha de `scope` dio el motivo de cada declinada.
+- La bajada de `l-despensa` no viene de la 077. El roster es el mismo en las dos
+  corridas (`correctness`, `security`, `adversarial`) y ninguna persona se quedó
+  sin saldo. `correctness` encontró `descuento-ignorado` («`cerrar` no aplica el
+  descuento al total devuelto»), pero lo ancló en la línea 43, y la etiqueta está
+  en la 52: fuera de la distancia 5 del matcher. Es variación del modelo al anclar.
+- El resto de diferencias (trampas, tokens, las 9 personas de `m-pedido` frente a
+  las 6) son decisiones de `select` y del modelo dentro de la puerta, con la
+  misma configuración.
+

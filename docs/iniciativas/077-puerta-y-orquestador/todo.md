@@ -7,8 +7,9 @@
 
 ## Bloque 0 — la medida de antes
 
-- [ ] **PO1** Corrida en vivo del gold set con `main`, orquestador publicado y
-      motor `llm`. Anotar `eval_run_id`, recall y roster por caso.
+- [x] **PO1** Corrida en vivo del gold set con `main`, orquestador publicado y
+      motor `llm`. Anotar `eval_run_id`, recall y roster por caso. Hecha:
+      `ev-a3947425`, en el plan.
 
 **Checkpoint 0.** Hay corrida de referencia con orquestador.
 
@@ -43,8 +44,9 @@ ficha y los dos bloques nuevos en el prompt de `select`.
       persona rechazada por la puerta.
 - [x] **PO11** `docs/arquitectura.md`: fila de `scope`, canales nuevos en la
       tabla de estado y fuera la D41 de §7.
-- [ ] **PO12** Corrida en vivo del gold set con el código nuevo y la
-      configuración de PO1; comparar y anotar el resultado en el plan.
+- [x] **PO12** Corrida en vivo del gold set con el código nuevo y la
+      configuración de PO1; comparar y anotar el resultado en el plan. Hecha:
+      `ev-ea06c173`, en el plan.
 
 **Checkpoint C.** El recall de PO12 no baja respecto a PO1 (o cada bajada tiene
 su patrón de perfil). Docs al día y `make ci` verde.
