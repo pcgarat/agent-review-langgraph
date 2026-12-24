@@ -41,9 +41,11 @@ implementación propuesto, revisado el 2026-12-24 con la 077 ya archivada, es la
 081. La 082 (el evaluador que propone) no tiene puesto todavía; se apoya en la
 083, ya archivada.
 
-1. **081.** El mismo hecho dicho desde sitios lejanos ocupa varios sitios del
-   cupo: en 3 de las 5 reviews `llm` del 107, dos o tres de ocho. Falta decidir
-   con qué señal se juntan sin un modelo.
+1. **081.** El mismo título, en sitios lejanos del mismo fichero, ocupa un
+   solo sitio del cupo. Las decisiones están en la spec (2026-12-24): títulos
+   iguales tras normalizar, sin cruzar ficheros, y la cabecera dice
+   «retenidos» en vez de «sin verificar» para `gate:hold`. Sigue en borrador:
+   no hay código hasta que una persona apruebe la spec.
 
 La 072 (un nodo con modelo que redactaba el texto publicado) y la 078 (un
 registro escrito por cada nodo) se retiraron el 2026-12-22, antes de medir. Lo
@@ -54,7 +56,7 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
+| 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071. Decisiones del 2026-12-24; falta aprobar la spec |
 | 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Se apoya en la 083, archivada |
 
 ## Pendientes humanos o externos
