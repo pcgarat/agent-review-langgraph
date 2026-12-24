@@ -104,6 +104,8 @@ La medida tiene dos configuraciones
 La grabación declara su configuración (`config`; sin la clave es `correctness`).
 Usada con la otra, la medida sale inválida con el motivo antes de la primera
 llamada. Medir en vivo o grabar el grafo avisa antes del mínimo de llamadas.
+Una grabación que deja lotes sin revisar (el proveedor rechazó la llamada, un
+error de parseo) no se guarda, ni en fichero ni como candidata: la consola sale 2.
 
 `l-despensa` es el caso de la forma del 107: `auto` con `batch_max_chars: 1700` lo
 parte en tres lotes, el llamador (`tienda/pedido.py`) y el llamado

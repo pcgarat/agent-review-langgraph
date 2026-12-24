@@ -711,3 +711,35 @@ def test_los_diales_del_entorno_no_cambian_la_configuracion_grafo(
     assert settings.llm_diff_strategy == "entero"
     assert settings.llm_model_seams == ""
     assert settings.llm_budget_tokens_per_pr != 1
+
+
+class _Rechazo:
+    """Modelo falso que el proveedor rechaza, como un 401: el lote queda sin revisar."""
+
+    def complete(self, **_kwargs: Any) -> Any:
+        from agent_review.ports.llm import LlmError
+
+        raise LlmError("Fallo del proveedor LLM: 401 Unauthorized")
+
+
+@pytest.mark.parametrize("config", ["grafo", CONFIG_CORRECTNESS])
+def test_una_grabacion_con_lotes_sin_revisar_no_se_guarda(
+    monkeypatch: pytest.MonkeyPatch, config: str
+) -> None:
+    _modelos_falsos(monkeypatch, _Rechazo())
+    grabaciones = MemoryRecordingStore()
+    with pytest.raises(eval_jobs.measure_errors(), match="lotes sin revisar"):
+        run_eval(
+            EvalRequest(
+                mode="record",
+                cases=("s-reembolso",),
+                sink="candidate",
+                origin="escritorio",
+                config=config,
+            ),
+            out=io.StringIO(),
+            err=io.StringIO(),
+            store=MemoryEvalRunStore(),
+            recordings=grabaciones,
+        )
+    assert grabaciones.list("s-reembolso") == []

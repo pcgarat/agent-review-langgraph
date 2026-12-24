@@ -541,6 +541,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
             mode="live",
             recording=recording,
         )
+        _refuse_failed(ctx, case, run)
         if sink is not None:
             sink.append(_score(case, run, tools=run.tools, mode="live", config_name=CONFIG_GRAFO))
         where = _keep_recording(ctx, case, recording_path, recording)
@@ -635,6 +636,7 @@ def _record(
             else None
         ),
     )
+    _refuse_failed(ctx, case, run)
     if sink is not None:
         sink.append(_score(case, run, tools=reader_factory is not None, mode="live"))
     where = _keep_recording(ctx, case, recording_path, recording)
@@ -643,6 +645,21 @@ def _record(
         f"· {len(report.matched) + len(report.unmatched)} hallazgo(s) publicado(s)"
     )
     return 0
+
+
+def _refuse_failed(ctx: _Ctx, case: Any, run: Any) -> None:
+    """Una grabación con lotes sin revisar no se guarda (R2c).
+
+    Un lote `FAILED` (el proveedor rechazó la llamada, un error de parseo) no es
+    una review que encontró menos: guardarla dejaría un fichero que el *replay*
+    rechaza después. Se para antes de escribir y la consola sale 2.
+    """
+    if run.failed:
+        paths = ", ".join(sorted(run.failed))
+        raise ctx.harness.IncompleteMeasurement(
+            f"{case.name}: la grabación dejó lotes sin revisar ({paths}) y no se guarda; "
+            "mira el error del proveedor en la salida de error"
+        )
 
 
 def _keep_recording(ctx: _Ctx, case: Any, recording_path: Path, recording: Any) -> str:
