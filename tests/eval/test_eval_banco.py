@@ -29,11 +29,54 @@ def test_compuerta_p0_calla_cuando_el_id_esta() -> None:
     assert not any(hit.code == "p0" for hit in banco.gate_hits(case, report))
 
 
-def test_compuerta_de_trampa() -> None:
+def _decoys(**counts: int) -> list[GateHit]:
     case, _directory = _case("s-reembolso")
     vacio = harness.measure(case, ())
-    report = replace(vacio, counts={**vacio.counts, "fp_labeled": 1})
-    assert any(hit.code == "trampa" for hit in banco.gate_hits(case, report))
+    report = replace(vacio, counts={**vacio.counts, **counts})
+    return [hit for hit in banco.gate_hits(case, report) if hit.code == "trampa"]
+
+
+def test_compuerta_de_trampa() -> None:
+    assert _decoys(fp_labeled=1) == [
+        GateHit("trampa", "se publicó un señuelo (ver «Por qué se perdió»)")
+    ]
+
+
+def test_un_p0_p1_falso_sin_anotar_dice_su_motivo() -> None:
+    """085 D4: el mismo código, con el detalle del motivo."""
+    assert _decoys(fp_p0_p1=2, fp_p0_p1_unknown=2) == [
+        GateHit("trampa", "se publicaron 2 P0/P1 falsos sin anotar")
+    ]
+
+
+def test_un_senuelo_p0_cuenta_solo_como_senuelo() -> None:
+    assert _decoys(fp_labeled=1, fp_p0_p1=1, fp_p0_p1_unknown=0) == [
+        GateHit("trampa", "se publicó un señuelo (ver «Por qué se perdió»)")
+    ]
+
+
+def test_los_dos_motivos_son_dos_controles() -> None:
+    assert _decoys(fp_labeled=3, fp_p0_p1=2, fp_p0_p1_unknown=1) == [
+        GateHit("trampa", "se publicaron 3 señuelos (ver «Por qué se perdió»)"),
+        GateHit("trampa", "se publicó un P0/P1 falso sin anotar"),
+    ]
+
+
+def test_un_informe_viejo_conserva_el_detalle_de_entonces() -> None:
+    case, _directory = _case("s-reembolso")
+    vacio = harness.measure(case, ())
+    counts = {key: value for key, value in vacio.counts.items() if key != "fp_p0_p1_unknown"}
+    report = replace(vacio, counts={**counts, "fp_p0_p1": 1})
+    assert [hit for hit in banco.gate_hits(case, report) if hit.code == "trampa"] == [
+        GateHit("trampa", "se publicó una trampa")
+    ]
+    assert banco.gate_hits(case, replace(vacio, counts=counts)) == banco.gate_hits(case, vacio)
+
+
+def test_el_informe_cuenta_los_p0_p1_falsos_sin_anotar() -> None:
+    case, _directory = _case("s-reembolso")
+    report = harness.measure(case, ())
+    assert report.counts["fp_p0_p1_unknown"] == 0
 
 
 def test_auto_no_lee_recorded_json_de_la_fabrica(monkeypatch) -> None:

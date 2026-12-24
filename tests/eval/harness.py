@@ -421,6 +421,11 @@ def measure(
         "fp_unknown": len(result.unmatched),
         "fn": len(result.missing),
         "fp_p0_p1": sum(1 for _, _, finding in fps if str(finding.severity) in ("P0", "P1")),
+        # Los P0/P1 falsos que no son un señuelo anotado: el control de señuelo
+        # dice por cuál de los dos motivos salta (085 D4).
+        "fp_p0_p1_unknown": sum(
+            1 for finding in result.unmatched if str(finding.severity) in ("P0", "P1")
+        ),
         "tp_inverted": len(inverted),
     }
     metrics: dict[str, float | None] = {

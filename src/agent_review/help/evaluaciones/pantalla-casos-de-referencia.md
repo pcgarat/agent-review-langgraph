@@ -47,7 +47,7 @@ Debajo, según el modo:
 
 - **Leer otros ficheros**: el revisor puede abrir otros ficheros del caso. Ver [leer otros ficheros](glosario#leer-otros-ficheros). No sale en la Comparativa.
 - **Verificador**: un segundo paso repasa los hallazgos. En Repetición y Regrabar marca también «Leer otros ficheros», y esa casilla queda fija. Ver [verificador](glosario#verificador). No sale en la Comparativa.
-- **Fallar si falla un control**: solo en Repetición. La medición termina con error si falla algún [control obligatorio](glosario#control-obligatorio). Ver [prueba de regresión estricta](glosario#prueba-de-regresion-estricta).
+- **Fallar si falla un control**: solo en Repetición; al cambiar de modo se desmarca. La medición termina con error si falla algún [control obligatorio](glosario#control-obligatorio). Ver [prueba de regresión estricta](glosario#prueba-de-regresion-estricta).
 - **Grabación**: solo en Repetición. «Grabación oficial» usa la del repositorio; una candidata mide solo su caso con ella.
 
 Una línea gris resume qué se va a medir: «Todos los casos.», «Casos: m-pedido, s-reembolso.» o «Solo el caso de la candidata.».
