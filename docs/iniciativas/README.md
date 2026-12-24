@@ -30,7 +30,7 @@ comprobación en real hecha, y se archivó el 2026-12-24. La
 [077](archivo/077-puerta-y-orquestador/spec.md) (la puerta y el orquestador dicen
 lo mismo) quedó implementada con el PR #129 y se archivó el 2026-12-24. La
 [084](archivo/084-ayuda-del-escritorio/spec.md) (la ayuda del escritorio)
-quedó implementada con el PR #130 y se archivó el 2026-12-24. La 081 y la 082 siguen en borrador: no hay código hasta que una
+quedó implementada con el PR #130 y se archivó el 2026-12-24. La 081 tiene la spec aprobada el 2026-12-24, con plan y todo; el código aún no está. La 082 sigue en borrador: no hay código hasta que una
 persona apruebe su spec. La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
@@ -41,9 +41,9 @@ implementación propuesto, revisado el 2026-12-24 con la 077 ya archivada, es la
 081. La 082 (el evaluador que propone) no tiene puesto todavía; se apoya en la
 083, ya archivada.
 
-1. **081.** El mismo hecho dicho desde sitios lejanos ocupa varios sitios del
-   cupo: en 3 de las 5 reviews `llm` del 107, dos o tres de ocho. Falta decidir
-   con qué señal se juntan sin un modelo.
+1. **081.** El mismo título, en sitios lejanos del mismo fichero, ocupa un
+   solo sitio del cupo. Spec aprobada el 2026-12-24, con [plan](081-mismo-hecho-un-solo-bloque/plan.md)
+   y [todo](081-mismo-hecho-un-solo-bloque/todo.md). El código no ha empezado.
 
 La 072 (un nodo con modelo que redactaba el texto publicado) y la 078 (un
 registro escrito por cada nodo) se retiraron el 2026-12-22, antes de medir. Lo
@@ -54,7 +54,7 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
+| 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | aprobada el 2026-12-24, con plan y todo. El código no ha empezado |
 | 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Se apoya en la 083, archivada |
 
 ## Pendientes humanos o externos
