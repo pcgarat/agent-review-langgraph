@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-12-22
+Última modificación: 2026-12-24 | Creado: 2026-12-22
 
 # La review gasta menos
 
@@ -68,7 +68,7 @@ ninguno confirmado.
 - **Qué personas entran.** Diez de diecisiete entran por reglas baratas («entra
   siempre», «hay ficheros de código»). `security` y `performance` gastaron unos
   290 000 tokens cada una y no dejaron ningún hallazgo. Es terreno de la puerta y
-  del orquestador ([077](../../077-puerta-y-orquestador/spec.md)), no de esta
+  del orquestador ([077](../077-puerta-y-orquestador/spec.md)), no de esta
   iniciativa.
 - **Los 429 del proveedor.** Hubo 58 (el 29 % de las llamadas de `reviewer`). No
   gastan tokens, pero alargan la pared y cuentan como `stream_cuts`. Aquí solo

@@ -20,7 +20,7 @@ declinado cada persona.
 ## Decisión
 
 Con orquestador, el roster sale de dentro de la puerta
-([077](../iniciativas/077-puerta-y-orquestador/spec.md)):
+([077](../iniciativas/archivo/077-puerta-y-orquestador/spec.md)):
 
 - `roster()` se queda con lo que propone `select` y está en `admitted_personas`.
   `correctness` entra siempre. Lo propuesto fuera de la puerta no se despacha:

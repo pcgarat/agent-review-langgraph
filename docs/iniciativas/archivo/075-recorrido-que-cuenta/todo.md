@@ -1,4 +1,4 @@
-Última modificación: 2026-12-23 | Creado: 2026-12-12
+Última modificación: 2026-12-24 | Creado: 2026-12-12
 
 # Tareas — El recorrido cuenta lo que pasó (075)
 
@@ -62,7 +62,7 @@ prueba, no con una review de verdad.
 ## Fuera de la iniciativa, anotado
 
 - Quién decide el roster, la puerta o `select` →
-  [077](../../077-puerta-y-orquestador/spec.md).
+  [077](../077-puerta-y-orquestador/spec.md).
 - Registro escrito por el nodo y descriptor por nodo → era la 078, retirada el
   2026-12-22.
 - Un Relanzar borra el recorrido → deuda en `arquitectura §7` si duele.

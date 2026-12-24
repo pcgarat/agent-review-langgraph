@@ -3,6 +3,12 @@
 # La puerta y el orquestador dicen lo mismo
 
 > **Estado:** implementada (2026-12-24)
+>
+> **Implementada:** 2026-12-24, con el PR #129 y
+> [ADR-0079](../../../adr/0079-la-puerta-acota-el-roster.md). El filtro de la puerta
+> está en `roster` (`src/agent_review/orchestrator.py`), los motivos de la
+> declinada en `src/agent_review/gate.py` y el cuaderno de `select` en
+> `src/agent_review/graph/build.py`.
 
 ## Objetivo
 
@@ -25,7 +31,7 @@ En la review del [PR 107](https://github.com/pcgarat/agent-review-langgraph/pull
   Corrieron 11 personas y `N` valía 10.
 
 El código hace lo que dice el cuerpo de
-[ADR-0068](../../adr/0068-orquestador-en-el-grafo-llm.md) («`select` propone y
+[ADR-0068](../../../adr/0068-orquestador-en-el-grafo-llm.md) («`select` propone y
 `roster` decide») y `CONTEXT.md` («Persona admitida»: con orquestador, el `Send`
 sale del roster). El título del ADR dice lo contrario: «la puerta manda sobre
 select». Una de las dos cosas está mal escrita.
@@ -44,10 +50,10 @@ Revisado contra el código el 2026-12-24. Además de lo anterior:
 ## No-objetivos
 
 - Que la ficha pinte «No se ejecutó» para una persona que corrió. Es un bug del
-  recorrido y lo arregló la [075](../archivo/075-recorrido-que-cuenta/spec.md).
+  recorrido y lo arregló la [075](../075-recorrido-que-cuenta/spec.md).
 - Qué hallazgos emite una persona. Es la
-  [070](../archivo/070-admision-sin-adivinar/spec.md).
-- El presupuesto del verificador. Es la [073](../archivo/073-verificador-que-lee/spec.md).
+  [070](../070-admision-sin-adivinar/spec.md).
+- El presupuesto del verificador. Es la [073](../073-verificador-que-lee/spec.md).
 - Cambiar las reglas de la puerta (`agent_review.gate`). Que diga por qué declina
   (decisión 2) no cambia a quién admite.
 - El reparto por pares del camino por grupos (`assign_budget`): cada par lleva su
@@ -115,7 +121,7 @@ Revisado contra el código el 2026-12-24. Además de lo anterior:
 
 El texto de `select` cambia, pero el gold set sin red no pasa por el orquestador:
 `tests/eval/harness.py` monta el grafo solo con `correctness` y sin `orchestrator`.
-Ninguna grabación de [ADR-0017](../../adr/0017-replay-determinista-con-fingerprint.md)
+Ninguna grabación de [ADR-0017](../../../adr/0017-replay-determinista-con-fingerprint.md)
 cambia de huella.
 
 ## Riesgos

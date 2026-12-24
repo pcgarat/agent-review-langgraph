@@ -1,4 +1,4 @@
-Última modificación: 2026-12-23 | Creado: 2026-12-12
+Última modificación: 2026-12-24 | Creado: 2026-12-12
 
 # El recorrido cuenta lo que pasó
 
@@ -145,7 +145,7 @@ la de `verify` no dice qué pasó con cada veredicto.
 ## No-objetivos
 
 - **Quién decide el roster.** Que `select` meta personas que la puerta declinó es
-  la [077](../../077-puerta-y-orquestador/spec.md). Aquí solo se arregla que la ficha
+  la [077](../077-puerta-y-orquestador/spec.md). Aquí solo se arregla que la ficha
   no diga «No se ejecutó» de una persona que corrió (defecto 6).
 - **El verificador.** Que no lea es la [073](../073-verificador-que-lee/spec.md).
 - **El texto publicado.** Lo que entra en el comentario es la
