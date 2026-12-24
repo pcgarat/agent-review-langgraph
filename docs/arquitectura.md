@@ -766,9 +766,10 @@ cuenta lo que pasó). Implementada con el PR #129 y archivada el 2026-12-24
 dicen lo mismo). Implementada con el PR #130 y archivada el 2026-12-24:
 [084](iniciativas/archivo/084-ayuda-del-escritorio/spec.md) (la ayuda del escritorio:
 botón y `F1`, panel de ayuda, glosario, pantallas, guías y tooltips de
-Evaluaciones). En borrador, sin código:
+Evaluaciones). Spec aprobada el 2026-12-24, sin código todavía:
 [081](iniciativas/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
-solo sitio del cupo), [082](iniciativas/082-evaluador-que-propone/spec.md) (el
+solo sitio del cupo). En borrador, sin código:
+[082](iniciativas/082-evaluador-que-propone/spec.md) (el
 evaluador propone mejoras y las mide). Implementada con el PR #132 y archivada el 2026-12-24:
 [085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
 contar lo que pasó: un caso sin grabación sale en gris, «Fallar si falla un

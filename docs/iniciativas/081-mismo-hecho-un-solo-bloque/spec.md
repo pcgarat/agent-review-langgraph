@@ -2,7 +2,7 @@
 
 # El mismo hecho ocupa un solo sitio del cupo
 
-> **Estado:** borrador
+> **Estado:** aprobada
 
 ## Objetivo
 
@@ -142,4 +142,5 @@ comentario publicado, manda el estado.
 
 Ninguna. Las tres se cerraron el 2026-12-24: títulos iguales tras normalizar,
 solo el mismo fichero, y el rótulo de la cabecera entra en esta iniciativa.
-Falta que una persona apruebe la spec. No hay código hasta entonces.
+La spec se aprobó el mismo día. El [plan](plan.md) y el [todo](todo.md) están
+escritos. El código espera.
