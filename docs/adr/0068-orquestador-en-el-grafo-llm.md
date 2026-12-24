@@ -1,7 +1,7 @@
 # ADR-0068 — Un dial enciende el orquestador y la puerta manda sobre select
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-12-08. Matiz el 2026-12-24: con orquestador, la puerta acota el roster ([ADR-0079](0079-la-puerta-acota-el-roster.md)).
+- **Fecha:** 2026-12-08. Matiz el 2026-12-24: con orquestador, la puerta acota el roster ([ADR-0079](0079-la-puerta-acota-el-roster.md)). Matiz el 2026-12-24: la guía de cada paso es un documento de fábrica del repo y se publica en `node_prompts` ([ADR-0080](0080-guias-del-orquestador-en-el-repo.md)).
 
 ## Contexto
 

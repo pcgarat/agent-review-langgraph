@@ -94,7 +94,7 @@ ruido.
 
 ## Bloque F — guías del orquestador como documentos
 
-- [ ] **AF24** ADR: las guías de `depth`, `intent` y `select` pasan a
+- [x] **AF24** ADR: las guías de `depth`, `intent` y `select` pasan a
       documentos de fábrica del repo; la copia de la skill no se toca.
 - [ ] **AF25** `node_prompts`: `depth`, `intent` y `select` en `ROLES` y
       `DOCUMENT_ROLES`, con `guide` y fábrica sacada de
