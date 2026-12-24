@@ -2,7 +2,7 @@
 
 # El evaluador afina el grafo entero
 
-> **Estado:** borrador
+> **Estado:** aprobada
 
 ## Objetivo
 
