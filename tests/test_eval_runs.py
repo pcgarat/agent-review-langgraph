@@ -1,11 +1,16 @@
 """Corridas del gold set: atribución, conclusión y almacén en memoria."""
 
+import os
 from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
 
 from agent_review.eval_runs import (
     RUN_CAP,
     Cell,
     MemoryEvalRunStore,
+    PostgresEvalRunStore,
     attribute,
     clip_trace,
     code_digest,
@@ -313,3 +318,53 @@ def test_el_hash_del_codigo_es_estable_y_la_migracion_23_existe() -> None:
     commit = git_commit()
     assert commit == "" or len(commit) == 40
     assert any(item.version == 23 and item.name == "corridas_del_gold_set" for item in MIGRATIONS)
+
+
+_PG_URL = os.environ.get("PANEL_CONFIG_TEST_DATABASE_URL", "").strip()
+
+
+@pytest.fixture(params=["memoria", "postgres"])
+def run_store(request: pytest.FixtureRequest) -> Any:
+    if request.param == "memoria":
+        return MemoryEvalRunStore()
+    if not _PG_URL:
+        pytest.skip("define PANEL_CONFIG_TEST_DATABASE_URL para probar con Postgres")
+    import psycopg
+
+    [migration] = [item for item in MIGRATIONS if item.version == 23]
+    with psycopg.connect(_PG_URL, autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS eval_run_cases")
+        conn.execute("DROP TABLE IF EXISTS eval_runs")
+        migration.apply(conn)
+    return PostgresEvalRunStore(_PG_URL)
+
+
+def test_el_listado_dice_los_casos_de_cada_corrida(run_store: Any) -> None:
+    banco = run_store.open_run(
+        mode="replay",
+        origin="escritorio",
+        command="banco",
+        config={"name": "fabrica"},
+        guide_hash="",
+        cells=[
+            ("s-reintento", "fabrica", ""),
+            ("m-pedido", "fabrica", ""),
+            ("s-reintento", "auto", ""),
+            ("m-pedido", "auto", ""),
+        ],
+    )
+    vacia = run_store.open_run(
+        mode="replay",
+        origin="cli",
+        command="eval",
+        config={"name": "fabrica"},
+        guide_hash="",
+        cells=[],
+    )
+    listed = {item["id"]: item for item in run_store.list_runs()}
+    # Distintos y ordenados, aunque el banco tenga dos celdas por caso (086 D6).
+    assert listed[banco]["cases"] == ["m-pedido", "s-reintento"]
+    assert listed[vacia]["cases"] == []
+    run = run_store.get(banco)
+    assert run is not None
+    assert run.public()["cases"] == ["m-pedido", "s-reintento"]

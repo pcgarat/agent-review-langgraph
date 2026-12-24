@@ -6,9 +6,9 @@ Spec: [spec.md](spec.md). Plan: [plan.md](plan.md).
 
 ## Bloque A — API: los casos de cada medición
 
-- [ ] **EC1** `Run.summary()` con `cases` (distintos y ordenados), de las celdas
+- [x] **EC1** `Run.summary()` con `cases` (distintos y ordenados), de las celdas
   en memoria y de una segunda consulta agregada en Postgres.
-- [ ] **EC2** Tests de `list_runs()` y de `GET /api/eval-runs` con `cases`, también
+- [x] **EC2** Tests de `list_runs()` y de `GET /api/eval-runs` con `cases`, también
   para una medición sin celdas.
 
 Checkpoint A: `GET /api/eval-runs` trae `cases`; tests en verde.
