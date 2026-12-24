@@ -210,7 +210,6 @@ def conclude(command: str, cells: Sequence[Cell]) -> str:
             return "mejora"
         if verdicts:
             return "no concluyente"
-        return "base"
     if any(cell.gates for cell in measured):
         return "compuertas"
     return "base"
@@ -267,7 +266,9 @@ class Run:
     frozen: bool = False
     cells: list[Cell] = field(default_factory=list)
 
-    def summary(self) -> dict[str, object]:
+    def summary(self, cases: Sequence[str] | None = None) -> dict[str, object]:
+        """El resumen de la lista. `cases` evita cargar las celdas (086 D6)."""
+        names = sorted({cell.case_name for cell in self.cells}) if cases is None else list(cases)
         return {
             "id": self.id,
             "created_at": _stamp(self.created_at),
@@ -280,6 +281,7 @@ class Run:
             "codigo": self.codigo,
             "commit": self.commit,
             "config": self.config.get("name", ""),
+            "cases": names,
         }
 
     def public(self) -> dict[str, object]:
@@ -616,7 +618,14 @@ class PostgresEvalRunStore:
                 "SELECT * FROM eval_runs ORDER BY created_at DESC LIMIT %s",
                 (RUN_CAP,),
             ).fetchall()
-        return [_run_from_row(row, ()).summary() for row in rows]
+            ids = [str(row["id"]) for row in rows]
+            names = conn.execute(
+                "SELECT run_id, array_agg(DISTINCT case_name ORDER BY case_name) AS cases "
+                "FROM eval_run_cases WHERE run_id = ANY(%s) GROUP BY run_id",
+                (ids,),
+            ).fetchall()
+        cases = {str(item["run_id"]): list(item["cases"] or []) for item in names}
+        return [_run_from_row(row, ()).summary(cases.get(str(row["id"]), [])) for row in rows]
 
     def freeze(
         self,

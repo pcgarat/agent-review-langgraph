@@ -54,6 +54,8 @@ describe('corrida', () => {
           conclusion: 'compuertas',
           codigo: 'sha256:abc',
           commit: '',
+          created_at: '2026-12-24T01:40:00+00:00',
+          cases: ['s-reembolso'],
           mode: 'replay',
           origin: 'escritorio',
           command: 'eval',
@@ -77,7 +79,7 @@ describe('corrida', () => {
     })
   })
 
-  it('la guardia estricta se dice con palabras; sin grabación no cuenta', () => {
+  it('la prueba de regresión se dice con palabras; sin grabación no cuenta', () => {
     expect(strictVerdict([cell()]).ok).toBe(true)
     expect(strictVerdict([cell({ invalid: 'sin grabación recorded.json', report: null })]).ok).toBe(true)
     const fallo = strictVerdict([cell({ gates: [{ code: 'trampa', detail: 'x' }] })])
@@ -85,12 +87,13 @@ describe('corrida', () => {
     expect(fallo.text).toContain('s-reembolso')
   })
 
-  it('dice que se midió con una candidata, enseña la compuerta y compara con otra corrida', async () => {
+  it('dice que se midió con una candidata, enseña el control y compara con otra medición', async () => {
+    const setTitle = vi.fn()
     render(
       <ConfigProvider>
         <App>
           <EvalCard
-            api={{} as never}
+            api={{ setTitle } as never}
             containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
             params={{ panel: 'eval', runId: 'ev-11111111' }}
           />
@@ -98,14 +101,16 @@ describe('corrida', () => {
       </ConfigProvider>,
     )
     expect(await screen.findByText('con la candidata gr-0000abcd')).toBeTruthy()
-    expect(screen.getByText('p0')).toBeTruthy()
-    expect(screen.getByText(/la guardia estricta fallaría/)).toBeTruthy()
-    const select = screen.getByRole('combobox', { name: 'Corrida con la que comparar' })
+    expect(screen.getByText('P0 no encontrado')).toBeTruthy()
+    expect(screen.getByText(/la prueba de regresión fallaría/)).toBeTruthy()
+    // La pestaña deja el id y pasa a decir qué es la medición (086 D11).
+    expect(setTitle).toHaveBeenCalledWith(expect.stringMatching(/^Repetición · s-reembolso/))
+    const select = screen.getByRole('combobox', { name: 'Medición con la que comparar' })
     fireEvent.mouseDown(select)
-    const options = await screen.findAllByText(/ev-22222222/)
+    const options = await screen.findAllByText(/Aprobada/)
     const visible = options.find((node) => node.closest('.ant-select-item-option') !== null)
     fireEvent.click(visible ?? options[options.length - 1]!)
-    expect(await screen.findByText('mejora')).toBeTruthy()
-    expect(screen.getByText('0.5')).toBeTruthy()
+    expect(await screen.findByText('Mejora')).toBeTruthy()
+    expect(screen.getByText('50 %')).toBeTruthy()
   })
 })

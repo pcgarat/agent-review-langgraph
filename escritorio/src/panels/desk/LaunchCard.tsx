@@ -123,12 +123,12 @@ export function LaunchCard({ containerApi }: { containerApi?: DockviewApi } = {}
         .filter((name) => name !== '')
         .join(', ')
       notification.success({
-        title: 'Gold set encolado',
+        title: 'Casos de referencia encolados',
         description: names === '' ? 'Cada caso tiene su ficha.' : names,
       })
     } catch (caught) {
       notification.error({
-        title: 'No se pudo lanzar el gold set',
+        title: 'No se pudieron lanzar los casos de referencia',
         description: failureReason(caught),
         duration: 0,
       })
@@ -146,7 +146,7 @@ export function LaunchCard({ containerApi }: { containerApi?: DockviewApi } = {}
     }
     confirming.current = true
     modal.confirm({
-      title: 'Lanzar el gold set',
+      title: 'Lanzar los casos de referencia',
       content:
         'Cada caso entra en la cola como una review, con los modelos publicados, y gasta tokens. No se escribe en el repositorio.',
       okText: 'Lanzar',
@@ -208,7 +208,7 @@ export function LaunchCard({ containerApi }: { containerApi?: DockviewApi } = {}
             Lanzar review
           </Button>
           <Button htmlType="button" disabled={pending} onClick={askGoldset} style={{ flex: '0 0 auto' }}>
-            Lanzar gold set
+            Lanzar los casos de referencia
           </Button>
         </form>
       ) : null}

@@ -22,6 +22,13 @@ deuda vuelven a decir la verdad sin explicar excepciones.
 | R3 (D45) | Un Replay se para en el primer caso con la huella rota o un lote sin revisar: guarda la corrida con ese caso inválido y termina. Los casos de después no se miden y la tabla tiene menos filas que casos. | `eval_jobs.run_eval`, rama `except measure_errors()` |
 | R4 | La compuerta `trampa` salta por dos motivos (una trampa etiquetada publicada, o un P0/P1 falso sin etiqueta) y su detalle dice siempre «se publicó una trampa». El tooltip no distingue cuál fue. | `tests/eval/banco.py`, `gate_hits()` |
 
+> **Enmienda (2026-12-24).** La [086](../086-evaluaciones-en-claro/spec.md) va
+> antes y cambia los nombres que ve la persona: «corrida» pasa a «medición»,
+> «compuerta» a «control obligatorio», «trampa» a «señuelo»… Los textos nuevos de
+> esta iniciativa (la etiqueta «sin grabación», los detalles del control de
+> señuelo) se escriben con ese vocabulario. Los códigos (`trampa`, `invalida`) no
+> cambian.
+
 ## No-objetivos
 
 - Cambiar qué cuenta como compuerta, cómo se calcula el recall o la conclusión.

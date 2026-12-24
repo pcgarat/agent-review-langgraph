@@ -209,6 +209,7 @@ def test_la_corrida_se_lee_y_un_id_ajeno_es_404() -> None:
     assert listed.status_code == 200
     assert listed.json()["runs"][0]["id"] == run_id
     assert "report" not in listed.json()["runs"][0]
+    assert listed.json()["runs"][0]["cases"] == ["s-reembolso"]
     assert detail.status_code == 200
     assert detail.json()["conclusion"] == "base"
     assert detail.json()["cells"][0]["report"]["metrics"]["recall"] == 1

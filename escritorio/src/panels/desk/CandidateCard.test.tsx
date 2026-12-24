@@ -60,7 +60,7 @@ describe('candidata', () => {
     })
   })
 
-  it('enseña la diferencia, la orden de promover y la usa en un replay', async () => {
+  it('enseña la diferencia, la orden de hacerla oficial y la usa en una repetición', async () => {
     render(
       <ConfigProvider>
         <App>
@@ -76,10 +76,10 @@ describe('candidata', () => {
     expect(screen.getByText('+texto nuevo')).toBeTruthy()
     expect(screen.getByText(/modelo-x/)).toBeTruthy()
     harness.post.mockResolvedValueOnce({ job_id: 'ej-2' })
-    fireEvent.click(screen.getByRole('button', { name: 'Usar en replay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Usar en una repetición' }))
     await waitFor(() =>
       expect(harness.post).toHaveBeenCalledWith('/api/eval/jobs', { mode: 'report', candidate: 'gr-0000abcd' }),
     )
-    expect(await screen.findByText(/Trabajo ej-2/)).toBeTruthy()
+    expect(await screen.findByText(/ej-2/)).toBeTruthy()
   })
 })

@@ -3,11 +3,12 @@ import { Alert, Button, Flex, Select, Skeleton, Table, Tag, Typography } from 'a
 import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
-import { causeTerm, conclusionTerm, configTerm, gateTerm, runModeTerm } from '@/help/evalTerms'
+import { causeOf, conclusionOf, configOf, difficultyOf, gateOf, originOf, runModeOf, verdictOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { openCandidate } from '@/panels/desk/evalTabs'
 import { failureText } from '@/panels/desk/goldset'
 import { openMainReview } from '@/panels/desk/reviewTabs'
+import { foundText, percentText, runTabTitle, runTitle, runWhen, type RunSummary } from '@/panels/desk/runLabel'
 import type { PanelParams } from '@/workspace/registry'
 
 interface CellRow {
@@ -17,7 +18,7 @@ interface CellRow {
   invalid: string
   verdict: string
   path: string
-  report: { metrics?: { recall?: number | null } } | null
+  report: { metrics?: { recall?: number | null }; counts?: { tp?: number; fn?: number } } | null
   gates: { code: string; detail: string }[]
   attribution: { id: string; cause: string; detail: string }[]
 }
@@ -27,6 +28,8 @@ interface RunDetail {
   conclusion: string
   codigo: string
   commit: string
+  created_at?: string | null
+  cases?: string[]
   mode?: string
   origin?: string
   command?: string
@@ -34,13 +37,7 @@ interface RunDetail {
   cells: CellRow[]
 }
 
-interface RunRow {
-  id: string
-  created_at: string | null
-  conclusion: string
-  command: string
-  mode: string
-}
+type RunRow = RunSummary
 
 interface CompareRow {
   case: string
@@ -51,36 +48,29 @@ interface CompareRow {
   reason: string
 }
 
-const CONCLUSION_COLOR: Record<string, string> = {
-  base: 'success',
-  mejora: 'success',
-  empeora: 'error',
-  compuertas: 'warning',
-  invalida: 'error',
-  'no concluyente': 'default',
-  muestra: 'processing',
-}
-
-const VERDICT_COLOR: Record<string, string> = {
-  mejora: 'success',
-  empeora: 'error',
-  'no concluyente': 'default',
-  base: 'blue',
-}
-
 /** Lo que `STRICT=1` diría con su código de salida, dicho con palabras. */
 export function strictVerdict(cells: CellRow[]): { ok: boolean; text: string } {
-  // Un caso sin grabación enseña el oráculo y no falla la guardia, como en la consola.
+  // Un caso sin grabación enseña sus anotaciones y no tumba la prueba, como en la consola.
   const hit = cells.filter(
     (cell) => (cell.invalid !== '' && !cell.invalid.startsWith('sin grabación')) || cell.gates.length > 0,
   )
-  if (hit.length === 0) return { ok: true, text: 'Ninguna compuerta salta: la guardia estricta pasa.' }
+  if (hit.length === 0) return { ok: true, text: 'Ningún control falla: la prueba de regresión pasaría.' }
   const names = hit.map((cell) => cell.case).join(', ')
-  return { ok: false, text: `Salta alguna compuerta en ${names}: la guardia estricta fallaría.` }
+  return { ok: false, text: `Falla algún control en ${names}: la prueba de regresión fallaría.` }
 }
 
-function recallText(value: number | null | undefined): string {
-  return value === null || value === undefined ? '—' : String(value)
+function VerdictTag({ code }: { code: string }) {
+  const verdict = verdictOf(code)
+  return (
+    <HelpTip term={verdict.term}>
+      <Tag color={verdict.color}>{verdict.label}</Tag>
+    </HelpTip>
+  )
+}
+
+function ConfigName({ code }: { code: string }) {
+  const config = configOf(code)
+  return <HelpTip term={config.term}>{config.label}</HelpTip>
 }
 
 function CompareWith({ runId }: { runId: string }) {
@@ -97,7 +87,7 @@ function CompareWith({ runId }: { runId: string }) {
         if (live) setRuns((body.runs ?? []).filter((run) => run.id !== runId))
       })
       .catch((caught: unknown) => {
-        if (live) setError(failureText(caught, 'No se pudieron leer las corridas'))
+        if (live) setError(failureText(caught, 'No se pudieron leer las mediciones'))
       })
     return () => {
       live = false
@@ -124,15 +114,15 @@ function CompareWith({ runId }: { runId: string }) {
         <HelpTip term="comparar">Comparar con…</HelpTip>
       </Typography.Text>
       <Select
-        aria-label="Corrida con la que comparar"
-        placeholder="Elige otra corrida"
+        aria-label="Medición con la que comparar"
+        placeholder="Elige otra medición"
         value={other}
         loading={runs === null && error === null}
         onChange={(value: string) => void compare(value)}
         style={{ maxWidth: 520 }}
         options={(runs ?? []).map((run) => ({
           value: run.id,
-          label: `${run.id} · ${run.conclusion || run.command} · ${run.mode} · ${(run.created_at ?? '').slice(0, 16).replace('T', ' ')}`,
+          label: `${runTitle(run)} · ${conclusionOf(run.conclusion).label} · ${runWhen(run.created_at)}`,
         }))}
       />
       {error ? <Alert type="error" title={error} /> : null}
@@ -146,20 +136,18 @@ function CompareWith({ runId }: { runId: string }) {
             { title: <HelpTip term="caso">Caso</HelpTip>, dataIndex: 'case' },
             {
               title: <HelpTip term="configuracion">Configuración</HelpTip>,
-              render: (_, row) => <HelpTip term={configTerm(row.config)}>{row.config}</HelpTip>,
+              render: (_, row) => <ConfigName code={row.config} />,
             },
-            { title: <HelpTip term="recall">Recall</HelpTip>, render: (_, row) => recallText(row.recall) },
+            { title: <HelpTip term="encontrados">Encontrados</HelpTip>, render: (_, row) => percentText(row.recall) },
             {
-              title: <HelpTip term="comparar">Recall de la otra</HelpTip>,
-              render: (_, row) => recallText(row.baseline_recall),
+              title: <HelpTip term="comparar">Encontrados en la otra</HelpTip>,
+              render: (_, row) => percentText(row.baseline_recall),
             },
             {
               title: <HelpTip term="veredicto">Veredicto</HelpTip>,
               render: (_, row) =>
                 row.verdict ? (
-                  <HelpTip term="veredicto">
-                    <Tag color={VERDICT_COLOR[row.verdict] ?? 'default'}>{row.verdict}</Tag>
-                  </HelpTip>
+                  <VerdictTag code={row.verdict} />
                 ) : (
                   <Typography.Text type="secondary">{row.reason}</Typography.Text>
                 ),
@@ -171,7 +159,7 @@ function CompareWith({ runId }: { runId: string }) {
   )
 }
 
-export function EvalCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
+export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelProps<PanelParams>) {
   const runId = params.panel === 'eval' ? params.runId : ''
   const [run, setRun] = useState<RunDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -188,17 +176,33 @@ export function EvalCard({ params, containerApi }: IDockviewPanelProps<PanelPara
         }
       })
       .catch((caught: unknown) => {
-        if (live) setError(caught instanceof Error ? caught.message : 'No se pudo leer la corrida')
+        if (live) setError(caught instanceof Error ? caught.message : 'No se pudo leer la medición')
       })
     return () => {
       live = false
     }
   }, [runId])
 
+  // La pestaña lleva el nombre de la medición, venga de donde venga (086 D11).
+  const tabTitle =
+    run === null
+      ? ''
+      : runTabTitle({
+          id: run.id,
+          created_at: run.created_at ?? null,
+          mode: run.mode ?? '',
+          command: run.command ?? '',
+          conclusion: run.conclusion,
+          cases: run.cases,
+        })
+  useEffect(() => {
+    if (tabTitle !== '') panel?.setTitle?.(tabTitle)
+  }, [panel, tabTitle])
+
   if (runId === '') {
     return (
       <div className="panel-scroll">
-        <Typography.Text>Elige una corrida</Typography.Text>
+        <Typography.Text>Elige una medición</Typography.Text>
       </div>
     )
   }
@@ -219,29 +223,40 @@ export function EvalCard({ params, containerApi }: IDockviewPanelProps<PanelPara
   const recording = run.config_document?.recording ?? ''
   const candidate = recording.startsWith('candidata:') ? recording.slice('candidata:'.length) : ''
   const strict = run.command === 'launch' ? null : strictVerdict(run.cells)
+  const result = conclusionOf(run.conclusion)
+  const mode = run.mode ? runModeOf(run.mode) : null
+  const origin = run.origin ? originOf(run.origin) : null
+  const summary: RunSummary = {
+    id: run.id,
+    created_at: run.created_at ?? null,
+    mode: run.mode ?? '',
+    command: run.command ?? '',
+    conclusion: run.conclusion,
+    cases: run.cases,
+  }
   return (
     <div className="panel-scroll">
       <Flex vertical gap={12}>
         <Flex wrap gap={8} align="center">
           <Typography.Title level={5} style={{ margin: 0 }}>
-            {run.id}
+            <HelpTip term="medicion">{runTitle(summary)}</HelpTip>
           </Typography.Title>
-          <HelpTip term={conclusionTerm(run.conclusion)}>
-            <Tag color={CONCLUSION_COLOR[run.conclusion] ?? 'default'}>{run.conclusion || 'abierta'}</Tag>
+          <HelpTip term={result.term}>
+            <Tag color={result.color}>{result.label}</Tag>
           </HelpTip>
-          {run.mode ? (
-            <HelpTip term={runModeTerm(run.mode)}>
-              <Tag>{run.mode}</Tag>
+          {mode ? (
+            <HelpTip term={mode.term}>
+              <Tag>{mode.label}</Tag>
             </HelpTip>
           ) : null}
-          {run.origin ? (
-            <HelpTip term="origen">
-              <Tag>{run.origin}</Tag>
+          {origin ? (
+            <HelpTip term={origin.term}>
+              <Tag>{origin.label}</Tag>
             </HelpTip>
           ) : null}
           {run.config_document?.tools ? (
-            <HelpTip term="herramientas">
-              <Tag>herramientas</Tag>
+            <HelpTip term="leer-otros-ficheros">
+              <Tag>lee otros ficheros</Tag>
             </HelpTip>
           ) : null}
           {run.config_document?.verifier ? (
@@ -258,16 +273,19 @@ export function EvalCard({ params, containerApi }: IDockviewPanelProps<PanelPara
           ) : null}
         </Flex>
         <Typography.Text type="secondary">
-          <HelpTip term="commit-de-la-corrida">{run.commit ? run.commit.slice(0, 12) : 'sin commit'}</HelpTip>
+          {run.created_at ? `${runWhen(run.created_at)} · ` : ''}
+          <HelpTip term="medicion">{run.id}</HelpTip>
           {' · '}
-          <HelpTip term="codigo-de-la-corrida">{run.codigo.slice(0, 18)}</HelpTip>
+          <HelpTip term="commit-de-la-medicion">{run.commit ? run.commit.slice(0, 12) : 'sin commit'}</HelpTip>
+          {' · '}
+          <HelpTip term="version-del-codigo">{run.codigo.slice(0, 18)}</HelpTip>
         </Typography.Text>
         {candidate ? (
           <Alert
             type="warning"
             title={
               <HelpTip term="grabacion-candidata">
-                Medida con una grabación candidata: no es la base de la guardia.
+                Medida con una grabación candidata: no sirve de referencia para la prueba de regresión.
               </HelpTip>
             }
           />
@@ -275,7 +293,7 @@ export function EvalCard({ params, containerApi }: IDockviewPanelProps<PanelPara
         {strict ? (
           <Alert
             type={strict.ok ? 'success' : 'warning'}
-            title={<HelpTip term="guardia-estricta">{strict.text}</HelpTip>}
+            title={<HelpTip term="prueba-de-regresion-estricta">{strict.text}</HelpTip>}
           />
         ) : null}
         <Table<CellRow>
@@ -287,58 +305,57 @@ export function EvalCard({ params, containerApi }: IDockviewPanelProps<PanelPara
             { title: <HelpTip term="caso">Caso</HelpTip>, dataIndex: 'case' },
             {
               title: <HelpTip term="configuracion">Configuración</HelpTip>,
-              render: (_, row) => <HelpTip term={configTerm(row.config)}>{row.config}</HelpTip>,
+              render: (_, row) => <ConfigName code={row.config} />,
             },
             {
-              title: <HelpTip term="recall">Recall</HelpTip>,
+              title: <HelpTip term="encontrados">Encontrados</HelpTip>,
               render: (_, row) =>
-                row.invalid ? (
-                  <HelpTip term="medida-invalida">inválida</HelpTip>
-                ) : (
-                  String(row.report?.metrics?.recall ?? '')
-                ),
+                row.invalid ? <HelpTip term="caso-no-medible">no medible</HelpTip> : foundText(row.report),
             },
             {
               title: <HelpTip term="veredicto">Veredicto</HelpTip>,
-              render: (_, row) =>
-                row.verdict ? (
-                  <HelpTip term="veredicto">
-                    <Tag color={VERDICT_COLOR[row.verdict] ?? 'default'}>{row.verdict}</Tag>
-                  </HelpTip>
-                ) : null,
+              render: (_, row) => (row.verdict ? <VerdictTag code={row.verdict} /> : null),
             },
             {
-              title: <HelpTip term="compuerta">Compuertas</HelpTip>,
+              title: <HelpTip term="control-obligatorio">Controles</HelpTip>,
               render: (_, row) => (
                 <Flex wrap gap={4}>
                   {row.invalid ? (
-                    <HelpTip term="compuerta-invalida" extra={row.invalid}>
-                      <Tag color="error">invalida</Tag>
+                    <HelpTip term={gateOf('invalida').term} extra={row.invalid}>
+                      <Tag color="error">{gateOf('invalida').label}</Tag>
                     </HelpTip>
                   ) : null}
-                  {row.gates.map((gate) => (
-                    <HelpTip key={`${gate.code}:${gate.detail}`} term={gateTerm(gate.code)} extra={gate.detail || undefined}>
-                      <Tag color="warning">{gate.code}</Tag>
-                    </HelpTip>
-                  ))}
+                  {row.gates.map((gate) => {
+                    const control = gateOf(gate.code)
+                    return (
+                      <HelpTip key={`${gate.code}:${gate.detail}`} term={control.term} extra={gate.detail || undefined}>
+                        <Tag color="warning">{control.label}</Tag>
+                      </HelpTip>
+                    )
+                  })}
                 </Flex>
               ),
             },
             {
-              title: <HelpTip term="causa">Causas</HelpTip>,
+              title: <HelpTip term="motivo">Por qué se perdió</HelpTip>,
               render: (_, row) => (
                 <Flex wrap gap={4} component="span">
                   {row.attribution
                     .filter((item) => item.cause !== 'acierto')
-                    .map((item, index, all) => (
-                      <span key={`${item.id}:${item.cause}`}>
-                        {item.id}:{' '}
-                        <HelpTip term={causeTerm(item.cause)} extra={item.detail || undefined}>
-                          {item.cause}
-                        </HelpTip>
-                        {index < all.length - 1 ? ',' : ''}
-                      </span>
-                    ))}
+                    .map((item, index, all) => {
+                      const cause = causeOf(item.cause)
+                      // El detalle de «Fuera de su vista» es la dificultad: también con nombre.
+                      const detail = item.cause === 'invisible' ? difficultyOf(item.detail).label : item.detail
+                      return (
+                        <span key={`${item.id}:${item.cause}`}>
+                          {item.id}:{' '}
+                          <HelpTip term={cause.term} extra={detail || undefined}>
+                            {cause.label}
+                          </HelpTip>
+                          {index < all.length - 1 ? ',' : ''}
+                        </span>
+                      )
+                    })}
                 </Flex>
               ),
             },

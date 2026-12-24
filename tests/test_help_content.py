@@ -126,8 +126,7 @@ def _terms_used() -> set[str]:
         used.update(re.findall(r"\bterm=\{'([a-z0-9-]+)'", text))
         used.update(re.findall(r"\bterm=\{[^}]*\? '([a-z0-9-]+)' :", text))
     mapping = (ESCRITORIO / "help" / "evalTerms.ts").read_text(encoding="utf-8")
-    used.update(re.findall(r":\s*'([a-z0-9-]+)',?$", mapping, re.M))
-    used.update(re.findall(r"\?\? '([a-z0-9-]+)'", mapping))
+    used.update(re.findall(r"\bterm: '([a-z0-9-]+)'", mapping))
     return used
 
 

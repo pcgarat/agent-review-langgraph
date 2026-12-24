@@ -5,29 +5,29 @@ kind: glosario
 summary: Qué significa cada palabra que sale en las pantallas de Evaluaciones.
 ---
 
-Aquí está cada palabra que ves en las pantallas de Evaluaciones: las columnas, las etiquetas de colores, los avisos y los botones. Cada entrada empieza con una definición corta, que es la misma que sale en el tooltip al pasar el ratón. Debajo hay más detalle y, a veces, un recuadro «Para profundizar» con la parte técnica. Si es tu primera vez, empieza por [gold set](#gold-set), [corrida](#corrida), [recall](#recall) y [compuerta](#compuerta).
+Aquí está cada palabra que ves en las pantallas de Evaluaciones: las columnas, las etiquetas de colores, los avisos y los botones. Cada entrada empieza con una definición corta, que es la misma que sale en el tooltip al pasar el ratón. Debajo hay más detalle y, a veces, un recuadro «Para profundizar» con la parte técnica y el nombre que usa el código, que no siempre coincide con el de la pantalla. Si es tu primera vez, empieza por [casos de referencia](#casos-de-referencia), [medición](#medicion), [encontrados](#encontrados) y [control obligatorio](#control-obligatorio).
 
-## El gold set
+## Los casos de referencia
 
-### Gold set {#gold-set}
+### Casos de referencia {#casos-de-referencia}
 
-El conjunto de casos de prueba con los que se mide si la review automática encuentra los defectos que debe y no se inventa los que no debe.
+Los casos de prueba con los que se mide si la review automática encuentra los defectos que debe y no se inventa los que no debe.
 
-Cada caso es un cambio de código pequeño, escrito a propósito, con sus defectos y sus trampas marcados por una persona. Medir es pasar la review por esos casos y contar cuántos acierta. Hoy hay siete casos: `s-reembolso`, `s-reintento`, `m-pedido`, `m-sesion`, `l-despensa`, `l-inventario` y `l-nomina`. La letra del principio es el [tamaño](#tamano).
+Cada caso es un cambio de código pequeño, escrito a propósito, con sus defectos y sus señuelos anotados por una persona. Medir es pasar la review por esos casos y contar cuántos acierta. Hoy hay siete: `s-reembolso`, `s-reintento`, `m-pedido`, `m-sesion`, `l-despensa`, `l-inventario` y `l-nomina`. La letra del principio es el [tamaño](#tamano).
 
-Se ve y se maneja en la [pantalla Gold set](pantalla-gold-set).
+Se ven y se manejan en la [pantalla Casos de referencia](pantalla-casos-de-referencia).
 
 > [!TECH]
-> Los casos viven en `tests/eval/gold/`. Son sintéticos: no copian código de un PR real (ADR-0066, «El gold set es sintético y no congela una medida»). La etiqueta es el oráculo: lo que dice `labels.yaml` es la verdad contra la que se mide.
+> En el código y en los ADR se llaman *gold set*. Viven en `tests/eval/gold/`. Son sintéticos: no copian código de un PR real (ADR-0066, «El gold set es sintético y no congela una medida»). La anotación es el oráculo: lo que dice `labels.yaml` es la verdad contra la que se mide.
 
 ### Caso {#caso}
 
-Un cambio de código de prueba del gold set, con la lista de defectos que la review debe encontrar y de trampas que no debe publicar.
+Un cambio de código de prueba, con la lista de defectos que la review debe encontrar y de señuelos que no debe publicar.
 
-Un caso es como un PR pequeño: tiene un diff, el código de antes y el de después, y unas [etiquetas](#etiqueta). En las tablas sale por su nombre, por ejemplo `m-pedido`.
+Un caso es como un PR pequeño: tiene un diff, el código de antes y el de después, y unas [anotaciones](#anotacion). En las tablas sale por su nombre, por ejemplo `m-pedido`.
 
 > [!TECH]
-> Un caso es un directorio de `tests/eval/gold/<caso>/` con `labels.yaml` (procedencia, `size`, `scope` y etiquetas), `diff.patch` y `fixtures/base` y `fixtures/head`. Si ya se midió, trae además una o varias [grabaciones](#grabacion) (`recorded*.json`).
+> Un caso es un directorio de `tests/eval/gold/<caso>/` con `labels.yaml` (procedencia, `size`, `scope` y anotaciones), `diff.patch` y `fixtures/base` y `fixtures/head`. Si ya se midió, trae además una o varias [grabaciones](#grabacion) (`recorded*.json`).
 
 ### Tamaño {#tamano}
 
@@ -38,457 +38,538 @@ La primera letra del nombre del caso lo repite: `s-reembolso` es `S`, `m-pedido`
 > [!TECH]
 > Es el campo `size` de `labels.yaml`. `l-nomina` no cabe en un lote de 20 000 caracteres (`llm_batch_max_chars`).
 
-### Etiqueta {#etiqueta}
+### Anotación {#anotacion}
 
 La marca que una persona puso en el caso para decir qué debe salir, qué no debe salir y qué da igual que salga.
 
-Hay tres clases: [esperada](#etiqueta-esperada), [trampa](#trampa) y [aceptable](#etiqueta-aceptable). La pantalla Gold set cuenta las dos primeras en la columna «Etiquetas», por ejemplo «3 esperadas · 2 trampas». Cada etiqueta tiene un nombre corto, como `iva-sin-escala`, que es el que sale en la columna «Causas» de una corrida.
+Hay tres clases: [defecto esperado](#defecto-esperado), [señuelo](#senuelo) y [tolerado](#tolerado). La pantalla Casos de referencia cuenta las dos primeras en la columna «Anotaciones», por ejemplo «3 defectos esperados · 2 señuelos». Cada anotación tiene un nombre corto, como `iva-sin-escala`, que es el que sale en la columna «Por qué se perdió» de una medición.
 
 > [!TECH]
-> En `labels.yaml` son las listas `expected`, `must_not_report` y `acceptable`. Cada etiqueta lleva `id`, `difficulty`, `file`, `line` y los fragmentos `match` que el [matcher](#matcher) busca en el texto del hallazgo.
+> En el código se llaman *labels* (etiquetas). En `labels.yaml` son las listas `expected`, `must_not_report` y `acceptable`. Cada una lleva `id`, `difficulty`, `file`, `line` y los fragmentos `match` que el [cotejo de hallazgos](#cotejo-de-hallazgos) busca en el texto del hallazgo.
 
-### Esperada {#etiqueta-esperada}
+### Defecto esperado {#defecto-esperado}
 
 Un defecto real del caso que la review tiene que encontrar.
 
-Si la review lo publica, es un acierto y sube el [recall](#recall). Si no lo publica, la [causa](#causa) dice por qué se perdió. Una esperada de severidad `P0` que no sale hace saltar la [compuerta p0](#compuerta-p0).
+Si la review lo publica, cuenta como encontrado y suben los [encontrados](#encontrados). Si no lo publica, el [motivo](#motivo) dice por qué se perdió. Un defecto esperado de severidad `P0` que no sale hace fallar el control [P0 no encontrado](#control-p0-no-encontrado).
 
 > [!TECH]
-> Lista `expected` de `labels.yaml`. Cada una tiene `severity` (`P0` a `P3`) y `subset`, la [persona](#persona) a la que le toca.
+> Lista `expected` de `labels.yaml`. Cada uno tiene `severity` (`P0` a `P3`) y `subset`, la [persona](#persona) a la que le toca.
 
-### Trampa {#trampa}
+### Señuelo {#senuelo}
 
 Algo que parece un defecto pero no lo es: la review no debe publicarlo.
 
-Las trampas están puestas a propósito para pillar falsos positivos. Si la review publica una, aparece la causa `trampa` en esa fila y salta la [compuerta trampa](#compuerta-trampa). En la columna «Causas» verás el nombre de la trampa seguido de `: trampa`, por ejemplo `rango-sin-guardia: trampa`.
+Los señuelos están puestos a propósito para ver si la review pica y publica falsos positivos. Si publica uno, falla el control [señuelo publicado](#control-senuelo-publicado) y en la columna «Por qué se perdió» sale el nombre del señuelo seguido de «Señuelo publicado», por ejemplo `rango-sin-guardia: Señuelo publicado`.
 
 > [!TECH]
-> Lista `must_not_report` de `labels.yaml`, cada una con su motivo. En el informe cuentan como `fp_labeled`.
+> En el código, *trampa*: lista `must_not_report` de `labels.yaml`, cada uno con su motivo. En el informe cuentan como `fp_labeled`.
 
-### Aceptable {#etiqueta-aceptable}
+### Tolerado {#tolerado}
 
 Algo cierto pero sin valor: si la review lo publica, no cuenta ni a favor ni en contra.
 
-Sirve para no castigar a la review por comentarios correctos que no aportan. No mueve el recall ni la precisión.
+Sirve para no castigar a la review por comentarios correctos que no aportan. No mueve ni los encontrados ni la precisión.
 
 > [!TECH]
-> Lista `acceptable` de `labels.yaml`. En el informe, `counts.acceptable`. Un hallazgo que no casa con ninguna etiqueta, en cambio, cuenta como falso positivo (`fp_unknown`).
+> Lista `acceptable` de `labels.yaml`. En el informe, `counts.acceptable`. Un hallazgo que no casa con ninguna anotación, en cambio, cuenta como falso positivo (`fp_unknown`).
 
 ### Dificultad {#dificultad}
 
-Qué hace falta para ver un defecto o para descartar una trampa: `obvio`, `local`, `cruce`, `sutil` o `ajeno`.
+Qué hace falta para ver un defecto o para descartar un señuelo: obvio, mismo fichero, otro fichero del cambio, sutil o fuera del cambio.
 
-- `obvio`: se ve en las líneas que cambian.
-- `local`: está en el mismo fichero, pero fuera de las tres líneas de contexto del diff.
-- `cruce`: hace falta mirar otro fichero del mismo cambio.
-- `sutil`: la línea parece correcta y hay que pensar.
-- `ajeno`: el dato está en un fichero que el cambio no toca.
+- **obvio**: se ve en las líneas que cambian.
+- **mismo fichero**: está en el mismo fichero, pero fuera de las tres líneas de contexto del diff.
+- **otro fichero del cambio**: hace falta mirar otro fichero del mismo cambio.
+- **sutil**: la línea parece correcta y hay que pensar.
+- **fuera del cambio**: el dato está en un fichero que el cambio no toca.
 
-Un defecto `local`, `cruce` o `ajeno` medido sin [herramientas](#herramientas) sale con la causa [invisible](#causa-invisible): el revisor no tenía cómo verlo.
+Un defecto de mismo fichero, de otro fichero del cambio o de fuera del cambio, medido sin [leer otros ficheros](#leer-otros-ficheros), se pierde con el motivo [fuera de su vista](#motivo-fuera-de-su-vista): el revisor no tenía cómo verlo.
 
 > [!TECH]
-> Campo `difficulty` de cada etiqueta. `ajeno` lo introdujo ADR-0069, «El gold set distingue el fichero que el diff no toca».
+> Campo `difficulty` de cada anotación, con los códigos `obvio`, `local`, `cruce`, `sutil` y `ajeno`. `ajeno` lo introdujo ADR-0069, «El gold set distingue el fichero que el diff no toca».
 
 ### Hallazgo {#hallazgo}
 
 Un problema que la review publica sobre el código: un fichero, una línea y un texto que lo explica.
 
-En la medida, cada hallazgo se cruza con las etiquetas del caso. Si casa con una esperada, es un acierto. Si casa con una trampa, es una trampa publicada. Si no casa con nada, es un falso positivo que baja la [precisión](#precision).
+En la medida, cada hallazgo se coteja con las anotaciones del caso. Si casa con un defecto esperado, cuenta como encontrado. Si casa con un señuelo, es un señuelo publicado. Si no casa con nada, es un falso positivo que baja la [precisión](#precision).
 
 ### Persona {#persona}
 
 Cada revisor especializado de la review: corrección, seguridad, arquitectura y otros. Cada uno mira el cambio desde su punto de vista.
 
-La medida de fábrica usa solo la persona `correctness`. Cuando se [lanza como reviews](#lanzar-como-reviews), entran las personas que tenga publicadas el despliegue. Si una persona no entró, los defectos que le tocaban salen con la causa [puerta](#causa-puerta) o [roster](#causa-roster).
+La medida de fábrica usa solo la persona `correctness`. En unas [reviews completas](#lanzar-reviews-completas) entran las personas que tenga publicadas el despliegue. Si una persona no entró, los defectos que le tocaban se pierden con el motivo [no entró en la review](#motivo-no-entro) o [no lo eligió el orquestador](#motivo-no-elegido).
 
 > [!TECH]
-> El campo `subset` de cada etiqueta dice a qué persona le toca. La puerta de entrada de `scope` decide quién entra; el orquestador (`select`) decide el roster.
+> El campo `subset` de cada anotación dice a qué persona le toca. La puerta de entrada de `scope` decide quién entra; el orquestador (`select`) decide el reparto (`roster`).
 
-## Corridas y conclusiones
+## Mediciones y resultados
 
-### Corrida {#corrida}
+### Medición {#medicion}
 
-Una medición guardada del gold set: qué se midió, con qué código y configuración, qué salió en cada caso y una conclusión.
+Una medida de los casos de referencia, guardada: qué se midió, con qué código y configuración, qué salió en cada caso y un resultado.
 
-Cada vez que mides, se guarda una corrida con un nombre como `ev-e0462033`. Puedes reabrirla cuando quieras desde el menú Evaluaciones, compararla con otra y, si viene de un «Lanzar como reviews», abrir la ficha de cada caso. La lista enseña las cien más recientes.
+Cada vez que mides se guarda una medición con un id como `ev-e0462033`. En la lista sale con un nombre que dice qué se hizo, sobre qué casos y cuándo, por ejemplo «Repetición · 7 casos», del 24 dic 2026 a las 2:40. Puedes reabrirla cuando quieras desde el menú Evaluaciones, compararla con otra y, si son reviews completas, abrir la ficha de cada caso. La lista enseña las cien más recientes.
 
 > [!TECH]
-> Tablas `eval_runs` y `eval_run_cases` de Postgres (`agent_review/eval_runs.py`). Cada fila de la tabla de la corrida es una celda caso × configuración. ADR-0071, «Una medición del gold set es una corrida».
+> En el código, *corrida* (*run*): tablas `eval_runs` y `eval_run_cases` de Postgres (`agent_review/eval_runs.py`). Cada fila de la tabla de la medición es una celda caso × configuración. ADR-0071, «Una medición del gold set es una corrida».
 
-### Conclusión {#conclusion}
+### Resultado {#resultado}
 
-La palabra que resume la corrida, en la etiqueta de color junto a su nombre: `base`, `compuertas`, `invalida`, `mejora`, `empeora`, `no concluyente`, `muestra` o `abierta`.
+La palabra que resume la medición, en la etiqueta de color junto a su nombre: Aprobada, Controles fallidos, No medible, Mejora, Empeora, Sin diferencia clara, Diagnóstico o En curso.
 
-Se calcula sola al cerrar la corrida, mirando todas sus filas. Qué palabras puede dar depende de qué se midió:
+Se calcula sola al cerrar la medición, mirando todas sus filas. Qué resultados puede dar depende de qué se midió:
 
-| Qué se midió | Conclusiones posibles |
+| Qué se midió | Resultados posibles |
 |---|---|
-| Medir en Replay, En vivo o Regrabar | `base`, `compuertas`, `invalida` |
-| Medir en Banco | `base`, `mejora`, `empeora`, `no concluyente`, `invalida` |
-| Lanzar como reviews | `muestra` (o `abierta` mientras no acaba) |
+| Medir en Repetición, En vivo o Regrabar | Aprobada, Controles fallidos, No medible |
+| Medir en Comparativa | Aprobada, Controles fallidos, Mejora, Empeora, Sin diferencia clara, No medible |
+| Lanzar reviews completas | Diagnóstico (o En curso mientras no acaba) |
 
 > [!TECH]
-> La calcula `eval_runs.conclude()`. Primero mira si falta alguna medida (`invalida`), después el banco (`compare()`), después las compuertas.
+> En el código, *conclusión* (`conclusion`), con los códigos `base`, `compuertas`, `invalida`, `mejora`, `empeora`, `no concluyente`, `muestra` y vacío. La calcula `eval_runs.conclude()`: primero mira si falta alguna medida (`invalida`), después la comparativa (`compare()`) y, si no hubo con qué comparar, los controles.
 
-### base {#conclusion-base}
+### Aprobada {#resultado-aprobada}
 
-Todo se pudo medir y ninguna compuerta saltó: esta corrida vale como punto de referencia.
+Todo se pudo medir y ningún control falló: esta medición sirve de referencia.
 
-En el banco, `base` quiere decir además que no hubo con qué comparar (por ejemplo, porque `auto` no tenía grabación).
+En una comparativa, Aprobada quiere decir además que no hubo con qué comparar (por ejemplo, porque la configuración por grupos no tenía grabación). Si en ese caso falló algún control, el resultado es Controles fallidos.
 
-### mejora {#conclusion-mejora}
+> [!TECH]
+> En el código, `base`.
 
-Solo en el banco: alguna configuración probada mejora a la de fábrica y ninguna empeora.
+### Mejora {#resultado-mejora}
 
-Mejorar aquí es estricto: ver la [dominancia](#dominancia).
+Solo en una comparativa: alguna configuración probada mejora a la de fábrica y ninguna empeora.
 
-### empeora {#conclusion-empeora}
+Mejorar aquí es estricto: ver la [regla de mejora](#regla-de-mejora).
 
-Solo en el banco: al menos una configuración probada sale peor que la de fábrica en algún caso.
+### Empeora {#resultado-empeora}
 
-Basta un caso que empeore para que la corrida diga `empeora`, aunque otros mejoren.
+Solo en una comparativa: al menos una configuración probada sale peor que la de fábrica en algún caso.
 
-### compuertas {#conclusion-compuertas}
+Basta un caso que empeore para que la medición diga Empeora, aunque otros mejoren.
 
-Todo se pudo medir, pero en algún caso saltó una compuerta: un P0 perdido, una trampa publicada o un lote sin revisar.
+### Controles fallidos {#resultado-controles-fallidos}
 
-El recall puede ser bueno y aun así salir `compuertas`: las compuertas no se compensan con la media. La ficha de la corrida dice en qué casos saltó y la columna «Compuertas» de cada fila dice cuál.
+Todo se pudo medir, pero en algún caso falló un control obligatorio: un P0 no encontrado, un señuelo publicado o una parte sin revisar.
 
-### invalida {#conclusion-invalida}
+Los encontrados pueden ser muchos y aun así salir Controles fallidos: los controles no se compensan con la media. La ficha de la medición dice en qué casos falló y la columna «Controles» de cada fila dice cuál.
 
-La corrida no se pudo puntuar: algún caso quedó sin medida, o no se midió ninguno.
+> [!TECH]
+> En el código, `compuertas`.
 
-Pasa si la [huella](#huella) de una grabación ya no casa con el caso, si un lote quedó sin revisar o si la guía no es la esperada. No es un recall de cero: es que no hay número. Un caso que simplemente no tiene grabación no hace inválida la corrida.
+### No medible {#resultado-no-medible}
 
-### no concluyente {#conclusion-no-concluyente}
+La medición no se pudo puntuar: algún caso quedó sin medida, o no se midió ninguno.
 
-Solo en el banco: hubo comparaciones, pero ninguna mejora ni empeora claramente.
+Pasa si la [huella](#huella) de una grabación ya no coincide con el caso, si un lote quedó sin revisar o si la guía no es la esperada. No es un cero: es que no hay número. Un caso que simplemente no tiene grabación no hace no medible la medición.
 
-Por ejemplo, sube el recall pero baja la precisión. Ver la [dominancia](#dominancia).
+> [!TECH]
+> En el código, `invalida`.
 
-### muestra {#conclusion-muestra}
+### Sin diferencia clara {#resultado-sin-diferencia-clara}
 
-La corrida de un «Lanzar como reviews»: sirve para diagnosticar caso a caso, no para comparar con la base.
+Solo en una comparativa: hubo comparaciones, pero ninguna mejora ni empeora claramente.
+
+Por ejemplo, suben los encontrados pero baja la precisión. Ver la [regla de mejora](#regla-de-mejora).
+
+> [!TECH]
+> En el código, `no concluyente`.
+
+### Diagnóstico {#resultado-diagnostico}
+
+La medición de unas reviews completas: sirve para diagnosticar caso a caso, no para comparar con la referencia.
 
 Cada caso pasó por la review completa del despliegue, con sus personas y diales. Su número no es comparable con el de [Medir](#medir).
 
-### abierta {#conclusion-abierta}
+> [!TECH]
+> En el código, `muestra`.
 
-La corrida aún no ha terminado: falta alguna fila por cerrar.
+### En curso {#resultado-en-curso}
 
-Pasa sobre todo con un «Lanzar como reviews», que espera a que acabe la review de cada caso. Recarga más tarde.
+La medición aún no ha terminado: falta alguna fila por cerrar.
+
+Pasa sobre todo con unas reviews completas, que esperan a que acabe la review de cada caso. Recarga más tarde.
+
+> [!TECH]
+> El resultado está vacío y el estado de la medición es `abierta`.
 
 ## Modos y configuraciones
 
 ### Modo {#modo}
 
-Cómo se midió: repitiendo respuestas grabadas (`replay`), llamando al modelo real (`live`) o como reviews completas (`muestra`).
+Cómo se midió: repitiendo respuestas grabadas (Repetición), llamando al modelo real (En vivo) o como reviews completas.
 
-En la ficha de la corrida, el modo es la primera etiqueta gris tras la conclusión. No confundir con los cuatro botones del formulario «Medir» de la pantalla Gold set, que eligen qué hacer: [Replay](#modo-replay), [En vivo](#modo-live), [Regrabar](#modo-grabar) o [Banco](#modo-banco). Replay y Banco dejan una corrida `replay`; En vivo y Regrabar, una `live`.
+En la ficha de la medición, el modo es la primera etiqueta gris tras el resultado. Los cuatro botones del formulario «Medir» de la pantalla Casos de referencia eligen qué hacer: [Repetición](#modo-repeticion), [En vivo](#modo-en-vivo), [Regrabar](#modo-regrabar) o [Comparativa](#modo-comparativa). Repetición y Comparativa dejan una medición en modo Repetición; En vivo y Regrabar, una en modo En vivo.
 
-### Replay {#modo-replay}
+> [!TECH]
+> Códigos `replay`, `live` y `muestra` en la medición; `report`, `live`, `record` y `banco` en el formulario.
+
+### Repetición {#modo-repeticion}
 
 Repetir la review con las respuestas del modelo que se grabaron antes, sin llamar al modelo. No gasta y da siempre el mismo resultado.
 
-Es la medida de referencia y la que usa la [guardia](#guardia). Si el caso o lo que se pregunta al modelo cambió desde que se grabó, la grabación ya no vale y la medida sale [inválida](#medida-invalida).
+Es la medida de referencia y la que usa la [prueba de regresión](#prueba-de-regresion). Si el caso o lo que se pregunta al modelo cambió desde que se grabó, la grabación ya no vale y el caso sale [no medible](#caso-no-medible).
 
 > [!TECH]
-> Es `make eval`. El puerto `ReplayLlm` devuelve la respuesta grabada para cada llamada y aborta si la [huella](#huella) no casa (ADR-0017, «Replay determinista con fingerprint para medir la review»). En el formulario es el valor `report`.
+> En el código, *replay*. Es `make eval`. El puerto `ReplayLlm` devuelve la respuesta grabada para cada llamada y aborta si la [huella](#huella) no casa (ADR-0017, «Replay determinista con fingerprint para medir la review»). En el formulario es el valor `report`.
 
-### En vivo {#modo-live}
+### En vivo {#modo-en-vivo}
 
 Medir contra el modelo real, sin guardar lo que responde. Gasta tokens y cada vez puede salir distinto.
 
 Sirve para ver cómo se porta el modelo hoy sin tocar las grabaciones. Antes de lanzar, el escritorio enseña la [estimación de gasto](#estimacion-de-gasto) y pide confirmación.
 
 > [!TECH]
-> Es `make eval LIVE=1`. Corrida con modo `live`.
+> Es `make eval LIVE=1`. Medición con modo `live`.
 
-### Regrabar {#modo-grabar}
+### Regrabar {#modo-regrabar}
 
-Medir contra el modelo real y guardar sus respuestas como una grabación nueva, para poder repetirla después en replay. Gasta tokens.
+Medir contra el modelo real y guardar sus respuestas como una grabación nueva, para poder repetirla después. Gasta tokens.
 
-Desde el escritorio, la grabación no entra en el repositorio: queda como [candidata](#grabacion-candidata), una por caso. Hay que medirla y, si convence, [promoverla](#promover).
+Desde el escritorio, la grabación no entra en el repositorio: queda como [candidata](#grabacion-candidata), una por caso. Hay que medirla y, si convence, [hacerla oficial](#hacer-oficial). En la lista, una medición de Regrabar sale como En vivo: se guardan igual.
 
 > [!TECH]
 > Es `make eval RECORD=1`, pero con destino `candidate`: la consola escribe `recorded.json` en el caso; el escritorio escribe en la tabla `eval_recordings`. En el formulario es el valor `record`.
 
-### Banco {#modo-banco}
+### Comparativa {#modo-comparativa}
 
-Medir dos configuraciones a la vez sobre las grabaciones, la de fábrica y `auto`, y comparar cada caso. No gasta.
+Medir dos configuraciones a la vez sobre las grabaciones, la de fábrica y la por grupos, y comparar cada caso. No gasta.
 
-La tabla de la corrida tiene dos filas por caso, una por [configuración](#configuracion). La de fábrica lleva el veredicto `base`; la de `auto`, el [veredicto](#veredicto) de compararla con la de fábrica.
+La tabla de la medición tiene dos filas por caso, una por [configuración](#configuracion). La de fábrica lleva el veredicto Referencia; la por grupos, el [veredicto](#veredicto) de compararla con la de fábrica.
 
 > [!TECH]
-> Es `make eval-banco` (`tests/eval/banco.py`). `auto` lee su propia grabación (`recorded-auto.json`), no la de la fábrica: sin ella, su fila sale «sin grabación».
+> En el código, *banco*: `make eval-banco` (`tests/eval/banco.py`). La configuración por grupos lee su propia grabación (`recorded-auto.json`), no la de fábrica: sin ella, su fila sale «sin grabación».
 
 ### Origen {#origen}
 
-Desde dónde se lanzó la medida: `escritorio` o `cli` (la consola).
+Desde dónde se lanzó la medida: el escritorio o la consola.
 
-Sale como etiqueta gris en la ficha de la corrida, tras el modo. Una corrida de la consola suele traer el commit; una del escritorio, no.
+Sale como etiqueta gris en la ficha de la medición, tras el modo. Una medición de la consola suele traer el commit; una del escritorio, no.
+
+> [!TECH]
+> Códigos `escritorio` y `cli`.
 
 ### Configuración {#configuracion}
 
-El conjunto de ajustes con el que se midió un caso: cómo se parte el diff, el tamaño del lote, si hay herramientas o verificador, qué personas y qué modelo.
+El conjunto de ajustes con el que se midió un caso: cómo se parte el diff, el tamaño del lote, si lee otros ficheros o pasa por el verificador, qué personas y qué modelo.
 
-En la tabla de la corrida, la columna «Configuración» dice cuál: [fabrica](#configuracion-fabrica), [auto](#configuracion-auto) o `publicada` (la del despliegue, en un «Lanzar como reviews»).
-
-> [!TECH]
-> Es el `EvalConfig` de `tests/eval/banco.py`, guardado en la corrida como `config_document`. No es un dial publicado.
-
-### fabrica {#configuracion-fabrica}
-
-La configuración de referencia: diff entero, lotes de 20 000 caracteres, sin herramientas, sin verificador y solo la persona `correctness`.
-
-Es lo que mide `make eval` y la base contra la que se compara todo lo demás. Si marcas Herramientas o Verificador, la fila sigue llamándose `fabrica`, pero la corrida lo dice con sus etiquetas grises.
-
-### auto {#configuracion-auto}
-
-La configuración que parte el cambio en grupos de ficheros relacionados antes de revisarlo. Solo sale en el banco.
-
-Si el cambio es pequeño y no hace falta partirlo, sigue el mismo camino que la fábrica.
+En la tabla de la medición, la columna «Configuración» dice cuál: [De fábrica](#configuracion-de-fabrica), [Por grupos](#configuracion-por-grupos) o [Del despliegue](#configuracion-del-despliegue). En la lista sale bajo el nombre de cada medición; en una [comparativa](#modo-comparativa), «De fábrica y Por grupos».
 
 > [!TECH]
-> `diff_strategy=auto`. Si `prepare_auto` no arma grupos, la celda es «mismo camino».
+> Es el `EvalConfig` de `tests/eval/banco.py`, guardado en la medición como `config_document`. No es un dial publicado.
 
-### Herramientas {#herramientas}
+### De fábrica {#configuracion-de-fabrica}
+
+La configuración de referencia: diff entero, lotes de 20 000 caracteres, sin leer otros ficheros, sin verificador y solo la persona `correctness`.
+
+Es lo que mide `make eval` y la referencia contra la que se compara todo lo demás. Si marcas Leer otros ficheros o Verificador, la fila sigue llamándose De fábrica, pero la medición lo dice con sus etiquetas grises.
+
+> [!TECH]
+> En el código, `fabrica`.
+
+### Por grupos {#configuracion-por-grupos}
+
+La configuración que parte el cambio en grupos de ficheros relacionados antes de revisarlo. Solo sale en la comparativa.
+
+Si el cambio es pequeño y no hace falta partirlo, sigue el mismo camino que la de fábrica y la celda dice «sin partir».
+
+> [!TECH]
+> En el código, `auto` (`diff_strategy=auto`). Si `prepare_auto` no arma grupos, la celda es «mismo camino».
+
+### Del despliegue {#configuracion-del-despliegue}
+
+La configuración que tiene publicada el despliegue: la que usan las reviews completas.
+
+Sus personas, diales y modelos son los de verdad, no los de fábrica. Por eso su número no se compara con el de Medir.
+
+> [!TECH]
+> En el código, `publicada`.
+
+### Leer otros ficheros {#leer-otros-ficheros}
 
 Deja que el revisor abra otros ficheros del caso, además del diff, para comprobar lo que sospecha.
 
-Sin herramientas, el revisor solo ve las líneas que cambian y un poco de contexto: por eso un defecto `local`, `cruce` o `ajeno` le es [invisible](#causa-invisible). Con herramientas, el replay usa otra grabación (`recorded_tools.json`); si el caso no la tiene, no hay medida.
+Sin leer otros ficheros, el revisor solo ve las líneas que cambian y un poco de contexto: por eso un defecto de mismo fichero, de otro fichero del cambio o de fuera del cambio le queda [fuera de su vista](#motivo-fuera-de-su-vista). Con lectura, la repetición usa otra grabación (`recorded_tools.json`); si el caso no la tiene, no hay medida.
 
 > [!TECH]
-> Equivale a `make eval TOOLS=1`: activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head`.
+> En el código, *herramientas* (*tools*). Equivale a `make eval TOOLS=1`: activa `review_tools_roles=correctness` y lee los ficheros de `fixtures/head`.
 
 ### Verificador {#verificador}
 
 Un segundo paso que repasa los hallazgos del revisor y descarta los que no se sostienen.
 
-En Replay y Regrabar, marcar el verificador marca también Herramientas: así lo hace la consola. Puede añadir hasta cinco llamadas al modelo por caso.
+En Repetición y Regrabar, marcar el verificador marca también Leer otros ficheros: así lo hace la consola. Puede añadir hasta cinco llamadas al modelo por caso.
 
 > [!TECH]
 > Equivale a `make eval VERIFIER=1`, que implica `TOOLS=1`. Es el nodo `verify` con el rol `verifier`.
 
 ## Métricas y comparación
 
-### Recall {#recall}
+### Encontrados {#encontrados}
 
-De los defectos que había que encontrar, la parte que la review encontró. 1 es todos; 0,5 es la mitad.
+De los defectos que había que encontrar, cuántos encontró la review: «2 de 3 · 67 %». 100 % es todos.
 
-Ejemplo: `m-pedido` tiene tres defectos esperados; si la review encuentra dos, el recall es 0.6667. Las trampas no cuentan en el recall: van a las compuertas. Si en lugar de un número ves «inválida», ese caso no tiene medida.
+Ejemplo: `m-pedido` tiene tres defectos esperados; si la review encuentra dos, sale «2 de 3 · 67 %». Los señuelos no cuentan aquí: van a los controles. Si en lugar de un número ves «no medible», ese caso no tiene medida. Si solo sale el porcentaje, es que el caso tiene defectos de herramientas, que no entran en la cuenta.
 
 > [!TECH]
-> `aciertos / esperadas`, sin contar el subconjunto `tooling`, redondeado a cuatro decimales (`harness.measure`). Vacío si el caso no tiene esperadas.
+> En el código, *recall*: `aciertos / esperados`, sin contar el subconjunto `tooling`, redondeado a cuatro decimales (`harness.measure`). Vacío si el caso no tiene defectos esperados. El «2 de 3» sale de `counts.tp` y `counts.fn` solo cuando dan el mismo número que el recall.
 
 ### Precisión {#precision}
 
 De lo que la review publicó, la parte que era un defecto de verdad.
 
-Baja cuando la review publica trampas o hallazgos que no casan con ninguna etiqueta. No sale como columna en la ficha de la corrida, pero entra en la [comparación](#comparar).
+Baja cuando la review publica señuelos o hallazgos que no casan con ninguna anotación. No sale como columna en la ficha de la medición, pero entra en la [comparación](#comparar).
 
 > [!TECH]
-> `aciertos / (aciertos + falsos positivos)`. Los aceptables no cuentan.
+> `aciertos / (aciertos + falsos positivos)`. Los tolerados no cuentan.
 
-### Cobertura {#cobertura}
+### Ficheros revisados {#ficheros-revisados}
 
 La parte de los ficheros de código y configuración del cambio que el revisor llegó a ver.
 
 Baja si algún fichero se quedó fuera, por ejemplo por presupuesto. Entra en la comparación; si no se midió, no cuenta como caída.
 
+> [!TECH]
+> En el código, *cobertura* (`coverage`). No tiene que ver con la cobertura de tests.
+
 ### Veredicto {#veredicto}
 
-El resultado de comparar una fila con otra de referencia: `mejora`, `empeora`, `no concluyente` o `base`.
+El resultado de comparar una fila con otra de referencia: Mejora, Empeora, Sin diferencia clara o Referencia.
 
-- En el banco, la fila `fabrica` lleva `base` y la de `auto` se compara con ella.
-- En un «Lanzar como reviews», cada caso se compara con su último replay válido de la guardia.
-- En «Comparar con…», cada fila se compara con la misma fila de la otra corrida.
+- En la comparativa, la fila De fábrica lleva Referencia y la Por grupos se compara con ella.
+- En unas reviews completas, cada caso se compara con su última repetición válida.
+- En «Comparar con…», cada fila se compara con la misma fila de la otra medición.
 
-En un Replay normal no hay veredicto: la columna sale vacía. Las reglas están en [dominancia](#dominancia).
+En una repetición normal no hay veredicto: la columna sale vacía. Las reglas están en la [regla de mejora](#regla-de-mejora).
 
-### Dominancia {#dominancia}
+> [!TECH]
+> Códigos `mejora`, `empeora`, `no concluyente` y `base` (Referencia).
 
-La regla para decir «mejora»: nada empeora y algo mejora. Si una cosa sube y otra baja, es «no concluyente».
+### Regla de mejora {#regla-de-mejora}
 
-Se miran cuatro cosas: precisión, recall y cobertura (mejor si suben) y los falsos `P0`/`P1` (mejor si bajan).
+La regla para decir «mejora»: nada empeora y algo mejora. Si una cosa sube y otra baja, no hay diferencia clara.
+
+Se miran cuatro cosas: precisión, encontrados y ficheros revisados (mejor si suben) y los falsos `P0`/`P1` (mejor si bajan).
 
 | Lo que pasa | Veredicto |
 |---|---|
-| Nada baja y algo sube | `mejora` |
-| Nada sube y algo baja | `empeora` |
-| Todo igual, o unas suben y otras bajan | `no concluyente` |
+| Nada baja y algo sube | Mejora |
+| Nada sube y algo baja | Empeora |
+| Todo igual, o unas suben y otras bajan | Sin diferencia clara |
 
-Así no se puede «mejorar» publicando más ruido: subir el recall a costa de la precisión es `no concluyente`.
+Así no se puede «mejorar» publicando más ruido: subir los encontrados a costa de la precisión no es una mejora.
 
 > [!TECH]
-> `harness.compare()`. Una métrica sin medir (`None`) no cuenta ni como subida ni como bajada.
+> En el código, *dominancia*: `harness.compare()`. Una métrica sin medir (`None`) no cuenta ni como subida ni como bajada.
 
 ### Comparar con {#comparar}
 
-Pone esta corrida frente a otra que elijas y da un veredicto por cada fila que tengan en común.
+Pone esta medición frente a otra que elijas y da un veredicto por cada fila que tengan en común.
 
-Está al pie de la ficha de la corrida. Si una de las dos filas no tiene medida, no hay veredicto: lo dice con palabras. Ver la [guía de comparar](guia-comparar-corridas).
+Está al pie de la ficha de la medición. La lista para elegir enseña cada medición con su nombre, su resultado y su fecha. Si una de las dos filas no tiene medida, no hay veredicto: lo dice con palabras. Ver la [guía de comparar](guia-comparar-mediciones).
 
 > [!TECH]
-> `GET /api/eval-runs/{id}/compare/{otra}` y `eval_jobs.compare_runs()`. Es lo mismo que `EVAL_COMPARE` en la consola, pero contra una corrida guardada en lugar de un fichero.
+> `GET /api/eval-runs/{id}/compare/{otra}` y `eval_jobs.compare_runs()`. Es lo mismo que `EVAL_COMPARE` en la consola, pero contra una medición guardada en lugar de un fichero.
 
-## Compuertas y guardia
+## Controles y prueba de regresión
 
-### Compuerta {#compuerta}
+### Control obligatorio {#control-obligatorio}
 
-Una comprobación que no admite fallos, aunque el recall sea bueno: un P0 perdido, una trampa publicada, un lote sin revisar o una medida inválida.
+Una comprobación que no admite fallos, aunque los encontrados sean muchos: un P0 no encontrado, un señuelo publicado, una parte sin revisar o un caso no medible.
 
-Las compuertas salen como etiquetas en la columna «Compuertas» de la corrida; pasa el ratón por encima para ver el detalle. Basta una en un caso para que la corrida diga `compuertas`.
+Los controles que fallan salen como etiquetas en la columna «Controles» de la medición; pasa el ratón por encima para ver el detalle. Basta uno en un caso para que el resultado sea Controles fallidos.
 
-| Etiqueta | Salta cuando… |
+| Etiqueta | Falla cuando… |
 |---|---|
-| [p0](#compuerta-p0) | Un defecto esperado de severidad P0 no sale |
-| [trampa](#compuerta-trampa) | Se publica una trampa o un falso P0/P1 |
-| [lote](#compuerta-lote) | Un trozo del cambio quedó sin revisar |
-| [invalida](#compuerta-invalida) | La medida no vale |
+| [P0 no encontrado](#control-p0-no-encontrado) | Un defecto esperado de severidad P0 no sale |
+| [Señuelo publicado](#control-senuelo-publicado) | Se publica un señuelo o un falso P0/P1 |
+| [Parte sin revisar](#control-parte-sin-revisar) | Un trozo del cambio quedó sin revisar |
+| [No medible](#control-no-medible) | La medida no vale |
 
 > [!TECH]
-> `banco.gate_hits()` en `tests/eval/banco.py`. Son las mismas compuertas para la consola y el escritorio.
+> En el código, *compuerta* (*gate*): `banco.gate_hits()` en `tests/eval/banco.py`, con los códigos `p0`, `trampa`, `lote` e `invalida`. Son los mismos controles para la consola y el escritorio.
 
-### p0 {#compuerta-p0}
+### P0 no encontrado {#control-p0-no-encontrado}
 
 Un defecto esperado de severidad `P0`, el más grave, no salió en la review.
 
-El detalle del tooltip es el nombre de la etiqueta perdida.
-
-### trampa (compuerta) {#compuerta-trampa}
-
-La review publicó una trampa, o un falso positivo grave (`P0` o `P1`) que no estaba etiquetado.
-
-El tooltip dice «se publicó una trampa». Para saber cuál, mira la columna «Causas»: las trampas salen como `nombre: trampa`. Si no hay ninguna `: trampa` en la fila, fue un falso P0/P1 sin etiqueta.
+El detalle del tooltip es el nombre de la anotación perdida.
 
 > [!TECH]
-> Salta con `counts.fp_labeled > 0` o `counts.fp_p0_p1 > 0`.
+> Código `p0`.
 
-### lote (compuerta) {#compuerta-lote}
+### Señuelo publicado (control) {#control-senuelo-publicado}
+
+La review publicó un señuelo, o un falso positivo grave (`P0` o `P1`) que no estaba anotado.
+
+El tooltip dice «se publicó una trampa». Para saber cuál, mira la columna «Por qué se perdió»: los señuelos salen como `nombre: Señuelo publicado`. Si no hay ninguno en la fila, fue un falso P0/P1 sin anotar.
+
+> [!TECH]
+> Código `trampa`. Falla con `counts.fp_labeled > 0` o `counts.fp_p0_p1 > 0`.
+
+### Parte sin revisar {#control-parte-sin-revisar}
 
 Algún trozo del cambio quedó sin revisar porque su llamada al modelo falló.
 
-Lo que no se revisó no puede dar aciertos: el recall de ese caso no es de fiar.
-
-### invalida (compuerta) {#compuerta-invalida}
-
-La medida de ese caso no vale: la grabación no casa, faltan lotes o la guía no es la esperada. Pasa el ratón por la etiqueta roja para ver el motivo.
-
-Si el motivo empieza por «sin grabación», no es un fallo: el caso aún no se ha grabado, y la guardia no lo cuenta. Ver [medida inválida](#medida-invalida).
-
-### Guardia {#guardia}
-
-El control que se pasa antes de dar un cambio por bueno: un replay de fábrica más las compuertas.
-
-Pasa si ninguna compuerta salta. El recall medio no la sustituye: un caso con una trampa publicada la tumba aunque los demás estén perfectos. Ver la [guía de la guardia](guia-pasar-la-guardia).
+Lo que no se revisó no puede dar encontrados: el número de ese caso no es de fiar.
 
 > [!TECH]
-> `make eval STRICT=1`. Una corrida hecha con una grabación candidata no cuenta como base de la guardia.
+> Código `lote`.
 
-### Guardia estricta {#guardia-estricta}
+### No medible (control) {#control-no-medible}
 
-Lo que diría la guardia si se lanzara en modo «Estricta»: que falla en cuanto salta una compuerta.
+La medida de ese caso no vale: la grabación está desactualizada, faltan lotes o la guía no es la esperada. Pasa el ratón por la etiqueta roja para ver el motivo.
 
-La ficha de cada corrida medida lo dice en un aviso: verde si pasaría, naranja con la lista de casos si fallaría. En el formulario «Medir», la casilla «Estricta» hace que el trabajo termine con un código de error (1) si salta alguna; la conclusión de la corrida es la misma con o sin ella.
+Si el motivo empieza por «sin grabación», no es un fallo: el caso aún no se ha grabado, y la prueba de regresión no lo cuenta. Ver [caso no medible](#caso-no-medible).
 
 > [!TECH]
-> Es `STRICT=1`: el proceso sale con 1. El aviso lo calcula `strictVerdict()` en `EvalCard.tsx` y no cuenta los casos «sin grabación».
+> Código `invalida`.
 
-### Medida inválida {#medida-invalida}
+### Prueba de regresión {#prueba-de-regresion}
 
-Un caso que no se pudo puntuar. No es un recall de cero: es que no hay número.
+El control que se pasa antes de dar un cambio por bueno: una repetición de fábrica en la que no puede fallar ningún control.
+
+Pasa si ningún control falla. La media de encontrados no la sustituye: un caso con un señuelo publicado la tumba aunque los demás estén perfectos. Ver la [guía de la prueba de regresión](guia-pasar-la-prueba-de-regresion).
+
+> [!TECH]
+> En el código, *guardia*: `make eval STRICT=1`. Una medición hecha con una grabación candidata no sirve de referencia para la prueba.
+
+### Prueba de regresión estricta {#prueba-de-regresion-estricta}
+
+Lo que diría la prueba de regresión si se lanzara con «Fallar si falla un control»: que falla en cuanto falla un control.
+
+La ficha de cada medición lo dice en un aviso: verde si pasaría, naranja con la lista de casos si fallaría. En el formulario «Medir», la casilla «Fallar si falla un control» hace que la medición termine con un código de error (1) si falla alguno; el resultado de la medición es el mismo con o sin ella.
+
+> [!TECH]
+> Es `STRICT=1` (la *guardia estricta*): el proceso sale con 1. El aviso lo calcula `strictVerdict()` en `EvalCard.tsx` y no cuenta los casos «sin grabación».
+
+### Caso no medible {#caso-no-medible}
+
+Un caso que no se pudo puntuar. No es un cero: es que no hay número.
 
 Motivos habituales:
 
-- La [huella](#huella) no casa: el caso o el prompt cambiaron desde que se grabó. Hay que [regrabar](guia-regrabar-un-caso).
+- La [huella](#huella) ya no coincide: el caso o el prompt cambiaron desde que se grabó. Hay que [regrabar](guia-regrabar-un-caso).
 - Un lote quedó sin revisar.
 - La guía de la persona no es la que dice la configuración.
-- Sin grabación: el caso nunca se grabó. Se enseñan sus etiquetas y no hay recall. Este motivo no tumba la guardia ni hace inválida la corrida.
+- Sin grabación: el caso nunca se grabó. Se enseñan sus anotaciones y no hay número. Este motivo no tumba la prueba de regresión ni hace no medible la medición.
 
-En Replay, el primer caso con la huella rota corta la medida: los casos de después no se miden.
-
-## Causas de una etiqueta
-
-### Causa {#causa}
-
-Por qué una etiqueta salió como salió: si se acertó, si se publicó una trampa o, si se perdió, en qué punto se perdió.
-
-La columna «Causas» de la corrida lista las etiquetas que no son acierto, como `nombre: causa`. Se asigna la primera causa que encaja, en este orden: invisible, lote, puerta, roster, ancla y, si no es ninguna, revisor. Ver la [guía de diagnosticar](guia-diagnosticar-una-etiqueta).
+En Repetición, el primer caso con la huella desactualizada corta la medida: los casos de después no se miden.
 
 > [!TECH]
-> `eval_runs.attribute()` y `_cause()`. Una causa por etiqueta.
+> En el código, *medida inválida*: la celda trae `invalid` con el motivo.
 
-### acierto {#causa-acierto}
+## Por qué se perdió un defecto
 
-La review encontró el defecto esperado. No sale en la columna «Causas», que solo lista lo que falló.
+### Motivo {#motivo}
 
-### trampa (causa) {#causa-trampa}
+Por qué una anotación salió como salió: si se encontró, si se publicó un señuelo o, si se perdió, en qué punto se perdió.
 
-La review publicó esta trampa, que no debía salir.
+La columna «Por qué se perdió» de la medición lista las anotaciones que no se encontraron, como `nombre: motivo`. Se asigna el primer motivo que encaja, en este orden: fuera de su vista, fichero sin revisar, no entró en la review, no lo eligió el orquestador, mal situado y, si no es ninguno, no lo vio. Ver la [guía de diagnosticar](guia-diagnosticar-una-anotacion).
 
-### invisible {#causa-invisible}
+> [!TECH]
+> En el código, *causa*: `eval_runs.attribute()` y `_cause()`. Un motivo por anotación.
 
-El defecto no se podía ver sin abrir otros ficheros, y la medida se hizo sin herramientas.
+### Encontrado {#motivo-encontrado}
 
-Pasa con dificultad `local`, `cruce` o `ajeno`. No es culpa del revisor: no tenía el dato delante. El detalle dice qué dificultad era.
+La review encontró el defecto esperado. No sale en la columna «Por qué se perdió», que solo lista lo que falló.
 
-### lote (causa) {#causa-lote}
+> [!TECH]
+> Código `acierto`.
+
+### Señuelo publicado (motivo) {#motivo-senuelo-publicado}
+
+La review publicó este señuelo, que no debía salir.
+
+> [!TECH]
+> Código `trampa`.
+
+### Fuera de su vista {#motivo-fuera-de-su-vista}
+
+El defecto no se podía ver sin abrir otros ficheros, y la medida se hizo sin leer otros ficheros.
+
+Pasa con dificultad mismo fichero, otro fichero del cambio o fuera del cambio. No es culpa del revisor: no tenía el dato delante. El detalle dice qué dificultad era.
+
+> [!TECH]
+> Código `invisible`.
+
+### Fichero sin revisar {#motivo-fichero-sin-revisar}
 
 El fichero del defecto se quedó fuera de la revisión: por presupuesto, por ser demasiado grande o porque su lote falló.
 
-### puerta {#causa-puerta}
+> [!TECH]
+> Código `lote`.
+
+### No entró en la review {#motivo-no-entro}
 
 La persona a la que le tocaba el defecto no entró en la review: la puerta de entrada la dejó fuera.
 
-Solo pasa al lanzar como reviews; la medida de fábrica usa siempre `correctness`.
+Solo pasa en unas reviews completas; la medida de fábrica usa siempre `correctness`.
 
-### roster {#causa-roster}
+> [!TECH]
+> Código `puerta`.
+
+### No lo eligió el orquestador {#motivo-no-elegido}
 
 La persona a la que le tocaba el defecto no estaba en el reparto que eligió el orquestador.
 
-Solo pasa al lanzar como reviews.
+Solo pasa en unas reviews completas.
 
-### ancla {#causa-ancla}
+> [!TECH]
+> Código `roster`.
+
+### Mal situado {#motivo-mal-situado}
 
 La review habló del defecto, pero lo situó en otro fichero o lejos de la línea correcta, y no se le cuenta.
 
-El matcher exige el fichero y la línea, con un margen de cinco líneas. Un hallazgo que nombra el problema pero lo ancla en otro sitio no es un acierto.
+El cotejo exige el fichero y la línea, con un margen de cinco líneas. Un hallazgo que nombra el problema pero lo sitúa en otro sitio no cuenta como encontrado.
 
-### revisor {#causa-revisor}
+> [!TECH]
+> Código `ancla`.
 
-El revisor tuvo el defecto delante y no lo vio. Es la causa que queda cuando ninguna otra explica la pérdida.
+### No lo vio {#motivo-no-lo-vio}
 
-Es la señal de que hay que mirar el texto del revisor o su guía. Ver la [guía de diagnosticar](guia-diagnosticar-una-etiqueta).
+El revisor tuvo el defecto delante y no lo vio. Es el motivo que queda cuando ningún otro explica la pérdida.
+
+Es la señal de que hay que mirar el texto del revisor o su guía. Ver la [guía de diagnosticar](guia-diagnosticar-una-anotacion).
+
+> [!TECH]
+> Código `revisor`.
 
 ## Grabaciones
 
 ### Grabación {#grabacion}
 
-Las respuestas que el modelo dio una vez en un caso, guardadas para repetirlas en replay sin volver a llamarlo.
+Las respuestas que el modelo dio una vez en un caso, guardadas para repetirlas sin volver a llamarlo.
 
-Un caso puede tener varias: `recorded.json` (la de fábrica), `recorded_tools.json` (con herramientas) y otras. En la pantalla Gold set salen como etiquetas de color: verde si casan con el caso, naranja «no casa» si hay que regrabar, rojo «ilegible» si el fichero está roto.
+Un caso puede tener varias: `recorded.json` (la de fábrica), `recorded_tools.json` (con lectura de otros ficheros) y otras. En la pantalla Casos de referencia salen como etiquetas de color: verde si la huella coincide con el caso, naranja «desactualizada» si hay que regrabar, rojo «ilegible» si el fichero está roto.
 
-### Versionada {#grabacion-versionada}
+### Oficial {#grabacion-oficial}
 
-La grabación que está en el repositorio, dentro del caso. Es la que usa la guardia.
+La grabación que está en el repositorio, dentro del caso. Es la que usa la prueba de regresión.
 
 Solo cambia con un commit: desde el escritorio no se toca.
+
+> [!TECH]
+> En el código y en la API, *versionada* (`versioned`).
 
 ### Candidata {#grabacion-candidata}
 
 Una grabación hecha desde el escritorio, guardada aparte, que aún no está en el repositorio. Su nombre empieza por `gr-`.
 
-Sirve para probarla en replay antes de decidir. La corrida que la usa lo dice con una etiqueta naranja y no cuenta como base de la guardia. Para que entre en el caso hay que [promoverla](#promover). Ver la [pantalla de la candidata](pantalla-candidata).
+Sirve para probarla en una repetición antes de decidir. La medición que la usa lo dice con una etiqueta naranja y no sirve de referencia para la prueba de regresión. Para que entre en el caso hay que [hacerla oficial](#hacer-oficial). Ver la [pantalla de la candidata](pantalla-candidata).
 
 > [!TECH]
-> Tabla `eval_recordings` de Postgres (`agent_review/eval_recordings.py`). La corrida que la usa guarda `recording: candidata:<id>`.
+> Tabla `eval_recordings` de Postgres (`agent_review/eval_recordings.py`). La medición que la usa guarda `recording: candidata:<id>`.
 
 ### Huella {#huella}
 
-Una firma del caso y de lo que se pregunta al modelo. Si cambia, la grabación vieja ya no vale y hay que regrabar.
+Una firma del caso y de lo que se pregunta al modelo. Si cambia, la grabación vieja queda desactualizada y hay que regrabar.
 
-Evita medir el pasado: una respuesta grabada a una pregunta que ya no se hace no dice nada del sistema de hoy. «No casa» y «el caso cambió desde que se grabó» quieren decir que la huella ya no coincide.
+Evita medir el pasado: una respuesta grabada a una pregunta que ya no se hace no dice nada del sistema de hoy. «Desactualizada» y «el caso cambió desde que se grabó» quieren decir que la huella ya no coincide.
 
 > [!TECH]
 > El *fingerprint*. Del caso: nombre, diff y `scope`. De cada llamada: rol, `system`, prompt y `max_tokens` (ADR-0017).
@@ -497,36 +578,36 @@ Evita medir el pasado: una respuesta grabada a una pregunta que ya no se hace no
 
 Cuántas veces se preguntó al modelo al grabar.
 
-Una candidata con muchas más o muchas menos llamadas que la versionada indica que algo cambió en cómo se parte el caso.
+Una candidata con muchas más o muchas menos llamadas que la oficial indica que algo cambió en cómo se parte el caso.
 
-### Promover {#promover}
+### Hacer oficial {#hacer-oficial}
 
-Copiar una candidata dentro de su caso, en el repositorio, para que pase a ser la grabación versionada.
+Copiar una candidata dentro de su caso, en el repositorio, para que pase a ser la grabación oficial.
 
-No se hace desde el escritorio: es una orden de consola, `make eval-promover`, seguida de revisar el diff y hacer el commit. Se niega si la candidata ya se promovió o si el caso cambió desde que se grabó. Ver la [guía de promover](guia-promover-una-candidata).
+No se hace desde el escritorio: es una orden de consola, `make eval-promover`, seguida de revisar el diff y hacer el commit. Se niega si la candidata ya es oficial o si el caso cambió desde que se grabó. Ver la [guía de hacer oficial una candidata](guia-hacer-oficial-una-candidata).
 
 > [!TECH]
-> `eval_jobs.promote()`: comprueba la huella, escribe el `recorded*.json` y marca `promoted_at`.
+> En el código, *promover*: `eval_jobs.promote()` comprueba la huella, escribe el `recorded*.json` y marca `promoted_at`.
 
-## Acciones y trabajos
+## Acciones y piezas
 
 ### Medir {#medir}
 
-Correr la medida de referencia sobre el gold set y guardar una corrida con un número comparable con la base.
+Correr la medida de referencia sobre los casos y guardar una medición con un número comparable con la referencia.
 
-Es el botón principal del formulario de la pantalla Gold set. Mide con la persona `correctness` y la configuración de fábrica, más lo que marques. Ver la [guía de medir parte del gold set](guia-medir-parte-del-gold-set).
+Es el botón principal del formulario de la pantalla Casos de referencia. Mide con la persona `correctness` y la configuración de fábrica, más lo que marques. Ver la [guía de medir parte de los casos](guia-medir-parte-de-los-casos).
 
 > [!TECH]
 > `POST /api/eval/jobs`. El `eval-worker` corre el mismo `run_eval()` que `make eval` (ADR-0078, «El gold set se opera desde el escritorio»).
 
-### Lanzar como reviews {#lanzar-como-reviews}
+### Lanzar reviews completas {#lanzar-reviews-completas}
 
 Pasar cada caso por la review completa del despliegue, como si fuera un PR real, y abrir una ficha por caso. Gasta tokens.
 
-Sirve para diagnosticar: ves qué hizo cada nodo en cada caso. Su corrida es una [muestra](#conclusion-muestra) y su número no se compara con la base. No publica nada ni avisa a nadie.
+Sirve para diagnosticar: ves qué hizo cada nodo en cada caso. Su medición tiene el resultado [Diagnóstico](#resultado-diagnostico) y su número no se compara con la referencia. No publica nada ni avisa a nadie.
 
 > [!TECH]
-> `POST /api/goldset/launch`. Cada caso se encola como una review del motor `llm` con clave `goldset/<caso>:…` (ADR-0064, «El gold set se lanza desde el escritorio como reviews»).
+> En el código, *lanzamiento del gold set*: `POST /api/goldset/launch`. Cada caso se encola como una review del motor `llm` con clave `goldset/<caso>:…` (ADR-0064, «El gold set se lanza desde el escritorio como reviews»). La medición se guarda con modo `muestra`.
 
 ### Estimación de gasto {#estimacion-de-gasto}
 
@@ -537,54 +618,54 @@ Por ejemplo: «Al menos 10 llamadas al modelo en 7 casos, y hasta 35 más del ve
 > [!TECH]
 > `eval_jobs.estimate()`. La API responde `409` con la estimación si la petición gasta y no trae `confirm: true`; el diálogo repite la petición con el sí.
 
-### Trabajo de evaluación {#trabajo-de-evaluacion}
+### Medición en marcha {#medicion-en-marcha}
 
-La medida que pediste, mientras está en marcha. Pasa por `en cola`, `corriendo` y termina en `hecho` o `fallido`.
+La medida que pediste, mientras se hace. Pasa por En cola y En marcha, y acaba Terminada o Fallida.
 
-Mientras corre, la pantalla dice por qué caso va. Al terminar, ofrece «Abrir la corrida». El trabajo es pasajero: lo que queda es la corrida. Si el servicio se reinicia a mitad, el trabajo no se repite solo.
-
-> [!TECH]
-> Un `EvalJob` en la cola `reviews:evals` de Redis, que ejecuta el servicio `eval-worker` de uno en uno. Su nombre empieza por `ej-`.
-
-### Código de la corrida {#codigo-de-la-corrida}
-
-Una firma del código del sistema en el momento de medir. Dos corridas con el mismo código midieron exactamente el mismo programa.
-
-Sale bajo el nombre de la corrida, como `sha256:2283ec36e9d`.
+Mientras corre, la pantalla dice por qué caso va. Al terminar, ofrece «Abrir la medición». Lo que queda es la medición guardada. Si el servicio se reinicia a mitad, no se repite sola.
 
 > [!TECH]
-> SHA-256 de todos los `.py` de `src/agent_review` (`eval_runs.code_digest()`).
+> En el código, *trabajo de evaluación*: un `EvalJob` en la cola `reviews:evals` de Redis, que ejecuta el servicio `eval-worker` de uno en uno. Su id empieza por `ej-` y sus estados son `en cola`, `corriendo`, `hecho` y `fallido`.
 
-### Commit de la corrida {#commit-de-la-corrida}
+### Versión del código {#version-del-codigo}
+
+Una firma del código del sistema en el momento de medir. Dos mediciones con la misma versión midieron exactamente el mismo programa.
+
+Sale bajo el nombre de la medición, como `sha256:2283ec36e9d`.
+
+> [!TECH]
+> En el código, `codigo`: SHA-256 de todos los `.py` de `src/agent_review` (`eval_runs.code_digest()`).
+
+### Commit de la medición {#commit-de-la-medicion}
 
 El commit de git del que salió la medida, si se pudo saber. Desde el escritorio suele decir «sin commit».
 
-El servicio que mide desde el escritorio no ve el repositorio git. Para saber qué código se midió, usa el [código de la corrida](#codigo-de-la-corrida).
+El servicio que mide desde el escritorio no ve el repositorio git. Para saber qué código se midió, usa la [versión del código](#version-del-codigo).
 
 ### Ficha {#ficha}
 
 La pantalla de una review, con su recorrido nodo a nodo, sus hallazgos y su resultado.
 
-En una corrida de «Lanzar como reviews», el botón «Abrir» de la columna «Ficha» lleva a la ficha de ese caso. En las corridas de Medir no hay ficha: la medida no pasa por la cola de reviews.
+En unas reviews completas, el botón «Abrir» de la columna «Ficha» lleva a la ficha de ese caso. En las mediciones de Medir no hay ficha: la medida no pasa por la cola de reviews.
 
-### Harness {#harness}
+### Medidor {#medidor}
 
 El programa que corre la review sobre un caso y produce su informe. Es el mismo para la consola y para el escritorio.
 
 > [!TECH]
-> `tests/eval/harness.py`. Lo carga `agent_review/eval_score.py`; no es código del grafo.
+> En el código, *harness*: `tests/eval/harness.py`. Lo carga `agent_review/eval_score.py`; no es código del grafo.
 
-### Matcher {#matcher}
+### Cotejo de hallazgos {#cotejo-de-hallazgos}
 
-La parte que cruza cada hallazgo publicado con las etiquetas del caso: mismo fichero, línea cercana y un fragmento de texto.
+La parte que coteja cada hallazgo publicado con las anotaciones del caso: mismo fichero, línea cercana y un fragmento de texto.
 
-Mide el defecto, no la redacción: basta con que el texto nombre el problema. Pero si el fichero o la línea no casan, no cuenta (ver [ancla](#causa-ancla)).
+Mide el defecto, no la redacción: basta con que el texto nombre el problema. Pero si el fichero o la línea no casan, no cuenta (ver [mal situado](#motivo-mal-situado)).
 
 > [!TECH]
-> `harness.match()`. Casa `file`, `line` con distancia de hasta 5 y los fragmentos `match` de la etiqueta. ADR-0025, «El matcher del gold set mide el defecto, no la redacción».
+> En el código, *matcher*: `harness.match()`. Casa `file`, `line` con distancia de hasta 5 y los fragmentos `match` de la anotación. ADR-0025, «El matcher del gold set mide el defecto, no la redacción».
 
 ### Operador {#operador}
 
 El rol que puede lanzar cosas desde el escritorio. Con el rol de lectura se ve todo, pero no se mide ni se lanza.
 
-Sin el rol de operador, la pantalla Gold set no enseña el formulario «Medir» ni las casillas para elegir casos, y la candidata no enseña «Usar en replay». El rol sale abajo a la derecha, en la barra de estado.
+Sin el rol de operador, la pantalla Casos de referencia no enseña el formulario «Medir» ni las casillas para elegir casos, y la candidata no enseña «Usar en una repetición». El rol sale abajo a la derecha, en la barra de estado.

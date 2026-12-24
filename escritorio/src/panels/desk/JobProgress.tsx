@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { Alert, Button, Collapse, Flex, Progress, Typography } from 'antd'
 
+import { jobStateOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { estimateText, useEvalJob } from '@/panels/desk/goldset'
 
-/** Un trabajo de evaluación mientras corre, y su corrida cuando acaba. */
+/** Una medición en marcha mientras corre, y la medición guardada cuando acaba. */
 export function JobProgress({
   jobId,
   onOpenRun,
@@ -25,7 +26,7 @@ export function JobProgress({
     }
   }, [state, onFinished])
   if (error !== null && status === null) return <Alert type="warning" title={error} />
-  if (status === null) return <Typography.Text type="secondary">Trabajo {jobId}: leyendo…</Typography.Text>
+  if (status === null) return <Typography.Text type="secondary">Medición en marcha {jobId}: leyendo…</Typography.Text>
   const progress = status.progress
   const percent =
     status.state === 'hecho'
@@ -34,9 +35,9 @@ export function JobProgress({
         ? Math.round(((progress.index + (progress.state === 'termina' ? 1 : 0)) / progress.total) * 100)
         : 0
   return (
-    <Flex vertical gap={8} aria-label={`Trabajo ${jobId}`}>
+    <Flex vertical gap={8} aria-label={`Medición en marcha ${jobId}`}>
       <Typography.Text>
-        <HelpTip term="trabajo-de-evaluacion">Trabajo {jobId}</HelpTip> · {status.state}
+        <HelpTip term={jobStateOf(status.state).term}>{jobStateOf(status.state).label}</HelpTip> · {jobId}
         {progress && status.state === 'corriendo'
           ? ` · caso ${progress.index + 1} de ${progress.total}: ${progress.case}`
           : ''}
@@ -51,20 +52,20 @@ export function JobProgress({
           <HelpTip term="estimacion-de-gasto">{estimateText(status.estimate)}</HelpTip>
         </Typography.Text>
       ) : null}
-      {status.state === 'fallido' ? <Alert type="error" title={status.error || 'El trabajo falló'} /> : null}
+      {status.state === 'fallido' ? <Alert type="error" title={status.error || 'La medición falló'} /> : null}
       {status.state === 'hecho' && status.run_id ? (
         <Flex gap={8} align="center">
           <Typography.Text>
-            Corrida {status.run_id}
+            Medición {status.run_id}
             {status.code ? ` · salió con ${status.code}` : ''}
           </Typography.Text>
           <Button type="primary" size="small" onClick={() => onOpenRun(status.run_id ?? '')}>
-            Abrir la corrida
+            Abrir la medición
           </Button>
         </Flex>
       ) : null}
       {status.state === 'hecho' && !status.run_id ? (
-        <Alert type="warning" title="El trabajo acabó sin guardar una corrida: mira la salida." />
+        <Alert type="warning" title="Terminó sin guardar una medición: mira la salida." />
       ) : null}
       {status.log ? (
         <Collapse

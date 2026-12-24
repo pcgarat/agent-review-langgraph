@@ -31,9 +31,20 @@ describe('EvalNav', () => {
     harness.get.mockReset()
   })
 
-  it('abre la corrida en una pestaña', async () => {
+  it('nombra cada medición y la abre en una pestaña con ese nombre', async () => {
     harness.get.mockResolvedValue({
-      runs: [{ id: 'ev-abc', created_at: null, mode: 'muestra', command: 'launch', conclusion: 'muestra', commit: '' }],
+      runs: [
+        {
+          id: 'ev-abc',
+          created_at: '2026-12-24T01:40:00+00:00',
+          mode: 'muestra',
+          command: 'launch',
+          conclusion: 'muestra',
+          commit: '',
+          config: 'publicada',
+          cases: ['l-despensa', 'l-inventario', 'm-pedido', 's-reembolso'],
+        },
+      ],
     })
     const addPanel = vi.fn()
     render(
@@ -47,11 +58,19 @@ describe('EvalNav', () => {
         </App>
       </ConfigProvider>,
     )
-    const button = await screen.findByRole('button', { name: /muestra/ })
+    // Qué se hizo y sobre qué, el resultado con nombre, la fecha y la configuración (086 D5–D10).
+    const button = await screen.findByRole('button', { name: /Reviews completas · 4 casos/ })
+    expect(button.textContent).toContain('Diagnóstico')
+    expect(button.textContent).toMatch(/24 dic 2026/)
+    expect(button.textContent).toContain('Del despliegue')
     fireEvent.click(button)
     await waitFor(() => {
       expect(addPanel).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'eval:ev-abc', component: 'eval' }),
+        expect.objectContaining({
+          id: 'eval:ev-abc',
+          component: 'eval',
+          title: expect.stringMatching(/^Reviews completas · 4 casos · /),
+        }),
       )
     })
   })

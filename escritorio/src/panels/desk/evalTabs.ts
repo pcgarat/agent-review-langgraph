@@ -25,14 +25,17 @@ function openInMain(
   })
 }
 
-/** La corrida, en el grupo de la ficha. Se puede cerrar. */
-export function openEval(api: DockviewApi, runId: string): void {
-  openInMain(api, `eval:${runId}`, 'eval', runId, { panel: 'eval', runId })
+/**
+ * La medición, en el grupo de la ficha. Se puede cerrar. Sin `title`, la
+ * pestaña nace con el id y la ficha le pone su nombre al cargar (086 D11).
+ */
+export function openEval(api: DockviewApi, runId: string, title?: string): void {
+  openInMain(api, `eval:${runId}`, 'eval', title ?? runId, { panel: 'eval', runId })
 }
 
 /** Casos, grabaciones, candidatas y el formulario de medir (083). */
 export function openGoldset(api: DockviewApi): void {
-  openInMain(api, 'goldset', 'goldset', 'Gold set', { panel: 'goldset' })
+  openInMain(api, 'goldset', 'goldset', 'Casos de referencia', { panel: 'goldset' })
 }
 
 /** Una grabación candidata frente a la versionada (083). */

@@ -24,7 +24,7 @@ function DiffLines({ lines }: { lines: string[] }) {
   const { token } = theme.useToken()
   return (
     <pre
-      aria-label="Diferencia con la versionada"
+      aria-label="Diferencia con la oficial"
       style={{
         margin: 0,
         maxHeight: 480,
@@ -52,7 +52,7 @@ function DiffLines({ lines }: { lines: string[] }) {
   )
 }
 
-/** Una grabación candidata: qué cambia frente a la versionada y cómo se promueve (083 D4). */
+/** Una grabación candidata: qué cambia frente a la oficial y cómo se hace oficial (083 D4). */
 export function CandidateCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
   const candidateId = params.panel === 'candidate' ? params.candidateId : ''
   const { notification } = App.useApp()
@@ -131,16 +131,16 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
             },
             { key: 'model', label: 'Modelo', children: item.model || 'sin dato' },
             { key: 'date', label: 'Grabada', children: shortDate(item.created_at) },
-            { key: 'calls', label: <HelpTip term="llamadas">Llamadas</HelpTip>, children: `${item.calls}${detail.versioned ? ` (la versionada, ${detail.versioned.calls})` : ''}` },
+            { key: 'calls', label: <HelpTip term="llamadas">Llamadas</HelpTip>, children: `${item.calls}${detail.versioned ? ` (la oficial, ${detail.versioned.calls})` : ''}` },
             {
               key: 'run',
-              label: <HelpTip term="corrida">Corrida de la grabación</HelpTip>,
+              label: <HelpTip term="medicion">Medición de la grabación</HelpTip>,
               children: item.run_id ? (
                 <Button type="link" size="small" style={{ padding: 0 }} onClick={() => openEval(containerApi, item.run_id)}>
                   {item.run_id}
                 </Button>
               ) : (
-                'sin corrida'
+                'sin medición'
               ),
             },
             {
@@ -148,8 +148,8 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
               label: 'Estado',
               children: (
                 <Flex wrap gap={4}>
-                  <HelpTip term="promover">
-                    {item.promoted_at ? <Tag color="success">promovida {shortDate(item.promoted_at)}</Tag> : <Tag>sin promover</Tag>}
+                  <HelpTip term="hacer-oficial">
+                    {item.promoted_at ? <Tag color="success">oficial desde {shortDate(item.promoted_at)}</Tag> : <Tag>aún no es oficial</Tag>}
                   </HelpTip>
                   {detail.fingerprint_ok === false ? (
                     <HelpTip term="huella">
@@ -157,12 +157,12 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
                     </HelpTip>
                   ) : null}
                   {detail.same ? (
-                    <HelpTip term="grabacion-versionada">
-                      <Tag color="success">igual que la versionada</Tag>
+                    <HelpTip term="grabacion-oficial">
+                      <Tag color="success">igual que la oficial</Tag>
                     </HelpTip>
                   ) : null}
                   {detail.versioned === null ? (
-                    <HelpTip term="grabacion-versionada">
+                    <HelpTip term="grabacion-oficial">
                       <Tag color="warning">el caso no tiene esta grabación</Tag>
                     </HelpTip>
                   ) : null}
@@ -174,11 +174,11 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         {isOperador ? (
           <Flex gap={8} align="center" wrap>
             <Button type="primary" onClick={() => void replay()} disabled={detail.fingerprint_ok === false}>
-              <HelpTip term="modo-replay" focusable={false}>
-                Usar en replay
+              <HelpTip term="modo-repeticion" focusable={false}>
+                Usar en una repetición
               </HelpTip>
             </Button>
-            <Typography.Text type="secondary">Mide el caso con esta grabación; la corrida lo dice.</Typography.Text>
+            <Typography.Text type="secondary">Mide el caso con esta grabación; la medición lo dice.</Typography.Text>
           </Flex>
         ) : null}
         {jobId !== null ? (
@@ -186,7 +186,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         ) : null}
         <Flex vertical gap={4}>
           <Typography.Text strong>
-            <HelpTip term="promover">Promoverla</HelpTip>
+            <HelpTip term="hacer-oficial">Hacerla oficial</HelpTip>
           </Typography.Text>
           <Typography.Text type="secondary">
             El escritorio no escribe en el repositorio. Desde la consola, en el repositorio y con el stack en marcha:
@@ -199,7 +199,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         {detail.same || detail.diff.length === 0 ? null : (
           <Flex vertical gap={4}>
             <Typography.Text strong>
-              <HelpTip term="grabacion-versionada">Diferencia con la versionada</HelpTip>
+              <HelpTip term="grabacion-oficial">Diferencia con la oficial</HelpTip>
             </Typography.Text>
             <DiffLines lines={detail.diff} />
             {detail.diff_truncated ? (
