@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -20,11 +21,21 @@ from typing import Any
 
 import yaml
 
+from agent_review.adapters.budget_memory import InMemoryBudget
 from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.adapters.llm_reviewer import LlmReviewer, ReviewerReaderFactory
 from agent_review.adapters.llm_verifier import LlmVerifier
-from agent_review.domain.models import PARTIAL_CLASSES, Finding, SkipReason
+from agent_review.domain.models import PARTIAL_CLASSES, Finding, SkipReason, ToolingSourceStatus
+
+# Configuraciones de la medida (088 AF3): viven con la petición que las elige.
+from agent_review.eval_jobs import (
+    CONFIG_CORRECTNESS,
+    CONFIG_GRAFO,
+    CONFIGS,  # noqa: F401  (las leen los tests y el banco)
+    GRAPH_RECORDING,  # noqa: F401
+)
+from agent_review.goldset import goldset_settings
 from agent_review.graph.build import build_graph
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, is_denied
@@ -41,7 +52,15 @@ from agent_review.ports.llm import (
 from agent_review.ports.reasoning import ReasoningEvent
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
 from agent_review.ports.verifier import VerifierPort
+from agent_review.profile import load_profile
+from agent_review.review_assembly import (
+    graph_arguments,
+    llm_verifier,
+    persona_reviewers,
+    review_policy,
+)
 from agent_review.scope import changed_files, classify
+from agent_review.settings import Settings
 
 # Tres etiquetas (E9 de la spec): lo que debe salir, lo que no, y lo tolerable.
 LBL_EXPECTED = "expected"
@@ -53,6 +72,7 @@ _WHITESPACE = re.compile(r"\s+")
 # Tolerancia de lineas al casar `file`/`line`: la misma que el merge entre
 # personas (ADR-0014). Un ancla no tiene por que coincidir al caracter.
 LINE_TOLERANCE = 5
+
 
 # Orden canonico de atribucion: severidad, luego linea, luego id (spec §5.2).
 _SEVERITY_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
@@ -495,12 +515,15 @@ def cache_by_batch(
     """
     if recording is None or recording.order is None:
         return {}
-    prompts: dict[int, int] = {}
-    cached: dict[int, int | None] = {}
-    for call in recording.order:
-        if call.batch_index is None:
-            continue
-        index = call.batch_index
+    batched = [call for call in recording.order if call.batch_index is not None]
+    # Con varias personas (configuración `grafo`), el lote 0 de una no es el de
+    # otra: la clave lleva el rol. Con una sola, la de siempre.
+    by_role = len({call.role for call in batched}) > 1
+    prompts: dict[tuple[str, int], int] = {}
+    cached: dict[tuple[str, int], int | None] = {}
+    for call in batched:
+        assert call.batch_index is not None
+        index = (call.role if by_role else "", call.batch_index)
         prompts[index] = prompts.get(index, 0) + call.prompt_tokens
         previous = cached.get(index, 0)
         if previous is None or call.cached_tokens is None:
@@ -508,7 +531,10 @@ def cache_by_batch(
         else:
             cached[index] = previous + call.cached_tokens
     return {
-        str(index): _cache_report(prompts[index], cached.get(index)) for index in sorted(prompts)
+        (f"{role}/{batch}" if role else str(batch)): _cache_report(
+            prompts[(role, batch)], cached.get((role, batch))
+        )
+        for role, batch in sorted(prompts)
     }
 
 
@@ -826,6 +852,9 @@ class Recording:
     case_fingerprint: str
     calls: dict[str, dict[str, Any]]
     order: list[RecordedCall] | None = field(default_factory=list)
+    # Configuración con la que se grabó (088 AF4). Una grabación anterior no la
+    # declara: es de `correctness`, la única que había.
+    config: str = CONFIG_CORRECTNESS
 
     @property
     def measurable_by_batch(self) -> bool:
@@ -840,12 +869,14 @@ class Recording:
     def from_dict(cls, data: Mapping[str, Any]) -> Recording:
         """La grabacion ya leida: de un fichero o de una candidata en Postgres (083)."""
         raw_order = data.get("order")
+        config = str(data.get("config") or CONFIG_CORRECTNESS)
         if raw_order is None:
             return cls(
                 case=str(data["case"]),
                 case_fingerprint=str(data["case_fingerprint"]),
                 calls={str(key): dict(value) for key, value in data.get("calls", {}).items()},
                 order=None,
+                config=config,
             )
         recorded = [_recorded_call(raw) for raw in raw_order]
         calls: dict[str, dict[str, Any]] = {}
@@ -856,6 +887,7 @@ class Recording:
             case_fingerprint=str(data["case_fingerprint"]),
             calls=calls,
             order=recorded,
+            config=config,
         )
 
     def dump(self) -> str:
@@ -865,6 +897,10 @@ class Recording:
             "case_fingerprint": self.case_fingerprint,
             "calls": self.calls,
         }
+        # Solo se escribe si no es la de siempre: una grabación de `correctness`
+        # no cambia de bytes.
+        if self.config != CONFIG_CORRECTNESS:
+            payload["config"] = self.config
         if self.order is not None:
             index: dict[str, int] = {}
             for call in self.order:
@@ -923,6 +959,16 @@ class Usage:
             self.unmeasured_cache = True
         else:
             self.cached = (self.cached or 0) + reply.cached_tokens
+
+    def merge(self, other: Usage) -> None:
+        """Suma el gasto de otro puerto: el de cada rol, en el grafo entero."""
+        self.prompt += other.prompt
+        self.completion += other.completion
+        self.reasoning += other.reasoning
+        if other.unmeasured_cache:
+            self.unmeasured_cache = True
+        if other.cached is not None:
+            self.cached = (self.cached or 0) + other.cached
 
     def as_dict(self) -> dict[str, int | None]:
         return {
@@ -1102,6 +1148,27 @@ def record_call(
             "la grabacion se cargo de un fichero sin `order`: no se puede ampliar "
             "sin inventar el orden de lo ya grabado; empieza una grabacion nueva"
         )
+    # En el grafo de producción las personas graban a la vez (088 AF4): el id y
+    # el sitio en `order` se toman juntos.
+    with _RECORD_LOCK:
+        _append_call(recording, fingerprint, entry, role, batch_index, turn, registro, capped_from)
+    return fingerprint
+
+
+_RECORD_LOCK = threading.Lock()
+
+
+def _append_call(
+    recording: Recording,
+    fingerprint: str,
+    entry: dict[str, Any],
+    role: str,
+    batch_index: int | None,
+    turn: int | None,
+    registro: str,
+    capped_from: int | None,
+) -> None:
+    assert recording.order is not None  # lo comprueba `record_call`
     recording.calls.setdefault(fingerprint, entry)
     call_id = len(recording.order)
     recording.order.append(
@@ -1122,7 +1189,6 @@ def record_call(
             capped_from=capped_from,
         )
     )
-    return fingerprint
 
 
 _ERRORS: dict[str, type[LlmError]] = {
@@ -1292,6 +1358,92 @@ class UsageMeter:
         return reply
 
 
+def require_config(recording: Recording, expected: str, *, name: str = "") -> None:
+    """La grabación es de la configuración que se mide, o la medida no vale (088 AF4).
+
+    Una grabación de `correctness` no tiene las llamadas del orquestador ni de
+    las demás personas, y una de `grafo` no casa el prompt de un revisor solo.
+    Se dice antes de la primera llamada, con el motivo, en vez de abortar por
+    fingerprint a mitad del grafo.
+    """
+    if recording.config == expected:
+        return
+    which = f"la grabación {name}" if name else "la grabación"
+    raise FingerprintMismatch(
+        f"{which} es de la configuración {recording.config!r} y la medida es "
+        f"{expected!r}: graba una propia con `make eval RECORD=1`"
+    )
+
+
+class CaseModels:
+    """Los modelos del grafo en una medida: cada rol con su puerto envuelto (088 AF3).
+
+    Cumple `review_assembly.RoleModels`. `models` dice qué rol tiene modelo (el
+    registro de los diales) y `wrap` da el puerto de un rol: *replay*, grabación
+    o en vivo. El puerto de cada rol se crea una vez y se guarda, para sumar su
+    gasto al final. El registro de producción cachea por modelo y el puerto no
+    sabe su rol; aquí cada rol tiene el suyo, y la grabación sabe quién llamó.
+    """
+
+    def __init__(self, models: Mapping[str, str | None], wrap: Callable[[str], LlmPort]) -> None:
+        self._models = {role: model for role, model in models.items() if model}
+        self._wrap = wrap
+        self._lock = threading.Lock()
+        self.ports: dict[str, LlmPort] = {}
+
+    @classmethod
+    def replay(
+        cls, models: Mapping[str, str | None], recording: Recording, case: Case
+    ) -> CaseModels:
+        return cls(models, lambda role: ReplayLlm(recording, case, role=role))
+
+    @classmethod
+    def recording(
+        cls,
+        models: Mapping[str, str | None],
+        recording: Recording,
+        inner: Callable[[str], LlmPort],
+    ) -> CaseModels:
+        return cls(
+            models,
+            lambda role: RecordingLlm(inner(role), recording, role=role, tracker=BatchTracker()),
+        )
+
+    @property
+    def roles(self) -> Mapping[str, str]:
+        return dict(self._models)
+
+    def model_for(self, role: str) -> str | None:
+        return self._models.get(role)
+
+    def port_for(self, role: str) -> LlmPort | None:
+        if role not in self._models:
+            return None
+        with self._lock:
+            port = self.ports.get(role)
+            if port is None:
+                port = self._wrap(role)
+                self.ports[role] = port
+            return port
+
+    def usage(self) -> Usage:
+        total = Usage()
+        for port in self.ports.values():
+            usage = getattr(port, "usage", None)
+            if isinstance(usage, Usage):
+                total.merge(usage)
+        return total
+
+    def usage_by_role(self) -> dict[str, dict[str, int | None]]:
+        """Gasto de cada rol que llamó al modelo. Un rol que no llamó no sale."""
+        found: dict[str, dict[str, int | None]] = {}
+        for role, port in sorted(self.ports.items()):
+            usage = getattr(port, "usage", None)
+            if isinstance(usage, Usage) and usage.total:
+                found[role] = usage.as_dict()
+        return found
+
+
 # ---------------------------------------------------------------------------
 # Corrida del grafo real sobre el caso (E7/E9): el harness lo lee, no lo edita.
 # ---------------------------------------------------------------------------
@@ -1410,6 +1562,8 @@ class Run:
     operations: dict[str, int] = field(default_factory=dict)
     # Grupos que armó `auto`. Cero en `entero` y cuando el efectivo cabe en un lote.
     groups: int = 0
+    # Gasto por rol (088 AF3). Vacío en `correctness`: hay un solo rol.
+    usage_by_role: dict[str, dict[str, int | None]] = field(default_factory=dict)
 
     @property
     def failed(self) -> dict[str, SkipReason]:
@@ -1567,6 +1721,8 @@ def evaluate_detail(
     budget_total: int | None = None,
 ) -> tuple[Report, Run]:
     """El informe y la corrida. La corrida trae los hallazgos y los ficheros omitidos."""
+    if recording is not None and mode == "replay":
+        require_config(recording, CONFIG_CORRECTNESS)
     run = run_case(
         case,
         llm=llm,
@@ -1581,6 +1737,141 @@ def evaluate_detail(
         batch_max_chars=batch_max_chars,
         budget_total=budget_total,
     )
+    return _report_of(case, run, mode=mode, recording=recording, coverage=coverage), run
+
+
+class _NoTooling:
+    """Fuente estática sin artefacto: el gold set no trae la salida del CI.
+
+    El worker la busca en una ruta del disco; aquí no se mira el disco, para que
+    la medida no cambie según lo que haya en la máquina. Sin salida, la persona
+    estática no participa, como en una review sin artefacto.
+    """
+
+    def read(
+        self, tool: str, *, repo: str, pr_id: int, head_sha: str
+    ) -> tuple[ToolingSourceStatus, str | None]:
+        del tool, repo, pr_id, head_sha
+        return ToolingSourceStatus.MISSING, None
+
+
+def run_graph_case(
+    case: Case,
+    *,
+    settings: Settings,
+    models: CaseModels,
+    vcs: CaseVcs | None = None,
+) -> Run:
+    """Corre el **grafo de producción** sobre el caso (088 AF3).
+
+    Personas, verificador y argumentos de `build_graph` salen de
+    `review_assembly`, lo mismo que monta el worker, con los puertos del caso:
+    el VCS y el lector de sus fixtures, presupuestos en memoria y los modelos de
+    `models`. La política es la de los diales bajo el techo `report`, como una
+    review del gold set lanzada desde el escritorio. `settings` ya trae lo que
+    el caso declara en su `scope` (lo aplica quien llama).
+
+    Sin `fixtures/head` no se corre: el grafo de producción lee el repo, y medirlo
+    sin él mediría otro grafo.
+    """
+    open_reader = fixture_reader_factory(case)
+    if open_reader is None:
+        raise IncompleteMeasurement(
+            f"el caso {case.name} no trae fixtures/head: el grafo de producción lee el repo "
+            "del caso; mídelo con la configuración correctness"
+        )
+    vcs = vcs if vcs is not None else CaseVcs(case)
+    reader: Any = open_reader
+    profile = load_profile(settings)
+    reviewers = persona_reviewers(
+        settings,
+        models=models,
+        profile=profile,
+        budget=InMemoryBudget(settings.llm_budget_tokens_per_pr),
+        reader=lambda: reader,
+        # El grabador trae su tracker: el mismo objeto escucha el `start` del lote
+        # y etiqueta la llamada (023 E0e). Cada rol tiene el suyo.
+        reasoning_sink_for=lambda role: getattr(models.port_for(role), "tracker", None),
+        tooling_source=_NoTooling(),
+    )
+    verifier_llm = models.port_for("verifier")
+    verifier = (
+        None
+        if verifier_llm is None
+        else llm_verifier(
+            settings,
+            llm=verifier_llm,
+            open_reader=reader,
+            budget=InMemoryBudget(settings.verifier_budget_tokens),
+        )
+    )
+    arguments = graph_arguments(
+        settings,
+        models=models,
+        profile=profile,
+        vcs=vcs,
+        reviewers=reviewers,
+        verifier=verifier,
+        policy=review_policy(goldset_settings(settings)),
+        verification_enabled=False,
+    )
+    graph = build_graph(**arguments).compile()
+    state = graph.invoke(
+        {
+            "request": {
+                "repo": case.repo,
+                "pr_id": case.pr_id,
+                "head_sha": case.head_sha,
+            },
+            "findings": [],
+        }
+    )
+    coverage = state.get("coverage")
+    usage = models.usage()
+    operations: dict[str, int] = {}
+    for reviewer in reviewers:
+        for name, count in getattr(reviewer, "operation_counts", {}).items():
+            operations[name] = operations.get(name, 0) + int(count)
+    return Run(
+        published=tuple(state.get("merged", [])),
+        tokens=usage.total,
+        inlined=len(vcs.inlines),
+        reviewed=tuple(coverage.reviewed) if coverage is not None else (),
+        skipped=dict(coverage.skipped) if coverage is not None else {},
+        usage=usage.as_dict(),
+        operations=operations,
+        groups=len(state.get("groups") or []),
+        usage_by_role=models.usage_by_role(),
+    )
+
+
+def evaluate_graph_detail(
+    case: Case,
+    *,
+    settings: Settings,
+    models: CaseModels,
+    mode: str = "replay",
+    recording: Recording | None = None,
+) -> tuple[Report, Run]:
+    """El informe y la corrida del grafo de producción (088 AF3).
+
+    Mismas reglas que `evaluate_detail`: en *replay* un lote fallido no es una
+    medida, y el informe declara las huellas de la grabación.
+    """
+    if recording is not None and mode == "replay":
+        require_config(recording, CONFIG_GRAFO)
+    run = run_graph_case(case, settings=settings, models=models)
+    return _report_of(case, run, mode=mode, recording=recording), run
+
+
+def _report_of(
+    case: Case,
+    run: Run,
+    *,
+    mode: str,
+    recording: Recording | None,
+    coverage: float | None = None,
+) -> Report:
     # En *replay* un lote fallido no es una medida: es un fallo del harness o de la
     # grabacion. Publicarlo como recall seria medir el pasado con un numero (R2c).
     if mode == "replay" and run.failed:
@@ -1590,7 +1881,7 @@ def evaluate_detail(
             "revisa la grabacion o el harness, o corre en vivo"
         )
     fingerprints = fingerprints_by_role(recording) if recording is not None else {}
-    report = measure(
+    return measure(
         case,
         run.published,
         mode=mode,
@@ -1602,7 +1893,6 @@ def evaluate_detail(
         skipped=run.skipped,
         cache_by_batch=cache_by_batch(recording),
     )
-    return report, run
 
 
 # ---------------------------------------------------------------------------

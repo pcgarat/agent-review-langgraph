@@ -383,7 +383,7 @@ def test_el_replay_de_la_regrabacion_mide() -> None:
     Seis informes con recall y el oráculo de `l-nomina`, que sigue sin grabación.
     """
     proc = subprocess.run(
-        [sys.executable, "scripts/eval.py", "report"],
+        [sys.executable, "scripts/eval.py", "report", "--config", "correctness"],
         cwd=ROOT,
         capture_output=True,
         text=True,

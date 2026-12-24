@@ -9,6 +9,10 @@ Tres modos, mapeados a los comandos `make`:
   `recorded.json`. Es el unico camino que produce grabaciones versionadas.
 - `live` (`make eval LIVE=1`): corre contra el modelo real sin grabar.
 
+Dos configuraciones (088): `grafo`, por defecto, es el grafo de producción con
+los diales de fábrica y graba en `recorded_grafo.json`; `correctness` es la
+medida de siempre, con `--tools` y `--verifier` y sus ficheros de antes.
+
 Sin `--case` recorre `tests/eval/gold`. Este script solo traduce argumentos a un
 `EvalRequest`: la medida la corre `agent_review.eval_jobs.run_eval`, la misma
 funcion que usa el `eval-worker` del escritorio (083).
@@ -24,6 +28,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from agent_review.eval_jobs import (  # noqa: E402
+    CONFIG_CORRECTNESS,
+    CONFIG_GRAFO,
+    CONFIGS,
     ROLE,
     EvalRefused,
     EvalRequest,
@@ -67,12 +74,22 @@ def main(argv: list[str] | None = None) -> int:
         help="ruta del baseline (expected_report.json) para el delta",
     )
     parser.add_argument(
-        "--recording",
-        default="recorded.json",
+        "--config",
+        choices=CONFIGS,
+        default=None,
         help=(
-            "fichero de grabacion del caso (por defecto recorded.json). La variante "
-            "con herramientas graba aparte (recorded_tools.json) para no pisar el "
-            "baseline de 008 (014 RH11)"
+            f"{CONFIG_GRAFO} (por defecto) mide el grafo de producción; "
+            f"{CONFIG_CORRECTNESS} la medida de un revisor. --tools o --verifier "
+            f"implican {CONFIG_CORRECTNESS}"
+        ),
+    )
+    parser.add_argument(
+        "--recording",
+        default="",
+        help=(
+            "fichero de grabacion del caso. Por defecto, el de la configuración: "
+            "recorded_grafo.json, o recorded.json y recorded_tools.json con herramientas "
+            "(014 RH11)"
         ),
     )
     parser.add_argument(
@@ -106,15 +123,18 @@ def main(argv: list[str] | None = None) -> int:
         return int(banco.buscar())
     if args.mode == "promover":
         return _promover(args.candidata, Path(args.raiz) if args.raiz else None)
+    verifier = args.verifier == "on"
+    config = args.config or (CONFIG_CORRECTNESS if args.tools or verifier else CONFIG_GRAFO)
     try:
         request = EvalRequest(
             mode=args.mode,
             cases=(args.case,) if args.case else (),
             tools=args.tools,
-            verifier=args.verifier == "on",
+            verifier=verifier,
             strict=args.strict,
             recording=args.recording,
             compare=args.compare,
+            config=config,
         )
         return run_eval(request).code
     except EvalRefused as exc:

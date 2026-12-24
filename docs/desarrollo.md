@@ -71,9 +71,30 @@ copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
 la forma del PR 107 (070) tienen `recorded.json` del 2026-12-12
 ([068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md),
 [ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md),
-[ADR-0073](adr/0073-el-defecto-anclado-y-el-supuesto.md)). `make eval` reproduce
-esa grabación. `l-nomina` sigue sin grabación: se imprime el oráculo y no hay
-recall.
+[ADR-0073](adr/0073-el-defecto-anclado-y-el-supuesto.md)). `make eval CONFIG=correctness`
+reproduce esa grabación. `l-nomina` sigue sin grabación: se imprime el oráculo y
+no hay recall.
+
+La medida tiene dos configuraciones
+([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)):
+
+- **`grafo`**, la de `make eval` sin más: el grafo de producción con los diales
+  de fábrica. Orquestador (`depth`, `intent`, `select`), todas las personas con
+  modelo y herramientas según `review_tools_roles`, `seams` si tiene modelo, el
+  verificador con los textos del dial y la política bajo el techo `report`. Lo
+  monta `review_assembly`, lo mismo que el worker, con el VCS y los fixtures del
+  caso y presupuestos en memoria (`harness.run_graph_case`). Cada rol tiene su
+  puerto (`harness.CaseModels`) y la grabación guarda quién hizo cada llamada.
+  Graba en `recorded_grafo.json`, que ningún caso tiene todavía: hasta regrabar
+  (AF6), `make eval` imprime el oráculo. Un caso sin `fixtures/head` no se mide
+  con esta configuración.
+- **`correctness`**, la medida de siempre: un revisor, sin orquestador ni
+  `seams`, con `TOOLS` y `VERIFIER` como interruptores. Lee `recorded.json` o
+  `recorded_tools.json`. `TOOLS=1` y `VERIFIER=1` la eligen solos.
+
+La grabación declara su configuración (`config`; sin la clave es `correctness`).
+Usada con la otra, la medida sale inválida con el motivo antes de la primera
+llamada. Medir en vivo o grabar el grafo avisa antes del mínimo de llamadas.
 
 `l-despensa` es el caso de la forma del 107: `auto` con `batch_max_chars: 1700` lo
 parte en tres lotes, el llamador (`tienda/pedido.py`) y el llamado
@@ -94,12 +115,14 @@ idéntico en `base` y en `head`, así que el diff no lo trae. Sin herramientas d
 lectura ese fichero no se ve.
 
 ```bash
-make eval                  # replay de la fábrica (grabación del 2026-12-12)
+make eval                  # replay del grafo de producción (recorded_grafo.json)
+make eval CONFIG=correctness  # replay de un revisor (grabación del 2026-12-12)
 make eval STRICT=1         # sale 1 si una compuerta falla (P0, trampa, lote); 2 si hay medida inválida
 make eval TOOLS=1          # con herramientas, cuando el caso ya tenga grabación
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
 make eval LIVE=1           # corrida real, sin grabar (marca live, fuera de CI)
-make eval RECORD=1         # graba recorded.json de cada caso contra el modelo real
+make eval RECORD=1         # graba recorded_grafo.json de cada caso contra el modelo real
+make eval RECORD=1 CONFIG=correctness  # graba recorded.json
 make eval RECORD=1 TOOLS=1 # graba la variante con herramientas (recorded_tools.json)
 make eval-banco            # fábrica y auto; auto no lee recorded.json
 make eval-buscar           # sale con error y no llama al proveedor
@@ -107,7 +130,7 @@ make eval-promover CANDIDATA=gr-…  # con el stack en marcha: escribe en su cas
 uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembolso
 ```
 
-`make eval` es la guardia de la configuración de fábrica
+`make eval CONFIG=correctness` es la guardia de la configuración de fábrica
 ([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)): `entero`, lote de 20 000,
 sin herramientas, solo `correctness`. Escribe el informe en la salida estándar
 y las compuertas en la de error. Sale 0 aunque falte un P0 o se publique una
@@ -126,7 +149,8 @@ publica dos trampas ya etiquetadas, `faltantes-por-linea` y `csrf-predecible`.
 `make ci` no lleva
 `STRICT` ni `eval-banco` ni `eval-buscar`.
 
-`make eval-banco` cruza cada caso con la fábrica y con `auto`. Antes de las
+`make eval-banco` cruza cada caso con la fábrica y con `auto`, las dos de la
+configuración `correctness`. Antes de las
 celdas imprime el documento de cada configuración, con el hash de la guía de
 `correctness`. La grabación de `auto` sería `recorded-auto.json`; no existe, y
 la celda es medida inválida, no el recall de `recorded.json`. Con el lote de
@@ -198,8 +222,9 @@ El caso puede fijar su reparto en `labels.yaml` con `scope.diff_strategy` y
 caso se parte en grupos, porque una review con grupos sin presupuesto no lanza ningún
 par y sale vacía sin decirlo; `scope.budget_tokens_per_pr` es la otra palanca.
 
-Grabar necesita un modelo para el rol `correctness` y una credencial real:
-`make eval RECORD=1`, con `LLM_API_KEY` (o la clave que referencie el registro) en el
+Grabar necesita una credencial real y un modelo para cada rol que se graba (en
+`grafo`, todos los que tienen modelo en el registro de fábrica; en `correctness`,
+el de `correctness`): `make eval RECORD=1`, con `LLM_API_KEY` (o la clave que referencie el registro) en el
 `.env`. El eval usa el registro de fábrica (`Settings().models_registry`, lo que sembró
 la migración `0006`), no lo publicado, y no mira el dial `llm_reviewer_enabled`. Una grabación nueva produce otros hallazgos: antes
 de dar una grabación por buena, cada hallazgo publicado sin etiqueta se juzga
@@ -267,7 +292,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Motor y modelos por review (036, 055) | `test_engines` (diales de «Motor», `resolve_roles`, `for_review` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio sin `bindings` y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`), `test_migrations` (la `0017` copia el binding al dial vacío, respeta `off` y quita la clave) |
 | Diales y migraciones (027, 039, 040) | `test_panel_config` (catálogo, documento completo, valor publicado y de fábrica, diales y variables retiradas del entorno ignorados, `max_autonomy` que sube y baja, foto por tramo con motor y modelos del hilo, encender una integración sin secretos o sin anuncio es `400`), `test_web_config_api` (`initial` y `factory` en `/api/config`, `POST /config` guarda el documento entero; los diales documento como objetos, publicados como YAML u objeto, `400` con la línea o con el campo del cargador, una clave del registro que no es referencia), `test_migrations` (la siembra cubre el catálogo y conserva lo publicado; `0003` no sube el techo; cada documento sembrado pasa su validación; con `PANEL_CONFIG_TEST_DATABASE_URL`, una vez, con dos procesos a la vez y cada documento en su revisión), `test_config_store_postgres` (contrato del almacén real, con la misma variable), `test_env_secrets` (`make env-check` rechaza un dial en el fichero) |
 | Diales de «Operación» (040) | `test_diales_operacion` (el bucle relee lo publicado en cada job y cada poda; TTL de pausa, retención, reintentos y entrega publicados; el interruptor del LLM solo afecta a reviews nuevas y el registro se monta igual; la cola sella la wave con los intentos y el `fix-worker` los usa; Teams encendido ahora en la bandeja; `400` al encender una integración sin secretos; lo que el worker anuncia por integración), `test_secrets` (presencia de una integración: sin secretos no se exige, a medias exige el resto), `test_fix_worker` y `test_http_sandbox` (el perfil viaja en la wave y en `POST /verify`) |
-| Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
+| Perfil y worker | `test_profile`, `test_worker` (también los argumentos de `build_graph` que arma `review_assembly` con la fábrica, 088 AF1), `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Trazas en LangSmith (079) | `test_tracing` (con un `Client` real de opciones de producción que graba en vez de enviar: el dial apagado no emite ni con `LANGSMITH_TRACING=true`; sin clave o sin ajustes no hay cliente; el árbol de nodos con sus metadatos y etiquetas; el fan-out por `Send` y lo que llama cada persona cuelgan de su traza; pausa y reanudación son dos trazas del mismo hilo, que es la `review_key` con `~` en vez de `/` mientras el checkpointer conserva la suya; la pasada degradada es otro hilo con la misma `review_key`; ningún *run* lleva el diff, un secreto ni pasa de 1 MB; la redacción no tapa palabras como `desk-…` y tapa el token de twg sustituido; un `langsmith_endpoint` que no es la API de LangSmith no monta cliente; el modo `metadatos` conserva el árbol y `usage_metadata`; LangSmith inalcanzable o con `429` no tumba la review; un cliente por par y no uno por job; `_consume` con y sin ajustes de traza; las fronteras: el *run* `llm` de `TracedLlm` con su `usage` traducido, también desde el JSON real del proveedor, y un `LlmError` que se relanza el mismo; el *fingerprint* del gold set igual con y sin decorador; el prompt pasa entero aunque supere 256 KiB; cada lectura del bucle es un *run* `tool` sin el contenido; la llamada al runner, con su duración y su error; una review del motor `claude` deja la llamada y los nodos en el mismo hilo; ningún secreto en el modelo, el runner ni las lecturas; un SDK que falla al abrir no tumba la llamada), `test_web_review_detail` (`langsmith_url` de la ficha: sin dial o sin URL no hay enlace; con los dos, el hilo codificado y sin los filtros de la URL copiada, también en una review sin recorrido, y el hilo `:partial` si solo hubo pasada degradada), `test_web_config_api` (una `langsmith_project_url` que no es `http(s)` es `400`, y un `langsmith_endpoint` que no es la API de LangSmith también) y `ReviewCard.test` («Abrir en LangSmith» solo con URL). Sin red: en el de «inalcanzable» falla el adaptador HTTP |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
@@ -414,7 +439,8 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    líneas **añadidas** del diff. Si la persona emite hipótesis, invoca L0
    (`verification.l0.evaluate_l0`) y no copies `pre_existing` del modelo.
 3. Si depende de una fuente externa, devuelve `tooling_status`. Si no, `None`.
-4. Regístrala en `worker.build_reviewers`. Si es una persona LLM del fan-out,
+4. Regístrala en `review_assembly.persona_reviewers`, que comparten el worker y el
+   harness del gold set. Si es una persona LLM del fan-out,
    añádela a `PERSONA_ROLES`: el factory de `node_prompts`, los marcadores y
    `LLM_REVIEW_ROLES` salen de esa lista. La guía es el markdown del rol, en
    `references/personas/` o, si no está en la skill, en
@@ -520,8 +546,9 @@ para viajar en `ReviewState.verifications` y en `ReviewOutcome.verifications`.
 
 Al extenderlo:
 
-1. **Inyección como el fixer**: `build_verifier` en el worker; `build_graph(...,
-   verifier=None)` es paso directo. No construyas el puerto dentro del grafo.
+1. **Inyección como el fixer**: `build_verifier` en el worker, que arma el puerto
+   con `review_assembly.llm_verifier`; `build_graph(..., verifier=None)` es paso
+   directo. No construyas el puerto dentro del grafo.
 2. **Independencia del modelo**: el dial `llm_model_verifier` no puede coincidir
    con el de una persona encendida. Lo rechazan `for_review`, al montar, y
    `check_choice`, al publicar con el motor `llm`.
@@ -951,6 +978,16 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   el path `a/` y las líneas `rename`/`copy`. Si el cuerpo pasa de 32 MiB, el
   proceso se mata y esa fuente no sirve: no se devuelve un diff truncado.
 - **Un nodo con efectos externos es idempotente**, porque se reintenta.
+- **El grafo `llm` se monta en un solo sitio.** Personas, verificador y
+  argumentos de `build_graph` salen de `review_assembly` a partir de los diales;
+  el worker y el harness del gold set solo ponen sus puertos. Un argumento nuevo
+  de `build_graph` que salga de un dial va en `graph_arguments`, no en el worker:
+  si no, la medida corre un grafo distinto del de producción
+  ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)). Lo fijan los
+  tests `test_build_runtime_fija_*` de `test_worker`.
+- **El id de un hallazgo lleva su persona**, también cuando el modelo trae el
+  suyo (`_persona_id`). Todo el estado va por id: dos personas con el mismo id
+  se pisarían en `finding_sources`, en los veredictos y en las lecturas.
 - **Todo nodo de los dos grafos tiene rama en `trace._output_of`**, también para el
   paso que no hizo nada ([075](iniciativas/archivo/075-recorrido-que-cuenta/spec.md) D2).
   Lo fija un test de contrato contra `trace.OUTPUT_NODES`.

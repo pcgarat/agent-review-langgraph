@@ -7,22 +7,24 @@
 
 ## Bloque A — el harness corre el grafo de producción
 
-- [ ] **AF1** Tests del worker que fijan los argumentos de `build_graph` de hoy
+- [x] **AF1** Tests del worker que fijan los argumentos de `build_graph` de hoy
       (personas, verificador, orquestador, `seams`, diales), antes de mover
       nada.
-- [ ] **AF2** Extraer de `worker/main.py` (`build_runtime`, `build_reviewers`,
+- [x] **AF2** Extraer de `worker/main.py` (`build_runtime`, `build_reviewers`,
       `build_verifier`) una fábrica de argumentos de `build_graph` con los
       puertos inyectados. El worker la usa y AF1 sigue en verde.
-- [ ] **AF3** `harness.run_case` usa esa fábrica: orquestador, todas las
+- [x] **AF3** `harness.run_case` usa esa fábrica: orquestador, todas las
       personas con modelo, `seams`, verificador con los textos del dial y sus
       límites, política y cupo. Cada puerto va envuelto con su rol.
-- [ ] **AF4** `ReplayLlm` y `RecordingLlm` sirven y graban cada llamada por su
+- [x] **AF4** `ReplayLlm` y `RecordingLlm` sirven y graban cada llamada por su
       rol. Una grabación anterior a la 088 sale `invalida` con su motivo y no
       rompe.
-- [ ] **AF5** La clave de `finding_sources` lleva la persona: dos personas con
+- [x] **AF5** La clave de `finding_sources` lleva la persona: dos personas con
       el mismo id del modelo no se pisan. Test.
 - [ ] **AF6** Regrabar los siete casos con la fábrica nueva (en vivo, con aviso
       de llamadas) y promoverlos.
+- [ ] **AF39** El escritorio elige la configuración de la medida (`grafo` o
+      `correctness`) al lanzar una medida o una grabación, y la corrida la enseña.
 
 **Checkpoint A.** `make eval` en *replay* corre los siete casos con el grafo
 de producción; los tests del worker siguen en verde.

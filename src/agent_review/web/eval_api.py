@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_review.eval_jobs import (
+    CONFIG_CORRECTNESS,
     EvalRefused,
     EvalRequest,
     candidate_diff,
@@ -164,6 +165,8 @@ def _request_of(body: EvalJobBody, request: Request) -> EvalRequest:
             verifier=body.verifier,
             strict=body.strict,
             recording="recorded_tools.json" if tools else "recorded.json",
+            # El escritorio todavía no elige la configuración (088 AF39).
+            config=CONFIG_CORRECTNESS,
             sink="candidate",
             origin="escritorio",
             candidate=body.candidate,

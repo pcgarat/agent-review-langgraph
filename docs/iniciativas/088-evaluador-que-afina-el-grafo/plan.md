@@ -25,6 +25,14 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   registro y unos puertos inyectados. El worker la usa con sus puertos y el
   harness con los de grabación o *replay*. El worker no cambia de
   comportamiento: sus tests lo fijan antes de mover nada.
+- **Dos configuraciones de la medida (2026-12-24, al empezar AF3).** `make eval`
+  mide por defecto el grafo de producción (`grafo`) y lo graba en
+  `recorded_grafo.json`. La medida de hoy queda como configuración `correctness`,
+  con `TOOLS`/`VERIFIER` y sus ficheros de siempre (`recorded.json`,
+  `recorded_tools.json`), así que las grabaciones anteriores siguen valiendo para
+  ella. La grabación declara su configuración; usada con la otra, la medida sale
+  `invalida` con su motivo. El escritorio sigue pidiendo `correctness` hasta que
+  pueda elegir (AF39).
 - **Un envoltorio por rol.** `ModelRegistry` cachea los puertos por modelo y el
   puerto no sabe su rol. El harness envuelve cada puerto que entrega con
   `RecordingLlm` o `ReplayLlm` con su rol: `orchestrator` (con `depth`,

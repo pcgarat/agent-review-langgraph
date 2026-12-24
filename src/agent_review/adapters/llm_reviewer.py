@@ -1282,6 +1282,19 @@ def _covering_reading(readings: ReadingRegistry | None, path: str, line: int | N
     return path
 
 
+def _persona_id(persona: str, raw: object) -> str:
+    """El id que dio el modelo, con la persona delante si no la trae (088 AF5).
+
+    Todo el estado va por id (`finding_sources`, veredictos, lecturas): si dos
+    personas devuelven el mismo id, la segunda pisaba a la primera y el hallazgo
+    se atribuía a quien no lo encontró. Vacío si el modelo no dio id.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    return text if text.startswith(f"{persona}-") else f"{persona}-{text}"
+
+
 def _to_finding(
     entry: dict[str, Any],
     files: dict[str, FileDiff],
@@ -1320,7 +1333,8 @@ def _to_finding(
     evidence = evidence_in or [f"{key}:{line} {line_text.strip()}".strip()]
     subject = entry.get("protected_subject") or guess_protected_subject(f"{title} {why}")
     payload = {
-        "id": str(entry.get("id") or f"{persona}-{slug(key)}-{line}-{slug(title)[:24]}"),
+        "id": _persona_id(persona, entry.get("id"))
+        or f"{persona}-{slug(key)}-{line}-{slug(title)[:24]}",
         "title": shorten_title(title),
         "severity": _severity(entry.get("severity")),
         "file": key,

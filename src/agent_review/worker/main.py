@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fcntl
+import functools
 import json
 import logging
 import threading
@@ -14,7 +15,7 @@ from typing import Any, NamedTuple, cast
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import Command, RetryPolicy
+from langgraph.types import Command
 
 from agent_review import tracing
 from agent_review.adapters.agent_mode import AgentModeRejected, adapt_agent_mode
@@ -23,12 +24,6 @@ from agent_review.adapters.claude_client import HttpClaudeRunner
 from agent_review.adapters.context_factory import build_reader_factory
 from agent_review.adapters.github_vcs import GithubVcsAdapter
 from agent_review.adapters.llm_fixer import LlmFixer
-from agent_review.adapters.llm_reviewer import LlmReviewer
-from agent_review.adapters.llm_verifier import LlmVerifier
-from agent_review.adapters.null_reviewer import NullReviewer
-from agent_review.adapters.tool_loop import ReviewToolsOptions
-from agent_review.adapters.tooling_reviewer import ToolingReviewer
-from agent_review.adapters.tooling_source import FileToolingOutputSource
 from agent_review.adapters.tooling_source import (
     validate_tooling_template as validate_tooling_template_source,
 )
@@ -60,7 +55,6 @@ from agent_review.domain.models import (
 from agent_review.domain.paused import PausedReview, PauseKind
 from agent_review.domain.pending import InMemoryPendingStore
 from agent_review.errors import Cancelled, PermanentError, is_transient
-from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter, SuggestionFormatter
 from agent_review.goldset import GoldsetError, bind_goldset_job, goldset_settings, vcs_for
 from agent_review.graph.build import (
     ReviewState,
@@ -89,7 +83,7 @@ from agent_review.ports.claude import (
     ClaudeRunner,
     ClaudeSessionRejected,
 )
-from agent_review.ports.context import ContextLimits, ContextReaderPort
+from agent_review.ports.context import ContextReaderPort
 from agent_review.ports.fixer import FixerPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.progress import clear as clear_progress
@@ -102,13 +96,9 @@ from agent_review.ports.vcs import VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.profile import (
     context_denylist,
-    context_doc_paths,
-    context_docs,
     expected_tools,
-    fix_recipes,
     load_profile,
     scope_classes,
-    scope_surfaces,
 )
 from agent_review.queue import (
     FixQueue,
@@ -116,6 +106,21 @@ from agent_review.queue import (
     RedisReviewQueue,
     ReviewQueue,
     start_inflight_heartbeat,
+)
+from agent_review.review_assembly import (
+    OpenReader,
+    graph_arguments,
+    llm_verifier,
+    persona_reviewers,
+    persona_roles,
+    review_policy,
+)
+from agent_review.review_assembly import (
+    # Se reexportan: el resto del repo los sigue pidiendo al worker.
+    build_delivery as build_delivery,
+)
+from agent_review.review_assembly import (
+    node_retry_policy as node_retry_policy,
 )
 from agent_review.review_meta_store import (
     InMemoryReviewMetaStore,
@@ -286,7 +291,8 @@ def build_budget(
 
 def llm_roles(settings: Settings, registry: ModelRegistry) -> list[str]:
     """Roles LLM que de verdad van a revisar: los que tienen modelo bindeado."""
-    return [role for role in LLM_REVIEW_ROLES if registry.port_for(role) is not None]
+    del settings
+    return persona_roles(registry)
 
 
 def build_reviewers(
@@ -300,115 +306,40 @@ def build_reviewers(
 ) -> list[ReviewerPort]:
     """Personas a partir del perfil del repo y de la configuracion.
 
-    Fase 1: la persona estatica arranca por defecto; las personas LLM son opt-in
-    para no gastar tokens hasta validar el publish E2E. Cada persona LLM usa el
-    modelo que su **rol** tenga bindeado en el registro: `correctness` y `security`
-    pueden correr en modelos distintos. Si el CI dejó la salida de la herramienta
-    estática, entra en la review. Si no está, esa persona no participa: empezar
-    no la exige. El worker no ejecuta PHPStan.
-
-    Cada persona LLM recibe el presupuesto **compartido** y su tope blando: el total
-    repartido con holgura (el doble del reparto justo) acota lo que una persona con
-    prompt grande se comeria del comun (017 B10).
-
-    Roles en `REVIEW_TOOLS_ROLES` (014) reciben `reader_factory` y topes del bucle;
-    el resto sigue con una llamada por lote (008).
+    El montaje vive en `review_assembly.persona_reviewers`, que comparte con el
+    harness del gold set (088 AF2). Aquí solo se ponen los puertos de producción:
+    el registro, el presupuesto (Redis o memoria), el lector del clon sobre el VCS
+    real y el destino del razonamiento. El worker no ejecuta PHPStan: si el CI dejó
+    la salida de la herramienta estática, entra en la review.
     """
-    reviewers: list[ReviewerPort] = []
     profile = load_profile(settings)
-    checks = profile.get("checks", {}) or {}
-    if isinstance(checks, dict) and checks.get("typecheck"):
-        source = tooling_source or FileToolingOutputSource(
-            template=settings.tooling_output_template
-        )
-        # La pasada degradada se encola **porque** el artefacto no llegó: que la
-        # persona estatica no encuentre nada ahí es una fuente sin cubrir, no una
-        # review limpia. Sin esto, `complete` da `True` y el PR se publica como si
-        # PHPStan hubiera pasado.
-        reviewers.append(ToolingReviewer(source=source, required=degraded))
-
     registry = registry if registry is not None else build_registry(settings)
-    roles = llm_roles(settings, registry)
     budget = budget if budget is not None else build_budget(settings)
-    # B10: «el primero que llega» sobre el contador comun, con un tope blando por
-    # persona de `2 * total / N`. Sin él, una persona con un prompt grande se lleva
-    # todo el presupuesto y las demas no revisan.
-    limit = 2 * settings.llm_budget_tokens_per_pr // len(roles) if roles else None
-    reasoning_sink = build_reasoning_sink(settings) if roles else None
-    # Solo los roles que van a correr: sin uno que lea, no se monta el VCS (ni se
-    # comprueba twg) para nada.
-    tools_roles = frozenset(settings.review_tools_roles_list) & frozenset(roles)
-    tools_vcs = (vcs or build_vcs(settings)) if tools_roles else None
-    denylist = context_denylist(profile) if tools_roles else ()
-    tool_limits = (
-        ContextLimits(
-            max_turns=settings.review_tools_max_turns,
-            max_calls=settings.review_tools_max_calls,
-            max_bytes=settings.review_tools_max_bytes,
-            calls_per_turn=settings.review_tools_calls_per_turn,
-        )
-        if tools_roles
-        else None
-    )
-    tool_options = ReviewToolsOptions(
-        grep_mode=settings.review_tools_grep_mode,
-        read_outline=settings.review_tools_read_outline,
-        read_state=settings.review_tools_read_state,
-        truncation_notice=settings.review_tools_truncation_notice,
-        strict_calls=settings.review_tools_strict_calls,
-        io_cache=settings.review_tools_io_cache,
-        precache_context=settings.review_tools_precache_context,
-    )
-    for role in roles:
-        llm = registry.port_for(role)
-        if llm is None:
-            continue
-        reader_factory = None
-        limits = None
-        if role in tools_roles and tools_vcs is not None and tool_limits is not None:
-            # Cierra sobre settings/vcs/denylist; el diff llega en review() (014 RH8).
-            def open_reader(
-                repo: str,
-                head_sha: str,
-                base_sha: str,
-                diff: str,
-                *,
-                _vcs: VcsPort = tools_vcs,
-                _denylist: tuple[str, ...] = denylist,
-            ) -> ContextReaderPort:
-                return build_reader_factory(settings, vcs=_vcs, diff=diff, denylist=_denylist)(
-                    repo, head_sha, base_sha
-                )
+    shared_sink = functools.cache(lambda: build_reasoning_sink(settings))
 
-            reader_factory = open_reader
-            limits = tool_limits
-        prompts = role_body(settings.node_prompts, role)
-        reviewers.append(
-            LlmReviewer(
-                llm=llm,
-                name=role,
-                max_findings=settings.llm_max_findings,
-                guide=prompts["guide"],
-                budget=budget,
-                budget_limit=limit,
-                budget_total=settings.llm_budget_tokens_per_pr,
-                batch_max_chars=settings.llm_batch_max_chars,
-                context_max_chars=settings.llm_context_max_chars,
-                reasoning_sink=reasoning_sink,
-                batch_retries=settings.llm_batch_retries,
-                reader_factory=reader_factory,
-                tool_limits=limits,
-                tool_options=tool_options,
-                notebook_chars=settings.review_tools_notebook_chars,
-                diff_page_chars=settings.review_tools_diff_page_chars,
-                diff_pages_per_batch=settings.review_tools_diff_pages_per_batch,
-                diff_pages_per_review=settings.review_tools_diff_pages_per_review,
+    def reader() -> OpenReader:
+        # Solo si algún rol lee: sin uno, no se monta el VCS (ni se comprueba twg).
+        tools_vcs = vcs or build_vcs(settings)
+        denylist = context_denylist(profile)
+
+        # Cierra sobre settings/vcs/denylist; el diff llega en review() (014 RH8).
+        def open_reader(repo: str, head_sha: str, base_sha: str, diff: str) -> ContextReaderPort:
+            return build_reader_factory(settings, vcs=tools_vcs, diff=diff, denylist=denylist)(
+                repo, head_sha, base_sha
             )
-        )
 
-    if not reviewers:
-        return [NullReviewer("null")]
-    return reviewers
+        return open_reader
+
+    return persona_reviewers(
+        settings,
+        models=registry,
+        profile=profile,
+        budget=budget,
+        reader=reader,
+        reasoning_sink_for=lambda role: shared_sink(),
+        tooling_source=tooling_source,
+        degraded=degraded,
+    )
 
 
 def build_chat(settings: Settings) -> ChatPort | None:
@@ -500,24 +431,6 @@ def build_meta_store(settings: Settings) -> ReviewMetaStore:
     if not settings.redis_url.strip():
         return InMemoryReviewMetaStore()
     return RedisReviewMetaStore(url=settings.redis_url)
-
-
-def node_retry_policy(settings: Settings) -> RetryPolicy:
-    """Politica de reintento de nodo segun configuracion.
-
-    El default vive en el grafo (`default_retry_policy`), pero el worker la
-    parametriza para poder subir/bajar los intentos sin tocar codigo y para
-    desactivarla (`node_retry_max_attempts=1`) en escenarios de diagnostico.
-    Se desactiva con `max_attempts=1` y no con `None`: `build_graph` lee `None`
-    como "usa el default" y volveria a reintentar 3 veces.
-    """
-    return RetryPolicy(
-        max_attempts=max(1, settings.node_retry_max_attempts),
-        initial_interval=settings.node_retry_initial_interval_s,
-        backoff_factor=settings.node_retry_backoff_factor,
-        max_interval=settings.node_retry_max_interval_s,
-        retry_on=is_transient,
-    )
 
 
 def build_vcs(settings: Settings) -> VcsPort:
@@ -626,26 +539,7 @@ def build_verifier(
             total=settings.verifier_budget_tokens,
             client=budget_client,
         )
-    prompts = role_body(settings.node_prompts, "verifier")
-    return LlmVerifier(
-        llm,
-        open_reader=open_reader,
-        system=prompts["system"],
-        instructions=prompts["instructions"],
-        limits=ContextLimits(
-            max_calls=settings.verifier_max_tool_calls,
-            max_bytes=settings.verifier_max_context_bytes,
-        ),
-        budget=budget,
-    )
-
-
-def build_delivery(settings: Settings) -> DeliveryFormatter:
-    """Formato de entrega del parche verificado (E6). `diff` hasta que R1 confirme
-    que Bitbucket aplica `suggestion`."""
-    if settings.fix_delivery.strip().lower() == "suggestion":
-        return SuggestionFormatter()
-    return DiffFormatter()
+    return llm_verifier(settings, llm=llm, open_reader=open_reader, budget=budget)
 
 
 # Distingue «no me pasaron la cancelación» de «este proceso no tiene».
@@ -754,7 +648,7 @@ def build_runtime(
         )
     if probe_models:
         validate_models(registry)
-    policy = policy or load_policy(settings.autonomy_policy, max_autonomy=settings.max_autonomy)
+    policy = policy or review_policy(settings)
     saver = checkpointer or build_checkpointer(
         settings.database_url, required=is_production(settings)
     )
@@ -767,47 +661,29 @@ def build_runtime(
         cancellation = build_cancellation(settings)
     if verifier is None:
         verifier = build_verifier(settings, registry=registry, vcs=vcs, budget_client=budget_client)
-    graph = build_graph(
+    arguments = graph_arguments(
+        settings,
+        models=registry,
+        profile=load_profile(settings),
         vcs=vcs,
         reviewers=reviewers,
-        policy=policy,
-        chat=chat,
-        fixer=fixer if fixer is not None else build_fixer(settings, registry=registry),
         verifier=verifier,
-        delivery=build_delivery(settings),
-        fix_recipes=fix_recipes(settings),
-        scope_ignore=settings.scope_ignore,
-        scope_classes=scope_classes(load_profile(settings)),
-        context_doc_paths=context_doc_paths(context_docs(load_profile(settings))),
-        context_docs=context_docs(load_profile(settings)),
-        scope_surfaces=scope_surfaces(load_profile(settings)),
-        retry_policy=node_retry_policy(settings),
+        policy=policy,
         verification_enabled=verification_enabled(settings),
-        budget_total=settings.llm_budget_tokens_per_pr,
-        progress=progress,
-        cancel=cancellation.is_cancelled if cancellation is not None else None,
-        verifier_max_findings=settings.verifier_max_findings,
-        verifier_max_concurrent=settings.verifier_max_concurrent,
-        verifier_require_verified_for=settings.verifier_require_verified_for_list,
-        orchestrator=registry.port_for("orchestrator"),
         list_solutions=(
             _solutions_reader(settings, vcs)
             if registry.port_for("orchestrator") is not None
             else None
         ),
-        diff_strategy=settings.llm_diff_strategy,
-        batch_max_chars=settings.llm_batch_max_chars,
-        moved_min_lines=settings.scope_moved_min_lines,
-        group_max_batches=settings.scope_group_max_batches,
-        map_max_chars=settings.scope_map_max_chars,
-        large_review_max_chars=settings.large_review_max_chars,
-        diff_pages_per_review=settings.review_tools_diff_pages_per_review,
         git_diff=_git_diff_reader(settings),
-        diff_denylist=context_denylist(load_profile(settings)),
         group_store=_group_store(settings),
-        seams_llm=registry.port_for("seams"),
-        seams_model=registry.model_for("seams") or "",
-        role_models={role: registry.model_for(role) or "" for role in registry.roles},
+    )
+    graph = build_graph(
+        **arguments,
+        chat=chat,
+        fixer=fixer if fixer is not None else build_fixer(settings, registry=registry),
+        progress=progress,
+        cancel=cancellation.is_cancelled if cancellation is not None else None,
     )
     from agent_review.llm_limit import limiter
 

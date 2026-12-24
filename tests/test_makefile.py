@@ -93,16 +93,18 @@ def test_down_incluye_el_perfil_stack_y_no_borra_volumenes() -> None:
 
 
 def test_eval_conserva_las_combinaciones_de_antes() -> None:
-    """Las seis variantes de `eval-*` son ahora variables de `make eval`."""
+    """Las variantes de `eval-*` son variables de `make eval`; la de siempre es `correctness`."""
     casos = {
         (): "scripts/eval.py report",
+        ("CONFIG=correctness",): "scripts/eval.py report --config correctness",
         ("TOOLS=1",): "uv run --extra dev python "
-        "scripts/eval.py report --tools --recording recorded_tools.json",
-        ("VERIFIER=1",): "scripts/eval.py report --tools --recording recorded_tools.json "
-        "--verifier on",
+        "scripts/eval.py report --config correctness --tools --recording recorded_tools.json",
+        ("VERIFIER=1",): "scripts/eval.py report --config correctness --tools "
+        "--recording recorded_tools.json --verifier on",
         ("RECORD=1",): "scripts/eval.py record",
         ("RECORD=1", "VERIFIER=1"): "uv run --extra dev python "
-        "scripts/eval.py record --tools --recording recorded_tools.json --verifier on",
+        "scripts/eval.py record --config correctness --tools --recording recorded_tools.json "
+        "--verifier on",
         ("LIVE=1",): "scripts/eval.py live",
         ("STRICT=1", "EVAL_COMPARE=/tmp/baseline.json"): "scripts/eval.py report "
         "--compare /tmp/baseline.json --strict",

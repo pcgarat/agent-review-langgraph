@@ -201,7 +201,10 @@ def test_comparar_dos_corridas_celda_a_celda(estado: dict[str, Any]) -> None:
 
     def _corrida(*cases: str) -> str:
         outcome = run_eval(
-            EvalRequest(cases=cases), out=io.StringIO(), err=io.StringIO(), store=runs
+            EvalRequest(cases=cases, config="correctness"),
+            out=io.StringIO(),
+            err=io.StringIO(),
+            store=runs,
         )
         assert outcome.run_id is not None
         return outcome.run_id

@@ -43,6 +43,7 @@ from agent_review.profile import expected_tools
 from agent_review.queue import InFlight, InMemoryFixQueue, InMemoryReviewQueue
 from agent_review.settings import Settings
 from agent_review.worker.main import (
+    LLM_REVIEW_ROLES,
     _consume,
     _eval_store_for,
     _mount_or_requeue,
@@ -2549,3 +2550,211 @@ def test_ack_corre_si_dispatch_vuelve(monkeypatch: pytest.MonkeyPatch, tmp_path:
     queue = _FlightQueue(request)
     _run_until_stop(monkeypatch, queue, runner=_Runner(up=True), tmp_path=tmp_path)
     assert queue.acks == 1
+
+
+# --- 088 AF1: lo que el worker pasa hoy a `build_graph` -----------------------
+# Fija los argumentos antes de mover la fábrica a un módulo que comparte con el
+# harness del gold set. Los valores esperados salen de `Settings` y del perfil,
+# no de la función que se prueba.
+
+_GRAPH_ARGS = {
+    "vcs",
+    "reviewers",
+    "policy",
+    "chat",
+    "fixer",
+    "verifier",
+    "delivery",
+    "fix_recipes",
+    "scope_ignore",
+    "scope_classes",
+    "context_doc_paths",
+    "context_docs",
+    "scope_surfaces",
+    "retry_policy",
+    "verification_enabled",
+    "budget_total",
+    "progress",
+    "cancel",
+    "verifier_max_findings",
+    "verifier_max_concurrent",
+    "verifier_require_verified_for",
+    "orchestrator",
+    "list_solutions",
+    "diff_strategy",
+    "batch_max_chars",
+    "moved_min_lines",
+    "group_max_batches",
+    "map_max_chars",
+    "large_review_max_chars",
+    "diff_pages_per_review",
+    "git_diff",
+    "diff_denylist",
+    "group_store",
+    "seams_llm",
+    "seams_model",
+    "role_models",
+}
+
+
+def _factory_settings(tmp_path: Path, **overrides: object) -> Settings:
+    """La fábrica con el LLM encendido y un perfil con check estático."""
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(_PROFILE_WITH_CHECKS, encoding="utf-8")
+    values: dict[str, object] = {
+        "repo_profile": yaml_document(profile),
+        "llm_reviewer_enabled": True,
+        "llm_api_key": "k",
+        "database_url": "",
+        "sandbox_runner_url": "",
+    }
+    values.update(overrides)
+    return Settings(**values)
+
+
+def _captured_graph_args(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, *, keep_reviewers: bool = True
+) -> dict[str, object]:
+    captured: dict[str, object] = {}
+    _patch_build_runtime(monkeypatch, captured)
+    if keep_reviewers:
+        import sys
+
+        worker_main = sys.modules["agent_review.worker.main"]
+        monkeypatch.setattr(worker_main, "build_reviewers", build_reviewers)
+    build_runtime(settings)
+    return captured
+
+
+def test_build_runtime_fija_los_argumentos_de_build_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_review.fix.delivery import DiffFormatter
+    from agent_review.profile import (
+        context_denylist,
+        context_doc_paths,
+        context_docs,
+        fix_recipes,
+        load_profile,
+        scope_classes,
+        scope_surfaces,
+    )
+
+    # La fábrica no da modelo a `seams`: se le pone uno para fijar también ese camino.
+    seams_model = build_registry(_factory_settings(tmp_path)).model_for("correctness")
+    settings = _factory_settings(tmp_path, llm_model_seams=seams_model)
+    args = _captured_graph_args(monkeypatch, settings)
+    assert set(args) == _GRAPH_ARGS
+
+    registry = build_registry(settings)
+    profile = load_profile(settings)
+    assert args["scope_ignore"] == settings.scope_ignore
+    assert args["scope_classes"] == scope_classes(profile)
+    assert args["context_docs"] == context_docs(profile)
+    assert args["context_doc_paths"] == context_doc_paths(context_docs(profile))
+    assert args["scope_surfaces"] == scope_surfaces(profile)
+    assert args["diff_denylist"] == context_denylist(profile)
+    assert args["fix_recipes"] == fix_recipes(settings)
+    assert isinstance(args["delivery"], DiffFormatter)
+    assert args["verification_enabled"] == verification_enabled(settings)
+    assert args["budget_total"] == settings.llm_budget_tokens_per_pr
+    assert args["verifier_max_findings"] == settings.verifier_max_findings
+    assert args["verifier_max_concurrent"] == settings.verifier_max_concurrent
+    assert args["verifier_require_verified_for"] == settings.verifier_require_verified_for_list
+    assert args["diff_strategy"] == settings.llm_diff_strategy
+    assert args["batch_max_chars"] == settings.llm_batch_max_chars
+    assert args["moved_min_lines"] == settings.scope_moved_min_lines
+    assert args["group_max_batches"] == settings.scope_group_max_batches
+    assert args["map_max_chars"] == settings.scope_map_max_chars
+    assert args["large_review_max_chars"] == settings.large_review_max_chars
+    assert args["diff_pages_per_review"] == settings.review_tools_diff_pages_per_review
+    # Sin runner ni base: no hay `git diff` del clon ni almacén de grupos.
+    assert args["git_diff"] is None
+    assert args["group_store"] is None
+    retry = args["retry_policy"]
+    assert retry.max_attempts == max(1, settings.node_retry_max_attempts)
+    assert retry.initial_interval == settings.node_retry_initial_interval_s
+    assert retry.backoff_factor == settings.node_retry_backoff_factor
+    assert retry.max_interval == settings.node_retry_max_interval_s
+    # Orquestador y costuras con su modelo; lista de soluciones solo con orquestador.
+    assert args["orchestrator"] is not None
+    assert args["list_solutions"] is not None
+    assert args["seams_llm"] is not None
+    assert args["seams_model"] == registry.model_for("seams")
+    assert args["role_models"] == {role: registry.model_for(role) for role in registry.roles}
+    assert args["chat"] is None
+    assert args["progress"] is None
+    assert args["cancel"] is None
+    # El fixer no es de la fábrica compartida: sigue saliendo de `build_fixer`.
+    assert (args["fixer"] is None) == (registry.port_for("fixer") is None)
+
+
+def test_build_runtime_fija_las_personas_y_el_verificador(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_review.adapters.llm_verifier import LlmVerifier
+    from agent_review.node_prompts import role_body
+
+    settings = _factory_settings(tmp_path)
+    args = _captured_graph_args(monkeypatch, settings)
+    registry = build_registry(settings)
+    roles = [role for role in LLM_REVIEW_ROLES if registry.port_for(role) is not None]
+    reviewers = args["reviewers"]
+    assert isinstance(reviewers, list)
+    assert [r.name for r in reviewers] == ["standards", *roles]
+    llm_reviewers = [r for r in reviewers if isinstance(r, LlmReviewer)]
+    tools_roles = set(settings.review_tools_roles_list)
+    budgets = {id(r._budget) for r in llm_reviewers}
+    assert len(budgets) == 1, "un contador compartido por todo el fan-out"
+    for reviewer in llm_reviewers:
+        assert reviewer._max_findings == settings.llm_max_findings
+        assert reviewer._guide == role_body(settings.node_prompts, reviewer.name)["guide"].strip()
+        assert reviewer._budget_limit == 2 * settings.llm_budget_tokens_per_pr // len(roles)
+        assert reviewer._budget_total == settings.llm_budget_tokens_per_pr
+        assert reviewer._batch_max_chars == settings.llm_batch_max_chars
+        assert reviewer._context_max_chars == settings.llm_context_max_chars
+        assert reviewer._batch_retries == settings.llm_batch_retries
+        assert reviewer._notebook_chars == settings.review_tools_notebook_chars
+        assert reviewer._diff_page_chars == settings.review_tools_diff_page_chars
+        assert reviewer._diff_pages_per_batch == settings.review_tools_diff_pages_per_batch
+        assert reviewer._diff_pages_per_review == settings.review_tools_diff_pages_per_review
+        options = reviewer._tool_options
+        assert options.grep_mode == settings.review_tools_grep_mode
+        assert options.read_outline == settings.review_tools_read_outline
+        assert options.read_state == settings.review_tools_read_state
+        assert options.truncation_notice == settings.review_tools_truncation_notice
+        assert options.strict_calls == settings.review_tools_strict_calls
+        assert options.io_cache == settings.review_tools_io_cache
+        assert options.precache_context == settings.review_tools_precache_context
+        if reviewer.name in tools_roles:
+            assert reviewer._reader_factory is not None
+            limits = reviewer._tool_limits
+            assert limits is not None
+            assert limits.max_turns == settings.review_tools_max_turns
+            assert limits.max_calls == settings.review_tools_max_calls
+            assert limits.max_bytes == settings.review_tools_max_bytes
+            assert limits.calls_per_turn == settings.review_tools_calls_per_turn
+        else:
+            assert reviewer._reader_factory is None
+            assert reviewer._tool_limits is None
+
+    verifier = args["verifier"]
+    assert isinstance(verifier, LlmVerifier)
+    prompts = role_body(settings.node_prompts, "verifier")
+    assert verifier._instructions == prompts["instructions"]
+    assert prompts["system"].strip() in verifier._system
+    assert verifier._limits.max_calls == settings.verifier_max_tool_calls
+    assert verifier._limits.max_bytes == settings.verifier_max_context_bytes
+    assert verifier._budget is not None
+    assert verifier._budget._total == settings.verifier_budget_tokens
+
+
+def test_build_runtime_sin_orquestador_no_lista_soluciones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _factory_settings(tmp_path, llm_model_orchestrator="", llm_model_seams="")
+    args = _captured_graph_args(monkeypatch, settings)
+    assert args["orchestrator"] is None
+    assert args["list_solutions"] is None
+    assert args["seams_llm"] is None
+    assert args["seams_model"] == ""

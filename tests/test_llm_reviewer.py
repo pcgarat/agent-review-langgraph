@@ -121,9 +121,34 @@ def test_el_id_de_fabrica_lleva_el_nombre_de_la_persona() -> None:
     assert correctness.id != security.id
     assert correctness.id.startswith("correctness")
     assert security.id.startswith("security")
+    # 088 AF5: el id que da el modelo también lleva la persona; si ya la trae, no se dobla.
     given = _to_finding({**entry, "id": "propio"}, files, persona="security")
     assert given is not None
-    assert given.id == "propio"
+    assert given.id == "security-propio"
+    kept = _to_finding({**entry, "id": "security-propio"}, files, persona="security")
+    assert kept is not None
+    assert kept.id == "security-propio"
+
+
+def test_dos_personas_con_el_mismo_id_no_se_pisan_en_finding_sources() -> None:
+    # 088 AF5: el modelo devuelve el mismo id en dos personas. Cada hallazgo
+    # conserva su atribución en el estado del grafo.
+    entry = _finding_json(id="f1")
+    other = _finding_json(id="f1", line=13, title="Otro problema distinto en la misma clase")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[
+            LlmReviewer(llm=FakeLlm(_response(entry)), name="correctness"),
+            LlmReviewer(llm=FakeLlm(_response(other)), name="security"),
+        ],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        verification_enabled=False,
+    ).compile()
+    state = graph.invoke(
+        {"request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"}, "findings": []}
+    )
+    sources = state["finding_sources"]
+    assert sources == {"correctness-f1": "correctness", "security-f1": "security"}
 
 
 def test_salida_invalida_no_tumba_la_review() -> None:
