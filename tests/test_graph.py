@@ -2445,15 +2445,41 @@ def _cupo_finding(finding_id: str, *, file: str, line: int = 3, severity: Severi
     )
 
 
-def _publish(state: dict[str, object], *, max_inline: int = 20) -> FakeVcs:
+def _publish(
+    state: dict[str, object], *, max_inline: int = 20, publish_quota: int | None = None
+) -> FakeVcs:
     from agent_review.graph.build import _publish_review
 
     vcs = FakeVcs(anchors={})
     vcs.resolve_inline_anchor = (  # type: ignore[method-assign]
         lambda repo, pr_id, *, path, text: InlineAnchor(path=path, line=3)
     )
-    _publish_review(state, vcs=vcs, max_inline=max_inline, delivery=None)  # type: ignore[arg-type]
+    extra = {} if publish_quota is None else {"publish_quota": publish_quota}
+    _publish_review(state, vcs=vcs, max_inline=max_inline, delivery=None, **extra)  # type: ignore[arg-type]
     return vcs
+
+
+def test_otro_cupo_publica_otros_bloques_y_los_p0_siguen() -> None:
+    """088 AF16: el barrido prueba otro cupo; los P0 entran siempre."""
+    findings = [
+        _cupo_finding(f"p2-{i}", file=f"src/f{i}.py", severity=Severity.P2) for i in range(10)
+    ]
+    findings.append(_cupo_finding("p0", file="src/z.py", severity=Severity.P0))
+    vcs = _publish(_cupo_state(findings), publish_quota=3)
+    assert len(vcs.inlines) == 4
+    assert "src/z.py" in [item[2] for item in vcs.inlines]
+    [(_, _, summary)] = vcs.comments
+    assert "7 no entran" in summary
+
+
+def test_build_graph_usa_el_cupo_de_siempre() -> None:
+    import inspect
+
+    from agent_review.graph.build import build_graph
+    from agent_review.ranking import PUBLISH_QUOTA
+
+    default = inspect.signature(build_graph).parameters["publish_quota"].default
+    assert default == PUBLISH_QUOTA
 
 
 def test_mas_de_ocho_bloques_publican_ocho_y_los_p0() -> None:

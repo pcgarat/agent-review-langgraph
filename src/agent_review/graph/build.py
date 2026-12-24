@@ -100,7 +100,7 @@ from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
-from agent_review.ranking import blocks, quota, rank_key
+from agent_review.ranking import PUBLISH_QUOTA, blocks, quota, rank_key
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -1425,6 +1425,9 @@ def build_graph(
     seams_llm: LlmPort | None = None,
     seams_model: str = "",
     role_models: Mapping[str, str] | None = None,
+    # Bloques del comentario además de los P0 (071). El worker no lo pasa; el
+    # barrido del evaluador prueba otros valores (088 AF16).
+    publish_quota: int = PUBLISH_QUOTA,
 ) -> StateGraph[ReviewState]:
     """Construye el grafo de review (Fase 3-E7).
 
@@ -2304,6 +2307,7 @@ def build_graph(
             vcs=vcs,
             max_inline=max_inline_of(policy),
             delivery=delivery,
+            publish_quota=publish_quota,
         )
 
     def notify(state: ReviewState) -> ReviewState:
@@ -2796,6 +2800,7 @@ def _publish_review(
     vcs: VcsPort,
     max_inline: int,
     delivery: DeliveryFormatter | None,
+    publish_quota: int = PUBLISH_QUOTA,
 ) -> ReviewState:
     request = ReviewRequest.model_validate(state["request"])
     unavailable_diff = (state.get("diff_unavailable") or "").strip()
@@ -2912,7 +2917,11 @@ def _publish_review(
         _finding_id(f) for f in publishable if _summary_only(f, by_id[_finding_id(f)], human)
     )
     inside, outside = quota(
-        publishable, state.get("finding_sources") or {}, severities=severities, muted=muted
+        publishable,
+        state.get("finding_sources") or {},
+        severities=severities,
+        muted=muted,
+        limit=publish_quota,
     )
     ordered = [block.head for block in inside]
     rest = {_finding_id(block.head): block.findings[1:] for block in inside}
