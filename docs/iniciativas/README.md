@@ -31,7 +31,7 @@ comprobación en real hecha, y se archivó el 2026-12-24. La
 lo mismo) quedó implementada con el PR #129 y se archivó el 2026-12-24. La
 [084](archivo/084-ayuda-del-escritorio/spec.md) (la ayuda del escritorio)
 quedó implementada con el PR #130 y se archivó el 2026-12-24. La 081 y la 082 siguen en borrador: no hay código hasta que una
-persona apruebe su spec. La 085 (la corrida no se equivoca al contar lo que pasó) sale de las discrepancias que encontró la 084; se aprobó el 2026-12-24 y aún no tiene código. La 086 (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131; falta comprobar la lista real en el escritorio (EC17) para archivarla. La 072 y la 078 se retiraron el 2026-12-22.
+persona apruebe su spec. La 085 (la corrida no se equivoca al contar lo que pasó) sale de las discrepancias que encontró la 084; se aprobó el 2026-12-24 y aún no tiene código. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -57,7 +57,6 @@ iniciativa nueva con ese dato.
 | 081 | [El mismo hecho ocupa un solo sitio del cupo](081-mismo-hecho-un-solo-bloque/spec.md) | borrador, abierta el 2026-12-23 por la CU14 de la 071 |
 | 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Se apoya en la 083, archivada |
 | 085 | [La corrida no se equivoca al contar lo que pasó](085-corrida-sin-equivocos/spec.md) | aprobada el 2026-12-24 ([plan](085-corrida-sin-equivocos/plan.md) y [todo](085-corrida-sin-equivocos/todo.md)), sin código. Abierta por las discrepancias que encontró la 084 (D43–D45 de `arquitectura.md` §7 y el detalle de la compuerta `trampa`) |
-| 086 | [Evaluaciones en claro: cada medición con nombre y en español](086-evaluaciones-en-claro/spec.md) | implementada con el PR #131 el 2026-12-24 ([plan](086-evaluaciones-en-claro/plan.md) y [todo](086-evaluaciones-en-claro/todo.md)); falta la comprobación en el escritorio (EC17). La lista nombra cada medición por tipo, alcance, fecha y hora, resultado y configuración, y Evaluaciones cambia los calcos del inglés y del código por nombres en español. No toca los códigos guardados |
 
 ## Pendientes humanos o externos
 

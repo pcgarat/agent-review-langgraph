@@ -276,7 +276,7 @@ Teams. **Nunca escribe en el repositorio revisado.**
 ## Evaluación de la review (casos de referencia)
 
 Los nombres de esta tabla son los que ve la persona en el escritorio y en la
-ayuda ([086](docs/iniciativas/086-evaluaciones-en-claro/spec.md)). El código, la
+ayuda ([086](docs/iniciativas/archivo/086-evaluaciones-en-claro/spec.md)). El código, la
 API, la consola y los ADR siguen usando el nombre entre paréntesis: los códigos
 guardados no cambian.
 

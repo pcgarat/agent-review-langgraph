@@ -3,6 +3,8 @@
 # Evaluaciones en claro: cada medición con nombre y en español
 
 > **Estado:** implementada (2026-12-24, PR #131)
+>
+> **Implementada:** 2026-12-24. El campo `cases` en `Run.summary()` (`src/agent_review/eval_runs.py`); los nombres en `escritorio/src/help/evalTerms.ts` y `escritorio/src/panels/desk/runLabel.ts`; la ayuda en `src/agent_review/help/evaluaciones/`.
 
 ## Objetivo
 
@@ -17,7 +19,7 @@ problemas, y esta iniciativa arregla los dos:
    «banco» (*bench*), «promover» (*promote*), «corrida» (*run*, que en España
    suena a toros), «replay», «recall», «roster», o códigos sin tilde como
    `invalida` y `fabrica`. La ayuda de la
-   [084](../archivo/084-ayuda-del-escritorio/spec.md) los explica, pero un nombre
+   [084](../084-ayuda-del-escritorio/spec.md) los explica, pero un nombre
    que necesita explicación es un nombre que se puede mejorar.
 
 Lo que hoy distingue de verdad a unas mediciones de otras, visto en la base
