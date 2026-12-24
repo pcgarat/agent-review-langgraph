@@ -16,6 +16,8 @@ from agent_review.domain.models import (
     Verification,
     VerificationResult,
 )
+from agent_review.errors import NotFound
+from agent_review.gate import STANDARDS_FILES
 from agent_review.graph.build import _downgrade_protected, _verification_candidates, build_graph
 from agent_review.orchestrator import (
     match_learnings,
@@ -38,22 +40,28 @@ _ADMITTED = {
 
 
 def test_lite_deja_correctness_y_security_si_la_puerta_lo_admitio() -> None:
-    roles = roster("lite", _ADMITTED, with_model=["adversarial"])
+    roles = roster("lite", _ADMITTED, with_model=["adversarial"]).dispatched
     assert list(roles) == ["correctness", "security"]
     assert roles["security"] == "entra siempre"
 
 
 def test_lite_sin_security_en_la_puerta_solo_deja_correctness() -> None:
-    roles = roster("lite", {"correctness": "entra siempre", "arch": "entra siempre"})
+    roles = roster("lite", {"correctness": "entra siempre", "arch": "entra siempre"}).dispatched
     assert list(roles) == ["correctness"]
 
 
-def test_focused_suma_adversarial_solo_si_tiene_modelo() -> None:
-    without = roster("focused", _ADMITTED, with_model=["correctness", "security"])
+def test_focused_suma_adversarial_si_tiene_modelo_y_entro_por_la_puerta() -> None:
+    # 077 D7: en `focused` la puerta manda también sobre `adversarial`.
+    models = ["correctness", "security", "adversarial"]
+    admitted = {**_ADMITTED, "adversarial": "churn de 80 líneas en código"}
+    without = roster("focused", admitted, with_model=["correctness", "security"]).dispatched
     assert list(without) == ["correctness", "security"]
-    with_model = roster("focused", _ADMITTED, with_model=["correctness", "security", "adversarial"])
+    with_model = roster("focused", admitted, with_model=models).dispatched
     assert list(with_model) == ["correctness", "security", "adversarial"]
+    assert with_model["adversarial"] == "churn de 80 líneas en código"
     assert "arch" not in with_model
+    declined = roster("focused", _ADMITTED, with_model=models).dispatched
+    assert list(declined) == ["correctness", "security"]
 
 
 def test_un_depth_ilegible_es_full_y_arch_entra_por_la_puerta() -> None:
@@ -63,7 +71,7 @@ def test_un_depth_ilegible_es_full_y_arch_entra_por_la_puerta() -> None:
         _ADMITTED,
         proposed=proposed,
         with_model=["correctness", "security", "testing", "arch"],
-    )
+    ).dispatched
     assert list(roles) == ["correctness", "arch", "testing"]
     assert roles["correctness"] == "entra siempre"
     assert roles["arch"] == "entra siempre"
@@ -76,7 +84,7 @@ def test_full_recupera_correctness_y_tira_quien_no_tiene_modelo() -> None:
         _ADMITTED,
         proposed=[("performance", "consultas"), ("correctness", "siempre")],
         with_model=["correctness", "security", "arch"],
-    )
+    ).dispatched
     assert "performance" not in roles
     assert roles["correctness"] == "siempre"
     assert "arch" in roles
@@ -89,10 +97,14 @@ def test_learnings_y_previous_comments_salen_si_no_hay_datos() -> None:
         ("correctness", "siempre"),
     ]
     models = ["correctness", "learnings", "previous_comments", "arch"]
-    empty = roster("full", _ADMITTED, proposed=proposed, with_model=models, comments=None)
+    empty = roster(
+        "full", _ADMITTED, proposed=proposed, with_model=models, comments=None
+    ).dispatched
     assert "learnings" not in empty
     assert "previous_comments" not in empty
-    also_empty = roster("full", _ADMITTED, proposed=proposed, with_model=models, comments=[])
+    also_empty = roster(
+        "full", _ADMITTED, proposed=proposed, with_model=models, comments=[]
+    ).dispatched
     assert "previous_comments" not in also_empty
     kept = roster(
         "full",
@@ -101,13 +113,74 @@ def test_learnings_y_previous_comments_salen_si_no_hay_datos() -> None:
         with_model=models,
         comments=["mira el null"],
         learnings=["docs/solutions/foo.md"],
-    )
+    ).dispatched
     assert kept["learnings"] == "hay corpus"
     assert kept["previous_comments"] == "hay hilo"
 
 
+def test_la_puerta_manda_sobre_select_en_full() -> None:
+    # 077 D1, el caso del PR 107: `select` propone `project_standards`, que la
+    # puerta declinó por no haber ficheros de criterios. No sale.
+    models = ["correctness", "security", "arch", "testing", "project_standards"]
+    result = roster(
+        "full",
+        _ADMITTED,
+        proposed=[("project_standards", "convenciones"), ("testing", "hay tests")],
+        with_model=models,
+        declined_reasons={"project_standards": "sin ficheros de criterios en `head`"},
+    )
+    assert list(result.dispatched) == ["correctness", "arch", "testing"]
+    assert result.rejected == {
+        "project_standards": (
+            "propuesta por select, declinada por la puerta: sin ficheros de criterios en `head`"
+        )
+    }
+
+
+def test_correctness_entra_sin_la_puerta_y_un_rechazo_sin_motivo() -> None:
+    result = roster(
+        "full",
+        {"arch": "entra siempre"},
+        proposed=[("correctness", "siempre"), ("swift_ios", "hay swift")],
+        with_model=["correctness", "swift_ios", "arch"],
+    )
+    assert result.dispatched["correctness"] == "siempre"
+    assert result.rejected["swift_ios"].endswith("declinada por la puerta: sin motivo")
+
+
+def test_los_roles_de_dato_no_pasan_por_la_puerta() -> None:
+    # 077 D6: la puerta no ve los comentarios ni `docs/solutions/`; `roster` sí.
+    proposed = [("learnings", "hay corpus"), ("previous_comments", "hay hilo")]
+    models = ["correctness", "learnings", "previous_comments"]
+    kept = roster(
+        "full",
+        {"correctness": "entra siempre"},
+        proposed=proposed,
+        with_model=models,
+        comments=["mira el null"],
+        learnings=["docs/solutions/foo.md"],
+    )
+    assert set(kept.dispatched) == {"correctness", "learnings", "previous_comments"}
+    assert kept.rejected == {}
+    without_data = roster(
+        "full", {"correctness": "entra siempre"}, proposed=proposed, with_model=models
+    )
+    assert list(without_data.dispatched) == ["correctness"]
+    assert without_data.rejected == {}
+
+
+def test_una_propuesta_sin_modelo_no_cuenta_como_rechazo() -> None:
+    result = roster(
+        "full",
+        _ADMITTED,
+        proposed=[("swift_ios", "hay swift")],
+        with_model=["correctness"],
+    )
+    assert result.rejected == {}
+
+
 def test_select_ilegible_cae_en_la_puerta() -> None:
-    roles = roster("full", _ADMITTED, proposed=None, with_model=list(_ADMITTED))
+    roles = roster("full", _ADMITTED, proposed=None, with_model=list(_ADMITTED)).dispatched
     assert list(roles) == ["correctness", "security", "arch", "testing"]
 
 
@@ -287,6 +360,83 @@ def test_un_depth_ilegible_recupera_correctness_y_arch_por_la_puerta() -> None:
     assert result["review_depth"] == "full"
     assert result["orchestrator_unread"] == ["depth"]
     assert result["review_intent"] == "deja la cuenta en cero"
+
+
+class _Peers(StaticReviewer):
+    """Persona que apunta quién corrió y con qué `llm_peers`."""
+
+    seen: dict[str, int]
+
+    def review(self, **kwargs: object) -> ReviewerResult:
+        self.seen[self.name] = getattr(kwargs.get("context"), "llm_peers", -1)
+        return super().review(**kwargs)  # type: ignore[arg-type]
+
+
+class _NoStandardsVcs(FakeVcs):
+    """Un repo sin `CLAUDE.md`, `AGENTS.md` ni `CODING_STANDARDS*` en `head`."""
+
+    def get_file(self, repo: str, path: str, *, ref: str) -> str:
+        if path.rsplit("/", 1)[-1] in STANDARDS_FILES:
+            raise NotFound(path)
+        return super().get_file(repo, path, ref=ref)
+
+
+def _peers_graph(answers: list[str], roles: list[str]) -> tuple[object, dict[str, int]]:
+    seen: dict[str, int] = {}
+    reviewers = []
+    for role in roles:
+        reviewer = _Peers(role, [])
+        reviewer.seen = seen
+        reviewers.append(reviewer)
+    graph = build_graph(
+        vcs=_NoStandardsVcs(diff=_DIFF),
+        reviewers=reviewers,
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        orchestrator=_Orchestrator(answers),  # type: ignore[arg-type]
+    ).compile()
+    return graph, seen
+
+
+def test_select_no_despacha_lo_que_la_puerta_declino() -> None:
+    # 077, el caso del PR 107: `project_standards` declinada por la puerta y
+    # propuesta por `select` no sale; `llm_peers` cuenta las que corren.
+    graph, seen = _peers_graph(
+        [
+            '{"depth":"full","reason":"toca varias cosas"}',
+            '{"intent":"suma uno"}',
+            '{"reviewers":[{"role":"project_standards","reason":"convenciones"},'
+            '{"role":"testing","reason":"hay código"}]}',
+        ],
+        ["correctness", "security", "arch", "testing", "project_standards"],
+    )
+    result = graph.invoke(  # type: ignore[attr-defined]
+        {"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []}
+    )
+    assert "project_standards" in result["declined_personas"]
+    assert set(seen) == {"correctness", "arch", "testing"}
+    assert result["roster_rejected"]["project_standards"].startswith(
+        "propuesta por select, declinada por la puerta: "
+    )
+    assert result["roster_rejected"]["project_standards"].endswith(
+        "sin ficheros de criterios en `head`"
+    )
+    assert set(seen.values()) == {3}
+
+
+def test_llm_peers_cuenta_las_que_corren_en_lite_y_focused() -> None:
+    graph, seen = _peers_graph(
+        ['{"depth":"lite","reason":"pequeño"}'], ["correctness", "security", "testing"]
+    )
+    graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})  # type: ignore[attr-defined]
+    assert seen == {"correctness": 2, "security": 2}
+    # 077 D7: con una línea de churn, la puerta declina `adversarial` y `focused`
+    # ya no la suma.
+    graph, seen = _peers_graph(
+        ['{"depth":"focused","reason":"medio"}'],
+        ["correctness", "security", "adversarial", "testing"],
+    )
+    graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})  # type: ignore[attr-defined]
+    assert seen == {"correctness": 2, "security": 2}
 
 
 def test_los_comentarios_y_la_solucion_llegan_a_su_persona() -> None:

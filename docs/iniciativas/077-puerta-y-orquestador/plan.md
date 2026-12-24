@@ -17,11 +17,14 @@ cierra.
 
 ## Decisiones de implementación
 
-1. **El motivo de la declinada sale del mismo cálculo que el de la admitida.**
-   `_reason` pasa a devolver `(admitido, motivo)` y `admit` llena `admitted` o
-   `declined_reasons` según el caso. La sonda de `head` de `project_standards` se
-   llama una sola vez, como hoy. Ningún rol cambia de lado: los tests de
+1. **El motivo de la declinada sale de los mismos datos que el de la admitida.**
+   `_reason` no cambia. Cuando dice que no, `_decline_reason` explica por qué
+   con el churn, las clases y los patrones. No vuelve a preguntar al VCS: si
+   `project_standards` llega ahí, la sonda ya respondió «no está» en todos los
+   candidatos, o no había sonda. Ningún rol cambia de lado: los tests de
    `test_gate.py` que ya existen siguen pasando sin tocar sus expectativas.
+   *Enmienda 2026-12-24:* se pensó devolver `(admitido, motivo)` desde `_reason`;
+   una función aparte deja intacta la regla de admisión.
 2. **`declined` no cambia de tipo.** `GateResult.declined` y el canal
    `declined_personas` siguen siendo listas. El motivo viaja en un canal aparte,
    `declined_reasons` (rol → motivo, reducer «sustituye»). La traza, `eval_score`
@@ -107,6 +110,10 @@ bloques nuevos.
 - **PO11.** `docs/arquitectura.md`: la fila de `scope` en §3, los canales
   `declined_reasons` y `roster_rejected` en la tabla de estado, y fuera la fila
   D41 de §7.
+
+*Enmienda 2026-12-24:* PO9, PO10 y PO11 se cerraron en el commit del bloque A.
+La regla de la documentación pide código y documentos juntos, y con el bloque A
+ADR-0068, `CONTEXT.md` y la D41 ya no decían la verdad.
 - **PO12.** Corrida en vivo del gold set con el código nuevo y la misma
   configuración que PO1. Se compara recall y roster con PO1 y el resultado se
   anota en este plan. Depende de que el bloque A y el B estén desplegados.

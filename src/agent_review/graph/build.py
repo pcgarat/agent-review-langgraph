@@ -182,12 +182,16 @@ class ReviewState(TypedDict, total=False):
     # (un hilo de antes), `dispatch` manda a todas.
     admitted_personas: dict[str, str]
     declined_personas: list[str]
+    # Motivo de cada declinada (077 D2): lo lee `select`. Un hilo de antes no lo tiene.
+    declined_reasons: dict[str, str]
     # Orquestador (065). Sin `skill_roster`, `dispatch` usa la puerta. La política
     # no lee estos campos. `orchestrator_unread` son pasos cuya respuesta no se leyó.
     review_depth: str
     review_depth_reason: str
     review_intent: str
     skill_roster: dict[str, str]
+    # Lo que `select` propuso y la puerta había declinado, con el motivo (077 D1).
+    roster_rejected: dict[str, str]
     learnings_matches: list[str]
     orchestrator_unread: list[str]
     # Títulos que `requires_verification` mandaba al verificador y el tope dejó fuera.
@@ -1521,7 +1525,13 @@ def build_graph(
         # conocer la configuracion.
         pr, graph_shape = _launch_facts(vcs, request, shape)
         if gate.declined:
-            logger.info("Puerta: no entran %s", ", ".join(gate.declined))
+            logger.info(
+                "Puerta: no entran %s",
+                "; ".join(
+                    f"{role} ({gate.declined_reasons.get(role, 'sin motivo')})"
+                    for role in gate.declined
+                ),
+            )
         # 070 D5: el título y el cuerpo del PR viajan con el resto del contexto,
         # que ya llega a cada persona. `scope` es el único que pide el PR.
         review_context = review_context.model_copy(
@@ -1543,6 +1553,7 @@ def build_graph(
             "coverage": coverage,
             "admitted_personas": dict(gate.admitted),
             "declined_personas": list(gate.declined),
+            "declined_reasons": dict(gate.declined_reasons),
             "pr_url": pr.url or "",
             "source_branch": pr.source_branch or "",
             "graph_shape": graph_shape,
@@ -2315,10 +2326,23 @@ def build_graph(
         if tokens:
             update["node_tokens"] = {"depth": tokens}
         if normalize_depth(chosen) != "full":
-            update["skill_roster"] = roster(
-                chosen, admitted, with_model=configured, comments=None, learnings=()
-            )
+            picked = roster(chosen, admitted, with_model=configured, comments=None, learnings=())
+            update["skill_roster"] = picked.dispatched
+            context = _with_peers(state.get("review_context"), picked.dispatched)
+            if context is not None:
+                update["review_context"] = context
         return update
+
+    def _with_peers(raw: object, dispatched: Mapping[str, str]) -> ReviewContext | None:
+        """`review_context` con `llm_peers` = personas con modelo que salen (077 D3).
+
+        `correctness` está siempre en el roster, pero sin modelo no sale su `Send`:
+        por eso se cuenta contra `configured` y no `len(dispatched)`.
+        """
+        if raw is None:
+            return None
+        peers = sum(1 for role in dispatched if role in configured)
+        return ReviewContext.model_validate(raw).model_copy(update={"llm_peers": peers})
 
     def after_depth(state: ReviewState) -> str | list[Send]:
         if not orchestrator_on or normalize_depth(state.get("review_depth") or "") == "full":
@@ -2380,22 +2404,30 @@ def build_graph(
         unread = list(state.get("orchestrator_unread") or [])
         if proposed is None:
             unread.append("select")
+        picked = roster(
+            state.get("review_depth") or "full",
+            admitted,
+            proposed=proposed,
+            with_model=configured,
+            comments=comments,
+            learnings=matches,
+            declined_reasons=state.get("declined_reasons"),
+        )
         update: ReviewState = {
-            "skill_roster": roster(
-                state.get("review_depth") or "full",
-                admitted,
-                proposed=proposed,
-                with_model=configured,
-                comments=comments,
-                learnings=matches,
-            ),
+            "skill_roster": picked.dispatched,
+            "roster_rejected": picked.rejected,
             "orchestrator_unread": unread,
         }
-        raw = state.get("review_context")
-        if raw is not None and comments:
-            update["review_context"] = ReviewContext.model_validate(raw).model_copy(
-                update={"review_comments": tuple(comments)}
+        if picked.rejected:
+            logger.info(
+                "select: la puerta rechaza %s",
+                "; ".join(f"{role} ({text})" for role, text in picked.rejected.items()),
             )
+        context = _with_peers(state.get("review_context"), picked.dispatched)
+        if context is not None:
+            if comments:
+                context = context.model_copy(update={"review_comments": tuple(comments)})
+            update["review_context"] = context
         if tokens:
             update["node_tokens"] = {"select": tokens}
         return update

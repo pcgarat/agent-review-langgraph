@@ -183,3 +183,51 @@ def test_las_lineas_del_resumen_omiten_las_fijas() -> None:
         "Con modelo y sin superficie en este cambio: swift_ios.",
     ]
     assert persona_lines(None, None) == []
+
+
+def test_cada_declinada_lleva_su_motivo() -> None:
+    # 077 D2: `select` tiene que saber por qué la puerta dijo que no.
+    diff = _block("src/a.py", *["x = 1"] * 12)
+    roles = [
+        "correctness",
+        "adversarial",
+        "maintainability",
+        "project_standards",
+        "learnings",
+        "swift_ios",
+        "deployment_verification",
+        "previous_comments",
+    ]
+    filtered, coverage = prioritize_diff(diff, merge_ignore_patterns(""))
+    result = admit(roles, filtered, coverage, standards_probe=lambda _p: False)
+    assert list(result.admitted) == ["correctness"]
+    assert list(result.declined_reasons) == result.declined
+    reasons = result.declined_reasons
+    assert reasons["adversarial"] == "churn de 12 líneas en código, menos de 50"
+    assert reasons["maintainability"].startswith("churn de 12 líneas en código, menos de 200")
+    assert reasons["project_standards"] == "sin ficheros de criterios en `head`"
+    assert "context_docs.decisions" in reasons["learnings"]
+    assert reasons["swift_ios"] == "ningún fichero casa con sus patrones"
+    assert reasons["deployment_verification"] == "ningún fichero es una migración"
+    assert reasons["previous_comments"] == "la puerta no lee los hilos del PR"
+
+
+def test_el_motivo_de_criterios_sin_sonda_y_con_perfil() -> None:
+    diff = _block("README.md")
+    filtered, coverage = prioritize_diff(diff, merge_ignore_patterns(""))
+    result = admit(
+        ["project_standards", "swift_ios", "testing"],
+        filtered,
+        coverage,
+        surfaces={"swift_ios": ["ios/**"]},
+    )
+    reasons = result.declined_reasons
+    assert "no hay VCS al que preguntar" in reasons["project_standards"]
+    assert reasons["swift_ios"].endswith("tampoco casan los patrones del perfil")
+    assert reasons["testing"] == "no hay ficheros de código ni de tests"
+
+
+def test_un_diff_vacio_da_motivo() -> None:
+    assert admit(["correctness"], "").declined_reasons == {
+        "correctness": "el diff no tiene ficheros"
+    }

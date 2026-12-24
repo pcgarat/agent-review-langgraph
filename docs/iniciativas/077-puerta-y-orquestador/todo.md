@@ -14,12 +14,12 @@
 
 ## Bloque A — la puerta acota el roster
 
-- [ ] **PO2** `GateResult.declined_reasons`: la puerta dice por qué declina.
-- [ ] **PO3** `scope` escribe el canal `declined_reasons` y lo dice en el log.
-- [ ] **PO4** `roster()` devuelve `Roster`: intersección con la puerta, exentos
+- [x] **PO2** `GateResult.declined_reasons`: la puerta dice por qué declina.
+- [x] **PO3** `scope` escribe el canal `declined_reasons` y lo dice en el log.
+- [x] **PO4** `roster()` devuelve `Roster`: intersección con la puerta, exentos
       `previous_comments` y `learnings`, `adversarial` en `focused` solo si
       entró.
-- [ ] **PO5** `depth` y `select` usan `Roster`; `select` escribe
+- [x] **PO5** `depth` y `select` usan `Roster`; `select` escribe
       `roster_rejected`; los dos recalculan `llm_peers`.
 
 **Checkpoint A.** Test de grafo del PR 107: `project_standards` no sale y
@@ -38,10 +38,10 @@ ficha y los dos bloques nuevos en el prompt de `select`.
 
 ## Bloque C — documentación y medida de después
 
-- [ ] **PO9** ADR-0079, matiz con fecha en ADR-0068 y fila en el índice de ADR.
-- [ ] **PO10** `CONTEXT.md`: «Persona admitida», «Tope blando por persona» y la
+- [x] **PO9** ADR-0079, matiz con fecha en ADR-0068 y fila en el índice de ADR.
+- [x] **PO10** `CONTEXT.md`: «Persona admitida», «Tope blando por persona» y la
       persona rechazada por la puerta.
-- [ ] **PO11** `docs/arquitectura.md`: fila de `scope`, canales nuevos en la
+- [x] **PO11** `docs/arquitectura.md`: fila de `scope`, canales nuevos en la
       tabla de estado y fuera la D41 de §7.
 - [ ] **PO12** Corrida en vivo del gold set con el código nuevo y la
       configuración de PO1; comparar y anotar el resultado en el plan.
