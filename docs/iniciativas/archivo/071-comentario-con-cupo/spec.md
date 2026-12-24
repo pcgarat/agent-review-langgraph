@@ -146,7 +146,7 @@ entra, y dentro de esos se reparte inline y resumen con las reglas de hoy
   Juntarlos por sentido era la 072, retirada el 2026-12-22. Se acepta, y se
   mira en la review real de la tarea CU14: si se repite, es otra iniciativa.
   *(Resultado del 2026-12-23: se repite en 3 de las 5 reviews `llm` del 107;
-  lo recoge la [081](../../081-mismo-hecho-un-solo-bloque/spec.md).)*
+  lo recoge la [081](../081-mismo-hecho-un-solo-bloque/spec.md).)*
   *(Añadido el 2026-12-22.)*
 - Sin la 073, el cupo ordena ruido. El comentario es más corto, pero no más
   fiable. El orden de implementación lo tiene en cuenta: la 073 va antes.

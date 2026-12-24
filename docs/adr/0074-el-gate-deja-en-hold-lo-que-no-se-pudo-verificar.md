@@ -57,7 +57,7 @@ publicarlo es lo que ensució el PR.
   como «1 retenido» o «N retenidos». Las líneas de «Presupuesto» siguen
   diciendo «sin verificar», porque ahí el verificador no pudo leer y el
   hallazgo sí se publica.
-  [081](../iniciativas/081-mismo-hecho-un-solo-bloque/spec.md).)*
+  [081](../iniciativas/archivo/081-mismo-hecho-un-solo-bloque/spec.md).)*
 - `step` cambia lo publicado a quien restaure valores: un P1 sin verificar sale
   como P2, no como P3.
 - El recuento del comentario debe contar `gate:hold` aparte de lo publicado. La

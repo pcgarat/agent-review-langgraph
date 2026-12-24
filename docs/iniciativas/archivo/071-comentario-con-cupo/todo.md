@@ -61,6 +61,6 @@
       *(2026-12-23: se volvió a pintar, sin publicar, el comentario de las cinco
       reviews `llm` del 107 del checkpointer. Se lee: como mucho 8 viñetas y
       unos 4000 caracteres. En 3 de 5, una tesis ocupa dos o tres sitios: se
-      abre la [081](../../081-mismo-hecho-un-solo-bloque/spec.md).)*
+      abre la [081](../081-mismo-hecho-un-solo-bloque/spec.md).)*
 
 **Checkpoint D.** Spec `implementada`, índice al día y `make docs-check` en verde.
