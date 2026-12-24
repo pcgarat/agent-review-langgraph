@@ -94,6 +94,23 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `_ask` deja de leer el disco. `_CONTRACTS` sigue en el código. El escritorio
   no gana editor: como el verificador, se editan en el JSON del dial.
 
+- **El maestro empareja por sitio (2026-12-24, AF33).** `make eval-maestro`
+  elige las dos reviews en el historial (`reviews:history`) por `REPO` y `PR`:
+  sin `COMMIT`, la `claude` más reciente que tenga una `llm` del mismo commit;
+  `--claude` y `--llm` fijan una `review_key`. El historial no guarda los
+  hallazgos, así que se leen del último checkpoint del hilo (o de su
+  `:partial`): `merged` sin los `drop` de la política. No se descuenta el cupo
+  ni el tope de inline, y en el motor `claude` no se mira qué eligió publicar
+  la persona: la pista la confirma una persona igualmente. Dos hallazgos son
+  pareja si están en el mismo fichero a `BLOCK_MAX_DISTANCE` líneas o menos, o
+  dicen el mismo título (081 D1). El texto no decide la pareja, porque los dos
+  motores redactan distinto, pero ordena las candidatas de un mismo sitio, uno a
+  uno. No se reutiliza el matcher del harness: casa hallazgos con etiquetas por
+  fragmentos, y aquí no hay etiquetas. Como Postgres no publica puerto, la orden
+  corre en un contenedor de un solo uso de `eval-worker`, como
+  `make eval-promover`. La lógica vive en `src/agent_review/maestro.py` y el
+  script solo traduce argumentos.
+
 ## Orden y dependencias
 
 ```mermaid
