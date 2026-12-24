@@ -769,9 +769,11 @@ botón y `F1`, panel de ayuda, glosario, pantallas, guías y tooltips de
 Evaluaciones). Implementada con el PR #134 y archivada el 2026-12-24:
 [081](iniciativas/archivo/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
 solo sitio del cupo: el mismo título, en sitios lejanos del mismo fichero, y la
-cabecera dice «retenidos»). En borrador, sin código:
-[082](iniciativas/082-evaluador-que-propone/spec.md) (el
-evaluador propone mejoras y las mide). Implementada con el PR #132 y archivada el 2026-12-24:
+cabecera dice «retenidos»). Sustituida por la 088 y archivada el 2026-12-24, sin código:
+[082](iniciativas/archivo/082-evaluador-que-propone/spec.md) (el evaluador propone
+mejoras). En borrador, sin código: [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
+evaluador afina el grafo entero: grabación completa, barrido sin coste, un
+examen por nodo y Claude Code como analista). Implementada con el PR #132 y archivada el 2026-12-24:
 [085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
 contar lo que pasó: un caso sin grabación sale en gris, «Fallar si falla un
 control» solo viaja con Repetición, un *replay* mide todos los casos y el control

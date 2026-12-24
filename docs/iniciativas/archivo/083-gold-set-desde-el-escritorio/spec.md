@@ -12,7 +12,7 @@
 ## Objetivo
 
 Que todo lo que hoy se hace con `make eval` y `make eval-banco`, y lo que añada
-el evaluador de la [082](../../082-evaluador-que-propone/spec.md), se pueda hacer
+el evaluador de la [082](../082-evaluador-que-propone/spec.md), se pueda hacer
 también desde el escritorio, con el mismo resultado que en la consola.
 
 Hoy el escritorio hace dos cosas con el gold set:

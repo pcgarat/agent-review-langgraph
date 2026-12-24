@@ -33,16 +33,23 @@ lo mismo) quedó implementada con el PR #129 y se archivó el 2026-12-24. La
 quedó implementada con el PR #130 y se archivó el 2026-12-24. La
 [081](archivo/081-mismo-hecho-un-solo-bloque/spec.md) (el mismo hecho ocupa un
 solo sitio del cupo) quedó implementada con el PR #134 y se archivó el
-2026-12-24. La 082 sigue en borrador: no hay código hasta que una
-persona apruebe su spec. La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
+2026-12-24. La
+[082](archivo/082-evaluador-que-propone/spec.md) (el evaluador propone
+mejoras) quedó sustituida por la 088 sin llegar a código y se archivó el
+2026-12-24. Al ampliar su alcance al grafo entero había abierto la 087 (el
+banco mide el grafo entero), que se borró el mismo día sin llegar a código; su
+contenido pasó a la [088](088-evaluador-que-afina-el-grafo/spec.md) (el
+evaluador afina el grafo entero). La 088 sigue en borrador, con todas sus
+preguntas resueltas: no hay código hasta que una persona apruebe su spec. La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
 
 Todas mejoran la review automática o su observabilidad. El orden de
 implementación propuesto, revisado el 2026-12-24 con la 081 ya archivada,
-deja a la 082 (el evaluador que propone) sin puesto todavía; se apoya en la
-083, ya archivada.
+deja a la 088 (el evaluador afina el grafo entero) sin puesto todavía:
+espera aprobación. Sustituye a la 082, ya archivada, mide cada nodo y usa
+Claude Code como analista.
 
 La 072 (un nodo con modelo que redactaba el texto publicado) y la 078 (un
 registro escrito por cada nodo) se retiraron el 2026-12-22, antes de medir. Lo
@@ -53,7 +60,7 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 082 | [El evaluador propone mejoras y las mide](082-evaluador-que-propone/spec.md) | borrador, abierta el 2026-12-23. Sobre corridas del gold set y, bajo demanda, sobre ejecuciones reales. Se apoya en la 083, archivada |
+| 088 | [El evaluador afina el grafo entero](088-evaluador-que-afina-el-grafo/spec.md) | borrador, abierta el 2026-12-24; recoge la 087, borrada sin código el mismo día. Grabación completa, barrido sin coste, un examen por nodo, ruido medido y Claude Code como analista con la skill `afinar-grafo`. D9–D14 resuelven sus seis preguntas: sustituye a la 082, lee PR reales bajo demanda, casos apartados en Postgres, guías del orquestador en el repo, sin tope de gasto; la señal de producción va aparte |
 
 ## Pendientes humanos o externos
 
@@ -61,8 +68,8 @@ Ninguno. La P7 (rotar la API key de `nan.builders` que quedó expuesta en el cha
 de diseño) se dio por hecha el 2026-12-24.
 
 Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
-(2026-12-06), y 072 y 078 (2026-12-22). La historia queda en git.
+(2026-12-06), 072 y 078 (2026-12-22), y 087 (2026-12-24). La historia queda en git.
 
-Siguiente número libre: **087**. La Fase 4
+Siguiente número libre: **089**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.
