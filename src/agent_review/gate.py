@@ -190,7 +190,9 @@ def _reason(
         return _pattern_reason(code, SURFACE_PATTERNS[role])
     if role in SURFACE_PATTERNS:
         return _pattern_reason(changes, SURFACE_PATTERNS[role])
-    # `previous_comments` no entra con el motor `llm`: no hay lector de hilos.
+    # `previous_comments` no entra por la puerta: la puerta no lee los hilos del PR.
+    # Sin orquestador no hay quien los lea; con él, los lee `select` y `roster` la
+    # deja entrar si hay comentarios ajenos, sin pasar por aquí (077 D6).
     return None
 
 

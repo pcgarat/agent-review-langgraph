@@ -114,7 +114,7 @@ def test_despliegue_exige_migracion_y_ddl_arriesgado() -> None:
     assert _admit(no_migration, ["deployment_verification"])[0] == {}
 
 
-def test_previous_comments_no_entra_con_el_motor_llm() -> None:
+def test_previous_comments_no_entra_por_la_puerta() -> None:
     assert _admit(_block("src/a.py"), ["previous_comments"]) == ({}, ["previous_comments"])
 
 

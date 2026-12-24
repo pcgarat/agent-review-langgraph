@@ -28,10 +28,10 @@
 
 ## Bloque B — `select` lo sabe y la ficha lo cuenta
 
-- [ ] **PO6** `_select_note` con «Declinadas por la puerta» y «Presupuesto».
-- [ ] **PO7** La traza enseña las rechazadas en `select` y el motivo en
+- [x] **PO6** `_select_note` con «Declinadas por la puerta» y «Presupuesto».
+- [x] **PO7** La traza enseña las rechazadas en `select` y el motivo en
       «No entran» de `scope`.
-- [ ] **PO8** Corregir el comentario de `gate.py` sobre `previous_comments`.
+- [x] **PO8** Corregir el comentario de `gate.py` sobre `previous_comments`.
 
 **Checkpoint B.** Una review real con orquestador enseña las rechazadas en la
 ficha y los dos bloques nuevos en el prompt de `select`.

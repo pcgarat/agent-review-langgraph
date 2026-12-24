@@ -18,7 +18,12 @@ from agent_review.domain.models import (
 )
 from agent_review.errors import NotFound
 from agent_review.gate import STANDARDS_FILES
-from agent_review.graph.build import _downgrade_protected, _verification_candidates, build_graph
+from agent_review.graph.build import (
+    _downgrade_protected,
+    _select_note,
+    _verification_candidates,
+    build_graph,
+)
 from agent_review.orchestrator import (
     match_learnings,
     parse_depth,
@@ -381,8 +386,11 @@ class _NoStandardsVcs(FakeVcs):
         return super().get_file(repo, path, ref=ref)
 
 
-def _peers_graph(answers: list[str], roles: list[str]) -> tuple[object, dict[str, int]]:
+def _peers_graph(
+    answers: list[str], roles: list[str], *, budget_total: int | None = None
+) -> tuple[object, dict[str, int], _Orchestrator]:
     seen: dict[str, int] = {}
+    port = _Orchestrator(answers)
     reviewers = []
     for role in roles:
         reviewer = _Peers(role, [])
@@ -392,15 +400,16 @@ def _peers_graph(answers: list[str], roles: list[str]) -> tuple[object, dict[str
         vcs=_NoStandardsVcs(diff=_DIFF),
         reviewers=reviewers,
         policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
-        orchestrator=_Orchestrator(answers),  # type: ignore[arg-type]
+        orchestrator=port,  # type: ignore[arg-type]
+        budget_total=budget_total,
     ).compile()
-    return graph, seen
+    return graph, seen, port
 
 
 def test_select_no_despacha_lo_que_la_puerta_declino() -> None:
     # 077, el caso del PR 107: `project_standards` declinada por la puerta y
     # propuesta por `select` no sale; `llm_peers` cuenta las que corren.
-    graph, seen = _peers_graph(
+    graph, seen, port = _peers_graph(
         [
             '{"depth":"full","reason":"toca varias cosas"}',
             '{"intent":"suma uno"}',
@@ -408,6 +417,7 @@ def test_select_no_despacha_lo_que_la_puerta_declino() -> None:
             '{"role":"testing","reason":"hay código"}]}',
         ],
         ["correctness", "security", "arch", "testing", "project_standards"],
+        budget_total=1000,
     )
     result = graph.invoke(  # type: ignore[attr-defined]
         {"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []}
@@ -421,17 +431,24 @@ def test_select_no_despacha_lo_que_la_puerta_declino() -> None:
         "sin ficheros de criterios en `head`"
     )
     assert set(seen.values()) == {3}
+    # 077 D2: `select` ve la declinada con su motivo y el presupuesto.
+    prompt = port.prompts[-1]
+    assert "Declinadas por la puerta" in prompt
+    assert "- project_standards: sin ficheros de criterios en `head`" in prompt
+    admitted = len(result["admitted_personas"])
+    assert f"1000 tokens en total, {admitted} personas admitidas" in prompt
+    assert f"tope de {2 * 1000 // admitted} por persona" in prompt
 
 
 def test_llm_peers_cuenta_las_que_corren_en_lite_y_focused() -> None:
-    graph, seen = _peers_graph(
+    graph, seen, _ = _peers_graph(
         ['{"depth":"lite","reason":"pequeño"}'], ["correctness", "security", "testing"]
     )
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})  # type: ignore[attr-defined]
     assert seen == {"correctness": 2, "security": 2}
     # 077 D7: con una línea de churn, la puerta declina `adversarial` y `focused`
     # ya no la suma.
-    graph, seen = _peers_graph(
+    graph, seen, _ = _peers_graph(
         ['{"depth":"focused","reason":"medio"}'],
         ["correctness", "security", "adversarial", "testing"],
     )
@@ -634,3 +651,13 @@ def test_un_pr_sin_cuerpo_llega_a_intent_con_la_frase_fija() -> None:
     ).compile()
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     assert "Este PR no trae cuerpo." in prompts[1]
+
+
+def test_el_cuaderno_de_select_sin_declinadas_ni_tope() -> None:
+    note = _select_note({"correctness": "entra siempre"}, [], None)
+    assert "Declinadas" not in note
+    assert "Presupuesto:\n- sin tope" in note
+    # Un hilo de antes no tiene `declined_reasons`.
+    old = _select_note({}, [], [], declined=["swift_ios"], budget_total=500)
+    assert "- swift_ios: sin motivo" in old
+    assert "500 tokens en total, 0 personas admitidas, tope de 500 por persona" in old

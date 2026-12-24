@@ -1245,8 +1245,33 @@ def _select_note(
     admitted: Mapping[str, str],
     matches: Sequence[str],
     comments: Sequence[str] | None,
+    *,
+    declined: Sequence[str] = (),
+    declined_reasons: Mapping[str, str] | None = None,
+    budget_total: int | None = None,
 ) -> str:
-    lines = [_roster_note(admitted), "Coincidencias en docs/solutions/:"]
+    """Cuaderno de `select`: la puerta, lo que declinó y por qué, y lo que cuesta (077 D2).
+
+    Una propuesta fuera de la puerta no se despacha (077 D1): `select` tiene que
+    saberlo antes de proponer. El tope es el de `LlmReviewer._limit_for` con las
+    admitidas; si `select` deja fuera a alguna, el tope real sube.
+    """
+    lines = [_roster_note(admitted)]
+    reasons = declined_reasons or {}
+    if declined:
+        lines.append("Declinadas por la puerta (no se despachan aunque las propongas):")
+        lines.extend(f"- {role}: {reasons.get(role) or 'sin motivo'}" for role in declined)
+    lines.append("Presupuesto:")
+    if budget_total is None:
+        lines.append("- sin tope")
+    else:
+        peers = len(admitted)
+        limit = 2 * budget_total // peers if peers else budget_total
+        lines.append(
+            f"- {budget_total} tokens en total, {peers} personas admitidas, "
+            f"tope de {limit} por persona"
+        )
+    lines.append("Coincidencias en docs/solutions/:")
     if matches:
         lines.extend(f"- {item}" for item in matches)
     else:
@@ -2399,7 +2424,15 @@ def build_graph(
         matches = list(state.get("learnings_matches") or [])
         request = ReviewRequest.model_validate(state["request"])
         comments = foreign_review_comments(read_review_comments(vcs, request.repo, request.pr_id))
-        text, tokens = _ask("select", state, notebook=_select_note(admitted, matches, comments))
+        note = _select_note(
+            admitted,
+            matches,
+            comments,
+            declined=list(state.get("declined_personas") or []),
+            declined_reasons=state.get("declined_reasons"),
+            budget_total=state.get("budget_total"),
+        )
+        text, tokens = _ask("select", state, notebook=note)
         proposed = parse_reviewers(text or "")
         unread = list(state.get("orchestrator_unread") or [])
         if proposed is None:
