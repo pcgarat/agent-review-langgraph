@@ -93,9 +93,11 @@ La medida tiene dos configuraciones
   entraron (`skill_roster` o, sin orquestador, la puerta), las declinadas y si
   alguna lee ficheros. Los diales de la medida son los de fábrica en cualquier
   máquina: un dial no se lee del entorno ni del `.env`.
-  Graba en `recorded_grafo.json`, que ningún caso tiene todavía: hasta regrabar
-  (AF6), `make eval` imprime el oráculo. Un caso sin `fixtures/head` no se mide
-  con esta configuración.
+  Graba en `recorded_grafo.json`, que tienen los siete casos (grabados el
+  2026-12-24). Un caso sin `fixtures/head` no se mide con esta configuración.
+  Grabar el grafo con la clave del stack, y no con la del `.env` local, es
+  correr `scripts/eval.py record` en un contenedor de un solo uso de
+  `eval-worker` con `tests/eval` montado con escritura, como `make eval-promover`.
 - **`correctness`**, la medida de siempre: un revisor, sin orquestador ni
   `seams`, con `TOOLS` y `VERIFIER` como interruptores. Lee `recorded.json` o
   `recorded_tools.json`. `TOOLS=1` y `VERIFIER=1` la eligen solos, también con

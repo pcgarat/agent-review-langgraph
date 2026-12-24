@@ -21,7 +21,7 @@
       rompe.
 - [x] **AF5** La clave de `finding_sources` lleva la persona: dos personas con
       el mismo id del modelo no se pisan. Test.
-- [ ] **AF6** Regrabar los siete casos con la fábrica nueva (en vivo, con aviso
+- [x] **AF6** Regrabar los siete casos con la fábrica nueva (en vivo, con aviso
       de llamadas) y promoverlos.
 - [ ] **AF39** El escritorio elige la configuración de la medida (`grafo` o
       `correctness`) al lanzar una medida o una grabación, y la corrida la enseña.
