@@ -284,9 +284,27 @@ def _carpeta_vacia(ruta: Path) -> bool:
         return False
 
 
+def asegurar_ficheros_git(casa: Path) -> None:
+    """Crea vacíos `~/.gitconfig` y `~/.ssh/known_hosts` si faltan (089).
+
+    `stack-status` los monta y Compose se para si no están. Vacíos no cambian
+    nada: hacer oficial y subir la rama dicen qué falta.
+    """
+    for ruta, modo in ((casa / ".gitconfig", 0o644), (casa / ".ssh" / "known_hosts", 0o600)):
+        if ruta.is_dir():
+            raise ErrorDeArranque(
+                f"{ruta} es una carpeta y tiene que ser un fichero. Si está vacía, la creó"
+                " Docker y es de root: bórrala como administrador y repite `make up`"
+            )
+        if not ruta.exists():
+            ruta.parent.mkdir(mode=0o700, exist_ok=True)
+            ruta.touch(mode=modo)
+
+
 def asegurar_plano() -> str:
     """`.env` mínimo y, si falta, `data/stack.env` a partir de lo cifrado o del `.env` viejo."""
     comprobar_carpetas()
+    asegurar_ficheros_git(Path.home())
     actual = leer_dotenv(ROOT / ".env")
     cifrado = decrypt_sops(ROOT / "secrets" / "dev.env") or {}
     imported = {**cifrado, **{k: v for k, v in actual.items() if k != "POSTGRES_PASSWORD"}}

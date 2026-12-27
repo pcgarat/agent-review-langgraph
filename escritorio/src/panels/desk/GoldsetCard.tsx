@@ -23,6 +23,7 @@ import {
   type RecordingConfig,
 } from '@/panels/desk/goldset'
 import { JobProgress } from '@/panels/desk/JobProgress'
+import { PushBranch } from '@/panels/desk/PushBranch'
 import { openGoldsetCards } from '@/panels/desk/reviewTabs'
 import { requestReviewsRefresh } from '@/panels/desk/reviews'
 import { useSession } from '@/session/session'
@@ -226,6 +227,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     <div className="panel-scroll">
       <Flex vertical gap={12}>
         {error ? <Alert type="error" title={error} /> : null}
+        {isOperador ? <PushBranch /> : null}
         {!list.candidates_available ? (
           <Alert
             type="warning"

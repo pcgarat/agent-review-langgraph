@@ -55,11 +55,12 @@ function DiffLines({ lines }: { lines: string[] }) {
 /** Una grabación provisional (candidata, `gr-…`): qué cambia frente a la oficial y cómo se hace oficial (083 D4). */
 export function CandidateCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
   const candidateId = params.panel === 'candidate' ? params.candidateId : ''
-  const { notification } = App.useApp()
+  const { notification, modal } = App.useApp()
   const { isOperador } = useSession()
   const [detail, setDetail] = useState<CandidateDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
+  const [promoteNote, setPromoteNote] = useState<string | null>(null)
   const busy = useRef(false)
 
   useEffect(() => {
@@ -80,6 +81,77 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
       live = false
     }
   }, [candidateId])
+
+  async function promote() {
+    if (busy.current || detail === null) return
+    busy.current = true
+    try {
+      const result = await api.post<{
+        committed: boolean
+        /** `false`: el fichero ya estaba igual en la rama y `sha` es un commit anterior. */
+        created?: boolean
+        sha: string
+        branch: string
+        commit_error?: string
+        /** `true`: se cortó la espera y el commit puede haberse hecho. */
+        commit_unknown?: boolean
+        path: string
+      }>(`/api/eval/candidates/${encodeURIComponent(candidateId)}/promote`, { confirm: true })
+      if (result.committed && result.created === false) {
+        setPromoteNote(
+          `Quedó oficial. ${result.path} ya estaba igual en ${result.branch}, así que no hay commit nuevo.`,
+        )
+      } else if (result.committed) {
+        setPromoteNote(
+          `Quedó oficial en ${result.path}, commit ${result.sha.slice(0, 7)} en ${result.branch}. Subir la rama es aparte, en Casos de prueba.`,
+        )
+      } else if (result.commit_unknown) {
+        setPromoteNote(
+          `El fichero ya está en el caso, pero no se sabe si el commit se hizo: ${result.commit_error ?? 'error'}. Míralo con git log antes de terminarlo a mano.`,
+        )
+      } else {
+        setPromoteNote(
+          `El fichero ya está en el caso, pero el commit no se hizo: ${result.commit_error ?? 'error'}. Termínalo a mano.`,
+        )
+      }
+    } catch (caught) {
+      notification.error({
+        title: 'No se pudo hacer oficial',
+        description: failureText(caught, 'No se pudo hacer oficial'),
+        duration: 0,
+      })
+      busy.current = false
+      return
+    }
+    // Desde aquí ya es oficial: un fallo al releer la ficha no lo desmiente.
+    try {
+      setDetail(await api.get<CandidateDetail>(`/api/eval/candidates/${encodeURIComponent(candidateId)}`))
+    } catch (caught) {
+      setDetail({
+        ...detail,
+        candidate: { ...detail.candidate, promoted_at: new Date().toISOString() },
+        same: true,
+      })
+      notification.warning({
+        title: 'Ya es oficial, pero la ficha no se pudo actualizar',
+        description: failureText(caught, 'Vuelve a abrir la grabación para ver sus datos al día'),
+        duration: 0,
+      })
+    } finally {
+      busy.current = false
+    }
+  }
+
+  function askPromote() {
+    if (detail === null) return
+    modal.confirm({
+      title: 'Hacer oficial esta grabación',
+      content: `Se escribirá ${detail.candidate.recording} en el caso ${detail.candidate.case} y se hará un commit de ese solo fichero en la rama actual. El resto de cambios sin commit no entra. No se sube al remoto.`,
+      okText: 'Hacer oficial',
+      cancelText: 'Cancelar',
+      onOk: () => promote(),
+    })
+  }
 
   async function replay() {
     if (busy.current) return
@@ -187,6 +259,19 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
             <Typography.Text type="secondary">Gratis. Mide solo este caso, con estas respuestas en lugar de las oficiales.</Typography.Text>
           </Flex>
         ) : null}
+        {isOperador && item.promoted_at === null ? (
+          <Flex gap={8} align="center" wrap>
+            <Button onClick={askPromote} disabled={detail.fingerprint_ok === false}>
+              <HelpTip term="hacer-oficial" focusable={false}>
+                Hacerla oficial
+              </HelpTip>
+            </Button>
+            <Typography.Text type="secondary">
+              Escribe la grabación en el caso y hace el commit de ese fichero.
+            </Typography.Text>
+          </Flex>
+        ) : null}
+        {promoteNote !== null ? <Alert type="info" title={promoteNote} /> : null}
         {jobId !== null ? (
           <JobProgress key={jobId} jobId={jobId} onOpenRun={(runId) => openEval(containerApi, runId)} />
         ) : null}
@@ -195,12 +280,14 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
             <HelpTip term="hacer-oficial">Hacerla oficial</HelpTip>
           </Typography.Text>
           <Typography.Text type="secondary">
-            El escritorio no escribe en el repositorio. Desde la consola, en el repositorio y con el stack en marcha:
+            El botón escribe la grabación y hace el commit. Desde la consola, con el stack en marcha, también vale:
           </Typography.Text>
           <Typography.Text code copyable>
             {detail.promote}
           </Typography.Text>
-          <Typography.Text type="secondary">Después, revisa git diff y haz el commit.</Typography.Text>
+          <Typography.Text type="secondary">
+            `make eval-promover` solo escribe: después revisa git diff y haz el commit.
+          </Typography.Text>
         </Flex>
         {detail.same || detail.diff.length === 0 ? null : (
           <Flex vertical gap={4}>

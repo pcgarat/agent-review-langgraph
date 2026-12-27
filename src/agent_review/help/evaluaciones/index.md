@@ -59,4 +59,4 @@ El escritorio siempre pide confirmación antes de gastar. Los comandos de consol
 
 ## Quién puede hacer qué
 
-Cualquiera puede leer mediciones, casos y grabaciones. Para medir, grabar o lanzar reviews hace falta el rol de **operador**; el tuyo sale abajo a la derecha, en la barra de estado. Los capítulos 3, 5, 7 y 8 usan además la consola y el repositorio: si no trabajas con ellos, pide ayuda a alguien del equipo.
+Cualquiera puede leer mediciones, casos y grabaciones. Para medir, grabar, lanzar reviews, hacer oficial una grabación o subir la rama hace falta el rol de **operador**; el tuyo sale abajo a la derecha, en la barra de estado. Los capítulos 3, 5, 7 y 8 usan además la consola y el repositorio: si no trabajas con ellos, pide ayuda a alguien del equipo.

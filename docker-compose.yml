@@ -414,9 +414,10 @@ services:
     volumes:
       - claude_session:/var/claude-session
       - vcs_token:/var/vcs-token
-      # El gold set del repositorio, en solo lectura (083 D6): el escritorio ve un
-      # caso nuevo sin reconstruir la imagen y no puede escribir en él.
+      # El gold set del repositorio: el resto en solo lectura (083 D6) y el gold
+      # en escritura, para hacer oficial una candidata (089, ADR-0082).
       - ./tests/eval:/app/tests/eval:ro
+      - ./tests/eval/gold:/app/tests/eval/gold
       # La carpeta, no el fichero (051 D4): si `stack.env` falta, un bind de
       # fichero haría que Docker creara una carpeta de root en su lugar. `web`
       # lo crea al arrancar si no está.
@@ -505,8 +506,13 @@ services:
       - ALL
     # Root sin capacidades no lee `.env` ni `data/stack.env` (0600 del usuario
     # del host), y `compose` los necesita. Solo lectura; el socket ya da más.
+    # SETUID y SETGID: git corre como el dueño del repo, no como root (089).
+    # KILL: parar ese git, que ya es de otro usuario, si tarda demasiado.
     cap_add:
       - DAC_READ_SEARCH
+      - SETUID
+      - SETGID
+      - KILL
     security_opt:
       - no-new-privileges:true
     tmpfs:
@@ -521,9 +527,33 @@ services:
       STACK_COMPOSE: docker compose
       STACK_DOTENV: ${PWD}/.env
       STACK_ENV_FILE: ${PWD}/data/stack.env
+      # El commit no lo necesita; el push sí. Vacío: el preview lo dice.
+      SSH_AUTH_SOCK: /ssh-agent
+      GIT_CONFIG_GLOBAL: /git/config
+      GIT_SSH_COMMAND: ssh -o UserKnownHostsFile=/ssh/known_hosts -o StrictHostKeyChecking=yes
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PWD}:${PWD}:ro
+      # Commit y push de una grabación oficial (089). El resto del árbol sigue :ro.
+      - ${PWD}/.git:${PWD}/.git
+      - ${PWD}/tests/eval/gold:${PWD}/tests/eval/gold
+      # Si falta uno, Compose se para: en la forma corta Docker crearía en el
+      # home una carpeta de root con ese nombre. `make up` los crea vacíos.
+      - type: bind
+        source: ${HOME}/.gitconfig
+        target: /git/config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HOME}/.ssh/known_hosts
+        target: /ssh/known_hosts
+        read_only: true
+        bind:
+          create_host_path: false
+      # Sin agente entra un volumen vacío, no una carpeta del host. Es el socket
+      # que había al crear el contenedor: si cambia, hay que recrearlo.
+      - ${SSH_AUTH_SOCK:-ssh_agent_vacio}:/ssh-agent
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; port=os.environ.get('STACK_STATUS_PORT','8097'); urllib.request.urlopen(f'http://127.0.0.1:{port}/healthz').read()"]
       interval: 30s
@@ -541,6 +571,8 @@ volumes:
   vcs_token:
   gateway_token:
   gateway_egress:
+  # Lo que monta `stack-status` si no hay agente SSH. Nadie escribe en él.
+  ssh_agent_vacio:
 
 networks:
   reviews:

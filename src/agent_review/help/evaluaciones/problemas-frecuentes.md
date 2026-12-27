@@ -70,12 +70,20 @@ Las mediciones y las grabaciones provisionales se guardan ahí. Las grabaciones 
 
 ## No me deja hacer oficial una grabación
 
-| Mensaje de la consola | Qué hacer |
+| Mensaje | Qué hacer |
 |---|---|
 | Pide `CANDIDATA=gr-...` | Falta el nombre de la grabación en el comando |
 | No existe la candidata | Revisa el nombre |
 | Ya se promovió | Ya es oficial: no hay nada que hacer |
 | El caso cambió desde que se grabó | Ha caducado. Graba otra |
+| El gold set no se puede escribir desde aquí | Esta instalación no trabaja sobre el repositorio. Hazlo por consola |
+| Git no tiene `user.name` y `user.email` | Falta configurar tu identidad de git en el equipo |
+| Hay un merge, un rebase, un cherry-pick o un revert a medias, o conflictos sin resolver | Termínalo y vuelve a intentarlo |
+| Hay otro git en marcha, o quedó `.git/index.lock` | Espera a que acabe. Si no hay ninguno en marcha, borra ese fichero |
+| `commit.gpgsign` está activo y aquí no se puede firmar | El repositorio pide commits firmados y el servicio no tiene tu clave. Hazlo por consola |
+| La base no responde | No ha cambiado nada: inténtalo más tarde |
+| El fichero ya está en el caso, pero el commit no se hizo | Ya está guardada: haz tú el commit |
+| No se sabe si el commit se hizo | Tardó demasiado en contestar. Míralo con `git log` y, si no está, haz tú el commit |
 
 ## Una medición antigua usa otras palabras
 

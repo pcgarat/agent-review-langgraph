@@ -61,14 +61,34 @@ Cuesta dinero, una vez.
 
 ### Hacerla oficial
 
-El escritorio no escribe en el repositorio, así que este paso es de consola. La pantalla de la grabación te da el comando listo para copiar:
+Hace falta el rol de operador. En la pantalla de la grabación:
+
+1. Mira la **Diferencia con la oficial**.
+2. Pulsa **Hacerla oficial** y confirma. Se guarda en su caso y se hace el commit de ese solo fichero, en la rama en la que esté el repositorio. Tus otros cambios sin commit no entran.
+3. Lee el resultado: dice qué commit se ha hecho. Si la grabación ya estaba igual en la rama, dice que no hay commit nuevo.
+
+Ya es la oficial en tu rama. Para que la tenga el resto del equipo falta [subir la rama](#subir-la-rama).
+
+También se puede por consola. La pantalla te da el comando listo para copiar, que guarda el fichero pero no hace el commit:
 
 ```
 make eval-promover CANDIDATA=gr-1a2b3c4d
 git diff tests/eval/gold/
 ```
 
-El primero la guarda en su caso; el segundo te enseña qué ha cambiado, que debe ser solo ese fichero. Haz el commit y ya es la oficial.
+### Subir la rama
+
+En **Casos de prueba**, pulsa **Subir la rama**. Te enseña los commits y los ficheros que saldrían; nada se sube hasta que confirmas.
+
+> [!WARNING]
+> Sube **todos** los commits de la rama que aún no están en el remoto, no solo el de la grabación. Lee la lista antes de confirmar.
+
+Nunca fuerza el envío. Si la rama va por detrás del remoto, o no está el agente SSH, no deja subir y dice por qué. Si la rama cambia mientras lees la lista, tampoco sube: vuelve a abrirla.
+
+> [!TECH]
+> El commit y el `git push` los hace el servicio `stack-status`, con la identidad de git y el agente SSH de tu equipo (ADR-0082).
+
+### La grabación completa
 
 Las variantes gratis usan su propia grabación, la completa. Si también ha caducado, se renueva con `make eval-completa` (cuesta dinero y no pide confirmación) y se hace oficial igual.
 

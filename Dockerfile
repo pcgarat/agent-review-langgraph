@@ -117,14 +117,19 @@ ENTRYPOINT ["/usr/local/bin/nan-gateway-egress.sh"]
 FROM app AS stack-status
 # En Debian 13 `docker.io` es solo el demonio: el cliente va en `docker-cli`,
 # que `--no-install-recommends` dejaba fuera. El build falla si falta.
+# `openssh-client` es para el push de la rama (089) y `libnss-wrapper`, para que
+# ssh encuentre un usuario con el UID del dueño del repo, que la imagen no conoce.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends docker-cli ca-certificates curl \
+         openssh-client libnss-wrapper \
     && mkdir -p /usr/libexec/docker/cli-plugins \
     && curl -fsSL https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64 \
          -o /usr/libexec/docker/cli-plugins/docker-compose \
     && chmod 755 /usr/libexec/docker/cli-plugins/docker-compose \
     && docker --version \
     && docker compose version \
+    && ssh -V \
+    && ldconfig -p | grep -q libnss_wrapper \
     && rm -rf /var/lib/apt/lists/*
 
 # Sirve el escritorio y reenvía el API a `web`. No es la etapa por defecto.

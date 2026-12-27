@@ -13,7 +13,7 @@ Cuando grabas un caso de nuevo, las respuestas del modelo no sustituyen a las of
 1. **Mira la etiqueta de estado.** Si dice «caducada», el caso ha cambiado y ya no sirve: graba otra.
 2. **Pulsa Medir con esta grabación.** Es gratis y te dice qué nota sacaría.
 3. **Compárala** con la última medición de ese caso, con [Comparar con…](saber-si-mejora#comparar-dos-mediciones).
-4. **Si te convence, hazla oficial** con el comando que sale en la pantalla, y haz el commit. Está explicado en el [capítulo 7](aplicar-el-cambio#hacerla-oficial).
+4. **Si te convence, pulsa Hacerla oficial.** Se guarda en su caso con un commit. Está explicado en el [capítulo 7](aplicar-el-cambio#hacerla-oficial).
 5. **Si no, no hagas nada.** Dejarla aquí no molesta.
 
 Si dudas, mira [cuándo hacerla oficial y cuándo no](operativa-normal#cuando-hacer-oficial-una-grabacion-provisional).

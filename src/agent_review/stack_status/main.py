@@ -10,7 +10,15 @@ from collections.abc import Callable
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
+from agent_review.gold_git import (
+    GoldGitError,
+    commit_ready,
+    commit_recording,
+    push_branch,
+    push_preview,
+)
 from agent_review.settings import get_settings
 from agent_review.stack_launch import (
     LAUNCH_LOG,
@@ -40,6 +48,27 @@ Restarter = Callable[[str], None]
 Launcher = Callable[[LaunchLog], None]
 PendingReader = Callable[[], list[ServicePending]]
 LogReader = Callable[[str, int], ContainerLogReport]
+CommitReady = Callable[[], dict[str, object]]
+CommitFn = Callable[[str, str, str], dict[str, str]]
+PushPreview = Callable[[], dict[str, object]]
+PushFn = Callable[[str, str], dict[str, object]]
+
+
+class GoldCommitBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    message: str
+    body: str = ""
+
+
+class GoldPushBody(BaseModel):
+    """La rama y el commit de la vista previa que se confirmó."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    branch: str
+    head: str
 
 
 def create_app(
@@ -49,6 +78,10 @@ def create_app(
     launch_log: LaunchLog | None = None,
     pending_reader: PendingReader | None = None,
     log_reader: LogReader | None = None,
+    gold_ready: CommitReady | None = None,
+    gold_commit: CommitFn | None = None,
+    gold_preview: PushPreview | None = None,
+    gold_push: PushFn | None = None,
 ) -> FastAPI:
     app = FastAPI()
     log = launch_log if launch_log is not None else LAUNCH_LOG
@@ -154,6 +187,39 @@ def create_app(
     def stack_up_log(after: int = Query(default=0, ge=0)) -> dict[str, object]:
         """Log del último arranque desde `after` (ADR-0058). Redactado al escribirlo."""
         return log.snapshot(after)
+
+    @app.get("/gold/commit-ready")
+    def gold_commit_ready() -> dict[str, object]:
+        if gold_ready is not None:
+            return gold_ready()
+        return commit_ready()
+
+    @app.post("/gold/commit")
+    def gold_commit_one(body: GoldCommitBody) -> dict[str, str]:
+        try:
+            if gold_commit is not None:
+                return gold_commit(body.path, body.message, body.body)
+            return commit_recording(body.path, body.message, body.body)
+        except GoldGitError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    @app.get("/gold/push")
+    def gold_push_preview() -> dict[str, object]:
+        try:
+            if gold_preview is not None:
+                return gold_preview()
+            return push_preview()
+        except GoldGitError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    @app.post("/gold/push")
+    def gold_push_now(body: GoldPushBody) -> dict[str, object]:
+        try:
+            if gold_push is not None:
+                return gold_push(body.branch, body.head)
+            return push_branch(body.branch, body.head)
+        except GoldGitError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     return app
 

@@ -55,6 +55,10 @@ La casilla **Terminar con error si hay errores graves** no cambia la nota: es pa
 
 **Medir** pone nota. **Lanzar reviews completas** pasa los siete casos por la configuración publicada y te deja leer qué hizo cada paso; siempre se paga y no hace caso de lo que hayas elegido en el formulario. Está en el [capítulo 9](ver-una-review-por-dentro). El botón «Lanzar los casos de prueba», de la pestaña Lanzar, hace lo mismo.
 
+## Subir la rama
+
+El botón **Subir la rama**, encima de la tabla, manda al remoto los commits que aún no están allí, por ejemplo los de hacer oficial una grabación. Antes te enseña cuáles son y pide confirmación. Está explicado en el [capítulo 7](aplicar-el-cambio#subir-la-rama).
+
 ## Antes de gastar
 
 Si lo que pides se paga, sale una estimación con el número **mínimo** de llamadas al modelo. Puede acabar siendo bastante más. Nada se gasta hasta que pulsas **Gastar y lanzar**, y después no se puede cancelar.

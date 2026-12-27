@@ -457,7 +457,7 @@ No afecta a nadie. Si no te convence, puedes dejarla así.
 
 ### Ya es oficial {#ya-es-oficial}
 
-Se copió a su caso. Falta el commit si nadie lo ha hecho todavía.
+Se copió a su caso. Si se hizo por consola, puede faltar el commit.
 
 ### Provisional caducada {#provisional-caducada}
 
@@ -473,9 +473,15 @@ No sustituiría a ninguna: sería la primera de este tipo en el caso.
 
 ### Hacer oficial {#hacer-oficial}
 
-Guarda estas respuestas en el repositorio para que las use todo el mundo. Se hace con un comando y un commit.
+Guarda estas respuestas en su caso y hace el commit de ese fichero en la rama actual. No lo sube al remoto.
 
 [Cuándo hacerlo](operativa-normal#cuando-hacer-oficial-una-grabacion-provisional) y [cómo se hace](aplicar-el-cambio#hacerla-oficial).
+
+### Subir la rama {#subir-rama}
+
+Manda al remoto todos los commits de la rama actual que aún no están allí, no solo la última grabación. Antes te los enseña.
+
+[Cómo se sube](aplicar-el-cambio#subir-la-rama).
 
 ### Diferencia con la oficial {#diferencia-con-la-oficial}
 

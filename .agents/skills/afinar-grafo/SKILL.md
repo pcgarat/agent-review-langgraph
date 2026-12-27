@@ -151,8 +151,9 @@ make eval-apartados
 ```
 
 Grabación completa, si falta y una persona pide pagarla. Avisa del mínimo
-de llamadas, deja una candidata `gr-…` en Postgres. Promoverla escribe en
-`tests/eval/gold/` y no se hace sin que la persona lo pida:
+de llamadas, deja una candidata `gr-…` en Postgres. Hacerla oficial escribe
+en `tests/eval/gold/` y no se hace sin que la persona lo pida. El escritorio
+también commitea ese fichero; la consola no:
 
 ```bash
 make eval-completa CASE=s-reembolso
