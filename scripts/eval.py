@@ -19,6 +19,14 @@ tamaño, nunca lo que el caso contiene.
 `apartados` (`make eval-apartados`, 088 AF30) mide los casos apartados en
 *replay* y escribe solo cifras agregadas y el veredicto.
 
+`barrido` (`make eval-barrido`, 088 AF17) mide en *replay* sobre
+`recorded_completa.json` las variantes de roster, verificador, política, cupo
+e inline. Sin red.
+
+`examen` (`make eval-examen`, 088 AF20) pone un nodo en vivo, reproduce el
+resto desde `recorded_completa.json` y repite *k* pasadas de fábrica y
+candidata. Gasta modelo.
+
 Dos configuraciones (088): `grafo`, por defecto, es el grafo de producción con
 los diales de fábrica y graba en `recorded_grafo.json`; `correctness` es la
 medida de siempre, con `--tools` y `--verifier` y sus ficheros de antes.
@@ -68,18 +76,25 @@ def main(argv: list[str] | None = None) -> int:
             "maestro",
             "apartar",
             "apartados",
+            "barrido",
+            "examen",
         ),
         help=(
             "report (replay), record (regraba), live (modelo real), banco, buscar, "
             "promover (escribe una grabación candidata en su caso), maestro (pistas "
             "de una review claude frente a una llm del mismo commit), apartar (guarda "
-            "un caso apartado en Postgres) o apartados (mide los apartados; solo agregados)"
+            "un caso apartado en Postgres), apartados (mide los apartados; solo agregados), "
+            "barrido (replay sobre la grabación completa; sin red) "
+            "o examen (un nodo en vivo, el resto en replay; gasta modelo)"
         ),
     )
     parser.add_argument(
         "--candidata",
         default=None,
-        help="id de la grabación candidata que promueve `promover` (gr-...)",
+        help=(
+            "id de la grabación candidata que promueve `promover` (gr-...), "
+            "o nombre/ruta del YAML de configuración que mide `examen`"
+        ),
     )
     parser.add_argument(
         "--raiz",
@@ -163,6 +178,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--json", action="store_true", help="`maestro`: salida en JSON")
     parser.add_argument(
+        "--nodo",
+        default="",
+        help="`examen`: persona, orchestrator, verifier o seams",
+    )
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=3,
+        help="`examen`: pasadas de fábrica y de candidata (3)",
+    )
+    parser.add_argument(
         "--caso",
         default="",
         help="`apartar`: directorio del caso, fuera del repo (make eval-apartar CASO=<dir>)",
@@ -181,6 +207,10 @@ def main(argv: list[str] | None = None) -> int:
         return _apartar(args.caso)
     if args.mode == "apartados":
         return _apartados()
+    if args.mode == "barrido":
+        return _barrido(args.case)
+    if args.mode == "examen":
+        return _examen(args.nodo, args.candidata, args.case, args.k)
     verifier = args.verifier == "on"
     config = args.config or (CONFIG_CORRECTNESS if args.tools or verifier else CONFIG_GRAFO)
     try:
@@ -264,6 +294,32 @@ def _apartar(directory: str) -> int:
         f"{content.size} bytes. No se ha escrito nada en el repo."
     )
     return 0
+
+
+def _barrido(case: str | None) -> int:
+    """Barrido sin coste sobre la grabación completa (088 AF17)."""
+    sys.path.insert(0, str(ROOT / "tests" / "eval"))
+    import barrido  # type: ignore[import-not-found]
+
+    argv = ["--case", case] if case else []
+    return int(barrido.main(argv))
+
+
+def _examen(nodo: str, candidata: str | None, case: str | None, k: int) -> int:
+    """Examen de un nodo (088 AF20). Un nodo en vivo; el resto, replay."""
+    sys.path.insert(0, str(ROOT / "tests" / "eval"))
+    import examen  # type: ignore[import-not-found]
+
+    if not nodo or not candidata:
+        print(
+            "examen pide --nodo y --candidata (make eval-examen NODO=... CANDIDATA=...)",
+            file=sys.stderr,
+        )
+        return 2
+    argv = ["--nodo", nodo, "--candidata", candidata, "--k", str(k)]
+    if case:
+        argv.extend(["--case", case])
+    return int(examen.main(argv))
 
 
 def _apartados() -> int:

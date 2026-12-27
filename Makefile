@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
-	eval eval-banco eval-promover eval-completa eval-buscar eval-maestro eval-apartar eval-apartados apparmor twg-credentials env env-edit env-check env-reencrypt \
+	eval eval-banco eval-promover eval-completa eval-barrido eval-examen eval-buscar eval-maestro eval-apartar eval-apartados apparmor twg-credentials env env-edit env-check env-reencrypt \
 	permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
@@ -163,6 +163,16 @@ eval-completa: ## Grabación completa en vivo; deja una candidata promovible (CA
 	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
 	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
 	  eval-worker python scripts/eval.py record --config completa --sink candidate$(if $(CASE), --case "$(CASE)")
+
+# El barrido (088 AF17) es replay sobre recorded_completa.json: sin red, sin
+# contenedor y sin modelo. Un caso sin esa grabación sale inválido con motivo.
+eval-barrido: ## Barrido sin coste sobre la grabación completa (CASE=)
+	$(UV) run --extra $(EXTRAS) python scripts/eval.py barrido$(if $(CASE), --case "$(CASE)")
+
+# El examen (088 AF20) pone un nodo en vivo y el resto en replay. Gasta modelo.
+eval-examen: ## Examen de un nodo: vivo + replay, k pasadas (NODO=, CANDIDATA=, CASE=, K=)
+	@test -n "$(NODO)" && test -n "$(CANDIDATA)" || { echo "eval-examen pide NODO=... y CANDIDATA=..."; exit 2; }
+	$(UV) run --extra $(EXTRAS) python scripts/eval.py examen --nodo "$(NODO)" --candidata "$(CANDIDATA)"$(if $(CASE), --case "$(CASE)")$(if $(K), --k "$(K)")
 
 eval-buscar: ## Sale con error y no llama al proveedor
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py buscar

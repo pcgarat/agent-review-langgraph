@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-12-24
+Última modificación: 2026-12-27 | Creado: 2026-12-24
 
 # Plan: el evaluador afina el grafo entero
 
@@ -137,16 +137,15 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   veredicto de un hallazgo no depende de qué otros se verifican ni del orden:
   una llamada por hallazgo, en serie, sin los demás en el prompt (test). Pero el
   prompt lleva el `id` del hallazgo representante del merge, que lleva la
-  persona, y con más personas el representante puede ser otro. El barrido de
-  roster (AF15–AF17) no podrá servir por huella el veredicto grabado en la
-  completa cuando cambie el representante: tendrá que casarlo por hallazgo
-  (fichero, línea y título) o tratarlo como llamada que falta. Un test lo deja
-  escrito: entre `grafo` y la completa solo cambia ese `id`.
-- **`depth` distinto de `full` en el barrido (2026-12-24, AF12).** La completa
-  siempre sigue a `intent` y `select`, y las personas reciben la intención en su
-  contexto. Una variante del barrido con `depth` `lite` o `focused` necesitaría
-  las llamadas de las personas sin intención, que la completa no tiene: saldrá
-  `invalida` por llamada que falta, salvo que D lo resuelva.
+  persona, y con más personas el representante puede ser otro. Un test lo deja
+  escrito: entre `grafo` y la completa solo cambia ese `id`. *Enmienda del
+  2026-12-24 (D17):* el barrido no sirve el verificador por huella ni invalida
+  por el `id`; adjunta el veredicto del mismo grupo de merge.
+- **`depth` distinto de `full` en el barrido (2026-12-24, AF12; enmienda
+  D18).** La completa siempre sigue a `intent` y `select`, y las personas
+  reciben la intención en su contexto. Una variante del barrido con `depth`
+  `lite` o `focused` sale `invalida`. El barrido de roster corre sobre el
+  camino `full`.
 - **El barrido reutiliza el grafo en *replay*.** Una variante de roster se sirve
   como respuesta de `select`; una de verificador, como otro
   `verifier_max_findings` u otro umbral sobre los veredictos grabados; una de
@@ -154,6 +153,74 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   `quota()`. `build_graph` gana un parámetro `publish_quota`, con
   `PUBLISH_QUOTA` como valor por defecto. Una llamada grabada que la variante no
   pide se ignora; una que pide y no está, invalida la variante con su motivo.
+  *Enmienda del 2026-12-24 (ola 0):* `run_graph_case` y `evaluate_graph_detail`
+  aceptan `publish_quota` (por defecto el de fábrica) y lo pasan a
+  `build_graph` y a `publication_plan`. El worker sigue sin pasarlo.
+- **Decisiones de la ola 0 (2026-12-24).** Quedan fijadas para no pelear
+  `harness.py` entre el barrido y la candidata:
+  - Grabación completa: primero solo `s-reembolso`; los otros seis, cuando el
+    barrido sepa adjuntar veredictos.
+  - Barrido de roster: no se invalida por cambio de `id` del representante y
+    no se re-sirve `ReplayLlm` del verificador por huella. Se adjunta el
+    `VerificationResult` grabado del mismo grupo de merge (mismas reglas que
+    `_merge_groups` / `_merge_key`). Bajar `verifier_max_findings` o el umbral
+    solo elige a quién se adjunta; el resto queda `unverified`. Es una
+    aproximación respecto de producción, donde se re-verificaría al nuevo
+    representante. Sin match o grupo ambiguo, la variante sale `invalida` con
+    su motivo. AF20 no depende de esto: verificador en vivo, roster fijo.
+  - Rejilla uno a uno, no cartesiano. Ejes: roster, `verifier_max_findings`,
+    umbral del verificador, `severity_gate`, `publish_quota` y tope de inline.
+    Roster: fábrica, roster entero de la puerta, y dejar fuera o meter una
+    persona cada vez.
+  - Barrido y examen solo por CLI.
+  - ADR nuevo 0081 que amplía el 0071. El texto del ADR es AF37.
+  - YAML de candidata: solo las claves que cambian; `guias` (`guide` para
+    personas y `depth`/`intent`/`select`; `system` e `instructions` para el
+    verificador), `modelos` y diales de `Settings`. Se rechaza un rol
+    desconocido, una guía vacía, un fragmento `match` o una ruta de caso. Sin
+    `fixer` ni `cli`. El overlay real es AF19.
+- **Ganchos del harness (2026-12-24, ola 0).** `run_graph_case` acepta
+  `Settings` ya overlayados: el overlay del YAML es AF19. `CaseModels.mixed`
+  pone unos roles en vivo y el resto en *replay*; el motor del examen (AF20)
+  no entra en `harness.py`. El barrido tampoco: vive en `tests/eval/barrido.py`.
+- **Cómo quedan el barrido y la candidata (2026-12-24, AF17–AF19).**
+  `make eval-barrido [CASE=]` corre en local, sin contenedor: es *replay* sobre
+  `recorded_completa.json`. Un caso sin esa grabación sale `invalida` con
+  `sin completa` y no corta el resto. La rejilla es uno a uno. El roster de
+  fábrica es el que despacha una corrida con el `select` grabado y `depth`
+  `full`; `arch` no se deja fuera: `roster` lo reinserta si la puerta lo
+  admite. El orquestador y las personas se sirven por huella; el verificador
+  no: `SweepVerifier` adjunta el `VerificationResult` del mismo grupo de merge.
+  Sin match o grupo ambiguo, la variante sale `invalida`. `depth` `lite` o
+  `focused` también. La tabla da recall/precision/trampas en `merged`,
+  `policy` y publicado, llamadas, tokens e inline; debajo, recall único y
+  coste por persona de la grabación completa. La candidata es
+  `tests/eval/candidatas/<nombre>.yaml` (`guias`, `modelos`, `diales`);
+  `apply_candidata` la pone encima de `Settings`. Una guía de `select`
+  cambiada altera el prompt: cierra el checkpoint F.
+- **Cómo queda el examen (2026-12-24, AF20–AF23).**
+  `make eval-examen NODO=… CANDIDATA=… [CASE=] [K=3]` pone ese nodo en vivo y
+  reproduce el resto desde `recorded_completa.json`. `depth` se fija a `full`
+  para casar la completa. El roster queda el de fábrica salvo en el examen del
+  orquestador, donde `select` va en vivo. El verificador, si no es el nodo, se
+  adjunta como en el barrido; un hallazgo nuevo queda `unproven`. El ruido de
+  cada métrica es `max − min` de las pasadas de fábrica; una diferencia menor
+  sale `no concluyente`. `compare()` no cambia. Un rol con menos de 5
+  etiquetas sale `muestra insuficiente`. El motor vive en `tests/eval/examen.py`.
+- **Correcciones de la revisión de código (2026-12-27).** Lo que cambia respecto
+  de las notas anteriores:
+  - El puerto del nodo en vivo va en `LivePort`: da su coste aparte y dice si el
+    proveedor falló. No basta con la cobertura de la review: si otra persona leyó
+    el mismo fichero, sale entera.
+  - Una pasada inválida para el caso: no se pagan las que quedan. La consola
+    escribe cada caso al terminarlo.
+  - `run_graph_case` acepta `wrap_verifier`: el barrido mide con él todos los
+    turnos de cada veredicto, no una llamada por veredicto.
+  - Los diales de una candidata pasan `panel_config.publishable_value`, la misma
+    regla que al publicarlos.
+  - La base de «Lanzar reviews completas» es el último *replay* `grafo`
+    (`eval_runs.BASELINE_CELL`), no el de `fabrica`, que mide un solo revisor.
+  - La medida de los apartados corre con el log y la consola callados.
 - **El ruido sale de la fábrica.** Un examen en vivo corre *k* veces la fábrica
   y *k* la candidata sobre los mismos casos. El umbral de cada métrica es la
   diferencia más grande entre dos pasadas de la fábrica. `compare()` no cambia:
@@ -178,9 +245,10 @@ en el [todo](todo.md); el qué y el porqué, en la [spec](spec.md).
   regenerarla (borrarlo arrastraba el parche del peer y el manifiesto que se
   valida al arrancar). Las guías se leen con `persona_files.orchestrator_guides`
   y no entran en `persona_texts`, para que `0011` no cambie de comportamiento.
-  El harness no cambia: `graph_arguments` pasa las guías de
-  `settings.node_prompts` y el harness monta con `Settings()`, que es la
-  fábrica; la candidata llega con AF19. Un paso sin guía o con la guía vacía
+  `graph_arguments` pasa las guías de `settings.node_prompts`. El harness
+  monta con los `Settings` que recibe: por defecto los de fábrica, y una
+  candidata puede inyectar otros ya overlayados (ola 0). El overlay del YAML
+  es AF19. Un paso sin guía o con la guía vacía
   usa la de fábrica, en `build_graph`, en `role_body` y en
   `complete_node_prompts`. La migración que completa el dial es la `0028`; si
   otro bloque escribe otra migración antes de fusionar, se renumera la que

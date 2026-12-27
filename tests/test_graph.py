@@ -994,6 +994,21 @@ def test_tool_usage_viaja_al_outcome() -> None:
     assert "security" not in outcome.tool_usage
 
 
+def test_quote_for_anchor_quita_el_separador_del_modelo() -> None:
+    # El modelo cita `file:line -- código`. Sin quitar `--`, resolve_added_line
+    # no encuentra la línea y el hallazgo cae al resumen.
+    from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
+    from agent_review.graph.build import _quote_for_anchor
+
+    finding = make_finding().model_copy(
+        update={"evidence": ["tests/FooTest.php:3 -- falta assert"]}
+    )
+    quote = _quote_for_anchor(finding)
+    assert quote == "falta assert"
+    added = parse_unified_diff(_FOO_DIFF)["tests/FooTest.php"].added
+    assert resolve_added_line(added, quote) == 3
+
+
 def test_publish_sin_ancla_cae_al_resumen() -> None:
     vcs = FakeVcs(anchors={})
     reviewers: list[ReviewerPort] = [StaticReviewer("correctness", [make_finding()])]

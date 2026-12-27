@@ -24,11 +24,15 @@ from __future__ import annotations
 
 import base64
 import builtins
+import contextlib
+import io
 import json
+import logging
 import re
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -567,6 +571,26 @@ def _score_dir(directory: Path) -> tuple[Any, Any]:
     return report, run
 
 
+@contextmanager
+def _silenced() -> Iterator[None]:
+    """Nada de lo que corre dentro escribe en la consola ni en el log (088 D11).
+
+    El grafo avisa con rutas, ids y títulos de hallazgos, y Python manda los
+    `WARNING` a stderr aunque nadie configure el log. De un caso apartado solo
+    salen agregados.
+    """
+    previous = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            yield
+    finally:
+        logging.disable(previous)
+
+
 def _measure_dirs(
     directories: Sequence[Path],
     score: Callable[[Path], tuple[Any, Any]],
@@ -613,9 +637,10 @@ def measure_heldout(
     score = score or _score_dir
     root = Path(tempfile.mkdtemp(prefix="eval-apartados-"))
     try:
-        materialized = store.materialize(root)
-        held_dirs = [item.path for item in materialized]
-        held_group = _measure_dirs(held_dirs, score)
+        with _silenced():
+            materialized = store.materialize(root)
+            held_dirs = [item.path for item in materialized]
+            held_group = _measure_dirs(held_dirs, score)
         seen_root = gold if gold is not None else goldset_root()
         seen_dirs = sorted(
             path

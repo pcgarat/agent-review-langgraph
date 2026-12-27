@@ -17,6 +17,7 @@ import harness
 import pytest
 
 from agent_review import eval_jobs
+from agent_review.domain.models import Verdict, VerificationResult
 from agent_review.eval_jobs import (
     CONFIG_COMPLETA,
     CONFIG_CORRECTNESS,
@@ -577,3 +578,23 @@ def test_estimar_la_completa_no_llama_al_modelo(monkeypatch: pytest.MonkeyPatch)
     assert int(str(detalle["personas"])) > 3
     assert estimada["calls"] == 3 + int(str(estimada["reviewer_calls"]))
     assert int(str(estimada["reviewer_calls"])) >= int(str(detalle["personas"]))
+
+
+@pytest.mark.parametrize(
+    ("reason", "vale"),
+    [
+        ("verificador fallo: timeout", False),
+        ("sin veredicto antes del tope", False),
+        ("sin veredicto del modelo", False),
+        ("no se pudo probar", True),
+    ],
+)
+def test_una_completa_con_un_candidato_sin_juzgar_no_vale(reason: str, vale: bool) -> None:
+    case = harness.load_case(GOLD / "s-reembolso")
+    result = VerificationResult(finding_id="f-1", verdict=Verdict.UNPROVEN, reason=reason)
+    state = {"verifications": {"f-1": result}}
+    if vale:
+        harness._require_complete(case, state)
+        return
+    with pytest.raises(harness.IncompleteMeasurement, match="f-1"):
+        harness._require_complete(case, state)

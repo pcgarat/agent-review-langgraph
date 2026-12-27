@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 RUN_CAP = 100
 # Una corrida hecha con una grabación candidata no es la base de la guardia (083).
 VERSIONADA = "versionada"
+# La celda que sirve de base a un lanzamiento: el grafo de producción, que es lo
+# que corre una review completa (`eval_jobs.CONFIG_GRAFO`). La de `fabrica` mide
+# un solo revisor y no se compara con el grafo entero.
+BASELINE_CELL = "grafo"
 OUTPUT_CAP = 2_000
 _LINE = 5
 _INVISIBLE = frozenset({"local", "cruce", "ajeno"})
@@ -454,7 +458,9 @@ class EvalRunStore(Protocol):
         dial_snapshot: Mapping[str, Any] | None = None,
     ) -> None: ...
 
-    def latest_guardia_report(self, case_name: str) -> dict[str, Any] | None: ...
+    def latest_guardia_report(self, case_name: str) -> dict[str, Any] | None:
+        """El último *replay* del grafo de producción de un caso (`BASELINE_CELL`)."""
+        ...
 
     def discard(self, run_id: str) -> None: ...
 
@@ -579,7 +585,11 @@ class MemoryEvalRunStore:
         )
         for run in runs:
             for cell in run.cells:
-                if cell.case_name == case_name and cell.config_name == "fabrica" and cell.report:
+                if (
+                    cell.case_name == case_name
+                    and cell.config_name == BASELINE_CELL
+                    and cell.report
+                ):
                     return dict(cell.report)
         return None
 
@@ -842,9 +852,9 @@ class PostgresEvalRunStore:
                 "WHERE r.command = 'eval' AND r.mode = 'replay' AND r.status = 'cerrada' "
                 "AND r.conclusion <> 'invalida' AND c.case_name = %s "
                 "AND coalesce(r.config->>'recording', 'versionada') = 'versionada' "
-                "AND c.config_name = 'fabrica' AND c.report IS NOT NULL "
+                "AND c.config_name = %s AND c.report IS NOT NULL "
                 "ORDER BY r.closed_at DESC NULLS LAST LIMIT 1",
-                (case_name,),
+                (case_name, BASELINE_CELL),
             ).fetchone()
         if row is None:
             return None

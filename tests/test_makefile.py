@@ -165,6 +165,25 @@ def test_eval_completa_graba_una_candidata_en_la_red_del_stack() -> None:
     assert uno.rstrip().endswith('--sink candidate --case "s-reembolso"')
 
 
+def test_eval_examen_pide_nodo_y_candidata() -> None:
+    """088 AF20: el examen gasta modelo y no pide el stack."""
+    falta = _make_sin_check("eval-examen")
+    assert falta.returncode == 2
+    receta = _make("-n", "eval-examen", "NODO=verifier", "CANDIDATA=ejemplo")
+    assert "scripts/eval.py examen" in receta
+    assert "--nodo" in receta and "--candidata" in receta
+    assert "eval-worker" not in receta
+
+
+def test_eval_barrido_corre_en_replay_sin_contenedor() -> None:
+    """088 AF17: el barrido no gasta modelo ni pide el stack."""
+    receta = _make("-n", "eval-barrido")
+    assert "scripts/eval.py barrido" in receta
+    assert "eval-worker" not in receta
+    uno = _make("-n", "eval-barrido", "CASE=s-reembolso")
+    assert uno.rstrip().endswith('scripts/eval.py barrido --case "s-reembolso"')
+
+
 def test_eval_completa_sale_en_la_ayuda_con_su_variable() -> None:
     import re
 

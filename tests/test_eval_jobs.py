@@ -311,7 +311,7 @@ def test_un_replay_con_una_candidata_lo_dice_y_no_es_la_base_de_la_guardia() -> 
     assert runs.latest_guardia_report("s-reembolso") is None
 
     versionada = run_eval(
-        EvalRequest(config=CONFIG_CORRECTNESS, cases=("s-reembolso",)),
+        EvalRequest(cases=("s-reembolso",)),
         out=io.StringIO(),
         err=io.StringIO(),
         store=runs,

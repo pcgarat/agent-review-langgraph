@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-12-24
+Última modificación: 2026-12-27 | Creado: 2026-12-24
 
 # Tareas — El evaluador afina el grafo entero (088)
 
@@ -57,6 +57,10 @@ etiqueta tiene su causa en el escritorio.
 - [x] **AF14** Test: el veredicto del verificador sobre un hallazgo no depende
       de qué otros se verificaron.
 
+- [ ] **AF40** Regrabar la completa de `l-inventario` (el verificador se truncó
+      en un hallazgo y la grabación no vale, D24) y grabar la de `l-despensa`.
+      Gasta modelo.
+
 **Checkpoint C.** Un caso tiene su grabación completa promovida.
 
 ## Bloque D — barrido sin coste
@@ -65,28 +69,28 @@ etiqueta tiene su causa en el escritorio.
       personas; si llega, la variante de roster sirve los motivos grabados.
 - [x] **AF16** `build_graph` acepta `publish_quota` (por defecto
       `PUBLISH_QUOTA`). El worker no lo pasa.
-- [ ] **AF17** `make eval-barrido` corre en *replay* sobre la grabación completa
+- [x] **AF17** `make eval-barrido` corre en *replay* sobre la grabación completa
       las variantes de roster, `verifier_max_findings`, umbral del verificador,
       `severity_gate`, `publish_quota` y tope de inline. Una llamada que falta
       invalida la variante con su motivo.
-- [ ] **AF18** Tabla de calidad y coste por variante, por nodo y para la review
+- [x] **AF18** Tabla de calidad y coste por variante, por nodo y para la review
       entera, y recall único y coste por persona.
 
 **Checkpoint D.** La tabla del barrido sale sin red.
 
 ## Bloque E — exámenes por nodo y ruido
 
-- [ ] **AF19** Configuración candidata en `tests/eval/candidatas/<nombre>.yaml`:
+- [x] **AF19** Configuración candidata en `tests/eval/candidatas/<nombre>.yaml`:
       guías por rol y diales, aplicados encima de la fábrica. Una guía con un
       fragmento `match` de una etiqueta o una ruta de un caso se rechaza.
-- [ ] **AF20** Examen de un nodo: ese nodo en vivo, el resto en *replay* desde
+- [x] **AF20** Examen de un nodo: ese nodo en vivo, el resto en *replay* desde
       la grabación completa, *k* pasadas (3 por defecto) de fábrica y
       candidata.
-- [ ] **AF21** Veredicto con ruido: una diferencia menor que la variación entre
+- [x] **AF21** Veredicto con ruido: una diferencia menor que la variación entre
       pasadas de la fábrica sale `no concluyente`. `compare()` no cambia.
-- [ ] **AF22** Examen del verificador: trampas refutadas y verdaderos
+- [x] **AF22** Examen del verificador: trampas refutadas y verdaderos
       refutados por error.
-- [ ] **AF23** Examen del orquestador: recall del roster frente al roster útil
+- [x] **AF23** Examen del orquestador: recall del roster frente al roster útil
       de la grabación completa, y personas despachadas.
 
 **Checkpoint E.** Una guía candidata del verificador tiene su veredicto con
@@ -103,8 +107,7 @@ ruido.
       tres roles.
 - [x] **AF27** `build_graph` recibe las guías del orquestador y `_ask` deja de
       leer el disco. El worker pasa las del dial; el harness, las de la
-      candidata. Hoy el harness pasa las de fábrica: la candidata llega con
-      AF19.
+      candidata (AF19).
 
 **Checkpoint F.** Una candidata con la guía de `select` cambiada se mide.
 
@@ -135,9 +138,9 @@ tiene agregados.
 
 ## Bloque I — la skill del analista
 
-- [ ] **AF34** `.agents/skills/afinar-grafo/SKILL.md` con el procedimiento de la
+- [x] **AF34** `.agents/skills/afinar-grafo/SKILL.md` con el procedimiento de la
       spec y sus enlaces desde `.claude` y `.cursor`.
-- [ ] **AF35** La skill prohíbe tocar `main`, los diales de Postgres,
+- [x] **AF35** La skill prohíbe tocar `main`, los diales de Postgres,
       `tests/eval/gold/` y los apartados, y su informe lleva hipótesis, cambio,
       tabla por nodo y review entera, vistos y apartados, y coste.
 
@@ -145,9 +148,9 @@ tiene agregados.
 
 ## Bloque J — documentos y PR real
 
-- [ ] **AF36** `CONTEXT.md`: grabación completa, barrido, examen por nodo,
+- [x] **AF36** `CONTEXT.md`: grabación completa, barrido, examen por nodo,
       casos apartados, maestro, analista, candidata.
-- [ ] **AF37** `docs/operacion.md` §1 y §5 (órdenes nuevas),
+- [x] **AF37** `docs/operacion.md` §1 y §5 (órdenes nuevas),
       `docs/desarrollo.md` (cómo afinar un nodo y la zona de tests),
       `docs/arquitectura.md` §5 (tabla de apartados) y §7 (quitar la
       D46), y ADR que amplía el

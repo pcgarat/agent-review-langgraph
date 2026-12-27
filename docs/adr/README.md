@@ -89,6 +89,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0078](0078-el-gold-set-se-opera-desde-el-escritorio.md) | Enmienda el punto 4 del 0064: `make eval` y el escritorio corren el mismo `run_eval()`. La medida va por `reviews:evals` y `eval-worker`, gastar pide `confirm` en la API y lo que se graba desde el escritorio es una candidata en Postgres hasta `make eval-promover` | Aceptado |
 | [0079](0079-la-puerta-acota-el-roster.md) | Con orquestador, la puerta acota el roster: lo que `select` propone fuera de ella no se despacha (salvo `correctness`, `previous_comments` y `learnings`), queda en `roster_rejected`, y `llm_peers` cuenta las que corren. Matiza el 0068 | Aceptado |
 | [0080](0080-guias-del-orquestador-en-el-repo.md) | Las guías de `depth`, `intent` y `select` son documentos de fábrica del repo y entran en `node_prompts`; `build_graph` las recibe y la copia de la skill no se toca | Aceptado |
+| [0081](0081-barrido-y-examen-del-grafo.md) | Extiende el 0071: grabación completa, barrido sin coste sobre esa grabación y un examen por nodo con el ruido de *k* pasadas | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

@@ -2067,3 +2067,105 @@ def test_la_corrida_por_rol_suma_casos_y_avisa_de_la_muestra_corta() -> None:
     lines = harness.format_by_role(total)
     assert lines[1].startswith("correctness") and "0.40/1.00/0" in lines[1]
     assert lines[-1].startswith("total")
+
+
+def test_run_graph_case_pasa_publish_quota_a_publication_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # AF16 dejó el cupo en `build_graph`; el harness tiene que pasarlo también a
+    # `publication_plan`, si no el informe recorta con el de fábrica.
+    from agent_review.ranking import PUBLISH_QUOTA
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(database_url="", redis_url="")
+    vistos: list[int] = []
+    original = harness.publication_plan
+
+    def espia(state: object, *, publish_quota: int = PUBLISH_QUOTA) -> object:
+        vistos.append(publish_quota)
+        return original(state, publish_quota=publish_quota)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(harness, "publication_plan", espia)
+    de_fabrica: list[int] = []
+    original_build = harness.build_graph
+
+    def build_espia(**kwargs: object) -> object:
+        de_fabrica.append(int(kwargs["publish_quota"]))  # type: ignore[arg-type]
+        return original_build(**kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(harness, "build_graph", build_espia)
+    _grabar_grafo(case, settings, lambda role: _ScriptedPort(json.dumps({"findings": []})))
+    assert vistos == [PUBLISH_QUOTA]
+    assert de_fabrica == [PUBLISH_QUOTA]
+
+    vistos.clear()
+    de_fabrica.clear()
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    from agent_review.models_registry import ModelRegistry
+
+    roles = ModelRegistry.from_settings(settings, gated=False).roles
+    models = harness.CaseModels.recording(
+        roles,
+        recording,
+        lambda role: _ScriptedPort(json.dumps({"findings": []})),
+    )
+    harness.run_graph_case(case, settings=settings, models=models, publish_quota=2)
+    assert vistos == [2]
+    assert de_fabrica == [2]
+
+
+def test_run_graph_case_acepta_settings_overlayados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # El overlay del YAML es AF19; aquí basta con inyectar Settings ya cambiados.
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    factory = Settings(database_url="", redis_url="")
+    prompts = {role: dict(body) for role, body in factory.node_prompts.items()}
+    prompts["select"] = {"guide": prompts["select"]["guide"] + "\n# candidata"}
+    overlay = factory.model_copy(update={"verifier_max_findings": 3, "node_prompts": prompts})
+    capturado: dict[str, object] = {}
+    original = harness.graph_arguments
+
+    def espia(*args: object, **kwargs: object) -> dict[str, object]:
+        result = original(*args, **kwargs)  # type: ignore[arg-type]
+        capturado.update(result)
+        return result
+
+    monkeypatch.setattr(harness, "graph_arguments", espia)
+    _grabar_grafo(case, overlay, lambda role: _ScriptedPort(json.dumps({"findings": []})))
+    assert capturado["verifier_max_findings"] == 3
+    guias = capturado["orchestrator_guides"]
+    assert isinstance(guias, dict)
+    assert str(guias["select"]).endswith("# candidata")
+
+
+def test_case_models_mixto_pone_un_rol_en_vivo_y_el_resto_en_replay(tmp_path: Path) -> None:
+    # Gancho del examen (AF20): no corre el grafo ni las *k* pasadas.
+    case = _toy_case(tmp_path)
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        order=[],
+        config=harness.CONFIG_GRAFO,
+    )
+    vivo = _ScriptedPort("{}")
+    models = harness.CaseModels.mixed(
+        {"verifier": "m", "correctness": "m"},
+        recording,
+        case,
+        lambda role: vivo,
+        live_roles={"verifier"},
+    )
+    assert models.port_for("verifier") is vivo
+    replay = models.port_for("correctness")
+    assert isinstance(replay, ReplayLlm)
+    assert replay is models.port_for("correctness")

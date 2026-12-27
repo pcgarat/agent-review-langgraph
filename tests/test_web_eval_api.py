@@ -77,8 +77,12 @@ def test_la_lista_trae_etiquetas_grabaciones_y_candidatas(estado: dict[str, Any]
     assert resumen["id"] == candidata
     assert resumen["model"] == "modelo-x"
     assert "content" not in resumen
-    # `l-nomina` solo tiene la grabación del grafo de producción (088 AF6).
-    assert [row["name"] for row in casos["l-nomina"]["recordings"]] == ["recorded_grafo.json"]
+    # `l-nomina` no tiene grabación de `correctness`: solo la del grafo de
+    # producción (088 AF6) y la completa (088 AF13).
+    assert [row["name"] for row in casos["l-nomina"]["recordings"]] == [
+        "recorded_completa.json",
+        "recorded_grafo.json",
+    ]
 
 
 def test_sin_base_la_lista_sale_sin_candidatas(estado: dict[str, Any]) -> None:

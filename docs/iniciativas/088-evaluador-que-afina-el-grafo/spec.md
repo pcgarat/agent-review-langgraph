@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-12-24
+Última modificación: 2026-12-27 | Creado: 2026-12-24
 
 # El evaluador afina el grafo entero
 
@@ -69,7 +69,8 @@ el 2026-12-24 sin llegar a código, y sustituye a la
   vista como subconjunto, `merge`, `verifier_max_findings` y su umbral,
   `severity_gate`, `PUBLISH_QUOTA` y el tope de inline. El harness acepta esos
   valores como parámetros. Es el lugar donde se responde «muchos o pocos
-  revisores».
+  revisores». La rejilla, el `depth` y el veredicto del verificador los
+  precisan D16–D18.
 - **D4 (2026-12-24).** **Un examen por nodo.** Cambiar la guía o el modelo de
   un nodo sí exige llamadas en vivo. Entonces solo ese nodo va en vivo y lo que
   tiene delante se reproduce desde la grabación completa: el roster no varía
@@ -125,6 +126,43 @@ el 2026-12-24 sin llegar a código, y sustituye a la
 - **D14 (2026-12-24, pregunta 6).** Una sesión del analista no tiene tope de
   gasto. Cada medida en vivo avisa antes del número de llamadas, y el informe da
   el gasto real.
+- **D15 (2026-12-24, enmienda).** Barrido y examen solo por CLI. El escritorio
+  no gana pantalla nueva para ellos.
+- **D16 (2026-12-24, enmienda).** La rejilla del barrido es uno a uno, no el
+  producto cartesiano. Ejes: roster, `verifier_max_findings`, umbral del
+  verificador, `severity_gate`, `publish_quota` y tope de inline. Roster:
+  fábrica, roster entero de la puerta, y dejar fuera o meter una persona cada
+  vez.
+- **D17 (2026-12-24, enmienda).** En el barrido de roster no se invalida por
+  cambio de `id` del representante ni se re-sirve `ReplayLlm` del verificador
+  por huella. Se adjunta el `VerificationResult` grabado del mismo grupo de
+  merge (mismas reglas que `_merge_groups` / `_merge_key`). Bajar
+  `verifier_max_findings` o el umbral solo elige a quién se adjunta; el resto
+  queda `unverified`. Es una aproximación respecto de producción, donde se
+  re-verificaría al nuevo representante. Sin match o grupo ambiguo, la variante
+  sale `invalida` con su motivo. El examen del verificador no depende de esto:
+  el verificador va en vivo y el roster queda fijo.
+- **D18 (2026-12-24, enmienda).** Una variante con `depth` `lite` o `focused`
+  sale `invalida`. El barrido de roster corre sobre el camino `full`.
+- **D19 (2026-12-24, enmienda).** La grabación completa se hace primero solo
+  de `s-reembolso`; los otros seis casos, después de que el barrido sepa
+  adjuntar veredictos.
+- **D20 (2026-12-24, enmienda).** El ADR de esta medida es uno nuevo, 0081,
+  que amplía el [0071](../../adr/0071-corridas-del-gold-set.md). El 0071 no se
+  reescribe.
+- **D21 (2026-12-27, enmienda).** El veredicto de un examen es el conjunto: suma
+  las etiquetas de los casos medidos, pasada a pasada, y ahí se aplica el mínimo
+  de D5. Un caso que no se puede medir sale de los dos lados y se nombra. Un
+  fallo del proveedor en el nodo en vivo invalida el caso; no puntúa como «no
+  encontró nada».
+- **D22 (2026-12-27, enmienda).** En el examen del orquestador las personas no
+  corren: `intent` va en vivo y entra en su prompt, así que sus llamadas grabadas
+  no casarían. El roster no depende de lo que encuentren, y su coste es el de la
+  grabación completa.
+- **D23 (2026-12-27, enmienda).** Un hallazgo repetido de un defecto esperado es
+  un verdadero para el examen del verificador, y uno tolerable no puntúa.
+- **D24 (2026-12-27, enmienda).** Una grabación completa en la que el
+  verificador falló o cerró sin veredicto no vale.
 
 ## Diseño o contrato
 
@@ -176,7 +214,8 @@ La skill `afinar-grafo` le da a Claude Code un procedimiento fijo:
 
 Varios nodos se pueden afinar en paralelo, una rama por nodo. La skill rechaza
 una guía que contenga un fragmento `match` de una etiqueta o una ruta de un
-caso, como la salvaguarda de la 082.
+caso, como la salvaguarda de la 082. El fragmento cuenta como palabra o frase
+entera, y no si la guía de fábrica de ese rol ya lo trae.
 
 ### Lo que se graba y dónde
 
@@ -184,6 +223,23 @@ La grabación completa y las de cada examen son grabaciones candidatas de la
 083, enlazadas a su corrida. Una grabación de antes de esta iniciativa sigue
 valiendo para la configuración de hoy (`correctness` sin orquestador); para
 otra configuración, la medida sale `invalida` con su motivo y no rompe.
+
+### Candidata de configuración (contrato, AF19)
+
+Un fichero `tests/eval/candidatas/<nombre>.yaml` declara solo las claves que
+cambian: `guias` (`guide` para personas y para `depth`/`intent`/`select`;
+`system` e `instructions` para el verificador), `modelos` y `diales` de
+`Settings`. Se rechaza un rol desconocido, una guía vacía, un fragmento
+`match` de una etiqueta o una ruta de un caso. `fixer` y `cli` no entran. Los
+textos, los diales y los modelos pasan las reglas de publicarlos, antes de la
+primera llamada. El overlay real es AF19; el harness ya acepta `Settings`
+inyectados.
+
+### Barrido (contrato, D16–D18)
+
+`make eval-barrido` recorre la rejilla uno a uno sobre la grabación completa.
+El harness acepta `publish_quota` y `Settings` overlayados; el motor del
+barrido no vive en `harness.py`.
 
 ## Riesgos
 
@@ -214,10 +270,11 @@ otra configuración, la medida sale `invalida` con su motivo y no rompe.
 
 - `make eval-completa` graba la grabación completa de un caso o de todos, como
   candidata de la 083, y avisa del número de llamadas antes de lanzarse.
-- `make eval-barrido` mide sin red cualquier combinación de roster,
+- `make eval-barrido` mide sin red, uno a uno, los ejes de roster,
   `verifier_max_findings`, umbral del verificador, `severity_gate`,
   `PUBLISH_QUOTA` y tope de inline, y da una tabla con calidad y coste por
-  variante, por nodo y para la review entera.
+  variante, por nodo y para la review entera. El roster recorre la fábrica, el
+  de la puerta y dejar fuera o meter una persona cada vez.
 - Para cada persona, el barrido da su recall único y su coste, que es la tabla
   con la que se decide si sobra o falta.
 - El examen del verificador mide una guía o un modelo candidatos en vivo, con

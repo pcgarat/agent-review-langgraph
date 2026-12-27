@@ -776,9 +776,13 @@ Evaluaciones). Implementada con el PR #134 y archivada el 2026-12-24:
 solo sitio del cupo: el mismo título, en sitios lejanos del mismo fichero, y la
 cabecera dice «retenidos»). Sustituida por la 088 y archivada el 2026-12-24, sin código:
 [082](iniciativas/archivo/082-evaluador-que-propone/spec.md) (el evaluador propone
-mejoras). Aprobada y en curso (A y B cerrados; C, F, H, AF15–AF16 y G AF28–AF31 en código; falta promover la grabación completa): [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
+mejoras). Aprobada y en curso (A–F, H e I en código, skill hecha; G AF28–AF31
+en código; barrido y examen en código; grabación completa promovida de seis
+casos, falta `l-despensa`. Faltan AF32, dos casos apartados, y AF38, el PR
+del analista): [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
 evaluador afina el grafo entero: grabación completa, barrido sin coste, un
-examen por nodo y Claude Code como analista). Implementada con el PR #132 y archivada el 2026-12-24:
+examen por nodo y Claude Code como analista,
+[ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)). Implementada con el PR #132 y archivada el 2026-12-24:
 [085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
 contar lo que pasó: un caso sin grabación sale en gris, «Fallar si falla un
 control» solo viaja con Repetición, un *replay* mide todos los casos y el control
@@ -982,7 +986,7 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D35 | **Un PR de más de 20 000 líneas no se revisa en GitHub** | **Resuelta (060 B0).** Un 406 cuyo cuerpo dice que el diff no cabe abre el clon (`GET /workspaces/{id}/diff`). Otro 406 no lo abre. Un 200 con cuerpo vacío es un diff, no «esta fuente no sirve»: no se sustituye por los parches. El `git diff` se lee a trozos y, si pasa de 32 MiB, se mata y la fuente falla. Una ruta vetada no entra en el texto, tampoco cuando el bloque es un renombre cuyo origen está vetado; esas rutas quedan ignoradas. Sin clon, valen los parches de la lista, ya sin las vetadas, y sus anclas salen de ese texto, no de otra llamada a la API. Sin ninguna fuente, el PR recibe un comentario y la review termina sin reintento. `scope`, el anclaje y el fix leen el mismo texto, por PR y `head`. |
 | D37 | **Los lotes separan al llamador del llamado** | `llm_batch_max_chars` parte el diff por tamaño, sin mirar qué fichero llama a cuál. En el PR 107, `ReviewCard.tsx` y `ReviewLog.tsx` cayeron en lotes distintos, y «no pude leer X en este lote» se repite decenas de veces en las notas. Unos 55 de los 65 hallazgos se zanjaban con código del propio PR. Sin iniciativa. |
 | D42 | **El gasto de la review pasa del total** | En el PR 107 las personas gastaron 3,19 M con `llm_budget_tokens_per_pr` en 2 M. El `False` de `reserve` es vinculante, pero el turno final de salvamento se hace sin reserva (`tool_loop.py`, B4). Con 11 personas y 9 lotes cada una, esos turnos bastan para explicar el exceso; no está medido. Sin iniciativa. |
-| D46 | **El gold set no mide el grafo de producción** | **Parcial ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF1–AF6).** La configuración `grafo` (`harness.run_graph_case`) monta el grafo de producción con `review_assembly`, lo mismo que el worker, y los siete casos tienen `recorded_grafo.json`, regrabados el 2026-12-24 tras D47 (una cita a una línea del diff ya no se filtra por no leerse con herramientas). El informe puntúa además lo que deja pasar `policy` y lo que entra en el cupo (`moments`, AF7), aunque la cabecera sigue siendo `merged`, y lo parte por rol con su coste (`by_role`, AF8). Una etiqueta que `merged` casa y no se publica se atribuye al nodo que la perdió: `verificador`, `politica` o `cupo` (AF9), y la ficha de la medición enseña las causas y la tabla por rol (AF11). La configuración `correctness` (`harness.run_case`) sigue montando el grafo a mano, a propósito: es la medida de siempre. |
+| D46 | **El gold set no mide el grafo de producción** | **Resuelta ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF1–AF11, [ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)).** `make eval` mide por defecto el grafo de producción (`CONFIG=grafo`) con `review_assembly`, lo mismo que el worker, y los siete casos tienen `recorded_grafo.json`. El informe parte por rol y por los tres puntos de medida (`merged`, `policy`, publicado) y atribuye `verificador`, `politica` y `cupo`. El barrido y el examen por nodo miden sobre la grabación completa. La configuración `correctness` sigue montando un revisor a mano, a propósito: es la medida de siempre. |
 
 ---
 

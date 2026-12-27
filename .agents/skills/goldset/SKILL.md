@@ -90,3 +90,6 @@ mueve el ancla que el matcher exige.
 El matcher casa `file` + `line` (distancia ≤ 5) y un fragmento. No lee
 `failure_scenario` ni `evidence`. No se afloja el matcher para contar un
 hallazgo anclado en otro fichero.
+
+Para afinar un nodo a partir de una corrida, sigue
+[afinar-grafo](../afinar-grafo/SKILL.md).

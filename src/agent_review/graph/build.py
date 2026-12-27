@@ -1190,10 +1190,13 @@ def _quote_for_anchor(finding: Finding) -> str:
     """Texto distintivo para diff-line: la parte citada, sin prefijo file:line."""
     raw = finding.evidence[0] if finding.evidence else finding.title
     head, _, rest = raw.partition(" ")
-    if rest and ":" in head:
-        # p.ej. "src/foo.py:10 $balance->frozen" -> "$balance->frozen"
-        return rest.strip()
-    return raw.strip()
+    # p.ej. "src/foo.py:10 $balance->frozen" -> "$balance->frozen"
+    text = rest.strip() if rest and ":" in head else raw.strip()
+    # El modelo suele citar `file:line -- código`. L0 casa igual por contención
+    # inversa; `resolve_added_line` exige que la cita esté en la línea añadida.
+    if text.startswith("--"):
+        text = text[2:].strip()
+    return text
 
 
 def _standards_probe(vcs: VcsPort, request: ReviewRequest) -> Any:

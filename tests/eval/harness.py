@@ -14,7 +14,7 @@ import re
 import sys
 import threading
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
@@ -27,13 +27,15 @@ from agent_review.adapters.budget_memory import InMemoryBudget
 from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.adapters.llm_reviewer import LlmReviewer, ReviewerReaderFactory
-from agent_review.adapters.llm_verifier import LlmVerifier
+from agent_review.adapters.llm_verifier import NO_VERDICT_REASONS, LlmVerifier
 from agent_review.domain.models import (
     PARTIAL_CLASSES,
+    UNREAD_FAILED,
     Finding,
     Severity,
     SkipReason,
     ToolingSourceStatus,
+    VerificationResult,
 )
 
 # Configuraciones de la medida (088 AF3): viven con la petición que las elige.
@@ -65,6 +67,7 @@ from agent_review.ports.reasoning import ReasoningEvent
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
 from agent_review.ports.verifier import VerifierPort
 from agent_review.profile import context_denylist, load_profile
+from agent_review.ranking import PUBLISH_QUOTA
 from agent_review.review_assembly import (
     graph_arguments,
     llm_verifier,
@@ -349,6 +352,25 @@ def match(case: Case, published: Sequence[Finding]) -> MatchResult:
         unmatched=unmatched,
         missing=missing,
     )
+
+
+def label_kind(case: Case, finding: Finding) -> str | None:
+    """Clase de las etiquetas que casa un hallazgo, sin atribución 1:1.
+
+    `match` da cada etiqueta a un solo hallazgo, y un segundo hallazgo del mismo
+    defecto queda sin atribuir. Para juzgar un veredicto eso no vale: el
+    duplicado también es cierto. `None` es que no casa ninguna. Un hallazgo
+    ambiguo falla igual que en `match` (ADR-0025).
+    """
+    _reject_overlap(case, (finding,))
+    for kind, labels in (
+        (LBL_EXPECTED, case.expected),
+        (LBL_MUST_NOT, case.must_not_report),
+        (LBL_ACCEPTABLE, case.acceptable),
+    ):
+        if any(_score(label, finding) is not None for label in labels):
+            return kind
+    return None
 
 
 def _reject_overlap(case: Case, findings: Sequence[Finding]) -> None:
@@ -1587,6 +1609,31 @@ class CaseModels:
             lambda role: RecordingLlm(inner(role), recording, role=role, tracker=BatchTracker()),
         )
 
+    @classmethod
+    def mixed(
+        cls,
+        models: Mapping[str, str | None],
+        recording: Recording,
+        case: Case,
+        live: Callable[[str], LlmPort],
+        *,
+        live_roles: Collection[str],
+    ) -> CaseModels:
+        """Unos roles en vivo y el resto en *replay* (088, gancho del examen).
+
+        El examen (AF20) pone en vivo el nodo que se mide; lo que tiene delante
+        se reproduce. Aquí solo se elige el puerto: no hay *k* pasadas ni
+        veredicto con ruido.
+        """
+        vivos = frozenset(live_roles)
+
+        def wrap(role: str) -> LlmPort:
+            if role in vivos:
+                return live(role)
+            return ReplayLlm(recording, case, role=role)
+
+        return cls(models, wrap)
+
     @property
     def roles(self) -> Mapping[str, str]:
         return dict(self._models)
@@ -1832,6 +1879,10 @@ class Run:
     shown: tuple[Finding, ...] = ()
     # `finding_sources` del estado: qué persona publicó cada hallazgo (088 AF8).
     sources: dict[str, str] = field(default_factory=dict)
+    # Hallazgos antes del merge y veredictos del verificador (088 AF17): el
+    # barrido adjunta el `VerificationResult` del mismo grupo de merge.
+    findings: tuple[Finding, ...] = ()
+    verifications: dict[str, VerificationResult] = field(default_factory=dict)
 
     @property
     def failed(self) -> dict[str, SkipReason]:
@@ -2034,6 +2085,9 @@ def run_graph_case(
     models: CaseModels,
     vcs: CaseVcs | None = None,
     completa: bool = False,
+    publish_quota: int = PUBLISH_QUOTA,
+    verifier: VerifierPort | None = None,
+    wrap_verifier: Callable[[VerifierPort], VerifierPort] | None = None,
 ) -> Run:
     """Corre el **grafo de producción** sobre el caso (088 AF3).
 
@@ -2042,7 +2096,19 @@ def run_graph_case(
     el VCS y el lector de sus fixtures, presupuestos en memoria y los modelos de
     `models`. La política es la de los diales bajo el techo `report`, como una
     review del gold set lanzada desde el escritorio. `settings` ya trae lo que
-    el caso declara en su `scope` (lo aplica quien llama).
+    el caso declara en su `scope` (lo aplica quien llama). Una candidata puede
+    pasar `Settings` ya overlayados (guías, modelos, diales): el overlay del
+    YAML es AF19; aquí solo se inyecta el objeto.
+
+    `verifier` sustituye al puerto que se monta desde el modelo (088 AF17): el
+    barrido adjunta veredictos grabados y no re-sirve `ReplayLlm` por huella.
+    Sin él, el comportamiento no cambia. `wrap_verifier` envuelve el que se monta:
+    el barrido mide así lo que gasta cada veredicto de la grabación completa.
+
+    `publish_quota` es el cupo del comentario (088 AF16). Por defecto el de
+    fábrica. El worker no lo pasa; el barrido sí. El mismo valor llega a
+    `build_graph` y a `publication_plan`, para que lo publicado y el informe
+    recorten igual.
 
     Sin `fixtures/head` no se corre: el grafo de producción lee el repo, y medirlo
     sin él mediría otro grafo. El lector niega lo que niega el del worker: el
@@ -2084,17 +2150,20 @@ def run_graph_case(
         reasoning_sink_for=lambda role: getattr(models.port_for(role), "tracker", None),
         tooling_source=_NoTooling(),
     )
-    verifier_llm = models.port_for("verifier")
-    verifier = (
-        None
-        if verifier_llm is None
-        else llm_verifier(
-            settings,
-            llm=verifier_llm,
-            open_reader=reader,
-            budget=None if completa else InMemoryBudget(settings.verifier_budget_tokens),
+    if verifier is None:
+        verifier_llm = models.port_for("verifier")
+        verifier = (
+            None
+            if verifier_llm is None
+            else llm_verifier(
+                settings,
+                llm=verifier_llm,
+                open_reader=reader,
+                budget=None if completa else InMemoryBudget(settings.verifier_budget_tokens),
+            )
         )
-    )
+    if wrap_verifier is not None and verifier is not None:
+        verifier = wrap_verifier(verifier)
     arguments = graph_arguments(
         settings,
         models=models,
@@ -2105,6 +2174,7 @@ def run_graph_case(
         policy=review_policy(goldset_settings(settings)),
         verification_enabled=False,
     )
+    arguments["publish_quota"] = publish_quota
     if completa:
         arguments = complete_arguments(arguments)
     graph = build_graph(**arguments).compile()
@@ -2123,8 +2193,11 @@ def run_graph_case(
     if completa:
         _require_complete(case, state)
     coverage = state.get("coverage")
-    plan = publication_plan(state)
+    plan = publication_plan(state, publish_quota=publish_quota)
     usage = models.usage()
+    extra = getattr(verifier, "usage", None)
+    if isinstance(extra, Usage):
+        usage.merge(extra)
     roster = state.get("skill_roster")
     if not isinstance(roster, dict):
         roster = state.get("admitted_personas")
@@ -2142,14 +2215,26 @@ def run_graph_case(
         usage=usage.as_dict(),
         operations=operations,
         groups=len(state.get("groups") or []),
-        usage_by_role=models.usage_by_role(),
+        usage_by_role=_usage_by_role(models, verifier),
         roster=dict(roster) if isinstance(roster, dict) else None,
         declined=tuple(str(role) for role in state.get("declined_personas") or ()),
         tools=bool(tools_roles),
         kept=plan.publishable,
         shown=plan.shown,
         sources=dict(state.get("finding_sources") or {}),
+        findings=tuple(state.get("findings") or ()),
+        verifications=dict(state.get("verifications") or {}),
     )
+
+
+def _usage_by_role(
+    models: CaseModels, verifier: VerifierPort | None
+) -> dict[str, dict[str, int | None]]:
+    found = models.usage_by_role()
+    extra = getattr(verifier, "usage", None)
+    if isinstance(extra, Usage) and extra.total:
+        found["verifier"] = {**extra.as_dict(), "calls": extra.calls}
+    return found
 
 
 def complete_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -2188,6 +2273,27 @@ def _require_complete(case: Case, state: Mapping[str, Any]) -> None:
             f"el caso {case.name} dejó {len(omitted)} candidato(s) sin verificar: la "
             "grabación completa verifica todos"
         )
+    unjudged = sorted(
+        finding_id
+        for finding_id, result in (state.get("verifications") or {}).items()
+        if without_verdict(result)
+    )
+    if unjudged:
+        raise IncompleteMeasurement(
+            f"el verificador falló o cerró sin veredicto en {len(unjudged)} candidato(s) del "
+            f"caso {case.name} ({', '.join(unjudged)}): cada variante heredaría ese hueco "
+            "como si fuera un veredicto; regraba con `make eval-completa`"
+        )
+
+
+def verifier_failed(result: VerificationResult) -> bool:
+    """El puerto del verificador lanzó: el nodo deja `unproven` con ese motivo."""
+    return result.reason == UNREAD_FAILED or result.reason.startswith(UNREAD_FAILED + ":")
+
+
+def without_verdict(result: VerificationResult) -> bool:
+    """`unproven` sin que el modelo juzgara: el verificador falló o no llegó a cerrar."""
+    return verifier_failed(result) or result.reason in NO_VERDICT_REASONS
 
 
 def evaluate_graph_detail(
@@ -2198,18 +2304,27 @@ def evaluate_graph_detail(
     mode: str = "replay",
     recording: Recording | None = None,
     config: str = CONFIG_GRAFO,
+    publish_quota: int = PUBLISH_QUOTA,
 ) -> tuple[Report, Run]:
     """El informe y la corrida del grafo de producción (088 AF3).
 
     Mismas reglas que `evaluate_detail`: en *replay* un lote fallido no es una
     medida, y el informe declara las huellas de la grabación. `config` es
     `grafo` o `completa` (AF12): la grabación tiene que ser de la misma.
+    `publish_quota` llega a `run_graph_case`; el valor por defecto no cambia
+    la medida de fábrica.
     """
     if config not in (CONFIG_GRAFO, CONFIG_COMPLETA):
         raise ValueError(f"el grafo de producción no mide la configuración {config!r}")
     if recording is not None and mode == "replay":
         require_config(recording, config)
-    run = run_graph_case(case, settings=settings, models=models, completa=config == CONFIG_COMPLETA)
+    run = run_graph_case(
+        case,
+        settings=settings,
+        models=models,
+        completa=config == CONFIG_COMPLETA,
+        publish_quota=publish_quota,
+    )
     return _report_of(case, run, mode=mode, recording=recording), run
 
 

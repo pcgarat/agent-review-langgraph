@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import logging
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -337,6 +339,34 @@ def test_la_medida_de_los_apartados_solo_da_agregados(tmp_path: Path) -> None:
     assert "s-visto" not in text
     assert "corte-exclusivo" not in text
     assert "reembolso" not in text
+
+
+def test_medir_los_apartados_no_escribe_nada_en_la_consola(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    memory = MemoryHeldoutStore()
+    memory.add(read_case_dir(_new_case(tmp_path / "caso")))
+    gold = tmp_path / "gold"
+    _visto(gold, _MODEL, "s-visto")
+    log = logging.getLogger("agent_review.graph.build")
+    salida = logging.StreamHandler()  # como la consola del worker: directo a stderr
+    log.addHandler(salida)
+
+    def score(directory: Path) -> tuple[Any, Any]:
+        if "x-apartado" in str(directory):
+            log.warning("review parcial, sin revisar: secreto.py=failed")
+            log.error("Verificador fallo en correctness-secreto-py-3")
+            print("secreto.py")
+            print("secreto.py", file=sys.stderr)
+        return _clean_report(), _Run()
+
+    try:
+        eval_heldout.measure_heldout(store=memory, score=score, gold=gold)
+    finally:
+        log.removeHandler(salida)
+    out, err = capfd.readouterr()
+    assert "secreto" not in out + err
+    assert logging.root.manager.disable == logging.NOTSET
 
 
 def test_un_p0_perdido_tumba_el_veredicto_sin_nombrar_el_caso(tmp_path: Path) -> None:

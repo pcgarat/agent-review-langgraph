@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-10-11
+Última modificación: 2026-12-27 | Creado: 2026-10-11
 
 # Operación
 
@@ -257,6 +257,12 @@ panel; el worker no lo monta.
 > El socket del runner es el del demonio rootless del **UID 1000** del host. Si el
 > runner corre con otro usuario, hay que ajustar la ruta en `docker-compose.yml`.
 
+### Grabar la grabación completa
+
+`make eval-completa` graba en vivo, por caso, todo lo que el grafo `llm` podría
+hacer y deja una **grabación candidata** (088 D2). Pide el stack. La orden, el
+aviso de llamadas y cómo promoverla están en [§5](#5-api-y-cli).
+
 ### Medir el verificador
 
 `scripts/medir_verify.py` vuelve a correr el nodo `verify` con los candidatos de una
@@ -281,6 +287,18 @@ docker compose run --rm --no-deps -T \
 commit, y da sus **pistas** (088 D8). Corre en un contenedor de un solo uso de
 `eval-worker`, como `make eval-promover`; la orden y sus salidas están en
 [§5](#5-api-y-cli).
+
+### Barrer la grabación completa
+
+`make eval-barrido` mide sin red las variantes de roster, verificador, política,
+cupo e inline sobre `recorded_completa.json` (088 AF17). No pide el stack. La
+orden y la tabla están en [§5](#5-api-y-cli).
+
+### Examinar un nodo
+
+`make eval-examen NODO=… CANDIDATA=…` pone ese nodo en vivo, reproduce el resto
+desde `recorded_completa.json` y repite *k* pasadas (088 AF20). Gasta modelo.
+La orden y el veredicto con ruido están en [§5](#5-api-y-cli).
 
 ### Apartar un caso del gold set
 
@@ -952,6 +970,8 @@ lo monta el servicio) y su `LLM_API_KEY`:
 ```bash
 make eval-completa CASE=s-reembolso   # un caso; sin CASE, todo el gold set
 make eval-promover CANDIDATA=gr-…     # la escribe como recorded_completa.json
+make eval-barrido CASE=s-reembolso    # replay sin red: tabla de variantes
+make eval-examen NODO=verifier CANDIDATA=<nombre> CASE=s-reembolso  # gasta: un nodo en vivo
 ```
 
 Antes de la primera llamada avisa del mínimo de llamadas y de las personas que
@@ -959,6 +979,30 @@ entran; el verificador va aparte, una llamada por hallazgo candidato y sin
 tope. Dentro corre `scripts/eval.py record --config completa --sink candidate`.
 `--sink candidate` vale para cualquier grabación desde la consola cuando la base
 responde por `DATABASE_URL`.
+
+El **barrido** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF17,
+[ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)) no llama al modelo:
+`make eval-barrido` (o `CASE=s-reembolso`) corre en local sobre
+`recorded_completa.json` y escribe la tabla de calidad y coste. Cada celda es
+recall/precision/trampas en `merged`, `policy` y publicado, con llamadas, tokens
+e inline. Debajo, el recall único y el coste de cada persona de la grabación
+completa. Un caso sin esa grabación sale inválido con `sin completa`, y uno cuya
+grabación tiene un hallazgo que el verificador no juzgó, con ese motivo. Sale `2`
+si el caso pedido no se puede medir.
+
+El **examen** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF20)
+sí llama al modelo, solo en el nodo pedido: `make eval-examen NODO=verifier
+CANDIDATA=<nombre> CASE=s-reembolso`. `NODO` es una persona, `orchestrator`,
+`verifier` o `seams`. `CANDIDATA` es el nombre o la ruta de un YAML de
+`tests/eval/candidatas/` que cambie ese nodo. `K` (3 por defecto) es el número
+de pasadas de fábrica y de candidata. Avisa antes por stderr. Una diferencia
+menor que la variación entre pasadas de la fábrica sale `no concluyente`; un
+rol con menos de 5 etiquetas, `muestra insuficiente`. Escribe cada caso al
+terminarlo y, al final, el `conjunto`, que suma los casos medidos: ese es el
+veredicto. El coste sale en dos líneas, lo pagado en vivo y la review entera. Si
+el proveedor falla en el nodo, el caso sale inválido y no se pagan las pasadas que
+quedan. Sale `2` si falta `NODO` o `CANDIDATA`, si la candidata no vale (se dice
+antes de gastar) o si ningún caso se puede medir.
 
 Un **caso apartado** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)
 D7 y D11) se carga en Postgres (`eval_heldout_cases`) desde un directorio de
@@ -991,7 +1035,8 @@ los apartados fuera del repo, mide en *replay* el grafo de producción y escribe
 recall, encontrados, señuelos, llamadas y tokens de los vistos y de los
 apartados, más el veredicto (el peor de los dos). El veredicto usa las mismas
 compuertas que `make eval STRICT=1`: un P0 perdido, un señuelo o un P0/P1 falso
-sin anotar, o un lote sin revisar. No nombra casos, etiquetas ni hallazgos.
+sin anotar, o un lote sin revisar. No nombra casos, etiquetas ni hallazgos, y
+el log del grafo se calla mientras mide los apartados.
 Sale `2` si no hay apartados, la base no responde o la medida no se puede
 completar.
 

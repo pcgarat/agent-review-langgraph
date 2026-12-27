@@ -275,36 +275,57 @@ def test_la_guardia_mas_reciente_es_la_base_de_la_muestra() -> None:
         mode="replay",
         origin="cli",
         command="eval",
-        config={"name": "fabrica"},
+        config={"name": "grafo"},
         guide_hash="sha256:1",
-        cells=[("s-reembolso", "fabrica", "")],
+        cells=[("s-reembolso", "grafo", "")],
         frozen=True,
     )
     store.close_cell(
         old,
         case_name="s-reembolso",
-        config_name="fabrica",
+        config_name="grafo",
         report={"metrics": {"recall": 0.5}},
     )
     newer = store.open_run(
         mode="replay",
         origin="cli",
         command="eval",
-        config={"name": "fabrica"},
+        config={"name": "grafo"},
         guide_hash="sha256:2",
-        cells=[("s-reembolso", "fabrica", "")],
+        cells=[("s-reembolso", "grafo", "")],
         frozen=True,
     )
     store.close_cell(
         newer,
         case_name="s-reembolso",
-        config_name="fabrica",
+        config_name="grafo",
         report={"metrics": {"recall": 0.8}},
     )
     run = store.get(old)
     assert run is not None
     run.closed_at = datetime.now(UTC) - timedelta(hours=1)
     assert store.latest_guardia_report("s-reembolso") == {"metrics": {"recall": 0.8}}
+
+
+def test_la_medida_de_un_solo_revisor_no_es_la_base_de_un_lanzamiento() -> None:
+    store = MemoryEvalRunStore()
+    for name, recall in (("grafo", 0.6), ("fabrica", 0.9)):
+        run_id = store.open_run(
+            mode="replay",
+            origin="cli",
+            command="eval",
+            config={"name": name},
+            guide_hash="",
+            cells=[("s-reembolso", name, "")],
+            frozen=True,
+        )
+        store.close_cell(
+            run_id,
+            case_name="s-reembolso",
+            config_name=name,
+            report={"metrics": {"recall": recall}},
+        )
+    assert store.latest_guardia_report("s-reembolso") == {"metrics": {"recall": 0.6}}
 
 
 def _corrida_cerrada(store: MemoryEvalRunStore, index: int) -> str:

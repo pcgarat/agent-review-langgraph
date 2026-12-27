@@ -1,0 +1,8 @@
+# Ejemplo de test, no una guía de producción (088 AF19).
+guias:
+  select:
+    guide: |
+      Elige las personas de esta review de prueba.
+      No copies etiquetas ni rutas del gold set.
+diales:
+  verifier_max_findings: 10
