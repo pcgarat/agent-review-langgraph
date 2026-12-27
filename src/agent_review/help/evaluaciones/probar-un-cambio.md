@@ -42,15 +42,15 @@ Tarda menos de un minuto y prueba muchas variantes de una vez. Cada fila cambia 
 
 ```
 caso      variante         merged R/P/T   policy R/P/T   publicado R/P/T   llam   tokens
-m-pedido  fabrica          1.00/0.23/1    …              1.00/0.25/1       …      …
-m-pedido  sin:adversarial  1.00/0.33/1    …              1.00/0.38/1       …      …
+m-pedido  fabrica          1.00/0.50/1    …              1.00/0.60/1       …      …
+m-pedido  sin:adversarial  1.00/0.60/1    …              1.00/0.75/1       …      …
 ```
 
 - Los tres números separados por barras son **fallos encontrados / precisión / trampas**. `1.00` es el 100 %.
 - `merged`, `policy` y `publicado` son los tres momentos: antes de filtrar, tras la política y lo que se publicaría. Para decidir, mira sobre todo **publicado**.
 - `llam` y `tokens` son lo que gastaría.
 
-En el ejemplo, sin Adversarial la precisión de `m-pedido` sube del 25 % al 38 % y no se pierde ningún fallo.
+En el ejemplo, sin Adversarial la precisión de `m-pedido` sube del 60 % al 75 % y no se pierde ningún fallo.
 
 Debajo sale otra tabla con la columna `unico`: cuántos fallos encontró **solo** ese revisor. Un revisor con 0 en todos los casos no aporta nada que no encuentren los demás… en estos casos. Lee [la mejora que engaña](saber-si-mejora#la-mejora-que-engana) antes de quitarlo.
 

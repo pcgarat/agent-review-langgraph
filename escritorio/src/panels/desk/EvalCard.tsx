@@ -19,7 +19,7 @@ interface CellRow {
   invalid: string
   verdict: string
   path: string
-  report: { metrics?: { recall?: number | null }; counts?: { tp?: number; fn?: number } } | null
+  report: { metrics?: { recall?: number | null }; counts?: { tp?: number; fn?: number; repeated?: number } } | null
   gates: { code: string; detail: string }[]
   attribution: { id: string; cause: string; detail: string }[]
 }
@@ -169,11 +169,12 @@ function CompareWith({ runId }: { runId: string }) {
             {
               title: <HelpTip term="veredicto">Veredicto</HelpTip>,
               render: (_, row) =>
-                row.verdict ? (
-                  <VerdictTag code={row.verdict} />
-                ) : (
-                  <Typography.Text type="secondary">{row.reason}</Typography.Text>
-                ),
+                // Con veredicto también puede haber motivo: dos criterios de cuenta
+                // distintos no se comparan (092 D6).
+                <Flex wrap gap={4} align="center">
+                  {row.verdict ? <VerdictTag code={row.verdict} /> : null}
+                  {row.reason ? <Typography.Text type="secondary">{row.reason}</Typography.Text> : null}
+                </Flex>
             },
           ]}
         />
@@ -345,6 +346,11 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
                 ) : (
                   foundText(row.report)
                 ),
+            },
+            {
+              title: <HelpTip term="repetidos">Repetidos</HelpTip>,
+              // Una medición anterior a la 092 no los contaba: «—», no 0.
+              render: (_, row) => row.report?.counts?.repeated ?? '—',
             },
             {
               title: <HelpTip term="veredicto">Veredicto</HelpTip>,

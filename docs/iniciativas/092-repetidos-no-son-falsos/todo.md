@@ -43,12 +43,12 @@ suspendiendo por sus trampas.
 
 ## Bloque C — escritorio y documentación
 
-- [ ] **HR10** «Repetidos» en la medición y en «Por revisor», con «—» en las corridas viejas.
+- [x] **HR10** «Repetidos» en la medición y en «Por revisor», con «—» en las corridas viejas.
       Tests de los dos casos.
-- [ ] **HR11** Motivo «se midieron con criterios distintos» al comparar en el escritorio.
-- [ ] **HR12** ADR que complementa al 0025, «Repetido» en `CONTEXT.md` y
+- [x] **HR11** Motivo «se midieron con criterios distintos» al comparar en el escritorio.
+- [x] **HR12** ADR que complementa al 0025, «Repetido» en `CONTEXT.md` y
       `docs/desarrollo.md`.
-- [ ] **HR13** Ayuda de Evaluaciones: glosario, pantalla de la medición y las cifras de los
+- [x] **HR13** Ayuda de Evaluaciones: glosario, pantalla de la medición y las cifras de los
       capítulos que cambian.
 
 **Checkpoint C.** `make ci` en verde.

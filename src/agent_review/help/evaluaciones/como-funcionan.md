@@ -61,6 +61,8 @@ Basta uno en un solo caso para que la medición salga «Con errores graves».
 
 Se comprueba de forma automática, sin otro modelo que opine. El comentario tiene que señalar el mismo fichero, estar a cinco líneas o menos y nombrar el problema. Si acierta con el problema pero lo señala en otro sitio, no cuenta.
 
+Cada fallo cuenta una sola vez. Si varios comentarios señalan el mismo, uno es el acierto y los demás son **repetidos**: ni suman ni son falsas alarmas.
+
 ## Por qué casi todo es gratis: las grabaciones
 
 Preguntar al modelo cuesta dinero, y además no contesta dos veces igual. Por eso la primera vez se guardan sus respuestas en una **grabación**. Después, medir es volver a pasar el caso por el grafo usando esas respuestas guardadas: es gratis, tarda segundos y da siempre el mismo resultado.
@@ -90,11 +92,11 @@ Se hace así para que todas las mediciones sean comparables entre sí, aunque al
 
 Para que te hagas una idea, esta es la medición con grabación del 27 de diciembre de 2026:
 
-- De **24** fallos encuentra **20**. Busca bien.
-- Para eso hace **121** comentarios, y **100** no son un fallo de los apuntados. En **13** de ellos cae en una trampa.
-- Tras los filtros quedan 105 comentarios y 19 fallos encontrados.
+- De **24** fallos encuentra **23**. Busca bien.
+- Para eso hace **121** comentarios. De ellos, **54** son falsas alarmas y **41** repiten un fallo ya encontrado. Cae en **13** trampas, en algunas más de una vez.
+- Tras los filtros quedan 105 comentarios y 22 fallos encontrados, con 42 falsas alarmas y 40 repetidos.
 
-Lo que hay que mejorar no es que busque más, sino que **hable menos**. Ese tipo de conclusión es para lo que sirven las evaluaciones.
+Lo que hay que mejorar no es que busque más, sino que **hable menos**: que se invente menos y que se repita menos. Ese tipo de conclusión es para lo que sirven las evaluaciones.
 
 > [!TECH]
 > En el código, los casos son el *gold set* (`tests/eval/gold/`) y sus respuestas están en `labels.yaml`. «Fallos encontrados» es el *recall*. Medir con grabación es un *replay* (`make eval`). Son casos inventados: no copian código de ningún cliente.

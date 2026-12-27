@@ -15,6 +15,12 @@ Un número que sube no siempre es una mejora. Este capítulo te enseña a compar
 
 Las dos tienen que haber medido lo mismo: los mismos casos y la misma opción en «Qué se mide». Si no, esas filas salen sin veredicto y te dicen por qué.
 
+### Criterios distintos {#criterios-distintos}
+
+Si al lado de «Sin diferencia clara» pone «se midieron con criterios distintos», las dos notas no se contaron igual. Pasa con las mediciones antiguas, las que enseñan «—» en «Repetidos»: entonces un comentario repetido contaba como falsa alarma. La precisión de ahora sale más alta sin que la review haya mejorado.
+
+Lo que hay que hacer es volver a medir lo de antes: con grabación es gratis.
+
 ### Qué cuenta como mejora
 
 Se miran cuatro cosas: los fallos encontrados, la precisión, cuántos ficheros se llegaron a revisar y cuántas falsas alarmas P0 o P1 hubo.
@@ -26,6 +32,9 @@ Se miran cuatro cosas: los fallos encontrados, la precisión, cuántos ficheros 
 | Todo igual, o unas cosas suben y otras bajan | **Sin diferencia clara** |
 
 La regla es exigente a propósito. Encontrar un fallo más a cambio de diez comentarios inútiles sale «Sin diferencia clara», no «Mejora».
+
+> [!NOTE]
+> Los **repetidos** no entran en el veredicto. Un cambio puede salir «Mejora» y repetirse más que antes: mira esa columna en las dos mediciones.
 
 ### Qué decides
 
@@ -77,10 +86,10 @@ Un ejemplo al revés, sacado de las variantes gratis del 27 de diciembre de 2026
 
 | | 8 bloques | 4 bloques |
 |---|---|---|
-| Fallos que llegan a publicarse | 21 de 24 | 19 de 24 |
-| Trampas que se publican | 8 | 4 |
+| Fallos que llegan a publicarse | 24 de 24 | 21 de 24 |
+| Trampas que se publican | 9 | 4 |
 
-La mitad de falsas alarmas a cambio de dos fallos. No hay una respuesta correcta en los datos: es una decisión sobre qué molesta más. Los números sirven para tomarla sabiendo lo que se pierde.
+Menos de la mitad de trampas a cambio de tres fallos. No hay una respuesta correcta en los datos: es una decisión sobre qué molesta más. Los números sirven para tomarla sabiendo lo que se pierde.
 
 ## Antes de dar algo por bueno
 

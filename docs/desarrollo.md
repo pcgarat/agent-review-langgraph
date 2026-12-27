@@ -284,7 +284,7 @@ hallazgo que el oráculo todavía no nombra: no es un acierto.
 
 La atribución es 1:1: cada etiqueta se queda con un hallazgo. Lo que sobra se reparte
 según la etiqueta que casa
-([092](iniciativas/092-repetidos-no-son-falsos/spec.md)): si es un defecto esperado, es
+([ADR-0083](adr/0083-un-repetido-no-es-un-falso.md)): si es un defecto esperado, es
 un **repetido** (`repeated`), ni acierto ni falso, y no entra en la precisión; si es una
 trampa, sigue siendo falso (`fp`) y va a `fp_labeled_repeated`, porque `fp_labeled`
 cuenta trampas distintas; si es un tolerable, también es tolerable. Solo lo que no casa
