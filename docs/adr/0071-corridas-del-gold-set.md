@@ -44,7 +44,7 @@ pondría las etiquetas en el prompt que se mide.
    `verify` ni a `policy`. El escritorio lista las corridas y, desde una
    celda, abre la ficha que ya existe.
    *Nota del 2026-12-24:* la
-   [088](../iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (AF9) suma
+   [088](../iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) (AF9) suma
    `verificador`, `politica` y `cupo` para la etiqueta que `merged` casa y no
    se publica. El resto de esa medida (grabación completa, barrido y examen
    por nodo) está en [ADR-0081](0081-barrido-y-examen-del-grafo.md).

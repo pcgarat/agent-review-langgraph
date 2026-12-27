@@ -12,7 +12,7 @@ Este ADR añade cómo se mide el grafo `llm` entero.
 
 ## Contexto
 
-Hasta la [088](../iniciativas/088-evaluador-que-afina-el-grafo/spec.md), el banco
+Hasta la [088](../iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md), el banco
 medía `correctness` con un solo revisor y sin orquestador. Cada variante de
 roster, guía o dial pedía una pasada en vivo de la review entera, y una sola
 pasada no separaba una mejora del ruido. Con una nota para la review entera no

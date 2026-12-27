@@ -601,7 +601,7 @@ reenvía la lente o el documento, recibe 400.
 | 26 | `verificador_en_paralelo` | Revisión nueva (`migracion-0026`) que hace `setdefault` de `verifier_max_concurrent` = `3` ([080](iniciativas/archivo/080-consumo-de-la-review/spec.md) D3). No pisa un valor publicado |
 | 27 | `grabaciones_candidatas` | Crea `eval_recordings`: las grabaciones del gold set hechas desde el escritorio, con su caso, huella, configuración, modelo, corrida y `promoted_at` ([083](iniciativas/archivo/083-gold-set-desde-el-escritorio/spec.md) D4). No toca el documento de diales |
 | 28 | `guias_del_orquestador` | Revisión nueva (`migracion-0028`) que añade a `node_prompts` la `guide` de `depth`, `intent` y `select` con su fichero de fábrica (`src/agent_review/personas/<paso>.md`), si el paso falta o su guía está vacía. No toca lo publicado ni el resto del documento; sin `node_prompts` publicado no escribe nada ([ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)) |
-| 29 | `casos_apartados` | Crea `eval_heldout_cases`: los casos apartados del gold set, una fila por nombre y versión con el caso entero en `jsonb` ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) D7 y D11). No toca el documento de diales |
+| 29 | `casos_apartados` | Crea `eval_heldout_cases`: los casos apartados del gold set, una fila por nombre y versión con el caso entero en `jsonb` ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) D7 y D11). No toca el documento de diales |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
 ficheros y las variables de las que salieron ya no existen. `0011`, `0019` y `0028`
@@ -933,7 +933,7 @@ esta misma orden lista para copiar
 ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). El resto de
 `make eval` está en [desarrollo §1](desarrollo.md#evaluación-de-la-review-gold-set).
 
-El **maestro** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) D8)
+El **maestro** ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) D8)
 compara los hallazgos de una review `claude` y una `llm` del mismo PR y commit,
 con el stack en marcha:
 
@@ -962,7 +962,7 @@ no hay ninguna pareja del mismo commit, o si el hilo de una ya se podó por
 retención.
 
 La grabación completa
-([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)) también deja una
+([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md)) también deja una
 candidata, así que corre igual, en un contenedor de un solo uso de
 `eval-worker` con `src` y `scripts` del árbol de trabajo encima (el gold set ya
 lo monta el servicio) y su `LLM_API_KEY`:
@@ -980,7 +980,7 @@ tope. Dentro corre `scripts/eval.py record --config completa --sink candidate`.
 `--sink candidate` vale para cualquier grabación desde la consola cuando la base
 responde por `DATABASE_URL`.
 
-El **barrido** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF17,
+El **barrido** ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) AF17,
 [ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)) no llama al modelo:
 `make eval-barrido` (o `CASE=s-reembolso`) corre en local sobre
 `recorded_completa.json` y escribe la tabla de calidad y coste. Cada celda es
@@ -990,7 +990,7 @@ completa. Un caso sin esa grabación sale inválido con `sin completa`, y uno cu
 grabación tiene un hallazgo que el verificador no juzgó, con ese motivo. Sale `2`
 si el caso pedido no se puede medir.
 
-El **examen** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF20)
+El **examen** ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) AF20)
 sí llama al modelo, solo en el nodo pedido: `make eval-examen NODO=verifier
 CANDIDATA=<nombre> CASE=s-reembolso`. `NODO` es una persona, `orchestrator`,
 `verifier` o `seams`. `CANDIDATA` es el nombre o la ruta de un YAML de
@@ -1004,7 +1004,7 @@ el proveedor falla en el nodo, el caso sale inválido y no se pagan las pasadas 
 quedan. Sale `2` si falta `NODO` o `CANDIDATA`, si la candidata no vale (se dice
 antes de gastar) o si ningún caso se puede medir.
 
-Un **caso apartado** ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)
+Un **caso apartado** ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md)
 D7 y D11) se carga en Postgres (`eval_heldout_cases`) desde un directorio de
 fuera del repo, con el stack en marcha:
 
@@ -1105,7 +1105,7 @@ token, para no lanzar la URL de otro repositorio
 | `POST` | `/api/launch` | `operador` | Lanza una review con la URL del pull request ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). Cuerpo `{"url": "https://…/pull/123"}`. `202` `{"status": "encolada", "repo", "pr_id", "pipeline_id", "engine", "actor"}`: no devuelve `review_key` porque el SHA lo lee el worker. `engine` es el motor publicado en ese momento y `pipeline_id`, `panel` con `llm` o `panel-claude` con `claude` (036 D9): el mismo commit se puede revisar con los dos motores. Los modelos no viajan: se leen al montar. `503` también si no se puede leer el motor publicado. El worker, si el orquestador está encendido, pide a GitHub los comentarios de review de ese PR; Bitbucket no los da. `400` si la URL no es un pull request de GitHub o Bitbucket, o el repo no es el del despliegue (el `VCS_PROVIDER` que anuncia el worker en marcha, o el de `data/stack.env` sin anuncio, y la identidad publicada, leídos en cada lanzamiento); `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde. No espera al artefacto del CI |
 | `GET` | `/api/goldset` | Sesión | Casos del gold set: `{"cases": [...], "candidates_available"}`. Cada caso trae `name`, `title`, `pr_id`, `size`, `labels` (cuántas esperadas, trampas y aceptables), `fingerprint`, sus `recordings` versionadas (nombre, si la huella casa con el caso y llamadas) y sus `candidates` (sin contenido). Un caso que el harness no lee trae `error` y no tumba la lista. Sin base, `candidates_available` es falso y las listas de candidatas van vacías. Sin diff. `400` si el directorio no se puede listar. `401` sin sesión |
 | `POST` | `/api/goldset/launch` | `operador` | Encola cada caso como una review del motor `llm` y abre una corrida ([ADR-0064](adr/0064-goldset-en-el-escritorio.md), [ADR-0071](adr/0071-corridas-del-gold-set.md)). Gasta tokens: sin `{"confirm": true}` en el cuerpo responde `409` `{"detail", "estimate"}` y no encola nada ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). `202` `{"status": "encolada", "actor", "run_id", "runs": [{"case", "review_key", "repo", "pr_id"}]}`. El SHA ya va en el job, así que hay `review_key`. Cada clic es una ejecución nueva. `404` si no hay casos; `400` si uno no carga; `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `503` si Redis no responde o no se pudo abrir la corrida |
-| `POST` | `/api/eval/jobs` | `operador` | Encola una medida del gold set en `reviews:evals`, que ejecuta `eval-worker` con el mismo `run_eval()` que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Cuerpo `{"mode", "cases", "config", "tools", "verifier", "strict", "candidate", "confirm"}`. `mode` es `report` (*replay*), `live`, `record` o `banco`, y `cases` vacío es todos. `config` es lo que se mide ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF39): `grafo`, el grafo de producción con `recorded_grafo.json`, o `correctness`, un revisor con `recorded.json` o `recorded_tools.json`. Sin ella, como `make eval`: `tools` o `verifier` piden `correctness`; si no, `grafo`. `tools` y `verifier` son de `correctness`: con `grafo`, `400`. `banco` no lleva configuración (`config: grafo`, `400`). Con `correctness`, `verifier` en `report` o `record` implica `tools`, como `VERIFIER=1`. `candidate` (`gr-…`) hace el *replay* con esa candidata y solo vale con `report`; su grabación decide la configuración, y una `config` distinta es `400`, salvo una de `recorded_completa.json`, que se mide como `completa`. Lo que se graba es una candidata, nunca `recorded*.json`. Si gasta (`live`, `record`) y falta `confirm: true`, `409` `{"detail", "estimate"}`. La estimación trae `spends`, `cases`, `calls` y `at_least`, y no llama al modelo. `202` `{"job_id", "state": "en cola", "estimate"}`. `400` si un caso no existe, la combinación no vale o un campo sobra; `403` como en el lanzamiento; `503` si Redis no responde |
+| `POST` | `/api/eval/jobs` | `operador` | Encola una medida del gold set en `reviews:evals`, que ejecuta `eval-worker` con el mismo `run_eval()` que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Cuerpo `{"mode", "cases", "config", "tools", "verifier", "strict", "candidate", "confirm"}`. `mode` es `report` (*replay*), `live`, `record` o `banco`, y `cases` vacío es todos. `config` es lo que se mide ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) AF39): `grafo`, el grafo de producción con `recorded_grafo.json`, o `correctness`, un revisor con `recorded.json` o `recorded_tools.json`. Sin ella, como `make eval`: `tools` o `verifier` piden `correctness`; si no, `grafo`. `tools` y `verifier` son de `correctness`: con `grafo`, `400`. `banco` no lleva configuración (`config: grafo`, `400`). Con `correctness`, `verifier` en `report` o `record` implica `tools`, como `VERIFIER=1`. `candidate` (`gr-…`) hace el *replay* con esa candidata y solo vale con `report`; su grabación decide la configuración, y una `config` distinta es `400`, salvo una de `recorded_completa.json`, que se mide como `completa`. Lo que se graba es una candidata, nunca `recorded*.json`. Si gasta (`live`, `record`) y falta `confirm: true`, `409` `{"detail", "estimate"}`. La estimación trae `spends`, `cases`, `calls` y `at_least`, y no llama al modelo. `202` `{"job_id", "state": "en cola", "estimate"}`. `400` si un caso no existe, la combinación no vale o un campo sobra; `403` como en el lanzamiento; `503` si Redis no responde |
 | `GET` | `/api/eval/jobs/{id}` | Sesión | Estado del trabajo (`ej-…`): `state` (`en cola`, `corriendo`, `hecho`, `fallido`), `progress` (caso, índice y total), `run_id`, `code`, `error` y `log` (los últimos 12 000 caracteres). Dura 7 días. La verdad de la medida es la corrida, no este estado. `404` si no está |
 | `GET` | `/api/eval/candidates/{id}` | Sesión | Una candidata (`gr-…`) frente a la grabación versionada del mismo nombre: `candidate`, `fingerprint_ok`, `versioned`, `same`, `diff` (diff unificado, como mucho 400 líneas, con `diff_truncated`) y `promote`, la orden que la escribe en el caso. `404` si no está; `503` si la base no responde |
 | `GET` | `/api/eval-runs/{id}/compare/{otra}` | Sesión | `{"run", "baseline", "cells"}`: cada celda de la corrida frente a la de la otra con `compare()` (`case`, `config`, `recall`, `baseline_recall`, `verdict` o `reason` si una de las dos no tiene medida). Sustituye a `EVAL_COMPARE` en el escritorio. `404` si falta una; `503` si la base no responde |

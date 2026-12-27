@@ -11,7 +11,7 @@ copia de la skill `ce-code-review` (`image/claude/skills/**`) que
 `orchestrator.step_guide` armaba en cada llamada, leyendo el disco. Esa copia no
 se edita: la imagen la vuelca tal cual y la usa el motor `claude`.
 
-La [088](../iniciativas/088-evaluador-que-afina-el-grafo/spec.md) quiere afinar
+La [088](../iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) quiere afinar
 el grafo `llm` entero con números, y el orquestador decide cuántas personas
 corren y cuáles. Una guía que no se puede cambiar sin tocar la copia de la skill
 no se puede proponer, medir ni publicar.

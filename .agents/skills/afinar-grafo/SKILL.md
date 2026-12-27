@@ -16,7 +16,7 @@ corre el repo; el motor de toda medida es `llm`. Cómo se corre y se lee el
 gold set está en [goldset](../goldset/SKILL.md): no se duplica aquí.
 
 El qué y el porqué están en la
-[spec de la 088](../../../docs/iniciativas/088-evaluador-que-afina-el-grafo/spec.md).
+[spec de la 088](../../../docs/iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md).
 
 ## Prohibiciones
 
