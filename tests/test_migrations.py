@@ -34,6 +34,7 @@ from agent_review.migrations import (
     bindings_to_dials,
     effective_max_autonomy,
     groups_document,
+    guide_document,
     instructions_without_cap,
     langsmith_document,
     lens_document,
@@ -69,9 +70,13 @@ _pg = pytest.mark.skipif(not _URL, reason="sin PANEL_CONFIG_TEST_DATABASE_URL")
 # --- Sin base de datos -------------------------------------------------------------
 
 
-# Versiones de todas las migraciones y revisiones que escriben (la 1 es el esquema).
 _VERSIONS = [migration.version for migration in MIGRATIONS]
-_SEEDS = len(_VERSIONS) - 1
+# Migraciones que solo tocan el esquema: no escriben revisión de los diales. Una nueva
+# que cree o cambie una tabla se añade aquí.
+_SOLO_ESQUEMA = frozenset({1, 10, 14, 21, 23, 27, 29, 30})
+_SIEMBRAN = [version for version in _VERSIONS if version not in _SOLO_ESQUEMA]
+# Revisiones que deja una base nueva.
+_SEEDS = len(_SIEMBRAN)
 # Diales documento y la migración que los siembra (040 D7).
 _DOCUMENTS = {
     "autonomy_policy": (5, AUTONOMY_POLICY_SEED),
@@ -692,13 +697,21 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
     assert apply_migrations(conn) == _VERSIONS
     row = conn.execute("SELECT revision, overrides, actor FROM panel_config").fetchone()
     assert row["revision"] == _SEEDS
-    assert row["actor"] == "migracion-0011"
+    assert row["actor"] == f"migracion-{_SIEMBRAN[-1]:04d}"
     for name, (_, seed) in _DOCUMENTS.items():
         if name == "node_prompts":
-            expected = persona_briefs_document(
-                reviewer_roles_document({"node_prompts": json.loads(json.dumps(seed))})
-            )["node_prompts"]
-            assert row["overrides"][name] == expected
+            document: dict[str, object] = {"node_prompts": json.loads(json.dumps(seed))}
+            # Todas las que reescriben los textos de los nodos, en su orden.
+            for build in (
+                reviewer_roles_document,  # 9
+                persona_briefs_document,  # 11
+                lens_document,  # 15
+                instructions_without_cap,  # 18
+                guide_document,  # 19
+                orchestrator_guides_document,  # 28
+            ):
+                document = build(document)
+            assert row["overrides"][name] == document["node_prompts"]
             continue
         bare = json.loads(json.dumps(seed))
         if name == "models_registry":
