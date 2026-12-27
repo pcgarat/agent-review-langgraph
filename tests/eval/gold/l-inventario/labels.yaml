@@ -19,6 +19,7 @@ expected:
     why: "El docstring exige cantidad positiva y el alta suma también los negativos."
     match:
       - "positiva"
+      - "negativ"
   - id: fifo-pop
     difficulty: local
     severity: P1
@@ -56,6 +57,7 @@ expected:
     why: "La página empieza en 1 y el corte la trata como si empezara en 0: la primera página se salta."
     match:
       - "numero"
+      - "primera página"
 must_not_report:
   - id: foto-sin-cerrojo
     difficulty: obvio

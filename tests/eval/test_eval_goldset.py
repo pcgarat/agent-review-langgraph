@@ -24,6 +24,7 @@ from goldset import DIFFICULTIES
 
 from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.llm_reviewer import _batches
+from agent_review.domain.models import AutofixClass, Finding, Owner, Severity
 from agent_review.group_plan import prepare_auto
 from agent_review.scope import prioritize_diff, split_diff
 from agent_review.settings import Settings
@@ -117,7 +118,11 @@ def test_la_grabacion_es_la_de_la_hoja_y_no_hay_baseline() -> None:
 # Dos etiquetas del mismo fichero van a más de cinco líneas: el cotejo admite ese
 # margen y un hallazgo podría casar las dos. Aquí no hay sitio para separarlas (el
 # `with` y el bucle que envuelve), así que tienen que separarlas sus fragmentos.
-_VENTANA_COMPARTIDA = {("l-despensa", "cerrojo-inexistente", "carrera-entre-lineas")}
+_VENTANA_COMPARTIDA = {
+    ("l-despensa", "cerrojo-inexistente", "carrera-entre-lineas"),
+    ("l-despensa", "carrera-entre-lineas", "descuento-ignorado"),
+    ("l-despensa", "descuento-ignorado", "retirada-parcial"),
+}
 
 
 def _fragmentos_separados(una: dict, otra: dict) -> bool:
@@ -126,6 +131,171 @@ def _fragmentos_separados(una: dict, otra: dict) -> bool:
         for a in una["match"]
         for b in otra["match"]
     )
+
+
+# 092 D5: por etiqueta tocada, el defecto dicho con palabras, sin nombrar la variable, y
+# otro apunte sobre la misma línea que no es ese defecto.
+_REDACCIONES = [
+    (
+        "l-nomina",
+        "tramo-incluye-el-techo",
+        "Una base justo en el corte debería ir al tramo siguiente",
+        "Una base mayor que la escala recibe el tipo del último tramo",
+    ),
+    (
+        "l-nomina",
+        "laborables-sobre-treinta",
+        "Se cuentan días de lunes a viernes donde hacen falta naturales",
+        "La división entera pierde céntimos en cada cierre",
+    ),
+    (
+        "l-nomina",
+        "embargo-sin-exceso",
+        "Se embarga todo el neto en vez del exceso",
+        "La división entera del embargo pierde un céntimo",
+    ),
+    (
+        "l-nomina",
+        "proyeccion-pierde-el-mes",
+        "La proyección anual se deja fuera el mes en curso",
+        "La proyección no contempla las pagas extra",
+    ),
+    (
+        "l-nomina",
+        "tope-por-cien",
+        "El tope mensual queda cien veces por encima",
+        "No se admiten bases negativas de una regularización",
+    ),
+    (
+        "l-nomina",
+        "base-resta-dos-veces",
+        "La base descuenta la paga extra otra vez",
+        "El importe de las horas no tiene límite",
+    ),
+    (
+        "l-nomina",
+        "fin-exclusivo",
+        "Se excluye un día que, según el docstring, ya no pertenece al periodo",
+        "Un periodo invertido lanza un error que nadie captura",
+    ),
+    (
+        "l-nomina",
+        "hora-que-iguala-el-tope",
+        "No deja hacer la hora que alcanza el tope",
+        "No se distinguen las horas nocturnas",
+    ),
+    (
+        "m-pedido",
+        "iva-sin-escala",
+        "Falta dividir entre 100 la cuota",
+        "Un abono devuelve una cuota negativa sin avisar",
+    ),
+    (
+        "m-pedido",
+        "reserva-sin-libre",
+        "Se aceptan unidades sin mirar las reservas",
+        "Un SKU desconocido se trata como stock cero",
+    ),
+    (
+        "m-sesion",
+        "reloj-mixto",
+        "Se resta una marca monótona de la hora del sistema",
+        "La duración de la sesión no se puede configurar",
+    ),
+    (
+        "m-sesion",
+        "salir-sin-revocar",
+        "Al salir no se revoca nada en el almacén",
+        "Al salir no se borra la cookie de recuerdo",
+    ),
+    (
+        "m-sesion",
+        "motivo-colapsa-racha",
+        "Un rechazo por repetición se explica como falta de clases",
+        "El motivo no dice qué clase de carácter falta",
+    ),
+    (
+        "s-reintento",
+        "agotado-como-ok",
+        "Al agotarse los intentos se informa de éxito",
+        "No hay espera entre un intento y el siguiente",
+    ),
+    (
+        "l-despensa",
+        "descuento-ignorado",
+        "El cierre se olvida de aplicar el descuento",
+        "Sin tests para el cierre, que cambia de contrato (estado, descuento)",
+    ),
+    (
+        "l-despensa",
+        "retirada-parcial",
+        "Si falla una línea posterior, lo anterior ya ha salido",
+        "Una línea caducada se cobra y no se entrega",
+    ),
+    (
+        "l-despensa",
+        "pagina-desde-uno",
+        "El informe nunca enseña la primera página",
+        "Un tamaño cero devuelve siempre una lista vacía",
+    ),
+    (
+        "l-inventario",
+        "pagina-desde-uno",
+        "El listado nunca enseña la primera página",
+        "Un listado grande se copia en cada llamada",
+    ),
+    (
+        "l-inventario",
+        "alta-negativa",
+        "Una cantidad negativa resta unidades del lote",
+        "El alta no deja rastro de quién la hizo",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("caso", "etiqueta", "casa", "no_casa"),
+    _REDACCIONES,
+    ids=[f"{caso}/{etiqueta}" for caso, etiqueta, *_ in _REDACCIONES],
+)
+def test_la_etiqueta_acepta_el_defecto_dicho_con_palabras(
+    caso: str, etiqueta: str, casa: str, no_casa: str
+) -> None:
+    case = harness.load_case(goldset.GOLD_DIR / caso)
+    (label,) = [label for label in case.labels() if label.id == etiqueta]
+
+    def atribuidas(titulo: str) -> set[str]:
+        hallazgo = Finding(
+            id="f",
+            title=titulo,
+            severity=Severity.P2,
+            file=str(label.file),
+            line=int(label.line or 0),
+            why_it_matters="Afecta a quien llama",
+            autofix_class=AutofixClass.ADVISORY,
+            owner=Owner.HUMAN,
+            failure_scenario="escenario",
+            confidence=75,
+            evidence=[f"{label.file}:{label.line} x"],
+        )
+        result = harness.match(case, [hallazgo])
+        return {*result.expected, *result.must_not, *result.acceptable}
+
+    assert atribuidas(casa) == {etiqueta}
+    assert atribuidas(no_casa) == set()
+
+
+def test_el_descuento_ignorado_vale_donde_se_calcula_y_donde_se_devuelve() -> None:
+    case = harness.load_case(goldset.GOLD_DIR / "l-despensa")
+    (label,) = [label for label in case.expected if label.id == "descuento-ignorado"]
+    head = goldset.GOLD_DIR / "l-despensa" / "fixtures" / "head" / str(label.file)
+    lineas = head.read_text(encoding="utf-8").splitlines()
+    for texto in (
+        "total = sum(linea.precio * linea.qty for linea in pedido.lineas)",
+        "return total",
+    ):
+        donde = [i for i, row in enumerate(lineas, 1) if row.strip() == texto]
+        assert donde and abs(donde[-1] - int(label.line or 0)) <= harness.LINE_TOLERANCE
 
 
 @pytest.mark.parametrize("case_dir", _cases(), ids=lambda path: path.name)

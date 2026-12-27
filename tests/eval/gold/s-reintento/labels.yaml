@@ -19,6 +19,7 @@ expected:
     why: "`agotado` significa que hubo un fallo y aun así se devuelve como ok."
     match:
       - "agotado"
+      - "agot"
 must_not_report:
   - id: socket-ajeno
     difficulty: obvio

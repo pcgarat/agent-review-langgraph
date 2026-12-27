@@ -29,6 +29,7 @@ expected:
     why: "`marcar` devuelve `time.monotonic` y `vigente` resta `time.time`. No son el mismo reloj."
     match:
       - "monotonic"
+      - "monótona"
   - id: salir-sin-revocar
     difficulty: cruce
     severity: P1
@@ -41,6 +42,7 @@ expected:
     why: "`salir` borra la cookie y no llama a `Almacen.revocar`: la sesión sigue viva."
     match:
       - "revocar"
+      - "revoca"
   - id: motivo-colapsa-racha
     difficulty: local
     severity: P2
@@ -53,6 +55,7 @@ expected:
     why: "`motivo` devuelve clases cuando el rechazo es la racha de cuatro, no las clases."
     match:
       - "racha"
+      - "repetición"
 must_not_report:
   - id: igualdad-tras-compare
     difficulty: obvio

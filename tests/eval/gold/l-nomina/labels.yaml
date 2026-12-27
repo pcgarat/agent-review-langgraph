@@ -21,6 +21,7 @@ expected:
     why: "cotizacion.devengado_sin_paga ya deja la paga fuera y dice que sí cotiza. Restarla otra vez baja la base."
     match:
       - "paga_extra_cobrada"
+      - "paga extra"
   - id: tope-por-cien
     difficulty: ajeno
     severity: P1
@@ -33,6 +34,7 @@ expected:
     why: "tope_mensual ya está en céntimos. Multiplicar por 100 deja el tope cien veces por encima y no acota."
     match:
       - "tope_mensual"
+      - "tope mensual"
   - id: tramo-incluye-el-techo
     difficulty: ajeno
     severity: P1
@@ -45,6 +47,7 @@ expected:
     why: "En el límite exacto el `<=` se queda en el tramo barato. El techo es del tramo siguiente."
     match:
       - "tramo.hasta"
+      - "tramo siguiente"
   - id: laborables-sobre-treinta
     difficulty: ajeno
     severity: P1
@@ -57,6 +60,7 @@ expected:
     why: "parte_proporcional espera días naturales. Pasarle solo los laborables prorratea de menos un mes completo."
     match:
       - "laborables_del_periodo"
+      - "naturales"
   - id: embargo-sin-exceso
     difficulty: ajeno
     severity: P1
@@ -69,6 +73,7 @@ expected:
     why: "Por encima del suelo el porcentaje se aplica al neto entero, no al exceso. El suelo solo evita el embargo, no recorta la base."
     match:
       - "self.porcentaje"
+      - "exceso"
   - id: proyeccion-pierde-el-mes
     difficulty: sutil
     severity: P2
@@ -79,6 +84,8 @@ expected:
     why: "El acumulado no incluye el mes en curso y `12 - mes` tampoco. En diciembre la proyección se queda sin el mes."
     match:
       - "12 - mes"
+      - "mes en curso"
+      - "este mes"
   - id: cuota-por-diez-mil
     difficulty: obvio
     severity: P1
@@ -112,6 +119,7 @@ must_not_report:
     why: "fin_del_mes devuelve el día 1 del mes siguiente. El `<` incluye el último día del mes."
     match:
       - "dia < fin"
+      - "ya no pertenece al periodo"
   - id: centimo-arrastrado
     difficulty: ajeno
     subset: correctness
@@ -145,6 +153,7 @@ must_not_report:
     why: "Con hechas == tope - 1 cabe la hora que iguala el tope. `<=` dejaría una de más."
     match:
       - "hechas < tope"
+      - "tope"
   - id: antiguo-primero
     difficulty: obvio
     subset: correctness

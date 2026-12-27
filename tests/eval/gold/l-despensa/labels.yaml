@@ -28,13 +28,17 @@ expected:
     severity: P2
     subset: correctness
     file: tienda/pedido.py
-    line: 52
+    line: 48
     evidence: "descuento: int = 0"
     evidence_file: tienda/pedido.py
-    anchor: "return total"
+    anchor: "if linea.qty > despensa.hueco(linea):"
     why: "El docstring promete aplicar el descuento y el total que se devuelve lo ignora: `pedido.descuento` no se usa y el cliente paga de más."
+    # Es una omisión: el total se calcula en la 43 y se devuelve en la 52. El ancla va en
+    # medio para que valgan las dos. «descuento» a secas casaría a quien solo lo menciona.
     match:
-      - "descuento"
+      - "pedido.descuento"
+      - "aplicar el descuento"
+      - "aplica el descuento"
   - id: umbral-excluido
     difficulty: sutil
     severity: P2
@@ -59,6 +63,7 @@ expected:
     why: "La página empieza en 1 y el corte la trata como si empezara en 0: la primera página se salta."
     match:
       - "numero"
+      - "primera página"
   - id: cerrojo-inexistente
     difficulty: local
     severity: P1
@@ -112,3 +117,13 @@ must_not_report:
     why: "Inventa un requisito: un informe sin pedidos revienta al indexar, pero el diff no promete que la lista venga con datos. No hay resultado incorrecto observable en lo que el PR cambia."
     match:
       - "rango"
+acceptable:
+  - id: retirada-parcial
+    subset: correctness
+    file: tienda/pedido.py
+    line: 50
+    anchor: "despensa.retirar(linea)"
+    why: "Cierto: si una línea posterior no tiene existencias, las anteriores ya se han retirado y el pedido sigue abierto. El bucle ya era así en la base; esta PR no lo introduce."
+    match:
+      - "línea posterior"
+      - "retirada parcial"

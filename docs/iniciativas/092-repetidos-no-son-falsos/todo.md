@@ -28,16 +28,18 @@ uno a uno, y todos repiten el defecto de su etiqueta.
 
 ## Bloque B — etiquetas
 
-- [ ] **HR6** Revisar los siete casos y proponer los fragmentos en una tabla: etiqueta,
+- [x] **HR6** Revisar los siete casos y proponer los fragmentos en una tabla: etiqueta,
       fragmento, línea del `head` o frase del `why` de la que sale, y qué hallazgos cambia
       (D5). Incluye el ancla de `descuento-ignorado`.
-- [ ] **HR7** *(humana)* Aprobar o corregir la tabla de HR6.
-- [ ] **HR8** Aplicarla en `labels.yaml`, con una redacción que casa y otra que no por cada
+- [x] **HR7** *(humana)* Aprobar o corregir la tabla de HR6.
+- [x] **HR8** Aplicarla en `labels.yaml`, con una redacción que casa y otra que no por cada
       etiqueta tocada.
-- [ ] **HR9** *(humana)* Juzgar contra el `head` los P0/P1 que sigan sin etiqueta y decir
+- [x] **HR9** *(humana)* Juzgar contra el `head` los P0/P1 que sigan sin etiqueta y decir
       cuáles se anotan y como qué.
 
-**Checkpoint B.** `l-nomina` 7 de 7 y `s-reintento` sin errores graves, en `completa`.
+**Checkpoint B.** `l-nomina` 7 de 7 y `s-reintento` sin errores graves, en `completa`. Comprobado
+el 2026-12-27; `l-despensa`, `l-inventario`, `l-nomina`, `m-pedido` y `m-sesion` siguen
+suspendiendo por sus trampas.
 
 ## Bloque C — escritorio y documentación
 

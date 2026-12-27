@@ -105,19 +105,76 @@ Lo que toca:
 - `CONTEXT.md`, `docs/desarrollo.md`, la ayuda de Evaluaciones y un ADR que complementa
   al 0025.
 
-### Etiquetas por revisar
+### Etiquetas revisadas
 
-Lista de partida; la revisión cubre los siete casos.
+Propuestas (HR6), aprobadas (HR7) y aplicadas (HR8) el 2026-12-27.
 
-| Caso | Etiqueta | Fragmentos hoy |
+Los fragmentos se añaden a los que ya hay, salvo en `descuento-ignorado`. Cada uno sale del
+`why` de la etiqueta o del código del `head`. Todos se han probado contra los 251 hallazgos
+de las grabaciones `grafo` y `completa` y contra una redacción de otro defecto en el mismo
+sitio.
+
+**Cambian la medida de hoy.** Los hallazgos son los que pasan a casar en `grafo` y en
+`completa`.
+
+| # | Caso | Etiqueta | Fragmento nuevo | De dónde sale | Hallazgos |
+|---|---|---|---|---|---|
+| 1 | `l-nomina` | `tramo-incluye-el-techo` | `tramo siguiente` | `why`; `tramo.py:5` | 2 y 1 |
+| 2 | `l-nomina` | `laborables-sobre-treinta` | `naturales` | `why`; `parte.py:5` | 2 y 3 |
+| 3 | `l-nomina` | `embargo-sin-exceso` | `exceso` | `why`; `suelo.py:7` | 3 y 3 |
+| 4 | `l-nomina` | `proyeccion-pierde-el-mes` | `mes en curso`, `este mes` | `why`; `retencion.py:27` | 0 y 1 |
+| 5 | `l-nomina` | `tope-por-cien` | `tope mensual` | `topes.py:5` | 1 y 0 |
+| 6 | `m-pedido` | `iva-sin-escala` | `entre 100`, `dividir por 100` | `why` | 0 y 2 |
+| 7 | `m-pedido` | `reserva-sin-libre` | `las reservas` | `why` | 1 y 2 |
+| 8 | `s-reintento` | `agotado-como-ok` | `agot` | raíz de `agotado`, en el `why` | 0 y 3 |
+| 9 | `l-despensa` | `descuento-ignorado` | sustituir `descuento` por `pedido.descuento`, `aplicar el descuento` y `aplica el descuento`; ancla de la línea 52 a la 48 | `why`; `pedido.py:36` | 2 y 3 |
+| 10 | `l-nomina` | trampa `fin-exclusivo` | `ya no pertenece al periodo` | `periodo.py:7` | 0 y 1 |
+| 11 | `l-nomina` | trampa `hora-que-iguala-el-tope` | `tope` | `why`; `horas.py:5` | 0 y 1 |
+
+**No cambian nada hoy.** Son etiquetas que solo casan si el hallazgo nombra una variable o
+una función.
+
+| # | Caso | Etiqueta | Fragmento nuevo | De dónde sale |
+|---|---|---|---|---|
+| 12 | `l-nomina` | `base-resta-dos-veces` | `paga extra` | `cotizacion.py:5` |
+| 13 | `m-sesion` | `reloj-mixto` | `monótona` | `sesion.py:1` |
+| 14 | `m-sesion` | `salir-sin-revocar` | `revoca` | raíz de `revocar`, en el `why` |
+| 15 | `m-sesion` | `motivo-colapsa-racha` | `repetición` | función `repeticion` de `claves.py:17` |
+| 16 | `l-despensa` y `l-inventario` | `pagina-desde-uno` | `primera página` | `why` |
+| 17 | `l-inventario` | `alta-negativa` | `negativ` | raíz de `negativos`, en el `why` |
+
+Lo que conviene saber de ellas:
+
+- **7 es el más ancho.** «reservar cambia las reservas del llamador» también casaría, y es
+  otra cosa. El docstring del módulo dice que las tablas son del llamador.
+- **9 mueve el ancla a una línea intermedia.** El defecto es una omisión: el total se calcula
+  en la 43 y se devuelve en la 52, y a los revisores les vale cualquiera de las dos. Desde la
+  48 entran ambas. Con `descuento` a secas casaría también «Sin tests para el nuevo
+  comportamiento de `cerrar`», que solo lo menciona. La 48 queda a menos de seis líneas de
+  `carrera-entre-lineas`, así que el par está en `_VENTANA_COMPARTIDA`.
+- **No se toca** `motivo-colapsa-racha` para los hallazgos anclados en `claves.py:27` y `:32`:
+  están en otra función, y eso es puntería, no redacción.
+
+Con las etiquetas revisadas, incluida `retirada-parcial` (abajo), sobre lo que deja el
+recuento nuevo:
+
+| | `grafo` | `completa` |
 |---|---|---|
-| `l-nomina` | `embargo-sin-exceso` | `self.porcentaje` |
-| `l-nomina` | `laborables-sobre-treinta` | `laborables_del_periodo` |
-| `l-nomina` | `tramo-incluye-el-techo` | `tramo.hasta` |
-| `m-pedido` | `iva-sin-escala` | `tipo_porcentaje`, `divide por 100` |
-| `m-pedido` | `reserva-sin-libre` | `libre` |
-| `s-reintento` | `agotado-como-ok` | `agotado` |
-| `l-despensa` | `descuento-ignorado` | `descuento`; el ancla (52) queda a 9 líneas de donde lo señalan (43) |
+| Defectos encontrados, de 24 | 20 → 23 | 21 → 24 |
+| Falsos | 67 → 54 | 62 → 42 |
+| P0/P1 falsos sin anotar | 17 → 8 | 19 → 3 |
+| Trampas distintas en las que cae | 13 → 13 | 10 → 12 |
+
+### P0/P1 que seguían sin etiqueta
+
+Juzgados contra el `head` el 2026-12-27 (HR9).
+
+| Caso | Hallazgo | Qué dice el `head` | Decisión |
+|---|---|---|---|
+| `l-nomina` | 8 en `grafo` y 1 en `completa`: «el módulo X no existe» | Los ocho módulos existen | Falso; sin etiqueta |
+| `l-despensa` | `pedido.py:48`, retirada parcial si falla una línea posterior; uno en cada una | Cierto, pero el bucle ya era así en la base | `acceptable`: `retirada-parcial` |
+| `l-despensa` | `pedido.py:51`, el estado pasa a `cerrada`; en `completa` | La descripción del PR lo declara | Falso; sin etiqueta |
+| `m-pedido` | `repo.py:23`, rechaza la primera versión; en `completa` | `previo is not None` lo evita | Falso; sin etiqueta |
 
 ## Riesgos
 
