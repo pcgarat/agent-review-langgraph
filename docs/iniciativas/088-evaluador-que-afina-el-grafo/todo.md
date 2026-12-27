@@ -129,7 +129,7 @@ ruido.
       agregadas y el veredicto.
 - [x] **AF31** `.claude/settings.json` deniega las órdenes que leen la tabla de
       apartados.
-- [ ] **AF32** *(humana)* Escribir al menos dos casos nuevos, cargarlos como
+- [x] **AF32** *(humana)* Escribir al menos dos casos nuevos, cargarlos como
       apartados y no versionarlos.
 
 **Checkpoint G.** Los dos apartados se miden desde una rama y la salida solo
