@@ -373,10 +373,24 @@ def aggregate_by_role(
                 if not isinstance(point, Mapping):
                     continue
                 sums = total.setdefault(
-                    name, {"findings": 0, "tp": 0, "tp_any": 0, "fp": 0, "fp_labeled": 0}
+                    name,
+                    {
+                        "findings": 0,
+                        "tp": 0,
+                        "tp_any": 0,
+                        "fp": 0,
+                        "fp_labeled": 0,
+                        "repeated": 0,
+                    },
                 )
                 sums["findings"] += int(point.get("findings") or 0)
                 sums["fp_labeled"] += int(point.get("fp_labeled") or 0)
+                # Un informe anterior a la 092 no contaba repetidos: la suma es
+                # «no medido», no 0.
+                if point.get("repeated") is None or sums["repeated"] is None:
+                    sums["repeated"] = None
+                else:
+                    sums["repeated"] += int(point["repeated"])
                 if entry.get("scored"):
                     sums["tp"] += int(point.get("tp") or 0)
                     sums["tp_any"] += int(point.get("tp_any") or 0)

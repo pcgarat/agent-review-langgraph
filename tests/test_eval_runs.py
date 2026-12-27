@@ -11,6 +11,7 @@ from agent_review.eval_runs import (
     Cell,
     MemoryEvalRunStore,
     PostgresEvalRunStore,
+    aggregate_by_role,
     attribute,
     clip_trace,
     code_digest,
@@ -494,3 +495,18 @@ def test_la_corrida_publica_suma_por_rol_lo_de_sus_celdas() -> None:
     store.close_cell(vieja, case_name="a", config_name="fabrica", report={"metrics": {}})
     corrida = store.get(vieja)
     assert corrida is not None and corrida.public()["by_role"] == {}
+
+
+def test_una_corrida_vieja_no_dice_cero_repetidos() -> None:
+    # 092: un informe anterior no los contaba. La suma es «no medido», no 0.
+    def caso(**extra: int) -> dict[str, dict[str, object]]:
+        punto = {"findings": 2, "tp": 1, "tp_any": 1, "fp": 0, "fp_labeled": 0, **extra}
+        return {"correctness": {"labels": 1, "scored": True, "merged": punto}}
+
+    def repetidos(*casos: dict[str, dict[str, object]]) -> object:
+        return aggregate_by_role(casos)["correctness"]["merged"]["repeated"]
+
+    assert repetidos(caso(repeated=1), caso(repeated=2)) == 3
+    assert repetidos(caso(), caso()) is None
+    assert repetidos(caso(repeated=1), caso()) is None
+    assert repetidos(caso(), caso(repeated=1)) is None

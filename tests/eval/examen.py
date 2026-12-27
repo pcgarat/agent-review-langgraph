@@ -546,7 +546,7 @@ def _counts(case: Case, run: Run, node: str, useful: frozenset[str]) -> dict[str
     return {
         "labels": _labels(case, node),
         "tp": tp,
-        "fp": len(result.unmatched) + len(result.must_not),
+        "fp": result.fp,
         "fp_labeled": len(result.must_not),
     }
 

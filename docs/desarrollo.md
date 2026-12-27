@@ -282,6 +282,21 @@ de dar una grabación por buena, cada hallazgo publicado sin etiqueta se juzga
 contra el `head` del caso y se etiqueta en `labels.yaml`. Un `fp_unknown` es un
 hallazgo que el oráculo todavía no nombra: no es un acierto.
 
+La atribución es 1:1: cada etiqueta se queda con un hallazgo. Lo que sobra se reparte
+según la etiqueta que casa
+([092](iniciativas/092-repetidos-no-son-falsos/spec.md)): si es un defecto esperado, es
+un **repetido** (`repeated`), ni acierto ni falso, y no entra en la precisión; si es una
+trampa, sigue siendo falso (`fp`) y va a `fp_labeled_repeated`, porque `fp_labeled`
+cuenta trampas distintas; si es un tolerable, también es tolerable. Solo lo que no casa
+nada es `fp_unknown` y queda en `unmatched`. La regla vive en `harness.match()` y la
+heredan la cabecera, los tres puntos de medida, el reparto por persona (donde un repetido
+es el de esa persona consigo misma) y el examen por nodo.
+
+Si cambia cómo se cuenta, se sube `harness.CRITERION`, que viaja en el informe
+(`criterion`; uno guardado sin el campo es de la versión 1). `compare()` entre versiones
+distintas da `no concluyente` y `criterion_mismatch()` da el motivo. Las corridas
+guardadas no se recalculan.
+
 El matcher mide **el defecto, no la redacción**
 ([ADR-0025](adr/0025-matcher-del-gold-set-mide-el-defecto.md)): `file`+`line` (≤ 5)
 es ancla primaria y basta un fragmento discriminante; sin línea el `match` sigue
@@ -298,14 +313,14 @@ tres explican de dónde sale el número, porque una palanca que se paga y no se 
 no se ve en un total de tokens. `moments` puntúa tres puntos de la review
 ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) AF7): `merged` (lo
 que encontró el grafo), `policy` (lo que deja pasar la política) y `published` (lo
-que entra en el cupo del comentario), cada uno con `tp`, `fp`, `fp_labeled`, `fn`,
-recall y precision. Los dos últimos salen de `graph.build.publication_plan`, la
+que entra en el cupo del comentario), cada uno con `tp`, `fp`, `fp_labeled`,
+`fp_labeled_repeated`, `repeated`, `fn`, recall y precision. Los dos últimos salen de `graph.build.publication_plan`, la
 misma selección que usa `publish`, sobre el estado final. `counts` y `metrics`
 siguen siendo los de `merged`. `by_role` (AF8) parte lo mismo por rol: la persona
 de cada hallazgo sale de `finding_sources` (o del prefijo del id), y cada rol lleva
 sus etiquetas (`subset` es el rol que debería encontrarla: `correctness`, `security`,
 `reliability`…), sus llamadas y tokens, y por punto de medida sus
-hallazgos, `tp`, `fp`, `fp_labeled`, recall y precision. Un rol sin etiquetas en
+hallazgos, `tp`, `fp`, `fp_labeled`, `repeated`, recall y precision. Un rol sin etiquetas en
 el caso no se puntúa (recall y precision `null`), pero sí cuenta trampas y coste;
 `verifier` y `orchestrator` entran solo por su coste. Al final de la corrida la
 consola imprime la tabla de `harness.aggregate_by_role`, que suma los casos y

@@ -163,7 +163,9 @@ def score_published(
                 labels=_labels(case),
                 matched=list(result.expected),
                 traps=list(result.must_not),
-                unmatched=_views(result.unmatched),
+                # Todo lo que quedó sin atribuir, también lo repetido: puede ser
+                # la pista de una etiqueta perdida señalada en otro sitio (092).
+                unmatched=_views(result.unattributed),
                 skipped=dict(skipped or {}),
                 declined=declined,
                 roster=roster,
@@ -387,7 +389,7 @@ def _trace(saver: Any, thread_id: str) -> dict[str, object] | None:
 
 def _report_from(harness: Any, data: Mapping[str, Any]) -> Any:
     payload = dict(data)
-    for key in ("matched", "unmatched", "missing", "acceptable", "inverted"):
+    for key in ("matched", "unmatched", "missing", "acceptable", "inverted", "repeated"):
         value = payload.get(key)
         if isinstance(value, list):
             payload[key] = tuple(value)

@@ -203,3 +203,47 @@ def test_cero_hallazgos_guardan_el_informe_y_el_lote() -> None:
     assert scored.report["case"] == case.name
     causes = {row["id"]: row["cause"] for row in scored.attribution}
     assert causes["corte-exclusivo"] == "lote"
+
+
+def test_un_repetido_sigue_siendo_pista_de_una_etiqueta_perdida() -> None:
+    # 092 HR3: un hallazgo que repite un defecto puede nombrar además otro, perdido,
+    # lejos de su sitio. Sale de `unmatched`, pero la causa sigue siendo `ancla`.
+    import sys
+    from dataclasses import replace
+
+    from agent_review.domain.models import AutofixClass, Finding, Owner, Severity
+
+    root = ROOT / "tests" / "eval"
+    sys.path.insert(0, str(root))
+    import harness
+
+    def hallazgo(fid: str, title: str) -> Finding:
+        return Finding(
+            id=fid,
+            title=title,
+            severity=Severity.P2,
+            file="a.py",
+            line=10,
+            why_it_matters="x",
+            autofix_class=AutofixClass.ADVISORY,
+            owner=Owner.HUMAN,
+            failure_scenario="escenario",
+            confidence=75,
+            evidence=["a.py:10 x"],
+        )
+
+    case = replace(
+        harness.load_case(root / "gold" / "s-reembolso"),
+        expected=(
+            harness.Label(id="A", match=("mark_done",), file="a.py", line=10),
+            harness.Label(id="B", match=("heartbeat",), file="a.py", line=90),
+        ),
+        must_not_report=(),
+        acceptable=(),
+    )
+    scored = score_published(
+        case, [hallazgo("f1", "mark_done"), hallazgo("f2", "mark_done y heartbeat")]
+    )
+    assert scored.report is not None
+    assert scored.report["repeated"] == ("f2",) and scored.report["unmatched"] == ()
+    assert {row["id"]: row["cause"] for row in scored.attribution} == {"A": "acierto", "B": "ancla"}

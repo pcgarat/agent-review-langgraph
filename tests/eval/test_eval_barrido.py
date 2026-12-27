@@ -209,7 +209,8 @@ def test_el_replay_de_s_reembolso_barre_sin_red() -> None:
     assert factory.unique
     merged = factory.report["merged"]
     assert merged["recall"] == 1.0
-    assert merged["precision"] == 0.3333
+    # Los otros dos hallazgos repiten el defecto: no son falsos (092 D1).
+    assert merged["precision"] == 1.0
     assert merged["fp_labeled"] == 0
     # Tres personas casan la única etiqueta: recall 1 y único 0 no se contradicen.
     assert factory.unique["correctness"]["unique"] == 0

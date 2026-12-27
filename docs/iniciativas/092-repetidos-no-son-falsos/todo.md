@@ -10,19 +10,21 @@ cerrada.
 
 ## Bloque A — recuento
 
-- [ ] **HR1** `match()` separa repetidos, trampas repetidas y tolerables de lo que no casa
+- [x] **HR1** `match()` separa repetidos, trampas repetidas y tolerables de lo que no casa
       nada (D1, D2). Un test por fila de la tabla de «Diseño» y otro con el orden de entrada
       cambiado.
-- [ ] **HR2** `measure()`, `_fps()` y `_moment()`: contadores `repeated` y
+- [x] **HR2** `measure()`, `_fps()` y `_moment()`: contadores `repeated` y
       `fp_labeled_repeated`, y precisión sin repetidos (D3). El control `trampa` deja de
       saltar por un repetido; test con cinco hallazgos del mismo P1.
-- [ ] **HR3** Reparto por persona, su suma en `aggregate_by_role` y `fp` del examen por nodo
+- [x] **HR3** Reparto por persona, su suma en `aggregate_by_role` y `fp` del examen por nodo
       con la misma regla (D4). Test de que la causa `ancla` no cambia.
-- [ ] **HR4** Versión del criterio en `Report`, `_load_report` y `compare()`: entre versiones
+- [x] **HR4** Versión del criterio en `Report`, `_load_report` y `compare()`: entre versiones
       distintas, `no concluyente` con su motivo en la consola y en la API (D6).
-- [ ] **HR5** Comprobar las grabaciones de los siete casos contra «Lo medido».
+- [x] **HR5** Comprobar las grabaciones de los siete casos contra «Lo medido».
 
-**Checkpoint A.** Los números salen y el recall no se mueve.
+**Checkpoint A.** Los números salen y el recall no se mueve. Comprobado el 2026-12-27: 67
+falsos y 17 P0/P1 sin anotar en `grafo`, 62 y 19 en `completa`; 33 y 45 repetidos, leídos
+uno a uno, y todos repiten el defecto de su etiqueta.
 
 ## Bloque B — etiquetas
 

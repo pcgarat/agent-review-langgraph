@@ -90,6 +90,11 @@ _WHITESPACE = re.compile(r"\s+")
 # personas (ADR-0014). Un ancla no tiene por que coincidir al caracter.
 LINE_TOLERANCE = 5
 
+# Versión del criterio con el que se cuenta (092 D6). La 1 sumaba como falso el
+# segundo hallazgo de un mismo defecto; la 2 lo cuenta aparte (`repeated`). Se sube
+# cuando los mismos hallazgos pasan a dar otras cifras.
+CRITERION = 2
+
 
 # Orden canonico de atribucion: severidad, luego linea, luego id (spec §5.2).
 _SEVERITY_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
@@ -192,6 +197,10 @@ class Report:
     missing: tuple[str, ...] = ()
     acceptable: tuple[str, ...] = ()
     inverted: tuple[str, ...] = ()
+    # Los `id` de los hallazgos que repiten un defecto ya encontrado (092 D1).
+    repeated: tuple[str, ...] = ()
+    # Un informe guardado sin el campo es de la versión 1 (092 D6).
+    criterion: int = 1
     # Tres puntos de medida (088 AF7): `merged` (lo que encontró el grafo),
     # `policy` (lo que deja pasar la política) y `published` (lo que entra en el
     # cupo del comentario). `counts` y `metrics` siguen siendo los de `merged`.
@@ -315,6 +324,11 @@ class MatchResult:
     Cada `expected`/`must_not_report` casa con **como mucho un** hallazgo: la
     atribucion es 1:1 para que un matcher laxo no cuente el mismo hallazgo dos
     veces. `acceptable` no participa en la atribucion (E9): se lista aparte.
+
+    Lo que queda sin atribuir se reparte por la etiqueta que casa (092 D1, D2):
+    `repeated` repite un defecto esperado y no es falso; `must_not_repeated` repite
+    una trampa, con el `id` de su etiqueta, y si es falso; `acceptable_repeated`
+    repite un tolerable. `unmatched` es solo lo que no casa nada.
     """
 
     expected: dict[str, Finding]
@@ -322,6 +336,21 @@ class MatchResult:
     acceptable: dict[str, Finding]
     unmatched: tuple[Finding, ...]
     missing: tuple[str, ...]
+    repeated: tuple[Finding, ...] = ()
+    must_not_repeated: tuple[tuple[str, Finding], ...] = ()
+    acceptable_repeated: tuple[Finding, ...] = ()
+
+    @property
+    def fp(self) -> int:
+        """Falsos positivos: trampas, trampas repetidas y lo que no casa nada."""
+        return len(self.must_not) + len(self.must_not_repeated) + len(self.unmatched)
+
+    @property
+    def unattributed(self) -> tuple[Finding, ...]:
+        """Todo lo que la atribución 1:1 dejó sin etiqueta, repita o no."""
+        traps = tuple(finding for _, finding in self.must_not_repeated)
+        rest = (*self.repeated, *traps, *self.acceptable_repeated, *self.unmatched)
+        return tuple(sorted(rest, key=_finding_order))
 
 
 def match(case: Case, published: Sequence[Finding]) -> MatchResult:
@@ -343,14 +372,32 @@ def match(case: Case, published: Sequence[Finding]) -> MatchResult:
     expected = _attribute(case.expected, findings, used)
     must_not = _attribute(case.must_not_report, findings, used)
     acceptable = _attribute(case.acceptable, findings, used)
-    unmatched = tuple(finding for finding in findings if id(finding) not in used)
+    repeated: list[Finding] = []
+    must_not_repeated: list[tuple[str, Finding]] = []
+    acceptable_repeated: list[Finding] = []
+    unmatched: list[Finding] = []
+    for finding in findings:
+        if id(finding) in used:
+            continue
+        kind, label_id = _label_hit(case, finding)
+        if kind == LBL_EXPECTED:
+            repeated.append(finding)
+        elif kind == LBL_MUST_NOT:
+            must_not_repeated.append((label_id, finding))
+        elif kind == LBL_ACCEPTABLE:
+            acceptable_repeated.append(finding)
+        else:
+            unmatched.append(finding)
     missing = tuple(label.id for label in case.expected if label.id not in expected)
     return MatchResult(
         expected=expected,
         must_not=must_not,
         acceptable=acceptable,
-        unmatched=unmatched,
+        unmatched=tuple(unmatched),
         missing=missing,
+        repeated=tuple(repeated),
+        must_not_repeated=tuple(must_not_repeated),
+        acceptable_repeated=tuple(acceptable_repeated),
     )
 
 
@@ -363,14 +410,28 @@ def label_kind(case: Case, finding: Finding) -> str | None:
     ambiguo falla igual que en `match` (ADR-0025).
     """
     _reject_overlap(case, (finding,))
+    return _label_hit(case, finding)[0]
+
+
+def _label_hit(case: Case, finding: Finding) -> tuple[str | None, str]:
+    """Clase e `id` de la etiqueta que mejor casa un hallazgo; `(None, "")` si ninguna.
+
+    La clase va en el orden declarado; dentro de ella gana la de más fragmentos,
+    como en la atribución.
+    """
     for kind, labels in (
         (LBL_EXPECTED, case.expected),
         (LBL_MUST_NOT, case.must_not_report),
         (LBL_ACCEPTABLE, case.acceptable),
     ):
-        if any(_score(label, finding) is not None for label in labels):
-            return kind
-    return None
+        hits = [
+            (-score, index)
+            for index, label in enumerate(labels)
+            if (score := _score(label, finding)) is not None
+        ]
+        if hits:
+            return kind, labels[min(hits)[1]].id
+    return None, ""
 
 
 def _reject_overlap(case: Case, findings: Sequence[Finding]) -> None:
@@ -483,8 +544,12 @@ def measure(
         "published": len(published),
         "tp": len(all_tp),
         "fp": len(fps),
-        "acceptable": len(result.acceptable),
+        "acceptable": len(result.acceptable) + len(result.acceptable_repeated),
+        # Repiten un defecto ya encontrado: ni acierto ni falso (092 D1).
+        "repeated": len(result.repeated),
+        # Trampas distintas; las que repiten una ya contada van aparte (092 D2).
         "fp_labeled": len(result.must_not),
+        "fp_labeled_repeated": len(result.must_not_repeated),
         "fp_unknown": len(result.unmatched),
         "fn": len(result.missing),
         "fp_p0_p1": sum(1 for _, _, finding in fps if str(finding.severity) in ("P0", "P1")),
@@ -522,6 +587,8 @@ def measure(
         missing=tuple(sorted(result.missing)),
         acceptable=tuple(sorted(result.acceptable)),
         inverted=tuple(sorted(inverted)),
+        repeated=tuple(sorted(finding.id for finding in result.repeated)),
+        criterion=CRITERION,
         moments={name: _moment(case, findings) for name, findings in (moments or {}).items()},
         by_role=_by_role(
             case,
@@ -591,13 +658,15 @@ def _by_role(
             result = match(case, own)
             tp = sum(1 for label in result.expected if _subset(label, case) == role)
             tp_any = sum(1 for label in result.expected if _subset(label, case) != SUBSET_TOOLING)
-            fp = len(_fps(result, case))
+            fp = result.fp
             entry[name] = {
                 "findings": len(own),
                 "tp": tp,
                 "tp_any": tp_any,
                 "fp": fp,
                 "fp_labeled": len(result.must_not),
+                # Lo que esta persona repite de sí misma (092 D4).
+                "repeated": len(result.repeated),
                 "recall": _ratio(tp, count) if count else None,
                 "precision": _ratio(tp_any, tp_any + fp) if count else None,
             }
@@ -660,8 +729,10 @@ def _moment(case: Case, findings: Sequence[Finding]) -> dict[str, float | int | 
     return {
         "published": len(findings),
         "tp": len(result.expected),
-        "fp": len(_fps(result, case)),
+        "fp": result.fp,
         "fp_labeled": len(result.must_not),
+        "fp_labeled_repeated": len(result.must_not_repeated),
+        "repeated": len(result.repeated),
         "fn": len(result.missing),
         "recall": _ratio(len(tp), len(expected)),
         "precision": _ratio(len(tp), len(tp) + len(fps)),
@@ -747,13 +818,14 @@ def _subset(label_id: str, case: Case) -> str:
 def _fps(result: MatchResult, case: Case) -> list[tuple[str, str, Finding]]:
     """Falsos positivos: `(id, subset, hallazgo)`. Un no etiquetado es `fp` (E5).
 
-    Los `must_not_report` traen su subset (por defecto `correctness`); un hallazgo
-    sin etiqueta no puede declararse tooling, asi que cuenta como global.
+    Los `must_not_report` traen su subset (por defecto `correctness`), tambien
+    cuando se repiten; un hallazgo sin etiqueta no puede declararse tooling, asi
+    que cuenta como global. Un repetido de un `expected` no esta aqui (092 D1).
     """
     subsets = {label.id: label.subset for label in case.must_not_report}
     labeled = [
         (label_id, subsets.get(label_id, "correctness"), finding)
-        for label_id, finding in result.must_not.items()
+        for label_id, finding in (*result.must_not.items(), *result.must_not_repeated)
     ]
     unknown = [(finding.id, "correctness", finding) for finding in result.unmatched]
     return labeled + unknown
@@ -835,6 +907,16 @@ class _Trend(StrEnum):
 _METRICS_HIGHER_BETTER = ("precision", "recall", "coverage")
 
 
+def criterion_mismatch(current: Report, baseline: Report) -> str:
+    """Por qué dos informes no se pueden comparar, o vacío si se puede (092 D6)."""
+    if current.criterion == baseline.criterion:
+        return ""
+    return (
+        "se midieron con criterios distintos "
+        f"(versión {current.criterion} frente a {baseline.criterion})"
+    )
+
+
 def compare(current: Report, baseline: Report) -> Verdict:
     """Dominancia entre una corrida y el baseline (E6), sin poder hacer trampa.
 
@@ -843,7 +925,12 @@ def compare(current: Report, baseline: Report) -> Verdict:
     **Empeora** solo si ninguna mejora y al menos una empeora. El resto es **no
     concluyente**: subir el recall publicando ruido cae aqui, no en «mejora».
     Una metrica sin medir (`None`, p. ej. `coverage`) no cuenta como caida (E11).
+    Dos informes de criterios distintos son no concluyentes: sus cifras no miden lo
+    mismo (092 D6), y el motivo lo da `criterion_mismatch`. `repeated` no entra en
+    el veredicto (092 D7).
     """
+    if criterion_mismatch(current, baseline):
+        return Verdict.NO_CONCLUYENTE
     trends = [
         _trend(baseline.metrics.get(name), current.metrics.get(name), higher_better=True)
         for name in _METRICS_HIGHER_BETTER

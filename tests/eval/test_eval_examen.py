@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 from pathlib import Path
 
@@ -454,3 +455,32 @@ def test_un_fallo_que_se_recupera_no_invalida() -> None:
     # responde ese prompt; una salida truncada no es un fallo del proveedor.
     assert vistos == ["503", "", "400", "", ""]
     assert port.usage.calls == 2
+
+
+def test_el_examen_no_cuenta_como_falso_lo_que_el_nodo_repite() -> None:
+    # 092 HR3: la misma regla que el informe. Repetir una trampa sí es falso.
+    case = load_case(SESION)
+    rec = harness.Recording.load(SESION / "recorded_completa.json")
+    settings = graph_settings(case)
+    models = dict(ModelRegistry.from_settings(settings, gated=False).roles)
+    _report, run = harness.evaluate_graph_detail(
+        case,
+        settings=settings,
+        models=harness.CaseModels.replay(models, rec, case),
+        recording=rec,
+        config=harness.CONFIG_COMPLETA,
+    )
+    own = [item for item in run.findings if harness.persona_of(item, run.sources) == "correctness"]
+    unique = examen._counts(case, run, "correctness", frozenset())  # noqa: SLF001
+    doubled = dataclasses.replace(
+        run,
+        findings=[
+            *run.findings,
+            *(item.model_copy(update={"id": f"{item.id}-bis"}) for item in own),
+        ],
+    )
+    twice = examen._counts(case, doubled, "correctness", frozenset())  # noqa: SLF001
+    falsos = [item for item in own if harness.label_kind(case, item) in (None, "must_not_report")]
+    assert twice["tp"] == unique["tp"] > 0
+    assert twice["fp"] == unique["fp"] + len(falsos)
+    assert len(falsos) < len(own), "el caso ya no tiene aciertos que repetir"
