@@ -598,3 +598,35 @@ def test_una_completa_con_un_candidato_sin_juzgar_no_vale(reason: str, vale: boo
         return
     with pytest.raises(harness.IncompleteMeasurement, match="f-1"):
         harness._require_complete(case, state)
+
+
+def test_un_reintento_grabado_no_espera_en_replay() -> None:
+    """088 AF40: un 429 grabado se reproduce sin dormir; en vivo se espera."""
+    import time
+
+    from agent_review.adapters.llm_reviewer import LlmReviewer
+
+    case = harness.load_case(GOLD / "s-reembolso")
+    recording = harness.Recording(
+        case=case.name, case_fingerprint=harness.case_fingerprint(case), calls={}
+    )
+    roles = {"correctness": "m", "security": "m"}
+    models = harness.CaseModels.mixed(
+        roles,
+        recording,
+        case,
+        lambda role: _SinLlm(),
+        live_roles=["security"],
+    )
+    replayed, live = (LlmReviewer(llm=_SinLlm(), name=name) for name in roles)
+    harness.skip_replay_waits([replayed, live], models)
+    assert replayed._sleep is not time.sleep
+    assert replayed._sleep(60.0) is None
+    assert live._sleep is time.sleep
+
+
+class _SinLlm:
+    """Puerto que no se llega a llamar."""
+
+    def complete(self, **kwargs: object) -> object:
+        raise AssertionError("no se llama al modelo")

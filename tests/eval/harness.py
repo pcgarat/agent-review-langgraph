@@ -14,7 +14,7 @@ import re
 import sys
 import threading
 from collections import deque
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
@@ -2078,6 +2078,20 @@ class _NoTooling:
         return ToolingSourceStatus.MISSING, None
 
 
+def skip_replay_waits(reviewers: Iterable[object], models: CaseModels) -> None:
+    """Quita la espera entre reintentos a las personas que van en *replay*.
+
+    Un 429 del proveedor queda grabado y su reintento también. Al reproducirlos no
+    hay a quién esperar: la espera real solo alarga la medida, y el barrido la
+    repite en cada variante. Una persona en vivo conserva la suya.
+    """
+    for reviewer in reviewers:
+        if isinstance(reviewer, LlmReviewer) and isinstance(
+            models.port_for(reviewer.name), ReplayLlm
+        ):
+            reviewer._sleep = lambda _seconds: None
+
+
 def run_graph_case(
     case: Case,
     *,
@@ -2150,6 +2164,7 @@ def run_graph_case(
         reasoning_sink_for=lambda role: getattr(models.port_for(role), "tracker", None),
         tooling_source=_NoTooling(),
     )
+    skip_replay_waits(reviewers, models)
     if verifier is None:
         verifier_llm = models.port_for("verifier")
         verifier = (
