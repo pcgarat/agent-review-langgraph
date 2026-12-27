@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 
+import banco
 import harness
 import pytest
 import yaml
@@ -732,6 +734,157 @@ def test_una_grabacion_sin_orden_no_inventa_lotes() -> None:
 
     assert harness.cache_by_batch(recording) == {}
     assert harness.cache_by_batch(None) == {}
+
+
+# --- 092: un hallazgo repetido no es una falsa alarma ---
+
+
+def _caso_con_todo() -> Case:
+    return _case(
+        expected=[Label(id="A", match=("mark_done",))],
+        must_not_report=[Label(id="T", match=("inventado",))],
+        acceptable=[Label(id="H", match=("documentada",))],
+    )
+
+
+@pytest.mark.parametrize(
+    ("titulos", "esperado"),
+    [
+        pytest.param(["mark_done"], {"tp": 1}, id="atribuido-a-expected"),
+        pytest.param(["inventado"], {"fp": 1, "fp_labeled": 1}, id="atribuido-a-trampa"),
+        pytest.param(["documentada"], {"acceptable": 1}, id="atribuido-a-acceptable"),
+        pytest.param(["mark_done", "mark_done"], {"tp": 1, "repeated": 1}, id="repite-expected"),
+        pytest.param(
+            ["inventado", "inventado"],
+            {"fp": 2, "fp_labeled": 1, "fp_labeled_repeated": 1},
+            id="repite-trampa",
+        ),
+        pytest.param(["documentada", "documentada"], {"acceptable": 2}, id="repite-acceptable"),
+        pytest.param(["ruido"], {"fp": 1, "fp_unknown": 1}, id="no-casa-nada"),
+    ],
+)
+def test_cada_hallazgo_cuenta_en_un_solo_sitio(
+    titulos: list[str], esperado: dict[str, int]
+) -> None:
+    # Una fila de la tabla de «Diseño» por caso; lo que no se nombra vale 0.
+    published = [
+        _finding(fid=f"f{index}", title=titulo, line=index + 1, severity=Severity.P2)
+        for index, titulo in enumerate(titulos)
+    ]
+    counts = measure(_caso_con_todo(), published).counts
+    claves = ("tp", "fp", "fp_labeled", "fp_labeled_repeated", "fp_unknown", "repeated")
+    assert {key: counts[key] for key in (*claves, "acceptable")} == {
+        **dict.fromkeys((*claves, "acceptable"), 0),
+        **esperado,
+    }
+    # Todo lo publicado está en un contador, y en uno solo.
+    assert counts["tp"] + counts["fp"] + counts["repeated"] + counts["acceptable"] == len(titulos)
+
+
+def test_los_repetidos_no_dependen_del_orden_de_entrada() -> None:
+    case = _caso_con_todo()
+    published = [
+        _finding(fid=f"f{index}", title=titulo, line=index + 1)
+        for index, titulo in enumerate(
+            ["mark_done", "inventado", "ruido", "documentada"] * 2 + ["mark_done"]
+        )
+    ]
+    directo = match(case, published)
+    assert match(case, list(reversed(published))) == directo
+    assert [finding.id for finding in directo.repeated] == ["f4", "f8"]
+    assert [(label, finding.id) for label, finding in directo.must_not_repeated] == [("T", "f5")]
+    assert [finding.id for finding in directo.acceptable_repeated] == ["f7"]
+    assert [finding.id for finding in directo.unmatched] == ["f2", "f6"]
+    assert [finding.id for finding in directo.unattributed] == ["f2", "f4", "f5", "f6", "f7", "f8"]
+
+
+def test_cinco_hallazgos_del_mismo_p1_no_hacen_saltar_la_trampa() -> None:
+    case = _case(expected=[Label(id="A", match=("mark_done",), severity="P1")])
+    published = [
+        _finding(fid=f"f{index}", title="mark_done", severity=Severity.P1, line=index + 1)
+        for index in range(5)
+    ]
+    report = measure(case, published)
+    assert report.counts["repeated"] == 4
+    assert report.repeated == ("f1", "f2", "f3", "f4")
+    assert report.unmatched == ()
+    assert report.counts["fp_p0_p1"] == report.counts["fp_p0_p1_unknown"] == 0
+    # Ni suben el recall ni bajan la precisión (D1, D3).
+    assert report.metrics["recall"] == report.metrics["precision"] == 1.0
+    assert banco.gate_hits(case, report) == ()
+
+
+def test_un_p1_que_repite_una_trampa_es_falso_pero_no_sin_anotar() -> None:
+    case = _case(must_not_report=[Label(id="T", match=("inventado",))])
+    published = [
+        _finding(fid=f"f{index}", title="inventado", severity=Severity.P1, line=index + 1)
+        for index in range(3)
+    ]
+    report = measure(case, published)
+    assert report.counts["fp_p0_p1"] == 3
+    assert report.counts["fp_p0_p1_unknown"] == 0
+    # El control cuenta trampas distintas (D2).
+    assert [hit.detail for hit in banco.gate_hits(case, report)] == [
+        "cayó en 1 trampa (mira «Qué falló y por qué»)"
+    ]
+
+
+def test_repetir_una_trampa_de_tooling_no_entra_en_la_precision_global() -> None:
+    case = _case(
+        expected=[Label(id="A", match=("mark_done",))],
+        must_not_report=[Label(id="T", match=("phpstan",), subset="tooling")],
+    )
+    published = [
+        _finding(fid="a", title="mark_done", line=1),
+        _finding(fid="t1", title="phpstan", line=2),
+        _finding(fid="t2", title="phpstan", line=3),
+    ]
+    report = measure(case, published)
+    assert report.counts["fp"] == 2
+    assert report.metrics["precision"] == 1.0
+
+
+def test_los_tres_puntos_y_el_reparto_por_persona_usan_la_misma_regla() -> None:
+    # Dos personas ven el mismo defecto: en la review es un repetido; en el reparto
+    # cada una lo encontró una vez, y solo repite quien lo dice dos veces (D4).
+    case = _case(expected=[Label(id="A", match=("mark_done",))])
+    published = [
+        _finding(fid="correctness-1", title="mark_done", line=1),
+        _finding(fid="correctness-2", title="mark_done", line=2),
+        _finding(fid="security-1", title="mark_done", line=3),
+    ]
+    report = measure(
+        case, published, moments={"merged": published, "policy": published[:1], "published": []}
+    )
+    assert report.counts["repeated"] == report.moments["merged"]["repeated"] == 2
+    assert report.moments["merged"]["fp"] == 0
+    assert report.moments["merged"]["precision"] == 1.0
+    assert report.moments["policy"]["repeated"] == 0
+    assert report.by_role["correctness"]["merged"]["repeated"] == 1
+    assert report.by_role["correctness"]["merged"]["precision"] == 1.0
+    assert report.by_role["security"]["merged"]["repeated"] == 0
+    assert report.by_role["security"]["merged"]["tp_any"] == 1
+
+
+def test_dos_criterios_distintos_no_se_comparan() -> None:
+    antes = _report(metrics={"precision": 0.2, "recall": 0.4, "coverage": 0.1}, fp_p0_p1=6)
+    ahora = replace(
+        _report(metrics={"precision": 0.9, "recall": 0.9, "coverage": 0.1}, fp_p0_p1=0),
+        criterion=harness.CRITERION,
+    )
+    assert antes.criterion == 1, "un informe sin el campo es de la versión 1"
+    assert compare(ahora, antes) is Verdict.NO_CONCLUYENTE
+    assert "criterios distintos" in harness.criterion_mismatch(ahora, antes)
+    assert harness.criterion_mismatch(ahora, ahora) == ""
+    assert compare(ahora, replace(antes, criterion=harness.CRITERION)) is Verdict.MEJORA
+
+
+def test_repetir_mas_no_impide_mejora() -> None:
+    # D7: el aumento se enseña, no decide.
+    antes = _report(metrics={"precision": 0.2, "recall": 0.4, "coverage": None})
+    ahora = _report(metrics={"precision": 0.2, "recall": 0.6, "coverage": None})
+    ahora = replace(ahora, counts={**ahora.counts, "repeated": 9})
+    assert compare(ahora, antes) is Verdict.MEJORA
 
 
 # --- E4: harness.compare (dominancia, tres veredictos) ---

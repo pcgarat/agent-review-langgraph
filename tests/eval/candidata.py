@@ -210,7 +210,9 @@ def _reject_gold_leak(guias: Mapping[str, Mapping[str, str]], gold: Path) -> Non
         known = "\n".join(factory[role].values())
         for fragment in fragments:
             if _has_phrase(text, fragment) and not _has_phrase(known, fragment):
-                raise CandidataError(f"{role}: la guía contiene un fragmento match de una etiqueta")
+                raise CandidataError(
+                    f"{role}: la guía contiene un fragmento match de una etiqueta: «{fragment}»"
+                )
         for path in paths:
             if path and path in text:
                 raise CandidataError(f"{role}: la guía contiene una ruta de un caso")

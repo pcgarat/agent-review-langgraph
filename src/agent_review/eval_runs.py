@@ -206,6 +206,12 @@ def _cause(
 
 
 def _anchored(label: Mapping[str, object], unmatched: Sequence[Mapping[str, object]]) -> bool:
+    """¿Algún hallazgo sin atribuir cuenta este defecto, pero en otro sitio?
+
+    En el mismo fichero basta un fragmento. En otro hacen falta dos, o el único que
+    declare la etiqueta: los fragmentos dicen el defecto con palabras (092 D5) y una
+    sola la puede compartir un apunte sobre otra cosa.
+    """
     fragments = label.get("match")
     if not isinstance(fragments, Sequence) or isinstance(fragments, str):
         return False
@@ -216,9 +222,10 @@ def _anchored(label: Mapping[str, object], unmatched: Sequence[Mapping[str, obje
     label_line = label.get("line")
     for finding in unmatched:
         text = normalize(str(finding.get("text") or ""))
-        if not any(fragment in text for fragment in wanted):
-            continue
         same_file = finding.get("file") == label_file
+        needed = 1 if same_file else min(2, len(wanted))
+        if sum(fragment in text for fragment in wanted) < needed:
+            continue
         line = finding.get("line")
         same_line = (
             isinstance(line, int)
@@ -269,6 +276,8 @@ class Cell:
     report: dict[str, Any] | None = None
     gates: list[dict[str, str]] = field(default_factory=list)
     verdict: str = ""
+    # Por qué el veredicto no compara: dos criterios de cuenta distintos (092 D6).
+    reason: str = ""
     invalid: str = ""
     groups: int | None = None
     path: str = ""
@@ -284,6 +293,7 @@ class Cell:
             "report": self.report,
             "gates": list(self.gates),
             "verdict": self.verdict,
+            "reason": self.reason,
             "invalid": self.invalid,
             "groups": self.groups,
             "path": self.path,
@@ -373,10 +383,24 @@ def aggregate_by_role(
                 if not isinstance(point, Mapping):
                     continue
                 sums = total.setdefault(
-                    name, {"findings": 0, "tp": 0, "tp_any": 0, "fp": 0, "fp_labeled": 0}
+                    name,
+                    {
+                        "findings": 0,
+                        "tp": 0,
+                        "tp_any": 0,
+                        "fp": 0,
+                        "fp_labeled": 0,
+                        "repeated": 0,
+                    },
                 )
                 sums["findings"] += int(point.get("findings") or 0)
                 sums["fp_labeled"] += int(point.get("fp_labeled") or 0)
+                # Un informe anterior a la 092 no contaba repetidos: la suma es
+                # «no medido», no 0.
+                if point.get("repeated") is None or sums["repeated"] is None:
+                    sums["repeated"] = None
+                else:
+                    sums["repeated"] += int(point["repeated"])
                 if entry.get("scored"):
                     sums["tp"] += int(point.get("tp") or 0)
                     sums["tp_any"] += int(point.get("tp_any") or 0)
@@ -449,6 +473,7 @@ class EvalRunStore(Protocol):
         report: Mapping[str, Any] | None = None,
         gates: Sequence[Mapping[str, str]] = (),
         verdict: str = "",
+        reason: str = "",
         invalid: str = "",
         groups: int | None = None,
         path: str = "",
@@ -537,6 +562,7 @@ class MemoryEvalRunStore:
         report: Mapping[str, Any] | None = None,
         gates: Sequence[Mapping[str, str]] = (),
         verdict: str = "",
+        reason: str = "",
         invalid: str = "",
         groups: int | None = None,
         path: str = "",
@@ -556,6 +582,7 @@ class MemoryEvalRunStore:
             report=report,
             gates=gates,
             verdict=verdict,
+            reason=reason,
             invalid=invalid,
             groups=groups,
             path=path,
@@ -625,6 +652,7 @@ def _fill_cell(
     report: Mapping[str, Any] | None,
     gates: Sequence[Mapping[str, str]],
     verdict: str,
+    reason: str,
     invalid: str,
     groups: int | None,
     path: str,
@@ -635,6 +663,7 @@ def _fill_cell(
     cell.report = dict(report) if report is not None else None
     cell.gates = [dict(item) for item in gates]
     cell.verdict = verdict
+    cell.reason = reason
     cell.invalid = invalid
     cell.groups = groups
     cell.path = path
@@ -655,7 +684,7 @@ def _photo(
 
 
 class PostgresEvalRunStore:
-    """Tablas `eval_runs` y `eval_run_cases` (migración 23)."""
+    """Tablas `eval_runs` y `eval_run_cases` (migraciones 23 y 30)."""
 
     def __init__(self, database_url: str, *, timeout: int = 2) -> None:
         self._url = database_url
@@ -765,6 +794,7 @@ class PostgresEvalRunStore:
         report: Mapping[str, Any] | None = None,
         gates: Sequence[Mapping[str, str]] = (),
         verdict: str = "",
+        reason: str = "",
         invalid: str = "",
         groups: int | None = None,
         path: str = "",
@@ -779,13 +809,14 @@ class PostgresEvalRunStore:
             if review_key:
                 updated = conn.execute(
                     "UPDATE eval_run_cases SET status = 'cerrada', report = %s::jsonb, "
-                    "gates = %s::jsonb, verdict = %s, invalid = %s, groups = %s, "
+                    "gates = %s::jsonb, verdict = %s, reason = %s, invalid = %s, groups = %s, "
                     "path = %s, attribution = %s::jsonb, trace = %s::jsonb "
                     "WHERE run_id = %s AND review_key = %s AND status = 'abierta'",
                     (
                         _dump(dict(report) if report is not None else None),
                         _dump(list(gates)),
                         verdict,
+                        reason,
                         invalid,
                         groups,
                         path,
@@ -798,7 +829,7 @@ class PostgresEvalRunStore:
             else:
                 updated = conn.execute(
                     "UPDATE eval_run_cases SET status = 'cerrada', report = %s::jsonb, "
-                    "gates = %s::jsonb, verdict = %s, invalid = %s, groups = %s, "
+                    "gates = %s::jsonb, verdict = %s, reason = %s, invalid = %s, groups = %s, "
                     "path = %s, attribution = %s::jsonb, trace = %s::jsonb "
                     "WHERE run_id = %s AND case_name = %s AND config_name = %s "
                     "AND status = 'abierta'",
@@ -806,6 +837,7 @@ class PostgresEvalRunStore:
                         _dump(dict(report) if report is not None else None),
                         _dump(list(gates)),
                         verdict,
+                        reason,
                         invalid,
                         groups,
                         path,
@@ -968,6 +1000,7 @@ def _cell_from_row(row: Mapping[str, Any]) -> Cell:
         report=report if isinstance(report, dict) else None,
         gates=list(gates) if isinstance(gates, list) else [],
         verdict=str(row["verdict"] or ""),
+        reason=str(row["reason"] or ""),
         invalid=str(row["invalid"] or ""),
         groups=int(groups) if isinstance(groups, int) else None,
         path=str(row["path"] or ""),

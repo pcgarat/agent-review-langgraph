@@ -18,8 +18,10 @@ interface CellRow {
   review_key: string
   invalid: string
   verdict: string
+  /** Por qué el veredicto no compara (092 D6). No viene de un `web` anterior. */
+  reason?: string
   path: string
-  report: { metrics?: { recall?: number | null }; counts?: { tp?: number; fn?: number } } | null
+  report: { metrics?: { recall?: number | null }; counts?: { tp?: number; fn?: number; repeated?: number } } | null
   gates: { code: string; detail: string }[]
   attribution: { id: string; cause: string; detail: string }[]
 }
@@ -88,6 +90,19 @@ function VerdictTag({ code }: { code: string }) {
     <HelpTip term={verdict.term}>
       <Tag color={verdict.color}>{verdict.label}</Tag>
     </HelpTip>
+  )
+}
+
+/**
+ * El veredicto y, si lo hay, su motivo. Con veredicto también puede haberlo: dos
+ * criterios de cuenta distintos no se comparan (092 D6).
+ */
+function VerdictWithReason({ verdict, reason }: { verdict: string; reason?: string }) {
+  return (
+    <Flex wrap gap={4} align="center">
+      {verdict ? <VerdictTag code={verdict} /> : null}
+      {reason ? <Typography.Text type="secondary">{reason}</Typography.Text> : null}
+    </Flex>
   )
 }
 
@@ -168,12 +183,7 @@ function CompareWith({ runId }: { runId: string }) {
             },
             {
               title: <HelpTip term="veredicto">Veredicto</HelpTip>,
-              render: (_, row) =>
-                row.verdict ? (
-                  <VerdictTag code={row.verdict} />
-                ) : (
-                  <Typography.Text type="secondary">{row.reason}</Typography.Text>
-                ),
+              render: (_, row) => <VerdictWithReason verdict={row.verdict} reason={row.reason} />,
             },
           ]}
         />
@@ -347,8 +357,13 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
                 ),
             },
             {
+              title: <HelpTip term="repetidos">Repetidos</HelpTip>,
+              // Una medición anterior a la 092 no los contaba: «—», no 0.
+              render: (_, row) => row.report?.counts?.repeated ?? '—',
+            },
+            {
               title: <HelpTip term="veredicto">Veredicto</HelpTip>,
-              render: (_, row) => (row.verdict ? <VerdictTag code={row.verdict} /> : null),
+              render: (_, row) => <VerdictWithReason verdict={row.verdict} reason={row.reason} />,
             },
             {
               title: <HelpTip term="error-grave">Errores graves</HelpTip>,

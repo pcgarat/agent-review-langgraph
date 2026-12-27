@@ -165,6 +165,82 @@ describe('corrida', () => {
     expect(await screen.findAllByText('Falsa alarma grave')).toHaveLength(1)
   })
 
+  it('enseña los repetidos y por qué no se comparan dos criterios; una medición vieja sale con «—»', async () => {
+    const punto = { findings: 5, tp: 1, fp: 0, fp_labeled: 0, recall: 1, precision: 1 }
+    const rol = { labels: 1, calls: 1, tokens: 10, cases: 1, sample: 'insuficiente' }
+    harness.get.mockImplementation((path: string) => {
+      if (path === '/api/eval-runs/ev-55555555')
+        return Promise.resolve({
+          id: 'ev-55555555',
+          conclusion: 'base',
+          codigo: 'sha256:abc',
+          commit: '',
+          cells: [
+            cell({ case: 'm-nuevo', report: { metrics: { recall: 1 }, counts: { tp: 1, fn: 0, repeated: 7 } } }),
+            cell({
+              case: 'm-vivo',
+              verdict: 'no concluyente',
+              reason: 'se midieron con criterios distintos (versión 2 frente a 1)',
+            }),
+            cell({ case: 'm-viejo', report: { metrics: { recall: 1 }, counts: { tp: 1, fn: 0 } } }),
+          ],
+          by_role: {
+            correctness: { ...rol, merged: { ...punto, repeated: 4 } },
+            security: { ...rol, merged: { ...punto, repeated: null } },
+          },
+        })
+      if (path === '/api/eval-runs')
+        return Promise.resolve({
+          runs: [{ id: 'ev-22222222', created_at: null, conclusion: 'base', command: 'eval', mode: 'replay' }],
+        })
+      if (path === '/api/eval-runs/ev-55555555/compare/ev-22222222')
+        return Promise.resolve({
+          cells: [
+            {
+              case: 'm-comparado',
+              config: 'fabrica',
+              recall: 1,
+              baseline_recall: 0.5,
+              verdict: 'no concluyente',
+              reason: 'se midieron con criterios distintos (versión 2 frente a 1)',
+            },
+          ],
+        })
+      return Promise.reject(new Error(path))
+    })
+    render(
+      <ConfigProvider>
+        <App>
+          <EvalCard
+            api={{ setTitle: vi.fn() } as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'eval', runId: 'ev-55555555' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    expect(await screen.findAllByText('Repetidos')).toHaveLength(2)
+    // El valor bajo la columna «Repetidos» de la tabla en la que está la fila.
+    const repetidos = (texto: string) => {
+      const fila = screen.getByText(texto).closest('tr') as HTMLTableRowElement
+      const cabeceras = [...fila.closest('table')!.querySelectorAll('th')].map((th) => th.textContent)
+      return fila.cells[cabeceras.indexOf('Repetidos')]?.textContent
+    }
+    expect(repetidos('m-nuevo')).toBe('7')
+    expect(repetidos('m-viejo')).toBe('—')
+    const viva = screen.getByText('m-vivo').closest('tr') as HTMLElement
+    expect(within(viva).getByText(/se midieron con criterios distintos/)).toBeTruthy()
+    expect(repetidos('Corrección')).toBe('4')
+    expect(repetidos('Seguridad')).toBe('—')
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Medición con la que comparar' }))
+    const options = await screen.findAllByText(/Aprobada/)
+    const visible = options.find((node) => node.closest('.ant-select-item-option') !== null)
+    fireEvent.click(visible ?? options[options.length - 1]!)
+    const comparada = (await screen.findByText('m-comparado')).closest('tr') as HTMLElement
+    expect(within(comparada).getByText('Sin diferencia clara')).toBeTruthy()
+    expect(within(comparada).getByText(/se midieron con criterios distintos/)).toBeTruthy()
+  })
+
   it('dice que se midió con una provisional, enseña el error grave y compara con otra medición', async () => {
     const setTitle = vi.fn()
     render(

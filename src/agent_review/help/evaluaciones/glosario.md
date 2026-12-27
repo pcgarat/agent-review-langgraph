@@ -39,6 +39,8 @@ En el código, los revisores se llaman *personas*.
 
 Cada problema que ha señalado este revisor, sea verdad o no. Muchos hallazgos con poca precisión es ruido.
 
+Puede ser un acierto, un repetido, una falsa alarma o algo aceptable.
+
 ### Tokens {#tokens}
 
 Los trozos de texto que lee y escribe el modelo. Es lo que se paga: compara esta columna para saber quién gasta más.
@@ -205,7 +207,13 @@ Es el *recall*. Si sale solo el porcentaje, el caso tiene fallos de otra herrami
 
 ### Precisión {#precision}
 
-De lo que señaló, qué parte era un fallo de verdad. Un 20 % quiere decir que cuatro de cada cinco avisos sobran.
+De lo que señaló, sin contar lo repetido, qué parte era un fallo de verdad. Un 20 % quiere decir que cuatro de cada cinco avisos son falsos.
+
+### Repetidos {#repetidos}
+
+Comentarios que vuelven a señalar un fallo ya encontrado. No son aciertos ni falsas alarmas, y no cambian la precisión.
+
+Son verdad, pero alargan el comentario. Repetir una trampa no cuenta aquí: sigue siendo una falsa alarma. Las mediciones antiguas no los contaban y enseñan «—».
 
 ### Identificador {#identificador}
 
@@ -367,6 +375,12 @@ De los fallos de su especialidad, los que vio él. Lo que encuentra de otras esp
 
 Las trampas en las que cayó este revisor. Si varios caen en la misma, cuenta para todos.
 
+### Repetidos del revisor {#repetidos-por-revisor}
+
+Las veces que este revisor vuelve a señalar un fallo que ya había señalado él. Si lo repite otro revisor, no se suma aquí.
+
+Por eso esta columna suma menos que los [repetidos](#repetidos) de la tabla de casos. Un «—» quiere decir que alguna medición es de antes de contarlos.
+
 ## Comparar
 
 ### Comparar con {#comparar-con}
@@ -400,6 +414,8 @@ Algo ha empeorado y nada lo compensa. Abre este caso en las dos mediciones y bus
 ### Veredicto: sin diferencia clara {#veredicto-sin-diferencia-clara}
 
 O está todo igual, o unas cosas suben y otras bajan. No se puede llamar mejora.
+
+También sale si las dos mediciones se contaron [con criterios distintos](saber-si-mejora#criterios-distintos); entonces lo dice al lado.
 
 ### Veredicto: referencia {#veredicto-referencia}
 

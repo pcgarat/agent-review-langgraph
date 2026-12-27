@@ -546,8 +546,9 @@ def _counts(case: Case, run: Run, node: str, useful: frozenset[str]) -> dict[str
     return {
         "labels": _labels(case, node),
         "tp": tp,
-        "fp": len(result.unmatched) + len(result.must_not),
+        "fp": result.fp,
         "fp_labeled": len(result.must_not),
+        "repeated": len(result.repeated),
     }
 
 
@@ -572,6 +573,8 @@ def _ratios(node: str, counts: Mapping[str, int]) -> dict[str, float | None]:
         "recall": ratio("tp", labels),
         "precision": ratio("tp", counts["tp"] + counts["fp"]) if labels else None,
         "fp_labeled": float(counts["fp_labeled"]),
+        # Se enseña y no decide: `_directions` no lo trae (092 D7).
+        "repeated": float(counts["repeated"]),
     }
 
 
