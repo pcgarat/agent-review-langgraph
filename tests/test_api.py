@@ -395,6 +395,8 @@ def test_el_fichero_versionado_declara_todas_las_variables() -> None:
         "stack_status_port",
         "stack_status_socket",
         "stack_env_file",
+        # La pone el analista en el entorno de Claude (090), no el despliegue.
+        "llm_gateway_url",
     }
     faltan = [
         n.upper()

@@ -12,6 +12,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # El token del analista solo lo recibe su servicio (090).
+      ANALYST_GITHUB_TOKEN: ""
       # La clave de LangSmith solo la usa el worker (079).
       LANGSMITH_API_KEY: ""
     volumes:
@@ -49,6 +51,8 @@ services:
       CLAUDE_GIT_TOKEN: ""
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # El token del analista solo lo recibe su servicio (090).
+      ANALYST_GITHUB_TOKEN: ""
       # Sustitución del token de twg (047). Lectura: el panel escribe el volumen.
       TWG_BBC_TOKEN_FILE: /var/vcs-token/twg-bbc-token
       CLAUDE_RUNNER_URL: ${CLAUDE_RUNNER_URL:-http://claude-runner:8098}
@@ -140,6 +144,7 @@ services:
       TWG_BBC_TOKEN: ""
       TWG_TOKEN: ""
       GITHUB_TOKEN: ""
+      ANALYST_GITHUB_TOKEN: ""
       CLAUDE_GIT_TOKEN: ""
       NAN_API_KEY: ""
       SANDBOX_GIT_TOKEN: ""
@@ -190,6 +195,8 @@ services:
       TWG_BBC_TOKEN: ""
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # El token del analista solo lo recibe su servicio (090).
+      ANALYST_GITHUB_TOKEN: ""
       # La clave de LangSmith solo la usa el worker (079).
       LANGSMITH_API_KEY: ""
       # Workspaces de lectura (iniciativa 016): TTL de un clon *bare* abierto y

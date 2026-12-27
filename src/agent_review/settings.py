@@ -486,6 +486,18 @@ class Settings(BaseSettings):
         ),
     ] = ""
     claude_gateway_token_file: str = ""
+    # Pasarela del analista (090 D2). Con valor, sustituye la dirección de todos los
+    # proveedores del registro: el clon de Claude no conoce al proveedor ni su clave.
+    llm_gateway_url: str = ""
+    # PAT fine-grained de este repo: `contents` y `pull_requests` en escritura (090 D3).
+    # Aparte del de las reviews. Solo lo recibe el proceso `analista`, nunca Claude.
+    analyst_github_token: Annotated[
+        str,
+        Secret(
+            origin="tercero",
+            inventory_only="sin él, el analista rechaza la sesión y dice qué falta",
+        ),
+    ] = ""
     # Modelo con el que el worker sondea el gateway del clúster para soltar lo
     # aparcado como `gateway`. No elige el modelo de una review: eso es `claude_model`.
     claude_gateway_model: Annotated[
