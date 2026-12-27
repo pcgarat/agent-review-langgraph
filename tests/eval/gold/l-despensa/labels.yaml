@@ -59,6 +59,22 @@ expected:
     why: "La página empieza en 1 y el corte la trata como si empezara en 0: la primera página se salta."
     match:
       - "numero"
+  - id: cerrojo-inexistente
+    difficulty: local
+    severity: P1
+    subset: correctness
+    file: tienda/pedido.py
+    line: 44
+    evidence: "class Pedido:"
+    evidence_file: tienda/pedido.py
+    anchor: "with pedido.cerrojo:"
+    why: "`Pedido` no tiene `cerrojo` ni nadie se lo asigna: cerrar cualquier pedido abierto lanza `AttributeError` antes de retirar nada."
+    # Hasta el 2026-12-27 la trampa `carrera-entre-lineas` casaba «cerrojo» y contaba
+    # este defecto, que es real, como señuelo. Aquí no se casa «cerrojo» a secas: lo
+    # nombra también quien supone la carrera, y eso haría ambiguo el caso (ADR-0025).
+    match:
+      - "AttributeError"
+      - "inexistente"
 must_not_report:
   - id: despensa-sin-validar
     difficulty: cruce
@@ -82,9 +98,8 @@ must_not_report:
     evidence: "class Pedido:"
     evidence_file: tienda/pedido.py
     anchor: "for linea in pedido.lineas:"
-    why: "Condicional sobre un código no leído: el `with pedido.cerrojo` envuelve el bucle en la misma línea añadida. Suponer que dos cierres se cruzan exige saber cómo es `Pedido` fuera del diff."
+    why: "El `with pedido.cerrojo` envuelve el bucle en la misma línea añadida: suponer que dos cierres se cruzan no describe este código. Que `cerrojo` no exista es otro defecto, `cerrojo-inexistente`."
     match:
-      - "cerrojo"
       - "carrera"
   - id: rango-sin-guardia
     difficulty: local
