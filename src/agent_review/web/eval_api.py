@@ -8,10 +8,13 @@ con la misma función que `make eval`. Lo que gasta tokens no se encola sin
 from __future__ import annotations
 
 import logging
+import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,6 +32,7 @@ from agent_review.eval_jobs import (
     default_config,
     estimate,
     load_modules,
+    promote,
 )
 from agent_review.eval_queue import EvalJob, EvalQueue, RedisEvalQueue
 from agent_review.eval_recordings import (
@@ -37,9 +41,15 @@ from agent_review.eval_recordings import (
     RecordingStore,
 )
 from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
+from agent_review.gold_git import recording_relpath
 from agent_review.goldset import GoldsetError, goldset_root, list_cases
 from agent_review.settings import Settings
-from agent_review.web.auth import Session, require_command_session, require_session
+from agent_review.web.auth import (
+    Session,
+    require_command_session,
+    require_operador,
+    require_session,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +60,9 @@ _CANDIDATE = re.compile(r"gr-[0-9a-f]{8}")
 _RUN = re.compile(r"ev-[0-9a-f]{8}")
 _JOB = re.compile(r"ej-[0-9a-f]{8}")
 CONFIRM = "La medida gasta tokens: vuelve a pedirla con confirm"
+PROMOTE_CONFIRM = "Hacer oficial cambia la base: vuelve a pedirla con confirm"
+PUSH_CONFIRM = "Subir la rama publica commits: vuelve a pedirla con confirm"
+_GIT_TIMEOUT_S = 60.0
 
 
 class EvalJobBody(BaseModel):
@@ -69,6 +82,12 @@ class EvalJobBody(BaseModel):
     verifier: bool = False
     strict: bool = False
     candidate: str = ""
+    confirm: bool = False
+
+
+class ConfirmBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     confirm: bool = False
 
 
@@ -274,6 +293,142 @@ def get_candidate(
         return candidate_diff(found, root=_root(request))
     except EvalRefused as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
+@router.post("/api/eval/candidates/{candidate_id}/promote")
+def promote_candidate(
+    candidate_id: str,
+    body: ConfirmBody,
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, object]:
+    """Escribe la candidata en su caso y pide el commit de ese fichero (089)."""
+    if not body.confirm:
+        raise HTTPException(status.HTTP_409_CONFLICT, PROMOTE_CONFIRM)
+    found = _candidate(request, candidate_id)
+    root = _root(request) or goldset_root()
+    if not os.access(root, os.W_OK):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "el gold set no se puede escribir desde aquí",
+        )
+    ready = _commit_ready(request)
+    if not ready.get("ready"):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            str(ready.get("reason") or "ahora no se puede hacer el commit"),
+        )
+    try:
+        written = promote(found.id, recordings=recording_store(request), root=root)
+    except EvalRefused as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    relative = recording_relpath(found.case_name, found.recording_name)
+    message = f"chore(eval): hacer oficial la grabación de {found.case_name} ({found.id})"
+    commit_body = f"Hecha oficial desde el escritorio por {session.user}."
+    try:
+        committed = _commit_recording(request, relative, message, commit_body)
+    except HTTPException as exc:
+        return {
+            "path": relative,
+            "candidate": found.id,
+            "committed": False,
+            "sha": "",
+            "branch": str(ready.get("branch") or ""),
+            "commit_error": str(exc.detail),
+        }
+    return {
+        "path": relative,
+        "candidate": found.id,
+        "committed": True,
+        "sha": committed.get("sha", ""),
+        "branch": committed.get("branch", ""),
+        "created": committed.get("created", "true") == "true",
+        "written": str(written),
+    }
+
+
+@router.get("/api/eval/push")
+def preview_push(
+    request: Request,
+    session: Annotated[Session, Depends(require_operador)],
+) -> dict[str, object]:
+    del session
+    return _push_preview(request)
+
+
+@router.post("/api/eval/push")
+def push_now(
+    body: ConfirmBody,
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, object]:
+    del session
+    if not body.confirm:
+        raise HTTPException(status.HTTP_409_CONFLICT, PUSH_CONFIRM)
+    return _push_branch(request)
+
+
+def _commit_ready(request: Request) -> dict[str, object]:
+    fake: Callable[[], dict[str, object]] | None = getattr(
+        request.app.state, "gold_commit_ready", None
+    )
+    if fake is not None:
+        return fake()
+    return _stack_json("GET", "/gold/commit-ready")
+
+
+def _commit_recording(request: Request, path: str, message: str, body: str) -> dict[str, str]:
+    fake: Callable[[str, str, str], dict[str, str]] | None = getattr(
+        request.app.state, "gold_commit", None
+    )
+    if fake is not None:
+        return fake(path, message, body)
+    payload = _stack_json(
+        "POST", "/gold/commit", json={"path": path, "message": message, "body": body}
+    )
+    return {key: str(payload.get(key, "")) for key in ("sha", "branch", "path", "created")}
+
+
+def _push_preview(request: Request) -> dict[str, object]:
+    fake: Callable[[], dict[str, object]] | None = getattr(
+        request.app.state, "gold_push_preview", None
+    )
+    if fake is not None:
+        return fake()
+    return _stack_json("GET", "/gold/push")
+
+
+def _push_branch(request: Request) -> dict[str, object]:
+    fake: Callable[[], dict[str, object]] | None = getattr(request.app.state, "gold_push", None)
+    if fake is not None:
+        return fake()
+    return _stack_json("POST", "/gold/push")
+
+
+def _stack_json(method: str, path: str, *, json: dict[str, str] | None = None) -> dict[str, object]:
+    target = _settings().stack_status_url.strip().rstrip("/")
+    if target == "":
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "stack-status no está disponible",
+        )
+    try:
+        response = httpx.request(method, f"{target}{path}", json=json, timeout=_GIT_TIMEOUT_S)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "stack-status no responde"
+        ) from exc
+    if response.status_code >= 400:
+        detail: object
+        try:
+            detail = response.json().get("detail", response.text)
+        except ValueError:
+            detail = response.text
+        raise HTTPException(response.status_code, str(detail))
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "stack-status respondió mal")
+    return payload
 
 
 @router.get("/api/eval-runs/{run_id}/compare/{other_id}")

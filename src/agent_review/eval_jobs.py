@@ -10,6 +10,7 @@ grafo.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
@@ -1068,9 +1069,22 @@ def promote(
             f"({candidate.case_fingerprint} frente a {current}): vuelve a grabarlo"
         )
     target = case_dir / candidate.recording_name
-    target.write_text(candidate.dump(), encoding="utf-8")
+    try:
+        target.write_text(candidate.dump(), encoding="utf-8")
+    except OSError as exc:
+        raise EvalRefused(f"no se pudo escribir {target.name} en el caso: {exc}") from exc
+    _give_to_folder_owner(target)
     store.mark_promoted(candidate.id)
     return target
+
+
+def _give_to_folder_owner(path: Path) -> None:
+    """`web` corre como root: el fichero queda del dueño de la carpeta del caso."""
+    folder = path.parent.stat()
+    try:
+        os.chown(path, folder.st_uid, folder.st_gid)
+    except OSError:
+        return
 
 
 # Hallazgos que el verificador juzga por caso, como `run_case` por defecto.

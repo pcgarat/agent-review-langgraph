@@ -341,5 +341,6 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     await screen.findByText('s-reembolso')
     expect(screen.queryByRole('button', { name: 'Medir' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Lanzar reviews completas' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Subir la rama' })).toBeNull()
   })
 })

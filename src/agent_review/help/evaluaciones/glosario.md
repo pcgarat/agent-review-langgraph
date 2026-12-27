@@ -667,10 +667,19 @@ Una candidata con muchas más o muchas menos llamadas que la oficial indica que 
 
 Copiar una candidata dentro de su caso, en el repositorio, para que pase a ser la grabación oficial.
 
-No se hace desde el escritorio: es una orden de consola, `make eval-promover`, seguida de revisar el diff y hacer el commit. Se niega si la candidata ya es oficial o si el caso cambió desde que se grabó. Ver la [guía de hacer oficial una candidata](guia-hacer-oficial-una-candidata).
+Desde el escritorio, el botón **Hacerla oficial** escribe el fichero y hace el commit de ese solo `recorded*.json` en la rama actual. No sube al remoto. Se niega si la candidata ya es oficial o si el caso cambió desde que se grabó. `make eval-promover` sigue existiendo: escribe y no hace commit. Ver la [guía de hacer oficial una candidata](guia-hacer-oficial-una-candidata).
 
 > [!TECH]
-> En el código, *promover*: `eval_jobs.promote()` comprueba la huella, escribe el `recorded*.json` y marca `promoted_at`.
+> En el código, *promover*: `eval_jobs.promote()` comprueba la huella, escribe el `recorded*.json` y marca `promoted_at`. El commit lo hace `stack-status` (`gold_git.commit_recording`).
+
+### Subir la rama {#subir-rama}
+
+Publicar en el remoto los commits de la rama actual, después de ver cuáles saldrían.
+
+El botón está en Casos de referencia. Lista todos los commits por delante del upstream, no solo el de la última grabación, y pide confirmación. No fuerza el push. Si la rama va por detrás o no está el agente SSH, no sube.
+
+> [!TECH]
+> `GET` y `POST /api/eval/push`. `stack-status` ejecuta `git push` con el agente SSH del host (ADR-0082).
 
 ## Acciones y piezas
 
@@ -751,4 +760,4 @@ Mide el defecto, no la redacción: basta con que el texto nombre el problema. Pe
 
 El rol que puede lanzar cosas desde el escritorio. Con el rol de lectura se ve todo, pero no se mide ni se lanza.
 
-Sin el rol de operador, la pantalla Casos de referencia no enseña el formulario «Medir» ni las casillas para elegir casos, y la candidata no enseña «Usar en una repetición». El rol sale abajo a la derecha, en la barra de estado.
+Sin el rol de operador, la pantalla Casos de referencia no enseña el formulario «Medir», las casillas para elegir casos ni **Subir la rama**, y la candidata no enseña «Usar en una repetición» ni **Hacerla oficial**. El rol sale abajo a la derecha, en la barra de estado.

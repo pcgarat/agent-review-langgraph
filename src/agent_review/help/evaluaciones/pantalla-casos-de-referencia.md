@@ -6,7 +6,7 @@ panel: goldset
 summary: Los casos de referencia, sus grabaciones y candidatas, y el formulario para medir o lanzar.
 ---
 
-La pantalla Casos de referencia enseña los [casos](glosario#caso) de prueba, qué [grabaciones](glosario#grabacion) tiene cada uno y qué [candidatas](glosario#grabacion-candidata) se han hecho desde el escritorio. Si tienes el rol de [operador](glosario#operador), debajo está el formulario para medir. Se abre con el botón «Casos de referencia» de la [lista de mediciones](pantalla-mediciones).
+La pantalla Casos de referencia enseña los [casos](glosario#caso) de prueba, qué [grabaciones](glosario#grabacion) tiene cada uno y qué [candidatas](glosario#grabacion-candidata) se han hecho desde el escritorio. Si tienes el rol de [operador](glosario#operador), arriba está **Subir la rama** y debajo el formulario para medir. Se abre con el botón «Casos de referencia» de la [lista de mediciones](pantalla-mediciones).
 
 ## La tabla de casos
 
@@ -88,6 +88,8 @@ La tabla viene de `GET /api/goldset` (`web/eval_api.py`), que lee los casos de `
 Desde el escritorio, Regrabar siempre deja candidatas: la API fija el destino `candidate` y el origen `escritorio`. Con «Un revisor» y verificador en Repetición o Regrabar, la API enciende la lectura de otros ficheros y usa `recorded_tools.json`, como `make eval VERIFIER=1`. Elegir una candidata hace que la API use su grabación, su caso y su configuración (`recorded_grafo.json` es del grafo).
 
 «Lanzar reviews completas» es `POST /api/goldset/launch` (`goldset.launch_cases()`): abre una medición con modo `muestra` y encola cada caso como una review del motor `llm` (ADR-0064, «El gold set se lanza desde el escritorio como reviews»; ADR-0078, «El gold set se opera desde el escritorio»).
+
+**Subir la rama** pide `GET /api/eval/push`, enseña los commits por delante del remoto y, al confirmar, `POST /api/eval/push` con `confirm: true`. `stack-status` hace el `git push` con el agente SSH del host (ADR-0082, «Hacer oficial una candidata desde el escritorio»).
 
 ## Ver también
 

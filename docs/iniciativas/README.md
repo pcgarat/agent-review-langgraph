@@ -63,6 +63,7 @@ iniciativa nueva con ese dato.
 | | Iniciativa | Estado |
 |---|---|---|
 | 088 | [El evaluador afina el grafo entero](088-evaluador-que-afina-el-grafo/spec.md) | aprobada el 2026-12-24, con [plan](088-evaluador-que-afina-el-grafo/plan.md) y [todo](088-evaluador-que-afina-el-grafo/todo.md) (AF1–AF40; en curso: A–F, H e I en código, skill hecha; G AF28–AF31 en código; grabación completa válida en cinco casos; faltan AF32, AF38 y AF40). Recoge la 087, borrada sin código, y sustituye a la 082. Grabación completa, barrido sin coste, un examen por nodo, ruido medido, casos apartados en Postgres y Claude Code como analista con la skill `afinar-grafo` |
+| 089 | [Las candidatas se hacen oficiales desde el escritorio](089-promover-desde-el-escritorio/spec.md) | implementada el 2026-12-27. El operador escribe la grabación, hace el commit de ese fichero y, aparte, puede subir la rama ([ADR-0082](../adr/0082-hacer-oficial-desde-el-escritorio.md)) |
 
 ## Pendientes humanos o externos
 
@@ -72,6 +73,6 @@ de diseño) se dio por hecha el 2026-12-24.
 Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
 (2026-12-06), 072 y 078 (2026-12-22), y 087 (2026-12-24). La historia queda en git.
 
-Siguiente número libre: **089**. La Fase 4
+Siguiente número libre: **090**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

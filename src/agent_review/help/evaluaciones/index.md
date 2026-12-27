@@ -52,7 +52,7 @@ Si nunca has usado esta sección, este recorrido te deja entendiendo lo esencial
 
 ## Quién puede hacer qué
 
-Con cualquier sesión se ven las mediciones, los casos de referencia, las candidatas y esta ayuda. Para medir, regrabar o lanzar hace falta el rol de [operador](glosario#operador). Hacer oficial una candidata no se hace desde el escritorio: es una orden de consola.
+Con cualquier sesión se ven las mediciones, los casos de referencia, las candidatas y esta ayuda. Para medir, regrabar, lanzar, hacer oficial una candidata o subir la rama hace falta el rol de [operador](glosario#operador).
 
 ## Para profundizar
 
@@ -65,9 +65,10 @@ Todo lo que hace esta sección se puede hacer también desde la consola, con las
 | Medir, En vivo | `make eval LIVE=1` |
 | Medir, Regrabar | `make eval RECORD=1` (pero desde el escritorio queda como candidata) |
 | Medir, Comparativa | `make eval-banco` |
-| Hacer oficial una candidata | `make eval-promover CANDIDATA=gr-…` |
+| Hacer oficial una candidata | `make eval-promover CANDIDATA=gr-…` (escribe; el escritorio también hace el commit) |
+| Subir la rama | `git push` (el escritorio enseña el resumen y pide confirmación) |
 
-El escritorio no mide: encola una medición en la cola `reviews:evals` y el servicio `eval-worker` la corre con el mismo `run_eval()` que la consola (`agent_review/eval_jobs.py`). Las mediciones y las candidatas se guardan en Postgres. Las decisiones están en ADR-0071, «Una medición del gold set es una corrida», y ADR-0078, «El gold set se opera desde el escritorio» (los ADR conservan los nombres de entonces).
+El escritorio no mide: encola una medición en la cola `reviews:evals` y el servicio `eval-worker` la corre con el mismo `run_eval()` que la consola (`agent_review/eval_jobs.py`). Las mediciones y las candidatas se guardan en Postgres. Las decisiones están en ADR-0071, «Una medición del gold set es una corrida», ADR-0078, «El gold set se opera desde el escritorio», y ADR-0082, «Hacer oficial una candidata desde el escritorio» (los ADR conservan los nombres de entonces).
 
 ## Ver también
 

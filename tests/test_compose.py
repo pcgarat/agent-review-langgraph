@@ -180,6 +180,10 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
     assert status["networks"] == ["stack"]
     assert "stack" in web["networks"]
     assert "reviews" not in status["networks"]
+    volumes = [str(item) for item in status["volumes"]]
+    assert "${PWD}/.git:${PWD}/.git" in volumes
+    assert "${PWD}/tests/eval/gold:${PWD}/tests/eval/gold" in volumes
+    assert status["environment"]["SSH_AUTH_SOCK"] == "/ssh-agent"
 
 
 def test_el_web_lee_el_bearer_de_la_consola_del_fichero() -> None:
@@ -539,6 +543,9 @@ def test_el_eval_worker_tiene_su_cola_y_no_escribe_el_gold_set() -> None:
     assert "/tmp/reviews-eval-worker-heartbeat" in " ".join(service["healthcheck"]["test"])
     for name in ("web", "worker", "eval-worker"):
         assert "./tests/eval:/app/tests/eval:ro" in services[name]["volumes"], name
+    assert "./tests/eval/gold:/app/tests/eval/gold" in services["web"]["volumes"]
+    assert "./tests/eval/gold:/app/tests/eval/gold" not in services["worker"]["volumes"]
+    assert "./tests/eval/gold:/app/tests/eval/gold" not in services["eval-worker"]["volumes"]
     for name in ("api", "fix-worker", "sandbox-runner"):
         volumes = services[name].get("volumes", [])
         assert not any("tests/eval" in str(item) for item in volumes), name

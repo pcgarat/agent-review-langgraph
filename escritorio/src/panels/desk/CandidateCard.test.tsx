@@ -15,7 +15,7 @@ import { App, ConfigProvider } from 'antd'
 
 import { CandidateCard } from '@/panels/desk/CandidateCard'
 
-const harness = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const harness = vi.hoisted(() => ({ isOperador: true, get: vi.fn(), post: vi.fn() }))
 
 vi.mock('@/api/client', async () => {
   const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
@@ -29,10 +29,11 @@ vi.mock('@/api/client', async () => {
   }
 })
 
-vi.mock('@/session/session', () => ({ useSession: () => ({ isOperador: true }) }))
+vi.mock('@/session/session', () => ({ useSession: () => ({ isOperador: harness.isOperador }) }))
 
 describe('candidata', () => {
   beforeEach(() => {
+    harness.isOperador = true
     harness.get.mockReset()
     harness.post.mockReset()
     harness.get.mockImplementation((path: string) => {
@@ -81,5 +82,50 @@ describe('candidata', () => {
       expect(harness.post).toHaveBeenCalledWith('/api/eval/jobs', { mode: 'report', candidate: 'gr-0000abcd' }),
     )
     expect(await screen.findByText(/ej-2/)).toBeTruthy()
+  })
+
+  it('hacer oficial pide confirmación y manda confirm', async () => {
+    render(
+      <ConfigProvider>
+        <App>
+          <CandidateCard
+            api={{} as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'candidate', candidateId: 'gr-0000abcd' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    expect(await screen.findByRole('button', { name: 'Hacerla oficial' })).toBeTruthy()
+    harness.post.mockResolvedValueOnce({
+      committed: true,
+      sha: 'abc1234deadbeef',
+      branch: 'trabajo',
+      path: 'tests/eval/gold/s-reembolso/recorded.json',
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Hacerla oficial' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacer oficial' }))
+    await waitFor(() =>
+      expect(harness.post).toHaveBeenCalledWith('/api/eval/candidates/gr-0000abcd/promote', { confirm: true }),
+    )
+    expect(await screen.findByText(/commit abc1234/)).toBeTruthy()
+  })
+
+  it('el lector no ve el botón de hacerla oficial', async () => {
+    harness.isOperador = false
+    render(
+      <ConfigProvider>
+        <App>
+          <CandidateCard
+            api={{} as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'candidate', candidateId: 'gr-0000abcd' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    expect(await screen.findByText('make eval-promover CANDIDATA=gr-0000abcd')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Hacerla oficial' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Usar en una repetición' })).toBeNull()
   })
 })

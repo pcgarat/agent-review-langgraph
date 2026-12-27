@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-10-11
+Última modificación: 2026-12-27 | Creado: 2026-10-11
 
 # Registro de decisiones (ADR)
 
@@ -86,10 +86,11 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0075](0075-trazas-por-contexto-sin-puerto-propio.md) | Trazas en LangSmith por contexto y por dial, sin puerto propio: solo `tracing.py` importa el SDK, las fronteras pasan por `boundary_run` y la traza nunca tumba una review | Aceptado |
 | [0076](0076-lo-comun-primero-y-la-guia-al-final.md) | La hoja por capas abre con lo común a todas las personas y acaba con la guía, en el mensaje de usuario | Aceptado |
 | [0077](0077-el-resumen-publica-un-cupo.md) | Extiende el 0006: el resumen publica como máximo ocho bloques que no son P0, ordenados por veredicto y severidad, y deja las notas de las personas en el estado | Aceptado |
-| [0078](0078-el-gold-set-se-opera-desde-el-escritorio.md) | Enmienda el punto 4 del 0064: `make eval` y el escritorio corren el mismo `run_eval()`. La medida va por `reviews:evals` y `eval-worker`, gastar pide `confirm` en la API y lo que se graba desde el escritorio es una candidata en Postgres hasta `make eval-promover` | Aceptado |
+| [0078](0078-el-gold-set-se-opera-desde-el-escritorio.md) | Enmienda el punto 4 del 0064: `make eval` y el escritorio corren el mismo `run_eval()`. La medida va por `reviews:evals` y `eval-worker`, gastar pide `confirm` en la API y lo que se graba desde el escritorio es una candidata en Postgres hasta hacerla oficial | Aceptado |
 | [0079](0079-la-puerta-acota-el-roster.md) | Con orquestador, la puerta acota el roster: lo que `select` propone fuera de ella no se despacha (salvo `correctness`, `previous_comments` y `learnings`), queda en `roster_rejected`, y `llm_peers` cuenta las que corren. Matiza el 0068 | Aceptado |
 | [0080](0080-guias-del-orquestador-en-el-repo.md) | Las guías de `depth`, `intent` y `select` son documentos de fábrica del repo y entran en `node_prompts`; `build_graph` las recibe y la copia de la skill no se toca | Aceptado |
 | [0081](0081-barrido-y-examen-del-grafo.md) | Extiende el 0071: grabación completa, barrido sin coste sobre esa grabación y un examen por nodo con el ruido de *k* pasadas | Aceptado |
+| [0082](0082-hacer-oficial-desde-el-escritorio.md) | Enmienda el punto 4 del 0078: hacer oficial desde el escritorio escribe el `recorded*.json` y commitea ese fichero; el push de la rama es otro botón, con el agente SSH | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

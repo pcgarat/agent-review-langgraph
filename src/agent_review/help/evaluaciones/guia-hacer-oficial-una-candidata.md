@@ -13,57 +13,46 @@ Para dar por buena una grabación hecha desde el escritorio después de medirla.
 
 ## Antes de empezar
 
-- Necesitas una consola en el repositorio, con permiso para hacer commits.
+- Hace falta el rol de [operador](glosario#operador).
 - El stack tiene que estar en marcha: la candidata está en su base de datos.
 - Mide antes la candidata con «Usar en una repetición». Ver [regrabar un caso](guia-regrabar-un-caso).
 - No gasta.
 
-## Paso 1. Copia la orden
+## Paso 1. Abre la candidata
 
-Abre la [pantalla de la candidata](pantalla-candidata). En «Hacerla oficial» está la orden con su nombre. Pulsa el icono de copiar:
+Abre la [pantalla de la candidata](pantalla-candidata). Mira la diferencia con la oficial y las etiquetas del estado. El botón **Hacerla oficial** está desactivado si el caso cambió desde que se grabó.
 
-```
-make eval-promover CANDIDATA=gr-1a2b3c4d
-```
+## Paso 2. Confirma
 
-## Paso 2. Ejecútala en la consola
+Pulsa **Hacerla oficial**. El diálogo dice el caso, el fichero y que el commit irá a la rama actual. Solo entra ese `recorded*.json`. Pulsa **Hacer oficial**.
 
-Desde la raíz del repositorio. Si todo va bien, escribe la grabación en `tests/eval/gold/<caso>/` y marca la candidata como oficial.
+## Paso 3. Comprueba
 
-## Paso 3. Revisa el cambio
+La pantalla dice el commit. Recarga Casos de referencia: la grabación del caso sale en verde y la candidata dice «ya es oficial». Lanza una Repetición para confirmar que el caso ya mide.
 
-```
-git diff tests/eval/gold/
-```
-
-Debe cambiar solo el fichero de grabación del caso.
-
-## Paso 4. Haz el commit
-
-Con un mensaje que diga qué caso se regrabó y por qué. Desde ese commit, `make eval` y la prueba de regresión usan esa grabación.
-
-## Paso 5. Comprueba
-
-En el escritorio, recarga la pantalla Casos de referencia: la grabación del caso sale en verde y la candidata dice «ya es oficial». Lanza una Repetición para confirmar que el caso ya mide.
+Si quieres publicar la rama, usa **Subir la rama** en Casos de referencia. Enseña todos los commits por delante del remoto y pide confirmación.
 
 > [!NOTE]
 > El servicio que mide desde el escritorio lee los casos de referencia de tu copia del repositorio. Con el compose local, la grabación oficial nueva se ve enseguida; en otros despliegues, cuando llegue el commit.
 
-## Qué hacer si…
+## Desde la consola
 
-La orden sale con error, sin escribir nada, en estos casos:
+`make eval-promover CANDIDATA=gr-…` escribe el fichero y no hace commit. Después revisa `git diff tests/eval/gold/` y haz el commit a mano.
+
+## Qué hacer si…
 
 | Mensaje | Qué hacer |
 |---|---|
-| `eval-promover pide CANDIDATA=gr-...` | Falta el nombre de la candidata |
-| la base no responde | Arranca el stack |
-| no existe la candidata | Revisa el nombre |
+| Hacer oficial cambia la base: vuelve a pedirla con confirm | La API no escribe sin confirmación |
+| el gold set no se puede escribir desde aquí | El despliegue no monta el repo con escritura |
+| git no tiene user.name y user.email | Falta la identidad de git del host |
 | ya se promovió | Ya es oficial: no hace falta hacer nada |
 | el caso cambió desde que se grabó la candidata | La huella ya no coincide: graba otra |
+| el fichero ya está en el caso, pero el commit no se hizo | Termina el commit a mano |
 
 ## Para profundizar
 
-`make eval-promover` corre `scripts/eval.py promover` en un contenedor de un solo uso de `eval-worker`, en la red del stack y con tu usuario, porque Postgres no publica puerto. Monta `tests/eval/gold` con escritura y el código de tu árbol de trabajo en solo lectura. Llama a `eval_jobs.promote()`, que comprueba la huella del caso, escribe el `recorded*.json` y marca `promoted_at` en `eval_recordings`. Fuera de compose, con una base accesible por `DATABASE_URL`: `uv run --extra dev python scripts/eval.py promover --candidata <id>` (ADR-0078, «El gold set se opera desde el escritorio»).
+`POST /api/eval/candidates/{id}/promote` exige `confirm: true`. `web` llama a `eval_jobs.promote()`, que comprueba la huella, escribe el `recorded*.json` y marca `promoted_at`. Después pide a `stack-status` el commit de esa sola ruta (`gold_git.commit_recording`). `make eval-promover` sigue corriendo `scripts/eval.py promover` en un contenedor de un solo uso y no commitea (ADR-0082, «Hacer oficial una candidata desde el escritorio»).
 
 ## Ver también
 
@@ -71,3 +60,4 @@ La orden sale con error, sin escribir nada, en estos casos:
 - [Guía: regrabar un caso](guia-regrabar-un-caso)
 - [Guía: pasar la prueba de regresión](guia-pasar-la-prueba-de-regresion)
 - [Glosario: hacer oficial](glosario#hacer-oficial)
+- [Glosario: subir la rama](glosario#subir-rama)

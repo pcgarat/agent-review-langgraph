@@ -37,13 +37,15 @@ El botón está desactivado si el caso cambió desde que se grabó.
 
 ## Hacerla oficial
 
-El escritorio no escribe en el repositorio. La pantalla da la orden lista para copiar:
+Solo con el rol de operador. El botón **Hacerla oficial** escribe la grabación en el caso y hace el commit de ese solo fichero en la rama actual. Pide confirmación. No sube al remoto: eso es **Subir la rama**, en Casos de referencia.
+
+La pantalla sigue dando la orden de consola lista para copiar:
 
 ```
 make eval-promover CANDIDATA=gr-1a2b3c4d
 ```
 
-Se ejecuta en una consola, dentro del repositorio y con el stack en marcha. Después hay que revisar `git diff` y hacer el commit. Ver la guía [hacer oficial una candidata](guia-hacer-oficial-una-candidata).
+Esa orden escribe y no hace commit. Ver la guía [hacer oficial una candidata](guia-hacer-oficial-una-candidata).
 
 ## Diferencia con la oficial
 
@@ -54,7 +56,7 @@ Si la candidata no es igual a la oficial, al final sale la diferencia línea a l
 
 ## Para profundizar
 
-La pantalla lee `GET /api/eval/candidates/{id}`, que devuelve la candidata, si su huella coincide con el caso de hoy, la grabación oficial del mismo nombre, la diferencia unificada (hasta 400 líneas) y la orden para hacerla oficial (`eval_jobs.candidate_diff()`). «Usar en una repetición» manda `POST /api/eval/jobs` con `mode: report` y la candidata; una repetición no pide confirmación. La candidata vive en la tabla `eval_recordings` de Postgres. `make eval-promover` corre `scripts/eval.py promover` en un contenedor de un solo uso de `eval-worker` y llama a `eval_jobs.promote()`, que se niega si la candidata ya es oficial, si el caso no está o si su huella ya no coincide (ADR-0078, «El gold set se opera desde el escritorio»).
+La pantalla lee `GET /api/eval/candidates/{id}`, que devuelve la candidata, si su huella coincide con el caso de hoy, la grabación oficial del mismo nombre, la diferencia unificada (hasta 400 líneas) y la orden de consola (`eval_jobs.candidate_diff()`). «Usar en una repetición» manda `POST /api/eval/jobs` con `mode: report` y la candidata; una repetición no pide confirmación. «Hacerla oficial» manda `POST /api/eval/candidates/{id}/promote` con `confirm: true`. La candidata vive en la tabla `eval_recordings` de Postgres. `eval_jobs.promote()` se niega si la candidata ya es oficial, si el caso no está o si su huella ya no coincide (ADR-0082, «Hacer oficial una candidata desde el escritorio»).
 
 ## Ver también
 

@@ -55,11 +55,12 @@ function DiffLines({ lines }: { lines: string[] }) {
 /** Una grabación candidata: qué cambia frente a la oficial y cómo se hace oficial (083 D4). */
 export function CandidateCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
   const candidateId = params.panel === 'candidate' ? params.candidateId : ''
-  const { notification } = App.useApp()
+  const { notification, modal } = App.useApp()
   const { isOperador } = useSession()
   const [detail, setDetail] = useState<CandidateDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
+  const [promoteNote, setPromoteNote] = useState<string | null>(null)
   const busy = useRef(false)
 
   useEffect(() => {
@@ -80,6 +81,50 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
       live = false
     }
   }, [candidateId])
+
+  async function promote() {
+    if (busy.current || detail === null) return
+    busy.current = true
+    try {
+      const result = await api.post<{
+        committed: boolean
+        sha: string
+        branch: string
+        commit_error?: string
+        path: string
+      }>(`/api/eval/candidates/${encodeURIComponent(candidateId)}/promote`, { confirm: true })
+      if (result.committed) {
+        setPromoteNote(
+          `Quedó oficial en ${result.path}, commit ${result.sha.slice(0, 7)} en ${result.branch}. El push es aparte, en Casos de referencia.`,
+        )
+      } else {
+        setPromoteNote(
+          `El fichero ya está en el caso, pero el commit no se hizo: ${result.commit_error ?? 'error'}. Termínalo a mano.`,
+        )
+      }
+      const body = await api.get<CandidateDetail>(`/api/eval/candidates/${encodeURIComponent(candidateId)}`)
+      setDetail(body)
+    } catch (caught) {
+      notification.error({
+        title: 'No se pudo hacer oficial',
+        description: failureText(caught, 'No se pudo hacer oficial'),
+        duration: 0,
+      })
+    } finally {
+      busy.current = false
+    }
+  }
+
+  function askPromote() {
+    if (detail === null) return
+    modal.confirm({
+      title: 'Hacer oficial esta candidata',
+      content: `Se escribirá ${detail.candidate.recording} en el caso ${detail.candidate.case} y se hará un commit de ese solo fichero en la rama actual. El resto de cambios sin commit no entra. No se sube al remoto.`,
+      okText: 'Hacer oficial',
+      cancelText: 'Cancelar',
+      onOk: () => promote(),
+    })
+  }
 
   async function replay() {
     if (busy.current) return
@@ -181,6 +226,19 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
             <Typography.Text type="secondary">Mide el caso con esta grabación; la medición lo dice.</Typography.Text>
           </Flex>
         ) : null}
+        {isOperador && item.promoted_at === null ? (
+          <Flex gap={8} align="center" wrap>
+            <Button onClick={askPromote} disabled={detail.fingerprint_ok === false}>
+              <HelpTip term="hacer-oficial" focusable={false}>
+                Hacerla oficial
+              </HelpTip>
+            </Button>
+            <Typography.Text type="secondary">
+              Escribe la grabación en el caso y hace el commit de ese fichero.
+            </Typography.Text>
+          </Flex>
+        ) : null}
+        {promoteNote !== null ? <Alert type="info" title={promoteNote} /> : null}
         {jobId !== null ? (
           <JobProgress key={jobId} jobId={jobId} onOpenRun={(runId) => openEval(containerApi, runId)} />
         ) : null}
@@ -189,12 +247,14 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
             <HelpTip term="hacer-oficial">Hacerla oficial</HelpTip>
           </Typography.Text>
           <Typography.Text type="secondary">
-            El escritorio no escribe en el repositorio. Desde la consola, en el repositorio y con el stack en marcha:
+            El botón escribe la grabación y hace el commit. Desde la consola, con el stack en marcha, también vale:
           </Typography.Text>
           <Typography.Text code copyable>
             {detail.promote}
           </Typography.Text>
-          <Typography.Text type="secondary">Después, revisa git diff y haz el commit.</Typography.Text>
+          <Typography.Text type="secondary">
+            `make eval-promover` solo escribe: después revisa git diff y haz el commit.
+          </Typography.Text>
         </Flex>
         {detail.same || detail.diff.length === 0 ? null : (
           <Flex vertical gap={4}>

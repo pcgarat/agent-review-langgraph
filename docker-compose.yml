@@ -414,9 +414,10 @@ services:
     volumes:
       - claude_session:/var/claude-session
       - vcs_token:/var/vcs-token
-      # El gold set del repositorio, en solo lectura (083 D6): el escritorio ve un
-      # caso nuevo sin reconstruir la imagen y no puede escribir en él.
+      # El gold set del repositorio: el resto en solo lectura (083 D6) y el gold
+      # en escritura, para hacer oficial una candidata (089, ADR-0082).
       - ./tests/eval:/app/tests/eval:ro
+      - ./tests/eval/gold:/app/tests/eval/gold
       # La carpeta, no el fichero (051 D4): si `stack.env` falta, un bind de
       # fichero haría que Docker creara una carpeta de root en su lugar. `web`
       # lo crea al arrancar si no está.
@@ -521,9 +522,18 @@ services:
       STACK_COMPOSE: docker compose
       STACK_DOTENV: ${PWD}/.env
       STACK_ENV_FILE: ${PWD}/data/stack.env
+      # El commit no lo necesita; el push sí. Vacío: el preview lo dice.
+      SSH_AUTH_SOCK: /ssh-agent
+      GIT_SSH_COMMAND: ssh -o UserKnownHostsFile=/ssh/known_hosts -o StrictHostKeyChecking=yes
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PWD}:${PWD}:ro
+      # Commit y push de una grabación oficial (089). El resto del árbol sigue :ro.
+      - ${PWD}/.git:${PWD}/.git
+      - ${PWD}/tests/eval/gold:${PWD}/tests/eval/gold
+      - ${HOME}/.gitconfig:/root/.gitconfig:ro
+      - ${HOME}/.ssh/known_hosts:/ssh/known_hosts:ro
+      - ${SSH_AUTH_SOCK:-/tmp}:/ssh-agent
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; port=os.environ.get('STACK_STATUS_PORT','8097'); urllib.request.urlopen(f'http://127.0.0.1:{port}/healthz').read()"]
       interval: 30s
