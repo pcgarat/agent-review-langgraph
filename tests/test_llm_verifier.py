@@ -433,6 +433,47 @@ def test_citar_una_linea_del_hunk_vale_como_cita_servida(tmp_path: Path) -> None
     assert _adjudicate(outside).verdict is Verdict.UNPROVEN
 
 
+def _adjudicated(verdict: str, evidence: list[str]):
+    from agent_review.graph.build import _adjudicate
+    from agent_review.ports.verifier import VerificationResult
+
+    return _adjudicate(
+        VerificationResult(
+            finding_id="f1",
+            verdict=Verdict(verdict),
+            evidence=evidence,
+            files_read=[APP],
+            failure_scenario=f"entrada vacía -> {APP}:3 -> resultado incorrecto",
+            reason="motivo",
+        )
+    )
+
+
+NOTE = "diff: - needle = 0 / + needle = 1"
+
+
+def test_una_nota_junto_a_una_cita_servida_no_anula_la_confirmacion() -> None:
+    # 088 AF38: el modelo mezcla citas y notas; solo las citas son la prueba.
+    result = _adjudicated("confirmed", [f"{APP}:3 needle = 1", NOTE])
+    assert result.verdict is Verdict.CONFIRMED
+    assert result.evidence == [f"{APP}:3 needle = 1"]
+
+
+def test_solo_notas_no_confirman() -> None:
+    assert _adjudicated("confirmed", [NOTE]).verdict is Verdict.UNPROVEN
+
+
+def test_una_nota_no_tapa_una_cita_a_un_fichero_no_leido() -> None:
+    result = _adjudicated("confirmed", [f"{APP}:3 needle = 1", NOTE, "src/no_leido.py:1 x"])
+    assert result.verdict is Verdict.UNPROVEN
+
+
+def test_refutar_con_una_nota_sigue_sin_probarse() -> None:
+    # Refutar retira el hallazgo: pide que toda la evidencia sea cita servida.
+    assert _adjudicated("refuted", [f"{APP}:3 needle = 1", NOTE]).verdict is Verdict.UNPROVEN
+    assert _adjudicated("refuted", [f"{APP}:3 needle = 1"]).verdict is Verdict.REFUTED
+
+
 # --- 073 A/B: presupuesto propio y rutas abreviadas ------------------------------
 
 
