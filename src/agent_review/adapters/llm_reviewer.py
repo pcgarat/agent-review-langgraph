@@ -596,9 +596,13 @@ class LlmReviewer:
                     len(entries),
                 )
                 event("error", text="el lote no dejó hallazgos publicables")
-                for path in paths:
-                    missing.setdefault(path, SkipReason.FAILED)
-                continue
+                # Sin los campos que lee el parser no se sabe qué encontró: el lote no
+                # cuenta como revisado (ADR-0047). Si son hallazgos completos que caen
+                # fuera del diff, el modelo sí lo leyó: queda el aviso (088 AF41).
+                if not any(_is_complete(entry) for entry in entries):
+                    for path in paths:
+                        missing.setdefault(path, SkipReason.FAILED)
+                    continue
             findings.extend(kept)
             anchored.extend(kept)
             closed_paths.extend(paths)
@@ -1314,6 +1318,11 @@ def _persona_id(persona: str, raw: object) -> str:
     return text if text.startswith(f"{persona}-") else f"{persona}-{text}"
 
 
+def _is_complete(entry: dict[str, Any]) -> bool:
+    """`True` si la entrada trae los campos sin los que no hay hallazgo."""
+    return all(str(entry.get(key, "")).strip() for key in ("title", "why_it_matters", "file"))
+
+
 def _to_finding(
     entry: dict[str, Any],
     files: dict[str, FileDiff],
@@ -1324,7 +1333,7 @@ def _to_finding(
     title = str(entry.get("title", "")).strip()
     why = str(entry.get("why_it_matters", "")).strip()
     path = str(entry.get("file", "")).strip()
-    if not title or not why or not path:
+    if not _is_complete(entry):
         return None
     key = file_key(files, path)
     if key is None:

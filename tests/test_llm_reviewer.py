@@ -2402,3 +2402,40 @@ def test_el_material_ajeno_solo_entra_en_la_persona_que_lo_cita() -> None:
     )
     assert "mira el null" not in other.calls[0][1]
     assert "no dejes el null" not in other.calls[0][1]
+
+
+# --- 088 AF41: un lote sin hallazgos publicables ----------------------------------
+
+
+def _review_with_events(*entries: dict):
+    from agent_review.ports.reasoning import InMemoryReasoningSink
+
+    sink = InMemoryReasoningSink()
+    reviewer = LlmReviewer(llm=_ReasoningLlm(_response(*entries), []), reasoning_sink=sink)
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF, review_key="rk")
+    return result, [event.text for event in sink.events["rk"] if event.kind == "error"]
+
+
+def test_un_lote_con_hallazgos_completos_fuera_del_diff_cuenta_como_revisado() -> None:
+    result, errors = _review_with_events(_finding_json(file="src/otro/no_esta.php", evidence=[]))
+    assert result.findings == []
+    assert result.coverage.skipped == {}
+    assert TRANSFER in result.coverage.reviewed
+    assert errors == ["el lote no dejó hallazgos publicables"]
+
+
+def test_un_lote_con_entradas_sin_campos_obligatorios_no_cuenta_como_revisado() -> None:
+    # ADR-0047: un prompt publicado que perdió el contrato no puede dar una review limpia.
+    from agent_review.domain.models import SkipReason
+
+    result, errors = _review_with_events({"titulo": "x"}, _finding_json(title=" "))
+    assert result.findings == []
+    assert set(result.coverage.skipped.values()) == {SkipReason.FAILED}
+    assert errors == ["el lote no dejó hallazgos publicables"]
+
+
+def test_basta_una_entrada_completa_para_que_el_lote_cuente() -> None:
+    result, _ = _review_with_events(
+        {"titulo": "x"}, _finding_json(file="src/otro/no_esta.php", evidence=[])
+    )
+    assert result.coverage.skipped == {}
