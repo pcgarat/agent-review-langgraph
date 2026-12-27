@@ -91,6 +91,16 @@ def test_el_commit_solo_incluye_la_grabacion(tmp_path: Path) -> None:
     assert "README.md" in sucio
 
 
+def test_una_grabacion_igual_no_crea_commit(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    antes = (root / ".git" / "logs" / "HEAD").read_text(encoding="utf-8")
+    hecho = commit_recording(
+        "tests/eval/gold/s-reembolso/recorded.json", "chore(eval): igual", "", root=root
+    )
+    assert hecho["created"] == "false"
+    assert (root / ".git" / "logs" / "HEAD").read_text(encoding="utf-8") == antes
+
+
 def test_commit_ready_se_niega_sin_identidad(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     _git(root, "config", "--unset", "user.email")

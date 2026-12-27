@@ -139,6 +139,31 @@ describe('candidata', () => {
     expect(screen.getByText(/oficial desde/)).toBeTruthy()
   })
 
+  it('si la grabación ya estaba igual, no atribuye un commit', async () => {
+    render(
+      <ConfigProvider>
+        <App>
+          <CandidateCard
+            api={{} as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'candidate', candidateId: 'gr-0000abcd' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacerla oficial' }))
+    harness.post.mockResolvedValueOnce({
+      committed: true,
+      created: false,
+      sha: 'abc1234deadbeef',
+      branch: 'trabajo',
+      path: 'tests/eval/gold/s-reembolso/recorded.json',
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacer oficial' }))
+    expect(await screen.findByText(/no hay commit nuevo/)).toBeTruthy()
+    expect(screen.queryByText(/abc1234/)).toBeNull()
+  })
+
   it('el lector no ve el botón de hacerla oficial', async () => {
     harness.isOperador = false
     render(

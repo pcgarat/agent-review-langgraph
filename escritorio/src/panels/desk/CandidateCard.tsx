@@ -88,12 +88,18 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
     try {
       const result = await api.post<{
         committed: boolean
+        /** `false`: el fichero ya estaba igual en la rama y `sha` es un commit anterior. */
+        created?: boolean
         sha: string
         branch: string
         commit_error?: string
         path: string
       }>(`/api/eval/candidates/${encodeURIComponent(candidateId)}/promote`, { confirm: true })
-      if (result.committed) {
+      if (result.committed && result.created === false) {
+        setPromoteNote(
+          `Quedó oficial. ${result.path} ya estaba igual en ${result.branch}, así que no hay commit nuevo.`,
+        )
+      } else if (result.committed) {
         setPromoteNote(
           `Quedó oficial en ${result.path}, commit ${result.sha.slice(0, 7)} en ${result.branch}. El push es aparte, en Casos de referencia.`,
         )

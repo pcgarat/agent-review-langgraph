@@ -28,7 +28,7 @@ Pulsa **Hacerla oficial**. El diálogo dice el caso, el fichero y que el commit 
 
 ## Paso 3. Comprueba
 
-La pantalla dice el commit. Recarga Casos de referencia: la grabación del caso sale en verde y la candidata dice «ya es oficial». Lanza una Repetición para confirmar que el caso ya mide.
+La pantalla dice el commit, o que no hay commit nuevo si la grabación ya estaba igual en la rama. Recarga Casos de referencia: la grabación del caso sale en verde y la candidata dice «ya es oficial». Lanza una Repetición para confirmar que el caso ya mide.
 
 Si quieres publicar la rama, usa **Subir la rama** en Casos de referencia. Enseña todos los commits por delante del remoto y pide confirmación.
 
