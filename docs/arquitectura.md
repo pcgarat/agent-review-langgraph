@@ -783,8 +783,8 @@ cabecera dice «retenidos»). Sustituida por la 088 y archivada el 2026-12-24, s
 mejoras). Implementada con el PR #138 y archivada el 2026-12-27: [088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) (el
 evaluador afina el grafo entero: grabación completa, barrido sin coste, un
 examen por nodo y Claude Code como analista,
-[ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)). Implementada el 2026-12-27:
-[089](iniciativas/089-promover-desde-el-escritorio/spec.md) (las candidatas se
+[ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)). Implementada con el PR #137 y archivada el 2026-12-27:
+[089](iniciativas/archivo/089-promover-desde-el-escritorio/spec.md) (las candidatas se
 hacen oficiales desde el escritorio: el botón escribe, commitea ese fichero y,
 aparte, puede subir la rama,
 [ADR-0082](adr/0082-hacer-oficial-desde-el-escritorio.md)). Implementada con el PR #132 y archivada el 2026-12-24:

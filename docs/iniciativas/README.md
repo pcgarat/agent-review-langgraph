@@ -41,7 +41,10 @@ banco mide el grafo entero), que se borró el mismo día sin llegar a código; s
 contenido pasó a la [088](archivo/088-evaluador-que-afina-el-grafo/spec.md) (el
 evaluador afina el grafo entero). La 088 se aprobó el 2026-12-24 y quedó
 implementada el 2026-12-27 con el PR #138, con sus 41 tareas cerradas (AF1–AF41), y se
-archivó el mismo día.
+archivó el mismo día. La
+[089](archivo/089-promover-desde-el-escritorio/spec.md) (las candidatas se hacen
+oficiales desde el escritorio) quedó implementada con el PR #137 y se archivó el
+2026-12-27.
 La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
@@ -62,7 +65,6 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 089 | [Las candidatas se hacen oficiales desde el escritorio](089-promover-desde-el-escritorio/spec.md) | implementada el 2026-12-27. El operador escribe la grabación, hace el commit de ese fichero y, aparte, puede subir la rama ([ADR-0082](../adr/0082-hacer-oficial-desde-el-escritorio.md)) |
 | 090 | [El analista trabaja solo desde el escritorio](090-analista-desde-el-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](090-analista-desde-el-escritorio/plan.md) y [todo](090-analista-desde-el-escritorio/todo.md) (AN0–AN20; hecha AN0, `main` protegida). Con un botón o programado, Claude Code cambia guías, diales o código en un contenedor propio, lo mide y abre el PR; un `juez` aparte lo mide con los casos apartados y, según el nivel de autonomía, se publica solo |
 | 091 | [Un asistente que conoce el proyecto entero](091-asistente-del-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](091-asistente-del-escritorio/plan.md) y [todo](091-asistente-del-escritorio/todo.md) (AS1–AS34; hechas AS24 y AS26, la ayuda nueva de Evaluaciones). Un panel que responde con la documentación, los ADR, el código y los datos vivos, y enseña a mejorar el grafo con las evaluaciones; propone diales y medidas, pero no ejecuta. Incluye reescribir la ayuda de la 084 |
 | 092 | [Un hallazgo repetido no es una falsa alarma](092-repetidos-no-son-falsos/spec.md) | aprobada el 2026-12-27, con [plan](092-repetidos-no-son-falsos/plan.md) y [todo](092-repetidos-no-son-falsos/todo.md) (HR1–HR14, sin empezar; va antes del `juez` de la 090). El evaluador cuenta aparte los hallazgos que repiten un defecto ya encontrado y las etiquetas aceptan el defecto dicho con palabras |
