@@ -82,7 +82,8 @@ número comparable con la base es el de `make eval` o el de «Medir».
 ## Leer el informe
 
 Cada caso grabado sale en JSON. Se miran `matched`, `missing`, `counts`
-(`fp_labeled` es una trampa publicada) y `metrics` (`recall`, `precision`,
+(`fp_labeled` es una trampa publicada; `repeated`, un hallazgo que repite un
+defecto ya encontrado y no es falso) y `metrics` (`recall`, `precision`,
 `severity_accuracy`). Las compuertas salen por la salida de error.
 
 Un fallo se atribuye al nodo que lo produjo. En `CONFIG=correctness`, el que

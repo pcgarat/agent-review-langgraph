@@ -21,8 +21,10 @@ grabaciones: no hay llamadas al modelo. Las tareas están en el [todo](todo.md).
   publicado(s)» de `eval_jobs` suma hoy `matched` y `unmatched`; pasa a leer
   `counts["published"]`.
 - **La causa `ancla` no cambia.** `attribute()` busca en `unmatched` una etiqueta perdida
-  señalada en otro sitio. Un repetido casa por definición una etiqueta en su sitio, así que
-  no le quita pistas; un test lo fija.
+  señalada en otro sitio. Un repetido puede nombrar además otro defecto, perdido, lejos de
+  su línea, así que sacarlo de `unmatched` sí le quitaría esa pista. Por eso `attribute()`
+  recibe todo lo que quedó sin atribuir (`MatchResult.unattributed`); un test lo fija.
+  *(Corregido el 2026-12-27: el plan decía que no podía pasar.)*
 - **La versión del criterio es una constante del harness,** guardada como campo de
   `Report`. Un informe sin el campo es de la versión 1. `_report_from` lo recibe solo, pero
   `_load_report` enumera los campos y hay que añadirlo.

@@ -37,6 +37,7 @@ class Scored:
     report: dict[str, Any] | None = None
     gates: tuple[dict[str, str], ...] = ()
     verdict: str = ""
+    reason: str = ""
     invalid: str = ""
     groups: int | None = None
     path: str = ""
@@ -81,6 +82,7 @@ def remember(
                 report=item.report,
                 gates=item.gates,
                 verdict=item.verdict,
+                reason=item.reason,
                 invalid=item.invalid,
                 groups=item.groups,
                 path=item.path,
@@ -147,15 +149,19 @@ def score_published(
         usage_by_role=usage_by_role,
     )
     hits = banco.gate_hits(case, report)
-    verdict = ""
+    verdict = reason = ""
     if baseline is not None:
-        verdict = harness.compare(report, _report_from(harness, baseline)).value
+        reference = _report_from(harness, baseline)
+        verdict = harness.compare(report, reference).value
+        # La referencia puede ser de antes de la 092: entonces no se compara, y se dice (D6).
+        reason = harness.criterion_mismatch(report, reference)
     return Scored(
         case_name=case.name,
         config_name=config_name,
         report=asdict(report),
         gates=tuple({"code": hit.code, "detail": hit.detail} for hit in hits),
         verdict=verdict,
+        reason=reason,
         groups=groups,
         path=path,
         attribution=tuple(
@@ -163,7 +169,9 @@ def score_published(
                 labels=_labels(case),
                 matched=list(result.expected),
                 traps=list(result.must_not),
-                unmatched=_views(result.unmatched),
+                # Todo lo que quedó sin atribuir, también lo repetido: puede ser
+                # la pista de una etiqueta perdida señalada en otro sitio (092).
+                unmatched=_views(result.unattributed),
                 skipped=dict(skipped or {}),
                 declined=declined,
                 roster=roster,
@@ -298,6 +306,7 @@ def _close_live(
         report=scored.report,
         gates=scored.gates,
         verdict=scored.verdict,
+        reason=scored.reason,
         groups=scored.groups,
         path=scored.path,
         attribution=scored.attribution,
@@ -387,7 +396,7 @@ def _trace(saver: Any, thread_id: str) -> dict[str, object] | None:
 
 def _report_from(harness: Any, data: Mapping[str, Any]) -> Any:
     payload = dict(data)
-    for key in ("matched", "unmatched", "missing", "acceptable", "inverted"):
+    for key in ("matched", "unmatched", "missing", "acceptable", "inverted", "repeated"):
         value = payload.get(key)
         if isinstance(value, list):
             payload[key] = tuple(value)

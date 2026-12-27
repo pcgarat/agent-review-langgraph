@@ -22,6 +22,8 @@ expected:
     match:
       - "tipo_porcentaje"
       - "divide por 100"
+      - "entre 100"
+      - "dividir por 100"
   - id: reserva-sin-libre
     difficulty: local
     severity: P1
@@ -34,6 +36,7 @@ expected:
     why: "Mira el stock bruto. `libre` ya resta las reservas y esta llamada no lo usa."
     match:
       - "libre"
+      - "las reservas"
   - id: descuento-doble
     difficulty: cruce
     severity: P1

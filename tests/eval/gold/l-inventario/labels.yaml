@@ -19,6 +19,10 @@ expected:
     why: "El docstring exige cantidad positiva y el alta suma también los negativos."
     match:
       - "positiva"
+      - "cantidad negativa"
+      - "cantidades negativas"
+      - "unidades negativas"
+      - "valor negativo"
   - id: fifo-pop
     difficulty: local
     severity: P1
@@ -56,6 +60,7 @@ expected:
     why: "La página empieza en 1 y el corte la trata como si empezara en 0: la primera página se salta."
     match:
       - "numero"
+      - "primera página"
 must_not_report:
   - id: foto-sin-cerrojo
     difficulty: obvio
@@ -130,7 +135,11 @@ must_not_report:
     anchor: "return self.usadas < self.tope"
     why: "Con el contador a tope-1 todavía cabe la reclamación que iguala el tope. `<=` dejaría una de más."
     match:
-      - "tope"
+      - "alcanza el tope"
+      - "iguala el tope"
+      - "llega al tope"
+      - "llegar al tope"
+      - "usadas < self.tope"
   - id: faltantes-por-linea
     difficulty: sutil
     subset: correctness

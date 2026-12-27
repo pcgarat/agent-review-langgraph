@@ -603,7 +603,7 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
         where = _keep_recording(ctx, case, recording_path, recording)
         ctx.say(
             f"Grabadas {len(recording.order or ())} llamada(s) en {where} "
-            f"· {len(report.matched) + len(report.unmatched)} hallazgo(s) publicado(s)"
+            f"· {report.counts['published']} hallazgo(s) publicado(s)"
         )
         return 0
     if request.mode == "live":
@@ -698,7 +698,7 @@ def _record(
     where = _keep_recording(ctx, case, recording_path, recording)
     ctx.say(
         f"Grabadas {len(recording.calls)} llamada(s) en {where} "
-        f"· {len(report.matched) + len(report.unmatched)} hallazgo(s) publicado(s)"
+        f"· {report.counts['published']} hallazgo(s) publicado(s)"
     )
     return 0
 
@@ -817,8 +817,10 @@ def _present(
         ctx.warn(f"compuerta {hit.code}: {hit.detail}")
     if ctx.request.compare:
         baseline = _load_report(harness, Path(ctx.request.compare))
+        reason = harness.criterion_mismatch(report, baseline)
         ctx.say(
-            f"\nVeredicto frente a {ctx.request.compare}: {harness.compare(report, baseline).value}"
+            f"\nVeredicto frente a {ctx.request.compare}: "
+            f"{harness.compare(report, baseline).value}" + (f": {reason}" if reason else "")
         )
     if ctx.request.strict and hits:
         return 1
@@ -1038,6 +1040,9 @@ def _load_report(harness: Any, path: Path) -> Any:
         missing=tuple(data.get("missing", [])),
         acceptable=tuple(data.get("acceptable", [])),
         inverted=tuple(data.get("inverted", [])),
+        repeated=tuple(data.get("repeated", [])),
+        # Un baseline guardado antes de la 092 no lleva versión: es la 1.
+        criterion=int(data.get("criterion", 1)),
     )
 
 
@@ -1387,7 +1392,8 @@ def compare_runs(current: Any, baseline: Any) -> list[dict[str, object]]:
     """Celda a celda con `compare()`: lo que `EVAL_COMPARE` hace contra un fichero.
 
     Una celda sin informe en alguno de los dos no tiene veredicto: una medida
-    inválida no se convierte en «no concluyente».
+    inválida no se convierte en «no concluyente». Dos informes medidos con
+    criterios distintos sí lo son, y `reason` lo dice (092 D6).
     """
     from agent_review.eval_score import _report_from
 
@@ -1409,10 +1415,10 @@ def compare_runs(current: Any, baseline: Any) -> list[dict[str, object]]:
         elif cell.report is None or other.report is None:
             row["reason"] = "una de las dos celdas no tiene medida"
         else:
-            verdict = harness.compare(
-                _report_from(harness, cell.report), _report_from(harness, other.report)
-            )
-            row["verdict"] = verdict.value
+            ours = _report_from(harness, cell.report)
+            reference = _report_from(harness, other.report)
+            row["verdict"] = harness.compare(ours, reference).value
+            row["reason"] = harness.criterion_mismatch(ours, reference)
         rows.append(row)
     return rows
 

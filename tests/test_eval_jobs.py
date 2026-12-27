@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import io
 import json
@@ -768,3 +769,52 @@ def test_sin_configuracion_manda_la_regla_de_la_consola() -> None:
     assert eval_jobs.default_config(tools=False, verifier=False) == "grafo"
     assert eval_jobs.default_config(tools=True, verifier=False) == "correctness"
     assert eval_jobs.default_config(tools=False, verifier=True) == "correctness"
+
+
+def test_comparar_con_un_baseline_de_otro_criterio_dice_por_que(tmp_path: Path) -> None:
+    # 092 HR4: el fichero guardado antes de la 092 no lleva versión del criterio.
+    def corrida(baseline: Path | None = None) -> str:
+        out = io.StringIO()
+        run_eval(
+            EvalRequest(
+                config=CONFIG_CORRECTNESS,
+                cases=("s-reembolso",),
+                compare=str(baseline) if baseline else None,
+            ),
+            out=out,
+            err=io.StringIO(),
+            store=MemoryEvalRunStore(),
+        )
+        return out.getvalue()
+
+    informe, _ = json.JSONDecoder().raw_decode(corrida().lstrip())
+    assert informe["criterion"] == eval_jobs.load_modules()[0].CRITERION
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(json.dumps(informe), encoding="utf-8")
+    mismo = corrida(baseline)
+    assert "Veredicto frente a" in mismo and "criterios distintos" not in mismo
+    informe.pop("criterion")
+    baseline.write_text(json.dumps(informe), encoding="utf-8")
+    assert "no concluyente: se midieron con criterios distintos" in corrida(baseline)
+
+
+def test_comparar_corridas_de_distinto_criterio_da_el_motivo() -> None:
+    store = MemoryEvalRunStore()
+    outcome = run_eval(
+        EvalRequest(config=CONFIG_CORRECTNESS, cases=("s-reembolso",)),
+        out=io.StringIO(),
+        err=io.StringIO(),
+        store=store,
+    )
+    run = store.get(str(outcome.run_id))
+    assert run is not None
+    vieja = copy.deepcopy(run)
+    for cell in vieja.cells:
+        assert cell.report is not None
+        # Como lo guardó el código de antes: sin los campos nuevos.
+        cell.report = {k: v for k, v in cell.report.items() if k not in ("criterion", "repeated")}
+    (igual,) = eval_jobs.compare_runs(run, run)
+    (distinta,) = eval_jobs.compare_runs(run, vieja)
+    assert (igual["verdict"], igual["reason"]) == ("no concluyente", "")
+    assert distinta["verdict"] == "no concluyente"
+    assert "criterios distintos" in str(distinta["reason"])

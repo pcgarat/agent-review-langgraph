@@ -13,6 +13,8 @@ interface MomentTotals {
   tp: number
   fp: number
   fp_labeled: number
+  /** Lo que repite de sí mismo. Una medición anterior a la 092 no lo trae. */
+  repeated?: number | null
   recall: number | null
   precision: number | null
 }
@@ -47,7 +49,7 @@ export function roleLabel(role: string): string {
 const tokens = (value: number) => value.toLocaleString('es-ES')
 
 /**
- * Encontrados, precisión, trampas y coste por revisor (088 AF8), en el momento
+ * Encontrados, precisión, trampas, repetidos y coste por revisor (088 AF8, 092), en el momento
  * que se elija. Un revisor sin fallos anotados no tiene número: solo trampas y coste.
  * Entero o por grupos y un lanzamiento solo traen «Antes de filtrar»: los otros puntos
  * salen «—».
@@ -110,6 +112,10 @@ export function RoleReport({ byRole }: { byRole: Record<string, RoleTotals> }) {
           {
             title: <HelpTip term="trampas-por-revisor">Trampas</HelpTip>,
             render: (_, row) => row[moment]?.fp_labeled ?? '—',
+          },
+          {
+            title: <HelpTip term="repetidos-por-revisor">Repetidos</HelpTip>,
+            render: (_, row) => row[moment]?.repeated ?? '—',
           },
           {
             title: <HelpTip term="hallazgo">Hallazgos</HelpTip>,

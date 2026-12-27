@@ -35,6 +35,8 @@ Es el problema principal de la review hoy. Sigue este orden, de lo más barato a
 4. **Mejora el verificador.** Su trabajo es justamente tumbar falsas alarmas. Si una trampa llega hasta «Publicado», es que no la tumbó. Cambiar su guía cuesta dinero, pero ataca la causa.
 5. **Mejora la guía del revisor.** Explícale qué clase de cosa no debe señalar.
 
+Mira también la columna **Repetidos** de la tabla de casos. Lo que hay ahí es verdad, así que el verificador no lo va a tumbar: casi siempre sobra porque varios revisores señalan el mismo fallo. Prueba los pasos 2 y 3, quitar uno o publicar menos.
+
 > [!WARNING]
 > No copies en una guía frases ni nombres de fichero de los casos de prueba. Aprobaría el examen porque le has dado la respuesta, no porque revise mejor. La herramienta que prueba las guías rechaza esas frases.
 
@@ -64,9 +66,9 @@ make eval-barrido
 
 | | Con Adversarial | Sin Adversarial |
 |---|---|---|
-| Fallos encontrados | 19 de 22 | 19 de 22 |
-| Trampas en las que cae, antes de filtrar | 10 | 8 |
-| Trampas que se publican | 8 | 8 |
+| Fallos encontrados | 22 de 22 | 22 de 22 |
+| Trampas en las que cae, antes de filtrar | 12 | 10 |
+| Trampas que se publican | 9 | 9 |
 | Tokens | 3,47 millones | 3,04 millones |
 
 Encuentra lo mismo, gasta un 13 % menos y cae en menos trampas, aunque las que llegan a publicarse son las mismas.

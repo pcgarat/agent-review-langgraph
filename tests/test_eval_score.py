@@ -203,3 +203,75 @@ def test_cero_hallazgos_guardan_el_informe_y_el_lote() -> None:
     assert scored.report["case"] == case.name
     causes = {row["id"]: row["cause"] for row in scored.attribution}
     assert causes["corte-exclusivo"] == "lote"
+
+
+def test_un_repetido_sigue_siendo_pista_de_una_etiqueta_perdida() -> None:
+    # 092 HR3: un hallazgo que repite un defecto puede nombrar además otro, perdido,
+    # lejos de su sitio. Sale de `unmatched`, pero la causa sigue siendo `ancla`.
+    import sys
+    from dataclasses import replace
+
+    from agent_review.domain.models import AutofixClass, Finding, Owner, Severity
+
+    root = ROOT / "tests" / "eval"
+    sys.path.insert(0, str(root))
+    import harness
+
+    def hallazgo(fid: str, title: str) -> Finding:
+        return Finding(
+            id=fid,
+            title=title,
+            severity=Severity.P2,
+            file="a.py",
+            line=10,
+            why_it_matters="x",
+            autofix_class=AutofixClass.ADVISORY,
+            owner=Owner.HUMAN,
+            failure_scenario="escenario",
+            confidence=75,
+            evidence=["a.py:10 x"],
+        )
+
+    case = replace(
+        harness.load_case(root / "gold" / "s-reembolso"),
+        expected=(
+            harness.Label(id="A", match=("mark_done",), file="a.py", line=10),
+            harness.Label(id="B", match=("heartbeat",), file="a.py", line=90),
+        ),
+        must_not_report=(),
+        acceptable=(),
+    )
+    scored = score_published(
+        case, [hallazgo("f1", "mark_done"), hallazgo("f2", "mark_done y heartbeat")]
+    )
+    assert scored.report is not None
+    assert scored.report["repeated"] == ("f2",) and scored.report["unmatched"] == ()
+    assert {row["id"]: row["cause"] for row in scored.attribution} == {"A": "acierto", "B": "ancla"}
+
+
+def test_una_review_en_vivo_dice_que_la_referencia_es_de_otro_criterio() -> None:
+    # 092 D6: hasta volver a medir, la última guardia es de la versión 1.
+    harness, _banco = eval_jobs.load_modules()
+    case = harness.load_case(ROOT / "tests" / "eval" / "gold" / "s-reembolso")
+    actual = score_published(case, [], mode="live").report
+    assert actual is not None
+    vieja = {key: value for key, value in actual.items() if key not in ("criterion", "repeated")}
+
+    distinta = score_published(case, [], mode="live", baseline=vieja)
+    assert distinta.verdict == "no concluyente"
+    assert "criterios distintos" in distinta.reason
+    igual = score_published(case, [], mode="live", baseline=actual)
+    assert igual.verdict == "no concluyente" and igual.reason == ""
+
+    store = MemoryEvalRunStore()
+    run_id = remember(
+        store,
+        mode="muestra",
+        origin="cli",
+        command="launch",
+        config={"name": "publicada"},
+        guide_hash="",
+        scored=[distinta],
+    )
+    run = store.get(run_id)
+    assert run is not None and run.cells[0].reason == distinta.reason

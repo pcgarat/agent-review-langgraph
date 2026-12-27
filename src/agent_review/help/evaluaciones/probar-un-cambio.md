@@ -41,16 +41,16 @@ Tarda menos de un minuto y prueba muchas variantes de una vez. Cada fila cambia 
 ### Cómo leer una fila
 
 ```
-caso      variante         merged R/P/T   policy R/P/T   publicado R/P/T   llam   tokens
-m-pedido  fabrica          1.00/0.23/1    …              1.00/0.25/1       …      …
-m-pedido  sin:adversarial  1.00/0.33/1    …              1.00/0.38/1       …      …
+caso      variante         merged R/P/T/Rep   policy R/P/T/Rep   publicado R/P/T/Rep   llam   tokens
+m-pedido  fabrica          1.00/0.50/1/7      …                  1.00/0.60/1/7         …      …
+m-pedido  sin:adversarial  1.00/0.60/1/4      …                  1.00/0.75/1/4         …      …
 ```
 
-- Los tres números separados por barras son **fallos encontrados / precisión / trampas**. `1.00` es el 100 %.
+- Los cuatro números separados por barras son **fallos encontrados / precisión / trampas / repetidos**. `1.00` es el 100 %. Los repetidos no bajan la precisión: míralos aparte.
 - `merged`, `policy` y `publicado` son los tres momentos: antes de filtrar, tras la política y lo que se publicaría. Para decidir, mira sobre todo **publicado**.
 - `llam` y `tokens` son lo que gastaría.
 
-En el ejemplo, sin Adversarial la precisión de `m-pedido` sube del 25 % al 38 % y no se pierde ningún fallo.
+En el ejemplo, sin Adversarial la precisión de `m-pedido` sube del 60 % al 75 % y no se pierde ningún fallo.
 
 Debajo sale otra tabla con la columna `unico`: cuántos fallos encontró **solo** ese revisor. Un revisor con 0 en todos los casos no aporta nada que no encuentren los demás… en estos casos. Lee [la mejora que engaña](saber-si-mejora#la-mejora-que-engana) antes de quitarlo.
 
@@ -103,6 +103,8 @@ El modelo no contesta siempre igual, así que el examen se hace tres veces con l
 | `no concluyente` | La diferencia es tan pequeña que puede ser azar, o unas cosas mejoran y otras empeoran | No has demostrado nada: no lo apliques |
 | `muestra insuficiente` | Hay menos de 5 fallos de esa especialidad en los casos | Hacen falta más casos antes de probar |
 | `invalida` | No se pudo medir. Dice por qué | Arregla el motivo y repite |
+
+Si examinas un revisor, el bloque trae también `repeated`: cuántas veces repite un fallo que ya había señalado. No entra en el veredicto, así que un cambio puede salir `mejora` y repetirse mucho más. Míralo antes de decidir.
 
 Lo que se compara depende del paso:
 
