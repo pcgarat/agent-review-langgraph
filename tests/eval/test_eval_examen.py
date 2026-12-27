@@ -23,6 +23,8 @@ from agent_review.settings import Settings
 ROOT = Path(__file__).resolve().parents[2]
 GOLD = ROOT / "tests" / "eval" / "gold"
 REEMBOLSO = GOLD / "s-reembolso"
+# El caso con más trampas verificadas (088 AF40): los tests que las cuentan van aquí.
+SESION = GOLD / "m-sesion"
 
 
 _VERIFICADOR = yaml.safe_dump(
@@ -86,7 +88,9 @@ class _Verifier:
         del kwargs
         self.usage.calls += 1
         item = finding  # tipado laxo: el puerto pide Finding
-        evidence = list(getattr(item, "evidence", ()) or ())
+        # Una cita servida: la evidencia del hallazgo puede traer notas, y la
+        # adjudicación no refuta con ellas.
+        evidence = [f"{getattr(item, 'file', 'f')}:{getattr(item, 'line', 1)} código leído"]
         scenario = getattr(item, "failure_scenario", None) or (
             f"entrada -> {getattr(item, 'file', 'f')}:{getattr(item, 'line', 1)} -> fallo"
         )
@@ -98,6 +102,19 @@ class _Verifier:
             files_read=[str(getattr(item, "file", ""))],
             failure_scenario=scenario,
         )
+
+
+class _OnlyTraps(_Verifier):
+    """Refuta las trampas del caso y confirma el resto."""
+
+    def __init__(self, case: harness.Case) -> None:
+        super().__init__(Verdict.CONFIRMED)
+        self.case = case
+
+    def verify(self, finding: object, **kwargs: object) -> VerificationResult:
+        trap = harness.label_kind(self.case, finding) == "must_not_report"  # type: ignore[arg-type]
+        self.verdict = Verdict.REFUTED if trap else Verdict.CONFIRMED
+        return super().verify(finding, **kwargs)
 
 
 def _candidata(tmp_path: Path, cuerpo: str) -> Path:
@@ -139,12 +156,12 @@ def test_un_caso_sin_completa_sale_invalido(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(
-    not (REEMBOLSO / "recorded_completa.json").is_file(),
-    reason="s-reembolso aún no tiene recorded_completa.json",
+    not (SESION / "recorded_completa.json").is_file(),
+    reason="m-sesion aún no tiene recorded_completa.json",
 )
 def test_el_examen_del_verificador_cuenta_trampas_y_verdaderos(tmp_path: Path) -> None:
     report = examen.exam_case(
-        REEMBOLSO,
+        SESION,
         node="verifier",
         candidata=_candidata(
             tmp_path,
@@ -165,18 +182,20 @@ def test_el_examen_del_verificador_cuenta_trampas_y_verdaderos(tmp_path: Path) -
 
 
 @pytest.mark.skipif(
-    not (REEMBOLSO / "recorded_completa.json").is_file(),
-    reason="s-reembolso aún no tiene recorded_completa.json",
+    not (SESION / "recorded_completa.json").is_file(),
+    reason="m-sesion aún no tiene recorded_completa.json",
 )
 def test_el_examen_del_verificador_distingue_candidata_que_no_refuta(tmp_path: Path) -> None:
+    case = harness.load_case(SESION)
+
     def pick(settings: Settings) -> _Verifier:
         changed = "juzga el hallazgo" in (
             (settings.node_prompts.get("verifier") or {}).get("instructions") or ""
         )
-        return _Verifier(Verdict.REFUTED if changed else Verdict.CONFIRMED)
+        return _OnlyTraps(case) if changed else _Verifier(Verdict.CONFIRMED)
 
     report = examen.exam_case(
-        REEMBOLSO,
+        SESION,
         node="verifier",
         candidata=_candidata(
             tmp_path,
@@ -189,7 +208,8 @@ def test_el_examen_del_verificador_distingue_candidata_que_no_refuta(tmp_path: P
     assert report.invalid == "", report.invalid
     assert report.factory["traps_refuted"] == 0.0
     assert report.candidate["traps_refuted"] == 1.0
-    # Refutar de más las trampas, sin verdaderos verificados en este caso, mejora.
+    # Refuta las trampas y respeta los defectos reales: eso es mejorar.
+    assert report.candidate["true_refuted"] == 0.0
     assert report.verdict == "mejora"
 
 

@@ -548,7 +548,7 @@ cambia:
    verificador, `severity_gate`, cupo o tope de inline), córrelo con
    `make eval-barrido`. No gasta modelo. Hace falta `recorded_completa.json`
    del caso. Hoy vale la de `s-reembolso`, `s-reintento`, `m-pedido`,
-   `m-sesion` y `l-nomina`; hay que regrabar `l-inventario` y falta `l-despensa`.
+   `m-sesion`, `l-nomina` y `l-inventario`; falta `l-despensa`.
 2. Si cambia la guía o el modelo de un nodo, escribe una **candidata de
    configuración** en `tests/eval/candidatas/<nombre>.yaml` con solo las claves
    que cambian. La guía de fábrica de una persona sale de la copia de la skill,

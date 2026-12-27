@@ -57,9 +57,16 @@ etiqueta tiene su causa en el escritorio.
 - [x] **AF14** Test: el veredicto del verificador sobre un hallazgo no depende
       de qué otros se verificaron.
 
-- [ ] **AF40** Regrabar la completa de `l-inventario` (el verificador se truncó
-      en un hallazgo y la grabación no vale, D24) y grabar la de `l-despensa`.
-      Gasta modelo.
+- [x] **AF40** Regrabar sin bytecode. Los tests dejaban `__pycache__` en los
+      casos, `list_dir` y `grep` lo servían al modelo y la grabación solo
+      casaba en la máquina que la hizo. El lector ya no lo sirve; se regrabaron
+      las completas de seis casos (incluida `l-inventario`, que se había
+      truncado, D24) y las cinco de producción afectadas.
+- [ ] **AF41** Grabar la completa de `l-despensa`. Se rechazó dos veces: en el
+      lote de `docs/notas-tienda.txt`, `correctness` cierra con hallazgos y
+      ninguno se puede publicar, y el revisor cuenta ese lote como no revisado.
+      Antes de gastar otra vez hay que decidir si un lote así vale. *(decisión
+      humana)*
 
 **Checkpoint C.** Un caso tiene su grabación completa promovida.
 
