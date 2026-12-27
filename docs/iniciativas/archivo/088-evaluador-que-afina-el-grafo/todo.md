@@ -65,7 +65,7 @@ etiqueta tiene su causa en el escritorio.
 - [x] **AF41** Grabar la completa de `l-despensa`. Se rechazó dos veces porque
       un lote con hallazgos completos, todos fuera del diff, contaba como no
       revisado. Ahora cuenta como revisado y queda el aviso
-      ([ADR-0047](../../adr/0047-instrucciones-por-nodo.md), matiz del
+      ([ADR-0047](../../../adr/0047-instrucciones-por-nodo.md), matiz del
       2026-12-27).
 
 **Checkpoint C.** Un caso tiene su grabación completa promovida.
@@ -165,7 +165,7 @@ hablaban de defectos distintos y una pista de «no visto» sí la había publica
       `docs/desarrollo.md` (cómo afinar un nodo y la zona de tests),
       `docs/arquitectura.md` §5 (tabla de apartados) y §7 (quitar la
       D46), y ADR que amplía el
-      [ADR-0071](../../adr/0071-corridas-del-gold-set.md).
+      [ADR-0071](../../../adr/0071-corridas-del-gold-set.md).
 - [x] **AF38** *(humana)* Revisar y mergear un PR real del analista sobre un
       nodo que no sea `correctness`. Es el PR #136, sobre `verifier`. Por encargo
       de la persona responsable lo revisó y lo mergeó el propio analista.
