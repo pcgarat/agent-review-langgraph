@@ -162,7 +162,8 @@ tiene agregados.
       `docs/arquitectura.md` §5 (tabla de apartados) y §7 (quitar la
       D46), y ADR que amplía el
       [ADR-0071](../../adr/0071-corridas-del-gold-set.md).
-- [ ] **AF38** *(humana)* Revisar y mergear un PR real del analista sobre un
-      nodo que no sea `correctness`.
+- [x] **AF38** *(humana)* Revisar y mergear un PR real del analista sobre un
+      nodo que no sea `correctness`. Es el PR #136, sobre `verifier`. Por encargo
+      de la persona responsable lo revisó y lo mergeó el propio analista.
 
 **Checkpoint J.** `make ci` en verde y el PR del analista revisado.

@@ -778,8 +778,7 @@ cabecera dice «retenidos»). Sustituida por la 088 y archivada el 2026-12-24, s
 [082](iniciativas/archivo/082-evaluador-que-propone/spec.md) (el evaluador propone
 mejoras). Aprobada y en curso (A–F, H e I en código, skill hecha; G AF28–AF31
 en código; barrido y examen en código; grabación completa promovida de los
-siete casos. Faltan AF32, dos casos apartados, y AF38, el PR
-del analista): [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
+siete casos. Falta AF32, dos casos apartados): [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
 evaluador afina el grafo entero: grabación completa, barrido sin coste, un
 examen por nodo y Claude Code como analista,
 [ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)). Implementada con el PR #132 y archivada el 2026-12-24:
