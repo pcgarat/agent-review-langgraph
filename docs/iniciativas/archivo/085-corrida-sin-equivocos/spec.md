@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-12-24
+Última modificación: 2026-12-27 | Creado: 2026-12-24
 
 # La corrida no se equivoca al contar lo que pasó
 
@@ -36,7 +36,7 @@ deuda vuelven a decir la verdad sin explicar excepciones.
 - Cambiar qué cuenta como compuerta, cómo se calcula el recall o la conclusión.
   Se corrige cómo se enseña y cuántos casos se miden, no la regla.
 - Que el escritorio grabe el caso que falta. Grabar sigue siendo Regrabar y
-  promover ([guía](../../../../src/agent_review/help/evaluaciones/guia-regrabar-un-caso.md)).
+  promover ([guía](../../../../src/agent_review/help/evaluaciones/aplicar-el-cambio.md)).
 - Las dos observaciones de la 084 que no son discrepancias: que la lista enseña
   las cien corridas más recientes (`RUN_CAP`), que ya dice la ayuda, y que la
   estimación de «Lanzar como reviews» no se vuelve a ver tras confirmar.

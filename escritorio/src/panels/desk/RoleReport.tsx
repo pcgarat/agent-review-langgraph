@@ -47,9 +47,9 @@ export function roleLabel(role: string): string {
 const tokens = (value: number) => value.toLocaleString('es-ES')
 
 /**
- * Recall, precisión, señuelos y coste por rol (088 AF8), en el punto de medida
- * que se elija. Un rol sin anotaciones no tiene número: solo señuelos y coste.
- * Una comparativa o un lanzamiento solo traen «Lo encontrado»: los otros puntos
+ * Encontrados, precisión, trampas y coste por revisor (088 AF8), en el momento
+ * que se elija. Un revisor sin fallos anotados no tiene número: solo trampas y coste.
+ * Entero o por grupos y un lanzamiento solo traen «Antes de filtrar»: los otros puntos
  * salen «—».
  */
 export function RoleReport({ byRole }: { byRole: Record<string, RoleTotals> }) {
@@ -62,7 +62,7 @@ export function RoleReport({ byRole }: { byRole: Record<string, RoleTotals> }) {
     <Flex vertical gap={8}>
       <Flex wrap gap={8} align="center">
         <Typography.Title level={5} style={{ margin: 0 }}>
-          <HelpTip term="informe-por-rol">Por rol</HelpTip>
+          <HelpTip term="por-revisor">Por revisor</HelpTip>
         </Typography.Title>
         <Segmented<Moment>
           value={moment}
@@ -86,10 +86,10 @@ export function RoleReport({ byRole }: { byRole: Record<string, RoleTotals> }) {
         rowKey="role"
         dataSource={rows}
         columns={[
-          { title: <HelpTip term="persona">Rol</HelpTip>, render: (_, row) => roleLabel(row.role) },
-          { title: <HelpTip term="anotacion">Anotaciones</HelpTip>, dataIndex: 'labels' },
+          { title: <HelpTip term="revisor">Revisor</HelpTip>, render: (_, row) => roleLabel(row.role) },
+          { title: <HelpTip term="fallos-que-le-tocan">Fallos que le tocan</HelpTip>, dataIndex: 'labels' },
           {
-            title: <HelpTip term="muestra-por-rol">Muestra</HelpTip>,
+            title: <HelpTip term="fiabilidad">Fiabilidad</HelpTip>,
             render: (_, row) => {
               const sample = sampleOf(row.sample)
               return (
@@ -100,7 +100,7 @@ export function RoleReport({ byRole }: { byRole: Record<string, RoleTotals> }) {
             },
           },
           {
-            title: <HelpTip term="encontrados">Encontrados</HelpTip>,
+            title: <HelpTip term="encontrados-por-revisor">Encontrados</HelpTip>,
             render: (_, row) => percentText(row[moment]?.recall),
           },
           {
@@ -108,7 +108,7 @@ export function RoleReport({ byRole }: { byRole: Record<string, RoleTotals> }) {
             render: (_, row) => percentText(row[moment]?.precision),
           },
           {
-            title: <HelpTip term="senuelo">Señuelos</HelpTip>,
+            title: <HelpTip term="trampas-por-revisor">Trampas</HelpTip>,
             render: (_, row) => row[moment]?.fp_labeled ?? '—',
           },
           {
@@ -116,7 +116,7 @@ export function RoleReport({ byRole }: { byRole: Record<string, RoleTotals> }) {
             render: (_, row) => row[moment]?.findings ?? '—',
           },
           { title: <HelpTip term="llamadas">Llamadas</HelpTip>, dataIndex: 'calls' },
-          { title: <HelpTip term="informe-por-rol">Tokens</HelpTip>, render: (_, row) => tokens(row.tokens) },
+          { title: <HelpTip term="tokens">Tokens</HelpTip>, render: (_, row) => tokens(row.tokens) },
         ]}
       />
     </Flex>

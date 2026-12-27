@@ -16,9 +16,9 @@ export interface RunSummary {
 }
 
 const WHAT: Record<string, string> = {
-  'eval:replay': 'Repetición',
-  'eval:live': 'En vivo',
-  'banco:replay': 'Comparativa',
+  'eval:replay': 'Con grabación',
+  'eval:live': 'Con el modelo real',
+  'banco:replay': 'Entero o por grupos',
   'launch:muestra': 'Reviews completas',
 }
 
@@ -35,7 +35,7 @@ export function runScope(cases: readonly string[] | undefined): string {
   return `${list.length} casos`
 }
 
-/** «Repetición · 7 casos». Sin casos, solo qué se hizo. */
+/** «Con grabación · 7 casos». Sin casos, solo qué se hizo. */
 export function runTitle(run: RunSummary): string {
   const scope = runScope(run.cases)
   return scope ? `${runWhat(run)} · ${scope}` : runWhat(run)
@@ -65,7 +65,7 @@ export function runWhenShort(value: string | null | undefined, now: Date = new D
   return today ? TIME.format(date) : WHEN.format(date)
 }
 
-/** El título de la pestaña (D11, P2): «Repetición · 7 casos · 2:40». */
+/** El título de la pestaña (D11, P2): «Con grabación · 7 casos · 2:40». */
 export function runTabTitle(run: RunSummary, now: Date = new Date()): string {
   const when = runWhenShort(run.created_at, now)
   return when ? `${runTitle(run)} · ${when}` : runTitle(run)

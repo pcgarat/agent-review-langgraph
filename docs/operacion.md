@@ -1032,9 +1032,9 @@ de compose, con Postgres accesible por `DATABASE_URL`, es
 
 `make eval-apartados` monta el árbol de trabajo en solo lectura, materializa
 los apartados fuera del repo, mide en *replay* el grafo de producción y escribe
-recall, encontrados, señuelos, llamadas y tokens de los vistos y de los
+recall, encontrados, trampas, llamadas y tokens de los vistos y de los
 apartados, más el veredicto (el peor de los dos). El veredicto usa las mismas
-compuertas que `make eval STRICT=1`: un P0 perdido, un señuelo o un P0/P1 falso
+compuertas que `make eval STRICT=1`: un P0 perdido, una trampa o un P0/P1 falso
 sin anotar, o un lote sin revisar. No nombra casos, etiquetas ni hallazgos, y
 el log del grafo se calla mientras mide los apartados.
 Sale `2` si no hay apartados, la base no responde o la medida no se puede

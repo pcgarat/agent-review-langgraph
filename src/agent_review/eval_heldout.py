@@ -527,7 +527,7 @@ class HeldoutAggregate:
         return (
             f"{title}: {self.cases} caso(s), {self.measured} medido(s), "
             f"{self.invalid} no medible(s); recall {recall}; "
-            f"encontrados {self.found}/{self.expected}; señuelos {self.traps}; "
+            f"encontrados {self.found}/{self.expected}; trampas {self.traps}; "
             f"publicados {self.published}; llamadas {self.calls}; tokens {self.tokens}"
         )
 
