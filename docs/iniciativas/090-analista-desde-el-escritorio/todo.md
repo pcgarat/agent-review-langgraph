@@ -35,7 +35,7 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 - [ ] **AN7** Subproceso de Claude con todas las herramientas, entorno cerrado, tope de
       tiempo y cancelación. Test de que su entorno no lleva la clave del proveedor, el token
       de GitHub ni la dirección de la base.
-- [ ] **AN8** Skill `afinar-grafo`: lo común y una hoja por puerta (terminal y servicio).
+- [x] **AN8** Skill `afinar-grafo`: lo común y una hoja por puerta (terminal y servicio).
 - [ ] **AN9** Comprobación de la rama (secretos por valor y rutas protegidas), push y PR.
       Secreto `ANALYST_GITHUB_TOKEN` en el contrato. Tests con GitHub simulado.
 
