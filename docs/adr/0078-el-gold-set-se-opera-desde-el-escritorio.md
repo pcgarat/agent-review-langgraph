@@ -1,6 +1,6 @@
 # ADR-0078 — El gold set se opera desde el escritorio
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (el punto 4, enmendado el 2026-12-27 por [ADR-0082](0082-hacer-oficial-desde-el-escritorio.md): hacer oficial desde el escritorio escribe y commitea ese fichero)
 - **Fecha:** 2026-12-24
 
 ## Contexto

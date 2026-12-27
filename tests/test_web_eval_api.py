@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
@@ -19,7 +20,16 @@ from agent_review.eval_runs import MemoryEvalRunStore
 from agent_review.web import main as web_main
 
 GOLD = Path(__file__).resolve().parents[1] / "tests" / "eval" / "gold"
-_STATE = ("eval_queue", "eval_recording_store", "eval_run_store", "goldset_root")
+_STATE = (
+    "eval_queue",
+    "eval_recording_store",
+    "eval_run_store",
+    "goldset_root",
+    "gold_commit_ready",
+    "gold_commit",
+    "gold_push_preview",
+    "gold_push",
+)
 
 
 @pytest.fixture
@@ -318,3 +328,208 @@ def test_una_candidata_de_la_grabacion_completa_se_repite_como_completa(
         pedida = _encolada(client, estado, {"candidate": candidata})
     assert pedida.config == "completa"
     assert pedida.recording == "recorded_completa.json"
+
+
+def _gold_copia(tmp_path: Path) -> Path:
+    import shutil
+
+    root = tmp_path / "gold"
+    shutil.copytree(GOLD / "s-reembolso", root / "s-reembolso")
+    return root
+
+
+def test_promote_sin_confirm_no_escribe(estado: dict[str, Any], tmp_path: Path) -> None:
+    root = _gold_copia(tmp_path)
+    web_main.app.state.goldset_root = root
+    candidata = _candidata(estado["eval_recording_store"], text="otra respuesta")
+    antes = (root / "s-reembolso" / "recorded.json").read_bytes()
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers(),
+            json={},
+        )
+    assert response.status_code == 409
+    assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+
+
+def test_promote_escribe_y_pide_el_commit(estado: dict[str, Any], tmp_path: Path) -> None:
+    root = _gold_copia(tmp_path)
+    web_main.app.state.goldset_root = root
+    visto: dict[str, str] = {}
+
+    def _commit(path: str, message: str, body: str) -> dict[str, str]:
+        visto["path"] = path
+        visto["message"] = message
+        visto["body"] = body
+        return {"sha": "abc1234", "branch": "trabajo", "path": path, "created": "true"}
+
+    web_main.app.state.gold_commit_ready = lambda: {
+        "ready": True,
+        "reason": "",
+        "branch": "trabajo",
+    }
+    web_main.app.state.gold_commit = _commit
+    candidata = _candidata(estado["eval_recording_store"], text="otra respuesta")
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers(),
+            json={"confirm": True},
+        )
+        otra = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers("leo"),
+            json={"confirm": True},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["committed"] is True
+    assert body["sha"] == "abc1234"
+    assert visto["path"] == "tests/eval/gold/s-reembolso/recorded.json"
+    assert candidata in visto["message"]
+    assert "ana" in visto["body"]
+    assert "otra respuesta" in (root / "s-reembolso" / "recorded.json").read_text(encoding="utf-8")
+    found = estado["eval_recording_store"].get(candidata)
+    assert found is not None and found.promoted_at is not None
+    assert otra.status_code == 403
+
+
+def test_promote_no_escribe_si_no_se_puede_commitear(
+    estado: dict[str, Any], tmp_path: Path
+) -> None:
+    root = _gold_copia(tmp_path)
+    web_main.app.state.goldset_root = root
+    web_main.app.state.gold_commit_ready = lambda: {
+        "ready": False,
+        "reason": "git no tiene user.name y user.email: no se puede commitear",
+        "branch": "",
+    }
+    candidata = _candidata(estado["eval_recording_store"], text="otra respuesta")
+    antes = (root / "s-reembolso" / "recorded.json").read_bytes()
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers(),
+            json={"confirm": True},
+        )
+    assert response.status_code == 409
+    assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+
+
+def test_push_pide_confirm_y_devuelve_la_vista(estado: dict[str, Any]) -> None:
+    web_main.app.state.gold_push_preview = lambda: {
+        "branch": "trabajo",
+        "head": "abc123",
+        "commits": [{"sha": "abc", "subject": "uno"}],
+        "can_push": True,
+        "reason": "",
+    }
+    subido: list[tuple[str, str]] = []
+
+    def _push(branch: str, head: str) -> dict[str, object]:
+        subido.append((branch, head))
+        return {"branch": branch, "pushed": 1}
+
+    web_main.app.state.gold_push = _push
+    with TestClient(web_main.app) as client:
+        vista = client.get("/api/eval/push", headers=_headers())
+        sin = client.post("/api/eval/push", headers=_headers(), json={})
+        a_ciegas = client.post("/api/eval/push", headers=_headers(), json={"confirm": True})
+        con = client.post(
+            "/api/eval/push",
+            headers=_headers(),
+            json={"confirm": True, "branch": "trabajo", "head": "abc123"},
+        )
+        lector = client.get("/api/eval/push", headers=_headers("leo"))
+    assert vista.status_code == 200
+    assert vista.json()["commits"][0]["subject"] == "uno"
+    assert sin.status_code == 409
+    assert a_ciegas.status_code == 409
+    assert con.status_code == 200
+    assert con.json()["pushed"] == 1
+    assert subido == [("trabajo", "abc123")]
+    assert lector.status_code == 403
+
+
+def test_si_la_base_cae_al_marcarla_la_oficial_queda_como_estaba(
+    estado: dict[str, Any], tmp_path: Path
+) -> None:
+    class _CaeAlMarcar(MemoryRecordingStore):
+        def mark_promoted(self, candidate_id: str) -> None:
+            raise RuntimeError("statement timeout")
+
+    root = _gold_copia(tmp_path)
+    web_main.app.state.goldset_root = root
+    web_main.app.state.eval_recording_store = _CaeAlMarcar()
+    web_main.app.state.gold_commit_ready = lambda: {"ready": True, "reason": "", "branch": "x"}
+    pedidos: list[str] = []
+    web_main.app.state.gold_commit = lambda path, message, body: pedidos.append(path) or {}
+    candidata = _candidata(web_main.app.state.eval_recording_store, text="otra respuesta")
+    antes = (root / "s-reembolso" / "recorded.json").read_bytes()
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers(),
+            json={"confirm": True},
+        )
+    assert response.status_code == 503
+    assert "queda como estaba" in response.json()["detail"]
+    assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+    assert pedidos == []
+
+
+@pytest.mark.parametrize(
+    ("fallo", "codigo"),
+    [
+        (httpx.ReadTimeout("lento"), 504),
+        (httpx.RemoteProtocolError("cortado"), 504),
+        (httpx.ConnectError("no está"), 503),
+        (httpx.ConnectTimeout("no está"), 503),
+    ],
+)
+def test_un_push_sin_respuesta_no_se_da_por_fallido(
+    estado: dict[str, Any], monkeypatch: pytest.MonkeyPatch, fallo: Exception, codigo: int
+) -> None:
+    """Solo es seguro que no se hizo si ni siquiera se llegó a conectar."""
+    esperas: list[httpx.Timeout] = []
+
+    def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+        esperas.append(kwargs["timeout"])
+        raise fallo
+
+    monkeypatch.setenv("STACK_STATUS_URL", "http://stack-status:8097")
+    monkeypatch.setattr(httpx, "request", _request)
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            "/api/eval/push",
+            headers=_headers(),
+            json={"confirm": True, "branch": "trabajo", "head": "abc123"},
+        )
+        vista = client.get("/api/eval/push", headers=_headers())
+    assert response.status_code == codigo
+    assert vista.status_code == 503
+    # Más que los 60 s que `stack-status` concede a git.
+    assert esperas[0].read is not None and esperas[0].read > 120
+
+
+def test_un_commit_sin_respuesta_se_dice_que_no_se_sabe(
+    estado: dict[str, Any], tmp_path: Path
+) -> None:
+    from fastapi import HTTPException
+
+    def _commit(path: str, message: str, body: str) -> dict[str, str]:
+        raise HTTPException(504, "stack-status no llegó a contestar")
+
+    web_main.app.state.goldset_root = _gold_copia(tmp_path)
+    web_main.app.state.gold_commit_ready = lambda: {"ready": True, "reason": "", "branch": "x"}
+    web_main.app.state.gold_commit = _commit
+    candidata = _candidata(estado["eval_recording_store"], text="otra respuesta")
+    with TestClient(web_main.app) as client:
+        body = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers(),
+            json={"confirm": True},
+        ).json()
+    assert body["committed"] is False
+    assert body["commit_unknown"] is True

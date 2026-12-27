@@ -56,9 +56,11 @@ pedido.
 
 Grabar de nuevo desde el escritorio no escribe `recorded*.json`: deja una
 **grabación provisional** (candidata, `gr-…`) en Postgres. Se mide eligiéndola en
-«Grabación», y esa corrida no es la base de la guardia. Solo entra en el caso
-con `make eval-promover CANDIDATA=<id>`, revisando `git diff` antes del
-commit. No se promueve una candidata sin que la persona lo pida.
+«Grabación», y esa corrida no es la base de la guardia. Entra en el caso
+cuando la persona pide hacerla oficial: el botón del escritorio escribe y
+commitea ese fichero; `make eval-promover CANDIDATA=<id>` escribe y no
+commitea. No se promueve una candidata sin que la persona lo pida. El push
+de la rama es otro paso.
 
 ## Qué mide cada camino
 

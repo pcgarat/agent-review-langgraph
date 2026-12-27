@@ -1,8 +1,9 @@
 """Grabaciones candidatas del gold set (083 D4).
 
 Una grabación hecha desde el escritorio no escribe en el repositorio: queda en
-Postgres hasta que una persona la promueve con `make eval-promover`, que la
-escribe en `tests/eval/gold/<caso>/`. Mientras tanto sirve para un *replay*. La
+Postgres hasta que una persona la hace oficial. El escritorio escribe el
+fichero y commitea; `make eval-promover` solo escribe en
+`tests/eval/gold/<caso>/`. Mientras tanto sirve para un *replay*. La
 memoria es la de los tests.
 """
 

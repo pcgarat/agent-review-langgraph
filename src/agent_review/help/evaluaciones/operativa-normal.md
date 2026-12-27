@@ -91,7 +91,7 @@ La tabla de [cuándo grabar](#cuando-grabar) dice si toca. Si no toca, pasa al p
 
 1. En **Casos de prueba**, elige **Grabar de nuevo** y **Grafo entero**, marca los casos afectados y confirma el gasto.
 2. Abre cada grabación provisional y pulsa **Medir con esta grabación**.
-3. Si entiendes el resultado, [hazla oficial](#cuando-hacer-oficial-una-grabacion-provisional) con el comando que sale en su pantalla.
+3. Si entiendes el resultado, [hazla oficial](#cuando-hacer-oficial-una-grabacion-provisional) con el botón de su pantalla.
 
 La grabación completa, la que usan las pruebas del paso 4, es otra y se renueva por consola. También se paga, sin pedir confirmación:
 
@@ -153,19 +153,14 @@ Tampoco grabes:
 
 ## Cuándo hacer oficial una grabación provisional
 
-En los comandos se llama **promover una candidata**. Mientras no lo hagas, nadie más usa esa grabación:
-
-```
-make eval-promover CANDIDATA=gr-1a2b3c4d
-git diff tests/eval/gold/
-```
+Mientras no lo hagas, nadie más usa esa grabación. Se hace con el botón **Hacerla oficial** de su pantalla, que la guarda con un commit, o por consola ([cómo se hace](aplicar-el-cambio#hacerla-oficial)). En los comandos se llama **promover una candidata**.
 
 **Hazla oficial cuando se cumpla todo esto:**
 
 - [ ] La oficial ha caducado, has cambiado un modelo o el caso no tenía ninguna.
 - [ ] La grabaste con el mismo código que va a quedar en el repositorio.
 - [ ] La has medido con **Medir con esta grabación** y entiendes el resultado, aunque no sea mejor.
-- [ ] Vas a hacer el commit ahora, junto con el cambio que la hizo necesaria.
+- [ ] El repositorio está en la rama del cambio que la hizo necesaria: el commit va ahí.
 
 **No la hagas oficial si:**
 

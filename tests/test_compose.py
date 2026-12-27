@@ -168,7 +168,9 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
     assert status["read_only"] is True
     # `.env` y `data/stack.env` son 0600 del usuario del host: sin esto, `config` falla.
     assert status["cap_drop"] == ["ALL"]
-    assert status["cap_add"] == ["DAC_READ_SEARCH"]
+    # Las otras tres: git corre como el dueño del repo y hay que poder pararlo (089).
+    # Sin DAC_OVERRIDE: con ella, git escribiría en `.git` como root.
+    assert status["cap_add"] == ["DAC_READ_SEARCH", "SETUID", "SETGID", "KILL"]
     sock = next(
         volume for volume in status["volumes"] if str(volume).startswith("/var/run/docker.sock:")
     )
@@ -180,6 +182,34 @@ def test_el_socket_del_host_solo_lo_monta_quien_lista_contenedores() -> None:
     assert status["networks"] == ["stack"]
     assert "stack" in web["networks"]
     assert "reviews" not in status["networks"]
+    volumes = [str(item) for item in status["volumes"]]
+    assert "${PWD}/.git:${PWD}/.git" in volumes
+    assert "${PWD}/tests/eval/gold:${PWD}/tests/eval/gold" in volumes
+    assert status["environment"]["SSH_AUTH_SOCK"] == "/ssh-agent"
+
+
+def test_lo_que_monta_stack_status_del_home_no_crea_nada_en_el_host() -> None:
+    """Un bind corto de un fichero que falta deja una carpeta de root en su lugar."""
+    compose = _compose()
+    status = compose["services"]["stack-status"]
+    cortos = [item for item in status["volumes"] if isinstance(item, str)]
+    assert not any("${HOME}" in item for item in cortos)
+    largos = {item["source"]: item for item in status["volumes"] if isinstance(item, dict)}
+    assert set(largos) == {"${HOME}/.gitconfig", "${HOME}/.ssh/known_hosts"}
+    for item in largos.values():
+        assert item["read_only"] is True
+        assert item["bind"] == {"create_host_path": False}
+    assert status["environment"]["GIT_CONFIG_GLOBAL"] == largos["${HOME}/.gitconfig"]["target"]
+    # Sin agente, un volumen con nombre: nunca una carpeta del host.
+    assert "${SSH_AUTH_SOCK:-ssh_agent_vacio}:/ssh-agent" in cortos
+    assert "ssh_agent_vacio" in compose["volumes"]
+
+
+def test_la_imagen_de_stack_status_lleva_ssh() -> None:
+    texto = (_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    etapa = texto.split("FROM app AS stack-status", 1)[1].split("\nFROM ", 1)[0]
+    assert "openssh-client" in etapa and "ssh -V" in etapa
+    assert "libnss-wrapper" in etapa
 
 
 def test_el_web_lee_el_bearer_de_la_consola_del_fichero() -> None:
@@ -539,6 +569,9 @@ def test_el_eval_worker_tiene_su_cola_y_no_escribe_el_gold_set() -> None:
     assert "/tmp/reviews-eval-worker-heartbeat" in " ".join(service["healthcheck"]["test"])
     for name in ("web", "worker", "eval-worker"):
         assert "./tests/eval:/app/tests/eval:ro" in services[name]["volumes"], name
+    assert "./tests/eval/gold:/app/tests/eval/gold" in services["web"]["volumes"]
+    assert "./tests/eval/gold:/app/tests/eval/gold" not in services["worker"]["volumes"]
+    assert "./tests/eval/gold:/app/tests/eval/gold" not in services["eval-worker"]["volumes"]
     for name in ("api", "fix-worker", "sandbox-runner"):
         volumes = services[name].get("volumes", [])
         assert not any("tests/eval" in str(item) for item in volumes), name
