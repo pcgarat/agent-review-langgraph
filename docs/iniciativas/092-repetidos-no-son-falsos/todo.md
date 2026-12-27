@@ -1,0 +1,56 @@
+Última modificación: 2026-12-27 | Creado: 2026-12-27
+
+# Tareas — Un hallazgo repetido no es una falsa alarma (092)
+
+> Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
+> cierra cada tarea, con los documentos vivos que toque.
+
+Antes de empezar, la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md) tiene que estar
+cerrada.
+
+## Bloque A — recuento
+
+- [ ] **HR1** `match()` separa repetidos, trampas repetidas y tolerables de lo que no casa
+      nada (D1, D2). Un test por fila de la tabla de «Diseño» y otro con el orden de entrada
+      cambiado.
+- [ ] **HR2** `measure()`, `_fps()` y `_moment()`: contadores `repeated` y
+      `fp_labeled_repeated`, y precisión sin repetidos (D3). El control `trampa` deja de
+      saltar por un repetido; test con cinco hallazgos del mismo P1.
+- [ ] **HR3** Reparto por persona, su suma en `aggregate_by_role` y `fp` del examen por nodo
+      con la misma regla (D4). Test de que la causa `ancla` no cambia.
+- [ ] **HR4** Versión del criterio en `Report`, `_load_report` y `compare()`: entre versiones
+      distintas, `no concluyente` con su motivo en la consola y en la API (D6).
+- [ ] **HR5** Comprobar las grabaciones de los siete casos contra «Lo medido».
+
+**Checkpoint A.** Los números salen y el recall no se mueve.
+
+## Bloque B — etiquetas
+
+- [ ] **HR6** Revisar los siete casos y proponer los fragmentos en una tabla: etiqueta,
+      fragmento, línea del `head` o frase del `why` de la que sale, y qué hallazgos cambia
+      (D5). Incluye el ancla de `descuento-ignorado`.
+- [ ] **HR7** *(humana)* Aprobar o corregir la tabla de HR6.
+- [ ] **HR8** Aplicarla en `labels.yaml`, con una redacción que casa y otra que no por cada
+      etiqueta tocada.
+- [ ] **HR9** *(humana)* Juzgar contra el `head` los P0/P1 que sigan sin etiqueta y decir
+      cuáles se anotan y como qué.
+
+**Checkpoint B.** `l-nomina` 7 de 7 y `s-reintento` sin errores graves, en `completa`.
+
+## Bloque C — escritorio y documentación
+
+- [ ] **HR10** «Repetidos» en la medición y en «Por revisor», con «—» en las corridas viejas.
+      Tests de los dos casos.
+- [ ] **HR11** Motivo «se midieron con criterios distintos» al comparar en el escritorio.
+- [ ] **HR12** ADR que complementa al 0025, «Repetido» en `CONTEXT.md` y
+      `docs/desarrollo.md`.
+- [ ] **HR13** Ayuda de Evaluaciones: glosario, pantalla de la medición y las cifras de los
+      capítulos que cambian.
+
+**Checkpoint C.** `make ci` en verde.
+
+## Bloque D — casos apartados
+
+- [ ] **HR14** *(humana)* Revisar las etiquetas de los apartados con el criterio de D5 y
+      volver a cargarlos (D8). Bloquea el `juez` de la
+      [090](../090-analista-desde-el-escritorio/todo.md), no el cierre del bloque C.

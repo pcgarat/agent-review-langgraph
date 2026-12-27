@@ -2,75 +2,61 @@
 title: Evaluaciones
 order: 0
 kind: indice
-summary: Para qué sirve medir la review, qué pantallas tiene la sección y por dónde empezar.
+summary: Manual para medir la review automática y mejorarla con datos, desde cero.
 ---
 
-La sección Evaluaciones sirve para medir la calidad de la review automática. Se pasa la review por unos casos de prueba cuyas respuestas correctas conocemos, los [casos de referencia](glosario#casos-de-referencia), y se cuenta qué encontró, qué se dejó y qué se inventó. Cada vez queda guardada una [medición](glosario#medicion) que puedes reabrir y comparar.
+Nuestra review automática lee los cambios de código y deja comentarios. Esta sección sirve para saber **si lo hace bien** y para **mejorarla sin ir a ciegas**.
 
-## Para qué sirve medir
-
-- **Antes de cambiar algo** (una guía, un prompt, un dial o el código), para tener el número de partida.
-- **Después del cambio**, para ver si mejora, empeora o da igual.
-- **Antes de un commit**, para comprobar que no se rompe nada grave: la [prueba de regresión](glosario#prueba-de-regresion).
-- **Cuando una review real sale mal**, para reproducir el problema en un caso controlado.
-
-## Las pantallas
-
-| Pantalla | Cómo se llega | Para qué sirve |
-|---|---|---|
-| [Lista de mediciones](pantalla-mediciones) | Panel de control, pestaña Evaluaciones del menú izquierdo | Ver las mediciones guardadas y abrir una |
-| [Medición](pantalla-medicion) | Pulsa una medición de la lista | Leer el resultado caso a caso y compararlo con otra |
-| [Casos de referencia](pantalla-casos-de-referencia) | Botón «Casos de referencia» de la lista | Ver los casos y sus grabaciones, y lanzar una medida |
-| [Candidata](pantalla-candidata) | Pulsa una candidata en los casos de referencia | Ver una grabación nueva y decidir si se queda |
-
-Las pantallas de medición, casos de referencia y candidata se abren como pestañas en el grupo central y se pueden cerrar.
-
-## Las guías
-
-1. [Leer una medición](guia-leer-una-medicion): del resultado al motivo de cada anotación.
-2. [Pasar la prueba de regresión antes de un commit](guia-pasar-la-prueba-de-regresion).
-3. [Medir contra el modelo real sin grabar](guia-medir-en-vivo).
-4. [Regrabar un caso cuya grabación está desactualizada](guia-regrabar-un-caso).
-5. [Hacer oficial una candidata](guia-hacer-oficial-una-candidata).
-6. [Comparar dos mediciones](guia-comparar-mediciones).
-7. [Diagnosticar una anotación fallida](guia-diagnosticar-una-anotacion).
-8. [Lanzar reviews completas de los casos de referencia](guia-lanzar-reviews-completas).
-9. [Hacer una comparativa](guia-hacer-una-comparativa).
-10. [Medir solo algunos casos, leyendo otros ficheros o con verificador](guia-medir-parte-de-los-casos).
-
-## Por dónde empezar
-
-Si nunca has usado esta sección, este recorrido te deja entendiendo lo esencial en un rato:
-
-1. Lee en el glosario cuatro entradas: [casos de referencia](glosario#casos-de-referencia), [medición](glosario#medicion), [encontrados](glosario#encontrados) y [control obligatorio](glosario#control-obligatorio).
-2. Abre una medición de la lista y sigue la guía [leer una medición](guia-leer-una-medicion). La página de la [pantalla medición](pantalla-medicion) trae un ejemplo leído fila a fila.
-3. Abre los [casos de referencia](pantalla-casos-de-referencia) y mira qué casos hay y qué grabaciones tienen.
-4. Si tienes el rol de [operador](glosario#operador), lanza una Repetición: no gasta. Sigue la guía [pasar la prueba de regresión](guia-pasar-la-prueba-de-regresion).
+Funciona como un examen. Le damos unos cambios de código que ya tienen las respuestas escritas, miramos qué contesta y le ponemos nota. Si después cambias algo, repites el examen y ves si la nota sube o baja.
 
 > [!TIP]
-> La Repetición y la Comparativa no gastan nada: puedes lanzarlas cuantas veces quieras. En vivo, Regrabar y «Lanzar reviews completas» llaman al modelo y siempre te piden confirmación antes.
+> No hace falta saber programar ni conocer el proyecto para leer este manual. Cada palabra propia se explica la primera vez que sale.
+
+## Léelo en este orden
+
+| Capítulo | Qué sabrás hacer al terminar |
+|---|---|
+| [1. Cómo funcionan](como-funcionan) | Explicar qué se mide y qué significa la nota |
+| [2. Tu primera medición](primera-medicion) | Lanzar una medición gratis y entender el resultado |
+| [3. La operativa normal](operativa-normal) | Hacer una vuelta completa, y saber cuándo grabar y cuándo no |
+| [4. Qué pieza tocar](mejorar-el-grafo) | Pasar de «falla esto» a «hay que cambiar esta pieza» |
+| [5. Probar un cambio](probar-un-cambio) | Elegir la prueba más barata que responde a tu duda, y lanzarla |
+| [6. Saber si mejora](saber-si-mejora) | No dejarte engañar por una mejora que no lo es |
+| [7. Aplicar el cambio](aplicar-el-cambio) | Llevarlo a las reviews de verdad y dejar las evaluaciones al día |
+| [8. Crear un caso](crear-un-caso) | Ampliar el examen cuando no puede responder a tu duda |
+| [9. Leer una review](ver-una-review-por-dentro) | Leer qué escribió la review en un caso y qué hizo cada paso |
+| [10. Problemas](problemas-frecuentes) | Saber qué hacer con cada mensaje raro |
+
+Con los dos primeros ya puedes leer cualquier medición. El 3 es el guion para mejorar el grafo, y del 4 al 8 está cada paso explicado a fondo.
+
+## Si vienes con una pregunta concreta
+
+| Quiero… | Ve a |
+|---|---|
+| Saber qué hago primero y en qué orden | [Una vuelta completa](operativa-normal#una-vuelta-completa) |
+| Saber si tengo que grabar | [Cuándo grabar](operativa-normal#cuando-grabar) |
+| Entender una medición que tengo delante | [Cómo leer el resultado](primera-medicion#como-leer-el-resultado) |
+| Que la review encuentre más fallos | [Si se le escapan fallos](mejorar-el-grafo#si-se-le-escapan-fallos) |
+| Que comente menos tonterías | [Si comenta de más](mejorar-el-grafo#si-comenta-de-mas) |
+| Que gaste menos | [Si gasta demasiado](mejorar-el-grafo#si-gasta-demasiado) |
+| Saber si un cambio ha empeorado algo | [Comparar dos mediciones](saber-si-mejora#comparar-dos-mediciones) |
+| Saber qué significa una palabra | [Glosario](glosario) |
+
+## Qué cuesta dinero y qué no
+
+La review pregunta a un modelo de inteligencia artificial, y cada pregunta se paga. Por eso guardamos las respuestas y las reutilizamos siempre que se puede.
+
+| Acción | ¿Se paga? |
+|---|---|
+| Medir **Con grabación** | No |
+| Medir **Entero o por grupos** | No |
+| Leer y comparar mediciones | No |
+| Medir **Con el modelo real** | Sí |
+| **Grabar de nuevo** | Sí |
+| **Lanzar reviews completas** | Sí |
+
+El escritorio siempre pide confirmación antes de gastar. Los comandos de consola del [capítulo 5](probar-un-cambio) que gastan avisan, pero **no** esperan a que confirmes.
 
 ## Quién puede hacer qué
 
-Con cualquier sesión se ven las mediciones, los casos de referencia, las candidatas y esta ayuda. Para medir, regrabar, lanzar, hacer oficial una candidata o subir la rama hace falta el rol de [operador](glosario#operador).
-
-## Para profundizar
-
-Todo lo que hace esta sección se puede hacer también desde la consola, con las mismas funciones:
-
-| Escritorio | Consola |
-|---|---|
-| Medir, Repetición | `make eval` |
-| Medir, Repetición con «Fallar si falla un control» | `make eval STRICT=1` |
-| Medir, En vivo | `make eval LIVE=1` |
-| Medir, Regrabar | `make eval RECORD=1` (pero desde el escritorio queda como candidata) |
-| Medir, Comparativa | `make eval-banco` |
-| Hacer oficial una candidata | `make eval-promover CANDIDATA=gr-…` (escribe; el escritorio también hace el commit) |
-| Subir la rama | `git push` (el escritorio enseña el resumen y pide confirmación) |
-
-El escritorio no mide: encola una medición en la cola `reviews:evals` y el servicio `eval-worker` la corre con el mismo `run_eval()` que la consola (`agent_review/eval_jobs.py`). Las mediciones y las candidatas se guardan en Postgres. Las decisiones están en ADR-0071, «Una medición del gold set es una corrida», ADR-0078, «El gold set se opera desde el escritorio», y ADR-0082, «Hacer oficial una candidata desde el escritorio» (los ADR conservan los nombres de entonces).
-
-## Ver también
-
-- [Glosario de Evaluaciones](glosario)
-- [Portada de la ayuda](../inicio/index)
+Cualquiera puede leer mediciones, casos y grabaciones. Para medir, grabar, lanzar reviews, hacer oficial una grabación o subir la rama hace falta el rol de **operador**; el tuyo sale abajo a la derecha, en la barra de estado. Los capítulos 3, 5, 7 y 8 usan además la consola y el repositorio: si no trabajas con ellos, pide ayuda a alguien del equipo.

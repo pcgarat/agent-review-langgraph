@@ -60,9 +60,9 @@ describe('EvalNav', () => {
     )
     // Qué se hizo y sobre qué, el resultado con nombre, la fecha y la configuración (086 D5–D10).
     const button = await screen.findByRole('button', { name: /Reviews completas · 4 casos/ })
-    expect(button.textContent).toContain('Diagnóstico')
+    expect(button.textContent).toContain('Solo diagnóstico')
     expect(button.textContent).toMatch(/24 dic 2026/)
-    expect(button.textContent).toContain('Del despliegue')
+    expect(button.textContent).toContain('Configuración en uso')
     fireEvent.click(button)
     await waitFor(() => {
       expect(addPanel).toHaveBeenCalledWith(

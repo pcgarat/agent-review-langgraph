@@ -61,7 +61,7 @@ export function isUnrecorded(cell: Pick<CellRow, 'invalid'>): boolean {
 }
 
 /**
- * El detalle de un motivo, con nombre. El de «Fuera de su vista» es la
+ * El detalle de un motivo, con nombre. El de «No podía verlo» es la
  * dificultad; el de un nodo (088 AF9) es `nodo: hallazgo`, y se enseña el hallazgo.
  */
 export function causeDetail(cause: string, detail: string): string {
@@ -77,9 +77,9 @@ export function causeDetail(cause: string, detail: string): string {
 export function strictVerdict(cells: CellRow[]): { ok: boolean; text: string } {
   // Un caso sin grabación enseña sus anotaciones y no tumba la prueba, como en la consola.
   const hit = cells.filter((cell) => (cell.invalid !== '' && !isUnrecorded(cell)) || cell.gates.length > 0)
-  if (hit.length === 0) return { ok: true, text: 'Ningún control falla: la prueba de regresión pasaría.' }
+  if (hit.length === 0) return { ok: true, text: 'Sin errores graves: la prueba de regresión pasaría.' }
   const names = hit.map((cell) => cell.case).join(', ')
-  return { ok: false, text: `Falla algún control en ${names}: la prueba de regresión fallaría.` }
+  return { ok: false, text: `Hay errores graves en ${names}: la prueba de regresión no pasaría.` }
 }
 
 function VerdictTag({ code }: { code: string }) {
@@ -134,7 +134,7 @@ function CompareWith({ runId }: { runId: string }) {
   return (
     <Flex vertical gap={8}>
       <Typography.Text strong>
-        <HelpTip term="comparar">Comparar con…</HelpTip>
+        <HelpTip term="comparar-con">Comparar con…</HelpTip>
       </Typography.Text>
       <Select
         aria-label="Medición con la que comparar"
@@ -158,12 +158,12 @@ function CompareWith({ runId }: { runId: string }) {
           columns={[
             { title: <HelpTip term="caso">Caso</HelpTip>, dataIndex: 'case' },
             {
-              title: <HelpTip term="configuracion">Configuración</HelpTip>,
+              title: <HelpTip term="que-se-midio">Qué se midió</HelpTip>,
               render: (_, row) => <ConfigName code={row.config} />,
             },
-            { title: <HelpTip term="encontrados">Encontrados</HelpTip>, render: (_, row) => percentText(row.recall) },
+            { title: <HelpTip term="encontrados-en-esta">Encontrados en esta</HelpTip>, render: (_, row) => percentText(row.recall) },
             {
-              title: <HelpTip term="comparar">Encontrados en la otra</HelpTip>,
+              title: <HelpTip term="encontrados-en-la-otra">Encontrados en la otra</HelpTip>,
               render: (_, row) => percentText(row.baseline_recall),
             },
             {
@@ -264,7 +264,7 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
       <Flex vertical gap={12}>
         <Flex wrap gap={8} align="center">
           <Typography.Title level={5} style={{ margin: 0 }}>
-            <HelpTip term="medicion">{runTitle(summary)}</HelpTip>
+            {runTitle(summary)}
           </Typography.Title>
           <HelpTip term={result.term}>
             <Tag color={result.color}>{result.label}</Tag>
@@ -295,35 +295,31 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
             </HelpTip>
           ) : null}
           {candidate ? (
-            <HelpTip term="grabacion-candidata" focusable={false}>
+            <HelpTip term="medida-con-provisional" focusable={false}>
               <Tag color="warning" style={{ cursor: 'pointer' }} onClick={() => openCandidate(containerApi, candidate)}>
-                con la candidata {candidate}
+                con la provisional {candidate}
               </Tag>
             </HelpTip>
           ) : null}
         </Flex>
         <Typography.Text type="secondary">
           {run.created_at ? `${runWhen(run.created_at)} · ` : ''}
-          <HelpTip term="medicion">{run.id}</HelpTip>
+          <HelpTip term="identificador">{run.id}</HelpTip>
           {' · '}
-          <HelpTip term="commit-de-la-medicion">{run.commit ? run.commit.slice(0, 12) : 'sin commit'}</HelpTip>
+          <HelpTip term="commit">{run.commit ? run.commit.slice(0, 12) : 'sin commit'}</HelpTip>
           {' · '}
           <HelpTip term="version-del-codigo">{run.codigo.slice(0, 18)}</HelpTip>
         </Typography.Text>
         {candidate ? (
           <Alert
             type="warning"
-            title={
-              <HelpTip term="grabacion-candidata">
-                Medida con una grabación candidata: no sirve de referencia para la prueba de regresión.
-              </HelpTip>
-            }
+            title="Medida con una grabación provisional: sirve para decidir si la haces oficial, no como referencia."
           />
         ) : null}
         {strict ? (
           <Alert
             type={strict.ok ? 'success' : 'warning'}
-            title={<HelpTip term="prueba-de-regresion-estricta">{strict.text}</HelpTip>}
+            title={<HelpTip term="prueba-de-regresion">{strict.text}</HelpTip>}
           />
         ) : null}
         <Table<CellRow>
@@ -334,18 +330,18 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
           columns={[
             { title: <HelpTip term="caso">Caso</HelpTip>, dataIndex: 'case' },
             {
-              title: <HelpTip term="configuracion">Configuración</HelpTip>,
+              title: <HelpTip term="que-se-midio">Qué se midió</HelpTip>,
               render: (_, row) => <ConfigName code={row.config} />,
             },
             {
-              title: <HelpTip term="encontrados">Encontrados</HelpTip>,
+              title: <HelpTip term="fallos-encontrados">Fallos encontrados</HelpTip>,
               render: (_, row) =>
                 isUnrecorded(row) ? (
                   <HelpTip term="sin-grabacion" extra={row.invalid}>
                     <Typography.Text type="secondary">sin grabación</Typography.Text>
                   </HelpTip>
                 ) : row.invalid ? (
-                  <HelpTip term="caso-no-medible">no medible</HelpTip>
+                  <HelpTip term="caso-no-se-pudo-medir" extra={row.invalid}>sin nota</HelpTip>
                 ) : (
                   foundText(row.report)
                 ),
@@ -355,7 +351,7 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
               render: (_, row) => (row.verdict ? <VerdictTag code={row.verdict} /> : null),
             },
             {
-              title: <HelpTip term="control-obligatorio">Controles</HelpTip>,
+              title: <HelpTip term="error-grave">Errores graves</HelpTip>,
               render: (_, row) => (
                 <Flex wrap gap={4}>
                   {isUnrecorded(row) ? (
@@ -367,10 +363,16 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
                       <Tag color="error">{gateOf('invalida').label}</Tag>
                     </HelpTip>
                   ) : null}
-                  {row.gates.map((gate) => {
-                    const control = gateOf(gate.code)
+                  {[...new Set(row.gates.map((gate) => gate.code))].map((code) => {
+                    // Una etiqueta por clase de error: el detalle de cada uno va en el tooltip.
+                    const control = gateOf(code)
+                    const details = row.gates.filter((gate) => gate.code === code && gate.detail)
                     return (
-                      <HelpTip key={`${gate.code}:${gate.detail}`} term={control.term} extra={gate.detail || undefined}>
+                      <HelpTip
+                        key={code}
+                        term={control.term}
+                        extra={details.map((gate) => gate.detail).join(' · ') || undefined}
+                      >
                         <Tag color="warning">{control.label}</Tag>
                       </HelpTip>
                     )
@@ -379,7 +381,7 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
               ),
             },
             {
-              title: <HelpTip term="motivo">Por qué se perdió</HelpTip>,
+              title: <HelpTip term="motivo">Qué falló y por qué</HelpTip>,
               render: (_, row) => (
                 <Flex wrap gap={4} component="span">
                   {row.attribution

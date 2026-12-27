@@ -22,9 +22,9 @@ const HelpMarkdown = lazy(() => import('@/help/HelpMarkdown'))
 
 const KIND_GROUPS: { kind: HelpKind; label: string }[] = [
   { kind: 'indice', label: 'Inicio' },
-  { kind: 'glosario', label: 'Glosario' },
+  { kind: 'guia', label: 'Manual' },
   { kind: 'pantalla', label: 'Pantallas' },
-  { kind: 'guia', label: 'Guías paso a paso' },
+  { kind: 'glosario', label: 'Glosario' },
 ]
 
 const FENCE = /^\s*(```|~~~)/

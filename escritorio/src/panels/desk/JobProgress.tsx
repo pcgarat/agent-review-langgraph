@@ -5,6 +5,12 @@ import { jobStateOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { estimateText, useEvalJob } from '@/panels/desk/goldset'
 
+/** El código de salida de la medida, dicho con palabras. */
+const CODE_TEXT: Readonly<Record<number, string>> = {
+  1: 'con errores graves',
+  2: 'algún caso no se pudo medir',
+}
+
 /** Una medición en marcha mientras corre, y la medición guardada cuando acaba. */
 export function JobProgress({
   jobId,
@@ -57,7 +63,7 @@ export function JobProgress({
         <Flex gap={8} align="center">
           <Typography.Text>
             Medición {status.run_id}
-            {status.code ? ` · salió con ${status.code}` : ''}
+            {status.code ? ` · ${CODE_TEXT[status.code] ?? `salió con ${status.code}`}` : ''}
           </Typography.Text>
           <Button type="primary" size="small" onClick={() => onOpenRun(status.run_id ?? '')}>
             Abrir la medición

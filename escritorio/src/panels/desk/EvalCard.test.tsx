@@ -121,17 +121,51 @@ describe('corrida', () => {
     )
     const nomina = (await screen.findByText('l-nomina')).closest('tr') as HTMLElement
     expect(within(nomina).getAllByText('sin grabación')).toHaveLength(2)
-    expect(within(nomina).queryByText('no medible')).toBeNull()
-    expect(within(nomina).queryByText('No medible')).toBeNull()
+    expect(within(nomina).queryByText('sin nota')).toBeNull()
+    expect(within(nomina).queryByText('No se pudo medir')).toBeNull()
     expect(within(nomina).queryByText('invalida')).toBeNull()
     expect(nomina.querySelector('.ant-tag-error')).toBeNull()
     // Una medida rota sigue siendo un fallo.
     const pedido = screen.getByText('m-pedido').closest('tr') as HTMLElement
-    expect(within(pedido).getByText('No medible')).toBeTruthy()
-    expect(screen.getByText(/Falla algún control en m-pedido:/)).toBeTruthy()
+    expect(within(pedido).getAllByText('No se pudo medir')[0]).toBeTruthy()
+    expect(screen.getByText(/Hay errores graves en m-pedido:/)).toBeTruthy()
   })
 
-  it('dice que se midió con una candidata, enseña el control y compara con otra medición', async () => {
+  it('dos errores de la misma clase salen en una sola etiqueta', async () => {
+    harness.get.mockImplementation((path: string) => {
+      if (path === '/api/eval-runs/ev-44444444')
+        return Promise.resolve({
+          id: 'ev-44444444',
+          conclusion: 'compuertas',
+          codigo: 'sha256:abc',
+          commit: '',
+          cells: [
+            cell({
+              gates: [
+                { code: 'trampa', detail: 'cayó en 2 trampas' },
+                { code: 'trampa', detail: '1 comentario falso marcado como P0 o P1' },
+              ],
+            }),
+          ],
+        })
+      if (path === '/api/eval-runs') return Promise.resolve({ runs: [] })
+      return Promise.reject(new Error(path))
+    })
+    render(
+      <ConfigProvider>
+        <App>
+          <EvalCard
+            api={{ setTitle: vi.fn() } as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'eval', runId: 'ev-44444444' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    expect(await screen.findAllByText('Falsa alarma grave')).toHaveLength(1)
+  })
+
+  it('dice que se midió con una provisional, enseña el error grave y compara con otra medición', async () => {
     const setTitle = vi.fn()
     render(
       <ConfigProvider>
@@ -144,11 +178,11 @@ describe('corrida', () => {
         </App>
       </ConfigProvider>,
     )
-    expect(await screen.findByText('con la candidata gr-0000abcd')).toBeTruthy()
-    expect(screen.getByText('P0 no encontrado')).toBeTruthy()
-    expect(screen.getByText(/la prueba de regresión fallaría/)).toBeTruthy()
+    expect(await screen.findByText('con la provisional gr-0000abcd')).toBeTruthy()
+    expect(screen.getByText('Fallo P0 sin encontrar')).toBeTruthy()
+    expect(screen.getByText(/la prueba de regresión no pasaría/)).toBeTruthy()
     // La pestaña deja el id y pasa a decir qué es la medición (086 D11).
-    expect(setTitle).toHaveBeenCalledWith(expect.stringMatching(/^Repetición · s-reembolso/))
+    expect(setTitle).toHaveBeenCalledWith(expect.stringMatching(/^Con grabación · s-reembolso/))
     const select = screen.getByRole('combobox', { name: 'Medición con la que comparar' })
     fireEvent.mouseDown(select)
     const options = await screen.findAllByText(/Aprobada/)

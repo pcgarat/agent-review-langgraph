@@ -70,7 +70,13 @@ def test_hay_portada_y_seccion_de_evaluaciones_completa() -> None:
     assert evaluaciones["glosario"].kind == "glosario"
     pantallas = {page.panel for page in evaluaciones.values() if page.kind == "pantalla"}
     assert pantallas == {"evalNav", "eval", "goldset", "candidate"}
-    assert sum(page.kind == "guia" for page in evaluaciones.values()) >= 10
+    # El manual: capítulos que se leen en orden, del 1 al último, sin saltos.
+    capitulos = sorted(
+        (page.order, page.title) for page in evaluaciones.values() if page.kind == "guia"
+    )
+    numeros = [int(title.split(".", 1)[0]) for _, title in capitulos]
+    assert numeros == list(range(1, len(capitulos) + 1))
+    assert len(capitulos) >= 6
 
 
 def test_ninguna_pagina_repite_su_titulo_como_h1() -> None:
@@ -127,6 +133,7 @@ def _terms_used() -> set[str]:
         used.update(re.findall(r"\bterm=\{[^}]*\? '([a-z0-9-]+)' :", text))
     mapping = (ESCRITORIO / "help" / "evalTerms.ts").read_text(encoding="utf-8")
     used.update(re.findall(r"\bterm: '([a-z0-9-]+)'", mapping))
+    used.update(re.findall(r"\? '([a-z0-9]+(?:-[a-z0-9]+)+)' : '", mapping))
     return used
 
 
@@ -143,6 +150,27 @@ def test_cada_termino_tiene_definicion_corta_sin_enlaces() -> None:
         assert entry["short"], term_id
         assert "](" not in entry["short"], term_id
         assert not entry["short"].startswith(">"), term_id
+
+
+def test_cada_mencion_a_un_capitulo_lleva_su_numero() -> None:
+    """Al insertar un capítulo se renumeran los demás: sus menciones, también."""
+    for (section, slug), page in PAGES.items():
+        for number, target in re.findall(r"\[[Cc]apítulo (\d+)\]\(([\w-]+)", page.markdown):
+            title = PAGES[(section, target)].title
+            assert title.startswith(f"{number}. "), f"{slug}: capítulo {number} → {title}"
+
+
+def test_cada_tooltip_explica_algo_y_no_repite_a_otro() -> None:
+    """Un tooltip que copia a otro, o que solo repite su etiqueta, no explica nada."""
+    glossary = glossary_terms(PAGES[("evaluaciones", "glosario")].markdown)
+    vistos: dict[str, str] = {}
+    for term_id, entry in glossary.items():
+        short = entry["short"]
+        assert len(short) <= 200, f"{term_id}: {len(short)} caracteres"
+        assert short not in vistos, f"{term_id} repite a {vistos.get(short)}"
+        vistos[short] = term_id
+        titulo = entry["title"].casefold()
+        assert not short.casefold().startswith((f"{titulo}:", f"{titulo} es ")), term_id
 
 
 def test_la_ayuda_vive_donde_la_busca_la_api() -> None:

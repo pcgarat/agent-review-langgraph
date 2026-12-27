@@ -128,24 +128,24 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     })
   })
 
-  it('enseña las grabaciones con su huella y abre una candidata', async () => {
+  it('enseña las grabaciones con su huella y abre una provisional', async () => {
     const addPanel = renderCard()
     expect(await screen.findByText('s-reembolso')).toBeTruthy()
-    expect(screen.getByText('1 defecto esperado · 1 señuelo')).toBeTruthy()
-    expect(screen.getByText(/desactualizada/)).toBeTruthy()
+    expect(screen.getByText('1 fallo · 1 trampa')).toBeTruthy()
+    expect(screen.getByText(/caducada/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /gr-0000abcd/ }))
     expect(addPanel).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'candidate:gr-0000abcd', component: 'candidate' }),
     )
   })
 
-  it('regrabar pide confirmación con la estimación y sigue el trabajo', async () => {
+  it('grabar de nuevo pide confirmación con la estimación y sigue el trabajo', async () => {
     harness.post
       .mockRejectedValueOnce(new ApiError(409, { detail: 'confirma', estimate: ESTIMACION }))
       .mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: ESTIMACION })
     const addPanel = renderCard()
     await screen.findByText('s-reembolso')
-    fireEvent.click(screen.getByText('Regrabar'))
+    fireEvent.click(screen.getByText('Grabar de nuevo'))
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     expect(await screen.findByText(/Al menos 3 llamadas al modelo en 2 casos/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Gastar y lanzar' }))
@@ -168,35 +168,35 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('button', { name: 'Gastar y lanzar' })).toBeNull()
   })
 
-  it('«Fallar si falla un control» solo viaja con Repetición y se desmarca al cambiar de modo', async () => {
+  it('«Terminar con error si hay errores graves» solo viaja con «Con grabación» y se desmarca al cambiar de modo', async () => {
     harness.post.mockResolvedValue({ job_id: 'ej-1', state: 'en cola', estimate: ESTIMACION })
     renderCard()
     await screen.findByText('s-reembolso')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fallar si falla un control' }))
-    fireEvent.click(screen.getByText('En vivo'))
-    expect(screen.queryByRole('checkbox', { name: 'Fallar si falla un control' })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Terminar con error si hay errores graves' }))
+    fireEvent.click(screen.getByText('Con el modelo real'))
+    expect(screen.queryByRole('checkbox', { name: 'Terminar con error si hay errores graves' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
     expect(harness.post).toHaveBeenLastCalledWith(
       '/api/eval/jobs',
       expect.objectContaining({ mode: 'live', strict: false }),
     )
-    // De vuelta a Repetición, la casilla sale sin marcar (085 D2).
-    fireEvent.click(screen.getByText('Repetición'))
+    // De vuelta a «Con grabación», la casilla sale sin marcar (085 D2).
+    fireEvent.click(screen.getByText('Con grabación'))
     expect(
-      (screen.getByRole('checkbox', { name: 'Fallar si falla un control' }) as HTMLInputElement).checked,
+      (screen.getByRole('checkbox', { name: 'Terminar con error si hay errores graves' }) as HTMLInputElement).checked,
     ).toBe(false)
   })
 
-  it('por defecto mide el grafo de producción, sin las casillas de un revisor', async () => {
+  it('por defecto mide el grafo entero, sin las casillas de un revisor', async () => {
     harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
     renderCard()
     await screen.findByText('s-reembolso')
     expect(screen.queryByRole('checkbox', { name: 'Leer otros ficheros' })).toBeNull()
     expect(screen.queryByRole('checkbox', { name: 'Verificador' })).toBeNull()
-    // La candidata recorded.json se ofrece: al elegirla impone correctness.
+    // La provisional recorded.json se ofrece: al elegirla impone correctness.
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
-    expect((await screen.findAllByText(/Candidata gr-0000abcd/)).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText(/Provisional gr-0000abcd/)).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
     expect(harness.post).toHaveBeenCalledWith(
@@ -205,11 +205,11 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     )
   })
 
-  it('«Un revisor» enseña las casillas y pide correctness', async () => {
+  it('«Un solo revisor» enseña las casillas y pide correctness', async () => {
     harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
     renderCard()
     await screen.findByText('s-reembolso')
-    fireEvent.click(screen.getByText('Un revisor'))
+    fireEvent.click(screen.getByText('Un solo revisor'))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Verificador' }))
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
@@ -219,11 +219,11 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     )
   })
 
-  it('la comparativa no lleva configuración', async () => {
+  it('«Entero o por grupos» no lleva configuración', async () => {
     harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
     renderCard()
     await screen.findByText('s-reembolso')
-    fireEvent.click(screen.getByText('Comparativa'))
+    fireEvent.click(screen.getByText('Entero o por grupos'))
     expect(screen.queryByText('Qué se mide')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
@@ -232,21 +232,21 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     expect('config' in body).toBe(false)
   })
 
-  it('una candidata elegida en replay no se lleva los casos marcados al regrabar', async () => {
+  it('una provisional elegida en replay no se lleva los casos marcados al grabar de nuevo', async () => {
     harness.post.mockResolvedValueOnce({ job_id: 'ej-1', state: 'en cola', estimate: ESTIMACION })
     renderCard()
     await screen.findByText('s-reembolso')
-    // La candidata es una recorded.json: es de un revisor.
-    fireEvent.click(screen.getByText('Un revisor'))
+    // La provisional es una recorded.json: es de un revisor.
+    fireEvent.click(screen.getByText('Un solo revisor'))
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
-    const options = await screen.findAllByText(/Candidata gr-0000abcd/)
+    const options = await screen.findAllByText(/Provisional gr-0000abcd/)
     const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
     fireEvent.click(option as Element)
-    expect(await screen.findByText('Solo el caso de la candidata.')).toBeTruthy()
-    fireEvent.click(screen.getByText('Regrabar'))
+    expect(await screen.findByText('Se mide solo el caso de esa grabación.')).toBeTruthy()
+    fireEvent.click(screen.getByText('Grabar de nuevo'))
     const row = screen.getByText('m-pedido').closest('tr') as HTMLElement
     fireEvent.click(row.querySelector('input[type="checkbox"]') as Element)
-    expect(await screen.findByText('Casos: m-pedido.')).toBeTruthy()
+    expect(await screen.findByText('Se mide solo: m-pedido.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
     expect(harness.post).toHaveBeenCalledWith(
@@ -255,7 +255,7 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     )
   })
 
-  it('mide el grafo de producción por defecto y las casillas son de «De fábrica» (088 AF39)', async () => {
+  it('mide el grafo entero por defecto y las casillas son de «Un solo revisor» (088 AF39)', async () => {
     harness.post.mockResolvedValue({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
     renderCard()
     await screen.findByText('s-reembolso')
@@ -266,7 +266,7 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
       '/api/eval/jobs',
       expect.objectContaining({ config: 'grafo', tools: false, verifier: false }),
     )
-    fireEvent.click(screen.getByText('Un revisor'))
+    fireEvent.click(screen.getByText('Un solo revisor'))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Verificador' }))
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(2))
@@ -276,7 +276,7 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     )
   })
 
-  it('una candidata decide qué se mide', async () => {
+  it('una provisional decide qué se mide', async () => {
     harness.get.mockImplementation((path: string) => {
       if (path !== '/api/goldset') return Promise.reject(new Error(path))
       const [first, ...rest] = LISTA.cases
@@ -286,25 +286,25 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     })
     renderCard()
     await screen.findByText('s-reembolso')
-    fireEvent.click(screen.getByText('Un revisor'))
+    fireEvent.click(screen.getByText('Un solo revisor'))
     expect(screen.getByRole('checkbox', { name: 'Verificador' })).toBeTruthy()
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
-    const options = await screen.findAllByText(/Candidata gr-0000beef/)
+    const options = await screen.findAllByText(/Provisional gr-0000beef/)
     const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
     fireEvent.click(option as Element)
-    expect(await screen.findByText(/La candidata decide qué se mide/)).toBeTruthy()
+    expect(await screen.findByText(/Lo decide la grabación provisional/)).toBeTruthy()
     expect(screen.queryByRole('checkbox', { name: 'Verificador' })).toBeNull()
   })
 
-  it('al medir una candidata no manda la configuración del formulario', async () => {
+  it('al medir una provisional no manda la configuración del formulario', async () => {
     harness.post.mockResolvedValue({ job_id: 'ej-1', state: 'en cola', estimate: { ...ESTIMACION, spends: false } })
     renderCard()
     await screen.findByText('s-reembolso')
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
-    const options = await screen.findAllByText(/Candidata gr-0000abcd/)
+    const options = await screen.findAllByText(/Provisional gr-0000abcd/)
     const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
     fireEvent.click(option as Element)
-    expect(await screen.findByText(/La candidata decide qué se mide/)).toBeTruthy()
+    expect(await screen.findByText(/Lo decide la grabación provisional/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
     const [, body] = harness.post.mock.calls[0] as [string, Record<string, unknown>]
@@ -312,7 +312,7 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     expect('config' in body).toBe(false)
   })
 
-  it('al medir una candidata de la grabación completa tampoco manda config', async () => {
+  it('al medir una provisional de la grabación completa tampoco manda config', async () => {
     harness.get.mockImplementation((path: string) => {
       if (path !== '/api/goldset') return Promise.reject(new Error(path))
       const [first, ...rest] = LISTA.cases
@@ -324,10 +324,10 @@ describe('panel Gold set', { timeout: 20_000 }, () => {
     renderCard()
     await screen.findByText('s-reembolso')
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Grabación' }))
-    const options = await screen.findAllByText(/Candidata gr-0000cafe/)
+    const options = await screen.findAllByText(/Provisional gr-0000cafe/)
     const option = options.map((item) => item.closest('.ant-select-item-option')).find(Boolean)
     fireEvent.click(option as Element)
-    expect(await screen.findByText(/La candidata decide qué se mide/)).toBeTruthy()
+    expect(await screen.findByText(/Lo decide la grabación provisional/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Medir' }))
     await waitFor(() => expect(harness.post).toHaveBeenCalledTimes(1))
     const [, body] = harness.post.mock.calls[0] as [string, Record<string, unknown>]

@@ -10,9 +10,9 @@ function run(command: string, mode: string, cases: string[] = SIETE) {
 
 describe('qué se hizo', () => {
   it('nombra cada orden y modo, y deja lo desconocido tal cual', () => {
-    expect(runWhat(run('eval', 'replay'))).toBe('Repetición')
-    expect(runWhat(run('eval', 'live'))).toBe('En vivo')
-    expect(runWhat(run('banco', 'replay'))).toBe('Comparativa')
+    expect(runWhat(run('eval', 'replay'))).toBe('Con grabación')
+    expect(runWhat(run('eval', 'live'))).toBe('Con el modelo real')
+    expect(runWhat(run('banco', 'replay'))).toBe('Entero o por grupos')
     expect(runWhat(run('launch', 'muestra'))).toBe('Reviews completas')
     expect(runWhat(run('otra', 'raro'))).toBe('otra')
   })
@@ -28,9 +28,9 @@ describe('sobre qué casos', () => {
   })
 
   it('el título junta las dos cosas, y sin casos solo dice qué se hizo', () => {
-    expect(runTitle(run('eval', 'replay'))).toBe('Repetición · 7 casos')
-    expect(runTitle(run('eval', 'live', ['s-reembolso']))).toBe('En vivo · s-reembolso')
-    expect(runTitle(run('eval', 'replay', []))).toBe('Repetición')
+    expect(runTitle(run('eval', 'replay'))).toBe('Con grabación · 7 casos')
+    expect(runTitle(run('eval', 'live', ['s-reembolso']))).toBe('Con el modelo real · s-reembolso')
+    expect(runTitle(run('eval', 'replay', []))).toBe('Con grabación')
   })
 })
 
@@ -46,7 +46,7 @@ describe('cuándo', () => {
   })
 
   it('la pestaña lleva el título y la hora', () => {
-    expect(runTabTitle(run('eval', 'replay'), new Date('2026-12-24T20:00:00Z'))).toMatch(/^Repetición · 7 casos · 0?1:40$/)
+    expect(runTabTitle(run('eval', 'replay'), new Date('2026-12-24T20:00:00Z'))).toMatch(/^Con grabación · 7 casos · 0?1:40$/)
   })
 })
 

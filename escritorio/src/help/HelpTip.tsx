@@ -38,7 +38,8 @@ interface HelpTipProps {
 
 /**
  * Un término de la pantalla con su definición del glosario (084 D4). El texto
- * sale del glosario, no se escribe aquí. Sin servidor o sin el término, solo
+ * sale del glosario, no se escribe aquí, y no repite el nombre: ya se está
+ * leyendo en la pantalla. Sin servidor o sin el término, solo
  * queda `extra`, si lo hay.
  */
 export function HelpTip({ term, extra, section = EVAL_HELP, focusable = true, children }: HelpTipProps) {
@@ -54,7 +55,7 @@ export function HelpTip({ term, extra, section = EVAL_HELP, focusable = true, ch
       {entry !== undefined ? (
         <>
           <div>
-            <strong>{entry.title}.</strong> <InlineCode text={entry.short} />
+            <InlineCode text={entry.short} />
           </div>
           <Button
             type="link"

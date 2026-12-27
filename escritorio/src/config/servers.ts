@@ -33,7 +33,7 @@ export const SERVERS: readonly ServerSpec[] = [
   {
     name: 'eval-worker',
     title: 'Worker de evaluación',
-    help: 'Mide los casos de referencia cuando se pide desde el escritorio, de uno en uno y en su propia cola. Una grabación queda como candidata; no escribe en el repositorio.',
+    help: 'Hace las mediciones de Evaluaciones que se piden desde el escritorio, de una en una y en su propia cola. Una grabación nueva queda como provisional: no escribe en el repositorio.',
   },
   {
     name: 'sandbox-runner',
