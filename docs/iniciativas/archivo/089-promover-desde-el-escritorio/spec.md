@@ -2,7 +2,9 @@
 
 # Las candidatas se hacen oficiales desde el escritorio
 
-> **Estado:** implementada
+> **Estado:** implementada (2026-12-27, PR #137)
+>
+> **Implementada:** 2026-12-27. El commit y el push en `src/agent_review/gold_git.py`, que sirve `src/agent_review/stack_status/main.py`; `promote()` en `src/agent_review/eval_jobs.py`; las rutas `/api/eval/candidates/{id}/promote` y `/api/eval/push` en `src/agent_review/web/eval_api.py`; los botones en `escritorio/src/panels/desk/CandidateCard.tsx` y `PushBranch.tsx`; los montajes en `docker-compose.yml` y `scripts/up.py`.
 
 ## Objetivo
 
@@ -13,7 +15,7 @@ fichero en la rama actual. Subir la rama es otro botón, con un resumen de lo
 que saldría y una confirmación.
 
 Hoy hacer oficial es `make eval-promover`: escribe el fichero y deja el commit
-a una persona ([ADR-0078](../../adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)).
+a una persona ([ADR-0078](../../../adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)).
 El escritorio solo enseña la orden para copiarla.
 
 ## No-objetivos
@@ -23,7 +25,7 @@ El escritorio solo enseña la orden para copiarla.
 - Push en el mismo clic que hacer oficial.
 - Force push, amend, cambiar de rama o crear una.
 - Promover candidatas de configuración (el YAML de guías, modelos y diales).
-- Que el analista de la [088](../archivo/088-evaluador-que-afina-el-grafo/spec.md)
+- Que el analista de la [088](../088-evaluador-que-afina-el-grafo/spec.md)
   haga oficiales las grabaciones.
 - Montar `~/.ssh` o un token de GitHub. El push usa el agente SSH del host.
 
@@ -38,7 +40,7 @@ El escritorio solo enseña la orden para copiarla.
 - **D3 (2026-12-27).** `web` escribe el fichero (`eval_jobs.promote()`) y
   marca la candidata. El commit y el push los hace `stack-status`, que ya ve
   el repo. `web` no monta `.git` ni el socket
-  ([ADR-0051](../../adr/0051-el-panel-no-monta-el-socket.md)).
+  ([ADR-0051](../../../adr/0051-el-panel-no-monta-el-socket.md)).
 - **D4 (2026-12-27).** El mensaje del commit es fijo:
   `chore(eval): hacer oficial la grabación de <caso> (<gr-…>)`. El autor es
   `user.name` / `user.email` del repo. El cuerpo nombra al operador. No se
