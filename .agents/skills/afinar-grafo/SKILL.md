@@ -82,9 +82,8 @@ El qué y el porqué están en la
 fija `depth` a `full`. El barrido de roster corre sobre el camino `full`;
 una variante con `depth` `lite` o `focused` sale `invalida`.
 
-Hoy vale la `recorded_completa.json` de `s-reembolso`, `s-reintento`,
-`m-pedido`, `m-sesion`, `l-nomina` y `l-inventario`; falta la de `l-despensa`. Un caso sin grabación válida sale `invalida` con su
-motivo.
+Los siete casos tienen `recorded_completa.json`. Un caso sin grabación
+válida sale `invalida` con su motivo.
 
 El examen escribe un bloque por caso y, al final, el `conjunto`: ese es el
 veredicto que cuenta, y ahí se aplica el mínimo de 5 etiquetas.

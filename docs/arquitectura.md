@@ -777,8 +777,8 @@ solo sitio del cupo: el mismo título, en sitios lejanos del mismo fichero, y la
 cabecera dice «retenidos»). Sustituida por la 088 y archivada el 2026-12-24, sin código:
 [082](iniciativas/archivo/082-evaluador-que-propone/spec.md) (el evaluador propone
 mejoras). Aprobada y en curso (A–F, H e I en código, skill hecha; G AF28–AF31
-en código; barrido y examen en código; grabación completa promovida de seis
-casos, falta `l-despensa`. Faltan AF32, dos casos apartados, y AF38, el PR
+en código; barrido y examen en código; grabación completa promovida de los
+siete casos. Faltan AF32, dos casos apartados, y AF38, el PR
 del analista): [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) (el
 evaluador afina el grafo entero: grabación completa, barrido sin coste, un
 examen por nodo y Claude Code como analista,

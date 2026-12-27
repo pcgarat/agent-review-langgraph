@@ -63,10 +63,8 @@ nodo sin volver a llamar al modelo en todos los demás.
   casi todo.
 - Adjuntar el veredicto del grupo de merge es una aproximación: en producción
   se re-verificaría al nuevo representante.
-- Hoy vale la `recorded_completa.json` de `s-reembolso`, `s-reintento`,
-  `m-pedido`, `m-sesion`, `l-nomina` y `l-inventario`; falta la de `l-despensa`
-  (2026-12-27). Un caso sin grabación
-  válida sale inválido con su motivo y no corta el resto.
+- Los siete casos tienen `recorded_completa.json` (2026-12-27). Un caso sin
+  grabación válida sale inválido con su motivo y no corta el resto.
 - ADR-0071 sigue vigente en la corrida, la foto y las causas. Las causas
   `verificador`, `politica` y `cupo` ya están anotadas allí.
 

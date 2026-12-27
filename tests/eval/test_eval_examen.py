@@ -324,10 +324,15 @@ def test_el_coste_en_vivo_del_nodo_sale_aparte(tmp_path: Path) -> None:
 
 
 def test_el_minimo_de_etiquetas_se_cuenta_sumando_los_casos(tmp_path: Path) -> None:
+    sin_completa = tmp_path / "l-despensa"
+    sin_completa.mkdir()
+    for name in ("labels.yaml", "diff.patch"):
+        texto = (GOLD / "l-despensa" / name).read_text(encoding="utf-8")
+        (sin_completa / name).write_text(texto, encoding="utf-8")
     reports = examen.exam(
         node="correctness",
         candidata=_candidata(tmp_path, _CORRECTNESS),
-        cases=[GOLD / "m-pedido", GOLD / "m-sesion", GOLD / "s-reembolso", GOLD / "l-despensa"],
+        cases=[GOLD / "m-pedido", GOLD / "m-sesion", GOLD / "s-reembolso", sin_completa],
         k=1,
         live=lambda role, settings: _Live(role),
     )

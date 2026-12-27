@@ -62,11 +62,11 @@ etiqueta tiene su causa en el escritorio.
       casaba en la máquina que la hizo. El lector ya no lo sirve; se regrabaron
       las completas de seis casos (incluida `l-inventario`, que se había
       truncado, D24) y las cinco de producción afectadas.
-- [ ] **AF41** Grabar la completa de `l-despensa`. Se rechazó dos veces: en el
-      lote de `docs/notas-tienda.txt`, `correctness` cierra con hallazgos y
-      ninguno se puede publicar, y el revisor cuenta ese lote como no revisado.
-      Antes de gastar otra vez hay que decidir si un lote así vale. *(decisión
-      humana)*
+- [x] **AF41** Grabar la completa de `l-despensa`. Se rechazó dos veces porque
+      un lote con hallazgos completos, todos fuera del diff, contaba como no
+      revisado. Ahora cuenta como revisado y queda el aviso
+      ([ADR-0047](../../adr/0047-instrucciones-por-nodo.md), matiz del
+      2026-12-27).
 
 **Checkpoint C.** Un caso tiene su grabación completa promovida.
 

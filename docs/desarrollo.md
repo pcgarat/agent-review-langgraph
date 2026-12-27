@@ -547,8 +547,7 @@ cambia:
 1. Si el cambio solo elige entre salidas ya grabadas (roster, tope o umbral del
    verificador, `severity_gate`, cupo o tope de inline), córrelo con
    `make eval-barrido`. No gasta modelo. Hace falta `recorded_completa.json`
-   del caso. Hoy vale la de `s-reembolso`, `s-reintento`, `m-pedido`,
-   `m-sesion`, `l-nomina` y `l-inventario`; falta `l-despensa`.
+   del caso. Los siete casos del gold set la tienen.
 2. Si cambia la guía o el modelo de un nodo, escribe una **candidata de
    configuración** en `tests/eval/candidatas/<nombre>.yaml` con solo las claves
    que cambian. La guía de fábrica de una persona sale de la copia de la skill,
