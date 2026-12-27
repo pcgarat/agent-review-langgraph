@@ -83,6 +83,31 @@ def test_el_ancla_gana_al_revisor_cuando_el_fragmento_esta_en_otro_fichero() -> 
     assert rows[0]["cause"] == "ancla"
 
 
+@pytest.mark.parametrize(
+    ("file", "line", "text", "causa"),
+    [
+        ("ajuste.py", 15, "un valor negativo pasa sin aviso", "revisor"),
+        ("ajuste.py", 15, "la cantidad no es positiva: un valor negativo resta", "ancla"),
+        ("alta.py", 40, "un valor negativo pasa sin aviso", "ancla"),
+    ],
+)
+def test_en_otro_fichero_una_sola_frase_no_es_senalar_otro_sitio(
+    file: str, line: int, text: str, causa: str
+) -> None:
+    # 092: con varios fragmentos, uno suelto lo comparte un apunte sobre otra cosa.
+    rows = attribute(
+        labels=[_label(id="alta", file="alta.py", line=8, match=["positiva", "valor negativo"])],
+        matched=[],
+        traps=[],
+        unmatched=[{"id": "h1", "file": file, "line": line, "text": text}],
+        skipped={},
+        declined=[],
+        roster=None,
+        tools=True,
+    )
+    assert rows[0]["cause"] == causa
+
+
 def test_la_puerta_y_el_roster_se_miran_antes_que_el_revisor() -> None:
     puerta = attribute(
         labels=[_label(subset="security")],
@@ -397,11 +422,13 @@ def run_store(request: pytest.FixtureRequest) -> Any:
         pytest.skip("define PANEL_CONFIG_TEST_DATABASE_URL para probar con Postgres")
     import psycopg
 
-    [migration] = [item for item in MIGRATIONS if item.version == 23]
+    # La 30 añade el motivo del veredicto a las celdas (092 D6).
+    pasos = [item for item in MIGRATIONS if item.version in (23, 30)]
     with psycopg.connect(_PG_URL, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS eval_run_cases")
         conn.execute("DROP TABLE IF EXISTS eval_runs")
-        migration.apply(conn)
+        for migration in pasos:
+            migration.apply(conn)
     return PostgresEvalRunStore(_PG_URL)
 
 
@@ -510,3 +537,29 @@ def test_una_corrida_vieja_no_dice_cero_repetidos() -> None:
     assert repetidos(caso(), caso()) is None
     assert repetidos(caso(repeated=1), caso()) is None
     assert repetidos(caso(), caso(repeated=1)) is None
+
+
+def test_la_celda_guarda_el_motivo_del_veredicto(run_store: Any) -> None:
+    motivo = "se midieron con criterios distintos (versión 2 frente a 1)"
+    run_id = run_store.open_run(
+        mode="muestra",
+        origin="escritorio",
+        command="launch",
+        config={"name": "publicada"},
+        guide_hash="",
+        cells=[("a", "publicada", "clave-a"), ("b", "publicada", "")],
+    )
+    run_store.close_cell(
+        run_id,
+        case_name="a",
+        config_name="publicada",
+        review_key="clave-a",
+        report={"metrics": {}},
+        verdict="no concluyente",
+        reason=motivo,
+    )
+    run_store.close_cell(run_id, case_name="b", config_name="publicada", report={"metrics": {}})
+    run = run_store.get(run_id)
+    assert run is not None
+    motivos = {cell["case"]: cell["reason"] for cell in run.public()["cells"]}
+    assert motivos == {"a": motivo, "b": ""}

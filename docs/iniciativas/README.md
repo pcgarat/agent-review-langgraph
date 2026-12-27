@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-10-11
+Última modificación: 2026-12-28 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -65,7 +65,7 @@ iniciativa nueva con ese dato.
 | 089 | [Las candidatas se hacen oficiales desde el escritorio](089-promover-desde-el-escritorio/spec.md) | implementada el 2026-12-27. El operador escribe la grabación, hace el commit de ese fichero y, aparte, puede subir la rama ([ADR-0082](../adr/0082-hacer-oficial-desde-el-escritorio.md)) |
 | 090 | [El analista trabaja solo desde el escritorio](090-analista-desde-el-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](090-analista-desde-el-escritorio/plan.md) y [todo](090-analista-desde-el-escritorio/todo.md) (AN0–AN20; hecha AN0, `main` protegida). Con un botón o programado, Claude Code cambia guías, diales o código en un contenedor propio, lo mide y abre el PR; un `juez` aparte lo mide con los casos apartados y, según el nivel de autonomía, se publica solo |
 | 091 | [Un asistente que conoce el proyecto entero](091-asistente-del-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](091-asistente-del-escritorio/plan.md) y [todo](091-asistente-del-escritorio/todo.md) (AS1–AS34; hechas AS24 y AS26, la ayuda nueva de Evaluaciones). Un panel que responde con la documentación, los ADR, el código y los datos vivos, y enseña a mejorar el grafo con las evaluaciones; propone diales y medidas, pero no ejecuta. Incluye reescribir la ayuda de la 084 |
-| 092 | [Un hallazgo repetido no es una falsa alarma](092-repetidos-no-son-falsos/spec.md) | aprobada el 2026-12-27, con [plan](092-repetidos-no-son-falsos/plan.md) y [todo](092-repetidos-no-son-falsos/todo.md) (HR1–HR14; hechos los bloques A, B y C; falta HR14, humana: las etiquetas de los apartados; va antes del `juez` de la 090). El evaluador cuenta aparte los hallazgos que repiten un defecto ya encontrado y las etiquetas aceptan el defecto dicho con palabras |
+| 092 | [Un hallazgo repetido no es una falsa alarma](092-repetidos-no-son-falsos/spec.md) | aprobada el 2026-12-27, con [plan](092-repetidos-no-son-falsos/plan.md) y [todo](092-repetidos-no-son-falsos/todo.md) (HR1–HR15; hechos los bloques A, B, C y E; falta HR14, humana: las etiquetas de los apartados; va antes del `juez` de la 090). El evaluador cuenta aparte los hallazgos que repiten un defecto ya encontrado y las etiquetas aceptan el defecto dicho con palabras |
 
 ## Pendientes humanos o externos
 

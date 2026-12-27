@@ -177,6 +177,11 @@ describe('corrida', () => {
           commit: '',
           cells: [
             cell({ case: 'm-nuevo', report: { metrics: { recall: 1 }, counts: { tp: 1, fn: 0, repeated: 7 } } }),
+            cell({
+              case: 'm-vivo',
+              verdict: 'no concluyente',
+              reason: 'se midieron con criterios distintos (versión 2 frente a 1)',
+            }),
             cell({ case: 'm-viejo', report: { metrics: { recall: 1 }, counts: { tp: 1, fn: 0 } } }),
           ],
           by_role: {
@@ -223,6 +228,8 @@ describe('corrida', () => {
     }
     expect(repetidos('m-nuevo')).toBe('7')
     expect(repetidos('m-viejo')).toBe('—')
+    const viva = screen.getByText('m-vivo').closest('tr') as HTMLElement
+    expect(within(viva).getByText(/se midieron con criterios distintos/)).toBeTruthy()
     expect(repetidos('Corrección')).toBe('4')
     expect(repetidos('Seguridad')).toBe('—')
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Medición con la que comparar' }))

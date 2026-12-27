@@ -42,7 +42,8 @@ expected:
     why: "`salir` borra la cookie y no llama a `Almacen.revocar`: la sesión sigue viva."
     match:
       - "revocar"
-      - "revoca"
+      - "no revoca"
+      - "no se revoca"
   - id: motivo-colapsa-racha
     difficulty: local
     severity: P2
@@ -55,7 +56,10 @@ expected:
     why: "`motivo` devuelve clases cuando el rechazo es la racha de cuatro, no las clases."
     match:
       - "racha"
-      - "repetición"
+      - "rechazo por repetición"
+      - "rechazo es por repetición"
+      - "caracteres repetidos"
+      - "caracteres iguales"
 must_not_report:
   - id: igualdad-tras-compare
     difficulty: obvio

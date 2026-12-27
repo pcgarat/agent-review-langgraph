@@ -1887,6 +1887,13 @@ def _eval_heldout_cases(conn: Any) -> None:
     )
 
 
+def _eval_cell_reason(conn: Any) -> None:
+    """Por qué el veredicto de una celda no compara (092 D6). Vacío en las guardadas."""
+    conn.execute(
+        "ALTER TABLE eval_run_cases ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT ''"
+    )
+
+
 def orchestrator_guides_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0028`: `node_prompts` con la guía de `depth`, `intent` y `select`.
 
@@ -2246,6 +2253,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(27, "grabaciones_candidatas", _eval_recordings),
     Migration(28, "guias_del_orquestador", _orchestrator_guides),
     Migration(29, "casos_apartados", _eval_heldout_cases),
+    Migration(30, "motivo_del_veredicto", _eval_cell_reason),
 )
 
 

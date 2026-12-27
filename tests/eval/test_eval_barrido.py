@@ -149,7 +149,12 @@ def test_el_barrido_con_fakes_adjunta_veredicto_y_da_recall_unico(
     assert any(data["calls"] >= 1 for data in factory.unique.values())
     table = barrido.format_table(rows)
     assert "fabrica" in table and "unico" in table
-    assert "recall/precision/trampas" in table
+    assert "recall/precision/trampas/repetidos" in table
+    # Varias personas dicen lo mismo con el mismo título: el merge las funde y no repiten.
+    assert factory.report["merged"]["repeated"] == 0
+    assert barrido._cell(  # noqa: SLF001
+        {"recall": 1.0, "precision": 0.5, "fp_labeled": 2, "repeated": 7}
+    ) == ("1.00/0.50/2/7")
 
 
 def test_una_llamada_que_falta_invalida_la_variante(tmp_path: Path) -> None:

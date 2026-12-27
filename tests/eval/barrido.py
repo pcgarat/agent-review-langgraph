@@ -374,10 +374,10 @@ def unique_recall(case: Case, run: Run) -> dict[str, dict[str, Any]]:
 def format_table(rows: Sequence[SweepRow]) -> str:
     """Tabla de calidad y coste por variante, y recall único por persona."""
     lines = [
-        "merged/policy/publicado = recall/precision/trampas. "
+        "merged/policy/publicado = recall/precision/trampas/repetidos. "
         "unico = etiquetas que solo esa persona casó.",
         f"{'caso':<14} {'variante':<36} {'eje':<22} "
-        f"{'merged R/P/T':<14} {'policy R/P/T':<14} {'publicado R/P/T':<16} "
+        f"{'merged R/P/T/Rep':<17} {'policy R/P/T/Rep':<17} {'publicado R/P/T/Rep':<19} "
         f"{'llam':>5} {'tokens':>8} {'inline':>6}",
     ]
     unique_lines = [
@@ -391,8 +391,8 @@ def format_table(rows: Sequence[SweepRow]) -> str:
             continue
         lines.append(
             f"{row.case:<14} {row.variant:<36} {row.axis:<22} "
-            f"{_cell(row.report.get('merged')):<14} {_cell(row.report.get('policy')):<14} "
-            f"{_cell(row.report.get('published')):<16} "
+            f"{_cell(row.report.get('merged')):<17} {_cell(row.report.get('policy')):<17} "
+            f"{_cell(row.report.get('published')):<19} "
             f"{row.calls:>5} {row.tokens:>8} {row.inlined:>6}"
         )
         if row.case not in seen_unique and row.unique:
@@ -466,6 +466,7 @@ def _run_variant(
             "recall": point.get("recall"),
             "precision": point.get("precision"),
             "fp_labeled": point.get("fp_labeled"),
+            "repeated": point.get("repeated"),
         }
         for name, point in report.moments.items()
     }
@@ -621,11 +622,12 @@ def _cell(point: object) -> str:
     if not isinstance(point, Mapping):
         return "-"
     recall, precision = point.get("recall"), point.get("precision")
-    traps = point.get("fp_labeled", 0)
+    # Los repetidos no mueven la precisión, así que van al lado (092 D7).
+    noise = f"{point.get('fp_labeled', 0)}/{point.get('repeated', 0)}"
     if recall is None:
-        return f"-/-/{traps}"
+        return f"-/-/{noise}"
     shown = 0 if precision is None else precision
-    return f"{recall:.2f}/{shown:.2f}/{traps}"
+    return f"{recall:.2f}/{shown:.2f}/{noise}"
 
 
 def _gold_dirs() -> list[Path]:

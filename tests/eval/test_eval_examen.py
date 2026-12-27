@@ -350,7 +350,7 @@ def test_el_minimo_de_etiquetas_se_cuenta_sumando_los_casos(tmp_path: Path) -> N
 def test_el_conjunto_suma_recuentos_y_no_promedia_casos() -> None:
     def report(case: str, labels: int, tp_factory: int, tp_candidata: int) -> examen.ExamReport:
         def pasada(tp: int) -> examen.PassScore:
-            counts = {"labels": labels, "tp": tp, "fp": 0, "fp_labeled": 0}
+            counts = {"labels": labels, "tp": tp, "fp": 0, "fp_labeled": 0, "repeated": 0}
             return examen.PassScore(
                 metrics=examen._ratios("correctness", counts),  # noqa: SLF001
                 counts=counts,
@@ -373,6 +373,33 @@ def test_el_conjunto_suma_recuentos_y_no_promedia_casos() -> None:
     assert joint.verdict == "mejora"
     with pytest.raises(ValueError, match="no hay informes"):
         examen.aggregate([])
+
+
+def test_el_examen_ensena_los_repetidos_y_no_deciden() -> None:
+    # 092 D7: la candidata encuentra más y repite más. Sigue siendo `mejora`, a la vista.
+    def pasada(tp: int, repeated: int) -> examen.PassScore:
+        counts = {"labels": 10, "tp": tp, "fp": 0, "fp_labeled": 0, "repeated": repeated}
+        return examen.PassScore(
+            metrics=examen._ratios("correctness", counts),  # noqa: SLF001
+            counts=counts,
+        )
+
+    def caso(name: str) -> examen.ExamReport:
+        return examen.ExamReport(
+            case=name,
+            node="correctness",
+            candidata="x",
+            k=1,
+            verdict="",
+            labels=10,
+            factory_passes=[pasada(5, 1)],
+            candidate_passes=[pasada(6, 15)],
+        )
+
+    joint = examen.aggregate([caso("a"), caso("b")])
+    assert joint.verdict == "mejora"
+    assert (joint.factory["repeated"], joint.candidate["repeated"]) == (2.0, 30.0)
+    assert "repeated: fábrica=2.0000 candidata=30.0000" in examen.format_report(joint)
 
 
 def test_refutar_un_duplicado_de_un_defecto_real_es_un_error(tmp_path: Path) -> None:
@@ -483,4 +510,5 @@ def test_el_examen_no_cuenta_como_falso_lo_que_el_nodo_repite() -> None:
     falsos = [item for item in own if harness.label_kind(case, item) in (None, "must_not_report")]
     assert twice["tp"] == unique["tp"] > 0
     assert twice["fp"] == unique["fp"] + len(falsos)
+    assert twice["repeated"] > unique["repeated"]
     assert len(falsos) < len(own), "el caso ya no tiene aciertos que repetir"

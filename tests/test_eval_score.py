@@ -247,3 +247,31 @@ def test_un_repetido_sigue_siendo_pista_de_una_etiqueta_perdida() -> None:
     assert scored.report is not None
     assert scored.report["repeated"] == ("f2",) and scored.report["unmatched"] == ()
     assert {row["id"]: row["cause"] for row in scored.attribution} == {"A": "acierto", "B": "ancla"}
+
+
+def test_una_review_en_vivo_dice_que_la_referencia_es_de_otro_criterio() -> None:
+    # 092 D6: hasta volver a medir, la última guardia es de la versión 1.
+    harness, _banco = eval_jobs.load_modules()
+    case = harness.load_case(ROOT / "tests" / "eval" / "gold" / "s-reembolso")
+    actual = score_published(case, [], mode="live").report
+    assert actual is not None
+    vieja = {key: value for key, value in actual.items() if key not in ("criterion", "repeated")}
+
+    distinta = score_published(case, [], mode="live", baseline=vieja)
+    assert distinta.verdict == "no concluyente"
+    assert "criterios distintos" in distinta.reason
+    igual = score_published(case, [], mode="live", baseline=actual)
+    assert igual.verdict == "no concluyente" and igual.reason == ""
+
+    store = MemoryEvalRunStore()
+    run_id = remember(
+        store,
+        mode="muestra",
+        origin="cli",
+        command="launch",
+        config={"name": "publicada"},
+        guide_hash="",
+        scored=[distinta],
+    )
+    run = store.get(run_id)
+    assert run is not None and run.cells[0].reason == distinta.reason

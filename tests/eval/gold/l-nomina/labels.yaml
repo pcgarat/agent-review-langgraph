@@ -60,7 +60,7 @@ expected:
     why: "parte_proporcional espera días naturales. Pasarle solo los laborables prorratea de menos un mes completo."
     match:
       - "laborables_del_periodo"
-      - "naturales"
+      - "días naturales"
   - id: embargo-sin-exceso
     difficulty: ajeno
     severity: P1
@@ -73,7 +73,11 @@ expected:
     why: "Por encima del suelo el porcentaje se aplica al neto entero, no al exceso. El suelo solo evita el embargo, no recorta la base."
     match:
       - "self.porcentaje"
-      - "exceso"
+      - "no al exceso"
+      - "no sobre el exceso"
+      - "vez del exceso"
+      - "exceso sobre el suelo"
+      - "neto entero"
   - id: proyeccion-pierde-el-mes
     difficulty: sutil
     severity: P2
@@ -85,7 +89,7 @@ expected:
     match:
       - "12 - mes"
       - "mes en curso"
-      - "este mes"
+      - "no incluye este mes"
   - id: cuota-por-diez-mil
     difficulty: obvio
     severity: P1
@@ -153,7 +157,9 @@ must_not_report:
     why: "Con hechas == tope - 1 cabe la hora que iguala el tope. `<=` dejaría una de más."
     match:
       - "hechas < tope"
-      - "tope"
+      - "alcanza el tope"
+      - "iguala el tope"
+      - "por debajo del tope"
   - id: antiguo-primero
     difficulty: obvio
     subset: correctness

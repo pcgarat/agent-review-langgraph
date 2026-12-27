@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-10-11
+Última modificación: 2026-12-28 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -296,7 +296,8 @@ es el de esa persona consigo misma) y el examen por nodo.
 
 Si cambia cómo se cuenta, se sube `harness.CRITERION`, que viaja en el informe
 (`criterion`; uno guardado sin el campo es de la versión 1). `compare()` entre versiones
-distintas da `no concluyente` y `criterion_mismatch()` da el motivo. Las corridas
+distintas da `no concluyente` y `criterion_mismatch()` da el motivo, que la celda guarda
+en `reason` junto al veredicto. Las corridas
 guardadas no se recalculan.
 
 El matcher mide **el defecto, no la redacción**
@@ -305,7 +306,9 @@ es ancla primaria y basta un fragmento discriminante; sin línea el `match` sigu
 siendo conjuntivo. Un caso se valida al cargar: `line` sin `file`, una etiqueta sin
 fragmento, un `id` repetido o un `expected`/`must_not_report` indistinguible fallan
 con el `id` en el mensaje. Las etiquetas se reanclan contra el código del `head_sha`
-(`fixtures/head`), nunca contra la grabación.
+(`fixtures/head`), nunca contra la grabación. Un fragmento es una frase que dice el
+defecto, no una palabra corriente: una palabra suelta casa apuntes ajenos y, si una guía
+la lleva, `candidata.py` la rechaza por filtrar el gold set.
 
 El informe (`harness.Report`, serializado por `to_json`) no es solo recall: lleva
 `usage` (`prompt`, `completion` y el `reasoning` que va dentro de *completion*),
@@ -867,7 +870,8 @@ conexión ya dentro de la transacción y del cerrojo: no abras otra ni hagas `co
 Una migración publicada no se edita ni se renumera; para corregirla, añade otra. Un
 valor de datos va escrito en la migración, no leído del código vivo, que puede cambiar.
 Pruébala en `tests/test_migrations.py` con `PANEL_CONFIG_TEST_DATABASE_URL` apuntando a
-un Postgres desechable, nunca al de desarrollo: los tests borran las tablas.
+un Postgres desechable, nunca al de desarrollo: los tests borran las tablas. `make ci` se los
+salta. Si solo cambia el esquema y no escribe diales, añádela a `_SOLO_ESQUEMA`.
 
 ### El escritorio (038)
 

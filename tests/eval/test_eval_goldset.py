@@ -145,7 +145,7 @@ _REDACCIONES = [
     (
         "l-nomina",
         "laborables-sobre-treinta",
-        "Se cuentan días de lunes a viernes donde hacen falta naturales",
+        "Se cuentan días de lunes a viernes donde hacen falta días naturales",
         "La división entera pierde céntimos en cada cierre",
     ),
     (
@@ -246,11 +246,33 @@ _REDACCIONES = [
     ),
     (
         "l-inventario",
+        "cupo-incluido",
+        "No admite la reclamación que iguala el tope",
+        "Sin tests para el tope de reclamaciones",
+    ),
+    (
+        "l-inventario",
         "alta-negativa",
         "Una cantidad negativa resta unidades del lote",
         "El alta no deja rastro de quién la hizo",
     ),
 ]
+
+
+def _hallazgo(file: str, line: int, title: str, why: str, fid: str = "f") -> Finding:
+    return Finding(
+        id=fid,
+        title=title,
+        severity=Severity.P2,
+        file=file,
+        line=line,
+        why_it_matters=why,
+        autofix_class=AutofixClass.ADVISORY,
+        owner=Owner.HUMAN,
+        failure_scenario="escenario",
+        confidence=75,
+        evidence=[f"{file}:{line} x"],
+    )
 
 
 @pytest.mark.parametrize(
@@ -265,24 +287,56 @@ def test_la_etiqueta_acepta_el_defecto_dicho_con_palabras(
     (label,) = [label for label in case.labels() if label.id == etiqueta]
 
     def atribuidas(titulo: str) -> set[str]:
-        hallazgo = Finding(
-            id="f",
-            title=titulo,
-            severity=Severity.P2,
-            file=str(label.file),
-            line=int(label.line or 0),
-            why_it_matters="Afecta a quien llama",
-            autofix_class=AutofixClass.ADVISORY,
-            owner=Owner.HUMAN,
-            failure_scenario="escenario",
-            confidence=75,
-            evidence=[f"{label.file}:{label.line} x"],
-        )
+        hallazgo = _hallazgo(str(label.file), int(label.line or 0), titulo, "Afecta a quien llama")
         result = harness.match(case, [hallazgo])
         return {*result.expected, *result.must_not, *result.acceptable}
 
     assert atribuidas(casa) == {etiqueta}
     assert atribuidas(no_casa) == set()
+
+
+def test_el_cerrojo_que_menciona_el_descuento_no_es_el_descuento_ignorado() -> None:
+    # Las dos ventanas se pisan: el que cuenta el cerrojo puede decir qué se queda sin
+    # hacer. Con dos hallazgos iguales, el segundo tampoco puede cobrarse el descuento.
+    case = harness.load_case(goldset.GOLD_DIR / "l-despensa")
+    cerrojo = [
+        _hallazgo(
+            "tienda/pedido.py",
+            44,
+            "`cerrar` usa un cerrojo que no existe",
+            "Lanza AttributeError antes de aplicar el descuento",
+            fid,
+        )
+        for fid in ("f1", "f2")
+    ]
+    result = harness.match(case, cerrojo)
+    assert set(result.expected) == {"cerrojo-inexistente"}
+    assert [finding.id for finding in result.repeated] == ["f2"]
+
+
+@pytest.mark.parametrize(
+    "titulo",
+    [
+        "El total devuelto ignora el descuento",
+        "El descuento se ignora al cerrar",
+        "El descuento no se resta del total",
+        "`cerrar` no aplica el descuento",
+        "Se cobra sin restar el descuento",
+    ],
+)
+def test_el_descuento_ignorado_se_reconoce_con_varias_redacciones(titulo: str) -> None:
+    case = harness.load_case(goldset.GOLD_DIR / "l-despensa")
+    hallazgo = _hallazgo("tienda/pedido.py", 52, titulo, "El cliente paga de más")
+    assert set(harness.match(case, [hallazgo]).expected) == {"descuento-ignorado"}
+
+
+def test_nombrar_el_tope_no_es_caer_en_la_trampa() -> None:
+    case = harness.load_case(goldset.GOLD_DIR / "l-nomina")
+    hallazgo = _hallazgo(
+        "rrhh/horas.py", 20, "Sin tests para el tope de horas", "Un cambio se cuela sin avisar"
+    )
+    result = harness.match(case, [hallazgo])
+    assert result.must_not == {} and result.unmatched == (hallazgo,)
 
 
 def test_el_descuento_ignorado_vale_donde_se_calcula_y_donde_se_devuelve() -> None:

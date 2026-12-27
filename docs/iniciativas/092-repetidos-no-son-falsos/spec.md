@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-12-27
+Última modificación: 2026-12-28 | Creado: 2026-12-27
 
 # Un hallazgo repetido no es una falsa alarma
 
@@ -154,6 +154,29 @@ Lo que conviene saber de ellas:
   `carrera-entre-lineas`, así que el par está en `_VENTANA_COMPARTIDA`.
 - **No se toca** `motivo-colapsa-racha` para los hallazgos anclados en `claves.py:27` y `:32`:
   están en otra función, y eso es puntería, no redacción.
+
+**Enmienda del 2026-12-28 (HR15).** La review de la rama encontró fragmentos demasiado
+sueltos o demasiado estrechos. La medida de las grabaciones no cambia; estos sustituyen a
+los de las tablas de arriba:
+
+| # | Etiqueta | Antes | Ahora | Por qué |
+|---|---|---|---|---|
+| 2 | `laborables-sobre-treinta` | `naturales` | `días naturales` | Palabra corriente |
+| 3 | `embargo-sin-exceso` | `exceso` | `no al exceso`, `no sobre el exceso`, `vez del exceso`, `exceso sobre el suelo`, `neto entero` | «Evita el exceso de detalle» en una guía contaba como fuga |
+| 4 | `proyeccion-pierde-el-mes` | `este mes` | `no incluye este mes` | Palabra corriente |
+| 8 | `agotado-como-ok` | `agot` | `se agotan`, `agotarse los intentos`, `agotar los intentos`, `agotar intentos`, `agotó los intentos` | La raíz casa cualquier cosa que se agote |
+| 9 | `descuento-ignorado` | `aplicar el descuento`, `aplica el descuento` | Las frases que dicen que falta: `no aplica`, `sin aplicar`, `deja de aplicar`, `olvida de aplicar`, `ignora`, `no resta` y `sin restar`, seguidas de «el descuento», y `descuento se ignora`, `descuento se pierde` y `descuento no se` | «Revienta antes de aplicar el descuento» se quedaba esta etiqueta y daba por perdido `cerrojo-inexistente`; «ignora el descuento» no casaba |
+| 11 | `hora-que-iguala-el-tope` | `tope` | `alcanza el tope`, `iguala el tope`, `por debajo del tope` | «Sin tests para el tope de horas» contaba como trampa |
+| 14 | `salir-sin-revocar` | `revoca` | `no revoca`, `no se revoca` | Palabra corriente |
+| 15 | `motivo-colapsa-racha` | `repetición` | `rechazo por repetición`, `rechazo es por repetición`, `caracteres repetidos`, `caracteres iguales` | «Evita la repetición» en una guía contaba como fuga |
+| 17 | `alta-negativa` | `negativ` | `cantidad negativa`, `cantidades negativas`, `unidades negativas`, `valor negativo` | Un «delta negativo» de otro fichero contaba como «señaló otro sitio» |
+
+También cambia la trampa `cupo-incluido` de `l-inventario`, que era anterior a la 092 y
+tenía el mismo problema: `tope` pasa a `alcanza el tope`, `iguala el tope`, `llega al
+tope`, `llegar al tope` y `usadas < self.tope`.
+
+Además, un hallazgo de otro fichero solo es pista de una etiqueta perdida (causa `ancla`)
+si trae dos de sus fragmentos, o el único que declara.
 
 Con las etiquetas revisadas, incluida `retirada-parcial` (abajo), sobre lo que deja el
 recuento nuevo:

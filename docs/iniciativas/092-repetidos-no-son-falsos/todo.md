@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-12-27
+Última modificación: 2026-12-28 | Creado: 2026-12-27
 
 # Tareas — Un hallazgo repetido no es una falsa alarma (092)
 
@@ -52,6 +52,15 @@ suspendiendo por sus trampas.
       capítulos que cambian.
 
 **Checkpoint C.** `make ci` en verde.
+
+## Bloque E — review de la rama
+
+- [x] **HR15** Corregir lo que encontró la review: fragmentos sueltos o estrechos en cinco
+      casos (enmienda de la spec), la causa `ancla` en otro fichero, el fragmento en el
+      error de una candidata, el motivo del veredicto en una review en vivo (D6, migración
+      30) y los repetidos en el examen y en el barrido (D7).
+
+**Checkpoint E.** La medida de las grabaciones no se mueve y `make ci` en verde.
 
 ## Bloque D — casos apartados
 

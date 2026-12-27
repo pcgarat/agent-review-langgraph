@@ -84,6 +84,34 @@ def test_un_valor_que_el_panel_no_publicaria_se_rechaza_al_cargar(
         load_candidata(path, gold=GOLD)
 
 
+@pytest.mark.parametrize(
+    "frase",
+    [
+        "Evita la repetición.",
+        "Evita el exceso de detalle.",
+        "Respeta el tope de hallazgos.",
+        "Descarta los falsos negativos.",
+    ],
+)
+def test_una_guia_con_palabras_corrientes_no_es_una_fuga(tmp_path: Path, frase: str) -> None:
+    # 092: las etiquetas dicen el defecto con frases, no con una palabra suelta que
+    # cualquier guía puede llevar.
+    guia = f"{factory_document()['correctness']['guide']}\n{frase}\n"
+    path = tmp_path / "legitima.yaml"
+    path.write_text(
+        yaml.safe_dump({"guias": {"correctness": {"guide": guia}}}, allow_unicode=True),
+        encoding="utf-8",
+    )
+    assert load_candidata(path, gold=GOLD).guias["correctness"]["guide"] == guia
+
+
+def test_el_rechazo_por_fuga_dice_el_fragmento(tmp_path: Path) -> None:
+    path = tmp_path / "fuga.yaml"
+    path.write_text("guias:\n  select:\n    guide: busca el corte en el diff\n", encoding="utf-8")
+    with pytest.raises(CandidataError, match="«corte»"):
+        load_candidata(path, gold=GOLD)
+
+
 def test_un_modelo_que_no_vale_se_rechaza_al_aplicar(tmp_path: Path) -> None:
     factory = Settings(database_url="", redis_url="")
     persona = ModelRegistry.from_settings(factory, gated=False).model_for("correctness")

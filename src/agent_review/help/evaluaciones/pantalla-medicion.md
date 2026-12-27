@@ -25,7 +25,7 @@ Si sale una etiqueta naranja «con la provisional gr-…», se midió con una gr
 | **Qué se midió** | El grafo entero o un solo revisor. Solo se pueden comparar filas que midieron lo mismo |
 | **Fallos encontrados** | De los que había, cuántos vio, **antes** de filtrar |
 | **Repetidos** | Comentarios que vuelven a señalar un fallo ya encontrado. No son falsas alarmas. «—» en mediciones antiguas, que no los contaban |
-| **Veredicto** | Si es mejor o peor que la referencia. En una medición normal está vacía: usa «Comparar con…» |
+| **Veredicto** | Si es mejor o peor que la referencia. En una medición normal está vacía: usa «Comparar con…». Si la referencia se contó [con otro criterio](saber-si-mejora#criterios-distintos), lo dice al lado |
 | **Errores graves** | Lo que no se puede dejar pasar en ese caso |
 | **Qué falló y por qué** | Cada fallo perdido o trampa en la que cayó, y en qué paso. Es la columna que te dice [qué pieza tocar](mejorar-el-grafo) |
 | **Ficha** | Solo en reviews completas: abre la review de ese caso |
