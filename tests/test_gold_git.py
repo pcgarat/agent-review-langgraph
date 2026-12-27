@@ -12,6 +12,7 @@ from agent_review.gold_git import (
     GoldGitError,
     commit_ready,
     commit_recording,
+    push_branch,
     push_preview,
     recording_relpath,
 )
@@ -147,6 +148,58 @@ def test_push_preview_lista_los_commits_por_delante(
     assert preview["can_push"] is True
     commits = preview["commits"]
     assert isinstance(commits, list) and commits[0]["subject"] == "segundo"
+
+
+def _agente(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> socket.socket:
+    sock = tmp_path / "agent.sock"
+    servidor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    servidor.bind(str(sock))
+    monkeypatch.setenv("SSH_AUTH_SOCK", str(sock))
+    return servidor
+
+
+def _con_remoto(tmp_path: Path) -> Path:
+    root = _repo(tmp_path)
+    remoto = tmp_path / "remoto.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remoto)], check=True, capture_output=True)
+    _git(root, "remote", "add", "origin", str(remoto))
+    return root
+
+
+def test_push_preview_de_una_rama_nueva_solo_lista_lo_que_falta_en_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _con_remoto(tmp_path)
+    _git(root, "push", "-q", "-u", "origin", "HEAD")
+    _git(root, "checkout", "-q", "-b", "nueva")
+    grabacion = "tests/eval/gold/s-reembolso/recorded.json"
+    (root / grabacion).write_text('{"ok": true}\n', encoding="utf-8")
+    _git(root, "add", grabacion)
+    _git(root, "commit", "-q", "-m", "grabación")
+    (root / "README.md").write_text("sin commit\n", encoding="utf-8")
+    with _agente(tmp_path, monkeypatch):
+        preview = push_preview(root)
+        hecho = push_branch(root)
+    assert preview["set_upstream"] is True
+    assert preview["can_push"] is True
+    commits = preview["commits"]
+    assert isinstance(commits, list)
+    assert [item["subject"] for item in commits] == ["grabación"]
+    assert preview["ahead"] == 1
+    assert preview["files"] == [grabacion]
+    assert preview["dirty"] is True
+    assert hecho["pushed"] == 1
+    _git(root, "rev-parse", "--verify", "origin/nueva")
+
+
+def test_push_preview_con_el_remoto_vacio_lista_toda_la_historia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _con_remoto(tmp_path)
+    with _agente(tmp_path, monkeypatch):
+        preview = push_preview(root)
+    assert preview["ahead"] == 1
+    assert preview["files"] == ["README.md", "tests/eval/gold/s-reembolso/recorded.json"]
 
 
 def test_push_preview_se_niega_si_va_por_detras(

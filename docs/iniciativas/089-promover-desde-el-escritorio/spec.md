@@ -46,8 +46,9 @@ El escritorio solo enseña la orden para copiarla.
 - **D5 (2026-12-27).** El botón de push vive en Evaluaciones. Enseña rama,
   remoto, **todos** los commits por delante del upstream y los ficheros
   respecto a él. Sube la rama, no solo el commit de la grabación. Sin
-  `--force`. Si no hay upstream, `push -u origin HEAD`. Si la rama va por
-  detrás o ha divergido, se niega.
+  `--force`. Si no hay upstream, `push -u origin HEAD`, y el resumen enseña
+  los commits que no están en ninguna rama de `origin` y los ficheros que
+  tocan. Si la rama va por detrás o ha divergido, se niega.
 - **D6 (2026-12-27).** Las credenciales del push son el agente SSH del host
   (`SSH_AUTH_SOCK`). Si el agente no está, el botón se desactiva y lo dice.
   El commit no depende del agente.

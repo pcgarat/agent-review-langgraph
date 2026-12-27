@@ -102,12 +102,27 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
           `El fichero ya está en el caso, pero el commit no se hizo: ${result.commit_error ?? 'error'}. Termínalo a mano.`,
         )
       }
-      const body = await api.get<CandidateDetail>(`/api/eval/candidates/${encodeURIComponent(candidateId)}`)
-      setDetail(body)
     } catch (caught) {
       notification.error({
         title: 'No se pudo hacer oficial',
         description: failureText(caught, 'No se pudo hacer oficial'),
+        duration: 0,
+      })
+      busy.current = false
+      return
+    }
+    // Desde aquí ya es oficial: un fallo al releer la ficha no lo desmiente.
+    try {
+      setDetail(await api.get<CandidateDetail>(`/api/eval/candidates/${encodeURIComponent(candidateId)}`))
+    } catch (caught) {
+      setDetail({
+        ...detail,
+        candidate: { ...detail.candidate, promoted_at: new Date().toISOString() },
+        same: true,
+      })
+      notification.warning({
+        title: 'Ya es oficial, pero la ficha no se pudo actualizar',
+        description: failureText(caught, 'Vuelve a abrir la candidata para ver sus datos al día'),
         duration: 0,
       })
     } finally {

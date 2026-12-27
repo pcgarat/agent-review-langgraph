@@ -676,7 +676,7 @@ Desde el escritorio, el botón **Hacerla oficial** escribe el fichero y hace el 
 
 Publicar en el remoto los commits de la rama actual, después de ver cuáles saldrían.
 
-El botón está en Casos de referencia. Lista todos los commits por delante del upstream, no solo el de la última grabación, y pide confirmación. No fuerza el push. Si la rama va por detrás o no está el agente SSH, no sube.
+El botón está en Casos de referencia. Lista todos los commits por delante del upstream, no solo el de la última grabación, y pide confirmación. Si la rama es nueva, lista los que aún no están en ninguna rama del remoto. No fuerza el push. Si la rama va por detrás o no está el agente SSH, no sube.
 
 > [!TECH]
 > `GET` y `POST /api/eval/push`. `stack-status` ejecuta `git push` con el agente SSH del host (ADR-0082).

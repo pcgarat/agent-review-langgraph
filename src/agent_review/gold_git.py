@@ -122,14 +122,17 @@ def push_preview(root: Path | None = None) -> dict[str, object]:
             log = _git(base, "log", "--format=%h%x09%s", f"{upstream}..HEAD")
             diff = _git(base, "diff", "--name-only", f"{upstream}...HEAD")
         else:
-            log = _git(base, "log", "--format=%h%x09%s", "HEAD")
-            diff = _git(base, "diff", "--name-only", "HEAD")
+            # Rama nueva: solo sale lo que no está ya en ninguna rama de origin.
+            # Sin refs de origin (remoto vacío) sale la historia entera.
+            nuevos = ("HEAD", "--not", "--remotes=origin")
+            log = _git(base, "log", "--format=%h%x09%s", *nuevos)
+            diff = _git(base, "log", "--format=", "--name-only", "--diff-merges=combined", *nuevos)
             ahead = len([line for line in log.stdout.splitlines() if line.strip()])
         for line in log.stdout.splitlines():
             sha, _, subject = line.partition("\t")
             if sha:
                 commits.append({"sha": sha, "subject": subject})
-        files = [line for line in diff.stdout.splitlines() if line.strip()]
+        files = sorted({line for line in diff.stdout.splitlines() if line.strip()})
         if can_push and ahead == 0 and upstream:
             can_push = False
             reason = "no hay commits por delante del remoto"

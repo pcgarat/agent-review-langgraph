@@ -111,6 +111,34 @@ describe('candidata', () => {
     expect(await screen.findByText(/commit abc1234/)).toBeTruthy()
   })
 
+  it('si falla la relectura tras hacerla oficial, no dice que falló ni deja repetir', async () => {
+    render(
+      <ConfigProvider>
+        <App>
+          <CandidateCard
+            api={{} as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'candidate', candidateId: 'gr-0000abcd' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacerla oficial' }))
+    harness.post.mockResolvedValueOnce({
+      committed: true,
+      sha: 'abc1234deadbeef',
+      branch: 'trabajo',
+      path: 'tests/eval/gold/s-reembolso/recorded.json',
+    })
+    harness.get.mockRejectedValueOnce(new Error('sin red'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacer oficial' }))
+    expect(await screen.findByText('Ya es oficial, pero la ficha no se pudo actualizar')).toBeTruthy()
+    expect(screen.getByText(/commit abc1234/)).toBeTruthy()
+    expect(screen.queryByText('No se pudo hacer oficial')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Hacerla oficial' })).toBeNull()
+    expect(screen.getByText(/oficial desde/)).toBeTruthy()
+  })
+
   it('el lector no ve el botón de hacerla oficial', async () => {
     harness.isOperador = false
     render(
