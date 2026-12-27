@@ -5,7 +5,7 @@
 > Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
 > cierra cada tarea, con los documentos vivos que toque.
 
-Antes de empezar, la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md) tiene que estar
+Antes de empezar, la [088](../088-evaluador-que-afina-el-grafo/todo.md) tiene que estar
 cerrada.
 
 ## Bloque A — recuento
@@ -64,6 +64,6 @@ suspendiendo por sus trampas.
 
 ## Bloque D — casos apartados
 
-- [ ] **HR14** *(humana)* Revisar las etiquetas de los apartados con el criterio de D5 y
-      volver a cargarlos (D8). Bloquea el `juez` de la
-      [090](../090-analista-desde-el-escritorio/todo.md), no el cierre del bloque C.
+**HR14** *(humana)* no se hizo aquí. El 2026-12-28 pasó a la
+[090](../../090-analista-desde-el-escritorio/todo.md) como **AN21**: revisar las etiquetas
+de los apartados con el criterio de D5 y volver a cargarlos (D8). Bloquea su `juez`.
