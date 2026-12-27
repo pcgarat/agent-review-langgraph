@@ -787,7 +787,10 @@ examen por nodo y Claude Code como analista,
 [089](iniciativas/archivo/089-promover-desde-el-escritorio/spec.md) (las candidatas se
 hacen oficiales desde el escritorio: el botón escribe, commitea ese fichero y,
 aparte, puede subir la rama,
-[ADR-0082](adr/0082-hacer-oficial-desde-el-escritorio.md)). Implementada con el PR #132 y archivada el 2026-12-24:
+[ADR-0082](adr/0082-hacer-oficial-desde-el-escritorio.md)). Implementada con el PR #143 y archivada el 2026-12-28:
+[092](iniciativas/archivo/092-repetidos-no-son-falsos/spec.md) (un hallazgo repetido no
+es una falsa alarma: el evaluador lo cuenta aparte,
+[ADR-0083](adr/0083-un-repetido-no-es-un-falso.md)). Implementada con el PR #132 y archivada el 2026-12-24:
 [085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al
 contar lo que pasó: un caso sin grabación sale en gris, «Fallar si falla un
 control» solo viaja con Repetición, un *replay* mide todos los casos y el control

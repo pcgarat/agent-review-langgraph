@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-12-27
+Última modificación: 2026-12-28 | Creado: 2026-12-27
 
 # Plan: un hallazgo repetido no es una falsa alarma
 
@@ -60,7 +60,8 @@ flowchart LR
   casos con trampas siguen suspendiendo.
 - **C.** «Repetidos» se ve en la medición y en «Por revisor», y comparar con una corrida
   vieja dice que el criterio es otro.
-- **D.** Los apartados están revisados y vueltos a cargar.
+- **D.** Los apartados están revisados y vueltos a cargar. Pasó a la
+  [090](../../090-analista-desde-el-escritorio/todo.md) como AN21.
 
 ## Riesgos
 

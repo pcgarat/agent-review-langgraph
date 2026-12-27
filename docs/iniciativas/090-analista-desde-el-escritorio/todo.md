@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-12-27
+Última modificación: 2026-12-28 | Creado: 2026-12-27
 
 # Tareas — El analista trabaja solo desde el escritorio (090)
 
@@ -54,6 +54,10 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque D — juez
 
+- [ ] **AN21** *(humana)* Revisar las etiquetas de los casos apartados con el criterio de D5
+      de la [092](../archivo/092-repetidos-no-son-falsos/spec.md) y volver a cargarlos, sin
+      que el analista vea las etiquetas ni el cambio (su D8). Viene de HR14. Va antes de
+      AN13: con etiquetas estrechas, los apartados dan por perdidos defectos encontrados.
 - [ ] **AN13** Medir los apartados en vivo para una candidata: fábrica y candidata, *k*
       pasadas y umbral de ruido.
 - [ ] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni

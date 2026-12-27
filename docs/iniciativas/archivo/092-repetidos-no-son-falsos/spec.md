@@ -2,7 +2,11 @@
 
 # Un hallazgo repetido no es una falsa alarma
 
-> **Estado:** aprobada
+> **Estado:** implementada (2026-12-28, PR #143)
+>
+> **Implementada:** 2026-12-28. El recuento, la versión del criterio y la comparación en `tests/eval/harness.py`; el examen y el barrido en `tests/eval/examen.py` y `tests/eval/barrido.py`; las etiquetas en `tests/eval/gold/*/labels.yaml`; la suma por persona y el motivo del veredicto en `src/agent_review/eval_runs.py`, `eval_jobs.py` y `eval_score.py`; «Repetidos» en `escritorio/src/panels/desk/EvalCard.tsx` y `RoleReport.tsx`. La regla está en el [ADR-0083](../../../adr/0083-un-repetido-no-es-un-falso.md).
+>
+> **Enmienda del 2026-12-28.** D8, la revisión humana de los casos apartados, no está hecha: pasa a la [090](../../090-analista-desde-el-escritorio/todo.md) como AN21, porque bloquea su `juez`.
 
 ## Objetivo
 
@@ -14,7 +18,7 @@ permiten saber cuánto de eso es ruido real.
 Hay dos causas, y las dos están en la medida, no en la review:
 
 1. **El segundo hallazgo de un mismo defecto cuenta como falso.** La atribución es 1:1
-   ([ADR-0025](../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)): cada etiqueta se
+   ([ADR-0025](../../../adr/0025-matcher-del-gold-set-mide-el-defecto.md)): cada etiqueta se
    queda con un hallazgo. Si cuatro personas más ven el mismo defecto, son cuatro falsos, y
    si son P0 o P1 hacen saltar el control `trampa`.
 2. **Algunas etiquetas piden un nombre del código.** El matcher lee `title` y
@@ -44,10 +48,10 @@ están entre sus hallazgos, en la línea de la etiqueta.
 ## No-objetivos
 
 - Fusionar en el grafo los hallazgos con títulos distintos
-  ([ADR-0014](../../adr/0014-criterio-de-merge-entre-personas.md)). Cambia lo que se
+  ([ADR-0014](../../../adr/0014-criterio-de-merge-entre-personas.md)). Cambia lo que se
   publica y tiene su propia medida.
 - Que la review caiga en menos trampas. Eso se afina con la
-  [088](../archivo/088-evaluador-que-afina-el-grafo/spec.md).
+  [088](../088-evaluador-que-afina-el-grafo/spec.md).
 - Relajar el control. Una trampa publicada o un P0/P1 falso siguen suspendiendo.
 - Un matcher con modelo o por parecido de texto.
 
@@ -208,7 +212,7 @@ Juzgados contra el `head` el 2026-12-27 (HR9).
 - **Se lee como una mejora de la review.** La precisión sube sin que cambie nada en el
   grafo. D6 impide que cuente como `mejora`.
 - **Choque con trabajo en curso.** El `juez` de la
-  [090](../090-analista-desde-el-escritorio/spec.md) usa este harness. Conviene cerrar
+  [090](../../090-analista-desde-el-escritorio/spec.md) usa este harness. Conviene cerrar
   antes la 088 y hacer esto antes del `juez`.
 
 ## Criterios de hecho

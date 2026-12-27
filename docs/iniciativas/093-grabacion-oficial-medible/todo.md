@@ -5,7 +5,7 @@
 > Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
 > cierra cada tarea, con los documentos vivos que toque.
 
-Antes de empezar, la [092](../092-repetidos-no-son-falsos/todo.md) tiene que estar en
+Antes de empezar, la [092](../archivo/092-repetidos-no-son-falsos/todo.md) tiene que estar en
 `main` (PR #143).
 
 ## Bloque A — el CI reproduce las oficiales

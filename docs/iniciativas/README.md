@@ -44,7 +44,10 @@ implementada el 2026-12-27 con el PR #138, con sus 41 tareas cerradas (AF1–AF4
 archivó el mismo día. La
 [089](archivo/089-promover-desde-el-escritorio/spec.md) (las candidatas se hacen
 oficiales desde el escritorio) quedó implementada con el PR #137 y se archivó el
-2026-12-27.
+2026-12-27. La
+[092](archivo/092-repetidos-no-son-falsos/spec.md) (un hallazgo repetido no es una
+falsa alarma) quedó implementada con el PR #143 y se archivó el 2026-12-28; la
+revisión humana de los casos apartados pasó a la 090 como AN21.
 La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
@@ -65,9 +68,8 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 090 | [El analista trabaja solo desde el escritorio](090-analista-desde-el-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](090-analista-desde-el-escritorio/plan.md) y [todo](090-analista-desde-el-escritorio/todo.md) (AN0–AN20; hecha AN0, `main` protegida). Con un botón o programado, Claude Code cambia guías, diales o código en un contenedor propio, lo mide y abre el PR; un `juez` aparte lo mide con los casos apartados y, según el nivel de autonomía, se publica solo |
+| 090 | [El analista trabaja solo desde el escritorio](090-analista-desde-el-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](090-analista-desde-el-escritorio/plan.md) y [todo](090-analista-desde-el-escritorio/todo.md) (AN0–AN21; hecha AN0, `main` protegida; AN21, humana, viene de la 092 y va antes del `juez`). Con un botón o programado, Claude Code cambia guías, diales o código en un contenedor propio, lo mide y abre el PR; un `juez` aparte lo mide con los casos apartados y, según el nivel de autonomía, se publica solo |
 | 091 | [Un asistente que conoce el proyecto entero](091-asistente-del-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](091-asistente-del-escritorio/plan.md) y [todo](091-asistente-del-escritorio/todo.md) (AS1–AS34; hechas AS24 y AS26, la ayuda nueva de Evaluaciones). Un panel que responde con la documentación, los ADR, el código y los datos vivos, y enseña a mejorar el grafo con las evaluaciones; propone diales y medidas, pero no ejecuta. Incluye reescribir la ayuda de la 084 |
-| 092 | [Un hallazgo repetido no es una falsa alarma](092-repetidos-no-son-falsos/spec.md) | aprobada el 2026-12-27, con [plan](092-repetidos-no-son-falsos/plan.md) y [todo](092-repetidos-no-son-falsos/todo.md) (HR1–HR15; hechos los bloques A, B, C y E; falta HR14, humana: las etiquetas de los apartados; va antes del `juez` de la 090). El evaluador cuenta aparte los hallazgos que repiten un defecto ya encontrado y las etiquetas aceptan el defecto dicho con palabras |
 | 093 | [Solo se hace oficial una grabación que se puede medir](093-grabacion-oficial-medible/spec.md) | aprobada el 2026-12-28, con [plan](093-grabacion-oficial-medible/plan.md) y [todo](093-grabacion-oficial-medible/todo.md) (OM1–OM8, sin empezar; va después de la 092). **Hacerla oficial** mide la grabación antes de escribirla y se niega si sale inválida, avisa si es más antigua que la oficial, y el CI reproduce todas las oficiales |
 
 ## Pendientes humanos o externos
