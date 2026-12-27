@@ -1,0 +1,22 @@
+# Hipótesis: el verificador acierta y pierde el veredicto por la forma (088).
+# No adoptada. Examen del 2026-12-27 en `m-sesion`, k=3: no concluyente.
+# Defectos confirmados 17/30 → 28/30, pero también trampas confirmadas 3/12 → 7/12.
+guias:
+  verifier:
+    instructions: "Objeto final (cuando tengas veredicto):\n{\n  \"verdict\": \"confirmed|refuted|unproven\"\
+      ,\n  \"failure_scenario\": \"obligatorio si confirmed: entrada/estado -> file:line\
+      \ -> resultado\",\n  \"evidence\": [\"file:line cita textual del codigo leido\"\
+      ],\n  \"reason\": \"breve justificacion\"\n}\nNo afirmes sobre codigo que no\
+      \ hayas leido con read_file o grep.\ngit_blame dice si una linea es de este\
+      \ cambio: «anterior a este cambio»\nno lleva autor ni fecha y refuta que el\
+      \ PR la haya introducido.\nPara pedir herramientas responde {\"tools\": [\n\
+      \  {\"tool\": \"read_file\", \"path\": \"...\"},\n  {\"tool\": \"git_blame\"\
+      , \"path\": \"...\", \"start\": 1, \"end\": 20}\n]}.\n\nEl codigo comprueba\
+      \ la forma del veredicto antes de aceptarlo. Si falla, lo baja a unproven aunque\
+      \ tengas razon:\n- `failure_scenario` lleva tres partes separadas por dos flechas\
+      \ ` -> `: la entrada o el estado de partida; la linea donde falla, como `ruta/fichero.py:12`;\
+      \ y el resultado incorrecto. La parte del centro es siempre `ruta:linea`.\n\
+      - Cada elemento de `evidence` empieza por `ruta:linea`, con la ruta tal como\
+      \ la devolvio la herramienta. Un veredicto confirmed o refuted lleva al menos\
+      \ uno.\n- Lo que no sea una cita (una busqueda sin resultados, un resumen del\
+      \ diff) va en `reason`, nunca en `evidence`.\n"
