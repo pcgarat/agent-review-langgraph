@@ -69,10 +69,15 @@ def _added(diff: str, rel: str) -> set[str]:
 @contextmanager
 def _en_el_head(nombre: str):
     raiz = goldset.GOLD_DIR / nombre / "fixtures" / "head"
+    # Sin bytecode: un `__pycache__` en los fixtures acabaría en lo que lee el
+    # revisor con herramientas (088 AF6).
+    escribia = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(raiz))
     try:
         yield
     finally:
+        sys.dont_write_bytecode = escribia
         sys.path.remove(str(raiz))
         for name in list(sys.modules):
             if name in _FLAT or name.startswith(("inventario.", "nomina.", "tesoreria.", "rrhh.")):

@@ -955,7 +955,11 @@ Hay tres adaptadores y todos pasan el mismo test de contrato:
 1. **`FixtureContextReader`** (`adapters/context_fixture.py`): sirve un directorio
    local (y, con `base_root`, el arbol de `base` para `ref="base"`). Es el lector
    determinista del *replay* ([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md))
-   y el que usa el gold set (`fixtures/head`, `fixtures/base`).
+   y el que usa el gold set (`fixtures/head`, `fixtures/base`). No sirve lo que un
+   repositorio no versiona y Python deja junto al código (`__pycache__`, `*.pyc`):
+   cambia con cada máquina y cada ruta, y en un `grep` rompía el *fingerprint* del
+   turno siguiente. Los tests que importan el código de un caso lo hacen sin
+   escribir bytecode (088 AF6).
 2. **`VcsContextReader`** (`adapters/context_vcs.py`): modo degradado por
    `VcsPort.get_file`. Sin árbol, `grep` y `list_dir` solo ven lo ya servido y los
    ficheros del diff; conviene sembrarlo (`seed`/`seed_findings`). El lado `base` lo
