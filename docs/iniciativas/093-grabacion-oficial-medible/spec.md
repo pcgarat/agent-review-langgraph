@@ -2,7 +2,7 @@
 
 # Solo se hace oficial una grabación que se puede medir
 
-> **Estado:** borrador
+> **Estado:** aprobada
 
 ## Objetivo
 
@@ -41,13 +41,12 @@ dejó de servir sin que nadie lo viera.
 - Exigir buena nota. Una grabación que cae en trampas o pierde defectos se puede hacer
   oficial: es lo que el modelo contestó.
 - Volver a hacer oficial una anterior desde el escritorio. Se recupera con `git revert`.
-- Actualizar solo el `eval-worker`, o avisar de que va atrasado al grabar o medir. Ver
-  «Preguntas abiertas».
+- Avisar de que el `eval-worker` va atrasado al grabar o medir (D10).
 - Cambiar qué entra en `case_fingerprint`. Invalidaría todas las grabaciones.
 
 ## Decisiones
 
-Propuestas; se cierran al aprobar la spec.
+Aprobadas con la spec el 2026-12-28.
 
 - **D1. `promote()` mide antes de escribir.** Reproduce la candidata en su caso, con la
   configuración que da su fichero (`config_of_recording()`). Si la medida es inválida, se
@@ -62,7 +61,8 @@ Propuestas; se cierran al aprobar la spec.
   `web` no mide: sigue sin medir para nadie, no guarda corrida y no gasta. Va en un ADR
   nuevo.
 - **D4. Si `web` lleva otro código que la rama, se dice.** `web` mide con el código de su
-  imagen y el commit va a la rama. `stack-status`, que ve el repo, compara los dos. Si
+  imagen y el commit va a la rama. `stack-status`, que ve el repo, compara los dos con
+  `code_digest()`. Si
   difieren, la negativa añade «`web` lleva otro código que la rama: haz `make up` y
   vuelve a intentarlo», y una medida válida sale con ese aviso en el diálogo. No se niega
   solo por eso: en desarrollo difieren casi siempre.
@@ -75,10 +75,17 @@ Propuestas; se cierran al aprobar la spec.
   impide: volver a una anterior puede ser lo que se quiere.
 - **D7. El CI reproduce todas las oficiales.** Un test por cada `recorded*.json` de
   `tests/eval/gold/`, que falla si la medida es inválida. Es la comprobación exacta,
-  porque usa el código de la rama. Cubre lo que D4 no puede y los commits a mano.
+  porque usa el código de la rama. Cubre lo que D4 no puede y los commits a mano. Se
+  salta `recorded_referencia.json`, que está grabada con otra cola a propósito y no la
+  lee ninguna configuración.
 - **D8. «Oficial» es la que está en el caso.** Una candidata que se hizo oficial y ya no
   coincide con el fichero deja de decir «oficial desde…» y dice «fue oficial». Hoy
   `gr-7ffd8afa` sigue saliendo como oficial tras revertirla.
+- **D9. El test de D7 bloquea el CI.** Un cambio de prompt que invalide las oficiales no
+  se puede mergear sin regrabarlas. Si solo avisara, una rota podría llegar a `main`.
+- **D10. El `eval-worker` atrasado va en otra iniciativa.** Es la causa de fondo:
+  **Grabar de nuevo** con un código viejo paga por respuestas que no sirven. Afecta
+  también a medir y grabar, y la comparación de D4 le sirve de base.
 
 ## Diseño o contrato
 
@@ -110,11 +117,11 @@ medida usa ese mismo directorio.
 - **La ficha tarda más en abrirse**, alrededor de medio segundo. Si molesta, la medida se
   pide aparte.
 - **El CI obliga a regrabar.** Un cambio de prompt que invalide las oficiales pone el CI
-  en rojo hasta regrabarlas, y regrabar cuesta tokens. Ver «Preguntas abiertas».
+  en rojo hasta regrabarlas, y regrabar cuesta tokens. Es lo que se quiere (D9).
 
 ## Criterios de hecho
 
-- Con el código de la rama, hacer oficial `gr-7ffd8afa` se niega sin escribir ni
+- Con el código de la rama, hacer oficial el contenido de `gr-7ffd8afa` se niega sin escribir ni
   commitear, desde el escritorio y desde la consola, y el motivo se lee en la pantalla.
 - Una candidata que cae en trampas pero se puede medir se hace oficial.
 - La ficha de una candidata anterior a la oficial avisa, con las dos fechas.
@@ -126,10 +133,4 @@ medida usa ese mismo directorio.
 
 ## Preguntas abiertas
 
-1. **¿El test de D7 bloquea el CI?** Propuesta: sí. La regla ya es que un cambio de
-   prompt lleva sus grabaciones en el mismo commit. La alternativa es que solo avise, y
-   entonces una rota puede volver a llegar a `main`.
-2. **¿Entra aquí avisar de que el `eval-worker` va atrasado?** Es la causa de fondo:
-   **Grabar de nuevo** con un código viejo paga por respuestas que no sirven. Propuesta:
-   una iniciativa aparte, porque afecta también a medir y grabar, y la comparación de D4
-   le sirve de base.
+Ninguna. Las dos del borrador se resolvieron el 2026-12-28 y son D9 y D10.
