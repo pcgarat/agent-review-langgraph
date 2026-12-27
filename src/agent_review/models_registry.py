@@ -157,13 +157,17 @@ class ModelRegistry:
             self._ports[model_name] = self._build(model_name)
         return self._ports[model_name]
 
+    def _base_url(self, provider: ProviderSpec) -> str:
+        """A quién se llama: la pasarela del analista si la hay (090 D2), o el proveedor."""
+        return self._env.get("LLM_GATEWAY_URL", "").strip() or provider.base_url
+
     def _build(self, model_name: str) -> LlmPort:
         model = self._config.models[model_name]
         provider = self._config.provider_of(model_name)
         port = OpenAiCompatibleLlm(
             api_key=resolved_api_key(provider, self._env),
             model=self._config.api_model_of(model_name),
-            base_url=provider.base_url,
+            base_url=self._base_url(provider),
             timeout_s=provider.timeout_s,
             defaults=self._config.params_of(model_name),
             json_mode=model.json_mode,
@@ -203,13 +207,14 @@ class ModelRegistry:
         known = [name for name in self._roles.values() if name in self._config.models]
         for provider_name in dict.fromkeys(self._config.models[name].provider for name in known):
             provider = self._config.providers[provider_name]
+            base_url = self._base_url(provider)
             listed, status = self._list_models(provider, client=client)
             if listed is None:
                 if status in _AUTH_REJECTED:
                     problems.append(
                         Problem(
                             provider_name,
-                            f"{provider.base_url}/models rechazo la credencial (HTTP {status}); "
+                            f"{base_url}/models rechazo la credencial (HTTP {status}); "
                             "el motor llm no esta disponible hasta renovarla (`make up`)",
                             fatal=False,
                         )
@@ -218,7 +223,7 @@ class ModelRegistry:
                     problems.append(
                         Problem(
                             provider_name,
-                            f"no se pudo consultar {provider.base_url}/models",
+                            f"no se pudo consultar {base_url}/models",
                             fatal=False,
                         )
                     )
@@ -232,7 +237,7 @@ class ModelRegistry:
                     problems.append(
                         Problem(
                             provider_name,
-                            f"el modelo {shown!r} no aparece en {provider.base_url}/models",
+                            f"el modelo {shown!r} no aparece en {base_url}/models",
                         )
                     )
         return problems
@@ -243,7 +248,7 @@ class ModelRegistry:
         """Modelos que lista el proveedor y el HTTP status si la consulta fallo."""
         import httpx
 
-        url = f"{provider.base_url.rstrip('/')}/models"
+        url = f"{self._base_url(provider).rstrip('/')}/models"
         headers = {"Authorization": f"Bearer {resolved_api_key(provider, self._env)}"}
         try:
             if client is not None:

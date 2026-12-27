@@ -321,3 +321,28 @@ def test_sin_lectura_el_proveedor_sigue_con_el_ultimo_registro(tmp_path: Path) -
 
     store.read = _caido  # type: ignore[method-assign]
     assert provider.current() is first
+
+
+def test_con_pasarela_se_llama_y_se_sondea_solo_a_ella(tmp_path: Path) -> None:
+    """090 D2: el clon del analista no conoce la dirección del proveedor."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(200, json={"data": [{"id": "modelo-a"}]})
+
+    settings = _settings(tmp_path, llm_gateway_url="http://analista-gateway:4100/v1")
+    registry = ModelRegistry.from_settings(settings)
+    problems = registry.probe(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert asked == ["http://analista-gateway:4100/v1/models"]
+    assert "http://analista-gateway:4100/v1/models" in str(problems[0])
+    # También en la vista de una review, que reutiliza el entorno.
+    view = registry.for_review({"correctness": "modelo-c"})
+    for port in (registry.port_for("fixer"), view.port_for("correctness")):
+        assert port.inner._base_url == "http://analista-gateway:4100/v1"
+
+
+def test_sin_pasarela_se_llama_al_proveedor(tmp_path: Path) -> None:
+    for vacia in ("", "  "):
+        registry = ModelRegistry.from_settings(_settings(tmp_path, llm_gateway_url=vacia))
+        assert registry.port_for("fixer").inner._base_url == "https://api.nan.builders/v1"
