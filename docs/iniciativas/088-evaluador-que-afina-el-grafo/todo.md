@@ -141,7 +141,11 @@ tiene agregados.
       `claude` y una `llm` del mismo PR y commit, leídas del historial, y da
       una lista de pistas (defecto que el `llm` no vio, ruido que publicó).
 
-**Checkpoint H.** Dos reviews reales dan su lista de pistas.
+**Checkpoint H.** Dos reviews reales dan su lista de pistas. Visto el 2026-12-27
+sobre el PR #137, con los dos motores en el commit `c799729`: 5 parejas y 10
+pistas. La pareja se decide por fichero y línea: al leer el código, 3 de las 5
+hablaban de defectos distintos y una pista de «no visto» sí la había publicado el
+`llm` en otro fichero. Las pistas las confirma una persona (D8).
 
 ## Bloque I — la skill del analista
 
