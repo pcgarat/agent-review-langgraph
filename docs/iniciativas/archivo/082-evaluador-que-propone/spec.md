@@ -1,10 +1,10 @@
-Última modificación: 2026-12-24 | Creado: 2026-12-23
+Última modificación: 2026-12-27 | Creado: 2026-12-23
 
 # El evaluador propone mejoras y las mide
 
 > **Estado:** sustituida por 088
 
-El 2026-12-24 la [088](../../088-evaluador-que-afina-el-grafo/spec.md) (el
+El 2026-12-24 la [088](../088-evaluador-que-afina-el-grafo/spec.md) (el
 evaluador afina el grafo entero) la sustituyó, sin que llegara a código: el
 analista pasa a ser Claude Code y la medida cubre todos los nodos.
 
@@ -104,7 +104,7 @@ están en el repo, y las propuestas se guardan en la misma base de datos.
   guía del verificador, la política o el cupo) se queda como texto, con sus
   citas y el motivo «el banco no mide este rol». La medida del grafo entero
   y un analista que la use está en la
-  [088](../../088-evaluador-que-afina-el-grafo/spec.md), que sustituye a esta.
+  [088](../088-evaluador-que-afina-el-grafo/spec.md), que sustituye a esta.
 - **D10 (2026-12-24, pregunta 6).** Las grabaciones de las pasadas en vivo
   (fábrica y candidatas) se guardan como grabaciones candidatas de la 083 en
   Postgres, enlazadas a su corrida. Se pueden repetir en *replay* y promover

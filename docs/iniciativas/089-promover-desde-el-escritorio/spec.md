@@ -23,7 +23,7 @@ El escritorio solo enseña la orden para copiarla.
 - Push en el mismo clic que hacer oficial.
 - Force push, amend, cambiar de rama o crear una.
 - Promover candidatas de configuración (el YAML de guías, modelos y diales).
-- Que el analista de la [088](../088-evaluador-que-afina-el-grafo/spec.md)
+- Que el analista de la [088](../archivo/088-evaluador-que-afina-el-grafo/spec.md)
   haga oficiales las grabaciones.
 - Montar `~/.ssh` o un token de GitHub. El push usa el agente SSH del host.
 

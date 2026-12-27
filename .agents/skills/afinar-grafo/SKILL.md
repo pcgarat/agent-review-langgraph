@@ -16,7 +16,7 @@ corre el repo; el motor de toda medida es `llm`. Cómo se corre y se lee el
 gold set está en [goldset](../goldset/SKILL.md): no se duplica aquí.
 
 El qué y el porqué están en la
-[spec de la 088](../../../docs/iniciativas/088-evaluador-que-afina-el-grafo/spec.md).
+[spec de la 088](../../../docs/iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md).
 
 ## Prohibiciones
 
@@ -82,10 +82,8 @@ El qué y el porqué están en la
 fija `depth` a `full`. El barrido de roster corre sobre el camino `full`;
 una variante con `depth` `lite` o `focused` sale `invalida`.
 
-Hoy vale la `recorded_completa.json` de `s-reembolso`, `s-reintento`,
-`m-pedido`, `m-sesion` y `l-nomina`. La de `l-inventario` hay que regrabarla y
-falta la de `l-despensa`. Un caso sin grabación válida sale `invalida` con su
-motivo.
+Los siete casos tienen `recorded_completa.json`. Un caso sin grabación
+válida sale `invalida` con su motivo.
 
 El examen escribe un bloque por caso y, al final, el `conjunto`: ese es el
 veredicto que cuenta, y ahí se aplica el mínimo de 5 etiquetas.

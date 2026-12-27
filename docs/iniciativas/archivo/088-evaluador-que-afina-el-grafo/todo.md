@@ -57,9 +57,16 @@ etiqueta tiene su causa en el escritorio.
 - [x] **AF14** Test: el veredicto del verificador sobre un hallazgo no depende
       de qué otros se verificaron.
 
-- [ ] **AF40** Regrabar la completa de `l-inventario` (el verificador se truncó
-      en un hallazgo y la grabación no vale, D24) y grabar la de `l-despensa`.
-      Gasta modelo.
+- [x] **AF40** Regrabar sin bytecode. Los tests dejaban `__pycache__` en los
+      casos, `list_dir` y `grep` lo servían al modelo y la grabación solo
+      casaba en la máquina que la hizo. El lector ya no lo sirve; se regrabaron
+      las completas de seis casos (incluida `l-inventario`, que se había
+      truncado, D24) y las cinco de producción afectadas.
+- [x] **AF41** Grabar la completa de `l-despensa`. Se rechazó dos veces porque
+      un lote con hallazgos completos, todos fuera del diff, contaba como no
+      revisado. Ahora cuenta como revisado y queda el aviso
+      ([ADR-0047](../../../adr/0047-instrucciones-por-nodo.md), matiz del
+      2026-12-27).
 
 **Checkpoint C.** Un caso tiene su grabación completa promovida.
 
@@ -122,7 +129,7 @@ ruido.
       agregadas y el veredicto.
 - [x] **AF31** `.claude/settings.json` deniega las órdenes que leen la tabla de
       apartados.
-- [ ] **AF32** *(humana)* Escribir al menos dos casos nuevos, cargarlos como
+- [x] **AF32** *(humana)* Escribir al menos dos casos nuevos, cargarlos como
       apartados y no versionarlos.
 
 **Checkpoint G.** Los dos apartados se miden desde una rama y la salida solo
@@ -134,7 +141,11 @@ tiene agregados.
       `claude` y una `llm` del mismo PR y commit, leídas del historial, y da
       una lista de pistas (defecto que el `llm` no vio, ruido que publicó).
 
-**Checkpoint H.** Dos reviews reales dan su lista de pistas.
+**Checkpoint H.** Dos reviews reales dan su lista de pistas. Visto el 2026-12-27
+sobre el PR #137, con los dos motores en el commit `c799729`: 5 parejas y 10
+pistas. La pareja se decide por fichero y línea: al leer el código, 3 de las 5
+hablaban de defectos distintos y una pista de «no visto» sí la había publicado el
+`llm` en otro fichero. Las pistas las confirma una persona (D8).
 
 ## Bloque I — la skill del analista
 
@@ -154,8 +165,9 @@ tiene agregados.
       `docs/desarrollo.md` (cómo afinar un nodo y la zona de tests),
       `docs/arquitectura.md` §5 (tabla de apartados) y §7 (quitar la
       D46), y ADR que amplía el
-      [ADR-0071](../../adr/0071-corridas-del-gold-set.md).
-- [ ] **AF38** *(humana)* Revisar y mergear un PR real del analista sobre un
-      nodo que no sea `correctness`.
+      [ADR-0071](../../../adr/0071-corridas-del-gold-set.md).
+- [x] **AF38** *(humana)* Revisar y mergear un PR real del analista sobre un
+      nodo que no sea `correctness`. Es el PR #136, sobre `verifier`. Por encargo
+      de la persona responsable lo revisó y lo mergeó el propio analista.
 
 **Checkpoint J.** `make ci` en verde y el PR del analista revisado.

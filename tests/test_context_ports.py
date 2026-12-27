@@ -405,3 +405,24 @@ def test_el_dialecto_conserva_la_puntuacion_escapada() -> None:
 def test_el_dialecto_rechaza_lo_que_no_es_portable(pattern: str, hint: str) -> None:
     with pytest.raises(ToolError, match=hint):
         portable_pattern(pattern)
+
+
+def test_el_lector_de_fixtures_no_sirve_bytecode(tmp_path: Path) -> None:
+    """088 AF6: un `__pycache__` que dejó un test no entra en lo que lee el revisor.
+
+    Cambia con cada máquina y cada ruta; servirlo hacía que una grabación no se
+    reprodujera.
+    """
+    from agent_review.adapters.context_fixture import FixtureContextReader
+
+    (tmp_path / "cobro.py").write_text("def a_cobrar():\n    pass\n", encoding="utf-8")
+    cache = tmp_path / "__pycache__"
+    cache.mkdir()
+    (cache / "cobro.cpython-312.pyc").write_bytes(b"\x00a_cobrar /home/x/cobro.py")
+    (tmp_path / "suelto.pyc").write_bytes(b"a_cobrar")
+    reader = FixtureContextReader(tmp_path)
+    assert reader.grep("a_cobrar").items == ("cobro.py:1: def a_cobrar():",)
+    assert reader.list_dir("").items == ("cobro.py",)
+    assert reader.list_dir("", depth=3).items == ("cobro.py",)
+    assert reader.read_file("__pycache__/cobro.cpython-312.pyc") is None
+    assert reader.read_file("suelto.pyc") is None

@@ -8,6 +8,11 @@
 - **Matiz:** 2026-12-08. En una persona el dial es la guía, no `system` e
   `instructions` ([ADR-0065](0065-la-hoja-por-capas.md)). El verificador, el
   corrector y `cli` siguen publicando los suyos. La ficha no los pinta.
+- **Matiz:** 2026-12-27. Un lote cuyas entradas se descartan todas solo deja de
+  contar como revisado si a todas les falta un campo que lee el parser (`title`,
+  `why_it_matters` o `file`). Si alguna está completa y se descarta por caer fuera
+  del diff, el modelo leyó el lote: cuenta como revisado y queda el aviso en el
+  log y en el panel (088 AF41).
 
 ## Contexto
 

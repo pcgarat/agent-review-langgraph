@@ -2,7 +2,9 @@
 
 # El evaluador afina el grafo entero
 
-> **Estado:** aprobada
+> **Estado:** implementada (2026-12-27, PR #138)
+>
+> **Implementada:** 2026-12-27. El harness y la grabación completa en `tests/eval/harness.py`; el barrido en `tests/eval/barrido.py`; el examen por nodo en `tests/eval/examen.py`; las candidatas de configuración en `tests/eval/candidata.py` y `tests/eval/candidatas/`; los casos apartados en `src/agent_review/eval_heldout.py`; el maestro en `src/agent_review/maestro.py`; las guías de `depth`, `intent` y `select` en `src/agent_review/personas/`; la skill en `.agents/skills/afinar-grafo/`.
 
 ## Objetivo
 
@@ -33,7 +35,7 @@ Hoy no se puede hacer bien por tres motivos:
 
 Recoge lo que planteaba la 087 (el banco mide el grafo entero), que se borró
 el 2026-12-24 sin llegar a código, y sustituye a la
-[082](../archivo/082-evaluador-que-propone/spec.md) (D9).
+[082](../082-evaluador-que-propone/spec.md) (D9).
 
 ## No-objetivos
 
@@ -48,7 +50,7 @@ el 2026-12-24 sin llegar a código, y sustituye a la
 - Medir `fix_dispatch`, `hitl`, `notify`, `notify_fix` ni `publish_fix`: no
   cambian lo que se publica, o el gold set no tiene con qué comprobarlos.
 - Copiar código de PR reales al gold set
-  ([ADR-0066](../../adr/0066-gold-set-sintetico.md)).
+  ([ADR-0066](../../../adr/0066-gold-set-sintetico.md)).
 
 ## Decisiones
 
@@ -61,7 +63,7 @@ el 2026-12-24 sin llegar a código, y sustituye a la
   todas las personas que la puerta admite para ese diff, se elijan o no; `seams`
   si aplica; y el verificador sobre **todos** los candidatos de `merged`, sin
   tope. Se guarda como grabación candidata de la
-  [083](../archivo/083-gold-set-desde-el-escritorio/spec.md) y se promueve como
+  [083](../083-gold-set-desde-el-escritorio/spec.md) y se promueve como
   cualquier otra.
 - **D3 (2026-12-24).** **Barrido sin coste.** Una variante que solo elige entre
   salidas ya grabadas se mide sobre la grabación completa, sin llamar al
@@ -148,7 +150,7 @@ el 2026-12-24 sin llegar a código, y sustituye a la
   de `s-reembolso`; los otros seis casos, después de que el barrido sepa
   adjuntar veredictos.
 - **D20 (2026-12-24, enmienda).** El ADR de esta medida es uno nuevo, 0081,
-  que amplía el [0071](../../adr/0071-corridas-del-gold-set.md). El 0071 no se
+  que amplía el [0071](../../../adr/0071-corridas-del-gold-set.md). El 0071 no se
   reescribe.
 - **D21 (2026-12-27, enmienda).** El veredicto de un examen es el conjunto: suma
   las etiquetas de los casos medidos, pasada a pasada, y ahí se aplica el mínimo
@@ -194,7 +196,7 @@ flowchart LR
 | Lectura (`llm_diff_strategy`, lotes, herramientas, presupuestos) | Pasadas en vivo con la variante | Curva calidad/coste |
 
 Cada etiqueta perdida lleva su causa, extendida desde la de hoy
-(`eval_runs._cause`, [ADR-0071](../../adr/0071-corridas-del-gold-set.md)): a
+(`eval_runs._cause`, [ADR-0071](../../../adr/0071-corridas-del-gold-set.md)): a
 las de ahora se suman `verificador`, `politica` y `cupo`.
 
 ### El analista

@@ -1016,10 +1016,20 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
 
     No depende de la buena voluntad del modelo. Un fallo cae a `UNPROVEN`, nunca
     a `REFUTED` ni a un `CONFIRMED` sin prueba.
+
+    La prueba son las citas `ruta:linea`. El modelo suele añadir notas («diff:
+    - … / + …», «grep: sin coincidencias»). Al confirmar, una nota ni prueba ni
+    anula las citas buenas, y no pasa a la evidencia del hallazgo (088 AF38).
+    Hace falta al menos una cita, y una sola a un fichero no servido sigue
+    tumbando el veredicto. Al refutar no se perdona: refutar retira el hallazgo y
+    pide toda la prueba.
     """
     if result.verdict is Verdict.UNPROVEN:
         return result
 
+    cited = [item for item in result.evidence if citation_path(item)]
+    if result.verdict is Verdict.CONFIRMED and cited and len(cited) < len(result.evidence):
+        result = result.model_copy(update={"evidence": cited})
     if not _citations_served(result.evidence, result.files_read, result.diff_ranges):
         note = "cita no servida o ausente"
         reason = f"{result.reason}; {note}" if result.reason else note

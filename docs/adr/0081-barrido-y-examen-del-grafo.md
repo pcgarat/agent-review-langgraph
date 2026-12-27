@@ -12,7 +12,7 @@ Este ADR añade cómo se mide el grafo `llm` entero.
 
 ## Contexto
 
-Hasta la [088](../iniciativas/088-evaluador-que-afina-el-grafo/spec.md), el banco
+Hasta la [088](../iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md), el banco
 medía `correctness` con un solo revisor y sin orquestador. Cada variante de
 roster, guía o dial pedía una pasada en vivo de la review entera, y una sola
 pasada no separaba una mejora del ruido. Con una nota para la review entera no
@@ -63,10 +63,8 @@ nodo sin volver a llamar al modelo en todos los demás.
   casi todo.
 - Adjuntar el veredicto del grupo de merge es una aproximación: en producción
   se re-verificaría al nuevo representante.
-- Hoy vale la `recorded_completa.json` de `s-reembolso`, `s-reintento`,
-  `m-pedido`, `m-sesion` y `l-nomina`. La de `l-inventario` tiene un hallazgo sin
-  juzgar y hay que regrabarla; falta la de `l-despensa`. Un caso sin grabación
-  válida sale inválido con su motivo y no corta el resto.
+- Los siete casos tienen `recorded_completa.json` (2026-12-27). Un caso sin
+  grabación válida sale inválido con su motivo y no corta el resto.
 - ADR-0071 sigue vigente en la corrida, la foto y las causas. Las causas
   `verificador`, `politica` y `cupo` ya están anotadas allí.
 

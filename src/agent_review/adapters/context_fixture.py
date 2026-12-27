@@ -20,6 +20,21 @@ from agent_review.ports.context import (
 
 logger = logging.getLogger(__name__)
 
+# Lo que un repositorio no versiona y Python deja junto al código. Los lectores de
+# producción leen un checkout o el VCS, donde no existe; aquí, si un test importó
+# el código del caso, cambia con cada máquina y cada ruta, y servirlo rompería el
+# *fingerprint* del turno siguiente (088 AF6).
+_UNVERSIONED_DIRS = frozenset({"__pycache__"})
+_UNVERSIONED_SUFFIXES = (".pyc", ".pyo")
+
+
+def _unversioned(relative: str) -> bool:
+    """`True` si la ruta es de las que el lector no sirve: `__pycache__` o bytecode."""
+    parts = relative.split("/")
+    return any(part in _UNVERSIONED_DIRS for part in parts) or relative.endswith(
+        _UNVERSIONED_SUFFIXES
+    )
+
 
 class FixtureContextReader:
     """`ContextReaderPort` sobre un directorio de ficheros (016 W1, Q2).
@@ -66,7 +81,7 @@ class FixtureContextReader:
     ) -> ReadResult | None:
         root = self._base_root if ref == "base" and self._base_root != self._root else self._root
         target = self._resolve(path, root)
-        if target is None or is_denied(path, self._denylist):
+        if target is None or is_denied(path, self._denylist) or _unversioned(path):
             return None
         try:
             text = target.read_text(encoding="utf-8", errors="replace")
@@ -114,7 +129,7 @@ class FixtureContextReader:
             relative = target.relative_to(root).as_posix()
             if prefix and relative != prefix and not relative.startswith(f"{prefix}/"):
                 continue
-            if is_denied(relative, self._denylist):
+            if is_denied(relative, self._denylist) or _unversioned(relative):
                 continue
             # `glob` se mide contra la ruta relativa a `path` (ADR-0027): asi
             # `path="src"` + `glob="*.py"` significa lo mismo en las cuatro superficies.
@@ -169,7 +184,8 @@ class FixtureContextReader:
             relative = entry.relative_to(target).as_posix()
             if len(relative.split("/")) > depth:
                 continue
-            if is_denied(f"{base}/{relative}" if base else relative, self._denylist):
+            full = f"{base}/{relative}" if base else relative
+            if is_denied(full, self._denylist) or _unversioned(full):
                 continue
             if glob and not matches_any(relative, [glob]):
                 continue
