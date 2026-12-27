@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-10-11
+Última modificación: 2026-12-27 | Creado: 2026-10-11
 
 
 # Iniciativas
@@ -39,8 +39,9 @@ mejoras) quedó sustituida por la 088 sin llegar a código y se archivó el
 2026-12-24. Al ampliar su alcance al grafo entero había abierto la 087 (el
 banco mide el grafo entero), que se borró el mismo día sin llegar a código; su
 contenido pasó a la [088](088-evaluador-que-afina-el-grafo/spec.md) (el
-evaluador afina el grafo entero). La 088 se aprobó el 2026-12-24 y tiene plan y todo (AF1–AF38); no hay
-código todavía. La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
+evaluador afina el grafo entero). La 088 se aprobó el 2026-12-24 y quedó
+implementada el 2026-12-27, con sus 41 tareas cerradas (AF1–AF41); falta archivarla.
+La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -49,7 +50,7 @@ Todas mejoran la review automática o su observabilidad. El orden de
 implementación propuesto, revisado el 2026-12-24 con la 081 ya archivada,
 pone primero la 088 (el evaluador afina el grafo entero), empezando por su
 bloque A: el harness corre el grafo de producción. Sustituye a la 082, ya archivada, mide cada nodo y usa
-Claude Code como analista.
+Claude Code como analista. Quedó implementada el 2026-12-27.
 
 La 072 (un nodo con modelo que redactaba el texto publicado) y la 078 (un
 registro escrito por cada nodo) se retiraron el 2026-12-22, antes de medir. Lo
@@ -60,7 +61,7 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 088 | [El evaluador afina el grafo entero](088-evaluador-que-afina-el-grafo/spec.md) | aprobada el 2026-12-24, con [plan](088-evaluador-que-afina-el-grafo/plan.md) y [todo](088-evaluador-que-afina-el-grafo/todo.md) (AF1–AF38, ninguna cerrada). Recoge la 087, borrada sin código, y sustituye a la 082. Grabación completa, barrido sin coste, un examen por nodo, ruido medido, casos apartados en Postgres y Claude Code como analista con la skill `afinar-grafo` |
+| 088 | [El evaluador afina el grafo entero](088-evaluador-que-afina-el-grafo/spec.md) | implementada el 2026-12-27, con [plan](088-evaluador-que-afina-el-grafo/plan.md) y [todo](088-evaluador-que-afina-el-grafo/todo.md) (AF1–AF41, todas cerradas; pendiente de archivar). Recoge la 087, borrada sin código, y sustituye a la 082. Grabación completa, barrido sin coste, un examen por nodo, ruido medido, casos apartados en Postgres y Claude Code como analista con la skill `afinar-grafo` |
 
 ## Pendientes humanos o externos
 

@@ -498,6 +498,46 @@ def test_hallazgo_refutado_sigue_en_merged() -> None:
     assert vcs.comments == []
 
 
+def test_fingerprint_mismatch_del_verificador_no_queda_unverified() -> None:
+    # Un *replay* cuya grabación ya no casa no es un fallo del modelo: tragarlo
+    # dejaría el hallazgo unverified y la medida seguiría como si nada (ADR-0017).
+    import pytest
+
+    from agent_review.ports.llm import FingerprintMismatch
+
+    class StaleVerifier:
+        name = "verifier"
+
+        def verify(
+            self,
+            finding,
+            *,
+            repo: str,
+            head_sha: str,
+            base_sha: str = "",
+            diff: str = "",
+            review_key: str = "",
+        ):
+            del finding, repo, head_sha, base_sha, diff, review_key
+            raise FingerprintMismatch("el prompt del rol 'verifier' no casa la grabacion")
+
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    policy = PolicyEngine.from_file("tests/fixtures/autonomy.yaml")
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
+        policy=policy,
+        verifier=StaleVerifier(),
+    ).compile()
+    with pytest.raises(FingerprintMismatch, match="no casa"):
+        graph.invoke(
+            {
+                "request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"},
+                "findings": [],
+            }
+        )
+
+
 def test_confirmed_sin_escenario_queda_unverified() -> None:
     # 009 VF6: CONFIRMED sin failure_scenario de tres partes → UNPROVEN.
     from agent_review.domain.models import Verification
@@ -952,6 +992,21 @@ def test_tool_usage_viaja_al_outcome() -> None:
     outcome = outcome_from_state(result)
     assert outcome.tool_usage == {"correctness": usage}
     assert "security" not in outcome.tool_usage
+
+
+def test_quote_for_anchor_quita_el_separador_del_modelo() -> None:
+    # El modelo cita `file:line -- código`. Sin quitar `--`, resolve_added_line
+    # no encuentra la línea y el hallazgo cae al resumen.
+    from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
+    from agent_review.graph.build import _quote_for_anchor
+
+    finding = make_finding().model_copy(
+        update={"evidence": ["tests/FooTest.php:3 -- falta assert"]}
+    )
+    quote = _quote_for_anchor(finding)
+    assert quote == "falta assert"
+    added = parse_unified_diff(_FOO_DIFF)["tests/FooTest.php"].added
+    assert resolve_added_line(added, quote) == 3
 
 
 def test_publish_sin_ancla_cae_al_resumen() -> None:
@@ -2445,15 +2500,41 @@ def _cupo_finding(finding_id: str, *, file: str, line: int = 3, severity: Severi
     )
 
 
-def _publish(state: dict[str, object], *, max_inline: int = 20) -> FakeVcs:
+def _publish(
+    state: dict[str, object], *, max_inline: int = 20, publish_quota: int | None = None
+) -> FakeVcs:
     from agent_review.graph.build import _publish_review
 
     vcs = FakeVcs(anchors={})
     vcs.resolve_inline_anchor = (  # type: ignore[method-assign]
         lambda repo, pr_id, *, path, text: InlineAnchor(path=path, line=3)
     )
-    _publish_review(state, vcs=vcs, max_inline=max_inline, delivery=None)  # type: ignore[arg-type]
+    extra = {} if publish_quota is None else {"publish_quota": publish_quota}
+    _publish_review(state, vcs=vcs, max_inline=max_inline, delivery=None, **extra)  # type: ignore[arg-type]
     return vcs
+
+
+def test_otro_cupo_publica_otros_bloques_y_los_p0_siguen() -> None:
+    """088 AF16: el barrido prueba otro cupo; los P0 entran siempre."""
+    findings = [
+        _cupo_finding(f"p2-{i}", file=f"src/f{i}.py", severity=Severity.P2) for i in range(10)
+    ]
+    findings.append(_cupo_finding("p0", file="src/z.py", severity=Severity.P0))
+    vcs = _publish(_cupo_state(findings), publish_quota=3)
+    assert len(vcs.inlines) == 4
+    assert "src/z.py" in [item[2] for item in vcs.inlines]
+    [(_, _, summary)] = vcs.comments
+    assert "7 no entran" in summary
+
+
+def test_build_graph_usa_el_cupo_de_siempre() -> None:
+    import inspect
+
+    from agent_review.graph.build import build_graph
+    from agent_review.ranking import PUBLISH_QUOTA
+
+    default = inspect.signature(build_graph).parameters["publish_quota"].default
+    assert default == PUBLISH_QUOTA
 
 
 def test_mas_de_ocho_bloques_publican_ocho_y_los_p0() -> None:

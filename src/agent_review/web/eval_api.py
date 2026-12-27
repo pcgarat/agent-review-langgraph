@@ -17,11 +17,16 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_review.eval_jobs import (
+    CONFIG_COMPLETA,
+    CONFIG_CORRECTNESS,
+    CONFIG_GRAFO,
     EvalRefused,
     EvalRequest,
     candidate_diff,
     case_overview,
     compare_runs,
+    config_of_recording,
+    default_config,
     estimate,
     load_modules,
 )
@@ -48,12 +53,18 @@ CONFIRM = "La medida gasta tokens: vuelve a pedirla con confirm"
 
 
 class EvalJobBody(BaseModel):
-    """Lo mismo que las variables de `make eval`. `confirm` es el sí del diálogo."""
+    """Lo mismo que las variables de `make eval`. `confirm` es el sí del diálogo.
+
+    `config` es lo que se mide (088 AF39): `grafo`, el grafo de producción, o
+    `correctness`, un revisor. Sin ella, como la consola: `tools` o `verifier`
+    piden `correctness`; si no, `grafo`. Con una candidata manda su grabación.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     mode: Literal["report", "record", "live", "banco"] = "report"
     cases: list[str] = Field(default_factory=list)
+    config: Literal["grafo", "correctness"] | None = None
     tools: bool = False
     verifier: bool = False
     strict: bool = False
@@ -150,10 +161,29 @@ def _request_of(body: EvalJobBody, request: Request) -> EvalRequest:
         if _NAME.fullmatch(name) is None or not (root / name / "labels.yaml").is_file():
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No hay caso {name!r}")
     tools = body.tools
+    verifier = body.verifier
+    config = body.config or default_config(tools=tools, verifier=verifier)
+    recording = ""
+    if body.mode == "banco":
+        # La comparativa mide fábrica y por grupos: no es ninguna de las dos.
+        if body.config == CONFIG_GRAFO:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "La comparativa no mide el grafo de producción"
+            )
+        config = CONFIG_CORRECTNESS
     if body.candidate:
         found = _candidate(request, body.candidate)
-        tools = found.recording_name == "recorded_tools.json"
-    elif body.verifier and body.mode in ("report", "record"):
+        recording = found.recording_name
+        own, tools = config_of_recording(recording)
+        if body.config is not None and own != CONFIG_COMPLETA and body.config != own:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"La candidata {found.id} es una {recording}: se mide con {own}",
+            )
+        config = own
+        if config != CONFIG_CORRECTNESS:
+            verifier = False
+    elif config == CONFIG_CORRECTNESS and verifier and body.mode in ("report", "record"):
         # Como `make eval VERIFIER=1`: el verificador implica herramientas.
         tools = True
     try:
@@ -161,9 +191,11 @@ def _request_of(body: EvalJobBody, request: Request) -> EvalRequest:
             mode=body.mode,
             cases=names,
             tools=tools,
-            verifier=body.verifier,
+            verifier=verifier,
             strict=body.strict,
-            recording="recorded_tools.json" if tools else "recorded.json",
+            # Vacío: la de la configuración (`default_recording`).
+            recording=recording,
+            config=config,
             sink="candidate",
             origin="escritorio",
             candidate=body.candidate,

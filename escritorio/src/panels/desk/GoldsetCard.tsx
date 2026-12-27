@@ -4,20 +4,23 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
-import { formModeOf } from '@/help/evalTerms'
+import { configOf, formConfigOf, formModeOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { openCandidate, openEval } from '@/panels/desk/evalTabs'
 import {
   MODE_LABELS,
+  configOfRecording,
   estimateText,
   failureText,
   postConfirmed,
   shortDate,
+  type EvalConfig,
   type EvalJobBody,
   type EvalMode,
   type Estimate,
   type GoldsetCase,
   type GoldsetList,
+  type RecordingConfig,
 } from '@/panels/desk/goldset'
 import { JobProgress } from '@/panels/desk/JobProgress'
 import { openGoldsetCards } from '@/panels/desk/reviewTabs'
@@ -27,6 +30,35 @@ import type { PanelParams } from '@/workspace/registry'
 
 interface GoldsetLaunch {
   runs: { case: string; review_key: string }[]
+}
+
+/** Las dos configuraciones del formulario, con el código que guarda la medición (`grafo`, `fabrica`). */
+interface MeasureOption {
+  value: RecordingConfig
+  code: string
+  help: string
+}
+
+const GRAFO: MeasureOption = {
+  value: 'grafo',
+  code: 'grafo',
+  help: 'El grafo de producción: orquestador, todas las personas, costuras y verificador, con los diales de fábrica. Es lo que mide make eval.',
+}
+
+const MEASURE_CONFIGS: MeasureOption[] = [
+  GRAFO,
+  {
+    value: 'correctness',
+    code: 'fabrica',
+    help: 'Un solo revisor de correctness, sin orquestador. Puede leer otros ficheros y pasar por el verificador.',
+  },
+]
+
+/** Solo la impone una candidata: el formulario no la ofrece porque se graba con `make eval-completa`. */
+const COMPLETA: MeasureOption = {
+  value: 'completa',
+  code: 'completa',
+  help: 'La grabación completa: todas las personas que admite la puerta y el verificador sin tope.',
 }
 
 const MODE_HELP: Record<EvalMode, string> = {
@@ -60,6 +92,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [mode, setMode] = useState<EvalMode>('report')
+  // Lo mismo que `make eval`: por defecto, el grafo de producción (088 AF39).
+  const [config, setConfig] = useState<EvalConfig>('grafo')
   const [tools, setTools] = useState(false)
   const [verifier, setVerifier] = useState(false)
   const [strict, setStrict] = useState(false)
@@ -103,11 +137,20 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     setPending(true)
     // La candidata solo cuenta en Replay: en otro modo, los casos son los marcados.
     const withCandidate = mode === 'report' ? candidate : ''
+    // El grafo monta herramientas y verificador según los diales: las casillas son de un revisor.
+    // Una candidata de la grabación completa impone `completa`; el formulario no la ofrece.
+    const own = list?.cases.flatMap((row) => row.candidates).find((item) => item.id === withCandidate)
+    const measuredConfig = own ? configOfRecording(own.recording) : config
+    const oneReviewer = mode !== 'banco' && measuredConfig === 'correctness'
     const body: EvalJobBody = {
       mode,
       cases: withCandidate !== '' ? [] : selected,
-      tools,
-      verifier,
+      // La comparativa mide fábrica y por grupos: no lleva configuración.
+      // Con candidata manda su grabación: la API rechaza un `config` que no case,
+      // y `completa` ni siquiera cabe en el cuerpo.
+      ...(mode === 'banco' || withCandidate !== '' ? {} : { config }),
+      tools: oneReviewer && tools,
+      verifier: oneReviewer && verifier,
       // «Estricta» solo existe en Replay: en otro modo no viaja aunque quedara marcada (085 D2).
       strict: mode === 'report' && strict,
       candidate: withCandidate,
@@ -170,8 +213,14 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     )
   }
 
+  // Una candidata impone la configuración de su grabación: se ofrecen todas.
   const candidates = list.cases.flatMap((row) => row.candidates)
-  const verifierImpliesTools = verifier && (mode === 'report' || mode === 'record')
+  const chosen = mode === 'report' ? candidates.find((item) => item.id === candidate) : undefined
+  const imposed = chosen ? configOfRecording(chosen.recording) : null
+  const offered = imposed === 'completa' ? [...MEASURE_CONFIGS, COMPLETA] : MEASURE_CONFIGS
+  const measured = offered.find((item) => item.value === (imposed ?? config)) ?? GRAFO
+  const verifierImpliesTools =
+    measured.value === 'correctness' && verifier && (mode === 'report' || mode === 'record')
 
   return (
     <div className="panel-scroll">
@@ -287,17 +336,56 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             />
             <Typography.Text type="secondary">{MODE_HELP[mode]}</Typography.Text>
             {mode !== 'banco' ? (
+              <Flex wrap gap={8} align="center">
+                <HelpTip term="configuracion" focusable={false}>
+                  <Typography.Text type="secondary">Qué se mide</Typography.Text>
+                </HelpTip>
+                <Segmented<RecordingConfig>
+                  aria-label="Qué se mide"
+                  value={imposed ?? config}
+                  disabled={imposed === 'completa'}
+                  onChange={(value) => {
+                    if (value !== 'completa') {
+                      setConfig(value)
+                      setCandidate('')
+                    }
+                  }}
+                  options={offered.map((item) => ({
+                    value: item.value,
+                    label: (
+                      <HelpTip
+                        term={item.value === 'correctness' ? formConfigOf(item.value).term : configOf(item.code).term}
+                        focusable={false}
+                      >
+                        {item.value === 'correctness' ? formConfigOf(item.value).label : configOf(item.code).label}
+                      </HelpTip>
+                    ),
+                  }))}
+                />
+              </Flex>
+            ) : null}
+            {mode !== 'banco' ? (
+              <Typography.Text type="secondary">
+                {imposed !== null ? 'La candidata decide qué se mide. ' : ''}
+                {measured.help}
+              </Typography.Text>
+            ) : null}
+            {mode !== 'banco' ? (
               <Flex wrap gap={12}>
-                <Checkbox checked={tools || verifierImpliesTools} disabled={verifierImpliesTools} onChange={(event) => setTools(event.target.checked)}>
-                  <HelpTip term="leer-otros-ficheros" focusable={false}>
-                    Leer otros ficheros
-                  </HelpTip>
-                </Checkbox>
-                <Checkbox checked={verifier} onChange={(event) => setVerifier(event.target.checked)}>
-                  <HelpTip term="verificador" focusable={false}>
-                    Verificador
-                  </HelpTip>
-                </Checkbox>
+                {measured.value === 'correctness' ? (
+                  <>
+                    <Checkbox checked={tools || verifierImpliesTools} disabled={verifierImpliesTools} onChange={(event) => setTools(event.target.checked)}>
+                      <HelpTip term="leer-otros-ficheros" focusable={false}>
+                        Leer otros ficheros
+                      </HelpTip>
+                    </Checkbox>
+                    <Checkbox checked={verifier} onChange={(event) => setVerifier(event.target.checked)}>
+                      <HelpTip term="verificador" focusable={false}>
+                        Verificador
+                      </HelpTip>
+                    </Checkbox>
+                  </>
+                ) : null}
                 {mode === 'report' ? (
                   <Checkbox checked={strict} onChange={(event) => setStrict(event.target.checked)}>
                     <HelpTip term="prueba-de-regresion-estricta" focusable={false}>
@@ -347,7 +435,8 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
               </Button>
             </Flex>
             <Typography.Text type="secondary">
-              «Medir» corre el medidor con correctness y da el número que se compara con la referencia.
+              «Medir» corre el medidor con lo que eliges en «Qué se mide» y da el número que se compara con la
+              referencia de esa configuración.
               «Lanzar reviews completas» pasa todos los casos por la review publicada entera y abre una ficha
               por caso.
             </Typography.Text>

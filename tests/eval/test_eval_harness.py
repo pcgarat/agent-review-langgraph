@@ -1636,3 +1636,536 @@ def test_un_byte_de_la_skill_cambia_la_huella(tmp_path: Path) -> None:
     second = render(assemble_prompt("correctness", call, root=copy), "system")
     same = dict(role="correctness", prompt="lote", max_tokens=10, json_mode="json_object")
     assert prompt_fingerprint(system=first, **same) != prompt_fingerprint(system=second, **same)
+
+
+# --- 088 AF3/AF4: el grafo de producción y la configuración de la grabación ----
+
+
+def test_la_grabacion_declara_su_configuracion_solo_si_no_es_la_de_siempre(
+    tmp_path: Path,
+) -> None:
+    case = _toy_case(tmp_path)
+    vieja = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    assert "config" not in json.loads(vieja.dump()), "una de correctness no cambia de bytes"
+    assert Recording.from_dict(json.loads(vieja.dump())).config == harness.CONFIG_CORRECTNESS
+    grafo = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    assert json.loads(grafo.dump())["config"] == "grafo"
+    assert Recording.from_dict(json.loads(grafo.dump())).config == "grafo"
+
+
+def test_una_grabacion_del_grafo_no_mide_correctness(tmp_path: Path) -> None:
+    case = _toy_case(tmp_path)
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    with pytest.raises(FingerprintMismatch, match="es de la configuración 'grafo'"):
+        evaluate(
+            case,
+            llm=ReplayLlm(recording, case, role="correctness"),
+            policy=_pipeline_policy(),
+            recording=recording,
+        )
+
+
+def test_case_models_da_a_cada_rol_su_puerto_y_suma_el_gasto(tmp_path: Path) -> None:
+    case = _toy_case(tmp_path)
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    models = harness.CaseModels.recording(
+        {"correctness": "m", "security": "m", "fixer": "", "verifier": None},
+        recording,
+        lambda role: _FakePort(_finding_payload()),
+    )
+    assert dict(models.roles) == {"correctness": "m", "security": "m"}
+    assert models.port_for("fixer") is None
+    correctness = models.port_for("correctness")
+    assert correctness is models.port_for("correctness"), "un puerto por rol"
+    security = models.port_for("security")
+    assert security is not correctness
+    for port in (correctness, security, security):
+        assert port is not None
+        port.complete(system="S", prompt="P", max_tokens=10)
+    assert [call.role for call in recording.order or ()] == ["correctness", "security", "security"]
+    assert models.usage().total == 450
+    assert models.usage_by_role() == {
+        "correctness": {
+            "prompt": 100,
+            "completion": 50,
+            "reasoning": 0,
+            "cached": None,
+            "calls": 1,
+        },
+        "security": {"prompt": 200, "completion": 100, "reasoning": 0, "cached": None, "calls": 2},
+    }
+
+
+def test_grabar_a_la_vez_no_repite_ni_pierde_ids(tmp_path: Path) -> None:
+    import threading
+
+    case = _toy_case(tmp_path)
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+
+    def graba(index: int) -> None:
+        for turn in range(50):
+            record_call(
+                recording,
+                role=f"r{index}",
+                system="S",
+                prompt=f"{index}-{turn}",
+                max_tokens=10,
+                reply=LlmReply(text="{}"),
+            )
+
+    hilos = [threading.Thread(target=graba, args=(index,)) for index in range(8)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+    order = recording.order or []
+    assert sorted(call.call_id for call in order) == list(range(400))
+    assert [call.call_id for call in order] == list(range(400))
+
+
+def test_la_cache_por_lote_separa_las_personas(tmp_path: Path) -> None:
+    case = _toy_case(tmp_path)
+    recording = Recording(case=case.name, case_fingerprint=case_fingerprint(case), calls={})
+    for role in ("correctness", "security"):
+        record_call(
+            recording,
+            role=role,
+            system="S",
+            prompt=role,
+            max_tokens=10,
+            reply=LlmReply(text="{}", prompt_tokens=100, cached_tokens=40),
+            batch_index=0,
+            turn=0,
+        )
+    assert harness.cache_by_batch(recording) == {
+        "correctness/0": {"cached": 40, "ratio": 0.4},
+        "security/0": {"cached": 40, "ratio": 0.4},
+    }
+
+
+def test_el_grafo_de_produccion_pide_los_fixtures_del_caso(tmp_path: Path) -> None:
+    from agent_review.settings import Settings
+
+    case = _toy_case(tmp_path)
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    models = harness.CaseModels.replay({"correctness": "m"}, recording, case)
+    with pytest.raises(IncompleteMeasurement, match="no trae fixtures/head"):
+        harness.run_graph_case(case, settings=Settings(), models=models)
+
+
+def test_el_grafo_de_produccion_graba_y_reproduce_lo_mismo(tmp_path: Path) -> None:
+    # Todas las personas de fábrica, el orquestador y el verificador sobre el caso
+    # de juguete con fixtures: la grabación reproduce el mismo conjunto y gasto.
+    from agent_review.models_registry import ModelRegistry
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(database_url="", redis_url="")
+    roles = ModelRegistry.from_settings(settings, gated=False).roles
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    vivo = harness.CaseModels.recording(
+        roles, recording, lambda role: _ScriptedPort(json.dumps({"findings": []}))
+    )
+    report, primera = harness.evaluate_graph_detail(
+        case, settings=settings, models=vivo, mode="live", recording=recording
+    )
+    grabados = {call.role for call in recording.order or ()}
+    assert "orchestrator" in grabados
+    assert len(grabados) > 2
+    assert set(primera.usage_by_role) == grabados
+
+    replay = harness.CaseModels.replay(roles, recording, case)
+    _report, segunda = harness.evaluate_graph_detail(
+        case, settings=settings, models=replay, mode="replay", recording=recording
+    )
+    assert segunda.tokens == primera.tokens
+    assert segunda.usage_by_role == primera.usage_by_role
+    assert [f.id for f in segunda.published] == [f.id for f in primera.published]
+    assert report.mode == "live"
+
+
+def test_una_huella_del_verificador_que_no_casa_invalida_el_replay(tmp_path: Path) -> None:
+    # El nodo `verify` traga un fallo permanente del modelo y deja el hallazgo
+    # unverified. Una grabación caducada no es eso: el *replay* tiene que abortar.
+    from dataclasses import replace
+
+    from agent_review.models_registry import ModelRegistry
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(database_url="", redis_url="")
+    roles = ModelRegistry.from_settings(settings, gated=False).roles
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+
+    def _port(role: str) -> _ScriptedPort:
+        if role == "verifier":
+            return _ScriptedPort(json.dumps({"verdict": "unproven", "reason": "guion"}))
+        if role == "orchestrator":
+            return _ScriptedPort(
+                json.dumps({"depth": "full", "reason": "toca código"}),
+                json.dumps({"intent": "subir amor"}),
+                json.dumps({"reviewers": [{"role": "correctness", "reason": "lógica"}]}),
+            )
+        payload = json.loads(_finding_payload())
+        payload["findings"][0]["severity"] = "P1"
+        return _ScriptedPort(json.dumps(payload))
+
+    vivo = harness.CaseModels.recording(roles, recording, _port)
+    harness.evaluate_graph_detail(
+        case, settings=settings, models=vivo, mode="live", recording=recording
+    )
+    assert recording.order is not None
+    mutated = [
+        replace(call, fingerprint="sha256:" + "0" * 64) if call.role == "verifier" else call
+        for call in recording.order
+    ]
+    assert any(call.role == "verifier" for call in recording.order), (
+        "el verificador tenía que llamar"
+    )
+    stale = Recording(
+        case=recording.case,
+        case_fingerprint=recording.case_fingerprint,
+        calls={},
+        order=mutated,
+        config=harness.CONFIG_GRAFO,
+    )
+    replay = harness.CaseModels.replay(roles, stale, case)
+    with pytest.raises(FingerprintMismatch, match="verifier"):
+        harness.evaluate_graph_detail(
+            case, settings=settings, models=replay, mode="replay", recording=stale
+        )
+
+
+def _grabar_grafo(
+    case: Case, settings: object, port_for_role: object
+) -> tuple[Recording, harness.Run]:
+    from agent_review.models_registry import ModelRegistry
+
+    roles = ModelRegistry.from_settings(settings, gated=False).roles  # type: ignore[arg-type]
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    vivo = harness.CaseModels.recording(roles, recording, port_for_role)  # type: ignore[arg-type]
+    run = harness.run_graph_case(case, settings=settings, models=vivo)  # type: ignore[arg-type]
+    return recording, run
+
+
+def test_el_grafo_de_produccion_lee_con_el_denylist_del_perfil(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Lo que el perfil veta, el lector del caso tampoco lo sirve: como el worker.
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(
+        database_url="",
+        redis_url="",
+        repo_profile={"context_denylist": ["config/secrets/**"]},
+    )
+    pedidos: list[tuple[str, ...]] = []
+    original = harness.fixture_reader_factory
+
+    def espia(caso: Case, *, denylist: tuple[str, ...] = ()) -> object:
+        pedidos.append(denylist)
+        return original(caso, denylist=denylist)
+
+    monkeypatch.setattr(harness, "fixture_reader_factory", espia)
+    _grabar_grafo(case, settings, lambda role: _ScriptedPort(json.dumps({"findings": []})))
+    assert pedidos == [("config/secrets/**",)]
+    secreto = tmp_path / "fixtures" / "head" / "config" / "secrets"
+    secreto.mkdir(parents=True)
+    (secreto / "k.txt").write_text("clave\n", encoding="utf-8")
+    lector = original(case, denylist=("config/secrets/**",))
+    assert lector is not None
+    abierto = lector("r", "H", "B", "")
+    assert abierto.read_file("config/secrets/k.txt") is None
+    assert abierto.read_file("src/x.py") is not None
+
+
+def test_el_grafo_de_produccion_corre_en_serie(tmp_path: Path) -> None:
+    # Las personas comparten presupuesto, y reserva la primera que llega: en
+    # paralelo, quién se queda sin él dependería de los hilos y el replay no
+    # reproduciría la grabación. Ninguna llamada se solapa con otra.
+    import threading
+    import time
+
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(database_url="", redis_url="")
+    cerrojo = threading.Lock()
+    estado = {"activas": 0, "maximo": 0}
+
+    class _Lenta(_ScriptedPort):
+        def complete(self, **kwargs: object) -> LlmReply:  # type: ignore[override]
+            with cerrojo:
+                estado["activas"] += 1
+                estado["maximo"] = max(estado["maximo"], estado["activas"])
+            time.sleep(0.005)
+            try:
+                return super().complete(**kwargs)  # type: ignore[arg-type]
+            finally:
+                with cerrojo:
+                    estado["activas"] -= 1
+
+    recording, _run = _grabar_grafo(
+        case, settings, lambda role: _Lenta(json.dumps({"findings": []}))
+    )
+    roles = {call.role for call in recording.order or ()}
+    assert len(roles) > 2, "el grafo despacha varias personas"
+    assert estado["maximo"] == 1
+    otra, _segunda = _grabar_grafo(
+        case, settings, lambda role: _Lenta(json.dumps({"findings": []}))
+    )
+    assert [c.role for c in otra.order or ()] == [c.role for c in recording.order or ()]
+
+
+def test_la_corrida_del_grafo_dice_su_roster_y_si_alguna_persona_lee(tmp_path: Path) -> None:
+    # La atribución necesita las personas que entraron y si alguna leía ficheros:
+    # sin un rol con herramientas, lo que pide otro fichero es `invisible`.
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    sin_lectura = Settings(database_url="", redis_url="", review_tools_roles="")
+    _rec, run = _grabar_grafo(
+        case, sin_lectura, lambda role: _ScriptedPort(json.dumps({"findings": []}))
+    )
+    assert run.tools is False
+    assert run.roster, "el orquestador o la puerta dicen quién entra"
+
+    con_lectura = Settings(database_url="", redis_url="", review_tools_roles="correctness")
+    _rec, run = _grabar_grafo(
+        case, con_lectura, lambda role: _ScriptedPort(json.dumps({"findings": []}))
+    )
+    assert run.tools is True
+
+
+def test_el_informe_puntua_tres_momentos() -> None:
+    # 088 AF7: lo que encontró el grafo, lo que deja pasar la política y lo
+    # publicado. La cabecera sigue siendo la de `merged`.
+    case = _case(expected=[Label(id="A", match=("mark_done",))])
+    hallazgo = _finding(fid="a", title="mark_done", line=1)
+    ruido = _finding(fid="z", title="ruido", line=3)
+    report = measure(
+        case,
+        [hallazgo, ruido],
+        moments={"merged": [hallazgo, ruido], "policy": [hallazgo], "published": []},
+    )
+    assert set(report.moments) == {"merged", "policy", "published"}
+    assert report.moments["merged"]["tp"] == report.counts["tp"]
+    assert report.moments["merged"]["recall"] == report.metrics["recall"]
+    assert report.moments["merged"]["precision"] == 0.5
+    assert report.moments["policy"]["precision"] == 1.0
+    assert report.moments["published"]["published"] == 0
+    assert report.moments["published"]["recall"] == 0.0
+
+
+def test_la_corrida_del_grafo_trae_lo_que_pasa_la_politica_y_lo_publicado(
+    tmp_path: Path,
+) -> None:
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    _rec, run = _grabar_grafo(
+        case,
+        Settings(database_url="", redis_url=""),
+        lambda role: _ScriptedPort(json.dumps({"findings": []})),
+    )
+    merged = {f.id for f in run.published}
+    kept = {f.id for f in run.kept}
+    shown = {f.id for f in run.shown}
+    assert shown <= kept <= merged
+
+
+def test_el_informe_por_rol_puntua_solo_a_quien_tiene_etiquetas() -> None:
+    # 088 AF8: cada rol con sus etiquetas, sus trampas y su coste. Un rol sin
+    # etiquetas no recibe recall ni precision, pero sí cuenta trampas y llamadas.
+    case = _case(
+        expected=[Label(id="A", match=("mark_done",))],
+        must_not_report=[Label(id="T", match=("trampa",))],
+    )
+    suyo = _finding(fid="correctness-1", title="mark_done", line=1)
+    ajeno = _finding(fid="x", title="trampa", line=9)
+    report = measure(
+        case,
+        [suyo, ajeno],
+        moments={"merged": [suyo, ajeno], "policy": [suyo], "published": [suyo]},
+        sources={"x": "security"},
+        usage_by_role={
+            "correctness": {"prompt": 10, "completion": 5, "calls": 1},
+            "verifier": {"prompt": 7, "completion": 3, "calls": 2},
+        },
+    )
+    assert set(report.by_role) == {"correctness", "security", "verifier"}
+    correctness = report.by_role["correctness"]
+    assert correctness["labels"] == 1 and correctness["scored"] is True
+    assert correctness["calls"] == 1 and correctness["tokens"] == 15
+    assert correctness["merged"]["recall"] == 1.0
+    assert correctness["merged"]["precision"] == 1.0
+    security = report.by_role["security"]
+    assert security["scored"] is False
+    assert security["merged"]["fp_labeled"] == 1
+    assert security["merged"]["recall"] is None and security["merged"]["precision"] is None
+    assert security["policy"]["findings"] == 0
+    assert report.by_role["verifier"]["calls"] == 2
+
+
+def test_persona_of_lee_finding_sources_y_si_falta_el_prefijo_del_id() -> None:
+    hallazgo = _finding(fid="security-3", title="t")
+    assert harness.persona_of(hallazgo, {}) == "security"
+    assert harness.persona_of(hallazgo, {"security-3": "arch"}) == "arch"
+    assert harness.persona_of(_finding(fid="f", title="t"), {}) == ""
+
+
+def test_la_corrida_por_rol_suma_casos_y_avisa_de_la_muestra_corta() -> None:
+    def informe(n_labels: int) -> harness.Report:
+        case = _case(expected=[Label(id=f"L{i}", match=(f"cosa{i}",)) for i in range(n_labels)])
+        hallazgo = _finding(fid="correctness-0", title="cosa0", line=1)
+        return measure(
+            case,
+            [hallazgo],
+            moments={"merged": [hallazgo], "policy": [hallazgo], "published": [hallazgo]},
+            usage_by_role={"correctness": {"prompt": 1, "completion": 1, "calls": 1}},
+        )
+
+    corta = harness.aggregate_by_role([informe(2)])
+    assert corta["correctness"]["sample"] == "insuficiente"
+    total = harness.aggregate_by_role([informe(2), informe(3)])
+    correctness = total["correctness"]
+    assert correctness["labels"] == 5 and correctness["sample"] == "ok"
+    assert correctness["cases"] == 2 and correctness["calls"] == 2
+    assert correctness["merged"]["tp"] == 2
+    assert correctness["merged"]["recall"] == 0.4
+    lines = harness.format_by_role(total)
+    assert lines[1].startswith("correctness") and "0.40/1.00/0" in lines[1]
+    assert lines[-1].startswith("total")
+
+
+def test_run_graph_case_pasa_publish_quota_a_publication_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # AF16 dejó el cupo en `build_graph`; el harness tiene que pasarlo también a
+    # `publication_plan`, si no el informe recorta con el de fábrica.
+    from agent_review.ranking import PUBLISH_QUOTA
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    settings = Settings(database_url="", redis_url="")
+    vistos: list[int] = []
+    original = harness.publication_plan
+
+    def espia(state: object, *, publish_quota: int = PUBLISH_QUOTA) -> object:
+        vistos.append(publish_quota)
+        return original(state, publish_quota=publish_quota)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(harness, "publication_plan", espia)
+    de_fabrica: list[int] = []
+    original_build = harness.build_graph
+
+    def build_espia(**kwargs: object) -> object:
+        de_fabrica.append(int(kwargs["publish_quota"]))  # type: ignore[arg-type]
+        return original_build(**kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(harness, "build_graph", build_espia)
+    _grabar_grafo(case, settings, lambda role: _ScriptedPort(json.dumps({"findings": []})))
+    assert vistos == [PUBLISH_QUOTA]
+    assert de_fabrica == [PUBLISH_QUOTA]
+
+    vistos.clear()
+    de_fabrica.clear()
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        config=harness.CONFIG_GRAFO,
+    )
+    from agent_review.models_registry import ModelRegistry
+
+    roles = ModelRegistry.from_settings(settings, gated=False).roles
+    models = harness.CaseModels.recording(
+        roles,
+        recording,
+        lambda role: _ScriptedPort(json.dumps({"findings": []})),
+    )
+    harness.run_graph_case(case, settings=settings, models=models, publish_quota=2)
+    assert vistos == [2]
+    assert de_fabrica == [2]
+
+
+def test_run_graph_case_acepta_settings_overlayados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # El overlay del YAML es AF19; aquí basta con inyectar Settings ya cambiados.
+    from agent_review.settings import Settings
+
+    case = _case_con_fixtures(tmp_path)
+    factory = Settings(database_url="", redis_url="")
+    prompts = {role: dict(body) for role, body in factory.node_prompts.items()}
+    prompts["select"] = {"guide": prompts["select"]["guide"] + "\n# candidata"}
+    overlay = factory.model_copy(update={"verifier_max_findings": 3, "node_prompts": prompts})
+    capturado: dict[str, object] = {}
+    original = harness.graph_arguments
+
+    def espia(*args: object, **kwargs: object) -> dict[str, object]:
+        result = original(*args, **kwargs)  # type: ignore[arg-type]
+        capturado.update(result)
+        return result
+
+    monkeypatch.setattr(harness, "graph_arguments", espia)
+    _grabar_grafo(case, overlay, lambda role: _ScriptedPort(json.dumps({"findings": []})))
+    assert capturado["verifier_max_findings"] == 3
+    guias = capturado["orchestrator_guides"]
+    assert isinstance(guias, dict)
+    assert str(guias["select"]).endswith("# candidata")
+
+
+def test_case_models_mixto_pone_un_rol_en_vivo_y_el_resto_en_replay(tmp_path: Path) -> None:
+    # Gancho del examen (AF20): no corre el grafo ni las *k* pasadas.
+    case = _toy_case(tmp_path)
+    recording = Recording(
+        case=case.name,
+        case_fingerprint=case_fingerprint(case),
+        calls={},
+        order=[],
+        config=harness.CONFIG_GRAFO,
+    )
+    vivo = _ScriptedPort("{}")
+    models = harness.CaseModels.mixed(
+        {"verifier": "m", "correctness": "m"},
+        recording,
+        case,
+        lambda role: vivo,
+        live_roles={"verifier"},
+    )
+    assert models.port_for("verifier") is vivo
+    replay = models.port_for("correctness")
+    assert isinstance(replay, ReplayLlm)
+    assert replay is models.port_for("correctness")

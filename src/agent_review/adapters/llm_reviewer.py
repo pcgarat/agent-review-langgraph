@@ -596,9 +596,13 @@ class LlmReviewer:
                     len(entries),
                 )
                 event("error", text="el lote no dejó hallazgos publicables")
-                for path in paths:
-                    missing.setdefault(path, SkipReason.FAILED)
-                continue
+                # Sin los campos que lee el parser no se sabe qué encontró: el lote no
+                # cuenta como revisado (ADR-0047). Si son hallazgos completos que caen
+                # fuera del diff, el modelo sí lo leyó: queda el aviso (088 AF41).
+                if not any(_is_complete(entry) for entry in entries):
+                    for path in paths:
+                        missing.setdefault(path, SkipReason.FAILED)
+                    continue
             findings.extend(kept)
             anchored.extend(kept)
             closed_paths.extend(paths)
@@ -1184,19 +1188,38 @@ def _accumulate_usage(acc: ToolUsage, loop: LoopResult) -> ToolUsage:
     )
 
 
-def _filter_served_evidence(evidence: list[str], readings: ReadingRegistry) -> list[str]:
+def _filter_served_evidence(
+    evidence: list[str],
+    readings: ReadingRegistry,
+    files: dict[str, FileDiff],
+) -> list[str]:
     """Quita citas `path:line` que el bucle no sirvio (014 H7, 023 S1).
 
     Una lectura de cuerpo de la misma `ref` que cubre la linea; `outline`, `grep`
-    y las lecturas de `base` no prueban un hallazgo sobre `head`.
+    y las lecturas de `base` no prueban un hallazgo sobre `head`. Una cita a una
+    linea de los hunks del diff (añadida o de contexto) sí está servida: el diff
+    va en el prompt. Quitarla dejaba como primera cita la de un fichero leido
+    fuera del diff, y L0 tiraba el hallazgo (088, deuda D47).
     """
     kept: list[str] = []
     for item in evidence:
         path = citation_path(item)
-        if path and not readings.serves(path, line=citation_line(item)):
+        line = citation_line(item)
+        if path and not _in_diff_hunks(files, path, line) and not readings.serves(path, line=line):
             continue
         kept.append(item)
     return kept
+
+
+def _in_diff_hunks(files: dict[str, FileDiff], path: str, line: int | None) -> bool:
+    """¿La cita apunta a una linea que el prompt ya llevaba en el diff?"""
+    key = file_key(files, path)
+    if key is None:
+        return False
+    if line is None:
+        return True
+    diff = files[key]
+    return line in diff.added or line in diff.context
 
 
 # Cita `ruta:línea` dentro de un texto libre (el `failure_scenario`). La ruta lleva
@@ -1282,6 +1305,24 @@ def _covering_reading(readings: ReadingRegistry | None, path: str, line: int | N
     return path
 
 
+def _persona_id(persona: str, raw: object) -> str:
+    """El id que dio el modelo, con la persona delante si no la trae (088 AF5).
+
+    Todo el estado va por id (`finding_sources`, veredictos, lecturas): si dos
+    personas devuelven el mismo id, la segunda pisaba a la primera y el hallazgo
+    se atribuía a quien no lo encontró. Vacío si el modelo no dio id.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    return text if text.startswith(f"{persona}-") else f"{persona}-{text}"
+
+
+def _is_complete(entry: dict[str, Any]) -> bool:
+    """`True` si la entrada trae los campos sin los que no hay hallazgo."""
+    return all(str(entry.get(key, "")).strip() for key in ("title", "why_it_matters", "file"))
+
+
 def _to_finding(
     entry: dict[str, Any],
     files: dict[str, FileDiff],
@@ -1292,7 +1333,7 @@ def _to_finding(
     title = str(entry.get("title", "")).strip()
     why = str(entry.get("why_it_matters", "")).strip()
     path = str(entry.get("file", "")).strip()
-    if not title or not why or not path:
+    if not _is_complete(entry):
         return None
     key = file_key(files, path)
     if key is None:
@@ -1303,7 +1344,7 @@ def _to_finding(
         str(item).strip() for item in _as_list(entry.get("evidence")) if str(item).strip()
     ]
     if readings is not None:
-        evidence_in = _filter_served_evidence(evidence_in, readings)
+        evidence_in = _filter_served_evidence(evidence_in, readings, files)
     cite = cite_text(evidence_in)
     # 008 CX5 / D2 / D13: L0 manda; el `pre_existing` del modelo se ignora.
     l0 = evaluate_l0(file_diff, hint=hint, cite=cite)
@@ -1320,7 +1361,8 @@ def _to_finding(
     evidence = evidence_in or [f"{key}:{line} {line_text.strip()}".strip()]
     subject = entry.get("protected_subject") or guess_protected_subject(f"{title} {why}")
     payload = {
-        "id": str(entry.get("id") or f"{persona}-{slug(key)}-{line}-{slug(title)[:24]}"),
+        "id": _persona_id(persona, entry.get("id"))
+        or f"{persona}-{slug(key)}-{line}-{slug(title)[:24]}",
         "title": shorten_title(title),
         "severity": _severity(entry.get("severity")),
         "file": key,

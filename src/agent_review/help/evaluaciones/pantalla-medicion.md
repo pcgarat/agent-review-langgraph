@@ -14,7 +14,7 @@ La ficha de una medición enseña su resultado sobre los casos de referencia: un
 |---|---|
 | El título | El mismo nombre que en la lista: qué se hizo y sobre qué casos, por ejemplo «Repetición · 7 casos». La pestaña añade la hora («Repetición · 7 casos · 2:40»), o la fecha si no es de hoy |
 | Etiqueta de color | El [resultado](glosario#resultado): Aprobada, Controles fallidos, No medible, Mejora, Empeora, Sin diferencia clara, Diagnóstico o En curso |
-| Etiquetas grises | El [modo](glosario#modo) (Repetición, En vivo, Reviews completas), el [origen](glosario#origen) (escritorio, consola) y, si se marcaron, [lee otros ficheros](glosario#leer-otros-ficheros) y [verificador](glosario#verificador) |
+| Etiquetas grises | El [modo](glosario#modo) (Repetición, En vivo, Reviews completas), el [origen](glosario#origen) (escritorio, consola), la [configuración](glosario#configuracion) que se midió (Grafo de producción, De fábrica…) y, si estaban encendidos, [lee otros ficheros](glosario#leer-otros-ficheros) y [verificador](glosario#verificador). En el grafo de producción esas dos dicen lo que tenían los diales |
 | Etiqueta naranja «con la candidata gr-…» | La medida usó una [grabación candidata](glosario#grabacion-candidata). Púlsala para abrirla |
 | Línea gris | La fecha y hora locales, el identificador (`ev-…`), el [commit de la medición](glosario#commit-de-la-medicion) (o «sin commit») y la [versión del código](glosario#version-del-codigo) (`sha256:…`) |
 
@@ -28,15 +28,31 @@ La ficha de una medición enseña su resultado sobre los casos de referencia: un
 | Columna | Qué enseña |
 |---|---|
 | **Caso** | El [caso](glosario#caso) de referencia |
-| **Configuración** | Con qué [configuración](glosario#configuracion) se midió: De fábrica, Por grupos o Del despliegue |
+| **Configuración** | Con qué [configuración](glosario#configuracion) se midió: Grafo de producción, De fábrica, Por grupos o Del despliegue |
 | **Encontrados** | Cuántos defectos esperados encontró, por ejemplo «2 de 3 · 67 %». «no medible» si ese caso no tiene medida; «sin grabación», en gris, si aún no se ha grabado. Ver [encontrados](glosario#encontrados) |
 | **Veredicto** | Solo en una comparativa, unas reviews completas o una comparación: Referencia, Mejora, Empeora o Sin diferencia clara. Ver [veredicto](glosario#veredicto) |
 | **Controles** | Etiquetas de los [controles obligatorios](glosario#control-obligatorio) que fallaron: P0 no encontrado, Señuelo publicado o Parte sin revisar. Pasa el ratón para ver el detalle. «No medible» en rojo es un [caso no medible](glosario#caso-no-medible) y su tooltip dice el motivo. «sin grabación» en gris es un caso que aún no se ha grabado: no es un fallo ([sin grabación](glosario#sin-grabacion)) |
-| **Por qué se perdió** | Cada anotación que no se encontró, como `nombre: motivo`. Ver [motivo](glosario#motivo) |
+| **Por qué se perdió** | Cada anotación que no se encontró, como `nombre: motivo`. En una medida del grafo de producción también sale la que el grafo encontró y no se publicó: [Lo refutó el verificador](glosario#motivo-refutado), [Lo filtró la política](glosario#motivo-filtrado-por-la-politica) o [No entró en el cupo](glosario#motivo-fuera-del-cupo); su tooltip dice qué hallazgo era. Ver [motivo](glosario#motivo) |
 | **Ficha** | Solo en unas reviews completas: «Abrir» lleva a la [ficha](glosario#ficha) de la review de ese caso |
 
 > [!TIP]
 > La columna «Por qué se perdió» solo lista lo que falló. Si un caso tiene el 100 % de encontrados y la columna vacía, lo encontró todo y no publicó ningún señuelo.
+
+## Por rol
+
+Debajo de la tabla, «Por rol» suma los casos por persona ([por rol](glosario#informe-por-rol)). Arriba eliges el [punto de medida](glosario#punto-de-medida): Lo encontrado, Tras la política o Lo publicado. Al lado, el total de llamadas y tokens de la medición.
+
+| Columna | Qué enseña |
+|---|---|
+| **Rol** | La [persona](glosario#persona), o el verificador y el orquestador, que solo cuentan por su coste |
+| **Anotaciones** | Cuántas anotaciones de esa persona hay en los casos |
+| **Muestra** | Suficiente, Muestra insuficiente o Sin anotaciones. Ver [muestra por rol](glosario#muestra-por-rol) |
+| **Encontrados** y **Precisión** | Los de esa persona en el punto elegido. «—» si no tiene anotaciones |
+| **Señuelos** | Los [señuelos](glosario#senuelo) que publicó esa persona en el punto elegido |
+| **Hallazgos** | Cuántos hallazgos suyos quedan en el punto elegido |
+| **Llamadas** y **Tokens** | Lo que gastó en el modelo |
+
+No sale en las mediciones anteriores al informe por rol. Una comparativa o unas reviews completas solo traen Lo encontrado, sin llamadas ni tokens: los otros puntos salen «—».
 
 ## Un ejemplo leído fila a fila
 
@@ -69,7 +85,7 @@ El veredicto no mira solo los encontrados: también la precisión, los ficheros 
 
 ## Para profundizar
 
-La ficha lee `GET /api/eval-runs/{id}` y pinta las celdas en `escritorio/src/panels/desk/EvalCard.tsx`. Cada celda guarda el informe del cotejo de hallazgos (`report`, con `metrics` y `counts`), los controles (`gates`), la atribución (`attribution`) y, en un lanzamiento, la clave de la review (`review_key`). El resultado (en el código, la conclusión) lo calcula `eval_runs.conclude()` al cerrar la última celda; los controles, `banco.gate_hits()`; el motivo, `eval_runs._cause()`. El aviso de la prueba de regresión lo calcula el escritorio (`strictVerdict()`) con la misma regla que `make eval STRICT=1`: un control fallido o un caso no medible, salvo «sin grabación». Qué celda es «sin grabación» lo decide `isUnrecorded()`, la misma regla que `conclude()`: el motivo empieza por «sin grabación».
+La ficha lee `GET /api/eval-runs/{id}` y pinta las celdas en `escritorio/src/panels/desk/EvalCard.tsx`. Cada celda guarda el informe del cotejo de hallazgos (`report`, con `metrics` y `counts`), los controles (`gates`), la atribución (`attribution`) y, en un lanzamiento, la clave de la review (`review_key`). El resultado (en el código, la conclusión) lo calcula `eval_runs.conclude()` al cerrar la última celda; los controles, `banco.gate_hits()`; el motivo, `eval_runs.attribute()` y `eval_runs._cause()`. La tabla «Por rol» es `by_role` de la misma respuesta, que la API suma con `eval_runs.aggregate_by_role()` (`RoleReport.tsx`). El aviso de la prueba de regresión lo calcula el escritorio (`strictVerdict()`) con la misma regla que `make eval STRICT=1`: un control fallido o un caso no medible, salvo «sin grabación». Qué celda es «sin grabación» lo decide `isUnrecorded()`, la misma regla que `conclude()`: el motivo empieza por «sin grabación».
 
 «Comparar con…» llama a `GET /api/eval-runs/{id}/compare/{otra}`, que aplica `harness.compare()` celda a celda (`eval_jobs.compare_runs()`), lo mismo que `EVAL_COMPARE` contra un fichero en la consola.
 

@@ -1,4 +1,4 @@
-Última modificación: 2026-12-24 | Creado: 2026-10-11
+Última modificación: 2026-12-27 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -71,9 +71,70 @@ copia de este repo. Cada uno trae `labels.yaml`, `diff.patch` y los árboles
 la forma del PR 107 (070) tienen `recorded.json` del 2026-12-12
 ([068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md),
 [ADR-0070](adr/0070-el-defecto-anclado-es-hallazgo.md),
-[ADR-0073](adr/0073-el-defecto-anclado-y-el-supuesto.md)). `make eval` reproduce
-esa grabación. `l-nomina` sigue sin grabación: se imprime el oráculo y no hay
-recall.
+[ADR-0073](adr/0073-el-defecto-anclado-y-el-supuesto.md)). `make eval CONFIG=correctness`
+reproduce esa grabación. `l-nomina` sigue sin grabación: se imprime el oráculo y
+no hay recall.
+
+La medida tiene tres configuraciones
+([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)):
+
+- **`grafo`**, la de `make eval` sin más: el grafo de producción con los diales
+  de fábrica. Orquestador (`depth`, `intent`, `select`), todas las personas con
+  modelo y herramientas según `review_tools_roles`, `seams` si tiene modelo, el
+  verificador con los textos del dial y la política bajo el techo `report`. Lo
+  monta `review_assembly`, lo mismo que el worker, con el VCS y los fixtures del
+  caso y presupuestos en memoria (`harness.run_graph_case`). El lector del caso
+  niega lo que niega el del worker: el `context_denylist` del perfil. Cada rol
+  tiene su puerto (`harness.CaseModels`) y la grabación guarda quién hizo cada
+  llamada. El grafo corre en serie (`max_concurrency=1` y un verificador a la
+  vez): las personas comparten presupuesto y reserva la primera que llega, así
+  que en paralelo cuál se queda sin él dependería de los hilos y el *replay* no
+  reproduciría la grabación. La atribución toma de la corrida las personas que
+  entraron (`skill_roster` o, sin orquestador, la puerta), las declinadas y si
+  alguna lee ficheros. Los diales de la medida son los de fábrica en cualquier
+  máquina: un dial no se lee del entorno ni del `.env`.
+  Graba en `recorded_grafo.json`, que tienen los siete casos (regrabados el
+  2026-12-24 tras D47). Un caso sin `fixtures/head` no se mide con esta
+  configuración.
+  Grabar el grafo con la clave del stack, y no con la del `.env` local, es
+  correr `scripts/eval.py record` en un contenedor de un solo uso de
+  `eval-worker` con `tests/eval` montado con escritura, como `make eval-promover`.
+- **`correctness`**, la medida de siempre: un revisor, sin orquestador ni
+  `seams`, con `TOOLS` y `VERIFIER` como interruptores. Lee `recorded.json` o
+  `recorded_tools.json`. `TOOLS=1` y `VERIFIER=1` la eligen solos, también con
+  `LIVE=1`.
+- **`completa`**, la grabación completa: el grafo de `grafo` en un modo del
+  harness (`run_graph_case(completa=True)`), no del producto. El orquestador va
+  envuelto en `CompleteOrchestrator`: se graba la respuesta real de `depth` y de
+  `select`, pero el grafo sigue con `depth` `full` y con `select` proponiendo
+  todas las personas, que `roster` recorta a las que admite la puerta. El
+  verificador juzga todos los candidatos no grounded: sin presupuesto, sin tope
+  (`COMPLETA_SIN_TOPE`) y con todas las severidades en el umbral
+  (`VerifyAllPolicy`; la política decide igual). El presupuesto de las personas
+  se queda, porque entra en la nota de `select`: si una lo agota, o queda un
+  candidato sin verificar, la grabación no vale. Las personas reciben los mismos
+  prompts que en `grafo`. Graba en `recorded_completa.json` con
+  `make eval-completa`, que deja una candidata. El veredicto de un hallazgo no
+  depende de qué otros se verificaron, pero su `id` lleva la persona que
+  representa al grupo en el merge, y con otro roster puede ser otra.
+  `make eval-barrido` mide, sin red, las variantes de roster, verificador,
+  política, cupo e inline sobre esa grabación (`tests/eval/barrido.py`). El
+  verificador no se re-sirve por huella: se adjunta el veredicto del mismo
+  grupo de merge. Un caso sin `recorded_completa.json` sale inválido con
+  `sin completa`. La candidata de configuración vive en
+  `tests/eval/candidatas/` y se aplica encima de la fábrica.
+  `make eval-examen NODO=… CANDIDATA=…` pone un nodo en vivo, reproduce el
+  resto desde la completa y da el veredicto con el ruido de *k* pasadas
+  (`tests/eval/examen.py`). `compare()` no entra en ese veredicto.
+
+La grabación declara su configuración (`config`; sin la clave es `correctness`).
+Usada con la otra, la medida sale inválida con el motivo antes de la primera
+llamada. Medir en vivo o grabar el grafo avisa antes del mínimo de llamadas; la
+completa lo calcula con un ensayo del grafo sin modelo (puerta, lotes y personas
+de verdad, una llamada por lote) y avisa de que el verificador va aparte, sin
+tope.
+Una grabación que deja lotes sin revisar (el proveedor rechazó la llamada, un
+error de parseo) no se guarda, ni en fichero ni como candidata: la consola sale 2.
 
 `l-despensa` es el caso de la forma del 107: `auto` con `batch_max_chars: 1700` lo
 parte en tres lotes, el llamador (`tienda/pedido.py`) y el llamado
@@ -94,20 +155,29 @@ idéntico en `base` y en `head`, así que el diff no lo trae. Sin herramientas d
 lectura ese fichero no se ve.
 
 ```bash
-make eval                  # replay de la fábrica (grabación del 2026-12-12)
+make eval                  # replay del grafo de producción (recorded_grafo.json)
+make eval CONFIG=correctness  # replay de un revisor (grabación del 2026-12-12)
 make eval STRICT=1         # sale 1 si una compuerta falla (P0, trampa, lote); 2 si hay medida inválida
 make eval TOOLS=1          # con herramientas, cuando el caso ya tenga grabación
 make eval VERIFIER=1       # además el verificador L2 (implica TOOLS)
 make eval LIVE=1           # corrida real, sin grabar (marca live, fuera de CI)
-make eval RECORD=1         # graba recorded.json de cada caso contra el modelo real
+make eval LIVE=1 TOOLS=1   # corrida real de correctness con herramientas, no del grafo
+make eval RECORD=1         # graba recorded_grafo.json de cada caso contra el modelo real
+make eval RECORD=1 CONFIG=correctness  # graba recorded.json
 make eval RECORD=1 TOOLS=1 # graba la variante con herramientas (recorded_tools.json)
 make eval-banco            # fábrica y auto; auto no lee recorded.json
 make eval-buscar           # sale con error y no llama al proveedor
 make eval-promover CANDIDATA=gr-…  # con el stack en marcha: escribe en su caso una candidata del escritorio
+make eval-maestro REPO=… PR=…      # con el stack en marcha: pistas de una review claude frente a una llm
+make eval-completa CASE=s-reembolso  # con el stack en marcha: grabación completa en vivo, deja una candidata
+make eval-barrido CASE=s-reembolso   # replay sin red sobre recorded_completa.json; tabla de variantes
+make eval-examen NODO=verifier CANDIDATA=<nombre> CASE=s-reembolso  # un nodo en vivo; k pasadas
+make eval-apartar CASO=<dir>      # con el stack en marcha: guarda en Postgres un caso apartado de fuera del repo
+make eval-apartados              # con el stack en marcha: mide vistos y apartados; solo agregados
 uv run --extra dev python scripts/eval.py report --case tests/eval/gold/s-reembolso
 ```
 
-`make eval` es la guardia de la configuración de fábrica
+`make eval CONFIG=correctness` es la guardia de la configuración de fábrica
 ([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)): `entero`, lote de 20 000,
 sin herramientas, solo `correctness`. Escribe el informe en la salida estándar
 y las compuertas en la de error. Sale 0 aunque falte un P0 o se publique una
@@ -126,7 +196,8 @@ publica dos trampas ya etiquetadas, `faltantes-por-linea` y `csrf-predecible`.
 `make ci` no lleva
 `STRICT` ni `eval-banco` ni `eval-buscar`.
 
-`make eval-banco` cruza cada caso con la fábrica y con `auto`. Antes de las
+`make eval-banco` cruza cada caso con la fábrica y con `auto`, las dos de la
+configuración `correctness`. Antes de las
 celdas imprime el documento de cada configuración, con el hash de la guía de
 `correctness`. La grabación de `auto` sería `recorded-auto.json`; no existe, y
 la celda es medida inválida, no el recall de `recorded.json`. Con el lote de
@@ -170,9 +241,13 @@ D12); las iniciativas cerradas los citan con ese nombre.
 (una candidata del escritorio entra con `make eval-promover`). Un cambio que
 altera lo que recibe el modelo invalida el fingerprint y el *replay* aborta en
 vez de medir el pasado
-([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). La CLI pasa la
+([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)). El verificador y
+el orquestador no tragan esa huella: si lo hicieran, el *replay* puntuaría otra
+review. La CLI pasa la
 guía de fábrica de `correctness`, la misma que monta el worker sin un dial
-publicado. El harness vive en `tests/eval/harness.py` (sin paquete); el núcleo que lo
+publicado. El harness vive en `tests/eval/harness.py` (sin paquete); el barrido
+en `tests/eval/barrido.py`, el examen en `tests/eval/examen.py` y la candidata
+en `tests/eval/candidata.py`; el núcleo que lo
 corre, en `src/agent_review/eval_jobs.py`; la CLI, en `scripts/eval.py`.
 
 Una grabación guarda `order`: la lista de llamadas en el orden en que ocurrieron,
@@ -198,8 +273,9 @@ El caso puede fijar su reparto en `labels.yaml` con `scope.diff_strategy` y
 caso se parte en grupos, porque una review con grupos sin presupuesto no lanza ningún
 par y sale vacía sin decirlo; `scope.budget_tokens_per_pr` es la otra palanca.
 
-Grabar necesita un modelo para el rol `correctness` y una credencial real:
-`make eval RECORD=1`, con `LLM_API_KEY` (o la clave que referencie el registro) en el
+Grabar necesita una credencial real y un modelo para cada rol que se graba (en
+`grafo`, todos los que tienen modelo en el registro de fábrica; en `correctness`,
+el de `correctness`): `make eval RECORD=1`, con `LLM_API_KEY` (o la clave que referencie el registro) en el
 `.env`. El eval usa el registro de fábrica (`Settings().models_registry`, lo que sembró
 la migración `0006`), no lo publicado, y no mira el dial `llm_reviewer_enabled`. Una grabación nueva produce otros hallazgos: antes
 de dar una grabación por buena, cada hallazgo publicado sin etiqueta se juzga
@@ -219,7 +295,25 @@ El informe (`harness.Report`, serializado por `to_json`) no es solo recall: llev
 `operations` (peticiones servidas por herramienta y modo: `read_file:outline`,
 `grep:regex`…) y `skipped` (ficheros omitidos por motivo, incluido `budget`). Los
 tres explican de dónde sale el número, porque una palanca que se paga y no se usa
-no se ve en un total de tokens. Cuando vuelva a haber baseline, uno por
+no se ve en un total de tokens. `moments` puntúa tres puntos de la review
+([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md) AF7): `merged` (lo
+que encontró el grafo), `policy` (lo que deja pasar la política) y `published` (lo
+que entra en el cupo del comentario), cada uno con `tp`, `fp`, `fp_labeled`, `fn`,
+recall y precision. Los dos últimos salen de `graph.build.publication_plan`, la
+misma selección que usa `publish`, sobre el estado final. `counts` y `metrics`
+siguen siendo los de `merged`. `by_role` (AF8) parte lo mismo por rol: la persona
+de cada hallazgo sale de `finding_sources` (o del prefijo del id), y cada rol lleva
+sus etiquetas (`subset` es el rol que debería encontrarla: `correctness`, `security`,
+`reliability`…), sus llamadas y tokens, y por punto de medida sus
+hallazgos, `tp`, `fp`, `fp_labeled`, recall y precision. Un rol sin etiquetas en
+el caso no se puntúa (recall y precision `null`), pero sí cuenta trampas y coste;
+`verifier` y `orchestrator` entran solo por su coste. Al final de la corrida la
+consola imprime la tabla de `harness.aggregate_by_role`, que suma los casos y
+marca `insuficiente` el rol con menos de `MIN_ROLE_LABELS` (5) etiquetas. La suma
+es `eval_runs.aggregate_by_role`: la celda guardada lleva el informe con `moments`
+y `by_role` (`eval_score.score_published`), y `GET /api/eval-runs/{id}` sirve la
+suma de la corrida, que el escritorio pinta sin recalcular (AF11). Una comparativa
+o un lanzamiento solo traen `merged`, sin coste. Cuando vuelva a haber baseline, uno por
 configuración (sin herramientas y con herramientas) y no se comparan entre sí.
 
 Tamaños: **S** un fichero y menos de 40 líneas de diff, **M** de 4 a 6 ficheros y
@@ -238,7 +332,7 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Contrato y dominio | `test_domain`, `test_contracts`, `test_fix_domain` |
 | Política | `test_policy` (reglas, gate, el techo por argumento, la política como documento y su validación al publicar) |
 | Ingesta y API | `test_api`, `test_pending`, `test_queue` |
-| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_orchestrator` (filtro del roster, extractos sin peer, el grafo con `lite`, el material de `learnings` y `previous_comments`, y la cita de un tema protegido), `test_e2e_tooling` |
+| Grafo y publicación | `test_graph` (incluida la review parcial: cabecera, marca y lista plegable; L0 en publish; etiqueta preexistente; `ReviewContext` leído una vez; una huella caducada del verificador no deja el hallazgo `unverified`), `test_scope` (clasificación, prioridad y cobertura de 012; ensamblaje L1), `test_gate` (puerta de entrada de 048: tabla por rol, patrones en la raíz y en subdirectorios, churn, ficheros de criterios y `scope.surfaces`), `test_orchestrator` (filtro del roster, extractos sin peer, el grafo con `lite`, el material de `learnings` y `previous_comments`, la cita de un tema protegido, y una huella caducada que no deja el paso sin leer), `test_orchestrator_guides` (la fábrica de `depth`, `intent` y `select` es el extracto de `step_guide` y el `system` y el `prompt` de cada paso no cambian de huella con la guía inyectada, [ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)), `test_e2e_tooling` |
 | L0 / L1 (008, 070) | `test_verification_l0` (anclaje estricto, cita, `pre_existing` y `context_scope_for`: añadida, contexto, ruta ausente), `test_diff_parser` (lado viejo del diff), `test_llm_reviewer` (L0 en `_to_finding`, el alcance del modelo ignorado, L1 por lote y humildad), `test_graph` (el merge estampa `context_scope` y conserva el de tooling), `test_profile` (`context_docs`) |
 | Hoja de la persona (059) | `test_prompt_assembly` (seis capas, parches, manifiesto y la admisión del defecto anclado, [068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md)), `test_llm_reviewer` (esquema de la skill, `failure_scenario`, `residual_risks` y el protocolo una sola vez), `test_tool_loop` (el bucle no repite un protocolo que el sistema ya trae), `test_eval_harness` (un byte de `references/` cambia la huella), `test_node_prompts` y `test_migrations` (solo `guide`, la `0019` y el aviso que nombra el campo), `test_web_config_api` (la vista, los diales publicados y el tope de la guía) y `test_graph` (ancla 50, las notas que se quedan en el estado y las lecturas que recibe el verificador) |
 | Reintentos | `test_retry`, `test_revision_main` (regresiones B1–B10) |
@@ -267,13 +361,15 @@ fichero; sin `TOOLS=1` el revisor solo ve el diff.
 | Motor y modelos por review (036, 055) | `test_engines` (diales de «Motor», `resolve_roles`, `for_review` y la fijación en la foto del hilo), `test_engines_worker` (montaje por review, DLQ de un modelo no disponible, aparcamiento por modelo, anuncio sin `bindings` y `check_choice`), `test_web_engines` (`engines` en `/api/config`, `400` con `field`, lo que se suelta al cambiar de destino y motor y modelos en las filas), `test_web_launch` (`panel` o `panel-claude`), `test_migrations` (la `0017` copia el binding al dial vacío, respeta `off` y quita la clave) |
 | Diales y migraciones (027, 039, 040) | `test_panel_config` (catálogo, documento completo, valor publicado y de fábrica, diales y variables retiradas del entorno ignorados, `max_autonomy` que sube y baja, foto por tramo con motor y modelos del hilo, encender una integración sin secretos o sin anuncio es `400`), `test_web_config_api` (`initial` y `factory` en `/api/config`, `POST /config` guarda el documento entero; los diales documento como objetos, publicados como YAML u objeto, `400` con la línea o con el campo del cargador, una clave del registro que no es referencia), `test_migrations` (la siembra cubre el catálogo y conserva lo publicado; `0003` no sube el techo; cada documento sembrado pasa su validación; con `PANEL_CONFIG_TEST_DATABASE_URL`, una vez, con dos procesos a la vez y cada documento en su revisión), `test_config_store_postgres` (contrato del almacén real, con la misma variable), `test_env_secrets` (`make env-check` rechaza un dial en el fichero) |
 | Diales de «Operación» (040) | `test_diales_operacion` (el bucle relee lo publicado en cada job y cada poda; TTL de pausa, retención, reintentos y entrega publicados; el interruptor del LLM solo afecta a reviews nuevas y el registro se monta igual; la cola sella la wave con los intentos y el `fix-worker` los usa; Teams encendido ahora en la bandeja; `400` al encender una integración sin secretos; lo que el worker anuncia por integración), `test_secrets` (presencia de una integración: sin secretos no se exige, a medias exige el resto), `test_fix_worker` y `test_http_sandbox` (el perfil viaja en la wave y en `POST /verify`) |
-| Perfil y worker | `test_profile`, `test_worker`, `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
+| Perfil y worker | `test_profile`, `test_worker` (también los argumentos de `build_graph` que arma `review_assembly` con la fábrica, 088 AF1), `test_claude_session_check` (sesión sin caducidad, `POST /session/check`, `GET /api/claude/session` sin el token, caída con token rechazado → `409` y aparcamiento `session`, caída con comprobación sin respuesta o con el token ya sustituido → la sesión se queda, panel que no guarda un token que no funciona), `test_vcs_token` (fichero `0600` de twg, el hijo y el fetch lo releen, un rechazo no lo crea), `test_claude_runner` (puerto del CLI, entorno del subproceso, una llamada por `head_sha`, aislamiento del servicio, paridad del argv con Anthropic y 429 del clúster), `test_claude_backend` (elección del panel y destino de cada `POST /run`), `test_claude_parking` (parking, aviso único, login del operador, cupo de Anthropic, espera del 429 del clúster y gateway caído), `test_compose` (egress de `nan-gateway`: el sidecar tiene `NET_ADMIN`, LiteLLM no) |
 | Trazas en LangSmith (079) | `test_tracing` (con un `Client` real de opciones de producción que graba en vez de enviar: el dial apagado no emite ni con `LANGSMITH_TRACING=true`; sin clave o sin ajustes no hay cliente; el árbol de nodos con sus metadatos y etiquetas; el fan-out por `Send` y lo que llama cada persona cuelgan de su traza; pausa y reanudación son dos trazas del mismo hilo, que es la `review_key` con `~` en vez de `/` mientras el checkpointer conserva la suya; la pasada degradada es otro hilo con la misma `review_key`; ningún *run* lleva el diff, un secreto ni pasa de 1 MB; la redacción no tapa palabras como `desk-…` y tapa el token de twg sustituido; un `langsmith_endpoint` que no es la API de LangSmith no monta cliente; el modo `metadatos` conserva el árbol y `usage_metadata`; LangSmith inalcanzable o con `429` no tumba la review; un cliente por par y no uno por job; `_consume` con y sin ajustes de traza; las fronteras: el *run* `llm` de `TracedLlm` con su `usage` traducido, también desde el JSON real del proveedor, y un `LlmError` que se relanza el mismo; el *fingerprint* del gold set igual con y sin decorador; el prompt pasa entero aunque supere 256 KiB; cada lectura del bucle es un *run* `tool` sin el contenido; la llamada al runner, con su duración y su error; una review del motor `claude` deja la llamada y los nodos en el mismo hilo; ningún secreto en el modelo, el runner ni las lecturas; un SDK que falla al abrir no tumba la llamada), `test_web_review_detail` (`langsmith_url` de la ficha: sin dial o sin URL no hay enlace; con los dos, el hilo codificado y sin los filtros de la URL copiada, también en una review sin recorrido, y el hilo `:partial` si solo hubo pasada degradada), `test_web_config_api` (una `langsmith_project_url` que no es `http(s)` es `400`, y un `langsmith_endpoint` que no es la API de LangSmith también) y `ReviewCard.test` («Abrir en LangSmith» solo con URL). Sin red: en el de «inalcanzable» falla el adaptador HTTP |
 | Real (opt-in) | `test_live_twg` (`-m live`, `REVIEWS_LIVE_PR`), `test_live_models` (`-m live`, `LLM_API_KEY`; comprueba las capacidades declaradas) |
 | Operación | `test_status` (`make status`: puertos, credencial aceptada o rechazada, módulo apagado sin prueba; sin red ni Docker), `test_credenciales` (037: toda `tercero` tiene prueba o motivo, internos que se generan y los que no, pedir con terminal y fallar sin ella; sin red ni llave), `test_up` (migración de Redis, contraseña de Postgres y `make reset`), `test_env_secrets` (invariante 2 de la 035: toda clave del fichero versionado está clasificada, todo secreto está cifrado o vacío, y el `encrypted_regex` de `.sops.yaml` cubre los `Secret` de `Settings`; sin llave) |
-| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y el replay de la regrabación del 2026-12-12, [068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md), con el caso de la forma del 107 y su referencia, [070](iniciativas/archivo/070-admision-sin-adivinar/spec.md)), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, el detalle de la compuerta `trampa` por motivo, señuelo o P0/P1 sin anotar, y el de un informe viejo, [085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md), `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic, el bloque `pr:` del caso, un enqueue a medias y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch` con `run_id`, `GET /api/eval-runs` con `cases`, `404` sin casos, `400` ilegible y `403` del lector), `test_eval_runs` (atribución, conclusión, tope de 100 cerradas y una abierta que no se borra; los `cases` del listado, distintos y ordenados, en memoria y en Postgres, [086](iniciativas/archivo/086-evaluaciones-en-claro/spec.md)), `test_eval_score` (un caso sin hallazgos, una celda de la DLQ sin recall, `remember` que descarta la corrida si un cierre falla, el CLI sin base y un fingerprint que sale 2) |
+| Evaluación (gold set) | `test_eval_harness` (matcher, métricas, dominancia, desglose de gasto y omisiones, replay, y una huella del verificador que no casa invalida el *replay*), `test_eval_barrido` (rejilla uno a uno, caso sin completa, llamada que falta, grupo ambiguo, coste de cada veredicto con todos sus turnos, replay de `s-reembolso`), `test_eval_candidata` (overlay, rechazos de la spec, la fábrica de cada rol carga, valores que el panel no publicaría y huella distinta si cambia la guía de `select`), `test_eval_examen` (ruido, verificador, orquestador y persona con fakes, fallo del proveedor, coste en vivo, veredicto conjunto y duplicados de un defecto), `test_eval_completa` (la grabación completa de la [088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md): la puerta entera, la respuesta real de `depth` y `select`, el verificador sin tope ni severidad ni presupuesto, los mismos prompts de las personas, el veredicto que no depende de los demás, la candidata y su ensayo sin modelo; y la **guardia de huellas** de `grafo` y `correctness`, que fija lo que mandan al modelo sobre `s-reembolso`), `test_eval_goldset` (oráculo de `tests/eval/gold`: anclas, tamaños, dificultades, el comportamiento plantado y el replay de la regrabación del 2026-12-12, [068](iniciativas/archivo/068-el-defecto-anclado-es-hallazgo/spec.md), con el caso de la forma del 107 y su referencia, [070](iniciativas/archivo/070-admision-sin-adivinar/spec.md)), `test_eval_banco` (compuerta del P0 `token-en-bitacora`, el detalle de la compuerta `trampa` por motivo, señuelo o P0/P1 sin anotar, y el de un informe viejo, [085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md), `auto` sin leer `recorded.json`, «mismo camino» con grupos a cero, el lote estrecho que sí parte, el hash de la guía, el veredicto de `compare()` contra la fábrica y `buscar` sin proveedor), `test_live_eval` (`-m live`, `LLM_API_KEY`; corrida real, sin baseline), `test_goldset` (carga, VCS del caso, lector de fixtures, techo `report`, una ejecución nueva por clic, el bloque `pr:` del caso, un enqueue a medias y la raíz `/app/tests/eval` cuando el paquete no está junto al repo), `test_web_goldset` (`GET /api/goldset`, `POST /api/goldset/launch` con `run_id`, `GET /api/eval-runs` con `cases`, `404` sin casos, `400` ilegible y `403` del lector), `test_eval_runs` (atribución, conclusión, tope de 100 cerradas y una abierta que no se borra; los `cases` del listado, distintos y ordenados, en memoria y en Postgres, [086](iniciativas/archivo/086-evaluaciones-en-claro/spec.md)), `test_eval_score` (un caso sin hallazgos, una celda de la DLQ sin recall, `remember` que descarta la corrida si un cierre falla, el CLI sin base y un fingerprint que sale 2) |
 | Ayuda del escritorio (084) | `test_web_help_api` (índice con `inicio` primero, página sin cabecera, términos del glosario sin los de un bloque de código, `404` de lo que no está en el índice o no es un nombre válido, `401` sin sesión, cabecera inválida), `test_help_content` (el contenido real: portada, glosario, las cuatro pantallas de Evaluaciones con su panel registrado y diez guías; ningún enlace interno ni ancla rotos, con el mismo algoritmo de anclas que el escritorio; cada `HelpTip` y cada valor de `evalTerms.ts` existe en el glosario; cada definición corta sin enlaces) y en el escritorio `help.test` (anclas, enlaces, qué página abre el botón según el panel activo, el panel con su índice, migas, avisos, atrás, `404` y sin servidor, el panel que baja al término pedido, también la primera vez y al pedirlo otra vez, y el `HelpTip` que abre su entrada sin pulsar el botón que lo contiene), `runLabel.test` (el nombre de una medición: qué se hizo, el alcance, la hora local y «N de M · %») y `evalVocabulary.test` (la lista y la ficha no enseñan ningún código en crudo, [086](iniciativas/archivo/086-evaluaciones-en-claro/spec.md)) |
-| Gold set desde el escritorio (083) | `test_eval_jobs` (**paridad**: con la misma petición, `scripts/eval.py` y un trabajo guardan la misma corrida salvo `origin`, también con un caso de huella rota en medio, que no corta el *replay* ([085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md)); la petición como diccionario; el avance por caso; grabar desde un trabajo deja una candidata y no toca el caso; un *replay* con candidata lo dice y no es base de la guardia; promover y sus negativas, también con `--raiz`; el banco y el *replay* se guardan `replay`; la estimación, que es «al menos»), `test_eval_recordings` (candidatas en memoria y en Postgres, la poda de las 20 sin promover), `test_eval_worker` (sin Redis espera y no lee una cola en memoria, lo que quedó en vuelo va a la DLQ y no vuelve a la cola, un *replay* encolado deja corrida y avance, un fallo va a la DLQ con el motivo, el `ack` aunque falle), `test_web_eval_api` (`409` sin `confirm` en lo que gasta, un *replay* sin confirmar, la lista con candidatas y sin base, la diferencia de una candidata, comparar dos corridas), `test_web_goldset` (el `409` del lanzamiento y el trabajo fuera del bucle de eventos), `test_makefile` (`eval-promover` en un contenedor de `eval-worker`), `test_compose` (`eval-worker`, el montaje de solo lectura y cada secreto de `data/stack.env` vacío salvo `LLM_API_KEY`) y en el escritorio `goldset.test`, `GoldsetCard.test`, `CandidateCard.test` y `EvalCard.test` (el diálogo que confirma, una candidata que no se lleva los casos al cambiar de modo, «Fallar si falla un control» que solo viaja con Repetición y se desmarca al cambiar de modo, el veredicto de la guardia estricta, un caso sin grabación en gris también en una corrida vieja, la comparación). El test de paridad es el que vigila que las dos puertas no se separen: un cambio en `scripts/eval.py` que no pase por `EvalRequest` lo rompe |
+| Gold set desde el escritorio (083) | `test_eval_jobs` (**paridad**: con la misma petición, `scripts/eval.py` y un trabajo guardan la misma corrida salvo `origin`, también con un caso de huella rota en medio, que no corta el *replay* ([085](iniciativas/archivo/085-corrida-sin-equivocos/spec.md)); la petición como diccionario; el avance por caso; grabar desde un trabajo deja una candidata y no toca el caso; un *replay* con candidata lo dice y no es base de la guardia; promover y sus negativas, también con `--raiz`; el banco y el *replay* se guardan `replay`; la estimación, que es «al menos»), `test_eval_recordings` (candidatas en memoria y en Postgres, la poda de las 20 sin promover), `test_eval_worker` (sin Redis espera y no lee una cola en memoria, lo que quedó en vuelo va a la DLQ y no vuelve a la cola, un *replay* encolado deja corrida y avance, un fallo va a la DLQ con el motivo, el `ack` aunque falle), `test_web_eval_api` (`409` sin `confirm` en lo que gasta, un *replay* sin confirmar, la lista con candidatas y sin base, la diferencia de una candidata, comparar dos corridas), `test_web_goldset` (el `409` del lanzamiento y el trabajo fuera del bucle de eventos), `test_makefile` (`eval-promover` en un contenedor de `eval-worker`), `test_compose` (`eval-worker`, el montaje de solo lectura y cada secreto de `data/stack.env` vacío salvo `LLM_API_KEY`) y en el escritorio `goldset.test`, `GoldsetCard.test`, `CandidateCard.test` y `EvalCard.test` (el diálogo que confirma, una candidata que no se lleva los casos al cambiar de modo, «Fallar si falla un control» que solo viaja con Repetición y se desmarca al cambiar de modo, el veredicto de la guardia estricta, un caso sin grabación en gris también en una corrida vieja, la comparación, y medir una candidata sin mandar `config`). El test de paridad es el que vigila que las dos puertas no se separen: un cambio en `scripts/eval.py` que no pase por `EvalRequest` lo rompe |
+| Casos apartados (088 D7 y D11) | `test_eval_heldout` (en memoria y en Postgres: leer un caso de fuera del repo entero, con sus grabaciones y binarios y sin `.git`; las negativas: un directorio del repo o del gold set, el nombre o el `diff.patch` de un caso visto, un caso que el harness no carga, un enlace, el tope de tamaño, un nombre que no vale; cargar otra vez el mismo nombre sube la versión; la frontera: la lista solo trae nombre, versión, ficheros, tamaño y fechas, y ningún método público devuelve el contenido; materializar escribe la última versión fuera del repo, vuelve a cargar con la misma huella y rechaza el repo, un directorio lleno o una ruta fuera del caso; el script `apartar` solo dice nombre, versión y tamaño, y sale `2` sin `--caso`, con un caso del repo o sin base; `apartados` solo escribe agregados y el veredicto, con las mismas compuertas que `STRICT=1`, y un fallo inesperado no nombra el caso) y `test_makefile` (`eval-apartar` monta el caso en solo lectura en un contenedor de `eval-worker`, sin el gold set, y sale `2` sin lanzarlo si falta `CASO`, si no existe o si está dentro del repo; `eval-apartados` monta el árbol en solo lectura) y `test_claude_settings` (`.claude/settings.json` solo deniega, está versionado, nombra la tabla de la migración 29 y deniega las órdenes que leen los apartados sin denegar `make ci`, `make eval` ni los tests) |
+| Maestro (088 D8) | `test_maestro` (elegir en el historial la `claude` más reciente con una `llm` del mismo commit, por prefijo de SHA o por `review_key`, y los errores: falta un motor, entradas sin motor, commits distintos, clave ajena o de otro motor; los hallazgos son `merged` sin los `drop`, o los crudos, también como diccionario del checkpoint; las parejas por sitio o por título, uno a uno y gana la que más se parece; el hilo podado; la salida en texto y `--json` del script y su salida `2`; el checkpoint de una review `llm` real en un `InMemorySaver`; Redis caído no es un historial vacío) y `test_makefile` (`eval-maestro` en un contenedor de `eval-worker`, sin montar el gold set) |
 
 Regla de estilo: ningún test depende de red, de `twg` real ni de Docker. Los puertos
 se sustituyen por fakes (por ejemplo, el `DiffLineVcs` de los e2e).
@@ -414,7 +510,8 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    líneas **añadidas** del diff. Si la persona emite hipótesis, invoca L0
    (`verification.l0.evaluate_l0`) y no copies `pre_existing` del modelo.
 3. Si depende de una fuente externa, devuelve `tooling_status`. Si no, `None`.
-4. Regístrala en `worker.build_reviewers`. Si es una persona LLM del fan-out,
+4. Regístrala en `review_assembly.persona_reviewers`, que comparten el worker y el
+   harness del gold set. Si es una persona LLM del fan-out,
    añádela a `PERSONA_ROLES`: el factory de `node_prompts`, los marcadores y
    `LLM_REVIEW_ROLES` salen de esa lista. La guía es el markdown del rol, en
    `references/personas/` o, si no está en la skill, en
@@ -440,6 +537,46 @@ techo y volver a chocarlo. Caducado, el siguiente parqueo vuelve a avisar.
    En el escritorio, nómbralo en `escritorio/src/config/catalog.ts` y, si el nodo
    enseña el modelo, en `escritorio/src/config/nodes.ts`
    ([036](iniciativas/archivo/036-motor-elegido-desde-el-panel/spec.md)).
+
+### Afinar un nodo del grafo (088)
+
+La medida del grafo entero está en
+[ADR-0081](adr/0081-barrido-y-examen-del-grafo.md). El orden, según lo que
+cambia:
+
+1. Si el cambio solo elige entre salidas ya grabadas (roster, tope o umbral del
+   verificador, `severity_gate`, cupo o tope de inline), córrelo con
+   `make eval-barrido`. No gasta modelo. Hace falta `recorded_completa.json`
+   del caso. Los siete casos del gold set la tienen.
+2. Si cambia la guía o el modelo de un nodo, escribe una **candidata de
+   configuración** en `tests/eval/candidatas/<nombre>.yaml` con solo las claves
+   que cambian. La guía de fábrica de una persona sale de la copia de la skill,
+   que no se toca: el cambio va en la candidata. Las de `depth`, `intent` y
+   `select` sí son ficheros del repo (`src/agent_review/personas/`); una
+   candidata puede overlayarlas sin cambiar el fichero.
+3. Mide ese nodo con `make eval-examen NODO=… CANDIDATA=…`. Gasta modelo: el
+   nodo va en vivo y el resto se reproduce. El veredicto lleva el ruido de *k*
+   pasadas y es el del `conjunto`, que suma los casos medidos. `NODO` es una persona, `orchestrator`, `verifier` o `seams`.
+4. Los casos apartados se miden aparte, con `make eval-apartados`: la salida
+   solo trae agregados. Cargarlos (`make eval-apartar`) es de una persona.
+
+El barrido vive en `tests/eval/barrido.py`, el examen en `tests/eval/examen.py`
+y la candidata en `tests/eval/candidata.py`. El harness no los contiene.
+
+### La guía de un paso del orquestador (088)
+
+La guía de fábrica de `depth`, `intent` y `select` es
+`src/agent_review/personas/<paso>.md`, sin cabecera de fecha: «Restaurar
+valores» y la migración `0028` leen esos bytes. El grafo la recibe en
+`build_graph(orchestrator_guides=...)`; el worker pasa la del dial
+(`review_assembly.graph_arguments`) y el harness, la de `Settings()`, que es la
+de fábrica. El contrato de salida (`orchestrator._CONTRACTS`) no se toca desde
+la guía. Cambiar el fichero cambia la huella de las llamadas del orquestador:
+hay que regrabar el gold set y poner las huellas nuevas en
+`tests/test_orchestrator_guides.py`. `orchestrator.step_guide` ya no lo llama
+el grafo; sirve para comparar la fábrica con la copia de la skill o para
+regenerarla si se decide traer un cambio de la skill
+([ADR-0080](adr/0080-guias-del-orquestador-en-el-repo.md)).
 
 ### Documentos de contexto del perfil (`context_docs`)
 
@@ -520,8 +657,9 @@ para viajar en `ReviewState.verifications` y en `ReviewOutcome.verifications`.
 
 Al extenderlo:
 
-1. **Inyección como el fixer**: `build_verifier` en el worker; `build_graph(...,
-   verifier=None)` es paso directo. No construyas el puerto dentro del grafo.
+1. **Inyección como el fixer**: `build_verifier` en el worker, que arma el puerto
+   con `review_assembly.llm_verifier`; `build_graph(..., verifier=None)` es paso
+   directo. No construyas el puerto dentro del grafo.
 2. **Independencia del modelo**: el dial `llm_model_verifier` no puede coincidir
    con el de una persona encendida. Lo rechazan `for_review`, al montar, y
    `check_choice`, al publicar con el motor `llm`.
@@ -816,7 +954,11 @@ Hay tres adaptadores y todos pasan el mismo test de contrato:
 1. **`FixtureContextReader`** (`adapters/context_fixture.py`): sirve un directorio
    local (y, con `base_root`, el arbol de `base` para `ref="base"`). Es el lector
    determinista del *replay* ([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md))
-   y el que usa el gold set (`fixtures/head`, `fixtures/base`).
+   y el que usa el gold set (`fixtures/head`, `fixtures/base`). No sirve lo que un
+   repositorio no versiona y Python deja junto al código (`__pycache__`, `*.pyc`):
+   cambia con cada máquina y cada ruta, y en un `grep` rompía el *fingerprint* del
+   turno siguiente. Los tests que importan el código de un caso lo hacen sin
+   escribir bytecode (088 AF6).
 2. **`VcsContextReader`** (`adapters/context_vcs.py`): modo degradado por
    `VcsPort.get_file`. Sin árbol, `grep` y `list_dir` solo ven lo ya servido y los
    ficheros del diff; conviene sembrarlo (`seed`/`seed_findings`). El lado `base` lo
@@ -951,6 +1093,16 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   el path `a/` y las líneas `rename`/`copy`. Si el cuerpo pasa de 32 MiB, el
   proceso se mata y esa fuente no sirve: no se devuelve un diff truncado.
 - **Un nodo con efectos externos es idempotente**, porque se reintenta.
+- **El grafo `llm` se monta en un solo sitio.** Personas, verificador y
+  argumentos de `build_graph` salen de `review_assembly` a partir de los diales;
+  el worker y el harness del gold set solo ponen sus puertos. Un argumento nuevo
+  de `build_graph` que salga de un dial va en `graph_arguments`, no en el worker:
+  si no, la medida corre un grafo distinto del de producción
+  ([088](iniciativas/088-evaluador-que-afina-el-grafo/spec.md)). Lo fijan los
+  tests `test_build_runtime_fija_*` de `test_worker`.
+- **El id de un hallazgo lleva su persona**, también cuando el modelo trae el
+  suyo (`_persona_id`). Todo el estado va por id: dos personas con el mismo id
+  se pisarían en `finding_sources`, en los veredictos y en las lecturas.
 - **Todo nodo de los dos grafos tiene rama en `trace._output_of`**, también para el
   paso que no hizo nada ([075](iniciativas/archivo/075-recorrido-que-cuenta/spec.md) D2).
   Lo fija un test de contrato contra `trace.OUTPUT_NODES`.
@@ -974,8 +1126,8 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   lleva marca.
 - **El cupo no borra nada.** Lo que no entra en el comentario sigue en `merged`, y
   dos corridas con el mismo `merged` y las mismas decisiones publican los mismos
-  bloques en el mismo orden. El cupo agrupa por cercanía y, en el mismo fichero,
-  une también el mismo título. Solo la cabeza de un bloque recibe inline, con su
+  bloques en el mismo orden (`publication_plan` es pura). El cupo agrupa por
+  cercanía y, en el mismo fichero, une también el mismo título. Solo la cabeza de un bloque recibe inline, con su
   propia marca ([ADR-0077](adr/0077-el-resumen-publica-un-cupo.md)).
 - **`hitl` no lleva `RetryPolicy`.**
 - **La identidad de ejecución, el hilo y el token de dedupe no divergen.**
@@ -1090,6 +1242,10 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   blanco no es una review limpia: el bucle lo repite con un recordatorio, un lote que
   cierra sin JSON de hallazgos se reintenta y, si aun así no lo cierra, se parte en
   dos para que sus ficheros no salgan `failed` (solo se rinde con un único bloque).
+- **Una huella que no casa aborta el *replay*.** El verificador y el orquestador
+  no la tratan como un fallo permanente del modelo: si lo hicieran, el hallazgo
+  quedaría `unverified` o el `depth` caería a `full` y la medida seguiría
+  ([ADR-0017](adr/0017-replay-determinista-con-fingerprint.md)).
 - **Una celda sin informe no tiene veredicto.** El banco llama a `compare()` solo
   cuando la configuración y la fábrica tienen informe. La fábrica es la base, no
   una comparación consigo misma. Si el hash de la guía del documento no es el de
@@ -1107,3 +1263,7 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   en [`documentacion-mantenimiento`](../.agents/rules/documentacion-mantenimiento.md).
   Ambas se cargan solas en Cursor (`.cursor/rules/`) y en Claude Code
   (`.claude/rules/`) mediante enlaces simbólicos. `make docs-check` las valida.
+- `.claude/settings.json` está versionado y solo lleva reglas `deny`: las de las
+  órdenes que leen los casos apartados (088 D11; la lista razonada está en
+  [operación §5](operacion.md#5-api-y-cli)). Los permisos `allow` van en el
+  `settings.local.json` de cada uno, que no se versiona.

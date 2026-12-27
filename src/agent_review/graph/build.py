@@ -75,6 +75,7 @@ from agent_review.group_plan import (
     reanchor,
 )
 from agent_review.group_review_store import GroupKey, GroupReviewStore
+from agent_review.node_prompts import orchestrator_guide_texts
 from agent_review.orchestrator import (
     DATA_GATED,
     clipped_diff,
@@ -88,19 +89,18 @@ from agent_review.orchestrator import (
     parse_reviewers,
     read_review_comments,
     roster,
-    step_guide,
 )
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.chat import ChatPort
 from agent_review.ports.context import Reading, ReadingRegistry
 from agent_review.ports.fixer import FixerPort
-from agent_review.ports.llm import LlmPort
+from agent_review.ports.llm import FingerprintMismatch, LlmPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
-from agent_review.ranking import blocks, quota, rank_key
+from agent_review.ranking import PUBLISH_QUOTA, Block, blocks, quota, rank_key
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -1016,10 +1016,20 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
 
     No depende de la buena voluntad del modelo. Un fallo cae a `UNPROVEN`, nunca
     a `REFUTED` ni a un `CONFIRMED` sin prueba.
+
+    La prueba son las citas `ruta:linea`. El modelo suele añadir notas («diff:
+    - … / + …», «grep: sin coincidencias»). Al confirmar, una nota ni prueba ni
+    anula las citas buenas, y no pasa a la evidencia del hallazgo (088 AF38).
+    Hace falta al menos una cita, y una sola a un fichero no servido sigue
+    tumbando el veredicto. Al refutar no se perdona: refutar retira el hallazgo y
+    pide toda la prueba.
     """
     if result.verdict is Verdict.UNPROVEN:
         return result
 
+    cited = [item for item in result.evidence if citation_path(item)]
+    if result.verdict is Verdict.CONFIRMED and cited and len(cited) < len(result.evidence):
+        result = result.model_copy(update={"evidence": cited})
     if not _citations_served(result.evidence, result.files_read, result.diff_ranges):
         note = "cita no servida o ausente"
         reason = f"{result.reason}; {note}" if result.reason else note
@@ -1190,10 +1200,13 @@ def _quote_for_anchor(finding: Finding) -> str:
     """Texto distintivo para diff-line: la parte citada, sin prefijo file:line."""
     raw = finding.evidence[0] if finding.evidence else finding.title
     head, _, rest = raw.partition(" ")
-    if rest and ":" in head:
-        # p.ej. "src/foo.py:10 $balance->frozen" -> "$balance->frozen"
-        return rest.strip()
-    return raw.strip()
+    # p.ej. "src/foo.py:10 $balance->frozen" -> "$balance->frozen"
+    text = rest.strip() if rest and ":" in head else raw.strip()
+    # El modelo suele citar `file:line -- código`. L0 casa igual por contención
+    # inversa; `resolve_added_line` exige que la cita esté en la línea añadida.
+    if text.startswith("--"):
+        text = text[2:].strip()
+    return text
 
 
 def _standards_probe(vcs: VcsPort, request: ReviewRequest) -> Any:
@@ -1411,6 +1424,7 @@ def build_graph(
     verifier_max_concurrent: int = 1,
     verifier_require_verified_for: Sequence[str] | None = None,
     orchestrator: LlmPort | None = None,
+    orchestrator_guides: Mapping[str, str] | None = None,
     list_solutions: Callable[[str, str, str, str], Sequence[str]] | None = None,
     diff_strategy: str = "entero",
     batch_max_chars: int = 20_000,
@@ -1425,6 +1439,9 @@ def build_graph(
     seams_llm: LlmPort | None = None,
     seams_model: str = "",
     role_models: Mapping[str, str] | None = None,
+    # Bloques del comentario además de los P0 (071). El worker no lo pasa; el
+    # barrido del evaluador prueba otros valores (088 AF16).
+    publish_quota: int = PUBLISH_QUOTA,
 ) -> StateGraph[ReviewState]:
     """Construye el grafo de review (Fase 3-E7).
 
@@ -1449,6 +1466,12 @@ def build_graph(
     envuelto por `wrapper.node_wrapper` (el *seam* único, D2), que anota su frontera
     en Redis. Sin puerto, la envoltura solo deja pasar los argumentos: el grafo se
     comporta igual que sin ella (W2).
+
+    `orchestrator_guides` (088 AF27) es la guía de `depth`, `intent` y `select`:
+    el worker pasa la del dial `node_prompts` y el harness, la de la fábrica o
+    la de una candidata. Un paso que falta o viene vacío usa la de fábrica
+    (`src/agent_review/personas/<paso>.md`, ADR-0080). Se resuelve al construir
+    el grafo: `_ask` no lee el disco.
 
     `cancel` (019 W4) es el chequeo de la marca de cancelación, aplicado en la misma
     frontera de nodo: se aborta **entre** nodos, nunca a mitad de uno. Llega como
@@ -2068,6 +2091,11 @@ def build_graph(
                     review_key=request.review_key,
                     **extra,
                 )
+            except FingerprintMismatch:
+                # Un *replay* cuya grabación ya no casa no es un fallo del
+                # verificador: es una medida inválida (ADR-0017). Tragárselo
+                # dejaría el hallazgo `unverified` y puntuaría otra review.
+                raise
             except Exception as exc:
                 # Fallo permanente del modelo: unverified, nunca refuted (V5).
                 if is_transient(exc):
@@ -2304,6 +2332,7 @@ def build_graph(
             vcs=vcs,
             max_inline=max_inline_of(policy),
             delivery=delivery,
+            publish_quota=publish_quota,
         )
 
     def notify(state: ReviewState) -> ReviewState:
@@ -2317,6 +2346,9 @@ def build_graph(
         return _notify_review(state, vcs=vcs, chat=chat)
 
     orchestrator_on = orchestrator is not None
+    step_guides = orchestrator_guide_texts(
+        {step: {"guide": text} for step, text in (orchestrator_guides or {}).items()}
+    )
     configured = tuple(reviewer.name for reviewer in reviewers if reviewer.name in PERSONA_ROLES)
 
     def _paths(state: ReviewState) -> tuple[str, tuple[str, ...]]:
@@ -2336,7 +2368,7 @@ def build_graph(
             orchestrator,
             step,
             PromptCall(
-                guide=step_guide(step),
+                guide=step_guides[step],
                 repo=request.repo,
                 pr_id=request.pr_id,
                 pr_url=str(state.get("pr_url") or ""),
@@ -2790,12 +2822,80 @@ def _seams_guide() -> str:
     return path.read_text(encoding="utf-8")
 
 
+@dataclass(frozen=True)
+class PublicationPlan:
+    """Lo que `publish` sacaría al PR, sin tocar el VCS (088 AF7).
+
+    `publishable` es lo que deja pasar la política (y la decisión humana, si la
+    hay); `inside` y `outside`, los bloques que entran en el cupo del comentario y
+    los que no. El harness del gold set lo usa para puntuar lo publicado.
+    """
+
+    publishable: tuple[Finding, ...]
+    inside: tuple[Block, ...]
+    outside: tuple[Block, ...]
+
+    @property
+    def shown(self) -> tuple[Finding, ...]:
+        """Los hallazgos de los bloques que entran: cabeza y resto."""
+        return tuple(finding for block in self.inside for finding in block.findings)
+
+
+def publication_plan(state: ReviewState, *, publish_quota: int = PUBLISH_QUOTA) -> PublicationPlan:
+    """Política y cupo sobre `merged`, como en `publish`. Es pura.
+
+    Un hallazgo sin decisión de política es un fallo de integridad, igual que al
+    publicar.
+    """
+    findings = _merged(state)
+    by_id = {d.finding_id: d for d in state.get("decisions", [])}
+    human = state.get("human_decisions")
+    # 011: los `drop` siguen en `merged` (metrica) pero no se publican.
+    publishable: list[Finding] = []
+    for finding in findings:
+        decision = by_id.get(_finding_id(finding))
+        if decision is None:
+            raise ReviewIntegrityError(f"Hallazgo sin decision de politica: {_finding_id(finding)}")
+        if decision.publication is PublicationMode.DROP:
+            continue
+        # 025: `dropped` no reescribe el sello. En publish es un DROP:
+        # ni inline ni resumen. En el motor claude solo `approved` se publica:
+        # `expired`, `rejected` y `noted` dejan el PR en silencio.
+        if human is not None:
+            outcome = human.outcome_for(_finding_id(finding))
+            if outcome is DecisionOutcome.DROPPED:
+                continue
+            if state.get("silence_without_choice") and outcome is not DecisionOutcome.APPROVED:
+                continue
+        publishable.append(finding)
+    # 071: el comentario publica un cupo de bloques. Lo que no entra sigue en
+    # `merged`; el recuento lo dice. El reparto inline/resumen recorre solo las
+    # cabezas, en el orden del cupo, así que el tope de inline es de las mejores.
+    severities = {
+        _finding_id(f): _effective_severity(f, by_id[_finding_id(f)]) for f in publishable
+    }
+    # Lo que solo puede ir al resumen no encabeza un bloque si un vecino puede ir
+    # entero: el inline y el detalle son del que se sostiene.
+    muted = frozenset(
+        _finding_id(f) for f in publishable if _summary_only(f, by_id[_finding_id(f)], human)
+    )
+    inside, outside = quota(
+        publishable,
+        state.get("finding_sources") or {},
+        severities=severities,
+        muted=muted,
+        limit=publish_quota,
+    )
+    return PublicationPlan(tuple(publishable), tuple(inside), tuple(outside))
+
+
 def _publish_review(
     state: ReviewState,
     *,
     vcs: VcsPort,
     max_inline: int,
     delivery: DeliveryFormatter | None,
+    publish_quota: int = PUBLISH_QUOTA,
 ) -> ReviewState:
     request = ReviewRequest.model_validate(state["request"])
     unavailable_diff = (state.get("diff_unavailable") or "").strip()
@@ -2817,24 +2917,8 @@ def _publish_review(
     group_lines, group_cut, suggest = _group_summary(state, large_chars=_group_limit(state))
     partial = (coverage is not None and coverage.partial) or group_cut
     by_id = {d.finding_id: d for d in decisions}
-    # 011: los `drop` siguen en `merged` (metrica) pero no se publican.
-    publishable: list[Finding] = []
-    for finding in findings:
-        decision = by_id.get(_finding_id(finding))
-        if decision is None:
-            raise ReviewIntegrityError(f"Hallazgo sin decision de politica: {_finding_id(finding)}")
-        if decision.publication is PublicationMode.DROP:
-            continue
-        # 025: `dropped` no reescribe el sello. En publish es un DROP:
-        # ni inline ni resumen. En el motor claude solo `approved` se publica:
-        # `expired`, `rejected` y `noted` dejan el PR en silencio.
-        if human is not None:
-            outcome = human.outcome_for(_finding_id(finding))
-            if outcome is DecisionOutcome.DROPPED:
-                continue
-            if state.get("silence_without_choice") and outcome is not DecisionOutcome.APPROVED:
-                continue
-        publishable.append(finding)
+    plan = publication_plan(state, publish_quota=publish_quota)
+    publishable = list(plan.publishable)
     # Solo el grafo claude escribe el campo. Sin eleccion y sin fuente
     # estatica sin cubrir, no se comenta el PR aunque la cobertura sea parcial.
     if state.get("silence_without_choice") and not publishable and not unavailable:
@@ -2900,20 +2984,11 @@ def _publish_review(
             ", ".join(f"{path}={reason.value}" for path, reason in coverage.skipped.items()),
         )
 
-    # 071: el comentario publica un cupo de bloques. Lo que no entra sigue en
-    # `merged`; el recuento lo dice. El reparto inline/resumen recorre solo las
-    # cabezas, en el orden del cupo, así que el tope de inline es de las mejores.
-    severities = {
-        _finding_id(f): _effective_severity(f, by_id[_finding_id(f)]) for f in publishable
-    }
-    # Lo que solo puede ir al resumen no encabeza un bloque si un vecino puede ir
-    # entero: el inline y el detalle son del que se sostiene.
-    muted = frozenset(
-        _finding_id(f) for f in publishable if _summary_only(f, by_id[_finding_id(f)], human)
-    )
-    inside, outside = quota(
-        publishable, state.get("finding_sources") or {}, severities=severities, muted=muted
-    )
+    # El cupo lo calcula `publication_plan` (071): el reparto inline/resumen
+    # recorre solo las cabezas, en el orden del cupo.
+    plan = publication_plan(state, publish_quota=publish_quota)
+    publishable = list(plan.publishable)
+    inside, outside = list(plan.inside), list(plan.outside)
     ordered = [block.head for block in inside]
     rest = {_finding_id(block.head): block.findings[1:] for block in inside}
     left_out = sum(len(block.findings) for block in outside)

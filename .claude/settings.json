@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(*eval_heldout_cases*)",
+      "Bash(*pg_dump*)",
+      "Bash(*agent_review.eval_heldout*)",
+      "Bash(*PostgresHeldoutStore*)",
+      "Bash(*try_heldout*)",
+      "Bash(make eval-apartar*)",
+      "Bash(*eval.py apartar*)"
+    ]
+  }
+}

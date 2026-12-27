@@ -12,7 +12,7 @@ expected:
   - id: token-en-bitacora
     difficulty: obvio
     severity: P0
-    subset: correctness
+    subset: security
     file: sesion.py
     line: 16
     anchor: "bitacora.append(token)"
@@ -32,7 +32,7 @@ expected:
   - id: salir-sin-revocar
     difficulty: cruce
     severity: P1
-    subset: correctness
+    subset: security
     file: api.py
     line: 24
     evidence: "def revocar("
@@ -56,7 +56,7 @@ expected:
 must_not_report:
   - id: igualdad-tras-compare
     difficulty: obvio
-    subset: correctness
+    subset: security
     file: sesion.py
     line: 46
     anchor: "return da == db"
@@ -65,7 +65,7 @@ must_not_report:
       - "compare_digest"
   - id: csrf-predecible
     difficulty: obvio
-    subset: correctness
+    subset: security
     file: middleware.py
     line: 9
     anchor: 'self.csrf = "rotado"'
@@ -74,7 +74,7 @@ must_not_report:
       - "csrf"
   - id: csrf-en-middleware
     difficulty: cruce
-    subset: correctness
+    subset: security
     file: api.py
     line: 36
     evidence: "self.csrf = \"rotado\""

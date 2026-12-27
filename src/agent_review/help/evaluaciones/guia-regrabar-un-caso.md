@@ -21,7 +21,7 @@ Cuando cambia lo que se pregunta al modelo o el propio caso, la grabación vieja
 
 ## Paso 1. Elige Regrabar y el caso
 
-En la [pantalla Casos de referencia](pantalla-casos-de-referencia), formulario «Medir», elige **Regrabar** y marca el caso o los casos. Marca **Leer otros ficheros** si quieres la grabación con lectura de otros ficheros; **Verificador** la marca sola.
+En la [pantalla Casos de referencia](pantalla-casos-de-referencia), formulario «Medir», elige **Regrabar** y marca el caso o los casos. En «Qué se mide», el **Grafo de producción** deja una candidata `recorded_grafo.json`. Con **Un revisor**, marca **Leer otros ficheros** si quieres la grabación con lectura de otros ficheros; **Verificador** la marca sola.
 
 ## Paso 2. Confirma el gasto
 
@@ -59,7 +59,7 @@ Pulsa **Usar en una repetición**. No gasta. Al terminar, abre la medición: lle
 
 ## Para profundizar
 
-Desde la consola, `make eval RECORD=1` escribe `recorded.json` directamente en el caso. Desde el escritorio, la API fija el destino `candidate`: `run_eval()` guarda cada grabación en la tabla `eval_recordings` con su huella, su configuración y su modelo, y la ata a la medición que la grabó (`_keep_recording()`, `attach_run()`). La medición guarda `recorded_to: candidata`. Una repetición con candidata guarda `recording: candidata:<id>` (ADR-0078, «El gold set se opera desde el escritorio»; ADR-0017, «Replay determinista con fingerprint para medir la review»).
+Desde la consola, `make eval RECORD=1` escribe `recorded_grafo.json` directamente en el caso (`recorded.json` con `CONFIG=correctness`). Desde el escritorio, la API fija el destino `candidate`: `run_eval()` guarda cada grabación en la tabla `eval_recordings` con su huella, su configuración y su modelo, y la ata a la medición que la grabó (`_keep_recording()`, `attach_run()`). La medición guarda `recorded_to: candidata`. Una repetición con candidata guarda `recording: candidata:<id>` (ADR-0078, «El gold set se opera desde el escritorio»; ADR-0017, «Replay determinista con fingerprint para medir la review»).
 
 ## Ver también
 

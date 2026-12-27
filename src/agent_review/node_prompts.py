@@ -1,7 +1,9 @@
-"""Textos que cada rol publica en `node_prompts` (041, 059).
+"""Textos que cada rol publica en `node_prompts` (041, 059, 088).
 
 Una persona solo tiene `guide`: el modelo recibe la hoja que ensambla
-`prompt_assembly`. El verificador y el corrector tienen `system` e
+`prompt_assembly`. Los pasos del orquestador (`depth`, `intent`, `select`)
+también tienen solo `guide`; su contrato de salida sigue en el código
+(`orchestrator._CONTRACTS`). El verificador y el corrector tienen `system` e
 `instructions`; `cli`, solo `instructions`. Ningún rol tiene `persona`. El
 código añade el payload y el protocolo de herramientas.
 """
@@ -12,14 +14,18 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from agent_review.persona_files import persona_texts
+from agent_review.persona_files import ORCHESTRATOR_GUIDE_ROLES, orchestrator_guides, persona_texts
 from agent_review.reviewer_prompts import PERSONA_ROLES, persona_bodies
 
 logger = logging.getLogger(__name__)
 
-ROLES = (*PERSONA_ROLES, "verifier", "fixer", "cli")
-# Verificador, corrector y cli: su markdown no viaja. El dial guarda system e instructions.
-DOCUMENT_ROLES = ("verifier", "fixer", "cli")
+# Pasos del orquestador con guía editable (088 D13, ADR-0080).
+ORCHESTRATOR_ROLES = ORCHESTRATOR_GUIDE_ROLES
+ROLES = (*PERSONA_ROLES, *ORCHESTRATOR_ROLES, "verifier", "fixer", "cli")
+# Roles sin ficha en el escritorio: se editan en el JSON del dial. Los pasos del
+# orquestador guardan `guide`, que viaja; verificador, corrector y cli guardan
+# system e instructions, y su markdown no viaja.
+DOCUMENT_ROLES = (*ORCHESTRATOR_ROLES, "verifier", "fixer", "cli")
 
 MAX_SYSTEM_CHARS = 8_000
 MAX_INSTRUCTIONS_CHARS = 12_000
@@ -188,6 +194,8 @@ def _factory_bodies() -> dict[str, dict[str, str]]:
     bodies: dict[str, dict[str, str]] = {}
     for role in persona_bodies():
         bodies[role] = {"guide": texts[role]}
+    for role, guide in orchestrator_guides().items():
+        bodies[role] = {"guide": guide}
     bodies["verifier"] = {
         "system": VERIFIER_SYSTEM,
         "instructions": VERIFIER_INSTRUCTIONS,
@@ -228,6 +236,9 @@ def complete_node_prompts(document: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(current, Mapping):
             if role in PERSONA_ROLES:
                 current, _ = upgrade_to_guide(role, current)
+            elif role in ORCHESTRATOR_ROLES:
+                guide = current.get("guide")
+                current = {"guide": guide} if isinstance(guide, str) and guide.strip() else {}
             else:
                 current = {key: value for key, value in current.items() if key != "persona"}
             merged = dict(body)
@@ -256,18 +267,29 @@ def role_body(document: Mapping[str, Any], role: str) -> dict[str, str]:
     """Textos de un rol. Si el documento no trae el rol, el de fábrica.
 
     Una persona de antes de la guía se convierte con `upgrade_to_guide`: el
-    modelo recibe el fichero hasta que haya un `guide` publicado. En el
-    verificador, el corrector y `cli`, una `persona` vieja se quita al cargar:
-    el modelo no la recibía. Publicar sigue rechazando esas claves.
+    modelo recibe el fichero hasta que haya un `guide` publicado. Un paso del
+    orquestador sin `guide` recibe el de fábrica. En el verificador, el
+    corrector y `cli`, una `persona` vieja se quita al cargar: el modelo no la
+    recibía. Publicar sigue rechazando esas claves.
     """
     body = document.get(role)
     if not isinstance(body, Mapping):
         return dict(_FACTORY_BODIES[role])
     if role in PERSONA_ROLES:
         body, _ = upgrade_to_guide(role, body)
+    elif role in ORCHESTRATOR_ROLES:
+        guide = body.get("guide")
+        if not isinstance(guide, str) or not guide.strip():
+            return dict(_FACTORY_BODIES[role])
+        body = {"guide": guide}
     else:
         body = {key: value for key, value in body.items() if key != "persona"}
     return _role(role, body, fill_missing_persona=True)
+
+
+def orchestrator_guide_texts(document: Mapping[str, Any]) -> dict[str, str]:
+    """Guía de cada paso del orquestador que recibe `build_graph` (088 AF27)."""
+    return {role: role_body(document, role)["guide"] for role in ORCHESTRATOR_ROLES}
 
 
 _LENS_FIELDS = ("system", "lens", "instructions")
@@ -381,7 +403,7 @@ def _role(role: str, body: object, *, fill_missing_persona: bool = False) -> dic
         instructions = _text(role, body, "instructions")
         _markers(role, instructions)
         return {"instructions": instructions}
-    if role in PERSONA_ROLES:
+    if role in PERSONA_ROLES or role in ORCHESTRATOR_ROLES:
         extra = sorted(set(body) - {"guide"})
         if extra:
             raise NodePromptError(f"{role}: clave desconocida {extra[0]}")

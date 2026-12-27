@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: reset help help-all install lint format format-check typecheck fix test test-fast test-live docs-check ci \
-	eval eval-banco eval-promover eval-buscar apparmor twg-credentials env env-edit env-check env-reencrypt \
+	eval eval-banco eval-promover eval-completa eval-barrido eval-examen eval-buscar eval-maestro eval-apartar eval-apartados apparmor twg-credentials env env-edit env-check env-reencrypt \
 	permisos \
 	escritorio-ci escritorio-install escritorio-check escritorio-dev \
 	up down logs ps status smoke clean
@@ -115,20 +115,24 @@ escritorio-dev: ## Vite en :5174 con proxy a un `web` ya levantado en :8090
 
 # Una orden con variables (037 D12). Sin grabacion, `make eval` imprime el
 # oraculo del gold set y no inventa una medida. `EVAL_COMPARE=<ruta>` pide
-# `--case` y anade el delta contra un baseline de ese caso.
-#   TOOLS=1     el rol `correctness` con herramientas; lee `recorded_tools.json`
+# `--case` y anade el delta contra un baseline de ese caso. Por defecto mide el
+# grafo de produccion con los diales de fabrica (`recorded_grafo.json`, 088).
+#   CONFIG=correctness  la medida de un revisor (`recorded.json`)
+#   TOOLS=1     `correctness` con herramientas; lee `recorded_tools.json`
 #               para no pisar el baseline sin herramientas (014 RH11)
-#   VERIFIER=1  ademas el verificador L2 (escenario de produccion); implica TOOLS
+#   VERIFIER=1  ademas el verificador L2; implica TOOLS
 #   RECORD=1    regraba contra el modelo real (red)
-#   LIVE=1      mide contra el modelo real sin grabar (red)
+#   LIVE=1      mide contra el modelo real sin grabar (red). Con TOOLS=1 o
+#               VERIFIER=1 mide `correctness`, no el grafo entero
 #   STRICT=1    la guardia sale 1 si una compuerta falla
 EVAL_COMPARE ?=
 EVAL_MODE = $(if $(LIVE),live,$(if $(RECORD),record,report))
-EVAL_TOOLS = $(if $(LIVE),,$(or $(TOOLS),$(VERIFIER)))
+EVAL_TOOLS = $(or $(TOOLS),$(VERIFIER))
 EVAL_STRICT = $(if $(STRICT), --strict)
-EVAL_ARGS = $(if $(EVAL_TOOLS),--tools --recording recorded_tools.json )$(if $(and $(VERIFIER),$(EVAL_TOOLS)),--verifier on )$(if $(and $(EVAL_COMPARE),$(filter report,$(EVAL_MODE))),--compare $(EVAL_COMPARE))$(EVAL_STRICT)
+EVAL_CONFIG = $(or $(CONFIG),$(if $(EVAL_TOOLS),correctness))
+EVAL_ARGS = $(if $(EVAL_CONFIG),--config $(EVAL_CONFIG) )$(if $(EVAL_TOOLS),--tools $(if $(LIVE),,--recording recorded_tools.json ))$(if $(VERIFIER),--verifier on )$(if $(and $(EVAL_COMPARE),$(filter report,$(EVAL_MODE))),--compare $(EVAL_COMPARE))$(EVAL_STRICT)
 
-eval: ## Gold set: replay sin red (TOOLS=1, VERIFIER=1, RECORD=1, LIVE=1, EVAL_COMPARE=, STRICT=1)
+eval: ## Gold set: replay sin red (CONFIG=, TOOLS=1, VERIFIER=1, RECORD=1, LIVE=1, EVAL_COMPARE=, STRICT=1)
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py $(EVAL_MODE) $(EVAL_ARGS)
 
 eval-banco: ## Matriz fábrica y auto. auto no lee recorded.json
@@ -146,8 +150,70 @@ eval-promover: ## Escribe una grabación candidata del escritorio en su caso (CA
 	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
 	  eval-worker python scripts/eval.py promover --candidata "$(CANDIDATA)" --raiz /promover/gold
 
+# La grabación completa (088 AF13): por caso, todas las personas que admite la
+# puerta y el verificador sobre todos los candidatos, sin tope. Avisa antes del
+# número de llamadas, graba en vivo y deja una candidata en Postgres, que se
+# promueve con `make eval-promover` a `recorded_completa.json`. Por eso corre como
+# `eval-promover`: en un contenedor de un solo uso de eval-worker, con su clave
+# del proveedor y el código del árbol de trabajo encima del de la imagen (el gold
+# set ya lo monta el servicio).
+#   CASE=<caso o tests/eval/gold/<caso>>  uno solo; sin él, todo el gold set
+eval-completa: ## Grabación completa en vivo; deja una candidata promovible (CASE=)
+	$(COMPOSE) run --rm --no-deps -T --user "$$(id -u):$$(id -g)" \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py record --config completa --sink candidate$(if $(CASE), --case "$(CASE)")
+
+# El barrido (088 AF17) es replay sobre recorded_completa.json: sin red, sin
+# contenedor y sin modelo. Un caso sin esa grabación sale inválido con motivo.
+eval-barrido: ## Barrido sin coste sobre la grabación completa (CASE=)
+	$(UV) run --extra $(EXTRAS) python scripts/eval.py barrido$(if $(CASE), --case "$(CASE)")
+
+# El examen (088 AF20) pone un nodo en vivo y el resto en replay. Gasta modelo.
+eval-examen: ## Examen de un nodo: vivo + replay, k pasadas (NODO=, CANDIDATA=, CASE=, K=)
+	@test -n "$(NODO)" && test -n "$(CANDIDATA)" || { echo "eval-examen pide NODO=... y CANDIDATA=..."; exit 2; }
+	$(UV) run --extra $(EXTRAS) python scripts/eval.py examen --nodo "$(NODO)" --candidata "$(CANDIDATA)"$(if $(CASE), --case "$(CASE)")$(if $(K), --k "$(K)")
+
 eval-buscar: ## Sale con error y no llama al proveedor
 	$(UV) run --extra $(EXTRAS) python scripts/eval.py buscar
+
+# El maestro (088 D8) lee el historial de Redis y los hilos de Postgres, que no
+# publica puerto: corre en un contenedor de un solo uso de eval-worker, como
+# `eval-promover`, con el código del árbol de trabajo. No llama al modelo ni al VCS.
+eval-maestro: ## Pistas de una review claude frente a una llm del mismo commit (REPO=, PR=, COMMIT=, JSON=1)
+	@test -n "$(REPO)" && test -n "$(PR)" || { echo "eval-maestro pide REPO=owner/nombre y PR=<número>"; exit 2; }
+	$(COMPOSE) run --rm --no-deps -T \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py maestro --repo "$(REPO)" --pr "$(PR)"$(if $(COMMIT), --commit "$(COMMIT)")$(if $(JSON), --json)
+
+# Un caso apartado (088 AF29) no entra en el repo: se carga desde un directorio
+# de fuera. Corre en un contenedor de un solo uso de eval-worker, como
+# `eval-promover`, con tu usuario, el caso montado en solo lectura y el código
+# del árbol de trabajo. Rechaza, antes de lanzar nada, un directorio dentro de
+# este árbol o del repo principal (los worktrees viven dentro de él). Cargar
+# otra vez el mismo nombre sube la versión.
+EVAL_CASO = $(realpath $(CASO))
+EVAL_REPO_PRINCIPAL = $(or $(patsubst %/.git,%,$(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)),$(CURDIR))
+eval-apartar: ## Guarda un caso apartado en Postgres desde un directorio de fuera del repo (CASO=<dir>)
+	@test -n "$(CASO)" || { echo "eval-apartar pide CASO=<dir> fuera del repo"; exit 2; }
+	@test -n "$(EVAL_CASO)" && test -d "$(EVAL_CASO)" || { echo "eval-apartar: no existe el directorio $(CASO)"; exit 2; }
+	@case "$(EVAL_CASO)/" in "$(CURDIR)"/*|"$(EVAL_REPO_PRINCIPAL)"/*) echo "eval-apartar: $(CASO) está dentro del repo; un caso apartado nunca entra en él"; exit 2;; esac
+	$(COMPOSE) run --rm --no-deps -T --user "$$(id -u):$$(id -g)" \
+	  -v "$(EVAL_CASO):/apartar/$(notdir $(EVAL_CASO)):ro" \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py apartar --caso "/apartar/$(notdir $(EVAL_CASO))"
+
+# La medida de los apartados (088 AF30): el árbol de trabajo en solo lectura,
+# como `eval-promover`, para medir el código de la rama. La salida solo trae
+# cifras agregadas y el veredicto.
+eval-apartados: ## Mide los casos apartados; solo cifras agregadas y el veredicto
+	$(COMPOSE) run --rm --no-deps -T --user "$$(id -u):$$(id -g)" \
+	  -v "$(CURDIR)/src:/app/src:ro" -v "$(CURDIR)/scripts:/app/scripts:ro" \
+	  -v "$(CURDIR)/tests/eval:/app/tests/eval:ro" \
+	  -e PYTHONPATH=/app/src -e PYTHONDONTWRITEBYTECODE=1 \
+	  eval-worker python scripts/eval.py apartados
 
 ##@ Entorno local (docker compose)
 

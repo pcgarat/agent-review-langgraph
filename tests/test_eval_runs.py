@@ -121,6 +121,40 @@ def test_un_fichero_omitido_es_el_lote() -> None:
     assert rows[0] == {"id": "corte", "cause": "lote", "detail": "budget"}
 
 
+def _tras_el_merge(**extra: Any) -> list[dict[str, str]]:
+    base: dict[str, Any] = {
+        "labels": [_label(id="corte")],
+        "matched": ["corte"],
+        "traps": [],
+        "unmatched": [],
+        "skipped": {},
+        "declined": [],
+        "roster": None,
+        "tools": True,
+        "found_by": {"corte": "correctness-1"},
+    }
+    base.update(extra)
+    return attribute(**base)
+
+
+def test_lo_que_merged_casa_y_no_se_publica_se_pierde_en_un_nodo() -> None:
+    # 088 AF9: el verificador, la política y el cupo también pierden etiquetas.
+    refutada = _tras_el_merge(kept=[], shown=[], refuted=["corte"])
+    assert refutada == [{"id": "corte", "cause": "verificador", "detail": "verify: correctness-1"}]
+    politica = _tras_el_merge(kept=[], shown=[])
+    assert politica[0]["cause"] == "politica"
+    assert politica[0]["detail"] == "policy: correctness-1"
+    cupo = _tras_el_merge(kept=["corte"], shown=[])
+    assert cupo[0] == {"id": "corte", "cause": "cupo", "detail": "publish: correctness-1"}
+    publicada = _tras_el_merge(kept=["corte"], shown=["corte"], refuted=["corte"])
+    assert publicada[0] == {"id": "corte", "cause": "acierto", "detail": ""}
+
+
+def test_sin_kept_ni_shown_un_acierto_de_merged_sigue_siendo_acierto() -> None:
+    # Un lanzamiento o el banco no traen los otros puntos de medida.
+    assert _tras_el_merge()[0] == {"id": "corte", "cause": "acierto", "detail": ""}
+
+
 def test_sin_grabacion_no_invalida_la_corrida_si_hay_otro_informe() -> None:
     cells = [
         Cell("s-reembolso", "fabrica", status="cerrada", report={"metrics": {}}),
@@ -241,36 +275,57 @@ def test_la_guardia_mas_reciente_es_la_base_de_la_muestra() -> None:
         mode="replay",
         origin="cli",
         command="eval",
-        config={"name": "fabrica"},
+        config={"name": "grafo"},
         guide_hash="sha256:1",
-        cells=[("s-reembolso", "fabrica", "")],
+        cells=[("s-reembolso", "grafo", "")],
         frozen=True,
     )
     store.close_cell(
         old,
         case_name="s-reembolso",
-        config_name="fabrica",
+        config_name="grafo",
         report={"metrics": {"recall": 0.5}},
     )
     newer = store.open_run(
         mode="replay",
         origin="cli",
         command="eval",
-        config={"name": "fabrica"},
+        config={"name": "grafo"},
         guide_hash="sha256:2",
-        cells=[("s-reembolso", "fabrica", "")],
+        cells=[("s-reembolso", "grafo", "")],
         frozen=True,
     )
     store.close_cell(
         newer,
         case_name="s-reembolso",
-        config_name="fabrica",
+        config_name="grafo",
         report={"metrics": {"recall": 0.8}},
     )
     run = store.get(old)
     assert run is not None
     run.closed_at = datetime.now(UTC) - timedelta(hours=1)
     assert store.latest_guardia_report("s-reembolso") == {"metrics": {"recall": 0.8}}
+
+
+def test_la_medida_de_un_solo_revisor_no_es_la_base_de_un_lanzamiento() -> None:
+    store = MemoryEvalRunStore()
+    for name, recall in (("grafo", 0.6), ("fabrica", 0.9)):
+        run_id = store.open_run(
+            mode="replay",
+            origin="cli",
+            command="eval",
+            config={"name": name},
+            guide_hash="",
+            cells=[("s-reembolso", name, "")],
+            frozen=True,
+        )
+        store.close_cell(
+            run_id,
+            case_name="s-reembolso",
+            config_name=name,
+            report={"metrics": {"recall": recall}},
+        )
+    assert store.latest_guardia_report("s-reembolso") == {"metrics": {"recall": 0.6}}
 
 
 def _corrida_cerrada(store: MemoryEvalRunStore, index: int) -> str:
@@ -378,3 +433,64 @@ def test_el_listado_dice_los_casos_de_cada_corrida(run_store: Any) -> None:
     run = run_store.get(banco)
     assert run is not None
     assert run.public()["cases"] == ["m-pedido", "s-reintento"]
+
+
+def test_la_corrida_publica_suma_por_rol_lo_de_sus_celdas() -> None:
+    # 088 AF8/AF11: la API da el informe por rol de la corrida; el escritorio no
+    # suma. Una celda sin medida no cuenta y una corrida anterior trae vacío.
+    def por_rol(labels: int, tp: int) -> dict[str, object]:
+        punto = {"findings": tp, "tp": tp, "tp_any": tp, "fp": 1, "fp_labeled": 0}
+        return {
+            "correctness": {
+                "labels": labels,
+                "scored": True,
+                "calls": 1,
+                "tokens": 10,
+                "merged": punto,
+                "policy": punto,
+                "published": punto,
+            },
+            "verifier": {"labels": 0, "scored": False, "calls": 4, "tokens": 40},
+        }
+
+    store = MemoryEvalRunStore()
+    run_id = store.open_run(
+        mode="replay",
+        origin="cli",
+        command="eval",
+        config={"name": "grafo"},
+        guide_hash="",
+        cells=[("a", "grafo", ""), ("b", "grafo", ""), ("c", "grafo", "")],
+        frozen=True,
+    )
+    store.close_cell(run_id, case_name="a", config_name="grafo", report={"by_role": por_rol(2, 1)})
+    store.close_cell(run_id, case_name="b", config_name="grafo", report={"by_role": por_rol(3, 3)})
+    store.close_cell(run_id, case_name="c", config_name="grafo", invalid="fingerprint")
+    run = store.get(run_id)
+    assert run is not None
+    by_role = run.public()["by_role"]
+    assert isinstance(by_role, dict)
+    assert by_role["correctness"]["labels"] == 5
+    assert by_role["correctness"]["sample"] == "ok"
+    assert by_role["correctness"]["published"]["recall"] == 0.8
+    assert by_role["correctness"]["published"]["precision"] == round(4 / 6, 4)
+    assert by_role["verifier"] == {
+        "labels": 0,
+        "calls": 8,
+        "tokens": 80,
+        "cases": 2,
+        "sample": "sin etiquetas",
+    }
+
+    vieja = store.open_run(
+        mode="replay",
+        origin="cli",
+        command="eval",
+        config={"name": "fabrica"},
+        guide_hash="",
+        cells=[("a", "fabrica", "")],
+        frozen=True,
+    )
+    store.close_cell(vieja, case_name="a", config_name="fabrica", report={"metrics": {}})
+    corrida = store.get(vieja)
+    assert corrida is not None and corrida.public()["by_role"] == {}

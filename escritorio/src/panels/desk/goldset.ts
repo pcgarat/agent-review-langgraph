@@ -57,9 +57,24 @@ export interface GoldsetList {
 
 export type EvalMode = 'report' | 'record' | 'live' | 'banco'
 
+/** Qué se mide (088 AF39): el grafo de producción o un revisor, `correctness`. */
+export type EvalConfig = 'grafo' | 'correctness'
+
+/** Lo que puede traer una candidata: también la grabación completa. */
+export type RecordingConfig = EvalConfig | 'completa'
+
+/** La configuración de una grabación, por su fichero. Lo mismo que `config_of_recording()`. */
+export function configOfRecording(name: string): RecordingConfig {
+  if (name === 'recorded_grafo.json') return 'grafo'
+  if (name === 'recorded_completa.json') return 'completa'
+  return 'correctness'
+}
+
 export interface EvalJobBody {
   mode: EvalMode
   cases: string[]
+  /** Sin ella (la comparativa), la API no mide ninguna de las dos. */
+  config?: EvalConfig
   tools: boolean
   verifier: boolean
   strict: boolean

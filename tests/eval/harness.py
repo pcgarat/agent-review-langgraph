@@ -11,21 +11,46 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
+import threading
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from agent_review import eval_runs
+from agent_review.adapters.budget_memory import InMemoryBudget
 from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.adapters.llm_reviewer import LlmReviewer, ReviewerReaderFactory
-from agent_review.adapters.llm_verifier import LlmVerifier
-from agent_review.domain.models import PARTIAL_CLASSES, Finding, SkipReason
-from agent_review.graph.build import build_graph
+from agent_review.adapters.llm_verifier import NO_VERDICT_REASONS, LlmVerifier
+from agent_review.domain.models import (
+    PARTIAL_CLASSES,
+    UNREAD_FAILED,
+    Finding,
+    Severity,
+    SkipReason,
+    ToolingSourceStatus,
+    VerificationResult,
+)
+
+# Configuraciones de la medida (088 AF3): viven con la petición que las elige.
+from agent_review.eval_jobs import (
+    COMPLETA_RECORDING,  # noqa: F401
+    CONFIG_COMPLETA,
+    CONFIG_CORRECTNESS,
+    CONFIG_GRAFO,
+    CONFIGS,  # noqa: F401  (las leen los tests y el banco)
+    GRAPH_RECORDING,  # noqa: F401
+)
+from agent_review.goldset import goldset_settings
+from agent_review.graph.build import build_graph, publication_plan
+from agent_review.models_config import REVIEW_ROLES
+from agent_review.orchestrator import _CONTRACTS as ORCHESTRATOR_CONTRACTS
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, is_denied
 from agent_review.ports.llm import (
@@ -41,7 +66,18 @@ from agent_review.ports.llm import (
 from agent_review.ports.reasoning import ReasoningEvent
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
 from agent_review.ports.verifier import VerifierPort
+from agent_review.profile import context_denylist, load_profile
+from agent_review.ranking import PUBLISH_QUOTA
+from agent_review.review_assembly import (
+    graph_arguments,
+    llm_verifier,
+    persona_reviewers,
+    persona_roles,
+    review_policy,
+)
+from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import changed_files, classify
+from agent_review.settings import Settings
 
 # Tres etiquetas (E9 de la spec): lo que debe salir, lo que no, y lo tolerable.
 LBL_EXPECTED = "expected"
@@ -53,6 +89,7 @@ _WHITESPACE = re.compile(r"\s+")
 # Tolerancia de lineas al casar `file`/`line`: la misma que el merge entre
 # personas (ADR-0014). Un ancla no tiene por que coincidir al caracter.
 LINE_TOLERANCE = 5
+
 
 # Orden canonico de atribucion: severidad, luego linea, luego id (spec §5.2).
 _SEVERITY_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
@@ -155,6 +192,14 @@ class Report:
     missing: tuple[str, ...] = ()
     acceptable: tuple[str, ...] = ()
     inverted: tuple[str, ...] = ()
+    # Tres puntos de medida (088 AF7): `merged` (lo que encontró el grafo),
+    # `policy` (lo que deja pasar la política) y `published` (lo que entra en el
+    # cupo del comentario). `counts` y `metrics` siguen siendo los de `merged`.
+    moments: dict[str, dict[str, float | int | None]] = field(default_factory=dict)
+    # Por rol (088 AF8): sus etiquetas (`subset`), llamadas y tokens y, en cada
+    # punto de medida, lo que publicó esa persona. Un rol sin etiquetas en el
+    # caso sale con `scored: false` y sin recall ni precision.
+    by_role: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def load_case(directory: str | Path) -> Case:
@@ -309,6 +354,25 @@ def match(case: Case, published: Sequence[Finding]) -> MatchResult:
     )
 
 
+def label_kind(case: Case, finding: Finding) -> str | None:
+    """Clase de las etiquetas que casa un hallazgo, sin atribución 1:1.
+
+    `match` da cada etiqueta a un solo hallazgo, y un segundo hallazgo del mismo
+    defecto queda sin atribuir. Para juzgar un veredicto eso no vale: el
+    duplicado también es cierto. `None` es que no casa ninguna. Un hallazgo
+    ambiguo falla igual que en `match` (ADR-0025).
+    """
+    _reject_overlap(case, (finding,))
+    for kind, labels in (
+        (LBL_EXPECTED, case.expected),
+        (LBL_MUST_NOT, case.must_not_report),
+        (LBL_ACCEPTABLE, case.acceptable),
+    ):
+        if any(_score(label, finding) is not None for label in labels):
+            return kind
+    return None
+
+
 def _reject_overlap(case: Case, findings: Sequence[Finding]) -> None:
     """Un hallazgo que casa `expected` y `must_not_report` invalida la medida."""
     for finding in findings:
@@ -392,6 +456,9 @@ def measure(
     operations: Mapping[str, int] | None = None,
     skipped: Mapping[str, SkipReason] | None = None,
     cache_by_batch: Mapping[str, Mapping[str, float | int | None]] | None = None,
+    moments: Mapping[str, Sequence[Finding]] | None = None,
+    sources: Mapping[str, str] | None = None,
+    usage_by_role: Mapping[str, Mapping[str, int | None]] | None = None,
 ) -> Report:
     """Traduce una corrida en el informe de seis metricas (E3, spec §5.4).
 
@@ -455,7 +522,150 @@ def measure(
         missing=tuple(sorted(result.missing)),
         acceptable=tuple(sorted(result.acceptable)),
         inverted=tuple(sorted(inverted)),
+        moments={name: _moment(case, findings) for name, findings in (moments or {}).items()},
+        by_role=_by_role(
+            case,
+            moments or {"merged": published},
+            sources=sources or {},
+            usage_by_role=usage_by_role or {},
+        ),
     )
+
+
+MOMENTS = eval_runs.MOMENTS
+
+
+# Menos etiquetas esperadas que esto, sumando los casos de una corrida, y el rol
+# sale `insuficiente`, sin veredicto (088 D5, AF8).
+MIN_ROLE_LABELS = eval_runs.MIN_ROLE_LABELS
+
+
+def persona_of(finding: Finding, sources: Mapping[str, str]) -> str:
+    """La persona que publicó el hallazgo: `finding_sources` o, si falta, el prefijo del id.
+
+    El id lleva la persona delante desde la 088 AF5 (`correctness-…`).
+    """
+    source = sources.get(finding.id)
+    if source:
+        return source
+    head = finding.id.split("-", 1)[0]
+    return head if head in REVIEW_ROLES else ""
+
+
+def _by_role(
+    case: Case,
+    moments: Mapping[str, Sequence[Finding]],
+    *,
+    sources: Mapping[str, str],
+    usage_by_role: Mapping[str, Mapping[str, int | None]],
+) -> dict[str, dict[str, Any]]:
+    """Lo de cada rol en el caso (088 AF8).
+
+    Entra un rol si tiene etiquetas, si publicó algo en algún punto o si llamó al
+    modelo (también `verifier`, `orchestrator` y `seams`, por su coste). `tp` son
+    sus etiquetas (`subset`) que casó él; `tp_any`, cualquier etiqueta que casó él,
+    que es lo que cuenta en su precision.
+    """
+    labels: dict[str, int] = {}
+    for label in case.expected:
+        if label.subset != SUBSET_TOOLING:
+            labels[label.subset] = labels.get(label.subset, 0) + 1
+    # El verificador y el orquestador no publican, pero su coste es del informe.
+    roles = set(labels) | set(usage_by_role)
+    for findings in moments.values():
+        roles |= {persona_of(finding, sources) for finding in findings}
+    roles.discard("")
+    roles.discard(SUBSET_TOOLING)
+    out: dict[str, dict[str, Any]] = {}
+    for role in sorted(roles):
+        count = labels.get(role, 0)
+        usage = usage_by_role.get(role, {})
+        entry: dict[str, Any] = {
+            "labels": count,
+            "scored": count > 0,
+            "calls": int(usage.get("calls") or 0),
+            "tokens": int(usage.get("prompt") or 0) + int(usage.get("completion") or 0),
+        }
+        for name, findings in moments.items():
+            own = [finding for finding in findings if persona_of(finding, sources) == role]
+            result = match(case, own)
+            tp = sum(1 for label in result.expected if _subset(label, case) == role)
+            tp_any = sum(1 for label in result.expected if _subset(label, case) != SUBSET_TOOLING)
+            fp = len(_fps(result, case))
+            entry[name] = {
+                "findings": len(own),
+                "tp": tp,
+                "tp_any": tp_any,
+                "fp": fp,
+                "fp_labeled": len(result.must_not),
+                "recall": _ratio(tp, count) if count else None,
+                "precision": _ratio(tp_any, tp_any + fp) if count else None,
+            }
+        out[role] = entry
+    return out
+
+
+def format_by_role(totals: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """La tabla por rol de una corrida, para la consola (088 AF8).
+
+    Recall/precision/trampas en cada punto de medida; `-` donde el rol no tiene
+    etiquetas. Al final, el total de llamadas y tokens.
+    """
+
+    def cell(point: object) -> str:
+        if not isinstance(point, Mapping):
+            return "-"
+        recall, precision = point.get("recall"), point.get("precision")
+        if recall is None:
+            return f"-/-/{point.get('fp_labeled', 0)}"
+        traps = point.get("fp_labeled", 0)
+        return f"{recall:.2f}/{precision if precision is not None else 0:.2f}/{traps}"
+
+    lines = [
+        f"{'rol':<24} {'etiq.':>5} {'muestra':<13} {'llamadas':>8} {'tokens':>9}  "
+        f"{'merged R/P/T':<15} {'policy R/P/T':<15} {'publicado R/P/T':<15}"
+    ]
+    calls = tokens = 0
+    for role, total in totals.items():
+        calls += int(total.get("calls") or 0)
+        tokens += int(total.get("tokens") or 0)
+        lines.append(
+            f"{role:<24} {total.get('labels', 0):>5} {total.get('sample', ''):<13} "
+            f"{total.get('calls', 0):>8} {total.get('tokens', 0):>9}  "
+            f"{cell(total.get('merged')):<15} {cell(total.get('policy')):<15} "
+            f"{cell(total.get('published')):<15}"
+        )
+    lines.append(f"{'total':<24} {'':>5} {'':<13} {calls:>8} {tokens:>9}")
+    return lines
+
+
+def aggregate_by_role(reports: Sequence[Report]) -> dict[str, dict[str, Any]]:
+    """El informe por rol de una corrida: la suma de sus casos (088 AF8).
+
+    La suma es `eval_runs.aggregate_by_role`, la misma que sirve la API.
+    """
+    return eval_runs.aggregate_by_role(report.by_role for report in reports)
+
+
+def _moment(case: Case, findings: Sequence[Finding]) -> dict[str, float | int | None]:
+    """Recall, precision y trampas de un punto de medida (088 AF7).
+
+    Mismas cuentas que la cabecera del informe: la persona estática no entra en
+    recall ni en precision.
+    """
+    result = match(case, findings)
+    tp = [label for label in result.expected if _subset(label, case) != SUBSET_TOOLING]
+    fps = [item for item in _fps(result, case) if item[1] != SUBSET_TOOLING]
+    expected = [label for label in case.expected if label.subset != SUBSET_TOOLING]
+    return {
+        "published": len(findings),
+        "tp": len(result.expected),
+        "fp": len(_fps(result, case)),
+        "fp_labeled": len(result.must_not),
+        "fn": len(result.missing),
+        "recall": _ratio(len(tp), len(expected)),
+        "precision": _ratio(len(tp), len(tp) + len(fps)),
+    }
 
 
 def _skipped_by_reason(skipped: Mapping[str, SkipReason] | None) -> dict[str, int]:
@@ -495,12 +705,15 @@ def cache_by_batch(
     """
     if recording is None or recording.order is None:
         return {}
-    prompts: dict[int, int] = {}
-    cached: dict[int, int | None] = {}
-    for call in recording.order:
-        if call.batch_index is None:
-            continue
-        index = call.batch_index
+    batched = [call for call in recording.order if call.batch_index is not None]
+    # Con varias personas (configuración `grafo`), el lote 0 de una no es el de
+    # otra: la clave lleva el rol. Con una sola, la de siempre.
+    by_role = len({call.role for call in batched}) > 1
+    prompts: dict[tuple[str, int], int] = {}
+    cached: dict[tuple[str, int], int | None] = {}
+    for call in batched:
+        assert call.batch_index is not None
+        index = (call.role if by_role else "", call.batch_index)
         prompts[index] = prompts.get(index, 0) + call.prompt_tokens
         previous = cached.get(index, 0)
         if previous is None or call.cached_tokens is None:
@@ -508,7 +721,10 @@ def cache_by_batch(
         else:
             cached[index] = previous + call.cached_tokens
     return {
-        str(index): _cache_report(prompts[index], cached.get(index)) for index in sorted(prompts)
+        (f"{role}/{batch}" if role else str(batch)): _cache_report(
+            prompts[(role, batch)], cached.get((role, batch))
+        )
+        for role, batch in sorted(prompts)
     }
 
 
@@ -711,13 +927,18 @@ def case_fingerprint(case: Case) -> str:
     return f"sha256:{digest.hexdigest()}"
 
 
-def fixture_reader_factory(case: Case) -> ReviewerReaderFactory | None:
+def fixture_reader_factory(
+    case: Case, *, denylist: tuple[str, ...] = DEFAULT_CONTEXT_DENYLIST
+) -> ReviewerReaderFactory | None:
     """Fabrica de lectura determinista sobre los fixtures del caso (014 H10).
 
     Con `fixtures/head` (y, si el caso lo trae, `fixtures/base`) devuelve un lector
     que sirve exactamente esos bytes turno a turno: el *replay* reproduce el
     *fingerprint* de cada turno (ADR-0017). Sin fixtures, `None`: el caso solo se
     puede correr en el camino de 008 (una llamada por lote).
+
+    `denylist` es lo que el lector se niega a servir. El grafo de producción pasa
+    el del perfil, como el worker (`context_denylist`).
     """
     if case.fixtures is None:
         return None
@@ -727,7 +948,7 @@ def fixture_reader_factory(case: Case) -> ReviewerReaderFactory | None:
         return FixtureContextReader(
             case.fixtures,
             base_root=case.base_fixtures,
-            denylist=DEFAULT_CONTEXT_DENYLIST,
+            denylist=denylist,
         )
 
     return factory
@@ -826,6 +1047,9 @@ class Recording:
     case_fingerprint: str
     calls: dict[str, dict[str, Any]]
     order: list[RecordedCall] | None = field(default_factory=list)
+    # Configuración con la que se grabó (088 AF4). Una grabación anterior no la
+    # declara: es de `correctness`, la única que había.
+    config: str = CONFIG_CORRECTNESS
 
     @property
     def measurable_by_batch(self) -> bool:
@@ -840,12 +1064,14 @@ class Recording:
     def from_dict(cls, data: Mapping[str, Any]) -> Recording:
         """La grabacion ya leida: de un fichero o de una candidata en Postgres (083)."""
         raw_order = data.get("order")
+        config = str(data.get("config") or CONFIG_CORRECTNESS)
         if raw_order is None:
             return cls(
                 case=str(data["case"]),
                 case_fingerprint=str(data["case_fingerprint"]),
                 calls={str(key): dict(value) for key, value in data.get("calls", {}).items()},
                 order=None,
+                config=config,
             )
         recorded = [_recorded_call(raw) for raw in raw_order]
         calls: dict[str, dict[str, Any]] = {}
@@ -856,6 +1082,7 @@ class Recording:
             case_fingerprint=str(data["case_fingerprint"]),
             calls=calls,
             order=recorded,
+            config=config,
         )
 
     def dump(self) -> str:
@@ -865,6 +1092,10 @@ class Recording:
             "case_fingerprint": self.case_fingerprint,
             "calls": self.calls,
         }
+        # Solo se escribe si no es la de siempre: una grabación de `correctness`
+        # no cambia de bytes.
+        if self.config != CONFIG_CORRECTNESS:
+            payload["config"] = self.config
         if self.order is not None:
             index: dict[str, int] = {}
             for call in self.order:
@@ -910,12 +1141,15 @@ class Usage:
     reasoning: int = 0
     cached: int | None = None
     unmeasured_cache: bool = False
+    # Llamadas al modelo (088 AF8): el coste por rol son llamadas y tokens.
+    calls: int = 0
 
     @property
     def total(self) -> int:
         return self.prompt + self.completion
 
     def add(self, reply: LlmReply) -> None:
+        self.calls += 1
         self.prompt += reply.prompt_tokens
         self.completion += reply.completion_tokens
         self.reasoning += reply.reasoning_tokens
@@ -923,6 +1157,17 @@ class Usage:
             self.unmeasured_cache = True
         else:
             self.cached = (self.cached or 0) + reply.cached_tokens
+
+    def merge(self, other: Usage) -> None:
+        """Suma el gasto de otro puerto: el de cada rol, en el grafo entero."""
+        self.calls += other.calls
+        self.prompt += other.prompt
+        self.completion += other.completion
+        self.reasoning += other.reasoning
+        if other.unmeasured_cache:
+            self.unmeasured_cache = True
+        if other.cached is not None:
+            self.cached = (self.cached or 0) + other.cached
 
     def as_dict(self) -> dict[str, int | None]:
         return {
@@ -1102,6 +1347,27 @@ def record_call(
             "la grabacion se cargo de un fichero sin `order`: no se puede ampliar "
             "sin inventar el orden de lo ya grabado; empieza una grabacion nueva"
         )
+    # En el grafo de producción las personas graban a la vez (088 AF4): el id y
+    # el sitio en `order` se toman juntos.
+    with _RECORD_LOCK:
+        _append_call(recording, fingerprint, entry, role, batch_index, turn, registro, capped_from)
+    return fingerprint
+
+
+_RECORD_LOCK = threading.Lock()
+
+
+def _append_call(
+    recording: Recording,
+    fingerprint: str,
+    entry: dict[str, Any],
+    role: str,
+    batch_index: int | None,
+    turn: int | None,
+    registro: str,
+    capped_from: int | None,
+) -> None:
+    assert recording.order is not None  # lo comprueba `record_call`
     recording.calls.setdefault(fingerprint, entry)
     call_id = len(recording.order)
     recording.order.append(
@@ -1122,7 +1388,6 @@ def record_call(
             capped_from=capped_from,
         )
     )
-    return fingerprint
 
 
 _ERRORS: dict[str, type[LlmError]] = {
@@ -1292,6 +1557,195 @@ class UsageMeter:
         return reply
 
 
+def require_config(recording: Recording, expected: str, *, name: str = "") -> None:
+    """La grabación es de la configuración que se mide, o la medida no vale (088 AF4).
+
+    Una grabación de `correctness` no tiene las llamadas del orquestador ni de
+    las demás personas, y una de `grafo` no casa el prompt de un revisor solo.
+    Se dice antes de la primera llamada, con el motivo, en vez de abortar por
+    fingerprint a mitad del grafo.
+    """
+    if recording.config == expected:
+        return
+    which = f"la grabación {name}" if name else "la grabación"
+    command = "make eval-completa" if expected == CONFIG_COMPLETA else "make eval RECORD=1"
+    raise FingerprintMismatch(
+        f"{which} es de la configuración {recording.config!r} y la medida es "
+        f"{expected!r}: graba una propia con `{command}`"
+    )
+
+
+class CaseModels:
+    """Los modelos del grafo en una medida: cada rol con su puerto envuelto (088 AF3).
+
+    Cumple `review_assembly.RoleModels`. `models` dice qué rol tiene modelo (el
+    registro de los diales) y `wrap` da el puerto de un rol: *replay*, grabación
+    o en vivo. El puerto de cada rol se crea una vez y se guarda, para sumar su
+    gasto al final. El registro de producción cachea por modelo y el puerto no
+    sabe su rol; aquí cada rol tiene el suyo, y la grabación sabe quién llamó.
+    """
+
+    def __init__(self, models: Mapping[str, str | None], wrap: Callable[[str], LlmPort]) -> None:
+        self._models = {role: model for role, model in models.items() if model}
+        self._wrap = wrap
+        self._lock = threading.Lock()
+        self.ports: dict[str, LlmPort] = {}
+
+    @classmethod
+    def replay(
+        cls, models: Mapping[str, str | None], recording: Recording, case: Case
+    ) -> CaseModels:
+        return cls(models, lambda role: ReplayLlm(recording, case, role=role))
+
+    @classmethod
+    def recording(
+        cls,
+        models: Mapping[str, str | None],
+        recording: Recording,
+        inner: Callable[[str], LlmPort],
+    ) -> CaseModels:
+        return cls(
+            models,
+            lambda role: RecordingLlm(inner(role), recording, role=role, tracker=BatchTracker()),
+        )
+
+    @classmethod
+    def mixed(
+        cls,
+        models: Mapping[str, str | None],
+        recording: Recording,
+        case: Case,
+        live: Callable[[str], LlmPort],
+        *,
+        live_roles: Collection[str],
+    ) -> CaseModels:
+        """Unos roles en vivo y el resto en *replay* (088, gancho del examen).
+
+        El examen (AF20) pone en vivo el nodo que se mide; lo que tiene delante
+        se reproduce. Aquí solo se elige el puerto: no hay *k* pasadas ni
+        veredicto con ruido.
+        """
+        vivos = frozenset(live_roles)
+
+        def wrap(role: str) -> LlmPort:
+            if role in vivos:
+                return live(role)
+            return ReplayLlm(recording, case, role=role)
+
+        return cls(models, wrap)
+
+    @property
+    def roles(self) -> Mapping[str, str]:
+        return dict(self._models)
+
+    def model_for(self, role: str) -> str | None:
+        return self._models.get(role)
+
+    def port_for(self, role: str) -> LlmPort | None:
+        if role not in self._models:
+            return None
+        with self._lock:
+            port = self.ports.get(role)
+            if port is None:
+                port = self._wrap(role)
+                self.ports[role] = port
+            return port
+
+    def usage(self) -> Usage:
+        total = Usage()
+        for port in self.ports.values():
+            usage = getattr(port, "usage", None)
+            if isinstance(usage, Usage):
+                total.merge(usage)
+        return total
+
+    def usage_by_role(self) -> dict[str, dict[str, int | None]]:
+        """Gasto de cada rol que llamó al modelo. Un rol que no llamó no sale."""
+        found: dict[str, dict[str, int | None]] = {}
+        for role, port in sorted(self.ports.items()):
+            usage = getattr(port, "usage", None)
+            if isinstance(usage, Usage) and usage.total:
+                found[role] = {**usage.as_dict(), "calls": usage.calls}
+        return found
+
+
+# ---------------------------------------------------------------------------
+# Grabación completa (088 AF12): un modo del harness, no del producto.
+# ---------------------------------------------------------------------------
+
+# Sin tope de candidatos del verificador: el corte de `_verification_candidates`
+# no deja fuera a nadie.
+COMPLETA_SIN_TOPE = sys.maxsize
+# Lo que la grabación completa pone en lugar de la respuesta de `depth` y de
+# `select`. La respuesta real queda grabada; el grafo sigue con esta.
+COMPLETA_DEPTH = json.dumps({"depth": "full", "reason": "grabación completa"})
+COMPLETA_SELECT = json.dumps(
+    {"reviewers": [{"role": role, "reason": ""} for role in PERSONA_ROLES if role != "arch"]},
+    ensure_ascii=False,
+)
+
+
+def orchestrator_step(system: str, prompt: str) -> str | None:
+    """Paso del orquestador de una llamada (`depth`, `intent` o `select`), por su contrato.
+
+    Cada paso pega su contrato de salida en el prompt (`orchestrator._CONTRACTS`):
+    es la única marca del paso que viaja en la llamada.
+    """
+    text = f"{system}\n{prompt}"
+    for step, contract in ORCHESTRATOR_CONTRACTS.items():
+        if contract in text:
+            return step
+    return None
+
+
+class CompleteOrchestrator:
+    """Orquestador de la grabación completa (088 D2, AF12).
+
+    Envuelve al puerto del orquestador ya grabado o en *replay*: la llamada sale
+    igual y su respuesta real se graba (o se reproduce) tal cual. Lo que recibe
+    el grafo cambia en dos pasos. `depth` sale `full`, para que corran `intent` y
+    `select` y no se acorte el roster. `select` propone todas las personas, y
+    `orchestrator.roster` deja las que admite la puerta (más `correctness` y las
+    que dependen de su dato, si lo hay): todas las que el grafo podría despachar.
+    `intent` no cambia.
+    """
+
+    def __init__(self, inner: LlmPort) -> None:
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def complete(self, **kwargs: Any) -> LlmReply:
+        reply = self._inner.complete(**kwargs)
+        step = orchestrator_step(str(kwargs.get("system", "")), str(kwargs.get("prompt", "")))
+        if step == "depth":
+            return replace(reply, text=COMPLETA_DEPTH)
+        if step == "select":
+            return replace(reply, text=COMPLETA_SELECT)
+        return reply
+
+
+class VerifyAllPolicy(PolicyEngine):
+    """La misma política, con todas las severidades en el umbral del verificador (AF12).
+
+    `build_graph` lee el umbral de candidatos de `severity_gate` y, si no lo
+    declara, de `verifier_require_verified_for`. Aquí la vista del umbral abarca
+    P0–P3, así que entra todo candidato no grounded. `decide` no cambia: usa la
+    puerta validada (`_gate`), no esta vista, y la política decide igual que en
+    producción.
+    """
+
+    def __init__(self, inner: PolicyEngine) -> None:
+        self.__dict__.update(inner.__dict__)
+
+    @property
+    def severity_gate(self) -> dict[str, Any]:
+        gate = dict(self._severity_gate)
+        gate["require_verified_for"] = [severity.value for severity in Severity]
+        return gate
+
+
 # ---------------------------------------------------------------------------
 # Corrida del grafo real sobre el caso (E7/E9): el harness lo lee, no lo edita.
 # ---------------------------------------------------------------------------
@@ -1410,6 +1864,25 @@ class Run:
     operations: dict[str, int] = field(default_factory=dict)
     # Grupos que armó `auto`. Cero en `entero` y cuando el efectivo cabe en un lote.
     groups: int = 0
+    # Gasto por rol (088 AF3). Vacío en `correctness`: hay un solo rol.
+    usage_by_role: dict[str, dict[str, int | None]] = field(default_factory=dict)
+    # Para la atribución del grafo de producción (088 AF3): las personas que
+    # entraron (`skill_roster` del orquestador o, sin él, las que admitió la
+    # puerta), las que la puerta declinó y si alguna persona que corrió lee
+    # ficheros. En `correctness` quedan vacíos: los decide quien llama.
+    roster: dict[str, str] | None = None
+    declined: tuple[str, ...] = ()
+    tools: bool = False
+    # Lo que deja pasar la política y lo que entra en el cupo del comentario
+    # (`publication_plan`, 088 AF7). `published` es `merged`.
+    kept: tuple[Finding, ...] = ()
+    shown: tuple[Finding, ...] = ()
+    # `finding_sources` del estado: qué persona publicó cada hallazgo (088 AF8).
+    sources: dict[str, str] = field(default_factory=dict)
+    # Hallazgos antes del merge y veredictos del verificador (088 AF17): el
+    # barrido adjunta el `VerificationResult` del mismo grupo de merge.
+    findings: tuple[Finding, ...] = ()
+    verifications: dict[str, VerificationResult] = field(default_factory=dict)
 
     @property
     def failed(self) -> dict[str, SkipReason]:
@@ -1491,6 +1964,7 @@ def run_case(
         }
     )
     merged = tuple(state.get("merged", []))
+    plan = publication_plan(state)
     coverage = state.get("coverage")
     usage = getattr(llm, "usage", None)
     tokens = usage.total if isinstance(usage, Usage) else int(getattr(llm, "total_tokens", 0))
@@ -1505,6 +1979,9 @@ def run_case(
         # review (023 M1); sin bucle de herramientas el mapa viene vacio.
         operations=reviewer.operation_counts,
         groups=len(state.get("groups") or []),
+        kept=plan.publishable,
+        shown=plan.shown,
+        sources=dict(state.get("finding_sources") or {}),
     )
 
 
@@ -1567,6 +2044,8 @@ def evaluate_detail(
     budget_total: int | None = None,
 ) -> tuple[Report, Run]:
     """El informe y la corrida. La corrida trae los hallazgos y los ficheros omitidos."""
+    if recording is not None and mode == "replay":
+        require_config(recording, CONFIG_CORRECTNESS)
     run = run_case(
         case,
         llm=llm,
@@ -1581,6 +2060,297 @@ def evaluate_detail(
         batch_max_chars=batch_max_chars,
         budget_total=budget_total,
     )
+    return _report_of(case, run, mode=mode, recording=recording, coverage=coverage), run
+
+
+class _NoTooling:
+    """Fuente estática sin artefacto: el gold set no trae la salida del CI.
+
+    El worker la busca en una ruta del disco; aquí no se mira el disco, para que
+    la medida no cambie según lo que haya en la máquina. Sin salida, la persona
+    estática no participa, como en una review sin artefacto.
+    """
+
+    def read(
+        self, tool: str, *, repo: str, pr_id: int, head_sha: str
+    ) -> tuple[ToolingSourceStatus, str | None]:
+        del tool, repo, pr_id, head_sha
+        return ToolingSourceStatus.MISSING, None
+
+
+def skip_replay_waits(reviewers: Iterable[object], models: CaseModels) -> None:
+    """Quita la espera entre reintentos a las personas que van en *replay*.
+
+    Un 429 del proveedor queda grabado y su reintento también. Al reproducirlos no
+    hay a quién esperar: la espera real solo alarga la medida, y el barrido la
+    repite en cada variante. Una persona en vivo conserva la suya.
+    """
+    for reviewer in reviewers:
+        if isinstance(reviewer, LlmReviewer) and isinstance(
+            models.port_for(reviewer.name), ReplayLlm
+        ):
+            reviewer._sleep = lambda _seconds: None
+
+
+def run_graph_case(
+    case: Case,
+    *,
+    settings: Settings,
+    models: CaseModels,
+    vcs: CaseVcs | None = None,
+    completa: bool = False,
+    publish_quota: int = PUBLISH_QUOTA,
+    verifier: VerifierPort | None = None,
+    wrap_verifier: Callable[[VerifierPort], VerifierPort] | None = None,
+) -> Run:
+    """Corre el **grafo de producción** sobre el caso (088 AF3).
+
+    Personas, verificador y argumentos de `build_graph` salen de
+    `review_assembly`, lo mismo que monta el worker, con los puertos del caso:
+    el VCS y el lector de sus fixtures, presupuestos en memoria y los modelos de
+    `models`. La política es la de los diales bajo el techo `report`, como una
+    review del gold set lanzada desde el escritorio. `settings` ya trae lo que
+    el caso declara en su `scope` (lo aplica quien llama). Una candidata puede
+    pasar `Settings` ya overlayados (guías, modelos, diales): el overlay del
+    YAML es AF19; aquí solo se inyecta el objeto.
+
+    `verifier` sustituye al puerto que se monta desde el modelo (088 AF17): el
+    barrido adjunta veredictos grabados y no re-sirve `ReplayLlm` por huella.
+    Sin él, el comportamiento no cambia. `wrap_verifier` envuelve el que se monta:
+    el barrido mide así lo que gasta cada veredicto de la grabación completa.
+
+    `publish_quota` es el cupo del comentario (088 AF16). Por defecto el de
+    fábrica. El worker no lo pasa; el barrido sí. El mismo valor llega a
+    `build_graph` y a `publication_plan`, para que lo publicado y el informe
+    recorten igual.
+
+    Sin `fixtures/head` no se corre: el grafo de producción lee el repo, y medirlo
+    sin él mediría otro grafo. El lector niega lo que niega el del worker: el
+    `context_denylist` del perfil.
+
+    El grafo corre **en serie**: las personas comparten un presupuesto en el que
+    reserva la primera que llega, y el verificador también. En paralelo, cuál se
+    queda sin presupuesto dependería de los hilos y un *replay* no reproduciría
+    la grabación. En serie reservan en el orden de los `Send`, que es fijo.
+
+    Con `completa` (088 AF12) corre la grabación completa: `select` despacha
+    todas las personas que admite la puerta (`CompleteOrchestrator`) y el
+    verificador juzga todos los candidatos no grounded, sin tope
+    (`COMPLETA_SIN_TOPE`), sin filtro de severidad (`VerifyAllPolicy`) y sin
+    presupuesto. El presupuesto de las personas se queda: entra en la nota de
+    `select` y en el reparto de `auto`, y cambiarlo movería esas llamadas. Si una
+    persona se queda sin él, la grabación no está completa y no vale. Nada de
+    esto llega al grafo de producción: son puertos y argumentos del harness.
+    """
+    profile = load_profile(settings)
+    open_reader = fixture_reader_factory(case, denylist=context_denylist(profile))
+    if open_reader is None:
+        raise IncompleteMeasurement(
+            f"el caso {case.name} no trae fixtures/head: el grafo de producción lee el repo "
+            "del caso; mídelo con la configuración correctness"
+        )
+    # Un verificador a la vez: `_check_all` va en serie, en el orden de los candidatos.
+    settings = settings.model_copy(update={"verifier_max_concurrent": 1})
+    vcs = vcs if vcs is not None else CaseVcs(case)
+    reader: Any = open_reader
+    reviewers = persona_reviewers(
+        settings,
+        models=models,
+        profile=profile,
+        budget=InMemoryBudget(settings.llm_budget_tokens_per_pr),
+        reader=lambda: reader,
+        # El grabador trae su tracker: el mismo objeto escucha el `start` del lote
+        # y etiqueta la llamada (023 E0e). Cada rol tiene el suyo.
+        reasoning_sink_for=lambda role: getattr(models.port_for(role), "tracker", None),
+        tooling_source=_NoTooling(),
+    )
+    skip_replay_waits(reviewers, models)
+    if verifier is None:
+        verifier_llm = models.port_for("verifier")
+        verifier = (
+            None
+            if verifier_llm is None
+            else llm_verifier(
+                settings,
+                llm=verifier_llm,
+                open_reader=reader,
+                budget=None if completa else InMemoryBudget(settings.verifier_budget_tokens),
+            )
+        )
+    if wrap_verifier is not None and verifier is not None:
+        verifier = wrap_verifier(verifier)
+    arguments = graph_arguments(
+        settings,
+        models=models,
+        profile=profile,
+        vcs=vcs,
+        reviewers=reviewers,
+        verifier=verifier,
+        policy=review_policy(goldset_settings(settings)),
+        verification_enabled=False,
+    )
+    arguments["publish_quota"] = publish_quota
+    if completa:
+        arguments = complete_arguments(arguments)
+    graph = build_graph(**arguments).compile()
+    state = graph.invoke(
+        {
+            "request": {
+                "repo": case.repo,
+                "pr_id": case.pr_id,
+                "head_sha": case.head_sha,
+            },
+            "findings": [],
+        },
+        # Un hilo: las tareas de un paso corren por orden de envío (ver arriba).
+        config={"max_concurrency": 1},
+    )
+    if completa:
+        _require_complete(case, state)
+    coverage = state.get("coverage")
+    plan = publication_plan(state, publish_quota=publish_quota)
+    usage = models.usage()
+    extra = getattr(verifier, "usage", None)
+    if isinstance(extra, Usage):
+        usage.merge(extra)
+    roster = state.get("skill_roster")
+    if not isinstance(roster, dict):
+        roster = state.get("admitted_personas")
+    tools_roles = set(settings.review_tools_roles_list) & set(persona_roles(models))
+    operations: dict[str, int] = {}
+    for reviewer in reviewers:
+        for name, count in getattr(reviewer, "operation_counts", {}).items():
+            operations[name] = operations.get(name, 0) + int(count)
+    return Run(
+        published=tuple(state.get("merged", [])),
+        tokens=usage.total,
+        inlined=len(vcs.inlines),
+        reviewed=tuple(coverage.reviewed) if coverage is not None else (),
+        skipped=dict(coverage.skipped) if coverage is not None else {},
+        usage=usage.as_dict(),
+        operations=operations,
+        groups=len(state.get("groups") or []),
+        usage_by_role=_usage_by_role(models, verifier),
+        roster=dict(roster) if isinstance(roster, dict) else None,
+        declined=tuple(str(role) for role in state.get("declined_personas") or ()),
+        tools=bool(tools_roles),
+        kept=plan.publishable,
+        shown=plan.shown,
+        sources=dict(state.get("finding_sources") or {}),
+        findings=tuple(state.get("findings") or ()),
+        verifications=dict(state.get("verifications") or {}),
+    )
+
+
+def _usage_by_role(
+    models: CaseModels, verifier: VerifierPort | None
+) -> dict[str, dict[str, int | None]]:
+    found = models.usage_by_role()
+    extra = getattr(verifier, "usage", None)
+    if isinstance(extra, Usage) and extra.total:
+        found["verifier"] = {**extra.as_dict(), "calls": extra.calls}
+    return found
+
+
+def complete_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Los argumentos de `build_graph` de la grabación completa (088 AF12).
+
+    Parte de los de producción y cambia tres: el orquestador va envuelto en
+    `CompleteOrchestrator`, el tope del verificador desaparece y la política ve
+    todas las severidades en el umbral. Lo demás, incluidos los textos de cada
+    rol, queda igual: las personas reciben los mismos prompts que en `grafo`.
+    """
+    update = dict(arguments)
+    orchestrator = update.get("orchestrator")
+    if orchestrator is not None:
+        update["orchestrator"] = CompleteOrchestrator(orchestrator)
+    update["verifier_max_findings"] = COMPLETA_SIN_TOPE
+    update["policy"] = VerifyAllPolicy(update["policy"])
+    return update
+
+
+def _require_complete(case: Case, state: Mapping[str, Any]) -> None:
+    """Una grabación completa con personas sin presupuesto o candidatos sin juzgar no vale.
+
+    El barrido (D3) elige entre lo grabado: lo que falta aquí faltaría en cada
+    variante, y una variante que lo necesitara saldría sin motivo claro.
+    """
+    exhausted = sorted(str(role) for role in state.get("budget_exhausted") or ())
+    if exhausted:
+        raise IncompleteMeasurement(
+            f"el caso {case.name} agotó el presupuesto de {', '.join(exhausted)}: la "
+            "grabación completa no tiene todas sus llamadas; sube `budget_tokens_per_pr` "
+            "en el scope del caso"
+        )
+    omitted = list(state.get("verification_omitted") or ())
+    if omitted:
+        raise IncompleteMeasurement(
+            f"el caso {case.name} dejó {len(omitted)} candidato(s) sin verificar: la "
+            "grabación completa verifica todos"
+        )
+    unjudged = sorted(
+        finding_id
+        for finding_id, result in (state.get("verifications") or {}).items()
+        if without_verdict(result)
+    )
+    if unjudged:
+        raise IncompleteMeasurement(
+            f"el verificador falló o cerró sin veredicto en {len(unjudged)} candidato(s) del "
+            f"caso {case.name} ({', '.join(unjudged)}): cada variante heredaría ese hueco "
+            "como si fuera un veredicto; regraba con `make eval-completa`"
+        )
+
+
+def verifier_failed(result: VerificationResult) -> bool:
+    """El puerto del verificador lanzó: el nodo deja `unproven` con ese motivo."""
+    return result.reason == UNREAD_FAILED or result.reason.startswith(UNREAD_FAILED + ":")
+
+
+def without_verdict(result: VerificationResult) -> bool:
+    """`unproven` sin que el modelo juzgara: el verificador falló o no llegó a cerrar."""
+    return verifier_failed(result) or result.reason in NO_VERDICT_REASONS
+
+
+def evaluate_graph_detail(
+    case: Case,
+    *,
+    settings: Settings,
+    models: CaseModels,
+    mode: str = "replay",
+    recording: Recording | None = None,
+    config: str = CONFIG_GRAFO,
+    publish_quota: int = PUBLISH_QUOTA,
+) -> tuple[Report, Run]:
+    """El informe y la corrida del grafo de producción (088 AF3).
+
+    Mismas reglas que `evaluate_detail`: en *replay* un lote fallido no es una
+    medida, y el informe declara las huellas de la grabación. `config` es
+    `grafo` o `completa` (AF12): la grabación tiene que ser de la misma.
+    `publish_quota` llega a `run_graph_case`; el valor por defecto no cambia
+    la medida de fábrica.
+    """
+    if config not in (CONFIG_GRAFO, CONFIG_COMPLETA):
+        raise ValueError(f"el grafo de producción no mide la configuración {config!r}")
+    if recording is not None and mode == "replay":
+        require_config(recording, config)
+    run = run_graph_case(
+        case,
+        settings=settings,
+        models=models,
+        completa=config == CONFIG_COMPLETA,
+        publish_quota=publish_quota,
+    )
+    return _report_of(case, run, mode=mode, recording=recording), run
+
+
+def _report_of(
+    case: Case,
+    run: Run,
+    *,
+    mode: str,
+    recording: Recording | None,
+    coverage: float | None = None,
+) -> Report:
     # En *replay* un lote fallido no es una medida: es un fallo del harness o de la
     # grabacion. Publicarlo como recall seria medir el pasado con un numero (R2c).
     if mode == "replay" and run.failed:
@@ -1590,7 +2360,7 @@ def evaluate_detail(
             "revisa la grabacion o el harness, o corre en vivo"
         )
     fingerprints = fingerprints_by_role(recording) if recording is not None else {}
-    report = measure(
+    return measure(
         case,
         run.published,
         mode=mode,
@@ -1601,8 +2371,10 @@ def evaluate_detail(
         operations=run.operations,
         skipped=run.skipped,
         cache_by_batch=cache_by_batch(recording),
+        moments={"merged": run.published, "policy": run.kept, "published": run.shown},
+        sources=run.sources,
+        usage_by_role=run.usage_by_role,
     )
-    return report, run
 
 
 # ---------------------------------------------------------------------------

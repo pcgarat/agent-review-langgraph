@@ -40,6 +40,7 @@ from agent_review.migrations import (
     max_autonomy_document,
     operation_document,
     orchestrator_document,
+    orchestrator_guides_document,
     output_caps_document,
     parameters_document,
     persona_briefs_document,
@@ -112,7 +113,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     )
     migrated = groups_document(orchestrator_document(output_caps_document(migrated)))
     migrated = langsmith_document(verifier_budget_document(migrated))
-    migrated = verifier_concurrent_document(migrated)
+    migrated = orchestrator_guides_document(verifier_concurrent_document(migrated))
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     assert set(migrated) == names - {"llm_context_safety_margin"}
@@ -964,6 +965,36 @@ def test_0019_avisa_el_campo_que_deja_de_viajar(caplog: pytest.LogCaptureFixture
     assert any("security" in message and "lens" in message for message in messages)
     assert any("security" in message and "system" in message for message in messages)
     assert not any("instructions" in message for message in messages)
+
+
+def test_0028_completa_los_pasos_del_orquestador_sin_pisar_lo_publicado() -> None:
+    from agent_review.node_prompts import factory_document, validate_node_prompts
+    from agent_review.persona_files import orchestrator_guides
+
+    seed = factory_document()
+    before = {
+        role: body for role, body in seed.items() if role not in ("depth", "intent", "select")
+    }
+    before["select"] = {"guide": "Elige solo correctness."}
+    before["depth"] = {"guide": "  "}
+    migrated = orchestrator_guides_document({"node_prompts": before, "llm_max_findings": 7})
+    prompts = migrated["node_prompts"]
+    assert isinstance(prompts, dict)
+    guides = orchestrator_guides()
+    assert prompts["depth"] == {"guide": guides["depth"]}
+    assert prompts["intent"] == {"guide": guides["intent"]}
+    assert prompts["select"] == {"guide": "Elige solo correctness."}
+    assert prompts["correctness"] == seed["correctness"]
+    assert prompts["verifier"] == seed["verifier"]
+    assert migrated["llm_max_findings"] == 7
+    validate_node_prompts(prompts)
+    # El fichero es la fábrica: lo que el grafo enviaba antes de la 088.
+    assert guides == {role: seed[role]["guide"] for role in ("depth", "intent", "select")}
+
+
+def test_0028_sin_node_prompts_publicado_no_escribe_nada() -> None:
+    assert orchestrator_guides_document(None) == {}
+    assert orchestrator_guides_document({"log_level": "INFO"}) == {"log_level": "INFO"}
 
 
 def test_0026_siembra_el_paralelo_del_verificador_sin_pisar() -> None:

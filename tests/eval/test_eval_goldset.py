@@ -8,6 +8,7 @@ replay de esa grabación mide.
 
 from __future__ import annotations
 
+import itertools
 import socket
 import subprocess
 import sys
@@ -69,13 +70,20 @@ def _added(diff: str, rel: str) -> set[str]:
 @contextmanager
 def _en_el_head(nombre: str):
     raiz = goldset.GOLD_DIR / nombre / "fixtures" / "head"
+    # Sin bytecode: un `__pycache__` en los fixtures acabaría en lo que lee el
+    # revisor con herramientas (088 AF6).
+    escribia = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(raiz))
     try:
         yield
     finally:
+        sys.dont_write_bytecode = escribia
         sys.path.remove(str(raiz))
         for name in list(sys.modules):
-            if name in _FLAT or name.startswith(("inventario.", "nomina.", "tesoreria.", "rrhh.")):
+            if name in _FLAT or name.startswith(
+                ("inventario.", "nomina.", "tesoreria.", "rrhh.", "tienda")
+            ):
                 del sys.modules[name]
 
 
@@ -106,6 +114,20 @@ def test_la_grabacion_es_la_de_la_hoja_y_no_hay_baseline() -> None:
     assert (goldset.GOLD_DIR / "l-despensa" / "recorded_referencia.json").is_file()
 
 
+# Dos etiquetas del mismo fichero van a más de cinco líneas: el cotejo admite ese
+# margen y un hallazgo podría casar las dos. Aquí no hay sitio para separarlas (el
+# `with` y el bucle que envuelve), así que tienen que separarlas sus fragmentos.
+_VENTANA_COMPARTIDA = {("l-despensa", "cerrojo-inexistente", "carrera-entre-lineas")}
+
+
+def _fragmentos_separados(una: dict, otra: dict) -> bool:
+    return not any(
+        a.lower() in b.lower() or b.lower() in a.lower()
+        for a in una["match"]
+        for b in otra["match"]
+    )
+
+
 @pytest.mark.parametrize("case_dir", _cases(), ids=lambda path: path.name)
 def test_el_caso_es_un_oraculo_honesto(case_dir: Path) -> None:
     case = harness.load_case(case_dir)
@@ -117,13 +139,13 @@ def test_el_caso_es_un_oraculo_honesto(case_dir: Path) -> None:
         case_dir / "fixtures" / "base", case_dir / "fixtures" / "head"
     )
     labeled = data["expected"] + data["must_not_report"] + data.get("acceptable", [])
-    por_fichero: dict[str, list[int]] = {}
+    por_fichero: dict[str, list[dict]] = {}
     for item in labeled:
         head = (case_dir / "fixtures" / "head" / item["file"]).read_text(encoding="utf-8")
         linea = head.splitlines()[item["line"] - 1].strip()
         assert linea == item["anchor"]
         assert linea in _added(diff, item["file"])
-        por_fichero.setdefault(item["file"], []).append(item["line"])
+        por_fichero.setdefault(item["file"], []).append(item)
         if item.get("difficulty") in ("local", "cruce", "ajeno"):
             evidencia = (case_dir / "fixtures" / "head" / item["evidence_file"]).read_text(
                 encoding="utf-8"
@@ -143,13 +165,25 @@ def test_el_caso_es_un_oraculo_honesto(case_dir: Path) -> None:
                 head = case_dir / "fixtures" / "head" / item["evidence_file"]
                 assert base.is_file() and head.is_file()
                 assert base.read_bytes() == head.read_bytes()
-    for numeros in por_fichero.values():
-        ordenados = sorted(numeros)
-        for index in range(len(ordenados) - 1):
-            assert ordenados[index + 1] - ordenados[index] > 5
+    for items in por_fichero.values():
+        ordenados = sorted(items, key=lambda item: item["line"])
+        for una, otra in itertools.pairwise(ordenados):
+            if (case.name, una["id"], otra["id"]) in _VENTANA_COMPARTIDA:
+                assert _fragmentos_separados(una, otra)
+                continue
+            assert otra["line"] - una["line"] > 5
     for side in ("head", "base"):
         for path in (case_dir / "fixtures" / side).rglob("*.py"):
             compile(path.read_text(encoding="utf-8"), str(path), "exec")
+
+
+def test_l_despensa_no_puede_cerrar_un_pedido_porque_no_hay_cerrojo() -> None:
+    """La etiqueta `cerrojo-inexistente` es un defecto real, no un señuelo (088)."""
+    with _en_el_head("l-despensa"):
+        from tienda.pedido import Pedido, cerrar  # type: ignore[import-not-found]
+
+        with pytest.raises(AttributeError, match="cerrojo"):
+            cerrar(Pedido(), None, 1)
 
 
 def test_s_reembolso_niega_el_dia_de_corte_y_la_ruta_no_salta() -> None:
@@ -383,13 +417,14 @@ def test_el_replay_de_la_regrabacion_mide() -> None:
     Seis informes con recall y el oráculo de `l-nomina`, que sigue sin grabación.
     """
     proc = subprocess.run(
-        [sys.executable, "scripts/eval.py", "report"],
+        [sys.executable, "scripts/eval.py", "report", "--config", "correctness"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.count('"recall"') == 6
+    # Una vez por informe: `moments` repite `recall` en cada punto de medida (088 AF7).
+    assert proc.stdout.count('"recall_by_subset"') == 6
     assert proc.stdout.count("sin grabación") == 1
     assert "l-nomina" in proc.stdout

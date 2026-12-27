@@ -224,6 +224,19 @@ def document_for(
     return document
 
 
+def publishable_value(name: str, value: object) -> object:
+    """El valor de un dial suelto, con las mismas reglas que al publicarlo.
+
+    Lo usa la candidata del evaluador (088 AF19): un dial que el panel rechazaría
+    no llega al grafo. Lanza `ConfigError` con el dial y el motivo.
+    """
+    coerced = _coerce(name, value, Settings.model_fields[name].annotation)
+    _reject_out_of_range(name, coerced)
+    _reject_bad_url(name, coerced)
+    _reject_bad_endpoint(name, coerced)
+    return coerced
+
+
 def _reject_integration_without_secrets(
     name: str, value: object, integrations: Mapping[str, object] | None
 ) -> None:

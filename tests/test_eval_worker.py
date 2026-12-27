@@ -41,7 +41,9 @@ def queue(request: pytest.FixtureRequest) -> EvalQueue:
 
 
 def _job(**fields: Any) -> EvalJob:
-    return EvalJob(request=EvalRequest(**fields).to_dict(), actor="ana")
+    # La medida de siempre: las grabaciones versionadas son de `correctness` (088).
+    request = EvalRequest(**{"config": "correctness", **fields})
+    return EvalJob(request=request.to_dict(), actor="ana")
 
 
 def test_encolar_deja_el_estado_en_cola_y_el_trabajo_sale_entero(queue: EvalQueue) -> None:

@@ -42,6 +42,11 @@ OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 # `node_prompts`: de fábrica es el que refuta, no el que aprueba por defecto.
 _VERDICTS = frozenset(v.value for v in Verdict)
 
+# El bucle cerró sin el objeto final: el hallazgo queda sin juzgar.
+NO_VERDICT_AT_CAP = "sin veredicto antes del tope"
+NO_VERDICT_FROM_MODEL = "sin veredicto del modelo"
+NO_VERDICT_REASONS = frozenset({NO_VERDICT_AT_CAP, NO_VERDICT_FROM_MODEL})
+
 
 def _with_protected_policy(system: str) -> str:
     """La norma común del validador de la skill entra en el sistema (065 D9)."""
@@ -378,9 +383,9 @@ def _to_result(finding: Finding, loop: LoopResult) -> VerificationResult:
     files_read = loop.readings.files_read()
     if loop.data is None:
         reason = (
-            "sin veredicto antes del tope"
+            NO_VERDICT_AT_CAP
             if loop.final_forced or loop.turns or loop.tool_calls
-            else "sin veredicto del modelo"
+            else NO_VERDICT_FROM_MODEL
         )
         return VerificationResult(
             finding_id=finding_id,

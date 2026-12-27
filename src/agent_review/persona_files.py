@@ -1,10 +1,12 @@
-"""Markdown de fábrica de cada rol (044, 059).
+"""Markdown de fábrica de cada rol (044, 059, 088).
 
 Las personas de la skill se leen de `references/personas/`. En una persona ese
 texto es la guía de fábrica. `arch` y los tres que la skill no tiene
 (`verifier`, `fixer`, `cli`) viven en este paquete: en esos tres, la ayuda lo
-enseña y el modelo no lo recibe. En la imagen, `references/` está en
-`/app/ce-code-review/references`.
+enseña y el modelo no lo recibe. Las guías de los pasos del orquestador
+(`depth`, `intent`, `select`) también viven aquí y sí viajan: son la guía de
+fábrica de esos roles en `node_prompts` (ADR-0080). En la imagen, `references/`
+está en `/app/ce-code-review/references`.
 """
 
 from __future__ import annotations
@@ -33,6 +35,10 @@ SKILL_PERSONA_FILES: dict[str, str] = {
 
 # Documentos nuestros. El nombre del fichero es el rol.
 OWNED_PERSONA_ROLES: tuple[str, ...] = ("verifier", "fixer", "cli")
+# Pasos del orquestador con guía propia (088 D13). Su texto inicial es el
+# extracto de la skill que armaba `orchestrator.step_guide`; desde ADR-0080 el
+# fichero es la fábrica y la copia de la skill ya no se lee para ellos.
+ORCHESTRATOR_GUIDE_ROLES: tuple[str, ...] = ("depth", "intent", "select")
 
 _OWNED_DIR = Path(__file__).resolve().parent / "personas"
 _IMAGE_REFERENCES = Path("/app/ce-code-review/references/personas")
@@ -48,6 +54,11 @@ def persona_texts() -> dict[str, str]:
     for role in OWNED_PERSONA_ROLES:
         texts[role] = _read(_owned_path(role))
     return texts
+
+
+def orchestrator_guides() -> dict[str, str]:
+    """Guía de fábrica de cada paso del orquestador, leída de su fichero."""
+    return {role: _read(_owned_path(role)) for role in ORCHESTRATOR_GUIDE_ROLES}
 
 
 def _owned_path(

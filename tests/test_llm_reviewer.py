@@ -112,6 +112,35 @@ def test_reviewer_valido_se_ancla_al_diff() -> None:
     assert finding.severity is Severity.P2
 
 
+def test_una_cita_al_diff_no_leida_con_herramientas_no_tumba_el_hallazgo() -> None:
+    # 088, deuda D47: el modelo cita la línea del diff, que vio en el prompt, y
+    # después el fichero llamado, que leyó. Quitar la primera dejaba como cita la
+    # del llamado, que no está en el diff, y L0 tiraba el hallazgo.
+    from agent_review.ports.context import Reading, ReadingRegistry
+
+    files = parse_unified_diff(DIFF)
+    entry = _finding_json(
+        evidence=[
+            f"{TRANSFER}:14 throw new InsufficientBalance('no funds');",
+            "src/otro/Saldo.ts:3 el saldo nunca baja de cero",
+        ]
+    )
+    leido = ReadingRegistry([Reading(path="src/otro/Saldo.ts")])
+    finding = _to_finding(entry, files, readings=leido, persona="correctness")
+    assert finding is not None
+    assert finding.line == 14
+    # Una cita a un fichero que ni está en el diff ni se leyó sigue sin probar
+    # nada, y tampoco una línea del fichero del diff fuera de sus hunks.
+    from agent_review.adapters.llm_reviewer import _filter_served_evidence
+
+    citas = [
+        "src/otro/Saldo.ts:3 el saldo nunca baja de cero",
+        f"{TRANSFER}:900 una línea que el diff no trae",
+        f"{TRANSFER}:14 throw new InsufficientBalance('no funds');",
+    ]
+    assert _filter_served_evidence(citas, ReadingRegistry(), files) == citas[2:]
+
+
 def test_el_id_de_fabrica_lleva_el_nombre_de_la_persona() -> None:
     files = parse_unified_diff(DIFF)
     entry = _finding_json()
@@ -121,9 +150,34 @@ def test_el_id_de_fabrica_lleva_el_nombre_de_la_persona() -> None:
     assert correctness.id != security.id
     assert correctness.id.startswith("correctness")
     assert security.id.startswith("security")
+    # 088 AF5: el id que da el modelo también lleva la persona; si ya la trae, no se dobla.
     given = _to_finding({**entry, "id": "propio"}, files, persona="security")
     assert given is not None
-    assert given.id == "propio"
+    assert given.id == "security-propio"
+    kept = _to_finding({**entry, "id": "security-propio"}, files, persona="security")
+    assert kept is not None
+    assert kept.id == "security-propio"
+
+
+def test_dos_personas_con_el_mismo_id_no_se_pisan_en_finding_sources() -> None:
+    # 088 AF5: el modelo devuelve el mismo id en dos personas. Cada hallazgo
+    # conserva su atribución en el estado del grafo.
+    entry = _finding_json(id="f1")
+    other = _finding_json(id="f1", line=13, title="Otro problema distinto en la misma clase")
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[
+            LlmReviewer(llm=FakeLlm(_response(entry)), name="correctness"),
+            LlmReviewer(llm=FakeLlm(_response(other)), name="security"),
+        ],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        verification_enabled=False,
+    ).compile()
+    state = graph.invoke(
+        {"request": {"repo": "cqm/emotivoo-v2", "pr_id": 7, "head_sha": "abc"}, "findings": []}
+    )
+    sources = state["finding_sources"]
+    assert sources == {"correctness-f1": "correctness", "security-f1": "security"}
 
 
 def test_salida_invalida_no_tumba_la_review() -> None:
@@ -2348,3 +2402,40 @@ def test_el_material_ajeno_solo_entra_en_la_persona_que_lo_cita() -> None:
     )
     assert "mira el null" not in other.calls[0][1]
     assert "no dejes el null" not in other.calls[0][1]
+
+
+# --- 088 AF41: un lote sin hallazgos publicables ----------------------------------
+
+
+def _review_with_events(*entries: dict):
+    from agent_review.ports.reasoning import InMemoryReasoningSink
+
+    sink = InMemoryReasoningSink()
+    reviewer = LlmReviewer(llm=_ReasoningLlm(_response(*entries), []), reasoning_sink=sink)
+    result = reviewer.review(repo="r", pr_id=1, diff=DIFF, review_key="rk")
+    return result, [event.text for event in sink.events["rk"] if event.kind == "error"]
+
+
+def test_un_lote_con_hallazgos_completos_fuera_del_diff_cuenta_como_revisado() -> None:
+    result, errors = _review_with_events(_finding_json(file="src/otro/no_esta.php", evidence=[]))
+    assert result.findings == []
+    assert result.coverage.skipped == {}
+    assert TRANSFER in result.coverage.reviewed
+    assert errors == ["el lote no dejó hallazgos publicables"]
+
+
+def test_un_lote_con_entradas_sin_campos_obligatorios_no_cuenta_como_revisado() -> None:
+    # ADR-0047: un prompt publicado que perdió el contrato no puede dar una review limpia.
+    from agent_review.domain.models import SkipReason
+
+    result, errors = _review_with_events({"titulo": "x"}, _finding_json(title=" "))
+    assert result.findings == []
+    assert set(result.coverage.skipped.values()) == {SkipReason.FAILED}
+    assert errors == ["el lote no dejó hallazgos publicables"]
+
+
+def test_basta_una_entrada_completa_para_que_el_lote_cuente() -> None:
+    result, _ = _review_with_events(
+        {"titulo": "x"}, _finding_json(file="src/otro/no_esta.php", evidence=[])
+    )
+    assert result.coverage.skipped == {}
