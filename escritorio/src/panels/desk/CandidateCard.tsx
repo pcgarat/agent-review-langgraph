@@ -93,6 +93,8 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         sha: string
         branch: string
         commit_error?: string
+        /** `true`: se cortó la espera y el commit puede haberse hecho. */
+        commit_unknown?: boolean
         path: string
       }>(`/api/eval/candidates/${encodeURIComponent(candidateId)}/promote`, { confirm: true })
       if (result.committed && result.created === false) {
@@ -102,6 +104,10 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
       } else if (result.committed) {
         setPromoteNote(
           `Quedó oficial en ${result.path}, commit ${result.sha.slice(0, 7)} en ${result.branch}. Subir la rama es aparte, en Casos de prueba.`,
+        )
+      } else if (result.commit_unknown) {
+        setPromoteNote(
+          `El fichero ya está en el caso, pero no se sabe si el commit se hizo: ${result.commit_error ?? 'error'}. Míralo con git log antes de terminarlo a mano.`,
         )
       } else {
         setPromoteNote(

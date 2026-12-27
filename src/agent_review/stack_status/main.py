@@ -51,7 +51,7 @@ LogReader = Callable[[str, int], ContainerLogReport]
 CommitReady = Callable[[], dict[str, object]]
 CommitFn = Callable[[str, str, str], dict[str, str]]
 PushPreview = Callable[[], dict[str, object]]
-PushFn = Callable[[], dict[str, object]]
+PushFn = Callable[[str, str], dict[str, object]]
 
 
 class GoldCommitBody(BaseModel):
@@ -60,6 +60,15 @@ class GoldCommitBody(BaseModel):
     path: str
     message: str
     body: str = ""
+
+
+class GoldPushBody(BaseModel):
+    """La rama y el commit de la vista previa que se confirmó."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    branch: str
+    head: str
 
 
 def create_app(
@@ -204,11 +213,11 @@ def create_app(
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     @app.post("/gold/push")
-    def gold_push_now() -> dict[str, object]:
+    def gold_push_now(body: GoldPushBody) -> dict[str, object]:
         try:
             if gold_push is not None:
-                return gold_push()
-            return push_branch()
+                return gold_push(body.branch, body.head)
+            return push_branch(body.branch, body.head)
         except GoldGitError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

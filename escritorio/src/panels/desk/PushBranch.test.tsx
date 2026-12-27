@@ -13,6 +13,7 @@ vi.stubGlobal('matchMedia', (query: string) => ({
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 
+import { ApiError } from '@/api/client'
 import { PushBranch } from '@/panels/desk/PushBranch'
 
 const harness = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
@@ -35,6 +36,7 @@ describe('subir la rama', () => {
     harness.post.mockReset()
     harness.get.mockResolvedValue({
       branch: 'trabajo',
+      head: 'abc1234def',
       remote: 'origin',
       upstream: 'origin/trabajo',
       commits: [{ sha: 'abc1234', subject: 'chore(eval): hacer oficial la grabación de s-reembolso (gr-1)' }],
@@ -61,7 +63,29 @@ describe('subir la rama', () => {
     expect(await screen.findByText(/chore\(eval\): hacer oficial/)).toBeTruthy()
     harness.post.mockResolvedValueOnce({ branch: 'trabajo', pushed: 1 })
     fireEvent.click(screen.getByRole('button', { name: 'Subir' }))
-    await waitFor(() => expect(harness.post).toHaveBeenCalledWith('/api/eval/push', { confirm: true }))
+    await waitFor(() =>
+      expect(harness.post).toHaveBeenCalledWith('/api/eval/push', {
+        confirm: true,
+        branch: 'trabajo',
+        head: 'abc1234def',
+      }),
+    )
     expect(await screen.findByText(/Se subió trabajo/)).toBeTruthy()
+  })
+
+  it('si se corta la espera no dice que falló', async () => {
+    render(
+      <ConfigProvider>
+        <App>
+          <PushBranch />
+        </App>
+      </ConfigProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Subir la rama' }))
+    await screen.findByText(/chore\(eval\): hacer oficial/)
+    harness.post.mockRejectedValueOnce(new ApiError(504, { detail: 'stack-status no llegó a contestar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Subir' }))
+    expect(await screen.findByText('No se sabe si la rama se subió')).toBeTruthy()
+    expect(screen.queryByText('No se pudo subir')).toBeNull()
   })
 })

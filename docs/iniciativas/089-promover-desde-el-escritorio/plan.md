@@ -53,4 +53,5 @@ depende de las dos APIs.
 - Los hooks del repo corren dentro de `stack-status`. Si fallan, el
   fichero ya está escrito: la respuesta lo dice.
 - El socket del agente de GNOME (`/run/user/<uid>/keyring/ssh`) tiene que
-  existir al levantar Compose.
+  existir al levantar Compose. Si el agente se recrea, hay que recrear
+  `stack-status` ([operación §7](../../operacion.md#7-diagnóstico)).

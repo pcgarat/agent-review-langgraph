@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
 import { App, Button, Flex, Typography } from 'antd'
 
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { HelpTip } from '@/help/HelpTip'
 import { failureText } from '@/panels/desk/goldset'
 
 interface PushPreview {
   branch: string
+  /** El commit que se enseña: el POST lo devuelve y se sube ese, o nada. */
+  head: string
   remote: string
   upstream: string
   commits: { sha: string; subject: string }[]
@@ -38,7 +40,7 @@ export function PushBranch() {
       const files = preview.files.length === 0 ? 'Ningún fichero distinto.' : preview.files.join(', ')
       const extra = [
         preview.dirty ? 'Hay cambios sin commit: el push no los incluye.' : '',
-        preview.set_upstream ? 'La rama aún no tiene upstream: se creará en origin.' : '',
+        preview.set_upstream ? 'La rama aún no está en origin: se creará.' : '',
         preview.reason,
       ]
         .filter((item) => item !== '')
@@ -59,9 +61,21 @@ export function PushBranch() {
         onOk: async () => {
           if (!preview.can_push) return
           try {
-            const done = await api.post<{ branch: string; pushed: number }>('/api/eval/push', { confirm: true })
+            const done = await api.post<{ branch: string; pushed: number }>('/api/eval/push', {
+              confirm: true,
+              branch: preview.branch,
+              head: preview.head,
+            })
             setNote(`Se subió ${done.branch}: ${done.pushed} commit${done.pushed === 1 ? '' : 's'}.`)
           } catch (caught) {
+            if (caught instanceof ApiError && caught.status === 504) {
+              notification.warning({
+                title: 'No se sabe si la rama se subió',
+                description: `${failureText(caught, 'El servidor no contestó a tiempo')}. Míralo en el remoto antes de repetirlo.`,
+                duration: 0,
+              })
+              return
+            }
             notification.error({
               title: 'No se pudo subir',
               description: failureText(caught, 'No se pudo subir'),

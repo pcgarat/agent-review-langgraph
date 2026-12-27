@@ -85,6 +85,10 @@ class EvalRefused(Exception):
     """La petición no se puede correr tal como viene. Reintentar no lo cambia."""
 
 
+class EvalUnavailable(EvalRefused):
+    """No se hizo porque la base no responde. Reintentarlo más tarde vale."""
+
+
 @dataclass(frozen=True)
 class EvalRequest:
     """Lo mismo que las variables de `make eval`, con nombre.
@@ -1046,11 +1050,13 @@ def promote(
     """Escribe la candidata en su caso y la marca promovida (083 D4).
 
     Se niega si el caso ya no es el que se grabó: una grabación con otra huella
-    no se reproduce y dejaría la guardia sin medida.
+    no se reproduce y dejaría la guardia sin medida. Si no se puede marcar, el
+    fichero vuelve a ser el de antes: oficial y sin marcar sería una base nueva
+    que nadie sabe que lo es.
     """
     store = recordings or try_recordings(Settings().database_url)
     if store is None:
-        raise EvalRefused("las grabaciones candidatas viven en Postgres y la base no responde")
+        raise EvalUnavailable("las grabaciones candidatas viven en Postgres y la base no responde")
     candidate = store.get(candidate_id)
     if candidate is None:
         raise EvalRefused(f"no existe la candidata {candidate_id}")
@@ -1070,12 +1076,32 @@ def promote(
         )
     target = case_dir / candidate.recording_name
     try:
+        before = target.read_bytes() if target.is_file() else None
         target.write_text(candidate.dump(), encoding="utf-8")
     except OSError as exc:
         raise EvalRefused(f"no se pudo escribir {target.name} en el caso: {exc}") from exc
     _give_to_folder_owner(target)
-    store.mark_promoted(candidate.id)
+    try:
+        store.mark_promoted(candidate.id)
+    except Exception as exc:
+        try:
+            _restore(target, before)
+        except OSError as undo:
+            raise EvalUnavailable(
+                f"la base no responde y {target.name} ya está escrito en el caso sin poder "
+                f"deshacerlo ({undo}): recupéralo con git"
+            ) from exc
+        raise EvalUnavailable(
+            "la base no responde: la candidata sigue sin ser oficial y el caso queda como estaba"
+        ) from exc
     return target
+
+
+def _restore(path: Path, before: bytes | None) -> None:
+    if before is None:
+        path.unlink()
+    else:
+        path.write_bytes(before)
 
 
 def _give_to_folder_owner(path: Path) -> None:

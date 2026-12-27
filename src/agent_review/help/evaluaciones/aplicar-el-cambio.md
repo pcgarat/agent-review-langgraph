@@ -83,7 +83,7 @@ En **Casos de prueba**, pulsa **Subir la rama**. Te enseña los commits y los fi
 > [!WARNING]
 > Sube **todos** los commits de la rama que aún no están en el remoto, no solo el de la grabación. Lee la lista antes de confirmar.
 
-Nunca fuerza el envío. Si la rama va por detrás del remoto, o no está el agente SSH, no deja subir y dice por qué.
+Nunca fuerza el envío. Si la rama va por detrás del remoto, o no está el agente SSH, no deja subir y dice por qué. Si la rama cambia mientras lees la lista, tampoco sube: vuelve a abrirla.
 
 > [!TECH]
 > El commit y el `git push` los hace el servicio `stack-status`, con la identidad de git y el agente SSH de tu equipo (ADR-0082).

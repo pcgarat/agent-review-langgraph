@@ -164,6 +164,32 @@ describe('candidata', () => {
     expect(screen.queryByText(/abc1234/)).toBeNull()
   })
 
+  it('si no se sabe si el commit se hizo, no dice que falló', async () => {
+    render(
+      <ConfigProvider>
+        <App>
+          <CandidateCard
+            api={{} as never}
+            containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+            params={{ panel: 'candidate', candidateId: 'gr-0000abcd' }}
+          />
+        </App>
+      </ConfigProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacerla oficial' }))
+    harness.post.mockResolvedValueOnce({
+      committed: false,
+      commit_unknown: true,
+      commit_error: 'stack-status no llegó a contestar',
+      sha: '',
+      branch: 'trabajo',
+      path: 'tests/eval/gold/s-reembolso/recorded.json',
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacer oficial' }))
+    expect(await screen.findByText(/no se sabe si el commit se hizo/)).toBeTruthy()
+    expect(screen.queryByText(/el commit no se hizo/)).toBeNull()
+  })
+
   it('el lector no ve el botón de hacerla oficial', async () => {
     harness.isOperador = false
     render(

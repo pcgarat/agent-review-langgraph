@@ -78,8 +78,12 @@ Las mediciones y las grabaciones provisionales se guardan ahí. Las grabaciones 
 | El caso cambió desde que se grabó | Ha caducado. Graba otra |
 | El gold set no se puede escribir desde aquí | Esta instalación no trabaja sobre el repositorio. Hazlo por consola |
 | Git no tiene `user.name` y `user.email` | Falta configurar tu identidad de git en el equipo |
-| Hay un merge o un rebase a medias | Termínalo y vuelve a intentarlo |
+| Hay un merge, un rebase, un cherry-pick o un revert a medias, o conflictos sin resolver | Termínalo y vuelve a intentarlo |
+| Hay otro git en marcha, o quedó `.git/index.lock` | Espera a que acabe. Si no hay ninguno en marcha, borra ese fichero |
+| `commit.gpgsign` está activo y aquí no se puede firmar | El repositorio pide commits firmados y el servicio no tiene tu clave. Hazlo por consola |
+| La base no responde | No ha cambiado nada: inténtalo más tarde |
 | El fichero ya está en el caso, pero el commit no se hizo | Ya está guardada: haz tú el commit |
+| No se sabe si el commit se hizo | Tardó demasiado en contestar. Míralo con `git log` y, si no está, haz tú el commit |
 
 ## Una medición antigua usa otras palabras
 

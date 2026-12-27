@@ -41,10 +41,17 @@ seguir siendo un commit de git: un fichero, un mensaje, la rama actual.
    delante del upstream y pide confirmación. `git push` sin `--force`. Si
    la rama va por detrás o ha divergido, se niega. Las credenciales son el
    agente SSH del host, montado solo en `stack-status`. Sin agente, no
-   sube. El commit no necesita el agente.
+   sube. El commit no necesita el agente. El destino es siempre la rama del
+   mismo nombre en `origin`, con refspec explícito, y sube el commit que
+   enseñó la vista previa: si la rama o el commit han cambiado, se niega.
 5. **La API exige `confirm: true`.** Hacer oficial cambia la base de las
    medidas siguientes; el push publica commits. El diálogo del escritorio
    no basta: otro cliente tampoco escribe ni sube sin confirmar.
+6. **Git corre como el dueño del repo** (precisado el 2026-12-27, en la
+   review del PR). `stack-status` es root sin permiso de escritura en
+   ficheros ajenos: baja al UID y al GID del dueño de la carpeta en cada
+   orden de git. Para eso suma `SETUID`, `SETGID` y `KILL`; este último,
+   para parar un git que tarda demasiado.
 
 ## Consecuencias
 
@@ -52,13 +59,23 @@ seguir siendo un commit de git: un fichero, un mensaje, la rama actual.
   commit. Sigue haciendo falta el push para que salga de la máquina.
 - `stack-status` puede modificar `.git` y el gold. La guarda sigue siendo
   el código: un path, un commit, un push de la rama actual.
-- Sin el bind del repo, o sin identidad de git, hacer oficial se niega
-  antes de escribir.
+- Sin el bind del repo, sin identidad de git, con un merge, rebase,
+  cherry-pick, revert o conflicto a medias, con el índice bloqueado o si
+  `commit.gpgsign` está activo y ahí no se puede firmar, hacer oficial se
+  niega antes de escribir.
+- Si la base falla al marcar la candidata, el fichero vuelve a ser el de
+  antes.
+- Si se corta la espera de un commit o de un push, la respuesta dice que no
+  se sabe si se hizo.
 - Si el fichero se escribe y el commit falla, la candidata queda oficial
   en disco y en Postgres; hay que terminar el commit a mano.
 
 ## Alternativas descartadas
 
+- **Dar `DAC_OVERRIDE` a `stack-status`.** Git escribiría como root: quedarían
+  objetos y refs de root en `.git` que romperían el git del host.
+- **Commitear sin firma si el repo pide firmar.** Se saltaría en silencio una
+  regla que alguien puso.
 - **Seguir con `make eval-promover` como único camino.** Deja el último
   paso del gold set fuera del escritorio, que era el objetivo de la 083
   salvo ese corte.

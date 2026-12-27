@@ -46,9 +46,12 @@ El escritorio solo enseña la orden para copiarla.
 - **D5 (2026-12-27).** El botón de push vive en Evaluaciones. Enseña rama,
   remoto, **todos** los commits por delante del upstream y los ficheros
   respecto a él. Sube la rama, no solo el commit de la grabación. Sin
-  `--force`. Si no hay upstream, `push -u origin HEAD`, y el resumen enseña
+  `--force`. Si la rama no está en `origin`, la crea, y el resumen enseña
   los commits que no están en ninguna rama de `origin` y los ficheros que
   tocan. Si la rama va por detrás o ha divergido, se niega.
+  **Enmienda (2026-12-27):** el destino es la rama del mismo nombre en
+  `origin`, no el upstream configurado, que puede ser otra rama. El POST
+  lleva la rama y el commit del resumen; si ya no son esos, se niega.
 - **D6 (2026-12-27).** Las credenciales del push son el agente SSH del host
   (`SSH_AUTH_SOCK`). Si el agente no está, el botón se desactiva y lo dice.
   El commit no depende del agente.
@@ -64,11 +67,14 @@ El escritorio solo enseña la orden para copiarla.
 `POST /api/eval/candidates/{id}/promote` con `{"confirm": true}`.
 
 Antes de escribir, `web` comprueba que el gold set se puede escribir y que
-`stack-status` puede hacer commit (hay repo, hay identidad, no hay un merge a
-medias). Si no puede, no escribe.
+`stack-status` puede hacer commit (hay repo, hay identidad, no hay nada a
+medias, el índice no está bloqueado y, si el repo firma, se puede firmar). Si
+no puede, no escribe. Si la base falla al marcar la candidata, el fichero
+vuelve a ser el de antes y la respuesta es `503`.
 
 Si escribe y el commit falla, la candidata queda oficial en disco y en
-Postgres, y la respuesta lo dice: hay que terminar el commit a mano.
+Postgres, y la respuesta lo dice: hay que terminar el commit a mano. Si se cortó
+la espera, `commit_unknown` dice que no se sabe si se hizo.
 
 `stack-status` solo acepta una ruta
 `tests/eval/gold/<caso>/recorded*.json`. Monta `.git` y el gold en escritura;
@@ -77,12 +83,14 @@ el resto del repo sigue en solo lectura.
 ### Push
 
 `GET /api/eval/push` devuelve la vista previa. `POST /api/eval/push` con
-`{"confirm": true}` sube la rama.
+`{"confirm": true, "branch", "head"}`, los dos de la vista previa, sube la rama.
+Un `504` es «no se sabe si se subió».
 
 ### Compose
 
 `stack-status` recibe el agente SSH y `known_hosts`. La identidad de git sale
-del `~/.gitconfig` del host, montado en solo lectura.
+del `~/.gitconfig` del host, montado en solo lectura. `make up` crea vacíos los
+dos ficheros si faltan. Git corre con el UID y el GID del dueño del repo.
 
 ## Riesgos
 

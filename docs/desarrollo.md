@@ -1160,7 +1160,9 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   «mismo camino»
   ([067](iniciativas/archivo/067-banco-del-gold-set/spec.md)).
 - **Hacer oficial desde el escritorio solo commitea ese `recorded*.json`.**
-  `stack-status` no acepta otra ruta. El push no usa `--force`
+  `stack-status` no acepta otra ruta. Git corre como el dueño del repo, no
+  como root. El push no usa `--force` y sube solo la rama y el commit que
+  enseñó la vista previa
   ([ADR-0082](adr/0082-hacer-oficial-desde-el-escritorio.md)).
   `worker` y `eval-worker` siguen sin poder escribir `tests/eval`.
 - **Sin `llm_model_orchestrator`, el roster es el de la puerta.** Con él,

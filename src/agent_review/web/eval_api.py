@@ -25,6 +25,7 @@ from agent_review.eval_jobs import (
     CONFIG_GRAFO,
     EvalRefused,
     EvalRequest,
+    EvalUnavailable,
     candidate_diff,
     case_overview,
     compare_runs,
@@ -62,7 +63,12 @@ _JOB = re.compile(r"ej-[0-9a-f]{8}")
 CONFIRM = "La medida gasta tokens: vuelve a pedirla con confirm"
 PROMOTE_CONFIRM = "Hacer oficial cambia la base: vuelve a pedirla con confirm"
 PUSH_CONFIRM = "Subir la rama publica commits: vuelve a pedirla con confirm"
+PUSH_UNSEEN = "Falta la rama y el commit del resumen: vuelve a abrirlo"
 _GIT_TIMEOUT_S = 60.0
+# Un commit o un push: 60 s de git, más las comprobaciones previas de
+# `stack-status`. Si `web` corta antes, da por fallido lo que puede acabar bien.
+_GIT_WRITE_TIMEOUT_S = 300.0
+_CONNECT_TIMEOUT_S = 5.0
 
 
 class EvalJobBody(BaseModel):
@@ -89,6 +95,13 @@ class ConfirmBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     confirm: bool = False
+
+
+class PushBody(ConfirmBody):
+    """`branch` y `head` son los de la vista previa: se sube eso o nada."""
+
+    branch: str = ""
+    head: str = ""
 
 
 def _settings() -> Settings:
@@ -320,6 +333,8 @@ def promote_candidate(
         )
     try:
         written = promote(found.id, recordings=recording_store(request), root=root)
+    except EvalUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     except EvalRefused as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     relative = recording_relpath(found.case_name, found.recording_name)
@@ -335,6 +350,7 @@ def promote_candidate(
             "sha": "",
             "branch": str(ready.get("branch") or ""),
             "commit_error": str(exc.detail),
+            "commit_unknown": exc.status_code == status.HTTP_504_GATEWAY_TIMEOUT,
         }
     return {
         "path": relative,
@@ -358,14 +374,16 @@ def preview_push(
 
 @router.post("/api/eval/push")
 def push_now(
-    body: ConfirmBody,
+    body: PushBody,
     request: Request,
     session: Annotated[Session, Depends(require_command_session)],
 ) -> dict[str, object]:
     del session
     if not body.confirm:
         raise HTTPException(status.HTTP_409_CONFLICT, PUSH_CONFIRM)
-    return _push_branch(request)
+    if not body.branch or not body.head:
+        raise HTTPException(status.HTTP_409_CONFLICT, PUSH_UNSEEN)
+    return _push_branch(request, body.branch, body.head)
 
 
 def _commit_ready(request: Request) -> dict[str, object]:
@@ -398,14 +416,18 @@ def _push_preview(request: Request) -> dict[str, object]:
     return _stack_json("GET", "/gold/push")
 
 
-def _push_branch(request: Request) -> dict[str, object]:
-    fake: Callable[[], dict[str, object]] | None = getattr(request.app.state, "gold_push", None)
+def _push_branch(request: Request, branch: str, head: str) -> dict[str, object]:
+    fake: Callable[[str, str], dict[str, object]] | None = getattr(
+        request.app.state, "gold_push", None
+    )
     if fake is not None:
-        return fake()
-    return _stack_json("POST", "/gold/push")
+        return fake(branch, head)
+    return _stack_json("POST", "/gold/push", json={"branch": branch, "head": head})
 
 
 def _stack_json(method: str, path: str, *, json: dict[str, str] | None = None) -> dict[str, object]:
+    """Pregunta a `stack-status`. Un `504` es «no se sabe si se hizo»: solo en un POST."""
+    writes = method == "POST"
     target = _settings().stack_status_url.strip().rstrip("/")
     if target == "":
         raise HTTPException(
@@ -413,8 +435,19 @@ def _stack_json(method: str, path: str, *, json: dict[str, str] | None = None) -
             "stack-status no está disponible",
         )
     try:
-        response = httpx.request(method, f"{target}{path}", json=json, timeout=_GIT_TIMEOUT_S)
+        response = httpx.request(
+            method,
+            f"{target}{path}",
+            json=json,
+            timeout=httpx.Timeout(
+                _GIT_WRITE_TIMEOUT_S if writes else _GIT_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S
+            ),
+        )
     except httpx.HTTPError as exc:
+        if writes and not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
+            raise HTTPException(
+                status.HTTP_504_GATEWAY_TIMEOUT, "stack-status no llegó a contestar"
+            ) from exc
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "stack-status no responde"
         ) from exc

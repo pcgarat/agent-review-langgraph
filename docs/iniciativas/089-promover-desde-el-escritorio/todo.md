@@ -38,3 +38,20 @@ confirmación, sin agente o si la rama va por detrás.
 
 **Checkpoint C.** El operador hace oficial y puede pedir el push desde el
 escritorio; `make docs-check` está en verde.
+
+## Bloque D — correcciones de la review del PR
+
+- [x] **P10** Git corre como el dueño del repo y la imagen lleva el cliente
+      de SSH: el commit y el push funcionan en el contenedor.
+- [x] **P11** El push va a la rama del mismo nombre y sube solo lo que enseñó
+      el resumen; la URL del remoto sale sin credenciales.
+- [x] **P12** Hacer oficial se niega antes de escribir con un cherry-pick, un
+      revert o un conflicto a medias, con el índice bloqueado o si no puede
+      firmar. Si la base falla, deshace el fichero.
+- [x] **P13** Una espera cortada dice que no se sabe el resultado, y git se
+      para sin dejar `index.lock`.
+- [x] **P14** Los montajes del home no crean carpetas de root y, sin agente,
+      no entra `/tmp`.
+
+**Checkpoint D.** En un contenedor de `stack-status` con las capacidades de
+Compose, el commit y el push salen y no queda nada de root en `.git`.

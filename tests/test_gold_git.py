@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
+from agent_review import gold_git
 from agent_review.gold_git import (
     GoldGitError,
     commit_ready,
@@ -189,7 +192,7 @@ def test_push_preview_de_una_rama_nueva_solo_lista_lo_que_falta_en_origin(
     (root / "README.md").write_text("sin commit\n", encoding="utf-8")
     with _agente(tmp_path, monkeypatch):
         preview = push_preview(root)
-        hecho = push_branch(root)
+        hecho = push_branch(str(preview["branch"]), str(preview["head"]), root=root)
     assert preview["set_upstream"] is True
     assert preview["can_push"] is True
     commits = preview["commits"]
@@ -240,3 +243,178 @@ def test_push_preview_se_niega_si_va_por_detras(
     assert preview["behind"] == 1
     assert preview["can_push"] is False
     assert "por detrás" in str(preview["reason"])
+
+
+# --- Correcciones de la review del PR 137 --------------------------------------
+
+GRABACION = "tests/eval/gold/s-reembolso/recorded.json"
+
+
+def _salida(root: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _commit(root: Path, name: str, text: str, message: str) -> str:
+    (root / name).write_text(text, encoding="utf-8")
+    _git(root, "add", name)
+    _git(root, "commit", "-q", "-m", message)
+    return _salida(root, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("politica", ["simple", "upstream", "matching"])
+def test_el_push_va_a_la_rama_del_mismo_nombre_y_no_al_upstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, politica: str
+) -> None:
+    """`checkout -b x origin/main` sigue a main: con `push.default=upstream` iría ahí."""
+    root = _con_remoto(tmp_path)
+    principal = _salida(root, "rev-parse", "--abbrev-ref", "HEAD")
+    _git(root, "push", "-q", "-u", "origin", "HEAD")
+    antes = _salida(root, "rev-parse", "HEAD")
+    _git(root, "checkout", "-q", "-b", "feat", "--track", f"origin/{principal}")
+    _git(root, "config", "push.default", politica)
+    nuevo = _commit(root, "README.md", "otro\n", "segundo")
+    with _agente(tmp_path, monkeypatch):
+        preview = push_preview(root)
+        push_branch("feat", nuevo, root=root)
+    assert preview["set_upstream"] is True
+    assert preview["ahead"] == 1
+    remoto = tmp_path / "remoto.git"
+    assert _salida(remoto, "rev-parse", "refs/heads/feat") == nuevo
+    assert _salida(remoto, "rev-parse", f"refs/heads/{principal}") == antes
+    # Quien ya seguía a otra rama la sigue siguiendo.
+    assert _salida(root, "rev-parse", "--abbrev-ref", "@{upstream}") == f"origin/{principal}"
+
+
+def test_una_rama_nueva_queda_siguiendo_a_la_de_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _con_remoto(tmp_path)
+    with _agente(tmp_path, monkeypatch):
+        preview = push_preview(root)
+        push_branch(str(preview["branch"]), str(preview["head"]), root=root)
+    assert (
+        _salida(root, "rev-parse", "--abbrev-ref", "@{upstream}") == f"origin/{preview['branch']}"
+    )
+
+
+def test_el_push_se_niega_si_la_rama_o_el_commit_no_son_los_del_resumen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _con_remoto(tmp_path)
+    with _agente(tmp_path, monkeypatch):
+        visto = push_preview(root)
+        rama, head = str(visto["branch"]), str(visto["head"])
+        _commit(root, "README.md", "nadie lo vio\n", "segundo")
+        with pytest.raises(GoldGitError, match="ha cambiado desde el resumen"):
+            push_branch(rama, head, root=root)
+        _git(root, "checkout", "-q", "-b", "otra", head)
+        with pytest.raises(GoldGitError, match="ahora es otra"):
+            push_branch(rama, head, root=root)
+    assert _salida(tmp_path / "remoto.git", "for-each-ref") == ""
+
+
+@pytest.mark.parametrize(
+    ("url", "limpia"),
+    [
+        ("https://ana:ghp_secreto@example.com/o/r.git", "https://example.com/o/r.git"),
+        ("https://ghp_secreto@example.com/o/r.git", "https://example.com/o/r.git"),
+        ("git@example.com:o/r.git", "git@example.com:o/r.git"),
+        ("ssh://git@example.com/o/r.git", "ssh://git@example.com/o/r.git"),
+    ],
+)
+def test_la_vista_previa_no_ensena_credenciales(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str, limpia: str
+) -> None:
+    root = _repo(tmp_path)
+    _git(root, "remote", "add", "origin", url)
+    monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+    assert push_preview(root)["remote"] == limpia
+
+
+def test_un_error_de_git_no_ensena_credenciales(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    with pytest.raises(GoldGitError) as error:
+        gold_git._git(root, "rev-parse", "--verify", "https://ana:ghp_secreto@example.com/x")
+    assert "ghp_secreto" not in str(error.value)
+
+
+def _a_medias(root: Path, orden: str) -> None:
+    principal = _salida(root, "rev-parse", "--abbrev-ref", "HEAD")
+    if orden == "revert":
+        viejo = _commit(root, "README.md", "dos\n", "dos")
+        _commit(root, "README.md", "tres\n", "tres")
+    else:
+        _git(root, "checkout", "-q", "-b", "lado")
+        viejo = _commit(root, "README.md", "lado\n", "lado")
+        _git(root, "checkout", "-q", principal)
+        _commit(root, "README.md", "principal\n", "principal")
+    extra = ["--no-edit"] if orden == "revert" else []
+    hecho = subprocess.run(["git", "-C", str(root), orden, *extra, viejo], capture_output=True)
+    assert hecho.returncode != 0, "tenía que haber conflicto"
+
+
+@pytest.mark.parametrize("orden", ["cherry-pick", "revert"])
+def test_commit_ready_se_niega_con_algo_a_medias(tmp_path: Path, orden: str) -> None:
+    root = _repo(tmp_path)
+    _a_medias(root, orden)
+    ready = commit_ready(root)
+    assert ready["ready"] is False
+    assert f"{orden} a medias" in str(ready["reason"])
+
+
+def test_commit_ready_se_niega_con_el_indice_bloqueado(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    (root / ".git" / "index.lock").touch()
+    ready = commit_ready(root)
+    assert ready["ready"] is False
+    assert "index.lock" in str(ready["reason"])
+
+
+def test_commit_ready_prueba_la_firma_si_el_repo_firma(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _git(root, "config", "commit.gpgsign", "true")
+    _git(root, "config", "gpg.program", str(tmp_path / "no-hay-gpg"))
+    ready = commit_ready(root)
+    assert ready["ready"] is False
+    assert "commit.gpgsign" in str(ready["reason"])
+    _git(root, "config", "commit.gpgsign", "false")
+    assert commit_ready(root)["ready"] is True
+
+
+def test_un_commit_que_tarda_no_deja_bloqueado_el_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path)
+    hook = root / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nsleep 30\n", encoding="utf-8")
+    hook.chmod(0o755)
+    monkeypatch.setattr(gold_git, "_COMMIT_TIMEOUT_S", 1)
+    (root / GRABACION).write_text('{"ok": true}\n', encoding="utf-8")
+    empieza = time.monotonic()
+    with pytest.raises(GoldGitError, match="tardó más de 1 s") as error:
+        commit_recording(GRABACION, "chore(eval): tarda", "", root=root)
+    assert error.value.status_code == 504
+    assert time.monotonic() - empieza < 10, "el hook siguió vivo"
+    assert list((root / ".git").glob("*.lock")) == []
+    hook.unlink()
+    assert commit_recording(GRABACION, "chore(eval): va", "", root=root)["created"] == "true"
+
+
+def test_root_ejecuta_git_como_el_dueno_del_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Como root dejaría objetos ajenos en `.git`, y ssh pide un usuario con ese UID."""
+    propio = tmp_path.stat()
+    assert gold_git._owner(tmp_path) is None or os.geteuid() == 0
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    if propio.st_uid != 0:
+        assert gold_git._owner(tmp_path) == (propio.st_uid, propio.st_gid)
+    monkeypatch.setattr(gold_git.tempfile, "gettempdir", lambda: str(tmp_path))
+    env = gold_git._owner_env(1234, 5678)
+    assert (
+        Path(env["NSS_WRAPPER_PASSWD"]).read_text(encoding="utf-8").startswith("git:x:1234:5678:")
+    )
+    assert Path(env["NSS_WRAPPER_GROUP"]).read_text(encoding="utf-8") == "git:x:5678:\n"

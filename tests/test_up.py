@@ -644,3 +644,27 @@ def test_permisos_crea_las_carpetas_antes_de_montarlas(tmp_path: Path) -> None:
 def test_el_makefile_tiene_permisos() -> None:
     texto = (_ROOT / "Makefile").read_text(encoding="utf-8")
     assert "python scripts/up.py permisos" in texto
+
+
+# --- Lo que `stack-status` monta del home (089) --------------------------------
+
+
+def test_make_up_crea_vacios_los_ficheros_de_git_que_faltan(tmp_path: Path) -> None:
+    up.asegurar_ficheros_git(tmp_path)
+    conocidos = tmp_path / ".ssh" / "known_hosts"
+    assert (tmp_path / ".gitconfig").read_bytes() == b""
+    assert conocidos.read_bytes() == b""
+    assert conocidos.stat().st_mode & 0o077 == 0
+    assert conocidos.parent.stat().st_mode & 0o077 == 0
+
+
+def test_make_up_no_toca_los_ficheros_de_git_que_ya_estan(tmp_path: Path) -> None:
+    (tmp_path / ".gitconfig").write_text("[user]\n", encoding="utf-8")
+    up.asegurar_ficheros_git(tmp_path)
+    assert (tmp_path / ".gitconfig").read_text(encoding="utf-8") == "[user]\n"
+
+
+def test_make_up_para_si_gitconfig_es_una_carpeta(tmp_path: Path) -> None:
+    (tmp_path / ".gitconfig").mkdir()
+    with pytest.raises(up.ErrorDeArranque, match="es una carpeta"):
+        up.asegurar_ficheros_git(tmp_path)
