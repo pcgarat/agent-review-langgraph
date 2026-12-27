@@ -35,7 +35,7 @@ export function openEval(api: DockviewApi, runId: string, title?: string): void 
 
 /** Casos, grabaciones, candidatas y el formulario de medir (083). */
 export function openGoldset(api: DockviewApi): void {
-  openInMain(api, 'goldset', 'goldset', 'Casos de referencia', { panel: 'goldset' })
+  openInMain(api, 'goldset', 'goldset', 'Casos de prueba', { panel: 'goldset' })
 }
 
 /** Una grabación candidata frente a la versionada (083). */

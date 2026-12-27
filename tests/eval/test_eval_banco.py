@@ -38,27 +38,27 @@ def _decoys(**counts: int) -> list[GateHit]:
 
 def test_compuerta_de_trampa() -> None:
     assert _decoys(fp_labeled=1) == [
-        GateHit("trampa", "se publicó un señuelo (ver «Por qué se perdió»)")
+        GateHit("trampa", "cayó en 1 trampa (mira «Qué falló y por qué»)")
     ]
 
 
 def test_un_p0_p1_falso_sin_anotar_dice_su_motivo() -> None:
     """085 D4: el mismo código, con el detalle del motivo."""
     assert _decoys(fp_p0_p1=2, fp_p0_p1_unknown=2) == [
-        GateHit("trampa", "se publicaron 2 P0/P1 falsos sin anotar")
+        GateHit("trampa", "2 comentarios falsos marcados como P0 o P1")
     ]
 
 
-def test_un_senuelo_p0_cuenta_solo_como_senuelo() -> None:
+def test_una_trampa_p0_cuenta_solo_como_trampa() -> None:
     assert _decoys(fp_labeled=1, fp_p0_p1=1, fp_p0_p1_unknown=0) == [
-        GateHit("trampa", "se publicó un señuelo (ver «Por qué se perdió»)")
+        GateHit("trampa", "cayó en 1 trampa (mira «Qué falló y por qué»)")
     ]
 
 
 def test_los_dos_motivos_son_dos_controles() -> None:
     assert _decoys(fp_labeled=3, fp_p0_p1=2, fp_p0_p1_unknown=1) == [
-        GateHit("trampa", "se publicaron 3 señuelos (ver «Por qué se perdió»)"),
-        GateHit("trampa", "se publicó un P0/P1 falso sin anotar"),
+        GateHit("trampa", "cayó en 3 trampas (mira «Qué falló y por qué»)"),
+        GateHit("trampa", "1 comentario falso marcado como P0 o P1"),
     ]
 
 

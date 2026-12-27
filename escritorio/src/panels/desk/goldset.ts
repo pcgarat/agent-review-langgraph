@@ -1,5 +1,5 @@
 /**
- * Los casos de referencia (el gold set) desde el escritorio (083): tipos de la API, la estimación de gasto
+ * Los casos de prueba (el gold set) desde el escritorio (083): tipos de la API, la estimación de gasto
  * y el flujo de confirmación. La API exige `confirm` a lo que gasta: sin él
  * responde `409` con la estimación, el diálogo la enseña y, con el sí, se repite
  * la petición con `confirm: true` (D2).
@@ -73,7 +73,7 @@ export function configOfRecording(name: string): RecordingConfig {
 export interface EvalJobBody {
   mode: EvalMode
   cases: string[]
-  /** Sin ella (la comparativa), la API no mide ninguna de las dos. */
+  /** Sin ella (entero o por grupos), la API no mide ninguna de las dos. */
   config?: EvalConfig
   tools: boolean
   verifier: boolean
@@ -93,10 +93,10 @@ export interface JobStatus {
 }
 
 export const MODE_LABELS: Record<EvalMode, string> = {
-  report: 'Repetición',
-  live: 'En vivo',
-  record: 'Regrabar',
-  banco: 'Comparativa',
+  report: 'Con grabación',
+  live: 'Con el modelo real',
+  record: 'Grabar de nuevo',
+  banco: 'Entero o por grupos',
 }
 
 /** «al menos 10 llamadas al modelo en 7 casos, y hasta 35 más del verificador». */

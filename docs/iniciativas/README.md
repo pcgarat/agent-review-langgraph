@@ -62,6 +62,7 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
+| 091 | [Un asistente que conoce el proyecto entero](091-asistente-del-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](091-asistente-del-escritorio/plan.md) y [todo](091-asistente-del-escritorio/todo.md) (AS1–AS34; hechas AS24 y AS26, la ayuda nueva de Evaluaciones). Un panel que responde con la documentación, los ADR, el código y los datos vivos, y enseña a mejorar el grafo con las evaluaciones; propone diales y medidas, pero no ejecuta. Incluye reescribir la ayuda de la 084 |
 
 ## Pendientes humanos o externos
 
@@ -71,6 +72,6 @@ de diseño) se dio por hecha el 2026-12-24.
 Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
 (2026-12-06), 072 y 078 (2026-12-22), y 087 (2026-12-24). La historia queda en git.
 
-Siguiente número libre: **089**. La Fase 4
+Siguiente número libre: **093**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

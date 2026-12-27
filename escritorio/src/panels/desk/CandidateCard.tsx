@@ -52,7 +52,7 @@ function DiffLines({ lines }: { lines: string[] }) {
   )
 }
 
-/** Una grabación candidata: qué cambia frente a la oficial y cómo se hace oficial (083 D4). */
+/** Una grabación provisional (candidata, `gr-…`): qué cambia frente a la oficial y cómo se hace oficial (083 D4). */
 export function CandidateCard({ params, containerApi }: IDockviewPanelProps<PanelParams>) {
   const candidateId = params.panel === 'candidate' ? params.candidateId : ''
   const { notification } = App.useApp()
@@ -74,7 +74,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         }
       })
       .catch((caught: unknown) => {
-        if (live) setError(failureText(caught, 'No se pudo leer la candidata'))
+        if (live) setError(failureText(caught, 'No se pudo leer la grabación provisional'))
       })
     return () => {
       live = false
@@ -85,7 +85,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
     if (busy.current) return
     busy.current = true
     try {
-      // Un replay no gasta: la API no pide confirmación.
+      // Medir con grabación no gasta: la API no pide confirmación.
       const started = await api.post<{ job_id: string }>('/api/eval/jobs', { mode: 'report', candidate: candidateId })
       setJobId(started.job_id)
     } catch (caught) {
@@ -114,7 +114,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
     <div className="panel-scroll">
       <Flex vertical gap={12}>
         <Typography.Title level={5} style={{ margin: 0 }}>
-          <HelpTip term="grabacion-candidata">Candidata {item.id}</HelpTip>
+          <HelpTip term="grabacion-provisional">Grabación provisional {item.id}</HelpTip>
         </Typography.Title>
         <Descriptions
           size="small"
@@ -125,7 +125,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
               label: <HelpTip term="caso">Caso</HelpTip>,
               children: (
                 <>
-                  {item.case} · <HelpTip term="grabacion">{item.recording}</HelpTip>
+                  {item.case} · <HelpTip term="fichero-de-grabacion">{item.recording}</HelpTip>
                 </>
               ),
             },
@@ -134,7 +134,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
             { key: 'calls', label: <HelpTip term="llamadas">Llamadas</HelpTip>, children: `${item.calls}${detail.versioned ? ` (la oficial, ${detail.versioned.calls})` : ''}` },
             {
               key: 'run',
-              label: <HelpTip term="medicion">Medición de la grabación</HelpTip>,
+              label: <HelpTip term="medicion-al-grabarla">Medición al grabarla</HelpTip>,
               children: item.run_id ? (
                 <Button type="link" size="small" style={{ padding: 0 }} onClick={() => openEval(containerApi, item.run_id)}>
                   {item.run_id}
@@ -148,22 +148,28 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
               label: 'Estado',
               children: (
                 <Flex wrap gap={4}>
-                  <HelpTip term="hacer-oficial">
-                    {item.promoted_at ? <Tag color="success">oficial desde {shortDate(item.promoted_at)}</Tag> : <Tag>aún no es oficial</Tag>}
-                  </HelpTip>
+                  {item.promoted_at ? (
+                    <HelpTip term="ya-es-oficial">
+                      <Tag color="success">oficial desde {shortDate(item.promoted_at)}</Tag>
+                    </HelpTip>
+                  ) : (
+                    <HelpTip term="aun-no-es-oficial">
+                      <Tag>aún no es oficial</Tag>
+                    </HelpTip>
+                  )}
                   {detail.fingerprint_ok === false ? (
-                    <HelpTip term="huella">
-                      <Tag color="error">el caso cambió desde que se grabó</Tag>
+                    <HelpTip term="provisional-caducada">
+                      <Tag color="error">caducada</Tag>
                     </HelpTip>
                   ) : null}
                   {detail.same ? (
-                    <HelpTip term="grabacion-oficial">
+                    <HelpTip term="igual-que-la-oficial">
                       <Tag color="success">igual que la oficial</Tag>
                     </HelpTip>
                   ) : null}
                   {detail.versioned === null ? (
-                    <HelpTip term="grabacion-oficial">
-                      <Tag color="warning">el caso no tiene esta grabación</Tag>
+                    <HelpTip term="sin-oficial-con-ese-nombre">
+                      <Tag color="warning">el caso no tiene una oficial así</Tag>
                     </HelpTip>
                   ) : null}
                 </Flex>
@@ -174,11 +180,11 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         {isOperador ? (
           <Flex gap={8} align="center" wrap>
             <Button type="primary" onClick={() => void replay()} disabled={detail.fingerprint_ok === false}>
-              <HelpTip term="modo-repeticion" focusable={false}>
-                Usar en una repetición
+              <HelpTip term="medir-con-esta" focusable={false}>
+                Medir con esta grabación
               </HelpTip>
             </Button>
-            <Typography.Text type="secondary">Mide el caso con esta grabación; la medición lo dice.</Typography.Text>
+            <Typography.Text type="secondary">Gratis. Mide solo este caso, con estas respuestas en lugar de las oficiales.</Typography.Text>
           </Flex>
         ) : null}
         {jobId !== null ? (
@@ -199,7 +205,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         {detail.same || detail.diff.length === 0 ? null : (
           <Flex vertical gap={4}>
             <Typography.Text strong>
-              <HelpTip term="grabacion-oficial">Diferencia con la oficial</HelpTip>
+              <HelpTip term="diferencia-con-la-oficial">Diferencia con la oficial</HelpTip>
             </Typography.Text>
             <DiffLines lines={detail.diff} />
             {detail.diff_truncated ? (

@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 
 import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
-import { configOf, formConfigOf, formModeOf } from '@/help/evalTerms'
+import { RECORDING_STATE, configOf, formConfigOf, formModeOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { openCandidate, openEval } from '@/panels/desk/evalTabs'
 import {
@@ -42,7 +42,7 @@ interface MeasureOption {
 const GRAFO: MeasureOption = {
   value: 'grafo',
   code: 'grafo',
-  help: 'El grafo de producción: orquestador, todas las personas, costuras y verificador, con los diales de fábrica. Es lo que mide make eval.',
+  help: 'La review de principio a fin: elige revisores, revisa, verifica y filtra. Usa los valores de fábrica, no lo publicado en Configuración.',
 }
 
 const MEASURE_CONFIGS: MeasureOption[] = [
@@ -50,7 +50,7 @@ const MEASURE_CONFIGS: MeasureOption[] = [
   {
     value: 'correctness',
     code: 'fabrica',
-    help: 'Un solo revisor de correctness, sin orquestador. Puede leer otros ficheros y pasar por el verificador.',
+    help: 'Solo el revisor de Corrección, sin el resto de la cadena. Es más rápido y barato, pero no dice cómo sale la review.',
   },
 ]
 
@@ -58,14 +58,14 @@ const MEASURE_CONFIGS: MeasureOption[] = [
 const COMPLETA: MeasureOption = {
   value: 'completa',
   code: 'completa',
-  help: 'La grabación completa: todas las personas que admite la puerta y el verificador sin tope.',
+  help: 'El grafo con todos los revisores posibles y todo verificado. Se usa para probar variantes gratis desde la consola.',
 }
 
 const MODE_HELP: Record<EvalMode, string> = {
-  report: 'Repite las respuestas grabadas, sin llamar al modelo: es la prueba de regresión de make eval.',
-  live: 'Mide contra el modelo real sin grabar. Gasta tokens.',
-  record: 'Graba de nuevo contra el modelo real. La grabación queda como candidata; no toca el repositorio.',
-  banco: 'Compara la configuración de fábrica con la de por grupos, sobre las grabaciones. No gasta.',
+  report: 'Gratis y en segundos. Usa las respuestas del modelo que ya están guardadas, así que da siempre el mismo resultado.',
+  live: 'Cuesta dinero. Pregunta al modelo ahora y no guarda sus respuestas: si repites la medida, puede salir otra cosa.',
+  record: 'Cuesta dinero. Pregunta al modelo y guarda sus respuestas en una grabación provisional, que luego puedes medir gratis.',
+  banco: 'Gratis. Compara dos formas de darle el cambio a un revisor: todo junto o repartido en grupos de ficheros. Necesita su propia grabación.',
 }
 
 function useExample(): boolean {
@@ -79,11 +79,11 @@ function useExample(): boolean {
 function labelsText(row: GoldsetCase): string {
   if (!row.labels) return ''
   const { expected, must_not_report: traps } = row.labels
-  const defects = expected === 1 ? '1 defecto esperado' : `${expected} defectos esperados`
-  return `${defects} · ${traps} señuelo${traps === 1 ? '' : 's'}`
+  const defects = expected === 1 ? '1 fallo' : `${expected} fallos`
+  return `${defects} · ${traps} trampa${traps === 1 ? '' : 's'}`
 }
 
-/** Los casos de referencia y el formulario que hace lo mismo que `make eval` (083). */
+/** Los casos de prueba y el formulario que hace lo mismo que `make eval` (083). */
 export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) {
   const { modal, notification } = App.useApp()
   const { isOperador } = useSession()
@@ -108,7 +108,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       setList(await api.get<GoldsetList>('/api/goldset'))
       setError(null)
     } catch (caught) {
-      setError(failureText(caught, 'No se pudieron leer los casos de referencia'))
+      setError(failureText(caught, 'No se pudieron leer los casos de prueba'))
     }
   }, [example])
 
@@ -135,7 +135,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     if (busy.current) return
     busy.current = true
     setPending(true)
-    // La candidata solo cuenta en Replay: en otro modo, los casos son los marcados.
+    // La grabación provisional (candidata) solo cuenta con grabación: en otro modo, los casos son los marcados.
     const withCandidate = mode === 'report' ? candidate : ''
     // El grafo monta herramientas y verificador según los diales: las casillas son de un revisor.
     // Una candidata de la grabación completa impone `completa`; el formulario no la ofrece.
@@ -145,13 +145,13 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
     const body: EvalJobBody = {
       mode,
       cases: withCandidate !== '' ? [] : selected,
-      // La comparativa mide fábrica y por grupos: no lleva configuración.
+      // «Entero o por grupos» mide las dos: no lleva configuración.
       // Con candidata manda su grabación: la API rechaza un `config` que no case,
       // y `completa` ni siquiera cabe en el cuerpo.
       ...(mode === 'banco' || withCandidate !== '' ? {} : { config }),
       tools: oneReviewer && tools,
       verifier: oneReviewer && verifier,
-      // «Estricta» solo existe en Replay: en otro modo no viaja aunque quedara marcada (085 D2).
+      // «Terminar con error» solo existe con grabación: en otro modo no viaja aunque quedara marcada (085 D2).
       strict: mode === 'report' && strict,
       candidate: withCandidate,
     }
@@ -159,7 +159,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       const started = await postConfirmed<{ job_id: string }>(
         '/api/eval/jobs',
         { ...body },
-        ask(`${MODE_LABELS[mode]}: gasta tokens`),
+        ask(`${MODE_LABELS[mode]}: cuesta dinero`),
       )
       if (started !== null) setJobId(started.job_id)
     } catch (caught) {
@@ -178,7 +178,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
       const result = await postConfirmed<GoldsetLaunch>(
         '/api/goldset/launch',
         {},
-        ask('Lanzar reviews completas de los casos de referencia'),
+        ask('Lanzar reviews completas de los casos de prueba'),
       )
       if (result !== null) {
         const keys = (result.runs ?? []).map((run) => run.review_key).filter((key) => key !== '')
@@ -201,7 +201,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
   if (example) {
     return (
       <div className="panel-scroll">
-        <Typography.Text>En el ejemplo no hay casos de referencia.</Typography.Text>
+        <Typography.Text>En el ejemplo no hay casos de prueba.</Typography.Text>
       </div>
     )
   }
@@ -229,9 +229,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
         {!list.candidates_available ? (
           <Alert
             type="warning"
-            title={
-              <HelpTip term="grabacion-candidata">La base no responde: no se ven las grabaciones candidatas.</HelpTip>
-            }
+            title="La base de datos no responde: no se ven las grabaciones provisionales. Las oficiales sí."
           />
         ) : null}
         <Table<GoldsetCase>
@@ -254,40 +252,45 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
               render: (_, row) => (
                 <Flex vertical>
                   <Typography.Text strong>{row.name}</Typography.Text>
-                  <Typography.Text type="secondary">{row.title}</Typography.Text>
+                  {row.title && row.title !== row.name ? (
+                    <Typography.Text type="secondary">{row.title}</Typography.Text>
+                  ) : null}
                 </Flex>
               ),
             },
             { title: <HelpTip term="tamano">Tamaño</HelpTip>, dataIndex: 'size' },
             {
-              title: <HelpTip term="anotacion">Anotaciones</HelpTip>,
+              title: <HelpTip term="fallos-y-trampas">Fallos y trampas</HelpTip>,
               render: (_, row) =>
                 row.error ? <Alert type="error" title={row.error} /> : labelsText(row),
             },
             {
-              title: <HelpTip term="grabacion-oficial">Grabaciones</HelpTip>,
+              title: <HelpTip term="grabacion-oficial">Grabaciones oficiales</HelpTip>,
               render: (_, row) =>
                 (row.recordings ?? []).length === 0 ? (
                   <Typography.Text type="secondary">sin grabación</Typography.Text>
                 ) : (
                   <Flex wrap gap={4}>
-                    {(row.recordings ?? []).map((item) => (
-                      <HelpTip
-                        key={item.name}
-                        term="huella"
-                        extra={item.error ?? (item.fingerprint_ok ? 'La huella coincide con el caso.' : 'La huella ya no coincide: hay que regrabar.')}
-                      >
-                        <Tag color={item.error ? 'error' : item.fingerprint_ok ? 'success' : 'warning'}>
-                          {item.name}
-                          {item.error ? ' · ilegible' : item.fingerprint_ok ? '' : ' · desactualizada'}
-                        </Tag>
-                      </HelpTip>
-                    ))}
+                    {(row.recordings ?? []).map((item) => {
+                      const state = item.error
+                        ? RECORDING_STATE.unreadable
+                        : item.fingerprint_ok
+                          ? RECORDING_STATE.valid
+                          : RECORDING_STATE.expired
+                      return (
+                        <HelpTip key={item.name} term={state.term} extra={item.error || undefined}>
+                          <Tag color={state.color}>
+                            {item.name}
+                            {state.label ? ` · ${state.label}` : ''}
+                          </Tag>
+                        </HelpTip>
+                      )
+                    })}
                   </Flex>
                 ),
             },
             {
-              title: <HelpTip term="grabacion-candidata">Candidatas</HelpTip>,
+              title: <HelpTip term="grabacion-provisional">Grabaciones provisionales</HelpTip>,
               render: (_, row) => (
                 <Flex vertical gap={2}>
                   {row.candidates.map((item) => (
@@ -316,7 +319,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
           <>
             <Divider style={{ margin: '4px 0' }} />
             <Typography.Title level={5} style={{ margin: 0 }}>
-              <HelpTip term="medir">Medir</HelpTip>
+              Medir
             </Typography.Title>
             <Segmented<EvalMode>
               value={mode}
@@ -337,7 +340,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             <Typography.Text type="secondary">{MODE_HELP[mode]}</Typography.Text>
             {mode !== 'banco' ? (
               <Flex wrap gap={8} align="center">
-                <HelpTip term="configuracion" focusable={false}>
+                <HelpTip term="que-se-mide" focusable={false}>
                   <Typography.Text type="secondary">Qué se mide</Typography.Text>
                 </HelpTip>
                 <Segmented<RecordingConfig>
@@ -366,7 +369,7 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
             ) : null}
             {mode !== 'banco' ? (
               <Typography.Text type="secondary">
-                {imposed !== null ? 'La candidata decide qué se mide. ' : ''}
+                {imposed !== null ? 'Lo decide la grabación provisional que has elegido. ' : ''}
                 {measured.help}
               </Typography.Text>
             ) : null}
@@ -388,15 +391,15 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 ) : null}
                 {mode === 'report' ? (
                   <Checkbox checked={strict} onChange={(event) => setStrict(event.target.checked)}>
-                    <HelpTip term="prueba-de-regresion-estricta" focusable={false}>
-                      Fallar si falla un control
+                    <HelpTip term="terminar-con-error" focusable={false}>
+                      Terminar con error si hay errores graves
                     </HelpTip>
                   </Checkbox>
                 ) : null}
               </Flex>
             ) : null}
             {mode === 'report' ? (
-              <HelpTip term="grabacion" focusable={false}>
+              <HelpTip term="elegir-grabacion" focusable={false}>
                 <Typography.Text type="secondary">Grabación</Typography.Text>
               </HelpTip>
             ) : null}
@@ -407,20 +410,20 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 onChange={(value: string) => setCandidate(value)}
                 style={{ maxWidth: 520 }}
                 options={[
-                  { value: '', label: 'Grabación oficial' },
+                  { value: '', label: 'Las oficiales' },
                   ...candidates.map((item) => ({
                     value: item.id,
-                    label: `Candidata ${item.id} · ${item.case} · ${item.recording}`,
+                    label: `Provisional ${item.id} · ${item.case} · ${item.recording}`,
                   })),
                 ]}
               />
             ) : null}
             <Typography.Text type="secondary">
               {candidate !== '' && mode === 'report'
-                ? 'Solo el caso de la candidata.'
+                ? 'Se mide solo el caso de esa grabación.'
                 : selected.length === 0
-                  ? 'Todos los casos.'
-                  : `Casos: ${selected.join(', ')}.`}
+                  ? 'Se miden todos los casos. Marca alguno en la tabla para medir solo esos.'
+                  : `Se mide solo: ${selected.join(', ')}.`}
             </Typography.Text>
             <Flex wrap gap={8}>
               <Button type="primary" loading={pending} onClick={() => void measure()}>
@@ -429,16 +432,14 @@ export function GoldsetCard({ containerApi }: IDockviewPanelProps<PanelParams>) 
                 </HelpTip>
               </Button>
               <Button loading={pending} onClick={() => void launchAsReviews()}>
-                <HelpTip term="lanzar-reviews-completas" focusable={false}>
+                <HelpTip term="reviews-completas" focusable={false}>
                   Lanzar reviews completas
                 </HelpTip>
               </Button>
             </Flex>
             <Typography.Text type="secondary">
-              «Medir» corre el medidor con lo que eliges en «Qué se mide» y da el número que se compara con la
-              referencia de esa configuración.
-              «Lanzar reviews completas» pasa todos los casos por la review publicada entera y abre una ficha
-              por caso.
+              «Medir» pone nota y sirve para comparar. «Lanzar reviews completas» cuesta dinero, no hace caso de lo
+              elegido arriba y pasa todos los casos por la configuración en uso, para ver qué hizo cada paso.
             </Typography.Text>
             {jobId !== null ? (
               <JobProgress

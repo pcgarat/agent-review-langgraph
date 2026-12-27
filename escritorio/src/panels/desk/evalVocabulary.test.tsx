@@ -90,7 +90,7 @@ const RUN = {
     cell('grafo', { case: 'm-dos' }),
     cell('publicada', { case: 'm-dos', invalid: 'la huella no casa', report: null }),
   ],
-  // 088 AF8: el informe por rol de la medición, como lo suma la API.
+  // 088 AF8: el informe por revisor de la medición, como lo suma la API.
   by_role: {
     correctness: {
       labels: 22,
@@ -170,7 +170,7 @@ describe('vocabulario de Evaluaciones', () => {
     expect(visibleCodes()).toEqual([])
   })
 
-  it('la ficha nombra resultados, controles, motivos, veredictos y configuraciones', async () => {
+  it('la ficha nombra resultados, errores graves, motivos, veredictos y configuraciones', async () => {
     shell(
       <EvalCard
         api={{ setTitle: vi.fn() } as never}
@@ -178,28 +178,28 @@ describe('vocabulario de Evaluaciones', () => {
         params={{ panel: 'eval', runId: RUN.id }}
       />,
     )
-    expect(await screen.findByText('Controles fallidos')).toBeTruthy()
-    expect(screen.getByText('Señuelo publicado', { selector: '.ant-tag' })).toBeTruthy()
-    expect(screen.getByText('No lo eligió el orquestador')).toBeTruthy()
+    expect(await screen.findByText('Con errores graves')).toBeTruthy()
+    expect(screen.getByText('Falsa alarma grave', { selector: '.ant-tag' })).toBeTruthy()
+    expect(screen.getByText('No se llamó a su revisor')).toBeTruthy()
     expect(screen.getAllByText('1 de 2 · 50 %')).not.toHaveLength(0)
     // La cabecera y la celda dicen qué se midió (088 AF39).
-    expect(screen.getAllByText('Grafo de producción').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Grafo entero').length).toBeGreaterThanOrEqual(2)
     // Los motivos de un nodo (088 AF9).
-    expect(screen.getByText('Lo refutó el verificador')).toBeTruthy()
-    expect(screen.getByText('Lo filtró la política')).toBeTruthy()
-    expect(screen.getByText('No entró en el cupo')).toBeTruthy()
-    // El informe por rol (088 AF8), con nombre y sin códigos.
-    expect(screen.getByText('Por rol')).toBeTruthy()
+    expect(screen.getByText('Lo descartó el verificador')).toBeTruthy()
+    expect(screen.getByText('Lo descartó la política')).toBeTruthy()
+    expect(screen.getByText('No cupo en lo publicado')).toBeTruthy()
+    // El informe por revisor (088 AF8), con nombre y sin códigos.
+    expect(screen.getByText('Por revisor')).toBeTruthy()
     expect(screen.getByText('Corrección')).toBeTruthy()
-    expect(screen.getByText('Muestra insuficiente')).toBeTruthy()
+    expect(screen.getByText('Pocos datos')).toBeTruthy()
     expect(screen.getByText('Orquestador')).toBeTruthy()
-    expect(screen.getAllByText('Sin anotaciones')).toHaveLength(2)
+    expect(screen.getAllByText('Sin datos')).toHaveLength(2)
     expect(screen.getByText('59 %')).toBeTruthy()
     expect(screen.getByText(/286 llamadas/)).toBeTruthy()
     expect(visibleCodes()).toEqual([])
   })
 
-  it('una medición anterior, sin informe por rol, no enseña la tabla', async () => {
+  it('una medición anterior, sin informe por revisor, no enseña la tabla', async () => {
     harness.get.mockImplementation((path: string) =>
       path === `/api/eval-runs/${RUN.id}` ? Promise.resolve({ ...RUN, by_role: undefined }) : Promise.reject(new Error(path)),
     )
@@ -210,7 +210,7 @@ describe('vocabulario de Evaluaciones', () => {
         params={{ panel: 'eval', runId: RUN.id }}
       />,
     )
-    expect(await screen.findByText('Controles fallidos')).toBeTruthy()
-    expect(screen.queryByText('Por rol')).toBeNull()
+    expect(await screen.findByText('Con errores graves')).toBeTruthy()
+    expect(screen.queryByText('Por revisor')).toBeNull()
   })
 })

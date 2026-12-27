@@ -5,24 +5,23 @@ kind: indice
 summary: Cómo usar la ayuda y qué secciones del escritorio tienen ya la suya.
 ---
 
-Esta es la ayuda del escritorio de Agent Code Reviewer. Explica qué ves en cada pantalla, qué significa cada palabra y cómo hacer cada operación, paso a paso. Está escrita para quien usa el escritorio. Si quieres bajar al detalle técnico, cada página tiene un apartado «Para profundizar» y recuadros técnicos.
+Esta es la ayuda del escritorio de Agent Code Reviewer. Está escrita para quien usa el escritorio, aunque no conozca el proyecto. El detalle técnico va aparte, en recuadros que te puedes saltar.
 
 ## Cómo se abre
 
 - **El botón de ayuda**, el del signo de interrogación arriba a la derecha, junto a «Ver» y «Salir». Abre la página de la pantalla que tienes delante.
 - **La tecla F1** hace lo mismo que el botón.
-- **Los tooltips**. Pasa el ratón por encima de una columna, una etiqueta de color o un botón: sale una definición corta y el enlace «Más en el glosario».
+- **Pasar el ratón por encima** de una columna, una etiqueta de color o un botón muestra una explicación corta, con el enlace «Más en el glosario».
 
 La ayuda se abre en un panel al lado de la pantalla, no encima. Así puedes leer la explicación sin dejar de ver lo que estás mirando. Puedes moverlo, ensancharlo o cerrarlo como cualquier otra pestaña.
 
 ## Cómo se navega
 
-- **El árbol de la izquierda** lista las páginas de la sección: el glosario, las pantallas y las guías.
+- **El índice de la izquierda** lista las páginas de la sección: el manual, las pantallas y el glosario.
 - **El selector de sección** cambia a la ayuda de otra parte del escritorio.
-- **Las migas de pan**, arriba, dicen dónde estás y te dejan subir.
+- **La ruta de arriba** dice dónde estás y te deja volver a la portada.
 - **Atrás y adelante** recorren las páginas que has visitado en el panel.
-- **Anterior y siguiente**, al final de cada pantalla y de cada guía, pasan a la de al lado.
-- **Ver también**, al final de cada página, lleva a las páginas relacionadas.
+- **Anterior y siguiente**, al final de cada página, pasan a la de al lado. Con ellos se lee el manual de seguido.
 
 Los recuadros de colores destacan lo importante:
 
@@ -39,7 +38,7 @@ Los recuadros de colores destacan lo importante:
 
 | Sección | Ayuda |
 |---|---|
-| [Evaluaciones](../evaluaciones/index) | Sí: glosario, cuatro pantallas y diez guías |
+| [Evaluaciones](../evaluaciones/index) | Sí: un manual de diez capítulos, cuatro pantallas y el glosario |
 | Lanzar | Todavía no |
 | Reviews | Todavía no |
 | Bandeja | Todavía no |
@@ -47,11 +46,5 @@ Los recuadros de colores destacan lo importante:
 
 Si abres la ayuda desde una sección que aún no tiene la suya, llegas a esta página.
 
-## Para profundizar
-
-La ayuda son ficheros markdown del servidor, en `src/agent_review/help/`, uno por página. La API los sirve en `GET /api/help` (el índice) y `GET /api/help/{seccion}/{pagina}`; los tooltips salen de `GET /api/help/{seccion}/terminos`, que extrae la definición corta de cada entrada del glosario. Se corrigen con un commit, sin recompilar el escritorio. El diseño está en la iniciativa 084, «La ayuda del escritorio, empezando por Evaluaciones».
-
-## Ver también
-
-- [Qué es la sección Evaluaciones](../evaluaciones/index)
-- [Glosario de Evaluaciones](../evaluaciones/glosario)
+> [!TECH]
+> Las páginas son ficheros de texto en `src/agent_review/help/`. Lo que sale al pasar el ratón es el primer párrafo de cada entrada del glosario. Se corrigen con un commit, sin recompilar el escritorio.

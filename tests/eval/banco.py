@@ -86,8 +86,8 @@ class GateHit:
 def _decoy_hits(counts: dict[str, int]) -> list[GateHit]:
     """El control `trampa`, con un detalle por motivo (085 D4).
 
-    Salta si se publica un señuelo anotado o un P0/P1 falso sin anotar; si pasan
-    las dos cosas, son dos. Un P0/P1 que además es señuelo anotado solo cuenta en
+    Salta si se publica una trampa anotada o un P0/P1 falso sin anotar; si pasan
+    las dos cosas, son dos. Un P0/P1 que además es trampa anotada solo cuenta en
     el primero. Un informe guardado antes de `fp_p0_p1_unknown` no distingue y
     conserva el detalle de entonces.
     """
@@ -98,14 +98,16 @@ def _decoy_hits(counts: dict[str, int]) -> list[GateHit]:
         return []
     hits: list[GateHit] = []
     if labeled:
-        what = "un señuelo" if labeled == 1 else f"{labeled} señuelos"
-        verb = "se publicó" if labeled == 1 else "se publicaron"
-        hits.append(GateHit("trampa", f"{verb} {what} (ver «Por qué se perdió»)"))
+        what = "1 trampa" if labeled == 1 else f"{labeled} trampas"
+        hits.append(GateHit("trampa", f"cayó en {what} (mira «Qué falló y por qué»)"))
     unknown = int(counts.get("fp_p0_p1_unknown") or 0)
     if unknown:
-        what = "un P0/P1 falso sin anotar" if unknown == 1 else f"{unknown} P0/P1 falsos sin anotar"
-        verb = "se publicó" if unknown == 1 else "se publicaron"
-        hits.append(GateHit("trampa", f"{verb} {what}"))
+        what = (
+            "1 comentario falso marcado"
+            if unknown == 1
+            else f"{unknown} comentarios falsos marcados"
+        )
+        hits.append(GateHit("trampa", f"{what} como P0 o P1"))
     return hits
 
 

@@ -102,8 +102,8 @@ export function EvalNav({ containerApi }: IDockviewPanelProps<PanelParams>) {
       <Flex vertical gap={8}>
         <Flex gap={8}>
           <Button type="primary" size="small" onClick={() => openGoldset(containerApi)}>
-            <HelpTip term="casos-de-referencia" focusable={false}>
-              Casos de referencia
+            <HelpTip term="casos-de-prueba" focusable={false}>
+              Casos de prueba
             </HelpTip>
           </Button>
           <Button size="small" onClick={() => void load()}>
