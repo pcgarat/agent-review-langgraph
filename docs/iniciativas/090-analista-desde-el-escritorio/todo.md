@@ -43,7 +43,7 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque C — escritorio
 
-- [ ] **AN10** API: lanzar con `confirm: true`, listar, ver, seguir en directo y cancelar.
+- [x] **AN10** API: lanzar con `confirm: true`, listar, ver, seguir en directo y cancelar.
       El lector recibe `403` en los comandos.
 - [ ] **AN11** «Mejorar con Claude» en una medición, y la pantalla Analista con pasos,
       gasto y resultado.
