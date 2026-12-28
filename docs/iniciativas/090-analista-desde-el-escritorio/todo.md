@@ -28,9 +28,9 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque B — sesión y PR
 
-- [ ] **AN5** Cola `reviews:analyses`, migración y almacén de sesiones. Una a la vez; lo que
+- [x] **AN5** Cola `reviews:analyses`, migración y almacén de sesiones. Una a la vez; lo que
       queda a medias pasa a `fallida`.
-- [ ] **AN6** Clon desde `main`, rama `analista/<sesión>` y mediciones exportadas, con la
+- [x] **AN6** Clon desde `main`, rama `analista/<sesión>` y mediciones exportadas, con la
       memoria de sesiones anteriores.
 - [ ] **AN7** Subproceso de Claude con todas las herramientas, entorno cerrado, tope de
       tiempo y cancelación. Test de que su entorno no lleva la clave del proveedor, el token

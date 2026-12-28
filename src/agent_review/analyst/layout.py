@@ -135,11 +135,12 @@ def read_delivery(directory: Path, name: str) -> str | None:
             return None
         except OSError as exc:
             raise AnalystError(f"{name} no es un fichero corriente") from exc
+        info = os.fstat(fd)
+        # Un enlace duro a un fichero ajeno también es «corriente».
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            os.close(fd)
+            raise AnalystError(f"{name} no es un fichero corriente")
         with os.fdopen(fd, "rb") as handle:
-            info = os.fstat(handle.fileno())
-            # Un enlace duro a un fichero ajeno también es «corriente».
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise AnalystError(f"{name} no es un fichero corriente")
             data = handle.read(DELIVERY_MAX_BYTES + 1)
     finally:
         os.close(folder)
