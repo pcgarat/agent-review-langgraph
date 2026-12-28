@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 ABANDONED = "el analista se reinició con la sesión a medias; no se repite sola"
 # La clave de la pasarela vive un poco más que el CLI: quien corta es el tope de tiempo.
 KEY_GRACE_S = 300.0
+# Cada cuánto se apunta el gasto mientras Claude trabaja.
+USAGE_EVERY_S = 10.0
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,7 @@ class Service:
     secrets: Callable[[], Sequence[str]]
     # Vacío si Claude puede arrancar; si no, el motivo (la red aún no está cerrada).
     fenced: Callable[[], str]
+    clock: Callable[[], float] = time.monotonic
 
     def close_abandoned(self) -> list[str]:
         """Al arrancar: lo que quedó a medias acaba `fallida` y no gasta otra vez (D12)."""
@@ -123,10 +126,10 @@ class Service:
                 prepared,
                 grant,
                 on_event=lambda event: self._event(session.id, event),
-                cancelled=lambda: self.queue.cancel_requested(session.id),
+                cancelled=self._watch(session),
             )
         finally:
-            session.usage = self.gateway.close(session.id)
+            self._close_gateway(session)
         session.title = redact_text(outcome.title, secrets)
         session.summary = redact_text(outcome.summary, secrets)
         session.report = redact_text(outcome.report, secrets)
@@ -157,6 +160,37 @@ class Service:
             secrets=secrets,
         )
         self._finish(session, DONE)
+
+    def _watch(self, session: AnalystSession) -> Callable[[], bool]:
+        """Lo que se mira mientras Claude trabaja: el gasto y si alguien ha cancelado."""
+        last = self.clock()
+
+        def _cancelled() -> bool:
+            nonlocal last
+            if self.clock() - last >= USAGE_EVERY_S:
+                last = self.clock()
+                try:
+                    session.usage = self.gateway.usage(session.id)
+                    self.store.save(session)
+                except AnalystError as exc:
+                    logger.warning("Sin el gasto de %s por ahora: %s", session.id, exc)
+            return self.queue.cancel_requested(session.id)
+
+        return _cancelled
+
+    def _close_gateway(self, session: AnalystSession) -> None:
+        """Anula la clave. Un fallo aquí no tapa cómo acabó Claude: la clave caduca sola.
+
+        Una pasarela reiniciada dice cero. Se queda la cuenta mayor, porque de ella
+        sale el tope diario.
+        """
+        try:
+            final = self.gateway.close(session.id)
+        except AnalystError as exc:
+            logger.warning("No se pudo cerrar la clave de %s: %s", session.id, exc)
+            return
+        if final.calls >= session.usage.calls:
+            session.usage = final
 
     def _stop_if_cancelled(self, session: AnalystSession) -> None:
         if self.queue.cancel_requested(session.id):

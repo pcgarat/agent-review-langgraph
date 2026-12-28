@@ -16,12 +16,12 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque A — prueba en contenedor
 
-- [ ] **AN2** Pasarela: clave de sesión, recuento y corte en el tope. Probar si
+- [x] **AN2** Pasarela: clave de sesión, recuento y corte en el tope. Probar si
       `nan-gateway` sirve; si no, proxy propio. Test del corte.
 - [ ] **AN3** Imagen `analista` con Claude Code, `uv`, Node y `make`. Una sesión a mano
       corre `make ci` y un examen en vivo del verificador; anotar tiempo, llamadas y
       tokens.
-- [ ] **AN4** ADR: el analista en su contenedor, la pasarela, el push fuera de Claude, el
+- [x] **AN4** ADR: el analista en su contenedor, la pasarela, el push fuera de Claude, el
       `juez` y los niveles de autonomía.
 
 **Checkpoint A.** La sesión a mano funciona y la pasarela corta.

@@ -47,6 +47,8 @@ class Mundo:
         self.on_claude: Callable[[AnalystSession], None] = lambda _s: None
         self.published: dict[str, Any] = {}
         self.seen_secrets: Sequence[str] = ()
+        self.final: Usage | Exception = Usage(calls=7)
+        self.now = 0.0
 
     # Almacén
     def get(self, session_id: str) -> AnalystSession | None:
@@ -88,7 +90,12 @@ class Mundo:
 
     def close(self, session_id: str) -> Usage:
         self.calls.append("close")
-        return Usage(calls=7)
+        if isinstance(self.final, Exception):
+            raise self.final
+        return self.final
+
+    def usage(self, session_id: str) -> Usage:
+        return Usage(calls=5)
 
     # Clon
     def prepare(self, session: AnalystSession) -> Prepared:
@@ -104,6 +111,7 @@ class Mundo:
     def run(self, session: AnalystSession, prepared: Prepared, grant: GatewayGrant, **kw: Any):
         self.calls.append("claude")
         self.on_claude(session)
+        kw["cancelled"]()
         return self.outcome
 
     # Comprobación y PR
@@ -132,6 +140,7 @@ class Mundo:
             body=lambda session, result: f"cuerpo {session.usage.calls}",
             secrets=lambda: [_TOKEN],
             fenced=lambda: self.fence,
+            clock=lambda: self.now,
         )
 
     def nueva(self) -> AnalystSession:
@@ -254,3 +263,22 @@ def test_lo_que_quedo_a_medias_acaba_fallida_y_no_se_repite(mundo: Mundo) -> Non
     mundo.service().close_abandoned()
     assert (session.state, session.error) == (FAILED, ABANDONED)
     assert mundo.calls == [f"close_open:{ABANDONED}"]
+
+
+@pytest.mark.parametrize("final", [Usage(), AnalystError("la pasarela no contesta")])
+def test_el_gasto_visto_no_se_pierde_si_la_pasarela_se_cae(
+    mundo: Mundo, final: Usage | Exception
+) -> None:
+    session = mundo.nueva()
+    mundo.final = final
+
+    def _pasa_un_rato(_s: AnalystSession) -> None:
+        mundo.now += 60
+
+    mundo.on_claude = _pasa_un_rato
+    mundo.service().poll_once()
+    assert (session.state, session.usage.calls) == (DONE, 5)
+
+
+def test_la_clave_de_sesion_no_sale_en_el_repr() -> None:
+    assert _CLAVE not in repr(GatewayGrant("http://pasarela/v1", _CLAVE))
