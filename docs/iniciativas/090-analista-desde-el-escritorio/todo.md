@@ -21,6 +21,11 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 - [ ] **AN3** Imagen `analista` con Claude Code, `uv`, Node y `make`. Una sesión a mano
       corre `make ci` y un examen en vivo del verificador; anotar tiempo, llamadas y
       tokens.
+      **Medido el 2026-12-28** con un guion en lugar del CLI, dentro del servicio y con el
+      proveedor real: `make ci`, 130 s; el examen del verificador en `s-reembolso` con
+      *k* = 3, 18 llamadas, 60 246 tokens y 83 s, los mismos que cuenta la pasarela; con el
+      tope en 4, la quinta llamada recibe `402`. **Falta** repetirlo con el CLI real, que
+      necesita la sesión de Claude guardada en el escritorio.
 - [x] **AN4** ADR: el analista en su contenedor, la pasarela, el push fuera de Claude, el
       `juez` y los niveles de autonomía.
 
@@ -47,7 +52,7 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       El lector recibe `403` en los comandos.
 - [x] **AN11** «Mejorar con Claude» en una medición, y la pantalla Analista con pasos,
       gasto y resultado.
-- [ ] **AN12** Diales de modelo y de topes por sesión y por día, con los valores que salgan
+- [x] **AN12** Diales de modelo y de topes por sesión y por día, con los valores que salgan
       de AN3.
 
 **Checkpoint C.** Una sesión entera sin consola.

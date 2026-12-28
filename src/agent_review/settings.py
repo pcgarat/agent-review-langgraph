@@ -517,14 +517,15 @@ class Settings(BaseSettings):
             "No es el de las revisiones ni el del grafo que mide.",
         ),
     ] = ""
-    # Valores provisionales hasta la medida de AN3.
+    # De la medida de AN3: con k=3 y los siete casos, el examen de una persona son de 48
+    # a 210 llamadas, y el del verificador, hasta unas 2160.
     analyst_max_calls: Annotated[
         int,
         Dial(
             "Analista",
             "Llamadas al modelo del grafo que puede gastar una sesión. La pasarela corta ahí.",
         ),
-    ] = 200
+    ] = 1000
     analyst_timeout_s: Annotated[
         float,
         Dial("Analista", "Segundos que puede trabajar Claude en una sesión. Pasados, se corta."),
@@ -536,7 +537,7 @@ class Settings(BaseSettings):
             "Llamadas que suman las sesiones creadas en el mismo día (UTC). A una sesión "
             "nueva solo le toca lo que queda.",
         ),
-    ] = 600
+    ] = 3000
     # Modelo con el que el worker sondea el gateway del clúster para soltar lo
     # aparcado como `gateway`. No elige el modelo de una review: eso es `claude_model`.
     claude_gateway_model: Annotated[

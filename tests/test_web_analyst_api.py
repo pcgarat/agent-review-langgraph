@@ -63,6 +63,8 @@ class Panel:
         self.runs = MemoryEvalRunStore()
         self.config = MemoryConfigStore()
         self.instalar()
+        # Topes propios: cambiar los de fábrica no tiene que tocar estos tests.
+        self.publicar(analyst_max_calls=200, analyst_daily_max_calls=600)
 
     def instalar(self, **otros: object) -> None:
         state = web_main.app.state

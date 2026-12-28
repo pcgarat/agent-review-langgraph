@@ -433,9 +433,9 @@ producción el `web` y el worker no arrancan.
 | Operación | `node_retry_max_attempts`, `node_retry_initial_interval_s`, `node_retry_backoff_factor`, `node_retry_max_interval_s` | `3`, `0.5`, `2.0`, `8.0` | Reintento de un paso del grafo sin sacar el job de la cola; `1` intento lo desactiva |
 | Operación | `repo_profile` | el de `0007` | Dial documento: el perfil del repo («Diales documento») |
 | Analista | `analyst_model` | vacío | Modelo del CLI de Claude en una sesión del analista ([090](iniciativas/090-analista-desde-el-escritorio/spec.md)). Vacío: el del CLI. No es el de las reviews ni el del grafo que mide |
-| Analista | `analyst_max_calls` | `200` | Llamadas al modelo del grafo que puede gastar una sesión, de 1 a 5000. Los cuatro diales viajan dentro de la sesión: publicar otros no cambia la que ya empezó |
+| Analista | `analyst_max_calls` | `1000` | Llamadas al modelo del grafo que puede gastar una sesión, de 1 a 5000. Con *k* = 3 y los siete casos, el examen de una persona son de 48 a 210; el del verificador, hasta unas 2160: con la fábrica solo cabe en una selección de casos. Los cuatro diales viajan dentro de la sesión: publicar otros no cambia la que ya empezó |
 | Analista | `analyst_timeout_s` | `7200` (2 h) | Tiempo que puede trabajar Claude, de 300 a 21600 s |
-| Analista | `analyst_daily_max_calls` | `600` | Llamadas que suman las sesiones creadas en el mismo día UTC, de 1 a 50000. A una sesión nueva le toca lo que queda |
+| Analista | `analyst_daily_max_calls` | `3000` | Llamadas que suman las sesiones creadas en el mismo día UTC, de 1 a 50000. A una sesión nueva le toca lo que queda |
 | Trazas | `langsmith_enabled` | `false` | Envía la traza de cada review a LangSmith ([079](iniciativas/archivo/079-trazas-en-langsmith/spec.md)). Interruptor de integración: solo se enciende con `LANGSMITH_API_KEY`. El worker lo lee al tomar cada job |
 | Trazas | `langsmith_project` | `agent-review` | Proyecto de LangSmith. Se crea solo con la primera traza |
 | Trazas | `langsmith_endpoint` | `https://eu.api.smith.langchain.com` | API de la región de la organización (la UE). La clave solo vale en la suya. Solo acepta la API `https` de LangSmith (`api.smith.langchain.com` o `*.api.smith.langchain.com`) sin usuario ni puerto: otro valor, vacío incluido, responde `400` al publicar |
