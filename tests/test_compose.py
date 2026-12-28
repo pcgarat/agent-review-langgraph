@@ -585,3 +585,284 @@ def test_el_eval_worker_solo_recibe_la_clave_del_modelo() -> None:
     for name in sorted(secretos):
         assert env.get(name) == "", name
     assert "LLM_API_KEY" not in env
+
+
+# --- El analista (090) --------------------------------------------------------------
+
+_ANALISTA = ("analista-gateway-token", "analista-gateway", "analista", "analista-egress")
+_ANALISTA_EGRESS = _ROOT / "scripts" / "analista-egress.sh"
+
+
+def test_los_servicios_del_analista_no_tocan_el_host() -> None:
+    """D1: el contenedor es el límite. Sin puertos, sin socket y sin el repo del host."""
+    services = _compose()["services"]
+    for name in _ANALISTA:
+        service = services[name]
+        assert service["profiles"] == ["stack"], name
+        assert "ports" not in service, name
+        assert "env_file" not in service, name
+        assert "privileged" not in service, name
+        binds = [str(v) for v in service["volumes"] if str(v).startswith((".", "/", "$", "~"))]
+        # El único bind es el script que crea la clave, en solo lectura.
+        esperado = (
+            ["./scripts/ensure-gateway-token.sh:/ensure-gateway-token.sh:ro"]
+            if name == "analista-gateway-token"
+            else []
+        )
+        assert binds == esperado, name
+
+
+def test_el_analista_no_recibe_la_clave_del_proveedor() -> None:
+    """D2: la pone la pasarela. En el contenedor de Claude no está ni para root."""
+    services = _compose()["services"]
+    env = services["analista"]["environment"]
+    secretos = {field.name for field in FIELDS if field.secret} - {"ANALYST_GITHUB_TOKEN"}
+    assert {"LLM_API_KEY", "NAN_API_KEY", "GITHUB_TOKEN"} <= secretos
+    assert not set(env) & secretos
+    assert env["ANALYST_GITHUB_TOKEN"] == "${ANALYST_GITHUB_TOKEN:-}"
+    assert set(services["analista-gateway"]["environment"]) == {
+        "LLM_API_KEY",
+        "ANALYST_GATEWAY_TOKEN_FILE",
+    }
+
+
+def test_solo_el_analista_recibe_su_token_de_github() -> None:
+    """D3. Quien hereda data/stack.env entero lo recibe vacío; el resto, ni lo nombra."""
+    for name, service in _compose()["services"].items():
+        if name == "analista":
+            continue
+        env = service.get("environment", {}) or {}
+        if "env_file" in service:
+            assert env.get("ANALYST_GITHUB_TOKEN") == "", name
+        else:
+            assert "ANALYST_GITHUB_TOKEN" not in env, name
+
+
+def test_el_analista_solo_tiene_las_capacidades_de_bajar_de_usuario() -> None:
+    services = _compose()["services"]
+    analista = services["analista"]
+    assert analista["cap_drop"] == ["ALL"]
+    assert analista["cap_add"] == ["SETUID", "SETGID", "CHOWN", "KILL"]
+    assert analista["init"] is True
+    assert analista["build"]["target"] == "analista"
+    assert "/tmp/reviews-analista-heartbeat" in " ".join(analista["healthcheck"]["test"])
+    # Sin esto, un binario setuid de la imagen devolvería a Claude a root.
+    for name in ("analista", "analista-gateway", "analista-egress"):
+        assert services[name]["security_opt"] == ["no-new-privileges:true"], name
+        assert services[name]["cap_drop"] == ["ALL"], name
+
+
+def test_solo_el_sidecar_del_analista_puede_cambiar_su_red() -> None:
+    services = _compose()["services"]
+    con_net_admin = [n for n in _ANALISTA if "NET_ADMIN" in services[n].get("cap_add", [])]
+    assert con_net_admin == ["analista-egress"]
+    egress = services["analista-egress"]
+    assert egress["cap_add"] == ["NET_ADMIN"]
+    assert egress["network_mode"] == "service:analista"
+    assert egress["build"]["target"] == "analista-egress"
+    assert "environment" not in egress
+    assert egress["volumes"] == ["analista_egress:/run/egress"]
+    assert "analista_egress:/run/egress:ro" in services["analista"]["volumes"]
+
+
+def test_la_marca_del_analista_no_sobrevive_en_disco() -> None:
+    """El núcleo reutiliza el número del netns: una marca vieja podría valer para otro."""
+    volume = _compose()["volumes"]["analista_egress"]
+    assert volume["driver_opts"]["type"] == "tmpfs"
+
+
+def test_lo_que_lee_el_analista_esta_montado() -> None:
+    """Compose, `analyst/config.py` y el script nombran las mismas rutas y el mismo puerto."""
+    from agent_review.analyst.config import load_config
+
+    services = _compose()["services"]
+    analista = services["analista"]
+    config = load_config(analista["environment"])
+    montajes = {str(v).split(":")[1]: str(v) for v in analista["volumes"]}
+    assert montajes[str(config.root)] == "analista_data:/var/analista"
+    assert montajes[str(config.session_path.parent)].endswith(":ro")
+    assert montajes[str(Path(config.egress_ready_file).parent)].endswith(":ro")
+    token = config.gateway_token_file
+    assert montajes[str(token.parent)] == "analista_gateway_token:/run/analista-gateway:ro"
+    assert services["analista-gateway"]["environment"]["ANALYST_GATEWAY_TOKEN_FILE"] == str(token)
+    creador = services["analista-gateway-token"]
+    assert creador["environment"]["GATEWAY_TOKEN_FILE"] == str(token)
+    # Volumen propio: la clave del nan-gateway abre el clúster entero.
+    assert not any(str(v).startswith("gateway_token:") for v in creador["volumes"])
+    assert config.gateway_url == f"http://analista-gateway:{config.gateway_port}"
+    script = _ANALISTA_EGRESS.read_text(encoding="utf-8")
+    assert f"\nPORT={config.gateway_port}\n" in script
+    assert "\nHOST=analista-gateway\n" in script
+
+
+def test_la_imagen_del_analista_fija_el_uid_y_las_versiones() -> None:
+    from agent_review.analyst.layout import CLAUDE_USER
+
+    etapa = _dockerfile().split("FROM claude-runner AS analista\n", 1)[1].split("\nFROM ", 1)[0]
+    script = _ANALISTA_EGRESS.read_text(encoding="utf-8")
+    # La regla de red va por uid: si la imagen usa otro, Claude queda suelto.
+    assert "useradd --uid 10001 " in etapa
+    assert f"--shell /bin/bash {CLAUDE_USER} " in etapa
+    assert "\nCLAUDE_UID=10001\n" in script
+    copias = [linea for linea in etapa.splitlines() if linea.startswith("COPY --from=")]
+    assert copias
+    assert all("@sha256:" in linea for linea in copias)
+
+
+# Registra cada orden y si la marca ya existía. `-C` dice que el salto no está.
+_ANALISTA_LOGGER = """#!/bin/sh
+if [ -e "$ANALISTA_EGRESS_DIR/ready" ]; then state=listo; else state=cerrado; fi
+name=$(basename "$0")
+case $name in
+  *-restore)
+    [ -n "${RESTORE_FAILS:-}" ] && exit 4
+    while read -r line; do echo "$state $name $line" >> "$STUB_LOG"; done ;;
+  *) echo "$state $name $*" >> "$STUB_LOG"
+     [ "$1" = -C ] && exit "${HOOK_MISSING:-1}" ;;
+esac
+exit 0
+"""
+
+_ANALISTA_GETENT = """#!/bin/sh
+case ${GETENT:-ambas}-$1 in
+  ambas-ahostsv4) echo "172.20.0.9     STREAM $2" ;;
+  ambas-ahostsv6 | solo6-ahostsv6) echo "fd00::9     STREAM $2" ;;
+  *) exit 2 ;;
+esac
+"""
+
+_ANALISTA_IP = """#!/bin/sh
+case $1 in
+  -4) echo "default via 203.0.113.1 dev eth0"; echo "203.0.113.0/24 dev eth0 scope link" ;;
+  -6) echo "2001:db8:5::/64 dev eth0" ;;
+esac
+"""
+
+
+def _run_analista_egress(
+    tmp_path: Path, resolv_text: str = "nameserver 127.0.0.11\n", **env: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    logger = dict.fromkeys(
+        ("iptables", "iptables-restore", "ip6tables", "ip6tables-restore"), _ANALISTA_LOGGER
+    )
+    # El bucle del sidecar no termina: el primer `sleep` corta el script.
+    otros = {"getent": _ANALISTA_GETENT, "ip": _ANALISTA_IP, "sleep": "#!/bin/sh\nexit 7\n"}
+    for name, body in {**logger, **otros}.items():
+        path = bin_dir / name
+        path.write_text(body, encoding="utf-8")
+        path.chmod(0o755)
+    resolv = tmp_path / "resolv.conf"
+    resolv.write_text(resolv_text, encoding="utf-8")
+    log = tmp_path / "calls.log"
+    log.touch()
+    result = subprocess.run(
+        ["sh", str(_ANALISTA_EGRESS)],
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "ANALISTA_EGRESS_DIR": str(tmp_path / "egress"),
+            "ANALISTA_EGRESS_RESOLV": str(resolv),
+            # Existe siempre: la prueba no depende de que este host tenga IPv6.
+            "ANALISTA_EGRESS_IF_INET6": str(resolv),
+            "STUB_LOG": str(log),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result, log.read_text(encoding="utf-8").splitlines()
+
+
+def _ultima_cadena(calls: list[str], cmd: str) -> list[str]:
+    """Las reglas que quedan: cada `*-restore` sustituye la cadena entera."""
+    reglas = [c.split(f"{cmd} ", 1)[1] for c in calls if f" {cmd} " in c]
+    inicio = max(i for i, regla in enumerate(reglas) if regla == "*filter")
+    return reglas[inicio:]
+
+
+def test_el_sidecar_del_analista_cierra_antes_de_marcar(tmp_path: Path) -> None:
+    egress_dir = tmp_path / "egress"
+    egress_dir.mkdir()
+    # Marca de un arranque anterior: no puede sobrevivir.
+    (egress_dir / "ready").write_text("ok\n", encoding="utf-8")
+    result, calls = _run_analista_egress(tmp_path)
+    assert result.returncode == 7, result.stderr
+    # Todo se aplica con la marca ausente: la vieja se borra antes.
+    assert all(call.startswith("cerrado ") for call in calls), calls
+    marca = (egress_dir / "ready").read_text(encoding="utf-8").strip()
+    assert marca == os.readlink("/proc/self/ns/net")
+    salto = "-A OUTPUT ! -o lo -m owner --uid-owner 10001 -j ANALISTA"
+    for cmd in ("iptables", "ip6tables"):
+        assert f"cerrado {cmd} {salto}" in calls
+        # El salto llega con la cadena ya llena, y es lo único que toca de OUTPUT.
+        assert calls.index(f"cerrado {cmd}-restore COMMIT") < calls.index(f"cerrado {cmd} {salto}")
+        directas = [c for c in calls if c.startswith(f"cerrado {cmd} ")]
+        assert all(" -C OUTPUT " in c or c.endswith(salto) for c in directas), directas
+
+
+def test_el_sidecar_del_analista_solo_deja_la_pasarela_e_internet(tmp_path: Path) -> None:
+    _, calls = _run_analista_egress(tmp_path)
+    v4 = _ultima_cadena(calls, "iptables-restore")
+    v6 = _ultima_cadena(calls, "ip6tables-restore")
+    assert [r for r in v4 if "ACCEPT" in r] == [
+        "-A ANALISTA -p tcp -d 172.20.0.9 --dport 4100 -j ACCEPT"
+    ]
+    assert [r for r in v6 if "ACCEPT" in r] == [
+        "-A ANALISTA -p tcp -d fd00::9 --dport 4100 -j ACCEPT"
+    ]
+    # Lo permitido va delante: detrás de un REJECT no contaría.
+    assert "ACCEPT" in v4[2] and "ACCEPT" in v6[2]
+    for red in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+        # La subred de Compose, aunque el demonio le dé un rango público.
+        "203.0.113.0/24",
+    ):
+        assert f"-A ANALISTA -d {red} -j REJECT" in v4, red
+    for red in ("fc00::/7", "fe80::/10", "::ffff:0:0/96", "64:ff9b::/96", "2001:db8:5::/64"):
+        assert f"-A ANALISTA -d {red} -j REJECT" in v6, red
+    # Internet queda abierto: la cadena no acaba en un cierre general.
+    assert not any(r.endswith("ANALISTA -j REJECT") or "0.0.0.0/0" in r for r in v4 + v6)
+
+
+def test_el_sidecar_del_analista_solo_abre_dns_si_no_es_loopback(tmp_path: Path) -> None:
+    _, calls = _run_analista_egress(tmp_path, resolv_text="nameserver 10.0.0.53\n")
+    dns = [r for r in _ultima_cadena(calls, "iptables-restore") if "--dport 53" in r]
+    assert dns == [
+        "-A ANALISTA -p udp -d 10.0.0.53 --dport 53 -j ACCEPT",
+        "-A ANALISTA -p tcp -d 10.0.0.53 --dport 53 -j ACCEPT",
+    ]
+
+
+@pytest.mark.parametrize("getent", ["ninguna", "solo6"])
+def test_sin_la_pasarela_el_analista_queda_cerrado_y_sin_marca(tmp_path: Path, getent: str) -> None:
+    result, calls = _run_analista_egress(tmp_path, GETENT=getent)
+    assert result.returncode == 7
+    assert "-A ANALISTA -d 172.16.0.0/12 -j REJECT" in _ultima_cadena(calls, "iptables-restore")
+    assert any("--uid-owner 10001 -j ANALISTA" in c for c in calls)
+    assert not any("ACCEPT" in c for c in calls)
+    assert not (tmp_path / "egress" / "ready").exists()
+
+
+def test_si_la_regla_del_analista_no_entra_no_hay_marca(tmp_path: Path) -> None:
+    result, _ = _run_analista_egress(tmp_path, RESTORE_FAILS="1")
+    assert result.returncode not in (0, 7)
+    assert not (tmp_path / "egress" / "ready").exists()
+
+
+def test_reiniciar_el_sidecar_del_analista_no_repite_el_salto(tmp_path: Path) -> None:
+    _, calls = _run_analista_egress(tmp_path, HOOK_MISSING="0")
+    assert not any(" -A OUTPUT " in call for call in calls)
+
+
+def test_sin_netns_el_sidecar_del_analista_sale(tmp_path: Path) -> None:
+    netdev = tmp_path / "net_dev"
+    netdev.write_text("Inter-|\n face |\n    lo:   1 1\n", encoding="utf-8")
+    result, _ = _run_analista_egress(tmp_path, GETENT="ninguna", ANALISTA_EGRESS_NETDEV=str(netdev))
+    assert result.returncode == 1
+    assert "el netns del analista ya no existe" in result.stderr

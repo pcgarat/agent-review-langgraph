@@ -103,6 +103,30 @@ RUN apt-get update \
 COPY image/claude/skills/ce-code-review /opt/claude-skills/ce-code-review
 RUN test -f /opt/claude-skills/ce-code-review/SKILL.md
 
+# La imagen del analista (090): Claude Code con el entorno de desarrollo entero,
+# para que corra `make ci` en su clon. Tampoco es la etapa por defecto. El proceso
+# es root y guarda los secretos; Claude corre como `claude`, sin sudo. El uid es
+# fijo porque la regla de red del sidecar va por él (scripts/analista-egress.sh).
+FROM claude-runner AS analista
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends make procps ripgrep \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --user-group --no-create-home \
+         --home-dir /var/analista/claude --shell /bin/bash claude \
+    && install -d -m 0755 /var/analista \
+    && ! command -v sudo
+# Sin descargas: salen de las imágenes oficiales, fijadas por versión y por resumen.
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f \
+    /uv /uvx /usr/local/bin/
+COPY --from=node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e \
+    /usr/local/bin/node /usr/local/bin/
+COPY --from=node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e \
+    /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && uv --version && node --version && npm --version && make --version && git --version
+CMD ["python", "-m", "agent_review.analyst.main"]
+
 # Cierra el egress de nan-gateway. No es la etapa por defecto: el servicio la
 # pide con target nan-egress. iptables va en la imagen para no instalarlo
 # cuando la red ya está cerrada.
@@ -111,6 +135,13 @@ RUN apk add --no-cache iptables
 COPY scripts/nan-gateway-egress.sh /usr/local/bin/nan-gateway-egress.sh
 RUN chmod 755 /usr/local/bin/nan-gateway-egress.sh
 ENTRYPOINT ["/usr/local/bin/nan-gateway-egress.sh"]
+
+# Cierra a Claude la red interna del analista (090). Mismo motivo que la anterior.
+FROM alpine:3.20 AS analista-egress
+RUN apk add --no-cache iptables
+COPY scripts/analista-egress.sh /usr/local/bin/analista-egress.sh
+RUN chmod 755 /usr/local/bin/analista-egress.sh
+ENTRYPOINT ["/usr/local/bin/analista-egress.sh"]
 
 # Lista contenedores y arranca el perfil `stack`. Lleva el CLI de Compose
 # porque el argv es fijo y el socket no entra en `web` (ADR-0055).

@@ -358,6 +358,7 @@ def test_sin_targets_explicitos_el_runner_los_deriva_del_parche(tmp_path) -> Non
 
 
 def test_prepare_no_deja_el_token_en_git_config(tmp_path) -> None:
+    import tempfile
     from pathlib import Path
 
     from agent_review.sandbox_runner.workspace import GitWorkspace, WorkspaceUnavailable
@@ -372,12 +373,14 @@ def test_prepare_no_deja_el_token_en_git_config(tmp_path) -> None:
         encoding="utf-8",
     )
     git.chmod(0o755)
-    before = set(Path("/tmp").glob("sandbox-*"))
+    # No siempre es /tmp: el analista corre los tests con su propio TMPDIR (090).
+    temporal = Path(tempfile.gettempdir())
+    before = set(temporal.glob("sandbox-*"))
     workspace = GitWorkspace(git_bin=str(git), git_token="sekreto-sandbox")
     with pytest.raises(WorkspaceUnavailable, match="\\*\\*\\*") as exc:
         workspace.prepare(repo="o/r", head_sha="abcdef1", patch="")
     assert "sekreto-sandbox" not in str(exc.value)
-    created = set(Path("/tmp").glob("sandbox-*")) - before
+    created = set(temporal.glob("sandbox-*")) - before
     assert len(created) == 1
     path = created.pop()
     config = (path / ".git" / "config").read_text(encoding="utf-8")

@@ -62,6 +62,27 @@ export const SERVERS: readonly ServerSpec[] = [
     help: 'Cierra la red del gateway: solo el DNS que necesita y el puerto 443 del clúster.',
   },
   {
+    name: 'analista-gateway-token',
+    title: 'Clave de la pasarela del analista',
+    completes: true,
+    help: 'Escribe una vez la clave interna de la pasarela del analista y termina. Parado, con salida correcta, es lo esperado.',
+  },
+  {
+    name: 'analista-gateway',
+    title: 'Pasarela del analista',
+    help: 'Lleva al modelo las llamadas del analista, las cuenta y corta al llegar al tope. La clave del modelo no sale de este contenedor.',
+  },
+  {
+    name: 'analista',
+    title: 'Analista',
+    help: 'Claude busca una mejora en su propia copia del repositorio, la mide y propone el cambio. Reiniciarlo corta la sesión en curso, que queda como fallida.',
+  },
+  {
+    name: 'analista-egress',
+    title: 'Red del analista',
+    help: 'Impide que Claude llegue a los datos, al resto de los contenedores y a esta máquina. Le deja Internet y su pasarela.',
+  },
+  {
     name: 'teams-bot',
     title: 'Bot de Teams',
     help: 'Publica las pausas en el canal y trae la respuesta de vuelta a la cola.',
@@ -102,6 +123,7 @@ export const RESTARTABLE: ReadonlySet<string> = new Set([
   'eval-worker',
   'sandbox-runner',
   'claude-runner',
+  'analista',
   'teams-bot',
 ])
 
