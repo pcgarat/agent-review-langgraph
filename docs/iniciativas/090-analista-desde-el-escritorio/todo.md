@@ -32,11 +32,11 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       queda a medias pasa a `fallida`.
 - [x] **AN6** Clon desde `main`, rama `analista/<sesión>` y mediciones exportadas, con la
       memoria de sesiones anteriores.
-- [ ] **AN7** Subproceso de Claude con todas las herramientas, entorno cerrado, tope de
+- [x] **AN7** Subproceso de Claude con todas las herramientas, entorno cerrado, tope de
       tiempo y cancelación. Test de que su entorno no lleva la clave del proveedor, el token
       de GitHub ni la dirección de la base.
 - [x] **AN8** Skill `afinar-grafo`: lo común y una hoja por puerta (terminal y servicio).
-- [ ] **AN9** Comprobación de la rama (secretos por valor y rutas protegidas), push y PR.
+- [x] **AN9** Comprobación de la rama (secretos por valor y rutas protegidas), push y PR.
       Secreto `ANALYST_GITHUB_TOKEN` en el contrato. Tests con GitHub simulado.
 
 **Checkpoint B.** Una sesión real termina en un PR.
