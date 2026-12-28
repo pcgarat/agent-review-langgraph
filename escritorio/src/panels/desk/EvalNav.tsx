@@ -6,7 +6,7 @@ import { api } from '@/api/client'
 import { useWorkspace } from '@/config/workspace'
 import { conclusionOf, configOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
-import { openEval, openGoldset } from '@/panels/desk/evalTabs'
+import { openAnalyst, openEval, openGoldset } from '@/panels/desk/evalTabs'
 import { runTabTitle, runTitle, runWhen, type RunSummary } from '@/panels/desk/runLabel'
 import type { PanelParams } from '@/workspace/registry'
 
@@ -104,6 +104,11 @@ export function EvalNav({ containerApi }: IDockviewPanelProps<PanelParams>) {
           <Button type="primary" size="small" onClick={() => openGoldset(containerApi)}>
             <HelpTip term="casos-de-prueba" focusable={false}>
               Casos de prueba
+            </HelpTip>
+          </Button>
+          <Button size="small" onClick={() => openAnalyst(containerApi)}>
+            <HelpTip term="analista" focusable={false}>
+              Analista
             </HelpTip>
           </Button>
           <Button size="small" onClick={() => void load()}>

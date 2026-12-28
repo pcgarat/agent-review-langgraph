@@ -122,6 +122,19 @@ const JOB_STATE: Record<string, EvalTerm> = {
   fallido: { label: 'Fallida', term: 'medicion-fallida' },
 }
 
+/** El estado de una sesión del analista (090 AN11). */
+const SESSION_STATE: Record<string, EvalTerm> = {
+  'en cola': { label: 'En cola', term: 'sesion-en-cola', color: 'default' },
+  preparando: { label: 'Preparando', term: 'sesion-preparando', color: 'processing' },
+  trabajando: { label: 'Trabajando', term: 'sesion-trabajando', color: 'processing' },
+  comprobando: { label: 'Comprobando', term: 'sesion-comprobando', color: 'processing' },
+  publicando: { label: 'Abriendo el PR', term: 'sesion-abriendo-el-pr', color: 'processing' },
+  hecha: { label: 'PR abierto', term: 'sesion-pr-abierto', color: 'success' },
+  'sin mejora': { label: 'Sin mejora', term: 'sesion-sin-mejora', color: 'default' },
+  fallida: { label: 'Fallida', term: 'sesion-fallida', color: 'error' },
+  cancelada: { label: 'Cancelada', term: 'sesion-cancelada', color: 'warning' },
+}
+
 /** En qué estado está una grabación oficial frente a su caso. */
 export const RECORDING_STATE = {
   valid: { label: '', term: 'grabacion-valida', color: 'success' },
@@ -147,6 +160,8 @@ export const momentOf = (code: string): EvalTerm => MOMENT[code] ?? { label: cod
 export const MOMENTS = ['merged', 'policy', 'published'] as const
 export const jobStateOf = (code: string): EvalTerm =>
   JOB_STATE[code] ?? { label: code, term: 'medicion-en-marcha' }
+export const sessionStateOf = (code: string): EvalTerm =>
+  SESSION_STATE[code] ?? { label: code, term: 'sesion-del-analista', color: 'default' }
 
 /**
  * Los códigos que una pantalla nunca debe enseñar en crudo (086 EC10). `revisor` y

@@ -5,6 +5,7 @@ import type { MenuId, SectionId } from '@/config/catalog'
 import type { NodeId } from '@/config/nodes'
 import type { HelpTarget } from '@/help/helpApi'
 import { HelpPanel } from '@/help/HelpPanel'
+import { AnalystCard } from '@/panels/desk/AnalystCard'
 import { BandejaNav } from '@/panels/desk/BandejaNav'
 import { CandidateCard } from '@/panels/desk/CandidateCard'
 import { DecisionCard } from '@/panels/desk/DecisionCard'
@@ -35,6 +36,8 @@ export type PanelParams =
   | { panel: 'eval'; runId: string }
   | { panel: 'goldset' }
   | { panel: 'candidate'; candidateId: string }
+  /** El analista (090): sin `sessionId`, la lista de sesiones. */
+  | { panel: 'analyst'; sessionId?: string }
   /** La ayuda (084). `nonce` distingue dos peticiones de la misma página. */
   | { panel: 'help'; target: HelpTarget; nonce: number }
   | {
@@ -52,6 +55,7 @@ export const panelComponents = {
   eval: EvalCard as FC<IDockviewPanelProps<PanelParams>>,
   goldset: GoldsetCard as FC<IDockviewPanelProps<PanelParams>>,
   candidate: CandidateCard as FC<IDockviewPanelProps<PanelParams>>,
+  analyst: AnalystCard as FC<IDockviewPanelProps<PanelParams>>,
   bandejaNav: BandejaNav as FC<IDockviewPanelProps<PanelParams>>,
   launch: LaunchCard as FC<IDockviewPanelProps<PanelParams>>,
   review: ReviewCard as FC<IDockviewPanelProps<PanelParams>>,
