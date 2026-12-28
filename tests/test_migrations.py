@@ -73,7 +73,7 @@ _pg = pytest.mark.skipif(not _URL, reason="sin PANEL_CONFIG_TEST_DATABASE_URL")
 _VERSIONS = [migration.version for migration in MIGRATIONS]
 # Migraciones que solo tocan el esquema: no escriben revisión de los diales. Una nueva
 # que cree o cambie una tabla se añade aquí.
-_SOLO_ESQUEMA = frozenset({1, 10, 14, 21, 23, 27, 29, 30})
+_SOLO_ESQUEMA = frozenset({1, 10, 14, 21, 23, 27, 29, 30, 31})
 _SIEMBRAN = [version for version in _VERSIONS if version not in _SOLO_ESQUEMA]
 # Revisiones que deja una base nueva.
 _SEEDS = len(_SIEMBRAN)
