@@ -2,7 +2,7 @@
 
 # Avisar cuando hay que sustituir una grabación oficial
 
-> **Estado:** borrador
+> **Estado:** aprobada
 
 ## Objetivo
 
@@ -40,7 +40,7 @@ pueden medir. De ninguna se sabe por su fichero con qué modelo se grabó.
 
 ## Decisiones
 
-Propuestas; se aprueban con la spec.
+Aprobadas con la spec el 2026-12-28.
 
 - **D1. La grabación guarda el modelo de cada rol.** Clave nueva `models` en el
   `recorded*.json`, con los roles que hicieron alguna llamada. No entra en ninguna huella.
@@ -84,6 +84,8 @@ Propuestas; se aprueban con la spec.
   grabación sin `models` sale `desconocido`.
 - **D11. Si `web` lleva otro código que la rama, se dice.** Los estados se calculan con el
   código de la imagen. Se usa la comparación de la 093 (D4).
+- **D12. No se regraba solo por no saber el modelo.** Una oficial en `desconocido` se queda
+  así hasta que haya que regrabarla por otro motivo.
 
 ## Diseño o contrato
 
@@ -133,15 +135,10 @@ una anotación.
 
 ## Preguntas abiertas
 
-Ninguna bloquea el borrador. Cada una lleva la respuesta que se propone.
-
-1. **¿Un cambio de modelo debe bloquear el CI?** Propuesta: no (D10). Bloquear garantiza
-   que la nota de `main` es la del modelo de fábrica, pero obliga a regrabar en el mismo PR
-   que cambia el modelo.
-2. **¿Se regraban las que salgan `desconocido`?** Propuesta: no solo por esto. Se resuelven
-   la próxima vez que haya que regrabarlas.
+Ninguna. Las dos del borrador se resolvieron el 2026-12-28 y son D10 y D12.
 
 ## Dependencias
 
-Va después de la [093](../093-grabacion-oficial-medible/spec.md): usa su función (OM1), su
-test del CI (OM2) y su comparación de código (OM4).
+Usa tres piezas de la [093](../093-grabacion-oficial-medible/spec.md): su función (OM1),
+su test del CI (OM2) y su comparación de código (OM4). Guardar el modelo (D1) no depende de
+ella y puede ir antes.
