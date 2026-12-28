@@ -71,6 +71,8 @@ iniciativa nueva con ese dato.
 | 090 | [El analista trabaja solo desde el escritorio](090-analista-desde-el-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](090-analista-desde-el-escritorio/plan.md) y [todo](090-analista-desde-el-escritorio/todo.md) (AN0–AN21; hechos el servicio, la pasarela, la sesión, el PR, la API y la pantalla: AN0, AN2 y AN4–AN12; falta (AN3) una sesión con el CLI real, que espera el token de AN1 y la sesión de Claude; AN21, humana, viene de la 092 y va antes del `juez`). Con un botón o programado, Claude Code cambia guías, diales o código en un contenedor propio, lo mide y abre el PR; un `juez` aparte lo mide con los casos apartados y, según el nivel de autonomía, se publica solo |
 | 091 | [Un asistente que conoce el proyecto entero](091-asistente-del-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](091-asistente-del-escritorio/plan.md) y [todo](091-asistente-del-escritorio/todo.md) (AS1–AS34; hechas AS24 y AS26, la ayuda nueva de Evaluaciones). Un panel que responde con la documentación, los ADR, el código y los datos vivos, y enseña a mejorar el grafo con las evaluaciones; propone diales y medidas, pero no ejecuta. Incluye reescribir la ayuda de la 084 |
 | 093 | [Solo se hace oficial una grabación que se puede medir](093-grabacion-oficial-medible/spec.md) | aprobada el 2026-12-28, con [plan](093-grabacion-oficial-medible/plan.md) y [todo](093-grabacion-oficial-medible/todo.md) (OM1–OM8, sin empezar; va después de la 092). **Hacerla oficial** mide la grabación antes de escribirla y se niega si sale inválida, avisa si es más antigua que la oficial, y el CI reproduce todas las oficiales |
+| 094 | [Avisar cuando hay que sustituir una grabación oficial](094-oficial-por-sustituir/spec.md) | aprobada el 2026-12-28, con [plan](094-oficial-por-sustituir/plan.md) y [todo](094-oficial-por-sustituir/todo.md) (GV1–GV11, sin empezar; el bloque A puede ir ya, el resto va después de la 093). Cada oficial dice si vale, si hay que sustituirla (ya no se puede medir) o si conviene (se grabó con otro modelo), en Evaluaciones y en el CI. Regrabar lo decide una persona. Resolverá la deuda D47 |
+| 095 | [Evaluaciones por caso y por medición](095-evaluaciones-por-caso/spec.md) | aprobada el 2026-12-28, con [plan](095-evaluaciones-por-caso/plan.md) y [todo](095-evaluaciones-por-caso/todo.md) (VC1–VC20, sin empezar; va después de la 093). Evaluaciones tiene dos entradas, **Casos** y **Mediciones**. Cada caso tiene su página, con sus fallos, sus grabaciones por serie y sus mediciones; las provisionales de una misma grabación se hacen oficiales juntas, y medir pasa a un cajón |
 
 ## Pendientes humanos o externos
 
@@ -80,6 +82,6 @@ de diseño) se dio por hecha el 2026-12-24.
 Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
 (2026-12-06), 072 y 078 (2026-12-22), y 087 (2026-12-24). La historia queda en git.
 
-Siguiente número libre: **094**. La Fase 4
+Siguiente número libre: **096**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.
