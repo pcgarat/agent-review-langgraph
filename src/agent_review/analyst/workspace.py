@@ -220,9 +220,18 @@ class GitWorkspace:
         if not stat.S_ISDIR(home.lstat().st_mode):
             raise AnalystError(f"{home.name} no es un directorio")
         give_to_claude(home)
-        # Como Claude: `.config` puede ser un enlace suyo, y root lo seguiría.
+        # Todo como Claude: `.config` puede ser un enlace suyo, y root lo seguiría. El
+        # modo también: root no es el dueño y aquí no tiene con qué saltárselo.
+        self._claude(["chmod", "700", "--", str(home)])
         stale = [str(home / name) for name in (".gitconfig", ".config/git", "tmp")]
-        self._claude(["rm", "-rf", "--", *stale])
+        remove = ["rm", "-rf", "--", *stale]
+        if self._claude(remove, timeout_s=_REMOVE_TIMEOUT_S, check=False).returncode != 0:
+            # Un directorio sin permisos no se deja vaciar: los tests del repo los dejan.
+            closed = [str(home / ".config"), str(home / "tmp")]
+            self._claude(
+                ["chmod", "-R", "u+rwX", "--", *closed], timeout_s=_REMOVE_TIMEOUT_S, check=False
+            )
+            self._claude(remove, timeout_s=_REMOVE_TIMEOUT_S)
         self._claude(["mkdir", "-m", "700", "--", str(home / "tmp")])
 
     def _remove(self, path: Path) -> None:

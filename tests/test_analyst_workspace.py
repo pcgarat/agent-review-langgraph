@@ -661,3 +661,22 @@ for _ in range(3000):
     prepared = bench.workspace.prepare(bench.session())
     assert (outside / "valioso").read_text(encoding="utf-8") == "sigue"
     assert {path.name for path in prepared.clone.iterdir()} == {".git", "README.md", "tests"}
+
+
+@_root
+def test_un_home_sin_permisos_no_bloquea_la_sesion_siguiente(bench: Bench) -> None:
+    # Lo dejó un `make ci` real: un test cierra una carpeta en su temporal y `rm` no la
+    # puede vaciar. Sin arreglo, ninguna sesión posterior llegaba a empezar.
+    first = bench.session()
+    prepared = bench.workspace.prepare(first)
+    bench.claude(
+        prepared,
+        """
+        mkdir -p "$HOME/tmp/cerrada" "$HOME/.config/git/cerrada"
+        echo x > "$HOME/tmp/cerrada/x"; echo x > "$HOME/.config/git/cerrada/x"
+        chmod 000 "$HOME/tmp/cerrada" "$HOME/.config/git/cerrada" "$HOME/.config" "$HOME"
+        """,
+    )
+    bench.close(first)
+    prepared = bench.workspace.prepare(bench.session())
+    bench.claude(prepared, 'test -z "$(ls -A "$HOME/tmp")" && test ! -e "$HOME/.config/git"')
