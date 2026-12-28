@@ -2,7 +2,7 @@
 
 # Evaluaciones por caso y por medición
 
-> **Estado:** borrador
+> **Estado:** aprobada
 
 ## Objetivo
 
@@ -44,13 +44,13 @@ serían siete visitas.
 
 ## Decisiones
 
-Propuestas; se aprueban con la spec.
+Aprobadas con la spec el 2026-12-28.
 
 ### Navegación
 
 - **D1. Dos listas en el menú Evaluaciones: Casos y Mediciones.** Un selector arriba
-  cambia de una a otra y recuerda la última. Se abre en **Casos**. Cada caso enseña nombre,
-  tamaño, fallos encontrados, trampas y si tiene provisionales sin decidir.
+  cambia de una a otra y recuerda la última. La primera vez se abre en **Casos**. Cada caso
+  enseña nombre, tamaño, fallos encontrados, trampas y si tiene provisionales sin decidir.
 - **D2. Un panel de caso que sigue a la lista,** como la ficha de Review. «Abrir aparte»
   crea una pestaña `case:<nombre>`. Así no se acumula una pestaña por clic.
 - **D3. La provisional deja de tener panel propio.** Se despliega en la página de su caso,
@@ -151,12 +151,11 @@ con los viejos tiene que cargar o caer a la de defecto, sin panel roto.
 
 ### Cortes
 
-1. **Estructura** (D1–D5, D9–D13). No cambia cómo se escribe nada.
+1. **Estructura** (D1–D5, D9–D13 y D15). No cambia cómo se escribe una grabación. D15 va
+   aquí porque las mediciones empiezan a servir para el historial desde el día en que
+   guardan la huella.
 2. **Decidir en bloque** (D6–D8), con su ADR.
-3. **Historial** (D14 y D15). Va el último: es lo más caro y lo que menos ayuda a decidir.
-
-D15 se puede adelantar al primer corte: las mediciones empiezan a servir para el historial
-desde el día en que guardan la huella.
+3. **Historial** (D14). Va el último: es lo más caro y lo que menos ayuda a decidir.
 
 ## Riesgos
 
@@ -187,21 +186,15 @@ desde el día en que guardan la huella.
 
 ## Preguntas abiertas
 
-Ninguna bloquea el borrador. Cada una lleva la respuesta que se propone.
-
-1. **¿Se abre en Casos o en Mediciones?** Propuesta: en Casos (D1). Quien viene de afinar
-   el grafo suele querer la última medición, y por eso se recuerda la última elegida.
-2. **¿Un commit por grupo o uno por grabación?** Propuesta: uno (D7). Las grabaciones de un
-   cambio no valen por separado, y así se revierten juntas.
-3. **¿Se adelanta D15 al primer corte?** Propuesta: sí. Cuesta poco, y cada medición hecha
-   antes se queda sin poder contar en el historial.
+Ninguna. Las tres del borrador se resolvieron el 2026-12-28 con lo que se proponía: se abre
+en Casos (D1), un commit por grupo (D7) y D15 entra en el primer corte.
 
 ## Dependencias
 
 - Va después de la [093](../093-grabacion-oficial-medible/spec.md). D6 y D7 usan su
   comprobación (OM1, OM3), y la ficha que cambia en OM6 es la que aquí pasa a la página de
   caso: conviene hacerla como un componente que se pueda mover.
-- La [094](../094-oficial-por-sustituir/spec.md), en borrador, pone sus etiquetas en la
+- La [094](../094-oficial-por-sustituir/spec.md) pone sus etiquetas en la
   tabla de **Casos de prueba** y abre Medir relleno. Si entra antes, este cambio las
   lleva a la página de caso y al cajón; si entra después, ya las coloca ahí. También guarda
   el modelo en la grabación, que el historial podrá enseñar.
