@@ -7,6 +7,7 @@ import {
   InboxOutlined,
   NodeIndexOutlined,
   QuestionCircleOutlined,
+  RobotOutlined,
   RocketOutlined,
   SettingOutlined,
   SlidersOutlined,
@@ -30,6 +31,7 @@ const ICONS: Record<string, ReactNode> = {
   review: <FileSearchOutlined />,
   decision: <AuditOutlined />,
   nodeHelp: <QuestionCircleOutlined />,
+  analyst: <RobotOutlined />,
 }
 
 export function WorkspaceTab({ api }: IDockviewPanelHeaderProps) {
@@ -67,7 +69,7 @@ export function WorkspaceTab({ api }: IDockviewPanelHeaderProps) {
   return (
     <div ref={root} className="dv-default-tab" data-active={isActive} data-panel-id={api.id}>
       <span className="dv-default-tab-content tab-title">
-        <span aria-hidden>{ICONS[api.id.startsWith('review:') ? 'review' : api.id] ?? <SettingOutlined />}</span>
+        <span aria-hidden>{ICONS[api.id.split(':', 1)[0] ?? api.id] ?? <SettingOutlined />}</span>
         {label}
       </span>
       {closable ? (

@@ -1,0 +1,300 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
+
+vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener: () => undefined,
+  removeListener: () => undefined,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  dispatchEvent: () => false,
+}))
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { App, ConfigProvider } from 'antd'
+
+import { ApiError } from '@/api/client'
+import { AnalystCard } from '@/panels/desk/AnalystCard'
+import { SESSION_POLL_MS, type AnalystSession } from '@/panels/desk/analyst'
+import { analystList, analystSession } from '@/test/analyst'
+
+const harness = vi.hoisted(() => ({ operador: true, get: vi.fn(), post: vi.fn() }))
+
+vi.mock('@/api/client', async () => {
+  const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
+  return {
+    ...actual,
+    api: {
+      get: (...args: unknown[]) => harness.get(...args),
+      post: (...args: unknown[]) => harness.post(...args),
+      del: vi.fn(),
+    },
+  }
+})
+vi.mock('@/session/session', () => ({ useSession: () => ({ isOperador: harness.operador }) }))
+vi.mock('@/config/workspace', () => ({ useWorkspace: () => ({ mode: 'live' }) }))
+
+const ID = 'an-1a2b3c4d'
+const DETAIL = `/api/analyst/sessions/${ID}`
+
+/** El servidor simulado: la sesión y todos sus pasos, servidos desde el cursor. */
+let session: AnalystSession
+let events: { at: number; kind: string; text: string }[]
+let broken: Error | null
+
+function serve(path: string): Promise<unknown> {
+  if (broken !== null) return Promise.reject(broken)
+  if (path === '/api/analyst/sessions') return Promise.resolve(analystList({ sessions: [session] }))
+  if (path === DETAIL) return Promise.resolve(session)
+  const match = /\/events\?after=(\d+)$/.exec(path)
+  if (path.startsWith(DETAIL) && match !== null) {
+    const { state, closed, usage } = session
+    return Promise.resolve({ events: events.slice(Number(match[1])), next: events.length, state, closed, usage })
+  }
+  return Promise.reject(new Error(path))
+}
+
+const addPanel = vi.fn()
+
+function show(sessionId?: string) {
+  return render(
+    <ConfigProvider>
+      <App>
+        <AnalystCard
+          api={{} as never}
+          containerApi={{ getPanel: () => undefined, addPanel } as never}
+          params={{ panel: 'analyst', ...(sessionId ? { sessionId } : {}) }}
+        />
+      </App>
+    </ConfigProvider>,
+  )
+}
+
+const polls = () => harness.get.mock.calls.map(([path]) => String(path)).filter((path) => path.includes('/events'))
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+// La ficha lo carga aparte: ya cargado, los tests no dependen de lo que tarde.
+beforeAll(() => import('@/panels/desk/ReportMarkdown'))
+
+beforeEach(() => {
+  harness.operador = true
+  broken = null
+  session = analystSession()
+  events = [{ at: 1798448460, kind: 'estado', text: 'Preparando el clon' }]
+  addPanel.mockReset()
+  harness.post.mockReset()
+  harness.get.mockReset()
+  harness.get.mockImplementation(serve)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('lista de sesiones', () => {
+  it('dice qué pasó en cada una y la abre', async () => {
+    session = analystSession({ state: 'hecha', closed: true, title: 'Verificar menos', pr_url: 'https://github.com/o/r/pull/7' })
+    show()
+    expect(await screen.findByText('PR abierto')).toBeTruthy()
+    expect(screen.getByText('ana')).toBeTruthy()
+    expect(screen.getByText('Verificación')).toBeTruthy()
+    expect(screen.getByText('12 de 200 llamadas')).toBeTruthy()
+    expect(screen.getByText('Verificar menos')).toBeTruthy()
+    expect(screen.getByRole('link', { name: `Ver el PR de ${ID}` })).toHaveAttribute('href', 'https://github.com/o/r/pull/7')
+    fireEvent.click(screen.getByRole('button', { name: ID }))
+    expect(addPanel).toHaveBeenCalledWith(expect.objectContaining({ id: `analyst:${ID}`, component: 'analyst' }))
+  })
+
+  it('sin servidor lo dice y deja reintentar', async () => {
+    broken = new ApiError(503, { detail: 'La base de datos no responde' })
+    show()
+    expect(await screen.findByText('La base de datos no responde')).toBeTruthy()
+    broken = null
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    expect(await screen.findByText('Trabajando')).toBeTruthy()
+  })
+})
+
+describe('sondeo de una sesión', () => {
+  it('sigue con el cursor, aguanta un corte sin perder nada y para al cerrar', async () => {
+    vi.useFakeTimers()
+    show(ID)
+    await advance(0)
+    expect(screen.getByText('Preparando el clon')).toBeTruthy()
+    expect(polls()).toEqual([`${DETAIL}/events?after=0`])
+
+    events = [...events, { at: 1798448470, kind: 'texto', text: 'Miro el verificador' }]
+    session = { ...session, usage: { ...session.usage, calls: 40 } }
+    await advance(SESSION_POLL_MS)
+    expect(polls().at(-1)).toBe(`${DETAIL}/events?after=1`)
+    expect(screen.getByText('Miro el verificador')).toBeTruthy()
+    expect(screen.getByText('40 de 200 llamadas')).toBeTruthy()
+
+    broken = new TypeError('Failed to fetch')
+    await advance(SESSION_POLL_MS)
+    expect(screen.getByText(/Se vuelve a intentar solo/)).toBeTruthy()
+    expect(screen.getByText('Miro el verificador')).toBeTruthy()
+
+    broken = null
+    events = [...events, { at: 1798448480, kind: 'fin', text: 'Sin mejora' }]
+    session = { ...session, state: 'sin mejora', closed: true, summary: 'Nada superó el ruido' }
+    await advance(SESSION_POLL_MS)
+    expect(polls().at(-1)).toBe(`${DETAIL}/events?after=2`)
+    expect(screen.queryByText(/Se vuelve a intentar solo/)).toBeNull()
+    expect(screen.getAllByText('Miro el verificador')).toHaveLength(1)
+    expect(screen.getByText('Nada superó el ruido')).toBeTruthy()
+
+    const total = harness.get.mock.calls.length
+    await advance(SESSION_POLL_MS * 5)
+    expect(harness.get.mock.calls.length).toBe(total)
+  })
+
+  it('lee una vez más si se cierra antes de que llegue el último paso', async () => {
+    vi.useFakeTimers()
+    session = analystSession({ state: 'cancelada', closed: true })
+    show(ID)
+    await advance(SESSION_POLL_MS * 3)
+    expect(polls()).toEqual([`${DETAIL}/events?after=0`, `${DETAIL}/events?after=1`])
+  })
+
+  it('al desmontar deja de preguntar', async () => {
+    vi.useFakeTimers()
+    const view = show(ID)
+    await advance(SESSION_POLL_MS)
+    view.unmount()
+    const total = harness.get.mock.calls.length
+    await advance(SESSION_POLL_MS * 5)
+    expect(harness.get.mock.calls.length).toBe(total)
+  })
+
+  it('la salida larga de una orden sale recortada hasta que se pide entera', async () => {
+    events = [{ at: 1798448460, kind: 'resultado', text: Array.from({ length: 30 }, (_, i) => `línea ${i}`).join('\n') }]
+    show(ID)
+    const more = await screen.findByRole('button', { name: 'Ver entero' })
+    const log = screen.getByRole('log', { name: 'Pasos de la sesión' })
+    expect(log.textContent).not.toContain('línea 29')
+    fireEvent.click(more)
+    expect(log.textContent).toContain('línea 29')
+    expect(screen.getByRole('button', { name: 'Ver menos' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('una sesión que no existe no se reintenta', async () => {
+    vi.useFakeTimers()
+    broken = new ApiError(404, { detail: 'no' })
+    show(ID)
+    await advance(SESSION_POLL_MS * 3)
+    expect(screen.getByText('Esta sesión no existe.')).toBeTruthy()
+    expect(harness.get.mock.calls.filter(([path]) => path === DETAIL)).toHaveLength(1)
+  })
+})
+
+describe('cancelar', () => {
+  it('pide confirmación y lo manda', async () => {
+    harness.post.mockResolvedValue(session)
+    show(ID)
+    fireEvent.click(await screen.findByRole('button', { name: /Cancelar/ }))
+    expect(harness.post).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar la sesión' }))
+    await waitFor(() => expect(harness.post).toHaveBeenCalledWith(`${DETAIL}/cancel`))
+    expect(await screen.findByText(/Cancelando/)).toBeTruthy()
+  })
+
+  it('una que esperaba en la cola queda cancelada al momento', async () => {
+    session = analystSession({ state: 'en cola', started_at: null })
+    harness.post.mockResolvedValue({ ...session, state: 'cancelada', closed: true })
+    show(ID)
+    fireEvent.click(await screen.findByRole('button', { name: /Cancelar/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar la sesión' }))
+    expect(await screen.findByText('Sesión cancelada')).toBeTruthy()
+  })
+
+  it('un lector ve por qué no puede', async () => {
+    harness.operador = false
+    show(ID)
+    expect(await screen.findByRole('button', { name: /Cancelar/ })).toBeDisabled()
+    expect(screen.getByText('Solo el rol operador puede cancelarla.')).toBeTruthy()
+  })
+})
+
+describe('resultado', () => {
+  it('enseña el PR, lo probado, el informe y el aviso de las rutas protegidas', async () => {
+    session = analystSession({
+      state: 'hecha',
+      closed: true,
+      title: 'Verificar menos',
+      summary: 'Baja las trampas de 12 a 9.',
+      pr_url: 'https://github.com/o/r/pull/7',
+      protected: ['tests/eval/harness.py'],
+      tried: [{ nodo: 'verifier', hipotesis: 'Sobran comentarios', resultado: 'Mejora' }],
+      report: '## Antes y después\n\n| a | b |\n|---|---|\n| 12 | 9 |',
+    })
+    show(ID)
+    expect(await screen.findByRole('link', { name: 'Ver el PR' })).toHaveAttribute('href', 'https://github.com/o/r/pull/7')
+    expect(screen.getByText('Baja las trampas de 12 a 9.')).toBeTruthy()
+    expect(screen.getByText('Sobran comentarios')).toBeTruthy()
+    expect(screen.getByText('Esta rama la tiene que revisar una persona')).toBeTruthy()
+    expect(screen.getByText('tests/eval/harness.py')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Antes y después' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Cancelar/ })).toBeNull()
+  })
+
+  it('dice por qué falló', async () => {
+    session = analystSession({ state: 'fallida', closed: true, error: 'la rama no se sube: hay un secreto' })
+    show(ID)
+    expect(await screen.findByText('la rama no se sube: hay un secreto')).toBeTruthy()
+  })
+
+  it('lo que escribe Claude no ejecuta HTML, no carga imágenes y solo enlaza a http(s)', async () => {
+    const html = '<img src="https://malo.example/html.png" onerror="alert(1)">'
+    events = [{ at: 1798448460, kind: 'texto', text: html }]
+    session = analystSession({
+      state: 'hecha',
+      closed: true,
+      title: html,
+      summary: html,
+      pr_url: 'javascript:alert(1)',
+      protected: [html],
+      tried: [
+        { nodo: '__proto__', hipotesis: html, resultado: html },
+        { nodo: 'constructor', hipotesis: '', resultado: '' },
+      ],
+      report: [
+        'Informe final',
+        html,
+        '<script>alert(1)</script>',
+        '<iframe src="https://malo.example"></iframe>',
+        '![espía](https://malo.example/pixel.png)',
+        '[js](javascript:alert(1)) [datos](data:text/html,x) [correo](mailto:a@b.c) [relativo](/api/session) [sin esquema](//malo.example)',
+        '[bueno](https://github.com/o/r)',
+      ].join('\n\n'),
+    })
+    const { container } = show(ID)
+    expect(await screen.findByText('Informe final')).toBeTruthy()
+    expect(container.querySelectorAll('img, script, iframe')).toHaveLength(0)
+    expect(screen.getByText('[imagen: espía]')).toBeTruthy()
+    // Ni el PR ni ningún otro enlace: solo el que lleva a una dirección http(s).
+    expect([...container.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
+      'https://github.com/o/r',
+    ])
+    expect(screen.getByRole('link', { name: 'bueno' })).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByText(/El enlace al PR no es válido/)).toBeTruthy()
+    expect(screen.getByText('constructor')).toBeTruthy()
+  })
+
+  it.each(['http://github.com/o/r/pull/7', 'data:text/html,x', '//malo.example', ''])(
+    'la lista no enlaza un PR que no sea https: «%s»',
+    async (pr_url) => {
+      session = analystSession({ state: 'hecha', closed: true, title: 'Con enlace raro', pr_url })
+      const { container } = show()
+      expect(await screen.findByText('Con enlace raro')).toBeTruthy()
+      expect(container.querySelector('a')).toBeNull()
+    },
+  )
+})
