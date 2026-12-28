@@ -201,8 +201,8 @@ Ninguna bloquea el borrador. Cada una lleva la respuesta que se propone.
 - Va después de la [093](../093-grabacion-oficial-medible/spec.md). D6 y D7 usan su
   comprobación (OM1, OM3), y la ficha que cambia en OM6 es la que aquí pasa a la página de
   caso: conviene hacerla como un componente que se pueda mover.
-- La 094 (avisar cuando hay que sustituir una oficial), en borrador, pone sus etiquetas en
-  la tabla de **Casos de prueba** y abre Medir relleno. Si entra antes, este cambio las
+- La [094](../094-oficial-por-sustituir/spec.md), en borrador, pone sus etiquetas en la
+  tabla de **Casos de prueba** y abre Medir relleno. Si entra antes, este cambio las
   lleva a la página de caso y al cajón; si entra después, ya las coloca ahí. También guarda
   el modelo en la grabación, que el historial podrá enseñar.
 - La [090](../090-analista-desde-el-escritorio/spec.md) pone «Mejorar con Claude» en la
