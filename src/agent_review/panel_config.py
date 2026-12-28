@@ -8,12 +8,18 @@ código (039 D6). El entorno no da valores a los diales.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, TypeVar, get_args, get_origin
 
 from agent_review.settings import (
+    ANALYST_CALLS_MAX,
+    ANALYST_CALLS_MIN,
+    ANALYST_DAILY_CALLS_MAX,
+    ANALYST_TIMEOUT_MAX_S,
+    ANALYST_TIMEOUT_MIN_S,
     CLAUDE_PANEL_TIMEOUT_MAX_S,
     CLAUDE_PANEL_TIMEOUT_MIN_S,
     CLAUDE_PANEL_TURNS_MAX,
@@ -46,6 +52,8 @@ SECTIONS: tuple[str, ...] = (
     "Sandbox",
     # Trazas en LangSmith (079): interruptor, proyecto, región, contenido y enlace.
     "Trazas",
+    # Claude Code afinando el grafo (090): modelo y topes.
+    "Analista",
     "Ingesta",
 )
 
@@ -66,6 +74,10 @@ _RANGES: dict[str, tuple[float, float]] = {
     "node_retry_backoff_factor": (1, 10),
     "node_retry_max_interval_s": (0, 3600),
     "llm_context_safety_margin": (0, 1),
+    # Analista (090 D12). Ningún tope se apaga: sin nadie delante hace falta uno.
+    "analyst_max_calls": (ANALYST_CALLS_MIN, ANALYST_CALLS_MAX),
+    "analyst_timeout_s": (ANALYST_TIMEOUT_MIN_S, ANALYST_TIMEOUT_MAX_S),
+    "analyst_daily_max_calls": (ANALYST_CALLS_MIN, ANALYST_DAILY_CALLS_MAX),
 }
 
 # Interruptores de integración (040 D9): encender uno exige que el worker anuncie
@@ -219,6 +231,7 @@ def document_for(
             _reject_out_of_range(name, value)
             _reject_bad_url(name, value)
             _reject_bad_endpoint(name, value)
+            _reject_bad_cli_model(name, value)
             _reject_integration_without_secrets(name, value, integrations)
         document[name] = value
     return document
@@ -234,6 +247,7 @@ def publishable_value(name: str, value: object) -> object:
     _reject_out_of_range(name, coerced)
     _reject_bad_url(name, coerced)
     _reject_bad_endpoint(name, coerced)
+    _reject_bad_cli_model(name, coerced)
     return coerced
 
 
@@ -438,6 +452,18 @@ def _reject_bad_endpoint(name: str, value: object) -> None:
     problem = endpoint_problem(value)
     if problem is not None:
         raise ConfigError(name, problem)
+
+
+# Un alias (`opus`) o un id de modelo, con su sufijo de ventana (`[1m]`).
+_CLI_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}")
+
+
+def _reject_bad_cli_model(name: str, value: object) -> None:
+    """`analyst_model` acaba en `--model`: que no parezca otra opción ni lleve espacios."""
+    if name != "analyst_model" or not isinstance(value, str) or not value:
+        return
+    if _CLI_MODEL.fullmatch(value) is None:
+        raise ConfigError(name, "tiene que ser el nombre de un modelo de Claude, o vacío")
 
 
 def _coerce(name: str, value: object, annotation: object) -> object:

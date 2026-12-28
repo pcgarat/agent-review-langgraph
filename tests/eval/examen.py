@@ -34,17 +34,16 @@ from harness import (
 
 from agent_review.domain.models import Finding, FindingReadings, Verdict, VerificationResult
 from agent_review.errors import is_transient
-from agent_review.eval_jobs import COMPLETA_RECORDING, graph_settings
+from agent_review.eval_jobs import COMPLETA_RECORDING, EXAM_NODES, graph_settings
 from agent_review.goldset import goldset_root
 from agent_review.graph.build import _finding_id
 from agent_review.models_registry import ModelRegistry
 from agent_review.ports.llm import LlmError, LlmPort, LlmReply, LlmTruncatedError
 from agent_review.ports.verifier import VerifierPort
-from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.settings import Settings
 
 K_DEFAULT = 3
-NODOS = frozenset((*PERSONA_ROLES, "orchestrator", "verifier", "seams"))
+NODOS = frozenset(EXAM_NODES)
 LiveFactory = Callable[[str, Settings], LlmPort]
 LiveVerifier = Callable[[Settings], VerifierPort]
 
