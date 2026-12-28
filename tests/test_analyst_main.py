@@ -55,7 +55,7 @@ def test_la_comprobacion_conoce_todos_los_secretos_del_proceso(tmp_path: Path) -
     settings = Settings(
         _env_file=None,
         analyst_github_token="token-del-analista",
-        database_url="postgresql://u:clave@base/x",
+        database_url="postgresql://u:clave%40larga@base/x",
         redis_url="redis://redis:6379/0",
     )
     config = AnalystConfig(
@@ -63,7 +63,8 @@ def test_la_comprobacion_conoce_todos_los_secretos_del_proceso(tmp_path: Path) -
     )
     assert set(build_service(config, settings).secrets()) == {
         "token-del-analista",
-        "postgresql://u:clave@base/x",
+        "postgresql://u:clave%40larga@base/x",
+        "clave@larga",
         "redis://redis:6379/0",
         "sesame-de-la-pasarela",
         "sesion-de-claude",

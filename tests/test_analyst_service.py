@@ -140,6 +140,7 @@ class Mundo:
             body=lambda session, result: f"cuerpo {session.usage.calls}",
             secrets=lambda: [_TOKEN],
             fenced=lambda: self.fence,
+            sweep=lambda: self.calls.append("sweep"),
             clock=lambda: self.now,
         )
 
@@ -159,7 +160,7 @@ def test_una_sesion_acaba_en_un_pr_con_el_gasto_de_la_pasarela(mundo: Mundo) -> 
     session = mundo.nueva()
     mundo.service().poll_once()
     assert (session.state, session.pr_url) == (DONE, "https://github.example/pr/1")
-    assert mundo.calls == ["prepare", "open:50:900", "claude", "close"]
+    assert mundo.calls == ["sweep", "prepare", "open:50:900", "claude", "close", "sweep"]
     assert mundo.published["body"] == "cuerpo 7"
     assert mundo.published["head_sha"] == session.head_sha == "cabeza"
     assert session.started_at is not None and session.finished_at is not None

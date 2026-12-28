@@ -34,6 +34,8 @@ clon, sin nadie a quien preguntar. Lo común está en [SKILL.md](SKILL.md).
   pueden subir.
 - El repo es público. Una rama con una credencial no sale de aquí, ni aunque
   la quites en un commit posterior.
+- Sin merges en la rama, sin ficheros binarios y sin `@menciones` ni palabras
+  que cierren un issue («fixes #12») en los mensajes de commit.
 - No dejes procesos en segundo plano: se matan al acabar.
 
 ## La entrega
@@ -54,6 +56,11 @@ mejoró:
   ]
 }
 ```
+
+Topes: `titulo`, 200 caracteres; `resumen`, 4000; `probado`, 50 elementos con
+2000 por texto; cada fichero, 200 KB. Pasarse, o dejar un JSON inválido, hace
+fallar la sesión entera. Con `mejora: true` son obligatorios el título, el
+resumen y el informe.
 
 `mejora` es `true` solo si el examen dijo `mejora` y la rama tiene el cambio
 en un commit. `probado` lleva todas las hipótesis, también las que fallaron:

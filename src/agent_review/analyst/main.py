@@ -11,8 +11,9 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
-from agent_review.analyst.claude import SubprocessClaudeWorker
+from agent_review.analyst.claude import SubprocessClaudeWorker, sweep_user
 from agent_review.analyst.config import AnalystConfig, load_config
 from agent_review.analyst.gateway_client import HttpGatewayAdmin
 from agent_review.analyst.guard import BranchGuard
@@ -76,6 +77,9 @@ def build_service(config: AnalystConfig, settings: Settings) -> Service:
         except OSError:
             # Sin él no se abre la sesión en la pasarela, y ahí se dice por qué.
             logger.warning("No se puede leer el token de la pasarela")
+        # La contraseña también por separado: nadie copia la URL entera.
+        for url in (settings.database_url, settings.redis_url):
+            found.append(unquote(urlsplit(url).password or ""))
         found.append(load_token(config.session_path) or "")
         return [value.strip() for value in found if value.strip()]
 
@@ -103,6 +107,7 @@ def build_service(config: AnalystConfig, settings: Settings) -> Service:
         body=pr_body,
         secrets=_secrets,
         fenced=lambda: network_fence(config.egress_ready_file),
+        sweep=sweep_user,
     )
 
 

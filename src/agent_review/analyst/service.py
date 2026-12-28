@@ -57,6 +57,8 @@ class Service:
     secrets: Callable[[], Sequence[str]]
     # Vacío si Claude puede arrancar; si no, el motivo (la red aún no está cerrada).
     fenced: Callable[[], str]
+    # Mata lo que quede corriendo del usuario de Claude.
+    sweep: Callable[[], None]
     clock: Callable[[], float] = time.monotonic
 
     def close_abandoned(self) -> list[str]:
@@ -108,6 +110,8 @@ class Service:
                 raise AnalystError(missing)
         session.started_at = datetime.now(UTC)
         self._step(session, PREPARING, "Preparando el clon desde main")
+        # Un proceso de otra sesión podría cambiar el clon mientras se hace.
+        self.sweep()
         prepared = self.workspace.prepare(session)
         session.branch, session.base_sha = prepared.branch, prepared.base_sha
         self._stop_if_cancelled(session)
@@ -144,6 +148,8 @@ class Service:
 
         self._step(session, CHECKING, "Comprobando la rama")
         bundle = self.workspace.bundle(prepared)
+        # El git del bundle corre como Claude, con su configuración: pudo dejar algo.
+        self.sweep()
         if bundle is None:
             raise AnalystError("Claude dice que mejora, pero la rama no tiene commits")
         result, session.head_sha = self.guard.check(session, prepared, bundle, secrets)
