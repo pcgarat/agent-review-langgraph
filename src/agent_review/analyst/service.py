@@ -78,9 +78,11 @@ class Service:
 
     def run(self, session_id: str) -> None:
         """No lanza: un fallo se queda escrito en la sesión."""
-        session = self.store.get(session_id)
-        if session is None or session.closed:
-            logger.warning("La sesión %s no existe o ya está cerrada; se salta", session_id)
+        # Reclamarla es lo primero: `web` puede cancelarla mientras está `en cola`, y
+        # desde aquí `save` ya no puede pisar esa cancelación.
+        session = self.store.claim(session_id)
+        if session is None:
+            logger.warning("La sesión %s no existe o ya no está en cola; se salta", session_id)
             return
         secrets: list[str] = []
         try:
@@ -106,7 +108,6 @@ class Service:
         for missing in (self.publisher.ready(), self.fenced()):
             if missing:
                 raise AnalystError(missing)
-        session.started_at = datetime.now(UTC)
         self._step(session, PREPARING, "Preparando el clon desde main")
         prepared = self.workspace.prepare(session)
         session.branch, session.base_sha = prepared.branch, prepared.base_sha

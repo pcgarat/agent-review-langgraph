@@ -121,7 +121,10 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = orchestrator_guides_document(verifier_concurrent_document(migrated))
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
-    assert set(migrated) == names - {"llm_context_safety_margin"}
+    # Los del analista (090 AN12) tampoco: sus valores de fábrica son provisionales, y
+    # sembrados se quedarían en la base cuando AN3 los corrija.
+    sin_sembrar = {item.name for item in catalog() if item.section == "Analista"}
+    assert set(migrated) == names - sin_sembrar - {"llm_context_safety_margin"}
     # `0002` siembra los escalares; cada dial documento, su propia migración.
     assert document_dials() == set(_DOCUMENTS)
     # Cada valor pasa la validación de su campo.

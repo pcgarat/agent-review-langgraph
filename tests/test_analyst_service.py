@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from agent_review.analyst.model import (
     DONE,
     FAILED,
     NO_GAIN,
+    PREPARING,
+    QUEUED,
     AnalystError,
     AnalystSession,
     GuardResult,
@@ -53,6 +56,13 @@ class Mundo:
     # Almacén
     def get(self, session_id: str) -> AnalystSession | None:
         return self.sessions.get(session_id)
+
+    def claim(self, session_id: str) -> AnalystSession | None:
+        session = self.sessions.get(session_id)
+        if session is None or session.state != QUEUED:
+            return None
+        session.state, session.started_at = PREPARING, datetime.now(UTC)
+        return session
 
     def save(self, session: AnalystSession) -> None:
         self.sessions[session.id] = session
@@ -282,3 +292,27 @@ def test_el_gasto_visto_no_se_pierde_si_la_pasarela_se_cae(
 
 def test_la_clave_de_sesion_no_sale_en_el_repr() -> None:
     assert _CLAVE not in repr(GatewayGrant("http://pasarela/v1", _CLAVE))
+
+
+def test_una_cancelada_en_cola_no_se_reabre(mundo: Mundo) -> None:
+    session = mundo.nueva()
+    session.state = CANCELLED
+    mundo.service().poll_once()
+    assert session.state == CANCELLED
+    assert session.started_at is None
+    assert (mundo.calls, mundo.log, mundo.inflight) == ([], [], [])
+
+
+def test_se_reclama_antes_de_mirar_nada(mundo: Mundo) -> None:
+    """Con la sesión aún en cola, `web` podría cerrarla mientras el servicio la guarda."""
+    session = mundo.nueva()
+    visto: list[str] = []
+
+    def _ready() -> str:
+        visto.append(session.state)
+        return "falta algo"
+
+    mundo.ready = _ready  # type: ignore[method-assign]
+    mundo.service().poll_once()
+    assert visto == [PREPARING]
+    assert session.state == FAILED

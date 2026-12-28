@@ -22,7 +22,9 @@ from agent_review.analyst.model import (
     OPEN_STATES,
     PREPARING,
     PUBLISHING,
+    QUEUED,
     WORKING,
+    AnalystBusy,
     AnalystError,
     AnalystSession,
     SessionRequest,
@@ -44,6 +46,11 @@ def _check_state(session: AnalystSession) -> None:
         raise AnalystError(f"estado de sesión desconocido: {session.state!r}")
 
 
+def _check_closed(state: str) -> None:
+    if state not in CLOSED_STATES:
+        raise AnalystError(f"{state!r} no es un estado cerrado")
+
+
 class InMemoryAnalystStore:
     """`AnalystStore` para tests. Devuelve copias: solo `save` cambia lo guardado."""
 
@@ -54,7 +61,7 @@ class InMemoryAnalystStore:
     def create(self, request: SessionRequest, *, actor: str) -> AnalystSession:
         with self._lock:
             if any(not item.closed for item in self._items.values()):
-                raise AnalystError(_BUSY)
+                raise AnalystBusy(_BUSY)
             session = AnalystSession(id=new_session_id(), request=request, actor=actor)
             self._items[session.id] = session
             return copy.deepcopy(session)
@@ -85,12 +92,32 @@ class InMemoryAnalystStore:
             if not session.closed and any(
                 not item.closed for item in self._items.values() if item.id != session.id
             ):
-                raise AnalystError(_BUSY)
+                raise AnalystBusy(_BUSY)
             changed = copy.deepcopy(session)
             changed.request = current.request
             changed.actor = current.actor
             changed.created_at = current.created_at
             self._items[session.id] = changed
+
+    def claim(self, session_id: str) -> AnalystSession | None:
+        with self._lock:
+            found = self._items.get(session_id)
+            if found is None or found.state != QUEUED:
+                return None
+            found.state = PREPARING
+            found.started_at = datetime.now(UTC)
+            return copy.deepcopy(found)
+
+    def close_queued(self, session_id: str, *, state: str, error: str) -> AnalystSession | None:
+        _check_closed(state)
+        with self._lock:
+            found = self._items.get(session_id)
+            if found is None or found.state != QUEUED:
+                return None
+            found.state = state
+            found.error = error
+            found.finished_at = datetime.now(UTC)
+            return copy.deepcopy(found)
 
     def calls_since(self, moment: datetime) -> int:
         with self._lock:
@@ -183,6 +210,25 @@ class PostgresAnalystStore:
             if updated.rowcount == 0:
                 raise AnalystError(f"no existe la sesión {session.id}")
 
+    def claim(self, session_id: str) -> AnalystSession | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "UPDATE analyst_sessions SET state = %s, started_at = now() "
+                "WHERE id = %s AND state = %s RETURNING *",
+                (PREPARING, session_id, QUEUED),
+            ).fetchone()
+        return _from_row(row) if row is not None else None
+
+    def close_queued(self, session_id: str, *, state: str, error: str) -> AnalystSession | None:
+        _check_closed(state)
+        with self._connect() as conn:
+            row = conn.execute(
+                "UPDATE analyst_sessions SET state = %s, error = %s, finished_at = now() "
+                "WHERE id = %s AND state = %s RETURNING *",
+                (state, _clean(error), session_id, QUEUED),
+            ).fetchone()
+        return _from_row(row) if row is not None else None
+
     def calls_since(self, moment: datetime) -> int:
         with self._connect() as conn:
             row = conn.execute(
@@ -221,7 +267,7 @@ class PostgresAnalystStore:
                 yield conn
         except psycopg.errors.UniqueViolation as exc:
             if exc.diag.constraint_name == _ONE_OPEN_INDEX:
-                raise AnalystError(_BUSY) from exc
+                raise AnalystBusy(_BUSY) from exc
             raise AnalystError("la sesión ya existe: vuelve a lanzarla") from exc
         except psycopg.errors.UndefinedTable as exc:
             raise AnalystError("falta la tabla de sesiones: la base no está migrada") from exc

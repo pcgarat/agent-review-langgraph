@@ -44,7 +44,7 @@ class AnalystStore(Protocol):
     """Las sesiones en Postgres. La verdad."""
 
     def create(self, request: SessionRequest, *, actor: str) -> AnalystSession:
-        """Abre una sesión `en cola`. Lanza `AnalystError` si ya hay una abierta."""
+        """Abre una sesión `en cola`. Lanza `AnalystBusy` si ya hay una abierta."""
         ...
 
     def get(self, session_id: str) -> AnalystSession | None: ...
@@ -57,6 +57,21 @@ class AnalystStore(Protocol):
 
     def save(self, session: AnalystSession) -> None:
         """Escribe todos los campos menos `id`, `request`, `actor` y `created_at`."""
+        ...
+
+    def claim(self, session_id: str) -> AnalystSession | None:
+        """El servicio se queda la sesión: de `en cola` a `preparando`, en un solo paso.
+
+        `None` si ya no estaba `en cola`: alguien la canceló o ya se empezó.
+        """
+        ...
+
+    def close_queued(self, session_id: str, *, state: str, error: str) -> AnalystSession | None:
+        """Cierra una sesión que nadie ha empezado, en un solo paso.
+
+        `None` si ya no estaba `en cola`. Con `claim`, solo gana uno de los dos: ni el
+        servicio reabre una cancelada, ni `web` cierra por debajo una empezada.
+        """
         ...
 
     def calls_since(self, moment: datetime) -> int:

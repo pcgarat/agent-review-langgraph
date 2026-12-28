@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -20,8 +21,10 @@ from agent_review.analyst.model import (
     DONE,
     FAILED,
     OPEN_STATES,
+    PREPARING,
     QUEUED,
     WORKING,
+    AnalystBusy,
     AnalystError,
     AnalystSession,
     SessionRequest,
@@ -90,7 +93,7 @@ def test_solo_hay_una_abierta(store: AnalystStore) -> None:
     for state in OPEN_STATES:
         session.state = state
         store.save(session)
-        with pytest.raises(AnalystError, match="ya hay una sesión"):
+        with pytest.raises(AnalystBusy, match="ya hay una sesión"):
             store.create(_REQUEST, actor="leo")
     for state in CLOSED_STATES:
         _close(store, session, state)
@@ -188,6 +191,72 @@ def test_la_lista_va_de_la_mas_nueva_a_la_mas_vieja(store: AnalystStore) -> None
         ids.append(session.id)
     assert [item.id for item in store.list_sessions()] == ids[::-1]
     assert [item.id for item in store.list_sessions(limit=2)] == ids[:1:-1]
+
+
+def test_reclamar_la_pasa_a_preparando_una_sola_vez(store: AnalystStore) -> None:
+    session = store.create(_REQUEST, actor="ana")
+    claimed = store.claim(session.id)
+    assert claimed is not None
+    assert (claimed.state, claimed.request) == (PREPARING, _REQUEST)
+    assert claimed.started_at is not None
+    assert store.get(session.id) == claimed
+    assert store.claim(session.id) is None
+    assert store.claim("an-00000000") is None
+
+
+def test_cerrar_en_cola_no_toca_una_empezada_ni_una_cerrada(store: AnalystStore) -> None:
+    session = store.create(_REQUEST, actor="ana")
+    closed = store.close_queued(session.id, state=CANCELLED, error="cancelada por ana")
+    assert closed is not None
+    assert (closed.state, closed.error) == (CANCELLED, "cancelada por ana")
+    assert closed.finished_at is not None
+    assert store.get(session.id) == closed
+    assert store.active() is None
+    # Ni se reabre ni cambia el motivo.
+    assert store.claim(session.id) is None
+    assert store.close_queued(session.id, state=FAILED, error="otro") is None
+    assert store.get(session.id) == closed
+    otra = store.create(_REQUEST, actor="ana")
+    for state in STARTED_STATES:
+        otra.state = state
+        store.save(otra)
+        assert store.close_queued(otra.id, state=CANCELLED, error="x") is None
+    assert store.close_queued("an-00000000", state=CANCELLED, error="x") is None
+    with pytest.raises(AnalystError, match="cerrado"):
+        store.close_queued(otra.id, state=WORKING, error="")
+
+
+def test_entre_reclamar_y_cancelar_a_la_vez_gana_uno(store: AnalystStore) -> None:
+    for _ in range(5):
+        session = store.create(_REQUEST, actor="ana")
+        barrier = threading.Barrier(2)
+        won: list[AnalystSession] = []
+
+        def _run(
+            action: Callable[[], AnalystSession | None],
+            barrier: threading.Barrier = barrier,
+            won: list[AnalystSession] = won,
+        ) -> None:
+            barrier.wait()
+            found = action()
+            if found is not None:
+                won.append(found)
+
+        def _claim(target: str = session.id) -> AnalystSession | None:
+            return store.claim(target)
+
+        def _cancel(target: str = session.id) -> AnalystSession | None:
+            return store.close_queued(target, state=CANCELLED, error="x")
+
+        threads = [threading.Thread(target=_run, args=(item,)) for item in (_claim, _cancel)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert len(won) == 1
+        found = store.get(session.id)
+        assert found is not None and found.state == won[0].state
+        _close(store, found)
 
 
 def test_el_gasto_del_dia_suma_las_sesiones_creadas_desde_entonces(store: AnalystStore) -> None:

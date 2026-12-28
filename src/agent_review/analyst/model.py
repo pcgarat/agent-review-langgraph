@@ -133,5 +133,9 @@ class AnalystError(Exception):
     """Fallo con un motivo que se puede enseñar en la sesión. Nunca lleva un secreto."""
 
 
+class AnalystBusy(AnalystError):
+    """Ya hay una sesión abierta (D12). Aparte: no es un fallo de la base."""
+
+
 class SessionCancelled(AnalystError):
     """Alguien pidió cancelar."""

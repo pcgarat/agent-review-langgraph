@@ -260,6 +260,15 @@ CLAUDE_PANEL_TURNS_MAX = 2000
 CLAUDE_PANEL_TIMEOUT_MIN_S = 1.0
 CLAUDE_PANEL_TIMEOUT_MAX_S = 21600.0
 
+# Rangos de los topes del analista (090 D12). El mínimo de tiempo deja preparar el
+# clon: con menos, la sesión gastaría sin llegar a medir. `web` usa los mismos mínimos
+# para lo que pide quien lanza.
+ANALYST_CALLS_MIN = 1
+ANALYST_CALLS_MAX = 5_000
+ANALYST_TIMEOUT_MIN_S = 300.0
+ANALYST_TIMEOUT_MAX_S = 21600.0
+ANALYST_DAILY_CALLS_MAX = 50_000
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -498,6 +507,36 @@ class Settings(BaseSettings):
             inventory_only="sin él, el analista rechaza la sesión y dice qué falta",
         ),
     ] = ""
+    # Diales del analista (090 D12). `web` los lee al lanzar y viajan dentro de la
+    # sesión: publicar otros no cambia una sesión ya empezada.
+    analyst_model: Annotated[
+        str,
+        Dial(
+            "Analista",
+            "Modelo del CLI de Claude en una sesión del analista. Vacío: el del CLI. "
+            "No es el de las revisiones ni el del grafo que mide.",
+        ),
+    ] = ""
+    # Valores provisionales hasta la medida de AN3.
+    analyst_max_calls: Annotated[
+        int,
+        Dial(
+            "Analista",
+            "Llamadas al modelo del grafo que puede gastar una sesión. La pasarela corta ahí.",
+        ),
+    ] = 200
+    analyst_timeout_s: Annotated[
+        float,
+        Dial("Analista", "Segundos que puede trabajar Claude en una sesión. Pasados, se corta."),
+    ] = 7200.0
+    analyst_daily_max_calls: Annotated[
+        int,
+        Dial(
+            "Analista",
+            "Llamadas que suman las sesiones creadas en el mismo día (UTC). A una sesión "
+            "nueva solo le toca lo que queda.",
+        ),
+    ] = 600
     # Modelo con el que el worker sondea el gateway del clúster para soltar lo
     # aparcado como `gateway`. No elige el modelo de una review: eso es `claude_model`.
     claude_gateway_model: Annotated[
