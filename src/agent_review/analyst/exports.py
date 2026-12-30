@@ -26,7 +26,7 @@ from agent_review.analyst.model import (
     AnalystSession,
     branch_of,
 )
-from agent_review.analyst.verdict import BETTER, NOT_JUDGED
+from agent_review.analyst.verdict import BETTER, NOT_JUDGED, UNCLEAR, WORSE
 from agent_review.eval_runs import (
     MOMENTS,
     Cell,
@@ -109,6 +109,8 @@ _MOMENT = (
     "precision",
 )
 _ROLE = ("labels", "scored", "calls", "tokens", "cases", "sample")
+# Lo que midió el `juez`. Los demás veredictos dicen que no pudo saberlo.
+_ACCEPTED = {BETTER: True, WORSE: False, UNCLEAR: False}
 _REPORT_IDS = ("matched", "unmatched", "missing", "acceptable", "inverted", "repeated")
 
 
@@ -335,7 +337,8 @@ def _session(session: AnalystSession) -> dict[str, Any]:
     """La memoria de una sesión. Del `juez` solo se sabe si la aceptó o no (D7).
 
     Ni una cifra suya, ni su motivo. Tampoco el resumen, el informe, el error ni la
-    dirección del PR. `null`: no llegó a juzgarla.
+    dirección del PR. `null`: no la midió, o no pudo concluir con lo que midió. No es un
+    rechazo, y la sesión siguiente no tiene que descartar la idea.
     """
     verdict = session.verdict.get("verdict", NOT_JUDGED)
     return {
@@ -344,7 +347,7 @@ def _session(session: AnalystSession) -> dict[str, Any]:
         "nodo_pedido": session.request.node,
         "estado": session.state,
         "acabo_en_pr": session.state == DONE,
-        "aceptada": None if verdict == NOT_JUDGED else verdict == BETTER,
+        "aceptada": _ACCEPTED.get(verdict),
         "probado": [
             {
                 "nodo": clip(str(item.get("node") or "")),

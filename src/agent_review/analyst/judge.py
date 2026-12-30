@@ -73,6 +73,7 @@ KEY_TTL_S = 12 * 3600.0
 BEAT_S = 10.0
 ANSWER_ATTEMPTS = 30
 ANSWER_WAIT_S = 10.0
+DETAIL_CHARS = 200
 
 SEEN = "vistos"
 HELD = "apartados"
@@ -108,6 +109,8 @@ class JudgeTools:
     recorded_calls: Callable[[Sequence[Path]], int]
     seen_cases: Callable[[], list[Path]]
     held_cases: HeldCases
+    # Huella del código que puntúa: es el de la imagen, no el de la base de la rama.
+    scorer: str = ""
 
 
 @dataclass(frozen=True)
@@ -131,6 +134,14 @@ class _Purse:
     @property
     def left(self) -> int:
         return max(self.limit - self.usage.calls, 0)
+
+
+@dataclass
+class _Meter:
+    """La clave de una fase y lo último que se sabe de su gasto."""
+
+    key_id: str
+    usage: Usage = field(default_factory=Usage)
 
 
 class _Invalid(Exception):
@@ -209,8 +220,7 @@ class Judge:
             except Exception as exc:
                 # Lo gastado cuenta aunque no haya veredicto: de ahí sale el tope diario.
                 logger.error("No se pudo juzgar %s: %s", request.session_id, type(exc).__name__)
-                reason = str(exc) if isinstance(exc, AnalystError) else "fallo inesperado del juez"
-                verdict = not_judged(reason)
+                verdict = not_judged(_reason(exc))
             return replace(verdict, usage=purse.usage, proposal=bench.candidate or {})
         finally:
             self.sweep()
@@ -236,7 +246,14 @@ class Judge:
         if not cases:
             # Los vistos ya están pagados: se enseñan, y sin apartados no es una mejora.
             return Verdict(SMALL_SAMPLE, reason, seen=seen)
-        held = self._group(request, bench, purse, cases, HELD)
+        try:
+            held = self._group(request, bench, purse, cases, HELD)
+        except SessionCancelled:
+            raise
+        except Exception as exc:
+            # Tampoco aquí se tira lo que ya se midió en los vistos.
+            logger.error("Apartados de %s sin medir: %s", request.session_id, type(exc).__name__)
+            held = GroupScore(INVALID, cases=len(cases), reason=f"{HELD}: {_reason(exc)}")
         return Verdict(conclude(seen, held), held.reason, seen=seen, held=held)
 
     def _group(
@@ -245,7 +262,7 @@ class Judge:
         everyone = list(range(len(cases)))
         try:
             keys = [_case_key(case) for case in cases]
-            stored = [self.store.factory(bench.key, key) for key in keys]
+            stored = [self._saved(bench.key, key) for key in keys]
             missing = [index for index in everyone if len(stored[index]) < PASSES]
             self._afford(purse, len(cases) + len(missing))
             stripped = [
@@ -253,8 +270,8 @@ class Judge:
             ]
             phase = _Phase(self, request, bench, purse, cases, stripped, name)
             for index, passes in phase.run(missing, factory=True).items():
-                self.store.keep_factory(bench.key, keys[index], passes)
                 stored[index] = passes
+                self._save(bench.key, keys[index], passes)
             candidate = phase.run(everyone, factory=False)
         except _Invalid as exc:
             return GroupScore(INVALID, cases=len(cases), reason=f"{name}: {exc}")
@@ -263,6 +280,21 @@ class Judge:
             [[candidate[index][turn] for index in everyone] for turn in range(PASSES)],
             noise_rule=self.tools.noise,
         )
+
+    def _saved(self, key: str, case: str) -> list[dict[str, int]]:
+        """Sin la caché se mide otra vez, si cabe en el tope."""
+        try:
+            return self.store.factory(key, case)
+        except AnalystError as exc:
+            logger.warning("Sin las pasadas de fábrica guardadas: %s", exc)
+            return []
+
+    def _save(self, key: str, case: str, passes: list[dict[str, int]]) -> None:
+        """Es solo una caché: que falle no tira una medida ya pagada."""
+        try:
+            self.store.keep_factory(key, case, passes)
+        except AnalystError as exc:
+            logger.warning("Sin guardar unas pasadas de fábrica: %s", exc)
 
     def _afford(self, purse: _Purse, sides: int) -> None:
         """No empezar lo que no cabe: medio grupo se paga y no dice nada."""
@@ -330,18 +362,24 @@ class Judge:
         except Exception as exc:
             logger.warning("Candidata de %s rechazada: %s", request.session_id, type(exc).__name__)
             # `CandidataError` es un `ValueError` y su texto es para enseñarlo.
-            detail = f": {exc}" if isinstance(exc, ValueError) else ""
+            # Copia claves del YAML de Claude: en una línea y corto.
+            text = " ".join(str(exc).split())[:DETAIL_CHARS]
+            detail = f": {text}" if isinstance(exc, ValueError) else ""
             raise AnalystError(f"la candidata no vale{detail}") from None
         finally:
             copy.unlink()
         return {**loaded, "name": name}
 
     def _factory_key(self, base: str) -> str:
-        """Cambia si cambia algo de lo que corre una pasada de fábrica."""
+        """Cambia si cambia algo de lo que corre una pasada de fábrica o de lo que la puntúa.
+
+        Lo primero sale de la base de la rama y lo segundo, de la imagen: entre un merge y
+        el siguiente despliegue no son la misma versión.
+        """
         found = run_git(self.outbox, "ls-tree", base, "--", *_FACTORY_PATHS)
         if found.code != 0 or not found.out:
             raise AnalystError("no se pudo leer la base de la rama")
-        return hashlib.sha256(found.out).hexdigest()
+        return hashlib.sha256(found.out + b"\0" + self.tools.scorer.encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -365,8 +403,8 @@ class _Phase:
             raise _Invalid("se ha agotado el tope del juez")
         side = "fábrica" if factory else "candidata"
         gateway = self.judge.gateway
-        key_id = f"{self.request.session_id}-juez-{self.name}-{side[0]}"
-        grant = gateway.open(key_id, max_calls=self.purse.left, ttl_s=KEY_TTL_S)
+        meter = _Meter(f"{self.request.session_id}-juez-{self.name}-{side[0]}")
+        grant = gateway.open(meter.key_id, max_calls=self.purse.left, ttl_s=KEY_TTL_S)
         stop = threading.Event()
         child = self.judge.child(self.bench.work)
         jobs = [index for _turn in range(PASSES) for index in wanted]
@@ -376,15 +414,15 @@ class _Phase:
                     pool.submit(self._one, child, grant, index, factory, stop) for index in jobs
                 ]
                 try:
-                    self._follow(futures, f"{self.name}, {side}")
+                    self._follow(futures, f"{self.name}, {side}", meter)
                 except BaseException:
                     stop.set()
                     raise
             self._check(futures, side)
         finally:
             self.judge.sweep()
-            self.purse.usage = add_usage(self.purse.usage, self._close(key_id))
-            self._spend()
+            self.purse.usage = add_usage(self.purse.usage, self._close(meter))
+            self._spend(self.purse.usage.calls)
         done: dict[int, list[dict[str, int]]] = {index: [] for index in wanted}
         for index, future in zip(jobs, futures, strict=True):
             done[index].append(future.result())
@@ -417,9 +455,11 @@ class _Phase:
                 stop.set()
                 raise
 
-    def _follow(self, futures: Sequence[Future[dict[str, int]]], what: str) -> None:
-        """Da señales mientras haya pasadas en marcha. Si ya nadie espera, lo corta todo."""
+    def _follow(self, futures: Sequence[Future[dict[str, int]]], what: str, meter: _Meter) -> None:
+        """Da señales y apunta el gasto mientras haya pasadas en marcha. Si ya nadie espera,
+        lo corta todo."""
         while True:
+            self._read(meter)
             done = sum(future.done() for future in futures)
             text = f"El juez mide los {what}: {done} de {len(futures)}"
             try:
@@ -449,20 +489,37 @@ class _Phase:
         # Un hallazgo que casa un defecto y un señuelo a la vez (ADR-0025), sobre todo.
         raise _Invalid(f"una pasada de la {side} no se pudo puntuar")
 
-    def _spend(self) -> None:
+    def _read(self, meter: _Meter) -> None:
+        """Una fase dura horas: si el `juez` se reinicia a mitad, lo apuntado es lo que
+        cuenta en el tope del día."""
         try:
-            self.judge.store.spend(self.request.session_id, self.purse.usage.calls)
+            meter.usage = self.judge.gateway.usage(meter.key_id)
         except AnalystError as exc:
-            # La fase siguiente vuelve a escribirlo, y va acumulado.
+            logger.warning("Sin el gasto de %s por ahora: %s", meter.key_id, exc)
+            return
+        self._spend(self.purse.usage.calls + meter.usage.calls)
+
+    def _spend(self, calls: int) -> None:
+        try:
+            self.judge.store.spend(self.request.session_id, calls)
+        except AnalystError as exc:
+            # La señal siguiente vuelve a escribirlo, y va acumulado.
             logger.warning("Sin apuntar el gasto de %s: %s", self.request.session_id, exc)
 
-    def _close(self, key_id: str) -> Usage:
+    def _close(self, meter: _Meter) -> Usage:
         try:
-            return self.judge.gateway.close(key_id)
+            final = self.judge.gateway.close(meter.key_id)
         except AnalystError as exc:
             # Sin la cuenta se da por gastado lo que podía: de menos rompería el tope diario.
-            logger.warning("Sin el gasto de %s: %s", key_id, exc)
+            logger.warning("Sin el gasto de %s: %s", meter.key_id, exc)
             return Usage(calls=self.purse.left)
+        # Una pasarela reiniciada dice cero: vale la cuenta mayor.
+        return final if final.calls >= meter.usage.calls else meter.usage
+
+
+def _reason(exc: Exception) -> str:
+    """Solo un motivo escrito a propósito: otro texto podría citar un caso apartado."""
+    return str(exc) if isinstance(exc, AnalystError) else "fallo inesperado del juez"
 
 
 def _case_key(case: Path) -> str:
@@ -474,6 +531,18 @@ def _case_key(case: Path) -> str:
         if path.is_file() and not relative.startswith("recorded"):
             digest.update(f"{relative}\0{path.stat().st_size}\0".encode())
             digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _scorer_digest(harness: Path) -> str:
+    """Lo que decide los recuentos: el harness y el `agent_review` de esta imagen."""
+    import agent_review
+
+    package = Path(agent_review.__file__).parent
+    digest = hashlib.sha256(harness.read_bytes())
+    for path in sorted(package.rglob("*.py")):
+        digest.update(f"{path.relative_to(package).as_posix()}\0{path.stat().st_size}\0".encode())
+        digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
@@ -503,4 +572,5 @@ def eval_tools(held_cases: HeldCases) -> JudgeTools:
         recorded_calls=recorded_calls,
         seen_cases=lambda: sorted(p.parent for p in goldset_root().glob("*/labels.yaml")),
         held_cases=held_cases,
+        scorer=_scorer_digest(Path(harness.__file__)),
     )

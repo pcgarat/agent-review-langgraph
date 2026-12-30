@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-10-11
+Última modificación: 2026-12-30 | Creado: 2026-10-11
 
 # Desarrollo
 
@@ -1187,7 +1187,8 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
 - **Del `juez` solo salen agregados.** El grafo de la rama nunca ve una etiqueta, la base
   ni otra red que la pasarela, y de lo que devuelve solo se aceptan hallazgos que casan
   con el esquema. Un fallo se cuenta con un motivo de una lista cerrada: el texto de una
-  excepción podría citar un caso apartado
+  excepción podría citar un caso apartado. Las cifras de los apartados no van en el PR:
+  es público y la sesión siguiente de Claude podría leerlas
   ([ADR-0084](adr/0084-el-analista-en-su-contenedor.md)).
 - **Hacer oficial desde el escritorio solo commitea ese `recorded*.json`.**
   `stack-status` no acepta otra ruta. Git corre como el dueño del repo, no

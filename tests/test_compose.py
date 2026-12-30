@@ -909,7 +909,9 @@ def test_la_red_del_hijo_del_juez_va_por_su_uid() -> None:
     assert egress["environment"]["EGRESS_ONLY_GATEWAY"] == "1"
     etapa = _dockerfile().split("FROM app AS juez\n", 1)[1].split("\nFROM ", 1)[0]
     assert f"useradd --uid {egress['environment']['EGRESS_UID']} " in etapa
-    assert f"--shell /usr/sbin/nologin {JUDGE_USER}\n" in etapa
+    assert f"--shell /usr/sbin/nologin {JUDGE_USER} " in etapa
+    # Las respuestas de los casos vistos van en la imagen: el hijo no las puede abrir.
+    assert "chmod 0700 /app/tests/eval/gold" in etapa
     assert services["juez"]["build"]["target"] == "juez"
 
 

@@ -4,6 +4,7 @@
  * diales y se compara con el borrador; publicar sigue siendo de una persona.
  */
 
+import type { ConfigDocument } from '@/api/types'
 import { draftOf, isPristine, type Draft, type DraftValue } from '@/config/draft'
 import type { ParameterRow } from '@/config/catalog'
 
@@ -19,6 +20,10 @@ export interface ProposalChange {
   name: string
   row: ParameterRow
   value: DraftValue
+  /** Los roles cuya guía cambia. Vacío si el dial no es el de las guías. */
+  roles: string[]
+  /** Lo que alguien editó sin publicar y se perdería: esos roles, o el nombre del dial. */
+  lost: string[]
 }
 
 export interface ProposalPlan {
@@ -46,12 +51,12 @@ function objectOf(value: unknown): Prompts | null {
 export function planProposal(
   proposal: Proposal,
   values: Draft,
-  factory: Record<string, unknown> | undefined,
+  document: Pick<ConfigDocument, 'initial' | 'factory'>,
   rows: readonly ParameterRow[],
 ): ProposalPlan {
   const plan: ProposalPlan = { changes: [], skipped: [] }
 
-  function put(name: string, raw: unknown) {
+  function put(name: string, raw: unknown, guides?: Pick<ProposalChange, 'roles' | 'lost'>) {
     const row = rows.find((item) => item.name === name)
     if (row === undefined) {
       plan.skipped.push(name)
@@ -60,11 +65,10 @@ export function planProposal(
     const value = draftOf(row.kind, raw)
     const current = values[name]
     // Un documento se compara por contenido: el borrador puede llevar otro sangrado.
-    const same =
-      row.kind === 'document'
-        ? value === draftOf('document', objectOf(current) ?? undefined)
-        : isPristine(row.kind, value, current)
-    if (!same) plan.changes.push({ name, row, value })
+    const plain = row.kind === 'document' ? objectOf(current) : current
+    if (isPristine(row.kind, value, plain)) return
+    const edited = !isPristine(row.kind, draftOf(row.kind, plain), document.initial[name])
+    plan.changes.push({ name, row, value, ...(guides ?? { roles: [], lost: edited ? [name] : [] }) })
   }
 
   const guides = Object.entries(proposal.guias ?? {})
@@ -74,11 +78,22 @@ export function planProposal(
       // Pisar un JSON a medio escribir borraría lo que alguien está editando.
       plan.skipped.push('node_prompts')
     } else {
-      const seed = objectOf(factory?.node_prompts) ?? {}
+      const seed = objectOf(document.factory?.node_prompts) ?? {}
+      const published = objectOf(document.initial.node_prompts) ?? {}
       const next: Prompts = { ...current }
       // Lo que la propuesta no nombra se queda como está en el borrador.
       for (const [role, body] of guides) next[role] = { ...(current[role] ?? seed[role] ?? {}), ...body }
-      put('node_prompts', next)
+      const replaced = (role: string, body: Record<string, string>) =>
+        Object.keys(body).filter((field) => current[role]?.[field] !== body[field])
+      const touched = guides.filter(([role, body]) => replaced(role, body).length > 0)
+      put('node_prompts', next, {
+        roles: touched.map(([role]) => role),
+        lost: touched
+          .filter(([role, body]) =>
+            replaced(role, body).some((field) => (current[role]?.[field] ?? '') !== (published[role]?.[field] ?? '')),
+          )
+          .map(([role]) => role),
+      })
     }
   }
   for (const [role, model] of Object.entries(proposal.modelos ?? {})) put(`llm_model_${role}`, model)

@@ -49,6 +49,12 @@ class StoreJudgeDesk:
             self._drop(session.id)
             return not_judged(str(exc))
 
+    def abandon(self) -> None:
+        """Solo hay un `analista`: al arrancar, todo encargo sin contestar es huérfano."""
+        dropped = self.store.drop_all()
+        if dropped:
+            logger.info("%d encargo(s) al juez retirados: ya nadie los espera", len(dropped))
+
     def _wait(
         self,
         session: AnalystSession,

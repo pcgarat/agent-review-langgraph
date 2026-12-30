@@ -28,7 +28,7 @@ import subprocess
 from pathlib import Path
 
 from agent_review.analyst.exports import SESSIONS_KEEP, build_inputs
-from agent_review.analyst.layout import Layout, demote, give_to_claude, run_as_claude
+from agent_review.analyst.layout import CLAUDE_USER, Layout, demote, give_to, run_as_claude
 from agent_review.analyst.model import SESSION_ID, AnalystError, AnalystSession, branch_of
 from agent_review.analyst.ports import AnalystStore, Prepared
 from agent_review.eval_runs import EvalRunStore
@@ -196,7 +196,7 @@ class GitWorkspace:
     def _fresh_delivery(self, session_id: str) -> Path:
         # Legible por todos: root recoge de aquí lo que Claude deja.
         delivery = self._fresh_child(self._layout.delivery(session_id))
-        give_to_claude(delivery)
+        give_to(delivery, CLAUDE_USER)
         return delivery
 
     def _fresh_child(self, path: Path) -> Path:
@@ -219,7 +219,7 @@ class GitWorkspace:
         home.mkdir(mode=0o700, exist_ok=True)
         if not stat.S_ISDIR(home.lstat().st_mode):
             raise AnalystError(f"{home.name} no es un directorio")
-        give_to_claude(home)
+        give_to(home, CLAUDE_USER)
         # Todo como Claude: `.config` puede ser un enlace suyo, y root lo seguiría. El
         # modo también: root no es el dueño y aquí no tiene con qué saltárselo.
         self._claude(["chmod", "700", "--", str(home)])
@@ -277,7 +277,7 @@ class GitWorkspace:
         clone.mkdir()
         # Todos pueden entrar: quien lanza a Claude cambia de directorio antes que de usuario.
         _own_dir(clone)
-        give_to_claude(clone)
+        give_to(clone, CLAUDE_USER)
         source = inputs / "main.bundle"
         try:
             self._root_git("bundle", "create", "--quiet", str(source), f"refs/heads/{self._base}")

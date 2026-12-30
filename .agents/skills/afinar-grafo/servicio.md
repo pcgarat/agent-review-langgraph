@@ -13,7 +13,8 @@ clon, sin nadie a quien preguntar. Lo común está en [SKILL.md](SKILL.md).
   - `anteriores.json`: resúmenes de las anteriores.
   - `sesiones.json`: lo que probaron otras sesiones. No repitas una hipótesis
     que ya falló sin decir qué cambia ahora. `aceptada` es lo que dijo el
-    `juez` de su propuesta; `null`, que no la midió.
+    `juez` de su propuesta. `null` no es un rechazo: no la midió o no pudo
+    concluir.
 - El modelo del grafo, por una pasarela que cuenta cada llamada y corta al
   llegar al tope. `make eval-examen` y `make eval LIVE=1` ya la usan. Cuando
   corta, se acabó medir: entrega lo que tengas.
@@ -30,9 +31,17 @@ clon, sin nadie a quien preguntar. Lo común está en [SKILL.md](SKILL.md).
 ## Antes de entregar
 
 - `make ci` en verde. Mientras iteras, corre solo los tests de lo que tocas.
-- Si tocas el gold set, el harness, el matcher, los workflows, esta skill o
-  las reglas de agentes, la rama no se juzga. Los workflows, además, no se
-  pueden subir.
+- Si tocas algo de esto, la rama no se juzga y se pierde la medida:
+  - el gold set, el harness, el matcher o lo demás de `tests/eval/`, salvo
+    `candidatas/`; `src/agent_review/eval_*`; `tests/test_eval_*`;
+  - el analista y el `juez`: `src/agent_review/analyst/` y
+    `tests/test_analyst*`;
+  - los workflows (que además no se pueden subir), esta skill y las reglas de
+    agentes;
+  - `Makefile`, `pyproject.toml`, `uv.lock`, `conftest.py`, `Dockerfile` y
+    `docker-compose*`.
+
+  La lista entera es `PROTECTED_GLOBS`, en `src/agent_review/analyst/guard.py`.
 - El repo es público. Una rama con una credencial no sale de aquí, ni aunque
   la quites en un commit posterior.
 - Sin merges en la rama, sin ficheros binarios y sin `@menciones` ni palabras
@@ -66,8 +75,9 @@ resumen y el informe.
 
 `candidata` es el nombre, sin ruta ni `.yaml`, de la configuración de
 `tests/eval/candidatas/` que propones. Es la que mide el `juez` y la que llega
-al borrador de Configuración: el fichero tiene que estar en la rama. Borra los de
-las variantes que descartaste. Si solo cambias código, omítela o déjala vacía.
+al borrador de Configuración. La rama tiene que añadir ese fichero o cambiarlo:
+una candidata que ya estaba igual en `main` no se mide. Borra los de las
+variantes que descartaste. Si solo cambias código, omítela o déjala vacía.
 
 `mejora` es `true` solo si el examen dijo `mejora` y la rama tiene el cambio
 en un commit. `probado` lleva todas las hipótesis, también las que fallaron:

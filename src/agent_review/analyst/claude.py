@@ -31,7 +31,7 @@ from agent_review.analyst.layout import (
     Layout,
     claude_base_env,
     demote,
-    give_to_claude,
+    give_to,
     read_delivery,
     run_as_claude,
 )
@@ -232,7 +232,7 @@ class SubprocessClaudeWorker:
         home = self._layout.claude_home
         if not home.exists():
             home.mkdir(mode=0o700)
-            give_to_claude(home)
+            give_to(home, CLAUDE_USER)
         kept = ((home, (".cache", ".npm", "tmp")), (home / ".cache", ("uv",)))
         for folder, names in (*kept, (home / ".npm", ("_cacache",))):
             keep = [arg for name in names for arg in ("!", "-name", name)]

@@ -17,6 +17,7 @@ import pytest
 
 from agent_review.analyst.judge_store import (
     ANSWERED,
+    FACTORY_DAYS,
     JUDGING,
     InMemoryJudgementStore,
     JudgementStore,
@@ -409,6 +410,19 @@ def test_retirar_un_encargo_avisa_al_juez(encargos: tuple[JudgementStore, str]) 
     assert not store.beat(session_id, "sigo")
 
 
+@pytest.mark.parametrize("recogido", [False, True])
+def test_retirarlos_todos_no_toca_lo_contestado(
+    encargos: tuple[JudgementStore, str], recogido: bool
+) -> None:
+    store, session_id = encargos
+    store.ask(JudgeRequest(session_id, "a" * 40, "b" * 40, 500))
+    if recogido:
+        store.claim()
+    assert store.drop_all() == [session_id]
+    assert store.claim() is None and not store.beat(session_id, "sigo")
+    assert store.drop_all() == []
+
+
 def test_lo_que_el_juez_dejo_a_medias_se_contesta(encargos: tuple[JudgementStore, str]) -> None:
     store, session_id = encargos
     store.ask(JudgeRequest(session_id, "a" * 40, "b" * 40, 500))
@@ -430,6 +444,20 @@ def test_las_pasadas_de_fabrica_se_guardan_por_base_y_caso(
     assert store.factory("otra", "caso") == [] == store.factory("base", "otro")
     store.keep_factory("base", "caso", passes[:1])
     assert store.factory("base", "caso") == passes[:1]
+
+
+@_pg
+def test_las_pasadas_de_fabrica_caducan() -> None:
+    import psycopg
+
+    store = PostgresJudgementStore(_URL)
+    store.keep_factory("base", "viejo", [{"tp": 1, "fn": 1, "fp": 0, "fp_labeled": 0}])
+    with psycopg.connect(_URL, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE analyst_factory_passes SET created_at = now() - make_interval(days => %s)",
+            (FACTORY_DAYS + 1,),
+        )
+    assert store.factory("base", "viejo") == []
 
 
 @_pg

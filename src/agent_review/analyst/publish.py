@@ -36,6 +36,7 @@ _BODY_LIMIT = 65_000
 _REPORT_LIMIT = 40_000
 _SUMMARY_LIMIT = 4_000
 _TITLE_LIMIT = 100
+_REASON_LIMIT = 300
 _PATHS_SHOWN = 50
 # Lo que `git push` necesita de la red del contenedor. Ningún secreto.
 _NETWORK_ENV = (
@@ -327,31 +328,38 @@ def pr_body(session: AnalystSession, result: GuardResult) -> str:
 
 
 def _verdict_section(session: AnalystSession) -> list[str]:
-    """La tabla del `juez`. De los apartados, solo la suma del grupo (D7)."""
+    """El veredicto del `juez` y su tabla de los vistos.
+
+    De los apartados no sale ni una cifra: el PR es público y la sesión siguiente podría
+    leerlo y ajustar contra ellas (D7).
+    """
     if not session.verdict:
         return ["**Las cifras son las que midió Claude.** El `juez` no ha contestado."]
     verdict = Verdict.from_dict(session.verdict)
     parts = ["## El juez", f"**Veredicto: {verdict.verdict}.**"]
-    if verdict.reason:
-        parts[-1] += f" Motivo: {defuse(verdict.reason)}."
+    # El motivo puede copiar una clave del YAML de Claude: en una línea y como código, para
+    # que no pinte otro veredicto. El de los apartados se queda en el escritorio.
+    if verdict.reason and verdict.held is None:
+        parts[-1] += f" Motivo: {_code(_line(verdict.reason)[:_REASON_LIMIT])}."
     if verdict.verdict == NOT_JUDGED:
         parts.append("Las cifras de este PR son las que midió Claude.")
-    rows = []
-    for name, group in (("Vistos", verdict.seen), ("Apartados", verdict.held)):
-        if group is None or not group.factory:
-            continue
-        for metric in group.factory:
-            rows.append(
-                f"| {name} ({group.cases}) | {metric} | {_number(group.factory[metric])} | "
-                f"{_number(group.candidate.get(metric))} | "
-                f"{_number(group.noise.get(metric))} | {group.verdict} |"
-            )
-    if rows:
+    if (seen := verdict.seen) is not None and seen.factory:
+        rows = [
+            f"| Vistos ({seen.cases}) | {metric} | {_number(before)} | "
+            f"{_number(seen.candidate.get(metric))} | {_number(seen.noise.get(metric))} | "
+            f"{seen.verdict} |"
+            for metric, before in seen.factory.items()
+        ]
         head = "| Casos | Métrica | Fábrica | Candidata | Ruido | Grupo |\n" + "|---" * 6 + "|"
         parts.append(head + "\n" + "\n".join(rows))
         parts.append(
             f"Media de {verdict.passes} pasadas en vivo por lado, con el harness de `main`. "
-            "Un cambio menor que el ruido no cuenta. Claude no ve estas cifras."
+            "Un cambio menor que el ruido no cuenta."
+        )
+    if verdict.held is not None:
+        parts.append(
+            "El veredicto cuenta también los casos apartados. Sus cifras no se publican: están "
+            "en la ficha de la sesión, en el escritorio."
         )
     parts.append(f"Gasto del juez: {verdict.usage.calls} llamadas.")
     return parts

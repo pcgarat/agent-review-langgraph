@@ -86,11 +86,11 @@ El juez pasa los mismos casos varias veces con la versión de antes y con la del
 | **No se pudo medir** | Alguna vuelta falló, o el tope no alcanzaba |
 | **Sin juzgar** | No llegó a medirse. El motivo sale debajo |
 
-El PR se abre también cuando el juez no confirma la mejora: decide una persona.
+El PR se abre también cuando el juez no confirma la mejora: decide una persona. Lleva el veredicto y las cifras de los casos vistos. Las de los apartados solo están aquí, porque Claude podría leerlas en GitHub.
 
 ### Llevar los ajustes a Configuración {#llevar-al-borrador}
 
-Si la propuesta cambia guías, modelos u otros ajustes, salen en una lista con el botón **Llevar al borrador**. El botón los pone en Configuración como cambios sin publicar, encima de lo que ya tuvieras a medias. No publica nada: revísalos allí y publícalos si te convencen.
+Si la propuesta cambia guías, modelos u otros ajustes, salen en una lista con el botón **Llevar al borrador**. El botón los pone en Configuración como cambios sin publicar, encima de lo que ya tuvieras a medias. Si va a cambiar un texto que has editado y no has publicado, te dice cuál y pregunta antes. No publica nada: revísalos allí y publícalos si te convencen.
 
 Si el PR también cambia código, acéptalo antes. Los ajustes se midieron con ese código.
 

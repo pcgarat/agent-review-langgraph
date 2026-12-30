@@ -65,7 +65,12 @@ class Service:
     clock: Callable[[], float] = time.monotonic
 
     def close_abandoned(self) -> list[str]:
-        """Al arrancar: lo que quedó a medias acaba `fallida` y no gasta otra vez (D12)."""
+        """Al arrancar: lo que quedó a medias acaba `fallida` y no gasta otra vez (D12).
+
+        Lo primero, el `juez`: con la sesión cerrada y su encargo vivo, seguiría midiendo
+        para nadie y no atendería a la siguiente.
+        """
+        self.judge.abandon()
         for session_id in self.queue.abandon_inflight():
             session = self.store.get(session_id)
             if session is not None and not session.closed:

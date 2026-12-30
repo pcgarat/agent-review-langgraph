@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Flex, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Flex, Popconfirm, Table, Tag, Typography } from 'antd'
 import { ControlOutlined } from '@ant-design/icons'
 import type { DockviewApi } from 'dockview-react'
 
@@ -9,6 +9,7 @@ import { useWorkspace } from '@/config/workspace'
 import { JUDGE_GROUPS, JUDGE_METRICS, judgeVerdictOf } from '@/help/evalTerms'
 import { HelpTip } from '@/help/HelpTip'
 import { useIsOperador, type AnalystSession, type JudgeGroup } from '@/panels/desk/analyst'
+import { roleLabel } from '@/panels/desk/RoleReport'
 import { percentText } from '@/panels/desk/runLabel'
 import { showSection } from '@/workspace/layout'
 
@@ -114,7 +115,10 @@ function ProposalToDraft({
   if (document === null) {
     return <Typography.Text type="secondary">Sin la configuración no se puede preparar la propuesta.</Typography.Text>
   }
-  const plan = planProposal(proposal, values, document.factory, rows)
+  const plan = planProposal(proposal, values, document, rows)
+  const lost = plan.changes.flatMap(({ row, roles, lost: names }) =>
+    names.map((name) => (roles.length > 0 ? `${row.label} (${roleLabel(name)})` : row.label)),
+  )
 
   function apply() {
     for (const change of plan.changes) workspace.update(change.name, change.value)
@@ -135,9 +139,10 @@ function ProposalToDraft({
       </Typography.Text>
       {plan.changes.length > 0 ? (
         <ul style={{ margin: 0, paddingInlineStart: 20 }}>
-          {plan.changes.map(({ name, row, value }) => (
+          {plan.changes.map(({ name, row, value, roles }) => (
             <li key={name}>
               {row.label}
+              {roles.length > 0 ? `: ${roles.map(roleLabel).join(', ')}` : ''}
               {row.kind === 'document' ? '' : `: ${displayValue(row, values[name])} → ${displayValue(row, value)}`}
             </li>
           ))}
@@ -174,9 +179,30 @@ function ProposalToDraft({
           {!confirmed && plan.changes.length > 0 ? (
             <Typography.Text type="warning">El juez no confirma que estos ajustes mejoren.</Typography.Text>
           ) : null}
-          <Button icon={<ControlOutlined />} disabled={!operador || plan.changes.length === 0} onClick={apply}>
-            Llevar al borrador
-          </Button>
+          {lost.length > 0 ? (
+            <Alert
+              type="warning"
+              showIcon
+              title="Tienes cambios sin publicar en estos ajustes"
+              description={`Al llevar la propuesta se pierde lo que escribiste en: ${lost.join(', ')}.`}
+            />
+          ) : null}
+          <Popconfirm
+            title="¿Cambiar lo que tienes sin publicar?"
+            description="Lo que escribiste en esos ajustes no se puede recuperar."
+            okText="Cambiarlo"
+            cancelText="No, dejarlo"
+            disabled={!operador || lost.length === 0}
+            onConfirm={apply}
+          >
+            <Button
+              icon={<ControlOutlined />}
+              disabled={!operador || plan.changes.length === 0}
+              onClick={lost.length === 0 ? apply : undefined}
+            >
+              Llevar al borrador
+            </Button>
+          </Popconfirm>
           {!operador ? (
             <Typography.Text type="secondary">Solo el rol operador puede llevarlos.</Typography.Text>
           ) : null}

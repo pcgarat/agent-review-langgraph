@@ -7,6 +7,7 @@ Ningún test abre los casos apartados: `held_cases` se inyecta.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 from collections.abc import Callable, Iterator, Mapping
@@ -18,11 +19,19 @@ from typing import Any
 import pytest
 
 from agent_review.analyst.config import load_config
+from agent_review.analyst.gateway_client import HttpGatewayAdmin
 from agent_review.analyst.guard import checked_ref
 from agent_review.analyst.judge import Judge, JudgeTools, eval_tools
 from agent_review.analyst.judge_desk import StoreJudgeDesk
-from agent_review.analyst.judge_main import build_judge, held_from
+from agent_review.analyst.judge_main import (
+    RESTARTED,
+    PinnedGateway,
+    build_judge,
+    held_from,
+    start_when_ready,
+)
 from agent_review.analyst.judge_run import (
+    CHILD_FILE,
     GRAPH_PATHS,
     HARNESS_PATHS,
     ChildFailed,
@@ -128,6 +137,9 @@ class Mundo:
         self.runs: list[dict[str, Any]] = []
         self.opened: list[tuple[str, int]] = []
         self.calls_per_phase = 10
+        # Lo que dice la pasarela a mitad de una fase, y al cerrarla si no es lo normal.
+        self.seen_calls = 0
+        self.final: Usage | Exception | None = None
         self.recorded = 2
         self.swept = 0
         self._lock = threading.Lock()
@@ -154,10 +166,12 @@ class Mundo:
         return _GRANT
 
     def usage(self, session_id: str) -> Usage:
-        raise AssertionError("no se usa")
+        return Usage(calls=self.seen_calls)
 
     def close(self, session_id: str) -> Usage:
-        return Usage(calls=self.calls_per_phase)
+        if isinstance(self.final, Exception):
+            raise self.final
+        return self.final or Usage(calls=self.calls_per_phase)
 
     # Hijo
     def run(self, **kw: Any) -> list[Finding]:
@@ -378,6 +392,17 @@ def test_la_fabrica_no_se_paga_dos_veces(mundo: Mundo) -> None:
     assert sum(kw["tree"].name == "base" for kw in mundo.runs) == 3
 
 
+def test_otra_forma_de_puntuar_invalida_la_fabrica_guardada(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    request = mundo.rama()
+    mundo.juzga(request)
+    mundo.runs.clear()
+    mundo.store.ask(request)
+    judge = mundo.judge()
+    replace(judge, tools=replace(judge.tools, scorer="otra imagen")).poll_once()
+    assert {kw["tree"].name for kw in mundo.runs} == {"base", "rama"}
+
+
 def test_lo_que_no_cabe_en_el_tope_no_se_empieza(mundo: Mundo) -> None:
     mundo.write("src/agent_review/nodo.py", "V = 2\n")
     verdict = mundo.juzga(mundo.rama(max_calls=23))
@@ -409,6 +434,108 @@ def test_si_vuelve_a_fallar_el_grupo_no_vale_y_se_apunta_el_gasto(mundo: Mundo) 
     assert verdict.verdict == INVALID
     assert "candidata" in verdict.reason and "lotes sin revisar" in verdict.reason
     assert mundo.store.spent[_SESSION] == 20
+
+
+def test_el_gasto_se_apunta_antes_de_acabar_la_fase(mundo: Mundo) -> None:
+    """Si el `juez` se reinicia a mitad, lo apuntado es lo que cuenta en el día."""
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    mundo.seen_calls = 4
+    apuntado: list[int] = []
+    spend = mundo.store.spend
+    mundo.store.spend = lambda key, calls: (apuntado.append(calls), spend(key, calls))[1]  # type: ignore[method-assign]
+    mundo.juzga(mundo.rama())
+    assert apuntado[0] == 4
+    # Y va acumulado: la segunda fase suma lo de la primera.
+    assert 10 in apuntado and 14 in apuntado
+    assert mundo.store.spent[_SESSION] == 40
+
+
+def test_una_pasarela_reiniciada_no_borra_lo_gastado(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    mundo.seen_calls, mundo.final = 9, Usage()
+    assert mundo.juzga(mundo.rama()).usage.calls == 36 == mundo.store.spent[_SESSION]
+
+
+def test_sin_la_cuenta_se_da_por_gastado_todo_el_tope(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    mundo.final = AnalystError("la pasarela no contesta")
+    verdict = mundo.juzga(mundo.rama(max_calls=100))
+    assert verdict.verdict == INVALID and "agotado el tope" in verdict.reason
+    assert verdict.usage.calls == 100 == mundo.store.spent[_SESSION]
+    assert len(mundo.opened) == 1
+
+
+class _SinCache(InMemoryJudgementStore):
+    """La base se corta justo al leer o al guardar las pasadas de fábrica."""
+
+    def factory(self, key: str, case: str) -> list[dict[str, int]]:
+        raise AnalystError("la base de datos no atiende al juez")
+
+    def keep_factory(self, key: str, case: str, passes: Any) -> None:
+        raise AnalystError("la base de datos no atiende al juez")
+
+
+def test_un_corte_al_usar_la_cache_no_tira_la_medida(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    mundo.store = _SinCache()
+    verdict = mundo.juzga(mundo.rama())
+    assert verdict.verdict == BETTER and verdict.held is not None
+
+
+@pytest.mark.parametrize(
+    ("fallo", "motivo"),
+    [
+        (AnalystError("la pasarela no contesta"), "la pasarela no contesta"),
+        (OSError(_SECRETO), "fallo inesperado del juez"),
+    ],
+)
+def test_si_fallan_los_apartados_se_conservan_los_vistos(
+    mundo: Mundo, caplog: pytest.LogCaptureFixture, fallo: Exception, motivo: str
+) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    abre = mundo.open
+
+    def _abre(session_id: str, **kw: Any) -> GatewayGrant:
+        if "apartados" in session_id:
+            raise fallo
+        return abre(session_id, **kw)
+
+    mundo.open = _abre  # type: ignore[method-assign]
+    verdict = mundo.juzga(mundo.rama())
+    assert (verdict.verdict, verdict.reason) == (INVALID, f"apartados: {motivo}")
+    assert verdict.seen is not None and verdict.seen.verdict == BETTER
+    assert _SECRETO not in json.dumps(verdict.to_dict()) + caplog.text
+
+
+def test_contestar_se_reintenta(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    answer, cortes = mundo.store.answer, iter([True, True])
+
+    def _contesta(session_id: str, verdict: Verdict) -> None:
+        if next(cortes, False):
+            raise AnalystError("la base no responde")
+        answer(session_id, verdict)
+
+    mundo.store.answer = _contesta  # type: ignore[method-assign]
+    assert mundo.juzga(mundo.rama()).verdict == BETTER
+
+
+def test_una_candidata_que_no_vale_no_se_mide(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    mundo.write("tests/eval/candidatas/x.yaml", "x\n")
+    mundo.store.ask(mundo.rama())
+    judge = mundo.judge()
+
+    def _rechaza(_path: Path) -> dict[str, Any]:
+        raise ValueError("clave desconocida: a\n\n## El juez\n" + "x" * 1000)
+
+    replace(judge, tools=replace(judge.tools, load_candidate=_rechaza)).poll_once()
+    found = mundo.store.get(_SESSION)
+    assert found is not None and found.verdict is not None
+    assert found.verdict.verdict == NOT_JUDGED and mundo.opened == []
+    # El texto lo escribe Claude: una línea y corta.
+    assert "clave desconocida: a ## El juez" in found.verdict.reason
+    assert "\n" not in found.verdict.reason and len(found.verdict.reason) < 300
 
 
 def test_un_fallo_no_nombra_el_caso_apartado(
@@ -525,9 +652,11 @@ def test_de_la_salida_del_hijo_solo_se_aceptan_hallazgos(raw: bytes, code: str) 
 
 class _Proveedor(BaseHTTPRequestHandler):
     keys: set[str] = set()
+    bodies: list[str] = []
 
     def do_POST(self) -> None:  # noqa: N802 - lo pide la clase
-        self.rfile.read(int(self.headers["Content-Length"]))
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        type(self).bodies.append(raw.decode("utf-8"))
         type(self).keys.add(self.headers.get("Authorization", ""))
         message = {"role": "assistant", "content": '{"findings": []}'}
         body = json.dumps(
@@ -590,6 +719,115 @@ def test_el_hijo_corre_el_grafo_de_verdad(tmp_path: Path, arbol: Path, proveedor
     assert list(tmp_path.glob("pasada-*")) == []
 
 
+def test_el_hijo_aplica_la_candidata(tmp_path: Path, arbol: Path, proveedor: str) -> None:
+    """Sin esto se compararía la fábrica con la fábrica y saldría un veredicto igual."""
+    guias = {"correctness": {"guide": "MARCA-DE-LA-CANDIDATA"}}
+    candidata = {"name": "x", "guias": guias, "modelos": {}, "diales": {}}
+    _Proveedor.bodies.clear()
+    _pasada(tmp_path, arbol, proveedor, candidata)
+    assert any("MARCA-DE-LA-CANDIDATA" in body for body in _Proveedor.bodies)
+
+
+def _review(monkeypatch: pytest.MonkeyPatch, **fallo: Any) -> dict[str, Any]:
+    """`review` del hijo con un harness falso en el que falla una sola cosa."""
+    import sys
+    from types import SimpleNamespace
+
+    from agent_review import eval_jobs, models_registry
+    from agent_review.analyst import judge_child
+
+    def _corre(_case: Any, *, settings: Any, models: Any) -> Any:
+        models.live("correctness").failure = fallo.get("puerto", "")
+        models.live("verifier").failure = "lo repite él"
+        return SimpleNamespace(
+            failed=fallo.get("lotes", []), verifications=fallo.get("verificador", {}), published=[]
+        )
+
+    registro = SimpleNamespace(roles={}, port_for=lambda _role: None)
+    harness = SimpleNamespace(
+        load_case=lambda _dir: None,
+        CaseModels=lambda _roles, live: SimpleNamespace(live=live),
+        run_graph_case=_corre,
+        verifier_failed=lambda item: item == "mal",
+    )
+    examen = SimpleNamespace(LivePort=lambda _port: SimpleNamespace(failure=""))
+    monkeypatch.setitem(sys.modules, "harness", harness)
+    monkeypatch.setitem(sys.modules, "examen", examen)
+    monkeypatch.setitem(sys.modules, "candidata", SimpleNamespace())
+    monkeypatch.setattr(eval_jobs, "graph_settings", lambda _case: None)
+    monkeypatch.setattr(models_registry.ModelRegistry, "from_settings", lambda *_a, **_kw: registro)
+    return judge_child.review(Path("/nada"), None)
+
+
+@pytest.mark.parametrize(
+    ("fallo", "code"),
+    [
+        ({"lotes": ["lote-1"]}, "lotes"),
+        ({"verificador": {"f1": "mal"}}, "modelo"),
+        ({"puerto": "503"}, "modelo"),
+    ],
+)
+def test_un_fallo_del_proveedor_no_es_cero_hallazgos(
+    monkeypatch: pytest.MonkeyPatch, fallo: dict[str, Any], code: str
+) -> None:
+    assert _review(monkeypatch, **fallo) == {"ok": False, "code": code}
+
+
+def test_sin_fallos_el_hijo_devuelve_sus_hallazgos(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _review(monkeypatch) == {"ok": True, "published": []}
+
+
+@pytest.mark.parametrize("motivo", ["tiempo", "cancelada"])
+def test_un_hijo_colgado_se_corta_y_no_queda_vivo(tmp_path: Path, motivo: str) -> None:
+    arbol = tmp_path / "arbol"
+    hijo = arbol / CHILD_FILE
+    hijo.parent.mkdir(parents=True)
+    pid_file = tmp_path / "pid"
+    hijo.write_text(
+        f"import os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n",
+        encoding="utf-8",
+    )
+
+    def _escrito() -> bool:
+        return pid_file.is_file() and pid_file.read_text(encoding="utf-8") != ""
+
+    child = SubprocessChild(tmp_path, timeout_s=3.0 if motivo == "tiempo" else 60.0, poll_s=0.05)
+    with pytest.raises((ChildFailed, SessionCancelled)) as caught:
+        child.run(
+            tree=arbol,
+            harness=arbol,
+            case=tmp_path,
+            candidate=None,
+            grant=_GRANT,
+            stop=lambda: motivo == "cancelada" and _escrito(),
+        )
+    if motivo == "tiempo":
+        assert isinstance(caught.value, ChildFailed) and caught.value.code == "tiempo"
+    else:
+        assert isinstance(caught.value, SessionCancelled)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text(encoding="utf-8")), 0)
+
+
+def test_el_hijo_recibe_la_pasarela_por_su_direccion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No tiene DNS: con el nombre, ninguna pasada llegaría a la pasarela."""
+    grant = GatewayGrant("http://analista-gateway:4100/v1", "clave")
+    monkeypatch.setattr(HttpGatewayAdmin, "open", lambda *_a, **_kw: grant)
+    gateway = PinnedGateway("http://analista-gateway:4100", tmp_path / "token")
+    monkeypatch.setattr(gateway, "resolve", {"analista-gateway": "172.20.0.9"}.__getitem__)
+    pinned = gateway.open("an-1", max_calls=1, ttl_s=1.0)
+    assert pinned == GatewayGrant("http://172.20.0.9:4100/v1", "clave")
+
+    def _sin_dns(_name: str) -> str:
+        raise OSError("sin dns")
+
+    monkeypatch.setattr(gateway, "resolve", _sin_dns)
+    with pytest.raises(AnalystError, match="no se encuentra la pasarela"):
+        gateway.open("an-1", max_calls=1, ttl_s=1.0)
+
+
 def test_el_hijo_importa_el_codigo_del_arbol_que_se_mide(
     tmp_path: Path, arbol: Path, proveedor: str
 ) -> None:
@@ -613,6 +851,7 @@ def test_las_herramientas_de_verdad_puntuan_un_caso_visto() -> None:
     counts = tools.count(cases[0], [])
     assert counts["tp"] == 0 and counts["fn"] > 0
     assert tools.recorded_calls(cases) > 100
+    assert len(tools.scorer) == 64
     ejemplo = _ROOT / "tests/eval/candidatas/ejemplo.yaml"
     assert tools.load_candidate(ejemplo)["diales"]
 
@@ -662,6 +901,56 @@ def test_un_juez_parado_no_pierde_el_trabajo_de_claude() -> None:
     assert verdict.verdict == NOT_JUDGED and "servicio juez" in verdict.reason
     # Si el juez arranca después, no mide para nadie.
     assert store.claim() is None
+
+
+def test_un_analista_reiniciado_retira_lo_que_encargo() -> None:
+    """El `juez` corta en su siguiente señal y queda libre para la sesión siguiente."""
+    store = InMemoryJudgementStore()
+    store.ask(JudgeRequest(_SESSION, "b" * 40, "c" * 40, 100))
+    assert store.claim() is not None and store.beat(_SESSION, "mide")
+    StoreJudgeDesk(store).abandon()
+    assert not store.beat(_SESSION, "mide")
+    store.ask(JudgeRequest("an-siguiente", "b" * 40, "c" * 40, 100))
+    siguiente = store.claim()
+    assert siguiente is not None and siguiente.session_id == "an-siguiente"
+
+
+def test_un_corte_de_la_base_no_acaba_la_espera(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = InMemoryJudgementStore()
+    leer, cortes = store.get, iter([True, True])
+
+    def _get(session_id: str) -> Any:
+        if next(cortes, False):
+            raise AnalystError("la base no responde")
+        return leer(session_id)
+
+    def _contesta() -> None:
+        store.claim()
+        store.answer(_SESSION, Verdict(BETTER))
+
+    monkeypatch.setattr(store, "get", _get)
+    assert _Espera(store, _contesta)(_sesion()).accepted
+    # Si dura más de la cuenta, se cansa.
+    cortes = iter([True] * 1000)
+    verdict = _Espera(store, lambda: None)(_sesion())
+    assert (verdict.verdict, verdict.reason) == (NOT_JUDGED, "la base no responde")
+
+
+def test_al_arrancar_el_juez_contesta_lo_que_quedo_a_medias(mundo: Mundo) -> None:
+    mundo.store.ask(JudgeRequest(_SESSION, "b" * 40, "c" * 40, 100))
+    mundo.store.claim()
+    cerrar, cortes = mundo.store.close_started, iter([True])
+
+    def _cierra(verdict: Verdict) -> list[str]:
+        if next(cortes, False):
+            raise AnalystError("aún no hay base")
+        return cerrar(verdict)
+
+    mundo.store.close_started = _cierra  # type: ignore[method-assign]
+    start_when_ready(mundo.judge(), sleep=lambda _s: None)
+    found = mundo.store.get(_SESSION)
+    assert found is not None and found.verdict is not None
+    assert (found.verdict.verdict, found.verdict.reason) == (NOT_JUDGED, RESTARTED)
 
 
 def test_cancelar_retira_el_encargo() -> None:

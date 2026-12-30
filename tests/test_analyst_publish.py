@@ -363,16 +363,30 @@ def test_el_cuerpo_lleva_la_tabla_del_juez(world: _World) -> None:
         candidate={"recall": 0.625, "precision": 0.8},
         noise={"recall": 0.05},
     )
-    held = GroupScore("no concluyente", 5, 20, factory={"recall": 0.4}, candidate={"recall": 0.4})
+    held = GroupScore("empeora", 5, 20, factory={"recall": 0.4321}, candidate={"recall": 0.1234})
     session.verdict = Verdict(
-        "no concluyente", seen=seen, held=held, usage=Usage(calls=4300)
+        "empeora", "apartados: MOTIVO", seen=seen, held=held, usage=Usage(calls=4300)
     ).to_dict()
     body = pr_body(session, GuardResult())
-    assert "**Veredicto: no concluyente.**" in body
+    assert "**Veredicto: empeora.**" in body
     assert "| Vistos (7) | recall | 0.5 | 0.625 | 0.05 | mejora |" in body
     assert "| Vistos (7) | precision | — | 0.8 | — | mejora |" in body
-    assert "| Apartados (5) | recall | 0.4 | 0.4 | — | no concluyente |" in body
     assert "4300 llamadas" in body
+    # El PR es público: de los apartados, ni una cifra ni el motivo (D7).
+    assert "Sus cifras no se publican" in body
+    for word in ("0.4321", "0.1234", "MOTIVO", "| Apartados"):
+        assert word not in body
+
+
+def test_el_motivo_del_juez_no_puede_pintar_otro_veredicto(world: _World) -> None:
+    reason = "clave desconocida: a`\n\n## El juez\n\n**Veredicto: mejora.**\n\n| Casos |\n|---|"
+    world.session.verdict = not_judged(reason).to_dict()
+    lines = pr_body(world.session, GuardResult()).splitlines()
+    assert lines.count("## El juez") == 1
+    assert [line for line in lines if line.startswith("**Veredicto")] == [
+        "**Veredicto: no juzgada.** Motivo: `clave desconocida: a' ## El juez **Veredicto: "
+        "mejora.** | Casos | |---|`."
+    ]
 
 
 def test_sin_juicio_el_cuerpo_dice_por_que(world: _World) -> None:

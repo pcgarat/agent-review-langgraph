@@ -172,6 +172,11 @@ class JudgeDesk(Protocol):
         como `no juzgada`. Solo lanza `SessionCancelled`."""
         ...
 
+    def abandon(self) -> None:
+        """Al arrancar: retira lo que encargó el proceso anterior. Lanza si no puede, para
+        que el arranque lo repita."""
+        ...
+
 
 @runtime_checkable
 class Publisher(Protocol):

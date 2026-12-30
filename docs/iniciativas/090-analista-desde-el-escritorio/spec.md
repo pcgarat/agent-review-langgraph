@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-27
+Última modificación: 2026-12-30 | Creado: 2026-12-27
 
 # El analista trabaja solo desde el escritorio
 
@@ -81,6 +81,11 @@ Aprobadas con la spec el 2026-12-27.
   `main` no cambie.
 - **D7. Claude no ve el resultado de los apartados.** Va al PR solo como agregado y
   veredicto; en la memoria de sesiones (D4) entra únicamente si se aceptó o no.
+  **Enmienda del 2026-12-30.** Al PR va solo el veredicto global, con la tabla de los
+  vistos. El repo es público y Claude tiene Internet: una sesión posterior podía leer en el
+  PR las cifras de los apartados y ajustar contra ellas. Esas cifras y su motivo se ven en
+  la ficha de la sesión, en el escritorio. En la memoria, lo que el `juez` no pudo medir
+  consta como «sin saber», no como rechazado.
 
 ### Qué pasa con el resultado
 
@@ -131,8 +136,8 @@ flowchart LR
    fuera del ruido, quedarse sin ideas o agotar el presupuesto.
 3. Corre `make ci` y escribe el informe de la skill.
 4. El proceso comprueba la rama y la pasa al `juez`.
-5. Según el nivel y la puerta, publica, deja el borrador o abre el PR con la tabla del
-   `juez`. Si nada mejoró, guarda lo probado y termina sin PR.
+5. Según el nivel y la puerta, publica, deja el borrador o abre el PR con el veredicto
+   del `juez`. Si nada mejoró, guarda lo probado y termina sin PR.
 
 Las cifras del PR son las del `juez`. Las que mide Claude le sirven para iterar.
 

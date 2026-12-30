@@ -68,6 +68,7 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 - [x] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni
       git, salida solo agregada. Test de que una rama que toca el examen no se juzga.
 - [x] **AN15** La tabla del `juez` en el PR, y la propuesta de configuración en el borrador.
+      Desde el 2026-12-30, la del PR lleva solo los vistos (D7).
 
 **Checkpoint D.** Un PR con su veredicto en vistos y apartados.
 

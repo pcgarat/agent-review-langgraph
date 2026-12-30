@@ -31,7 +31,7 @@ import yaml
 from pydantic import ValidationError
 
 from agent_review.analyst.guard import run_git
-from agent_review.analyst.layout import demote
+from agent_review.analyst.layout import demote, give_to
 from agent_review.analyst.model import AnalystError, SessionCancelled
 from agent_review.analyst.ports import GatewayGrant
 from agent_review.domain.models import Finding
@@ -162,9 +162,7 @@ class SubprocessChild:
         stop: Callable[[], bool],
     ) -> list[Finding]:
         scratch = Path(tempfile.mkdtemp(prefix="pasada-", dir=self._work))
-        drop = demote(JUDGE_USER)
-        if drop is not None:
-            _give(scratch)
+        give_to(scratch, JUDGE_USER)
         job = json.dumps({"case": str(case), "candidate": candidate})
         try:
             raw = self._supervise(
@@ -239,13 +237,6 @@ def parse_answer(raw: bytes) -> list[Finding]:
         return [Finding.model_validate(item) for item in items]
     except ValidationError:
         raise ChildFailed("salida") from None
-
-
-def _give(path: Path) -> None:
-    import pwd
-
-    entry = pwd.getpwnam(JUDGE_USER)
-    os.chown(path, entry.pw_uid, entry.pw_gid, follow_symlinks=False)
 
 
 def _remove(path: Path) -> None:

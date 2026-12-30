@@ -25,6 +25,7 @@ ASKED = "pedido"
 JUDGING = "juzgando"
 ANSWERED = "hecho"
 DROPPED = "cancelado"
+_WAITING = (ASKED, JUDGING)
 
 # El modelo del proveedor cambia por debajo: una pasada vieja ya no es «la fábrica de hoy».
 FACTORY_DAYS = 7
@@ -76,6 +77,10 @@ class JudgementStore(Protocol):
         """Quien pidió ya no espera. No toca una respuesta."""
         ...
 
+    def drop_all(self) -> list[str]:
+        """Retira todos los encargos sin contestar: quien los pidió se ha reiniciado."""
+        ...
+
     def claim(self) -> JudgeRequest | None:
         """El encargo más antiguo, en un solo paso. `None` si no hay."""
         ...
@@ -121,7 +126,13 @@ class InMemoryJudgementStore:
             return replace(found[0], idle_s=self.now - found[1]) if found else None
 
     def drop(self, session_id: str) -> None:
-        self._move(session_id, (ASKED, JUDGING), state=DROPPED)
+        self._move(session_id, _WAITING, state=DROPPED)
+
+    def drop_all(self) -> list[str]:
+        waiting = [key for key, (item, _) in self._items.items() if item.state in _WAITING]
+        for key in waiting:
+            self.drop(key)
+        return waiting
 
     def claim(self) -> JudgeRequest | None:
         with self._lock:
@@ -197,8 +208,17 @@ class PostgresJudgementStore:
             conn.execute(
                 "UPDATE analyst_judgements SET state = %s, finished_at = now() "
                 "WHERE session_id = %s AND state = ANY(%s)",
-                (DROPPED, session_id, [ASKED, JUDGING]),
+                (DROPPED, session_id, list(_WAITING)),
             )
+
+    def drop_all(self) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "UPDATE analyst_judgements SET state = %s, finished_at = now() "
+                "WHERE state = ANY(%s) RETURNING session_id",
+                (DROPPED, list(_WAITING)),
+            ).fetchall()
+        return [str(row["session_id"]) for row in rows]
 
     def claim(self) -> JudgeRequest | None:
         with self._connect() as conn:

@@ -141,6 +141,9 @@ class Mundo:
         kw["on_progress"]("va por la mitad")
         return self.verdict
 
+    def abandon(self) -> None:
+        self.calls.append("abandon")
+
     def ready(self) -> str:
         return self.missing
 
@@ -292,7 +295,8 @@ def test_lo_que_quedo_a_medias_acaba_fallida_y_no_se_repite(mundo: Mundo) -> Non
     mundo.inflight.append(mundo.items.pop(0))
     mundo.service().close_abandoned()
     assert (session.state, session.error) == (FAILED, ABANDONED)
-    assert mundo.calls == [f"close_open:{ABANDONED}"]
+    # El encargo al `juez` se retira antes de cerrar la sesión: si falla, se repite todo.
+    assert mundo.calls == ["abandon", f"close_open:{ABANDONED}"]
 
 
 @pytest.mark.parametrize("final", [Usage(), AnalystError("la pasarela no contesta")])

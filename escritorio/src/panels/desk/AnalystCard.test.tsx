@@ -373,6 +373,25 @@ describe('el juez', () => {
       expect(screen.getByText('Está en el borrador. Aún no se ha publicado.')).toBeTruthy()
     })
 
+    it('si pisa una guía a medio editar, lo dice y pregunta antes', async () => {
+      const values = harness.workspace?.values as Record<string, string>
+      const prompts = JSON.parse(values.node_prompts ?? '{}') as Record<string, Record<string, string>>
+      prompts.verifier = { ...prompts.verifier, instructions: 'A medio escribir' }
+      harness.workspace = { ...harness.workspace, values: { ...values, node_prompts: JSON.stringify(prompts) } }
+      session = done(
+        judgeResult({
+          proposal: { name: 'x', diales: {}, guias: { verifier: { instructions: 'Otra' } }, modelos: {} },
+        }),
+      )
+      show(ID)
+      expect(await screen.findByText('Tienes cambios sin publicar en estos ajustes')).toBeTruthy()
+      expect(screen.getByText(/se pierde lo que escribiste en: Textos de los nodos \(Verifica/)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: /Llevar al borrador/ }))
+      expect(update).not.toHaveBeenCalled()
+      fireEvent.click(await screen.findByRole('button', { name: 'Cambiarlo' }))
+      expect(update.mock.calls.map(([name]) => name as string)).toEqual(['node_prompts'])
+    })
+
     it('avisa si el juez no los confirma', async () => {
       session = { ...session, verdict: { ...judgeResult(), ...session.verdict, verdict: 'no concluyente' } }
       show(ID)
