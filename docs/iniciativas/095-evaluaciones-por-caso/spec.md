@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Evaluaciones por caso y por medición
 
@@ -36,7 +36,7 @@ serían siete visitas.
 - Cambiar cómo se mide, se puntúa o se compara. El cotejo y `compare()` no se tocan.
 - Cambiar lo que dice la ficha de una medición, salvo la tabla de D6.
 - Volver a hacer oficial una grabación anterior desde el escritorio. Se recupera con
-  `git revert`, como en la [093](../093-grabacion-oficial-medible/spec.md).
+  `git revert`, como en la [093](../archivo/093-grabacion-oficial-medible/spec.md).
 - Una gráfica de la nota a lo largo del tiempo. Mezcla cambios de código, de criterio y
   azar, e invita a quedarse con la grabación más bonita.
 - Crear o editar casos, o enseñar los casos apartados.
@@ -191,7 +191,7 @@ en Casos (D1), un commit por grupo (D7) y D15 entra en el primer corte.
 
 ## Dependencias
 
-- Va después de la [093](../093-grabacion-oficial-medible/spec.md). D6 y D7 usan su
+- Va después de la [093](../archivo/093-grabacion-oficial-medible/spec.md). D6 y D7 usan su
   comprobación (OM1, OM3), y la ficha que cambia en OM6 es la que aquí pasa a la página de
   caso: conviene hacerla como un componente que se pueda mover.
 - La [094](../094-oficial-por-sustituir/spec.md) pone sus etiquetas en la

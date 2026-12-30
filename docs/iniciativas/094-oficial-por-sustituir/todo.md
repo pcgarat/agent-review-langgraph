@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Tareas — Avisar cuando hay que sustituir una grabación oficial (094)
 
@@ -19,7 +19,7 @@ No depende de la 093.
 
 ## Bloque B — el estado, la consola y el CI
 
-Necesita OM1 y OM2 de la [093](../093-grabacion-oficial-medible/todo.md).
+Necesita OM1 y OM2 de la [093](../archivo/093-grabacion-oficial-medible/todo.md).
 
 - [ ] **GV3** Función en `eval_jobs` con los cuatro estados, su motivo y los modelos que
       difieren. Tests: cada estado, los dos motivos a la vez, un rol que no está en la

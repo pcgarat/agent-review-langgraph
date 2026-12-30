@@ -1,11 +1,11 @@
-Última modificación: 2026-12-30 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Tareas — Solo se hace oficial una grabación que se puede medir (093)
 
 > Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
 > cierra cada tarea, con los documentos vivos que toque.
 
-Antes de empezar, la [092](../archivo/092-repetidos-no-son-falsos/todo.md) tiene que estar en
+Antes de empezar, la [092](../092-repetidos-no-son-falsos/todo.md) tiene que estar en
 `main` (PR #143).
 
 ## Bloque A — el CI reproduce las oficiales
