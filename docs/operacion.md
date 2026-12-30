@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-10-11
+Última modificación: 2026-12-30 | Creado: 2026-10-11
 
 # Operación
 
@@ -1350,7 +1350,7 @@ firma inválida o ausente da `401`.
 | «Arrancar el resto» dice «No se pudo arrancar el resto» | Compose falló, `stack-status` no tiene el cliente o un fichero falta | Botón **Log** junto al buscador: la última línea roja dice el paso y el error (por ejemplo, `FileNotFoundError: … 'docker'` si la imagen no trae el cliente; se arregla reconstruyendo `stack-status`). Sin escritorio, `make logs S=stack-status` |
 | Una sesión del analista acaba `fallida` nada más empezar | Falta algo que comprueba antes de gastar: `ANALYST_GITHUB_TOKEN`, la sesión de Claude o la marca de red de `analista-egress` | El motivo está en la sesión. El token se pone en Despliegue → Arranque y la sesión de Claude, en Despliegue → Credenciales. Si es la red, `docker compose logs analista-egress` |
 | El PR del analista dice «no juzgada» | El `juez` no dio señales en 10 minutos, se reinició a mitad, su red no está cerrada o la rama toca el examen | El motivo está en la sesión y en el PR. `docker compose ps juez juez-egress` y sus logs. Las cifras del PR son entonces las de Claude; la rama no se vuelve a juzgar sola |
-| El `juez` contesta siempre «muestra insuficiente» | Los vistos mejoran, pero no hay casos apartados con los que confirmarlo, o el `juez` aún no está conectado a ellos (D51 de [arquitectura](arquitectura.md)) | El motivo de la sesión dice cuál de las dos |
+| El `juez` contesta siempre «muestra insuficiente» | Los vistos mejoran, pero no hay casos apartados con los que confirmarlo, tienen menos de cinco fallos anotados o la base no los dio | El motivo está en la sesión. Los casos los carga una persona |
 | Un worker se cae o `api` no contesta | El proceso escribió el motivo en su salida y el contenedor sigue | En Servidores, **Logs** abre «Log de \<servicio\>» en el grupo del log del arranque. Es un volcado: **Recargar** vuelve a leer. `docker compose stop worker` deja el contenedor y el log; `make down` borra el contenedor y, con él, el log. Sin escritorio, `make logs S=worker` |
 | El escritorio no deja entrar con una contraseña buena, o todo da `502` | El nginx del escritorio llama a una IP vieja de `web`: el log del escritorio dice `connect() failed (111: Connection refused) while connecting to upstream` | nginx vuelve a resolver `web` cada 10 s (`resolver` en `escritorio/nginx.conf`): espera unos segundos y reintenta. Si sigue, `docker compose exec escritorio nginx -s reload`. `curl -X POST localhost:8090/api/session` prueba `web` sin pasar por nginx |
 | El escritorio no arranca o da `401` en todo | El servicio `web` o `escritorio` está parado, o no hay sesión | `make up`, y `make logs S=web` si no arranca. La primera visita en el escritorio crea el usuario. Una cookie vieja, la del token, ya no vale |

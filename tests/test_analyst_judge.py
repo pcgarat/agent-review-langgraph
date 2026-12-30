@@ -17,9 +17,11 @@ from typing import Any
 
 import pytest
 
+from agent_review.analyst.config import load_config
 from agent_review.analyst.guard import checked_ref
 from agent_review.analyst.judge import Judge, JudgeTools, eval_tools
 from agent_review.analyst.judge_desk import StoreJudgeDesk
+from agent_review.analyst.judge_main import build_judge, held_from
 from agent_review.analyst.judge_run import (
     GRAPH_PATHS,
     HARNESS_PATHS,
@@ -48,6 +50,7 @@ from agent_review.analyst.verdict import (
     Verdict,
 )
 from agent_review.domain.models import Finding
+from agent_review.eval_heldout import CaseContent, MemoryHeldoutStore
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SESSION = "an-0123abcd"
@@ -306,6 +309,58 @@ def test_sin_apartados_no_es_una_mejora(mundo: Mundo) -> None:
     assert verdict.seen is not None and verdict.seen.verdict == BETTER
     mundo.held_error = "la base no responde"
     assert mundo.juzga(request).reason == "la base no responde"
+
+
+def _almacen(files: Mapping[str, str]) -> MemoryHeldoutStore:
+    """Un almacén con un caso inventado."""
+    store = MemoryHeldoutStore()
+    content = {path: {"encoding": "utf-8", "data": text} for path, text in files.items()}
+    store.add(CaseContent(_SECRETO, "huella", content))
+    return store
+
+
+def test_los_apartados_salen_del_almacen_y_se_borran(
+    mundo: Mundo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caso = _caso(mundo.tmp / "origen", "x")
+    store = _almacen(
+        {name: (caso / name).read_text(encoding="utf-8") for name in ("labels.yaml", "diff.patch")}
+    )
+    leidos: list[Path] = []
+
+    def _lee(target: Path) -> list[Path]:
+        leidos.extend(held_from(store)(target))
+        # Con sus etiquetas, así que en la carpeta donde el hijo no entra.
+        assert "respuesta-secreta" in (leidos[0] / "labels.yaml").read_text(encoding="utf-8")
+        assert target.parent.stat().st_mode & 0o077 == 0
+        return leidos
+
+    monkeypatch.setattr(mundo, "held", _lee)
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    verdict = mundo.juzga(mundo.rama())
+    assert verdict.verdict == BETTER
+    assert verdict.held is not None and verdict.held.cases == 1
+    assert leidos and not leidos[0].exists()
+    assert _SECRETO not in json.dumps(verdict.to_dict())
+
+
+def test_un_almacen_que_falla_no_dice_que_caso_era(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # `materialize` cita en su error la ruta que rechaza.
+    store = _almacen({f"../{_SECRETO}": "x"})
+    with pytest.raises(AnalystError) as caught:
+        held_from(store)(tmp_path)
+    assert str(caught.value) == "no se pudieron leer los casos apartados"
+    assert _SECRETO not in caplog.text
+
+
+def test_el_juez_de_verdad_lee_de_postgres(tmp_path: Path) -> None:
+    config = replace(load_config({}), root=tmp_path)
+    judge = build_judge(config, "postgresql://nadie:clave@127.0.0.1:1/nada")
+    with pytest.raises(AnalystError, match="no se pudieron leer") as caught:
+        judge.tools.held_cases(tmp_path)
+    assert "clave" not in str(caught.value)
 
 
 def test_la_fabrica_no_se_paga_dos_veces(mundo: Mundo) -> None:

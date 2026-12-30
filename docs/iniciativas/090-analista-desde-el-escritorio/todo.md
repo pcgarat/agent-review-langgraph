@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-27
+Última modificación: 2026-12-30 | Creado: 2026-12-27
 
 # Tareas — El analista trabaja solo desde el escritorio (090)
 
@@ -63,12 +63,8 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       de la [092](../archivo/092-repetidos-no-son-falsos/spec.md) y volver a cargarlos, sin
       que el analista vea las etiquetas ni el cambio (su D8). Viene de HR14. Va antes de
       AN13: con etiquetas estrechas, los apartados dan por perdidos defectos encontrados.
-- [ ] **AN13** Medir los apartados en vivo para una candidata: fábrica y candidata, *k*
+- [x] **AN13** Medir los apartados en vivo para una candidata: fábrica y candidata, *k*
       pasadas y umbral de ruido.
-      **Hecho el 2026-12-28:** la medida, la misma para vistos y apartados. **Falta**
-      conectar el `juez` con el almacén de los apartados (`held_cases` en `judge_main`).
-      Las reglas del repo no dejan a Claude Code escribir esa lectura: la hace o la
-      autoriza una persona. Mientras tanto contesta «muestra insuficiente».
 - [x] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni
       git, salida solo agregada. Test de que una rama que toca el examen no se juzga.
 - [x] **AN15** La tabla del `juez` en el PR, y la propuesta de configuración en el borrador.

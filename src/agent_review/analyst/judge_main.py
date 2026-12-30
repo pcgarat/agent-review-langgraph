@@ -26,6 +26,7 @@ from agent_review.analyst.main import network_fence, start_heartbeat
 from agent_review.analyst.model import AnalystError
 from agent_review.analyst.ports import GatewayGrant
 from agent_review.analyst.verdict import not_judged
+from agent_review.eval_heldout import HeldoutStore, PostgresHeldoutStore
 from agent_review.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -58,14 +59,22 @@ def child_fence(ready_file: str) -> str:
     return ""
 
 
-def unconnected(_target: Path) -> list[Path]:
-    """Mientras nadie conecte el almacén, el juez mide los vistos y lo dice."""
-    raise AnalystError("el juez aún no está conectado a los casos apartados")
+def held_from(store: HeldoutStore) -> HeldCases:
+    """Los apartados, escritos en la carpeta privada que da el `juez`. Solo salen rutas."""
+
+    def read(target: Path) -> list[Path]:
+        try:
+            return [item.path for item in store.materialize(target)]
+        except Exception as exc:
+            # El texto puede citar un caso o la dirección de la base: solo sale la clase.
+            logger.error("No se pudieron leer los casos apartados: %s", type(exc).__name__)
+            raise AnalystError("no se pudieron leer los casos apartados") from None
+
+    return read
 
 
-def build_judge(
-    config: AnalystConfig, database_url: str, *, held_cases: HeldCases = unconnected
-) -> Judge:
+def build_judge(config: AnalystConfig, database_url: str) -> Judge:
+    held_cases = held_from(PostgresHeldoutStore(database_url))
     return Judge(
         store=PostgresJudgementStore(database_url),
         gateway=PinnedGateway(config.gateway_url, config.gateway_token_file),
