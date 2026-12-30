@@ -29,4 +29,5 @@ Pasa el ratón por el nombre para ver los casos y el identificador.
 ## Botones
 
 - **Casos de prueba** abre los casos y el formulario para [medir](pantalla-casos-de-prueba).
+- **Analista** abre los intentos de Claude de [mejorar la review](pantalla-analista).
 - **Recargar** vuelve a pedir la lista. No se actualiza sola.

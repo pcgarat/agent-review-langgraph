@@ -39,6 +39,7 @@ export type SectionId =
   | 'sandbox'
   | 'ingesta'
   | 'trazas'
+  | 'analista'
   | 'credenciales'
 
 export type VcsProvider = 'twg' | 'github'
@@ -140,6 +141,14 @@ export const SECTIONS: readonly SectionSpec[] = [
     summary:
       'Reintento de un paso del grafo, y de un lote si el proveedor corta la respuesta, ' +
       'sin sacar la revisión de la cola.',
+  },
+  {
+    id: 'analista',
+    menu: 'grafo',
+    title: 'Analista',
+    summary:
+      'Modelo y topes de Claude cuando mejora el grafo por su cuenta. ' +
+      'Cuentan para la siguiente sesión; una ya empezada no cambia.',
   },
   {
     id: 'servidores',
@@ -894,6 +903,49 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     section: 'trazas',
     group: 'LangSmith',
     help: 'URL del proyecto en LangSmith, copiada del navegador tras la primera traza. Vacía: la ficha no enlaza.',
+  },
+  analyst_model: {
+    label: 'Modelo del analista',
+    section: 'analista',
+    group: 'Modelo',
+    help:
+      'Modelo de Claude Code en una sesión del analista: un alias o un id. Vacío: el del CLI. ' +
+      'No es el de las revisiones ni el del grafo que mide.',
+  },
+  analyst_max_calls: {
+    label: 'Llamadas por sesión',
+    section: 'analista',
+    group: 'Topes',
+    integer: true,
+    bounds: { min: 1, max: 5000 },
+    help: 'Llamadas al modelo del grafo que puede gastar una sesión. Al llegar, la pasarela corta.',
+  },
+  analyst_timeout_s: {
+    label: 'Tiempo por sesión',
+    section: 'analista',
+    group: 'Topes',
+    bounds: { min: 300, max: 21600 },
+    help: 'Segundos que puede trabajar Claude en una sesión. Pasados, la sesión se corta.',
+  },
+  analyst_judge_max_calls: {
+    label: 'Llamadas del juez',
+    section: 'analista',
+    group: 'Topes',
+    integer: true,
+    bounds: { min: 1, max: 20000 },
+    help:
+      'Llamadas que puede gastar el juez en medir la propuesta de una sesión, aparte de las de la sesión. ' +
+      'Si no le alcanzan para un grupo de casos, no lo empieza.',
+  },
+  analyst_daily_max_calls: {
+    label: 'Llamadas por día',
+    section: 'analista',
+    group: 'Topes',
+    integer: true,
+    bounds: { min: 1, max: 50000 },
+    help:
+      'Llamadas que suman las sesiones creadas en el mismo día, en hora UTC, con las de su juez. ' +
+      'A una sesión nueva solo le toca lo que queda.',
   },
   fix_delivery: {
     label: 'Formato del parche',

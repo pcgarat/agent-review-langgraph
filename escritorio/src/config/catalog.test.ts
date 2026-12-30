@@ -19,6 +19,7 @@ describe('catálogo', () => {
       'verificador',
       'parches',
       'reintentos',
+      'analista',
     ])
     expect(SECTIONS.filter((section) => section.menu === 'parametros').map((section) => section.id)).toEqual([
       'servidores',
@@ -55,7 +56,7 @@ describe('catálogo', () => {
   })
 
   it('nombra los diales que el servidor publica hoy', () => {
-    expect(Object.keys(PARAMETERS)).toHaveLength(123)
+    expect(Object.keys(PARAMETERS)).toHaveLength(128)
   })
 
   it('junta cada interruptor con su servicio y la vida de una revisión aparte del motor', () => {

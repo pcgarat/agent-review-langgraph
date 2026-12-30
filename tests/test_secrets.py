@@ -291,6 +291,7 @@ def test_los_origenes_declarados_son_los_esperados() -> None:
     origenes = {n: s.origin for n, s in secret_declarations().items()}
     terceros = {n for n, o in origenes.items() if o == "tercero"}
     assert terceros == {
+        "ANALYST_GITHUB_TOKEN",
         "CLAUDE_GIT_TOKEN",
         "TWG_BBC_TOKEN",
         "TWG_TOKEN",

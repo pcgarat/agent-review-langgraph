@@ -1919,6 +1919,78 @@ def _eval_cell_reason(conn: Any) -> None:
     )
 
 
+def _analyst_sessions(conn: Any) -> None:
+    """Sesiones del analista (090 D12). Una abierta a la vez.
+
+    El índice único parcial es lo que lo garantiza con dos peticiones concurrentes.
+    Nombra los estados cerrados: un estado abierto nuevo cuenta sin otra migración.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS analyst_sessions ("
+        "id text PRIMARY KEY, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "started_at timestamptz, "
+        "finished_at timestamptz, "
+        "actor text NOT NULL DEFAULT '', "
+        "state text NOT NULL DEFAULT 'en cola', "
+        "request jsonb NOT NULL, "
+        "base_sha text NOT NULL DEFAULT '', "
+        "head_sha text NOT NULL DEFAULT '', "
+        "branch text NOT NULL DEFAULT '', "
+        "calls bigint NOT NULL DEFAULT 0, "
+        "prompt_tokens bigint NOT NULL DEFAULT 0, "
+        "completion_tokens bigint NOT NULL DEFAULT 0, "
+        "title text NOT NULL DEFAULT '', "
+        "summary text NOT NULL DEFAULT '', "
+        "report text NOT NULL DEFAULT '', "
+        "tried jsonb NOT NULL DEFAULT '[]', "
+        "pr_url text NOT NULL DEFAULT '', "
+        "protected jsonb NOT NULL DEFAULT '[]', "
+        "error text NOT NULL DEFAULT '')"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS analyst_sessions_una_abierta "
+        "ON analyst_sessions ((true)) "
+        "WHERE state NOT IN ('hecha', 'sin mejora', 'fallida', 'cancelada')"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS analyst_sessions_por_fecha "
+        "ON analyst_sessions (created_at DESC)"
+    )
+
+
+def _analyst_judge(conn: Any) -> None:
+    """El `juez` (090 AN14): su encargo, su respuesta y las pasadas de fábrica.
+
+    El `analista` y el `juez` solo se hablan por `analyst_judgements`. `verdict` lleva
+    agregados: ni un nombre ni una etiqueta de un caso apartado.
+    """
+    conn.execute(
+        "ALTER TABLE analyst_sessions "
+        "ADD COLUMN IF NOT EXISTS verdict jsonb NOT NULL DEFAULT '{}', "
+        "ADD COLUMN IF NOT EXISTS judge_calls bigint NOT NULL DEFAULT 0"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS analyst_judgements ("
+        "session_id text PRIMARY KEY REFERENCES analyst_sessions (id) ON DELETE CASCADE, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "beat_at timestamptz NOT NULL DEFAULT now(), "
+        "finished_at timestamptz, "
+        "state text NOT NULL DEFAULT 'pedido', "
+        "progress text NOT NULL DEFAULT '', "
+        "request jsonb NOT NULL, "
+        "verdict jsonb)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS analyst_factory_passes ("
+        "key text NOT NULL, "
+        "case_key text NOT NULL, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "passes jsonb NOT NULL, "
+        "PRIMARY KEY (key, case_key))"
+    )
+
+
 def orchestrator_guides_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0028`: `node_prompts` con la guía de `depth`, `intent` y `select`.
 
@@ -2250,11 +2322,11 @@ def _bindings_to_dials(conn: Any) -> None:
     _write_revision(conn, bindings_to_dials, "migracion-0017")
 
 
-# Reasignación de fábrica (031): se sube el modelo por defecto de un rol (calidad).
+# Reasignación de fábrica (0033): se sube el modelo por defecto de un rol (calidad).
 # Un dial que aún guarda el valor de fábrica anterior pasa al nuevo; un valor que el
 # operador publicó a propósito (otro modelo, `off` o vacío) se conserva. El
 # verificador, además, cambia de familia (Qwen → GLM) para no repetir el mismo error.
-_MODEL_DEFAULTS_0031: Mapping[str, tuple[str, frozenset[str]]] = {
+_MODEL_DEFAULTS_0033: Mapping[str, tuple[str, frozenset[str]]] = {
     "correctness": ("qwen4-max", frozenset({"deepseek-v4-flash", "deepseek-v4-flash-revisor"})),
     "security": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
     "arch": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
@@ -2268,13 +2340,13 @@ _MODEL_DEFAULTS_0031: Mapping[str, tuple[str, frozenset[str]]] = {
 
 
 def model_defaults_document(published: Mapping[str, object] | None) -> dict[str, object]:
-    """Documento que deja `0031`: los diales con el modelo de fábrica anterior pasan al nuevo.
+    """Documento que deja `0033`: los diales con el modelo de fábrica anterior pasan al nuevo.
 
-    Solo toca los valores listados en `_MODEL_DEFAULTS_0031`. Un dial ausente no se
+    Solo toca los valores listados en `_MODEL_DEFAULTS_0033`. Un dial ausente no se
     escribe (sigue con el default del código); uno en `off` o vacío tampoco.
     """
     document = dict(published or {})
-    for role, (nuevo, anteriores) in _MODEL_DEFAULTS_0031.items():
+    for role, (nuevo, anteriores) in _MODEL_DEFAULTS_0033.items():
         key = f"llm_model_{role}"
         actual = document.get(key)
         if isinstance(actual, str) and actual.strip() in anteriores:
@@ -2283,7 +2355,7 @@ def model_defaults_document(published: Mapping[str, object] | None) -> dict[str,
 
 
 def _model_defaults(conn: Any) -> None:
-    _write_revision(conn, model_defaults_document, "migracion-0031")
+    _write_revision(conn, model_defaults_document, "migracion-0033")
 
 
 MIGRATIONS: tuple[Migration, ...] = (
@@ -2317,7 +2389,9 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(28, "guias_del_orquestador", _orchestrator_guides),
     Migration(29, "casos_apartados", _eval_heldout_cases),
     Migration(30, "motivo_del_veredicto", _eval_cell_reason),
-    Migration(31, "diales_de_modelo_actualizados", _model_defaults),
+    Migration(31, "sesiones_del_analista", _analyst_sessions),
+    Migration(32, "juez_del_analista", _analyst_judge),
+    Migration(33, "diales_de_modelo_actualizados", _model_defaults),
 )
 
 

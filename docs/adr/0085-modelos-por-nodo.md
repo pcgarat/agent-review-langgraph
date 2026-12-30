@@ -48,7 +48,7 @@ La asignación se refleja en dos sitios, por el contrato de diales
 - **Fábrica** (despliegues nuevos y «Restaurar valores»): los defaults de
   `Settings` y la siembra `MODELS_REGISTRY_SEED`, con sus techos en `OUTPUT_CAPS`
   y los `bindings` que copia la `0017`.
-- **Bases ya desplegadas**: la migración `0031` reasigna cada dial que aún
+- **Bases ya desplegadas**: la migración `0033` reasigna cada dial que aún
   guarda el modelo de fábrica anterior al nuevo, sin tocar un valor que el
   operador publicó a propósito (`off`, vacío u otro modelo).
 
@@ -63,7 +63,7 @@ La asignación se refleja en dos sitios, por el contrato de diales
 - El verificador ya no comparte familia con las personas: la regla «el
   verificador no comparte modelo con una persona encendida» se cumple por
   construcción.
-- La migración `0031` no activa el orquestador donde estaba vacío (decisión
+- La migración `0033` no activa el orquestador donde estaba vacío (decisión
   previa de no llamar); solo reasigna el que ya estaba en `deepseek-v4-flash`.
 
 ## Alternativas descartadas

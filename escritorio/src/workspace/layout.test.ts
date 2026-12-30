@@ -220,6 +220,28 @@ describe('disposición guardada', () => {
     }
   })
 
+  it('restaura la lista del analista y una sesión abierta', () => {
+    const panels = Object.fromEntries(
+      [...DESK_IDS.map((id) => [id, id === 'evaluaciones' ? 'evalNav' : 'launch']), ['analyst', 'analyst'], ['analyst:an-1a2b3c4d', 'analyst']].map(
+        ([id = '', contentComponent]) => [id, { id, contentComponent }],
+      ),
+    )
+    localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: LAYOUT_SCHEMA_VERSION,
+        updatedAt: '2026-12-28',
+        area: 'desk',
+        layouts: { desk: { grid: dock.grid, panels } },
+      }),
+    )
+    const api = createApi()
+    restoreLayout(asDock(api))
+    expect(api.panels.map((panel) => panel.id)).toEqual([...DESK_IDS, 'analyst', 'analyst:an-1a2b3c4d'])
+    expect(panelCloses('analyst')).toBe(true)
+    expect(panelCloses('analyst:an-1a2b3c4d')).toBe(true)
+  })
+
   it('una disposición de la versión 4 cae a la de configuración', () => {
     localStorage.setItem(
       LAYOUT_STORAGE_KEY,

@@ -7,6 +7,7 @@ import { causeOf, conclusionOf, configOf, difficultyOf, gateOf, originOf, runMod
 import { HelpTip } from '@/help/HelpTip'
 import { openCandidate } from '@/panels/desk/evalTabs'
 import { failureText } from '@/panels/desk/goldset'
+import { ImproveWithClaude } from '@/panels/desk/ImproveWithClaude'
 import { openMainReview } from '@/panels/desk/reviewTabs'
 import { RoleReport, type RoleTotals } from '@/panels/desk/RoleReport'
 import { foundText, percentText, runTabTitle, runTitle, runWhen, type RunSummary } from '@/panels/desk/runLabel'
@@ -332,6 +333,7 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
             title={<HelpTip term="prueba-de-regresion">{strict.text}</HelpTip>}
           />
         ) : null}
+        {run.conclusion !== '' ? <ImproveWithClaude runId={run.id} containerApi={containerApi} /> : null}
         <Table<CellRow>
           size="small"
           pagination={false}
