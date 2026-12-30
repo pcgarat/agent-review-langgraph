@@ -75,7 +75,7 @@ def demote(user: str = CLAUDE_USER) -> Callable[[], None] | None:
     return _drop
 
 
-def give_to_claude(path: Path, user: str = CLAUDE_USER) -> None:
+def give_to(path: Path, user: str) -> None:
     """Cede un directorio (sin recorrerlo). No hace nada si el proceso no es root."""
     if os.geteuid() != 0:
         return

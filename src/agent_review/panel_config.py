@@ -18,6 +18,7 @@ from agent_review.settings import (
     ANALYST_CALLS_MAX,
     ANALYST_CALLS_MIN,
     ANALYST_DAILY_CALLS_MAX,
+    ANALYST_JUDGE_CALLS_MAX,
     ANALYST_TIMEOUT_MAX_S,
     ANALYST_TIMEOUT_MIN_S,
     CLAUDE_PANEL_TIMEOUT_MAX_S,
@@ -76,6 +77,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "llm_context_safety_margin": (0, 1),
     # Analista (090 D12). Ningún tope se apaga: sin nadie delante hace falta uno.
     "analyst_max_calls": (ANALYST_CALLS_MIN, ANALYST_CALLS_MAX),
+    "analyst_judge_max_calls": (ANALYST_CALLS_MIN, ANALYST_JUDGE_CALLS_MAX),
     "analyst_timeout_s": (ANALYST_TIMEOUT_MIN_S, ANALYST_TIMEOUT_MAX_S),
     "analyst_daily_max_calls": (ANALYST_CALLS_MIN, ANALYST_DAILY_CALLS_MAX),
 }

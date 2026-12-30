@@ -564,7 +564,9 @@ def test_la_memoria_dice_que_se_probo_y_si_acabo_en_pr(bench: Bench) -> None:
     empty = bench.session()
     bench.close(empty, FAILED)
     done = bench.session()
-    bench.close(done, DONE, tried=tried, **hidden)
+    # De lo que dijo el `juez` solo sale si la aceptó (D7).
+    verdict = {"verdict": "empeora", "reason": "MOTIVO", "held": {"factory": {"recall": 0.123}}}
+    bench.close(done, DONE, tried=tried, verdict=verdict, **hidden)
 
     prepared, files = _inputs(bench)
     memory = files["sesiones.json"]["sesiones"]
@@ -572,13 +574,35 @@ def test_la_memoria_dice_que_se_probo_y_si_acabo_en_pr(bench: Bench) -> None:
         (done.id, True),
         (failed.id, False),
     ]
+    assert [item["aceptada"] for item in memory] == [False, None]
     assert memory[1]["nodo_pedido"] == "verifier"
     assert memory[1]["probado"] == [
         {"nodo": "verifier", "hipotesis": "lee poco", "resultado": "empeora"}
     ]
     text = (prepared.inputs / "sesiones.json").read_text(encoding="utf-8")
-    for word in ("INFORME", "RESUMEN", "ERROR", "URL", "juez"):
+    for word in ("INFORME", "RESUMEN", "ERROR", "URL", "juez", "MOTIVO", "0.123"):
         assert word not in text
+
+
+@pytest.mark.parametrize(
+    ("verdict", "aceptada"),
+    [
+        ("mejora", True),
+        ("empeora", False),
+        ("no concluyente", False),
+        # No llegó a saberlo: no es un rechazo.
+        ("muestra insuficiente", None),
+        ("invalida", None),
+        ("no juzgada", None),
+    ],
+)
+def test_lo_que_el_juez_no_pudo_medir_no_consta_como_rechazado(
+    bench: Bench, verdict: str, aceptada: bool | None
+) -> None:
+    tried = [{"node": "verifier", "hypothesis": "lee poco", "result": "mejora"}]
+    bench.close(bench.session(), DONE, tried=tried, verdict={"verdict": verdict})
+    _, files = _inputs(bench)
+    assert [item["aceptada"] for item in files["sesiones.json"]["sesiones"]] == [aceptada]
 
 
 def test_si_las_mediciones_no_se_leen_el_motivo_no_copia_el_error(

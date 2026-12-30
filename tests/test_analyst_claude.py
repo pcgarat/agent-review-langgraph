@@ -337,7 +337,7 @@ def test_una_linea_enorme_se_descarta(bench: _Bench, monkeypatch: pytest.MonkeyP
 
 def test_sin_root_no_se_barre_ningun_usuario(monkeypatch: pytest.MonkeyPatch) -> None:
     """`kill(-1)` sin bajar de usuario se llevaría por delante al que lo lanza."""
-    monkeypatch.setattr(module, "demote", lambda: None)
+    monkeypatch.setattr(module, "demote", lambda _user: None)
 
     def _nunca(*_: object, **__: object) -> None:
         raise AssertionError("no debería lanzar nada")

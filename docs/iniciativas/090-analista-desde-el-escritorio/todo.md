@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-27
+Última modificación: 2026-12-30 | Creado: 2026-12-27
 
 # Tareas — El analista trabaja solo desde el escritorio (090)
 
@@ -63,11 +63,12 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       de la [092](../archivo/092-repetidos-no-son-falsos/spec.md) y volver a cargarlos, sin
       que el analista vea las etiquetas ni el cambio (su D8). Viene de HR14. Va antes de
       AN13: con etiquetas estrechas, los apartados dan por perdidos defectos encontrados.
-- [ ] **AN13** Medir los apartados en vivo para una candidata: fábrica y candidata, *k*
+- [x] **AN13** Medir los apartados en vivo para una candidata: fábrica y candidata, *k*
       pasadas y umbral de ruido.
-- [ ] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni
+- [x] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni
       git, salida solo agregada. Test de que una rama que toca el examen no se juzga.
-- [ ] **AN15** La tabla del `juez` en el PR, y la propuesta de configuración en el borrador.
+- [x] **AN15** La tabla del `juez` en el PR, y la propuesta de configuración en el borrador.
+      Desde el 2026-12-30, la del PR lleva solo los vistos (D7).
 
 **Checkpoint D.** Un PR con su veredicto en vistos y apartados.
 

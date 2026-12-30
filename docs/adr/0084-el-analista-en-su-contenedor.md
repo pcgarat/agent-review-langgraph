@@ -39,6 +39,10 @@ stack llega a los dos, y a los puertos del host.
    harness, el matcher, la skill o los workflows no se juzga: la revisa una persona.
 6. **Juzga otro.** El `juez` mide la rama con el harness de `main` y con casos que
    Claude no ha visto. A Claude solo le llega si se aceptó o no.
+   *Matiz del 2026-12-28:* el veredicto no decide si hay PR. Se abre siempre y lo lleva
+   dentro, también cuando el `juez` no confirma la mejora o no contesta.
+   *Matiz del 2026-12-30:* las cifras de los casos apartados no van en el PR, que es
+   público y Claude puede leer; se ven en el escritorio.
 7. **La autonomía es un dial con tres niveles,** `propone`, `aplica` y `aplica-todo`.
    De fábrica, `propone`. Aplicar algo sin una persona exige la puerta de D9.
 

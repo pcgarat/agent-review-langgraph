@@ -21,6 +21,7 @@ QUEUED = "en cola"
 PREPARING = "preparando"
 WORKING = "trabajando"
 CHECKING = "comprobando"
+JUDGING = "juzgando"
 PUBLISHING = "publicando"
 # Estados cerrados.
 DONE = "hecha"  # hay PR
@@ -28,7 +29,7 @@ NO_GAIN = "sin mejora"
 FAILED = "fallida"
 CANCELLED = "cancelada"
 
-OPEN_STATES = (QUEUED, PREPARING, WORKING, CHECKING, PUBLISHING)
+OPEN_STATES = (QUEUED, PREPARING, WORKING, CHECKING, JUDGING, PUBLISHING)
 CLOSED_STATES = (DONE, NO_GAIN, FAILED, CANCELLED)
 
 
@@ -52,6 +53,8 @@ class SessionRequest:
     node: str = ""
     # Modelo del CLI. Vacío: el del CLI.
     model: str = ""
+    # Tope del `juez`, aparte del de Claude. Cero: esta sesión no se juzga.
+    judge_max_calls: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -64,6 +67,7 @@ class SessionRequest:
             run_id=str(raw.get("run_id") or ""),
             node=str(raw.get("node") or ""),
             model=str(raw.get("model") or ""),
+            judge_max_calls=int(raw.get("judge_max_calls") or 0),
         )
 
 
@@ -101,6 +105,10 @@ class AnalystSession:
     pr_url: str = ""
     # Rutas del examen que toca la rama: con alguna, no se juzga (D5).
     protected: list[str] = field(default_factory=list)
+    # Lo que dijo el `juez` (`Verdict.to_dict`). Vacío: aún no ha contestado.
+    verdict: dict[str, Any] = field(default_factory=dict)
+    # Lo que gastó el `juez`, aparte de `usage`, que es lo de Claude. Solo lo escribe él.
+    judge_calls: int = 0
     # Por qué acabó `fallida` o `cancelada`.
     error: str = ""
 
@@ -118,6 +126,8 @@ class Outcome:
     summary: str = ""
     report: str = ""
     tried: tuple[dict[str, str], ...] = ()
+    # La configuración candidata que propone. Solo hace falta si la rama trae varias.
+    candidate: str = ""
 
 
 @dataclass(frozen=True)

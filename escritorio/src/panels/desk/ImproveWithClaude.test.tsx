@@ -82,6 +82,8 @@ describe('Mejorar con Claude', () => {
     expect(screen.getByLabelText('Tope de llamadas')).toHaveValue('200')
     expect(screen.getByLabelText('Tope de tiempo, en minutos')).toHaveValue('120')
     expect(screen.getByText(/12 de 600 llamadas/)).toBeTruthy()
+    // Al juez le toca lo que queda del día: 600 − 12 − 200.
+    expect(screen.getByText(/hasta 388 llamadas más/)).toBeTruthy()
     expect(harness.post).not.toHaveBeenCalled()
     fireEvent.click(launch)
     await waitFor(() =>

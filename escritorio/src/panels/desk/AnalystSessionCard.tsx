@@ -21,6 +21,7 @@ import {
 import { openEval } from '@/panels/desk/evalTabs'
 import { failureText } from '@/panels/desk/goldset'
 import { SpendBar } from '@/panels/desk/ImproveWithClaude'
+import { JudgeVerdict } from '@/panels/desk/JudgeVerdict'
 import { roleLabel } from '@/panels/desk/RoleReport'
 import { runWhen } from '@/panels/desk/runLabel'
 
@@ -110,6 +111,15 @@ export function AnalystSessionCard({ sessionId, containerApi }: { sessionId: str
                 </Flex>
               ),
             },
+            ...(session.judge_calls > 0
+              ? [
+                  {
+                    key: 'judge',
+                    label: <HelpTip term="gasto-del-juez">Gasto del juez</HelpTip>,
+                    children: callsText(session.judge_calls, request.judge_max_calls),
+                  },
+                ]
+              : []),
             {
               key: 'time',
               label: <HelpTip term="tope-de-tiempo">Tiempo</HelpTip>,
@@ -117,7 +127,7 @@ export function AnalystSessionCard({ sessionId, containerApi }: { sessionId: str
             },
           ]}
         />
-        {session.closed ? <Result session={session} /> : <CancelSession session={session} onCancelled={update} />}
+        {session.closed ? <Result session={session} containerApi={containerApi} /> : <CancelSession session={session} onCancelled={update} />}
         <Steps steps={steps} closed={session.closed} />
       </Flex>
     </div>
@@ -177,10 +187,11 @@ function CancelSession({
   )
 }
 
-function Result({ session }: { session: AnalystSession }) {
+function Result({ session, containerApi }: { session: AnalystSession; containerApi: DockviewApi }) {
   return (
     <Flex vertical gap={16} component="section" aria-label="Resultado">
       <Verdict session={session} />
+      <JudgeVerdict session={session} containerApi={containerApi} />
       {session.protected.length > 0 ? (
         <Alert
           type="warning"
@@ -221,19 +232,36 @@ function Result({ session }: { session: AnalystSession }) {
   )
 }
 
+/** Con PR, qué se puede esperar de él según el juez. */
+function opened(verdict: string | undefined): { type: 'success' | 'warning'; title: string; advice: string } {
+  if (verdict === 'mejora') {
+    return {
+      type: 'success',
+      title: 'El juez confirma la mejora y hay un PR',
+      advice: 'Mejora también en casos que Claude no ha visto.',
+    }
+  }
+  const advice = 'Las cifras del informe las ha medido el propio Claude.'
+  if (verdict === undefined || verdict === 'no juzgada') {
+    return { type: 'warning', title: 'Hay un PR, pero el juez no lo ha medido', advice }
+  }
+  return { type: 'warning', title: 'Hay un PR, pero el juez no confirma la mejora', advice }
+}
+
 /** Cómo acabó, con lo que toca hacer ahora. */
 function Verdict({ session }: { session: AnalystSession }) {
   const link = prLink(session.pr_url)
   if (session.state === 'hecha') {
+    const { type, title, advice } = opened(session.verdict?.verdict)
     return (
       <Alert
-        type="success"
+        type={type}
         showIcon
-        title="Claude dice que mejora y ha abierto un PR"
+        title={title}
         description={
           link === null
             ? 'El enlace al PR no es válido y no se muestra. Búscalo en GitHub.'
-            : 'Las cifras las ha medido el propio Claude. Revisa el PR antes de aceptarlo: no se aplica solo.'
+            : `${advice} Revisa el PR antes de aceptarlo: no se aplica solo.`
         }
         action={
           link === null ? undefined : (

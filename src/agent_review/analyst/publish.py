@@ -26,6 +26,7 @@ from agent_review.analyst.model import (
     GuardResult,
     branch_of,
 )
+from agent_review.analyst.verdict import NOT_JUDGED, Verdict
 from agent_review.git_remote import clone_remote, credential_env, require_repo
 
 _API_URL = "https://api.github.com"
@@ -35,6 +36,7 @@ _BODY_LIMIT = 65_000
 _REPORT_LIMIT = 40_000
 _SUMMARY_LIMIT = 4_000
 _TITLE_LIMIT = 100
+_REASON_LIMIT = 300
 _PATHS_SHOWN = 50
 # Lo que `git push` necesita de la red del contenedor. Ningún secreto.
 _NETWORK_ENV = (
@@ -291,8 +293,7 @@ def pr_body(session: AnalystSession, result: GuardResult) -> str:
     parts = [
         f"Propuesta del analista, sesión `{session.id}`. La ha escrito Claude Code y no la "
         "ha revisado nadie.",
-        "**Las cifras son las que midió Claude.** Todavía no hay un `juez` que las repita "
-        "en los casos apartados.",
+        *_verdict_section(session),
     ]
     if result.protected:
         shown = [f"- {_code(path)}" for path in result.protected[:_PATHS_SHOWN]]
@@ -324,6 +325,48 @@ def pr_body(session: AnalystSession, result: GuardResult) -> str:
         f"cabeza `{session.head_sha[:12]}`.",
     ]
     return "\n\n".join(parts) + "\n"
+
+
+def _verdict_section(session: AnalystSession) -> list[str]:
+    """El veredicto del `juez` y su tabla de los vistos.
+
+    De los apartados no sale ni una cifra: el PR es público y la sesión siguiente podría
+    leerlo y ajustar contra ellas (D7).
+    """
+    if not session.verdict:
+        return ["**Las cifras son las que midió Claude.** El `juez` no ha contestado."]
+    verdict = Verdict.from_dict(session.verdict)
+    parts = ["## El juez", f"**Veredicto: {verdict.verdict}.**"]
+    # El motivo puede copiar una clave del YAML de Claude: en una línea y como código, para
+    # que no pinte otro veredicto. El de los apartados se queda en el escritorio.
+    if verdict.reason and verdict.held is None:
+        parts[-1] += f" Motivo: {_code(_line(verdict.reason)[:_REASON_LIMIT])}."
+    if verdict.verdict == NOT_JUDGED:
+        parts.append("Las cifras de este PR son las que midió Claude.")
+    if (seen := verdict.seen) is not None and seen.factory:
+        rows = [
+            f"| Vistos ({seen.cases}) | {metric} | {_number(before)} | "
+            f"{_number(seen.candidate.get(metric))} | {_number(seen.noise.get(metric))} | "
+            f"{seen.verdict} |"
+            for metric, before in seen.factory.items()
+        ]
+        head = "| Casos | Métrica | Fábrica | Candidata | Ruido | Grupo |\n" + "|---" * 6 + "|"
+        parts.append(head + "\n" + "\n".join(rows))
+        parts.append(
+            f"Media de {verdict.passes} pasadas en vivo por lado, con el harness de `main`. "
+            "Un cambio menor que el ruido no cuenta."
+        )
+    if verdict.held is not None:
+        parts.append(
+            "El veredicto cuenta también los casos apartados. Sus cifras no se publican: están "
+            "en la ficha de la sesión, en el escritorio."
+        )
+    parts.append(f"Gasto del juez: {verdict.usage.calls} llamadas.")
+    return parts
+
+
+def _number(value: float | None) -> str:
+    return "—" if value is None else f"{value:.4g}"
 
 
 def _line(text: str) -> str:

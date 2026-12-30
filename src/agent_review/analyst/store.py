@@ -19,6 +19,7 @@ from agent_review.analyst.model import (
     CHECKING,
     CLOSED_STATES,
     FAILED,
+    JUDGING,
     OPEN_STATES,
     PREPARING,
     PUBLISHING,
@@ -35,7 +36,7 @@ from agent_review.analyst.model import (
 logger = logging.getLogger(__name__)
 
 # Empezadas: un reinicio las deja a medias. `en cola` no ha gastado nada y sigue.
-STARTED_STATES = (PREPARING, WORKING, CHECKING, PUBLISHING)
+STARTED_STATES = (PREPARING, WORKING, CHECKING, JUDGING, PUBLISHING)
 _STATES = OPEN_STATES + CLOSED_STATES
 _ONE_OPEN_INDEX = "analyst_sessions_una_abierta"
 _BUSY = "ya hay una sesión del analista abierta: espera a que acabe o cancélala"
@@ -97,6 +98,7 @@ class InMemoryAnalystStore:
             changed.request = current.request
             changed.actor = current.actor
             changed.created_at = current.created_at
+            changed.judge_calls = current.judge_calls
             self._items[session.id] = changed
 
     def claim(self, session_id: str) -> AnalystSession | None:
@@ -122,7 +124,9 @@ class InMemoryAnalystStore:
     def calls_since(self, moment: datetime) -> int:
         with self._lock:
             return sum(
-                item.usage.calls for item in self._items.values() if item.created_at >= moment
+                item.usage.calls + item.judge_calls
+                for item in self._items.values()
+                if item.created_at >= moment
             )
 
     def close_open(self, *, reason: str) -> list[str]:
@@ -136,7 +140,7 @@ class InMemoryAnalystStore:
 
 
 class PostgresAnalystStore:
-    """Tabla `analyst_sessions` (migración 31)."""
+    """Tabla `analyst_sessions` (migraciones 31 y 32)."""
 
     def __init__(self, database_url: str, *, timeout: int = 2) -> None:
         self._url = database_url
@@ -185,7 +189,8 @@ class PostgresAnalystStore:
                 "UPDATE analyst_sessions SET state = %s, started_at = %s, finished_at = %s, "
                 "base_sha = %s, head_sha = %s, branch = %s, calls = %s, prompt_tokens = %s, "
                 "completion_tokens = %s, title = %s, summary = %s, report = %s, "
-                "tried = %s::jsonb, pr_url = %s, protected = %s::jsonb, error = %s "
+                "tried = %s::jsonb, pr_url = %s, protected = %s::jsonb, verdict = %s::jsonb, "
+                "error = %s "
                 "WHERE id = %s",
                 (
                     session.state,
@@ -203,6 +208,7 @@ class PostgresAnalystStore:
                     _dump(session.tried),
                     _clean(session.pr_url),
                     _dump(session.protected),
+                    _dump(session.verdict),
                     _clean(session.error),
                     session.id,
                 ),
@@ -232,7 +238,8 @@ class PostgresAnalystStore:
     def calls_since(self, moment: datetime) -> int:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT coalesce(sum(calls), 0) AS n FROM analyst_sessions WHERE created_at >= %s",
+                "SELECT coalesce(sum(calls + judge_calls), 0) AS n FROM analyst_sessions "
+                "WHERE created_at >= %s",
                 (moment,),
             ).fetchone()
         return int(row["n"])
@@ -337,5 +344,7 @@ def _from_row(row: Mapping[str, Any]) -> AnalystSession:
         tried=[dict(item) for item in row["tried"]],
         pr_url=str(row["pr_url"]),
         protected=[str(item) for item in row["protected"]],
+        verdict=dict(row["verdict"]),
+        judge_calls=int(row["judge_calls"]),
         error=str(row["error"]),
     )

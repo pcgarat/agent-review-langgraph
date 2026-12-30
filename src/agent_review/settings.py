@@ -265,6 +265,7 @@ CLAUDE_PANEL_TIMEOUT_MAX_S = 21600.0
 # para lo que pide quien lanza.
 ANALYST_CALLS_MIN = 1
 ANALYST_CALLS_MAX = 5_000
+ANALYST_JUDGE_CALLS_MAX = 20_000
 ANALYST_TIMEOUT_MIN_S = 300.0
 ANALYST_TIMEOUT_MAX_S = 21600.0
 ANALYST_DAILY_CALLS_MAX = 50_000
@@ -526,6 +527,16 @@ class Settings(BaseSettings):
             "Llamadas al modelo del grafo que puede gastar una sesión. La pasarela corta ahí.",
         ),
     ] = 1000
+    # Aparte del de Claude (090 D6, enmienda del 2026-12-28). Una pasada de los siete casos
+    # son 420 llamadas; tres por lado, 2520, y unas 1800 más con cinco apartados.
+    analyst_judge_max_calls: Annotated[
+        int,
+        Dial(
+            "Analista",
+            "Llamadas que puede gastar el juez al medir la rama de una sesión. Si no "
+            "caben, el PR se abre sin juzgar.",
+        ),
+    ] = 5000
     analyst_timeout_s: Annotated[
         float,
         Dial("Analista", "Segundos que puede trabajar Claude en una sesión. Pasados, se corta."),
@@ -534,10 +545,10 @@ class Settings(BaseSettings):
         int,
         Dial(
             "Analista",
-            "Llamadas que suman las sesiones creadas en el mismo día (UTC). A una sesión "
-            "nueva solo le toca lo que queda.",
+            "Llamadas que suman las sesiones creadas en el mismo día (UTC), con las del "
+            "juez. A una sesión nueva solo le toca lo que queda.",
         ),
-    ] = 3000
+    ] = 7000
     # Modelo con el que el worker sondea el gateway del clúster para soltar lo
     # aparcado como `gateway`. No elige el modelo de una review: eso es `claude_model`.
     claude_gateway_model: Annotated[

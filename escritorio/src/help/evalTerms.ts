@@ -128,12 +128,36 @@ const SESSION_STATE: Record<string, EvalTerm> = {
   preparando: { label: 'Preparando', term: 'sesion-preparando', color: 'processing' },
   trabajando: { label: 'Trabajando', term: 'sesion-trabajando', color: 'processing' },
   comprobando: { label: 'Comprobando', term: 'sesion-comprobando', color: 'processing' },
+  juzgando: { label: 'Lo mide el juez', term: 'sesion-juzgando', color: 'processing' },
   publicando: { label: 'Abriendo el PR', term: 'sesion-abriendo-el-pr', color: 'processing' },
   hecha: { label: 'PR abierto', term: 'sesion-pr-abierto', color: 'success' },
   'sin mejora': { label: 'Sin mejora', term: 'sesion-sin-mejora', color: 'default' },
   fallida: { label: 'Fallida', term: 'sesion-fallida', color: 'error' },
   cancelada: { label: 'Cancelada', term: 'sesion-cancelada', color: 'warning' },
 }
+
+/** Lo que dice el juez de la propuesta del analista (090 AN15). */
+const JUDGE_VERDICT: Record<string, EvalTerm> = {
+  mejora: { label: 'Mejora', term: 'veredicto-mejora', color: 'success' },
+  empeora: { label: 'Empeora', term: 'veredicto-empeora', color: 'error' },
+  'no concluyente': { label: 'Sin diferencia clara', term: 'veredicto-sin-diferencia-clara', color: 'default' },
+  'muestra insuficiente': { label: 'Faltan casos', term: 'juez-faltan-casos', color: 'warning' },
+  invalida: { label: 'No se pudo medir', term: 'juez-no-se-pudo-medir', color: 'error' },
+  'no juzgada': { label: 'Sin juzgar', term: 'juez-sin-juzgar', color: 'warning' },
+}
+
+/** Las tres cifras del juez, con la clave que usa la API. Cuentan lo que se publicaría. */
+export const JUDGE_METRICS = [
+  { key: 'recall', label: 'Encontrados', term: 'juez-encontrados' },
+  { key: 'precision', label: 'Precisión', term: 'juez-precision' },
+  { key: 'trampas', label: 'Trampas', term: 'juez-trampas' },
+] as const
+
+/** Los dos grupos de casos que mide. */
+export const JUDGE_GROUPS = [
+  { key: 'seen', label: 'Casos vistos', term: 'casos-vistos' },
+  { key: 'held', label: 'Casos apartados', term: 'casos-apartados' },
+] as const
 
 /** En qué estado está una grabación oficial frente a su caso. */
 export const RECORDING_STATE = {
@@ -160,6 +184,8 @@ export const momentOf = (code: string): EvalTerm => MOMENT[code] ?? { label: cod
 export const MOMENTS = ['merged', 'policy', 'published'] as const
 export const jobStateOf = (code: string): EvalTerm =>
   JOB_STATE[code] ?? { label: code, term: 'medicion-en-marcha' }
+export const judgeVerdictOf = (code: string): EvalTerm =>
+  JUDGE_VERDICT[code] ?? { label: code, term: 'juez', color: 'default' }
 export const sessionStateOf = (code: string): EvalTerm =>
   SESSION_STATE[code] ?? { label: code, term: 'sesion-del-analista', color: 'default' }
 

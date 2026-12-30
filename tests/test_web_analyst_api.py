@@ -64,7 +64,9 @@ class Panel:
         self.config = MemoryConfigStore()
         self.instalar()
         # Topes propios: cambiar los de fábrica no tiene que tocar estos tests.
-        self.publicar(analyst_max_calls=200, analyst_daily_max_calls=600)
+        self.publicar(
+            analyst_max_calls=200, analyst_judge_max_calls=300, analyst_daily_max_calls=600
+        )
 
     def instalar(self, **otros: object) -> None:
         state = web_main.app.state
@@ -131,6 +133,7 @@ def test_lanzar_crea_la_sesion_y_encola_su_id(panel: Panel) -> None:
         "run_id": run_id,
         "node": "verifier",
         "max_calls": 50,
+        "judge_max_calls": 300,
         "timeout_s": 600,
         "model": "",
     }
@@ -146,6 +149,7 @@ def test_sin_topes_se_usan_los_publicados(panel: Panel) -> None:
         "run_id": "",
         "node": "",
         "max_calls": 80,
+        "judge_max_calls": 300,
         "timeout_s": 900,
         "model": "opus",
     }
@@ -161,6 +165,7 @@ def test_sin_confirmar_no_se_crea_nada(panel: Panel, body: dict[str, Any]) -> No
     assert found["detail"]
     assert found["estimate"] == {
         "max_calls": 200,
+        "judge_max_calls": 300,
         "timeout_s": 7200,
         "model": "",
         "calls_today": 12,
@@ -370,11 +375,28 @@ def test_la_lista_trae_la_abierta_y_los_topes(panel: Panel) -> None:
     assert body["active"] == nueva
     assert body["limits"] == {
         "max_calls": 200,
+        "judge_max_calls": 300,
         "timeout_s": 7200,
         "daily_max_calls": 600,
         "calls_today": 12,
         "model": "",
     }
+
+
+def test_al_juez_le_toca_lo_que_deja_claude_en_el_dia(panel: Panel) -> None:
+    session = panel.gastar(100)
+    # Lo que gastó el juez también cuenta en el día.
+    panel.store._items[session.id].judge_calls = 150
+    pedido = panel.lanzar(max_calls=200).json()["request"]
+    assert (pedido["max_calls"], pedido["judge_max_calls"]) == (200, 150)
+
+
+def test_el_veredicto_sale_en_la_lista(panel: Panel) -> None:
+    session = panel.gastar(7)
+    assert panel.get().json()["sessions"][0]["verdict"] is None
+    session.verdict = {"verdict": "mejora"}
+    panel.store.save(session)
+    assert panel.get().json()["sessions"][0]["verdict"] == {"verdict": "mejora"}
 
 
 def test_sin_sesiones_no_hay_abierta(panel: Panel) -> None:
@@ -523,6 +545,7 @@ def test_sin_entrar_no_se_ve_nada(panel: Panel) -> None:
     ("name", "bien", "mal"),
     [
         ("analyst_max_calls", (1, 5000), (0, 5001)),
+        ("analyst_judge_max_calls", (1, 20000), (0, 20001)),
         ("analyst_timeout_s", (300, 21600), (299, 21601)),
         ("analyst_daily_max_calls", (1, 50000), (0, 50001)),
         (

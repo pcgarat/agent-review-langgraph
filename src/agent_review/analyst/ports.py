@@ -15,6 +15,7 @@ from agent_review.analyst.model import (
     SessionRequest,
     Usage,
 )
+from agent_review.analyst.verdict import Verdict
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,10 @@ class AnalystStore(Protocol):
     def active(self) -> AnalystSession | None: ...
 
     def save(self, session: AnalystSession) -> None:
-        """Escribe todos los campos menos `id`, `request`, `actor` y `created_at`."""
+        """Escribe todos los campos menos `id`, `request`, `actor` y `created_at`.
+
+        Tampoco `judge_calls`: lo escribe el `juez`, que puede acabar después.
+        """
         ...
 
     def claim(self, session_id: str) -> AnalystSession | None:
@@ -151,6 +155,26 @@ class Guard(Protocol):
         self, session: AnalystSession, prepared: Prepared, bundle: Path, secrets: Sequence[str]
     ) -> tuple[GuardResult, str]:
         """Importa el *bundle* en `salida.git` y lo comprueba. Devuelve también el HEAD."""
+        ...
+
+
+@runtime_checkable
+class JudgeDesk(Protocol):
+    def judge(
+        self,
+        session: AnalystSession,
+        *,
+        candidate: str,
+        on_progress: Callable[[str], None],
+        cancelled: Callable[[], bool],
+    ) -> Verdict:
+        """Encarga la rama al `juez` y espera (D5). Un fallo suyo no tumba la sesión: sale
+        como `no juzgada`. Solo lanza `SessionCancelled`."""
+        ...
+
+    def abandon(self) -> None:
+        """Al arrancar: retira lo que encargó el proceso anterior. Lanza si no puede, para
+        que el arranque lo repita."""
         ...
 
 

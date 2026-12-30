@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, ApiError } from '@/api/client'
+import type { Proposal } from '@/config/proposal'
 import { useWorkspace } from '@/config/workspace'
 import { failureText } from '@/panels/desk/goldset'
 import { useSession } from '@/session/session'
@@ -23,6 +24,30 @@ export interface TriedItem {
   resultado?: string
 }
 
+type JudgeFigures = Record<string, number | null>
+
+/** Un grupo de casos medido por el juez. De los apartados solo llega esta suma. */
+export interface JudgeGroup {
+  verdict: string
+  cases: number
+  labels: number
+  reason: string
+  factory: JudgeFigures
+  candidate: JudgeFigures
+  noise: JudgeFigures
+}
+
+export interface JudgeResult {
+  verdict: string
+  reason: string
+  seen: JudgeGroup | null
+  held: JudgeGroup | null
+  passes: number
+  usage: AnalystUsage
+  /** Los ajustes que midió. Vacío si la propuesta es solo código. */
+  proposal: Proposal
+}
+
 export interface AnalystSession {
   id: string
   state: string
@@ -31,8 +56,19 @@ export interface AnalystSession {
   created_at: string | null
   started_at: string | null
   finished_at: string | null
-  request: { run_id: string; node: string; max_calls: number; timeout_s: number; model: string }
+  request: {
+    run_id: string
+    node: string
+    max_calls: number
+    timeout_s: number
+    model: string
+    judge_max_calls: number
+  }
   usage: AnalystUsage
+  /** Lo que lleva gastado el juez, aparte de `usage`. */
+  judge_calls: number
+  /** `null` hasta que contesta el juez, y siempre si no llegó a haber propuesta. */
+  verdict: JudgeResult | null
   title: string
   summary: string
   pr_url: string
@@ -48,6 +84,8 @@ export interface AnalystLimits {
   timeout_s: number
   daily_max_calls: number
   calls_today: number
+  /** Aparte de `max_calls`: lo que puede gastar el juez en medir la propuesta. */
+  judge_max_calls: number
   model: string
 }
 
