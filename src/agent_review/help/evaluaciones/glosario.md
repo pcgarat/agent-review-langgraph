@@ -481,7 +481,9 @@ Se copió a su caso en algún momento, pero la oficial de hoy es otra: ya no coi
 
 ### No se puede medir {#no-se-puede-medir}
 
-La grabación no se reproduce con el código de hoy: no serviría como oficial. El motivo dice por qué; lo normal es que se grabara con un prompt viejo o que el fichero esté roto. Graba otra.
+La grabación no se reproduce con el código de hoy: no serviría como oficial. El motivo dice por qué; lo normal es que se grabara con un prompt viejo o que el fichero esté roto.
+
+Si la ficha avisa de que `web` lleva otro código, haz `make up` antes de nada: puede que la grabación esté bien. Si no, graba otra.
 
 ### Provisional caducada {#provisional-caducada}
 

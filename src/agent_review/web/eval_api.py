@@ -45,7 +45,7 @@ from agent_review.eval_runs import (
     EvalRunStore,
     EvalRunUnavailable,
     PostgresEvalRunStore,
-    code_digest,
+    measure_digest,
 )
 from agent_review.gold_git import recording_relpath
 from agent_review.goldset import GoldsetError, goldset_root, list_cases
@@ -74,6 +74,8 @@ _GIT_TIMEOUT_S = 60.0
 # `stack-status`. Si `web` corta antes, da por fallido lo que puede acabar bien.
 _GIT_WRITE_TIMEOUT_S = 300.0
 _CONNECT_TIMEOUT_S = 5.0
+# La huella solo da un aviso: la ficha no espera más por ella.
+_DIGEST_TIMEOUT_S = 5.0
 
 
 class EvalJobBody(BaseModel):
@@ -315,21 +317,20 @@ def get_candidate(
         body = candidate_diff(found, root=_root(request), candidates=candidates)
     except EvalRefused as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-    try:
-        ready = _commit_ready(request)
-    except HTTPException:
-        # `stack-status` no responde: no se sabe si `web` lleva el código de la rama.
-        ready = {}
-    body["code_matches"] = _code_matches(ready)
+    body["code_matches"] = _code_matches(request)
     return body
 
 
-def _code_matches(ready: dict[str, object]) -> bool | None:
-    """Si `web` lleva el código de la rama; `None` si no se sabe (093 D4)."""
-    rama = str(ready.get("code_digest") or "")
+def _code_matches(request: Request) -> bool | None:
+    """Si `web` lleva el código y los prompts de la rama; `None` si no se sabe (093 D4)."""
+    try:
+        rama = _branch_digest(request)
+    except HTTPException:
+        # `stack-status` no responde o es anterior a esta ruta.
+        return None
     if rama == "":
         return None
-    return rama == code_digest()
+    return rama == measure_digest()
 
 
 _MAKE_UP = "`web` lleva otro código que la rama: haz `make up` y vuelve a intentarlo"
@@ -364,7 +365,7 @@ def promote_candidate(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     except EvalRefused as exc:
         detail = str(exc)
-        if "no se puede medir" in detail and _code_matches(ready) is False:
+        if "no se puede medir" in detail and _code_matches(request) is False:
             detail = f"{detail}; {_MAKE_UP}"
         raise HTTPException(status.HTTP_409_CONFLICT, detail) from exc
     relative = recording_relpath(found.case_name, found.recording_name)
@@ -425,6 +426,14 @@ def _commit_ready(request: Request) -> dict[str, object]:
     return _stack_json("GET", "/gold/commit-ready")
 
 
+def _branch_digest(request: Request) -> str:
+    fake: Callable[[], str] | None = getattr(request.app.state, "gold_code_digest", None)
+    if fake is not None:
+        return fake()
+    payload = _stack_json("GET", "/gold/code-digest", timeout_s=_DIGEST_TIMEOUT_S)
+    return str(payload.get("code_digest") or "")
+
+
 def _commit_recording(request: Request, path: str, message: str, body: str) -> dict[str, str]:
     fake: Callable[[str, str, str], dict[str, str]] | None = getattr(
         request.app.state, "gold_commit", None
@@ -455,9 +464,17 @@ def _push_branch(request: Request, branch: str, head: str) -> dict[str, object]:
     return _stack_json("POST", "/gold/push", json={"branch": branch, "head": head})
 
 
-def _stack_json(method: str, path: str, *, json: dict[str, str] | None = None) -> dict[str, object]:
+def _stack_json(
+    method: str,
+    path: str,
+    *,
+    json: dict[str, str] | None = None,
+    timeout_s: float | None = None,
+) -> dict[str, object]:
     """Pregunta a `stack-status`. Un `504` es «no se sabe si se hizo»: solo en un POST."""
     writes = method == "POST"
+    if timeout_s is None:
+        timeout_s = _GIT_WRITE_TIMEOUT_S if writes else _GIT_TIMEOUT_S
     target = _settings().stack_status_url.strip().rstrip("/")
     if target == "":
         raise HTTPException(
@@ -469,9 +486,7 @@ def _stack_json(method: str, path: str, *, json: dict[str, str] | None = None) -
             method,
             f"{target}{path}",
             json=json,
-            timeout=httpx.Timeout(
-                _GIT_WRITE_TIMEOUT_S if writes else _GIT_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S
-            ),
+            timeout=httpx.Timeout(timeout_s, connect=_CONNECT_TIMEOUT_S),
         )
     except httpx.HTTPError as exc:
         if writes and not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):

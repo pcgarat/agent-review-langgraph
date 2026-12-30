@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-30 | Creado: 2026-12-28
 
 # Plan: solo se hace oficial una grabación que se puede medir
 
@@ -19,10 +19,13 @@ el [todo](todo.md); el porqué, en la [spec](spec.md).
   caso con la salida descartada.
 - **Inválida es lo que dice `measure_errors()`,** más un contenido que no se puede leer
   como grabación. Un código de salida `1` es una compuerta que salta y no cuenta (D2).
-- **La comparación de código usa `code_digest()`,** que ya acepta un directorio. `web`
-  calcula el suyo y `stack-status`, el de `src/agent_review` del repo. Viaja en
-  `GET /gold/commit-ready`, que `promote` ya consulta. Un `stack-status` que no lo mande
-  equivale a «no se sabe».
+- **La comparación de código usa `measure_digest()`,** que suma a los `.py` los prompts en
+  markdown (`personas/` y `references/`). `web` calcula el suyo y `stack-status`, el del
+  repo. Viaja en `GET /gold/code-digest`, aparte de las comprobaciones del commit, para
+  que abrir la ficha no llame a git ni firme. Si `stack-status` no la da en 5 s, «no se
+  sabe».
+- **El verificador se reproduce si la grabación lo trae.** El nombre del fichero no lo
+  dice; lo dicen sus llamadas.
 - **La oficial se reconoce por su contenido.** Entre las candidatas del mismo caso y
   fichero, la que da los mismos bytes con `dump()`. No hay columna ni migración nuevas.
 - **La ficha no guarda el resultado en caché.** Depende del código y del caso, y medir

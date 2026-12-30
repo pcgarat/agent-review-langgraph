@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
 
@@ -26,6 +27,7 @@ _STATE = (
     "eval_run_store",
     "goldset_root",
     "gold_commit_ready",
+    "gold_code_digest",
     "gold_commit",
     "gold_push_preview",
     "gold_push",
@@ -364,12 +366,8 @@ def test_promote_rota_avisa_hacer_up_si_web_lleva_otro_codigo(
 ) -> None:
     root = _gold_copia(tmp_path)
     web_main.app.state.goldset_root = root
-    web_main.app.state.gold_commit_ready = lambda: {
-        "ready": True,
-        "reason": "",
-        "branch": "x",
-        "code_digest": "sha256:otro-codigo",
-    }
+    web_main.app.state.gold_commit_ready = lambda: {"ready": True, "reason": "", "branch": "x"}
+    web_main.app.state.gold_code_digest = lambda: "sha256:otro-codigo"
     store = estado["eval_recording_store"]
     candidata = _candidata(store, text="otra respuesta")
     rota = store.get(candidata)
@@ -386,33 +384,45 @@ def test_promote_rota_avisa_hacer_up_si_web_lleva_otro_codigo(
 
 
 def test_la_ficha_dice_si_web_lleva_el_codigo_de_la_rama(estado: dict[str, Any]) -> None:
-    from agent_review.eval_runs import code_digest
+    from agent_review.eval_runs import measure_digest
 
+    def _no() -> dict[str, object]:
+        raise AssertionError("abrir la ficha no comprueba si se puede commitear")
+
+    def _caido() -> str:
+        raise HTTPException(503, "stack-status no responde")
+
+    web_main.app.state.gold_commit_ready = _no
+    candidata = _candidata(estado["eval_recording_store"])
+    vistos: list[object] = []
+    with TestClient(web_main.app) as client:
+        for huella in (measure_digest, lambda: "sha256:otro-codigo", lambda: "", _caido):
+            web_main.app.state.gold_code_digest = huella
+            response = client.get(f"/api/eval/candidates/{candidata}", headers=_headers())
+            assert response.status_code == 200
+            vistos.append(response.json()["code_matches"])
+    assert vistos == [True, False, None, None]
+
+
+def test_la_huella_de_la_rama_se_pide_con_un_tope_corto(
+    estado: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pedidas: list[tuple[str, float | None]] = []
+
+    def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+        pedidas.append((f"{method} {url}", kwargs["timeout"].read))
+        raise httpx.ReadTimeout("lento")
+
+    monkeypatch.setenv("STACK_STATUS_URL", "http://stack-status:8097")
+    monkeypatch.setattr("agent_review.web.eval_api.httpx.request", _request)
     candidata = _candidata(estado["eval_recording_store"])
     with TestClient(web_main.app) as client:
-        web_main.app.state.gold_commit_ready = lambda: {
-            "ready": True,
-            "reason": "",
-            "branch": "x",
-            "code_digest": code_digest(),
-        }
-        igual = client.get(f"/api/eval/candidates/{candidata}", headers=_headers()).json()
-        web_main.app.state.gold_commit_ready = lambda: {
-            "ready": True,
-            "reason": "",
-            "branch": "x",
-            "code_digest": "sha256:otro-codigo",
-        }
-        distinto = client.get(f"/api/eval/candidates/{candidata}", headers=_headers()).json()
-        web_main.app.state.gold_commit_ready = lambda: {
-            "ready": False,
-            "reason": "x",
-            "branch": "",
-        }
-        sin = client.get(f"/api/eval/candidates/{candidata}", headers=_headers()).json()
-    assert igual["code_matches"] is True
-    assert distinto["code_matches"] is False
-    assert sin["code_matches"] is None
+        response = client.get(f"/api/eval/candidates/{candidata}", headers=_headers())
+    assert response.status_code == 200
+    assert response.json()["code_matches"] is None
+    [(pedida, tope)] = pedidas
+    assert pedida.endswith("/gold/code-digest")
+    assert tope is not None and tope <= 5
 
 
 def test_la_ficha_dice_cual_es_la_oficial_y_si_se_puede_medir(

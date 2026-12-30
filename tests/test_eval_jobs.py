@@ -557,6 +557,57 @@ def test_una_grabacion_que_solo_suspende_una_compuerta_se_puede_medir() -> None:
     assert eval_jobs.measure_recording(contenido, "recorded.json", case_dir) is None
 
 
+def _grabada_con_verificador(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Una candidata de `correctness` con las llamadas del verificador, como la del escritorio."""
+    from agent_review.ports.llm import LlmReply
+
+    class _Verificador:
+        def complete(self, **_kwargs: Any) -> LlmReply:
+            return LlmReply(text='{"status": "UNVERIFIED", "reason": "sin prueba"}')
+
+    def _live(ctx: Any, *, recording: Any, role: str = "correctness", tracker: Any = None) -> Any:
+        harness = ctx.harness
+        case_dir = GOLD / "s-reembolso"
+        oficial = harness.Recording.load(case_dir / "recorded.json")
+        inner: Any = _Verificador()
+        if role != "verifier":
+            inner = harness.ReplayLlm(oficial, harness.load_case(case_dir), role=role)
+        return harness.RecordingLlm(inner, recording, role=role, tracker=tracker)
+
+    monkeypatch.setattr(eval_jobs, "_live_llm", _live)
+    grabaciones = MemoryRecordingStore()
+    run_eval(
+        EvalRequest(
+            config=CONFIG_CORRECTNESS,
+            mode="record",
+            cases=("s-reembolso",),
+            verifier=True,
+            sink="candidate",
+        ),
+        out=io.StringIO(),
+        err=io.StringIO(),
+        store=MemoryEvalRunStore(),
+        recordings=grabaciones,
+    )
+    [candidata] = grabaciones.list("s-reembolso")
+    return copy.deepcopy(dict(candidata.content))
+
+
+def test_una_grabada_con_verificador_reproduce_tambien_sus_llamadas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si solo casa el revisor, no se puede medir: el verificador también cuenta."""
+    case_dir = GOLD / "s-reembolso"
+    contenido = _grabada_con_verificador(monkeypatch)
+    suyas = [call for call in contenido["order"] if call["role"] == "verifier"]
+    assert suyas
+    assert eval_jobs.measure_recording(contenido, "recorded.json", case_dir) is None
+    for call in suyas:
+        call["fingerprint"] = "sha256:" + "0" * 64
+    motivo = eval_jobs.measure_recording(contenido, "recorded.json", case_dir)
+    assert motivo is not None and "verifier" in motivo
+
+
 def test_la_medida_no_gasta_ni_guarda_corrida(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

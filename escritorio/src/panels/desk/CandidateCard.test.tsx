@@ -248,6 +248,26 @@ describe('candidata', () => {
     )
   })
 
+  it('si no se puede medir y web lleva otro código, avisa en la ficha antes de regrabar', async () => {
+    harness.get.mockImplementation(() =>
+      Promise.resolve(detalle({ measurable: false, measure_error: 'no casa', code_matches: false })),
+    )
+    montar()
+    expect(await screen.findByText(/lleva otro código que la rama/)).toBeTruthy()
+    expect(screen.getByText(/make up/)).toBeTruthy()
+  })
+
+  it.each([
+    ['no se puede medir con el código de la rama', { measurable: false, code_matches: true }],
+    ['no se puede medir y no se sabe qué código lleva web', { measurable: false, code_matches: null }],
+    ['se puede medir aunque web lleve otro código', { measurable: true, code_matches: false }],
+  ])('la ficha no aconseja make up si %s', async (_caso, campos) => {
+    harness.get.mockImplementation(() => Promise.resolve(detalle(campos)))
+    montar()
+    await screen.findByRole('button', { name: 'Hacerla oficial' })
+    expect(screen.queryByText(/lleva otro código que la rama/)).toBeNull()
+  })
+
   it('dice «fue oficial» si se promovió pero la oficial de hoy es otra', async () => {
     harness.get.mockImplementation(() =>
       Promise.resolve(

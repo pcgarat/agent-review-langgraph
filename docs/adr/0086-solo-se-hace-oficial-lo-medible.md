@@ -1,7 +1,7 @@
 # ADR-0086 — Solo se hace oficial una grabación que se puede medir
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-12-28
+- **Fecha:** 2026-12-28 (puntos 1, 5 y 6 corregidos el 2026-12-30)
 
 Precisa el punto 2 y el punto 4 de
 [ADR-0078](0078-el-gold-set-se-opera-desde-el-escritorio.md): `web` sigue sin
@@ -33,7 +33,8 @@ Se grabó cuando el lector del gold set aún servía ficheros `.pyc`. Nada la pa
    el directorio del caso, y devuelve el motivo o `None`. La usan `promote()`,
    la ficha y el test del CI. Reproduce el caso con la configuración que da el
    fichero (`config_of_recording()`), con la salida descartada, sin guardar
-   corrida y sin llamar al modelo. En *replay* no espera entre reintentos.
+   corrida y sin llamar al modelo. En *replay* no espera entre reintentos. Si una
+   grabación de `correctness` trae llamadas del verificador, también se reproducen.
 2. **Inválida es lo que no se puede reproducir.** Solo cuenta que la medida no
    se pueda hacer: la grabación ilegible, una huella que no casa o un lote sin
    revisar. Una compuerta que salta (trampa, P0 perdido) no impide hacerla
@@ -47,14 +48,17 @@ Se grabó cuando el lector del gold set aún servía ficheros `.pyc`. Nada la pa
    parado, ocupado o atrasado. `web` sigue sin medir para nadie: no guarda
    corrida y no gasta.
 5. **Si `web` lleva otro código que la rama, se dice.** `stack-status` devuelve
-   en `GET /gold/commit-ready` la huella `code_digest()` de `src/agent_review`
-   de la rama. `web` compara con la suya: si difieren, la negativa añade que
-   hace falta `make up` y la ficha sale con ese aviso en el diálogo. No se niega
-   solo por eso, porque en desarrollo difieren casi siempre.
+   en `GET /gold/code-digest` la huella `measure_digest()` de la rama: los `.py`
+   de `src/agent_review`, las guías de `personas/` y `references/` de la skill,
+   que entran en los prompts. `web` compara con la suya: si difieren, la negativa
+   añade que hace falta `make up` y la ficha sale con ese aviso en el diálogo. No
+   se niega solo por eso, porque en desarrollo difieren casi siempre. La ruta no
+   hace las comprobaciones del commit: abrir una ficha no llama a git ni firma.
 6. **La ficha lo enseña antes de pulsar.** `GET /api/eval/candidates/{id}`
    añade `measurable`, `measure_error`, `code_matches` y `official`. Si no se
    puede medir, sale la etiqueta «no se puede medir» con el motivo y el botón
-   queda desactivado, como con «caducada». `promote()` lo vuelve a comprobar.
+   queda desactivado, como con «caducada». `promote()` lo vuelve a comprobar. Si
+   además `web` lleva otro código, la ficha pide `make up` antes de grabar otra.
 7. **Aviso si es más antigua.** Se busca qué candidata tiene el mismo contenido
    que el fichero oficial. Si la oficial se grabó después, el diálogo lo dice
    con las dos fechas. Si la oficial no salió de una candidata, no se sabe su
@@ -80,8 +84,8 @@ Se grabó cuando el lector del gold set aún servía ficheros `.pyc`. Nada la pa
   pedirla. No guarda el resultado en caché: depende del código y del caso.
 - Un cambio de prompt que invalide las oficiales pone el CI en rojo hasta
   regrabarlas. Regrabar cuesta tokens.
-- `GET /gold/commit-ready` lleva `code_digest`. Un `stack-status` que no lo
-  mande equivale a «no se sabe» y no añade el aviso.
+- `stack-status` tiene una ruta más, `GET /gold/code-digest`. Si no la tiene o no
+  contesta en 5 s, equivale a «no se sabe» y no se añade el aviso.
 
 ## Alternativas descartadas
 

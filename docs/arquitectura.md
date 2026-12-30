@@ -537,7 +537,7 @@ Medir el gold set no pasa por este worker. `POST /api/eval/jobs` deja un `EvalJo
 la petición no trae `confirm`, `web` responde `409` antes de encolar
 ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)).
 Hacer oficial una candidata sí pasa por `web`: `POST /api/eval/candidates/{id}/promote`
-reproduce antes la grabación en su caso con `measure_recording()` y, si la medida es inválida, se niega sin escribir; si vale, escribe el fichero y pide a `stack-status` el commit de ese solo path. No guarda corrida ni llama al modelo. `stack-status` trae el `code_digest` de la rama en `GET /gold/commit-ready`, y `web` compara con el suyo para avisar de que la imagen está vieja (`make up`). El push de la rama es `GET`/`POST /api/eval/push`
+reproduce antes la grabación en su caso con `measure_recording()` y, si la medida es inválida, se niega sin escribir; si vale, escribe el fichero y pide a `stack-status` el commit de ese solo path. No guarda corrida ni llama al modelo. `stack-status` da la huella del código y de los prompts de la rama (`measure_digest()`) en `GET /gold/code-digest`, y `web` la compara con la suya para avisar de que la imagen está vieja (`make up`). El push de la rama es `GET`/`POST /api/eval/push`
 ([ADR-0082](adr/0082-hacer-oficial-desde-el-escritorio.md),
 [ADR-0086](adr/0086-solo-se-hace-oficial-lo-medible.md)).
 

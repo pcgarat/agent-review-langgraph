@@ -296,6 +296,14 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
             },
           ]}
         />
+        {sinMedida && detail.code_matches === false ? (
+          <Alert
+            type="warning"
+            showIcon
+            title="Puede que la grabación esté bien: `web` lleva otro código que la rama"
+            description="Haz `make up` y vuelve a abrir esta ficha antes de grabar otra."
+          />
+        ) : null}
         {isOperador ? (
           <Flex gap={8} align="center" wrap>
             <Button type="primary" onClick={() => void replay()} disabled={bloqueada}>

@@ -18,6 +18,7 @@ from agent_review.gold_git import (
     push_branch,
     push_preview,
     recording_relpath,
+    repo_code_digest,
 )
 
 
@@ -112,23 +113,53 @@ def test_commit_ready_se_niega_sin_identidad(tmp_path: Path) -> None:
     assert "user.email" in str(ready["reason"])
 
 
-def test_commit_ready_da_la_huella_del_codigo_de_la_rama(tmp_path: Path) -> None:
-    from agent_review.eval_runs import code_digest
+def _con_codigo(root: Path) -> tuple[Path, Path]:
+    source = root / "src" / "agent_review"
+    references = root / "image" / "claude" / "skills" / "ce-code-review" / "references"
+    (source / "personas").mkdir(parents=True)
+    (references / "personas").mkdir(parents=True)
+    (source / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (source / "personas" / "select.md").write_text("elige\n", encoding="utf-8")
+    (references / "subagent-template.md").write_text("plantilla\n", encoding="utf-8")
+    (references / "personas" / "testing-reviewer.md").write_text("prueba\n", encoding="utf-8")
+    (references / "findings-schema.json").write_text("{}\n", encoding="utf-8")
+    return source, references
+
+
+@pytest.mark.parametrize(
+    "fichero",
+    [
+        "src/agent_review/a.py",
+        "src/agent_review/personas/select.md",
+        "image/claude/skills/ce-code-review/references/subagent-template.md",
+        "image/claude/skills/ce-code-review/references/personas/testing-reviewer.md",
+        "image/claude/skills/ce-code-review/references/findings-schema.json",
+    ],
+)
+def test_la_huella_de_la_rama_cambia_con_el_codigo_y_con_los_prompts(
+    tmp_path: Path, fichero: str
+) -> None:
+    from agent_review.eval_runs import measure_digest
 
     root = _repo(tmp_path)
-    source = root / "src" / "agent_review"
-    source.mkdir(parents=True)
-    (source / "a.py").write_text("x = 1\n", encoding="utf-8")
-    ready = commit_ready(root)
-    assert ready["ready"] is True
-    assert ready["code_digest"] == code_digest(source)
-    (source / "a.py").write_text("x = 2\n", encoding="utf-8")
-    assert commit_ready(root)["code_digest"] != ready["code_digest"]
+    source, references = _con_codigo(root)
+    antes = repo_code_digest(root)
+    assert antes == measure_digest(source, references)
+    (root / fichero).write_text("otra cosa\n", encoding="utf-8")
+    assert repo_code_digest(root) != antes
+
+
+def test_la_huella_no_necesita_que_se_pueda_commitear(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _con_codigo(root)
+    antes = repo_code_digest(root)
+    _git(root, "config", "--unset", "user.email")
+    assert commit_ready(root)["ready"] is False
+    assert repo_code_digest(root) == antes != ""
 
 
 def test_sin_codigo_en_la_rama_la_huella_es_vacia(tmp_path: Path) -> None:
-    root = _repo(tmp_path)
-    assert commit_ready(root)["code_digest"] == ""
+    assert repo_code_digest(_repo(tmp_path)) == ""
 
 
 def test_commit_ready_se_niega_en_head_separado(tmp_path: Path) -> None:

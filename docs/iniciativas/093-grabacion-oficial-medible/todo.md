@@ -23,7 +23,7 @@ Antes de empezar, la [092](../archivo/092-repetidos-no-son-falsos/todo.md) tiene
 - [x] **OM3** `promote()` se niega si la medida es inválida, antes de tocar el fichero.
       Tests por la API (`409`) y por `scripts/eval.py promover` (sale `2`), también con
       `--raiz` (D1).
-- [x] **OM4** `GET /gold/commit-ready` da la huella del código de la rama. La negativa
+- [x] **OM4** `GET /gold/code-digest` da la huella del código de la rama. La negativa
       dice que hay que hacer `make up` si `web` lleva otro (D3, D4).
 
 **Checkpoint B.** Una rota no se escribe ni se commitea, y el motivo se lee.
@@ -40,5 +40,8 @@ Antes de empezar, la [092](../archivo/092-repetidos-no-son-falsos/todo.md) tiene
       de «Grabación provisional», «Problemas» y el glosario.
 - [x] **OM8** Comprobarlo en el escritorio real con el contenido de `gr-7ffd8afa`, dado de
       alta como candidata nueva.
+- [x] **OM9** Revisión del PR: la huella ve los prompts en markdown y tiene su propia
+      ruta, la ficha avisa de `make up` si no se puede medir, y una grabación con
+      verificador reproduce también sus llamadas. Tests de cada una (D1, D4, D5).
 
 **Checkpoint C.** Se cumplen los «Criterios de hecho» de la spec y `make ci` está en verde.

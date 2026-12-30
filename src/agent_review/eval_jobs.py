@@ -235,7 +235,16 @@ def measure_recording(
     except Exception as exc:  # noqa: BLE001 - un contenido ilegible no se puede medir
         return f"la grabación no se puede leer: {exc}"
     config, tools = config_of_recording(recording_name)
-    request = EvalRequest(mode="report", config=config, tools=tools, recording=recording_name)
+    request = EvalRequest(
+        mode="report",
+        config=config,
+        tools=tools,
+        # El nombre del fichero no dice si se grabó con verificador: lo dicen sus llamadas.
+        # En el grafo no se pide, porque ya lo lleva.
+        verifier=config == CONFIG_CORRECTNESS
+        and any(call.get("role") == "verifier" for call in recording.calls.values()),
+        recording=recording_name,
+    )
     ctx = _Ctx(
         request=request,
         harness=harness,
