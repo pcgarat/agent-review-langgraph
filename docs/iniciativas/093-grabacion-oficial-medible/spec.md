@@ -1,8 +1,8 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-30 | Creado: 2026-12-28
 
 # Solo se hace oficial una grabación que se puede medir
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 ## Objetivo
 
@@ -61,11 +61,15 @@ Aprobadas con la spec el 2026-12-28.
   `web` no mide: sigue sin medir para nadie, no guarda corrida y no gasta. Va en un ADR
   nuevo.
 - **D4. Si `web` lleva otro código que la rama, se dice.** `web` mide con el código de su
-  imagen y el commit va a la rama. `stack-status`, que ve el repo, compara los dos con
-  `code_digest()`. Si
+  imagen y el commit va a la rama. `stack-status`, que ve el repo, da la huella de la rama
+  en `GET /gold/code-digest` y `web` la compara con la suya. Es `measure_digest()`: los
+  `.py`, las guías de `personas/` y `references/` de la skill. Si
   difieren, la negativa añade «`web` lleva otro código que la rama: haz `make up` y
   vuelve a intentarlo», y una medida válida sale con ese aviso en el diálogo. No se niega
-  solo por eso: en desarrollo difieren casi siempre.
+  solo por eso: en desarrollo difieren casi siempre. *Enmienda (2026-12-30):* la huella
+  era `code_digest()`, que no ve los prompts en markdown, y viajaba en
+  `GET /gold/commit-ready`. Si la grabación no se puede medir, el aviso sale en la propia
+  ficha, porque el botón que abre el diálogo está desactivado.
 - **D5. La ficha lo enseña antes de pulsar.** `GET /api/eval/candidates/{id}` dice si se
   puede medir. Si no, sale la etiqueta «no se puede medir» con el motivo y el botón queda
   desactivado, como con «caducada». `promote()` lo vuelve a comprobar.

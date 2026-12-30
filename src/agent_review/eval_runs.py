@@ -78,13 +78,38 @@ def code_digest(root: Path | None = None) -> str:
     """SHA-256 de los `.py` de `agent_review`, con la ruta como prefijo."""
     base = root or Path(__file__).resolve().parent
     digest = hashlib.sha256()
-    for path in sorted(base.rglob("*.py")):
-        relative = Path("src") / "agent_review" / path.relative_to(base)
-        digest.update(relative.as_posix().encode())
+    _add_files(digest, base, base.rglob("*.py"), prefix="src/agent_review")
+    return "sha256:" + digest.hexdigest()
+
+
+def measure_digest(source: Path | None = None, references: Path | None = None) -> str:
+    """Huella de lo que decide si una grabación se reproduce (093 D4).
+
+    Suma a los `.py` los textos de fábrica que entran en los prompts: las guías
+    de `personas/` y `references/` de la skill. `code_digest()` no los mira, y
+    un cambio en una guía invalida una grabación igual que uno en el código. Es
+    una huella aparte porque la de las corridas guardadas no puede cambiar.
+    """
+    if references is None:
+        from agent_review.prompt_assembly import references_root
+
+        references = references_root()
+    base = source or Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    _add_files(digest, base, base.rglob("*.py"), prefix="src/agent_review")
+    _add_files(digest, base, (base / "personas").glob("*.md"), prefix="src/agent_review")
+    texts = [path for path in references.rglob("*") if path.suffix in {".md", ".json"}]
+    _add_files(digest, references, texts, prefix="references")
+    return "sha256:" + digest.hexdigest()
+
+
+def _add_files(digest: hashlib._Hash, base: Path, paths: Iterable[Path], *, prefix: str) -> None:
+    """Suma cada fichero con su ruta delante, siempre en el mismo orden."""
+    for path in sorted(paths):
+        digest.update(f"{prefix}/{path.relative_to(base).as_posix()}".encode())
         digest.update(b"\0")
         digest.update(path.read_bytes())
         digest.update(b"\0")
-    return "sha256:" + digest.hexdigest()
 
 
 def git_commit(root: Path | None = None) -> str:

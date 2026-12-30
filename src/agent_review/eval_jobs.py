@@ -9,10 +9,11 @@ grafo.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, TextIO
@@ -173,6 +174,8 @@ class _Ctx:
     progress: Progress | None
     recordings: RecordingStore | None = None
     candidate: Candidate | None = None
+    # Grabación ya cargada para medir un contenido que no vive en `candidate`.
+    recording: Any = None
     created: list[str] = field(default_factory=list)
     run_id: str | None = None
     # Informes de la corrida, para la tabla por rol del final (088 AF8).
@@ -206,6 +209,64 @@ def measure_errors() -> tuple[type[BaseException], ...]:
     """Lo que hace inválida una medida: un lote sin revisar o un prompt que no casa."""
     harness, _banco = load_modules()
     return (harness.IncompleteMeasurement, FingerprintMismatch)
+
+
+def measure_recording(
+    content: Mapping[str, Any] | str | bytes,
+    recording_name: str,
+    case_dir: Path,
+) -> str | None:
+    """Si una grabación se puede medir en `case_dir` (093 D1, D2).
+
+    Reproduce el caso con la configuración que da el fichero (`config_of_recording`)
+    y la salida descartada: no guarda corrida, no imprime y no llama al modelo. Una
+    compuerta que salta (trampa, P0 perdido) no es un motivo de negativa: la medida
+    se hizo. Devuelve `None` si se puede medir, o el motivo si no.
+    """
+    harness, banco = load_modules()
+    try:
+        if isinstance(content, str | bytes):
+            data: Any = json.loads(content)
+        else:
+            data = content
+        if not isinstance(data, Mapping):
+            return "el contenido no es una grabación"
+        recording = harness.Recording.from_dict(data)
+    except Exception as exc:  # noqa: BLE001 - un contenido ilegible no se puede medir
+        return f"la grabación no se puede leer: {exc}"
+    config, tools = config_of_recording(recording_name)
+    request = EvalRequest(
+        mode="report",
+        config=config,
+        tools=tools,
+        # El nombre del fichero no dice si se grabó con verificador: lo dicen sus llamadas.
+        # En el grafo no se pide, porque ya lo lleva.
+        verifier=config == CONFIG_CORRECTNESS
+        and any(call.get("role") == "verifier" for call in recording.calls.values()),
+        recording=recording_name,
+    )
+    ctx = _Ctx(
+        request=request,
+        harness=harness,
+        banco=banco,
+        out=io.StringIO(),
+        err=io.StringIO(),
+        store=None,
+        progress=None,
+        recording=recording,
+    )
+    try:
+        settings = Settings().model_copy(
+            update={"review_tools_roles": ROLE if request.tools else ""}
+        )
+        _run_one(ctx, case_dir, settings, sink=None)
+    except EvalRefused as exc:
+        return str(exc)
+    except measure_errors() as exc:
+        return str(exc)
+    except Exception as exc:  # noqa: BLE001 - cualquier fallo al reproducir invalida la medida
+        return f"no se pudo reproducir la grabación: {exc}"
+    return None
 
 
 def run_eval(
@@ -475,6 +536,8 @@ def _run_one(
         )
     if ctx.candidate is not None:
         recording = harness.Recording.from_dict(ctx.candidate.content)
+    elif ctx.recording is not None:
+        recording = ctx.recording
     elif not recording_path.exists():
         if request.compare:
             ctx.warn(f"{case.name}: no hay grabación que comparar")
@@ -622,6 +685,8 @@ def _run_graph(ctx: _Ctx, case_dir: Path, sink: list[Scored] | None) -> int:
         return _present(ctx, case, report, run, tools=run.tools, sink=sink)
     if ctx.candidate is not None:
         recording = harness.Recording.from_dict(ctx.candidate.content)
+    elif ctx.recording is not None:
+        recording = ctx.recording
     elif not recording_path.exists():
         if request.compare:
             ctx.warn(f"{case.name}: no hay grabación que comparar")
@@ -856,6 +921,9 @@ def _evaluate(
         diff_strategy=_case_diff_strategy(ctx, case),
         batch_max_chars=_case_batch_chars(ctx, case),
         budget_total=_case_budget(case),
+        # En replay no hay proveedor al que esperar: un fallo transitorio grabado
+        # se reintenta al instante, como ya hace el grafo (`skip_replay_waits`).
+        sleep=(lambda _seconds: None) if mode == "replay" else None,
     )
 
 
@@ -1085,6 +1153,12 @@ def promote(
             f"({candidate.case_fingerprint} frente a {current}): vuelve a grabarlo"
         )
     target = case_dir / candidate.recording_name
+    motivo = measure_recording(candidate.content, candidate.recording_name, case_dir)
+    if motivo is not None:
+        raise EvalRefused(
+            f"la candidata {candidate.id} no se puede medir en {candidate.case_name}/"
+            f"{candidate.recording_name}: {motivo}"
+        )
     try:
         before = target.read_bytes() if target.is_file() else None
         target.write_text(candidate.dump(), encoding="utf-8")
@@ -1350,8 +1424,13 @@ def _calls(recording: Any) -> int:
     return len(recording.order) if recording.order is not None else len(recording.calls)
 
 
-def candidate_diff(candidate: Candidate, *, root: Path | None = None) -> dict[str, object]:
-    """La candidata frente a la grabación versionada del mismo nombre."""
+def candidate_diff(
+    candidate: Candidate,
+    *,
+    root: Path | None = None,
+    candidates: Sequence[Candidate] | None = None,
+) -> dict[str, object]:
+    """La candidata frente a la grabación versionada del mismo nombre (093 D5, D6, D8)."""
     import difflib
 
     harness, _banco = load_modules()
@@ -1362,9 +1441,19 @@ def candidate_diff(candidate: Candidate, *, root: Path | None = None) -> dict[st
         current = harness.case_fingerprint(harness.load_case(case_dir))
         fingerprint_ok = current == candidate.case_fingerprint
     ours = candidate.dump()
+    measurable: bool | None = None
+    measure_error = ""
+    if fingerprint_ok is True:
+        motivo = measure_recording(candidate.content, candidate.recording_name, case_dir)
+        measure_error = motivo or ""
+        measurable = motivo is None
     body: dict[str, object] = {
         "candidate": candidate.summary(),
         "fingerprint_ok": fingerprint_ok,
+        "measurable": measurable,
+        "measure_error": measure_error,
+        "code_matches": None,
+        "official": None,
         "promote": f"make eval-promover CANDIDATA={candidate.id}",
         "versioned": None,
         "same": False,
@@ -1390,7 +1479,33 @@ def candidate_diff(candidate: Candidate, *, root: Path | None = None) -> dict[st
     body["same"] = theirs == ours
     body["diff"] = lines[:DIFF_LINES]
     body["diff_truncated"] = len(lines) > DIFF_LINES
+    body["official"] = _official_of(candidate, theirs, candidates or ())
     return body
+
+
+def _official_of(
+    candidate: Candidate, official_bytes: str, candidates: Sequence[Candidate]
+) -> dict[str, object] | None:
+    """La candidata cuyo contenido es el fichero oficial de este caso (093 D6, D8).
+
+    «Oficial» es la que está en el caso: si ninguna candidata coincide con los
+    bytes, la oficial no salió de aquí y no se sabe su fecha. Se devuelve la más
+    reciente de las que coinciden, que es la que se puede comparar con esta.
+    """
+    if candidate.dump() == official_bytes:
+        return {"id": candidate.id, "created_at": candidate.summary()["created_at"]}
+    matches = [
+        other
+        for other in candidates
+        if other.id != candidate.id
+        and other.case_name == candidate.case_name
+        and other.recording_name == candidate.recording_name
+        and other.dump() == official_bytes
+    ]
+    if not matches:
+        return None
+    newest = max(matches, key=lambda item: item.created_at)
+    return {"id": newest.id, "created_at": newest.summary()["created_at"]}
 
 
 def compare_runs(current: Any, baseline: Any) -> list[dict[str, object]]:

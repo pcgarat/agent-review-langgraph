@@ -94,6 +94,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0083](0083-un-repetido-no-es-un-falso.md) | Complementa el 0025: un hallazgo que repite un defecto ya encontrado se cuenta aparte, ni acierto ni falso, y dos medidas con criterios distintos no se comparan | Aceptado |
 | [0084](0084-el-analista-en-su-contenedor.md) | El analista corre con `Bash`, escritura y red en su contenedor; una pasarela pone la clave y corta en el tope, otro proceso sube la rama y otro la juzga | Aceptado |
 | [0085](0085-modelos-por-nodo.md) | Asigna el modelo de cada rol según el trabajo: `qwen4-max` en las personas de razonamiento, flash en las de checklist y el orquestador, y `glm5.4` en el verificador; la `0033` declara esos modelos en el registro publicado y cambia los diales que aún traen el de fábrica anterior | Aceptado |
+| [0086](0086-solo-se-hace-oficial-lo-medible.md) | Precisa el 0078 y el 0082: solo se hace oficial una grabación que se puede medir. `promote()` reproduce antes de escribir, `web` mide en la petición sin guardar corrida, la ficha dice si se puede medir y el CI reproduce todas las oficiales | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

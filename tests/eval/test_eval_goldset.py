@@ -652,3 +652,32 @@ def test_el_replay_de_la_regrabacion_mide() -> None:
     assert proc.stdout.count('"recall_by_subset"') == 6
     assert proc.stdout.count("sin grabación") == 1
     assert "l-nomina" in proc.stdout
+
+
+def _recordings_oficiales() -> list[Path]:
+    """Todas las `recorded*.json` de cada caso, salvo la de referencia (093 D7)."""
+    found: list[Path] = []
+    for case_dir in _cases():
+        found.extend(
+            path
+            for path in sorted(case_dir.glob("recorded*.json"))
+            if path.name != "recorded_referencia.json"
+        )
+    return found
+
+
+@pytest.mark.parametrize(
+    "recording_path",
+    _recordings_oficiales(),
+    ids=lambda path: f"{path.parent.name}/{path.name}",
+)
+def test_toda_grabacion_oficial_se_puede_medir(recording_path: Path) -> None:
+    """El CI reproduce las oficiales (093 D7, D9): una rota para el PR."""
+    from agent_review.eval_jobs import measure_recording
+
+    motivo = measure_recording(
+        recording_path.read_bytes(),
+        recording_path.name,
+        recording_path.parent,
+    )
+    assert motivo is None, f"{recording_path.parent.name}/{recording_path.name}: {motivo}"
