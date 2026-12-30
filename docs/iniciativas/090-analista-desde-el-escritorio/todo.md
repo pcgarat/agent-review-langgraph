@@ -16,38 +16,43 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque A — prueba en contenedor
 
-- [ ] **AN2** Pasarela: clave de sesión, recuento y corte en el tope. Probar si
+- [x] **AN2** Pasarela: clave de sesión, recuento y corte en el tope. Probar si
       `nan-gateway` sirve; si no, proxy propio. Test del corte.
 - [ ] **AN3** Imagen `analista` con Claude Code, `uv`, Node y `make`. Una sesión a mano
       corre `make ci` y un examen en vivo del verificador; anotar tiempo, llamadas y
       tokens.
-- [ ] **AN4** ADR: el analista en su contenedor, la pasarela, el push fuera de Claude, el
+      **Medido el 2026-12-28** con un guion en lugar del CLI, dentro del servicio y con el
+      proveedor real: `make ci`, 130 s; el examen del verificador en `s-reembolso` con
+      *k* = 3, 18 llamadas, 60 246 tokens y 83 s, los mismos que cuenta la pasarela; con el
+      tope en 4, la quinta llamada recibe `402`. **Falta** repetirlo con el CLI real, que
+      necesita la sesión de Claude guardada en el escritorio.
+- [x] **AN4** ADR: el analista en su contenedor, la pasarela, el push fuera de Claude, el
       `juez` y los niveles de autonomía.
 
 **Checkpoint A.** La sesión a mano funciona y la pasarela corta.
 
 ## Bloque B — sesión y PR
 
-- [ ] **AN5** Cola `reviews:analyses`, migración y almacén de sesiones. Una a la vez; lo que
+- [x] **AN5** Cola `reviews:analyses`, migración y almacén de sesiones. Una a la vez; lo que
       queda a medias pasa a `fallida`.
-- [ ] **AN6** Clon desde `main`, rama `analista/<sesión>` y mediciones exportadas, con la
+- [x] **AN6** Clon desde `main`, rama `analista/<sesión>` y mediciones exportadas, con la
       memoria de sesiones anteriores.
-- [ ] **AN7** Subproceso de Claude con todas las herramientas, entorno cerrado, tope de
+- [x] **AN7** Subproceso de Claude con todas las herramientas, entorno cerrado, tope de
       tiempo y cancelación. Test de que su entorno no lleva la clave del proveedor, el token
       de GitHub ni la dirección de la base.
-- [ ] **AN8** Skill `afinar-grafo`: lo común y una hoja por puerta (terminal y servicio).
-- [ ] **AN9** Comprobación de la rama (secretos por valor y rutas protegidas), push y PR.
+- [x] **AN8** Skill `afinar-grafo`: lo común y una hoja por puerta (terminal y servicio).
+- [x] **AN9** Comprobación de la rama (secretos por valor y rutas protegidas), push y PR.
       Secreto `ANALYST_GITHUB_TOKEN` en el contrato. Tests con GitHub simulado.
 
 **Checkpoint B.** Una sesión real termina en un PR.
 
 ## Bloque C — escritorio
 
-- [ ] **AN10** API: lanzar con `confirm: true`, listar, ver, seguir en directo y cancelar.
+- [x] **AN10** API: lanzar con `confirm: true`, listar, ver, seguir en directo y cancelar.
       El lector recibe `403` en los comandos.
-- [ ] **AN11** «Mejorar con Claude» en una medición, y la pantalla Analista con pasos,
+- [x] **AN11** «Mejorar con Claude» en una medición, y la pantalla Analista con pasos,
       gasto y resultado.
-- [ ] **AN12** Diales de modelo y de topes por sesión y por día, con los valores que salgan
+- [x] **AN12** Diales de modelo y de topes por sesión y por día, con los valores que salgan
       de AN3.
 
 **Checkpoint C.** Una sesión entera sin consola.

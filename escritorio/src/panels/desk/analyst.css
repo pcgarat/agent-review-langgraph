@@ -1,0 +1,68 @@
+/* Los pasos de una sesión del analista (090): mismo aspecto que el log del arranque. */
+.analyst-steps {
+  container-type: inline-size;
+  max-height: 420px;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+  background: var(--ant-color-fill-alter);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.analyst-steps:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 1px;
+}
+
+.analyst-steps__row {
+  display: grid;
+  grid-template-columns: auto 5.5rem minmax(0, 1fr);
+  gap: 12px;
+  padding: 2px 0;
+}
+
+/* En un panel estrecho, el texto va debajo de la hora y de quién habla. */
+@container (max-width: 32rem) {
+  .analyst-steps__row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 12px;
+  }
+
+  .analyst-steps__text {
+    grid-column: 1 / -1;
+  }
+}
+
+.analyst-steps__time,
+.analyst-steps__kind {
+  color: var(--ant-color-text-secondary);
+}
+
+.analyst-steps__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.analyst-steps__text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ant-color-text);
+}
+
+.analyst-steps__row[data-kind='herramienta'] .analyst-steps__text,
+.analyst-steps__row[data-kind='resultado'] .analyst-steps__text {
+  font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+}
+
+.analyst-steps__row[data-kind='estado'] .analyst-steps__text,
+.analyst-steps__row[data-kind='fin'] .analyst-steps__text {
+  font-weight: 600;
+}
+
+.analyst-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

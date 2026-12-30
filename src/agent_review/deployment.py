@@ -139,6 +139,13 @@ CATALOG: tuple[Slot, ...] = (
         "La referencia el registro de modelos. El valor no se muestra.",
     ),
     Slot(
+        "llm_gateway_url",
+        "entorno",
+        "Modelo",
+        "Pasarela del modelo",
+        "Solo la pone el analista en el clon de Claude. Vacía: se llama al proveedor del registro.",
+    ),
+    Slot(
         "twg_bbc_token",
         "repositorio",
         "Bitbucket",
@@ -166,6 +173,13 @@ CATALOG: tuple[Slot, ...] = (
         "GitHub",
         "Token",
         "Permite leer el repositorio y comentar. El valor no se muestra.",
+    ),
+    Slot(
+        "analyst_github_token",
+        "repositorio",
+        "GitHub",
+        "Token del analista",
+        "Sube la rama del analista y abre su PR. El valor no se muestra.",
     ),
     Slot(
         "panel_port",

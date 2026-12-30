@@ -877,7 +877,7 @@ def _credenciales(
 # --- make up (D1, spec §4.1) --------------------------------------------------------
 
 # Servicios que no tienen que quedar en marcha: terminan solos.
-_DE_UNA_VEZ = frozenset({"nan-gateway-token"})
+_DE_UNA_VEZ = frozenset({"nan-gateway-token", "analista-gateway-token"})
 
 
 def estado_servicios(io: Docker) -> dict[str, tuple[str, str]]:

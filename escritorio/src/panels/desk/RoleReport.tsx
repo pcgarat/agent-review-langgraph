@@ -42,8 +42,11 @@ const OTHER_ROLES: Readonly<Record<string, string>> = {
   seams: NODE_LABELS.seams ?? 'Costuras',
 }
 
+/** Solo claves propias: el nodo de una sesión del analista lo escribe Claude (`constructor`…). */
 export function roleLabel(role: string): string {
-  return PERSONA_LABELS[role] ?? OTHER_ROLES[role] ?? role
+  if (Object.hasOwn(PERSONA_LABELS, role)) return PERSONA_LABELS[role] ?? role
+  if (Object.hasOwn(OTHER_ROLES, role)) return OTHER_ROLES[role] ?? role
+  return role
 }
 
 const tokens = (value: number) => value.toLocaleString('es-ES')

@@ -612,6 +612,7 @@ PROBADAS = frozenset(
 # Credenciales de tercero que no se prueban al arrancar, con el motivo. Una
 # `tercero` nueva tiene que estar en `probar` o aquí (lo comprueba un test).
 NO_SE_PRUEBAN: Mapping[str, str] = {
+    "ANALYST_GITHUB_TOKEN": "la comprueba el analista al lanzar una sesión (090)",
     "TWG_TOKEN": "es de Fase 4 (`twg jira`): nada la usa hoy",
 }
 

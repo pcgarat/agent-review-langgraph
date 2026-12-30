@@ -64,6 +64,23 @@ function remarkHelp() {
   }
 }
 
+/** Tablas y código con el estilo de la ayuda. Los usa también el informe del analista. */
+export const MARKDOWN_BLOCKS: Components = {
+  table: ({ children }) => (
+    <div className="help-md__table">
+      <table>{children}</table>
+    </div>
+  ),
+  hr: () => <hr className="help-md__rule" />,
+  pre: ({ children }) => <pre className="help-md__pre">{children}</pre>,
+  code: ({ className, children }) => {
+    // Un bloque (dentro de `pre`) trae lenguaje o saltos de línea; el inline, no.
+    const block = (className ?? '').includes('language-') || String(children).includes('\n')
+    if (block) return <code className={className}>{children}</code>
+    return <Typography.Text code>{children}</Typography.Text>
+  },
+}
+
 interface HelpMarkdownProps {
   markdown: string
   section: string
@@ -114,19 +131,7 @@ export default function HelpMarkdown({ markdown, section, onNavigate, onRendered
           />
         )
       },
-      table: ({ children }) => (
-        <div className="help-md__table">
-          <table>{children}</table>
-        </div>
-      ),
-      hr: () => <hr className="help-md__rule" />,
-      pre: ({ children }) => <pre className="help-md__pre">{children}</pre>,
-      code: ({ className, children }) => {
-        // Un bloque (dentro de `pre`) trae lenguaje o saltos de línea; el inline, no.
-        const block = (className ?? '').includes('language-') || String(children).includes('\n')
-        if (block) return <code className={className}>{children}</code>
-        return <Typography.Text code>{children}</Typography.Text>
-      },
+      ...MARKDOWN_BLOCKS,
     }),
     [section, onNavigate],
   )

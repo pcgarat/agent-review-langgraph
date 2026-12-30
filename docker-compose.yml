@@ -12,6 +12,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # El token del analista solo lo recibe su servicio (090).
+      ANALYST_GITHUB_TOKEN: ""
       # La clave de LangSmith solo la usa el worker (079).
       LANGSMITH_API_KEY: ""
     volumes:
@@ -49,6 +51,8 @@ services:
       CLAUDE_GIT_TOKEN: ""
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # El token del analista solo lo recibe su servicio (090).
+      ANALYST_GITHUB_TOKEN: ""
       # Sustitución del token de twg (047). Lectura: el panel escribe el volumen.
       TWG_BBC_TOKEN_FILE: /var/vcs-token/twg-bbc-token
       CLAUDE_RUNNER_URL: ${CLAUDE_RUNNER_URL:-http://claude-runner:8098}
@@ -140,6 +144,7 @@ services:
       TWG_BBC_TOKEN: ""
       TWG_TOKEN: ""
       GITHUB_TOKEN: ""
+      ANALYST_GITHUB_TOKEN: ""
       CLAUDE_GIT_TOKEN: ""
       NAN_API_KEY: ""
       SANDBOX_GIT_TOKEN: ""
@@ -190,6 +195,8 @@ services:
       TWG_BBC_TOKEN: ""
       # Gana a `env_file`: la clave del clúster solo la ve nan-gateway.
       NAN_API_KEY: ""
+      # El token del analista solo lo recibe su servicio (090).
+      ANALYST_GITHUB_TOKEN: ""
       # La clave de LangSmith solo la usa el worker (079).
       LANGSMITH_API_KEY: ""
       # Workspaces de lectura (iniciativa 016): TTL de un clon *bare* abierto y
@@ -336,6 +343,130 @@ services:
       - NET_ADMIN
     volumes:
       - gateway_egress:/run/egress
+
+  # La clave con la que el analista abre y cierra sesiones en su pasarela (090).
+  # Volumen propio: con el del nan-gateway, quien leyera una tendría las dos.
+  analista-gateway-token:
+    profiles: ["stack"]
+    image: alpine:3.20
+    restart: "no"
+    command: ["sh", "/ensure-gateway-token.sh"]
+    environment:
+      GATEWAY_TOKEN_FILE: /run/analista-gateway/token
+    volumes:
+      - analista_gateway_token:/run/analista-gateway
+      - ./scripts/ensure-gateway-token.sh:/ensure-gateway-token.sh:ro
+    networks:
+      - reviews
+
+  # Pasarela del analista (090 D2). Pone la clave del proveedor, cuenta las llamadas
+  # de cada sesión y corta en el tope. Claude solo recibe una clave de sesión.
+  analista-gateway:
+    profiles: ["stack"]
+    build: .
+    restart: unless-stopped
+    command: python -m agent_review.analyst.gateway
+    # Sin `env_file`: de los secretos del despliegue solo le hace falta uno.
+    environment:
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      ANALYST_GATEWAY_TOKEN_FILE: /run/analista-gateway/token
+    volumes:
+      - analista_gateway_token:/run/analista-gateway:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      analista-gateway-token:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4100/healthz').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - reviews
+    # Sin `ports`: solo el analista, en la red interna.
+
+  # El analista (090): Claude Code con Bash, escritura e Internet, en su propio clon.
+  # El contenedor es el límite: sin docker.sock y sin el repo del host. El proceso es
+  # root y guarda los secretos; Claude corre como `claude` y no los ve.
+  analista:
+    profiles: ["stack"]
+    build:
+      context: .
+      target: analista
+    restart: unless-stopped
+    command: python -m agent_review.analyst.main
+    # Recoge los procesos que Claude deja huérfanos (tests, servidores).
+    init: true
+    # Sin `env_file` y sin la clave del proveedor: esa la pone la pasarela.
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
+      REDIS_URL: redis://redis:6379/0
+      # Sube la rama y abre el PR. Aparte del de las reviews (D3).
+      ANALYST_GITHUB_TOKEN: ${ANALYST_GITHUB_TOKEN:-}
+      ANALYST_ROOT: /var/analista
+      ANALYST_GATEWAY_URL: http://analista-gateway:4100
+      ANALYST_GATEWAY_TOKEN_FILE: /run/analista-gateway/token
+      # Sin esta marca no se lanza a Claude: su red interna aún está abierta.
+      ANALYST_EGRESS_READY_FILE: /run/egress/ready
+      CLAUDE_BIN: ${CLAUDE_BIN:-claude}
+      CLAUDE_SESSION_PATH: /var/claude-session/session.json
+    volumes:
+      - analista_data:/var/analista
+      - claude_session:/var/claude-session:ro
+      - analista_gateway_token:/run/analista-gateway:ro
+      - analista_egress:/run/egress:ro
+    cap_drop:
+      - ALL
+    # SETUID y SETGID: bajar a `claude`. CHOWN: cederle sus carpetas. KILL: parar
+    # sus procesos, que ya son de otro usuario. Sin DAC_OVERRIDE: lo que es de
+    # Claude se borra y se lee como Claude.
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      analista-gateway-token:
+        condition: service_completed_successfully
+      analista-gateway:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, time, sys; p='/tmp/reviews-analista-heartbeat'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 60 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - reviews
+
+  # Mismo netns que el analista. A Claude, y solo a él, le cierra Redis, Postgres, el
+  # resto del stack y el host. NET_ADMIN vive aquí: nadie más puede abrirlo.
+  analista-egress:
+    profiles: ["stack"]
+    build:
+      context: .
+      target: analista-egress
+    restart: unless-stopped
+    network_mode: "service:analista"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - analista_egress:/run/egress
 
   # Canal de Teams (iniciativa 013): el bot con hilo por PR. Consume la outbox
   # (`reviews:notices`) y sirve el *messaging endpoint* `POST /api/messages` del
@@ -571,6 +702,16 @@ volumes:
   vcs_token:
   gateway_token:
   gateway_egress:
+  # El clon, el HOME de Claude con sus cachés, y lo que entra y sale de cada sesión.
+  analista_data:
+  analista_gateway_token:
+  # En memoria: la marca nombra un netns, y el núcleo reutiliza ese número. En disco,
+  # la de un arranque anterior podría valer para uno nuevo que aún no está cerrado.
+  analista_egress:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,mode=0755
   # Lo que monta `stack-status` si no hay agente SSH. Nadie escribe en él.
   ssh_agent_vacio:
 

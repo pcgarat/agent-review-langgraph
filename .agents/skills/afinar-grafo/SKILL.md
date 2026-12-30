@@ -15,6 +15,13 @@ El analista es Claude Code. Esta skill es el procedimiento. La medida la
 corre el repo; el motor de toda medida es `llm`. Cómo se corre y se lee el
 gold set está en [goldset](../goldset/SKILL.md): no se duplica aquí.
 
+Se entra por una de dos puertas. Lee también su hoja: manda sobre esta en lo
+que dice cómo se mide y cómo se entrega.
+
+- [terminal.md](terminal.md): una persona te lo pide en su consola.
+- [servicio.md](servicio.md): el prompt dice que eres el analista del
+  escritorio y existe la variable `ANALISTA_ENTREGA`. No hay nadie delante.
+
 El qué y el porqué están en la
 [spec de la 088](../../../docs/iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md).
 
@@ -30,9 +37,9 @@ El qué y el porqué están en la
   persona lo pide.
 - No se consultan los casos apartados: ni la tabla, ni el almacén, ni un
   volcado, ni `make eval-apartar`. `.claude/settings.json` deniega esas
-  órdenes. `make eval-apartados` es la única medida permitida: devuelve
-  agregados y el veredicto. No se piden nombres, etiquetas, hallazgos,
-  causas ni código de esos casos.
+  órdenes. No se piden nombres, etiquetas, hallazgos, causas ni código de
+  esos casos. Lo único que puede verse de ellos lo dice la hoja de cada
+  puerta.
 - No se cambia el dial `review_engine` ni se mide con el motor `claude`.
 - No se editan las guías de fábrica en su sitio ni la copia de
   `image/claude/skills/`. Una guía o un dial candidatos van en
@@ -44,26 +51,23 @@ El qué y el porqué están en la
 
 ## Procedimiento
 
-1. Lee la última corrida (`make eval`, replay sin red), la grabación
-   completa (`recorded_completa.json`) y, si hace falta, las trazas de una
-   review real que elija una persona. También puedes partir de esa review
-   o de las pistas de `make eval-maestro` sobre un PR que elija una
-   persona. Lo visto en un PR real es una pista: el cambio se mide en el
-   gold set, y el PR no se vuelve a correr con la candidata.
+1. Lee la última corrida (`make eval`, replay sin red) y la grabación
+   completa (`recorded_completa.json`). La hoja de tu puerta dice qué más
+   hay.
 2. Elige **un** nodo y escribe una hipótesis con su cita: etiqueta,
    hallazgo o traza. Varios nodos se afinan en paralelo, una rama por
    nodo.
 3. Aplica el cambio en la rama: YAML de candidata, o código si la
    hipótesis es de código. Un cambio de código va en el mismo PR.
-4. Mide. Vistos en local; apartados con `make eval-apartados`. Una
-   variante que solo elige entre salidas ya grabadas se barre sin modelo.
+4. Mide en los casos vistos. Una variante que solo elige entre salidas ya grabadas se barre sin modelo.
    Cambiar la guía o el modelo de un nodo exige el examen de ese nodo.
-   Cada medida en vivo avisa antes del número de llamadas. No hay tope de
-   gasto por sesión; el informe da el gasto real.
+   Cada medida en vivo avisa antes del número de llamadas. El informe da el
+   gasto real.
 5. Si no mejora, dilo y vuelve al paso 2 o para. `no concluyente` y
    `muestra insuficiente` no son mejora. Un cambio que sube el recall
    solo porque gasta más se presenta como un punto de la curva
-   calidad/coste, no como mejora. Si mejora, abre un PR con el informe.
+   calidad/coste, no como mejora. Si mejora, corre `make ci` y entrega
+   como diga tu hoja.
 
 ## Qué nodo y qué medida
 
@@ -76,7 +80,6 @@ El qué y el porqué están en la
 | Verificador | `make eval-examen NODO=verifier` |
 | Lectura (`llm_diff_strategy`, lotes, herramientas, presupuestos) | `make eval LIVE=1` (gasta); curva calidad/coste |
 | Review entera, fábrica | `make eval` |
-| Apartados | `make eval-apartados` |
 
 `NODO` es una persona, `orchestrator`, `verifier` o `seams`. El examen
 fija `depth` a `full`. El barrido de roster corre sobre el camino `full`;
@@ -141,50 +144,16 @@ make eval-examen NODO=verifier CANDIDATA=<nombre>
 make eval-examen NODO=verifier CANDIDATA=<nombre> CASE=s-reembolso K=3
 ```
 
-Review entera de los vistos y de los apartados. Solo agregados y el
-veredicto, el peor de los dos. Pide el stack. No toma `CANDIDATA=`: mide
-el grafo de producción del árbol. Un cambio de código en la rama sí entra;
-un YAML de candidata se mide en vistos con el examen.
+## Informe
 
-```bash
-make eval-apartados
-```
-
-Grabación completa, si falta y una persona pide pagarla. Avisa del mínimo
-de llamadas, deja una candidata `gr-…` en Postgres. Hacerla oficial escribe
-en `tests/eval/gold/` y no se hace sin que la persona lo pida. El escritorio
-también commitea ese fichero; la consola no:
-
-```bash
-make eval-completa CASE=s-reembolso
-make eval-promover CANDIDATA=gr-…
-```
-
-Pistas de un PR real que elija una persona. No llama al modelo. Pide el
-stack:
-
-```bash
-make eval-maestro REPO=owner/nombre PR=42
-make eval-maestro REPO=owner/nombre PR=42 COMMIT=1a2b3c
-make eval-maestro REPO=owner/nombre PR=42 JSON=1
-```
-
-`make eval-apartar` carga apartados: es trabajo de una persona, no del
-analista.
-
-## Informe del PR
-
-El cuerpo del PR lleva, en este orden:
+Lleva, en este orden:
 
 1. **Hipótesis**, con su cita (etiqueta, hallazgo o traza).
 2. **Cambio**: YAML, código, o ambos. Qué nodo.
-3. **Tabla antes/después por nodo y por review entera**, en vistos y en
-   apartados. En vistos: recall, precision, trampas y el veredicto del
-   examen (`mejora`, `empeora`, `no concluyente`, `muestra insuficiente`,
-   `invalida`). En apartados: las líneas `vistos:` y `apartados:` y el
-   `veredicto:` de `make eval-apartados`. Manda el peor de los dos grupos.
+3. **Tabla antes/después por nodo y por review entera**, en vistos: recall,
+   precision, trampas y el veredicto del examen (`mejora`, `empeora`,
+   `no concluyente`, `muestra insuficiente`, `invalida`).
 4. **Coste**: llamadas y tokens, fábrica y candidata, en vivo y de la review
    entera. El examen da las dos líneas.
 
-Sin esa tabla no se abre el PR. Si la medida de apartados no se pudo
-correr, se dice; no se inventan cifras.
+Si una medida no se pudo correr, se dice; no se inventan cifras.

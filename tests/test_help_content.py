@@ -69,7 +69,7 @@ def test_hay_portada_y_seccion_de_evaluaciones_completa() -> None:
     assert evaluaciones["index"].kind == "indice"
     assert evaluaciones["glosario"].kind == "glosario"
     pantallas = {page.panel for page in evaluaciones.values() if page.kind == "pantalla"}
-    assert pantallas == {"evalNav", "eval", "goldset", "candidate"}
+    assert pantallas == {"evalNav", "eval", "goldset", "candidate", "analyst"}
     # El manual: capítulos que se leen en orden, del 1 al último, sin saltos.
     capitulos = sorted(
         (page.order, page.title) for page in evaluaciones.values() if page.kind == "guia"
