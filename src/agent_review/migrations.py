@@ -212,41 +212,16 @@ MODELS_REGISTRY_SEED: Mapping[str, Any] = {
             "context_window": 262144,
             "json_mode": "json_schema",
         },
-        "glm5.3-flash": {
-            "provider": "nan",
-            "kind": "chat",
-            "context_window": 1048576,
-            "json_mode": "json_object",
-        },
+        "glm5.3-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
         "qwen3.8-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
         "mimo-v2.6-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
         "glm5.3": {"provider": "nan", "kind": "chat", "context_window": 1048576},
-        # Insignia de Qwen 4: personas que razonan sobre el diff. `max_tokens`
-        # incluye el razonamiento; el suelo evita que el razonamiento medio no
-        # quepa en el presupuesto de salida de una persona.
-        "qwen4-max": {
-            "provider": "nan",
-            "kind": "chat",
-            "context_window": 1048576,
-            "json_mode": "json_schema",
-            "reasoning_min_max_tokens": 32768,
-            "params": {"reasoning_effort": "medium"},
-        },
-        # Verificador adversarial: otra familia (GLM) para no repetir el error de
-        # Qwen. El razonamiento no se puede apagar; `low` es lo más barato.
-        "glm5.4": {
-            "provider": "nan",
-            "kind": "chat",
-            "context_window": 1048576,
-            "json_mode": "json_schema",
-            "params": {"reasoning_effort": "low"},
-        },
     },
     # Qué modelo usa cada rol. El verificador, distinto de los revisores (009 V2).
     "bindings": {
-        "correctness": "qwen4-max",
+        "correctness": "deepseek-v4-flash-revisor",
         "fixer": "deepseek-v4-flash",
-        "verifier": "glm5.4",
+        "verifier": "gemma4",
     },
 }
 
@@ -2051,8 +2026,6 @@ OUTPUT_CAPS: Mapping[str, Mapping[str, int | str]] = {
     "mimo-v2.6-flash": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
     "qwen3.6": {"max_output_tokens": 65536, "output_budget_param": "max_tokens"},
     "gemma4": {"max_output_tokens": 32768, "output_budget_param": "max_tokens"},
-    "qwen4-max": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
-    "glm5.4": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
 }
 
 
@@ -2165,18 +2138,18 @@ def _registry_loads(registry: Mapping[str, object]) -> bool:
 
 
 def models_registry_factory() -> dict[str, Any]:
-    """Registro de fábrica: la siembra de `0006` con la tabla de `0016`, sin `bindings`.
+    """Registro de fábrica: la siembra de `0006`, la tabla de `0016` y los modelos de `0033`.
 
-    La siembra conserva la clave porque la `0006` ya está publicada y la `0017`
-    la necesita para copiar los diales de una base nueva. «Restaurar valores»
-    publica esto, que el cargador acepta.
+    Va sin `bindings`. La siembra conserva la clave porque la `0006` ya está
+    publicada y la `0017` la necesita para copiar los diales de una base nueva.
+    «Restaurar valores» publica esto, que el cargador acepta.
     """
     registry = output_caps_document({"models_registry": seed_copy(MODELS_REGISTRY_SEED)})[
         "models_registry"
     ]
     if not isinstance(registry, dict):
         raise RuntimeError("la fábrica de models_registry no es un objeto")
-    cleaned = dict(registry)
+    cleaned = registry_with_role_models(registry)
     cleaned.pop("bindings", None)
     return cleaned
 
@@ -2322,10 +2295,46 @@ def _bindings_to_dials(conn: Any) -> None:
     _write_revision(conn, bindings_to_dials, "migracion-0017")
 
 
-# Reasignación de fábrica (0033): se sube el modelo por defecto de un rol (calidad).
-# Un dial que aún guarda el valor de fábrica anterior pasa al nuevo; un valor que el
-# operador publicó a propósito (otro modelo, `off` o vacío) se conserva. El
-# verificador, además, cambia de familia (Qwen → GLM) para no repetir el mismo error.
+# Modelos que añade la `0033` (ADR-0085), con sus techos. Escritos aquí: la siembra de
+# la `0006` y la tabla de la `0016` ya están publicadas y no se editan. Límites de
+# https://nan.builders/es/docs/models, consultados el 2026-12-30.
+#
+# En los dos, el razonamiento sale de `max_tokens`. El suelo evita que se coma el
+# presupuesto de quien llama (4096 en personas y verificador) y vuelva sin contenido.
+ROLE_MODELS_0033: Mapping[str, Mapping[str, Any]] = {
+    # Personas que razonan sobre el diff.
+    "qwen4-max": {
+        "provider": "nan",
+        "kind": "chat",
+        "context_window": 1048576,
+        "json_mode": "json_schema",
+        "reasoning_min_max_tokens": 32768,
+        "params": {"reasoning_effort": "medium"},
+        "max_output_tokens": 131072,
+        "output_budget_param": "max_tokens",
+    },
+    # Verificador. Siempre razona; `low` es su razonamiento más corto.
+    "glm5.4": {
+        "provider": "nan",
+        "kind": "chat",
+        "context_window": 1048576,
+        "json_mode": "json_schema",
+        "reasoning_min_max_tokens": 32768,
+        "params": {"reasoning_effort": "low"},
+        "max_output_tokens": 131072,
+        "output_budget_param": "max_tokens",
+    },
+}
+
+# Lo que le falta a `glm5.3-flash`, ya sembrado, para ser el orquestador: siempre razona
+# (`none` se aplica como `minimal`) y sus pasos piden 1024 y 200 tokens.
+ORCHESTRATOR_FIELDS_0033: Mapping[str, object] = {
+    "json_mode": "json_object",
+    "reasoning_min_max_tokens": 16384,
+}
+
+# Modelo nuevo de cada rol y sus valores de fábrica anteriores: el de la siembra y el
+# default de `Settings`. Un rol vacío, en `off` o con otro modelo no se toca.
 _MODEL_DEFAULTS_0033: Mapping[str, tuple[str, frozenset[str]]] = {
     "correctness": ("qwen4-max", frozenset({"deepseek-v4-flash", "deepseek-v4-flash-revisor"})),
     "security": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
@@ -2339,19 +2348,82 @@ _MODEL_DEFAULTS_0033: Mapping[str, tuple[str, frozenset[str]]] = {
 }
 
 
-def model_defaults_document(published: Mapping[str, object] | None) -> dict[str, object]:
-    """Documento que deja `0033`: los diales con el modelo de fábrica anterior pasan al nuevo.
+def registry_with_role_models(registry: Mapping[str, object]) -> dict[str, object]:
+    """El registro con los modelos de `0033`, sin pisar nada de lo que ya declara.
 
-    Solo toca los valores listados en `_MODEL_DEFAULTS_0033`. Un dial ausente no se
-    escribe (sigue con el default del código); uno en `off` o vacío tampoco.
+    Un modelo ausente entra entero; `glm5.3-flash` recibe solo los campos que le
+    faltan. Un cambio que deje sin cargar un registro que antes cargaba (el
+    operador quitó el proveedor `nan`, o bajó un techo por debajo del suelo) se
+    descarta y se anota.
+    """
+    document = dict(registry)
+    raw = document.get("models")
+    if not isinstance(raw, Mapping):
+        return document
+    models: dict[object, object] = dict(raw)
+    changes: dict[str, dict[str, object]] = {
+        name: seed_copy(spec) for name, spec in ROLE_MODELS_0033.items() if name not in models
+    }
+    flash = models.get("glm5.3-flash")
+    if isinstance(flash, Mapping):
+        filled = {**ORCHESTRATOR_FIELDS_0033, **flash}
+        if filled != flash:
+            changes["glm5.3-flash"] = filled
+    loaded_before = _registry_loads(document)
+    for name, spec in changes.items():
+        trial = {**models, name: spec}
+        if loaded_before and not _registry_loads({**document, "models": trial}):
+            logger.warning(
+                "migracion-0033: %s se deja como estaba; el cambio dejaría de cargar el registro",
+                name,
+            )
+            continue
+        models = trial
+    document["models"] = models
+    return document
+
+
+def model_defaults_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0033`: los modelos nuevos en el registro y en los diales.
+
+    Un dial solo cambia si guarda un valor de fábrica anterior. Se queda como
+    estaba si su modelo nuevo no está declarado o si el verificador acabaría con
+    el modelo de una persona: las dos cosas mandarían cada review a la DLQ.
     """
     document = dict(published or {})
-    for role, (nuevo, anteriores) in _MODEL_DEFAULTS_0033.items():
+    registry = document.get("models_registry")
+    declared: Mapping[object, object] | None = None
+    if isinstance(registry, Mapping):
+        updated = registry_with_role_models(registry)
+        document["models_registry"] = updated
+        models = updated.get("models")
+        declared = models if isinstance(models, Mapping) else {}
+    for role, (new, previous) in _MODEL_DEFAULTS_0033.items():
         key = f"llm_model_{role}"
-        actual = document.get(key)
-        if isinstance(actual, str) and actual.strip() in anteriores:
-            document[key] = nuevo
+        current = document.get(key)
+        if not isinstance(current, str) or current.strip() not in previous:
+            continue
+        # Sin registro publicado manda el de fábrica, que declara todos.
+        missing = declared is not None and new not in declared
+        if missing or _shares_verifier_model(document, role, new):
+            logger.warning(
+                "migracion-0033: %s se queda en %s; %s no está declarado o rompería la "
+                "independencia del verificador",
+                key,
+                current,
+                new,
+            )
+            continue
+        document[key] = new
     return document
+
+
+def _shares_verifier_model(document: Mapping[str, object], role: str, model: str) -> bool:
+    """¿Dar `model` a `role` deja al verificador con el modelo de una persona?"""
+    if role == "orchestrator":
+        return False
+    others = PERSONA_ROLES if role == "verifier" else ("verifier",)
+    return any(str(document.get(f"llm_model_{other}") or "").strip() == model for other in others)
 
 
 def _model_defaults(conn: Any) -> None:

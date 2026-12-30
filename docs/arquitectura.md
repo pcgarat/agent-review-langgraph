@@ -1,4 +1,4 @@
-Última modificación: 2026-12-30 | Creado: 2026-10-11
+Última modificación: 2026-12-31 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -205,7 +205,9 @@ La migración `0016` rellena techo y parámetro en los modelos de la siembra
 donde falta la clave, sin pisar un valor ya escrito y sin editar la `0006`.
 Si ese relleno deja de cargar un registro que antes cargaba, ese modelo se
 deja como estaba y se anota su nombre; el resto del documento sigue.
-«Restaurar valores» del registro es la siembra más esa tabla, con la misma
+La `0033` añade igual, sin pisar nada, los modelos de
+[ADR-0085](adr/0085-modelos-por-nodo.md) (`ROLE_MODELS_0033`). «Restaurar
+valores» del registro es la siembra más esa tabla y esos modelos, con la misma
 comprobación. Si el paso `reviewer` recortó alguna llamada, la tarjeta
 «Pasos» lo añade al texto del nodo; cero lo deja como estaba. El revisor de
 Claude no escribe ese recuento, y no entra en las cifras de hallazgos de la
@@ -1019,7 +1021,7 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D37 | **Los lotes separan al llamador del llamado** | `llm_batch_max_chars` parte el diff por tamaño, sin mirar qué fichero llama a cuál. En el PR 107, `ReviewCard.tsx` y `ReviewLog.tsx` cayeron en lotes distintos, y «no pude leer X en este lote» se repite decenas de veces en las notas. Unos 55 de los 65 hallazgos se zanjaban con código del propio PR. Sin iniciativa. |
 | D42 | **El gasto de la review pasa del total** | En el PR 107 las personas gastaron 3,19 M con `llm_budget_tokens_per_pr` en 2 M. El `False` de `reserve` es vinculante, pero el turno final de salvamento se hace sin reserva (`tool_loop.py`, B4). Con 11 personas y 9 lotes cada una, esos turnos bastan para explicar el exceso; no está medido. Sin iniciativa. |
 | D46 | **El gold set no mide el grafo de producción** | **Resuelta ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) AF1–AF11, [ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)).** `make eval` mide por defecto el grafo de producción (`CONFIG=grafo`) con `review_assembly`, lo mismo que el worker, y los siete casos tienen `recorded_grafo.json`. El informe parte por rol y por los tres puntos de medida (`merged`, `policy`, publicado) y atribuye `verificador`, `politica` y `cupo`. El barrido y el examen por nodo miden sobre la grabación completa. La configuración `correctness` sigue montando un revisor a mano, a propósito: es la medida de siempre. |
-| D47 | **Un cambio de modelo no caduca la grabación** | La huella de cada llamada (`harness.prompt_fingerprint`) cubre el rol, el prompt, `max_tokens` y el contrato de salida, no el modelo. Tras cambiar un `llm_model_<rol>` de fábrica, el *replay* sale idéntico, con las respuestas del modelo anterior, y nada avisa. Hoy solo lo dice la ayuda («Cuándo grabar»). La aborda la [094](iniciativas/094-oficial-por-sustituir/spec.md), aprobada y sin empezar. |
+| D47 | **Un cambio de modelo no caduca la grabación** | La huella de cada llamada (`harness.prompt_fingerprint`) cubre el rol, el prompt, `max_tokens` y el contrato de salida, no el modelo. Tras cambiar un `llm_model_<rol>` de fábrica, el *replay* sale idéntico, con las respuestas del modelo anterior, y nada avisa. Pasa hoy: las grabaciones oficiales son de antes de [ADR-0085](adr/0085-modelos-por-nodo.md), así que no miden `qwen4-max`, `glm5.4` ni `glm5.3-flash`. Solo lo dice la ayuda («Cuándo grabar»). La aborda la [094](iniciativas/094-oficial-por-sustituir/spec.md), aprobada y sin empezar. |
 | D48 | **El examen del orquestador no mide `depth`** | `make eval-examen NODO=orchestrator` parte de la grabación completa y fija `depth` a `full` ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) D18), así que siempre corre `select`. En producción, `l-despensa`, `s-reembolso` y `s-reintento` salen `focused`: solo entran 2 o 3 personas y `select` no se ejecuta. El `roster_recall` del examen no dice lo que se pierde ahí, y una candidata con la guía de `depth` cambiada no se puede medir con él. Sin iniciativa. |
 | D49 | **La marca de red de `nan-gateway` vive en disco** | `gateway_egress` es un volumen normal y guarda el número del netns, que el núcleo reutiliza. Tras reiniciar el host, la marca vieja puede coincidir con el netns nuevo antes de que `nan-gateway-egress` la borre. El analista usa un tmpfs, que no sobrevive (090) |
 | D50 | **El analista y el `juez` no tienen límite de memoria ni de procesos** | Claude corre `make ci` y lo que quiera en su contenedor, y puede dejar sin recursos al host. Tampoco se le corta la IP pública del host, solo las privadas (090) |

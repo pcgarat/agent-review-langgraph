@@ -29,7 +29,9 @@ Se asignan los modelos por nodo según el tipo de trabajo, en tres niveles:
    razonamiento quepa sin que la contabilidad de coste mienta.
 
 2. **Patrón, comentario y ruteo → flash.** El orquestador (`depth`, `intent`,
-   `select`) pasa a `glm5.3-flash` (barato, 1M de contexto, con `json_object`);
+   `select`) pasa a `glm5.3-flash` (barato, 1M de contexto, con `json_object`).
+   Siempre razona, así que declara `reasoning_min_max_tokens: 16384`: sus pasos
+   piden 1024 y 200 tokens;
    las personas de checklist (`project_standards`, `maintainability`,
    `api_contract`, `data_migration`, `previous_comments`, `learnings`,
    `deployment_verification`, `julik_frontend_races`, `swift_ios`,
@@ -39,18 +41,25 @@ Se asignan los modelos por nodo según el tipo de trabajo, en tres niveles:
 3. **Verificación adversarial → `glm5.4`**, de otra familia (GLM) y con
    `json_schema` y herramientas. Cambiar de familia importa más que subir una
    talla: un verificador del mismo peso que las personas es un sello de goma.
+   Tampoco puede apagar el razonamiento: va en `low`, el más corto, con
+   `reasoning_min_max_tokens: 32768`, porque el verificador pide 4096 y un turno
+   gastado en razonar dejaría el hallazgo sin veredicto.
 
 El `fixer` sigue `off` y `seams` sigue vacío.
 
 La asignación se refleja en dos sitios, por el contrato de diales
 ([ADR-0061](0061-un-solo-sitio-por-modelo.md)):
 
-- **Fábrica** (despliegues nuevos y «Restaurar valores»): los defaults de
-  `Settings` y la siembra `MODELS_REGISTRY_SEED`, con sus techos en `OUTPUT_CAPS`
-  y los `bindings` que copia la `0017`.
-- **Bases ya desplegadas**: la migración `0033` reasigna cada dial que aún
-  guarda el modelo de fábrica anterior al nuevo, sin tocar un valor que el
-  operador publicó a propósito (`off`, vacío u otro modelo).
+- **Fábrica** («Restaurar valores»): los defaults de `Settings` y
+  `models_registry_factory()`, que suma `ROLE_MODELS_0033` a la siembra de la
+  `0006` y a la tabla de la `0016`. Esas dos están publicadas y no se editan.
+- **Base de datos, nueva o ya desplegada**: la migración `0033` añade al registro
+  publicado los modelos que faltan, sin pisar ninguno, y después cambia el dial de
+  cada rol que aún guarda su modelo de fábrica anterior. Un rol en `off`, vacío o
+  con otro modelo se conserva. Una base no distingue un `deepseek-v4-flash` de
+  fábrica de uno elegido a propósito: los dos suben, y volver atrás es elegirlo
+  otra vez en Nodos. Un dial tampoco cambia si su modelo nuevo no está declarado o
+  si el verificador acabaría con el modelo de una persona.
 
 ## Consecuencias
 
@@ -63,8 +72,12 @@ La asignación se refleja en dos sitios, por el contrato de diales
 - El verificador ya no comparte familia con las personas: la regla «el
   verificador no comparte modelo con una persona encendida» se cumple por
   construcción.
-- La migración `0033` no activa el orquestador donde estaba vacío (decisión
-  previa de no llamar); solo reasigna el que ya estaba en `deepseek-v4-flash`.
+- La `0033` no enciende un rol vacío: tampoco activa el orquestador donde nadie lo
+  había activado.
+- **La mejora no está medida.** Las grabaciones del gold set son de los modelos
+  anteriores y el *replay* no lo detecta (D47 en
+  [arquitectura](../arquitectura.md) §7). Hasta regrabar, la nota de `make eval`
+  no dice nada de esta asignación.
 
 ## Alternativas descartadas
 
