@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Avisar cuando hay que sustituir una grabación oficial
 
@@ -13,7 +13,7 @@ decidiendo una persona.
 Una oficial guarda las respuestas de un modelo a unas preguntas concretas. Deja de valer
 por tres motivos:
 
-| Qué cambia | Qué pasa hoy | Con la [093](../093-grabacion-oficial-medible/spec.md) |
+| Qué cambia | Qué pasa hoy | Con la [093](../archivo/093-grabacion-oficial-medible/spec.md) |
 |---|---|---|
 | El caso (`diff.patch` o `scope`) | La lista de casos dice «caducada» | Además, falla el CI |
 | Lo que se pregunta (guía, prompt, `max_tokens`, contrato de salida, roster) | Solo se ve al medir: «No se pudo medir» | Falla el CI. El escritorio no lo dice |
@@ -139,6 +139,6 @@ Ninguna. Las dos del borrador se resolvieron el 2026-12-28 y son D10 y D12.
 
 ## Dependencias
 
-Usa tres piezas de la [093](../093-grabacion-oficial-medible/spec.md): su función (OM1),
+Usa tres piezas de la [093](../archivo/093-grabacion-oficial-medible/spec.md): su función (OM1),
 su test del CI (OM2) y su comparación de código (OM4). Guardar el modelo (D1) no depende de
 ella y puede ir antes.

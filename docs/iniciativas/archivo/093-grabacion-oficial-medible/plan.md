@@ -1,4 +1,4 @@
-Última modificación: 2026-12-30 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Plan: solo se hace oficial una grabación que se puede medir
 
@@ -40,7 +40,7 @@ flowchart LR
     B --> C["C · la ficha<br/>y documentación"]
 ```
 
-- La [092](../archivo/092-repetidos-no-son-falsos/spec.md) va antes: cambia `eval_jobs.py`, las
+- La [092](../092-repetidos-no-son-falsos/spec.md) va antes: cambia `eval_jobs.py`, las
   etiquetas y la ayuda que toca esta, y trae revertida la grabación rota.
 - A va antes que B porque define la función que B usa.
 

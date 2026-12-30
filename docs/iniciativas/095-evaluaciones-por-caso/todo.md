@@ -1,11 +1,11 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Tareas — Evaluaciones por caso y por medición (095)
 
 > Lista de la [spec](spec.md) y el [plan](plan.md). Marcar `[x]` en el commit que
 > cierra cada tarea, con los documentos vivos que toque.
 
-Antes de empezar, la [093](../093-grabacion-oficial-medible/todo.md) tiene que estar en
+Antes de empezar, la [093](../archivo/093-grabacion-oficial-medible/todo.md) tiene que estar en
 `main`. VC1 y VC4 no dependen de ella.
 
 ## Bloque A — los datos (corte 1)

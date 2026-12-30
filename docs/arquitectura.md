@@ -1,4 +1,4 @@
-Última modificación: 2026-12-30 | Creado: 2026-10-11
+Última modificación: 2026-12-31 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -814,8 +814,8 @@ aparte, puede subir la rama,
 [ADR-0082](adr/0082-hacer-oficial-desde-el-escritorio.md)). Implementada con el PR #143 y archivada el 2026-12-28:
 [092](iniciativas/archivo/092-repetidos-no-son-falsos/spec.md) (un hallazgo repetido no
 es una falsa alarma: el evaluador lo cuenta aparte,
-[ADR-0083](adr/0083-un-repetido-no-es-un-falso.md)). Implementada el 2026-12-28:
-[093](iniciativas/093-grabacion-oficial-medible/spec.md) (solo se hace oficial una
+[ADR-0083](adr/0083-un-repetido-no-es-un-falso.md)). Implementada con el PR #152 y archivada el 2026-12-31:
+[093](iniciativas/archivo/093-grabacion-oficial-medible/spec.md) (solo se hace oficial una
 grabación que se puede medir: `promote()` reproduce antes de escribir, `web` mide en la
 petición, la ficha avisa y el CI reproduce todas las oficiales,
 [ADR-0086](adr/0086-solo-se-hace-oficial-lo-medible.md)). Implementada con el PR #132 y archivada el 2026-12-24:

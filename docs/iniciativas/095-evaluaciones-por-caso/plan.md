@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Plan: Evaluaciones por caso y por medición
 
@@ -52,7 +52,7 @@ flowchart LR
 ```
 
 - Los bloques A y B son el primer corte; C, el segundo; D, el tercero.
-- La [093](../093-grabacion-oficial-medible/spec.md) va antes: A usa `official`, y C, su
+- La [093](../archivo/093-grabacion-oficial-medible/spec.md) va antes: A usa `official`, y C, su
   comprobación. VC1 y VC4 no dependen de ella y se pueden adelantar.
 - La [094](../094-oficial-por-sustituir/spec.md) puede entrar antes o después. Si entra
   antes, VC7 y VC5 recogen sus etiquetas y su formulario relleno.

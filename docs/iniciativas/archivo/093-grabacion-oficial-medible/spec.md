@@ -1,8 +1,10 @@
-Última modificación: 2026-12-30 | Creado: 2026-12-28
+Última modificación: 2026-12-31 | Creado: 2026-12-28
 
 # Solo se hace oficial una grabación que se puede medir
 
 > **Estado:** implementada
+
+> **Implementada:** 2026-12-30 (PR #152). La medida en `measure_recording()` y `promote()`, y la ficha en `candidate_diff()`, de `src/agent_review/eval_jobs.py`; la huella `measure_digest()` en `src/agent_review/eval_runs.py`, que da la rama desde `src/agent_review/gold_git.py` y sirve `src/agent_review/stack_status/main.py`; las rutas en `src/agent_review/web/eval_api.py`; los avisos en `escritorio/src/panels/desk/CandidateCard.tsx`; el test de todas las oficiales en `tests/eval/test_eval_goldset.py`. La regla está en el [ADR-0086](../../../adr/0086-solo-se-hace-oficial-lo-medible.md).
 
 ## Objetivo
 
@@ -57,7 +59,7 @@ Aprobadas con la spec el 2026-12-28.
 - **D3. En el escritorio mide `web`, en la propia petición.** Tarda 0,6 s con la
   grabación más larga de `l-inventario`. No encola: el `eval-worker` puede estar parado,
   ocupado con una medida de pago o atrasado. Precisa el
-  [ADR-0078](../../adr/0078-el-gold-set-se-opera-desde-el-escritorio.md), que dice que
+  [ADR-0078](../../../adr/0078-el-gold-set-se-opera-desde-el-escritorio.md), que dice que
   `web` no mide: sigue sin medir para nadie, no guarda corrida y no gasta. Va en un ADR
   nuevo.
 - **D4. Si `web` lleva otro código que la rama, se dice.** `web` mide con el código de su
