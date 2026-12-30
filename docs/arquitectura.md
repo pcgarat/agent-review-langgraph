@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-10-11
+Última modificación: 2026-12-30 | Creado: 2026-10-11
 
 # Arquitectura
 
@@ -213,10 +213,10 @@ el modelo de ese hilo. Si esa fila ya no está, usa los diales publicados.
 flowchart LR
     Y["dial models_registry<br/>(Postgres)"] --> R[ModelRegistry]
     S[".env · secretos"] -->|"${VAR}"| R
-    R -->|"port_for('correctness')"| P1["LlmPort · deepseek-v4-flash"]
-    R -->|"port_for('fixer')"| P2["LlmPort · qwen3.6"]
+    R -->|"port_for('correctness')"| P1["LlmPort · qwen4-max"]
+    R -->|"port_for('verifier')"| P2["LlmPort · glm5.4"]
     P1 --> PA["nodo reviewer (fan-out)"]
-    P2 --> FD["nodo fix_dispatch"]
+    P2 --> PV["nodo verify (L2)"]
 ```
 
 El texto que publica el panel sale del dial `node_prompts`

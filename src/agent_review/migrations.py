@@ -212,16 +212,41 @@ MODELS_REGISTRY_SEED: Mapping[str, Any] = {
             "context_window": 262144,
             "json_mode": "json_schema",
         },
-        "glm5.3-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
+        "glm5.3-flash": {
+            "provider": "nan",
+            "kind": "chat",
+            "context_window": 1048576,
+            "json_mode": "json_object",
+        },
         "qwen3.8-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
         "mimo-v2.6-flash": {"provider": "nan", "kind": "chat", "context_window": 1048576},
         "glm5.3": {"provider": "nan", "kind": "chat", "context_window": 1048576},
+        # Insignia de Qwen 4: personas que razonan sobre el diff. `max_tokens`
+        # incluye el razonamiento; el suelo evita que el razonamiento medio no
+        # quepa en el presupuesto de salida de una persona.
+        "qwen4-max": {
+            "provider": "nan",
+            "kind": "chat",
+            "context_window": 1048576,
+            "json_mode": "json_schema",
+            "reasoning_min_max_tokens": 32768,
+            "params": {"reasoning_effort": "medium"},
+        },
+        # Verificador adversarial: otra familia (GLM) para no repetir el error de
+        # Qwen. El razonamiento no se puede apagar; `low` es lo más barato.
+        "glm5.4": {
+            "provider": "nan",
+            "kind": "chat",
+            "context_window": 1048576,
+            "json_mode": "json_schema",
+            "params": {"reasoning_effort": "low"},
+        },
     },
     # Qué modelo usa cada rol. El verificador, distinto de los revisores (009 V2).
     "bindings": {
-        "correctness": "deepseek-v4-flash-revisor",
+        "correctness": "qwen4-max",
         "fixer": "deepseek-v4-flash",
-        "verifier": "gemma4",
+        "verifier": "glm5.4",
     },
 }
 
@@ -1954,6 +1979,8 @@ OUTPUT_CAPS: Mapping[str, Mapping[str, int | str]] = {
     "mimo-v2.6-flash": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
     "qwen3.6": {"max_output_tokens": 65536, "output_budget_param": "max_tokens"},
     "gemma4": {"max_output_tokens": 32768, "output_budget_param": "max_tokens"},
+    "qwen4-max": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "glm5.4": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
 }
 
 
@@ -2223,6 +2250,42 @@ def _bindings_to_dials(conn: Any) -> None:
     _write_revision(conn, bindings_to_dials, "migracion-0017")
 
 
+# Reasignación de fábrica (031): se sube el modelo por defecto de un rol (calidad).
+# Un dial que aún guarda el valor de fábrica anterior pasa al nuevo; un valor que el
+# operador publicó a propósito (otro modelo, `off` o vacío) se conserva. El
+# verificador, además, cambia de familia (Qwen → GLM) para no repetir el mismo error.
+_MODEL_DEFAULTS_0031: Mapping[str, tuple[str, frozenset[str]]] = {
+    "correctness": ("qwen4-max", frozenset({"deepseek-v4-flash", "deepseek-v4-flash-revisor"})),
+    "security": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
+    "arch": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
+    "testing": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
+    "performance": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
+    "reliability": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
+    "adversarial": ("qwen4-max", frozenset({"deepseek-v4-flash"})),
+    "verifier": ("glm5.4", frozenset({"deepseek-v4-flash-revisor", "gemma4"})),
+    "orchestrator": ("glm5.3-flash", frozenset({"deepseek-v4-flash"})),
+}
+
+
+def model_defaults_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0031`: los diales con el modelo de fábrica anterior pasan al nuevo.
+
+    Solo toca los valores listados en `_MODEL_DEFAULTS_0031`. Un dial ausente no se
+    escribe (sigue con el default del código); uno en `off` o vacío tampoco.
+    """
+    document = dict(published or {})
+    for role, (nuevo, anteriores) in _MODEL_DEFAULTS_0031.items():
+        key = f"llm_model_{role}"
+        actual = document.get(key)
+        if isinstance(actual, str) and actual.strip() in anteriores:
+            document[key] = nuevo
+    return document
+
+
+def _model_defaults(conn: Any) -> None:
+    _write_revision(conn, model_defaults_document, "migracion-0031")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2254,6 +2317,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(28, "guias_del_orquestador", _orchestrator_guides),
     Migration(29, "casos_apartados", _eval_heldout_cases),
     Migration(30, "motivo_del_veredicto", _eval_cell_reason),
+    Migration(31, "diales_de_modelo_actualizados", _model_defaults),
 )
 
 

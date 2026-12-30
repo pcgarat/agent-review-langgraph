@@ -224,7 +224,7 @@ def test_los_diales_documento_se_leen_como_objetos(store: MemoryConfigStore) -> 
         assert isinstance(body["factory"][name], dict)
     assert body["factory"]["repo_profile"]["repo"] == "cqm/emotivoo-v2"
     assert "bindings" not in body["factory"]["models_registry"]
-    assert body["factory"]["llm_model_verifier"] == "deepseek-v4-flash-revisor"
+    assert body["factory"]["llm_model_verifier"] == "glm5.4"
     assert "max_autonomy" not in body["factory"]["autonomy_policy"]
 
 

@@ -39,6 +39,7 @@ from agent_review.migrations import (
     langsmith_document,
     lens_document,
     max_autonomy_document,
+    model_defaults_document,
     operation_document,
     orchestrator_document,
     orchestrator_guides_document,
@@ -346,6 +347,8 @@ _TABLA_DE_SALIDA = {
     "mimo-v2.6-flash": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
     "qwen3.6": {"max_output_tokens": 65536, "output_budget_param": "max_tokens"},
     "gemma4": {"max_output_tokens": 32768, "output_budget_param": "max_tokens"},
+    "qwen4-max": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
+    "glm5.4": {"max_output_tokens": 131072, "output_budget_param": "max_tokens"},
 }
 
 
@@ -524,9 +527,9 @@ def test_0017_copia_el_binding_al_dial_vacio_y_quita_la_clave() -> None:
     }
     once = bindings_to_dials(published)
     assert bindings_to_dials(once) == once
-    assert once["llm_model_correctness"] == "deepseek-v4-flash-revisor"
+    assert once["llm_model_correctness"] == "qwen4-max"
     assert once["llm_model_fixer"] == "off"
-    assert once["llm_model_verifier"] == "gemma4"
+    assert once["llm_model_verifier"] == "glm5.4"
     assert once["review_engine"] == "llm"
     moved = once["models_registry"]
     assert isinstance(moved, dict)
@@ -541,7 +544,49 @@ def test_0017_copia_el_binding_al_dial_vacio_y_quita_la_clave() -> None:
     )
     assert kept["llm_model_correctness"] == "ya-fijado"
     assert kept["llm_model_fixer"] == "deepseek-v4-flash"
-    assert kept["llm_model_verifier"] == "gemma4"
+    assert kept["llm_model_verifier"] == "glm5.4"
+
+
+def test_0031_reasigna_el_modelo_de_fabrica_anterior_sin_pisar_lo_publicado() -> None:
+    antiguos = {
+        "llm_model_correctness": "deepseek-v4-flash",
+        "llm_model_security": "deepseek-v4-flash",
+        "llm_model_verifier": "deepseek-v4-flash-revisor",
+        "llm_model_orchestrator": "deepseek-v4-flash",
+    }
+    once = model_defaults_document(antiguos)
+    assert model_defaults_document(once) == once
+    assert once["llm_model_correctness"] == "qwen4-max"
+    assert once["llm_model_security"] == "qwen4-max"
+    assert once["llm_model_verifier"] == "glm5.4"
+    assert once["llm_model_orchestrator"] == "glm5.3-flash"
+
+    # El binding histórico de correctness también era el revisor que razona.
+    assert (
+        model_defaults_document({"llm_model_correctness": "deepseek-v4-flash-revisor"})[
+            "llm_model_correctness"
+        ]
+        == "qwen4-max"
+    )
+    assert (
+        model_defaults_document({"llm_model_verifier": "gemma4"})["llm_model_verifier"] == "glm5.4"
+    )
+
+    # Un valor que el operador publicó a propósito no se toca.
+    kept = model_defaults_document(
+        {
+            "llm_model_correctness": "kimi-k3.1-pro",
+            "llm_model_verifier": "off",
+            "llm_model_orchestrator": "",
+        }
+    )
+    assert kept["llm_model_correctness"] == "kimi-k3.1-pro"
+    assert kept["llm_model_verifier"] == "off"
+    assert kept["llm_model_orchestrator"] == ""
+
+    # Sin nada publicado, no escribe: el default del código manda.
+    assert model_defaults_document(None) == {}
+    assert model_defaults_document({}) == {}
 
 
 @_pg
@@ -805,7 +850,7 @@ def test_el_almacen_migra_al_arrancar(conn: Any) -> None:
         store.close()
     assert publication.revision == _SEEDS
     assert publication.overrides["review_engine"] == "claude"
-    assert publication.overrides["llm_model_verifier"] == "gemma4"
+    assert publication.overrides["llm_model_verifier"] == "glm5.4"
     assert "bindings" not in publication.overrides["models_registry"]
     assert publication.overrides["max_autonomy"] == "report"
     assert publication.overrides["llm_reviewer_enabled"] is True
@@ -837,6 +882,8 @@ def test_0016_una_base_nueva_y_una_ya_migrada_dejan_el_mismo_techo(conn: Any) ->
         "mimo-v2.6-flash",
         "qwen3.6",
         "gemma4",
+        "qwen4-max",
+        "glm5.4",
     }
     assert fresh_caps["deepseek-v4-flash-revisor"] == {
         "max_output_tokens": 393216,

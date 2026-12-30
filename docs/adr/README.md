@@ -92,6 +92,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0081](0081-barrido-y-examen-del-grafo.md) | Extiende el 0071: grabación completa, barrido sin coste sobre esa grabación y un examen por nodo con el ruido de *k* pasadas | Aceptado |
 | [0082](0082-hacer-oficial-desde-el-escritorio.md) | Enmienda el punto 4 del 0078: hacer oficial desde el escritorio escribe el `recorded*.json` y commitea ese fichero; el push de la rama es otro botón, con el agente SSH | Aceptado |
 | [0083](0083-un-repetido-no-es-un-falso.md) | Complementa el 0025: un hallazgo que repite un defecto ya encontrado se cuenta aparte, ni acierto ni falso, y dos medidas con criterios distintos no se comparan | Aceptado |
+| [0085](0085-modelos-por-nodo.md) | Asigna el modelo de cada rol según el trabajo: `qwen4-max` en las personas de razonamiento, flash en las de checklist y el orquestador, y `glm5.4` en el verificador; la `0031` reasigna los diales que aún traen el modelo de fábrica anterior | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))
