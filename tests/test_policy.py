@@ -393,8 +393,8 @@ def test_la_politica_se_carga_desde_un_documento_o_una_ruta() -> None:
 
 
 def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
-    # 073 D4: el valor de fábrica es la semilla con `degrade_to: step`; la semilla
-    # (lo que escribió la migración 0005) no cambia.
+    # 073 D4 y ADR-0088: el valor de fábrica es la semilla con `degrade_to: step`,
+    # P0–P2 y `hold`; la semilla (lo que escribió la migración 0005) no cambia.
     import yaml
 
     from agent_review.migrations import AUTONOMY_POLICY_SEED
@@ -412,9 +412,13 @@ def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
         "default_action": "escalate",
         "severity_gate": {
             **versioned["severity_gate"],
+            "require_verified_for": ["P0", "P1", "P2"],
+            "on_unverified": "hold",
             "degrade_to": "step",
         },
     }
+    assert AUTONOMY_POLICY_SEED["severity_gate"]["require_verified_for"] == ["P0", "P1"]
+    assert AUTONOMY_POLICY_SEED["severity_gate"]["on_unverified"] == "degrade"
     # Sin techo en la política, el del motor es `report`: el del YAML de entonces.
     assert load_policy(factory).raw()["max_autonomy"] == "report"
 

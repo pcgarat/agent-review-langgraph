@@ -95,6 +95,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0084](0084-el-analista-en-su-contenedor.md) | El analista corre con `Bash`, escritura y red en su contenedor; una pasarela pone la clave y corta en el tope, otro proceso sube la rama y otro la juzga | Aceptado |
 | [0085](0085-modelos-por-nodo.md) | Asigna el modelo de cada rol según el trabajo: `qwen4-max` en las personas de razonamiento, flash en las de checklist y el orquestador, y `glm5.4` en el verificador; la `0033` declara esos modelos en el registro publicado y cambia los diales que aún traen el de fábrica anterior | Aceptado |
 | [0086](0086-solo-se-hace-oficial-lo-medible.md) | Precisa el 0078 y el 0082: solo se hace oficial una grabación que se puede medir. `promote()` reproduce antes de escribir, `web` mide en la petición sin guardar corrida, la ficha dice si se puede medir y el CI reproduce todas las oficiales | Aceptado |
+| [0088](0088-la-fabrica-verifica-p2-y-retiene.md) | Cambia la fábrica del 0074: el gate exige veredicto también a los P2 y retiene (`hold`) lo que el verificador no confirma leyendo; la `0035` lo lleva a las bases que sigan con lo sembrado | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

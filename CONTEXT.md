@@ -1,4 +1,4 @@
-Última modificación: 2026-12-30 | Creado: 2026-10-11
+Última modificación: 2026-12-31 | Creado: 2026-10-11
 
 # Contexto y lenguaje del dominio
 
@@ -112,7 +112,7 @@ Teams. **Nunca escribe en el repositorio revisado.**
 | **Acción** (`FindingAction`) | Lo que se asigna a un hallazgo: `report`, `escalate`, `fix_with_approval`, `fix_auto`, y `publish` (solo el sello del motor `claude`; la política no la emite y no es un arreglo). |
 | **Acción pendiente** | `escalate`, `fix_with_approval` o `publish`: necesita a una persona y **pausa** la review. |
 | **Decisión de política** (`Decision`) | Resultado de la política para un hallazgo: acción, razón, `matched_rule`, `policy_version`, severidad efectiva, motivo del gate y modo de publicación. **No** confundir con la decisión humana. |
-| **Gate de severidad** (`severity_gate`) | Bloque de la **política** que decide la severidad **publicada** antes de las reglas de acción ([011](docs/iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](docs/adr/0024-gate-de-severidad-en-la-politica.md), extendido por [ADR-0074](docs/adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md)). Un `P0`/`P1` sin veredicto positivo se degrada (`on_unverified: degrade`) o se esconde (`on_unverified: hold`); un `refuted` sigue `on_refuted` (`drop` o `summary`). Mismo umbral que L2. |
+| **Gate de severidad** (`severity_gate`) | Bloque de la **política** que decide la severidad **publicada** antes de las reglas de acción ([011](docs/iniciativas/archivo/011-gate-de-severidad/spec.md), [ADR-0024](docs/adr/0024-gate-de-severidad-en-la-politica.md), extendido por [ADR-0074](docs/adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md) y [ADR-0088](docs/adr/0088-la-fabrica-verifica-p2-y-retiene.md)). Un hallazgo del umbral (de fábrica, `P0`–`P2`) sin veredicto positivo se degrada (`on_unverified: degrade`) o se esconde (`on_unverified: hold`, el de fábrica); un `refuted` sigue `on_refuted` (`drop` o `summary`). Mismo umbral que L2. |
 | **`hold`** | Valor de `on_unverified`: un hallazgo del umbral que acaba `unproven` **después de leer** no se publica (`PublicationMode.DROP`, regla `gate:hold`), sigue en `merged` y no entra en `fix_dispatch`. Lo que el verificador no pudo leer —presupuesto, fallo o ausencia de verificador— se publica degradado en cualquier caso. La cabecera del comentario cuenta esas decisiones como «retenido» o «retenidos». |
 | **`step`** | Valor de `degrade_to` (el de fábrica): la severidad baja **un** escalón (P0 → P1, P1 → P2, P2 → P3; P3 se queda) en vez de saltar a una severidad fija. |
 | **Severidad efectiva** | La severidad tras el gate: la original si está verificada (o fuera del umbral); si no, `degrade_to` (`step` o una `P0`…`P3` fija). Viaja en `Decision.severity`; el `Finding.severity` no se muta. Es la que ven el render, el HITL y las reglas de acción. |

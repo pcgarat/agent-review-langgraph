@@ -403,7 +403,7 @@ producción el `web` y el worker no arrancan.
 | Claude | `claude_timeout_s` | `21600` | Segundos de pared del CLI (1–21600). No se apaga |
 | Claude | `claude_max_turns` | `200` | Turnos del CLI (1–2000); 0 quita `--max-turns` y solo corta el reloj. Los dos techos valen igual con Anthropic y con el clúster; el worker los manda en cada `POST /run`. Agotarlos parkea con motivo `ceiling` y no reintenta: ese job no se suelta al subir el dial; hay que eliminarlo y volver a lanzarlo |
 | Política | `max_autonomy` | `report` | Techo global de autonomía: `report` (solo informa), `fix_with_approval` (pausa y pide decisión humana) o `fix_auto` (además arregla sin preguntar lo que las reglas permitan). Es el único techo: ningún fichero ni el código lo limitan ([ADR-0046](adr/0046-la-configuracion-de-despliegue-pasa-a-diales.md)). La migración `0003` lo sembró con el techo efectivo de entonces (`report`) |
-| Política | `autonomy_policy` | el de `0005` con `default_action: escalate` y `degrade_to: step` | Dial documento: reglas, gate de severidad y guardas («Diales documento») |
+| Política | `autonomy_policy` | el de `0005` con `default_action: escalate`, `require_verified_for: [P0, P1, P2]`, `on_unverified: hold` y `degrade_to: step` ([ADR-0088](adr/0088-la-fabrica-verifica-p2-y-retiene.md)). La migración `0035` pasa a P0–P2 y `hold` una base que siga con lo sembrado | Dial documento: reglas, gate de severidad y guardas («Diales documento») |
 | Política | `scope_ignore` | vacío | Patrones extra, separados por comas, que el alcance ignora |
 | Presupuesto y lotes | `llm_max_findings` | `10` | Hallazgos por persona, aplicados después de L0 (los más graves primero). La fábrica ya no anuncia el tope; si un texto publicado aún trae `{max_findings}`, se sustituye por este número |
 | Presupuesto y lotes | `llm_budget_tokens_per_pr` | `2000000` | Tope de tokens **por review** de las personas y el orquestador; al agotarse, lo que falte se registra como `budget_exhausted` (§2). El fix y el verificador tienen contadores propios (`budget:fix` y `budget:verify`) |
@@ -420,7 +420,7 @@ producción el `web` y el worker no arrancan.
 | Verificador | `verifier_max_findings` | `20` | Hallazgos verificados por review, los más graves primero; el resto queda `unverified` sin llamada. El orden es severidad, personas distintas del bloque de anclas cercanas, confianza y fichero/línea ([073](iniciativas/archivo/073-verificador-que-lee/spec.md) D6). Con `on_unverified: hold`, los que el tope deja fuera no se publican (decisión 6) y el resumen lo cuenta aparte |
 | Verificador | `verifier_max_tool_calls`, `verifier_max_context_bytes` | `80`, `60000` | Topes del bucle *ReAct* por hallazgo |
 | Verificador | `verifier_budget_tokens` | `800000` | Tope de tokens del verificador por review, en su **propio** contador (`budget:verify:<clave>`). Separado de `llm_budget_tokens_per_pr`: las personas no pueden gastarlo. Sin saldo ni para el primer turno, el hallazgo queda `unproven` sin llamar al modelo ([073](iniciativas/archivo/073-verificador-que-lee/spec.md) D1/D2) |
-| Verificador | `verifier_require_verified_for` | `P0,P1` | Respaldo si `autonomy_policy` no declara `severity_gate.require_verified_for` |
+| Verificador | `verifier_require_verified_for` | `P0,P1,P2` | Respaldo si `autonomy_policy` no declara `severity_gate.require_verified_for` |
 | Bucle de lectura | `review_tools_roles` | todas las personas | Roles LLM que pueden leer ficheros y hacer `grep` mientras revisan; vacío = una llamada por lote como en 008. El resto, en «Revisor con herramientas» |
 | Operación | `llm_reviewer_enabled` | `true` | Personas LLM, verificador y fixer del motor `llm`. Apagado, solo corren las deterministas. Se aplica a las reviews nuevas: un hilo que ya fijó modelos los conserva |
 | Operación | `teams_enabled` | `false` | Avisos y decisiones por Teams. El worker lo lee al tomar cada job |
@@ -517,9 +517,10 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   propio dial: publicarla con él responde `400`. El bloque `severity_gate`
   ([ADR-0024](adr/0024-gate-de-severidad-en-la-politica.md), extendido por
   [ADR-0074](adr/0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md)) es el
-  umbral compartido con L2 (`require_verified_for: [P0, P1]`) y la política de
-  publicación: un `P0`/`P1` sin veredicto positivo se degrada con `on_unverified:
-  degrade` (por defecto) o se esconde con `on_unverified: hold` —queda en `merged`,
+  umbral compartido con L2 (`require_verified_for`, de fábrica `[P0, P1, P2]`) y la
+  política de publicación: un hallazgo del umbral sin veredicto positivo se degrada
+  con `on_unverified: degrade` (lo que hace el motor si falta la clave) o se esconde
+  con `on_unverified: hold`, el de fábrica —queda en `merged`,
   no se publica ni entra en `fix_dispatch`—; un `refuted` con `on_refuted: drop` no
   se publica (sigue en `merged` para la métrica). `degrade_to` acepta `P0`…`P3` o
   `step` (el de fábrica): un escalón abajo. Con `hold`, lo que el verificador no

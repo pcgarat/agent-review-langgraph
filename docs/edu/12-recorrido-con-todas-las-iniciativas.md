@@ -1,4 +1,4 @@
-Última modificación: 2026-12-22 | Creado: 2026-10-16
+Última modificación: 2026-12-31 | Creado: 2026-10-16
 
 # 12 — Recorrido de una review con todas las iniciativas entregadas
 
@@ -113,7 +113,7 @@ Preguntas abiertas de las specs, resueltas aquí con la propuesta de cada spec. 
 | Pregunta | Supuesto en este documento |
 |---|---|
 | [011 Q1](../iniciativas/archivo/011-gate-de-severidad/spec.md) · ¿degradar o sección «posibles»? | *Decidido (VF15):* `on_unverified: degrade`, `degrade_to: P3` |
-| [011 Q8](../iniciativas/archivo/011-gate-de-severidad/spec.md) · ¿`P2` exige verificación? | *Decidido (VF15):* No: `require_verified_for: [P0, P1]` |
+| [011 Q8](../iniciativas/archivo/011-gate-de-severidad/spec.md) · ¿`P2` exige verificación? | *Decidido (VF15):* No: `require_verified_for: [P0, P1]`. Desde el [ADR-0088](../adr/0088-la-fabrica-verifica-p2-y-retiene.md) (2026-12-31), sí, y lo no confirmado se retiene; este recorrido sigue con los valores de entonces |
 | [011 Q9](../iniciativas/archivo/011-gate-de-severidad/spec.md) · ¿qué se hace con un refutado? | *Decidido (VF15):* `on_refuted: drop` (no se publica) |
 | [008 Q1](../iniciativas/archivo/008-contexto-del-revisor/spec.md) · ¿de dónde sale el `base_sha`? | Lo trae el VCS en `PullRequestInfo` y viaja en el `request` |
 | [008 Q2](../iniciativas/archivo/008-contexto-del-revisor/spec.md) · ¿qué documentos se inyectan? | Los que declare el perfil en `context_docs:` (en este repo, `CONTEXT.md` y un índice curado de ADR; `emotivoo-v2` puede declarar otros o ninguno) |

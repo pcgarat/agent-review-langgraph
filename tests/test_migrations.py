@@ -52,6 +52,7 @@ from agent_review.migrations import (
     runtime_document,
     seed_copy,
     seeded_document,
+    verified_gate_document,
     verifier_budget_document,
     verifier_concurrent_document,
     with_document,
@@ -276,12 +277,18 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
             assert factory != bare
             continue
         if name == "autonomy_policy":
-            # 073 D4: el valor de fábrica es la semilla con `degrade_to: step`; la
-            # migración conserva la semilla (es historia).
+            # 073 D4 y ADR-0088: el valor de fábrica es la semilla con
+            # `degrade_to: step`, P0–P2 y `hold`; la migración conserva la semilla
+            # (es historia).
             # Y `default_action: escalate`, la del despliegue de referencia.
             factory = seed_copy(seed)
             factory["default_action"] = "escalate"
-            factory["severity_gate"] = {**factory["severity_gate"], "degrade_to": "step"}
+            factory["severity_gate"] = {
+                **factory["severity_gate"],
+                "require_verified_for": ["P0", "P1", "P2"],
+                "on_unverified": "hold",
+                "degrade_to": "step",
+            }
             assert getattr(settings, name) == factory
             assert getattr(settings, name) != seed
             continue
@@ -702,6 +709,48 @@ def test_0033_no_pone_un_suelo_por_encima_del_techo_del_operador() -> None:
     load_models_config(result)
 
 
+def test_0035_lo_sembrado_pasa_a_verificar_p2_y_retener() -> None:
+    from agent_review.policy.engine import validate_policy_document
+
+    published = {
+        "autonomy_policy": seed_copy(AUTONOMY_POLICY_SEED),
+        "verifier_require_verified_for": "P0,P1",
+        "nota": "no se borra",
+    }
+    before = json.loads(json.dumps(published))
+    migrated = verified_gate_document(published)
+    assert published == before
+    assert verified_gate_document(migrated) == migrated
+    policy = migrated["autonomy_policy"]
+    assert policy == {  # type: ignore[comparison-overlap]
+        **AUTONOMY_POLICY_SEED,
+        "severity_gate": {
+            **AUTONOMY_POLICY_SEED["severity_gate"],
+            "require_verified_for": ["P0", "P1", "P2"],
+            "on_unverified": "hold",
+        },
+    }
+    assert migrated["verifier_require_verified_for"] == "P0,P1,P2"
+    assert migrated["nota"] == "no se borra"
+    assert isinstance(policy, dict)
+    validate_policy_document(policy)
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"rules": []},
+        {"rules": [], "severity_gate": {}},
+        {"severity_gate": {"require_verified_for": ["P0"], "on_unverified": "hold"}},
+        {"severity_gate": {"require_verified_for": ["P0", "P1", "P2"], "on_unverified": "hold"}},
+    ],
+)
+def test_0035_no_toca_lo_que_eligio_una_persona(policy: dict[str, object]) -> None:
+    kept = {"autonomy_policy": policy, "verifier_require_verified_for": "P0"}
+    assert verified_gate_document(kept) == kept
+    assert verified_gate_document(None) == {}
+
+
 @_pg
 def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None:
     apply_migrations(conn)
@@ -714,7 +763,7 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert 33 in apply_migrations(conn)
+    assert apply_migrations(conn) == [33, 35]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)
@@ -732,14 +781,15 @@ def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> 
         "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
-    # Sin la `0033` tampoco: cambia los diales que deja la `0017`, y va siempre después.
-    without = tuple(migration for migration in MIGRATIONS if migration.version not in {17, 33})
+    # Sin la `0033` ni la `0035` tampoco: cambian diales ya sembrados y van siempre después.
+    late_ones = {17, 33, 35}
+    without = tuple(migration for migration in MIGRATIONS if migration.version not in late_ones)
     assert apply_migrations(conn, without) == [
-        version for version in _VERSIONS if version not in {17, 33}
+        version for version in _VERSIONS if version not in late_ones
     ]
     mid = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" in mid["models_registry"]
-    assert apply_migrations(conn) == [17, 33]
+    assert apply_migrations(conn) == [17, 33, 35]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" not in late["models_registry"]
     for role in ("correctness", "fixer", "verifier"):
@@ -900,6 +950,11 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
             assert isinstance(expected, dict)
             expected = registry_with_role_models(expected)
             expected.pop("bindings", None)
+            assert row["overrides"][name] == expected
+            assert expected != bare
+            continue
+        if name == "autonomy_policy":
+            expected = verified_gate_document({name: bare})[name]  # 35
             assert row["overrides"][name] == expected
             assert expected != bare
             continue

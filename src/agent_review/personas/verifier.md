@@ -22,8 +22,8 @@ llamada**. No ves la review completa ni los hallazgos de los demás.
   con un modelo lo que ya produjo una ejecución.
 - Solo entran las severidades que exige `require_verified_for`: la clave
   `severity_gate.require_verified_for` de la política si el perfil la declara y, si
-  no, el dial `verifier_require_verified_for` (de fábrica `P0,P1`). Un `P2` o un `P3`
-  no llegan hasta ti salvo que la política los pida.
+  no, el dial `verifier_require_verified_for` (de fábrica `P0,P1,P2`, igual que la
+  política). Un `P3` no llega hasta ti salvo que la política lo pida.
 - Un hallazgo que ya tiene veredicto de un intento anterior no se repite: el nodo
   reutiliza lo que guardó en `verifications`.
 - Los elegibles se ordenan de más grave a menos y se cortan en

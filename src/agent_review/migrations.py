@@ -153,10 +153,16 @@ AUTONOMY_POLICY_SEED: Mapping[str, Any] = {
     },
 }
 
+# Severidades que exigen veredicto y qué se hace con lo que no se confirma leyendo
+# (ADR-0088). Los P2 son casi todo el ruido del gold set y el verificador no los veía.
+VERIFIED_SEVERITIES_FACTORY: tuple[str, ...] = ("P0", "P1", "P2")
+ON_UNVERIFIED_FACTORY = "hold"
+
 # Valor de fábrica del dial `autonomy_policy` desde la 073 D4: la semilla con
-# `degrade_to: step`. La semilla (`AUTONOMY_POLICY_SEED`) no cambia: es lo que
-# escribió la migración 0005 y la historia no se reescribe. Un despliegue con la
-# política ya publicada conserva la suya hasta que alguien la edite (bloque H).
+# `degrade_to: step` y, desde el ADR-0088, con P0–P2 y `hold`. La semilla
+# (`AUTONOMY_POLICY_SEED`) no cambia: es lo que escribió la migración 0005 y la
+# historia no se reescribe. A un despliegue ya sembrado le llega P0–P2 y `hold` por
+# la `0035`, que respeta lo que haya elegido una persona.
 # `default_action: escalate` es la acción del despliegue de referencia: lo que
 # ninguna regla resuelve lo decide una persona.
 AUTONOMY_POLICY_FACTORY: Mapping[str, Any] = {
@@ -164,6 +170,8 @@ AUTONOMY_POLICY_FACTORY: Mapping[str, Any] = {
     "default_action": "escalate",
     "severity_gate": {
         **AUTONOMY_POLICY_SEED["severity_gate"],
+        "require_verified_for": list(VERIFIED_SEVERITIES_FACTORY),
+        "on_unverified": ON_UNVERIFIED_FACTORY,
         "degrade_to": "step",
     },
 }
@@ -2430,6 +2438,33 @@ def _model_defaults(conn: Any) -> None:
     _write_revision(conn, model_defaults_document, "migracion-0033")
 
 
+def verified_gate_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0035`: el gate verifica P0–P2 y retiene lo no confirmado.
+
+    Cambia cada clave solo si guarda el valor que sembró la `0005` (o la `0002`, en el
+    dial de respaldo). Otro valor lo eligió una persona y se queda, igual que una
+    política sin `severity_gate`. `degrade_to` no se toca.
+    """
+    document = dict(published or {})
+    if document.get("verifier_require_verified_for") == "P0,P1":
+        document["verifier_require_verified_for"] = ",".join(VERIFIED_SEVERITIES_FACTORY)
+    policy = document.get("autonomy_policy")
+    gate = policy.get("severity_gate") if isinstance(policy, Mapping) else None
+    if not isinstance(policy, Mapping) or not isinstance(gate, Mapping) or not gate:
+        return document
+    updated = dict(gate)
+    if updated.get("require_verified_for") == ["P0", "P1"]:
+        updated["require_verified_for"] = list(VERIFIED_SEVERITIES_FACTORY)
+    if updated.get("on_unverified") == "degrade":
+        updated["on_unverified"] = ON_UNVERIFIED_FACTORY
+    document["autonomy_policy"] = {**policy, "severity_gate": updated}
+    return document
+
+
+def _verified_gate(conn: Any) -> None:
+    _write_revision(conn, verified_gate_document, "migracion-0035")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2464,6 +2499,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(31, "sesiones_del_analista", _analyst_sessions),
     Migration(32, "juez_del_analista", _analyst_judge),
     Migration(33, "diales_de_modelo_actualizados", _model_defaults),
+    Migration(35, "gate_verifica_p2_y_retiene", _verified_gate),
 )
 
 

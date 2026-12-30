@@ -222,7 +222,11 @@ def test_el_replay_de_s_reembolso_barre_sin_red() -> None:
     assert factory.unique["api_contract"]["recall"] == 1.0
     cero = next(row for row in rows if row.variant == "max_inline:0")
     assert cero.inlined == 0
-    assert factory.inlined >= 1
+    # La fábrica retiene la copia P2 que el verificador no confirmó (ADR-0088). El
+    # defecto se publica con una copia P3, en el resumen y no en línea.
+    assert factory.report["published"]["recall"] == 1.0
+    degrada = next(row for row in rows if row.variant == "severity_gate:on_unverified=degrade")
+    assert degrada.inlined >= 1
     for case_dir in sorted(path for path in GOLD.iterdir() if path.is_dir()):
         if (case_dir / "recorded_completa.json").is_file():
             continue

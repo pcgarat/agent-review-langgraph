@@ -106,14 +106,18 @@ class _Verifier:
 
 
 class _OnlyTraps(_Verifier):
-    """Refuta las trampas del caso y confirma el resto."""
+    """Confirma lo que casa un defecto esperado o tolerable y refuta el resto.
+
+    `_verifier_counts` cuenta como falso también lo que no casa ninguna etiqueta.
+    """
 
     def __init__(self, case: harness.Case) -> None:
         super().__init__(Verdict.CONFIRMED)
         self.case = case
 
     def verify(self, finding: object, **kwargs: object) -> VerificationResult:
-        trap = harness.label_kind(self.case, finding) == "must_not_report"  # type: ignore[arg-type]
+        kind = harness.label_kind(self.case, finding)  # type: ignore[arg-type]
+        trap = kind not in (harness.LBL_EXPECTED, harness.LBL_ACCEPTABLE)
         self.verdict = Verdict.REFUTED if trap else Verdict.CONFIRMED
         return super().verify(finding, **kwargs)
 
