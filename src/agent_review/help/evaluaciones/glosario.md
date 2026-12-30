@@ -511,6 +511,152 @@ Manda al remoto todos los commits de la rama actual que aún no están allí, no
 
 Verde, lo que añade esta; rojo, lo que desaparece. Que cambie el texto es normal: decide por la nota.
 
+## El analista
+
+### Analista {#analista}
+
+Claude trabajando solo en mejorar la review. Aquí ves lo que ha intentado, lo que ha gastado y lo que propone.
+
+[Cómo se usa](pantalla-analista).
+
+### Mejorar con Claude {#mejorar-con-claude}
+
+Cuesta dinero. Claude busca qué falla en esta medición, prueba cambios y, si mejora, abre un PR para que lo revises.
+
+[Cómo se lanza](pantalla-analista#lanzar-una-sesion).
+
+### Sesión {#sesion-del-analista}
+
+Un intento de mejora, de principio a fin. Solo hay una en marcha a la vez.
+
+### Paso a mejorar {#paso-a-mejorar}
+
+La pieza de la review en la que se centra: un revisor, el orquestador, la verificación… Si no lo tienes claro, que lo elija Claude.
+
+[Qué pieza tocar](mejorar-el-grafo).
+
+### Tope de llamadas {#tope-de-llamadas}
+
+Cuántas preguntas puede hacer al modelo mientras mide sus cambios. Al llegar, se corta aunque Claude quiera seguir.
+
+### Tope de tiempo {#tope-de-tiempo}
+
+Cuánto puede trabajar. Si se le acaba, se para.
+
+### Gastado hoy {#gasto-de-hoy}
+
+Las llamadas de todas las sesiones de hoy, con las del juez. Al llegar al tope del día no se puede lanzar otra hasta mañana.
+
+### Pasos {#pasos-de-la-sesion}
+
+Lo que dice Claude, lo que hace y lo que le contesta cada orden, del primero al último.
+
+### Lo que ha probado {#lo-probado}
+
+Cada idea y qué salió. Las que no funcionaron también valen: evitan repetirlas.
+
+### Informe de Claude {#informe-del-analista}
+
+Lo escribe Claude, con cifras que ha medido él. Léelo como una propuesta, no como una nota oficial.
+
+### Juez {#juez}
+
+Otro proceso que repite la medida de la propuesta sin fiarse de Claude. Usa el examen de siempre y casos que Claude no ha visto.
+
+[Cómo leer su tabla](pantalla-analista#el-juez).
+
+### Gasto del juez {#gasto-del-juez}
+
+Lo que ha preguntado al modelo para medir la propuesta. Va aparte del gasto de la sesión y también cuenta en el tope del día.
+
+### Casos vistos {#casos-vistos}
+
+Los casos de prueba de siempre. Claude los conoce, así que una mejora solo en ellos puede ser que se haya aprendido el examen.
+
+### Casos apartados {#casos-apartados}
+
+Casos que Claude no puede ver. De ellos solo se enseña la suma: nunca un nombre ni qué había que encontrar.
+
+### Encontrados, según el juez {#juez-encontrados}
+
+De los fallos que había en esos casos, cuántos se habrían publicado. Más es mejor.
+
+### Precisión, según el juez {#juez-precision}
+
+De lo que se habría publicado, qué parte era un fallo de verdad. Más es mejor.
+
+### Trampas, según el juez {#juez-trampas}
+
+Cuántas falsas alarmas conocidas se habrían publicado, de media en cada vuelta. Menos es mejor.
+
+### Margen de azar {#margen-de-azar}
+
+Lo que cambia la cifra de una vuelta a otra sin tocar nada, porque el modelo no contesta siempre igual.
+
+### Faltan casos {#juez-faltan-casos}
+
+Tiene pocos fallos con los que comparar, o no hay casos apartados. No dice que vaya peor: dice que no se sabe.
+
+### El juez no pudo medir {#juez-no-se-pudo-medir}
+
+Alguna vuelta falló dos veces, o no le alcanzaba el tope. El motivo sale debajo.
+
+### Sin juzgar {#juez-sin-juzgar}
+
+El juez no ha medido la propuesta. El motivo sale debajo: puede ser que toque el examen o que el juez no respondiera.
+
+### Ajustes que propone {#propuesta-de-configuracion}
+
+Los valores de Configuración que midió el juez. Llevarlos al borrador no publica nada: los revisas y los publicas tú.
+
+[Cómo se usan](pantalla-analista#llevar-al-borrador).
+
+### Ficheros protegidos {#ficheros-protegidos}
+
+Los casos, la forma de puntuar y las comprobaciones automáticas. Si se cambian, puede haber mejorado el examen y no la review.
+
+[Qué hacer](pantalla-analista#rama-protegida).
+
+### Sesión en cola {#sesion-en-cola}
+
+Espera a que el analista esté libre. Aún no ha gastado nada.
+
+### Sesión preparando {#sesion-preparando}
+
+Hace una copia del código para trabajar sin tocar el original.
+
+### Sesión trabajando {#sesion-trabajando}
+
+Claude busca, cambia y mide. Es la parte larga y la que gasta.
+
+### Sesión comprobando {#sesion-comprobando}
+
+Se revisa que el cambio no lleve contraseñas ni claves antes de que salga de aquí.
+
+### Lo mide el juez {#sesion-juzgando}
+
+Claude ya ha terminado. El juez repite la medida con sus propios casos, y puede tardar horas.
+
+### Abriendo el PR {#sesion-abriendo-el-pr}
+
+Se sube el cambio a GitHub como propuesta.
+
+### PR abierto {#sesion-pr-abierto}
+
+Hay una propuesta en GitHub. Dentro se ve si el juez confirma la mejora. Falta que una persona la revise.
+
+### Sesión sin mejora {#sesion-sin-mejora}
+
+Nada de lo que probó mejoraba lo suficiente. No es un error: no hay PR.
+
+### Sesión fallida {#sesion-fallida}
+
+Se cortó y no hay propuesta. Ábrela para ver el motivo. No se repite sola.
+
+### Sesión cancelada {#sesion-cancelada}
+
+Alguien la paró. Lo que ya había gastado cuenta en el tope del día.
+
 ## Mientras se mide
 
 ### En cola {#medicion-en-cola}

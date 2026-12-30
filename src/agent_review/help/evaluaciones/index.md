@@ -38,6 +38,7 @@ Con los dos primeros ya puedes leer cualquier medición. El 3 es el guion para m
 | Entender una medición que tengo delante | [Cómo leer el resultado](primera-medicion#como-leer-el-resultado) |
 | Que la review encuentre más fallos | [Si se le escapan fallos](mejorar-el-grafo#si-se-le-escapan-fallos) |
 | Que comente menos tonterías | [Si comenta de más](mejorar-el-grafo#si-comenta-de-mas) |
+| Que lo intente Claude por mí | [Pantalla: analista](pantalla-analista) |
 | Que gaste menos | [Si gasta demasiado](mejorar-el-grafo#si-gasta-demasiado) |
 | Saber si un cambio ha empeorado algo | [Comparar dos mediciones](saber-si-mejora#comparar-dos-mediciones) |
 | Saber qué significa una palabra | [Glosario](glosario) |
@@ -54,9 +55,10 @@ La review pregunta a un modelo de inteligencia artificial, y cada pregunta se pa
 | Medir **Con el modelo real** | Sí |
 | **Grabar de nuevo** | Sí |
 | **Lanzar reviews completas** | Sí |
+| **Mejorar con Claude** | Sí, con un tope |
 
 El escritorio siempre pide confirmación antes de gastar. Los comandos de consola del [capítulo 5](probar-un-cambio) que gastan avisan, pero **no** esperan a que confirmes.
 
 ## Quién puede hacer qué
 
-Cualquiera puede leer mediciones, casos y grabaciones. Para medir, grabar, lanzar reviews, hacer oficial una grabación o subir la rama hace falta el rol de **operador**; el tuyo sale abajo a la derecha, en la barra de estado. Los capítulos 3, 5, 7 y 8 usan además la consola y el repositorio: si no trabajas con ellos, pide ayuda a alguien del equipo.
+Cualquiera puede leer mediciones, casos y grabaciones. Para medir, grabar, lanzar reviews, lanzar o cancelar al analista, hacer oficial una grabación o subir la rama hace falta el rol de **operador**; el tuyo sale abajo a la derecha, en la barra de estado. Los capítulos 3, 5, 7 y 8 usan además la consola y el repositorio: si no trabajas con ellos, pide ayuda a alguien del equipo.

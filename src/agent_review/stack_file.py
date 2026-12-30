@@ -65,6 +65,11 @@ FIELDS: tuple[StackField, ...] = (
         section="repositorio",
     ),
     StackField(
+        "ANALYST_GITHUB_TOKEN",
+        "Token de GitHub del analista",
+        "PAT fine-grained de este repo: contents y pull_requests write. Vacío: no abre PR.",
+    ),
+    StackField(
         "CLAUDE_GIT_TOKEN",
         "Token de clonado de Claude",
         "Vacío: el runner clona con el token de VCS.",

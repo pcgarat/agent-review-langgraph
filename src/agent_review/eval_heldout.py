@@ -2,8 +2,9 @@
 
 Un caso apartado es un caso del gold set que el analista no ve. No vive en el
 repositorio: se guarda entero en Postgres (`eval_heldout_cases`), con su
-versión, y solo lo lee la medida de los apartados dentro del `eval-worker`, que
-devuelve cifras agregadas y el veredicto.
+versión, y solo lo leen dos procesos: la medida de los apartados dentro del
+`eval-worker` y el `juez` del analista (090). Los dos devuelven cifras agregadas y
+el veredicto.
 
 La frontera está en la forma del almacén:
 
@@ -59,7 +60,7 @@ class HeldoutUnavailable(Exception):
 
 @dataclass(frozen=True)
 class HeldoutSummary:
-    """Lo único de un caso apartado que puede verse fuera del `eval-worker`."""
+    """Lo único de un caso apartado que puede verse fuera de quien lo mide."""
 
     name: str
     version: int

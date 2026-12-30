@@ -28,6 +28,7 @@ from agent_review.node_prompts import role_body
 from agent_review.policy.engine import PolicyEngine, load_policy
 from agent_review.ports.context import ContextLimits
 from agent_review.ports.llm import FingerprintMismatch
+from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.settings import Settings
 
 ROLE = "correctness"
@@ -77,6 +78,10 @@ def default_config(*, tools: bool, verifier: bool) -> str:
     """
     return CONFIG_CORRECTNESS if tools or verifier else CONFIG_GRAFO
 
+
+# Nodos que admite `make eval-examen NODO=` (088 AF20), en el orden del grafo. Viven
+# aquí para que el escritorio ofrezca los mismos que el examen sabe medir (090 AN10).
+EXAM_NODES = ("orchestrator", *PERSONA_ROLES, "verifier", "seams")
 
 # Avance de un trabajo: `{"case", "index", "total", "state"}`. La consola no lo usa.
 Progress = Callable[[Mapping[str, object]], None]

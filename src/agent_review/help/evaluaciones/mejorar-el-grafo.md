@@ -77,7 +77,9 @@ Encuentra lo mismo, gasta un 13 % menos y cae en menos trampas, aunque las que l
 
 ## Que lo haga Claude Code
 
-Todo este método está escrito también como instrucciones para Claude Code. Si lo abres en el repositorio y le pides «afina el grafo», sigue el mismo método: elige un paso, escribe la hipótesis, la prueba y abre una propuesta de cambio con la tabla de antes y después. No publica nada ni toca los casos: la decisión final es siempre de una persona.
+Desde el escritorio, abre una medición y pulsa **Mejorar con Claude**: trabaja solo, con un tope de gasto, y ves cómo va en [la pantalla del analista](pantalla-analista).
+
+También puedes hacerlo desde la consola, porque todo este método está escrito como instrucciones para Claude Code. Si lo abres en el repositorio y le pides «afina el grafo», sigue el mismo método: elige un paso, escribe la hipótesis, la prueba y abre una propuesta de cambio con la tabla de antes y después. No publica nada ni toca los casos: la decisión final es siempre de una persona.
 
 > [!TECH]
 > Las instrucciones son la skill `.agents/skills/afinar-grafo/`. Los números del ejemplo salen de la grabación completa, no de la medición normal: por eso no coinciden con los de «Por revisor».

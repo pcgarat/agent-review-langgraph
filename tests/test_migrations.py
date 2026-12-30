@@ -73,7 +73,7 @@ _pg = pytest.mark.skipif(not _URL, reason="sin PANEL_CONFIG_TEST_DATABASE_URL")
 _VERSIONS = [migration.version for migration in MIGRATIONS]
 # Migraciones que solo tocan el esquema: no escriben revisión de los diales. Una nueva
 # que cree o cambie una tabla se añade aquí.
-_SOLO_ESQUEMA = frozenset({1, 10, 14, 21, 23, 27, 29, 30})
+_SOLO_ESQUEMA = frozenset({1, 10, 14, 21, 23, 27, 29, 30, 31, 32})
 _SIEMBRAN = [version for version in _VERSIONS if version not in _SOLO_ESQUEMA]
 # Revisiones que deja una base nueva.
 _SEEDS = len(_SIEMBRAN)
@@ -121,7 +121,10 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = orchestrator_guides_document(verifier_concurrent_document(migrated))
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
-    assert set(migrated) == names - {"llm_context_safety_margin"}
+    # Los del analista (090 AN12) tampoco: sus valores de fábrica son provisionales, y
+    # sembrados se quedarían en la base cuando AN3 los corrija.
+    sin_sembrar = {item.name for item in catalog() if item.section == "Analista"}
+    assert set(migrated) == names - sin_sembrar - {"llm_context_safety_margin"}
     # `0002` siembra los escalares; cada dial documento, su propia migración.
     assert document_dials() == set(_DOCUMENTS)
     # Cada valor pasa la validación de su campo.

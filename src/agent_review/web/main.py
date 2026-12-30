@@ -77,6 +77,7 @@ from agent_review.web.accounts import (
     PostgresAccounts,
     User,
 )
+from agent_review.web.analyst_api import router as analyst_router
 from agent_review.web.auth import (
     Role,
     Session,
@@ -1240,6 +1241,7 @@ def _run_key_of(model: PanelReadModel, review_key: str) -> str | None:
     return None
 
 
+app.include_router(analyst_router)
 app.include_router(bandeja_router)
 app.include_router(catalog_router)
 app.include_router(config_router)

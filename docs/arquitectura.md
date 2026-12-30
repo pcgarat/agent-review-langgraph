@@ -25,6 +25,9 @@ flowchart LR
         WORKER["worker · grafo LangGraph"]
         FIXW["fix-worker<br/>verifica · nunca publica"]
         EVALW["eval-worker<br/>mide el gold set"]
+        ANA["analista<br/>Claude Code en su clon"]
+        ANAGW["analista-gateway :4100<br/>clave, recuento y tope"]
+        JUEZ["juez<br/>mide la rama con el harness de main"]
         BOT["teams-bot<br/>outbox · POST /api/messages"]
         RUNNER["sandbox-runner :8099<br/>(sin puertos publicados)"]
         WEB["web :8090 · API JSON"]
@@ -65,6 +68,13 @@ flowchart LR
     EVALW -->|"corrida · candidata"| PG
     EVALW -->|"correctness (vivo, regrabar)"| LLM
     RUNNER -->|"clona (token solo lectura)"| VCS
+    REDIS -->|"reviews:analyses"| ANA
+    ANA -->|"sesión"| PG
+    ANA -->|"mide el grafo"| ANAGW
+    ANAGW --> LLM
+    PG <-->|"encargo · veredicto"| JUEZ
+    JUEZ -->|"mide la rama"| ANAGW
+    ANA -->|"rama y PR de este repo"| GH["GitHub"]
     TEAMS -.-> HUMAN
 ```
 
@@ -87,6 +97,9 @@ flowchart LR
 | `api` (`api/main.py`) | `uvicorn agent_review.api.main:app` | Valida firma y tamaño, filtra `repo`, deposita artefactos, aplica la barrera de ingesta, encola. Expone el canal de decisión y el inbox. No construye el grafo. |
 | `worker` (`worker/main.py`) | `python -m agent_review.worker.main` | Consume la cola **de uno en uno**, ejecuta el grafo con checkpointer, gestiona pausa, reanudación, reintentos y DLQ, y lanza los barridos periódicos. Un lanzamiento del panel (`launch`, sin SHA) lo resuelve contra el VCS antes de invocar el grafo ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). **No** toca el sandbox (E7). |
 | `eval-worker` (`evalworker/main.py`) | `python -m agent_review.evalworker.main` | Consume `reviews:evals` de uno en uno y ejecuta cada medida del gold set con `eval_jobs.run_eval()`, el mismo núcleo que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Escribe el avance en `reviews:evals:progress:<id>`, la corrida en `eval_runs` y lo que graba en `eval_recordings`, nunca en `tests/eval`. Solo llama al modelo en vivo o al regrabar. No toca el checkpointer, el VCS ni el sandbox. Al arrancar, un trabajo que quedó a medias va a la DLQ sin repetirse. |
+| `analista` (`analyst/main.py`) | `python -m agent_review.analyst.main` | Consume `reviews:analyses` de una en una. Clona `main`, abre la rama `analista/<sesión>`, exporta las mediciones y lanza a Claude Code como otro usuario y con la red interna cortada. Saca la rama en un *bundle*, busca secretos y rutas protegidas en ella, pide el veredicto al `juez`, la sube y abre el PR. Nunca ejecuta git dentro del clon de Claude con el token a mano. No repite una sesión que quedó a medias: al arrancar la cierra y retira su encargo al `juez` ([090](iniciativas/090-analista-desde-el-escritorio/spec.md), [ADR-0084](adr/0084-el-analista-en-su-contenedor.md)) |
+| `analista-gateway` (`analyst/gateway.py`) | `python -m agent_review.analyst.gateway` | Proxy entre el examen que corre Claude y el proveedor LLM. Cambia la clave de sesión por la real, cuenta y corta con `402` en el tope |
+| `juez` (`analyst/judge_main.py`) | `python -m agent_review.analyst.judge_main` | Recoge de Postgres el encargo del `analista` y mide la rama ya comprobada: fábrica y candidata en vivo, tres pasadas por lado, en los casos vistos y, si ahí mejora, en los apartados. Saca los dos árboles de `salida.git` con `git archive`. El grafo de la rama corre en un hijo sin privilegios que recibe casos sin etiquetas y devuelve hallazgos; puntúa el padre, con el harness de su imagen. Apunta el gasto en cada señal, no al acabar. Contesta solo agregados; los de los apartados se ven en el escritorio y no en el PR |
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree`, y, desde la [066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md), `git blame`/`git log`/`git show` de un commit del rango ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
@@ -125,6 +138,9 @@ src/agent_review/
 │                  read_workspace, runtime, recipes)
 ├── web/           API del panel: `main` (app), `review_detail`/`config_api`/`catalog_api`/
 │                  `bandeja`/`commands`, `read_model` (Redis + checkpointer) y `deps` (inyección)
+├── analyst/       El analista (090): `service` orquesta la sesión; `workspace`, `claude`, `guard`
+│                  y `publish` son sus pasos; `store`, `queue` y `gateway`, sus adaptadores.
+│                  `judge*` y `verdict` son del `juez`; `judge_desk`, lo que ve de él el analista
 ├── api/  worker/  cli.py   Procesos (raíces de composición)
 └── settings.py profile.py errors.py queue.py idempotency.py pending_store.py
     paused_store.py checkpointer.py scope.py decision.py trace.py
@@ -678,11 +694,19 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:history` / `reviews:history:data` | **Histórico de reviews terminadas** (021): *sorted set* `review_key` → instante de cierre y hash `review_key` → `ReviewSummary` en JSON, con el motor y los modelos con los que corrió (036). Lo escribe el worker al cerrar cada review (una reentrega actualiza la entrada) y lo lee el panel | Poda por fecha con el dial `checkpoint_retention_days` (30 días), al escribir y en el barrido |
 | Postgres | `eval_runs` / `eval_run_cases` | Corridas del gold set (069, migraciones 23 y 30, [ADR-0071](adr/0071-corridas-del-gold-set.md)): la foto y la conclusión en la primera, una celda por caso y configuración en la segunda. `ON DELETE CASCADE`. Se conservan las 100 cerradas más recientes; una abierta no entra en esa poda. No usa `checkpoint_retention_days`. `config.recording` dice si el *replay* usó la grabación `versionada` o una `candidata:<id>`; la guardia solo toma como base las versionadas | — |
 | Postgres | `eval_recordings` | Grabaciones candidatas (083, migración 27, [ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)): las que graba el `eval-worker`, con caso, nombre de la grabación, huella del caso, configuración, modelo, corrida y contenido (`jsonb`). Hacerla oficial (el escritorio o `make eval-promover`) la escribe en el caso, solo si se puede medir con el código de la rama ([ADR-0086](adr/0086-solo-se-hace-oficial-lo-medible.md)), y pone `promoted_at`; el escritorio además commitea ese fichero ([ADR-0082](adr/0082-hacer-oficial-desde-el-escritorio.md)). La que quedó promovida y ya no coincide con el fichero oficial se muestra como «fue oficial». De cada caso se guardan las 20 sin promover más recientes; una promovida no se poda | — |
-| Postgres | `eval_heldout_cases` | Casos apartados del gold set ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) D7 y D11, migración 29): una fila por nombre y versión, con el caso entero en `content` (`jsonb`: cada fichero de `labels.yaml`, `diff.patch`, `fixtures/` y sus grabaciones, en texto o en base64), su huella, número de ficheros, tamaño y fecha. Lo carga `make eval-apartar` y nunca se escribe en el repo. `eval_heldout.py` es la frontera: `list` da solo nombre, versión, ficheros, tamaño y fechas, y el contenido solo sale con `materialize`, a un directorio temporal fuera del repo, para la medida de los apartados en el `eval-worker`. Ninguna API del escritorio lo lee. No se poda | — |
+| Postgres | `eval_heldout_cases` | Casos apartados del gold set ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) D7 y D11, migración 29): una fila por nombre y versión, con el caso entero en `content` (`jsonb`: cada fichero de `labels.yaml`, `diff.patch`, `fixtures/` y sus grabaciones, en texto o en base64), su huella, número de ficheros, tamaño y fecha. Lo carga `make eval-apartar` y nunca se escribe en el repo. `eval_heldout.py` es la frontera: `list` da solo nombre, versión, ficheros, tamaño y fechas, y el contenido solo sale con `materialize`, a un directorio temporal fuera del repo, para la medida de los apartados en el `eval-worker` y para el `juez`. Ninguna API del escritorio lo lee. No se poda | — |
 | Redis | `reviews:evals` | Cola de medidas del gold set (`EvalJob`: petición, estimación, actor) | — |
 | Redis | `reviews:evals:processing` | Medida en vuelo, hasta el `ack`. Al arrancar, el `eval-worker` manda lo que encuentra aquí a la DLQ: reentregarla gastaría sin confirmar | — |
 | Redis | `reviews:evals:dead` | DLQ de medidas: trabajo, motivo y error. Se guardan las 100 últimas | — |
 | Redis | `reviews:evals:progress:<job_id>` | Estado de una medida para el escritorio: `en cola`, `corriendo`, `hecho` o `fallido`, el caso en curso, `run_id` y el final del log. La verdad es la corrida | 7 días |
+| Postgres | `analyst_sessions` | Sesiones del analista (090, migración 31): petición, estado, gasto, rama, informe, hipótesis probadas y PR. Un índice único parcial deja una sola abierta. Es la verdad de la sesión; Redis solo lleva el turno y el directo | — |
+| Postgres | `analyst_judgements` | El encargo al `juez` y su respuesta (090, migración 32), uno por sesión. Es lo único que comparten los dos contenedores: ni claves ni casos, solo dos commits a la ida y agregados a la vuelta. Se borra con su sesión | — |
+| Postgres | `analyst_factory_passes` | Recuentos de las pasadas de fábrica del `juez`, por versión del grafo, versión del código que puntúa (el de la imagen) y caso (con su huella, sin su nombre). Mientras nada de eso cambie no se pagan otra vez | 7 días |
+| Redis | `reviews:analyses` | Cola de ids de sesión del analista | — |
+| Redis | `reviews:analyses:processing` | Sesión en curso. Al arrancar, `analista` cierra como `fallida` la que encuentra: repetirla gastaría sin confirmar | — |
+| Redis | `reviews:analyses:cancel:<id>` | Marca de cancelación, que el servicio mira mientras trabaja Claude | 2 días |
+| Redis | `reviews:analyses:events:<id>` (y `:total`) | Los últimos 1000 pasos de la sesión y cuántos se han escrito en total, que es el cursor de la API | 7 días |
+| Volumen | `analista_data` | Clon, HOME de Claude con sus cachés, entrada y entrega de cada sesión | — |
 | Postgres | `group_reviews` | Resultado de un par persona × grupo (060 D10, migración 21): clave `(repo, pr_id, diff_hash, persona, prompt_fingerprint, model)`. El JSON guarda los hallazgos y, si el par dejó ficheros sin leer, esos saltos y si agotó el presupuesto. Una fila antigua que solo es una lista de hallazgos se lee como par completo. El push siguiente no llama al modelo si la clave está; L0 vuelve a anclar y tira el que no ancla, y restaura los saltos en la cobertura. `seams` usa el hash de los hunks de interfaz. La conexión espera como mucho 10 s | — |
 | Redis | `reviews:cancel:<review_key>` | Marca de **cancelación** (019 §5.4): la escribe el panel y la leen la frontera de nodo y `_consume` al desencolar, que abortan la review. Tras abortar queda como *tombstone* para abortar los jobs rezagados (sin hilo arrancarían desde `START`); solo «Reintentar» la retira. Una pausa de fix no se marca | `CANCEL_TTL_S` (7 días) |
 | Redis | `reviews:notices` | Cola de avisos al canal (`ChatNotice` en JSON): outbox del egress (C10). `kind` `published`, `pause` o `withdraw` (retirar la tarjeta ya respondida) | — |
@@ -1001,6 +1025,8 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D46 | **El gold set no mide el grafo de producción** | **Resuelta ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) AF1–AF11, [ADR-0081](adr/0081-barrido-y-examen-del-grafo.md)).** `make eval` mide por defecto el grafo de producción (`CONFIG=grafo`) con `review_assembly`, lo mismo que el worker, y los siete casos tienen `recorded_grafo.json`. El informe parte por rol y por los tres puntos de medida (`merged`, `policy`, publicado) y atribuye `verificador`, `politica` y `cupo`. El barrido y el examen por nodo miden sobre la grabación completa. La configuración `correctness` sigue montando un revisor a mano, a propósito: es la medida de siempre. |
 | D47 | **Un cambio de modelo no caduca la grabación** | La huella de cada llamada (`harness.prompt_fingerprint`) cubre el rol, el prompt, `max_tokens` y el contrato de salida, no el modelo. Tras cambiar un `llm_model_<rol>` de fábrica, el *replay* sale idéntico, con las respuestas del modelo anterior, y nada avisa. Hoy solo lo dice la ayuda («Cuándo grabar»). La aborda la [094](iniciativas/094-oficial-por-sustituir/spec.md), aprobada y sin empezar. |
 | D48 | **El examen del orquestador no mide `depth`** | `make eval-examen NODO=orchestrator` parte de la grabación completa y fija `depth` a `full` ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) D18), así que siempre corre `select`. En producción, `l-despensa`, `s-reembolso` y `s-reintento` salen `focused`: solo entran 2 o 3 personas y `select` no se ejecuta. El `roster_recall` del examen no dice lo que se pierde ahí, y una candidata con la guía de `depth` cambiada no se puede medir con él. Sin iniciativa. |
+| D49 | **La marca de red de `nan-gateway` vive en disco** | `gateway_egress` es un volumen normal y guarda el número del netns, que el núcleo reutiliza. Tras reiniciar el host, la marca vieja puede coincidir con el netns nuevo antes de que `nan-gateway-egress` la borre. El analista usa un tmpfs, que no sobrevive (090) |
+| D50 | **El analista y el `juez` no tienen límite de memoria ni de procesos** | Claude corre `make ci` y lo que quiera en su contenedor, y puede dejar sin recursos al host. Tampoco se le corta la IP pública del host, solo las privadas (090) |
 
 ---
 

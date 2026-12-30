@@ -45,3 +45,13 @@ export function openCandidate(api: DockviewApi, candidateId: string): void {
     candidateId,
   })
 }
+
+/** Las sesiones del analista (090 AN11). */
+export function openAnalyst(api: DockviewApi): void {
+  openInMain(api, 'analyst', 'analyst', 'Analista', { panel: 'analyst' })
+}
+
+/** Una sesión del analista: sus pasos en directo, el gasto y el resultado (090 AN11). */
+export function openAnalystSession(api: DockviewApi, sessionId: string): void {
+  openInMain(api, `analyst:${sessionId}`, 'analyst', `Analista · ${sessionId}`, { panel: 'analyst', sessionId })
+}
