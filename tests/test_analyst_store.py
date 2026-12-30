@@ -15,6 +15,14 @@ from typing import Any
 
 import pytest
 
+from agent_review.analyst.judge_store import (
+    ANSWERED,
+    JUDGING,
+    InMemoryJudgementStore,
+    JudgementStore,
+    JudgeRequest,
+    PostgresJudgementStore,
+)
 from agent_review.analyst.model import (
     CANCELLED,
     CLOSED_STATES,
@@ -37,6 +45,7 @@ from agent_review.analyst.store import (
     PostgresAnalystStore,
     try_analyst_store,
 )
+from agent_review.analyst.verdict import GroupScore, Verdict, not_judged
 from agent_review.migrations import MIGRATIONS, Migration
 
 _URL = os.environ.get("PANEL_CONFIG_TEST_DATABASE_URL", "").strip()
@@ -51,13 +60,22 @@ def _migration_31() -> Migration:
     return migration
 
 
+def _migration_32() -> Migration:
+    [migration] = [item for item in MIGRATIONS if item.version == 32]
+    assert migration.name == "juez_del_analista"
+    return migration
+
+
 def _postgres() -> PostgresAnalystStore:
     import psycopg
 
     # Solo la tabla de esta migración: las demás son de `test_migrations.py`.
     with psycopg.connect(_URL, autocommit=True) as conn:
-        conn.execute("DROP TABLE IF EXISTS analyst_sessions")
+        conn.execute(
+            "DROP TABLE IF EXISTS analyst_judgements, analyst_factory_passes, analyst_sessions"
+        )
         _migration_31().apply(conn)
+        _migration_32().apply(conn)
     found = try_analyst_store(_URL)
     assert isinstance(found, PostgresAnalystStore)
     return found
@@ -145,6 +163,9 @@ def test_guardar_escribe_todo_menos_lo_que_se_pidio(store: AnalystStore) -> None
         tried=[{"node": "verifier", "hypothesis": "h", "result": "mejora"}],
         pr_url="https://github.com/x/y/pull/1",
         protected=["tests/eval/harness.py"],
+        verdict={"verdict": "mejora", "seen": {"cases": 7}},
+        # Es del `juez`: guardar la sesión no lo pisa.
+        judge_calls=99,
         error="",
     )
     store.save(changed)
@@ -152,6 +173,7 @@ def test_guardar_escribe_todo_menos_lo_que_se_pidio(store: AnalystStore) -> None
     assert found is not None
     assert (found.request, found.actor, found.created_at) == (_REQUEST, "ana", created_at)
     changed.request, changed.actor, changed.created_at = _REQUEST, "ana", created_at
+    changed.judge_calls = 0
     assert found == changed
 
 
@@ -309,7 +331,7 @@ def test_sin_migrar_el_motivo_lo_dice() -> None:
 
     store = _postgres()
     with psycopg.connect(_URL, autocommit=True) as conn:
-        conn.execute("DROP TABLE analyst_sessions")
+        conn.execute("DROP TABLE analyst_sessions CASCADE")
     with pytest.raises(AnalystError, match="migrada"):
         store.active()
     assert try_analyst_store(_URL) is None
@@ -340,3 +362,89 @@ def test_el_indice_nombra_los_estados_cerrados_del_modelo() -> None:
     where = index.split("NOT IN", 1)[1]
     assert set(re.findall(r"'([^']+)'", where)) == set(CLOSED_STATES)
     assert "analyst_sessions_una_abierta" in index
+
+
+# --- El encargo al `juez` (AN14) ------------------------------------------------------
+
+
+@pytest.fixture(params=["memoria", "postgres"])
+def encargos(request: pytest.FixtureRequest) -> tuple[JudgementStore, str]:
+    if request.param == "memoria":
+        return InMemoryJudgementStore(), "an-0123abcd"
+    if not _URL:
+        pytest.skip("define PANEL_CONFIG_TEST_DATABASE_URL para probar con Postgres")
+    session = _postgres().create(_REQUEST, actor="ana")
+    return PostgresJudgementStore(_URL), session.id
+
+
+def test_un_encargo_va_y_vuelve(encargos: tuple[JudgementStore, str]) -> None:
+    store, session_id = encargos
+    request = JudgeRequest(session_id, "a" * 40, "b" * 40, 500, candidate="x", protected=("p",))
+    assert store.get(session_id) is None and store.claim() is None
+    store.ask(request)
+    assert not store.beat(session_id, "aún nadie lo ha recogido")
+    assert store.claim() == request
+    assert store.claim() is None
+    assert store.beat(session_id, "va por la mitad")
+    found = store.get(session_id)
+    assert found is not None
+    assert (found.state, found.progress, found.verdict) == (JUDGING, "va por la mitad", None)
+    assert found.idle_s < 5
+    verdict = Verdict("mejora", seen=GroupScore("mejora", 7), usage=Usage(calls=3))
+    store.answer(session_id, verdict)
+    found = store.get(session_id)
+    assert found is not None and found.verdict == verdict
+    # Una respuesta no se retira ni se cambia.
+    store.drop(session_id)
+    store.answer(session_id, Verdict("empeora"))
+    found = store.get(session_id)
+    assert found is not None and (found.state, found.verdict) == (ANSWERED, verdict)
+
+
+def test_retirar_un_encargo_avisa_al_juez(encargos: tuple[JudgementStore, str]) -> None:
+    store, session_id = encargos
+    store.ask(JudgeRequest(session_id, "a" * 40, "b" * 40, 500))
+    store.claim()
+    store.drop(session_id)
+    assert not store.beat(session_id, "sigo")
+
+
+def test_lo_que_el_juez_dejo_a_medias_se_contesta(encargos: tuple[JudgementStore, str]) -> None:
+    store, session_id = encargos
+    store.ask(JudgeRequest(session_id, "a" * 40, "b" * 40, 500))
+    assert store.close_started(not_judged("se reinició")) == []
+    store.claim()
+    assert store.close_started(not_judged("se reinició")) == [session_id]
+    found = store.get(session_id)
+    assert found is not None and found.verdict is not None
+    assert found.verdict.reason == "se reinició"
+
+
+def test_las_pasadas_de_fabrica_se_guardan_por_base_y_caso(
+    encargos: tuple[JudgementStore, str],
+) -> None:
+    store, _ = encargos
+    passes = [{"tp": n, "fn": 1, "fp": 0, "fp_labeled": 0} for n in range(3)]
+    store.keep_factory("base", "caso", passes)
+    assert store.factory("base", "caso") == passes
+    assert store.factory("otra", "caso") == [] == store.factory("base", "otro")
+    store.keep_factory("base", "caso", passes[:1])
+    assert store.factory("base", "caso") == passes[:1]
+
+
+@_pg
+def test_lo_que_gasta_el_juez_cuenta_en_el_dia_aunque_se_cancele() -> None:
+    sessions = _postgres()
+    session = sessions.create(_REQUEST, actor="ana")
+    session.usage = Usage(calls=10)
+    _close(sessions, session, CANCELLED)
+    PostgresJudgementStore(_URL).spend(session.id, 40)
+    # Guardarla después no lo borra.
+    sessions.save(session)
+    assert sessions.calls_since(datetime.now(UTC) - timedelta(minutes=5)) == 50
+
+
+def test_con_la_base_caida_el_juez_no_ensena_credenciales() -> None:
+    with pytest.raises(AnalystError) as caught:
+        PostgresJudgementStore(_DEAD_URL, timeout=1).claim()
+    assert "clave-secreta" not in str(caught.value) and "127.0.0.1" not in str(caught.value)

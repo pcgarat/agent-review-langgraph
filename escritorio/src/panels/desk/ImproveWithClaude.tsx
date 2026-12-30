@@ -171,6 +171,8 @@ function LaunchFields({
   const [calls, setCalls] = useState<number | null>(limits.max_calls)
   const [minutes, setMinutes] = useState<number | null>(maxMinutes)
   const spent = limits.calls_today >= limits.daily_max_calls
+  // Al juez le toca lo que deja la sesión en el tope del día, como lo reparte el servidor.
+  const judge = Math.max(0, Math.min(limits.judge_max_calls, limits.daily_max_calls - limits.calls_today - (calls ?? 0)))
 
   function submit() {
     if (calls === null || minutes === null) return
@@ -251,6 +253,10 @@ function LaunchFields({
           </Typography.Text>
         </Flex>
       </Flex>
+      <Typography.Text type="secondary">
+        Si propone algo, lo mide después el <HelpTip term="juez">juez</HelpTip>, que puede gastar hasta{' '}
+        {judge.toLocaleString('es-ES')} llamadas más.
+      </Typography.Text>
       <DailySpend limits={limits} />
       {limits.model !== '' ? <Typography.Text type="secondary">Modelo de Claude: {limits.model}</Typography.Text> : null}
       {spent ? (

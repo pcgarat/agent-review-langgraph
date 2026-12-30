@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-12-27
+Última modificación: 2026-12-28 | Creado: 2026-12-27
 
 # El analista trabaja solo desde el escritorio
 
@@ -74,6 +74,11 @@ Aprobadas con la spec el 2026-12-27.
   *replay*, y una guía cambiada invalida la grabación. El `juez` corre fábrica y candidata
   en vivo, con *k* pasadas y el umbral de ruido de la 088 (D5), y ese gasto cuenta en el
   tope.
+  **Enmienda del 2026-12-28.** Medir los siete casos vistos cuesta unas 2520 llamadas, más
+  que el tope de una sesión. El `juez` lleva el suyo, `analyst_judge_max_calls` (5000), y
+  el del día sube de 3000 a 7000. Para no pagar de más, los apartados solo se miden si los
+  vistos mejoran, y las pasadas de fábrica se reutilizan siete días mientras el grafo de
+  `main` no cambie.
 - **D7. Claude no ve el resultado de los apartados.** Va al PR solo como agregado y
   veredicto; en la memoria de sesiones (D4) entra únicamente si se aceptó o no.
 

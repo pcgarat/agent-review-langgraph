@@ -89,6 +89,7 @@ class Limits:
     daily_max_calls: int
     calls_today: int
     model: str
+    judge_max_calls: int
 
     @property
     def left_today(self) -> int:
@@ -101,6 +102,7 @@ class Limits:
             "daily_max_calls": self.daily_max_calls,
             "calls_today": self.calls_today,
             "model": self.model,
+            "judge_max_calls": self.judge_max_calls,
         }
 
 
@@ -185,6 +187,8 @@ def _public(session: AnalystSession, *, report: bool = False) -> dict[str, Any]:
         "finished_at": _stamp(session.finished_at),
         "request": session.request.to_dict(),
         "usage": session.usage.to_dict(),
+        "judge_calls": session.judge_calls,
+        "verdict": session.verdict or None,
         "branch": session.branch,
         "base_sha": session.base_sha,
         "head_sha": session.head_sha,
@@ -228,6 +232,7 @@ def _limits(request: Request) -> Limits:
         daily_max_calls=settings.analyst_daily_max_calls,
         calls_today=spent,
         model=settings.analyst_model.strip(),
+        judge_max_calls=settings.analyst_judge_max_calls,
     )
 
 
@@ -321,8 +326,11 @@ def create_session(
             calls_today=limits.calls_today,
             daily_max_calls=limits.daily_max_calls,
         )
+    max_calls = min(body.max_calls or limits.max_calls, limits.left_today)
     asked = SessionRequest(
-        max_calls=min(body.max_calls or limits.max_calls, limits.left_today),
+        max_calls=max_calls,
+        # Lo que deja libre Claude aunque agote lo suyo: el día no se pasa nunca.
+        judge_max_calls=min(limits.judge_max_calls, limits.left_today - max_calls),
         timeout_s=float(limits.timeout_s if body.timeout_s is None else body.timeout_s),
         run_id=run_id,
         node=node,
@@ -331,6 +339,7 @@ def create_session(
     if not body.confirm:
         estimate = {
             "max_calls": asked.max_calls,
+            "judge_max_calls": asked.judge_max_calls,
             "timeout_s": asked.timeout_s,
             "model": asked.model,
             "calls_today": limits.calls_today,

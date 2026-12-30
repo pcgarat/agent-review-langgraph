@@ -27,6 +27,7 @@ flowchart LR
         EVALW["eval-worker<br/>mide el gold set"]
         ANA["analista<br/>Claude Code en su clon"]
         ANAGW["analista-gateway :4100<br/>clave, recuento y tope"]
+        JUEZ["juez<br/>mide la rama con el harness de main"]
         BOT["teams-bot<br/>outbox · POST /api/messages"]
         RUNNER["sandbox-runner :8099<br/>(sin puertos publicados)"]
         WEB["web :8090 · API JSON"]
@@ -71,6 +72,8 @@ flowchart LR
     ANA -->|"sesión"| PG
     ANA -->|"mide el grafo"| ANAGW
     ANAGW --> LLM
+    PG <-->|"encargo · veredicto"| JUEZ
+    JUEZ -->|"mide la rama"| ANAGW
     ANA -->|"rama y PR de este repo"| GH["GitHub"]
     TEAMS -.-> HUMAN
 ```
@@ -94,8 +97,9 @@ flowchart LR
 | `api` (`api/main.py`) | `uvicorn agent_review.api.main:app` | Valida firma y tamaño, filtra `repo`, deposita artefactos, aplica la barrera de ingesta, encola. Expone el canal de decisión y el inbox. No construye el grafo. |
 | `worker` (`worker/main.py`) | `python -m agent_review.worker.main` | Consume la cola **de uno en uno**, ejecuta el grafo con checkpointer, gestiona pausa, reanudación, reintentos y DLQ, y lanza los barridos periódicos. Un lanzamiento del panel (`launch`, sin SHA) lo resuelve contra el VCS antes de invocar el grafo ([ADR-0029](adr/0029-lanzamiento-desde-el-panel.md)). **No** toca el sandbox (E7). |
 | `eval-worker` (`evalworker/main.py`) | `python -m agent_review.evalworker.main` | Consume `reviews:evals` de uno en uno y ejecuta cada medida del gold set con `eval_jobs.run_eval()`, el mismo núcleo que `make eval` ([ADR-0078](adr/0078-el-gold-set-se-opera-desde-el-escritorio.md)). Escribe el avance en `reviews:evals:progress:<id>`, la corrida en `eval_runs` y lo que graba en `eval_recordings`, nunca en `tests/eval`. Solo llama al modelo en vivo o al regrabar. No toca el checkpointer, el VCS ni el sandbox. Al arrancar, un trabajo que quedó a medias va a la DLQ sin repetirse. |
-| `analista` (`analyst/main.py`) | `python -m agent_review.analyst.main` | Consume `reviews:analyses` de una en una. Clona `main`, abre la rama `analista/<sesión>`, exporta las mediciones y lanza a Claude Code como otro usuario y con la red interna cortada. Saca la rama en un *bundle*, busca secretos y rutas protegidas en ella, la sube y abre el PR. Nunca ejecuta git dentro del clon de Claude con el token a mano. No repite una sesión que quedó a medias ([090](iniciativas/090-analista-desde-el-escritorio/spec.md), [ADR-0084](adr/0084-el-analista-en-su-contenedor.md)) |
+| `analista` (`analyst/main.py`) | `python -m agent_review.analyst.main` | Consume `reviews:analyses` de una en una. Clona `main`, abre la rama `analista/<sesión>`, exporta las mediciones y lanza a Claude Code como otro usuario y con la red interna cortada. Saca la rama en un *bundle*, busca secretos y rutas protegidas en ella, pide el veredicto al `juez`, la sube y abre el PR. Nunca ejecuta git dentro del clon de Claude con el token a mano. No repite una sesión que quedó a medias ([090](iniciativas/090-analista-desde-el-escritorio/spec.md), [ADR-0084](adr/0084-el-analista-en-su-contenedor.md)) |
 | `analista-gateway` (`analyst/gateway.py`) | `python -m agent_review.analyst.gateway` | Proxy entre el examen que corre Claude y el proveedor LLM. Cambia la clave de sesión por la real, cuenta y corta con `402` en el tope |
+| `juez` (`analyst/judge_main.py`) | `python -m agent_review.analyst.judge_main` | Recoge de Postgres el encargo del `analista` y mide la rama ya comprobada: fábrica y candidata en vivo, tres pasadas por lado, en los casos vistos y, si ahí mejora, en los apartados. Saca los dos árboles de `salida.git` con `git archive`. El grafo de la rama corre en un hijo sin privilegios que recibe casos sin etiquetas y devuelve hallazgos; puntúa el padre, con el harness de su imagen. Contesta solo agregados |
 | `fix-worker` (`fixworker/main.py`) | `python -m agent_review.fixworker.main` | Consume `reviews:fixes`, verifica cada `VerifyJob` contra el `sandbox-runner` y encola la reanudación con la `FixResolutions`. Nunca publica ni invoca el grafo. Aislado: sin socket, `TWG_*`, Postgres ni token de decisión. |
 | `sandbox-runner` (`sandbox_runner/`) | `python -m agent_review.sandbox_runner.main` | Verifica un parche con la imagen del CI por digest y sirve **workspaces de lectura** (`/workspaces`): clon *bare* que un lector de contexto lee con `git show`/`git grep`/`git ls-tree`, y, desde la [066](iniciativas/archivo/066-herramientas-de-lectura-git/spec.md), `git blame`/`git log`/`git show` de un commit del rango ([016](iniciativas/archivo/016-lector-de-contexto/spec.md), [ADR-0018](adr/0018-workspace-de-lectura-en-el-runner.md)). Habla con su propio demonio Docker rootless. |
 | `teams-bot` (`teams_bot/`) | `python -m agent_review.teams_bot.main` | Canal de Teams: consume la outbox, publica/edita el hilo por PR, borra la tarjeta al responderse (`withdraw` o barrido) y recibe `POST /api/messages` (acciones de la tarjeta → `build_decision` → encola). **No** conoce el grafo. |
@@ -135,7 +139,8 @@ src/agent_review/
 ├── web/           API del panel: `main` (app), `review_detail`/`config_api`/`catalog_api`/
 │                  `bandeja`/`commands`, `read_model` (Redis + checkpointer) y `deps` (inyección)
 ├── analyst/       El analista (090): `service` orquesta la sesión; `workspace`, `claude`, `guard`
-│                  y `publish` son sus pasos; `store`, `queue` y `gateway`, sus adaptadores
+│                  y `publish` son sus pasos; `store`, `queue` y `gateway`, sus adaptadores.
+│                  `judge*` y `verdict` son del `juez`; `judge_desk`, lo que ve de él el analista
 ├── api/  worker/  cli.py   Procesos (raíces de composición)
 └── settings.py profile.py errors.py queue.py idempotency.py pending_store.py
     paused_store.py checkpointer.py scope.py decision.py trace.py
@@ -695,6 +700,8 @@ conserva lo marcado como configuración ([operación §1](operacion.md#1-arranqu
 | Redis | `reviews:evals:dead` | DLQ de medidas: trabajo, motivo y error. Se guardan las 100 últimas | — |
 | Redis | `reviews:evals:progress:<job_id>` | Estado de una medida para el escritorio: `en cola`, `corriendo`, `hecho` o `fallido`, el caso en curso, `run_id` y el final del log. La verdad es la corrida | 7 días |
 | Postgres | `analyst_sessions` | Sesiones del analista (090, migración 31): petición, estado, gasto, rama, informe, hipótesis probadas y PR. Un índice único parcial deja una sola abierta. Es la verdad de la sesión; Redis solo lleva el turno y el directo | — |
+| Postgres | `analyst_judgements` | El encargo al `juez` y su respuesta (090, migración 32), uno por sesión. Es lo único que comparten los dos contenedores: ni claves ni casos, solo dos commits a la ida y agregados a la vuelta. Se borra con su sesión | — |
+| Postgres | `analyst_factory_passes` | Recuentos de las pasadas de fábrica del `juez`, por versión del grafo y caso (con su huella, sin su nombre). Mientras el grafo de `main` no cambie no se pagan otra vez | 7 días |
 | Redis | `reviews:analyses` | Cola de ids de sesión del analista | — |
 | Redis | `reviews:analyses:processing` | Sesión en curso. Al arrancar, `analista` cierra como `fallida` la que encuentra: repetirla gastaría sin confirmar | — |
 | Redis | `reviews:analyses:cancel:<id>` | Marca de cancelación, que el servicio mira mientras trabaja Claude | 2 días |
@@ -1015,7 +1022,8 @@ Lo que el código hace distinto de lo que dice una spec, o lo que está a medias
 | D47 | **Un cambio de modelo no caduca la grabación** | La huella de cada llamada (`harness.prompt_fingerprint`) cubre el rol, el prompt, `max_tokens` y el contrato de salida, no el modelo. Tras cambiar un `llm_model_<rol>` de fábrica, el *replay* sale idéntico, con las respuestas del modelo anterior, y nada avisa. Hoy solo lo dice la ayuda («Cuándo grabar»). La aborda la [094](iniciativas/094-oficial-por-sustituir/spec.md), aprobada y sin empezar. |
 | D48 | **El examen del orquestador no mide `depth`** | `make eval-examen NODO=orchestrator` parte de la grabación completa y fija `depth` a `full` ([088](iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md) D18), así que siempre corre `select`. En producción, `l-despensa`, `s-reembolso` y `s-reintento` salen `focused`: solo entran 2 o 3 personas y `select` no se ejecuta. El `roster_recall` del examen no dice lo que se pierde ahí, y una candidata con la guía de `depth` cambiada no se puede medir con él. Sin iniciativa. |
 | D49 | **La marca de red de `nan-gateway` vive en disco** | `gateway_egress` es un volumen normal y guarda el número del netns, que el núcleo reutiliza. Tras reiniciar el host, la marca vieja puede coincidir con el netns nuevo antes de que `nan-gateway-egress` la borre. El analista usa un tmpfs, que no sobrevive (090) |
-| D50 | **El analista no tiene límite de memoria ni de procesos** | Claude corre `make ci` y lo que quiera en su contenedor, y puede dejar sin recursos al host. Tampoco se le corta la IP pública del host, solo las privadas (090) |
+| D50 | **El analista y el `juez` no tienen límite de memoria ni de procesos** | Claude corre `make ci` y lo que quiera en su contenedor, y puede dejar sin recursos al host. Tampoco se le corta la IP pública del host, solo las privadas (090) |
+| D51 | **El `juez` no está conectado a los casos apartados** | Sabe medirlos, pero `judge_main` recibe `unconnected` en lugar del lector del almacén. Hasta conectarlo, una rama que mejora los vistos sale «muestra insuficiente», nunca «mejora» (090, AN13) |
 
 ---
 

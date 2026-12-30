@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from agent_review.analyst.model import (
 )
 from agent_review.analyst.ports import GatewayGrant, Prepared
 from agent_review.analyst.service import ABANDONED, Service
+from agent_review.analyst.verdict import BETTER, NOT_JUDGED, Verdict
 
 _CLAVE = "clave-de-sesion-de-prueba"
 _TOKEN = "token-de-github-de-prueba"
@@ -52,6 +54,8 @@ class Mundo:
         self.seen_secrets: Sequence[str] = ()
         self.final: Usage | Exception = Usage(calls=7)
         self.now = 0.0
+        self.verdict = Verdict(BETTER, usage=Usage(calls=30))
+        self.on_judge: Callable[[AnalystSession], None] = lambda _s: None
 
     # Almacén
     def get(self, session_id: str) -> AnalystSession | None:
@@ -131,6 +135,12 @@ class Mundo:
         self.seen_secrets = tuple(secrets)
         return self.result, "cabeza"
 
+    def judge(self, session: AnalystSession, *, candidate: str, **kw: Any) -> Verdict:
+        self.calls.append(f"juez:{session.state}:{session.head_sha}:{candidate}")
+        self.on_judge(session)
+        kw["on_progress"]("va por la mitad")
+        return self.verdict
+
     def ready(self) -> str:
         return self.missing
 
@@ -146,6 +156,7 @@ class Mundo:
             workspace=self,
             claude=self,
             guard=self,
+            judge=self,
             publisher=self,
             body=lambda session, result: f"cuerpo {session.usage.calls}",
             secrets=lambda: [_TOKEN],
@@ -170,7 +181,15 @@ def test_una_sesion_acaba_en_un_pr_con_el_gasto_de_la_pasarela(mundo: Mundo) -> 
     session = mundo.nueva()
     mundo.service().poll_once()
     assert (session.state, session.pr_url) == (DONE, "https://github.example/pr/1")
-    assert mundo.calls == ["sweep", "prepare", "open:50:900", "claude", "close", "sweep"]
+    assert mundo.calls == [
+        "sweep",
+        "prepare",
+        "open:50:900",
+        "claude",
+        "close",
+        "sweep",
+        "juez:juzgando:cabeza:",
+    ]
     assert mundo.published["body"] == "cuerpo 7"
     assert mundo.published["head_sha"] == session.head_sha == "cabeza"
     assert session.started_at is not None and session.finished_at is not None
@@ -317,3 +336,29 @@ def test_se_reclama_antes_de_mirar_nada(mundo: Mundo) -> None:
     mundo.service().poll_once()
     assert visto == [PREPARING]
     assert session.state == FAILED
+
+
+def test_el_pr_se_abre_con_lo_que_diga_el_juez(mundo: Mundo) -> None:
+    session = mundo.nueva()
+    mundo.outcome = replace(mundo.outcome, candidate="mejor")
+    mundo.verdict = Verdict(NOT_JUDGED, "el juez no contesta")
+    mundo.service().poll_once()
+    assert mundo.calls[-1] == "juez:juzgando:cabeza:mejor"
+    # Sin su visto bueno también hay PR: es una propuesta (D8).
+    assert (session.state, session.verdict["reason"]) == (DONE, "el juez no contesta")
+    assert "va por la mitad" in [event["text"] for event in mundo.log]
+
+
+def test_cancelar_mientras_juzga_no_abre_el_pr(mundo: Mundo) -> None:
+    session = mundo.nueva()
+    mundo.on_judge = lambda s: mundo.cancel.add(s.id)
+    mundo.service().poll_once()
+    assert session.state == CANCELLED
+    assert mundo.published == {}
+
+
+def test_una_rama_bloqueada_no_llega_al_juez(mundo: Mundo) -> None:
+    mundo.nueva()
+    mundo.result = GuardResult(blocked=("lleva un secreto",))
+    mundo.service().poll_once()
+    assert not any(call.startswith("juez") for call in mundo.calls)

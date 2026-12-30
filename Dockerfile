@@ -127,6 +127,15 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && uv --version && node --version && npm --version && make --version && git --version
 CMD ["python", "-m", "agent_review.analyst.main"]
 
+# El juez del analista (090). Parte de la imagen de la aplicación, sin el CLI de Claude: su
+# `tests/eval` es el harness de `main`. El proceso es root y lee los casos apartados; el
+# grafo de la rama corre como `juez`, sin red salvo la pasarela. El uid es fijo por la
+# misma razón que el de `claude`.
+FROM app AS juez
+RUN useradd --uid 10002 --user-group --no-create-home \
+      --home-dir /nonexistent --shell /usr/sbin/nologin juez
+CMD ["python", "-m", "agent_review.analyst.judge_main"]
+
 # Cierra el egress de nan-gateway. No es la etapa por defecto: el servicio la
 # pide con target nan-egress. iptables va en la imagen para no instalarlo
 # cuando la red ya está cerrada.

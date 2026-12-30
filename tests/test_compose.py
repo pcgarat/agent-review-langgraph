@@ -703,7 +703,7 @@ def test_la_imagen_del_analista_fija_el_uid_y_las_versiones() -> None:
     # La regla de red va por uid: si la imagen usa otro, Claude queda suelto.
     assert "useradd --uid 10001 " in etapa
     assert f"--shell /bin/bash {CLAUDE_USER} " in etapa
-    assert "\nCLAUDE_UID=10001\n" in script
+    assert "\nCLAUDE_UID=${EGRESS_UID:-10001}\n" in script
     copias = [linea for linea in etapa.splitlines() if linea.startswith("COPY --from=")]
     assert copias
     assert all("@sha256:" in linea for linea in copias)
@@ -858,6 +858,79 @@ def test_si_la_regla_del_analista_no_entra_no_hay_marca(tmp_path: Path) -> None:
 def test_reiniciar_el_sidecar_del_analista_no_repite_el_salto(tmp_path: Path) -> None:
     _, calls = _run_analista_egress(tmp_path, HOOK_MISSING="0")
     assert not any(" -A OUTPUT " in call for call in calls)
+
+
+# --- El juez (090 AN14) -------------------------------------------------------------
+
+
+def test_el_juez_no_recibe_ningun_secreto_ni_escribe_en_disco() -> None:
+    juez = _compose()["services"]["juez"]
+    assert set(juez["environment"]) == {
+        "ENVIRONMENT",
+        "DATABASE_URL",
+        "ANALYST_ROOT",
+        "ANALYST_GATEWAY_URL",
+        "ANALYST_GATEWAY_TOKEN_FILE",
+        "ANALYST_EGRESS_READY_FILE",
+    }
+    assert "env_file" not in juez and "ports" not in juez and "privileged" not in juez
+    # Un apartado se escribe para medirlo: en memoria, nunca en un volumen.
+    assert (juez["read_only"], juez["tmpfs"]) == (True, ["/tmp"])
+    assert all(str(volume).endswith(":ro") for volume in juez["volumes"])
+    assert juez["cap_drop"] == ["ALL"]
+    assert juez["cap_add"] == ["SETUID", "SETGID", "CHOWN", "KILL"]
+    assert juez["security_opt"] == ["no-new-privileges:true"]
+
+
+def test_el_juez_lee_la_rama_que_comprueba_el_analista() -> None:
+    from agent_review.analyst.config import load_config
+    from agent_review.analyst.judge_main import HEARTBEAT_PATH
+
+    services = _compose()["services"]
+    juez, analista = services["juez"], services["analista"]
+    config = load_config(juez["environment"])
+    assert config.root == load_config(analista["environment"]).root
+    montajes = {str(v).split(":")[1]: str(v) for v in juez["volumes"]}
+    assert montajes[str(config.root)] == "analista_data:/var/analista:ro"
+    assert str(config.gateway_token_file.parent) in montajes
+    # Marca propia: la del analista habla de otro netns.
+    assert montajes[str(Path(config.egress_ready_file).parent)] == "juez_egress:/run/egress:ro"
+    assert _compose()["volumes"]["juez_egress"]["driver_opts"]["type"] == "tmpfs"
+    assert HEARTBEAT_PATH in " ".join(juez["healthcheck"]["test"])
+
+
+def test_la_red_del_hijo_del_juez_va_por_su_uid() -> None:
+    from agent_review.analyst.judge_run import JUDGE_USER
+
+    services = _compose()["services"]
+    egress = services["juez-egress"]
+    assert egress["network_mode"] == "service:juez"
+    assert (egress["cap_drop"], egress["cap_add"]) == (["ALL"], ["NET_ADMIN"])
+    assert egress["environment"]["EGRESS_ONLY_GATEWAY"] == "1"
+    etapa = _dockerfile().split("FROM app AS juez\n", 1)[1].split("\nFROM ", 1)[0]
+    assert f"useradd --uid {egress['environment']['EGRESS_UID']} " in etapa
+    assert f"--shell /usr/sbin/nologin {JUDGE_USER}\n" in etapa
+    assert services["juez"]["build"]["target"] == "juez"
+
+
+def test_al_hijo_del_juez_solo_le_queda_la_pasarela(tmp_path: Path) -> None:
+    """Ni Internet ni DNS: tiene delante el código de un caso apartado."""
+    _, calls = _run_analista_egress(
+        tmp_path,
+        resolv_text="nameserver 10.0.0.53\n",
+        EGRESS_UID="10002",
+        EGRESS_ONLY_GATEWAY="1",
+    )
+    for cmd, address in (("iptables", "172.20.0.9"), ("ip6tables", "fd00::9")):
+        assert _ultima_cadena(calls, f"{cmd}-restore") == [
+            "*filter",
+            ":ANALISTA - [0:0]",
+            f"-A ANALISTA -p tcp -d {address} --dport 4100 -j ACCEPT",
+            "-A ANALISTA -j REJECT",
+            "COMMIT",
+        ]
+        # Sin `! -o lo`: el DNS de Docker va por loopback.
+        assert f"cerrado {cmd} -A OUTPUT -m owner --uid-owner 10002 -j ANALISTA" in calls
 
 
 def test_sin_netns_el_sidecar_del_analista_sale(tmp_path: Path) -> None:

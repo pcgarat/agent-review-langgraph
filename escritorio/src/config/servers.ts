@@ -83,6 +83,16 @@ export const SERVERS: readonly ServerSpec[] = [
     help: 'Impide que Claude llegue a los datos, al resto de los contenedores y a esta máquina. Le deja Internet y su pasarela.',
   },
   {
+    name: 'juez',
+    title: 'Juez del analista',
+    help: 'Mide el cambio que propone Claude con casos que Claude no ha visto. Reiniciarlo deja sin juzgar la rama que esté midiendo: su PR se abre igual.',
+  },
+  {
+    name: 'juez-egress',
+    title: 'Red del juez',
+    help: 'Deja al código que se mide sin más red que la pasarela del analista.',
+  },
+  {
     name: 'teams-bot',
     title: 'Bot de Teams',
     help: 'Publica las pausas en el canal y trae la respuesta de vuelta a la cola.',

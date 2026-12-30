@@ -537,7 +537,7 @@ Cuánto puede trabajar. Si se le acaba, se para.
 
 ### Gastado hoy {#gasto-de-hoy}
 
-Las llamadas de todas las sesiones de hoy. Al llegar al tope del día no se puede lanzar otra hasta mañana.
+Las llamadas de todas las sesiones de hoy, con las del juez. Al llegar al tope del día no se puede lanzar otra hasta mañana.
 
 ### Pasos {#pasos-de-la-sesion}
 
@@ -550,6 +550,58 @@ Cada idea y qué salió. Las que no funcionaron también valen: evitan repetirla
 ### Informe de Claude {#informe-del-analista}
 
 Lo escribe Claude, con cifras que ha medido él. Léelo como una propuesta, no como una nota oficial.
+
+### Juez {#juez}
+
+Otro proceso que repite la medida de la propuesta sin fiarse de Claude. Usa el examen de siempre y casos que Claude no ha visto.
+
+[Cómo leer su tabla](pantalla-analista#el-juez).
+
+### Gasto del juez {#gasto-del-juez}
+
+Lo que ha preguntado al modelo para medir la propuesta. Va aparte del gasto de la sesión y también cuenta en el tope del día.
+
+### Casos vistos {#casos-vistos}
+
+Los casos de prueba de siempre. Claude los conoce, así que una mejora solo en ellos puede ser que se haya aprendido el examen.
+
+### Casos apartados {#casos-apartados}
+
+Casos que Claude no puede ver. De ellos solo se enseña la suma: nunca un nombre ni qué había que encontrar.
+
+### Encontrados, según el juez {#juez-encontrados}
+
+De los fallos que había en esos casos, cuántos se habrían publicado. Más es mejor.
+
+### Precisión, según el juez {#juez-precision}
+
+De lo que se habría publicado, qué parte era un fallo de verdad. Más es mejor.
+
+### Trampas, según el juez {#juez-trampas}
+
+Cuántas falsas alarmas conocidas se habrían publicado, de media en cada vuelta. Menos es mejor.
+
+### Margen de azar {#margen-de-azar}
+
+Lo que cambia la cifra de una vuelta a otra sin tocar nada, porque el modelo no contesta siempre igual.
+
+### Faltan casos {#juez-faltan-casos}
+
+Tiene pocos fallos con los que comparar, o no hay casos apartados. No dice que vaya peor: dice que no se sabe.
+
+### El juez no pudo medir {#juez-no-se-pudo-medir}
+
+Alguna vuelta falló dos veces, o no le alcanzaba el tope. El motivo sale debajo.
+
+### Sin juzgar {#juez-sin-juzgar}
+
+El juez no ha medido la propuesta. El motivo sale debajo: puede ser que toque el examen o que el juez no respondiera.
+
+### Ajustes que propone {#propuesta-de-configuracion}
+
+Los valores de Configuración que midió el juez. Llevarlos al borrador no publica nada: los revisas y los publicas tú.
+
+[Cómo se usan](pantalla-analista#llevar-al-borrador).
 
 ### Ficheros protegidos {#ficheros-protegidos}
 
@@ -573,13 +625,17 @@ Claude busca, cambia y mide. Es la parte larga y la que gasta.
 
 Se revisa que el cambio no lleve contraseñas ni claves antes de que salga de aquí.
 
+### Lo mide el juez {#sesion-juzgando}
+
+Claude ya ha terminado. El juez repite la medida con sus propios casos, y puede tardar horas.
+
 ### Abriendo el PR {#sesion-abriendo-el-pr}
 
 Se sube el cambio a GitHub como propuesta.
 
 ### PR abierto {#sesion-pr-abierto}
 
-Claude dice que mejora y ha dejado una propuesta en GitHub. Falta que una persona la revise.
+Hay una propuesta en GitHub. Dentro se ve si el juez confirma la mejora. Falta que una persona la revise.
 
 ### Sesión sin mejora {#sesion-sin-mejora}
 

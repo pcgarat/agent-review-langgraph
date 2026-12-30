@@ -65,9 +65,13 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       AN13: con etiquetas estrechas, los apartados dan por perdidos defectos encontrados.
 - [ ] **AN13** Medir los apartados en vivo para una candidata: fábrica y candidata, *k*
       pasadas y umbral de ruido.
-- [ ] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni
+      **Hecho el 2026-12-28:** la medida, la misma para vistos y apartados. **Falta**
+      conectar el `juez` con el almacén de los apartados (`held_cases` en `judge_main`).
+      Las reglas del repo no dejan a Claude Code escribir esa lectura: la hace o la
+      autoriza una persona. Mientras tanto contesta «muestra insuficiente».
+- [x] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni
       git, salida solo agregada. Test de que una rama que toca el examen no se juzga.
-- [ ] **AN15** La tabla del `juez` en el PR, y la propuesta de configuración en el borrador.
+- [x] **AN15** La tabla del `juez` en el PR, y la propuesta de configuración en el borrador.
 
 **Checkpoint D.** Un PR con su veredicto en vistos y apartados.
 

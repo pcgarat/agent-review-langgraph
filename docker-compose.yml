@@ -468,6 +468,79 @@ services:
     volumes:
       - analista_egress:/run/egress
 
+  # El juez (090 D5): mide la rama del analista con el harness de esta imagen. El proceso
+  # es root y lee los casos apartados; el grafo de la rama corre como `juez`, que no ve ni
+  # la base, ni las etiquetas, ni más red que la pasarela.
+  juez:
+    profiles: ["stack"]
+    build:
+      context: .
+      target: juez
+    restart: unless-stopped
+    command: python -m agent_review.analyst.judge_main
+    init: true
+    # Nada de lo que mide toca el disco: los casos se escriben en memoria y se borran.
+    read_only: true
+    tmpfs:
+      - /tmp
+    # Sin `env_file`, sin el token de GitHub y sin la clave del proveedor.
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql://reviews:${POSTGRES_PASSWORD:-reviews}@postgres:5432/reviews
+      ANALYST_ROOT: /var/analista
+      ANALYST_GATEWAY_URL: http://analista-gateway:4100
+      ANALYST_GATEWAY_TOKEN_FILE: /run/analista-gateway/token
+      ANALYST_EGRESS_READY_FILE: /run/egress/ready
+    volumes:
+      # Solo para leer la rama ya comprobada, de `salida.git`.
+      - analista_data:/var/analista:ro
+      - analista_gateway_token:/run/analista-gateway:ro
+      - juez_egress:/run/egress:ro
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      analista-gateway-token:
+        condition: service_completed_successfully
+      analista-gateway:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, time, sys; p='/tmp/reviews-juez-heartbeat'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 60 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - reviews
+
+  # Mismo netns que el juez. A su hijo le deja la pasarela y nada más: ni DNS.
+  juez-egress:
+    profiles: ["stack"]
+    build:
+      context: .
+      target: analista-egress
+    restart: unless-stopped
+    network_mode: "service:juez"
+    environment:
+      EGRESS_UID: "10002"
+      EGRESS_ONLY_GATEWAY: "1"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - juez_egress:/run/egress
+
   # Canal de Teams (iniciativa 013): el bot con hilo por PR. Consume la outbox
   # (`reviews:notices`) y sirve el *messaging endpoint* `POST /api/messages` del
   # Bot Framework. Vive aislado del worker: NO tiene credencial de VCS ni clave del
@@ -708,6 +781,12 @@ volumes:
   # En memoria: la marca nombra un netns, y el núcleo reutiliza ese número. En disco,
   # la de un arranque anterior podría valer para uno nuevo que aún no está cerrado.
   analista_egress:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,mode=0755
+  # Igual, para el hijo del juez.
+  juez_egress:
     driver_opts:
       type: tmpfs
       device: tmpfs

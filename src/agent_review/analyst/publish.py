@@ -26,6 +26,7 @@ from agent_review.analyst.model import (
     GuardResult,
     branch_of,
 )
+from agent_review.analyst.verdict import NOT_JUDGED, Verdict
 from agent_review.git_remote import clone_remote, credential_env, require_repo
 
 _API_URL = "https://api.github.com"
@@ -291,8 +292,7 @@ def pr_body(session: AnalystSession, result: GuardResult) -> str:
     parts = [
         f"Propuesta del analista, sesión `{session.id}`. La ha escrito Claude Code y no la "
         "ha revisado nadie.",
-        "**Las cifras son las que midió Claude.** Todavía no hay un `juez` que las repita "
-        "en los casos apartados.",
+        *_verdict_section(session),
     ]
     if result.protected:
         shown = [f"- {_code(path)}" for path in result.protected[:_PATHS_SHOWN]]
@@ -324,6 +324,41 @@ def pr_body(session: AnalystSession, result: GuardResult) -> str:
         f"cabeza `{session.head_sha[:12]}`.",
     ]
     return "\n\n".join(parts) + "\n"
+
+
+def _verdict_section(session: AnalystSession) -> list[str]:
+    """La tabla del `juez`. De los apartados, solo la suma del grupo (D7)."""
+    if not session.verdict:
+        return ["**Las cifras son las que midió Claude.** El `juez` no ha contestado."]
+    verdict = Verdict.from_dict(session.verdict)
+    parts = ["## El juez", f"**Veredicto: {verdict.verdict}.**"]
+    if verdict.reason:
+        parts[-1] += f" Motivo: {defuse(verdict.reason)}."
+    if verdict.verdict == NOT_JUDGED:
+        parts.append("Las cifras de este PR son las que midió Claude.")
+    rows = []
+    for name, group in (("Vistos", verdict.seen), ("Apartados", verdict.held)):
+        if group is None or not group.factory:
+            continue
+        for metric in group.factory:
+            rows.append(
+                f"| {name} ({group.cases}) | {metric} | {_number(group.factory[metric])} | "
+                f"{_number(group.candidate.get(metric))} | "
+                f"{_number(group.noise.get(metric))} | {group.verdict} |"
+            )
+    if rows:
+        head = "| Casos | Métrica | Fábrica | Candidata | Ruido | Grupo |\n" + "|---" * 6 + "|"
+        parts.append(head + "\n" + "\n".join(rows))
+        parts.append(
+            f"Media de {verdict.passes} pasadas en vivo por lado, con el harness de `main`. "
+            "Un cambio menor que el ruido no cuenta. Claude no ve estas cifras."
+        )
+    parts.append(f"Gasto del juez: {verdict.usage.calls} llamadas.")
+    return parts
+
+
+def _number(value: float | None) -> str:
+    return "—" if value is None else f"{value:.4g}"
 
 
 def _line(text: str) -> str:

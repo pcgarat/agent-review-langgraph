@@ -65,6 +65,7 @@ RESTARTABLE_SERVICES = frozenset(
         "sandbox-runner",
         "claude-runner",
         "analista",
+        "juez",
         "teams-bot",
     }
 )

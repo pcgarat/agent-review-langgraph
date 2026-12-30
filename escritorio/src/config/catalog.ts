@@ -927,6 +927,16 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     bounds: { min: 300, max: 21600 },
     help: 'Segundos que puede trabajar Claude en una sesión. Pasados, la sesión se corta.',
   },
+  analyst_judge_max_calls: {
+    label: 'Llamadas del juez',
+    section: 'analista',
+    group: 'Topes',
+    integer: true,
+    bounds: { min: 1, max: 20000 },
+    help:
+      'Llamadas que puede gastar el juez en medir la propuesta de una sesión, aparte de las de la sesión. ' +
+      'Si no le alcanzan para un grupo de casos, no lo empieza.',
+  },
   analyst_daily_max_calls: {
     label: 'Llamadas por día',
     section: 'analista',
@@ -934,7 +944,7 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     integer: true,
     bounds: { min: 1, max: 50000 },
     help:
-      'Llamadas que suman las sesiones creadas en el mismo día, en hora UTC. ' +
+      'Llamadas que suman las sesiones creadas en el mismo día, en hora UTC, con las de su juez. ' +
       'A una sesión nueva solo le toca lo que queda.',
   },
   fix_delivery: {

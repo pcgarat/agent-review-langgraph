@@ -12,7 +12,8 @@ clon, sin nadie a quien preguntar. Lo común está en [SKILL.md](SKILL.md).
   - `corrida.json`: la medición de la que partes.
   - `anteriores.json`: resúmenes de las anteriores.
   - `sesiones.json`: lo que probaron otras sesiones. No repitas una hipótesis
-    que ya falló sin decir qué cambia ahora.
+    que ya falló sin decir qué cambia ahora. `aceptada` es lo que dijo el
+    `juez` de su propuesta; `null`, que no la midió.
 - El modelo del grafo, por una pasarela que cuenta cada llamada y corta al
   llegar al tope. `make eval-examen` y `make eval LIVE=1` ya la usan. Cuando
   corta, se acabó medir: entrega lo que tengas.
@@ -51,6 +52,7 @@ mejoró:
   "mejora": true,
   "titulo": "El verificador lee la función entera",
   "resumen": "Una o dos frases para quien mira la lista de sesiones.",
+  "candidata": "verificador-funcion-entera",
   "probado": [
     {"nodo": "verifier", "hipotesis": "…", "resultado": "mejora"}
   ]
@@ -61,6 +63,11 @@ Topes: `titulo`, 200 caracteres; `resumen`, 4000; `probado`, 50 elementos con
 2000 por texto; cada fichero, 200 KB. Pasarse, o dejar un JSON inválido, hace
 fallar la sesión entera. Con `mejora: true` son obligatorios el título, el
 resumen y el informe.
+
+`candidata` es el nombre, sin ruta ni `.yaml`, de la configuración de
+`tests/eval/candidatas/` que propones. Es la que mide el `juez` y la que llega
+al borrador de Configuración: el fichero tiene que estar en la rama. Borra los de
+las variantes que descartaste. Si solo cambias código, omítela o déjala vacía.
 
 `mejora` es `true` solo si el examen dijo `mejora` y la rama tiene el cambio
 en un commit. `probado` lleva todas las hipótesis, también las que fallaron:

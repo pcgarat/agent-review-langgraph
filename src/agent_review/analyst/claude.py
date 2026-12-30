@@ -25,6 +25,7 @@ from typing import IO, Any
 from agent_review.adapters.claude_cli import _is_quota
 from agent_review.analyst.guard import SecretScanner, scrub
 from agent_review.analyst.layout import (
+    CLAUDE_USER,
     REPORT_FILE,
     RESULT_FILE,
     Layout,
@@ -112,7 +113,7 @@ lo que ya probaron otras sesiones.
 el servicio.
 6. Entrega en `{prepared.delivery}` (`${DELIVERY_ENV}`), también si no hay mejora:
    - `{RESULT_FILE}`: {{"mejora": true|false, "titulo": "…", "resumen": "…", \
-"probado": [{{"nodo": "…", "hipotesis": "…", "resultado": "…"}}]}}
+"candidata": "…", "probado": [{{"nodo": "…", "hipotesis": "…", "resultado": "…"}}]}}
    - `{REPORT_FILE}`: el informe de la skill.
 """
 
@@ -345,14 +346,14 @@ class SubprocessClaudeWorker:
         sweep_user()
 
 
-def sweep_user() -> None:
-    """Mata todo lo que quede del usuario de Claude, esté en la sesión que esté.
+def sweep_user(user: str = CLAUDE_USER) -> None:
+    """Mata todo lo que quede de ese usuario, esté en la sesión que esté.
 
     `setsid` saca a un proceso del grupo. `kill(-1)` desde ese mismo usuario alcanza a
     todos los suyos de una vez, sin recorrer `/proc` mientras se crean otros. Solo si
     este proceso es root: si no, `demote` es `None` y la señal sería para nosotros.
     """
-    drop = demote()
+    drop = demote(user)
     if drop is None:
         return
 
@@ -560,6 +561,7 @@ def read_outcome(delivery: Path, clean: Callable[[str], str]) -> Outcome:
         summary=clean(summary).strip(),
         report=clean(report).strip(),
         tried=tuple(_tried(item, clean) for item in tried),
+        candidate=_field(data, "candidata", _NODE_LIMIT, required=False).strip(),
     )
 
 

@@ -1934,6 +1934,38 @@ def _analyst_sessions(conn: Any) -> None:
     )
 
 
+def _analyst_judge(conn: Any) -> None:
+    """El `juez` (090 AN14): su encargo, su respuesta y las pasadas de fábrica.
+
+    El `analista` y el `juez` solo se hablan por `analyst_judgements`. `verdict` lleva
+    agregados: ni un nombre ni una etiqueta de un caso apartado.
+    """
+    conn.execute(
+        "ALTER TABLE analyst_sessions "
+        "ADD COLUMN IF NOT EXISTS verdict jsonb NOT NULL DEFAULT '{}', "
+        "ADD COLUMN IF NOT EXISTS judge_calls bigint NOT NULL DEFAULT 0"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS analyst_judgements ("
+        "session_id text PRIMARY KEY REFERENCES analyst_sessions (id) ON DELETE CASCADE, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "beat_at timestamptz NOT NULL DEFAULT now(), "
+        "finished_at timestamptz, "
+        "state text NOT NULL DEFAULT 'pedido', "
+        "progress text NOT NULL DEFAULT '', "
+        "request jsonb NOT NULL, "
+        "verdict jsonb)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS analyst_factory_passes ("
+        "key text NOT NULL, "
+        "case_key text NOT NULL, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "passes jsonb NOT NULL, "
+        "PRIMARY KEY (key, case_key))"
+    )
+
+
 def orchestrator_guides_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0028`: `node_prompts` con la guía de `depth`, `intent` y `select`.
 
@@ -2295,6 +2327,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(29, "casos_apartados", _eval_heldout_cases),
     Migration(30, "motivo_del_veredicto", _eval_cell_reason),
     Migration(31, "sesiones_del_analista", _analyst_sessions),
+    Migration(32, "juez_del_analista", _analyst_judge),
 )
 
 

@@ -26,6 +26,7 @@ from agent_review.analyst.model import (
     AnalystSession,
     branch_of,
 )
+from agent_review.analyst.verdict import BETTER, NOT_JUDGED
 from agent_review.eval_runs import (
     MOMENTS,
     Cell,
@@ -331,16 +332,19 @@ def _moments(raw: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _session(session: AnalystSession) -> dict[str, Any]:
-    """La memoria de una sesión. Del `juez` solo se sabe si acabó en PR (D7).
+    """La memoria de una sesión. Del `juez` solo se sabe si la aceptó o no (D7).
 
-    Ni el resumen, ni el informe, ni el error, ni la dirección del PR.
+    Ni una cifra suya, ni su motivo. Tampoco el resumen, el informe, el error ni la
+    dirección del PR. `null`: no llegó a juzgarla.
     """
+    verdict = session.verdict.get("verdict", NOT_JUDGED)
     return {
         "sesion": session.id,
         "fecha": session.created_at.isoformat(),
         "nodo_pedido": session.request.node,
         "estado": session.state,
         "acabo_en_pr": session.state == DONE,
+        "aceptada": None if verdict == NOT_JUDGED else verdict == BETTER,
         "probado": [
             {
                 "nodo": clip(str(item.get("node") or "")),

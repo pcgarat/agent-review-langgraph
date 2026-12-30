@@ -6,7 +6,11 @@
 set -eu
 
 # El uid de `claude` en la etapa `analista` del Dockerfile (test_compose lo compara).
-CLAUDE_UID=10001
+# `juez-egress` lo cambia por el del hijo del juez.
+CLAUDE_UID=${EGRESS_UID:-10001}
+# Con `1` no queda nada más que la pasarela: ni Internet, ni DNS, ni loopback. Es lo que
+# necesita el hijo del juez, que tiene delante el código de un caso apartado.
+ONLY_GATEWAY=${EGRESS_ONLY_GATEWAY:-0}
 HOST=analista-gateway
 PORT=4100
 # Rutas de Compose. Las variables solo existen para probar el script fuera
@@ -70,6 +74,11 @@ rules() {
   for ip in $(only "$family" "$@"); do
     echo "-A ANALISTA -p tcp -d $ip --dport $PORT -j ACCEPT"
   done
+  if [ "$ONLY_GATEWAY" = 1 ]; then
+    echo "-A ANALISTA -j REJECT"
+    echo "COMMIT"
+    return 0
+  fi
   # En Compose el resolver es 127.0.0.11 y va por loopback, que no entra aquí.
   # Solo cuenta si el demonio pone otro. Lo externo lo reenvía dockerd como root.
   # shellcheck disable=SC2046
@@ -105,6 +114,10 @@ lock_base() {
     # Solo lo de Claude entra en la cadena; lo de root sale como siempre. Al
     # reiniciar en el mismo netns el salto ya está: no se quita ni se repite.
     set -- OUTPUT ! -o lo -m owner --uid-owner "$CLAUDE_UID" -j ANALISTA
+    # Por loopback se llega al DNS de Docker, que reenvía fuera: un nombre puede llevar datos.
+    if [ "$ONLY_GATEWAY" = 1 ]; then
+      set -- OUTPUT -m owner --uid-owner "$CLAUDE_UID" -j ANALISTA
+    fi
     "$cmd" -C "$@" 2>/dev/null || "$cmd" -A "$@"
   done
 }

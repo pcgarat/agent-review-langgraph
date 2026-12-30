@@ -23,9 +23,17 @@ import { App, ConfigProvider } from 'antd'
 import { ApiError } from '@/api/client'
 import { AnalystCard } from '@/panels/desk/AnalystCard'
 import { SESSION_POLL_MS, type AnalystSession } from '@/panels/desk/analyst'
-import { analystList, analystSession } from '@/test/analyst'
+import { rowsFrom } from '@/config/catalog'
+import { seedForm } from '@/config/draft'
+import { exampleDocument } from '@/config/fixture'
+import { analystList, analystSession, judgeResult } from '@/test/analyst'
 
-const harness = vi.hoisted(() => ({ operador: true, get: vi.fn(), post: vi.fn() }))
+const harness = vi.hoisted(() => ({
+  operador: true,
+  get: vi.fn(),
+  post: vi.fn(),
+  workspace: { mode: 'live' } as Record<string, unknown>,
+}))
 
 vi.mock('@/api/client', async () => {
   const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
@@ -39,7 +47,7 @@ vi.mock('@/api/client', async () => {
   }
 })
 vi.mock('@/session/session', () => ({ useSession: () => ({ isOperador: harness.operador }) }))
-vi.mock('@/config/workspace', () => ({ useWorkspace: () => ({ mode: 'live' }) }))
+vi.mock('@/config/workspace', () => ({ useWorkspace: () => harness.workspace }))
 
 const ID = 'an-1a2b3c4d'
 const DETAIL = `/api/analyst/sessions/${ID}`
@@ -85,6 +93,7 @@ beforeAll(() => import('@/panels/desk/ReportMarkdown'))
 
 beforeEach(() => {
   harness.operador = true
+  harness.workspace = { mode: 'live' }
   broken = null
   session = analystSession()
   events = [{ at: 1798448460, kind: 'estado', text: 'Preparando el clon' }]
@@ -297,4 +306,84 @@ describe('resultado', () => {
       expect(container.querySelector('a')).toBeNull()
     },
   )
+})
+
+describe('el juez', () => {
+  const done = (verdict: ReturnType<typeof judgeResult>) =>
+    analystSession({
+      state: 'hecha',
+      closed: true,
+      judge_calls: 320,
+      pr_url: 'https://github.com/o/r/pull/7',
+      verdict,
+    })
+
+  it('enseña su tabla en vistos y apartados, y lo que ha gastado', async () => {
+    session = done(judgeResult())
+    show(ID)
+    expect(await screen.findByText('El juez confirma la mejora y hay un PR')).toBeTruthy()
+    expect(screen.getByText('320 de 400 llamadas')).toBeTruthy()
+    const text = screen.getByRole('region', { name: 'Resultado' }).textContent
+    expect(text).toContain('Casos vistos (7)')
+    expect(text).toContain('Casos apartados (5)')
+    expect(text).toContain('75 %')
+    expect(text).toContain('2,3')
+    // Sin propuesta de ajustes no hay nada que llevar a Configuración.
+    expect(screen.queryByRole('button', { name: /Llevar al borrador/ })).toBeNull()
+  })
+
+  it.each([
+    ['muestra insuficiente', 'Faltan casos', 'Hay un PR, pero el juez no confirma la mejora'],
+    ['empeora', 'Empeora', 'Hay un PR, pero el juez no confirma la mejora'],
+    ['no juzgada', 'Sin juzgar', 'Hay un PR, pero el juez no lo ha medido'],
+  ])('con «%s» no da la mejora por buena', async (verdict, label, title) => {
+    session = done(judgeResult({ verdict, reason: 'porque sí', seen: null, held: null }))
+    show(ID)
+    expect(await screen.findByText(title)).toBeTruthy()
+    expect(screen.getByText(label)).toBeTruthy()
+    expect(screen.getByText('Motivo: porque sí.')).toBeTruthy()
+    expect(screen.queryByText('Margen de azar')).toBeNull()
+  })
+
+  describe('con ajustes propuestos', () => {
+    const update = vi.fn()
+    const setSection = vi.fn()
+
+    beforeEach(() => {
+      update.mockReset()
+      setSection.mockReset()
+      const rows = rowsFrom(exampleDocument.initial)
+      harness.workspace = {
+        mode: 'live',
+        document: exampleDocument,
+        rows,
+        values: seedForm(exampleDocument, rows).values,
+        update,
+        setSection,
+        setQuery: vi.fn(),
+      }
+      session = done(judgeResult({ proposal: { name: 'x', diales: { llm_max_findings: 7 }, guias: {}, modelos: {} } }))
+    })
+
+    it('los lleva al borrador, sin publicar', async () => {
+      show(ID)
+      fireEvent.click(await screen.findByRole('button', { name: /Llevar al borrador/ }))
+      expect(update.mock.calls).toEqual([['llm_max_findings', '7']])
+      expect(harness.post).not.toHaveBeenCalled()
+      expect(screen.getByText('Está en el borrador. Aún no se ha publicado.')).toBeTruthy()
+    })
+
+    it('avisa si el juez no los confirma', async () => {
+      session = { ...session, verdict: { ...judgeResult(), ...session.verdict, verdict: 'no concluyente' } }
+      show(ID)
+      expect(await screen.findByText('El juez no confirma que estos ajustes mejoren.')).toBeTruthy()
+    })
+
+    it('un lector los ve y no los lleva', async () => {
+      harness.operador = false
+      show(ID)
+      expect(await screen.findByRole('button', { name: /Llevar al borrador/ })).toBeDisabled()
+      expect(screen.getByText('Solo el rol operador puede llevarlos.')).toBeTruthy()
+    })
+  })
 })

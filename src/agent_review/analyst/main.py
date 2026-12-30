@@ -17,6 +17,8 @@ from agent_review.analyst.claude import SubprocessClaudeWorker, sweep_user
 from agent_review.analyst.config import AnalystConfig, load_config
 from agent_review.analyst.gateway_client import HttpGatewayAdmin
 from agent_review.analyst.guard import BranchGuard
+from agent_review.analyst.judge_desk import StoreJudgeDesk
+from agent_review.analyst.judge_store import PostgresJudgementStore
 from agent_review.analyst.layout import Layout
 from agent_review.analyst.model import AnalystError
 from agent_review.analyst.publish import GitHubPublisher, pr_body
@@ -98,6 +100,7 @@ def build_service(config: AnalystConfig, settings: Settings) -> Service:
             layout=layout, session_path=config.session_path, argv_prefix=(config.claude_bin,)
         ),
         guard=BranchGuard(layout),
+        judge=StoreJudgeDesk(PostgresJudgementStore(settings.database_url)),
         publisher=GitHubPublisher(
             layout=layout,
             repo=config.repo,

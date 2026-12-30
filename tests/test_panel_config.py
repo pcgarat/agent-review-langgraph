@@ -94,6 +94,7 @@ _CATALOG = {
     # Analista (090 AN12).
     "analyst_model",
     "analyst_max_calls",
+    "analyst_judge_max_calls",
     "analyst_timeout_s",
     "analyst_daily_max_calls",
     "fix_delivery",

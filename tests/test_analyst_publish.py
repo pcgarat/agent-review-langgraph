@@ -23,6 +23,7 @@ from agent_review.analyst.model import (
 )
 from agent_review.analyst.ports import Publisher
 from agent_review.analyst.publish import GitHubPublisher, defuse, pr_body
+from agent_review.analyst.verdict import GroupScore, Verdict, not_judged
 
 _TOKEN = "gh" + "p_" + "T0k3n" * 7
 _SECRET = "valor-" + "muy-secreto-" + "J8k2Qw9z"
@@ -350,6 +351,36 @@ def test_defuse_rompe_lo_que_github_interpreta(texto: str) -> None:
 def test_defuse_deja_el_texto_normal() -> None:
     texto = "# Informe\n\n| a | b |\n|---|---|\n| 1 < 2 | x & y |\n\n`a[0] #uno`"
     assert defuse(texto) == texto
+
+
+def test_el_cuerpo_lleva_la_tabla_del_juez(world: _World) -> None:
+    session = world.session
+    seen = GroupScore(
+        "mejora",
+        7,
+        40,
+        factory={"recall": 0.5, "precision": None},
+        candidate={"recall": 0.625, "precision": 0.8},
+        noise={"recall": 0.05},
+    )
+    held = GroupScore("no concluyente", 5, 20, factory={"recall": 0.4}, candidate={"recall": 0.4})
+    session.verdict = Verdict(
+        "no concluyente", seen=seen, held=held, usage=Usage(calls=4300)
+    ).to_dict()
+    body = pr_body(session, GuardResult())
+    assert "**Veredicto: no concluyente.**" in body
+    assert "| Vistos (7) | recall | 0.5 | 0.625 | 0.05 | mejora |" in body
+    assert "| Vistos (7) | precision | — | 0.8 | — | mejora |" in body
+    assert "| Apartados (5) | recall | 0.4 | 0.4 | — | no concluyente |" in body
+    assert "4300 llamadas" in body
+
+
+def test_sin_juicio_el_cuerpo_dice_por_que(world: _World) -> None:
+    world.session.verdict = not_judged("el juez no contesta").to_dict()
+    body = pr_body(world.session, GuardResult())
+    assert "no juzgada" in body and "el juez no contesta" in body
+    assert "son las que midió Claude" in body
+    assert "| Casos |" not in body
 
 
 def test_el_cuerpo_separa_lo_de_claude_de_lo_del_proceso(world: _World) -> None:

@@ -15,6 +15,7 @@ from agent_review.analyst.model import (
     CHECKING,
     DONE,
     FAILED,
+    JUDGING,
     NO_GAIN,
     PREPARING,
     PUBLISHING,
@@ -30,6 +31,7 @@ from agent_review.analyst.ports import (
     ClaudeWorker,
     GatewayAdmin,
     Guard,
+    JudgeDesk,
     Publisher,
     Workspace,
 )
@@ -51,6 +53,7 @@ class Service:
     workspace: Workspace
     claude: ClaudeWorker
     guard: Guard
+    judge: JudgeDesk
     publisher: Publisher
     body: Callable[[AnalystSession, GuardResult], str]
     # Los secretos de este proceso, leídos en cada sesión: el token de Claude cambia.
@@ -159,6 +162,19 @@ class Service:
             raise AnalystError("la rama no se sube: " + "; ".join(result.blocked))
         self._stop_if_cancelled(session)
 
+        self._step(session, JUDGING, "El juez mide la rama")
+        verdict = self.judge.judge(
+            session,
+            candidate=outcome.candidate,
+            on_progress=lambda text: self._event(
+                session.id, {"at": time.time(), "kind": "estado", "text": text}
+            ),
+            cancelled=lambda: self.queue.cancel_requested(session.id),
+        )
+        session.verdict = verdict.to_dict()
+        self._stop_if_cancelled(session)
+
+        # También sin su visto bueno: el PR es una propuesta y lleva la tabla (D8).
         self._step(session, PUBLISHING, "Subiendo la rama y abriendo el PR")
         session.pr_url = self.publisher.publish(
             session,

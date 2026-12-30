@@ -564,7 +564,9 @@ def test_la_memoria_dice_que_se_probo_y_si_acabo_en_pr(bench: Bench) -> None:
     empty = bench.session()
     bench.close(empty, FAILED)
     done = bench.session()
-    bench.close(done, DONE, tried=tried, **hidden)
+    # De lo que dijo el `juez` solo sale si la aceptó (D7).
+    verdict = {"verdict": "empeora", "reason": "MOTIVO", "held": {"factory": {"recall": 0.123}}}
+    bench.close(done, DONE, tried=tried, verdict=verdict, **hidden)
 
     prepared, files = _inputs(bench)
     memory = files["sesiones.json"]["sesiones"]
@@ -572,12 +574,13 @@ def test_la_memoria_dice_que_se_probo_y_si_acabo_en_pr(bench: Bench) -> None:
         (done.id, True),
         (failed.id, False),
     ]
+    assert [item["aceptada"] for item in memory] == [False, None]
     assert memory[1]["nodo_pedido"] == "verifier"
     assert memory[1]["probado"] == [
         {"nodo": "verifier", "hipotesis": "lee poco", "resultado": "empeora"}
     ]
     text = (prepared.inputs / "sesiones.json").read_text(encoding="utf-8")
-    for word in ("INFORME", "RESUMEN", "ERROR", "URL", "juez"):
+    for word in ("INFORME", "RESUMEN", "ERROR", "URL", "juez", "MOTIVO", "0.123"):
         assert word not in text
 
 

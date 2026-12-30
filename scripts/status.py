@@ -49,6 +49,7 @@ _INTERNAL = {
     "fix-worker": "sin puerto",
     "eval-worker": "sin puerto",
     "analista": "sin puerto",
+    "juez": "sin puerto",
     "analista-gateway": "red interna analista-gateway:4100",
 }
 _JUMPHOSTS = ("api", "worker", "web", "fix-worker", "sandbox-runner", "claude-runner")
