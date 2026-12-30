@@ -475,6 +475,14 @@ No afecta a nadie. Si no te convence, puedes dejarla así.
 
 Se copió a su caso. Si se hizo por consola, puede faltar el commit.
 
+### Fue oficial {#fue-oficial}
+
+Se copió a su caso en algún momento, pero la oficial de hoy es otra: ya no coincide con el fichero. Se recupera con `git revert`.
+
+### No se puede medir {#no-se-puede-medir}
+
+La grabación no se reproduce con el código de hoy: no serviría como oficial. El motivo dice por qué; lo normal es que se grabara con un prompt viejo o que el fichero esté roto. Graba otra.
+
 ### Provisional caducada {#provisional-caducada}
 
 El caso cambió después de grabarla: ni se puede medir ni hacer oficial. Graba otra.

@@ -10,10 +10,10 @@ Cuando grabas un caso de nuevo, las respuestas del modelo no sustituyen a las of
 
 ## Cómo decidir
 
-1. **Mira la etiqueta de estado.** Si dice «caducada», el caso ha cambiado y ya no sirve: graba otra.
+1. **Mira la etiqueta de estado.** Si dice «caducada», el caso ha cambiado y ya no sirve: graba otra. Si dice «no se puede medir», la grabación no se reproduce con el código de hoy: el motivo dice por qué. Graba otra.
 2. **Pulsa Medir con esta grabación.** Es gratis y te dice qué nota sacaría.
 3. **Compárala** con la última medición de ese caso, con [Comparar con…](saber-si-mejora#comparar-dos-mediciones).
-4. **Si te convence, pulsa Hacerla oficial.** Se guarda en su caso con un commit. Está explicado en el [capítulo 7](aplicar-el-cambio#hacerla-oficial).
+4. **Si te convence, pulsa Hacerla oficial.** Se guarda en su caso con un commit. Está explicado en el [capítulo 7](aplicar-el-cambio#hacerla-oficial). Si el diálogo avisa de que es más antigua que la oficial o de que el servicio que mide lleva otro código, léelo antes de seguir.
 5. **Si no, no hagas nada.** Dejarla aquí no molesta.
 
 Si dudas, mira [cuándo hacerla oficial y cuándo no](operativa-normal#cuando-hacer-oficial-una-grabacion-provisional).

@@ -1,8 +1,8 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-28
+Última modificación: 2026-12-30 | Creado: 2026-12-28
 
 # Solo se hace oficial una grabación que se puede medir
 
-> **Estado:** aprobada
+> **Estado:** implementada
 
 ## Objetivo
 

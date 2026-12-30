@@ -383,9 +383,14 @@ def _gold_copy(tmp_path: Path, case_name: str = "s-reembolso") -> Path:
     return root
 
 
+# Una respuesta distinta de la oficial pero que se puede medir: el parser la
+# entiende y el lote cierra (093 D1).
+_OTRA_RESPUESTA = json.dumps({"reviewer": "correctness", "findings": [], "nota": "otra respuesta"})
+
+
 def _candidate_of(grabaciones: MemoryRecordingStore, case_dir: Path) -> str:
     contenido = json.loads((case_dir / "recorded.json").read_text(encoding="utf-8"))
-    contenido["order"][0]["text"] = "otra respuesta"
+    contenido["order"][0]["text"] = _OTRA_RESPUESTA
     return grabaciones.add(
         case_name=case_dir.name,
         recording_name="recorded.json",
@@ -450,6 +455,118 @@ def test_promover_sin_candidata_o_sin_base_sale_2(
     monkeypatch.setattr(eval_jobs, "try_recordings", lambda *_args, **_kwargs: None)
     assert module.main(["promover", "--candidata", "gr-1"]) == 2
     assert "la base no responde" in capsys.readouterr().err
+
+
+def _rota_de(grabaciones: MemoryRecordingStore, case_dir: Path) -> str:
+    """Una candidata que no se puede medir: la huella de la respuesta no casa (093 D1)."""
+    contenido = json.loads((case_dir / "recorded.json").read_text(encoding="utf-8"))
+    contenido["order"][0]["fingerprint"] = "sha256:" + "0" * 64
+    return grabaciones.add(
+        case_name=case_dir.name,
+        recording_name="recorded.json",
+        case_fingerprint=str(contenido["case_fingerprint"]),
+        config={},
+        model="m",
+        content=contenido,
+    )
+
+
+def test_promover_se_niega_si_la_grabacion_no_se_puede_medir(tmp_path: Path) -> None:
+    root = _gold_copy(tmp_path)
+    grabaciones = MemoryRecordingStore()
+    candidata = _rota_de(grabaciones, root / "s-reembolso")
+    antes = (root / "s-reembolso" / "recorded.json").read_bytes()
+    with pytest.raises(EvalRefused, match="no se puede medir"):
+        eval_jobs.promote(candidata, recordings=grabaciones, root=root)
+    assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+    found = grabaciones.get(candidata)
+    assert found is not None and found.promoted_at is None
+
+
+def test_promover_desde_la_consola_una_rota_sale_2_y_no_escribe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _gold_copy(tmp_path)
+    grabaciones = MemoryRecordingStore()
+    candidata = _rota_de(grabaciones, root / "s-reembolso")
+    monkeypatch.setattr(eval_jobs, "try_recordings", lambda *_args, **_kwargs: grabaciones)
+    antes = (root / "s-reembolso" / "recorded.json").read_bytes()
+    assert _eval_cli().main(["promover", "--candidata", candidata, "--raiz", str(root)]) == 2
+    assert "no se puede medir" in capsys.readouterr().err
+    assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+
+
+def test_una_oficial_se_puede_medir() -> None:
+    case_dir = GOLD / "s-reembolso"
+    contenido = (case_dir / "recorded.json").read_text(encoding="utf-8")
+    assert eval_jobs.measure_recording(contenido, "recorded.json", case_dir) is None
+
+
+@pytest.mark.parametrize("name", ["recorded_grafo.json", "recorded_completa.json"])
+def test_las_de_grafo_y_completa_se_pueden_medir(name: str) -> None:
+    case_dir = GOLD / "s-reembolso"
+    contenido = (case_dir / name).read_text(encoding="utf-8")
+    assert eval_jobs.measure_recording(contenido, name, case_dir) is None
+
+
+def test_una_grabacion_con_una_huella_cambiada_no_se_puede_medir() -> None:
+    case_dir = GOLD / "s-reembolso"
+    contenido = json.loads((case_dir / "recorded.json").read_text(encoding="utf-8"))
+    contenido["order"][0]["fingerprint"] = "sha256:" + "0" * 64
+    motivo = eval_jobs.measure_recording(contenido, "recorded.json", case_dir)
+    assert motivo is not None
+    assert "no casa la grabacion" in motivo or "no casa la grabación" in motivo
+
+
+def test_una_grabacion_ilegible_no_se_puede_medir() -> None:
+    case_dir = GOLD / "s-reembolso"
+    motivo = eval_jobs.measure_recording("{no es json", "recorded.json", case_dir)
+    assert motivo is not None and "no se puede leer" in motivo
+
+
+def test_una_grabacion_que_no_es_un_objeto_no_se_puede_medir() -> None:
+    case_dir = GOLD / "s-reembolso"
+    motivo = eval_jobs.measure_recording("[]", "recorded.json", case_dir)
+    assert motivo is not None and "no es una grabación" in motivo
+
+
+def test_una_grabacion_que_solo_suspende_una_compuerta_se_puede_medir() -> None:
+    """D2: una trampa publicada o un P0 perdido no impide hacerla oficial."""
+    case_dir = GOLD / "s-reembolso"
+    contenido = json.loads((case_dir / "recorded.json").read_text(encoding="utf-8"))
+    respuesta = json.loads(contenido["order"][0]["text"])
+    respuesta["findings"].append(
+        {
+            "title": "Ruta controlada",
+            "severity": "P1",
+            "file": "reembolso.py",
+            "line": 35,
+            "why_it_matters": "Parece un path con la nota cruda, pero slug la filtra antes.",
+            "failure_scenario": "nota con ../ -> reembolso.py:35 -> slug la filtra",
+            "autofix_class": "gated_auto",
+            "owner": "downstream-resolver",
+            "requires_verification": False,
+            "suggested_fix": "Nada",
+            "confidence": 90,
+            "evidence": ['reembolso.py:35 -- return f"/{raiz}/{carpeta}/{nombre}.pdf"'],
+            "pre_existing": False,
+        }
+    )
+    contenido["order"][0]["text"] = json.dumps(respuesta, ensure_ascii=False)
+    # La compuerta salta, pero la medida se hizo: se puede hacer oficial (D2).
+    assert eval_jobs.measure_recording(contenido, "recorded.json", case_dir) is None
+
+
+def test_la_medida_no_gasta_ni_guarda_corrida(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _no(*_args: object, **_kwargs: object) -> Any:
+        raise AssertionError("no se guarda corrida ni se llama al modelo")
+
+    monkeypatch.setattr(eval_jobs, "try_store", _no)
+    case_dir = GOLD / "s-reembolso"
+    contenido = (case_dir / "recorded.json").read_text(encoding="utf-8")
+    assert eval_jobs.measure_recording(contenido, "recorded.json", case_dir) is None
 
 
 # --- Estimación de gasto (GE5) ----------------------------------------------

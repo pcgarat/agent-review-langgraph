@@ -57,7 +57,7 @@ def recording_relpath(case_name: str, recording_name: str) -> str:
 
 
 def commit_ready(root: Path | None = None) -> dict[str, object]:
-    """Si ahora se puede hacer el commit de una grabación."""
+    """Si ahora se puede hacer el commit de una grabación, y la huella de la rama."""
     try:
         base = root or repo_root()
         _require_repo(base)
@@ -67,7 +67,27 @@ def commit_ready(root: Path | None = None) -> dict[str, object]:
         _require_signing(base)
     except GoldGitError as exc:
         return {"ready": False, "reason": str(exc), "branch": ""}
-    return {"ready": True, "reason": "", "branch": branch}
+    return {
+        "ready": True,
+        "reason": "",
+        "branch": branch,
+        "code_digest": repo_code_digest(base),
+    }
+
+
+def repo_code_digest(root: Path) -> str:
+    """La huella de `src/agent_review` de la rama (093 D4).
+
+    `web` calcula la suya con su propio código; si no coinciden, va atrasado y
+    una medida hecha aquí no es la de la rama. Sin `src/agent_review`, vacío:
+    «no se sabe» y no se compara.
+    """
+    from agent_review.eval_runs import code_digest
+
+    source = root / "src" / "agent_review"
+    if not source.is_dir():
+        return ""
+    return code_digest(source)
 
 
 def commit_recording(

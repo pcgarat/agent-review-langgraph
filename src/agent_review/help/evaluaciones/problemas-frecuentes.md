@@ -76,6 +76,8 @@ Las mediciones y las grabaciones provisionales se guardan ahí. Las grabaciones 
 | No existe la candidata | Revisa el nombre |
 | Ya se promovió | Ya es oficial: no hay nada que hacer |
 | El caso cambió desde que se grabó | Ha caducado. Graba otra |
+| No se puede medir en el caso tal como está | La grabación no se reproduce con el código de hoy. El motivo dice por qué: lo normal es que se grabara con un prompt viejo. Graba otra |
+| Lleva otro código que la rama: haz `make up` | El servicio que mide va atrasado. Actualízalo con `make up` y vuelve a intentarlo |
 | El gold set no se puede escribir desde aquí | Esta instalación no trabaja sobre el repositorio. Hazlo por consola |
 | Git no tiene `user.name` y `user.email` | Falta configurar tu identidad de git en el equipo |
 | Hay un merge, un rebase, un cherry-pick o un revert a medias, o conflictos sin resolver | Termínalo y vuelve a intentarlo |

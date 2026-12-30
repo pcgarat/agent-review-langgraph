@@ -17,6 +17,47 @@ import { CandidateCard } from '@/panels/desk/CandidateCard'
 
 const harness = vi.hoisted(() => ({ isOperador: true, get: vi.fn(), post: vi.fn() }))
 
+function detalle(overrides: Record<string, unknown> = {}) {
+  return {
+    candidate: {
+      id: 'gr-0000abcd',
+      case: 's-reembolso',
+      recording: 'recorded.json',
+      case_fingerprint: 'x',
+      created_at: '2026-12-23T10:00:00+00:00',
+      model: 'modelo-x',
+      run_id: 'ev-11111111',
+      calls: 1,
+      promoted_at: null,
+    },
+    fingerprint_ok: true,
+    measurable: true,
+    measure_error: '',
+    code_matches: true,
+    official: null,
+    promote: 'make eval-promover CANDIDATA=gr-0000abcd',
+    versioned: { name: 'recorded.json', calls: 1 },
+    same: false,
+    diff: ['--- a', '+++ b', '-texto viejo', '+texto nuevo'],
+    diff_truncated: false,
+    ...overrides,
+  }
+}
+
+function montar() {
+  render(
+    <ConfigProvider>
+      <App>
+        <CandidateCard
+          api={{} as never}
+          containerApi={{ getPanel: () => undefined, addPanel: vi.fn() } as never}
+          params={{ panel: 'candidate', candidateId: 'gr-0000abcd' }}
+        />
+      </App>
+    </ConfigProvider>,
+  )
+}
+
 vi.mock('@/api/client', async () => {
   const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
   return {
@@ -37,26 +78,7 @@ describe('candidata', () => {
     harness.get.mockReset()
     harness.post.mockReset()
     harness.get.mockImplementation((path: string) => {
-      if (path.startsWith('/api/eval/candidates/'))
-        return Promise.resolve({
-          candidate: {
-            id: 'gr-0000abcd',
-            case: 's-reembolso',
-            recording: 'recorded.json',
-            case_fingerprint: 'x',
-            created_at: '2026-12-23T10:00:00+00:00',
-            model: 'modelo-x',
-            run_id: 'ev-11111111',
-            calls: 1,
-            promoted_at: null,
-          },
-          fingerprint_ok: true,
-          promote: 'make eval-promover CANDIDATA=gr-0000abcd',
-          versioned: { name: 'recorded.json', calls: 1 },
-          same: false,
-          diff: ['--- a', '+++ b', '-texto viejo', '+texto nuevo'],
-          diff_truncated: false,
-        })
+      if (path.startsWith('/api/eval/candidates/')) return Promise.resolve(detalle())
       return new Promise(() => {})
     })
   })
@@ -206,5 +228,73 @@ describe('candidata', () => {
     expect(await screen.findByText('make eval-promover CANDIDATA=gr-0000abcd')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Hacerla oficial' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Medir con esta grabación' })).toBeNull()
+  })
+
+  it('si no se puede medir, lo dice con el motivo y desactiva los botones', async () => {
+    harness.get.mockImplementation(() =>
+      Promise.resolve(
+        detalle({
+          measurable: false,
+          measure_error: 'el prompt del rol correctness no casa la grabacion',
+        }),
+      ),
+    )
+    montar()
+    expect(await screen.findByText('no se puede medir')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Hacerla oficial' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Medir con esta grabación' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+  })
+
+  it('dice «fue oficial» si se promovió pero la oficial de hoy es otra', async () => {
+    harness.get.mockImplementation(() =>
+      Promise.resolve(
+        detalle({
+          candidate: {
+            id: 'gr-0000abcd',
+            case: 's-reembolso',
+            recording: 'recorded.json',
+            case_fingerprint: 'x',
+            created_at: '2026-12-23T10:00:00+00:00',
+            model: 'modelo-x',
+            run_id: 'ev-11111111',
+            calls: 1,
+            promoted_at: '2026-12-23T11:00:00+00:00',
+          },
+          official: { id: 'gr-9999ffff', created_at: '2026-12-22T09:00:00+00:00' },
+        }),
+      ),
+    )
+    montar()
+    expect(await screen.findByText('fue oficial')).toBeTruthy()
+    expect(screen.queryByText(/oficial desde/)).toBeNull()
+  })
+
+  it('el diálogo avisa si es más antigua que la oficial y si web lleva otro código', async () => {
+    harness.get.mockImplementation(() =>
+      Promise.resolve(
+        detalle({
+          candidate: {
+            id: 'gr-0000abcd',
+            case: 's-reembolso',
+            recording: 'recorded.json',
+            case_fingerprint: 'x',
+            created_at: '2026-12-22T10:00:00+00:00',
+            model: 'modelo-x',
+            run_id: 'ev-11111111',
+            calls: 1,
+            promoted_at: null,
+          },
+          official: { id: 'gr-9999ffff', created_at: '2026-12-23T10:00:00+00:00' },
+          code_matches: false,
+        }),
+      ),
+    )
+    montar()
+    fireEvent.click(await screen.findByRole('button', { name: 'Hacerla oficial' }))
+    expect(await screen.findByText(/más antigua que la oficial/)).toBeTruthy()
+    expect(screen.getByText(/make up/)).toBeTruthy()
   })
 })

@@ -112,6 +112,25 @@ def test_commit_ready_se_niega_sin_identidad(tmp_path: Path) -> None:
     assert "user.email" in str(ready["reason"])
 
 
+def test_commit_ready_da_la_huella_del_codigo_de_la_rama(tmp_path: Path) -> None:
+    from agent_review.eval_runs import code_digest
+
+    root = _repo(tmp_path)
+    source = root / "src" / "agent_review"
+    source.mkdir(parents=True)
+    (source / "a.py").write_text("x = 1\n", encoding="utf-8")
+    ready = commit_ready(root)
+    assert ready["ready"] is True
+    assert ready["code_digest"] == code_digest(source)
+    (source / "a.py").write_text("x = 2\n", encoding="utf-8")
+    assert commit_ready(root)["code_digest"] != ready["code_digest"]
+
+
+def test_sin_codigo_en_la_rama_la_huella_es_vacia(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    assert commit_ready(root)["code_digest"] == ""
+
+
 def test_commit_ready_se_niega_en_head_separado(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     sha = subprocess.run(

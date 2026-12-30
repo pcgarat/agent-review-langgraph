@@ -10,9 +10,18 @@ import { JobProgress } from '@/panels/desk/JobProgress'
 import { useSession } from '@/session/session'
 import type { PanelParams } from '@/workspace/registry'
 
+interface CandidateOfficial {
+  id: string
+  created_at: string | null
+}
+
 interface CandidateDetail {
   candidate: CandidateSummary
   fingerprint_ok: boolean | null
+  measurable: boolean | null
+  measure_error: string
+  code_matches: boolean | null
+  official: CandidateOfficial | null
   promote: string
   versioned: { name: string; calls: number } | null
   same: boolean
@@ -131,6 +140,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         ...detail,
         candidate: { ...detail.candidate, promoted_at: new Date().toISOString() },
         same: true,
+        official: { id: detail.candidate.id, created_at: detail.candidate.created_at },
       })
       notification.warning({
         title: 'Ya es oficial, pero la ficha no se pudo actualizar',
@@ -144,9 +154,33 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
 
   function askPromote() {
     if (detail === null) return
+    const avisos: string[] = []
+    const officialDate = detail.official?.created_at ?? null
+    if (
+      officialDate !== null &&
+      detail.candidate.created_at !== null &&
+      new Date(detail.candidate.created_at).getTime() < new Date(officialDate).getTime()
+    ) {
+      avisos.push(
+        `Esta grabación es más antigua que la oficial: se grabó el ${shortDate(detail.candidate.created_at)} y la oficial el ${shortDate(officialDate)}. Hacerla oficial vuelve a una anterior.`,
+      )
+    }
+    if (detail.code_matches === false) {
+      avisos.push('`web` lleva otro código que la rama: haz `make up` y vuelve a intentarlo.')
+    }
+    const contenido = [
+      `Se escribirá ${detail.candidate.recording} en el caso ${detail.candidate.case} y se hará un commit de ese solo fichero en la rama actual. El resto de cambios sin commit no entra. No se sube al remoto.`,
+      ...avisos,
+    ]
     modal.confirm({
       title: 'Hacer oficial esta grabación',
-      content: `Se escribirá ${detail.candidate.recording} en el caso ${detail.candidate.case} y se hará un commit de ese solo fichero en la rama actual. El resto de cambios sin commit no entra. No se sube al remoto.`,
+      content: (
+        <Flex vertical gap={8}>
+          {contenido.map((text, index) => (
+            <span key={index}>{text}</span>
+          ))}
+        </Flex>
+      ),
       okText: 'Hacer oficial',
       cancelText: 'Cancelar',
       onOk: () => promote(),
@@ -182,6 +216,10 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
     )
   }
   const item = detail.candidate
+  const esOficial = detail.official?.id === item.id
+  const fueOficial = item.promoted_at !== null && !esOficial
+  const sinMedida = detail.measurable === false
+  const bloqueada = detail.fingerprint_ok === false || sinMedida
   return (
     <div className="panel-scroll">
       <Flex vertical gap={12}>
@@ -220,15 +258,24 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
               label: 'Estado',
               children: (
                 <Flex wrap gap={4}>
-                  {item.promoted_at ? (
+                  {esOficial ? (
                     <HelpTip term="ya-es-oficial">
                       <Tag color="success">oficial desde {shortDate(item.promoted_at)}</Tag>
+                    </HelpTip>
+                  ) : fueOficial ? (
+                    <HelpTip term="fue-oficial">
+                      <Tag>fue oficial</Tag>
                     </HelpTip>
                   ) : (
                     <HelpTip term="aun-no-es-oficial">
                       <Tag>aún no es oficial</Tag>
                     </HelpTip>
                   )}
+                  {sinMedida ? (
+                    <HelpTip term="no-se-puede-medir" extra={detail.measure_error}>
+                      <Tag color="error">no se puede medir</Tag>
+                    </HelpTip>
+                  ) : null}
                   {detail.fingerprint_ok === false ? (
                     <HelpTip term="provisional-caducada">
                       <Tag color="error">caducada</Tag>
@@ -251,7 +298,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         />
         {isOperador ? (
           <Flex gap={8} align="center" wrap>
-            <Button type="primary" onClick={() => void replay()} disabled={detail.fingerprint_ok === false}>
+            <Button type="primary" onClick={() => void replay()} disabled={bloqueada}>
               <HelpTip term="medir-con-esta" focusable={false}>
                 Medir con esta grabación
               </HelpTip>
@@ -261,7 +308,7 @@ export function CandidateCard({ params, containerApi }: IDockviewPanelProps<Pane
         ) : null}
         {isOperador && item.promoted_at === null ? (
           <Flex gap={8} align="center" wrap>
-            <Button onClick={askPromote} disabled={detail.fingerprint_ok === false}>
+            <Button onClick={askPromote} disabled={bloqueada}>
               <HelpTip term="hacer-oficial" focusable={false}>
                 Hacerla oficial
               </HelpTip>

@@ -41,7 +41,12 @@ from agent_review.eval_recordings import (
     PostgresRecordingStore,
     RecordingStore,
 )
-from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
+from agent_review.eval_runs import (
+    EvalRunStore,
+    EvalRunUnavailable,
+    PostgresEvalRunStore,
+    code_digest,
+)
 from agent_review.gold_git import recording_relpath
 from agent_review.goldset import GoldsetError, goldset_root, list_cases
 from agent_review.settings import Settings
@@ -299,13 +304,35 @@ def get_candidate(
     request: Request,
     session: Annotated[Session, Depends(require_session)],
 ) -> dict[str, object]:
-    """Una candidata con su diferencia frente a la versionada y la orden de promoverla."""
+    """Una candidata con su diferencia, si se puede medir y quién es la oficial (093 D5)."""
     del session
     found = _candidate(request, candidate_id)
     try:
-        return candidate_diff(found, root=_root(request))
+        candidates = recording_store(request).list(found.case_name)
+    except Exception:
+        candidates = []
+    try:
+        body = candidate_diff(found, root=_root(request), candidates=candidates)
     except EvalRefused as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    try:
+        ready = _commit_ready(request)
+    except HTTPException:
+        # `stack-status` no responde: no se sabe si `web` lleva el código de la rama.
+        ready = {}
+    body["code_matches"] = _code_matches(ready)
+    return body
+
+
+def _code_matches(ready: dict[str, object]) -> bool | None:
+    """Si `web` lleva el código de la rama; `None` si no se sabe (093 D4)."""
+    rama = str(ready.get("code_digest") or "")
+    if rama == "":
+        return None
+    return rama == code_digest()
+
+
+_MAKE_UP = "`web` lleva otro código que la rama: haz `make up` y vuelve a intentarlo"
 
 
 @router.post("/api/eval/candidates/{candidate_id}/promote")
@@ -336,7 +363,10 @@ def promote_candidate(
     except EvalUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     except EvalRefused as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        detail = str(exc)
+        if "no se puede medir" in detail and _code_matches(ready) is False:
+            detail = f"{detail}; {_MAKE_UP}"
+        raise HTTPException(status.HTTP_409_CONFLICT, detail) from exc
     relative = recording_relpath(found.case_name, found.recording_name)
     message = f"chore(eval): hacer oficial la grabación de {found.case_name} ({found.id})"
     commit_body = f"Hecha oficial desde el escritorio por {session.user}."
