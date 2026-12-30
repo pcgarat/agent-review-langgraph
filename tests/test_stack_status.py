@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
 
+from agent_review.gold_git import GoldGitError
 from agent_review.stack_launch import LaunchLog, StackLaunchError
 from agent_review.stack_status.docker import http_get, restart_service
 from agent_review.stack_status.main import create_app
@@ -212,6 +213,16 @@ def test_api_restart_exige_operador_y_no_acepta_el_panel() -> None:
     assert ok.json() == {"service": "worker"}
     assert asked == ["worker"]
     assert refused.status_code == 404
+
+
+def test_la_huella_del_codigo_tiene_su_ruta() -> None:
+    def _sin_repo() -> str:
+        raise GoldGitError("no está el repositorio", status_code=503)
+
+    ok = TestClient(create_app(gold_digest=lambda: "sha256:abc")).get("/gold/code-digest")
+    assert ok.json() == {"code_digest": "sha256:abc"}
+    caido = TestClient(create_app(gold_digest=_sin_repo)).get("/gold/code-digest")
+    assert caido.status_code == 503
 
 
 def test_stack_up_no_devuelve_el_detalle() -> None:

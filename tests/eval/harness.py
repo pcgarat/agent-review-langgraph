@@ -1993,6 +1993,7 @@ def run_case(
     diff_strategy: str = "entero",
     batch_max_chars: int = 20_000,
     budget_total: int | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> Run:
     """Corre el **grafo real** sobre el caso con las personas y el VCS inyectados.
 
@@ -2028,6 +2029,7 @@ def run_case(
         # El grabador trae su tracker (`RecordingLlm.tracker`): el mismo objeto
         # escucha el `start` y etiqueta la llamada, sin pasarlo por dos sitios.
         reasoning_sink=getattr(llm, "tracker", None),
+        **({"sleep": sleep} if sleep is not None else {}),
     )
     graph = build_graph(
         vcs=vcs,
@@ -2129,6 +2131,7 @@ def evaluate_detail(
     diff_strategy: str = "entero",
     batch_max_chars: int = 20_000,
     budget_total: int | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> tuple[Report, Run]:
     """El informe y la corrida. La corrida trae los hallazgos y los ficheros omitidos."""
     if recording is not None and mode == "replay":
@@ -2146,6 +2149,7 @@ def evaluate_detail(
         diff_strategy=diff_strategy,
         batch_max_chars=batch_max_chars,
         budget_total=budget_total,
+        sleep=sleep,
     )
     return _report_of(case, run, mode=mode, recording=recording, coverage=coverage), run
 

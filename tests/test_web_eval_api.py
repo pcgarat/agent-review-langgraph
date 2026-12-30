@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from panel_accounts import sesion_id
 
@@ -26,6 +27,7 @@ _STATE = (
     "eval_run_store",
     "goldset_root",
     "gold_commit_ready",
+    "gold_code_digest",
     "gold_commit",
     "gold_push_preview",
     "gold_push",
@@ -53,9 +55,15 @@ def _headers(user: str = "ana") -> dict[str, str]:
 
 
 def _candidata(store: MemoryRecordingStore, *, name: str = "recorded.json", text: str = "") -> str:
-    contenido = json.loads((GOLD / "s-reembolso" / "recorded.json").read_text(encoding="utf-8"))
+    existing = GOLD / "s-reembolso" / name
+    origen = existing if existing.is_file() else GOLD / "s-reembolso" / "recorded.json"
+    contenido = json.loads(origen.read_text(encoding="utf-8"))
     if text:
-        contenido["order"][0]["text"] = text
+        # La huella es la del prompt: cambiar la respuesta por una JSON válida
+        # deja la candidata medible (093 D1) y sigue difiriendo de la oficial.
+        contenido["order"][0]["text"] = json.dumps(
+            {"reviewer": "correctness", "findings": [], "nota": text}
+        )
     return store.add(
         case_name="s-reembolso",
         recording_name=name,
@@ -351,6 +359,126 @@ def test_promote_sin_confirm_no_escribe(estado: dict[str, Any], tmp_path: Path) 
         )
     assert response.status_code == 409
     assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+
+
+def test_promote_rota_avisa_hacer_up_si_web_lleva_otro_codigo(
+    estado: dict[str, Any], tmp_path: Path
+) -> None:
+    root = _gold_copia(tmp_path)
+    web_main.app.state.goldset_root = root
+    web_main.app.state.gold_commit_ready = lambda: {"ready": True, "reason": "", "branch": "x"}
+    web_main.app.state.gold_code_digest = lambda: "sha256:otro-codigo"
+    store = estado["eval_recording_store"]
+    candidata = _candidata(store, text="otra respuesta")
+    rota = store.get(candidata)
+    assert rota is not None
+    rota.content["order"][0]["fingerprint"] = "sha256:" + "0" * 64
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers(),
+            json={"confirm": True},
+        )
+    assert response.status_code == 409
+    assert "make up" in response.json()["detail"]
+
+
+def test_la_ficha_dice_si_web_lleva_el_codigo_de_la_rama(estado: dict[str, Any]) -> None:
+    from agent_review.eval_runs import measure_digest
+
+    def _no() -> dict[str, object]:
+        raise AssertionError("abrir la ficha no comprueba si se puede commitear")
+
+    def _caido() -> str:
+        raise HTTPException(503, "stack-status no responde")
+
+    web_main.app.state.gold_commit_ready = _no
+    candidata = _candidata(estado["eval_recording_store"])
+    vistos: list[object] = []
+    with TestClient(web_main.app) as client:
+        for huella in (measure_digest, lambda: "sha256:otro-codigo", lambda: "", _caido):
+            web_main.app.state.gold_code_digest = huella
+            response = client.get(f"/api/eval/candidates/{candidata}", headers=_headers())
+            assert response.status_code == 200
+            vistos.append(response.json()["code_matches"])
+    assert vistos == [True, False, None, None]
+
+
+def test_la_huella_de_la_rama_se_pide_con_un_tope_corto(
+    estado: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pedidas: list[tuple[str, float | None]] = []
+
+    def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+        pedidas.append((f"{method} {url}", kwargs["timeout"].read))
+        raise httpx.ReadTimeout("lento")
+
+    monkeypatch.setenv("STACK_STATUS_URL", "http://stack-status:8097")
+    monkeypatch.setattr("agent_review.web.eval_api.httpx.request", _request)
+    candidata = _candidata(estado["eval_recording_store"])
+    with TestClient(web_main.app) as client:
+        response = client.get(f"/api/eval/candidates/{candidata}", headers=_headers())
+    assert response.status_code == 200
+    assert response.json()["code_matches"] is None
+    [(pedida, tope)] = pedidas
+    assert pedida.endswith("/gold/code-digest")
+    assert tope is not None and tope <= 5
+
+
+def test_la_ficha_dice_cual_es_la_oficial_y_si_se_puede_medir(
+    estado: dict[str, Any],
+) -> None:
+    store = estado["eval_recording_store"]
+    oficial = _candidata(store)
+    otra = _candidata(store, text="otra respuesta")
+    web_main.app.state.gold_commit_ready = lambda: {"ready": True, "reason": "", "branch": "x"}
+    with TestClient(web_main.app) as client:
+        desde_oficial = client.get(f"/api/eval/candidates/{oficial}", headers=_headers()).json()
+        desde_otra = client.get(f"/api/eval/candidates/{otra}", headers=_headers()).json()
+    assert desde_oficial["measurable"] is True
+    assert desde_oficial["measure_error"] == ""
+    assert desde_oficial["official"]["id"] == oficial
+    assert desde_oficial["official"]["created_at"]
+    assert desde_otra["measurable"] is True
+    assert desde_otra["official"]["id"] == oficial
+
+
+def test_la_ficha_dice_por_que_no_se_puede_medir(estado: dict[str, Any]) -> None:
+    store = estado["eval_recording_store"]
+    candidata = _candidata(store, text="otra respuesta")
+    rota = store.get(candidata)
+    assert rota is not None
+    rota.content["order"][0]["fingerprint"] = "sha256:" + "0" * 64
+    web_main.app.state.gold_commit_ready = lambda: {"ready": True, "reason": "", "branch": "x"}
+    with TestClient(web_main.app) as client:
+        body = client.get(f"/api/eval/candidates/{candidata}", headers=_headers()).json()
+    assert body["measurable"] is False
+    assert body["measure_error"] != ""
+
+
+def test_promote_se_niega_si_la_candidata_no_se_puede_medir(
+    estado: dict[str, Any], tmp_path: Path
+) -> None:
+    root = _gold_copia(tmp_path)
+    web_main.app.state.goldset_root = root
+    web_main.app.state.gold_commit_ready = lambda: {"ready": True, "reason": "", "branch": "x"}
+    store = estado["eval_recording_store"]
+    candidata = _candidata(store, text="otra respuesta")
+    rota = store.get(candidata)
+    assert rota is not None
+    rota.content["order"][0]["fingerprint"] = "sha256:" + "0" * 64
+    antes = (root / "s-reembolso" / "recorded.json").read_bytes()
+    with TestClient(web_main.app) as client:
+        response = client.post(
+            f"/api/eval/candidates/{candidata}/promote",
+            headers=_headers(),
+            json={"confirm": True},
+        )
+    assert response.status_code == 409
+    assert "no se puede medir" in response.json()["detail"]
+    assert (root / "s-reembolso" / "recorded.json").read_bytes() == antes
+    found = store.get(candidata)
+    assert found is not None and found.promoted_at is None
 
 
 def test_promote_escribe_y_pide_el_commit(estado: dict[str, Any], tmp_path: Path) -> None:

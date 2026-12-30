@@ -70,6 +70,27 @@ def commit_ready(root: Path | None = None) -> dict[str, object]:
     return {"ready": True, "reason": "", "branch": branch}
 
 
+def repo_code_digest(root: Path | None = None) -> str:
+    """La huella del código y de los prompts de la rama (093 D4).
+
+    `web` calcula la suya con lo que lleva su imagen; si no coinciden, va
+    atrasado y una medida hecha allí no es la de la rama. Solo lee ficheros: no
+    llama a git, así que vale también con un merge a medias. Si falta algo o no
+    se puede leer, vacío: «no se sabe» y no se compara.
+    """
+    from agent_review.eval_runs import measure_digest
+
+    base = root or repo_root()
+    source = base / "src" / "agent_review"
+    references = base / "image" / "claude" / "skills" / "ce-code-review" / "references"
+    if not source.is_dir() or not references.is_dir():
+        return ""
+    try:
+        return measure_digest(source, references)
+    except OSError:
+        return ""
+
+
 def commit_recording(
     relative: str,
     message: str,

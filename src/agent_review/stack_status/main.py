@@ -18,6 +18,7 @@ from agent_review.gold_git import (
     commit_recording,
     push_branch,
     push_preview,
+    repo_code_digest,
 )
 from agent_review.settings import get_settings
 from agent_review.stack_launch import (
@@ -79,6 +80,7 @@ def create_app(
     pending_reader: PendingReader | None = None,
     log_reader: LogReader | None = None,
     gold_ready: CommitReady | None = None,
+    gold_digest: Callable[[], str] | None = None,
     gold_commit: CommitFn | None = None,
     gold_preview: PushPreview | None = None,
     gold_push: PushFn | None = None,
@@ -193,6 +195,14 @@ def create_app(
         if gold_ready is not None:
             return gold_ready()
         return commit_ready()
+
+    @app.get("/gold/code-digest")
+    def gold_code_digest() -> dict[str, str]:
+        """La huella del código de la rama, sin las comprobaciones del commit (093 D4)."""
+        try:
+            return {"code_digest": (gold_digest or repo_code_digest)()}
+        except GoldGitError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     @app.post("/gold/commit")
     def gold_commit_one(body: GoldCommitBody) -> dict[str, str]:

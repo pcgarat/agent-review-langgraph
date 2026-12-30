@@ -41,7 +41,12 @@ from agent_review.eval_recordings import (
     PostgresRecordingStore,
     RecordingStore,
 )
-from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
+from agent_review.eval_runs import (
+    EvalRunStore,
+    EvalRunUnavailable,
+    PostgresEvalRunStore,
+    measure_digest,
+)
 from agent_review.gold_git import recording_relpath
 from agent_review.goldset import GoldsetError, goldset_root, list_cases
 from agent_review.settings import Settings
@@ -69,6 +74,8 @@ _GIT_TIMEOUT_S = 60.0
 # `stack-status`. Si `web` corta antes, da por fallido lo que puede acabar bien.
 _GIT_WRITE_TIMEOUT_S = 300.0
 _CONNECT_TIMEOUT_S = 5.0
+# La huella solo da un aviso: la ficha no espera más por ella.
+_DIGEST_TIMEOUT_S = 5.0
 
 
 class EvalJobBody(BaseModel):
@@ -299,13 +306,34 @@ def get_candidate(
     request: Request,
     session: Annotated[Session, Depends(require_session)],
 ) -> dict[str, object]:
-    """Una candidata con su diferencia frente a la versionada y la orden de promoverla."""
+    """Una candidata con su diferencia, si se puede medir y quién es la oficial (093 D5)."""
     del session
     found = _candidate(request, candidate_id)
     try:
-        return candidate_diff(found, root=_root(request))
+        candidates = recording_store(request).list(found.case_name)
+    except Exception:
+        candidates = []
+    try:
+        body = candidate_diff(found, root=_root(request), candidates=candidates)
     except EvalRefused as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    body["code_matches"] = _code_matches(request)
+    return body
+
+
+def _code_matches(request: Request) -> bool | None:
+    """Si `web` lleva el código y los prompts de la rama; `None` si no se sabe (093 D4)."""
+    try:
+        rama = _branch_digest(request)
+    except HTTPException:
+        # `stack-status` no responde o es anterior a esta ruta.
+        return None
+    if rama == "":
+        return None
+    return rama == measure_digest()
+
+
+_MAKE_UP = "`web` lleva otro código que la rama: haz `make up` y vuelve a intentarlo"
 
 
 @router.post("/api/eval/candidates/{candidate_id}/promote")
@@ -336,7 +364,10 @@ def promote_candidate(
     except EvalUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     except EvalRefused as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        detail = str(exc)
+        if "no se puede medir" in detail and _code_matches(request) is False:
+            detail = f"{detail}; {_MAKE_UP}"
+        raise HTTPException(status.HTTP_409_CONFLICT, detail) from exc
     relative = recording_relpath(found.case_name, found.recording_name)
     message = f"chore(eval): hacer oficial la grabación de {found.case_name} ({found.id})"
     commit_body = f"Hecha oficial desde el escritorio por {session.user}."
@@ -395,6 +426,14 @@ def _commit_ready(request: Request) -> dict[str, object]:
     return _stack_json("GET", "/gold/commit-ready")
 
 
+def _branch_digest(request: Request) -> str:
+    fake: Callable[[], str] | None = getattr(request.app.state, "gold_code_digest", None)
+    if fake is not None:
+        return fake()
+    payload = _stack_json("GET", "/gold/code-digest", timeout_s=_DIGEST_TIMEOUT_S)
+    return str(payload.get("code_digest") or "")
+
+
 def _commit_recording(request: Request, path: str, message: str, body: str) -> dict[str, str]:
     fake: Callable[[str, str, str], dict[str, str]] | None = getattr(
         request.app.state, "gold_commit", None
@@ -425,9 +464,17 @@ def _push_branch(request: Request, branch: str, head: str) -> dict[str, object]:
     return _stack_json("POST", "/gold/push", json={"branch": branch, "head": head})
 
 
-def _stack_json(method: str, path: str, *, json: dict[str, str] | None = None) -> dict[str, object]:
+def _stack_json(
+    method: str,
+    path: str,
+    *,
+    json: dict[str, str] | None = None,
+    timeout_s: float | None = None,
+) -> dict[str, object]:
     """Pregunta a `stack-status`. Un `504` es «no se sabe si se hizo»: solo en un POST."""
     writes = method == "POST"
+    if timeout_s is None:
+        timeout_s = _GIT_WRITE_TIMEOUT_S if writes else _GIT_TIMEOUT_S
     target = _settings().stack_status_url.strip().rstrip("/")
     if target == "":
         raise HTTPException(
@@ -439,9 +486,7 @@ def _stack_json(method: str, path: str, *, json: dict[str, str] | None = None) -
             method,
             f"{target}{path}",
             json=json,
-            timeout=httpx.Timeout(
-                _GIT_WRITE_TIMEOUT_S if writes else _GIT_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S
-            ),
+            timeout=httpx.Timeout(timeout_s, connect=_CONNECT_TIMEOUT_S),
         )
     except httpx.HTTPError as exc:
         if writes and not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
