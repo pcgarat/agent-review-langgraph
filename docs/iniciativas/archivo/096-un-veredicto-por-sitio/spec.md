@@ -3,6 +3,10 @@
 # Un sitio del código, un veredicto
 
 > **Estado:** implementada (2026-12-31)
+>
+> **Implementada:** 2026-12-31, en el PR #157. El reparto en sitios, la fusión y el tope viven en
+> `graph/build.py`; el agrupador, en `adapters/llm_grouper.py`; el contrato, en
+> `adapters/llm_verifier.py` y las migraciones `0035`, `0036` y `0038`.
 
 ## Objetivo
 
@@ -13,7 +17,7 @@ confirma no desaparezca por el formato de su respuesta.
 ### Qué falla hoy
 
 El merge solo une títulos idénticos
-([ADR-0014](../../adr/0014-criterio-de-merge-entre-personas.md)). Cada persona redacta el
+([ADR-0014](../../../adr/0014-criterio-de-merge-entre-personas.md)). Cada persona redacta el
 suyo, así que casi nunca coinciden. En `m-pedido`, `precio.py:8` tiene cuatro:
 
 - «El IVA no divide entre 100»
@@ -34,7 +38,7 @@ Medido el 2026-12-31 en *replay* sobre los siete casos:
 Tres daños:
 
 1. **El tope se gasta en repetidos.** Desde el
-   [ADR-0088](../../adr/0088-la-fabrica-verifica-p2-y-retiene.md) lo que queda fuera del
+   [ADR-0088](../../../adr/0088-la-fabrica-verifica-p2-y-retiene.md) lo que queda fuera del
    tope no se publica: un defecto real puede desaparecer porque otro se verificó cuatro
    veces.
 2. **Veredictos que se contradicen.** `transferencia-no-rastreada`, en
@@ -50,9 +54,9 @@ ve. Se ve en la ficha, en el gasto y en lo que el tope deja fuera.
 ## No-objetivos
 
 - Que las personas propongan menos falsos. Es trabajo de sus guías, con la
-  [088](../archivo/088-evaluador-que-afina-el-grafo/spec.md).
+  [088](../088-evaluador-que-afina-el-grafo/spec.md).
 - Parecido de texto o un nodo nuevo con modelo para fundir. Los descartaron el ADR-0014,
-  el [ADR-0077](../../adr/0077-el-resumen-publica-un-cupo.md) y la retirada de la 072.
+  el [ADR-0077](../../../adr/0077-el-resumen-publica-un-cupo.md) y la retirada de la 072.
 - Cambiar el cupo del comentario ni la atribución del gold set.
 
 ## Decisiones
@@ -203,7 +207,7 @@ de la 097 y los modelos baratos. Son 24 defectos en siete casos, y costaron 21,3
 ## Enmienda: un agrupador para los repetidos lejanos
 
 > Propuesta y aprobada por Paco el 2026-12-31. La decisión está en el
-> [ADR-0092](../../adr/0092-un-agrupador-junto-a-la-cercania.md).
+> [ADR-0092](../../../adr/0092-un-agrupador-junto-a-la-cercania.md).
 
 La cercanía no ve un repetido que está a más de cinco líneas o en otro fichero. Un modelo
 que solo lee los hallazgos sí. Lo midió otra sesión, contando parejas:

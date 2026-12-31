@@ -5,7 +5,7 @@
 
 Amplía el [ADR-0074](0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md) y precisa el
 [ADR-0089](0089-el-tope-cuenta-sitios.md) y el [ADR-0090](0090-un-veredicto-por-defecto.md).
-Sale de la [097](../iniciativas/097-verdad-y-pertinencia/spec.md).
+Sale de la [097](../iniciativas/archivo/097-verdad-y-pertinencia/spec.md).
 
 ## Contexto
 
