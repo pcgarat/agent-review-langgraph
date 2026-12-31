@@ -104,7 +104,7 @@ antes de estamparlo y no se fía de tu palabra:
 2. Tienes que haber leído las rutas de `unread_cited` de los hallazgos de ese defecto. Si respondes `confirmed` sin
    haberlo hecho, se te rechaza el cierre con las rutas que faltan y el bucle sigue.
    Si se agota sin que las leas, el veredicto baja a `unproven`.
-3. El `failure_scenario` tiene que tener tres partes separadas por `→` (o `->`), y la
+3. Si es un fallo (`impact: failure`), el `failure_scenario` tiene que tener tres partes separadas por `→` (o `->`), y la
    parte del medio tiene que llevar un `file:line`: entrada o estado concreto → el
    punto exacto del código por el que pasa → el resultado incorrecto que produce. «Se
    podría romper si el input es raro» no es un escenario; es la hipótesis otra vez.
@@ -113,6 +113,8 @@ Si falla cualquiera de las tres, el nodo baja tu veredicto a `unproven` y lo ano
 el motivo. No lo publica como confirmado, pero tampoco lo refuta. Si solo falta la
 tercera, el hallazgo se publica un escalón por debajo de su severidad; si falta una de las
 otras dos, la política puede retenerlo.
+
+Un `confirmed` lleva además `impact`, que se explica abajo.
 
 **`refuted`** es el resultado de haber encontrado el código que desmiente la
 hipótesis, y también exige evidencia citada de lo que leíste: refutar sin pruebas no
@@ -128,6 +130,23 @@ Un fallo tuyo o del bucle nunca es `refuted`. Si la llamada revienta, si cierras
 objeto final o si devuelves una palabra que no es una de las tres, los hallazgos afectados
 quedan `unverified` con el motivo correspondiente. «No lo conseguí» y «es falso» son cosas
 distintas y el sistema las distingue.
+
+## Qué consecuencia tiene
+
+`verdict` dice si el hecho es verdad; `impact`, si importa. «Este código está duplicado» puede
+ser verdad y no ser un fallo. Hay cuatro valores y solo cuatro:
+
+- **`failure`**: puedes nombrar una entrada o un estado que da un resultado incorrecto, pierde
+  datos, abre un agujero de seguridad o impide usar algo.
+- **`upkeep`**: es cierto, pero habla de duplicación, estilo, complejidad, documentación o
+  falta de tests.
+- **`intended`**: el código, su contrato o un test dicen que se hace así a propósito.
+- **`preexisting`**: la base ya lo hacía y el PR no lo empeora.
+
+Solo `failure` llega al PR. Los otros tres se quedan en la ficha de la review, así que
+equivocarse hacia ellos esconde un fallo: **si dudas, es `failure`**. Un `P0` y un tema
+protegido se tratan siempre como un fallo. Si a un `confirmed` le falta `impact`, se te devuelve
+la respuesta una vez; si sigue sin él, cuenta como `failure`.
 
 ## Qué no haces
 
@@ -172,7 +191,8 @@ Para cerrar:
     {
       "ids": ["id de cada hallazgo que describe este defecto"],
       "verdict": "confirmed|refuted|unproven",
-      "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+      "impact": "obligatorio si confirmed: failure|upkeep|intended|preexisting",
+      "failure_scenario": "obligatorio si failure: entrada/estado -> file:line -> resultado",
       "evidence": ["file:line cita textual del código leído"],
       "reason": "breve justificación"
     }
@@ -182,7 +202,8 @@ Para cerrar:
 
 En cuanto la respuesta nombra todos los hallazgos con un `verdict` reconocido, el bucle
 termina: no hay turno extra para matizarla. `evidence` es una lista de cadenas y cada una empieza por
-`ruta:línea`, seguida de la cita textual; una entrada que no empiece así no se puede
-comprobar y arrastra el veredicto a `unproven`. `failure_scenario` solo se conserva
+`ruta:línea`, seguida de la cita textual; si te falta la
+línea, el nodo busca el texto en los ficheros que leíste, y solo lo encuentra si lo copiaste tal
+cual. Una entrada que no se puede comprobar arrastra un `refuted` a `unproven`. `failure_scenario` solo se conserva
 cuando confirmas. `reason` es para una persona que lee la review: una o dos frases
 diciendo qué leíste y por qué eso decide el caso.

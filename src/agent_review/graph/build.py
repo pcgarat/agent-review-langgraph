@@ -43,6 +43,7 @@ from agent_review.domain.models import (
     FixStatus,
     FixWaitRequest,
     HitlDecision,
+    Impact,
     PendingDecision,
     PublicationMode,
     ReviewContext,
@@ -56,6 +57,7 @@ from agent_review.domain.models import (
     Verdict,
     Verification,
     VerificationResult,
+    keeps_severity,
 )
 from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
@@ -1037,7 +1039,8 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
     tumbando el veredicto. Al refutar no se perdona: refutar retira el hallazgo y
     pide toda la prueba.
 
-    Un `CONFIRMED` con citas servidas al que solo le falta el escenario lleva
+    El escenario solo se le pide a un fallo (`impact`, 097 D6). Un `CONFIRMED` con
+    citas servidas al que solo le falta el escenario lleva
     `confirmed_without_scenario`: la política no lo esconde con `hold` (096 D7).
     """
     if result.verdict is Verdict.UNPROVEN:
@@ -1051,8 +1054,12 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
         reason = f"{result.reason}; {note}" if result.reason else note
         return result.model_copy(update={"verdict": Verdict.UNPROVEN, "reason": reason})
 
-    if result.verdict is Verdict.CONFIRMED and not _has_three_part_scenario(
-        result.failure_scenario
+    # 097 D6: una duplicación no tiene entrada ni resultado incorrecto que contar.
+    failure = result.impact in (None, Impact.FAILURE)
+    if (
+        result.verdict is Verdict.CONFIRMED
+        and failure
+        and not _has_three_part_scenario(result.failure_scenario)
     ):
         note = "CONFIRMED sin failure_scenario de tres partes"
         reason = f"{result.reason}; {note}" if result.reason else note
@@ -1211,6 +1218,9 @@ def _settle(
         )
         members = [by_id[member] for member in raw.defect_ids if member in by_id]
         guard = next((m for m in members if m.protected_subject is not None), finding)
+        if any(keeps_severity(member) for member in (*members, finding)):
+            # 097 D4: lo grave se trata como un fallo, diga lo que diga el modelo.
+            raw = raw.model_copy(update={"impact": None})
         settled.append(_downgrade_protected(guard, _adjudicate(raw)))
     return tuple(settled)
 
@@ -1470,6 +1480,13 @@ def _orchestrator_lines(state: ReviewState) -> list[str]:
     if omitted:
         lines.extend([f"El verificador no llegó, por el tope, a: {', '.join(omitted)}.", ""])
     return lines
+
+
+def _confirmed_impact(result: VerificationResult | None) -> Impact | None:
+    """La consecuencia que dio el verificador, solo si el hallazgo quedó confirmado."""
+    if result is None or result.verdict is not Verdict.CONFIRMED:
+        return None
+    return result.impact
 
 
 def _unverified_cause(
@@ -2286,6 +2303,7 @@ def build_graph(
                 unverified_cause=_unverified_cause(
                     verifications, finding, has_verifier=verifier is not None
                 ),
+                impact=_confirmed_impact(verifications.get(_finding_id(finding))),
             )
             decisions.append(
                 Decision(
@@ -3112,6 +3130,7 @@ def _publish_review(
     rest = {_finding_id(block.head): block.findings[1:] for block in inside}
     left_out = sum(len(block.findings) for block in outside)
     held = sum(1 for f in findings if by_id[_finding_id(f)].matched_rule == "gate:hold")
+    aside = sum(1 for f in findings if by_id[_finding_id(f)].matched_rule == "gate:impact")
     # 008 CX5: lineas anadidas del diff; una cita de contexto/borrada (L0
     # SUMMARY) va al resumen sin pedir ancla al VCS.
     diff_files = parse_unified_diff(state.get("diff") or "")
@@ -3188,6 +3207,7 @@ def _publish_review(
         rest=rest,
         left_out=left_out,
         held=held,
+        aside=aside,
         admitted=admitted_line(_reviewed_personas(state)),
         notes=[
             *_orchestrator_lines(state),
@@ -3559,6 +3579,7 @@ def _render_summary(
     rest: Mapping[str, Sequence[Finding]] | None = None,
     left_out: int = 0,
     held: int = 0,
+    aside: int = 0,
     admitted: str = "",
     notes: list[str] | None = None,
 ) -> str:
@@ -3588,6 +3609,7 @@ def _render_summary(
                 inlined=len(inlined),
                 left_out=left_out,
                 held=held,
+                aside=aside,
             ),
             "",
         ]
@@ -3644,12 +3666,14 @@ def _summary_count(
     inlined: int,
     left_out: int,
     held: int,
+    aside: int,
 ) -> str:
     """Recuento de la cabecera (071 D1, D9): una parte a cero no se escribe.
 
     `held` cuenta las decisiones `gate:hold`: el verificador leyó y no sostuvo
     el hallazgo. La cabecera lo dice como «retenido»; las líneas de presupuesto
     siguen diciendo «sin verificar», porque ahí el verificador no pudo leer.
+    `aside` cuenta las `gate:impact`: ciertos, pero no son un fallo (097 D3).
     """
     total = len(heads) + sum(len(rest.get(_finding_id(head), ())) for head in heads)
     parts: list[str] = []
@@ -3664,6 +3688,8 @@ def _summary_count(
         parts.append(f"{left_out} no entra" if left_out == 1 else f"{left_out} no entran")
     if held:
         parts.append("1 retenido" if held == 1 else f"{held} retenidos")
+    if aside:
+        parts.append(f"{aside} solo en la ficha")
     return " · ".join(parts)
 
 

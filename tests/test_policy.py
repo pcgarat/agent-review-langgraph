@@ -8,6 +8,7 @@ from agent_review.domain.models import (
     AutofixClass,
     Finding,
     FindingAction,
+    Impact,
     Owner,
     ProtectedSubject,
     PublicationMode,
@@ -597,3 +598,44 @@ def test_hold_esconde_el_hallazgo_que_el_tope_dejo_fuera() -> None:
     result = engine.decide(make_finding(severity=Severity.P1), unverified_cause=UNREAD_NOT_SELECTED)
     assert result.publication is PublicationMode.DROP
     assert result.matched_rule == "gate:hold"
+
+
+@pytest.mark.parametrize("impact", ["upkeep", "intended", "preexisting"])
+def test_lo_cierto_que_no_es_un_fallo_se_queda_en_la_ficha(impact: str) -> None:
+    # 097 D3: baja a P3 y no llega al PR; el motivo dice por qué.
+    finding = make_finding(
+        severity=Severity.P1,
+        verification=Verification.VERIFIED_GROUNDED,
+        verification_evidence=["src/foo.py:10 amor"],
+    )
+    result = _gate_engine("degrade").decide(finding, impact=Impact(impact))
+    assert result.matched_rule == "gate:impact"
+    assert result.publication is PublicationMode.DROP
+    assert result.severity is Severity.P3
+    assert result.action is FindingAction.REPORT
+    assert "cierto, pero" in result.severity_reason
+
+
+def test_el_impacto_no_toca_un_fallo_ni_lo_grave_ni_lo_no_confirmado() -> None:
+    # 097 D4 y D5.
+    engine = _gate_engine("hold")
+    seen: dict[str, object] = {
+        "verification": Verification.VERIFIED_GROUNDED,
+        "verification_evidence": ["src/foo.py:10 amor"],
+    }
+    for finding, impact in (
+        (make_finding(severity=Severity.P1, **seen), Impact.FAILURE),
+        (make_finding(severity=Severity.P1, **seen), None),
+        (make_finding(severity=Severity.P0, **seen), Impact.UPKEEP),
+        (
+            make_finding(
+                severity=Severity.P1, protected_subject=ProtectedSubject.CRYPTOGRAPHY, **seen
+            ),
+            Impact.INTENDED,
+        ),
+    ):
+        result = engine.decide(finding, impact=impact)
+        assert result.publication is PublicationMode.FULL
+        assert result.severity is finding.severity
+    sin_confirmar = engine.decide(make_finding(severity=Severity.P1), impact=Impact.UPKEEP)
+    assert sin_confirmar.matched_rule == "gate:hold"

@@ -19,6 +19,7 @@ from agent_review.adapters.tool_loop import citation_path
 from agent_review.domain.models import (
     AutofixClass,
     Finding,
+    Impact,
     Owner,
     Severity,
     Verification,
@@ -325,6 +326,7 @@ def _readings(*unread: str, served: tuple[str, ...] = ()) -> Any:
 def _confirmed(**fields: Any) -> str:
     return _verdict(
         verdict="confirmed",
+        impact="failure",
         failure_scenario=f"estado -> {APP}:3 -> bucle sin fin",
         **fields,
     )
@@ -758,3 +760,39 @@ def test_confirmar_un_defecto_exige_leer_lo_que_cito_cualquiera_de_los_suyos(
     assert a.verdict is b.verdict is Verdict.UNPROVEN
     assert "README.md" in a.reason
     assert c.verdict is Verdict.CONFIRMED, "su defecto no cita nada sin leer"
+
+
+# --- 097: qué consecuencia tiene, y citas sin línea ---------------------------
+
+
+def test_un_confirmado_dice_su_impacto_y_los_demas_no(tmp_path: Path) -> None:
+    llm = ScriptedLlm(
+        _defects(
+            {"ids": ["a"], "verdict": "confirmed", "impact": " Upkeep "},
+            {"ids": ["b"], "verdict": "refuted", "impact": "upkeep"},
+        )
+    )
+    a, b = _juzga(tmp_path, llm, _sitio("a", "b"))
+    assert (a.impact, b.impact) == (Impact.UPKEEP, None)
+
+
+def test_un_confirmado_sin_impacto_se_pide_una_vez_y_si_no_queda_vacio(tmp_path: Path) -> None:
+    mala = _defects({"ids": ["a"], "verdict": "confirmed", "impact": "grave"})
+    llm = ScriptedLlm(mala)
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2
+    assert "failure, upkeep, intended, preexisting. Revisa: a." in llm.calls[1]["prompt"]
+    assert (a.verdict, a.impact) == (Verdict.CONFIRMED, None)
+
+    buena = _defects({"ids": ["a"], "verdict": "confirmed", "impact": "failure"})
+    (a,) = _juzga(tmp_path, ScriptedLlm(mala, buena), _sitio("a"))
+    assert a.impact is Impact.FAILURE
+
+
+def test_una_cita_sin_linea_se_completa_con_lo_que_el_lector_sirve(tmp_path: Path) -> None:
+    llm = ScriptedLlm(
+        _tools({"tool": "read_file", "path": APP}),
+        _defects({"ids": ["a"], "evidence": ["app.py -- import os needle = 1", "app.py: nada"]}),
+    )
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert a.evidence == [f"{APP}:1 import os needle = 1", "app.py: nada"]

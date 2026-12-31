@@ -526,7 +526,11 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   `step` (el de fábrica): un escalón abajo. Con `hold`, lo que el verificador no
   pudo leer (presupuesto o fallo) se publica igualmente degradado, y el resumen lo
   cuenta. También se publica degradado lo que confirmó sin escribir el escenario de tres
-  partes ([ADR-0089](adr/0089-el-tope-cuenta-sitios.md)).
+  partes ([ADR-0089](adr/0089-el-tope-cuenta-sitios.md)). Lo que el verificador confirma
+  pero no es un fallo (mantenimiento, intencionado o anterior al PR) no se publica con
+  ningún valor de `on_unverified`: queda en la ficha con la regla `gate:impact`, y la
+  cabecera del comentario lo cuenta como «solo en la ficha»
+  ([ADR-0091](adr/0091-verdad-y-consecuencia.md)).
 - **`models_registry`** («Registro de modelos» en el escritorio; en `/config`, el YAML): el registro de modelos
   ([ADR-0015](adr/0015-registro-declarativo-de-modelos.md),
   [ADR-0061](adr/0061-un-solo-sitio-por-modelo.md)). Declara proveedores y

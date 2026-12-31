@@ -2335,6 +2335,53 @@ def test_hold_solo_publica_el_confirmado_al_que_le_falta_el_escenario(
         assert decision.action.value == "report"
 
 
+@pytest.mark.parametrize(
+    ("severity", "subject", "publication", "verdict"),
+    [
+        (Severity.P1, None, "drop", "confirmed"),
+        # 097 D4: lo grave es un fallo diga lo que diga el modelo, y le falta el escenario.
+        (Severity.P0, None, "full", "unproven"),
+        (Severity.P1, ProtectedSubject.CRYPTOGRAPHY, "full", "unproven"),
+    ],
+)
+def test_un_aviso_de_mantenimiento_se_queda_en_la_ficha_salvo_lo_grave(
+    severity: Severity, subject: ProtectedSubject | None, publication: str, verdict: str
+) -> None:
+    from agent_review.domain.models import Impact
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    class Mantenimiento(_UnprovenVerifier):
+        def verify(self, finding, **kwargs):  # type: ignore[no-untyped-def,override]
+            del kwargs
+            return VerificationResult(
+                finding_id=finding.id,
+                verdict=Verdict.CONFIRMED,
+                evidence=["tests/FooTest.php:3 falta assert"],
+                files_read=["tests/FooTest.php"],
+                impact=Impact.UPKEEP,
+            )
+
+    finding = make_finding(severity=severity).model_copy(update={"protected_subject": subject})
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [finding])],
+        policy=_hold_policy(),
+        verifier=Mantenimiento(""),
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
+    [decision] = result["decisions"]
+    [verification] = result["verifications"].values()
+    assert result["merged"], "sigue en la ficha"
+    assert decision.publication.value == publication
+    assert verification.verdict.value == verdict
+    assert (decision.matched_rule == "gate:impact") is (publication == "drop")
+    if publication == "drop":
+        assert not vcs.inlines
+        assert all("Falta test" not in body for _, _, body in vcs.comments)
+
+
 def test_hold_esconde_el_unproven_que_leyo() -> None:
     # 073 D4: no aparece en el comentario, sigue en `merged` y no entra en fix_dispatch.
     result, vcs = _run_hold("cita no servida o ausente")
@@ -2607,6 +2654,7 @@ def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
     findings = [
         _cupo_finding(f"p2-{i}", file=f"src/f{i}.py", severity=Severity.P2) for i in range(8)
     ]
+    aside = _cupo_finding("aside", file="src/s.py", line=9, severity=Severity.P1)
     held = _cupo_finding("held", file="src/h.py", severity=Severity.P1)
     dropped_rule = _cupo_finding("rule", file="src/r.py", severity=Severity.P1)
     dropped_human = _cupo_finding("human", file="src/u.py", severity=Severity.P1)
@@ -2617,8 +2665,8 @@ def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
     )
     vcs = _publish(
         _cupo_state(
-            [*findings, held, dropped_rule, dropped_human],
-            drop={"held": "gate:hold", "rule": "rule:3"},
+            [*findings, held, aside, dropped_rule, dropped_human],
+            drop={"held": "gate:hold", "aside": "gate:impact", "rule": "rule:3"},
             human=human,
         )
     )
@@ -2626,7 +2674,7 @@ def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
     assert len(paths) == 8
     assert not {"src/h.py", "src/r.py", "src/u.py"} & set(paths)
     [(_, _, summary)] = vcs.comments
-    assert "8 hallazgos en 8 bloques · 8 en línea · 1 retenido" in summary
+    assert "8 hallazgos en 8 bloques · 8 en línea · 1 retenido · 1 solo en la ficha" in summary
     assert "sin verificar" not in summary
     assert "no entra" not in summary
 

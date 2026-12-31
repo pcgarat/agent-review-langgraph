@@ -28,6 +28,7 @@ from agent_review.domain.models import (
     FixStatus,
     FixWaitRequest,
     HitlDecision,
+    Impact,
     Owner,
     PendingDecision,
     ProposedPatch,
@@ -68,6 +69,8 @@ _STATE_TYPES: tuple[type, ...] = (
     # 009: veredicto del verificador adversarial (viaja en `verifications`).
     Verdict,
     VerificationResult,
+    # 097: consecuencia del defecto, anidada en `VerificationResult`.
+    Impact,
     # 012: cobertura de la review.
     ReviewCoverage,
     SkipReason,

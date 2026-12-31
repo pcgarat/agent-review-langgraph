@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from agent_review.adapters.citation_lines import complete_citations
 from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tool_loop import (
     LoopResult,
@@ -16,6 +17,7 @@ from agent_review.domain.models import (
     UNREAD_NO_BUDGET,
     Finding,
     FindingReadings,
+    Impact,
     ToolUsage,
     Verdict,
     VerificationResult,
@@ -41,6 +43,7 @@ OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 # El escenario de fallo obliga a recorrer la ruta (009 V3). El texto vive en
 # `node_prompts`: de fábrica es el que refuta, no el que aprueba por defecto.
 _VERDICTS = frozenset(v.value for v in Verdict)
+_IMPACTS = frozenset(v.value for v in Impact)
 
 # El bucle cerró sin el objeto final: el hallazgo queda sin juzgar.
 NO_VERDICT_AT_CAP = "sin veredicto antes del tope"
@@ -199,8 +202,21 @@ class LlmVerifier:
             judged = self._judge(
                 asked, reader, diff=diff, review_key=review_key, seeds=seeds, unread=unread
             )
+            lines = {_finding_id(finding): finding.line for finding in asked}
             for result in judged:
-                results[result.finding_id] = result.model_copy(update={"diff_ranges": ranges})
+                # Los de un defecto comparten la evidencia: todos miran la línea del primero.
+                head = result.defect_ids[0] if result.defect_ids else result.finding_id
+                evidence = complete_citations(
+                    result.evidence,
+                    read=result.files_read,
+                    ranges=ranges,
+                    text_of=lambda path: _text_of(reader, path),
+                    file=file,
+                    line=lines[head],
+                )
+                results[result.finding_id] = result.model_copy(
+                    update={"diff_ranges": ranges, "evidence": evidence}
+                )
         return [results[_finding_id(finding)] for finding in findings]
 
     def _judge(
@@ -246,9 +262,10 @@ class LlmVerifier:
         # primer turno caía al final forzado, sin leer (D42). Si el bucle falla
         # antes de usarla, la devuelve él.
         asked_again = False
+        asked_impact = False
 
         def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
-            nonlocal asked_again
+            nonlocal asked_again, asked_impact
             defects = _defects(data, ids)
             loose = [
                 finding_id
@@ -259,6 +276,20 @@ class LlmVerifier:
                 # Una vez: si el modelo insiste, esos quedan `unproven` (096 D6).
                 asked_again = True
                 return "cada id va en un defecto y solo en uno. Revisa: " + ", ".join(loose) + "."
+            unclear = [
+                finding_id
+                for members, body in defects
+                if _raw_verdict(body) == Verdict.CONFIRMED.value and _impact(body) is None
+                for finding_id in members
+            ]
+            if unclear and not asked_impact:
+                # Una vez: si el modelo insiste, cuenta como `failure` (097 D5).
+                asked_impact = True
+                return (
+                    f"un confirmed lleva impact, uno de {', '.join(Impact)}. Revisa: "
+                    + ", ".join(unclear)
+                    + "."
+                )
             pending = list(
                 dict.fromkeys(
                     path
@@ -349,6 +380,20 @@ def _keep_unread(citations: Sequence[str], diff: str, reader: ContextReaderPort)
 
 def _raw_verdict(body: Mapping[str, Any]) -> str:
     return str(body.get("verdict", "")).strip().lower()
+
+
+def _impact(body: Mapping[str, Any]) -> Impact | None:
+    raw = str(body.get("impact") or "").strip().lower()
+    return Impact(raw) if raw in _IMPACTS else None
+
+
+def _text_of(reader: ContextReaderPort, path: str) -> str | None:
+    """El fichero en `head`, o `None` si ahora no se puede leer. No gasta turno."""
+    try:
+        served = reader.read_file(path)
+    except ToolError:
+        return None
+    return None if served is None else served.content
 
 
 def _defects(data: Mapping[str, Any], ids: Sequence[str]) -> list[tuple[list[str], dict[str, Any]]]:
@@ -546,6 +591,7 @@ def _to_results(ids: Sequence[str], loop: LoopResult) -> list[VerificationResult
                 files_read=files_read,
                 reason=str(body.get("reason") or "").strip(),
                 defect_ids=members if len(members) > 1 else [],
+                impact=_impact(body) if raw == Verdict.CONFIRMED.value else None,
             )
     return [
         results.get(finding_id)

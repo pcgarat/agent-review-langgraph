@@ -2528,6 +2528,59 @@ def _site_verdict(conn: Any) -> None:
     _write_revision(conn, site_verdict_document, "migracion-0036")
 
 
+# Lo que la 097 añade al contrato de la `0036`: qué consecuencia tiene un confirmado.
+_VERIFIER_SCENARIO_0036 = """\
+      "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+"""
+_VERIFIER_SCENARIO_0037 = """\
+      "impact": "obligatorio si confirmed: failure|upkeep|intended|preexisting",
+      "failure_scenario": "obligatorio si failure: entrada/estado -> file:line -> resultado",
+"""
+_VERIFIER_IMPACT_0037 = """\
+verdict dice si el hecho es verdad. impact dice que consecuencia tiene:
+- failure: una entrada o un estado concretos dan un resultado incorrecto, pierden
+  datos, abren un agujero de seguridad o impiden usar algo.
+- upkeep: es cierto, pero habla de duplicacion, estilo, complejidad, documentacion
+  o falta de tests.
+- intended: el codigo, su contrato o un test dicen que se hace asi a proposito.
+- preexisting: la base ya lo hacia y este cambio no lo empeora.
+Si dudas entre failure y otro, es failure.
+"""
+
+
+def impact_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0037`: un confirmado dice también su `impact` (097 D1).
+
+    Si el bloque de la `0036` está tal cual, el campo y su explicación entran en su
+    sitio. Si una persona lo cambió, van al final. Un texto que ya pide `impact` no se
+    toca.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(text, str):
+        return document
+    if '"impact"' in text:
+        return document
+    if _VERIFIER_FINAL_0036 in text:
+        block = _VERIFIER_FINAL_0036.replace(_VERIFIER_SCENARIO_0036, _VERIFIER_SCENARIO_0037)
+        updated = text.replace(_VERIFIER_FINAL_0036, block + _VERIFIER_IMPACT_0037, 1)
+    else:
+        updated = (
+            f"{text.rstrip()}\n\n"
+            'Cada defecto confirmed lleva ademas "impact": "failure|upkeep|intended|preexisting".\n'
+            "El failure_scenario solo es obligatorio si es failure.\n"
+            f"{_VERIFIER_IMPACT_0037}"
+        )
+    document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _impact(conn: Any) -> None:
+    _write_revision(conn, impact_document, "migracion-0037")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2564,6 +2617,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(33, "diales_de_modelo_actualizados", _model_defaults),
     Migration(35, "gate_verifica_p2_y_retiene", _verified_gate),
     Migration(36, "un_veredicto_por_defecto", _site_verdict),
+    Migration(37, "impacto_del_defecto", _impact),
 )
 
 

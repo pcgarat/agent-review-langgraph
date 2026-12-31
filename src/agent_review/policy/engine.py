@@ -12,10 +12,12 @@ from agent_review.domain.models import (
     AutofixClass,
     Finding,
     FindingAction,
+    Impact,
     ProtectedSubject,
     PublicationMode,
     Severity,
     Verification,
+    keeps_severity,
     published_when_held,
 )
 from agent_review.globs import path_matches
@@ -65,6 +67,13 @@ _ONE_STEP_DOWN = {
     Severity.P3: Severity.P3,
 }
 
+# 097 D3: lo cierto que no es un fallo baja a `P3` y se queda en la ficha.
+_LOWERED_IMPACT = {
+    Impact.UPKEEP: "cierto, pero es de mantenimiento",
+    Impact.INTENDED: "cierto, pero es así a propósito",
+    Impact.PREEXISTING: "cierto, pero ya estaba antes del PR",
+}
+
 
 @dataclass(frozen=True)
 class PolicyResult:
@@ -93,7 +102,8 @@ class _GateOutcome:
     severity_reason: str
     publication: PublicationMode
     degraded: bool
-    # Regla del gate que decide la publicación (`gate:hold`, `gate:refuted`).
+    # Regla del gate que decide la publicación (`gate:hold`, `gate:refuted`,
+    # `gate:impact`).
     matched_rule: str = ""
 
 
@@ -316,7 +326,12 @@ class PolicyEngine:
         patterns = [str(p) for p in self._guards.get("never_auto_paths", [])]
         return any(path_matches(file, pattern) for pattern in patterns)
 
-    def _apply_gate(self, finding: Finding, unverified_cause: str | None = None) -> _GateOutcome:
+    def _apply_gate(
+        self,
+        finding: Finding,
+        unverified_cause: str | None = None,
+        impact: Impact | None = None,
+    ) -> _GateOutcome:
         """Severidad efectiva y modo de publicacion (011, 073). Sin bloque: no-op."""
         if self._gate is None:
             return _GateOutcome(
@@ -375,6 +390,16 @@ class PolicyEngine:
                 degraded=True,
             )
 
+        lowered = _LOWERED_IMPACT.get(impact) if impact is not None else None
+        if lowered is not None and finding.verification in verified and not keeps_severity(finding):
+            return _GateOutcome(
+                severity=Severity.P3,
+                severity_reason=f"sin publicar: {lowered}",
+                publication=PublicationMode.DROP,
+                degraded=False,
+                matched_rule="gate:impact",
+            )
+
         return _GateOutcome(
             severity=finding.severity,
             severity_reason="",
@@ -382,14 +407,23 @@ class PolicyEngine:
             degraded=False,
         )
 
-    def decide(self, finding: Finding, *, unverified_cause: str | None = None) -> PolicyResult:
+    def decide(
+        self,
+        finding: Finding,
+        *,
+        unverified_cause: str | None = None,
+        impact: Impact | None = None,
+    ) -> PolicyResult:
         """Decide la acción y la publicación de un hallazgo (073: con su motivo).
 
         `unverified_cause` es el `reason` del `VerificationResult` cuando el
         veredicto fue `unproven`. El motor solo distingue los motivos fijos
         (`published_when_held`); no interpreta la prosa del verificador.
+
+        `impact` es la consecuencia que dio el verificador a un confirmado (097 D3): si
+        no es un fallo, baja a `P3` y no se publica en el PR. Sigue en la ficha.
         """
-        gate = self._apply_gate(finding, unverified_cause)
+        gate = self._apply_gate(finding, unverified_cause, impact)
 
         if gate.publication is PublicationMode.DROP:
             return PolicyResult(

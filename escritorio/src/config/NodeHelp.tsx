@@ -261,14 +261,18 @@ function VerifierPage() {
         presupuesto es el de la review, el mismo contador que los revisores. El objeto final es{' '}
         <Text code>defects</Text>: cada defecto lleva los <Text code>ids</Text> de los hallazgos que
         lo describen y un <Text code>verdict</Text> en <Text code>confirmed</Text>, <Text code>refuted</Text> o{' '}
-        <Text code>unproven</Text>. Una petición <Text code>{'{"tools": [...]}'}</Text> no cierra el
-        bucle.
+        <Text code>unproven</Text>. Un <Text code>confirmed</Text> lleva además{' '}
+        <Text code>impact</Text>: <Text code>failure</Text>, <Text code>upkeep</Text>,{' '}
+        <Text code>intended</Text> o <Text code>preexisting</Text>. Una petición{' '}
+        <Text code>{'{"tools": [...]}'}</Text> no cierra el bucle.
       </Paragraph>
 
       <Heading>Qué se hace con la respuesta</Heading>
       <Paragraph>
         El nodo adjudica: una cita que no se haya servido en el bucle ni caiga en el hunk que ya
-        recibió, o un escenario que no tenga las tres partes, no confirma. El veredicto se estampa en el hallazgo (<Text code>verification</Text>,{' '}
+        recibió, o un fallo cuyo escenario no tenga las tres partes, no confirma. A una cita sin
+        línea se la pone si su texto está tal cual en lo que leyó. Lo confirmado que no es un fallo
+        se queda en la ficha y no sale en el PR, salvo un P0 o un tema protegido. El veredicto se estampa en el hallazgo (<Text code>verification</Text>,{' '}
         <Text code>failure_scenario</Text>) sin cambiar <Text code>severity</Text>. Los hallazgos
         de un mismo defecto quedan en uno solo. Un hallazgo
         refutado sigue en <Text code>merged</Text>. Un fallo permanente del modelo deja el hallazgo{' '}

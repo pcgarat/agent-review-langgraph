@@ -68,6 +68,19 @@ class Verdict(StrEnum):
     UNPROVEN = "unproven"
 
 
+class Impact(StrEnum):
+    """Qué consecuencia tiene un defecto confirmado (097 D2).
+
+    El `Verdict` dice si el hecho es verdad; esto, si es un fallo. Lo que no es
+    `FAILURE` se queda en la ficha, salvo un `P0` o un tema protegido.
+    """
+
+    FAILURE = "failure"
+    UPKEEP = "upkeep"
+    INTENDED = "intended"
+    PREEXISTING = "preexisting"
+
+
 class VerificationResult(BaseModel):
     """Resultado de verificar un hallazgo (009 §5.2).
 
@@ -92,6 +105,9 @@ class VerificationResult(BaseModel):
     # Ids de los hallazgos que el verificador juntó con este porque describen el mismo
     # defecto, él incluido (096 D3). Vacía: va solo, y el nodo `verify` no lo funde.
     defect_ids: list[str] = Field(default_factory=list)
+    # Solo con `confirmed` (097 D1). `None`: el modelo no lo dijo, o es un veredicto de
+    # antes; cuenta como `failure`.
+    impact: Impact | None = None
 
 
 # Motivos fijos de un `unproven` que el gate tiene que reconocer sin interpretar
@@ -106,6 +122,11 @@ UNREAD_NO_VERIFIER = "sin verificador en esta review"
 UNREAD_NOT_SELECTED = "sin verificar: fuera del tope del verificador"
 # 096 D7: leyó y confirmó, pero su escenario no tiene las tres partes.
 CONFIRMED_WITHOUT_SCENARIO = "confirmado sin un escenario completo"
+
+
+def keeps_severity(finding: Finding) -> bool:
+    """¿El `impact` no puede bajarlo? Un `P0` o un tema protegido (097 D4)."""
+    return finding.severity is Severity.P0 or finding.protected_subject is not None
 
 
 def could_not_read(reason: str | None) -> bool:
