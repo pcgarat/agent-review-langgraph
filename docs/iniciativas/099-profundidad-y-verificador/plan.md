@@ -24,6 +24,38 @@ fundido:
 La hipótesis de la spec (refuta la frase y con ella el defecto) no aparece en el gold set. Solo se
 puede ver en el PR 137, así que ahí se mide.
 
+## Lo que ha dado la medida
+
+Verificador en vivo sobre entradas grabadas, contra el de `main`. Cuenta lo que llegaría al PR. Tres
+pasadas por celda; cuatro para la candidata en el gold set.
+
+| Dónde | Defectos publicados | Falsos publicados | Tokens del verificador |
+|---|---|---|---|
+| Gold set, grabación completa (7 casos, 24 defectos) | 22,7 → 22,8 | 9,0 → 5,8 | 0,35 → 0,46 M |
+| Gold set, grafo (6 casos, 17 defectos) | 17,0 → 16,8 | 10,5 → 6,0 | 0,25 → 0,31 M |
+| **Casos nuevos**, grafo (5 casos, 20 defectos) | 18 → 18 | 4,3 → 2,7 | 0,19 → 0,25 M |
+| **Casos nuevos**, con falsos sembrados (5 casos, 20 defectos) | 20 → 20 | 7,0 → 3,0 | 0,30 → 0,40 M |
+| PR 137, por review (4 defectos en `c799729`, ninguno en `335da61`) | 1,7 → 2,0 en `c799729` | 6,0 → 3,3 | 0,29 → 0,41 M |
+
+- **Los casos nuevos son la prueba.** Los escribió otro agente, no quien escribía la guía, y solo se
+  corrieron con la candidata ya cerrada.
+- **El ruido.** Dos tandas del mismo código dieron 5,3 falsos las dos, con una desviación de 1,1.
+- **De los 0,25 defectos que faltan en el grafo,** el hallazgo salió publicado con el título
+  corregido y el examen de entonces no lo reconocía. En la completa sí se perdió uno, una vez de
+  cuatro (`descuento-ignorado`).
+- **`l-nomina` no entra en la fila del grafo:** su grabación era parcial y el suelo la caduca.
+- **Lo que se probó y se retiró:** más pistas de temas protegidos en español (marcaban de más) y un
+  título libre, que servía para cambiar un hallazgo falso por otro.
+
+Lo que sigue saliendo mal:
+
+- En el PR 137, los avisos de carrera y el commit fallido tras promover se confirman casi siempre. El
+  segundo es así a propósito, pero lo dice una spec que el verificador no abre.
+- «El push sin upstream sube toda la historia» esconde un defecto cierto, y el revisor lo cuenta como
+  algo que no pasa. Refutarlo es correcto con lo que dice.
+- `caducados` y «línea caducada se salta», en `l-despensa`, parecen defectos sin etiqueta. No se han
+  tocado las etiquetas.
+
 ## Decisiones de implementación
 
 - **P1. Manda lo publicado.** Defectos esperados que salen en el PR, falsos que salen en el PR y
