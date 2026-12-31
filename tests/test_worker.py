@@ -718,8 +718,8 @@ def test_el_registro_sale_del_dial_y_no_de_llm_model() -> None:
     Sin nada publicado, el de fábrica (lo que sembró la migración 0006).
     """
     registry = build_registry(Settings(llm_reviewer_enabled=True, llm_api_key="k"))
-    assert registry.model_for("correctness") == "qwen4-max"
-    assert registry.model_for("verifier") == "glm5.4"
+    assert registry.model_for("correctness") == "deepseek-v4-flash"
+    assert registry.model_for("verifier") == "glm5.3-flash"
     custom = build_registry(
         Settings(llm_reviewer_enabled=True, llm_api_key="k", models_registry=_ONE_MODEL, **_GPT)
     )

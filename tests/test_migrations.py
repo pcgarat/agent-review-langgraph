@@ -33,6 +33,7 @@ from agent_review.migrations import (
     SEED_VALUES,
     apply_migrations,
     bindings_to_dials,
+    cheap_models_document,
     effective_max_autonomy,
     groups_document,
     guide_document,
@@ -618,7 +619,10 @@ def test_0033_sube_todos_los_roles_que_siguen_en_el_modelo_de_fabrica() -> None:
             llm_model_verifier="deepseek-v4-flash-revisor",
         )
     )
-    # Con todo encendido, los diales quedan como los de fábrica de `Settings`.
+    assert migrated["llm_model_correctness"] == "qwen4-max"
+    assert migrated["llm_model_verifier"] == "glm5.4"
+    # Con todo encendido y la `0034` detrás, los diales son los de fábrica de `Settings`.
+    migrated = cheap_models_document(migrated)
     settings = Settings(_env_file=None)
     for role in (*PERSONA_ROLES, "verifier", "orchestrator"):
         key = f"llm_model_{role}"
@@ -702,6 +706,63 @@ def test_0033_no_pone_un_suelo_por_encima_del_techo_del_operador() -> None:
     load_models_config(result)
 
 
+def test_0034_baja_lo_que_subio_la_0033_y_deja_el_registro() -> None:
+    subida = model_defaults_document(_base_en_la_32())
+    before = json.loads(json.dumps(subida))
+
+    migrated = cheap_models_document(subida)
+    assert subida == before
+    assert cheap_models_document(migrated) == migrated
+    review = _monta_la_review(migrated)
+    assert review.model_for("correctness") == "deepseek-v4-flash"
+    assert review.model_for("verifier") == "glm5.3-flash"
+    # Los modelos caros siguen declarados: una candidata puede examinarlos.
+    assert migrated["models_registry"] == subida["models_registry"]
+    assert set(ROLE_MODELS_0033) <= set(migrated["models_registry"]["models"])  # type: ignore[index]
+
+
+def test_0034_no_toca_lo_que_no_puso_la_0033() -> None:
+    kept = {
+        "llm_model_correctness": "deepseek-v4-pro",
+        "llm_model_security": "off",
+        "llm_model_arch": "",
+        # Fuera de la tabla: la `0033` no sube esta persona.
+        "llm_model_maintainability": "qwen4-max",
+        "llm_model_verifier": "off",
+        "llm_model_orchestrator": "glm5.4",
+    }
+    migrated = cheap_models_document(kept)
+    assert migrated == kept
+    assert cheap_models_document(None) == {}
+
+
+def test_0034_no_deja_al_verificador_con_el_modelo_de_una_persona(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Una persona ya usa `glm5.3-flash`: el verificador se queda donde estaba.
+    subida = model_defaults_document(_base_en_la_32(llm_model_security="glm5.3-flash"))
+    with caplog.at_level(logging.WARNING):
+        migrated = cheap_models_document(subida)
+    assert migrated["llm_model_verifier"] == "glm5.4"
+    assert "migracion-0034: llm_model_verifier" in caplog.text
+    _monta_la_review(migrated)
+    # El verificador ya usa `deepseek-v4-flash`: `correctness` se queda donde estaba.
+    subida = {**subida, "llm_model_verifier": "deepseek-v4-flash"}
+    subida["llm_model_security"] = ""
+    migrated = cheap_models_document(subida)
+    assert migrated["llm_model_correctness"] == "qwen4-max"
+    _monta_la_review(migrated)
+
+
+def test_0034_sin_el_modelo_barato_declarado_deja_el_dial() -> None:
+    subida = model_defaults_document(_base_en_la_32())
+    registry = seed_copy(subida["models_registry"])  # type: ignore[arg-type]
+    del registry["models"]["glm5.3-flash"]
+    migrated = cheap_models_document({**subida, "models_registry": registry})
+    assert migrated["llm_model_verifier"] == "glm5.4"
+    assert migrated["llm_model_correctness"] == "deepseek-v4-flash"
+
+
 @_pg
 def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None:
     apply_migrations(conn)
@@ -714,12 +775,12 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert 33 in apply_migrations(conn)
+    assert apply_migrations(conn) == [33, 34]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)
-    assert review.model_for("correctness") == "qwen4-max"
-    assert review.model_for("verifier") == "glm5.4"
+    assert review.model_for("correctness") == "deepseek-v4-flash"
+    assert review.model_for("verifier") == "glm5.3-flash"
 
 
 @_pg
@@ -732,14 +793,16 @@ def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> 
         "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
-    # Sin la `0033` tampoco: cambia los diales que deja la `0017`, y va siempre después.
-    without = tuple(migration for migration in MIGRATIONS if migration.version not in {17, 33})
+    # Sin la `0033` ni la `0034` tampoco: cambian los diales que deja la `0017`, y van
+    # siempre después.
+    late_ones = {17, 33, 34}
+    without = tuple(migration for migration in MIGRATIONS if migration.version not in late_ones)
     assert apply_migrations(conn, without) == [
-        version for version in _VERSIONS if version not in {17, 33}
+        version for version in _VERSIONS if version not in late_ones
     ]
     mid = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" in mid["models_registry"]
-    assert apply_migrations(conn) == [17, 33]
+    assert apply_migrations(conn) == [17, 33, 34]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" not in late["models_registry"]
     for role in ("correctness", "fixer", "verifier"):
@@ -987,8 +1050,8 @@ def test_el_almacen_migra_al_arrancar(conn: Any) -> None:
         store.close()
     assert publication.revision == _SEEDS
     assert publication.overrides["review_engine"] == "claude"
-    assert publication.overrides["llm_model_correctness"] == "qwen4-max"
-    assert publication.overrides["llm_model_verifier"] == "glm5.4"
+    assert publication.overrides["llm_model_correctness"] == "deepseek-v4-flash"
+    assert publication.overrides["llm_model_verifier"] == "glm5.3-flash"
     assert "bindings" not in publication.overrides["models_registry"]
     assert publication.overrides["max_autonomy"] == "report"
     assert publication.overrides["llm_reviewer_enabled"] is True
