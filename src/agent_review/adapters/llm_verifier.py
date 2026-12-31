@@ -8,6 +8,7 @@ from typing import Any
 
 from agent_review.adapters.citation_lines import complete_citations
 from agent_review.adapters.diff_parser import parse_unified_diff
+from agent_review.adapters.text_utils import shorten_title
 from agent_review.adapters.tool_loop import (
     LoopResult,
     _with_protocol,
@@ -200,15 +201,31 @@ class LlmVerifier:
                 )
         asked = [finding for finding in findings if _finding_id(finding) not in results]
         if asked:
-            judged = self._judge(
-                asked,
-                reader,
-                diff=diff,
-                review_key=review_key,
-                seeds=seeds,
-                unread=unread,
-                ranges=ranges,
-            )
+
+            def judge(pending: Sequence[Finding]) -> list[VerificationResult]:
+                return self._judge(
+                    pending,
+                    reader,
+                    diff=diff,
+                    review_key=review_key,
+                    seeds=seeds,
+                    unread=unread,
+                    ranges=ranges,
+                )
+
+            judged = judge(asked)
+            # Los que la respuesta dejó sueltos, aparte y una vez (099): sin veredicto se
+            # publicarían degradados sin que nadie los haya mirado.
+            loose = {
+                result.finding_id
+                for result in judged
+                if result.reason in (NO_VERDICT_UNNAMED, NO_VERDICT_REPEATED)
+            }
+            if 0 < len(loose) < len(asked):
+                spent, cached, usage = self.last_tokens, self.last_cached, self.last_tool_usage
+                again = judge([item for item in asked if _finding_id(item) in loose])
+                self._add_to_last(spent, cached, usage)
+                judged = [item for item in judged if item.finding_id not in loose] + again
             anchors = {_finding_id(finding): finding for finding in asked}
             for result in judged:
                 # Los de un defecto comparten la evidencia: todos miran la línea del primero.
@@ -225,6 +242,20 @@ class LlmVerifier:
                     update={"diff_ranges": ranges, "evidence": evidence}
                 )
         return [results[_finding_id(finding)] for finding in findings]
+
+    def _add_to_last(self, tokens: int, cached: int | None, usage: ToolUsage | None) -> None:
+        """Suma a `last_*` lo de la llamada anterior: el nodo los lee una vez por sitio."""
+        self.last_tokens += tokens
+        if cached is not None:
+            self.last_cached = cached + (self.last_cached or 0)
+        if usage is not None:
+            last = self.last_tool_usage or ToolUsage()
+            self.last_tool_usage = ToolUsage(
+                turns=usage.turns + last.turns,
+                tool_calls=usage.tool_calls + last.tool_calls,
+                bytes_served=usage.bytes_served + last.bytes_served,
+                files_read=list(dict.fromkeys([*usage.files_read, *last.files_read])),
+            )
 
     def _judge(
         self,
@@ -545,6 +576,11 @@ def _trigger(body: Mapping[str, Any]) -> Trigger | None:
     return Trigger(raw) if raw in _TRIGGERS else None
 
 
+def _title(body: Mapping[str, Any]) -> str | None:
+    raw = body.get("title")
+    return shorten_title(raw) or None if isinstance(raw, str) else None
+
+
 def _text_of(reader: ContextReaderPort, path: str) -> str | None:
     """El fichero en `head`, o `None` si ahora no se puede leer. No gasta turno."""
     try:
@@ -753,6 +789,7 @@ def _to_results(ids: Sequence[str], loop: LoopResult) -> list[VerificationResult
                 defect_ids=members if len(members) > 1 else [],
                 impact=_impact(body) if raw == Verdict.CONFIRMED.value else None,
                 trigger=_trigger(body) if raw == Verdict.CONFIRMED.value else None,
+                title=_title(body) if raw == Verdict.CONFIRMED.value else None,
                 undecided=raw == Verdict.UNPROVEN.value,
             )
     return [

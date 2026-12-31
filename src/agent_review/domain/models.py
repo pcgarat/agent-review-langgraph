@@ -126,6 +126,9 @@ class VerificationResult(BaseModel):
     # Solo con un fallo confirmado (099). `None`: el modelo no lo dijo, o es un veredicto
     # de antes; no retiene nada.
     trigger: Trigger | None = None
+    # Solo con `confirmed` (099): el defecto existe y el revisor lo contó mal. Es el título
+    # que se publica. `None`: vale el suyo.
+    title: str | None = None
 
 
 # Motivos fijos de un `unproven` que el gate tiene que reconocer sin interpretar

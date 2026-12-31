@@ -2789,6 +2789,14 @@ _VERIFIER_IMPACT_FIELD = (
 _VERIFIER_TRIGGER_FIELD_0043 = (
     '      "trigger": "obligatorio si failure: code|contract|outside|assumed",\n'
 )
+_VERIFIER_SCENARIO_FIELD = (
+    '      "failure_scenario": "obligatorio si failure: '
+    'entrada/estado -> file:line -> resultado",\n'
+)
+_VERIFIER_TITLE_FIELD_0043 = (
+    '      "title": "solo si confirmas y el titulo del hallazgo cuenta mal el fallo: '
+    'el correcto",\n'
+)
 _VERIFIER_READ_RULE = "No afirmes sobre codigo que no hayas leido con read_file o grep.\n"
 _VERIFIER_TRIGGER_0043 = """\
 trigger dice quien da la entrada o el estado del failure_scenario:
@@ -2797,14 +2805,18 @@ trigger dice quien da la entrada o el estado del failure_scenario:
   documentacion o un test. Vale para una funcion nueva que aun no llama nadie.
 - outside: llega de fuera sin validar: un usuario, una peticion, la red, un fichero.
 - assumed: lo supones tu. Nadie lo da y ningun contrato lo ofrece: un valor extremo, un
-  dato vacio o invalido que nadie pasa, un uso para el que no esta hecho.
-Busca los llamadores antes de elegir. Con assumed el hallazgo no se publica.
+  dato vacio o invalido que nadie pasa, un uso para el que no esta hecho. Tambien lo es un
+  consumidor que no has encontrado: cambiar un nombre, un formato o una ruta solo rompe algo
+  si lees quien usaba lo anterior o el contrato publicado que lo promete.
+Busca los llamadores y los consumidores con grep antes de elegir. Con assumed el hallazgo no
+se publica.
 Antes de confirmar, recorre el codigo con valores concretos y compara lo que da con lo que
 promete. En un limite, prueba el valor justo, el anterior y el siguiente. Si coinciden, refuta.
 Un rechazo claro ante una entrada que no vale, o ante un estado que cambio entretanto, no es
 un resultado incorrecto.
 Juzga el defecto, no la frase: si el titulo exagera o falla en un detalle y el fallo de fondo
-existe en ese sitio, confirma y cuenta en failure_scenario y reason lo que pasa de verdad.
+existe en ese sitio, confirma, escribe el title correcto y cuenta en failure_scenario y reason
+lo que pasa de verdad. No es para buscar otro fallo distinto.
 """
 
 
@@ -2838,6 +2850,10 @@ def trigger_document(published: Mapping[str, object] | None) -> dict[str, object
     if _VERIFIER_IMPACT_FIELD in text and _VERIFIER_TRIGGER_FIELD_0043 not in text:
         text = text.replace(
             _VERIFIER_IMPACT_FIELD, _VERIFIER_IMPACT_FIELD + _VERIFIER_TRIGGER_FIELD_0043, 1
+        )
+    if _VERIFIER_SCENARIO_FIELD in text and _VERIFIER_TITLE_FIELD_0043 not in text:
+        text = text.replace(
+            _VERIFIER_SCENARIO_FIELD, _VERIFIER_SCENARIO_FIELD + _VERIFIER_TITLE_FIELD_0043, 1
         )
     if _VERIFIER_READ_RULE in text:
         text = text.replace(_VERIFIER_READ_RULE, _VERIFIER_TRIGGER_0043 + _VERIFIER_READ_RULE, 1)

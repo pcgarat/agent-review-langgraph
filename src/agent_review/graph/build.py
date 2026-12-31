@@ -1134,13 +1134,16 @@ def _apply_verdict(finding: Finding, result: VerificationResult) -> Finding:
     `update`, asi que L2 no puede cambiarla (el gate de 011 es el dueño).
     """
     if result.verdict is Verdict.CONFIRMED:
-        return finding.model_copy(
-            update={
-                "verification": Verification.VERIFIED_GROUNDED,
-                "verification_evidence": list(result.evidence),
-                "failure_scenario": result.failure_scenario,
-            }
-        )
+        update: dict[str, Any] = {
+            "verification": Verification.VERIFIED_GROUNDED,
+            "verification_evidence": list(result.evidence),
+            "failure_scenario": result.failure_scenario,
+        }
+        if result.title and result.reason and result.title != finding.title:
+            # 099: el revisor lo contó mal. Su explicación defiende el título viejo, así que
+            # se va con él; el hallazgo original sigue en `findings`.
+            update |= {"title": result.title, "why_it_matters": result.reason}
+        return finding.model_copy(update=update)
     if result.verdict is Verdict.REFUTED:
         return finding.model_copy(
             update={
