@@ -53,6 +53,10 @@ La
 grabación que se puede medir) quedó implementada con el PR #152 y se archivó el
 2026-12-31.
 La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca al contar lo que pasó), que sale de las discrepancias que encontró la 084, quedó implementada con el PR #132 y se archivó el 2026-12-24. La [086](archivo/086-evaluaciones-en-claro/spec.md) (Evaluaciones en claro: cada medición con nombre y en español) quedó implementada con el PR #131, con la lista real comprobada en el escritorio, y se archivó el 2026-12-24. La 072 y la 078 se retiraron el 2026-12-22.
+La [098](archivo/098-anclar-unir-y-despues-descartar/spec.md) (anclar, unir y después
+descartar) quedó implementada con los PR #161 y #163 y se archivó el 2026-12-31, con un
+criterio de su medida sin cumplir, que pasa a la 099.
+
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
 archivada el 2026-12-12.
@@ -73,7 +77,7 @@ iniciativa nueva con ese dato.
 | | Iniciativa | Estado |
 |---|---|---|
 | 090 | [El analista trabaja solo desde el escritorio](090-analista-desde-el-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](090-analista-desde-el-escritorio/plan.md) y [todo](090-analista-desde-el-escritorio/todo.md) (AN0–AN25; hechos el servicio, la pasarela, la sesión, el PR, la API, la pantalla, el `juez`, lo que se aplica solo con «Deshacer» y el lanzamiento programado: AN0–AN2, AN4–AN19 y AN21–AN25; la primera sesión real abrió el PR #162, pero el `juez` no pudo medirla; falta (AN3) un examen en vivo con el CLI y una medida completa del `juez`). Con un botón o programado, Claude Code cambia guías, diales o código en un contenedor propio, lo mide y abre el PR; un `juez` aparte lo mide con los casos apartados y, según el nivel de autonomía, se publica solo |
-| 098 | [Anclar, unir y después descartar](098-anclar-unir-y-despues-descartar/spec.md) | aprobada el 2026-12-31, con [plan](098-anclar-unir-y-despues-descartar/plan.md) y [todo](098-anclar-unir-y-despues-descartar/todo.md) (AL1–AL12). El código está en `main`. Las seis grabaciones están rehechas. La medida no cumple su criterio: las dos reviews completas pierden defectos que la del 27 publicó |
+| 099 | [La profundidad con suelo y el verificador medido](099-profundidad-y-verificador/spec.md) | borrador del 2026-12-31, pendiente de aprobación. Un cambio grande siempre lo miran todos los revisores, y los fallos del verificador se miden antes de tocarlo |
 | 091 | [Un asistente que conoce el proyecto entero](091-asistente-del-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](091-asistente-del-escritorio/plan.md) y [todo](091-asistente-del-escritorio/todo.md) (AS1–AS34; hechas AS24 y AS26, la ayuda nueva de Evaluaciones). Un panel que responde con la documentación, los ADR, el código y los datos vivos, y enseña a mejorar el grafo con las evaluaciones; propone diales y medidas, pero no ejecuta. Incluye reescribir la ayuda de la 084 |
 | 094 | [Avisar cuando hay que sustituir una grabación oficial](094-oficial-por-sustituir/spec.md) | aprobada el 2026-12-28, con [plan](094-oficial-por-sustituir/plan.md) y [todo](094-oficial-por-sustituir/todo.md) (GV1–GV11, sin empezar; el bloque A puede ir ya, el resto va después de la 093). Cada oficial dice si vale, si hay que sustituirla (ya no se puede medir) o si conviene (se grabó con otro modelo), en Evaluaciones y en el CI. Regrabar lo decide una persona. Resolverá la deuda D47 |
 | 095 | [Evaluaciones por caso y por medición](095-evaluaciones-por-caso/spec.md) | aprobada el 2026-12-28, con [plan](095-evaluaciones-por-caso/plan.md) y [todo](095-evaluaciones-por-caso/todo.md) (VC1–VC20, sin empezar; va después de la 093). Evaluaciones tiene dos entradas, **Casos** y **Mediciones**. Cada caso tiene su página, con sus fallos, sus grabaciones por serie y sus mediciones; las provisionales de una misma grabación se hacen oficiales juntas, y medir pasa a un cajón |
@@ -86,6 +90,6 @@ de diseño) se dio por hecha el 2026-12-24.
 Números retirados, que no se reutilizan: 010, 014, 015, 018, 023, 031 y 038
 (2026-12-06), 072 y 078 (2026-12-22), y 087 (2026-12-24). La historia queda en git.
 
-Siguiente número libre: **099**. La Fase 4
+Siguiente número libre: **100**. La Fase 4
 (autonomía por política, Jira, memoria, métricas) está esbozada en la
 [spec de 001 §13](archivo/001-diseno-base/spec.md) y aún no tiene iniciativa.

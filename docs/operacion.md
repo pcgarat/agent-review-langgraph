@@ -292,7 +292,7 @@ Con `--desde-hallazgos` vuelve a anclar lo que escribieron las personas y repite
 `merge`, el agrupador y `policy`. `scripts/medir_review.py --hilo '<thread_id>'` se lanza
 igual y repite la review entera sobre el diff guardado, sin comentarios de review y sin
 escribir en el PR ni en el hilo; gasta lo que una review completa
-([098](iniciativas/098-anclar-unir-y-despues-descartar/spec.md) D14–D16).
+([098](iniciativas/archivo/098-anclar-unir-y-despues-descartar/spec.md) D14–D16).
 
 ### Sacar pistas del maestro
 
@@ -1117,7 +1117,7 @@ del LLM (solo lee estado y encola comandos). La ficha de cada review pinta, a la
 derecha del grafo, el gasto en tokens, el inicio, la URL del PR, la rama, la
 duración y las cifras (lecturas, hallazgos por destino, reintentos). El total de hallazgos
 se reparte en publicados, fuera del cupo, retenidos, refutados, ciertos pero no un fallo, sin
-ancla, no elegidos y pendientes ([098](iniciativas/098-anclar-unir-y-despues-descartar/spec.md)
+ancla, no elegidos y pendientes ([098](iniciativas/archivo/098-anclar-unir-y-despues-descartar/spec.md)
 D12); antes de la política solo sale el total. Con un nodo elegido,
 solo lo de ese nodo y el texto de su salida. El grafo es el que guardó `scope`
 (`graph_shape` en el recorrido); un nodo que no se llamó se ve apagado. En cada nodo que corrió, el tiempo va

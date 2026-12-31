@@ -2,12 +2,20 @@
 
 # 098 — Anclar, unir y después descartar
 
-> **Estado:** aprobada
+> **Estado:** implementada (2026-12-31)
+>
+> **Implementada:** 2026-12-31, en los PR #161 y #163. El anclaje vive en
+> `verification/l0.py`; la unión, el descarte y el reparto de uniones grandes, en
+> `graph/build.py`; los comentarios anteriores, en `adapters/llm_reviewer.py` y
+> `personas/previous_comments.md`; el recuento, en `domain/tally.py`; la medida, en
+> `scripts/medir_review.py`.
+>
+> **Se cerró con un criterio sin cumplir**, por decisión de Paco: las dos reviews de prueba
+> pierden defectos que la del 27 publicó. Sigue en la
+> [099](../../099-profundidad-y-verificador/spec.md).
 
-Aprobada el 2026-12-31, los cinco bloques. A y B están escritos en la rama
-`098-anclar-unir-y-despues-descartar` y entran en `main` cuando estén rehechas las seis
-grabaciones que cambian (ver Riesgos). El orden está en el [plan](plan.md) y lo que falta, en
-el [todo](todo.md).
+Aprobada el 2026-12-31, los cinco bloques. El orden está en el [plan](plan.md) y las tareas,
+en el [todo](todo.md).
 
 ## Objetivo
 
@@ -45,13 +53,13 @@ Lo que falló:
 
 - Que las personas encuentren más o distinto.
 - El presupuesto. Nueve de las once personas se quedaron sin él; es la deuda D42 de
-  [`arquitectura.md`](../../arquitectura.md).
+  [`arquitectura.md`](../../../arquitectura.md).
 - Un verificador para el motor `claude`.
 - Cambiar la instrucción del agrupador.
 
 ## Decisiones
 
-### A. Anclaje, y descarte después de la unión ([ADR-0094](../../adr/0094-l0-ancla-y-no-descarta.md))
+### A. Anclaje, y descarte después de la unión ([ADR-0094](../../../adr/0094-l0-ancla-y-no-descarta.md))
 
 - **D1.** Una línea con menos de cuatro letras o cifras no sirve de ancla por estar dentro de
   la cita, y la línea no puede partir una palabra. Tampoco marca `pre_existing`.
@@ -73,7 +81,7 @@ Lo que falló:
 - **D7.** En el motor `claude` va a la selección con el aviso «sin ancla: motivo». Si se
   elige, sale en el resumen.
 
-### B. Una unión de más de 15 se parte por grupos ([ADR-0095](../../adr/0095-una-union-grande-se-parte-por-grupos.md))
+### B. Una unión de más de 15 se parte por grupos ([ADR-0095](../../../adr/0095-una-union-grande-se-parte-por-grupos.md))
 
 - **D8.** Si al sumar cercanía y agrupador se pasa de 15, cada grupo del agrupador que cruza
   sitios forma el suyo, y el resto se queda por cercanía. Un grupo que por sí solo pasa de 15
@@ -218,9 +226,9 @@ Recall y precisión de lo publicado, con la grabación anterior y con la nueva:
 - [x] En el motor `claude`, un hallazgo cuya cita no está en el diff llega a la selección.
 - [x] Las seis grabaciones están regrabadas y `make ci` pasa.
 - [x] `previous-comments` no repite un comentario resuelto del PR 137 (C).
-- [ ] La ficha de la review del 31 dice 7 publicados de 31 (D).
+- [x] La ficha de la review del 31 dice 7 publicados de 31 (D).
 - [ ] Las dos corridas de E no pierden ningún defecto de D17 que la `llm` del 27 encontrara,
-  y publican menos falsos.
+  y publican menos falsos. **No se cumple**; pasa a la 099.
 
 ## Preguntas abiertas
 
