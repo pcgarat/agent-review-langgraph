@@ -1030,7 +1030,7 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+    assert apply_migrations(conn) == list(range(33, 44))
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)
@@ -1212,6 +1212,7 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
                 grouper_document,  # 38
                 whole_change_document,  # 39
                 comments_guide_document,  # 42
+                trigger_document,  # 43
             ):
                 document = build(document)
             assert row["overrides"][name] == document["node_prompts"]
@@ -1226,7 +1227,7 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
             assert expected != bare
             continue
         if name == "autonomy_policy":
-            expected = verified_gate_document({name: bare})[name]  # 35
+            expected = trigger_document(verified_gate_document({name: bare}))[name]  # 35 y 43
             assert row["overrides"][name] == expected
             assert expected != bare
             continue
