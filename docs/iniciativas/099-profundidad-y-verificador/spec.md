@@ -2,7 +2,11 @@
 
 # 099 — La profundidad con suelo y el verificador medido
 
-> **Estado:** borrador
+> **Estado:** aprobada
+>
+> Se implementa con el encargo abierto del 2026-12-31 («mejorar el verificador y el resultado en
+> general», sin nadie delante para contestar), no con una revisión punto por punto de esta spec.
+> Lo que se decidió sin preguntar está en [plan.md](plan.md). El merge lo decide una persona.
 
 ## Objetivo
 
