@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Flex, Input, Skeleton, Tag, Typography } from 'antd'
 
-import { api } from '@/api/client'
+import { api, failure } from '@/api/client'
 import type { StackEnv, StackField } from '@/api/types'
 import { useWorkspace } from '@/config/workspace'
+import { SecretTail } from '@/panels/SecretTail'
 import { refreshPending } from '@/restart/pending'
 import { launchStack } from '@/stackLog/launch'
 import { useSession } from '@/session/session'
@@ -55,12 +56,22 @@ export const EXAMPLE_STACK_ENV: StackEnv = {
       set: false,
     },
     {
+      name: 'ANALYST_GITHUB_TOKEN',
+      title: 'Token de GitHub del analista',
+      help: 'PAT fine-grained de este repo.',
+      generated: false,
+      secret: true,
+      set: true,
+      tail: 'x7Qf',
+    },
+    {
       name: 'CLAUDE_RUNNER_TOKEN',
       title: 'Bearer del runner',
       help: 'Se genera si falta.',
       generated: true,
       secret: true,
       set: true,
+      tail: 'k9Zd',
     },
   ],
 }
@@ -108,8 +119,8 @@ export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
       setDraft({})
       message.success('Guardado. Arrancar el resto usa estos valores.')
       void refreshPending()
-    } catch {
-      message.error('No se pudo guardar.')
+    } catch (caught) {
+      message.error(failure(caught, 'No se pudo guardar.'))
     } finally {
       setBusy(null)
     }
@@ -165,7 +176,7 @@ export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
     <div className="servers">
       <Flex className="servers__bar" align="center" gap={8} wrap>
         <Typography.Text type="secondary">
-          Un campo vacío no cambia lo guardado. Los bearers se generan si faltan.
+          Un campo vacío no cambia lo guardado. Los bearers se generan si faltan, y también puedes poner el tuyo.
         </Typography.Text>
         <Button onClick={() => void save()} loading={busy === 'save'} disabled={!isOperador || busy === 'up'}>
           Guardar
@@ -185,22 +196,23 @@ export function StackSection({ onLaunch }: { onLaunch?: () => void } = {}) {
           <div className="setting-row__control">
             <Flex align="center" gap={8} wrap>
               <Tag color={field.set ? 'success' : 'default'}>
-                {field.generated ? (field.set ? 'Generado' : 'Se generará') : field.set ? 'Puesto' : 'Vacío'}
+                {field.set ? 'Puesto' : field.generated ? 'Se generará' : 'Vacío'}
               </Tag>
-              {field.generated ? null : (
-                <Input.Password
-                  aria-label={field.title}
-                  autoComplete="new-password"
-                  value={draft[field.name] ?? ''}
-                  disabled={!isOperador}
-                  placeholder={field.set ? 'Dejar en blanco conserva el valor' : 'Sin configurar'}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, [field.name]: event.target.value }))
-                  }
-                  style={{ maxWidth: 360 }}
-                  visibilityToggle
-                />
-              )}
+              <SecretTail tail={field.tail} />
+              <Input.Password
+                aria-label={field.title}
+                autoComplete="new-password"
+                value={draft[field.name] ?? ''}
+                disabled={!isOperador}
+                placeholder={
+                  field.set ? 'Dejar en blanco conserva el valor' : field.generated ? 'En blanco se genera' : 'Sin configurar'
+                }
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, [field.name]: event.target.value }))
+                }
+                style={{ maxWidth: 360 }}
+                visibilityToggle
+              />
             </Flex>
           </div>
           <p className="setting-row__help">{field.help}</p>

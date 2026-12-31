@@ -71,13 +71,23 @@ class Clock:
         return self.now
 
 
-def _app(provider: Handler, *, clock: Callable[[], float] | None = None) -> FastAPI:
+async def _sin_esperar(_seconds: float) -> None:
+    return None
+
+
+def _app(
+    provider: Handler,
+    *,
+    clock: Callable[[], float] | None = None,
+    sleep: gateway.Sleep = _sin_esperar,
+) -> FastAPI:
     return build_app(
         api_key=REAL_KEY,
         admin_token=lambda: TOKEN,
         provider_url="https://proveedor.test/v1",
         client=httpx.AsyncClient(transport=httpx.MockTransport(provider)),
         clock=clock or Clock(),
+        sleep=sleep,
     )
 
 
@@ -302,6 +312,59 @@ def test_un_error_del_proveedor_llega_con_su_estado_y_su_motivo() -> None:
     assert response.status_code == 429
     assert response.headers["retry-after"] == "3"
     assert response.json() == {"error": "despacio"}
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "waits"),
+    [(None, [2.0, 4.0]), ("1", [1.0, 1.0]), ("3600", [2.0, 4.0]), ("mañana", [2.0, 4.0])],
+)
+def test_un_proveedor_saturado_se_espera_y_cuenta_una_sola_llamada(
+    retry_after: str | None, waits: list[float]
+) -> None:
+    headers = {"retry-after": retry_after.encode()} if retry_after else {}
+    left = iter([429, 429])
+    provider = Provider(
+        lambda _: (
+            httpx.Response(status, headers=headers)
+            if (status := next(left, 200)) == 429
+            else httpx.Response(200, json=REPLY)
+        )
+    )
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    client = TestClient(_app(provider, sleep=sleep))
+    response = client.post(CHAT, json={"a": 1}, headers=_open(client))
+    assert response.status_code == 200 and slept == waits
+    assert [json.loads(item.content) for item in provider.requests] == [{"a": 1}] * 3
+    assert _spend(client)["calls"] == 1
+
+
+async def test_cerrar_corta_la_espera_de_un_proveedor_saturado() -> None:
+    waiting = asyncio.Event()
+
+    async def sleep(_seconds: float) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    provider = Provider(lambda _: httpx.Response(429))
+    transport = httpx.ASGITransport(app=_app(provider, sleep=sleep))
+    async with (
+        asyncio.timeout(20),
+        httpx.AsyncClient(transport=transport, base_url="http://gw") as client,
+    ):
+        opened = await client.post(
+            "/admin/sessions", json={"id": SID, "max_calls": 3, "ttl_s": 60}, headers=ADMIN
+        )
+        key = {"Authorization": f"Bearer {opened.json()['key']}"}
+        call = asyncio.create_task(client.post(CHAT, json={}, headers=key))
+        await waiting.wait()
+        await client.delete(f"/admin/sessions/{SID}", headers=ADMIN)
+        response = await call
+    assert (response.status_code, _code(response)) == (403, "session_closed")
+    assert len(provider.requests) == 1
 
 
 @pytest.mark.parametrize("status", [200, 302, 400, 401, 403, 500])

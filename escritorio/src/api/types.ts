@@ -85,6 +85,8 @@ export interface StackField {
   set: boolean
   /** Solo si no es secreta. */
   value?: string
+  /** Los últimos caracteres de un secreto, solo para quien puede cambiarlo. */
+  tail?: string
   choices?: string[]
 }
 

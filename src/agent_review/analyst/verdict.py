@@ -36,13 +36,13 @@ NoiseRule = Callable[..., tuple[str, float]]
 
 @dataclass(frozen=True)
 class GroupScore:
-    """Un grupo de casos, fábrica frente a candidata. Solo agregados (D7)."""
+    """Un grupo de casos, sin la propuesta y con ella. Solo agregados (D7)."""
 
     verdict: str
     cases: int = 0
     labels: int = 0
     reason: str = ""
-    factory: dict[str, float | None] = field(default_factory=dict)
+    current: dict[str, float | None] = field(default_factory=dict)
     candidate: dict[str, float | None] = field(default_factory=dict)
     noise: dict[str, float] = field(default_factory=dict)
 
@@ -59,6 +59,10 @@ class Verdict:
     usage: Usage = field(default_factory=Usage)
     # Los ajustes que cambia, con la forma de la configuración candidata. Vacío: código.
     proposal: dict[str, Any] = field(default_factory=dict)
+    # Si el código de partida que midió es la versión desplegada, que es donde se publicaría.
+    deployed: bool = False
+    # Revisión de Configuración sobre la que midió los dos lados. `None`: no llegó a leerla.
+    config_revision: int | None = None
 
     @property
     def accepted(self) -> bool:
@@ -81,6 +85,8 @@ class Verdict:
             passes=int(raw.get("passes") or PASSES),
             usage=Usage(**(raw.get("usage") or {})),
             proposal=dict(raw.get("proposal") or {}),
+            deployed=raw.get("deployed") is True,
+            config_revision=raw.get("config_revision"),
         )
 
 
@@ -97,17 +103,17 @@ def add_usage(left: Usage, right: Usage) -> Usage:
 
 
 def score_group(
-    factory: Sequence[Sequence[Counts]],
+    current: Sequence[Sequence[Counts]],
     candidate: Sequence[Sequence[Counts]],
     *,
     noise_rule: NoiseRule,
 ) -> GroupScore:
-    """`factory[pasada][caso]` y lo mismo de la candidata, sobre los mismos casos."""
-    cases = len(factory[0])
-    left = [_ratios(_total(one_pass)) for one_pass in factory]
+    """`current[pasada][caso]` y lo mismo de la candidata, sobre los mismos casos."""
+    cases = len(current[0])
+    left = [_ratios(_total(one_pass)) for one_pass in current]
     right = [_ratios(_total(one_pass)) for one_pass in candidate]
     # Las etiquetas son del caso, no de la pasada: valen las de cualquiera.
-    first = _total(factory[0])
+    first = _total(current[0])
     labels = first["tp"] + first["fn"]
     noise: dict[str, float] = {}
     verdicts: list[str] = []
@@ -125,7 +131,7 @@ def score_group(
         verdict=SMALL_SAMPLE if labels < MIN_ROLE_LABELS else _combine(verdicts),
         cases=cases,
         labels=labels,
-        factory=_means(left),
+        current=_means(left),
         candidate=_means(right),
         noise=noise,
     )

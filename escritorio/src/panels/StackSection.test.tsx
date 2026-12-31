@@ -25,7 +25,21 @@ describe('sección Arranque', () => {
     const row = screen.getByTestId('stack-LLM_API_KEY')
     expect(row).toHaveTextContent('Vacío')
     expect(row).not.toHaveTextContent('sekreto')
-    expect(screen.getByTestId('stack-CLAUDE_RUNNER_TOKEN')).toHaveTextContent('Generado')
+    expect(screen.getByTestId('stack-CLAUDE_RUNNER_TOKEN')).toHaveTextContent('Puesto')
+  })
+
+  it('de un token guardado enseña los cuatro últimos caracteres, y del que falta nada', () => {
+    renderSection()
+    expect(screen.getByTestId('stack-ANALYST_GITHUB_TOKEN')).toHaveTextContent('************x7Qf')
+    expect(screen.getByTestId('stack-LLM_API_KEY')).not.toHaveTextContent('*')
+  })
+
+  it('un bearer generado también se puede cambiar', () => {
+    renderSection()
+    expect(screen.getByTestId('stack-CLAUDE_RUNNER_TOKEN')).toHaveTextContent('************k9Zd')
+    const field = screen.getByLabelText('Bearer del runner')
+    expect(field).toHaveValue('')
+    expect(field).toBeEnabled()
   })
 
   it('el proveedor y sus tokens viven en Repositorio, no aquí (053 D5)', () => {

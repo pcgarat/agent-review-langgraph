@@ -5,7 +5,7 @@
 
 Precisa el [ADR-0021](0021-cascada-de-verificacion-del-hallazgo.md) y amplía el
 [ADR-0074](0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md). Sale de la
-[098](../iniciativas/098-anclar-unir-y-despues-descartar/spec.md).
+[098](../iniciativas/archivo/098-anclar-unir-y-despues-descartar/spec.md).
 
 ## Contexto
 

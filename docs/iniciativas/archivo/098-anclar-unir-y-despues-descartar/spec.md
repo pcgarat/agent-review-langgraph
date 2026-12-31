@@ -2,12 +2,20 @@
 
 # 098 — Anclar, unir y después descartar
 
-> **Estado:** aprobada
+> **Estado:** implementada (2026-12-31)
+>
+> **Implementada:** 2026-12-31, en los PR #161 y #163. El anclaje vive en
+> `verification/l0.py`; la unión, el descarte y el reparto de uniones grandes, en
+> `graph/build.py`; los comentarios anteriores, en `adapters/llm_reviewer.py` y
+> `personas/previous_comments.md`; el recuento, en `domain/tally.py`; la medida, en
+> `scripts/medir_review.py`.
+>
+> **Se cerró con un criterio sin cumplir**, por decisión de Paco: las dos reviews de prueba
+> pierden defectos que la del 27 publicó. Sigue en la
+> [099](../../099-profundidad-y-verificador/spec.md).
 
-Aprobada el 2026-12-31, los cinco bloques. A y B están escritos en la rama
-`098-anclar-unir-y-despues-descartar` y entran en `main` cuando estén rehechas las seis
-grabaciones que cambian (ver Riesgos). El orden está en el [plan](plan.md) y lo que falta, en
-el [todo](todo.md).
+Aprobada el 2026-12-31, los cinco bloques. El orden está en el [plan](plan.md) y las tareas,
+en el [todo](todo.md).
 
 ## Objetivo
 
@@ -45,13 +53,13 @@ Lo que falló:
 
 - Que las personas encuentren más o distinto.
 - El presupuesto. Nueve de las once personas se quedaron sin él; es la deuda D42 de
-  [`arquitectura.md`](../../arquitectura.md).
+  [`arquitectura.md`](../../../arquitectura.md).
 - Un verificador para el motor `claude`.
 - Cambiar la instrucción del agrupador.
 
 ## Decisiones
 
-### A. Anclaje, y descarte después de la unión ([ADR-0094](../../adr/0094-l0-ancla-y-no-descarta.md))
+### A. Anclaje, y descarte después de la unión ([ADR-0094](../../../adr/0094-l0-ancla-y-no-descarta.md))
 
 - **D1.** Una línea con menos de cuatro letras o cifras no sirve de ancla por estar dentro de
   la cita, y la línea no puede partir una palabra. Tampoco marca `pre_existing`.
@@ -73,7 +81,7 @@ Lo que falló:
 - **D7.** En el motor `claude` va a la selección con el aviso «sin ancla: motivo». Si se
   elige, sale en el resumen.
 
-### B. Una unión de más de 15 se parte por grupos ([ADR-0095](../../adr/0095-una-union-grande-se-parte-por-grupos.md))
+### B. Una unión de más de 15 se parte por grupos ([ADR-0095](../../../adr/0095-una-union-grande-se-parte-por-grupos.md))
 
 - **D8.** Si al sumar cercanía y agrupador se pasa de 15, cada grupo del agrupador que cruza
   sitios forma el suyo, y el resto se queda por cercanía. Un grupo que por sí solo pasa de 15
@@ -145,14 +153,68 @@ review, el 2026-12-31. Entre 285 k y 391 k tokens cada una.
 - Refutó con razón un `P2` que la review del 31 publicó: «la relectura puede pisar la ficha de
   otra candidata». Cada candidata abre su propio panel, así que no puede pasar.
 
+### Dos reviews completas (D15 a D17)
+
+Dos corridas `llm` sobre `c799729` el 2026-12-31, sin publicar. Se comparan con la `llm` del 27,
+que revisó ese mismo commit. La del 31 revisó otro posterior y no sirve de referencia.
+
+| | `llm` 27 | Primera | Segunda |
+|---|---|---|---|
+| Profundidad: revisores | completa | parcial: 3 | completa: 10 |
+| Quedan tras la unión | 28 | 13 | 14 |
+| Se publican | 11 | 6 | 6 |
+| Refutados | 4 | 4 | 4 |
+| Sin ancla | — | 0 | 0 |
+| Tokens | 4,1 M | 1,5 M | 3,2 M |
+
+Lo que la del 27 publicó y está en la referencia:
+
+| Defecto | Primera | Segunda |
+|---|---|---|
+| La rama nueva: el push sin upstream | encontrado y refutado | publicado |
+| La relectura que falla tras hacer oficial | publicado, con otro síntoma | no encontrado |
+| `created`: el commit que no se hace si el fichero ya estaba igual | encontrado y refutado | encontrado y refutado |
+| Se sube algo distinto de lo confirmado (comentario 4) | no encontrado | no encontrado |
+
+- **El criterio de E no se cumple.** Las dos pierden defectos que la del 27 publicó.
+- La unión sí hace su parte: quedan la mitad de hallazgos y ninguno se pierde por el ancla.
+- En la segunda, solo uno de los seis publicados es de la referencia. Cuatro no se sostienen en
+  el código: el botón de subir y el de hacer oficial esperan con el diálogo cargando, git rechaza
+  un push si el remoto avanzó, y el commit lleva solo su ruta. El otro es de estilo.
+- En la primera, «el preview de push no se niega con HEAD separado» también es falso: `_branch`
+  lanza el error.
+- Con dos corridas, y una de ellas parcial, no se separa el efecto de la 098 de la variación
+  entre pasadas. Lo que falla está en los revisores, el verificador y la elección de
+  profundidad, que esta iniciativa no cambia.
+
+### Las seis grabaciones rehechas (AL4)
+
+Recall y precisión de lo publicado, con la grabación anterior y con la nueva:
+
+| Grabación | Antes | Ahora |
+|---|---|---|
+| `l-despensa` (grafo) | 1,00 / 0,67 | 1,00 / 0,67 |
+| `l-nomina` (grafo) | 0,86 / 0,60 | 0,71 / 1,00 |
+| `m-sesion` (grafo) | 1,00 / 0,57 | 1,00 / 0,67 |
+| `l-despensa` (completa) | 1,00 / 0,57 | 1,00 / 0,57 |
+| `l-inventario` (completa) | 1,00 / 0,57 | 0,75 / 0,60 |
+| `m-sesion` (completa) | 1,00 / 0,57 | 1,00 / 0,67 |
+
+- `l-nomina` pierde `cuota-por-diez-mil` porque ningún revisor lo vio: `depth` la clasificó como
+  parcial y corrieron tres personas en vez de todas. Es lo mismo que pasó en la primera corrida
+  de E.
+- `l-inventario` no pierde `transferencia-no-rastreada`: se publica en la causa
+  (`politica.py:5`), con el efecto en el texto, y la etiqueta lo espera en `transferencia.py:30`.
+  El grupo lo representa el que trae más evidencia, una regla anterior a esta iniciativa.
+
 ## Riesgos
 
 - **El gold set no ve este fallo.** En sus 59 ficheros hay cinco líneas añadidas triviales.
   Lo cubren tests con la forma del PR 137.
 - **Seis de las catorce grabaciones oficiales dejan de casar con A**, porque cambian las líneas o
   los hallazgos que ven el cuaderno y el agrupador: `l-despensa` (completa y grafo),
-  `l-inventario` (completa), `l-nomina` (grafo) y `m-sesion` (completa y grafo). El CI de la
-  rama está en rojo hasta regrabarlas.
+  `l-inventario` (completa), `l-nomina` (grafo) y `m-sesion` (completa y grafo). Se
+  rehicieron el 2026-12-31, después de mergear el código.
 - **Más trabajo para el verificador, sin medir.** Le llega lo que L0 tiraba, y el motor `llm`
   no guardaba cuántos eran: lo dirá E. Va al final del tope, así que no desplaza a nadie.
 - **Un hallazgo cierto que cita mal y nadie confirma no se publica.** Se ve en la ficha.
@@ -162,16 +224,14 @@ review, el 2026-12-31. Entre 285 k y 391 k tokens cada una.
 - [x] Ningún hallazgo guardado del PR 137 queda en una línea sin contenido.
 - [x] Los seis grupos del agrupador dejan los 33 candidatos del 31 en 7 sitios.
 - [x] En el motor `claude`, un hallazgo cuya cita no está en el diff llega a la selección.
-- [ ] Las seis grabaciones están regrabadas y `make ci` pasa.
+- [x] Las seis grabaciones están regrabadas y `make ci` pasa.
 - [x] `previous-comments` no repite un comentario resuelto del PR 137 (C).
-- [ ] La ficha de la review del 31 dice 7 publicados de 31 (D).
+- [x] La ficha de la review del 31 dice 7 publicados de 31 (D).
 - [ ] Las dos corridas de E no pierden ningún defecto de D17 que la `llm` del 27 encontrara,
-  y publican menos falsos.
+  y publican menos falsos. **No se cumple**; pasa a la 099.
 
 ## Preguntas abiertas
 
-1. ¿Cuándo se rehacen las seis grabaciones? Las catorce costaron 21,3 créditos: a prorrata,
-   unos 9.
-2. En la selección del motor `claude`, ¿lo que está sin ancla debe salir sin preseleccionar?
+1. En la selección del motor `claude`, ¿lo que está sin ancla debe salir sin preseleccionar?
    Hoy solo lleva el aviso.
-3. ¿Se leen también los hilos marcados como resueltos? Solo los da la API GraphQL.
+2. ¿Se leen también los hilos marcados como resueltos? Solo los da la API GraphQL.

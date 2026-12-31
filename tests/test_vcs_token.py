@@ -195,7 +195,9 @@ def test_guardar_aceptado_y_volver_al_arranque(
         )
         assert read_token(str(path)) == _TOKEN
         estado = client.get("/api/credentials/twg", headers={"X-Panel-Session": sesion_id("leo")})
+        operador = client.get("/api/credentials/twg", headers={"X-Panel-Session": sesion_id()})
         borrado = client.delete("/api/credentials/twg", headers={"X-Panel-Session": sesion_id()})
+    assert operador.json() == {"override": True, "tail": _TOKEN[-4:]}
     assert guardado.status_code == 200
     assert guardado.json() == {"override": True}
     assert _TOKEN not in guardado.text

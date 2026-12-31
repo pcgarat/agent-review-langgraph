@@ -78,6 +78,11 @@ resumen y el informe.
 al borrador de Configuración. La rama tiene que añadir ese fichero o cambiarlo:
 una candidata que ya estaba igual en `main` no se mide. Borra los de las
 variantes que descartaste. Si solo cambias código, omítela o déjala vacía.
+El `juez` mide sobre los ajustes publicados en la instalación, no sobre los de
+fábrica, y la candidata va encima. Cambiar en el código un valor de fábrica que
+sea un dial no se nota: ponlo en la candidata.
+Mejor una rama con solo código o solo candidata: con las dos cosas a la vez,
+nada se aplica solo.
 
 `mejora` es `true` solo si el examen dijo `mejora` y la rama tiene el cambio
 en un commit. `probado` lleva todas las hipótesis, también las que fallaron:

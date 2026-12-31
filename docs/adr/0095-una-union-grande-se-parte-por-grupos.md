@@ -4,7 +4,7 @@
 - **Fecha:** 2026-12-31
 
 Precisa el [ADR-0092](0092-un-agrupador-junto-a-la-cercania.md). Sale de la
-[098](../iniciativas/098-anclar-unir-y-despues-descartar/spec.md).
+[098](../iniciativas/archivo/098-anclar-unir-y-despues-descartar/spec.md).
 
 ## Contexto
 

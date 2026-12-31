@@ -64,6 +64,7 @@ const GROUP_ORDER = [
   'Entre lotes',
   'Cómo se parte el diff',
   'Topes',
+  'Autonomía',
   'Entrega',
   'Si no se cierra',
   'Perfil',

@@ -32,6 +32,11 @@ CANCELLED = "cancelada"
 OPEN_STATES = (QUEUED, PREPARING, WORKING, CHECKING, JUDGING, PUBLISHING)
 CLOSED_STATES = (DONE, NO_GAIN, FAILED, CANCELLED)
 
+# Por qué salió una sesión (D11).
+BY_HAND = "mano"
+ON_WORSE = "empeora"
+AT_NIGHT = "noche"
+
 
 def new_session_id() -> str:
     return "an-" + secrets.token_hex(4)
@@ -55,6 +60,10 @@ class SessionRequest:
     model: str = ""
     # Tope del `juez`, aparte del de Claude. Cero: esta sesión no se juzga.
     judge_max_calls: int = 0
+    # Quién la pidió: `mano`, `empeora` o `noche` (D11).
+    origin: str = BY_HAND
+    # El nivel publicado al lanzarla (D8). Al acabar vale el más bajo de este y el de entonces.
+    autonomy: str = "propone"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -68,6 +77,8 @@ class SessionRequest:
             node=str(raw.get("node") or ""),
             model=str(raw.get("model") or ""),
             judge_max_calls=int(raw.get("judge_max_calls") or 0),
+            origin=str(raw.get("origin") or BY_HAND),
+            autonomy=str(raw.get("autonomy") or "propone"),
         )
 
 
@@ -109,6 +120,8 @@ class AnalystSession:
     verdict: dict[str, Any] = field(default_factory=dict)
     # Lo que gastó el `juez`, aparte de `usage`, que es lo de Claude. Solo lo escribe él.
     judge_calls: int = 0
+    # Qué se aplicó solo y qué lo impidió (`apply.Applied`). Vacío: nivel `propone`.
+    applied: dict[str, Any] = field(default_factory=dict)
     # Por qué acabó `fallida` o `cancelada`.
     error: str = ""
 

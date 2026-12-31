@@ -12,7 +12,7 @@
 - [x] **AL2** Estado `unanchored`, `gate:unanchored` y aviso en la selección de `claude`
       (D4–D7).
 - [x] **AL3** Una unión de más de quince se parte por grupos (D8).
-- [ ] **AL4** Rehacer las seis grabaciones. Lo confirma una persona, porque cuesta créditos.
+- [x] **AL4** Rehacer las seis grabaciones. Lo confirma una persona, porque cuesta créditos.
 
 **Checkpoint.** `make ci` en verde.
 
@@ -38,5 +38,5 @@
 ## Bloque E — medida
 
 - [x] **AL10** Agrupador y verificador sobre los hallazgos guardados y re-anclados (D14).
-- [ ] **AL11** Dos corridas `llm` sobre `c799729`, sin comentarios y sin publicar (D15, D16).
-- [ ] **AL12** Comparar con la referencia y anotar el resultado en la spec (D17).
+- [x] **AL11** Dos corridas `llm` sobre `c799729`, sin comentarios y sin publicar (D15, D16).
+- [x] **AL12** Comparar con la referencia y anotar el resultado en la spec (D17).
