@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-27
+Última modificación: 2026-12-31 | Creado: 2026-12-27
 
 # Un hallazgo repetido no es una falsa alarma
 
@@ -6,7 +6,7 @@
 >
 > **Implementada:** 2026-12-28. El recuento, la versión del criterio y la comparación en `tests/eval/harness.py`; el examen y el barrido en `tests/eval/examen.py` y `tests/eval/barrido.py`; las etiquetas en `tests/eval/gold/*/labels.yaml`; la suma por persona y el motivo del veredicto en `src/agent_review/eval_runs.py`, `eval_jobs.py` y `eval_score.py`; «Repetidos» en `escritorio/src/panels/desk/EvalCard.tsx` y `RoleReport.tsx`. La regla está en el [ADR-0083](../../../adr/0083-un-repetido-no-es-un-falso.md).
 >
-> **Enmienda del 2026-12-28.** D8, la revisión humana de los casos apartados, no está hecha: pasa a la [090](../../090-analista-desde-el-escritorio/todo.md) como AN21, porque bloquea su `juez`.
+> **Enmienda del 2026-12-28.** D8, la revisión humana de los casos apartados, no está hecha: pasa a la [090](../090-analista-desde-el-escritorio/todo.md) como AN21, porque bloquea su `juez`.
 
 ## Objetivo
 
@@ -212,7 +212,7 @@ Juzgados contra el `head` el 2026-12-27 (HR9).
 - **Se lee como una mejora de la review.** La precisión sube sin que cambie nada en el
   grafo. D6 impide que cuente como `mejora`.
 - **Choque con trabajo en curso.** El `juez` de la
-  [090](../../090-analista-desde-el-escritorio/spec.md) usa este harness. Conviene cerrar
+  [090](../090-analista-desde-el-escritorio/spec.md) usa este harness. Conviene cerrar
   antes la 088 y hacer esto antes del `juez`.
 
 ## Criterios de hecho

@@ -56,6 +56,9 @@ La [085](archivo/085-corrida-sin-equivocos/spec.md) (la corrida no se equivoca a
 La [098](archivo/098-anclar-unir-y-despues-descartar/spec.md) (anclar, unir y después
 descartar) quedó implementada con los PR #161 y #163 y se archivó el 2026-12-31, con un
 criterio de su medida sin cumplir, que pasa a la 099.
+La [090](archivo/090-analista-desde-el-escritorio/spec.md) (el analista trabaja solo desde el
+escritorio) quedó implementada con el PR #159 y se archivó el mismo día, sin una medida
+completa del `juez`, que queda como deuda.
 
 Todas salen de la review del PR 107: 65 hallazgos publicados, 6 reales. Los
 seis los arregló la [074](archivo/074-defectos-del-pr-107/spec.md) (PR #110),
@@ -76,7 +79,6 @@ iniciativa nueva con ese dato.
 
 | | Iniciativa | Estado |
 |---|---|---|
-| 090 | [El analista trabaja solo desde el escritorio](090-analista-desde-el-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](090-analista-desde-el-escritorio/plan.md) y [todo](090-analista-desde-el-escritorio/todo.md) (AN0–AN25; hechos el servicio, la pasarela, la sesión, el PR, la API, la pantalla, el `juez`, lo que se aplica solo con «Deshacer» y el lanzamiento programado: AN0–AN2, AN4–AN19 y AN21–AN25; la primera sesión real abrió el PR #162, pero el `juez` no pudo medirla; falta (AN3) un examen en vivo con el CLI y una medida completa del `juez`). Con un botón o programado, Claude Code cambia guías, diales o código en un contenedor propio, lo mide y abre el PR; un `juez` aparte lo mide con los casos apartados y, según el nivel de autonomía, se publica solo |
 | 099 | [La profundidad con suelo y el verificador medido](099-profundidad-y-verificador/spec.md) | borrador del 2026-12-31, pendiente de aprobación. Un cambio grande siempre lo miran todos los revisores, y los fallos del verificador se miden antes de tocarlo |
 | 091 | [Un asistente que conoce el proyecto entero](091-asistente-del-escritorio/spec.md) | aprobada el 2026-12-27, con [plan](091-asistente-del-escritorio/plan.md) y [todo](091-asistente-del-escritorio/todo.md) (AS1–AS34; hechas AS24 y AS26, la ayuda nueva de Evaluaciones). Un panel que responde con la documentación, los ADR, el código y los datos vivos, y enseña a mejorar el grafo con las evaluaciones; propone diales y medidas, pero no ejecuta. Incluye reescribir la ayuda de la 084 |
 | 094 | [Avisar cuando hay que sustituir una grabación oficial](094-oficial-por-sustituir/spec.md) | aprobada el 2026-12-28, con [plan](094-oficial-por-sustituir/plan.md) y [todo](094-oficial-por-sustituir/todo.md) (GV1–GV11, sin empezar; el bloque A puede ir ya, el resto va después de la 093). Cada oficial dice si vale, si hay que sustituirla (ya no se puede medir) o si conviene (se grabó con otro modelo), en Evaluaciones y en el CI. Regrabar lo decide una persona. Resolverá la deuda D47 |
