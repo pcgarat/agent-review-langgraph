@@ -2819,7 +2819,8 @@ Un rechazo claro ante una entrada que no vale, o ante un estado que cambio entre
 un resultado incorrecto.
 Juzga el defecto, no la frase: si el titulo exagera o falla en un detalle y el fallo de fondo
 existe en ese sitio, confirma, escribe el title correcto y cuenta en failure_scenario y reason
-lo que pasa de verdad. No es para buscar otro fallo distinto.
+lo que pasa de verdad. El fallo de fondo es el que cuentan el title, el why_it_matters o la
+evidence del hallazgo. Si lo que afirma no pasa y lo cierto es otro problema, refuta.
 """
 
 

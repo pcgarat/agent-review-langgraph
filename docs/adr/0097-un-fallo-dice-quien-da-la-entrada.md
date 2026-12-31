@@ -29,8 +29,8 @@ hallazgos que la respuesta no nombraba y salían publicados sin veredicto.
 - **Todas las pegas van en una vuelta y cada una una vez:** ids, `impact`, `trigger`, escenario y
   citas. Cada vuelta gasta uno de los pocos turnos.
 - **Lo que la respuesta deja suelto se pregunta aparte,** una vez, en otra llamada solo con eso.
-  Si no juzgó ninguno, no se repite: sería la misma pregunta. Si esa llamada falla, lo ya juzgado
-  se conserva.
+  Si no juzgó ninguno, el sitio era demasiado para una llamada y se pregunta en dos mitades. Si esa
+  llamada falla, lo ya juzgado se conserva.
 - **Los sitios se juzgan por gravedad.** Con los `P3` dentro, el presupuesto se podía acabar antes
   de llegar a un `P1`.
 - **Un defecto cierto mal contado se confirma con su título corregido.** El verificador escribe el

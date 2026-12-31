@@ -48,7 +48,8 @@ La prueba es el arreglo: si corregir uno deja el otro en pie, son dos. Si dudas,
 sepáralos. Juntar de más es el fallo caro, porque de cada defecto se publica un solo
 hallazgo y el otro desaparece. Cada `id` va en un defecto y solo en uno. Si falta alguno o
 se repite, se te devuelve la respuesta una vez; si sigue mal, ese hallazgo se te vuelve a
-preguntar aparte, y si tampoco lo nombras queda sin veredicto.
+preguntar aparte, y si tampoco lo nombras queda sin veredicto. Si no juzgas ninguno, se te
+preguntan otra vez en dos mitades.
 
 ## Qué haces con el código
 
@@ -181,8 +182,11 @@ incorrecto.
 
 Juzga el defecto, no la frase. Si el título exagera o falla en un detalle y el fallo de fondo existe
 en ese sitio, confirma, escribe en `title` el correcto y cuenta en `failure_scenario` y `reason` lo
-que pasa de verdad. El hallazgo se publica con tu título. No es una puerta para cambiarlo por otro
-fallo distinto: ese no es tuyo.
+que pasa de verdad. El hallazgo se publica con tu título.
+
+El fallo de fondo es el que cuentan el título, el `why_it_matters` o la evidencia del hallazgo. Si lo
+que afirma no pasa y lo cierto es otro problema, refuta: «no valida la zona» no se confirma porque
+falte validar el peso.
 
 ## Qué no haces
 

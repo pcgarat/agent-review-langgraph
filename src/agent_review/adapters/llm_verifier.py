@@ -217,19 +217,14 @@ class LlmVerifier:
                 )
 
             judged = judge(asked)
-            # Los que la respuesta dejó sueltos, aparte y una vez (099): sin veredicto se
-            # publicarían degradados sin que nadie los haya mirado.
-            loose = {
-                result.finding_id
-                for result in judged
-                if result.reason in (NO_VERDICT_UNNAMED, NO_VERDICT_REPEATED)
-            }
-            if 0 < len(loose) < len(asked):
+            # Los que se quedan sin veredicto, aparte y una vez (099): se publicarían
+            # degradados sin que nadie los haya mirado.
+            for batch in _ask_again(asked, judged):
                 first = (self.last_tokens, self.last_cached, self.last_tool_usage)
                 self.last_tokens, self.last_cached, self.last_tool_usage = 0, None, None
                 again: list[VerificationResult] = []
                 try:
-                    again = judge([item for item in asked if _finding_id(item) in loose])
+                    again = judge(batch)
                 except FingerprintMismatch:
                     raise
                 except Exception:
@@ -412,6 +407,25 @@ class _WithDiff:
             return served
         note = "[este PR cambia este fichero; su diff:]"
         return dataclasses.replace(served, content=f"{served.content}\n\n{note}\n{block}")
+
+
+def _ask_again(
+    asked: Sequence[Finding], judged: Sequence[VerificationResult]
+) -> list[list[Finding]]:
+    """Los hallazgos sin veredicto, en las llamadas en que se vuelven a preguntar (099).
+
+    Si la respuesta juzgó alguno, los demás van juntos. Si no juzgó ninguno, el sitio era
+    demasiado para una llamada: va en dos mitades, porque entero sería la misma pregunta.
+    """
+    without = (NO_VERDICT_UNNAMED, NO_VERDICT_REPEATED, NO_VERDICT_AT_CAP)
+    pending = {item.finding_id for item in judged if item.reason in without}
+    left = [finding for finding in asked if _finding_id(finding) in pending]
+    if len(left) < len(asked):
+        return [left] if left else []
+    if len(left) < 2:
+        return []
+    half = (len(left) + 1) // 2
+    return [left[:half], left[half:]]
 
 
 def _loose(defects: Sequence[tuple[list[str], dict[str, Any]]], ids: Sequence[str]) -> str | None:

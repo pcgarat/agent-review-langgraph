@@ -765,9 +765,29 @@ def test_los_que_la_respuesta_no_nombra_se_juzgan_aparte(tmp_path: Path) -> None
     assert verifier.last_tool_usage is not None and verifier.last_tool_usage.turns == 3
 
 
+def test_un_sitio_sin_ningun_veredicto_se_pregunta_en_dos_mitades(tmp_path: Path) -> None:
+    # 099: un sitio de trece agotó los turnos y salió entero publicado sin que nadie lo mirara.
+    class SoloPocos(ScriptedLlm):
+        def complete(self, **kwargs: Any) -> LlmReply:  # type: ignore[override]
+            text = kwargs["prompt"].split("Hallazgos a verificar:\n", 1)[1]
+            payload, _end = json.JSONDecoder().raw_decode(text)
+            ids = [item["id"] for item in payload["findings"]]
+            self._responses = [_defects({"ids": ids}) if len(ids) < 3 else '{"tools": []}']
+            return super().complete(**kwargs)
+
+    limits = ContextLimits(max_turns=1, max_calls=1)
+    verifier = LlmVerifier(SoloPocos(), build_fixture_reader(tmp_path), limits=limits)
+    results = verifier.verify_site(_sitio("a", "b", "c"), repo="r", head_sha="abc", diff=DIFF)
+    assert [item.verdict for item in results] == [Verdict.REFUTED] * 3
+    assert [item.defect_ids for item in results] == [["a", "b"], ["a", "b"], []]
+
+
 def test_un_veredicto_suelto_no_vale_para_varios_hallazgos(tmp_path: Path) -> None:
     # Con el contrato viejo no se sabe de cuál habla. Con uno solo, sí.
-    results = _juzga(tmp_path, ScriptedLlm(_verdict()), _sitio("a", "b"))
+    llm = ScriptedLlm(_verdict(), _verdict(), "{}")
+    limits = ContextLimits(max_turns=1, max_calls=1)
+    verifier = LlmVerifier(llm, build_fixture_reader(tmp_path), limits=limits)
+    results = verifier.verify_site(_sitio("a", "b"), repo="r", head_sha="abc", diff=DIFF)
     assert {item.verdict for item in results} == {Verdict.UNPROVEN}
     (solo,) = _juzga(tmp_path, ScriptedLlm(_verdict()), _sitio("a"))
     assert solo.verdict is Verdict.REFUTED
