@@ -86,11 +86,11 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 - [x] **AN23** Todos los tokens se ponen desde el escritorio y enseñan sus cuatro últimos
       caracteres, solo a un operador: Arranque, Repositorio y Credenciales. Los bearers que
       genera el sistema también se pueden cambiar, con 16 caracteres como mínimo.
-- [ ] **AN18** `aplica-todo`: *auto-merge* con el CI en verde, nunca si cambian las
+- [x] **AN18** `aplica-todo`: *auto-merge* con el CI en verde, nunca si cambian las
       dependencias. Activar *auto-merge* en el repo.
       **Hecho el código** (2026-12-31), con GitHub simulado: pide el *auto-merge* del commit
-      medido y se niega si `main` no exige un check. **Falta** activar
-      *Allow auto-merge* en el repo, que hoy está apagado.
+      medido y se niega si `main` no exige un check. *Allow auto-merge*,
+      activado en el repo ese mismo día. No se ha visto aceptar un PR de verdad.
 - [x] **AN19** Lanzamiento tras una medición que empeora y cada noche, con el tope diario.
       Corregido el 2026-12-31: ni el botón ni el lanzamiento solo parten de una medición sin
       casos del repo, que Claude no puede ver y hacía fallar la sesión.
@@ -103,7 +103,9 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 - [x] **AN25** La medida del `juez` aguanta un proveedor saturado. En `an-5211bc9b`, un rato
       de `429` a los 45 s anuló la medida entera: el reintento salía al momento. La pasarela
       espera y repite el `429` sin contarlo dos veces, y el `juez` hace tres intentos por
-      pasada, con un minuto entre ellos. **Queda por ver** una medida completa en real.
+      pasada, con un minuto entre ellos. **Queda por ver** una medida completa en real, y
+      tiene que ser con esta rama ya en `main` y desplegada: el `juez` corre el hijo que saca
+      de `main`, y el de antes de AN22 no lee la configuración publicada.
 
 **Checkpoint E.** Una mejora se publica sola y se deshace. Probado el
 2026-12-31 contra un Postgres desechable, con el veredicto simulado: con cinco apartados
