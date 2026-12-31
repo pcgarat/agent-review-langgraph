@@ -102,6 +102,9 @@ class VerificationResult(BaseModel):
     # El modelo confirmó con citas servidas y solo le faltó el escenario de tres partes
     # (096 D7). Lo escribe `_adjudicate`, nunca el modelo: `hold` no lo esconde.
     confirmed_without_scenario: bool = False
+    # El modelo contestó `unproven`: leyó y no pudo ni probarlo ni descartarlo (097 D14).
+    # No lo lleva un veredicto que cayó después por la cita o por falta de respuesta.
+    undecided: bool = False
     # Ids de los hallazgos que el verificador juntó con este porque describen el mismo
     # defecto, él incluido (096 D3). Vacía: va solo, y el nodo `verify` no lo funde.
     defect_ids: list[str] = Field(default_factory=list)
@@ -122,6 +125,8 @@ UNREAD_NO_VERIFIER = "sin verificador en esta review"
 UNREAD_NOT_SELECTED = "sin verificar: fuera del tope del verificador"
 # 096 D7: leyó y confirmó, pero su escenario no tiene las tres partes.
 CONFIRMED_WITHOUT_SCENARIO = "confirmado sin un escenario completo"
+# 097 D14: un `P0` o un tema protegido que leyó y dejó sin decidir.
+SERIOUS_UNDECIDED = "grave, y el verificador no pudo probarlo ni descartarlo"
 # El verificador contestó, o cerró sin contestar, y de este hallazgo no hay veredicto:
 # el bucle acabó sin el objeto final, o la respuesta no dice nada claro de él (096 D6).
 NO_VERDICT_AT_CAP = "sin veredicto antes del tope"
@@ -169,11 +174,12 @@ def published_when_held(cause: str | None) -> bool:
     Lo que el verificador no pudo leer (073 D5) y lo que confirmó sin escribir el
     escenario completo (096 D7): esconder cualquiera de los dos taparía un defecto por
     un motivo que no habla del defecto. Tampoco se esconde lo que se quedó sin veredicto
-    (`no_verdict`): que el modelo olvide un id no dice nada del hallazgo.
+    (`no_verdict`): que el modelo olvide un id no dice nada del hallazgo. Un `unproven` que
+    sí contestó el modelo solo se publica si es grave (097 D14).
     """
     if could_not_read(cause) or no_verdict(cause):
         return True
-    return (cause or "").strip() == CONFIRMED_WITHOUT_SCENARIO
+    return (cause or "").strip() in (CONFIRMED_WITHOUT_SCENARIO, SERIOUS_UNDECIDED)
 
 
 def unread_not_selected(reason: str | None) -> bool:

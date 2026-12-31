@@ -1,10 +1,10 @@
 {
   "calls": {
     "sha256:03ad5dc04c80169b8563ad4287f0759cb5468cf0a47ed75e37d95d51f6c26e92": 1,
-    "sha256:220701b488fbb125b14977e6458aaa65b9874343eadafe7521b6a3809effd931": 4,
+    "sha256:378e73013a7b792dbb36e33a3ef16164a19a75f32fa4968bc7d1dc54eb0d376d": 3,
     "sha256:87cbe8c80d4c71991dc77b1c00038a957dcc6af7cdcf3d82b7c7c029d6bc256d": 0,
-    "sha256:c26771c685b0fb74e1262191bc00cfe85f27c21f513c94b899ac06031fc31498": 2,
-    "sha256:e87ea097fda4bbedfff7a784d7499ab3c76ce3d192f3256aeeb22b1677b3b122": 3
+    "sha256:8cb4a6adcdd932c26cca6b2a7b57706415dba46bda745fa0fc0ebbba3c0e256b": 4,
+    "sha256:c26771c685b0fb74e1262191bc00cfe85f27c21f513c94b899ac06031fc31498": 2
   },
   "case": "s-reintento",
   "case_fingerprint": "sha256:83a5d3a096c9a31e9974318fdea70d2ca50963a8273da5b3578c4a65b74616b9",
@@ -14,22 +14,22 @@
       "batch_index": null,
       "cached_tokens": 0,
       "call_id": 0,
-      "completion_tokens": 187,
+      "completion_tokens": 152,
       "error": "",
       "fingerprint": "sha256:87cbe8c80d4c71991dc77b1c00038a957dcc6af7cdcf3d82b7c7c029d6bc256d",
       "finish_reason": "stop",
       "prompt_tokens": 3328,
-      "reasoning_tokens": 99,
+      "reasoning_tokens": 90,
       "role": "orchestrator",
       "seq": 1,
-      "text": "{\"depth\":\"focused\",\"reason\":\"La inversión del flag en `Resultado(agotado, ultimo)` cambia el contrato de `ejecutar` y falla silenciosamente en los llamadores (el éxito se reporta como agotado y viceversa), no en el sitio del cambio; no es límite de auth/dinero/contrato público que exija full, así que procede focused.\"}",
+      "text": "{\"depth\":\"focused\",\"reason\":\"Diff pequeño, pero la inversión en `Resultado(agotado, ultimo)` invierte el contrato de éxito del resultado y puede fallar silenciosamente fuera del sitio del cambio (consumidores del Resultado), lo que amerita una lectura adversarial independiente.\"}",
       "turn": null
     },
     {
       "batch_index": 0,
-      "cached_tokens": 9472,
+      "cached_tokens": 7936,
       "call_id": 1,
-      "completion_tokens": 577,
+      "completion_tokens": 459,
       "error": "",
       "fingerprint": "sha256:03ad5dc04c80169b8563ad4287f0759cb5468cf0a47ed75e37d95d51f6c26e92",
       "finish_reason": "stop",
@@ -37,7 +37,7 @@
       "reasoning_tokens": 0,
       "role": "correctness",
       "seq": 2,
-      "text": "{\"reviewer\":\"correctness\",\"findings\":[{\"title\":\"Resultado.ok invertido cuando se agotan los reintentos\",\"severity\":\"P1\",\"file\":\"reintento.py\",\"line\":34,\"why_it_matters\":\"Cuando todos los intentos fallan con Temporal, `ejecutar` devuelve `Resultado(True, exc)`: el llamador ve `ok=True` y trata como exitosa una operación que nunca tuvo éxito, mientras que el docstring exige que el resultado no sea ok. El campo `error` sí queda poblado, así que el estado es contradictorio y cualquier consumidor que solo mire `ok` actúa sobre un fallo como si fuera un éxito.\",\"autofix_class\":\"gated_auto\",\"owner\":\"downstream-resolver\",\"requires_verification\":false,\"confidence\":100,\"evidence\":[\"reintento.py:34 -- return Resultado(agotado, ultimo)\",\"reintento.py:33 -- agotado = ultimo is not None\",\"reintento.py:25 -- \\\"\\\"\\\"Si todos los intentos fallan, el resultado no es ok.\\\"\\\"\\\"\",\"reintento.py:29 -- return Resultado(True) (el camino de éxito devuelve ok=True)\"],\"suggested_fix\":\"Volver a `return Resultado(not agotado, ultimo)` para que `ok` sea False cuando se agotan los intentos.\",\"failure_scenario\":\"op lanza Temporal en los `intentos` intentos -> reintento.py:33 `agotado = True` -> reintento.py:34 devuelve `Resultado(ok=True, error=exc)`, y el llamador interpreta el fallo agotado como éxito.\",\"pre_existing\":false}],\"residual_risks\":[\"No se han leído los llamadores de `ejecutar` ni de `leer` en el repositorio; el impacto aguas abajo de `ok=True` con `error` poblado no está verificado.\",\"El cambio en `leer` (asignar `datos = sock.recv(n)` y devolverlo) es semánticamente equivalente al retorno directo anterior; no se ha comprobado si algún consumidor depende de otra cosa.\"],\"testing_gaps\":[\"Falta un test que verifique que `ejecutar` devuelve `ok=False` y el último error cuando `op` lanza `Temporal` en todos los intentos.\",\"Falta un test del caso `intentos=0`, donde `ultimo` es None y `agotado` es False, para fijar el comportamiento esperado.\"]}",
+      "text": "{\"reviewer\":\"correctness\",\"findings\":[{\"title\":\"Resultado.ok invertido al agotar los reintentos\",\"severity\":\"P1\",\"file\":\"reintento.py\",\"line\":34,\"why_it_matters\":\"Cuando todos los intentos fallan con Temporal, ejecutar devuelve ok=True junto con el error, y cuando la operación tiene éxito devuelve ok=False. Cualquier llamador que consulte Resultado.ok para decidir si reintentar, alertar o continuar tratará el fallo como éxito y el éxito como fallo, justo lo contrario de lo que documenta la función («Si todos los intentos fallan, el resultado no es ok»).\",\"autofix_class\":\"gated_auto\",\"owner\":\"downstream-resolver\",\"requires_verification\":false,\"confidence\":100,\"evidence\":[\"reintento.py:34 -- return Resultado(agotado, ultimo)\",\"reintento.py:26 -- return Resultado(True)  (ruta de éxito)\",\"reintento.py:25 -- docstring: «Si todos los intentos fallan, el resultado no es ok.»\"],\"pre_existing\":false,\"failure_scenario\":\"op lanza Temporal en los N intentos -> reintento.py:34 -> agotado=True -> Resultado(ok=True, error=Temporal), el llamador cree que la operación tuvo éxito; y con op exitosa -> reintento.py:26 -> Resultado(ok=True) mientras la ruta de fallo también da ok=True, de modo que ok deja de distinguir éxito de fallo.\"}],\"residual_risks\":[\"No se han leído los llamadores de ejecutar() en el repositorio; el impacto concreto (reintentos extra, alertas suprimidas o datos tratados como válidos) depende de cómo consuman Resultado.ok y Resultado.error.\"],\"testing_gaps\":[\"Falta un test que verifique Resultado.ok es False y Resultado.error es la última Temporal cuando op falla en todos los intentos, y True con error None cuando op tiene éxito en el primer intento.\"]}",
       "turn": 0
     },
     {
@@ -61,9 +61,9 @@
       "call_id": 3,
       "completion_tokens": 22,
       "error": "",
-      "fingerprint": "sha256:e87ea097fda4bbedfff7a784d7499ab3c76ce3d192f3256aeeb22b1677b3b122",
+      "fingerprint": "sha256:378e73013a7b792dbb36e33a3ef16164a19a75f32fa4968bc7d1dc54eb0d376d",
       "finish_reason": "stop",
-      "prompt_tokens": 2318,
+      "prompt_tokens": 2366,
       "reasoning_tokens": 1,
       "role": "verifier",
       "seq": 4,
@@ -74,15 +74,15 @@
       "batch_index": null,
       "cached_tokens": 0,
       "call_id": 4,
-      "completion_tokens": 350,
+      "completion_tokens": 303,
       "error": "",
-      "fingerprint": "sha256:220701b488fbb125b14977e6458aaa65b9874343eadafe7521b6a3809effd931",
+      "fingerprint": "sha256:8cb4a6adcdd932c26cca6b2a7b57706415dba46bda745fa0fc0ebbba3c0e256b",
       "finish_reason": "stop",
-      "prompt_tokens": 2548,
-      "reasoning_tokens": 30,
+      "prompt_tokens": 2596,
+      "reasoning_tokens": 1,
       "role": "verifier",
       "seq": 5,
-      "text": "{\"defects\": [{\"ids\": [\"correctness-reintento-py-34-resultado-ok-invertido-c\"], \"verdict\": \"confirmed\", \"impact\": \"failure\", \"failure_scenario\": \"op lanza Temporal en todos los intentos -> reintento.py:32 `agotado = ultimo is not None` da True -> reintento.py:33 `return Resultado(agotado, ultimo)` devuelve ok=True con error poblado; el docstring (reintento.py:27 «Si todos los intentos fallan, el resultado no es ok») exige ok=False, y el llamador que consulta `ok` trata el fallo como éxito. El diff introduce esto: la versión anterior devolvía `Resultado(not agotado, ultimo)`.\", \"evidence\": [\"reintento.py:27 \\\"\\\"\\\"Si todos los intentos fallan, el resultado no es ok.\\\"\\\"\\\"\", \"reintento.py:32 agotado = ultimo is not None\", \"reintento.py:33 return Resultado(agotado, ultimo)\", \"diff: -    return Resultado(not agotado, ultimo) / +    return Resultado(agotado, ultimo)\"], \"reason\": \"El cambio invierte la condición: con todos los intentos fallidos, agotado=True y se devuelve ok=True, contradiciendo el docstring y la semántica previa. Incidencia no medida, pero el camino es trivialmente alcanzable con cualquier op que lance Temporal siempre.\"}]}",
+      "text": "{\"defects\": [{\"ids\": [\"correctness-reintento-py-34-resultado-ok-invertido-a\"], \"verdict\": \"confirmed\", \"impact\": \"failure\", \"failure_scenario\": \"op lanza Temporal en los N intentos -> reintento.py:34 -> agotado=True -> Resultado(ok=True, error=exc), el llamador que consulta ok cree que la operación tuvo éxito; con op exitosa -> reintento.py:27 -> Resultado(True), correcto, pero la ruta de fallo también devuelve ok=True, de modo que ok ya no distingue éxito de fallo.\", \"evidence\": [\"reintento.py:26-27 -- op(); return Resultado(True)\", \"reintento.py:30-32 -- agotado = ultimo is not None; return Resultado(agotado, ultimo)\", \"reintento.py:20 -- \\\"\\\"\\\"Si todos los intentos fallan, el resultado no es ok.\\\"\\\"\\\"\", \"diff reintento.py -- \\\"-    return Resultado(not agotado, ultimo)\\\" / \\\"+    return Resultado(agotado, ultimo)\\\"\"], \"reason\": \"El diff invierte la lógica: la versión anterior devolvía Resultado(not agotado, ultimo), la nueva devuelve Resultado(agotado, ultimo), contradiciendo la docstring de la línea 20; el código en head confirma la inversión.\"}]}",
       "turn": null
     }
   ]

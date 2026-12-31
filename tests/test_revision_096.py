@@ -18,6 +18,7 @@ from agent_review.adapters.llm_verifier import LlmVerifier
 from agent_review.domain.models import (
     NO_VERDICT_REASONS,
     NO_VERDICT_UNKNOWN,
+    NO_VERDICT_UNNAMED,
     UNREAD_NO_VERIFIER,
     UNREAD_NOT_SELECTED,
     AutofixClass,
@@ -203,3 +204,26 @@ def test_un_impacto_menor_no_quita_el_escalado_a_lo_grave() -> None:
         [raw.model_copy(update={"impact": Impact.FAILURE})],
     )
     assert fallo.confirmed_without_scenario
+
+
+@pytest.mark.parametrize(
+    ("severity", "undecided", "reason", "publication"),
+    [
+        # El modelo contestó que no puede decidir: solo se publica lo grave (097 D14).
+        (Severity.P0, True, "falta la configuración", PublicationMode.FULL),
+        (Severity.P1, True, "falta la configuración", PublicationMode.DROP),
+        # No contestó: nadie lo ha juzgado, sea cual sea la severidad.
+        (Severity.P1, False, NO_VERDICT_UNNAMED, PublicationMode.FULL),
+    ],
+)
+def test_no_decidir_y_no_contestar_no_son_lo_mismo(
+    severity: Severity, undecided: bool, reason: str, publication: PublicationMode
+) -> None:
+    from agent_review.graph.build import _unverified_cause
+
+    finding = _finding("a", severity=severity)
+    result = VerificationResult(
+        finding_id="a", verdict=Verdict.UNPROVEN, reason=reason, undecided=undecided
+    )
+    cause = _unverified_cause({"a": result}, finding)
+    assert _engine().decide(finding, unverified_cause=cause).publication is publication

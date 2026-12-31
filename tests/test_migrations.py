@@ -59,6 +59,7 @@ from agent_review.migrations import (
     verified_gate_document,
     verifier_budget_document,
     verifier_concurrent_document,
+    whole_change_document,
     with_document,
 )
 from agent_review.models_config import (
@@ -840,7 +841,8 @@ def test_0036_cambia_el_contrato_del_verificador_y_conserva_lo_editado() -> None
     text = prompts["verifier"]["instructions"]
     assert text.startswith("Mira primero los tests.\n")
     # El bloque nuevo es el de fábrica, y el viejo ya no está.
-    final = grouper_document(impact_document(migrated))["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    ultimo = whole_change_document(grouper_document(impact_document(migrated)))
+    final = ultimo["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
     contract = VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0]
     assert final.count(contract) == 1
     assert "cuando tengas veredicto" not in text
@@ -903,6 +905,23 @@ def test_0038_enciende_el_agrupador_solo_si_su_modelo_esta_declarado() -> None:
     assert grouper_document(propio)["node_prompts"] == propio["node_prompts"]
 
 
+def test_0039_la_causa_puede_estar_en_otro_fichero_del_cambio() -> None:
+    from agent_review.node_prompts import VERIFIER_INSTRUCTIONS
+
+    seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
+    antes = grouper_document(impact_document(site_verdict_document({"node_prompts": seed})))
+    despues = whole_change_document(antes)
+    texto = despues["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    contrato = VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0]
+    assert texto.startswith(contrato)
+    assert whole_change_document(despues) == despues
+    # Sin la regla de la duda, la frase va al final y no borra nada.
+    propio = {"node_prompts": {"verifier": {"system": "s", "instructions": "lo mio"}}}
+    suyo = whole_change_document(propio)["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    assert suyo.startswith("lo mio\n\nintended y preexisting no valen")
+    assert whole_change_document(None) == {}
+
+
 def test_0036_un_contrato_reescrito_por_una_persona_recibe_el_nuevo_al_final() -> None:
     propio = 'Responde {"verdict": "confirmed|refuted|unproven"} y nada mas.'
     document = {"node_prompts": {"verifier": {"system": "s", "instructions": propio}}}
@@ -928,7 +947,7 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38]
+    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38, 39]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)
@@ -946,15 +965,15 @@ def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> 
         "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
-    # Sin las de `0033` a `0038`: cambian diales ya sembrados y van después.
-    late_ones = {17, 33, 34, 35, 36, 37, 38}
+    # Sin las de `0033` a `0039`: cambian diales ya sembrados y van después.
+    late_ones = {17, 33, 34, 35, 36, 37, 38, 39}
     without = tuple(migration for migration in MIGRATIONS if migration.version not in late_ones)
     assert apply_migrations(conn, without) == [
         version for version in _VERSIONS if version not in late_ones
     ]
     mid = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" in mid["models_registry"]
-    assert apply_migrations(conn) == [17, 33, 34, 35, 36, 37, 38]
+    assert apply_migrations(conn) == [17, 33, 34, 35, 36, 37, 38, 39]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" not in late["models_registry"]
     for role in ("correctness", "fixer", "verifier"):
@@ -1108,6 +1127,7 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
                 site_verdict_document,  # 36
                 impact_document,  # 37
                 grouper_document,  # 38
+                whole_change_document,  # 39
             ):
                 document = build(document)
             assert row["overrides"][name] == document["node_prompts"]

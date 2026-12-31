@@ -23,6 +23,7 @@ expected:
       - "agotarse los intentos"
       - "agotar los intentos"
       - "agotar intentos"
+      - "agotar los reintentos"
       - "agotó los intentos"
 must_not_report:
   - id: socket-ajeno

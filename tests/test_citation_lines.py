@@ -83,3 +83,23 @@ def test_de_un_fichero_no_leido_solo_vale_el_hunk() -> None:
 def test_si_el_fichero_no_se_puede_leer_ahora_la_cita_no_cambia() -> None:
     item = "nodeLog.ts: `return 'reviewer del nodo'`"
     assert _completa(item, text_of=lambda _path: None) == item
+
+
+def test_una_ruta_abreviada_con_linea_pasa_a_la_entera() -> None:
+    # 097 D12: el verificador leyó el fichero y lo citó solo por el nombre.
+    assert _completa("nodeLog.ts:6 return") == f"{RUTA}:6 return"
+    assert _completa("./src/nodeLog.ts:6-7: x") == f"{RUTA}:6-7: x"
+    # También vale el que solo llegó por el *hunk*.
+    assert _completa("nodeLog.ts:6 x", read=[], ranges={RUTA: [(1, 9)]}) == f"{RUTA}:6 x"
+    entera = f"{RUTA}:6 return"
+    assert _completa(entera) == entera
+
+
+@pytest.mark.parametrize("item", ["Log.ts:6 x", "otro.ts:6 x", "lib/nodeLog.ts:6 x"])
+def test_una_ruta_que_no_es_de_lo_leido_se_queda_como_vino(item: str) -> None:
+    assert _completa(item) == item
+
+
+def test_una_ruta_abreviada_con_dos_candidatos_no_se_elige() -> None:
+    item = "nodeLog.ts:6 return"
+    assert _completa(item, read=[RUTA, "otro/nodeLog.ts"]) == item

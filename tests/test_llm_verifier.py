@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from context_fakes import APP, DIFF, build_fixture_reader
 
 from agent_review.adapters.context_fixture import FixtureContextReader
@@ -815,3 +816,104 @@ def test_una_cita_sin_linea_se_completa_con_lo_que_el_lector_sirve(tmp_path: Pat
     )
     (a,) = _juzga(tmp_path, llm, _sitio("a"))
     assert a.evidence == [f"{APP}:1 import os needle = 1", "app.py: nada"]
+
+
+# --- 097, enmienda: el cambio entero y las citas que no prueban ---------------
+
+
+OTRO = "README.md"
+DIFF_OTRO = DIFF.replace(APP, OTRO)
+
+
+def test_un_fichero_que_el_pr_cambia_se_lee_con_su_diff_una_vez(tmp_path: Path) -> None:
+    # D10: la causa puede estar en otro fichero del cambio, y en `head` parece de siempre.
+    leer = _tools({"tool": "read_file", "path": OTRO}, {"tool": "read_file", "path": APP})
+    llm = ScriptedLlm(leer, leer, _defects({"ids": ["a"]}))
+    LlmVerifier(llm, build_fixture_reader(tmp_path)).verify_site(
+        _sitio("a"), repo="r", head_sha="abc", diff=DIFF + DIFF_OTRO
+    )
+    marca = "[este PR cambia este fichero; su diff:]"
+    inicial, primera, segunda = (call["prompt"] for call in llm.calls)
+    assert marca not in inicial, "no lo paga quien no lo abre"
+    assert primera.count(marca) == 1, "el de los hallazgos ya va en la pregunta"
+    assert primera.split(marca, 1)[1].lstrip().startswith(DIFF_OTRO.strip()[:40])
+    assert segunda.count(marca) <= 1, "no se repite en otra lectura"
+
+
+def test_una_cita_a_lo_que_solo_salio_en_un_grep_se_devuelve_una_vez(tmp_path: Path) -> None:
+    # D13: el `grep` no es prueba, pero el fallo es real; se le pide abrir el fichero.
+    ficha = {
+        "ids": ["a"],
+        "verdict": "confirmed",
+        "impact": "failure",
+        "failure_scenario": f"estado -> {APP}:3 -> bucle",
+    }
+    mala = _defects({**ficha, "evidence": [f"{APP}:3 needle = 1", f"{OTRO}:1 texto"]})
+    llm = ScriptedLlm(mala)
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2, "una vez: insistir gastaría los turnos"
+    aviso = llm.calls[1]["prompt"]
+    assert f"quita la cita: {OTRO}:1 texto." in aviso
+    assert f"{APP}:3 needle" not in aviso.split("quita la cita", 1)[1]
+    from agent_review.graph.build import _adjudicate
+
+    assert _adjudicate(a).verdict is Verdict.UNPROVEN
+
+    llm = ScriptedLlm(mala, _tools({"tool": "read_file", "path": OTRO}), mala)
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 3
+    assert _adjudicate(a).verdict is Verdict.CONFIRMED
+
+
+def test_un_fallo_confirmado_sin_ninguna_cita_se_devuelve(tmp_path: Path) -> None:
+    llm = ScriptedLlm(
+        _defects({"ids": ["a"], "verdict": "confirmed", "impact": "failure", "evidence": ["ver"]})
+    )
+    _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2
+    assert "a no trae ninguna cita ruta:linea" in llm.calls[1]["prompt"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"verdict": "confirmed", "impact": "upkeep"}, {"verdict": "refuted"}, {"verdict": "unproven"}],
+)
+def test_lo_que_no_se_publica_no_gasta_otro_turno_por_la_cita(
+    tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    llm = ScriptedLlm(_defects({"ids": ["a"], "evidence": [f"{OTRO}:1 texto"], **fields}))
+    _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 1
+
+
+def test_lo_grave_se_devuelve_aunque_el_modelo_diga_que_es_de_mantenimiento(tmp_path: Path) -> None:
+    # 097 D4: un `P0` cuenta como fallo diga lo que diga `impact`; su cita también.
+    llm = ScriptedLlm(
+        _defects(
+            {
+                "ids": ["a"],
+                "verdict": "confirmed",
+                "impact": "upkeep",
+                "evidence": [f"{OTRO}:1 texto"],
+            }
+        )
+    )
+    (grave,) = _sitio("a")
+    _juzga(tmp_path, llm, [grave.model_copy(update={"severity": Severity.P0})])
+    assert len(llm.calls) == 2
+
+
+def test_solo_el_unproven_del_modelo_queda_sin_decidir(tmp_path: Path) -> None:
+    # D14: caer por la cita, o no contestar, no es «leí y no lo puedo decidir».
+    from agent_review.graph.build import _adjudicate
+
+    llm = ScriptedLlm(
+        _defects(
+            {"ids": ["a"], "verdict": "unproven"},
+            {"ids": ["b"], "evidence": [f"{OTRO}:1 texto"]},
+        )
+    )
+    a, b, c = _juzga(tmp_path, llm, _sitio("a", "b", "c"))
+    assert (a.undecided, b.undecided, c.undecided) == (True, False, False)
+    assert _adjudicate(b).verdict is Verdict.UNPROVEN
+    assert not _adjudicate(b).undecided

@@ -101,6 +101,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0090](0090-un-veredicto-por-defecto.md) | Amplía el 0014: el verificador juzga cada sitio en una llamada, da un veredicto por defecto y `verify` funde los hallazgos del mismo defecto | Aceptado |
 | [0091](0091-verdad-y-consecuencia.md) | Amplía el 0074 y precisa el 0089 y el 0090: un confirmado dice qué consecuencia tiene (`impact`), solo un fallo llega al PR y una cita sin línea se completa buscando su texto | Aceptado |
 | [0092](0092-un-agrupador-junto-a-la-cercania.md) | Amplía el 0089 y el 0090: un modelo propone los repetidos lejanos o de otro fichero, se suman a los cercanos y el verificador decide | Aceptado |
+| [0093](0093-el-verificador-ve-el-cambio-entero.md) | Amplía el 0091 y precisa el 0088: un fichero que el PR cambia se lee con su diff, una cita que no prueba se devuelve una vez y lo grave sin decidir se publica un escalón abajo | Aceptado |
 
 Las especificaciones de fase ([`diseno-agente-code-review`](../iniciativas/archivo/001-diseno-base/spec.md),
 [`fase2-hitl`](../iniciativas/archivo/002-fase2-hitl/spec.md), [`fase3-fix-verificacion`](../iniciativas/archivo/003-fase3-fix-verificacion/spec.md))

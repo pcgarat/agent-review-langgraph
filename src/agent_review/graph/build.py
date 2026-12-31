@@ -26,6 +26,7 @@ from agent_review.diff_source import DiffSource, DiffUnreadable
 from agent_review.domain.models import (
     CONFIRMED_WITHOUT_SCENARIO,
     PENDING_ACTIONS,
+    SERIOUS_UNDECIDED,
     UNREAD_FAILED,
     UNREAD_NO_BUDGET,
     UNREAD_NO_VERIFIER,
@@ -1606,6 +1607,8 @@ def _unverified_cause(
         return None
     if result.confirmed_without_scenario:
         return CONFIRMED_WITHOUT_SCENARIO
+    if result.undecided and keeps_severity(finding):
+        return SERIOUS_UNDECIDED
     return result.reason or None
 
 
