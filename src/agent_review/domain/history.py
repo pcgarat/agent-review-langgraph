@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
-from agent_review.domain.models import ReviewOutcome, SkipReason
+from agent_review.domain.models import FindingTally, ReviewOutcome, SkipReason
 
 
 class ReviewEnd(StrEnum):
@@ -30,7 +32,10 @@ class ReviewSummary(BaseModel):
     finished_at: datetime
     end: ReviewEnd
     findings: int = 0
+    # Severidad efectiva de los que se podían publicar; la original si no hay recuento.
     by_severity: dict[str, int] = Field(default_factory=dict)
+    # Destino de cada hallazgo (098 D12). `None` en una entrada anterior.
+    tally: FindingTally | None = None
     tokens: int = 0
     files_reviewed: int = 0
     files_skipped: int = 0
@@ -55,9 +60,12 @@ class ReviewSummary(BaseModel):
             end = ReviewEnd.INCOMPLETE
         else:
             end = ReviewEnd.PARTIAL
-        by_severity: dict[str, int] = {}
-        for finding in outcome.findings:
-            by_severity[finding.severity.value] = by_severity.get(finding.severity.value, 0) + 1
+        tally = outcome.tally
+        by_severity: Mapping[str, int]
+        if tally is not None:
+            by_severity = tally.by_severity
+        else:
+            by_severity = Counter(finding.severity.value for finding in outcome.findings)
         coverage = outcome.coverage
         skipped = (
             sum(1 for reason in coverage.skipped.values() if reason is not SkipReason.IGNORED)
@@ -73,6 +81,7 @@ class ReviewSummary(BaseModel):
             end=end,
             findings=len(outcome.findings),
             by_severity=dict(sorted(by_severity.items())),
+            tally=tally,
             tokens=outcome.tokens_total,
             files_reviewed=len(coverage.reviewed) if coverage is not None else 0,
             files_skipped=skipped,

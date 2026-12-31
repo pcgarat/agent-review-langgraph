@@ -84,9 +84,11 @@ Lo que falló:
 - **D9.** `review_comments` devuelve, además del cuerpo, `path`, `line`, `original_line` y
   `original_commit_id`, que la API REST de GitHub ya da. Bitbucket sigue devolviendo `None`.
 - **D10.** Un «sigue pendiente» se admite solo si cita código actual, servido en esa review,
-  del fichero del comentario. Lo comprueba el código, no la instrucción. Los diez de la
+  del fichero del comentario. El número sale de «Comentario N» en la evidencia; sin él vale
+  cualquier fichero comentado. Lo comprueba el código, no la instrucción. Los diez de la
   review del 31 citaban `stack_status/main.py`: se habrían rechazado todos.
-- **D11.** La guía publicada de la persona deja de pedir `gh`, que no tiene.
+- **D11.** La guía publicada de la persona deja de pedir `gh`, que no tiene. Su fábrica pasa a ser
+  `personas/previous_comments.md` y la migración `0042` cambia esa sección en lo publicado.
 
 ### D. El recuento dice qué pasó con cada hallazgo
 
@@ -144,7 +146,7 @@ Medido con lo guardado del PR 137, sin llamar a ningún modelo:
 - [x] Los seis grupos del agrupador dejan los 33 candidatos del 31 en 7 sitios.
 - [x] En el motor `claude`, un hallazgo cuya cita no está en el diff llega a la selección.
 - [ ] Las seis grabaciones están regrabadas y `make ci` pasa.
-- [ ] `previous-comments` no repite un comentario resuelto del PR 137 (C).
+- [x] `previous-comments` no repite un comentario resuelto del PR 137 (C).
 - [ ] La ficha de la review del 31 dice 7 publicados de 31 (D).
 - [ ] Las dos corridas de E no pierden ningún defecto de D17 que la `llm` del 27 encontrara,
   y publican menos falsos.

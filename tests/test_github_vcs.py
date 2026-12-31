@@ -11,6 +11,7 @@ from agent_review.adapters.github_vcs import (
     GithubUnavailable,
     GithubVcsAdapter,
 )
+from agent_review.domain.models import ReviewComment
 from agent_review.ports.vcs import VcsPort
 
 _PR_PAYLOAD = {
@@ -46,16 +47,30 @@ def _adapter(handler, *, token: str = "ghp_x") -> GithubVcsAdapter:
     )
 
 
-def test_review_comments_junta_el_inline_y_el_cuerpo() -> None:
+def test_review_comments_junta_el_inline_con_su_sitio_y_el_cuerpo() -> None:
+    # Un comentario desfasado: GitHub deja `line` a `null` y conserva la original.
+    inline = {
+        "body": "inline",
+        "path": "docker-compose.yml",
+        "line": None,
+        "original_line": 534,
+        "original_commit_id": "6ccd228",
+    }
+
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path.endswith("/comments"):
-            return httpx.Response(200, json=[{"body": "inline"}, {"body": "  "}])
+            return httpx.Response(200, json=[inline, {"body": "  "}])
         if path.endswith("/reviews"):
             return httpx.Response(200, json=[{"body": "resumen"}, {"body": ""}])
         return httpx.Response(404, json={})
 
-    assert _adapter(handler).review_comments("", 417) == ["inline", "resumen"]
+    assert _adapter(handler).review_comments("", 417) == [
+        ReviewComment(
+            body="inline", path="docker-compose.yml", original_line=534, commit_id="6ccd228"
+        ),
+        ReviewComment(body="resumen"),
+    ]
 
 
 def test_cumple_el_puerto_vcs() -> None:

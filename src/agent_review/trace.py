@@ -20,9 +20,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple, PendingWrite
+from pydantic import ValidationError
 
 from agent_review.checkpointer import pause_kind_of
-from agent_review.domain.models import DiscardedFinding, ToolUsage
+from agent_review.domain.models import DiscardedFinding, FindingTally, ToolUsage
+from agent_review.domain.tally import finding_tally
 from agent_review.domain.trace import (
     GraphShape,
     PauseKindName,
@@ -1043,6 +1045,7 @@ def _account(values: dict[str, Any], nodes: list[TraceNode]) -> dict[str, Any]:
         "tokens": _review_tokens(values, nodes),
         "token_limit": _limit(values.get("budget_total")),
         "findings": _finding_count(values),
+        "tally": _tally(values),
         "retries": _retries(values, nodes),
         "reads": _review_reads(values.get("tool_usage")),
         "shape": _shape(values.get("graph_shape")),
@@ -1065,6 +1068,17 @@ def _sum_dict(raw: Any) -> int:
     if not isinstance(raw, dict):
         return 0
     return sum(item for item in raw.values() if isinstance(item, int))
+
+
+def _tally(values: dict[str, Any]) -> FindingTally | None:
+    """Destino de cada hallazgo. `None` antes de la política o en un estado ilegible."""
+    if not values.get("decisions"):
+        return None
+    try:
+        return finding_tally(values)
+    except ValidationError:
+        logger.warning("Un hallazgo guardado no se pudo contar por destino", exc_info=True)
+        return None
 
 
 def _finding_count(values: dict[str, Any]) -> int:

@@ -48,6 +48,7 @@ from agent_review.domain.models import (
     Impact,
     PendingDecision,
     PublicationMode,
+    ReviewComment,
     ReviewContext,
     ReviewCoverage,
     ReviewOutcome,
@@ -62,6 +63,7 @@ from agent_review.domain.models import (
     keeps_severity,
     no_verdict,
 )
+from agent_review.domain.tally import finding_tally
 from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
@@ -1516,7 +1518,7 @@ _DATA_GATED_NOTE = {
 def _select_note(
     admitted: Mapping[str, str],
     matches: Sequence[str],
-    comments: Sequence[str] | None,
+    comments: Sequence[ReviewComment] | None,
     *,
     declined: Sequence[str] = (),
     declined_reasons: Mapping[str, str] | None = None,
@@ -4298,6 +4300,7 @@ def outcome_from_state(state: ReviewState, *, paused: bool = False) -> ReviewOut
         coverage=state.get("coverage"),
         verifications=dict(state.get("verifications") or {}),
         tool_usage=dict(state.get("tool_usage") or {}),
+        tally=finding_tally(state),
     )
 
 

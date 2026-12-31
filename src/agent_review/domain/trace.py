@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from agent_review.domain.models import DiscardedFinding, ToolUsage
+from agent_review.domain.models import DiscardedFinding, FindingTally, ToolUsage
 
 # Estado del hilo reconstruido del checkpointer: no queda nada por ejecutar
 # (`completed`), espera a una persona o a una wave de fix (`paused`) o quedo a
@@ -143,6 +143,8 @@ class ReviewTrace(BaseModel):
     token_limit: int | None = None
     # Hallazgos tras el merge, o los del fan-out si el merge aún no escribió.
     findings: int = 0
+    # Los de `merged` por destino (098 D12). `None` si la política aún no decidió.
+    tally: FindingTally | None = None
     # Reintentos del job (`request.attempts`) más las visitas de más de un nodo
     # (el bucle del fix). El `RetryPolicy` no deja una visita nueva.
     retries: int = 0

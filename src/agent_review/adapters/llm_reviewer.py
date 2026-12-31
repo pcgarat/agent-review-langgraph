@@ -33,6 +33,7 @@ from agent_review.domain.models import (
     DiscardedFinding,
     Finding,
     FindingReadings,
+    ReviewComment,
     ReviewContext,
     ReviewCoverage,
     ReviewerResult,
@@ -588,6 +589,27 @@ class LlmReviewer:
                 )
                 if finding is None:
                     continue
+                if self.name == "previous_comments" and self._context is not None:
+                    unproven = unproven_comment(
+                        finding.evidence,
+                        self._context.review_comments,
+                        files,
+                        readings=served,
+                        l1_served=self._l1_served,
+                    )
+                    if unproven:
+                        logger.info("%s: hallazgo descartado (%s)", self.name, unproven)
+                        unanchored.pop(finding.id, None)
+                        discarded.append(
+                            DiscardedFinding(
+                                stage="contract",
+                                persona=self.name,
+                                title=finding.title,
+                                file=finding.file,
+                                reason=unproven,
+                            )
+                        )
+                        continue
                 kept.append(finding)
                 finding_readings[finding.id] = _finding_readings(
                     entry,
@@ -1224,6 +1246,43 @@ def _filter_served_evidence(
             continue
         kept.append(item)
     return kept
+
+
+_COMMENT_NUMBER = re.compile(r"\bcomentario\s+(\d+)", re.IGNORECASE)
+
+
+def unproven_comment(
+    evidence: Sequence[str],
+    comments: Sequence[ReviewComment],
+    files: dict[str, FileDiff],
+    *,
+    readings: ReadingRegistry | None,
+    l1_served: Collection[str] = (),
+) -> str:
+    """Por qué no se puede decir que el comentario sigue pendiente, o vacío (098 D10).
+
+    Hace falta una cita del código actual, servida en esta review, del fichero del
+    comentario. El número sale de «Comentario N»; sin él vale cualquier fichero comentado.
+    El cuerpo de una review no habla de un fichero: le basta cualquier cita servida.
+    """
+    if not comments:
+        return ""
+    numbers = {int(found) for item in evidence for found in _COMMENT_NUMBER.findall(item)}
+    named = [comments[number - 1] for number in sorted(numbers) if 1 <= number <= len(comments)]
+    paths = {comment.path for comment in named or comments}
+    for item in evidence:
+        path, line = citation_path(item), citation_line(item)
+        if not path or line is None:
+            continue
+        path = file_key(files, path) or path
+        if paths.isdisjoint({path, ""}):
+            continue
+        if _in_diff_hunks(files, path, line):
+            if not anchor_finding(files, file=path, hint=line, evidence=[item]).unanchored:
+                return ""
+        elif path in l1_served or (readings is not None and readings.serves(path, line=line)):
+            return ""
+    return "no cita el código actual del fichero del comentario"
 
 
 def _in_diff_hunks(files: dict[str, FileDiff], path: str, line: int | None) -> bool:

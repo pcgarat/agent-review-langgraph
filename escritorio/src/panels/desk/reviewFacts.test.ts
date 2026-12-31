@@ -33,6 +33,17 @@ describe('cifras de la review', () => {
     expect(value('Reintentos')?.value).toBe('1')
   })
 
+  it('dice qué pasó con cada hallazgo', () => {
+    const tally = { total: 31, published: 7, left_out: 0, held: 14, refuted: 9, minor: 1, unanchored: 0, declined: 0, pending: 0 }
+    const value = (account: Parameters<typeof reviewFacts>[0]) =>
+      reviewFacts(account).find((row) => row.label === 'Hallazgos')?.value
+    expect(value({ state: 'completed', findings: 31, tally })).toBe(
+      '31: 7 publicados, 14 retenidos, 9 refutados, 1 cierto pero no un fallo',
+    )
+    // Una review anterior, o que aún no llegó a la política, solo tiene el total.
+    expect(value({ state: 'completed', findings: 31, tally: null })).toBe('31')
+  })
+
   it('una review en curso cuenta hasta ahora', () => {
     const rows = reviewFacts(
       {

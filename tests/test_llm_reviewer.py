@@ -13,6 +13,8 @@ from agent_review.domain.models import (
     AutofixClass,
     Finding,
     Owner,
+    ReviewComment,
+    ReviewContext,
     ReviewerResult,
     Severity,
 )
@@ -2385,7 +2387,11 @@ def test_el_material_ajeno_solo_entra_en_la_persona_que_lo_cita() -> None:
     from agent_review.domain.models import ReviewContext
 
     context = ReviewContext(
-        review_comments=("mira el null",),
+        review_comments=(
+            ReviewComment(
+                body="mira el null", path="src/a.py", original_line=7, commit_id="6ccd2280"
+            ),
+        ),
         solutions={"docs/solutions/a.py-null.md": "no dejes el null"},
     )
     comments = FakeLlm(_response())
@@ -2394,6 +2400,8 @@ def test_el_material_ajeno_solo_entra_en_la_persona_que_lo_cita() -> None:
     )
     _, prompt, _tokens = comments.calls[0]
     assert "mira el null" in prompt
+    assert "Comentario 1 en src/a.py:7, escrito sobre 6ccd2280; ese código ha cambiado" in prompt
+    assert "Sin esa cita el hallazgo se descarta" in prompt
     assert "no dejes el null" not in prompt
     # Lo que escribe otra gente va antes de la guía: la guía es lo último (ADR-0076).
     assert prompt.index("mira el null") < prompt.index("Cita el hilo.")
@@ -2448,3 +2456,48 @@ def test_basta_una_entrada_completa_para_que_el_lote_cuente() -> None:
         {"titulo": "x"}, _finding_json(file="src/otro/no_esta.php", evidence=[])
     )
     assert result.coverage.skipped == {}
+
+
+# --- 098 D10: un «sigue pendiente» se prueba con el código del comentario ---
+
+
+def _pendiente(*evidence: str) -> ReviewerResult:
+    context = ReviewContext(
+        review_comments=(
+            ReviewComment(body="el commit falla", path="docker-compose.yml", original_line=532),
+            ReviewComment(body="sin saldo", path=TRANSFER, original_line=9),
+        )
+    )
+    entry = _finding_json(title="Sigue pendiente", evidence=list(evidence))
+    return LlmReviewer(
+        llm=FakeLlm(_response(entry)), name="previous_comments", guide="Cita el hilo."
+    ).review(repo="r", pr_id=1, diff=DIFF, context=context)
+
+
+_ACTUAL = f"{TRANSFER}:12 $balance = $this->repository->find($command->walletId);"
+
+
+def test_un_pendiente_que_cita_otro_fichero_se_descarta() -> None:
+    # PR 137: diez comentarios ya resueltos salían citando siempre `stack_status/main.py`.
+    result = _pendiente(_ACTUAL, "Comentario 1: «el commit falla»")
+    assert result.findings == []
+    [descarte] = result.discarded
+    assert (descarte.stage, descarte.persona) == ("contract", "previous_comments")
+    assert descarte.reason == "no cita el código actual del fichero del comentario"
+
+
+def test_un_pendiente_que_cita_el_codigo_actual_del_comentario_se_admite() -> None:
+    assert len(_pendiente(_ACTUAL, "Comentario 2: «sin saldo»").findings) == 1
+    # Sin número vale el fichero de cualquier comentario.
+    assert len(_pendiente(_ACTUAL).findings) == 1
+
+
+def test_un_pendiente_con_codigo_que_ya_no_esta_se_descarta() -> None:
+    inventada = f"{TRANSFER}:12 lo_que_habia_antes();"
+    result = _pendiente(inventada, "Comentario 2: «sin saldo»")
+    assert result.findings == [] and result.unanchored == {}
+
+
+def test_el_contexto_de_un_checkpoint_anterior_se_lee() -> None:
+    context = ReviewContext.model_validate({"review_comments": ["mira el null"]})
+    assert context.review_comments == (ReviewComment(body="mira el null"),)
