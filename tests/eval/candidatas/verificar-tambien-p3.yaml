@@ -1,0 +1,6 @@
+# Hipótesis: verificar también los P3 filtra señuelos que hoy se publican sin juicio.
+# Barrido sin red sobre la grabación completa, 7 casos vistos (publicado):
+# recall 1.00 → 1.00, precisión media 0.741 → 0.789, trampas 4 → 3, mismas llamadas.
+# Mejoran l-inventario (0.57→0.67) y m-sesion (0.57→0.80); el resto, igual.
+diales:
+  verifier_require_verified_for: "P0,P1,P2,P3"
