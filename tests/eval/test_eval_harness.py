@@ -46,9 +46,9 @@ from agent_review.domain.models import (
     Owner,
     Severity,
     SkipReason,
-    Verdict,
     VerificationResult,
 )
+from agent_review.domain.models import Verdict as Veredicto
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.llm import (
     LlmContextWindowError,
@@ -2337,7 +2337,7 @@ def test_las_etiquetas_casan_con_lo_que_escribio_el_revisor() -> None:
     suyo = _finding(title="Resta dos veces", why="cobra de menos", fid="a")
     otro = _finding(title="Sin tocar", fid="b")
     corregido = suyo.model_copy(update={"title": "a_cobrar ya es neto", "why_it_matters": "leido"})
-    veredicto = VerificationResult(finding_id="a", verdict=Verdict.CONFIRMED, title="a_cobrar")
+    veredicto = VerificationResult(finding_id="a", verdict=Veredicto.CONFIRMED, title="a_cobrar")
     worded = harness.reviewer_words([suyo, otro], {"a": veredicto})
     publicados = worded([corregido, otro])
     assert publicados == (suyo, otro)
