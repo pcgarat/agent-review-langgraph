@@ -2406,7 +2406,19 @@ def model_defaults_document(published: Mapping[str, object] | None) -> dict[str,
         document["models_registry"] = updated
         models = updated.get("models")
         declared = models if isinstance(models, Mapping) else {}
-    for role, (new, previous) in _MODEL_DEFAULTS_0033.items():
+    _move_role_dials(document, _MODEL_DEFAULTS_0033, declared, actor="migracion-0033")
+    return document
+
+
+def _move_role_dials(
+    document: dict[str, object],
+    changes: Mapping[str, tuple[str, frozenset[str]]],
+    declared: Mapping[object, object] | None,
+    *,
+    actor: str,
+) -> None:
+    """Pasa cada dial de `changes` a su modelo nuevo si guarda uno de los anteriores."""
+    for role, (new, previous) in changes.items():
         key = f"llm_model_{role}"
         current = document.get(key)
         if not isinstance(current, str) or current.strip() not in previous:
@@ -2415,15 +2427,15 @@ def model_defaults_document(published: Mapping[str, object] | None) -> dict[str,
         missing = declared is not None and new not in declared
         if missing or _shares_verifier_model(document, role, new):
             logger.warning(
-                "migracion-0033: %s se queda en %s; %s no está declarado o rompería la "
+                "%s: %s se queda en %s; %s no está declarado o rompería la "
                 "independencia del verificador",
+                actor,
                 key,
                 current,
                 new,
             )
             continue
         document[key] = new
-    return document
 
 
 def _shares_verifier_model(document: Mapping[str, object], role: str, model: str) -> bool:
@@ -2436,6 +2448,42 @@ def _shares_verifier_model(document: Mapping[str, object], role: str, model: str
 
 def _model_defaults(conn: Any) -> None:
     _write_revision(conn, model_defaults_document, "migracion-0033")
+
+
+# Vuelta a los modelos baratos (ADR-0087): los de `0033` cuestan al menos diez veces más
+# por review y la medida no demuestra que encuentren más. El orquestador se queda en
+# `glm5.3-flash`, y `qwen4-max` y `glm5.4` siguen declarados para poder examinarlos.
+_CHEAP_MODELS_0034: Mapping[str, tuple[str, frozenset[str]]] = {
+    "correctness": ("deepseek-v4-flash", frozenset({"qwen4-max"})),
+    "security": ("deepseek-v4-flash", frozenset({"qwen4-max"})),
+    "arch": ("deepseek-v4-flash", frozenset({"qwen4-max"})),
+    "testing": ("deepseek-v4-flash", frozenset({"qwen4-max"})),
+    "performance": ("deepseek-v4-flash", frozenset({"qwen4-max"})),
+    "reliability": ("deepseek-v4-flash", frozenset({"qwen4-max"})),
+    "adversarial": ("deepseek-v4-flash", frozenset({"qwen4-max"})),
+    "verifier": ("glm5.3-flash", frozenset({"glm5.4"})),
+}
+
+
+def cheap_models_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0034`: los diales que puso la `0033`, en un modelo barato.
+
+    Solo cambia un dial que guarda el modelo de la `0033`, con sus mismas
+    salvaguardas: el modelo nuevo está declarado y el verificador no acaba con el
+    de una persona. El registro no se toca.
+    """
+    document = dict(published or {})
+    registry = document.get("models_registry")
+    declared: Mapping[object, object] | None = None
+    if isinstance(registry, Mapping):
+        models = registry.get("models")
+        declared = models if isinstance(models, Mapping) else {}
+    _move_role_dials(document, _CHEAP_MODELS_0034, declared, actor="migracion-0034")
+    return document
+
+
+def _cheap_models(conn: Any) -> None:
+    _write_revision(conn, cheap_models_document, "migracion-0034")
 
 
 def verified_gate_document(published: Mapping[str, object] | None) -> dict[str, object]:
@@ -2615,6 +2663,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(31, "sesiones_del_analista", _analyst_sessions),
     Migration(32, "juez_del_analista", _analyst_judge),
     Migration(33, "diales_de_modelo_actualizados", _model_defaults),
+    Migration(34, "modelos_baratos_hasta_medir", _cheap_models),
     Migration(35, "gate_verifica_p2_y_retiene", _verified_gate),
     Migration(36, "un_veredicto_por_defecto", _site_verdict),
     Migration(37, "impacto_del_defecto", _impact),

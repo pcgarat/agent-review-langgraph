@@ -1,6 +1,6 @@
 # ADR-0085 — Modelos por nodo según coste y capacidad
 
-- **Estado:** Aceptado
+- **Estado:** Sustituido por [ADR-0087](0087-modelos-baratos-en-todos-los-roles.md)
 - **Fecha:** 2026-12-30
 
 ## Contexto

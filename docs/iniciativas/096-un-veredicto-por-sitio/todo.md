@@ -32,7 +32,7 @@ agrupe bien se comprueba en el bloque C.
 
 ## Bloque C — cierre
 
-- [ ] **VS4** Traer la rama de los modelos baratos (`0034`) y resolver las versiones de los
+- [x] **VS4** Traer la rama de los modelos baratos (`0034`) y resolver las versiones de los
       tests de migraciones.
 - [ ] **VS9** Regrabar los siete casos en `grafo` y `completa`. Gasta modelo: lo confirma
       una persona.
