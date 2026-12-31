@@ -62,6 +62,6 @@ con la configuración de fábrica, sin regrabar.
       tests de migraciones.
 - [x] **VS9** Regrabar los siete casos en `grafo` y `completa`. Gasta modelo: lo confirma
       una persona.
-- [ ] **VS10** Medir, `make ci` en verde y cerrar la spec. Contar cuántos confirmados sin
+- [x] **VS10** Medir, `make ci` en verde y cerrar la spec. Contar cuántos confirmados sin
       escenario completo son reales con el verificador nuevo (D7), y mirar si fundir entre ficheros cambia lo
       que casa con las etiquetas.

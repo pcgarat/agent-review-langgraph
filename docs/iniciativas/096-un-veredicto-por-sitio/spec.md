@@ -2,7 +2,7 @@
 
 # Un sitio del código, un veredicto
 
-> **Estado:** aprobada (2026-12-31)
+> **Estado:** implementada (2026-12-31)
 
 ## Objetivo
 
@@ -190,6 +190,15 @@ de la 097 y los modelos baratos. Son 24 defectos en siete casos, y costaron 21,3
 - **D7 se queda.** De 19 confirmados sin escenario completo, 18 son defectos reales. El temor de
   que con `glm5.3-flash` fueran casi todos falsos no se cumple aquí.
 - **`impact` no esconde ninguno de los 24.**
+
+**Al cerrar**, con las catorce que regrabó la enmienda de la 097:
+
+- Ningún sitio queda fuera del tope: el caso mayor tiene 11.
+- `m-pedido` deja un hallazgo por defecto y `token-en-bitacora` se publica en las dos grabaciones.
+- De 19 confirmados sin escenario completo, 14 son defectos etiquetados: la D7 se queda.
+- **Fundir cambia lo que casa con las etiquetas.** El hallazgo que queda puede contar el defecto
+  con otras palabras, y pasó con `embargo-sin-exceso`. Antes de dar un defecto por perdido hay que
+  mirar los fundidos con él.
 
 ## Enmienda: un agrupador para los repetidos lejanos
 

@@ -2,7 +2,7 @@
 
 # El verificador dice si es verdad y si merece un comentario
 
-> **Estado:** aprobada (2026-12-31)
+> **Estado:** implementada (2026-12-31)
 
 ## Objetivo
 
@@ -237,6 +237,11 @@ personas. «En el PR» es tras el cupo del comentario; la tabla de arriba cuenta
   etiquetas; sin eso, `grafo` marcaba 21 y 20.
 - **En `grafo` las personas propusieron más:** 126 hallazgos frente a 107. De los 18 falsos, 8
   son `P3`, que no pasan por el verificador.
+- **La enmienda añade uno o dos falsos.** Sobre estas mismas propuestas, en tres pasadas, el
+  verificador de antes deja 17, 19 y 19, y el nuevo 20, 20 y 19. Los dos encuentran 23.
+- **El límite de 14 falsos en `grafo` se cumple en el PR, no antes del cupo**, que es como se
+  contó al fijarlo: ahí son 18. Se da por bueno porque el aumento viene de las personas.
+- **`impact` no esconde ninguno de los 24.**
 
 **El *sandbox* sigue sin compensar.** Ejecutar código habría zanjado 2 de los 34 hallazgos: los
 que el verificador confirma en unas pasadas y en otras no por no poder seguir el caso hasta el

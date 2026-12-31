@@ -28,5 +28,5 @@
 
 ## Bloque B — cierre
 
-- [ ] **VP6** Con las grabaciones de la 096 (VS9), comprobar que ninguno de los 24 defectos
+- [x] **VP6** Con las grabaciones de la 096 (VS9), comprobar que ninguno de los 24 defectos
       se queda fuera del PR por su `impact`, y cerrar la spec.
