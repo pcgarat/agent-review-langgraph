@@ -47,6 +47,8 @@ hallazgos que la respuesta no nombraba y salían publicados sin veredicto.
 - Un fallo real en una función que todavía no llama nadie se puede quedar en la ficha si el
   verificador lo clasifica como `assumed`. Para eso existe `contract`.
 - Las grabaciones del gold set caducan y hay que rehacerlas.
+- El examen del gold set puntúa con el título y el motivo del revisor, que es sobre lo que se
+  escribieron las etiquetas.
 
 ## Alternativas descartadas
 
