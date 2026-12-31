@@ -67,7 +67,7 @@ from agent_review.domain.tally import finding_tally
 from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
-from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line
+from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line, ci_change, depth_floor
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
 from agent_review.group_diff import group_diff
 from agent_review.group_plan import (
@@ -2730,15 +2730,35 @@ def build_graph(
     def depth(state: ReviewState) -> ReviewState:
         if not orchestrator_on:
             return {}
+        unread = list(state.get("orchestrator_unread") or [])
+        diff = state.get("diff") or ""
+        # El suelo se calcula y no se discute: sin llamada, el mismo diff siempre sale
+        # igual (099 D1, ADR-0096).
+        floor = depth_floor(
+            diff,
+            state.get("coverage"),
+            surfaces=surfaces,
+            ignore=merge_ignore_patterns(scope_ignore),
+        )
+        if floor is not None:
+            return {
+                "review_depth": "full",
+                "review_depth_reason": floor,
+                "orchestrator_unread": unread,
+            }
         admitted = dict(state.get("admitted_personas") or {})
         text, tokens = _ask("depth", state, notebook=_roster_note(admitted))
         parsed = parse_depth(text or "")
-        unread = list(state.get("orchestrator_unread") or [])
         if parsed is None:
             chosen, reason = "full", "no se leyó"
             unread.append("depth")
         else:
             chosen, reason = parsed
+        if chosen == "lite" and (guard := ci_change(diff)) is not None:
+            chosen, reason = (
+                "focused",
+                f"`{guard}` es de CI y no puede ser lite; el modelo: {reason}",
+            )
         update: ReviewState = {
             "review_depth": chosen,
             "review_depth_reason": reason,

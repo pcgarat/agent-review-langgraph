@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from agent_review.domain.models import SkipReason
 from agent_review.gate import (
+    DEPTH_FLOOR_CHURN,
     STANDARDS_FILES,
     STANDARDS_MAX_DIRS,
     admit,
+    ci_change,
+    depth_floor,
     persona_lines,
     standards_candidates,
 )
@@ -231,3 +235,102 @@ def test_un_diff_vacio_da_motivo() -> None:
     assert admit(["correctness"], "").declined_reasons == {
         "correctness": "el diff no tiene ficheros"
     }
+
+
+def _floor(diff: str, **kwargs: object) -> str | None:
+    filtered, coverage = prioritize_diff(diff, merge_ignore_patterns(""))
+    return depth_floor(filtered, coverage, **kwargs)  # type: ignore[arg-type]
+
+
+def _lines(count: int) -> list[str]:
+    return [f"x{index} = {index}" for index in range(count)]
+
+
+def test_el_suelo_cuenta_las_lineas_de_codigo_de_todos_los_ficheros() -> None:
+    mitad = DEPTH_FLOOR_CHURN // 2
+    justo = _block("src/a.py", *_lines(mitad)) + _block("src/b.py", *_lines(mitad))
+    assert _floor(justo) == "suelo: 200 líneas de código"
+    menos = _block("src/a.py", *_lines(mitad)) + _block("src/b.py", *_lines(mitad - 1))
+    assert _floor(menos) is None
+
+
+@pytest.mark.parametrize("path", ["tests/test_a.py", "docs/guia.md", "config/app.yaml"])
+def test_el_suelo_no_cuenta_tests_ni_documentos_ni_configuracion(path: str) -> None:
+    assert _floor(_block(path, *_lines(500))) is None
+
+
+def test_una_migracion_es_suelo_aunque_tenga_una_linea() -> None:
+    diff = _block("src/a.py", "x = 1") + _block("db/migrations/0007_saldo.py", "op.add()")
+    assert _floor(diff) == "suelo: `db/migrations/0007_saldo.py` es una migración"
+
+
+def test_una_migracion_declarada_en_el_perfil_tambien_es_suelo() -> None:
+    diff = _block("esquema/0007.py", "op.add()")
+    assert _floor(diff) is None
+    surfaces = {"data_migration": ["esquema/**"]}
+    assert _floor(diff, surfaces=surfaces) == "suelo: `esquema/0007.py` es una migración"
+
+
+def test_el_test_y_el_documento_de_una_migracion_no_son_una_migracion() -> None:
+    diff = _block("tests/migrations/test_saldo.py", "x") + _block("db/migrations/LEEME.md", "x")
+    assert _floor(diff) is None
+
+
+@pytest.mark.parametrize(
+    "cuerpo",
+    ["Binary files a/app/x.bin and b/app/x.bin differ\n", "GIT binary patch\nliteral 3\nKcmZQz\n"],
+)
+def test_un_binario_es_suelo_porque_no_se_puede_contar(cuerpo: str) -> None:
+    diff = f"diff --git a/app/x.bin b/app/x.bin\nindex 1..2 100644\n{cuerpo}"
+    assert _floor(diff) == "suelo: no se pueden contar los cambios de `app/x.bin`"
+
+
+def test_una_imagen_de_la_documentacion_no_es_suelo() -> None:
+    diff = (
+        "diff --git a/docs/x.png b/docs/x.png\nindex 1..2 100644\n"
+        "Binary files a/docs/x.png and b/docs/x.png differ\n"
+    )
+    assert _floor(diff) is None
+
+
+def test_una_linea_de_codigo_que_habla_de_binarios_no_es_un_binario() -> None:
+    assert _floor(_block("src/a.py", "Binary files a/x and b/x differ")) is None
+
+
+def test_un_renombrado_sin_cambios_no_es_suelo() -> None:
+    diff = (
+        "diff --git a/src/a.py b/src/b.py\nsimilarity index 100%\n"
+        "rename from src/a.py\nrename to src/b.py\n"
+    )
+    assert _floor(diff) is None
+
+
+def test_un_fichero_sin_parche_es_suelo_salvo_que_sea_ruido() -> None:
+    filtered, coverage = prioritize_diff(_block("src/a.py", "x"), merge_ignore_patterns(""))
+    coverage.skipped["uv.lock"] = SkipReason.DEFERRED
+    ignore = merge_ignore_patterns("")
+    assert depth_floor(filtered, coverage, ignore=ignore) is None
+    coverage.skipped["src/enorme.py"] = SkipReason.DEFERRED
+    assert (
+        depth_floor(filtered, coverage, ignore=ignore)
+        == "suelo: no se pueden contar los cambios de `src/enorme.py`"
+    )
+
+
+def test_un_diff_vacio_no_tiene_suelo() -> None:
+    assert _floor("") is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/ci.yml",
+        ".gitlab-ci.yml",
+        "bitbucket-pipelines.yml",
+        "ops/Jenkinsfile",
+        ".circleci/config.yml",
+    ],
+)
+def test_un_cambio_de_ci_se_reconoce_por_la_ruta(path: str) -> None:
+    assert ci_change(_block("src/a.py", "x") + _block(path, "x")) == path
+    assert ci_change(_block("src/ci.yml", "x")) is None

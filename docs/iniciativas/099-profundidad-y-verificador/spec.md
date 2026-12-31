@@ -115,8 +115,10 @@ los tests del escritorio; el resultado es el mismo.
 
 ## Diseño o contrato
 
-- `gate.py` gana una función pura, `depth_floor(changes) -> str | None`, que devuelve el motivo
-  o nada. La llama el nodo `depth` antes de preguntar.
+- `gate.py` gana una función pura, `depth_floor(diff, coverage) -> str | None`, que devuelve el
+  motivo o nada. La llama el nodo `depth` antes de preguntar. Los tests y la documentación no
+  cuentan en ninguno de los tres motivos (enmienda del 2026-12-31: una captura en `docs/` no
+  obliga a una review completa).
 - El estado no cambia: `review_depth` y `review_depth_reason` ya existen. Un hilo a medias se
   lee igual.
 - Con el orquestador apagado (sin modelo) no cambia nada: ya corre como completa.
