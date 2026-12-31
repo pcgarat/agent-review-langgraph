@@ -122,13 +122,34 @@ VERIFIER_SYSTEM = (
 )
 
 VERIFIER_INSTRUCTIONS = """\
-Objeto final (cuando tengas veredicto):
+Recibes hallazgos que pueden describir el mismo fallo: los de un mismo sitio del
+codigo y los que otro lector cree repetidos, quiza en otro fichero. Junta en un
+defecto los que describen el mismo fallo, aunque lo cuenten con otras palabras.
+Dos fallos distintos son dos defectos. Si dudas, separalos. Cada id va en un solo defecto y
+no puede faltar ninguno.
+Objeto final (cuando tengas el veredicto de todos):
 {
-  "verdict": "confirmed|refuted|unproven",
-  "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
-  "evidence": ["file:line cita textual del codigo leido"],
-  "reason": "breve justificacion"
+  "defects": [
+    {
+      "ids": ["id de cada hallazgo que describe este defecto"],
+      "verdict": "confirmed|refuted|unproven",
+      "impact": "obligatorio si confirmed: failure|upkeep|intended|preexisting",
+      "failure_scenario": "obligatorio si failure: entrada/estado -> file:line -> resultado",
+      "evidence": ["file:line cita textual del codigo leido"],
+      "reason": "breve justificacion"
+    }
+  ]
 }
+verdict dice si el hecho es verdad. impact dice que consecuencia tiene:
+- failure: una entrada o un estado concretos dan un resultado incorrecto, pierden
+  datos, abren un agujero de seguridad o impiden usar algo.
+- upkeep: es cierto, pero habla de duplicacion, estilo, complejidad, documentacion
+  o falta de tests.
+- intended: el codigo, su contrato o un test dicen que se hace asi a proposito.
+- preexisting: la base ya lo hacia y este cambio no lo empeora.
+intended y preexisting no valen si otro fichero de este cambio es lo que provoca el
+fallo o lo hace mas frecuente: es failure. Mira tambien los diffs de los ficheros que leas.
+Si dudas entre failure y otro, es failure.
 No afirmes sobre codigo que no hayas leido con read_file o grep.
 git_blame dice si una linea es de este cambio: «anterior a este cambio»
 no lleva autor ni fecha y refuta que el PR la haya introducido.
@@ -172,7 +193,15 @@ _PERSONA_MARKERS = (
 )
 _MARKERS: dict[str, tuple[str, ...]] = {
     **{role: _PERSONA_MARKERS for role in PERSONA_ROLES},
-    "verifier": ('"verdict"', "confirmed", "refuted", "unproven"),
+    "verifier": (
+        '"defects"',
+        '"ids"',
+        '"verdict"',
+        "confirmed",
+        "refuted",
+        "unproven",
+        '"impact"',
+    ),
     "fixer": ('"start_line"',),
     "cli": ("{base_sha}", "/ce-code-review"),
 }

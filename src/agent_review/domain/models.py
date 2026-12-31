@@ -68,6 +68,19 @@ class Verdict(StrEnum):
     UNPROVEN = "unproven"
 
 
+class Impact(StrEnum):
+    """Qué consecuencia tiene un defecto confirmado (097 D2).
+
+    El `Verdict` dice si el hecho es verdad; esto, si es un fallo. Lo que no es
+    `FAILURE` se queda en la ficha, salvo un `P0` o un tema protegido.
+    """
+
+    FAILURE = "failure"
+    UPKEEP = "upkeep"
+    INTENDED = "intended"
+    PREEXISTING = "preexisting"
+
+
 class VerificationResult(BaseModel):
     """Resultado de verificar un hallazgo (009 §5.2).
 
@@ -86,6 +99,18 @@ class VerificationResult(BaseModel):
     # Tramos del hunk que el verificador recibió con el hallazgo, por ruta (048
     # D6): una cita en esas líneas cuenta como servida aunque no leyera el fichero.
     diff_ranges: dict[str, list[tuple[int, int]]] = Field(default_factory=dict)
+    # El modelo confirmó con citas servidas y solo le faltó el escenario de tres partes
+    # (096 D7). Lo escribe `_adjudicate`, nunca el modelo: `hold` no lo esconde.
+    confirmed_without_scenario: bool = False
+    # El modelo contestó `unproven`: leyó y no pudo ni probarlo ni descartarlo (097 D14).
+    # No lo lleva un veredicto que cayó después por la cita o por falta de respuesta.
+    undecided: bool = False
+    # Ids de los hallazgos que el verificador juntó con este porque describen el mismo
+    # defecto, él incluido (096 D3). Vacía: va solo, y el nodo `verify` no lo funde.
+    defect_ids: list[str] = Field(default_factory=list)
+    # Solo con `confirmed` (097 D1). `None`: el modelo no lo dijo, o es un veredicto de
+    # antes; cuenta como `failure`.
+    impact: Impact | None = None
 
 
 # Motivos fijos de un `unproven` que el gate tiene que reconocer sin interpretar
@@ -98,6 +123,25 @@ UNREAD_NO_VERIFIER = "sin verificador en esta review"
 # verificar. El veredicto no es que no pudo leer: es que no llegó a mirarlo.
 # Con `hold` no se publica (decisión 6); el motivo es propio para contarlo aparte.
 UNREAD_NOT_SELECTED = "sin verificar: fuera del tope del verificador"
+# 096 D7: leyó y confirmó, pero su escenario no tiene las tres partes.
+CONFIRMED_WITHOUT_SCENARIO = "confirmado sin un escenario completo"
+# 097 D14: un `P0` o un tema protegido que leyó y dejó sin decidir.
+SERIOUS_UNDECIDED = "grave, y el verificador no pudo probarlo ni descartarlo"
+# El verificador contestó, o cerró sin contestar, y de este hallazgo no hay veredicto:
+# el bucle acabó sin el objeto final, o la respuesta no dice nada claro de él (096 D6).
+NO_VERDICT_AT_CAP = "sin veredicto antes del tope"
+NO_VERDICT_FROM_MODEL = "sin veredicto del modelo"
+NO_VERDICT_UNNAMED = "sin veredicto: la respuesta no nombra este hallazgo"
+NO_VERDICT_REPEATED = "sin veredicto: la respuesta lo pone en dos defectos"
+NO_VERDICT_UNKNOWN = "veredicto desconocido"
+NO_VERDICT_REASONS = frozenset(
+    {NO_VERDICT_AT_CAP, NO_VERDICT_FROM_MODEL, NO_VERDICT_UNNAMED, NO_VERDICT_REPEATED}
+)
+
+
+def keeps_severity(finding: Finding) -> bool:
+    """¿El `impact` no puede bajarlo? Un `P0` o un tema protegido (097 D4)."""
+    return finding.severity is Severity.P0 or finding.protected_subject is not None
 
 
 def could_not_read(reason: str | None) -> bool:
@@ -116,6 +160,26 @@ def could_not_read(reason: str | None) -> bool:
     # El nodo añade el error tras dos puntos (`UNREAD_FAILED: exc`); un detalle
     # vacío deja `UNREAD_FAILED:` y sigue siendo un fallo del verificador.
     return text == UNREAD_FAILED or text.startswith(UNREAD_FAILED + ":")
+
+
+def no_verdict(reason: str | None) -> bool:
+    """¿El motivo dice que nadie llegó a juzgar el hallazgo?"""
+    text = (reason or "").strip()
+    return text in NO_VERDICT_REASONS or text.startswith(f"{NO_VERDICT_UNKNOWN}:")
+
+
+def published_when_held(cause: str | None) -> bool:
+    """¿Se publica degradado aunque la política sea `hold`?
+
+    Lo que el verificador no pudo leer (073 D5) y lo que confirmó sin escribir el
+    escenario completo (096 D7): esconder cualquiera de los dos taparía un defecto por
+    un motivo que no habla del defecto. Tampoco se esconde lo que se quedó sin veredicto
+    (`no_verdict`): que el modelo olvide un id no dice nada del hallazgo. Un `unproven` que
+    sí contestó el modelo solo se publica si es grave (097 D14).
+    """
+    if could_not_read(cause) or no_verdict(cause):
+        return True
+    return (cause or "").strip() in (CONFIRMED_WITHOUT_SCENARIO, SERIOUS_UNDECIDED)
 
 
 def unread_not_selected(reason: str | None) -> bool:

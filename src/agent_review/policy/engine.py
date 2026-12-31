@@ -9,14 +9,18 @@ from typing import Any
 import yaml
 
 from agent_review.domain.models import (
+    UNREAD_NO_VERIFIER,
     AutofixClass,
     Finding,
     FindingAction,
+    Impact,
     ProtectedSubject,
     PublicationMode,
     Severity,
     Verification,
-    could_not_read,
+    keeps_severity,
+    published_when_held,
+    unread_not_selected,
 )
 from agent_review.globs import path_matches
 
@@ -65,6 +69,13 @@ _ONE_STEP_DOWN = {
     Severity.P3: Severity.P3,
 }
 
+# 097 D3: lo cierto que no es un fallo baja a `P3` y se queda en la ficha.
+_LOWERED_IMPACT = {
+    Impact.UPKEEP: "cierto, pero es de mantenimiento",
+    Impact.INTENDED: "cierto, pero es así a propósito",
+    Impact.PREEXISTING: "cierto, pero ya estaba antes del PR",
+}
+
 
 @dataclass(frozen=True)
 class PolicyResult:
@@ -93,12 +104,18 @@ class _GateOutcome:
     severity_reason: str
     publication: PublicationMode
     degraded: bool
-    # Regla del gate que decide la publicación (`gate:hold`, `gate:refuted`).
+    # Regla del gate que decide la publicación (`gate:hold`, `gate:refuted`,
+    # `gate:impact`).
     matched_rule: str = ""
 
 
+# Lo que el gate rebaja cuando la review no tiene verificador. Lo demás del umbral pide
+# un veredicto que nadie puede dar, así que se queda como lo puso la persona (ADR-0088).
+_GATED_WITHOUT_VERIFIER = frozenset({Severity.P0, Severity.P1})
+
+
 def _cause_note(cause: str | None) -> str:
-    """Cola del motivo que dice por qué el verificador no pudo leer (073 D7)."""
+    """Cola del motivo que dice por qué no hay veredicto positivo (073 D7, 096 D7)."""
     text = (cause or "").strip()
     return f" ({text})" if text else ""
 
@@ -316,7 +333,12 @@ class PolicyEngine:
         patterns = [str(p) for p in self._guards.get("never_auto_paths", [])]
         return any(path_matches(file, pattern) for pattern in patterns)
 
-    def _apply_gate(self, finding: Finding, unverified_cause: str | None = None) -> _GateOutcome:
+    def _apply_gate(
+        self,
+        finding: Finding,
+        unverified_cause: str | None = None,
+        impact: Impact | None = None,
+    ) -> _GateOutcome:
         """Severidad efectiva y modo de publicacion (011, 073). Sin bloque: no-op."""
         if self._gate is None:
             return _GateOutcome(
@@ -342,13 +364,27 @@ class PolicyEngine:
 
         require: frozenset[Severity] = self._gate["require_verified_for"]
         verified: frozenset[Verification] = self._gate["verified"]
-        if finding.severity in require and finding.verification not in verified:
+        nobody_to_ask = (
+            unverified_cause == UNREAD_NO_VERIFIER
+            and finding.severity not in _GATED_WITHOUT_VERIFIER
+        )
+        if (
+            finding.severity in require
+            and finding.verification not in verified
+            and not nobody_to_ask
+        ):
             # 073 D4/D5: un `unproven` que leyó se esconde con `hold`; el que no
-            # pudo leer (presupuesto, fallo, sin verificador) se publica degradado
-            # en cualquier caso. Esconder un P0 porque el verificador no pudo
-            # trabajar sería peor que publicarlo un escalón abajo.
-            if self._gate["on_unverified"] == "hold" and not could_not_read(unverified_cause):
-                reason = "sin publicar: el verificador no confirmó el hallazgo después de leer"
+            # pudo leer (presupuesto, fallo, sin verificador), se quedó sin veredicto o
+            # confirmó sin un escenario completo (096 D7) se publica degradado siempre.
+            # Esconder un P0 porque el verificador no pudo trabajar, o escribió mal
+            # su respuesta, sería peor que publicarlo un escalón abajo.
+            if self._gate["on_unverified"] == "hold" and not published_when_held(unverified_cause):
+                # Lo que el tope dejó fuera también se esconde, pero nadie lo leyó.
+                reason = (
+                    "sin publicar" + _cause_note(unverified_cause)
+                    if unread_not_selected(unverified_cause)
+                    else "sin publicar: el verificador no confirmó el hallazgo después de leer"
+                )
                 return _GateOutcome(
                     severity=finding.severity,
                     severity_reason=reason,
@@ -365,13 +401,23 @@ class PolicyEngine:
                 )
             else:
                 reason = f"sin verificacion: {finding.severity.value} degradado a {severity.value}"
-            if could_not_read(unverified_cause):
+            if published_when_held(unverified_cause) or unread_not_selected(unverified_cause):
                 reason += _cause_note(unverified_cause)
             return _GateOutcome(
                 severity=severity,
                 severity_reason=reason,
                 publication=PublicationMode.FULL,
                 degraded=True,
+            )
+
+        lowered = _LOWERED_IMPACT.get(impact) if impact is not None else None
+        if lowered is not None and finding.verification in verified and not keeps_severity(finding):
+            return _GateOutcome(
+                severity=Severity.P3,
+                severity_reason=f"sin publicar: {lowered}",
+                publication=PublicationMode.DROP,
+                degraded=False,
+                matched_rule="gate:impact",
             )
 
         return _GateOutcome(
@@ -381,14 +427,23 @@ class PolicyEngine:
             degraded=False,
         )
 
-    def decide(self, finding: Finding, *, unverified_cause: str | None = None) -> PolicyResult:
+    def decide(
+        self,
+        finding: Finding,
+        *,
+        unverified_cause: str | None = None,
+        impact: Impact | None = None,
+    ) -> PolicyResult:
         """Decide la acción y la publicación de un hallazgo (073: con su motivo).
 
         `unverified_cause` es el `reason` del `VerificationResult` cuando el
         veredicto fue `unproven`. El motor solo distingue los motivos fijos
-        (`could_not_read`); no interpreta la prosa del verificador.
+        (`published_when_held`); no interpreta la prosa del verificador.
+
+        `impact` es la consecuencia que dio el verificador a un confirmado (097 D3): si
+        no es un fallo, baja a `P3` y no se publica en el PR. Sigue en la ficha.
         """
-        gate = self._apply_gate(finding, unverified_cause)
+        gate = self._apply_gate(finding, unverified_cause, impact)
 
         if gate.publication is PublicationMode.DROP:
             return PolicyResult(

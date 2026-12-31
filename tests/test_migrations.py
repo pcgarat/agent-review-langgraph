@@ -35,8 +35,10 @@ from agent_review.migrations import (
     bindings_to_dials,
     cheap_models_document,
     effective_max_autonomy,
+    grouper_document,
     groups_document,
     guide_document,
+    impact_document,
     instructions_without_cap,
     langsmith_document,
     lens_document,
@@ -53,8 +55,11 @@ from agent_review.migrations import (
     runtime_document,
     seed_copy,
     seeded_document,
+    site_verdict_document,
+    verified_gate_document,
     verifier_budget_document,
     verifier_concurrent_document,
+    whole_change_document,
     with_document,
 )
 from agent_review.models_config import (
@@ -132,6 +137,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = groups_document(orchestrator_document(output_caps_document(migrated)))
     migrated = langsmith_document(verifier_budget_document(migrated))
     migrated = orchestrator_guides_document(verifier_concurrent_document(migrated))
+    migrated = grouper_document(migrated)
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     # Los del analista (090 AN12) tampoco: sus valores de fábrica son provisionales, y
@@ -277,12 +283,18 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
             assert factory != bare
             continue
         if name == "autonomy_policy":
-            # 073 D4: el valor de fábrica es la semilla con `degrade_to: step`; la
-            # migración conserva la semilla (es historia).
+            # 073 D4 y ADR-0088: el valor de fábrica es la semilla con
+            # `degrade_to: step`, P0–P2 y `hold`; la migración conserva la semilla
+            # (es historia).
             # Y `default_action: escalate`, la del despliegue de referencia.
             factory = seed_copy(seed)
             factory["default_action"] = "escalate"
-            factory["severity_gate"] = {**factory["severity_gate"], "degrade_to": "step"}
+            factory["severity_gate"] = {
+                **factory["severity_gate"],
+                "require_verified_for": ["P0", "P1", "P2"],
+                "on_unverified": "hold",
+                "degrade_to": "step",
+            }
             assert getattr(settings, name) == factory
             assert getattr(settings, name) != seed
             continue
@@ -763,6 +775,166 @@ def test_0034_sin_el_modelo_barato_declarado_deja_el_dial() -> None:
     assert migrated["llm_model_correctness"] == "deepseek-v4-flash"
 
 
+def test_0035_lo_sembrado_pasa_a_verificar_p2_y_retener() -> None:
+    from agent_review.policy.engine import validate_policy_document
+
+    published = {
+        "autonomy_policy": seed_copy(AUTONOMY_POLICY_SEED),
+        "verifier_require_verified_for": "P0,P1",
+        "verifier_max_findings": SEED_VALUES["verifier_max_findings"],
+        "nota": "no se borra",
+    }
+    before = json.loads(json.dumps(published))
+    migrated = verified_gate_document(published)
+    assert published == before
+    assert verified_gate_document(migrated) == migrated
+    policy = migrated["autonomy_policy"]
+    assert policy == {  # type: ignore[comparison-overlap]
+        **AUTONOMY_POLICY_SEED,
+        "severity_gate": {
+            **AUTONOMY_POLICY_SEED["severity_gate"],
+            "require_verified_for": ["P0", "P1", "P2"],
+            "on_unverified": "hold",
+        },
+    }
+    assert migrated["verifier_require_verified_for"] == "P0,P1,P2"
+    # Con `hold`, el tope sembrado escondería lo que nadie ha mirado.
+    assert published["verifier_max_findings"] == 5
+    assert migrated["verifier_max_findings"] == Settings().verifier_max_findings
+    assert migrated["nota"] == "no se borra"
+    assert isinstance(policy, dict)
+    validate_policy_document(policy)
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"rules": []},
+        {"rules": [], "severity_gate": {}},
+        {"severity_gate": {"require_verified_for": ["P0"], "on_unverified": "hold"}},
+        {"severity_gate": {"require_verified_for": ["P0", "P1", "P2"], "on_unverified": "hold"}},
+    ],
+)
+def test_0035_no_toca_lo_que_eligio_una_persona(policy: dict[str, object]) -> None:
+    kept = {
+        "autonomy_policy": policy,
+        "verifier_require_verified_for": "P0",
+        "verifier_max_findings": 8,
+    }
+    assert verified_gate_document(kept) == kept
+    assert verified_gate_document(None) == {}
+
+
+def test_0036_cambia_el_contrato_del_verificador_y_conserva_lo_editado() -> None:
+    from agent_review.node_prompts import (
+        VERIFIER_INSTRUCTIONS,
+    )
+
+    seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
+    assert '"defects"' not in seed["verifier"]["instructions"]
+    editado = "Mira primero los tests.\n" + seed["verifier"]["instructions"]
+    migrated = site_verdict_document(
+        {"node_prompts": {**seed, "verifier": {**seed["verifier"], "instructions": editado}}}
+    )
+    prompts = migrated["node_prompts"]
+    assert isinstance(prompts, dict)
+    text = prompts["verifier"]["instructions"]
+    assert text.startswith("Mira primero los tests.\n")
+    # El bloque nuevo es el de fábrica, y el viejo ya no está.
+    ultimo = whole_change_document(grouper_document(impact_document(migrated)))
+    final = ultimo["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    contract = VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0]
+    assert final.count(contract) == 1
+    assert "cuando tengas veredicto" not in text
+    assert "No afirmes sobre codigo" in text
+    assert prompts["verifier"]["system"] == seed["verifier"]["system"]
+    assert prompts["fixer"] == seed["fixer"]
+    # Otra pasada no cambia nada.
+    assert site_verdict_document(migrated) == migrated
+    assert '"defects"' in text
+
+
+def test_0037_anade_el_impacto_y_conserva_lo_editado() -> None:
+    from agent_review.node_prompts import complete_node_prompts, validate_node_prompts
+
+    seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
+    seed["verifier"]["instructions"] = "Lee los tests.\n" + seed["verifier"]["instructions"]
+    before = site_verdict_document({"node_prompts": seed})
+    migrated = impact_document(before)
+    assert impact_document(migrated) == migrated
+    prompts = migrated["node_prompts"]
+    assert isinstance(prompts, dict)
+    text = prompts["verifier"]["instructions"]
+    assert text.startswith("Lee los tests.\n")
+    assert text.count('"impact"') == 1
+    assert "obligatorio si confirmed: entrada" not in text
+    assert validate_node_prompts(complete_node_prompts(prompts))["verifier"]["instructions"]
+
+    # Con el bloque reescrito por una persona, va al final y no borra nada.
+    propio = '{"defects": [{"ids": [], "verdict": "confirmed|refuted|unproven"}]}'
+    suyo = {"node_prompts": {"verifier": {"system": "s", "instructions": propio}}}
+    texto = impact_document(suyo)["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    assert texto.startswith(propio)
+    assert '"impact"' in texto and "preexisting" in texto
+    assert impact_document(None) == {}
+
+
+def test_0038_enciende_el_agrupador_solo_si_su_modelo_esta_declarado() -> None:
+    from agent_review.node_prompts import VERIFIER_INSTRUCTIONS
+
+    modelo = "deepseek-v4-flash-revisor"
+
+    def dial(document: dict[str, object]) -> object:
+        return grouper_document(document)["llm_model_grouper"]
+
+    # Sin registro publicado manda el de fábrica, que lo declara.
+    assert dial({}) == modelo
+    assert dial({"models_registry": {"models": {modelo: {}}}}) == modelo
+    assert dial({"models_registry": {"models": {"otro": {}}}}) == "off"
+    assert dial({"models_registry": {}}) == "off"
+    assert dial({"llm_model_grouper": ""}) == ""
+
+    # El verificador deja de creer que todo es del mismo sitio.
+    seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
+    antes = impact_document(site_verdict_document({"node_prompts": seed}))
+    despues = grouper_document(antes)
+    texto = despues["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    assert texto.startswith(VERIFIER_INSTRUCTIONS.split("Objeto final", 1)[0])
+    assert grouper_document(despues) == despues
+    propio = {"node_prompts": {"verifier": {"instructions": "lo mio"}}}
+    assert grouper_document(propio)["node_prompts"] == propio["node_prompts"]
+
+
+def test_0039_la_causa_puede_estar_en_otro_fichero_del_cambio() -> None:
+    from agent_review.node_prompts import VERIFIER_INSTRUCTIONS
+
+    seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
+    antes = grouper_document(impact_document(site_verdict_document({"node_prompts": seed})))
+    despues = whole_change_document(antes)
+    texto = despues["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    contrato = VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0]
+    assert texto.startswith(contrato)
+    assert whole_change_document(despues) == despues
+    # Sin la regla de la duda, la frase va al final y no borra nada.
+    propio = {"node_prompts": {"verifier": {"system": "s", "instructions": "lo mio"}}}
+    suyo = whole_change_document(propio)["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    assert suyo.startswith("lo mio\n\nintended y preexisting no valen")
+    assert whole_change_document(None) == {}
+
+
+def test_0036_un_contrato_reescrito_por_una_persona_recibe_el_nuevo_al_final() -> None:
+    propio = 'Responde {"verdict": "confirmed|refuted|unproven"} y nada mas.'
+    document = {"node_prompts": {"verifier": {"system": "s", "instructions": propio}}}
+    prompts = site_verdict_document(document)["node_prompts"]
+    assert isinstance(prompts, dict)
+    text = prompts["verifier"]["instructions"]
+    assert text.startswith(propio)
+    assert "sustituye a cualquier otro" in text
+    assert '"defects"' in text
+    assert site_verdict_document(None) == {}
+    assert site_verdict_document({"log_level": "INFO"}) == {"log_level": "INFO"}
+
+
 @_pg
 def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None:
     apply_migrations(conn)
@@ -775,7 +947,7 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert apply_migrations(conn) == [33, 34]
+    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38, 39]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)
@@ -793,16 +965,15 @@ def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> 
         "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
-    # Sin la `0033` ni la `0034` tampoco: cambian los diales que deja la `0017`, y van
-    # siempre después.
-    late_ones = {17, 33, 34}
+    # Sin las de `0033` a `0039`: cambian diales ya sembrados y van después.
+    late_ones = {17, 33, 34, 35, 36, 37, 38, 39}
     without = tuple(migration for migration in MIGRATIONS if migration.version not in late_ones)
     assert apply_migrations(conn, without) == [
         version for version in _VERSIONS if version not in late_ones
     ]
     mid = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" in mid["models_registry"]
-    assert apply_migrations(conn) == [17, 33, 34]
+    assert apply_migrations(conn) == [17, 33, 34, 35, 36, 37, 38, 39]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" not in late["models_registry"]
     for role in ("correctness", "fixer", "verifier"):
@@ -953,6 +1124,10 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
                 instructions_without_cap,  # 18
                 guide_document,  # 19
                 orchestrator_guides_document,  # 28
+                site_verdict_document,  # 36
+                impact_document,  # 37
+                grouper_document,  # 38
+                whole_change_document,  # 39
             ):
                 document = build(document)
             assert row["overrides"][name] == document["node_prompts"]
@@ -963,6 +1138,11 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
             assert isinstance(expected, dict)
             expected = registry_with_role_models(expected)
             expected.pop("bindings", None)
+            assert row["overrides"][name] == expected
+            assert expected != bare
+            continue
+        if name == "autonomy_policy":
+            expected = verified_gate_document({name: bare})[name]  # 35
             assert row["overrides"][name] == expected
             assert expected != bare
             continue

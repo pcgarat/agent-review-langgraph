@@ -24,7 +24,7 @@ def _job(finding_id: str) -> tuple[str, Finding, dict[str, Any]]:
 
 def _checked(finding_id: str, tokens: int = 10) -> _Checked:
     return _Checked(
-        result=VerificationResult(finding_id=finding_id, verdict=Verdict.REFUTED, reason="ok"),
+        results=(VerificationResult(finding_id=finding_id, verdict=Verdict.REFUTED, reason="ok"),),
         tokens=tokens,
         cached=tokens // 2,
         usage=ToolUsage(turns=1, tool_calls=1, bytes_served=1, files_read=[finding_id]),

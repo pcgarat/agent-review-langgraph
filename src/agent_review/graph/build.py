@@ -9,10 +9,11 @@ import re
 import shlex
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, TypedDict
+from itertools import pairwise
+from typing import Annotated, Any, Literal, TypedDict, TypeVar
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
@@ -23,7 +24,9 @@ from agent_review.adapters.diff_parser import FileDiff, parse_unified_diff
 from agent_review.adapters.tool_loop import LoopResult, citation_line, citation_path
 from agent_review.diff_source import DiffSource, DiffUnreadable
 from agent_review.domain.models import (
+    CONFIRMED_WITHOUT_SCENARIO,
     PENDING_ACTIONS,
+    SERIOUS_UNDECIDED,
     UNREAD_FAILED,
     UNREAD_NO_BUDGET,
     UNREAD_NO_VERIFIER,
@@ -42,6 +45,7 @@ from agent_review.domain.models import (
     FixStatus,
     FixWaitRequest,
     HitlDecision,
+    Impact,
     PendingDecision,
     PublicationMode,
     ReviewContext,
@@ -55,6 +59,8 @@ from agent_review.domain.models import (
     Verdict,
     Verification,
     VerificationResult,
+    keeps_severity,
+    no_verdict,
 )
 from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
@@ -94,13 +100,14 @@ from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.chat import ChatPort
 from agent_review.ports.context import Reading, ReadingRegistry
 from agent_review.ports.fixer import FixerPort
+from agent_review.ports.grouper import GrouperPort, Grouping
 from agent_review.ports.llm import FingerprintMismatch, LlmPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
-from agent_review.ranking import PUBLISH_QUOTA, Block, blocks, quota, rank_key
+from agent_review.ranking import PUBLISH_QUOTA, Block, blocks, join_groups, quota, rank_key
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -478,11 +485,15 @@ def _fixer_tokens(fixer: object) -> int:
     return value if isinstance(value, int) and value > 0 else 0
 
 
+# Lo que un trabajo de `_check_all` verifica: el nodo pasa los hallazgos de un sitio.
+_Work = TypeVar("_Work")
+
+
 @dataclass(frozen=True)
 class _Checked:
-    """Lo que deja la verificación de un candidato: veredicto y gasto de su llamada."""
+    """Lo que deja la verificación de un sitio: sus veredictos y el gasto de la llamada."""
 
-    result: VerificationResult
+    results: tuple[VerificationResult, ...]
     tokens: int
     cached: int | None
     usage: ToolUsage | None
@@ -490,25 +501,26 @@ class _Checked:
 
 def _check_all(
     verifier: Any,
-    jobs: Sequence[tuple[str, Finding, dict[str, Any]]],
-    check: Callable[[Any, Finding, dict[str, Any]], _Checked],
+    jobs: Sequence[tuple[str, _Work, dict[str, Any]]],
+    check: Callable[[Any, _Work, dict[str, Any]], _Checked],
     *,
     width: int,
 ) -> dict[str, _Checked]:
-    """Verifica los candidatos, hasta `width` a la vez (080 D3).
+    """Verifica los sitios, hasta `width` a la vez (080 D3, 096 D3).
 
+    Un trabajo es la clave del sitio, lo que se verifica y los argumentos de más.
     Cada rama usa su propia bifurcación del verificador (`fork`), porque el nodo lee
     `last_*` después de cada llamada, y corre en una copia del contexto del nodo,
     para que sus llamadas cuelguen de él en la traza y respeten el dial de LangSmith
-    (ADR-0075). Sin `fork`, con `width` 1 o con un solo candidato, va en serie.
+    (ADR-0075). Sin `fork`, con `width` 1 o con un solo sitio, va en serie.
 
-    Un error transitorio para el reparto: no sale ningún candidato más, se espera a
-    los que están en curso y se relanza el del primer candidato que falló.
+    Un error transitorio para el reparto: no sale ningún sitio más, se espera a los
+    que están en curso y se relanza el del primero que falló.
     """
     fork = getattr(verifier, "fork", None)
     if width <= 1 or len(jobs) <= 1 or not callable(fork):
-        return {finding_id: check(verifier, finding, extra) for finding_id, finding, extra in jobs}
-    order = {finding_id: index for index, (finding_id, _f, _e) in enumerate(jobs)}
+        return {key: check(verifier, work, extra) for key, work, extra in jobs}
+    order = {key: index for index, (key, _work, _extra) in enumerate(jobs)}
     queue = list(jobs)
     done: dict[str, _Checked] = {}
     failed: dict[str, BaseException] = {}
@@ -516,20 +528,20 @@ def _check_all(
     with ThreadPoolExecutor(max_workers=min(width, len(jobs))) as pool:
 
         def launch() -> None:
-            finding_id, finding, extra = queue.pop(0)
+            key, work, extra = queue.pop(0)
             context = contextvars.copy_context()
-            running[pool.submit(context.run, check, fork(), finding, extra)] = finding_id
+            running[pool.submit(context.run, check, fork(), work, extra)] = key
 
         while queue and len(running) < width:
             launch()
         while running:
             finished, _pending = wait(running, return_when=FIRST_COMPLETED)
             for future in finished:
-                finding_id = running.pop(future)
+                key = running.pop(future)
                 try:
-                    done[finding_id] = future.result()
+                    done[key] = future.result()
                 except BaseException as exc:
-                    failed[finding_id] = exc
+                    failed[key] = exc
             while queue and not failed and len(running) < width:
                 launch()
     if failed:
@@ -806,6 +818,44 @@ def _merge_findings(
     return merged, grounded_ids
 
 
+def _representative(
+    group: Sequence[Finding], *, files: Mapping[str, FileDiff] | None = None
+) -> Finding:
+    """El hallazgo que queda de un grupo (ADR-0014). Lo usan `merge` y `verify` (096 D5).
+
+    Con `files` va delante el que está en una línea añadida: es el único que puede salir en
+    línea. `merge` no lo pasa: allí el grupo es del mismo sitio.
+    """
+
+    def anchored(finding: Finding) -> bool:
+        diff = (files or {}).get(finding.file)
+        return diff is not None and finding.line in diff.added
+
+    # La evidencia mas rica; a igualdad, el primero en orden canonico (el de `max`
+    # estable).
+    representative = max(group, key=lambda f: (anchored(f), len(f.evidence)))
+    # 011 §5.3: el gate debe ver el veredicto mas fuerte del grupo.
+    strongest = max(group, key=lambda f: _VERIFICATION_RANK[f.verification])
+    update: dict[str, Any] = {}
+    if strongest.verification is not representative.verification:
+        update["verification"] = strongest.verification
+        update["verification_evidence"] = list(strongest.verification_evidence)
+        if strongest.failure_scenario:
+            update["failure_scenario"] = strongest.failure_scenario
+    # La copia con mas evidencia no puede tapar un tema protegido ni una
+    # severidad mas grave: la politica y el bloqueo del fix leen el merge.
+    severe = min(group, key=lambda f: _SEVERITY_ORDER[f.severity])
+    if severe.severity is not representative.severity:
+        update["severity"] = severe.severity
+    protected = next(
+        (member.protected_subject for member in group if member.protected_subject is not None),
+        None,
+    )
+    if protected is not None and protected is not representative.protected_subject:
+        update["protected_subject"] = protected
+    return representative.model_copy(update=update) if update else representative
+
+
 def _merge_groups(
     findings: list[Finding],
     sources: dict[str, str],
@@ -860,28 +910,8 @@ def _merge_groups(
     merged: list[Finding] = []
     grounded_ids: list[str] = []
     for group in groups:
-        # Representante: la evidencia mas rica; a igualdad, el primero en orden
-        # canonico (el de `max` estable).
-        representative = max(group, key=lambda f: len(f.evidence))
-        # 011 §5.3: el gate debe ver el veredicto mas fuerte del grupo.
-        strongest = max(group, key=lambda f: _VERIFICATION_RANK[f.verification])
+        representative = _representative(group)
         update: dict[str, Any] = {}
-        if strongest.verification is not representative.verification:
-            update["verification"] = strongest.verification
-            update["verification_evidence"] = list(strongest.verification_evidence)
-            if strongest.failure_scenario:
-                update["failure_scenario"] = strongest.failure_scenario
-        # La copia con mas evidencia no puede tapar un tema protegido ni una
-        # severidad mas grave: la politica y el bloqueo del fix leen el merge.
-        severe = min(group, key=lambda f: _SEVERITY_ORDER[f.severity])
-        if severe.severity is not representative.severity:
-            update["severity"] = severe.severity
-        protected = next(
-            (member.protected_subject for member in group if member.protected_subject is not None),
-            None,
-        )
-        if protected is not None and protected is not representative.protected_subject:
-            update["protected_subject"] = protected
         grounded = any(source_of(member) in grounded_personas for member in group)
         # 070 D3: el alcance es un hecho L0 del merge, no lo que dijo el modelo. Un
         # grupo grounded conserva el suyo: tooling ya lo calculó con su reancla.
@@ -1023,6 +1053,10 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
     Hace falta al menos una cita, y una sola a un fichero no servido sigue
     tumbando el veredicto. Al refutar no se perdona: refutar retira el hallazgo y
     pide toda la prueba.
+
+    El escenario solo se le pide a un fallo (`impact`, 097 D6). Un `CONFIRMED` con
+    citas servidas al que solo le falta el escenario lleva
+    `confirmed_without_scenario`: la política no lo esconde con `hold` (096 D7).
     """
     if result.verdict is Verdict.UNPROVEN:
         return result
@@ -1035,8 +1069,12 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
         reason = f"{result.reason}; {note}" if result.reason else note
         return result.model_copy(update={"verdict": Verdict.UNPROVEN, "reason": reason})
 
-    if result.verdict is Verdict.CONFIRMED and not _has_three_part_scenario(
-        result.failure_scenario
+    # 097 D6: una duplicación no tiene entrada ni resultado incorrecto que contar.
+    failure = result.impact in (None, Impact.FAILURE)
+    if (
+        result.verdict is Verdict.CONFIRMED
+        and failure
+        and not _has_three_part_scenario(result.failure_scenario)
     ):
         note = "CONFIRMED sin failure_scenario de tres partes"
         reason = f"{result.reason}; {note}" if result.reason else note
@@ -1045,6 +1083,7 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
                 "verdict": Verdict.UNPROVEN,
                 "reason": reason,
                 "failure_scenario": None,
+                "confirmed_without_scenario": True,
             }
         )
     return result
@@ -1118,22 +1157,76 @@ def _require_verified_for(
     return _DEFAULT_REQUIRE_VERIFIED_FOR
 
 
-def _verification_candidates(
+def _sites(findings: Sequence[Finding]) -> list[list[Finding]]:
+    """Qué hallazgos van juntos al verificador: los del mismo sitio (096 D1).
+
+    Es la cercanía. `_joined_sites` le suma lo que propone el agrupador. Los grupos, y
+    los hallazgos de cada uno, salen en su orden de llegada. Las anclas cercanas se
+    encadenan sin fin: un bloque de más de `_MAX_JOINED` se parte por líneas.
+    """
+    position = {id(finding): index for index, finding in enumerate(findings)}
+    sites = [
+        sorted(part, key=lambda f: position[id(f)])
+        for block in blocks(findings, {})
+        for part in _split_block(block.findings)
+    ]
+    return sorted(sites, key=lambda site: position[id(site[0])])
+
+
+# Hallazgos que lleva como mucho un sitio (096 D12): uno enorme agotaría los turnos del
+# verificador y se quedarían todos sin veredicto.
+_MAX_JOINED = 15
+
+
+def _split_block(findings: Sequence[Finding]) -> list[list[Finding]]:
+    """Un bloque en tramos seguidos de `_MAX_JOINED` como mucho, de tamaño parecido."""
+    ordered = sorted(findings, key=lambda f: (f.line, _finding_id(f)))
+    parts = -(-len(ordered) // _MAX_JOINED)
+    bounds = [len(ordered) * n // parts for n in range(parts + 1)]
+    return [ordered[low:high] for low, high in pairwise(bounds)]
+
+
+def _joined_sites(
+    findings: Sequence[Finding], proposed: Sequence[Sequence[int]]
+) -> list[list[Finding]]:
+    """Los sitios de `_sites`, unidos por lo que propone el agrupador (096 D8, D12).
+
+    `proposed` lleva posiciones de `findings`. Si una unión pasa de `_MAX_JOINED`,
+    sus sitios se quedan como estaban.
+    """
+    sites = _sites(findings)
+    if not proposed:
+        return sites
+    position = {id(finding): index for index, finding in enumerate(findings)}
+    home = {position[id(finding)]: n for n, site in enumerate(sites) for finding in site}
+    links = join_groups(
+        [[home[index] for index in group if index in home] for group in proposed]
+        + [[n] for n in range(len(sites))]
+    )
+    joined: list[list[Finding]] = []
+    for numbers in links:
+        members = [finding for n in numbers for finding in sites[n]]
+        if len(numbers) > 1 and len(members) > _MAX_JOINED:
+            joined.extend(sites[n] for n in numbers)
+        else:
+            joined.append(sorted(members, key=lambda f: position[id(f)]))
+    return sorted(joined, key=lambda site: position[id(site[0])])
+
+
+def _eligible(
     findings: Sequence[Finding],
     *,
     grounded: set[str],
     existing: Mapping[str, VerificationResult],
     threshold: frozenset[Severity],
-    max_findings: int,
     required: Mapping[str, bool] | None = None,
     block_personas: Mapping[str, Sequence[str]] | None = None,
-) -> tuple[set[str], list[str]]:
-    """Ids a verificar y los títulos que el tope dejó fuera pese a pedirlo (065 D14).
+) -> list[Finding]:
+    """Los hallazgos que se pueden verificar, del más grave al menos.
 
-    Entra quien está en el umbral o trae `requires_verification`. El tope corta en
-    el orden de `rank_key` sin el escalón del veredicto (073 D6): severidad,
-    personas distintas del bloque, confianza, fichero y línea. Lo que el tope deja
-    fuera y la persona había pedido se nombra en el resumen.
+    Entra quien está en el umbral o trae `requires_verification`. El orden es el de
+    `rank_key` sin el escalón del veredicto (073 D6): severidad, personas distintas del
+    bloque, confianza, fichero y línea.
     """
     asked = {finding_id for finding_id, flag in (required or {}).items() if flag}
     personas = block_personas or {}
@@ -1151,10 +1244,109 @@ def _verification_candidates(
             with_verdict=False,
         )
     )
-    limit = max(0, max_findings)
-    chosen = eligible[:limit]
-    omitted = [finding.title for finding in eligible[limit:] if _finding_id(finding) in asked]
-    return {_finding_id(finding) for finding in chosen}, omitted
+    return eligible
+
+
+def _admit(
+    eligible: Sequence[Finding],
+    sites: Sequence[Sequence[Finding]],
+    *,
+    max_findings: int,
+    required: Mapping[str, bool] | None = None,
+) -> tuple[list[list[Finding]], list[str]]:
+    """Los sitios a verificar y los títulos que el tope dejó fuera pese a pedirlo (065 D14).
+
+    El tope cuenta **sitios**, no hallazgos (096 D2): los de uno gastan uno y entran
+    todos, para que un defecto visto por cuatro personas no deje fuera a otros tres.
+    `eligible` va por gravedad, así que cada sitio entra por su mejor candidato. Lo que
+    el tope deja fuera y la persona había pedido se nombra en el resumen.
+    """
+    admitted = [list(site) for site in sites[: max(0, max_findings)]]
+    inside = {id(finding) for site in admitted for finding in site}
+    omitted = [
+        finding.title
+        for finding in eligible
+        if id(finding) not in inside and (required or {}).get(_finding_id(finding))
+    ]
+    return admitted, omitted
+
+
+def _settle(
+    site: Sequence[Finding], raws: Sequence[VerificationResult]
+) -> tuple[VerificationResult, ...]:
+    """Adjudica los veredictos de un sitio, uno por defecto (096 D3).
+
+    Todos los hallazgos de un defecto acaban igual: si uno es de un tema protegido,
+    la regla de la 065 vale para el defecto entero. Un id que el puerto no devolvió
+    queda `unproven`.
+    """
+    by_id = {_finding_id(finding): finding for finding in site}
+    raw_by_id = {raw.finding_id: raw for raw in raws}
+    settled: list[VerificationResult] = []
+    for finding_id, finding in by_id.items():
+        raw = raw_by_id.get(finding_id) or VerificationResult(
+            finding_id=finding_id,
+            verdict=Verdict.UNPROVEN,
+            reason=f"{UNREAD_FAILED}: el verificador no devolvió este hallazgo",
+        )
+        members = [by_id[member] for member in raw.defect_ids if member in by_id]
+        guard = next((m for m in members if m.protected_subject is not None), finding)
+        # Se adjudica con el `impact` del modelo: si no dijo `failure`, el contrato no le
+        # pidió el escenario, y exigírselo aquí le quitaría el escalado a algo grave.
+        result = _adjudicate(raw)
+        if any(keeps_severity(member) for member in (*members, finding)):
+            # 097 D4: lo grave se trata como un fallo, diga lo que diga el modelo.
+            result = result.model_copy(update={"impact": None})
+        settled.append(_downgrade_protected(guard, result))
+    return tuple(settled)
+
+
+def _fuse_defects(
+    findings: Sequence[Finding],
+    verifications: Mapping[str, VerificationResult],
+    *,
+    grounded: Collection[str],
+    files: Mapping[str, FileDiff],
+) -> tuple[list[Finding], list[list[Finding]]]:
+    """Deja un hallazgo por defecto, con el veredicto ya estampado (096 D5).
+
+    Solo junta lo que el verificador puso en el mismo defecto (`defect_ids`), nunca
+    por cercanía. Un *grounded* no se funde (D6). El representante ocupa el sitio del
+    primero de los suyos y lleva la confianza más alta del grupo: con la de una copia
+    dudosa, el defecto saldría solo en el resumen. Devuelve también los grupos, en el orden
+    de los hallazgos.
+    """
+    groups: dict[tuple[str, ...], list[Finding]] = {}
+    for index, finding in enumerate(findings):
+        finding_id = _finding_id(finding)
+        result = verifications.get(finding_id)
+        shared = tuple(sorted(result.defect_ids)) if result is not None else ()
+        alone = len(shared) < 2 or finding_id not in shared or finding_id in grounded
+        # La posición separa a los que van solos: dos iguales no se juntan aquí.
+        groups.setdefault(("", str(index)) if alone else shared, []).append(finding)
+    members = list(groups.values())
+    fused: list[Finding] = []
+    for group in members:
+        kept = _representative(group, files=files)
+        confidence = max(finding.confidence for finding in group)
+        if confidence != kept.confidence:
+            kept = kept.model_copy(update={"confidence": confidence})
+        fused.append(kept)
+    return fused, members
+
+
+def _defect_personas(state: ReviewState) -> dict[str, frozenset[str]]:
+    """Personas que vieron cada defecto fundido, por id de hallazgo.
+
+    El orden del cupo cuenta personas distintas (071). Al fundir, las de los hallazgos
+    que se van las conserva el que queda.
+    """
+    sources = state.get("finding_sources") or {}
+    return {
+        finding_id: frozenset(sources[member] for member in result.defect_ids if member in sources)
+        for finding_id, result in (state.get("verifications") or {}).items()
+        if len(result.defect_ids) > 1
+    }
 
 
 def _quoted_citation(item: str) -> bool:
@@ -1322,24 +1514,26 @@ def _budget_lines(state: ReviewState) -> list[str]:
 
     Si las personas se quedaron sin saldo (`budget_exhausted`) o el verificador no
     pudo leer (sin saldo, fallo del modelo), lo dice con cuántos hallazgos
-    quedaron sin verificar. Sin la línea, el lector no puede saberlo.
+    quedaron sin verificar. Sin la línea, el lector no puede saberlo. Lo que el tope
+    dejó fuera no tiene entrada en `verifications`: se cuenta por su decisión.
     """
     exhausted = sorted(state.get("budget_exhausted") or [])
     verifications = state.get("verifications") or {}
     unread_budget = 0
     unread_failed = 0
-    not_selected = 0
+    unjudged = 0
+    not_selected = sum(1 for decision in state.get("decisions") or [] if _left_by_cap(decision))
     for result in verifications.values():
         if result.verdict is not Verdict.UNPROVEN:
             continue
         reason = result.reason.strip()
         if reason == UNREAD_NO_BUDGET:
             unread_budget += 1
-        elif reason == UNREAD_NOT_SELECTED:
-            not_selected += 1
+        elif no_verdict(reason):
+            unjudged += 1
         elif reason == UNREAD_FAILED or reason.startswith(UNREAD_FAILED + ":"):
             unread_failed += 1
-    if not exhausted and not unread_budget and not unread_failed and not not_selected:
+    if not (exhausted or unread_budget or unread_failed or unjudged or not_selected):
         return []
     parts: list[str] = []
     if exhausted:
@@ -1348,9 +1542,16 @@ def _budget_lines(state: ReviewState) -> list[str]:
         parts.append(f"{_count(unread_budget)} sin verificar por presupuesto")
     if unread_failed:
         parts.append(f"{_count(unread_failed)} sin verificar por un fallo del verificador")
+    if unjudged:
+        parts.append(f"{_count(unjudged)} sin veredicto del verificador")
     if not_selected:
         parts.append(f"{_count(not_selected)} sin verificar: fuera del tope del verificador")
     return ["### Presupuesto", "", "- " + "; ".join(parts) + ".", ""]
+
+
+def _left_by_cap(decision: Decision) -> bool:
+    """¿El tope del verificador dejó fuera este hallazgo? Lo dice el motivo del gate."""
+    return UNREAD_NOT_SELECTED in decision.severity_reason
 
 
 def _count(total: int) -> str:
@@ -1376,6 +1577,13 @@ def _orchestrator_lines(state: ReviewState) -> list[str]:
     return lines
 
 
+def _confirmed_impact(result: VerificationResult | None) -> Impact | None:
+    """La consecuencia que dio el verificador, solo si el hallazgo quedó confirmado."""
+    if result is None or result.verdict is not Verdict.CONFIRMED:
+        return None
+    return result.impact
+
+
 def _unverified_cause(
     verifications: Mapping[str, VerificationResult],
     finding: Finding,
@@ -1397,6 +1605,10 @@ def _unverified_cause(
         return UNREAD_NOT_SELECTED
     if result.verdict is not Verdict.UNPROVEN:
         return None
+    if result.confirmed_without_scenario:
+        return CONFIRMED_WITHOUT_SCENARIO
+    if result.undecided and keeps_severity(finding):
+        return SERIOUS_UNDECIDED
     return result.reason or None
 
 
@@ -1438,6 +1650,7 @@ def build_graph(
     group_store: GroupReviewStore | None = None,
     seams_llm: LlmPort | None = None,
     seams_model: str = "",
+    grouper: GrouperPort | None = None,
     role_models: Mapping[str, str] | None = None,
     # Bloques del comentario además de los P0 (071). El worker no lo pasa; el
     # barrido del evaluador prueba otros valores (088 AF16).
@@ -1460,7 +1673,8 @@ def build_graph(
     Con puerto, solo verifica candidatos del umbral (no grounded, severidad en
     `require_verified_for`, tope `verifier_max_findings`); el umbral sale de
     `severity_gate` de la política si existe, si no de
-    `verifier_require_verified_for` (por defecto P0/P1).
+    `verifier_require_verified_for` (por defecto P0/P1). `grouper` (096 D8) propone
+    los repetidos que la cercanía no ve; sin él, un sitio son los hallazgos cercanos.
 
     `progress` (019 W10) es el puerto de progreso del worker: cada nodo se registra
     envuelto por `wrapper.node_wrapper` (el *seam* único, D2), que anota su frontera
@@ -2030,6 +2244,11 @@ def build_graph(
     def verify(state: ReviewState) -> ReviewState:
         """Segundo juicio adversarial (009). Sin puerto: paso directo.
 
+        Una llamada por sitio del código, y los hallazgos que el verificador pone en un
+        mismo defecto quedan en uno (096 D3, D5). Un sitio junta los hallazgos cercanos
+        y los que el agrupador cree repetidos (D8). `verifications` conserva el veredicto
+        de todos. Un puerto sin `verify_site` juzga uno a uno y no funde nada.
+
         Un hallazgo refutado **sigue** en `merged` (V6), con su marca. Lee
         `verifications` como `existing` para no re-verificar en un reintento (V9).
         Adjudica cita servida y escenario (§5.5) y estampa el mapeo 007 en el
@@ -2052,44 +2271,82 @@ def build_graph(
         results = dict(existing)
         merged = _merged(state)
         threshold = _require_verified_for(policy, verifier_require_verified_for)
-        candidates, omitted = _verification_candidates(
-            merged,
+        # El mismo hallazgo dos veces en `merged`: un solo veredicto.
+        distinct: dict[str, Finding] = {}
+        for finding in merged:
+            distinct.setdefault(_finding_id(finding), finding)
+        eligible = _eligible(
+            list(distinct.values()),
             grounded=grounded,
             existing=results,
             threshold=threshold,
-            max_findings=verifier_max_findings,
             required=state.get("requires_verification"),
             block_personas=state.get("block_personas"),
         )
-        jobs: list[tuple[str, Finding, dict[str, Any]]] = []
-        queued: set[str] = set()
-        for finding in merged:
-            finding_id = _finding_id(finding)
-            if finding_id in grounded or finding_id in results or finding_id not in candidates:
-                continue
-            if finding_id in queued:
-                # El mismo hallazgo dos veces en `merged`: un solo veredicto.
-                continue
-            queued.add(finding_id)
+        by_site = callable(getattr(verifier, "verify_site", None))
+        # Los grupos se calculan una vez: de ellos salen el tope y las llamadas.
+        grouping = (
+            grouper.group(eligible, review_key=request.review_key)
+            if grouper is not None and by_site and verifier_max_findings > 0
+            else Grouping()
+        )
+        spent += grouping.tokens
+        if grouping.cached is not None:
+            cached += grouping.cached
+            saw_cached = True
+        near = _sites(eligible)
+        joined = _joined_sites(eligible, grouping.groups)
+        if len(joined) < len(near):
+            logger.info("Agrupador: %d sitios quedan en %d", len(near), len(joined))
+        admitted, omitted = _admit(
+            eligible,
+            joined,
+            max_findings=verifier_max_findings,
+            required=state.get("requires_verification"),
+        )
+        # Las llamadas, y los hallazgos de cada una, van en el orden de `merged`.
+        place = {finding_id: index for index, finding_id in enumerate(distinct)}
+
+        def by_place(finding: Finding) -> int:
+            return place[_finding_id(finding)]
+
+        sites = sorted(
+            (sorted(site, key=by_place) for site in admitted), key=lambda site: by_place(site[0])
+        )
+        if not by_site:
+            sites = [
+                [finding] for finding in sorted((f for site in sites for f in site), key=by_place)
+            ]
+        seeds = state.get("finding_readings") or {}
+        jobs: list[tuple[str, list[Finding], dict[str, Any]]] = []
+        for site in sites:
+            read = {
+                finding_id: FindingReadings.model_validate(seeds[finding_id])
+                for finding_id in map(_finding_id, site)
+                if finding_id in seeds
+            }
             # Solo se pasan si hay algo que contrastar: un verificador de antes de
             # 048 (o un doble de test) no tiene por qué aceptar el argumento.
-            seed = (state.get("finding_readings") or {}).get(finding_id)
-            extra: dict[str, Any] = (
-                {"readings": FindingReadings.model_validate(seed)} if seed is not None else {}
-            )
-            jobs.append((finding_id, finding, extra))
+            key = _finding_id(site[0])
+            extra: dict[str, Any] = {}
+            if read:
+                extra["readings"] = read if by_site else read[key]
+            jobs.append((key, site, extra))
 
-        def check(port: Any, finding: Finding, extra: dict[str, Any]) -> _Checked:
-            finding_id = _finding_id(finding)
+        def check(port: Any, site: list[Finding], extra: dict[str, Any]) -> _Checked:
+            arguments: dict[str, Any] = {
+                "repo": request.repo,
+                "head_sha": request.head_sha,
+                "base_sha": request.base_sha,
+                "diff": diff,
+                "review_key": request.review_key,
+                **extra,
+            }
             try:
-                raw = port.verify(
-                    finding,
-                    repo=request.repo,
-                    head_sha=request.head_sha,
-                    base_sha=request.base_sha,
-                    diff=diff,
-                    review_key=request.review_key,
-                    **extra,
+                raws = (
+                    list(port.verify_site(site, **arguments))
+                    if by_site
+                    else [port.verify(site[0], **arguments)]
                 )
             except FingerprintMismatch:
                 # Un *replay* cuya grabación ya no casa no es un fallo del
@@ -2100,40 +2357,32 @@ def build_graph(
                 # Fallo permanente del modelo: unverified, nunca refuted (V5).
                 if is_transient(exc):
                     raise
+                failed = [_finding_id(finding) for finding in site]
                 logger.exception(
-                    "Verificador fallo en %s; el hallazgo queda unverified", finding_id
+                    "Verificador fallo en %s; el sitio queda unverified", ", ".join(failed)
                 )
-                raw = VerificationResult(
-                    finding_id=finding_id,
-                    verdict=Verdict.UNPROVEN,
-                    reason=f"{UNREAD_FAILED}: {exc}",
-                )
+                raws = [
+                    VerificationResult(
+                        finding_id=finding_id,
+                        verdict=Verdict.UNPROVEN,
+                        reason=f"{UNREAD_FAILED}: {exc}",
+                    )
+                    for finding_id in failed
+                ]
             measured = getattr(port, "last_cached", None)
             piece = getattr(port, "last_tool_usage", None)
             return _Checked(
-                result=_downgrade_protected(finding, _adjudicate(raw)),
+                results=_settle(site, raws),
                 tokens=_call_tokens(port),
                 cached=measured if isinstance(measured, int) else None,
                 usage=piece if isinstance(piece, ToolUsage) else None,
             )
 
         checked = _check_all(verifier, jobs, check, width=verifier_max_concurrent)
-        stamped: list[Finding] = []
-        for finding in merged:
-            finding_id = _finding_id(finding)
-            if finding_id in grounded:
-                stamped.append(finding)
-                continue
-            if finding_id in checked:
-                results[finding_id] = checked[finding_id].result
-            if finding_id in results:
-                stamped.append(_apply_verdict(finding, results[finding_id]))
-                continue
-            # Fuera del umbral, tope o ya resuelto: unverified sin llamada (V7/V11).
-            stamped.append(finding)
-        # Las sumas van en el orden de los candidatos, no en el de llegada.
-        for finding_id, _finding, _extra in jobs:
-            outcome = checked[finding_id]
+        # Las sumas van en el orden de los sitios, no en el de llegada.
+        for key, _site, _extra in jobs:
+            outcome = checked[key]
+            results.update((result.finding_id, result) for result in outcome.results)
             spent += outcome.tokens
             if outcome.cached is not None:
                 cached += outcome.cached
@@ -2141,7 +2390,23 @@ def build_graph(
             if outcome.usage is not None:
                 reads = _add_usage(reads, outcome.usage)
                 saw_reads = True
-        update: ReviewState = {"verifications": results, "merged": stamped}
+        # Sin veredicto (fuera del umbral o del tope) o grounded: tal cual (V7/V11).
+        stamped = [
+            _apply_verdict(finding, results[_finding_id(finding)])
+            if _finding_id(finding) in results and _finding_id(finding) not in grounded
+            else finding
+            for finding in merged
+        ]
+        fused, groups = _fuse_defects(
+            stamped, results, grounded=grounded, files=parse_unified_diff(diff)
+        )
+        update: ReviewState = {"verifications": results, "merged": fused}
+        if len(fused) < len(stamped):
+            logger.info("Verify: %d hallazgos fundidos en su defecto", len(stamped) - len(fused))
+            update["merge_dropped"] = [
+                *(state.get("merge_dropped") or []),
+                *_merge_dropped(fused, groups, state.get("finding_sources") or {}),
+            ]
         if omitted:
             update["verification_omitted"] = omitted
         if spent:
@@ -2168,6 +2433,7 @@ def build_graph(
                 unverified_cause=_unverified_cause(
                     verifications, finding, has_verifier=verifier is not None
                 ),
+                impact=_confirmed_impact(verifications.get(_finding_id(finding))),
             )
             decisions.append(
                 Decision(
@@ -2885,6 +3151,7 @@ def publication_plan(state: ReviewState, *, publish_quota: int = PUBLISH_QUOTA) 
         severities=severities,
         muted=muted,
         limit=publish_quota,
+        seen_by=_defect_personas(state),
     )
     return PublicationPlan(tuple(publishable), tuple(inside), tuple(outside))
 
@@ -2992,7 +3259,13 @@ def _publish_review(
     ordered = [block.head for block in inside]
     rest = {_finding_id(block.head): block.findings[1:] for block in inside}
     left_out = sum(len(block.findings) for block in outside)
-    held = sum(1 for f in findings if by_id[_finding_id(f)].matched_rule == "gate:hold")
+    held = sum(
+        1
+        for f in findings
+        if by_id[_finding_id(f)].matched_rule == "gate:hold"
+        and not _left_by_cap(by_id[_finding_id(f)])
+    )
+    aside = sum(1 for f in findings if by_id[_finding_id(f)].matched_rule == "gate:impact")
     # 008 CX5: lineas anadidas del diff; una cita de contexto/borrada (L0
     # SUMMARY) va al resumen sin pedir ancla al VCS.
     diff_files = parse_unified_diff(state.get("diff") or "")
@@ -3069,6 +3342,7 @@ def _publish_review(
         rest=rest,
         left_out=left_out,
         held=held,
+        aside=aside,
         admitted=admitted_line(_reviewed_personas(state)),
         notes=[
             *_orchestrator_lines(state),
@@ -3440,6 +3714,7 @@ def _render_summary(
     rest: Mapping[str, Sequence[Finding]] | None = None,
     left_out: int = 0,
     held: int = 0,
+    aside: int = 0,
     admitted: str = "",
     notes: list[str] | None = None,
 ) -> str:
@@ -3469,6 +3744,7 @@ def _render_summary(
                 inlined=len(inlined),
                 left_out=left_out,
                 held=held,
+                aside=aside,
             ),
             "",
         ]
@@ -3525,12 +3801,15 @@ def _summary_count(
     inlined: int,
     left_out: int,
     held: int,
+    aside: int,
 ) -> str:
     """Recuento de la cabecera (071 D1, D9): una parte a cero no se escribe.
 
     `held` cuenta las decisiones `gate:hold`: el verificador leyó y no sostuvo
     el hallazgo. La cabecera lo dice como «retenido»; las líneas de presupuesto
-    siguen diciendo «sin verificar», porque ahí el verificador no pudo leer.
+    siguen diciendo «sin verificar», porque ahí el verificador no pudo leer. Lo que
+    dejó fuera el tope tampoco cuenta aquí: va en esas líneas.
+    `aside` cuenta las `gate:impact`: ciertos, pero no son un fallo (097 D3).
     """
     total = len(heads) + sum(len(rest.get(_finding_id(head), ())) for head in heads)
     parts: list[str] = []
@@ -3545,6 +3824,8 @@ def _summary_count(
         parts.append(f"{left_out} no entra" if left_out == 1 else f"{left_out} no entran")
     if held:
         parts.append("1 retenido" if held == 1 else f"{held} retenidos")
+    if aside:
+        parts.append(f"{aside} solo en la ficha")
     return " · ".join(parts)
 
 

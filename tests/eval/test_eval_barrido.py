@@ -10,6 +10,7 @@ import harness
 import pytest
 from harness import Recording, case_fingerprint, load_case
 
+from agent_review.domain.models import AutofixClass, Finding, Owner, Severity
 from agent_review.models_registry import ModelRegistry
 from agent_review.ports.llm import LlmReply
 from agent_review.settings import Settings
@@ -214,15 +215,21 @@ def test_el_replay_de_s_reembolso_barre_sin_red() -> None:
     assert factory.unique
     merged = factory.report["merged"]
     assert merged["recall"] == 1.0
-    # Los otros dos hallazgos repiten el defecto: no son falsos (092 D1).
-    assert merged["precision"] == 1.0
+    # Los que repiten el defecto no son falsos (092 D1). En `merged` queda además uno que el
+    # verificador no confirmó: no llega a publicarse.
+    assert factory.report["published"]["precision"] == 1.0
     assert merged["fp_labeled"] == 0
     # Tres personas casan la única etiqueta: recall 1 y único 0 no se contradicen.
     assert factory.unique["correctness"]["unique"] == 0
     assert factory.unique["api_contract"]["recall"] == 1.0
     cero = next(row for row in rows if row.variant == "max_inline:0")
     assert cero.inlined == 0
-    assert factory.inlined >= 1
+    # En la fábrica el defecto queda en P3: sale en el resumen y no en línea.
+    assert factory.report["published"]["recall"] == 1.0
+    # Donde sí sale en línea, `max_inline:0` lo quita.
+    pedido = {row.variant: row.inlined for row in barrido.sweep_case(GOLD / "m-pedido")}
+    assert pedido["fabrica"] >= 1
+    assert pedido["max_inline:0"] == 0
     for case_dir in sorted(path for path in GOLD.iterdir() if path.is_dir()):
         if (case_dir / "recorded_completa.json").is_file():
             continue
@@ -277,14 +284,118 @@ def test_el_coste_de_cada_veredicto_suma_el_del_verificador() -> None:
         case, settings, models, recording
     )
     grabadas = [call for call in recording.order or () if call.role == "verifier"]
-    assert sum(item.calls for item in index.spend) == len(grabadas)
-    assert sum(item.total for item in index.spend) == sum(
+    # Los hallazgos de un sitio comparten llamada (096 D3): se suma una vez.
+    por_llamada = dict(zip(index.calls, index.spend, strict=True))
+    assert sum(item.calls for item in por_llamada.values()) == len(grabadas)
+    assert sum(item.total for item in por_llamada.values()) == sum(
         call.prompt_tokens + call.completion_tokens for call in grabadas
     )
-    assert len(grabadas) > len(run.verifications)
+    assert len(grabadas) > len(por_llamada)
+    assert len(por_llamada) < len(run.verifications)
 
 
 def _copiar_caso(origen: Path, destino: Path) -> None:
     import shutil
 
     shutil.copytree(origen, destino, ignore=shutil.ignore_patterns("recorded*.json"))
+
+
+def test_el_barrido_reproduce_los_defectos_grabados_y_cobra_la_llamada_una_vez() -> None:
+    # 096 D3: los `defect_ids` de la grabación se traducen a los hallazgos de la variante.
+    from agent_review.domain.models import (
+        AutofixClass,
+        Finding,
+        Owner,
+        Severity,
+        Verdict,
+        VerificationResult,
+    )
+
+    def hallazgo(name: str, line: int) -> Finding:
+        return Finding(
+            id=name,
+            title=f"titulo {name}",
+            severity=Severity.P1,
+            file="a.py",
+            line=line,
+            why_it_matters="falla",
+            autofix_class=AutofixClass.ADVISORY,
+            owner=Owner.HUMAN,
+            confidence=75,
+            evidence=[f"a.py:{line} x"],
+            failure_scenario=f"entrada -> a.py:{line} -> malo",
+        )
+
+    def veredicto(name: str, *defect: str) -> VerificationResult:
+        return VerificationResult(
+            finding_id=name, verdict=Verdict.REFUTED, reason="ok", defect_ids=list(defect)
+        )
+
+    a, b, c = hallazgo("a", 1), hallazgo("b", 2), hallazgo("c", 3)
+    index = barrido._GroupIndex(  # noqa: SLF001
+        groups=[[a], [b], [c]],
+        sources={"a": "correctness", "b": "security", "c": "testing"},
+        verdicts=[veredicto("a", "a", "b"), veredicto("b", "a", "b"), veredicto("c")],
+        spend=[harness.Usage(prompt=10, calls=2)] * 3,
+        files={},
+        calls=["a", "a", "a"],
+    )
+    verifier = barrido.SweepVerifier(index)
+    results = verifier.verify_site([a, b, c], repo="r", head_sha="h")
+    assert [item.defect_ids for item in results] == [["a", "b"], ["a", "b"], []]
+    assert (verifier.usage.calls, verifier.usage.prompt) == (2, 10)
+    # Sin la persona de `a`, el defecto se queda con uno solo: no hay nada que fundir.
+    sin_a = barrido.SweepVerifier(index).verify_site([b, c], repo="r", head_sha="h")
+    assert [item.defect_ids for item in sin_a] == [[], []]
+
+
+def test_el_barrido_repite_los_grupos_del_agrupador_grabado() -> None:
+    # 096 D10: dos pasadas con el mismo prompt se graban y se sirven en su orden.
+    from agent_review.adapters.llm_grouper import LlmGrouper
+
+    case = load_case(REEMBOLSO)
+    recording = Recording(
+        case=case.name, case_fingerprint=case_fingerprint(case), calls={}, config="completa"
+    )
+    replies = ['{"groups": [[0, 1]]}', '{"groups": [[1, 2]]}']
+
+    class Vivo:
+        def complete(self, **kwargs: object) -> LlmReply:
+            return LlmReply(text=replies.pop(0), prompt_tokens=10, completion_tokens=5)
+
+    a, b, c, nuevo = (_en_otra_linea(name, n * 50) for n, name in enumerate(("a", "b", "c", "z")))
+    LlmGrouper(harness.RecordingLlm(Vivo(), recording, role="grouper")).group([a, b, c])
+    port = harness.ReplayLlm(recording, case, role="grouper")
+    recorder = barrido.GroupRecorder(LlmGrouper(port))
+    assert recorder.group([a, b, c]).groups == ((0, 1, 2),)
+
+    index = barrido._GroupIndex(  # noqa: SLF001
+        groups=[[a], [b], [c]],
+        sources={},
+        verdicts=[None] * 3,
+        spend=[harness.Usage()] * 3,
+        files={},
+        joined=recorder.joined,
+        joined_spend=port.usage,
+    )
+    # Con otros candidatos no hay llamada que case: los grupos se traducen.
+    grouper = barrido.SweepGrouper(index)
+    assert grouper.group([nuevo, c, a]).groups == ((1, 2),)
+    assert (grouper.usage.calls, grouper.usage.total) == (2, 30)
+    assert barrido.SweepGrouper(index).group([nuevo, c]).groups == ()
+
+
+def _en_otra_linea(name: str, line: int) -> Finding:
+    return Finding(
+        id=name,
+        title=f"titulo {name}",
+        severity=Severity.P1,
+        file="a.py",
+        line=line + 1,
+        why_it_matters="falla",
+        autofix_class=AutofixClass.ADVISORY,
+        owner=Owner.HUMAN,
+        confidence=75,
+        evidence=[f"a.py:{line + 1} x"],
+        failure_scenario="entrada -> malo",
+    )

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 from pathlib import Path
 
+import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent_review.adapters.diff_parser import parse_unified_diff
@@ -10,6 +11,7 @@ from agent_review.domain.models import (
     AutofixClass,
     Finding,
     Owner,
+    ProtectedSubject,
     ReviewerResult,
     ReviewRequest,
     Severity,
@@ -726,11 +728,14 @@ def test_filtro_umbral_grounded_y_tope_no_llaman_al_verificador() -> None:
         grounded = True
 
     CountingVerifier.calls = []
-    # Severidades distintas para que el orden del tope no dependa del fan-out.
+    # Severidades distintas para que el orden del tope no dependa del fan-out, y
+    # líneas lejanas porque el tope cuenta sitios (096 D2).
     p0 = make_finding(title="critico", severity=Severity.P0).model_copy(update={"id": "p0"})
-    p1 = make_finding(title="alto", severity=Severity.P1).model_copy(update={"id": "p1"})
+    p1 = make_finding(title="alto", severity=Severity.P1).model_copy(
+        update={"id": "p1", "line": 20}
+    )
     p1_extra = make_finding(title="alto-extra", severity=Severity.P1).model_copy(
-        update={"id": "p1x"}
+        update={"id": "p1x", "line": 40}
     )
     p2 = make_finding(title="medio", severity=Severity.P2).model_copy(update={"id": "p2"})
     grounded = make_finding(title="estatico", severity=Severity.P0).model_copy(
@@ -2285,6 +2290,102 @@ def _run_hold(reason: str) -> tuple[dict, object]:
     return result, vcs
 
 
+@pytest.mark.parametrize(
+    ("evidence", "publication"),
+    [
+        (["tests/FooTest.php:3 falta assert"], "full"),
+        # Sin una cita servida falta la prueba, no el formato: se retiene.
+        (["src/no_leido.php:1 algo"], "drop"),
+    ],
+)
+def test_hold_solo_publica_el_confirmado_al_que_le_falta_el_escenario(
+    evidence: list[str], publication: str
+) -> None:
+    # 096 D7: la señal la pone `_adjudicate`, no el texto del modelo.
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    class Confirma(_UnprovenVerifier):
+        def verify(self, finding, **kwargs):  # type: ignore[no-untyped-def,override]
+            del kwargs
+            return VerificationResult(
+                finding_id=finding.id,
+                verdict=Verdict.CONFIRMED,
+                evidence=evidence,
+                files_read=["tests/FooTest.php"],
+                failure_scenario="falla",
+                reason=self.reason,
+            )
+
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
+        policy=_hold_policy(),
+        verifier=Confirma("lo he leído"),
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
+    [decision] = result["decisions"]
+    [verification] = result["verifications"].values()
+    assert verification.verdict is Verdict.UNPROVEN
+    assert decision.publication.value == publication
+    assert verification.confirmed_without_scenario is (publication == "full")
+    if publication == "full":
+        assert decision.severity.value == "P2"
+        assert decision.action.value == "report"
+
+
+@pytest.mark.parametrize(
+    ("severity", "subject", "publication", "verdict"),
+    [
+        (Severity.P1, None, "drop", "confirmed"),
+        # 097 D4: lo grave se publica diga lo que diga el modelo. No se le exige un
+        # escenario que el contrato solo pide a `failure`: bajaría un escalón sin escalar.
+        (Severity.P0, None, "full", "confirmed"),
+        (Severity.P1, ProtectedSubject.CRYPTOGRAPHY, "full", "confirmed"),
+    ],
+)
+def test_un_aviso_de_mantenimiento_se_queda_en_la_ficha_salvo_lo_grave(
+    severity: Severity, subject: ProtectedSubject | None, publication: str, verdict: str
+) -> None:
+    from agent_review.domain.models import Impact
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    class Mantenimiento(_UnprovenVerifier):
+        def verify(self, finding, **kwargs):  # type: ignore[no-untyped-def,override]
+            del kwargs
+            return VerificationResult(
+                finding_id=finding.id,
+                verdict=Verdict.CONFIRMED,
+                evidence=["tests/FooTest.php:3 falta assert"],
+                files_read=["tests/FooTest.php"],
+                impact=Impact.UPKEEP,
+            )
+
+    finding = make_finding(severity=severity).model_copy(update={"protected_subject": subject})
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [finding])],
+        policy=_hold_policy(),
+        verifier=Mantenimiento(""),
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
+    [decision] = result["decisions"]
+    [verification] = result["verifications"].values()
+    assert result["merged"], "sigue en la ficha"
+    assert decision.publication.value == publication
+    assert verification.verdict.value == verdict
+    assert (decision.matched_rule == "gate:impact") is (publication == "drop")
+    if publication == "full":
+        assert decision.severity is severity
+        assert decision.matched_rule != "gate:degrade"
+    if publication == "drop":
+        assert not vcs.inlines
+        assert all("Falta test" not in body for _, _, body in vcs.comments)
+
+
 def test_hold_esconde_el_unproven_que_leyo() -> None:
     # 073 D4: no aparece en el comentario, sigue en `merged` y no entra en fix_dispatch.
     result, vcs = _run_hold("cita no servida o ausente")
@@ -2375,8 +2476,30 @@ def test_hold_esconde_el_unproven_sin_entrada_porque_el_tope_lo_dejo_fuera() -> 
     decision = result["decisions"][0]
     assert decision.publication.value == "drop"
     assert decision.matched_rule == "gate:hold"
+    assert "fuera del tope del verificador" in decision.reason
+    assert "después de leer" not in decision.reason
     assert verifier.calls == 0
     assert all("Falta test" not in body for _, _, body in vcs.comments)
+
+
+def test_el_resumen_cuenta_aparte_lo_que_dejo_fuera_el_tope() -> None:
+    # Sin la línea, nadie sabe que hay que subir `verifier_max_findings`.
+    leve = make_finding(title="Detalle", severity=Severity.P3).model_copy(
+        update={"id": "leve", "line": 90}
+    )
+    vcs = FakeVcs()
+    build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1), leve])],
+        policy=_hold_policy(),
+        verifier=_UnprovenVerifier("cita no servida o ausente"),
+        verifier_max_findings=0,
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile().invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
+    summary = vcs.comments[-1][2]
+    assert "Falta test" not in summary
+    assert "1 hallazgo sin verificar: fuera del tope del verificador" in summary
+    assert "retenido" not in summary, "retenido es lo que se leyó y no se sostuvo"
 
 
 def test_block_personas_lleva_su_persona_aunque_el_bloque_tenga_un_miembro() -> None:
@@ -2557,6 +2680,7 @@ def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
     findings = [
         _cupo_finding(f"p2-{i}", file=f"src/f{i}.py", severity=Severity.P2) for i in range(8)
     ]
+    aside = _cupo_finding("aside", file="src/s.py", line=9, severity=Severity.P1)
     held = _cupo_finding("held", file="src/h.py", severity=Severity.P1)
     dropped_rule = _cupo_finding("rule", file="src/r.py", severity=Severity.P1)
     dropped_human = _cupo_finding("human", file="src/u.py", severity=Severity.P1)
@@ -2567,8 +2691,8 @@ def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
     )
     vcs = _publish(
         _cupo_state(
-            [*findings, held, dropped_rule, dropped_human],
-            drop={"held": "gate:hold", "rule": "rule:3"},
+            [*findings, held, aside, dropped_rule, dropped_human],
+            drop={"held": "gate:hold", "aside": "gate:impact", "rule": "rule:3"},
             human=human,
         )
     )
@@ -2576,7 +2700,7 @@ def test_drop_dropped_y_hold_no_ocupan_sitio() -> None:
     assert len(paths) == 8
     assert not {"src/h.py", "src/r.py", "src/u.py"} & set(paths)
     [(_, _, summary)] = vcs.comments
-    assert "8 hallazgos en 8 bloques · 8 en línea · 1 retenido" in summary
+    assert "8 hallazgos en 8 bloques · 8 en línea · 1 retenido · 1 solo en la ficha" in summary
     assert "sin verificar" not in summary
     assert "no entra" not in summary
 
@@ -2699,3 +2823,253 @@ def test_con_orquestador_entraron_nombra_el_roster() -> None:
     [(_, _, summary)] = vcs.comments
     assert "Entraron: correctness, security." in summary
     assert "testing" not in summary
+
+
+# --- 096: `verify` por sitio y fusión de los hallazgos de un defecto ---------
+
+
+class _SiteVerifier:
+    """Junta en un defecto los ids de cada grupo; el resto va solo."""
+
+    name = "verifier"
+
+    def __init__(self, *defects: tuple[str, ...], verdicts: dict[str, str] | None = None) -> None:
+        self.defects = defects
+        self.verdicts = verdicts or {}
+        self.sites: list[list[str]] = []
+        self.last_tokens = 7
+
+    def verify_site(self, findings, **kwargs):
+        from agent_review.ports.verifier import Verdict, VerificationResult
+
+        del kwargs
+        ids = [finding.id for finding in findings]
+        self.sites.append(ids)
+        out = []
+        for finding in findings:
+            members = next((list(d) for d in self.defects if finding.id in d), [])
+            out.append(
+                VerificationResult(
+                    finding_id=finding.id,
+                    verdict=Verdict(self.verdicts.get(finding.id, "confirmed")),
+                    failure_scenario="entrada -> tests/FooTest.php:3 -> resultado malo",
+                    evidence=["tests/FooTest.php:3 falta assert"],
+                    files_read=["tests/FooTest.php"],
+                    reason="leido",
+                    defect_ids=members,
+                )
+            )
+        return out
+
+
+def _sitio(name: str, line: int = 3, severity: Severity = Severity.P1, **fields) -> Finding:
+    return make_finding(title=f"titulo de {name}", severity=severity).model_copy(
+        update={"id": name, "line": line, **fields}
+    )
+
+
+def _corre_sitio(verifier, por_persona: dict[str, list[Finding]], grounded=(), **argumentos):
+    class Grounded(StaticReviewer):
+        grounded = True
+
+    return (
+        build_graph(
+            vcs=FakeVcs(),
+            reviewers=[
+                (Grounded if name in grounded else StaticReviewer)(name, findings)
+                for name, findings in por_persona.items()
+            ],
+            policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+            verifier=verifier,
+            verifier_require_verified_for=["P0", "P1", "P2"],
+            **argumentos,
+        )
+        .compile()
+        .invoke(
+            {
+                "request": {"repo": "r", "pr_id": 1, "head_sha": "abc", "diff_hash": "d"},
+                "findings": [],
+            }
+        )
+    )
+
+
+def test_los_hallazgos_de_un_defecto_quedan_en_uno_con_una_llamada() -> None:
+    from agent_review.graph.build import publication_plan
+
+    rico = _sitio("b", 4, evidence=["tests/FooTest.php:4 x", "tests/FooTest.php:3 y"])
+    verifier = _SiteVerifier(("a", "b", "c"))
+    result = _corre_sitio(
+        verifier,
+        {
+            "correctness": [_sitio("a")],
+            "security": [rico],
+            "testing": [_sitio("c", severity=Severity.P0)],
+            "reliability": [_sitio("lejos", 40)],
+        },
+    )
+    assert sorted(map(sorted, verifier.sites)) == [["a", "b", "c"], ["lejos"]]
+    assert result["node_tokens"]["verify"] == 14, "una llamada por sitio"
+    merged = {finding.id: finding for finding in result["merged"]}
+    # ADR-0014: queda el de más evidencia, con la severidad más grave.
+    assert set(merged) == {"b", "lejos"}
+    assert merged["b"].severity is Severity.P0
+    assert merged["b"].verification is Verification.VERIFIED_GROUNDED
+    # El veredicto de los tres se conserva y los que se van quedan anotados.
+    assert set(result["verifications"]) == {"a", "b", "c", "lejos"}
+    assert {item["finding_id"] for item in result["merge_dropped"]} == {"a", "c"}
+    assert {item["persona"] for item in result["merge_dropped"]} == {"correctness", "testing"}
+    assert {decision.finding_id for decision in result["decisions"]} == {"b", "lejos"}
+    # El orden del cupo sigue contando a las tres personas que lo vieron.
+    block = next(b for b in publication_plan(result).inside if b.head.id == "b")
+    assert block.personas == {"correctness", "security", "testing"}
+
+
+class _Agrupador:
+    """Junta los hallazgos de cada grupo de ids."""
+
+    def __init__(self, *groups: tuple[str, ...]) -> None:
+        self.groups = groups
+        self.seen: list[list[str]] = []
+
+    def group(self, findings, *, review_key: str = ""):
+        from agent_review.ports.grouper import Grouping
+
+        ids = [finding.id for finding in findings]
+        self.seen.append(ids)
+        return Grouping(
+            groups=tuple(tuple(ids.index(name) for name in group) for group in self.groups),
+            tokens=5,
+        )
+
+
+def test_un_repetido_en_otro_fichero_sale_una_vez() -> None:
+    # 096 D8: la cercanía no lo ve; el agrupador lo propone y el verificador lo funde.
+    por_persona = {
+        "correctness": [_sitio("causa")],
+        "security": [_sitio("sintoma", 80, file="src/otro.php")],
+        "testing": [_sitio("suelto", 40)],
+    }
+    agrupador = _Agrupador(("causa", "sintoma"))
+    verifier = _SiteVerifier(("causa", "sintoma"))
+    result = _corre_sitio(verifier, por_persona, grouper=agrupador, verifier_max_findings=2)
+    assert len(agrupador.seen) == 1, "se calcula una vez por review"
+    # El tope cuenta el grupo: con 2 entran los tres hallazgos.
+    assert sorted(map(sorted, verifier.sites)) == [["causa", "sintoma"], ["suelto"]]
+    assert len(result["merged"]) == 2
+    assert result["node_tokens"]["verify"] == 7 * 2 + 5
+    # 096 D9: si el verificador dice que son dos defectos, siguen siendo dos.
+    result = _corre_sitio(_SiteVerifier(), por_persona, grouper=agrupador)
+    assert {finding.id for finding in result["merged"]} == {"causa", "sintoma", "suelto"}
+
+
+def test_sin_verificador_por_sitio_o_sin_tope_no_se_llama_al_agrupador() -> None:
+    class UnoAUno:
+        name = "verifier"
+
+        def verify(self, finding, **kwargs):
+            return _SiteVerifier().verify_site([finding])[0]
+
+    por_persona = {"correctness": [_sitio("a")], "security": [_sitio("b", 90)]}
+    agrupador = _Agrupador(("a", "b"))
+    _corre_sitio(UnoAUno(), por_persona, grouper=agrupador)
+    _corre_sitio(_SiteVerifier(), por_persona, grouper=agrupador, verifier_max_findings=0)
+    assert agrupador.seen == []
+
+
+def test_dos_defectos_del_mismo_sitio_no_se_tapan() -> None:
+    # 096 D4: `transferencia.py` de l-inventario tiene dos fallos reales a pocas líneas.
+    verifier = _SiteVerifier(("a", "b"), verdicts={"otro": "refuted"})
+    result = _corre_sitio(
+        verifier,
+        {"correctness": [_sitio("a"), _sitio("otro", 5)], "security": [_sitio("b", 4)]},
+    )
+    assert len(verifier.sites) == 1
+    merged = {finding.id: finding.verification for finding in result["merged"]}
+    assert merged == {
+        "a": Verification.VERIFIED_GROUNDED,
+        "otro": Verification.REFUTED,
+    }
+
+
+def test_un_grounded_no_se_verifica_ni_se_funde() -> None:
+    verifier = _SiteVerifier(("a", "tooling"))
+    result = _corre_sitio(
+        verifier,
+        {"correctness": [_sitio("a")], "phpstan": [_sitio("tooling", 4)]},
+        grounded=("phpstan",),
+    )
+    assert verifier.sites == [["a"]]
+    assert {finding.id for finding in result["merged"]} == {"a", "tooling"}
+
+
+def test_un_tema_protegido_exige_la_cita_para_todo_su_defecto() -> None:
+    from agent_review.graph.build import _settle
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    site = [_sitio("a"), _sitio("b", protected_subject=ProtectedSubject.INJECTION)]
+    raws = [
+        VerificationResult(
+            finding_id=name,
+            verdict=Verdict.REFUTED,
+            evidence=["tests/FooTest.php:3"],
+            files_read=["tests/FooTest.php"],
+            defect_ids=["a", "b"],
+        )
+        for name in ("a", "b")
+    ]
+    assert {item.verdict for item in _settle(site, raws)} == {Verdict.UNPROVEN}
+
+
+def test_un_fallo_del_verificador_deja_el_sitio_entero_sin_verificar() -> None:
+    from agent_review.domain.models import UNREAD_FAILED
+
+    class Roto(_SiteVerifier):
+        def verify_site(self, findings, **kwargs):
+            raise ValueError("respuesta rota")
+
+    result = _corre_sitio(Roto(), {"correctness": [_sitio("a")], "security": [_sitio("b", 4)]})
+    assert {finding.id for finding in result["merged"]} == {"a", "b"}
+    assert {item.reason for item in result["verifications"].values()} == {
+        f"{UNREAD_FAILED}: respuesta rota"
+    }
+
+
+def test_un_reintento_reusa_los_veredictos_del_sitio_y_los_funde_igual() -> None:
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    verifier = _SiteVerifier(("a", "b"))
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[
+            StaticReviewer("correctness", [_sitio("a")]),
+            StaticReviewer("security", [_sitio("b", 4)]),
+            StaticReviewer("testing", [_sitio("nuevo", 5)]),
+        ],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        verifier=verifier,
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile(checkpointer=InMemorySaver(), interrupt_before=["verify"])
+    config = {"configurable": {"thread_id": "reintento-096"}}
+    graph.invoke(
+        {
+            "request": {"repo": "r", "pr_id": 1, "head_sha": "abc", "diff_hash": "d"},
+            "findings": [],
+        },
+        config,
+    )
+    # Lo que dejó un intento anterior: el sitio juzgado, menos un hallazgo.
+    previos = {
+        name: VerificationResult(
+            finding_id=name, verdict=Verdict.UNPROVEN, reason="previo", defect_ids=["a", "b"]
+        )
+        for name in ("a", "b")
+    }
+    graph.update_state(config, {"verifications": previos}, as_node="merge")
+    graph.invoke(None, config)
+    state = graph.get_state(config).values
+    assert verifier.sites == [["nuevo"]], "solo se paga lo que falta"
+    assert {finding.id for finding in state["merged"]} == {"a", "nuevo"}
+    assert state["verifications"]["a"].reason == "previo"

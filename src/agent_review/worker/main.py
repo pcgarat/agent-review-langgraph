@@ -85,6 +85,7 @@ from agent_review.ports.claude import (
 )
 from agent_review.ports.context import ContextReaderPort
 from agent_review.ports.fixer import FixerPort
+from agent_review.ports.grouper import GrouperPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.progress import clear as clear_progress
 from agent_review.ports.progress import finish_node as finish_progress
@@ -110,6 +111,7 @@ from agent_review.queue import (
 from agent_review.review_assembly import (
     OpenReader,
     graph_arguments,
+    llm_grouper,
     llm_verifier,
     persona_reviewers,
     persona_roles,
@@ -531,15 +533,28 @@ def build_verifier(
         )
 
     if budget is None:
-        from agent_review.adapters.budget_redis import VERIFY_KEY_PREFIX
-
-        budget = build_budget(
-            settings,
-            key_prefix=VERIFY_KEY_PREFIX,
-            total=settings.verifier_budget_tokens,
-            client=budget_client,
-        )
+        budget = _verify_budget(settings, budget_client)
     return llm_verifier(settings, llm=llm, open_reader=open_reader, budget=budget)
+
+
+def _verify_budget(settings: Settings, client: Any) -> BudgetPort:
+    """El contador del nodo `verify` (`budget:verify`, 073 D1)."""
+    from agent_review.adapters.budget_redis import VERIFY_KEY_PREFIX
+
+    return build_budget(
+        settings,
+        key_prefix=VERIFY_KEY_PREFIX,
+        total=settings.verifier_budget_tokens,
+        client=client,
+    )
+
+
+def build_grouper(
+    settings: Settings, *, registry: ModelRegistry, budget: BudgetPort | None
+) -> GrouperPort | None:
+    """Agrupador de repetidos si el rol `grouper` tiene modelo (096 D8)."""
+    llm = registry.port_for("grouper")
+    return None if llm is None else llm_grouper(settings, llm=llm, budget=budget)
 
 
 # Distingue «no me pasaron la cancelación» de «este proceso no tiene».
@@ -659,8 +674,10 @@ def build_runtime(
     # Un montaje por review reutiliza la del proceso (`cancellation` ya resuelto).
     if cancellation is _MISSING:
         cancellation = build_cancellation(settings)
+    # Verificador y agrupador gastan del mismo contador.
+    verify_budget = _verify_budget(settings, budget_client)
     if verifier is None:
-        verifier = build_verifier(settings, registry=registry, vcs=vcs, budget_client=budget_client)
+        verifier = build_verifier(settings, registry=registry, vcs=vcs, budget=verify_budget)
     arguments = graph_arguments(
         settings,
         models=registry,
@@ -668,6 +685,7 @@ def build_runtime(
         vcs=vcs,
         reviewers=reviewers,
         verifier=verifier,
+        grouper=build_grouper(settings, registry=registry, budget=verify_budget),
         policy=policy,
         verification_enabled=verification_enabled(settings),
         list_solutions=(

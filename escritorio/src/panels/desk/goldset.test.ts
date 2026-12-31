@@ -23,7 +23,7 @@ const GASTA: Estimate = {
 describe('estimación', () => {
   it('dice al menos cuántas llamadas y el tope del verificador', () => {
     expect(estimateText(GASTA)).toBe(
-      'Al menos 10 llamadas al modelo en 7 casos, y hasta 35 más del verificador.',
+      'Al menos 10 llamadas al modelo en 7 casos, más las del verificador en hasta 35 sitios del código.',
     )
   })
 

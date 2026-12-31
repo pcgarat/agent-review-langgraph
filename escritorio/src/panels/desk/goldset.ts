@@ -115,7 +115,9 @@ export function estimateText(estimate: Estimate): string {
   const reviewer = estimate.reviewer_calls === 1 ? '1 llamada' : `${estimate.reviewer_calls} llamadas`
   const head = `${estimate.at_least ? 'Al menos ' : ''}${reviewer} al modelo en ${casos}`
   const verifier =
-    estimate.verifier_calls_max > 0 ? `, y hasta ${estimate.verifier_calls_max} más del verificador` : ''
+    estimate.verifier_calls_max > 0
+      ? `, más las del verificador en hasta ${estimate.verifier_calls_max} sitios del código`
+      : ''
   const note = estimate.note ? ` ${estimate.note}` : ''
   return `${head}${verifier}.${note}`
 }

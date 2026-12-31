@@ -153,10 +153,16 @@ AUTONOMY_POLICY_SEED: Mapping[str, Any] = {
     },
 }
 
+# Severidades que exigen veredicto y qué se hace con lo que no se confirma leyendo
+# (ADR-0088). Los P2 son casi todo el ruido del gold set y el verificador no los veía.
+VERIFIED_SEVERITIES_FACTORY: tuple[str, ...] = ("P0", "P1", "P2")
+ON_UNVERIFIED_FACTORY = "hold"
+
 # Valor de fábrica del dial `autonomy_policy` desde la 073 D4: la semilla con
-# `degrade_to: step`. La semilla (`AUTONOMY_POLICY_SEED`) no cambia: es lo que
-# escribió la migración 0005 y la historia no se reescribe. Un despliegue con la
-# política ya publicada conserva la suya hasta que alguien la edite (bloque H).
+# `degrade_to: step` y, desde el ADR-0088, con P0–P2 y `hold`. La semilla
+# (`AUTONOMY_POLICY_SEED`) no cambia: es lo que escribió la migración 0005 y la
+# historia no se reescribe. A un despliegue ya sembrado le llega P0–P2 y `hold` por
+# la `0035`, que respeta lo que haya elegido una persona.
 # `default_action: escalate` es la acción del despliegue de referencia: lo que
 # ninguna regla resuelve lo decide una persona.
 AUTONOMY_POLICY_FACTORY: Mapping[str, Any] = {
@@ -164,6 +170,8 @@ AUTONOMY_POLICY_FACTORY: Mapping[str, Any] = {
     "default_action": "escalate",
     "severity_gate": {
         **AUTONOMY_POLICY_SEED["severity_gate"],
+        "require_verified_for": list(VERIFIED_SEVERITIES_FACTORY),
+        "on_unverified": ON_UNVERIFIED_FACTORY,
         "degrade_to": "step",
     },
 }
@@ -2478,6 +2486,231 @@ def _cheap_models(conn: Any) -> None:
     _write_revision(conn, cheap_models_document, "migracion-0034")
 
 
+# Tope del verificador que sembró la `0002` y el de fábrica al escribir la `0035`.
+_VERIFIER_MAX_SEEDED = 5
+_VERIFIER_MAX_0035 = 20
+
+
+def verified_gate_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0035`: el gate verifica P0–P2 y retiene lo no confirmado.
+
+    Cambia cada clave solo si guarda el valor que sembró la `0005` (o la `0002`, en el
+    dial de respaldo). Otro valor lo eligió una persona y se queda, igual que una
+    política sin `severity_gate`. `degrade_to` no se toca.
+
+    El tope sembrado, 5, sube al de fábrica: con `hold` y los P2 dentro, lo que el tope
+    deja fuera no se publica, y 5 sitios escondería defectos que nadie ha mirado.
+    """
+    document = dict(published or {})
+    if document.get("verifier_max_findings") == _VERIFIER_MAX_SEEDED:
+        document["verifier_max_findings"] = _VERIFIER_MAX_0035
+    if document.get("verifier_require_verified_for") == "P0,P1":
+        document["verifier_require_verified_for"] = ",".join(VERIFIED_SEVERITIES_FACTORY)
+    policy = document.get("autonomy_policy")
+    gate = policy.get("severity_gate") if isinstance(policy, Mapping) else None
+    if not isinstance(policy, Mapping) or not isinstance(gate, Mapping) or not gate:
+        return document
+    updated = dict(gate)
+    if updated.get("require_verified_for") == ["P0", "P1"]:
+        updated["require_verified_for"] = list(VERIFIED_SEVERITIES_FACTORY)
+    if updated.get("on_unverified") == "degrade":
+        updated["on_unverified"] = ON_UNVERIFIED_FACTORY
+    document["autonomy_policy"] = {**policy, "severity_gate": updated}
+    return document
+
+
+def _verified_gate(conn: Any) -> None:
+    _write_revision(conn, verified_gate_document, "migracion-0035")
+
+
+# Contrato de salida del verificador antes y después de la 096. Escritos aquí: la
+# migración no lee los textos vivos de `node_prompts`.
+_VERIFIER_FINAL_BEFORE_0036 = """\
+Objeto final (cuando tengas veredicto):
+{
+  "verdict": "confirmed|refuted|unproven",
+  "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+  "evidence": ["file:line cita textual del codigo leido"],
+  "reason": "breve justificacion"
+}
+"""
+_VERIFIER_FINAL_0036 = """\
+Recibes los hallazgos de un mismo sitio del codigo. Junta en un defecto los que
+describen el mismo fallo, aunque lo cuenten con otras palabras. Dos fallos
+distintos son dos defectos. Si dudas, separalos. Cada id va en un solo defecto y
+no puede faltar ninguno.
+Objeto final (cuando tengas el veredicto de todos):
+{
+  "defects": [
+    {
+      "ids": ["id de cada hallazgo que describe este defecto"],
+      "verdict": "confirmed|refuted|unproven",
+      "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+      "evidence": ["file:line cita textual del codigo leido"],
+      "reason": "breve justificacion"
+    }
+  ]
+}
+"""
+
+
+def site_verdict_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0036`: el verificador responde un veredicto por defecto (096 D3).
+
+    Cambia el bloque del objeto final donde está tal cual, y el resto del texto se
+    conserva, esté editado o no. Si una persona cambió también ese bloque, el contrato
+    nuevo se añade al final y dice que manda: sin él, un sitio con varios hallazgos
+    quedaría sin veredicto. Un texto que ya pide `defects` no se toca.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(text, str):
+        return document
+    if '"defects"' in text and '"ids"' in text:
+        return document
+    if _VERIFIER_FINAL_BEFORE_0036 in text:
+        updated = text.replace(_VERIFIER_FINAL_BEFORE_0036, _VERIFIER_FINAL_0036, 1)
+    else:
+        updated = (
+            f"{text.rstrip()}\n\n"
+            "Este formato de respuesta sustituye a cualquier otro de arriba.\n"
+            f"{_VERIFIER_FINAL_0036}"
+        )
+    document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _site_verdict(conn: Any) -> None:
+    _write_revision(conn, site_verdict_document, "migracion-0036")
+
+
+# Lo que la 097 añade al contrato de la `0036`: qué consecuencia tiene un confirmado.
+_VERIFIER_SCENARIO_0036 = """\
+      "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+"""
+_VERIFIER_SCENARIO_0037 = """\
+      "impact": "obligatorio si confirmed: failure|upkeep|intended|preexisting",
+      "failure_scenario": "obligatorio si failure: entrada/estado -> file:line -> resultado",
+"""
+_VERIFIER_IMPACT_0037 = """\
+verdict dice si el hecho es verdad. impact dice que consecuencia tiene:
+- failure: una entrada o un estado concretos dan un resultado incorrecto, pierden
+  datos, abren un agujero de seguridad o impiden usar algo.
+- upkeep: es cierto, pero habla de duplicacion, estilo, complejidad, documentacion
+  o falta de tests.
+- intended: el codigo, su contrato o un test dicen que se hace asi a proposito.
+- preexisting: la base ya lo hacia y este cambio no lo empeora.
+Si dudas entre failure y otro, es failure.
+"""
+
+
+def impact_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0037`: un confirmado dice también su `impact` (097 D1).
+
+    Si el bloque de la `0036` está tal cual, el campo y su explicación entran en su
+    sitio. Si una persona lo cambió, van al final. Un texto que ya pide `impact` no se
+    toca.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(text, str):
+        return document
+    if '"impact"' in text:
+        return document
+    if _VERIFIER_FINAL_0036 in text:
+        block = _VERIFIER_FINAL_0036.replace(_VERIFIER_SCENARIO_0036, _VERIFIER_SCENARIO_0037)
+        updated = text.replace(_VERIFIER_FINAL_0036, block + _VERIFIER_IMPACT_0037, 1)
+    else:
+        updated = (
+            f"{text.rstrip()}\n\n"
+            'Cada defecto confirmed lleva ademas "impact": "failure|upkeep|intended|preexisting".\n'
+            "El failure_scenario solo es obligatorio si es failure.\n"
+            f"{_VERIFIER_IMPACT_0037}"
+        )
+    document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _impact(conn: Any) -> None:
+    _write_revision(conn, impact_document, "migracion-0037")
+
+
+# La 096 suma un agrupador: un grupo ya no es siempre un sitio del código.
+_VERIFIER_INTRO_0036 = """\
+Recibes los hallazgos de un mismo sitio del codigo. Junta en un defecto los que
+describen el mismo fallo, aunque lo cuenten con otras palabras. Dos fallos
+distintos son dos defectos."""
+_VERIFIER_INTRO_0038 = """\
+Recibes hallazgos que pueden describir el mismo fallo: los de un mismo sitio del
+codigo y los que otro lector cree repetidos, quiza en otro fichero. Junta en un
+defecto los que describen el mismo fallo, aunque lo cuenten con otras palabras.
+Dos fallos distintos son dos defectos."""
+_GROUPER_MODEL_0038 = "deepseek-v4-flash-revisor"
+
+
+def grouper_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0038`: el dial del agrupador y la entrada del verificador.
+
+    El dial se queda en `off` si el registro publicado no declara el modelo: con un
+    modelo sin declarar no arrancaría ninguna review. No pisa un valor ya publicado. El
+    texto del verificador solo cambia si conserva la frase de la `0036`.
+    """
+    document = dict(published or {})
+    registry = document.get("models_registry")
+    models = registry.get("models") if isinstance(registry, Mapping) else None
+    missing = isinstance(registry, Mapping) and _GROUPER_MODEL_0038 not in (models or {})
+    document.setdefault("llm_model_grouper", "off" if missing else _GROUPER_MODEL_0038)
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if isinstance(raw, Mapping) and isinstance(body, Mapping) and isinstance(text, str):
+        updated = text.replace(_VERIFIER_INTRO_0036, _VERIFIER_INTRO_0038, 1)
+        document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _grouper(conn: Any) -> None:
+    _write_revision(conn, grouper_document, "migracion-0038")
+
+
+# 097 D11: la causa de un fallo puede estar en otro fichero del mismo cambio.
+_VERIFIER_DOUBT_0037 = "Si dudas entre failure y otro, es failure.\n"
+_VERIFIER_CAUSE_0039 = """\
+intended y preexisting no valen si otro fichero de este cambio es lo que provoca el
+fallo o lo hace mas frecuente: es failure. Mira tambien los diffs de los ficheros que leas.
+"""
+
+
+def whole_change_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0039`: el verificador mira el cambio entero (097 D11).
+
+    La frase entra delante de la regla de la duda de la `0037`; si una persona la quitó,
+    va al final. Un texto que ya la trae no se toca.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(text, str):
+        return document
+    if _VERIFIER_CAUSE_0039 in text:
+        return document
+    if _VERIFIER_DOUBT_0037 in text:
+        updated = text.replace(_VERIFIER_DOUBT_0037, _VERIFIER_CAUSE_0039 + _VERIFIER_DOUBT_0037, 1)
+    else:
+        updated = f"{text.rstrip()}\n\n{_VERIFIER_CAUSE_0039}"
+    document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _whole_change(conn: Any) -> None:
+    _write_revision(conn, whole_change_document, "migracion-0039")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2513,6 +2746,11 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(32, "juez_del_analista", _analyst_judge),
     Migration(33, "diales_de_modelo_actualizados", _model_defaults),
     Migration(34, "modelos_baratos_hasta_medir", _cheap_models),
+    Migration(35, "gate_verifica_p2_y_retiene", _verified_gate),
+    Migration(36, "un_veredicto_por_defecto", _site_verdict),
+    Migration(37, "impacto_del_defecto", _impact),
+    Migration(38, "agrupador_de_repetidos", _grouper),
+    Migration(39, "el_verificador_ve_el_cambio", _whole_change),
 )
 
 

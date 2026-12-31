@@ -386,6 +386,16 @@ class Settings(BaseSettings):
             "No puede ser el de una persona encendida.",
         ),
     ] = "glm5.3-flash"
+    # Propone qué hallazgos son el mismo defecto antes de verificar (096 D8). El valor
+    # de fábrica es el modelo con el que se midió.
+    llm_model_grouper: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo que busca hallazgos repetidos lejos o en otro fichero, antes de "
+            "verificar (motor llm). Vacío u off: solo se juntan los cercanos.",
+        ),
+    ] = "deepseek-v4-flash-revisor"
     llm_model_fixer: Annotated[
         str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm). Vacío: no corre.")
     ] = "off"
@@ -1292,8 +1302,9 @@ class Settings(BaseSettings):
         int,
         Dial(
             "Verificador",
-            "Cuántos hallazgos de la review pasa el verificador, los más graves "
-            "primero. El resto queda unverified.",
+            "Cuántos sitios del código comprueba el verificador por review, los más "
+            "graves primero. Los hallazgos a cinco líneas o menos son un solo sitio y "
+            "entran todos. El resto queda unverified.",
         ),
     ] = 20
     # 080 D3: candidatos que `verify` lleva a la vez. Todos siguen bajo
@@ -1302,17 +1313,17 @@ class Settings(BaseSettings):
         int,
         Dial(
             "Verificador",
-            "Hallazgos que el verificador comprueba a la vez. 1 los comprueba de uno "
+            "Sitios que el verificador comprueba a la vez. 1 los comprueba de uno "
             "en uno. El orden del resultado no depende de este valor.",
         ),
     ] = 3
     verifier_max_tool_calls: Annotated[
         int,
-        Dial("Verificador", "Llamadas a herramientas del verificador por hallazgo."),
+        Dial("Verificador", "Llamadas a herramientas del verificador por sitio."),
     ] = 80
     verifier_max_context_bytes: Annotated[
         int,
-        Dial("Verificador", "Bytes de contexto que el verificador puede pedir por hallazgo."),
+        Dial("Verificador", "Bytes de contexto que el verificador puede pedir por sitio."),
     ] = 60_000
     # 073 D1: el verificador no comparte el contador de las personas. Con las
     # personas agotadas (3,19 M en el PR 107) `verify` no leía nada; su propio
@@ -1335,7 +1346,7 @@ class Settings(BaseSettings):
             "Severidades que exigen veredicto positivo. Si autonomy.yaml declara "
             "severity_gate.require_verified_for, manda el YAML.",
         ),
-    ] = "P0,P1"
+    ] = "P0,P1,P2"
 
     # Revisor con herramientas de lectura (014 H4/H5): opt-in por rol. Vacío =
     # una llamada por lote como en 008 (cero cambio de coste). Topes por lote del

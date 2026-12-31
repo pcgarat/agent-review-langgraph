@@ -35,10 +35,11 @@ interface RoleRow extends RoleTotals {
   role: string
 }
 
-/** Los roles que no son personas: el verificador y el orquestador entran por su coste. */
+/** Los roles que no son personas: el verificador, el agrupador y el orquestador entran por su coste. */
 const OTHER_ROLES: Readonly<Record<string, string>> = {
   verifier: NODE_LABELS.verify ?? 'Verificación',
   orchestrator: 'Orquestador',
+  grouper: 'Agrupador',
   seams: NODE_LABELS.seams ?? 'Costuras',
 }
 

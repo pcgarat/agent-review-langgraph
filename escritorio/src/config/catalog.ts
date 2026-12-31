@@ -519,6 +519,15 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Modelo que comprueba los hallazgos. No puede ser el mismo que el de un revisor encendido.' +
       MODEL_TAIL,
   },
+  llm_model_grouper: {
+    label: 'Modelo del agrupador',
+    section: 'nodos',
+    engine: 'llm',
+    dynamic: true,
+    help:
+      'Modelo que busca hallazgos repetidos lejos o en otro fichero antes de verificarlos. ' +
+      'Vacío o no corre: solo se juntan los que están a cinco líneas o menos.',
+  },
   llm_model_fixer: {
     label: 'Modelo del corrector',
     section: 'nodos',
@@ -666,35 +675,38 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       '0 compara el estimado crudo.',
   },
   verifier_max_findings: {
-    label: 'Hallazgos que se verifican',
+    label: 'Sitios que se verifican',
     section: 'verificador',
     engine: 'llm',
     integer: true,
-    help: 'Cuántos hallazgos pasan por el verificador, los más graves primero. El resto queda sin verificar.',
+    help:
+      'Cuántos sitios del código comprueba el verificador, los más graves primero. Los hallazgos a cinco ' +
+      'líneas o menos son un solo sitio y entran todos, igual que los que el agrupador cree repetidos. ' +
+      'El resto queda sin verificar.',
   },
   verifier_max_concurrent: {
-    label: 'Hallazgos a la vez',
+    label: 'Sitios a la vez',
     section: 'verificador',
     engine: 'llm',
     integer: true,
     bounds: { min: 1, max: 16 },
     help:
-      'Cuántos hallazgos comprueba el verificador a la vez, entre 1 y 16. Con 1, de uno en uno. ' +
+      'Cuántos sitios del código comprueba el verificador a la vez, entre 1 y 16. Con 1, de uno en uno. ' +
       'Todas las llamadas siguen bajo «Llamadas a la vez».',
   },
   verifier_max_tool_calls: {
-    label: 'Consultas por hallazgo',
+    label: 'Consultas por sitio',
     section: 'verificador',
     engine: 'llm',
     integer: true,
-    help: 'Cuántas veces puede consultar herramientas el verificador por cada hallazgo.',
+    help: 'Cuántas veces puede consultar herramientas el verificador en cada sitio del código.',
   },
   verifier_max_context_bytes: {
-    label: 'Contexto por hallazgo',
+    label: 'Contexto por sitio',
     section: 'verificador',
     engine: 'llm',
     integer: true,
-    help: 'Bytes de contexto que puede pedir el verificador por cada hallazgo.',
+    help: 'Bytes de contexto que puede pedir el verificador en cada sitio del código.',
   },
   verifier_require_verified_for: {
     label: 'Severidades que exigen verificación',

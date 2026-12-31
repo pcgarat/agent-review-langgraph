@@ -16,6 +16,7 @@ from typing import Any, Protocol
 
 from langgraph.types import RetryPolicy
 
+from agent_review.adapters.llm_grouper import LlmGrouper
 from agent_review.adapters.llm_reviewer import LlmReviewer
 from agent_review.adapters.llm_verifier import LlmVerifier
 from agent_review.adapters.null_reviewer import NullReviewer
@@ -29,6 +30,7 @@ from agent_review.node_prompts import orchestrator_guide_texts, role_body
 from agent_review.policy.engine import PolicyEngine, load_policy
 from agent_review.ports.budget import BudgetPort
 from agent_review.ports.context import ContextLimits, ContextReaderPort
+from agent_review.ports.grouper import GrouperPort
 from agent_review.ports.llm import LlmPort
 from agent_review.ports.reasoning import ReasoningSink
 from agent_review.ports.reviewer import ReviewerPort
@@ -185,6 +187,11 @@ def llm_verifier(
     )
 
 
+def llm_grouper(settings: Settings, *, llm: LlmPort, budget: BudgetPort | None) -> LlmGrouper:
+    """Agrupador de repetidos (096 D8). Va en serie si el verificador va en serie."""
+    return LlmGrouper(llm, budget=budget, width=settings.verifier_max_concurrent)
+
+
 def review_policy(settings: Settings) -> PolicyEngine:
     """La política publicada bajo su techo de autonomía."""
     return load_policy(settings.autonomy_policy, max_autonomy=settings.max_autonomy)
@@ -225,6 +232,7 @@ def graph_arguments(
     reviewers: Sequence[ReviewerPort],
     verifier: VerifierPort | None,
     policy: PolicyEngine,
+    grouper: GrouperPort | None = None,
     verification_enabled: bool = False,
     list_solutions: Callable[[str, str, str, str], Sequence[str]] | None = None,
     git_diff: Any = None,
@@ -244,6 +252,7 @@ def graph_arguments(
         "reviewers": list(reviewers),
         "policy": policy,
         "verifier": verifier,
+        "grouper": grouper,
         "delivery": build_delivery(settings),
         "fix_recipes": fix_recipes(settings),
         "scope_ignore": settings.scope_ignore,

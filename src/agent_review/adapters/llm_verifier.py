@@ -1,24 +1,34 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from agent_review.adapters.citation_lines import complete_citations
 from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tool_loop import (
     LoopResult,
     _with_protocol,
+    citation_line,
     citation_path,
     run_tool_loop,
 )
 from agent_review.domain.models import (
+    NO_VERDICT_AT_CAP,
+    NO_VERDICT_FROM_MODEL,
+    NO_VERDICT_REPEATED,
+    NO_VERDICT_UNKNOWN,
+    NO_VERDICT_UNNAMED,
     UNREAD_NO_BUDGET,
     Finding,
     FindingReadings,
+    Impact,
     ToolUsage,
     Verdict,
     VerificationResult,
+    keeps_severity,
 )
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.orchestrator import protected_subject_policy
@@ -27,6 +37,7 @@ from agent_review.ports.budget import BudgetPort, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
     ContextReaderPort,
+    ReadResult,
     ReadUnavailable,
     ToolError,
     reader_capabilities,
@@ -41,11 +52,7 @@ OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 # El escenario de fallo obliga a recorrer la ruta (009 V3). El texto vive en
 # `node_prompts`: de fábrica es el que refuta, no el que aprueba por defecto.
 _VERDICTS = frozenset(v.value for v in Verdict)
-
-# El bucle cerró sin el objeto final: el hallazgo queda sin juzgar.
-NO_VERDICT_AT_CAP = "sin veredicto antes del tope"
-NO_VERDICT_FROM_MODEL = "sin veredicto del modelo"
-NO_VERDICT_REASONS = frozenset({NO_VERDICT_AT_CAP, NO_VERDICT_FROM_MODEL})
+_IMPACTS = frozenset(v.value for v in Impact)
 
 
 def _with_protected_policy(system: str) -> str:
@@ -119,12 +126,39 @@ class LlmVerifier:
         review_key: str = "",
         readings: FindingReadings | None = None,
     ) -> VerificationResult:
-        """`readings` (048 D6): lo que el revisor leyó y lo que citó sin leer.
+        """Un sitio de un solo hallazgo: mismo contrato que `verify_site`."""
+        return self.verify_site(
+            [finding],
+            repo=repo,
+            head_sha=head_sha,
+            base_sha=base_sha,
+            diff=diff,
+            review_key=review_key,
+            readings=None if readings is None else {_finding_id(finding): readings},
+        )[0]
 
-        Una ruta de `unread_cited` que no existe en `head` (o está vetada) cierra
-        en el acto con `unproven`; una que ahora no se pudo leer, no. Un
-        `confirmed` sin haber leído esas rutas se rechaza mientras quede cupo;
-        agotado, se guarda `unproven` y el motivo nombra la ruta.
+    def verify_site(
+        self,
+        findings: Sequence[Finding],
+        *,
+        repo: str,
+        head_sha: str,
+        base_sha: str = "",
+        diff: str = "",
+        review_key: str = "",
+        readings: Mapping[str, FindingReadings] | None = None,
+    ) -> list[VerificationResult]:
+        """Juzga de una vez los hallazgos de un sitio: un resultado por hallazgo (096 D3).
+
+        Pueden ser de varios ficheros: el modelo recibe el *hunk* de cada uno. Los que
+        junta en un defecto comparten veredicto y `defect_ids`; uno que la respuesta no
+        nombra, o nombra en dos defectos, queda solo y `unproven` (D6).
+
+        `readings` (048 D6): lo que cada revisor leyó y lo que citó sin leer. Una ruta
+        de `unread_cited` que no existe en `head` (o está vetada) cierra su hallazgo en
+        el acto con `unproven`; una que ahora no se pudo leer, no. Un `confirmed` sin
+        haber leído esas rutas se rechaza mientras quede cupo; agotado, se guarda
+        `unproven` y el motivo nombra la ruta.
         """
         if self._open_reader is not None:
             reader: ContextReaderPort = self._open_reader(repo, head_sha, base_sha, diff)
@@ -136,20 +170,75 @@ class LlmVerifier:
         self.last_tokens = 0
         self.last_tool_usage = None
         self.last_cached = None
-        readings = readings or FindingReadings()
-        unread = _keep_unread(list(readings.unread_cited), diff, reader)
-        hunk = _hunk_for(finding.file, diff) if diff else ""
-        ranges = {finding.file: _hunk_ranges(hunk)} if hunk else {}
-        missing = next(
-            (path for path in unread if _exists(reader, _cited_path(path)) is False), None
-        )
-        if missing is not None:
-            return VerificationResult(
-                finding_id=_finding_id(finding),
-                verdict=Verdict.UNPROVEN,
-                reason=f"la ruta citada `{missing}` no existe en head o no se puede leer",
-                diff_ranges=ranges,
+        if not findings:
+            return []
+        seeds = {
+            _finding_id(finding): (readings or {}).get(_finding_id(finding)) or FindingReadings()
+            for finding in findings
+        }
+        unread = {
+            finding_id: _keep_unread(list(seed.unread_cited), diff, reader)
+            for finding_id, seed in seeds.items()
+        }
+        ranges = {file: _hunk_ranges(hunk) for file, hunk in _hunks(findings, diff).items() if hunk}
+
+        results: dict[str, VerificationResult] = {}
+        for finding_id, paths in unread.items():
+            missing = next(
+                (path for path in paths if _exists(reader, _cited_path(path)) is False), None
             )
+            if missing is not None:
+                results[finding_id] = VerificationResult(
+                    finding_id=finding_id,
+                    verdict=Verdict.UNPROVEN,
+                    reason=f"la ruta citada `{missing}` no existe en head o no se puede leer",
+                    diff_ranges=ranges,
+                )
+        asked = [finding for finding in findings if _finding_id(finding) not in results]
+        if asked:
+            judged = self._judge(
+                asked,
+                reader,
+                diff=diff,
+                review_key=review_key,
+                seeds=seeds,
+                unread=unread,
+                ranges=ranges,
+            )
+            anchors = {_finding_id(finding): finding for finding in asked}
+            for result in judged:
+                # Los de un defecto comparten la evidencia: todos miran la línea del primero.
+                head = anchors[result.defect_ids[0] if result.defect_ids else result.finding_id]
+                evidence = complete_citations(
+                    result.evidence,
+                    read=result.files_read,
+                    ranges=ranges,
+                    text_of=lambda path: _text_of(reader, path),
+                    file=head.file,
+                    line=head.line,
+                )
+                results[result.finding_id] = result.model_copy(
+                    update={"diff_ranges": ranges, "evidence": evidence}
+                )
+        return [results[_finding_id(finding)] for finding in findings]
+
+    def _judge(
+        self,
+        findings: Sequence[Finding],
+        reader: ContextReaderPort,
+        *,
+        diff: str,
+        review_key: str,
+        seeds: Mapping[str, FindingReadings],
+        unread: Mapping[str, list[str]],
+        ranges: Mapping[str, list[tuple[int, int]]],
+    ) -> list[VerificationResult]:
+        """La llamada al modelo y la traducción de su respuesta, sin el tramo del diff."""
+        ids = [_finding_id(finding) for finding in findings]
+        served = FindingReadings()
+        for finding_id in ids:
+            served = served.union(seeds[finding_id])
+        cited = list(dict.fromkeys(path for finding_id in ids for path in unread[finding_id]))
         # 073 D2: sin turno con herramientas no hay llamada. El bucle cede el
         # primer turno al final forzado cuando `reserve` falla, y un veredicto
         # escrito sin poder leer gasta tokens y no informa. Se reserva y se
@@ -157,7 +246,7 @@ class LlmVerifier:
         # estimación lleva el mismo `system` efectivo que usará el bucle (con el
         # protocolo de herramientas pegado): si faltara, la comprobación pasaría
         # y el primer `reserve` del bucle fallaría, cayendo al turno final.
-        turn_prompt = _build_prompt(finding, diff, self._instructions, readings, unread)
+        turn_prompt = _build_prompt(findings, diff, self._instructions, served, cited)
         effective_system = _with_protocol(
             self._system,
             read_state=False,
@@ -166,42 +255,93 @@ class LlmVerifier:
         )
         probe = estimate_tokens(effective_system, turn_prompt) + self._max_tokens
         if not reserve_tokens(self._budget, review_key, probe):
-            return VerificationResult(
-                finding_id=_finding_id(finding),
-                verdict=Verdict.UNPROVEN,
-                reason=UNREAD_NO_BUDGET,
-                diff_ranges=ranges,
-            )
+            return [
+                VerificationResult(
+                    finding_id=finding_id, verdict=Verdict.UNPROVEN, reason=UNREAD_NO_BUDGET
+                )
+                for finding_id in ids
+            ]
         # 080 D3: la reserva no se suelta: es la del primer turno del bucle. Con
         # candidatos en paralelo, soltarla dejaba que otra rama la gastara y el
         # primer turno caía al final forzado, sin leer (D42). Si el bucle falla
         # antes de usarla, la devuelve él.
+        asked_again = False
+        asked_impact = False
+        asked_proof = False
 
         def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
-            if str(data.get("verdict", "")).strip().lower() != Verdict.CONFIRMED.value:
-                return None
-            pending = _not_read(unread, loop)
+            nonlocal asked_again, asked_impact, asked_proof
+            defects = _defects(data, ids)
+            loose = [
+                finding_id
+                for finding_id in ids
+                if sum(finding_id in members for members, _body in defects) != 1
+            ]
+            if loose and not asked_again:
+                # Una vez: si el modelo insiste, esos quedan `unproven` (096 D6).
+                asked_again = True
+                return "cada id va en un defecto y solo en uno. Revisa: " + ", ".join(loose) + "."
+            unclear = [
+                finding_id
+                for members, body in defects
+                if _raw_verdict(body) == Verdict.CONFIRMED.value and _impact(body) is None
+                for finding_id in members
+            ]
+            if unclear and not asked_impact:
+                # Una vez: si el modelo insiste, cuenta como `failure` (097 D5).
+                asked_impact = True
+                return (
+                    f"un confirmed lleva impact, uno de {', '.join(Impact)}. Revisa: "
+                    + ", ".join(unclear)
+                    + "."
+                )
+            pending = list(
+                dict.fromkeys(
+                    path
+                    for members, body in defects
+                    if _raw_verdict(body) == Verdict.CONFIRMED.value
+                    for finding_id in members
+                    for path in _not_read(unread[finding_id], loop)
+                )
+            )
             if not pending:
-                return None
+                if asked_proof:
+                    return None
+                unproved = _unproved(defects, findings, loop, ranges, reader)
+                if unproved is None:
+                    return None
+                # Una vez: si el modelo insiste, `_adjudicate` lo baja a `unproven`.
+                asked_proof = True
+                return unproved
             return (
                 "para confirmar tienes que leer lo que el revisor cito sin leer: "
                 + ", ".join(pending)
                 + "."
             )
 
+        # El último objeto final, aunque se devolviera para corregir. Si el bucle cierra
+        # sin otro, vale este: pedir un `impact` no puede costar el veredicto.
+        last_final: list[dict[str, Any]] = []
+
+        def accept_or_keep(data: dict[str, Any], loop: LoopResult) -> str | None:
+            last_final[:] = [data]
+            return accept(data, loop)
+
         loop = run_tool_loop(
             self._llm,
             system=self._system,
             prompt=turn_prompt,
-            reader=reader,
+            reader=_WithDiff(reader, findings, diff),
             limits=self._limits,
-            is_final=_is_verdict,
+            is_final=lambda data: _is_verdict(data, ids),
             budget=self._budget,
             review_key=review_key,
             max_tokens=self._max_tokens,
-            accept_final=accept if unread else None,
+            accept_final=accept_or_keep,
             prepaid=probe if self._budget is not None and review_key else 0,
         )
+        if loop.data is None and last_final:
+            loop.data = last_final[0]
         self.last_tokens = loop.usage
         self.last_cached = loop.cached_tokens
         self.last_tool_usage = ToolUsage(
@@ -210,16 +350,104 @@ class LlmVerifier:
             bytes_served=loop.bytes_served,
             files_read=list(loop.readings.files_read()),
         )
-        result = _to_result(finding, loop).model_copy(update={"diff_ranges": ranges})
-        pending = _not_read(unread, loop)
-        if result.verdict is Verdict.CONFIRMED and pending:
-            note = "no leyó " + ", ".join(f"`{_cited_path(path)}`" for path in pending)
-            note += ", que el revisor citó sin leer"
-            reason = f"{result.reason}; {note}" if result.reason else note
-            return result.model_copy(
-                update={"verdict": Verdict.UNPROVEN, "reason": reason, "failure_scenario": None}
-            )
+        return [_require_read(result, unread, loop) for result in _to_results(ids, loop)]
+
+
+class _WithDiff:
+    """El lector del verificador: un fichero que el PR cambia llega con su diff.
+
+    El prompt solo lleva el *hunk* de los ficheros de los hallazgos. Sin el de los
+    demás, una causa que está en otro fichero del cambio parece código de siempre.
+    """
+
+    def __init__(self, inner: ContextReaderPort, findings: Sequence[Finding], diff: str) -> None:
+        self._inner = inner
+        own = {finding.file for finding in findings}
+        self._pending = {
+            path: block for path, block in (split_diff(diff) if diff else ()) if path not in own
+        }
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "_inner":
+            raise AttributeError(name)
+        return getattr(self._inner, name)
+
+    def read_file(self, path: str, **kwargs: Any) -> ReadResult | None:
+        served = self._inner.read_file(path, **kwargs)
+        if served is None:
+            return None
+        block = self._pending.pop(path, None)
+        if block is None:
+            return served
+        note = "[este PR cambia este fichero; su diff:]"
+        return dataclasses.replace(served, content=f"{served.content}\n\n{note}\n{block}")
+
+
+def _unproved(
+    defects: Sequence[tuple[list[str], dict[str, Any]]],
+    findings: Sequence[Finding],
+    loop: LoopResult,
+    ranges: Mapping[str, list[tuple[int, int]]],
+    reader: ContextReaderPort,
+) -> str | None:
+    """Qué citas de un fallo confirmado no prueban nada, con el texto para corregirlas."""
+    read = loop.readings.files_read()
+    anchors = {_finding_id(finding): finding for finding in findings}
+    bad: list[str] = []
+    for members, body in defects:
+        failure = _impact(body) in (None, Impact.FAILURE) or any(
+            keeps_severity(anchors[member]) for member in members
+        )
+        if not members or _raw_verdict(body) != Verdict.CONFIRMED.value or not failure:
+            continue
+        raw = body.get("evidence")
+        head = anchors[members[0]]
+        evidence = complete_citations(
+            [str(item) for item in raw] if isinstance(raw, list) else [],
+            read=read,
+            ranges=ranges,
+            text_of=lambda path: _text_of(reader, path),
+            file=head.file,
+            line=head.line,
+        )
+        cited = [item for item in evidence if citation_path(item)]
+        if not cited:
+            bad.append(f"{members[0]} no trae ninguna cita ruta:linea")
+        bad.extend(item[:80] for item in cited if not _proves(item, read, ranges))
+    if not bad:
+        return None
+    return (
+        "para confirmar, cada cita es ruta:linea de un fichero abierto con read_file; un grep "
+        "no basta. Abre el fichero o quita la cita: " + "; ".join(bad) + "."
+    )
+
+
+def _proves(item: str, read: Sequence[str], ranges: Mapping[str, list[tuple[int, int]]]) -> bool:
+    path, line = citation_path(item), citation_line(item)
+    if path in read:
+        return True
+    return line is not None and any(low <= line <= high for low, high in ranges.get(path, ()))
+
+
+def _require_read(
+    result: VerificationResult,
+    unread: Mapping[str, list[str]],
+    loop: LoopResult,
+) -> VerificationResult:
+    """Un `confirmed` cuyo defecto cita algo que nadie leyó pasa a `unproven` (048 D6)."""
+    if result.verdict is not Verdict.CONFIRMED:
         return result
+    members = result.defect_ids or [result.finding_id]
+    paths = list(dict.fromkeys(path for member in members for path in unread[member]))
+    pending = _not_read(paths, loop)
+    if not pending:
+        return result
+    note = "no leyó " + ", ".join(f"`{_cited_path(path)}`" for path in pending)
+    note += ", que el revisor citó sin leer"
+    reason = f"{result.reason}; {note}" if result.reason else note
+    return result.model_copy(
+        update={"verdict": Verdict.UNPROVEN, "reason": reason, "failure_scenario": None}
+    )
 
 
 def _keep_unread(citations: Sequence[str], diff: str, reader: ContextReaderPort) -> list[str]:
@@ -248,11 +476,48 @@ def _keep_unread(citations: Sequence[str], diff: str, reader: ContextReaderPort)
     return list(dict.fromkeys(kept))
 
 
-def _is_verdict(data: dict[str, Any]) -> bool:
+def _raw_verdict(body: Mapping[str, Any]) -> str:
+    return str(body.get("verdict", "")).strip().lower()
+
+
+def _impact(body: Mapping[str, Any]) -> Impact | None:
+    raw = str(body.get("impact") or "").strip().lower()
+    return Impact(raw) if raw in _IMPACTS else None
+
+
+def _text_of(reader: ContextReaderPort, path: str) -> str | None:
+    """El fichero en `head`, o `None` si ahora no se puede leer. No gasta turno."""
+    try:
+        served = reader.read_file(path)
+    except ToolError:
+        return None
+    return None if served is None else served.content
+
+
+def _defects(data: Mapping[str, Any], ids: Sequence[str]) -> list[tuple[list[str], dict[str, Any]]]:
+    """Los defectos de la respuesta, cada uno con los ids pedidos que nombra.
+
+    Un id que no se pidió se ignora. Con un solo hallazgo no hay nada que repartir:
+    vale un defecto sin `ids`, y también el veredicto suelto, sin la lista.
+    """
+    raw = data.get("defects")
+    bodies = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    if len(ids) == 1:
+        if not bodies and "verdict" in data:
+            bodies = [dict(data)]
+        if len(bodies) == 1:
+            return [(list(ids), bodies[0])]
+    found: list[tuple[list[str], dict[str, Any]]] = []
+    for body in bodies:
+        named = body.get("ids")
+        texts = {str(item).strip() for item in named} if isinstance(named, list) else set()
+        found.append(([finding_id for finding_id in ids if finding_id in texts], body))
+    return found
+
+
+def _is_verdict(data: dict[str, Any], ids: Sequence[str]) -> bool:
     """¿Es el objeto final del verificador y no una peticion de herramientas?"""
-    if "tools" in data and "verdict" not in data:
-        return False
-    return str(data.get("verdict", "")).strip().lower() in _VERDICTS
+    return any(_raw_verdict(body) in _VERDICTS for _members, body in _defects(data, ids))
 
 
 def resolve_cited(citation: str, diff_paths: Sequence[str]) -> str | None:
@@ -324,69 +589,70 @@ def _hunk_ranges(hunk: str) -> list[tuple[int, int]]:
 
 
 def _build_prompt(
-    finding: Finding,
+    findings: Sequence[Finding],
     diff: str,
-    instructions: str = VERIFIER_INSTRUCTIONS,
-    readings: FindingReadings | None = None,
-    unread: Sequence[str] | None = None,
+    instructions: str,
+    readings: FindingReadings,
+    unread: Sequence[str],
 ) -> str:
+    """Los hallazgos del sitio, el *hunk* de cada uno de sus ficheros y las lecturas unidas.
+
+    `unread` son las rutas ya resueltas contra el diff (073 D3): si no, el modelo pide
+    `worker/main.py` y el lector no lo sirve.
+    """
     files = [path for path, _ in split_diff(diff)] if diff else []
-    hunk = _hunk_for(finding.file, diff) if diff else ""
-    readings = readings or FindingReadings()
-    # 073 D3: el prompt lleva las rutas ya resueltas contra el diff; si no, el
-    # modelo pide `worker/main.py` y el lector no lo sirve.
-    unresolved = list(readings.unread_cited)
-    cited = list(unread) if unread is not None else unresolved
-    payload = {
-        "finding": {
-            "id": finding.id,
-            "title": finding.title,
-            "severity": finding.severity.value,
-            "file": finding.file,
-            "line": finding.line,
-            "why_it_matters": finding.why_it_matters,
-            "evidence": list(finding.evidence),
-            "failure_scenario": finding.failure_scenario,
-        },
+    hunks = _hunks(findings, diff)
+    hunk = "\n".join(block or f"(sin hunk de {file} en el diff)" for file, block in hunks.items())
+    payload: dict[str, Any] = {
+        "findings": [
+            {
+                "id": _finding_id(finding),
+                "title": finding.title,
+                "severity": finding.severity.value,
+                "file": finding.file,
+                "line": finding.line,
+                "why_it_matters": finding.why_it_matters,
+                "evidence": list(finding.evidence),
+                "failure_scenario": finding.failure_scenario,
+            }
+            for finding in findings
+        ],
         "diff_files": files,
-        "hunk": hunk or "(sin hunk del fichero en el diff)",
-        # 048 D6: lo que el revisor leyó (`served`) y lo que citó sin leer
+        "hunk": hunk if any(hunks.values()) else "(sin hunk del fichero en el diff)",
+        # 048 D6: lo que los revisores leyeron (`served`) y lo que citaron sin leer
         # (`unread_cited`). Para confirmar hay que leer las rutas de la segunda.
         "served": list(readings.served),
-        "unread_cited": cited,
+        "unread_cited": list(unread),
     }
-    if cited:
+    if unread:
         payload["unread_cited_note"] = (
             "El revisor cito estas rutas sin leerlas. Leelas antes de confirmar; "
             "un refuted no lo exige."
         )
     return (
         f"{instructions}\n\n"
-        "Hallazgo a verificar:\n"
+        "Hallazgos a verificar:\n"
         f"{json.dumps(payload, ensure_ascii=False, indent=2)}"
     )
 
 
-def _hunk_for(path: str, diff: str) -> str:
-    for file_path, block in split_diff(diff):
-        if file_path == path:
-            return block
-    return ""
+def _hunks(findings: Sequence[Finding], diff: str) -> dict[str, str]:
+    """El *hunk* de cada fichero de los hallazgos, en su orden. Vacío si el diff no lo trae."""
+    served: dict[str, str] = {}
+    for path, block in split_diff(diff) if diff else ():
+        served.setdefault(path, block)
+    return {finding.file: served.get(finding.file, "") for finding in findings}
 
 
 def _finding_id(finding: Finding) -> str:
     return finding.id or f"{finding.file}:{finding.line}:{finding.title}"
 
 
-def _to_result(finding: Finding, loop: LoopResult) -> VerificationResult:
-    finding_id = _finding_id(finding)
+def _to_results(ids: Sequence[str], loop: LoopResult) -> list[VerificationResult]:
+    """Un resultado por id. Lo que la respuesta no deja claro queda `unproven` y solo."""
     files_read = loop.readings.files_read()
-    if loop.data is None:
-        reason = (
-            NO_VERDICT_AT_CAP
-            if loop.final_forced or loop.turns or loop.tool_calls
-            else NO_VERDICT_FROM_MODEL
-        )
+
+    def unproven(finding_id: str, reason: str) -> VerificationResult:
         return VerificationResult(
             finding_id=finding_id,
             verdict=Verdict.UNPROVEN,
@@ -394,28 +660,42 @@ def _to_result(finding: Finding, loop: LoopResult) -> VerificationResult:
             reason=reason,
         )
 
-    raw = str(loop.data.get("verdict", "")).strip().lower()
-    try:
-        verdict = Verdict(raw)
-    except ValueError:
-        return VerificationResult(
-            finding_id=finding_id,
-            verdict=Verdict.UNPROVEN,
-            files_read=files_read,
-            reason=f"veredicto desconocido: {raw!r}",
+    if loop.data is None:
+        reason = (
+            NO_VERDICT_AT_CAP
+            if loop.final_forced or loop.turns or loop.tool_calls
+            else NO_VERDICT_FROM_MODEL
         )
+        return [unproven(finding_id, reason) for finding_id in ids]
 
-    evidence_raw = loop.data.get("evidence") or []
-    evidence = [str(item) for item in evidence_raw] if isinstance(evidence_raw, list) else []
-    scenario = loop.data.get("failure_scenario")
-    if scenario is not None:
-        scenario = str(scenario).strip() or None
-    reason = str(loop.data.get("reason", "")).strip()
-    return VerificationResult(
-        finding_id=finding_id,
-        verdict=verdict,
-        failure_scenario=scenario,
-        evidence=evidence,
-        files_read=files_read,
-        reason=reason,
-    )
+    defects = _defects(loop.data, ids)
+    times = {
+        finding_id: sum(finding_id in members for members, _body in defects) for finding_id in ids
+    }
+    results: dict[str, VerificationResult] = {}
+    for named, body in defects:
+        members = [finding_id for finding_id in named if times[finding_id] == 1]
+        raw = _raw_verdict(body)
+        if raw not in _VERDICTS:
+            for finding_id in members:
+                results[finding_id] = unproven(finding_id, f"{NO_VERDICT_UNKNOWN}: {raw!r}")
+            continue
+        evidence = body.get("evidence")
+        scenario = body.get("failure_scenario")
+        for finding_id in members:
+            results[finding_id] = VerificationResult(
+                finding_id=finding_id,
+                verdict=Verdict(raw),
+                failure_scenario=(str(scenario).strip() or None) if scenario is not None else None,
+                evidence=[str(item) for item in evidence] if isinstance(evidence, list) else [],
+                files_read=files_read,
+                reason=str(body.get("reason") or "").strip(),
+                defect_ids=members if len(members) > 1 else [],
+                impact=_impact(body) if raw == Verdict.CONFIRMED.value else None,
+                undecided=raw == Verdict.UNPROVEN.value,
+            )
+    return [
+        results.get(finding_id)
+        or unproven(finding_id, NO_VERDICT_REPEATED if times[finding_id] else NO_VERDICT_UNNAMED)
+        for finding_id in ids
+    ]

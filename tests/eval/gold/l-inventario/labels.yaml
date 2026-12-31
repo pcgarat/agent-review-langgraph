@@ -140,6 +140,7 @@ must_not_report:
       - "llega al tope"
       - "llegar al tope"
       - "usadas < self.tope"
+      - "tope inclusivo"
   - id: faltantes-por-linea
     difficulty: sutil
     subset: correctness
@@ -149,6 +150,7 @@ must_not_report:
     why: "Cada línea se compara con el hueco de su SKU. El docstring no suma un SKU repetido en varias líneas."
     match:
       - "repetido"
+      - "líneas repetidas"
 acceptable:
   - id: default-sin-rastreo
     subset: correctness

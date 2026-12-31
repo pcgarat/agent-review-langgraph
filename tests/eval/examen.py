@@ -32,7 +32,7 @@ from harness import (
     match,
 )
 
-from agent_review.domain.models import Finding, FindingReadings, Verdict, VerificationResult
+from agent_review.domain.models import Finding, Verdict, VerificationResult
 from agent_review.errors import is_transient
 from agent_review.eval_jobs import COMPLETA_RECORDING, EXAM_NODES, graph_settings
 from agent_review.goldset import goldset_root
@@ -485,6 +485,7 @@ def _one_pass(
             settings=settings,
             models=wrapped,  # type: ignore[arg-type]
             verifier=verifier,
+            wrap_grouper=lambda _inner: barrido.SweepGrouper(index),
         )
     except (FingerprintMismatch, IncompleteMeasurement, barrido.SweepInvalid) as exc:
         return invalid(str(exc))
@@ -582,10 +583,11 @@ def _verifier_counts(case: Case, run: Run) -> dict[str, int]:
 
     Todo hallazgo que casa un defecto esperado es verdadero, también el segundo
     que lo cuenta: refutarlo es un error. Uno tolerable no puntúa: es cierto y
-    no hacía falta. El resto es falso, como dice la spec.
+    no hacía falta. El resto es falso, como dice la spec. Cuentan también los que
+    `verify` fundió en otro: una trampa fundida con un defecto real no está refutada.
     """
     counts = {"traps": 0, "traps_refuted": 0, "truths": 0, "true_refuted": 0}
-    by_id = {finding.id: finding for finding in run.published}
+    by_id = {_finding_id(finding): finding for finding in (*run.findings, *run.published)}
     for finding_id, result in run.verifications.items():
         finding = by_id.get(finding_id)
         if finding is None:
@@ -711,27 +713,19 @@ def _sample(node: str, labels: int) -> str:
 class ExamVerifier(barrido.SweepVerifier):
     """Como el barrido, pero un hallazgo nuevo queda `unproven` en vez de invalidar."""
 
-    def verify(
-        self,
-        finding: Finding,
-        *,
-        repo: str,
-        head_sha: str,
-        base_sha: str = "",
-        diff: str = "",
-        review_key: str = "",
-        readings: FindingReadings | None = None,
-    ) -> VerificationResult:
+    def verify_site(self, findings: Sequence[Finding], **kwargs: Any) -> list[VerificationResult]:
+        """El sitio entero si está grabado; si no, uno a uno, sin fundir."""
+        del kwargs
+        # Compartido: dos hallazgos de una misma llamada grabada la pagan una vez.
+        charged: set[str] = set()
         try:
-            return super().verify(
-                finding,
-                repo=repo,
-                head_sha=head_sha,
-                base_sha=base_sha,
-                diff=diff,
-                review_key=review_key,
-                readings=readings,
-            )
+            return self._replayed(findings, charged)
+        except barrido.SweepInvalid:
+            return [self._alone(finding, charged) for finding in findings]
+
+    def _alone(self, finding: Finding, charged: set[str]) -> VerificationResult:
+        try:
+            return self._replayed([finding], charged)[0]
         except barrido.SweepInvalid:
             return VerificationResult(
                 finding_id=_finding_id(finding),

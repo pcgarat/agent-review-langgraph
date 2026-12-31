@@ -8,6 +8,7 @@ from agent_review.domain.models import (
     AutofixClass,
     Finding,
     FindingAction,
+    Impact,
     Owner,
     ProtectedSubject,
     PublicationMode,
@@ -393,8 +394,8 @@ def test_la_politica_se_carga_desde_un_documento_o_una_ruta() -> None:
 
 
 def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
-    # 073 D4: el valor de fábrica es la semilla con `degrade_to: step`; la semilla
-    # (lo que escribió la migración 0005) no cambia.
+    # 073 D4 y ADR-0088: el valor de fábrica es la semilla con `degrade_to: step`,
+    # P0–P2 y `hold`; la semilla (lo que escribió la migración 0005) no cambia.
     import yaml
 
     from agent_review.migrations import AUTONOMY_POLICY_SEED
@@ -412,9 +413,13 @@ def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
         "default_action": "escalate",
         "severity_gate": {
             **versioned["severity_gate"],
+            "require_verified_for": ["P0", "P1", "P2"],
+            "on_unverified": "hold",
             "degrade_to": "step",
         },
     }
+    assert AUTONOMY_POLICY_SEED["severity_gate"]["require_verified_for"] == ["P0", "P1"]
+    assert AUTONOMY_POLICY_SEED["severity_gate"]["on_unverified"] == "degrade"
     # Sin techo en la política, el del motor es `report`: el del YAML de entonces.
     assert load_policy(factory).raw()["max_autonomy"] == "report"
 
@@ -520,6 +525,53 @@ def test_hold_publica_degradado_lo_que_no_pudo_leer() -> None:
         assert cause in result.severity_reason
 
 
+def test_hold_publica_degradado_un_confirmado_sin_escenario_completo() -> None:
+    # 096 D7: el verificador lo confirmó leyendo; esconderlo taparía el defecto.
+    from agent_review.domain.models import CONFIRMED_WITHOUT_SCENARIO, could_not_read
+
+    result = _gate_engine("hold").decide(
+        make_finding(severity=Severity.P1), unverified_cause=CONFIRMED_WITHOUT_SCENARIO
+    )
+    assert result.publication is PublicationMode.FULL
+    assert result.severity is Severity.P2
+    assert result.matched_rule == "gate:degrade"
+    assert CONFIRMED_WITHOUT_SCENARIO in result.severity_reason
+    # Sí leyó: no cuenta como falta de presupuesto ni como fallo.
+    assert not could_not_read(CONFIRMED_WITHOUT_SCENARIO)
+
+
+def test_hold_publica_un_escalon_abajo_lo_grave_que_quedo_sin_decidir() -> None:
+    # 097 D14: el verificador leyó y dijo que no podía ni probarlo ni descartarlo.
+    from agent_review.domain.models import (
+        SERIOUS_UNDECIDED,
+        ProtectedSubject,
+        Verdict,
+        VerificationResult,
+    )
+    from agent_review.graph.build import _unverified_cause
+
+    p0 = make_finding(severity=Severity.P0)
+    protegido = make_finding(
+        severity=Severity.P1, protected_subject=ProtectedSubject.SECRETS_EXPOSURE
+    )
+    normal = make_finding(severity=Severity.P1)
+
+    def decide(finding: Finding, **fields: object):
+        verdict = VerificationResult(
+            finding_id=finding.id, verdict=Verdict.UNPROVEN, reason="no lo sé", **fields
+        )
+        cause = _unverified_cause({finding.id: verdict}, finding)
+        return _gate_engine("hold").decide(finding, unverified_cause=cause)
+
+    for finding, severity in ((p0, Severity.P1), (protegido, Severity.P2)):
+        result = decide(finding, undecided=True)
+        assert (result.publication, result.severity) == (PublicationMode.FULL, severity)
+        assert SERIOUS_UNDECIDED in result.severity_reason
+        # Cayó por la cita: se retiene, como todo lo demás.
+        assert decide(finding).publication is PublicationMode.DROP
+    assert decide(normal, undecided=True).publication is PublicationMode.DROP
+
+
 def test_hold_con_degrade_to_fijo_no_publica_con_el_motivo_de_lectura() -> None:
     # El escalón y el motivo son independientes: `hold` sigue escondiendo.
     engine = _gate_engine("hold", "P3")
@@ -578,3 +630,44 @@ def test_hold_esconde_el_hallazgo_que_el_tope_dejo_fuera() -> None:
     result = engine.decide(make_finding(severity=Severity.P1), unverified_cause=UNREAD_NOT_SELECTED)
     assert result.publication is PublicationMode.DROP
     assert result.matched_rule == "gate:hold"
+
+
+@pytest.mark.parametrize("impact", ["upkeep", "intended", "preexisting"])
+def test_lo_cierto_que_no_es_un_fallo_se_queda_en_la_ficha(impact: str) -> None:
+    # 097 D3: baja a P3 y no llega al PR; el motivo dice por qué.
+    finding = make_finding(
+        severity=Severity.P1,
+        verification=Verification.VERIFIED_GROUNDED,
+        verification_evidence=["src/foo.py:10 amor"],
+    )
+    result = _gate_engine("degrade").decide(finding, impact=Impact(impact))
+    assert result.matched_rule == "gate:impact"
+    assert result.publication is PublicationMode.DROP
+    assert result.severity is Severity.P3
+    assert result.action is FindingAction.REPORT
+    assert "cierto, pero" in result.severity_reason
+
+
+def test_el_impacto_no_toca_un_fallo_ni_lo_grave_ni_lo_no_confirmado() -> None:
+    # 097 D4 y D5.
+    engine = _gate_engine("hold")
+    seen: dict[str, object] = {
+        "verification": Verification.VERIFIED_GROUNDED,
+        "verification_evidence": ["src/foo.py:10 amor"],
+    }
+    for finding, impact in (
+        (make_finding(severity=Severity.P1, **seen), Impact.FAILURE),
+        (make_finding(severity=Severity.P1, **seen), None),
+        (make_finding(severity=Severity.P0, **seen), Impact.UPKEEP),
+        (
+            make_finding(
+                severity=Severity.P1, protected_subject=ProtectedSubject.CRYPTOGRAPHY, **seen
+            ),
+            Impact.INTENDED,
+        ),
+    ):
+        result = engine.decide(finding, impact=impact)
+        assert result.publication is PublicationMode.FULL
+        assert result.severity is finding.severity
+    sin_confirmar = engine.decide(make_finding(severity=Severity.P1), impact=Impact.UPKEEP)
+    assert sin_confirmar.matched_rule == "gate:hold"

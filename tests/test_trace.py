@@ -921,3 +921,27 @@ def test_scope_da_el_motivo_de_las_que_no_entran() -> None:
     # Un hilo de antes, sin `declined_reasons`, sigue en una línea.
     old = {key: value for key, value in grouped.items() if key != "declined_reasons"}
     assert _scope_output(old).splitlines()[-1] == "No entran: swift_ios, adversarial"
+
+
+def test_verify_dice_en_que_defecto_se_fundio_cada_hallazgo() -> None:
+    # 096 D5: el fundido no tiene decisión propia; la ficha nombra al que queda.
+    from types import SimpleNamespace
+
+    from agent_review.trace import _verify_output
+
+    grouped = {
+        "verifications": [
+            {
+                name: {"finding_id": name, "verdict": "confirmed", "defect_ids": ["f1", "f2"]}
+                for name in ("f1", "f2")
+            }
+        ]
+    }
+    context = SimpleNamespace(
+        values={"decisions": [{"finding_id": "f1", "action": "report", "severity": "P1"}]}
+    )
+    lines = _verify_output(grouped, context).splitlines()  # type: ignore[arg-type]
+    assert lines == [
+        "- f1: confirmed → report como P1",
+        "- f2: confirmed → mismo defecto que f1",
+    ]
