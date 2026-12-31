@@ -104,6 +104,7 @@ descartadas. Un ADR no se reescribe cuando cambia la decisión: se marca como
 | [0093](0093-el-verificador-ve-el-cambio-entero.md) | Amplía el 0091 y precisa el 0088: un fichero que el PR cambia se lee con su diff, una cita que no prueba se devuelve una vez y lo grave sin decidir se publica un escalón abajo | Aceptado |
 | [0094](0094-l0-ancla-y-no-descarta.md) | Precisa el 0021 y amplía el 0074: L0 ancla a la línea citada y no descarta; lo que queda sin ancla se decide después de la unión y solo se publica si el verificador lo confirma | Aceptado |
 | [0095](0095-una-union-grande-se-parte-por-grupos.md) | Precisa el 0092: una unión de más de quince hallazgos se parte por los grupos del agrupador en vez de deshacerse | Aceptado |
+| [0096](0096-la-profundidad-tiene-un-suelo-en-codigo.md) | Matiza el 0068: un cambio con 200 líneas de código, una migración o un fichero que no se puede contar es `full` sin preguntar al modelo, y uno de CI no puede ser `lite` | Aceptado |
 | [0097](0097-un-fallo-dice-quien-da-la-entrada.md) | Amplía el 0091 y precisa el 0088 y el 0090: un fallo confirmado dice quién da la entrada que lo provoca, y si la supone el verificador no se publica; los `P3` también se verifican | Aceptado |
 | [0098](0098-un-tema-protegido-es-una-palabra-entera.md) | Precisa el 0009 y el 0091: el tema protegido que se deduce del texto casa por palabra entera y no mira rutas | Aceptado |
 

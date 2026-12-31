@@ -17,8 +17,8 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from agent_review.domain.models import FileClass, ReviewCoverage
-from agent_review.scope import churn, class_matches, split_diff
+from agent_review.domain.models import FileClass, ReviewCoverage, SkipReason
+from agent_review.scope import churn, class_matches, is_ignored, split_diff
 
 # Entran siempre que el diff tenga al menos un fichero.
 ALWAYS_ON: tuple[str, ...] = ("correctness", "security", "arch")
@@ -26,6 +26,19 @@ ALWAYS_ON: tuple[str, ...] = ("correctness", "security", "arch")
 # Umbrales de churn de la skill (líneas añadidas más quitadas en ficheros `code`).
 MAINTAINABILITY_CHURN = 200
 ADVERSARIAL_CHURN = 50
+# Desde aquí la review es `full` sin preguntar al modelo (099 D2, ADR-0096).
+DEPTH_FLOOR_CHURN = 200
+
+# Guardas que fallan en silencio: con una en el cambio, `lite` no vale (099 D4).
+CI_PATTERNS: tuple[str, ...] = (
+    ".github/workflows/**",
+    "**/.gitlab-ci.yml",
+    "**/.gitlab-ci/**",
+    "**/bitbucket-pipelines.yml",
+    "**/Jenkinsfile",
+    "**/.circleci/**",
+    "**/.buildkite/**",
+)
 
 # Patrones de ruta por rol. Un `**/x` casa también `x` en la raíz.
 SURFACE_PATTERNS: Mapping[str, tuple[str, ...]] = {
@@ -130,10 +143,7 @@ def admit(
     `standards_probe` comprueba en `head` los ficheros de criterios; solo se
     llama si `project_standards` está en `roles` y el perfil no basta.
     """
-    changes = [
-        _Change(path, coverage.class_of(path) if coverage else FileClass.CODE, block)
-        for path, block in split_diff(diff)
-    ]
+    changes = _changes(diff, coverage)
     docs = dict(context_docs or {})
     extra = {role: tuple(patterns) for role, patterns in (surfaces or {}).items()}
     admitted: dict[str, str] = {}
@@ -151,6 +161,71 @@ def admit(
         else:
             admitted[role] = reason
     return GateResult(admitted=admitted, declined=declined, declined_reasons=declined_reasons)
+
+
+def depth_floor(
+    diff: str,
+    coverage: ReviewCoverage | None = None,
+    *,
+    surfaces: Mapping[str, Sequence[str]] | None = None,
+    ignore: Sequence[str] = (),
+) -> str | None:
+    """Motivo por el que la review es `full` sin preguntar al modelo, o `None` (099 D1, D2).
+
+    Tres motivos: `DEPTH_FLOOR_CHURN` líneas cambiadas de código, una migración o un
+    fichero cuyos cambios no se pueden contar (binario, o sin parche). Los tests y la
+    documentación no cuentan en ninguno. `diff` y `coverage` son los de `admit`, y
+    `surfaces`, los patrones del perfil: los de `data_migration` también son
+    migraciones. `ignore` son los patrones de ruido, porque un fichero sin parche no
+    pasó por el filtro de `scope`.
+    """
+    changes = [
+        change
+        for change in _changes(diff, coverage)
+        if change.file_class not in (FileClass.TEST, FileClass.DOCS)
+    ]
+    lines = sum(churn(c.block) for c in changes if c.file_class is FileClass.CODE)
+    if lines >= DEPTH_FLOOR_CHURN:
+        return f"suelo: {lines} líneas de código"
+    patterns = (
+        *SURFACE_PATTERNS["data_migration"],
+        *(surfaces or {}).get("data_migration", ()),
+    )
+    for change in changes:
+        if any(class_matches(change.path, pattern) for pattern in patterns):
+            return f"suelo: `{change.path}` es una migración"
+    uncounted = [change.path for change in changes if _is_binary(change.block)]
+    if coverage is not None:
+        uncounted.extend(
+            path
+            for path, why in coverage.skipped.items()
+            if why is SkipReason.DEFERRED
+            and coverage.class_of(path) not in (FileClass.TEST, FileClass.DOCS)
+            and not is_ignored(path, list(ignore))
+        )
+    return f"suelo: no se pueden contar los cambios de `{uncounted[0]}`" if uncounted else None
+
+
+def ci_change(diff: str) -> str | None:
+    """El primer fichero de CI del cambio, o `None`. Con uno, `lite` no vale (099 D4)."""
+    for path, _block in split_diff(diff):
+        if any(class_matches(path, pattern) for pattern in CI_PATTERNS):
+            return path
+    return None
+
+
+def _changes(diff: str, coverage: ReviewCoverage | None) -> list[_Change]:
+    return [
+        _Change(path, coverage.class_of(path) if coverage else FileClass.CODE, block)
+        for path, block in split_diff(diff)
+    ]
+
+
+def _is_binary(block: str) -> bool:
+    # Dentro de un *hunk* toda línea empieza por `+`, `-`, espacio o `\`: no se confunden.
+    return any(
+        line.startswith(("Binary files ", "GIT binary patch")) for line in block.splitlines()
+    )
 
 
 def _reason(

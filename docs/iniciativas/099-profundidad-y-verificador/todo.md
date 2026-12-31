@@ -4,9 +4,9 @@
 
 ## A. El suelo de la profundidad
 
-- [ ] **PV1** `depth_floor` en `gate.py`, con sus tres motivos y tests
-- [ ] **PV2** El nodo `depth` no llama al modelo si hay suelo, y un cambio de CI no baja a `lite`
-- [ ] **PV3** ADR del suelo y documentos vivos
+- [x] **PV1** `depth_floor` en `gate.py`, con sus tres motivos y tests
+- [x] **PV2** El nodo `depth` no llama al modelo si hay suelo, y un cambio de CI no baja a `lite`
+- [x] **PV3** ADR del suelo y documentos vivos
 
 Checkpoint: `l-nomina`, `l-inventario` y el PR 137 salen `full` sin llamar al modelo.
 
