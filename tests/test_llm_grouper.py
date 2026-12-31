@@ -142,11 +142,48 @@ def test_la_cercania_y_el_agrupador_se_suman() -> None:
     assert _names(_joined_sites(findings, [[1, 3]])) == [["a", "otro", "vecino"], ["suelto"]]
 
 
-def test_un_grupo_demasiado_grande_se_queda_con_la_cercania() -> None:
+def test_un_grupo_demasiado_grande_se_parte_en_tramos() -> None:
     findings = [_finding(f"f{n}", line=n * 100 + 1) for n in range(_MAX_JOINED + 3)]
     justo = _joined_sites(findings, [range(_MAX_JOINED)])
     assert [len(site) for site in justo] == [_MAX_JOINED, 1, 1, 1]
-    # Uno más, y esos vuelven a ir solos. El otro grupo no se toca.
+    # Uno más, y ese grupo va en dos sitios. El otro no se toca.
     ultimos = [_MAX_JOINED + 1, _MAX_JOINED + 2]
     pasado = _joined_sites(findings, [range(_MAX_JOINED + 1), ultimos])
-    assert [len(site) for site in pasado] == [1] * (_MAX_JOINED + 1) + [2]
+    assert [len(site) for site in pasado] == [8, 8, 2]
+
+
+def test_una_union_encadenada_se_parte_por_los_grupos_del_agrupador() -> None:
+    # PR 137: seis grupos pequeños que, encadenados por la cercanía, sumaban 27. Antes se
+    # deshacían todos y el agrupador no servía de nada (ADR-0095).
+    cerca = [_finding(f"c{n:02}", line=n) for n in range(1, 13)]
+    lejos = [_finding(f"l{n:02}", file=f"src/otro{n}.py") for n in range(6)]
+    findings = [*cerca, *lejos]
+    grupos = [[0, 12, 13], [1, 14, 15], [2, 16, 17]]
+    sites = _joined_sites(findings, grupos)
+    assert _names(sites) == [
+        ["c01", "l00", "l01"],
+        ["c02", "l02", "l03"],
+        ["c03", "l04", "l05"],
+        [f"c{n:02}" for n in range(4, 13)],
+    ]
+    assert _names(_joined_sites(findings, grupos[:1])) == [
+        [f.id for f in cerca] + ["l00", "l01"],
+        ["l02"],
+        ["l03"],
+        ["l04"],
+        ["l05"],
+    ]
+
+
+def test_un_grupo_con_posiciones_que_no_existen_no_rompe_el_reparto() -> None:
+    findings = [_finding(f"c{n:02}", line=n + 1) for n in range(_MAX_JOINED)]
+    findings.append(_finding("lejos", file="src/z.py"))
+    assert len(_joined_sites(findings, [[90, 91], [0, _MAX_JOINED], [-1]])) == 2
+
+
+def test_uno_sin_ancla_no_entra_por_cercania_pero_si_por_el_agrupador() -> None:
+    a, vecino, otro = _finding("a", line=10), _finding("vecino", line=12), _finding("o", line=90)
+    findings = [a, vecino, otro]
+    assert _names(_joined_sites(findings, (), unanchored={"vecino"})) == [["a"], ["vecino"], ["o"]]
+    unidos = _joined_sites(findings, [[1, 2]], unanchored={"vecino"})
+    assert _names(unidos) == [["a"], ["vecino", "o"]]

@@ -21,11 +21,25 @@ export interface ReviewAccount {
   tokens?: number
   token_limit?: number | null
   findings?: number
+  tally?: FindingTally | null
   retries?: number
   reads?: ReviewReads | null
   tune?: TuneFigures
   /** Caracteres de un lote, el dial con el que salió la review. */
   batchChars?: number | null
+}
+
+/** Destino de cada hallazgo. Lo calcula el servidor: aquí solo se escribe. */
+export interface FindingTally {
+  total: number
+  published: number
+  left_out: number
+  held: number
+  refuted: number
+  minor: number
+  unanchored: number
+  declined: number
+  pending: number
 }
 
 export interface FactRow {
@@ -49,7 +63,7 @@ export function reviewFacts(account: ReviewAccount | null, now = Date.now()): Fa
     { label: 'Rama', value: textOrDash(account.source_branch) },
     { label: 'Duración', value: durationText(account, now) },
     { label: 'Lecturas', value: readsText(account.reads) },
-    { label: 'Hallazgos', value: countText(account.findings) },
+    { label: 'Hallazgos', value: findingsText(account.findings, account.tally) },
     { label: 'Reintentos', value: countText(account.retries) },
   ]
   const tune = account.tune
@@ -137,6 +151,26 @@ function readsText(reads: ReviewReads | null | undefined): string {
   ]
   if (files > 0) parts.push(`${NUMBER.format(files)} ${files === 1 ? 'fichero' : 'ficheros'}`)
   return parts.join(' · ')
+}
+
+const FATES: readonly [Exclude<keyof FindingTally, 'total'>, string, string][] = [
+  ['published', 'publicado', 'publicados'],
+  ['left_out', 'fuera del cupo', 'fuera del cupo'],
+  ['held', 'retenido', 'retenidos'],
+  ['refuted', 'refutado', 'refutados'],
+  ['minor', 'cierto pero no un fallo', 'ciertos pero no un fallo'],
+  ['unanchored', 'sin ancla', 'sin ancla'],
+  ['declined', 'no elegido', 'no elegidos'],
+  ['pending', 'pendiente', 'pendientes'],
+]
+
+/** «31: 7 publicados, 14 retenidos…». Un destino a cero no se escribe. */
+function findingsText(total: number | undefined, tally: FindingTally | null | undefined): string {
+  if (tally == null || tally.total === 0) return countText(total)
+  const parts = FATES.filter(([key]) => tally[key] > 0).map(
+    ([key, one, many]) => `${NUMBER.format(tally[key])} ${tally[key] === 1 ? one : many}`,
+  )
+  return `${NUMBER.format(tally.total)}: ${parts.join(', ')}`
 }
 
 function countText(value: number | undefined): string {

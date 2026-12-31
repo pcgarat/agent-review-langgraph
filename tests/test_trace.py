@@ -536,6 +536,7 @@ def test_el_recorrido_no_viaja_por_el_estado() -> None:
         "tokens",
         "token_limit",
         "findings",
+        "tally",
         "retries",
         "reads",
         "shape",

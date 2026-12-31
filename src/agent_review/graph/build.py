@@ -48,6 +48,7 @@ from agent_review.domain.models import (
     Impact,
     PendingDecision,
     PublicationMode,
+    ReviewComment,
     ReviewContext,
     ReviewCoverage,
     ReviewOutcome,
@@ -62,6 +63,7 @@ from agent_review.domain.models import (
     keeps_severity,
     no_verdict,
 )
+from agent_review.domain.tally import finding_tally
 from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
@@ -175,7 +177,7 @@ class ReviewState(TypedDict, total=False):
     # Las personas escriben aqui en paralelo; el reducer acumula.
     findings: Annotated[list[Finding], operator.add]
     # Hallazgos que una persona leyó y tiró antes del merge, con el filtro y el
-    # motivo (034). Solo la persona `claude` escribe; la ficha los cuenta.
+    # motivo (034).
     discarded: Annotated[list[DiscardedFinding], operator.add]
     # Persona que produjo cada hallazgo (`_finding_id` -> nombre). Solo la usa el
     # merge para fusionar el mismo problema visto por dos personas con anclas
@@ -209,6 +211,9 @@ class ReviewState(TypedDict, total=False):
     # sus candidatos con ella.
     block_personas: dict[str, list[str]]
     requires_verification: Annotated[dict[str, bool], _merge_flags]
+    # Hallazgos cuya cita no está en el diff, con el motivo de L0 (098 D4). Fuera de
+    # `Finding`: el contrato no cambia. Al fundirse con uno anclado, manda el anclado.
+    unanchored: Annotated[dict[str, str], _merge_sources]
     # Estado de las fuentes estaticas por reviewer. Sin reducer: se sustituye, y
     # cada rama solo escribe el suyo (el fan-out escribe dicts sobre claves
     # distintas). Las claves ausentes se tratan como PRESENT.
@@ -794,6 +799,7 @@ def _merge_findings(
     *,
     grounded_personas: frozenset[str] = frozenset(),
     files: Mapping[str, FileDiff],
+    unanchored: Collection[str] = (),
 ) -> tuple[list[Finding], list[str]]:
     """Deduplica y conserva la evidencia mas rica de cada grupo.
 
@@ -813,18 +819,26 @@ def _merge_findings(
     del LLM y aun asi el id queda stamped, para que L2 no lo vuelva a pagar.
     """
     merged, grounded_ids, _groups = _merge_groups(
-        findings, sources, grounded_personas=grounded_personas, files=files
+        findings,
+        sources,
+        grounded_personas=grounded_personas,
+        files=files,
+        unanchored=unanchored,
     )
     return merged, grounded_ids
 
 
 def _representative(
-    group: Sequence[Finding], *, files: Mapping[str, FileDiff] | None = None
+    group: Sequence[Finding],
+    *,
+    files: Mapping[str, FileDiff] | None = None,
+    unanchored: Collection[str] = (),
 ) -> Finding:
     """El hallazgo que queda de un grupo (ADR-0014). Lo usan `merge` y `verify` (096 D5).
 
     Con `files` va delante el que está en una línea añadida: es el único que puede salir en
-    línea. `merge` no lo pasa: allí el grupo es del mismo sitio.
+    línea. `merge` no lo pasa: allí el grupo es del mismo sitio. Uno sin ancla solo
+    representa a un grupo en el que nadie la tiene (098 D5).
     """
 
     def anchored(finding: Finding) -> bool:
@@ -833,7 +847,10 @@ def _representative(
 
     # La evidencia mas rica; a igualdad, el primero en orden canonico (el de `max`
     # estable).
-    representative = max(group, key=lambda f: (anchored(f), len(f.evidence)))
+    representative = max(
+        group,
+        key=lambda f: (_finding_id(f) not in unanchored, anchored(f), len(f.evidence)),
+    )
     # 011 §5.3: el gate debe ver el veredicto mas fuerte del grupo.
     strongest = max(group, key=lambda f: _VERIFICATION_RANK[f.verification])
     update: dict[str, Any] = {}
@@ -862,6 +879,7 @@ def _merge_groups(
     *,
     grounded_personas: frozenset[str] = frozenset(),
     files: Mapping[str, FileDiff],
+    unanchored: Collection[str] = (),
 ) -> tuple[list[Finding], list[str], list[list[Finding]]]:
     """`_merge_findings` y, además, el grupo de cada representante, en su orden.
 
@@ -910,7 +928,7 @@ def _merge_groups(
     merged: list[Finding] = []
     grounded_ids: list[str] = []
     for group in groups:
-        representative = _representative(group)
+        representative = _representative(group, unanchored=unanchored)
         update: dict[str, Any] = {}
         grounded = any(source_of(member) in grounded_personas for member in group)
         # 070 D3: el alcance es un hecho L0 del merge, no lo que dijo el modelo. Un
@@ -1157,19 +1175,22 @@ def _require_verified_for(
     return _DEFAULT_REQUIRE_VERIFIED_FOR
 
 
-def _sites(findings: Sequence[Finding]) -> list[list[Finding]]:
+def _sites(findings: Sequence[Finding], *, unanchored: Collection[str] = ()) -> list[list[Finding]]:
     """Qué hallazgos van juntos al verificador: los del mismo sitio (096 D1).
 
     Es la cercanía. `_joined_sites` le suma lo que propone el agrupador. Los grupos, y
     los hallazgos de cada uno, salen en su orden de llegada. Las anclas cercanas se
-    encadenan sin fin: un bloque de más de `_MAX_JOINED` se parte por líneas.
+    encadenan sin fin: un bloque de más de `_MAX_JOINED` se parte por líneas. Uno sin
+    ancla va solo: su línea la dijo el modelo y no dice de quién está cerca (098 D5).
     """
     position = {id(finding): index for index, finding in enumerate(findings)}
+    placed = [finding for finding in findings if _finding_id(finding) not in unanchored]
     sites = [
         sorted(part, key=lambda f: position[id(f)])
-        for block in blocks(findings, {})
+        for block in blocks(placed, {})
         for part in _split_block(block.findings)
     ]
+    sites.extend([finding] for finding in findings if _finding_id(finding) in unanchored)
     return sorted(sites, key=lambda site: position[id(site[0])])
 
 
@@ -1179,38 +1200,74 @@ _MAX_JOINED = 15
 
 
 def _split_block(findings: Sequence[Finding]) -> list[list[Finding]]:
-    """Un bloque en tramos seguidos de `_MAX_JOINED` como mucho, de tamaño parecido."""
-    ordered = sorted(findings, key=lambda f: (f.line, _finding_id(f)))
+    """Un grupo en tramos seguidos de `_MAX_JOINED` como mucho, de tamaño parecido."""
+    ordered = sorted(findings, key=lambda f: (f.file, f.line, _finding_id(f)))
     parts = -(-len(ordered) // _MAX_JOINED)
     bounds = [len(ordered) * n // parts for n in range(parts + 1)]
     return [ordered[low:high] for low, high in pairwise(bounds)]
 
 
 def _joined_sites(
-    findings: Sequence[Finding], proposed: Sequence[Sequence[int]]
+    findings: Sequence[Finding],
+    proposed: Sequence[Sequence[int]],
+    *,
+    unanchored: Collection[str] = (),
 ) -> list[list[Finding]]:
     """Los sitios de `_sites`, unidos por lo que propone el agrupador (096 D8, D12).
 
-    `proposed` lleva posiciones de `findings`. Si una unión pasa de `_MAX_JOINED`,
-    sus sitios se quedan como estaban.
+    `proposed` lleva posiciones de `findings`. Los grupos encadenan sitios enteros, así
+    que la unión puede pasar de `_MAX_JOINED` aunque ninguno sea grande: se parte por los
+    grupos (`_split_union`), no se deshace (098 D8, ADR-0095).
     """
-    sites = _sites(findings)
-    if not proposed:
+    sites = _sites(findings, unanchored=unanchored)
+    inside = [[index for index in group if 0 <= index < len(findings)] for group in proposed]
+    groups = join_groups([group for group in inside if group])
+    if not groups:
         return sites
     position = {id(finding): index for index, finding in enumerate(findings)}
     home = {position[id(finding)]: n for n, site in enumerate(sites) for finding in site}
     links = join_groups(
-        [[home[index] for index in group if index in home] for group in proposed]
-        + [[n] for n in range(len(sites))]
+        [[home[index] for index in group] for group in groups] + [[n] for n in range(len(sites))]
     )
     joined: list[list[Finding]] = []
     for numbers in links:
         members = [finding for n in numbers for finding in sites[n]]
         if len(numbers) > 1 and len(members) > _MAX_JOINED:
-            joined.extend(sites[n] for n in numbers)
+            across = [
+                group
+                for group in groups
+                if home[group[0]] in numbers and len({home[index] for index in group}) > 1
+            ]
+            parts = _split_union(findings, [sites[n] for n in numbers], across)
+            logger.info(
+                "Agrupador: una unión de %d hallazgos pasa de %d; queda en %d sitios",
+                len(members),
+                _MAX_JOINED,
+                len(parts),
+            )
+            joined.extend(parts)
         else:
-            joined.append(sorted(members, key=lambda f: position[id(f)]))
-    return sorted(joined, key=lambda site: position[id(site[0])])
+            joined.append(members)
+    ordered = [sorted(site, key=lambda f: position[id(f)]) for site in joined]
+    return sorted(ordered, key=lambda site: position[id(site[0])])
+
+
+def _split_union(
+    findings: Sequence[Finding],
+    sites: Sequence[Sequence[Finding]],
+    groups: Sequence[Sequence[int]],
+) -> list[list[Finding]]:
+    """Parte una unión demasiado grande: cada grupo, un sitio; el resto, por cercanía.
+
+    `groups` son los que cruzan sitios. Uno que ya cabe entero en el suyo no se saca.
+    """
+    taken = {id(findings[index]) for group in groups for index in group}
+    parts = [part for group in groups for part in _split_block([findings[i] for i in group])]
+    for site in sites:
+        left = [finding for finding in site if id(finding) not in taken]
+        if left:
+            parts.append(left)
+    return parts
 
 
 def _eligible(
@@ -1307,6 +1364,7 @@ def _fuse_defects(
     *,
     grounded: Collection[str],
     files: Mapping[str, FileDiff],
+    unanchored: Collection[str] = (),
 ) -> tuple[list[Finding], list[list[Finding]]]:
     """Deja un hallazgo por defecto, con el veredicto ya estampado (096 D5).
 
@@ -1327,7 +1385,7 @@ def _fuse_defects(
     members = list(groups.values())
     fused: list[Finding] = []
     for group in members:
-        kept = _representative(group, files=files)
+        kept = _representative(group, files=files, unanchored=unanchored)
         confidence = max(finding.confidence for finding in group)
         if confidence != kept.confidence:
             kept = kept.model_copy(update={"confidence": confidence})
@@ -1460,7 +1518,7 @@ _DATA_GATED_NOTE = {
 def _select_note(
     admitted: Mapping[str, str],
     matches: Sequence[str],
-    comments: Sequence[str] | None,
+    comments: Sequence[ReviewComment] | None,
     *,
     declined: Sequence[str] = (),
     declined_reasons: Mapping[str, str] | None = None,
@@ -1998,11 +2056,13 @@ def build_graph(
                 findings.append(Finding.model_validate(item))
             except ValidationError:
                 continue
-        kept = reanchor(findings, state.get("diff") or "")
+        kept, unanchored = reanchor(findings, state.get("diff") or "")
         update: ReviewState = {
             "findings": kept,
             "finding_sources": {_finding_id(item): role for item in kept},
         }
+        if unanchored:
+            update["unanchored"] = unanchored
         restored = _restored_skips(record.skipped)
         if restored:
             update["coverage"] = ReviewCoverage(skipped=restored)
@@ -2095,6 +2155,10 @@ def build_graph(
         }
         if result.finding_readings:
             update["finding_readings"] = dict(result.finding_readings)
+        if result.unanchored:
+            update["unanchored"] = dict(result.unanchored)
+        if result.discarded:
+            update["discarded"] = list(result.discarded)
         if result.requires_verification:
             update["requires_verification"] = {
                 key: True for key, flag in result.requires_verification.items() if flag
@@ -2180,11 +2244,12 @@ def build_graph(
                         loaded.append(Finding.model_validate(item))
                     except ValidationError:
                         continue
-                kept = reanchor(loaded, state.get("diff") or "")
+                kept, unanchored = reanchor(loaded, state.get("diff") or "")
                 return {
                     "findings": kept,
                     "finding_sources": {_finding_id(item): "seams" for item in kept},
                     "group_visits": {"seams": ["seams"]},
+                    "unanchored": unanchored,
                 }
         from agent_review.adapters.llm_reviewer import LlmReviewer
 
@@ -2207,6 +2272,10 @@ def build_graph(
             "finding_sources": {_finding_id(item): "seams" for item in result.findings},
             "group_visits": {"seams": ["seams"]},
         }
+        if result.unanchored:
+            update["unanchored"] = dict(result.unanchored)
+        if result.discarded:
+            update["discarded"] = list(result.discarded)
         if result.tokens_used:
             update["tokens_spent"] = {"seams": result.tokens_used}
             update["node_tokens"] = {"seams": result.tokens_used}
@@ -2222,6 +2291,7 @@ def build_graph(
             state.get("finding_sources", {}),
             grounded_personas=grounded_personas,
             files=parse_unified_diff(state.get("diff") or ""),
+            unanchored=state.get("unanchored") or {},
         )
         deduped = len(state.get("findings", [])) - len(merged)
         if deduped:
@@ -2294,10 +2364,13 @@ def build_graph(
         if grouping.cached is not None:
             cached += grouping.cached
             saw_cached = True
-        near = _sites(eligible)
-        joined = _joined_sites(eligible, grouping.groups)
-        if len(joined) < len(near):
+        unanchored = state.get("unanchored") or {}
+        near = _sites(eligible, unanchored=unanchored)
+        joined = _joined_sites(eligible, grouping.groups, unanchored=unanchored)
+        if len(joined) != len(near):
             logger.info("Agrupador: %d sitios quedan en %d", len(near), len(joined))
+        # Lo que nadie ha podido situar no le quita el turno a lo anclado (098 D5).
+        joined.sort(key=lambda site: all(_finding_id(f) in unanchored for f in site))
         admitted, omitted = _admit(
             eligible,
             joined,
@@ -2398,7 +2471,11 @@ def build_graph(
             for finding in merged
         ]
         fused, groups = _fuse_defects(
-            stamped, results, grounded=grounded, files=parse_unified_diff(diff)
+            stamped,
+            results,
+            grounded=grounded,
+            files=parse_unified_diff(diff),
+            unanchored=unanchored,
         )
         update: ReviewState = {"verifications": results, "merged": fused}
         if len(fused) < len(stamped):
@@ -2423,6 +2500,7 @@ def build_graph(
         decisions: list[Decision] = []
         seen: set[tuple[str, int, str]] = set()
         verifications = state.get("verifications") or {}
+        unanchored = state.get("unanchored") or {}
         for finding in _merged(state):
             key = _merge_key(finding)
             if key in seen:
@@ -2434,6 +2512,7 @@ def build_graph(
                     verifications, finding, has_verifier=verifier is not None
                 ),
                 impact=_confirmed_impact(verifications.get(_finding_id(finding))),
+                unanchored=unanchored.get(_finding_id(finding)),
             )
             decisions.append(
                 Decision(
@@ -2840,6 +2919,11 @@ def build_graph(
 _STAMP_REASON = "elegir si se publica"
 
 
+def _stamp_reason(unanchored: str | None) -> str:
+    """Motivo de la tarjeta: avisa de lo que no se ha podido situar en el diff (098 D7)."""
+    return _STAMP_REASON if unanchored is None else f"{_STAMP_REASON}; sin ancla: {unanchored}"
+
+
 def build_claude_graph(
     *,
     vcs: VcsPort,
@@ -2943,6 +3027,8 @@ def build_claude_graph(
             update["source_status"] = {reviewer.name: result.tooling_status}
         if result.discarded:
             update["discarded"] = result.discarded
+        if result.unanchored:
+            update["unanchored"] = dict(result.unanchored)
         if result.tokens_used:
             update["tokens_spent"] = {reviewer.name: result.tokens_used}
             update["node_tokens"] = {"reviewer": result.tokens_used}
@@ -2958,15 +3044,17 @@ def build_claude_graph(
             state.get("finding_sources", {}),
             grounded_personas=grounded_personas,
             files=parse_unified_diff(state.get("diff") or ""),
+            unanchored=state.get("unanchored") or {},
         )
         return {"merged": merged, "grounded_findings": grounded_ids}
 
     def stamp(state: ReviewState) -> ReviewState:
+        unanchored = state.get("unanchored") or {}
         decisions = [
             Decision(
                 finding_id=_finding_id(finding),
                 action=FindingAction.PUBLISH,
-                reason=_STAMP_REASON,
+                reason=_stamp_reason(unanchored.get(_finding_id(finding))),
                 matched_rule="claude",
                 policy_version="claude",
                 severity=finding.severity,
@@ -3269,6 +3357,7 @@ def _publish_review(
     # 008 CX5: lineas anadidas del diff; una cita de contexto/borrada (L0
     # SUMMARY) va al resumen sin pedir ancla al VCS.
     diff_files = parse_unified_diff(state.get("diff") or "")
+    unanchored = state.get("unanchored") or {}
 
     inlined: list[Finding] = []
     inline_failed = 0
@@ -3278,6 +3367,9 @@ def _publish_review(
         if _summary_only(finding, decision, human):
             continue
         if len(inlined) >= max_inline:
+            continue
+        if _finding_id(finding) in unanchored:
+            # Su línea la dijo el modelo y la cita no está ahí: solo al resumen (098 D6).
             continue
         file_diff = diff_files.get(finding.file)
         if file_diff is None or finding.line not in file_diff.added:
@@ -4208,6 +4300,7 @@ def outcome_from_state(state: ReviewState, *, paused: bool = False) -> ReviewOut
         coverage=state.get("coverage"),
         verifications=dict(state.get("verifications") or {}),
         tool_usage=dict(state.get("tool_usage") or {}),
+        tally=finding_tally(state),
     )
 
 

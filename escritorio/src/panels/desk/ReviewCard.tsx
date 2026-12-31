@@ -56,6 +56,7 @@ interface ReviewTracePayload {
   tokens?: number
   token_limit?: number | null
   findings?: number
+  tally?: ReviewAccount['tally']
   retries?: number
   reads?: ReviewAccount['reads']
   shape?: GraphShape | null
@@ -542,6 +543,7 @@ function accountOf(detail: ReviewDetail): ReviewAccount | null {
     tokens: trace.tokens,
     token_limit: trace.token_limit,
     findings: trace.findings,
+    tally: trace.tally,
     retries: trace.retries,
     reads: trace.reads,
     tune: tuneOf(trace.nodes),

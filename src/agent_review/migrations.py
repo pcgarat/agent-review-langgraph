@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -2734,6 +2735,51 @@ def _whole_change(conn: Any) -> None:
     _write_revision(conn, whole_change_document, "migracion-0039")
 
 
+# 098 D11: la persona no tiene `gh`; los comentarios le llegan con la llamada.
+_COMMENTS_SECTION = re.compile(
+    r"^## How to gather prior comments\n.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL
+)
+_COMMENTS_SECTION_0042 = """\
+## Where the prior comments are
+
+They come with this call, under `COMENTARIOS DE REVIEW AJENOS`. Each one has a number, its file,
+its line and the commit it was written on. You have no `gh` and no network access.
+
+If there are none, return an empty findings array immediately. Do not invent findings.
+
+A comment written on an older commit is often already fixed. Before you report one, read the
+current code of its file and check that the problem is still there. Put in `evidence`:
+
+- `Comentario N`, with the words of the comment that matter.
+- `path:line` and the literal current text, from the file of that comment. Without it the
+  finding is discarded.
+
+"""
+
+
+def comments_guide_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0042`: la guía de `previous_comments` deja de pedir `gh`.
+
+    Cambia solo esa sección, y solo si nombra `gh`: el resto de lo editado se conserva.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    body = raw.get("previous_comments") if isinstance(raw, Mapping) else None
+    guide = body.get("guide") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(guide, str):
+        return document
+    found = _COMMENTS_SECTION.search(guide)
+    if found is None or "gh " not in found[0]:
+        return document
+    updated = guide[: found.start()] + _COMMENTS_SECTION_0042 + guide[found.end() :]
+    document["node_prompts"] = {**raw, "previous_comments": {**body, "guide": updated}}
+    return document
+
+
+def _comments_guide(conn: Any) -> None:
+    _write_revision(conn, comments_guide_document, "migracion-0042")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2776,6 +2822,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(39, "el_verificador_ve_el_cambio", _whole_change),
     Migration(40, "lo_que_aplica_el_analista", _analyst_applied),
     Migration(41, "veredicto_sobre_lo_publicado", _judged_on_published),
+    Migration(42, "comentarios_sin_gh", _comments_guide),
 )
 
 

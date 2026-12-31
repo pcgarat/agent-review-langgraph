@@ -12,6 +12,7 @@ from agent_review.domain.models import (
     Finding,
     Owner,
     ProtectedSubject,
+    ReviewComment,
     ReviewerResult,
     ReviewRequest,
     Severity,
@@ -603,7 +604,7 @@ def test_los_comentarios_y_la_solucion_llegan_a_su_persona() -> None:
     graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
     comments = seen["previous_comments"]
     learnings = seen["learnings"]
-    assert getattr(comments, "review_comments", ()) == ("mira el null",)
+    assert getattr(comments, "review_comments", ()) == (ReviewComment(body="mira el null"),)
     assert getattr(learnings, "solutions", {}) == {
         "docs/solutions/a.py-null.md": "no dejes el null"
     }

@@ -12,6 +12,7 @@ import logging
 import os
 import threading
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,6 +35,7 @@ from agent_review.migrations import (
     apply_migrations,
     bindings_to_dials,
     cheap_models_document,
+    comments_guide_document,
     effective_max_autonomy,
     grouper_document,
     groups_document,
@@ -922,6 +924,31 @@ def test_0039_la_causa_puede_estar_en_otro_fichero_del_cambio() -> None:
     assert whole_change_document(None) == {}
 
 
+def test_0042_la_guia_de_comentarios_deja_de_pedir_gh() -> None:
+    from agent_review.persona_files import SKILL_PERSONA_FILES, persona_texts
+
+    assert "previous_comments" not in SKILL_PERSONA_FILES
+    skill = Path(
+        "image/claude/skills/ce-code-review/references/personas/previous-comments-reviewer.md"
+    ).read_text(encoding="utf-8")
+    assert "gh api" in skill
+
+    def guia(texto: str) -> str:
+        documento = comments_guide_document(
+            {"node_prompts": {"previous_comments": {"guide": texto}}}
+        )
+        return documento["node_prompts"]["previous_comments"]["guide"]  # type: ignore[index]
+
+    # Lo publicado, que venía de la skill, queda igual que la fábrica nueva.
+    fabrica = persona_texts()["previous_comments"]
+    assert guia(skill) == fabrica
+    assert guia(fabrica) == fabrica
+    # Lo editado fuera de esa sección se conserva, y una guía sin ella no se toca.
+    assert guia("Lo mio.\n\n" + skill).startswith("Lo mio.\n\n# Previous")
+    assert guia("lo mio") == "lo mio"
+    assert comments_guide_document(None) == {}
+
+
 def test_0036_un_contrato_reescrito_por_una_persona_recibe_el_nuevo_al_final() -> None:
     propio = 'Responde {"verdict": "confirmed|refuted|unproven"} y nada mas.'
     document = {"node_prompts": {"verifier": {"system": "s", "instructions": propio}}}
@@ -970,7 +997,7 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38, 39, 40, 41]
+    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)
@@ -988,15 +1015,15 @@ def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> 
         "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
-    # Sin las de `0033` a `0039`: cambian diales ya sembrados y van después.
-    late_ones = {17, 33, 34, 35, 36, 37, 38, 39}
+    # Sin las de `0033` en adelante: cambian diales ya sembrados y van después.
+    late_ones = {17, 33, 34, 35, 36, 37, 38, 39, 42}
     without = tuple(migration for migration in MIGRATIONS if migration.version not in late_ones)
     assert apply_migrations(conn, without) == [
         version for version in _VERSIONS if version not in late_ones
     ]
     mid = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" in mid["models_registry"]
-    assert apply_migrations(conn) == [17, 33, 34, 35, 36, 37, 38, 39]
+    assert apply_migrations(conn) == [17, 33, 34, 35, 36, 37, 38, 39, 42]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" not in late["models_registry"]
     for role in ("correctness", "fixer", "verifier"):
@@ -1151,6 +1178,7 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
                 impact_document,  # 37
                 grouper_document,  # 38
                 whole_change_document,  # 39
+                comments_guide_document,  # 42
             ):
                 document = build(document)
             assert row["overrides"][name] == document["node_prompts"]
