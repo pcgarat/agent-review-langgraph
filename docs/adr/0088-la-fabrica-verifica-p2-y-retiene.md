@@ -32,7 +32,11 @@ publicaban tal cual.
   un solo umbral.
 - La migración `0035` lleva los dos cambios a una base que guarde los valores
   sembrados. Mira cada clave por separado; un valor distinto lo eligió una persona y se
-  conserva. No enciende un gate que no esté declarado.
+  conserva. No enciende un gate que no esté declarado. También sube a 20 el
+  `verifier_max_findings` que siga en el 5 sembrado: con `hold`, lo que queda fuera del
+  tope no se publica.
+- Sin verificador en la review solo se rebajan los `P0` y `P1`, como antes de este ADR. Un
+  `P2` se queda como lo puso la persona: nadie puede darle el veredicto que se le pide.
 - La semilla de la `0005` y el valor por defecto del motor cuando falta `on_unverified`
   (`degrade`) no cambian.
 

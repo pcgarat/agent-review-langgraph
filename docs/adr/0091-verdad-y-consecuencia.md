@@ -22,7 +22,9 @@ traía la ruta y el texto, pero no la línea.
   siguen en la ficha con su motivo. La cabecera del comentario los cuenta aparte.
 - **Lo grave no se toca.** Un `P0` o un tema protegido se trata como `failure`.
 - **Ante la duda, `failure`.** Si falta `impact`, se pide una vez; si insiste, cuenta así.
-- **El escenario de tres partes solo se exige a `failure`.**
+- **El escenario de tres partes solo se exige a `failure`**, que es a quien se lo pide el
+  contrato. Tampoco a un `P0` o un tema protegido con otro `impact`: se publica con su
+  severidad y escala. Exigírselo lo degradaba, y un degradado nunca llega a una persona.
 - **Una cita sin línea se completa** buscando su texto literal en lo que el verificador leyó
   o en el *hunk*. Por parecido no vale. Refutar sigue pidiendo toda la prueba.
 - **La migración `0037`** añade el campo al contrato publicado y conserva lo editado.

@@ -526,7 +526,11 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   se publica (sigue en `merged` para la métrica). `degrade_to` acepta `P0`…`P3` o
   `step` (el de fábrica): un escalón abajo. Con `hold`, lo que el verificador no
   pudo leer (presupuesto o fallo) se publica igualmente degradado, y el resumen lo
-  cuenta. También se publica degradado lo que confirmó sin escribir el escenario de tres
+  cuenta. Lo mismo si se quedó sin veredicto. Lo que el tope dejó fuera se esconde, con su
+  propio motivo y su línea en el resumen: si aparece, sube `verifier_max_findings`. Sin
+  verificador solo se rebajan los `P0` y `P1`
+  ([ADR-0088](adr/0088-la-fabrica-verifica-p2-y-retiene.md)).
+  También se publica degradado lo que confirmó sin escribir el escenario de tres
   partes ([ADR-0089](adr/0089-el-tope-cuenta-sitios.md)). Lo que el verificador confirma
   pero no es un fallo (mantenimiento, intencionado o anterior al PR) no se publica con
   ningún valor de `on_unverified`: queda en la ficha con la regla `gate:impact`, y la
@@ -626,7 +630,7 @@ reenvía la lente o el documento, recibe 400.
 | 32 | `juez_del_analista` | Añade a `analyst_sessions` el veredicto y las llamadas del `juez`, y crea `analyst_judgements` (el encargo y su respuesta) y `analyst_factory_passes` (las pasadas de fábrica ya pagadas) |
 | 33 | `diales_de_modelo_actualizados` | Revisión nueva (`migracion-0033`) que añade a `models_registry` los modelos `qwen4-max` y `glm5.4` si faltan, y a `glm5.3-flash` su `json_mode` y su suelo de razonamiento si no los declara. Después pasa a `qwen4-max` las personas de razonamiento, a `glm5.4` el verificador y a `glm5.3-flash` el orquestador, solo si guardan su valor de fábrica anterior. No enciende un rol vacío ni pisa una ficha. Si un cambio dejaría el registro sin cargar, o al verificador con el modelo de una persona, no lo hace y lo deja en el log ([ADR-0085](adr/0085-modelos-por-nodo.md)) |
 | 34 | `modelos_baratos_hasta_medir` | Revisión nueva (`migracion-0034`) que pasa a `deepseek-v4-flash` las siete personas que siguen en `qwen4-max` y a `glm5.3-flash` el verificador que sigue en `glm5.4`. Mismas salvaguardas que la `0033`. No toca el registro ni el orquestador ([ADR-0087](adr/0087-modelos-baratos-en-todos-los-roles.md)) |
-| 35 | `gate_verifica_p2_y_retiene` | Revisión nueva (`migracion-0035`): el gate pide veredicto también a los `P2` y retiene lo no confirmado, solo en las claves que sigan con lo sembrado ([ADR-0088](adr/0088-la-fabrica-verifica-p2-y-retiene.md)) |
+| 35 | `gate_verifica_p2_y_retiene` | Revisión nueva (`migracion-0035`): el gate pide veredicto también a los `P2` y retiene lo no confirmado, y el tope `verifier_max_findings` pasa de 5 a 20, solo en las claves que sigan con lo sembrado ([ADR-0088](adr/0088-la-fabrica-verifica-p2-y-retiene.md)) |
 | 36 | `un_veredicto_por_defecto` | Revisión nueva (`migracion-0036`): el contrato del verificador responde `defects`. Conserva el texto editado ([ADR-0090](adr/0090-un-veredicto-por-defecto.md)) |
 | 37 | `impacto_del_defecto` | Revisión nueva (`migracion-0037`): cada defecto confirmado lleva `impact`. Conserva el texto editado ([ADR-0091](adr/0091-verdad-y-consecuencia.md)) |
 | 38 | `agrupador_de_repetidos` | Revisión nueva (`migracion-0038`): `llm_model_grouper` = `deepseek-v4-flash-revisor`, u `off` si el registro publicado no lo declara. No pisa un valor publicado. Cambia la primera frase del contrato del verificador si sigue como la dejó la `0036` ([ADR-0092](adr/0092-un-agrupador-junto-a-la-cercania.md)) |

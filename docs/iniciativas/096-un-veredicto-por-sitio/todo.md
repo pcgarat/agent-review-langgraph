@@ -42,6 +42,20 @@ agrupe bien se comprueba en el bloque C.
 **Checkpoint D.** Tests en verde. Que no se pierda ninguno de los 24 defectos se comprueba en
 VS10.
 
+## Bloque E — revisión de la rama
+
+- [x] **VS14** Nada se esconde sin que nadie lo juzgue: sin veredicto se publica degradado, la
+      `0035` sube el tope sembrado y lo que el tope deja fuera lleva su motivo y su línea.
+- [x] **VS15** Sitios de 15 hallazgos como mucho, un cierre devuelto no se pierde y la fusión
+      prefiere la línea añadida.
+- [x] **VS16** Lo grave con otro `impact` conserva el escalado, y sin verificador un `P2` no se
+      rebaja.
+- [x] **VS17** Examen y grabación completa: gasto por llamada, trampas fundidas y pasadas
+      fallidas del agrupador.
+
+**Checkpoint E.** El barrido de los siete casos da los mismos encontrados, precisión y coste
+con la configuración de fábrica, sin regrabar.
+
 ## Bloque C — cierre
 
 - [x] **VS4** Traer la rama de los modelos baratos (`0034`) y resolver las versiones de los

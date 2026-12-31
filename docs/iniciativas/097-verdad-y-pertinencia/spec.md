@@ -71,7 +71,8 @@ ni temas protegidos, y no perder ninguno de los 24 defectos.
 - **D6. El escenario de tres partes solo se exige a `failure`.** Una duplicación no tiene
   entrada ni resultado incorrecto. La D7 de la
   [096](../096-un-veredicto-por-sitio/spec.md) (publicar degradado un confirmado sin
-  escenario) queda solo para `failure`.
+  escenario) queda solo para `failure`. Enmienda del 2026-12-31: vale también para lo grave de
+  la D4, que con otro `impact` conserva su severidad y escala.
 - **D7. Una cita sin línea se completa buscando su texto.** Si trae la ruta y un texto
   literal de al menos 12 caracteres sin contar espacios, y ese texto está en un fichero que
   el verificador leyó, se le añade la línea. Si aparece varias veces, vale la más cercana al

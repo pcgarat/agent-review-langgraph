@@ -272,11 +272,15 @@ class SweepVerifier:
         El gasto de la llamada se cuenta una vez, aunque la variante tenga menos
         hallazgos en el sitio: es una cota por arriba.
         """
-        del readings
-        charged: set[str] = set()
+        del readings, kwargs
+        return self._replayed(findings, set())
+
+    def _replayed(self, findings: Sequence[Finding], charged: set[str]) -> list[VerificationResult]:
+        """Los veredictos de `findings`. `charged` son las llamadas ya cobradas del sitio."""
+        # Primero se busca todo: si falta alguno, no se cobra nada.
+        found = [(finding, self._recorded(finding)) for finding in findings]
         results: list[VerificationResult] = []
-        for finding in findings:
-            chosen = self._recorded(finding)
+        for finding, chosen in found:
             call = self._index.calls[chosen] if self._index.calls else str(chosen)
             if call not in charged:
                 charged.add(call)

@@ -43,7 +43,7 @@ grupos, y en el PR 107 dejaría 26, con 6 fuera. Con `hold`, esos no se publican
   `merge_dropped`.
 - Sus llamadas entran en las grabaciones: cambiar su instrucción obliga a regrabar. El
   barrido y el examen no lo llaman; repiten los grupos grabados, porque otra variante tiene
-  otros candidatos.
+  otros candidatos. Por eso una grabación completa con una pasada fallida no vale.
 
 ## Alternativas descartadas
 

@@ -2339,9 +2339,10 @@ def test_hold_solo_publica_el_confirmado_al_que_le_falta_el_escenario(
     ("severity", "subject", "publication", "verdict"),
     [
         (Severity.P1, None, "drop", "confirmed"),
-        # 097 D4: lo grave es un fallo diga lo que diga el modelo, y le falta el escenario.
-        (Severity.P0, None, "full", "unproven"),
-        (Severity.P1, ProtectedSubject.CRYPTOGRAPHY, "full", "unproven"),
+        # 097 D4: lo grave se publica diga lo que diga el modelo. No se le exige un
+        # escenario que el contrato solo pide a `failure`: bajaría un escalón sin escalar.
+        (Severity.P0, None, "full", "confirmed"),
+        (Severity.P1, ProtectedSubject.CRYPTOGRAPHY, "full", "confirmed"),
     ],
 )
 def test_un_aviso_de_mantenimiento_se_queda_en_la_ficha_salvo_lo_grave(
@@ -2377,6 +2378,9 @@ def test_un_aviso_de_mantenimiento_se_queda_en_la_ficha_salvo_lo_grave(
     assert decision.publication.value == publication
     assert verification.verdict.value == verdict
     assert (decision.matched_rule == "gate:impact") is (publication == "drop")
+    if publication == "full":
+        assert decision.severity is severity
+        assert decision.matched_rule != "gate:degrade"
     if publication == "drop":
         assert not vcs.inlines
         assert all("Falta test" not in body for _, _, body in vcs.comments)
@@ -2472,8 +2476,30 @@ def test_hold_esconde_el_unproven_sin_entrada_porque_el_tope_lo_dejo_fuera() -> 
     decision = result["decisions"][0]
     assert decision.publication.value == "drop"
     assert decision.matched_rule == "gate:hold"
+    assert "fuera del tope del verificador" in decision.reason
+    assert "después de leer" not in decision.reason
     assert verifier.calls == 0
     assert all("Falta test" not in body for _, _, body in vcs.comments)
+
+
+def test_el_resumen_cuenta_aparte_lo_que_dejo_fuera_el_tope() -> None:
+    # Sin la línea, nadie sabe que hay que subir `verifier_max_findings`.
+    leve = make_finding(title="Detalle", severity=Severity.P3).model_copy(
+        update={"id": "leve", "line": 90}
+    )
+    vcs = FakeVcs()
+    build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1), leve])],
+        policy=_hold_policy(),
+        verifier=_UnprovenVerifier("cita no servida o ausente"),
+        verifier_max_findings=0,
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile().invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
+    summary = vcs.comments[-1][2]
+    assert "Falta test" not in summary
+    assert "1 hallazgo sin verificar: fuera del tope del verificador" in summary
+    assert "retenido" not in summary, "retenido es lo que se leyó y no se sostuvo"
 
 
 def test_block_personas_lleva_su_persona_aunque_el_bloque_tenga_un_miembro() -> None:

@@ -14,6 +14,11 @@ from agent_review.adapters.tool_loop import (
     run_tool_loop,
 )
 from agent_review.domain.models import (
+    NO_VERDICT_AT_CAP,
+    NO_VERDICT_FROM_MODEL,
+    NO_VERDICT_REPEATED,
+    NO_VERDICT_UNKNOWN,
+    NO_VERDICT_UNNAMED,
     UNREAD_NO_BUDGET,
     Finding,
     FindingReadings,
@@ -44,16 +49,6 @@ OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 # `node_prompts`: de fábrica es el que refuta, no el que aprueba por defecto.
 _VERDICTS = frozenset(v.value for v in Verdict)
 _IMPACTS = frozenset(v.value for v in Impact)
-
-# El bucle cerró sin el objeto final: el hallazgo queda sin juzgar.
-NO_VERDICT_AT_CAP = "sin veredicto antes del tope"
-NO_VERDICT_FROM_MODEL = "sin veredicto del modelo"
-# 096 D6: respondió, pero de este hallazgo no se sabe qué dijo.
-NO_VERDICT_UNNAMED = "sin veredicto: la respuesta no nombra este hallazgo"
-NO_VERDICT_REPEATED = "sin veredicto: la respuesta lo pone en dos defectos"
-NO_VERDICT_REASONS = frozenset(
-    {NO_VERDICT_AT_CAP, NO_VERDICT_FROM_MODEL, NO_VERDICT_UNNAMED, NO_VERDICT_REPEATED}
-)
 
 
 def _with_protected_policy(system: str) -> str:
@@ -305,6 +300,14 @@ class LlmVerifier:
                 + "."
             )
 
+        # El último objeto final, aunque se devolviera para corregir. Si el bucle cierra
+        # sin otro, vale este: pedir un `impact` no puede costar el veredicto.
+        last_final: list[dict[str, Any]] = []
+
+        def accept_or_keep(data: dict[str, Any], loop: LoopResult) -> str | None:
+            last_final[:] = [data]
+            return accept(data, loop)
+
         loop = run_tool_loop(
             self._llm,
             system=self._system,
@@ -315,9 +318,11 @@ class LlmVerifier:
             budget=self._budget,
             review_key=review_key,
             max_tokens=self._max_tokens,
-            accept_final=accept,
+            accept_final=accept_or_keep,
             prepaid=probe if self._budget is not None and review_key else 0,
         )
+        if loop.data is None and last_final:
+            loop.data = last_final[0]
         self.last_tokens = loop.usage
         self.last_cached = loop.cached_tokens
         self.last_tool_usage = ToolUsage(
@@ -578,7 +583,7 @@ def _to_results(ids: Sequence[str], loop: LoopResult) -> list[VerificationResult
         raw = _raw_verdict(body)
         if raw not in _VERDICTS:
             for finding_id in members:
-                results[finding_id] = unproven(finding_id, f"veredicto desconocido: {raw!r}")
+                results[finding_id] = unproven(finding_id, f"{NO_VERDICT_UNKNOWN}: {raw!r}")
             continue
         evidence = body.get("evidence")
         scenario = body.get("failure_scenario")

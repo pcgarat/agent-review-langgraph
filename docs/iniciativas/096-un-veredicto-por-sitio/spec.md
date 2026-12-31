@@ -73,7 +73,8 @@ Aprobadas con la spec el 2026-12-31.
   en `merged`, con las reglas del ADR-0014 para el representante: la evidencia más rica,
   la severidad más grave y el tema protegido. Los demás quedan en `merge_dropped`.
 - **D6. Ante la duda, separados.** Un hallazgo que la respuesta no nombra, o nombra dos
-  veces, no se funde y queda `unproven`. Los *grounded* y los que no son candidatos no
+  veces, no se funde y queda `unproven`. Con `hold` se publica un escalón abajo: nadie lo ha
+  juzgado (enmienda del 2026-12-31, revisión de la rama). Los *grounded* y los que no son candidatos no
   se funden.
 - **D7. Un `confirmed` mal escrito no se esconde.** Si solo falla el escenario de tres
   partes, el hallazgo sigue `unproven`, pero se publica un escalón abajo, como el que no

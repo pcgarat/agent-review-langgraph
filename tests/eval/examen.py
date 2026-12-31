@@ -583,10 +583,11 @@ def _verifier_counts(case: Case, run: Run) -> dict[str, int]:
 
     Todo hallazgo que casa un defecto esperado es verdadero, también el segundo
     que lo cuenta: refutarlo es un error. Uno tolerable no puntúa: es cierto y
-    no hacía falta. El resto es falso, como dice la spec.
+    no hacía falta. El resto es falso, como dice la spec. Cuentan también los que
+    `verify` fundió en otro: una trampa fundida con un defecto real no está refutada.
     """
     counts = {"traps": 0, "traps_refuted": 0, "truths": 0, "true_refuted": 0}
-    by_id = {finding.id: finding for finding in run.published}
+    by_id = {_finding_id(finding): finding for finding in (*run.findings, *run.published)}
     for finding_id, result in run.verifications.items():
         finding = by_id.get(finding_id)
         if finding is None:
@@ -714,18 +715,23 @@ class ExamVerifier(barrido.SweepVerifier):
 
     def verify_site(self, findings: Sequence[Finding], **kwargs: Any) -> list[VerificationResult]:
         """El sitio entero si está grabado; si no, uno a uno, sin fundir."""
+        del kwargs
+        # Compartido: dos hallazgos de una misma llamada grabada la pagan una vez.
+        charged: set[str] = set()
         try:
-            return super().verify_site(findings, **kwargs)
+            return self._replayed(findings, charged)
         except barrido.SweepInvalid:
-            if len(findings) > 1:
-                return [self.verify_site([finding])[0] for finding in findings]
-            return [
-                VerificationResult(
-                    finding_id=_finding_id(findings[0]),
-                    verdict=Verdict.UNPROVEN,
-                    reason="sin veredicto grabado para este hallazgo",
-                )
-            ]
+            return [self._alone(finding, charged) for finding in findings]
+
+    def _alone(self, finding: Finding, charged: set[str]) -> VerificationResult:
+        try:
+            return self._replayed([finding], charged)[0]
+        except barrido.SweepInvalid:
+            return VerificationResult(
+                finding_id=_finding_id(finding),
+                verdict=Verdict.UNPROVEN,
+                reason="sin veredicto grabado para este hallazgo",
+            )
 
 
 def _registry_live(role: str, settings: Settings) -> LlmPort:

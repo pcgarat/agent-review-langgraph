@@ -18,6 +18,9 @@ class Grouping:
     groups: tuple[tuple[int, ...], ...] = ()
     tokens: int = 0
     cached: int | None = None
+    # Pasadas que no dieron grupos por un fallo, una respuesta que no se entiende o falta
+    # de saldo. La review sigue; una grabación completa no vale (096 D11).
+    failed: int = 0
 
 
 @runtime_checkable

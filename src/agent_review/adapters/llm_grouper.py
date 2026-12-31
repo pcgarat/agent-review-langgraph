@@ -82,6 +82,7 @@ class LlmGrouper:
             groups=join_groups([group for item in passes for group in item.groups or ()]),
             tokens=sum(item.tokens for item in passes),
             cached=sum(cached) if cached else None,
+            failed=sum(item.groups is None for item in passes),
         )
 
     def _ask(self, prompt: str, count: int, review_key: str) -> _Pass:

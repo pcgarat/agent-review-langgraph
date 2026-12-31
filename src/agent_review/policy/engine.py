@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from agent_review.domain.models import (
+    UNREAD_NO_VERIFIER,
     AutofixClass,
     Finding,
     FindingAction,
@@ -19,6 +20,7 @@ from agent_review.domain.models import (
     Verification,
     keeps_severity,
     published_when_held,
+    unread_not_selected,
 )
 from agent_review.globs import path_matches
 
@@ -105,6 +107,11 @@ class _GateOutcome:
     # Regla del gate que decide la publicación (`gate:hold`, `gate:refuted`,
     # `gate:impact`).
     matched_rule: str = ""
+
+
+# Lo que el gate rebaja cuando la review no tiene verificador. Lo demás del umbral pide
+# un veredicto que nadie puede dar, así que se queda como lo puso la persona (ADR-0088).
+_GATED_WITHOUT_VERIFIER = frozenset({Severity.P0, Severity.P1})
 
 
 def _cause_note(cause: str | None) -> str:
@@ -357,14 +364,27 @@ class PolicyEngine:
 
         require: frozenset[Severity] = self._gate["require_verified_for"]
         verified: frozenset[Verification] = self._gate["verified"]
-        if finding.severity in require and finding.verification not in verified:
+        nobody_to_ask = (
+            unverified_cause == UNREAD_NO_VERIFIER
+            and finding.severity not in _GATED_WITHOUT_VERIFIER
+        )
+        if (
+            finding.severity in require
+            and finding.verification not in verified
+            and not nobody_to_ask
+        ):
             # 073 D4/D5: un `unproven` que leyó se esconde con `hold`; el que no
-            # pudo leer (presupuesto, fallo, sin verificador) o confirmó sin un
-            # escenario completo (096 D7) se publica degradado en cualquier caso.
+            # pudo leer (presupuesto, fallo, sin verificador), se quedó sin veredicto o
+            # confirmó sin un escenario completo (096 D7) se publica degradado siempre.
             # Esconder un P0 porque el verificador no pudo trabajar, o escribió mal
             # su respuesta, sería peor que publicarlo un escalón abajo.
             if self._gate["on_unverified"] == "hold" and not published_when_held(unverified_cause):
-                reason = "sin publicar: el verificador no confirmó el hallazgo después de leer"
+                # Lo que el tope dejó fuera también se esconde, pero nadie lo leyó.
+                reason = (
+                    "sin publicar" + _cause_note(unverified_cause)
+                    if unread_not_selected(unverified_cause)
+                    else "sin publicar: el verificador no confirmó el hallazgo después de leer"
+                )
                 return _GateOutcome(
                     severity=finding.severity,
                     severity_reason=reason,
@@ -381,7 +401,7 @@ class PolicyEngine:
                 )
             else:
                 reason = f"sin verificacion: {finding.severity.value} degradado a {severity.value}"
-            if published_when_held(unverified_cause):
+            if published_when_held(unverified_cause) or unread_not_selected(unverified_cause):
                 reason += _cause_note(unverified_cause)
             return _GateOutcome(
                 severity=severity,

@@ -780,6 +780,7 @@ def test_0035_lo_sembrado_pasa_a_verificar_p2_y_retener() -> None:
     published = {
         "autonomy_policy": seed_copy(AUTONOMY_POLICY_SEED),
         "verifier_require_verified_for": "P0,P1",
+        "verifier_max_findings": SEED_VALUES["verifier_max_findings"],
         "nota": "no se borra",
     }
     before = json.loads(json.dumps(published))
@@ -796,6 +797,9 @@ def test_0035_lo_sembrado_pasa_a_verificar_p2_y_retener() -> None:
         },
     }
     assert migrated["verifier_require_verified_for"] == "P0,P1,P2"
+    # Con `hold`, el tope sembrado escondería lo que nadie ha mirado.
+    assert published["verifier_max_findings"] == 5
+    assert migrated["verifier_max_findings"] == Settings().verifier_max_findings
     assert migrated["nota"] == "no se borra"
     assert isinstance(policy, dict)
     validate_policy_document(policy)
@@ -811,7 +815,11 @@ def test_0035_lo_sembrado_pasa_a_verificar_p2_y_retener() -> None:
     ],
 )
 def test_0035_no_toca_lo_que_eligio_una_persona(policy: dict[str, object]) -> None:
-    kept = {"autonomy_policy": policy, "verifier_require_verified_for": "P0"}
+    kept = {
+        "autonomy_policy": policy,
+        "verifier_require_verified_for": "P0",
+        "verifier_max_findings": 8,
+    }
     assert verified_gate_document(kept) == kept
     assert verified_gate_document(None) == {}
 

@@ -28,6 +28,12 @@ código.
   `verifications` conserva el veredicto de todos.
 - **Ante la duda, separados.** Si la respuesta no nombra un hallazgo, o lo nombra en dos
   defectos, se le pide corregir una vez. Si insiste, ese hallazgo queda solo y `unproven`.
+- **Sin veredicto no se esconde.** Un hallazgo que la respuesta no resuelve, o cuyo bucle
+  cierra sin objeto final, se publica un escalón abajo también con `hold`. Si el cierre se
+  devolvió para corregir y no llega otro, vale el devuelto.
+- **Al fundir va delante el que ancla en una línea añadida**, y después el de más evidencia:
+  los de un defecto pueden estar en sitios distintos y solo ese sale en línea. Lleva la
+  confianza más alta del grupo. En `merge`, el ADR-0014 no cambia.
 - **La señal de cuántas personas lo vieron no se pierde.** El orden del cupo suma las de
   los hallazgos fundidos (`seen_by`).
 - **El puerto lo declara.** `SiteVerifierPort` añade `verify_site`. Con un puerto que solo
@@ -41,7 +47,8 @@ código.
 - Un repetido ya no gasta llamada ni sale dos veces en la ficha.
 - Un veredicto equivocado pesa más: no hay otra copia que lo compense.
 - Los topes de lectura del verificador son por sitio. El mayor de las grabaciones tiene 15
-  hallazgos (`l-despensa`).
+  hallazgos (`l-despensa`), y ese es el máximo: uno mayor se parte en tramos seguidos, y
+  cada tramo cuenta para el tope.
 - El *prompt* cambia en todas las verificaciones. Las catorce grabaciones `grafo` y
   `completa` dejan de valer, y sin ellas no hay barrido.
 - Un texto del verificador guardado antes de la `0036` no se puede volver a publicar tal

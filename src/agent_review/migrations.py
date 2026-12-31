@@ -2486,14 +2486,24 @@ def _cheap_models(conn: Any) -> None:
     _write_revision(conn, cheap_models_document, "migracion-0034")
 
 
+# Tope del verificador que sembró la `0002` y el de fábrica al escribir la `0035`.
+_VERIFIER_MAX_SEEDED = 5
+_VERIFIER_MAX_0035 = 20
+
+
 def verified_gate_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0035`: el gate verifica P0–P2 y retiene lo no confirmado.
 
     Cambia cada clave solo si guarda el valor que sembró la `0005` (o la `0002`, en el
     dial de respaldo). Otro valor lo eligió una persona y se queda, igual que una
     política sin `severity_gate`. `degrade_to` no se toca.
+
+    El tope sembrado, 5, sube al de fábrica: con `hold` y los P2 dentro, lo que el tope
+    deja fuera no se publica, y 5 sitios escondería defectos que nadie ha mirado.
     """
     document = dict(published or {})
+    if document.get("verifier_max_findings") == _VERIFIER_MAX_SEEDED:
+        document["verifier_max_findings"] = _VERIFIER_MAX_0035
     if document.get("verifier_require_verified_for") == "P0,P1":
         document["verifier_require_verified_for"] = ",".join(VERIFIED_SEVERITIES_FACTORY)
     policy = document.get("autonomy_policy")

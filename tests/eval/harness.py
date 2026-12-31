@@ -27,8 +27,9 @@ from agent_review.adapters.budget_memory import InMemoryBudget
 from agent_review.adapters.context_fixture import FixtureContextReader
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.adapters.llm_reviewer import LlmReviewer, ReviewerReaderFactory
-from agent_review.adapters.llm_verifier import NO_VERDICT_REASONS, LlmVerifier
+from agent_review.adapters.llm_verifier import LlmVerifier
 from agent_review.domain.models import (
+    NO_VERDICT_REASONS,
     PARTIAL_CLASSES,
     UNREAD_FAILED,
     Finding,
@@ -53,7 +54,7 @@ from agent_review.models_config import REVIEW_ROLES
 from agent_review.orchestrator import _CONTRACTS as ORCHESTRATOR_CONTRACTS
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, is_denied
-from agent_review.ports.grouper import GrouperPort
+from agent_review.ports.grouper import GrouperPort, Grouping
 from agent_review.ports.llm import (
     FingerprintMismatch,
     JsonMode,
@@ -2289,6 +2290,7 @@ def run_graph_case(
     )
     if wrap_grouper is not None:
         grouper = wrap_grouper(grouper)
+    watch = None if grouper is None else _GroupWatch(grouper)
     arguments = graph_arguments(
         settings,
         models=models,
@@ -2296,7 +2298,7 @@ def run_graph_case(
         vcs=vcs,
         reviewers=reviewers,
         verifier=verifier,
-        grouper=grouper,
+        grouper=watch,
         policy=review_policy(goldset_settings(settings)),
         verification_enabled=False,
     )
@@ -2317,7 +2319,7 @@ def run_graph_case(
         config={"max_concurrency": 1},
     )
     if completa:
-        _require_complete(case, state)
+        _require_complete(case, state, group_failures=0 if watch is None else watch.failed)
     coverage = state.get("coverage")
     plan = publication_plan(state, publish_quota=publish_quota)
     usage = models.usage()
@@ -2382,7 +2384,20 @@ def complete_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
     return update
 
 
-def _require_complete(case: Case, state: Mapping[str, Any]) -> None:
+class _GroupWatch:
+    """Cuenta las pasadas del agrupador que fallaron. El nodo sigue sin ellas."""
+
+    def __init__(self, inner: GrouperPort) -> None:
+        self._inner = inner
+        self.failed = 0
+
+    def group(self, findings: Sequence[Finding], *, review_key: str = "") -> Grouping:
+        grouping = self._inner.group(findings, review_key=review_key)
+        self.failed += grouping.failed
+        return grouping
+
+
+def _require_complete(case: Case, state: Mapping[str, Any], *, group_failures: int = 0) -> None:
     """Una grabación completa con personas sin presupuesto o candidatos sin juzgar no vale.
 
     El barrido (D3) elige entre lo grabado: lo que falta aquí faltaría en cada
@@ -2394,6 +2409,11 @@ def _require_complete(case: Case, state: Mapping[str, Any]) -> None:
             f"el caso {case.name} agotó el presupuesto de {', '.join(exhausted)}: la "
             "grabación completa no tiene todas sus llamadas; sube `budget_tokens_per_pr` "
             "en el scope del caso"
+        )
+    if group_failures:
+        raise IncompleteMeasurement(
+            f"el agrupador falló en {group_failures} pasada(s) del caso {case.name}: cada "
+            "variante heredaría sus repetidos sin juntar; regraba con `make eval-completa`"
         )
     omitted = list(state.get("verification_omitted") or ())
     if omitted:

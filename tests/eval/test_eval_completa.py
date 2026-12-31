@@ -197,12 +197,14 @@ class _Guion:
         findings: tuple[dict[str, Any], ...] = _TRES,
         depth: str = "full",
         verdicts: dict[str, str] | None = None,
+        grupos: str = '{"groups": []}',
     ) -> None:
         self.role = role
         self.log = log
         self.findings = findings
         self.depth = depth
         self.verdicts = verdicts or {}
+        self.grupos = grupos
 
     def complete(self, **kwargs: Any) -> LlmReply:
         system = str(kwargs.get("system", ""))
@@ -224,6 +226,8 @@ class _Guion:
                 (value for title, value in self.verdicts.items() if title in prompt), "unproven"
             )
             body = json.dumps({"verdict": verdict, "reason": "guion"})
+        elif self.role == "grouper":
+            body = self.grupos
         else:
             body = json.dumps({"findings": list(self.findings)})
         return LlmReply(text=body, prompt_tokens=10, completion_tokens=5)
@@ -350,6 +354,15 @@ def test_la_completa_se_reproduce_desde_su_grabacion() -> None:
 def test_una_completa_sin_presupuesto_de_personas_no_vale() -> None:
     with pytest.raises(harness.IncompleteMeasurement, match="agotó el presupuesto"):
         _correr(completa=True, settings_update={"llm_budget_tokens_per_pr": 50})
+
+
+def test_una_completa_con_el_agrupador_roto_no_vale() -> None:
+    # Cada variante del barrido heredaría sus repetidos sin juntar.
+    with pytest.raises(harness.IncompleteMeasurement, match="agrupador falló en 2"):
+        _correr(completa=True, grupos="no lo sé")
+    # La medida `grafo` es la de producción: allí la review sigue por cercanía.
+    run, _recording, _log = _correr(completa=False, grupos="no lo sé")
+    assert run.published
 
 
 # --- AF14: el veredicto de un hallazgo no depende de los demás -----------------
