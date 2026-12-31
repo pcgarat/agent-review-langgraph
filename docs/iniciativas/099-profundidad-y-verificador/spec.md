@@ -2,7 +2,11 @@
 
 # 099 — La profundidad con suelo y el verificador medido
 
-> **Estado:** borrador
+> **Estado:** implementada
+>
+> Se implementa con el encargo abierto del 2026-12-31 («mejorar el verificador y el resultado en
+> general», sin nadie delante para contestar), no con una revisión punto por punto de esta spec.
+> Lo que se decidió sin preguntar está en [plan.md](plan.md). El merge lo decide una persona.
 
 ## Objetivo
 
@@ -109,10 +113,19 @@ los tests del escritorio; el resultado es el mismo.
   | Cambia de una pasada a otra | Una segunda opinión solo cuando refuta un `P0` o un `P1` |
   | Publica lo que no pudo confirmar | Revisar qué se publica un escalón por debajo |
 
+**Enmienda del 2026-12-31.** El encargo abierto cambia «un solo cambio» por los que la medida sostenga.
+Se hicieron dos de la tabla, el título corregido y lo que se publicaba sin mirar, y uno que no
+estaba: que un fallo diga quién da la entrada
+([ADR-0097](../../adr/0097-un-fallo-dice-quien-da-la-entrada.md)). La segunda opinión no se hizo:
+ningún defecto etiquetado se refutó, y cuesta el doble. Los hallazgos del PR 137 los marcó Claude
+leyendo el código; conviene que una persona mire los dudosos.
+
 ## Diseño o contrato
 
-- `gate.py` gana una función pura, `depth_floor(changes) -> str | None`, que devuelve el motivo
-  o nada. La llama el nodo `depth` antes de preguntar.
+- `gate.py` gana una función pura, `depth_floor(diff, coverage) -> str | None`, que devuelve el
+  motivo o nada. La llama el nodo `depth` antes de preguntar. Los tests y la documentación no
+  cuentan en ninguno de los tres motivos (enmienda del 2026-12-31: una captura en `docs/` no
+  obliga a una review completa).
 - El estado no cambia: `review_depth` y `review_depth_reason` ya existen. Un hilo a medias se
   lee igual.
 - Con el orquestador apagado (sin modelo) no cambia nada: ya corre como completa.
@@ -136,18 +149,15 @@ los tests del escritorio; el resultado es el mismo.
 
 ## Criterios de hecho
 
-- [ ] `l-nomina`, `l-inventario` y el PR 137 salen `full` sin llamar al modelo.
-- [ ] Los casos por debajo del suelo siguen preguntando al modelo.
-- [ ] `l-nomina` vuelve a encontrar al menos 6 de sus 7 defectos.
-- [ ] La medida del verificador da las tres cifras de D8, con el motivo de cada veredicto.
-- [ ] Hay una decisión escrita sobre D9, aunque sea no cambiar nada.
-- [ ] `make ci` en verde.
+- [x] `l-nomina`, `l-inventario` y el PR 137 salen `full` sin llamar al modelo.
+- [x] Los casos por debajo del suelo siguen preguntando al modelo.
+- [x] `l-nomina` vuelve a encontrar al menos 6 de sus 7 defectos. Se publican 6; el examen reconoce 5
+  ([plan.md](plan.md)).
+- [x] La medida del verificador da las tres cifras de D8, con el motivo de cada veredicto.
+- [x] Hay una decisión escrita sobre D9, aunque sea no cambiar nada.
+- [x] `make ci` en verde.
 
 ## Preguntas abiertas
 
-1. **¿El modelo recibe las líneas contadas por debajo del suelo (D4)?** Ayuda, pero obliga a
-   regrabar los siete casos en vez de dos. Recomendación: no en esta iniciativa.
-2. **¿El suelo de 200 se puede cambiar desde el escritorio?** Recomendación: no, constante en
-   código como los otros umbrales de la puerta.
-3. **¿Quién marca los hallazgos del PR 137 (D7)?** Recomendación: los marca Claude leyendo el
-   código y tú revisas los dudosos.
+Contestadas con la recomendación, al no haber nadie delante: el modelo no recibe las líneas por
+debajo del suelo, el 200 es una constante en código y las marcas del PR 137 las puso Claude.

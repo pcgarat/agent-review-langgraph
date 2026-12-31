@@ -5,7 +5,6 @@ import contextvars
 import hashlib
 import logging
 import operator
-import re
 import shlex
 import subprocess
 import time
@@ -57,17 +56,19 @@ from agent_review.domain.models import (
     SkipReason,
     ToolingSourceStatus,
     ToolUsage,
+    Trigger,
     Verdict,
     Verification,
     VerificationResult,
     keeps_severity,
     no_verdict,
 )
+from agent_review.domain.scenario import has_three_parts
 from agent_review.domain.tally import finding_tally
 from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
 from agent_review.fix.node import apply_resolutions, build_wave, dispatch_fixes
-from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line
+from agent_review.gate import SURFACE_PATTERNS, admit, admitted_line, ci_change, depth_floor
 from agent_review.graph.wrapper import CancelCheck, node_wrapper
 from agent_review.group_diff import group_diff
 from agent_review.group_plan import (
@@ -555,6 +556,33 @@ def _check_all(
     return done
 
 
+def _retry_site(
+    ask: Callable[[], list[VerificationResult]], retry: RetryPolicy
+) -> list[VerificationResult]:
+    """Un sitio del verificador, con los reintentos del nodo antes de rendirse (099).
+
+    Si el corte de un sitio sube, el nodo se repite entero: vuelve a pagar los sitios que
+    ya tenían veredicto y el presupuesto se acaba antes de juzgarlos todos. Si el fallo
+    dura más que esto, sube y decide el nodo, como siempre.
+    """
+    for attempt in range(1, retry.max_attempts):
+        try:
+            return ask()
+        except FingerprintMismatch:
+            raise
+        except Exception as exc:
+            if not is_transient(exc):
+                raise
+            logger.warning("Verificador: corte del modelo, reintento %d: %s", attempt, exc)
+            time.sleep(
+                min(
+                    retry.initial_interval * retry.backoff_factor ** (attempt - 1),
+                    retry.max_interval,
+                )
+            )
+    return ask()
+
+
 def _call_tokens(port: object) -> int:
     """Tokens de la última llamada, si el puerto los dejó en `last_tokens`."""
     value = getattr(port, "last_tokens", 0)
@@ -1022,22 +1050,6 @@ def _block_personas(merged: Sequence[Finding], sources: Mapping[str, str]) -> di
     return out
 
 
-# Escenario de tres partes: entrada/estado → file:line → resultado (007 D1 / 009 §5.5).
-_SCENARIO_ARROW = re.compile(r"\s*(?:→|->)\s*")
-_SCENARIO_FILE_LINE = re.compile(r"[^:\s]+:\d+")
-
-
-def _has_three_part_scenario(scenario: str | None) -> bool:
-    """¿El escenario traza entrada/estado → file:line → resultado?"""
-    text = (scenario or "").strip()
-    if not text:
-        return False
-    parts = [part.strip() for part in _SCENARIO_ARROW.split(text) if part.strip()]
-    if len(parts) < 3:
-        return False
-    return bool(_SCENARIO_FILE_LINE.search(parts[1]))
-
-
 def _citations_served(
     evidence: list[str],
     files_read: list[str],
@@ -1087,12 +1099,20 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
         reason = f"{result.reason}; {note}" if result.reason else note
         return result.model_copy(update={"verdict": Verdict.UNPROVEN, "reason": reason})
 
+    if (
+        result.verdict is Verdict.CONFIRMED
+        and result.impact in (None, Impact.FAILURE)
+        and result.trigger is Trigger.ASSUMED
+    ):
+        # 099: cierto, pero la entrada la pone quien verifica. No es un fallo del PR.
+        result = result.model_copy(update={"impact": Impact.UNREACHED})
+
     # 097 D6: una duplicación no tiene entrada ni resultado incorrecto que contar.
     failure = result.impact in (None, Impact.FAILURE)
     if (
         result.verdict is Verdict.CONFIRMED
         and failure
-        and not _has_three_part_scenario(result.failure_scenario)
+        and not has_three_parts(result.failure_scenario)
     ):
         note = "CONFIRMED sin failure_scenario de tres partes"
         reason = f"{result.reason}; {note}" if result.reason else note
@@ -1134,6 +1154,45 @@ def _apply_verdict(finding: Finding, result: VerificationResult) -> Finding:
             "verification_evidence": [],
         }
     )
+
+
+def _retitle(
+    findings: Sequence[Finding],
+    verifications: Mapping[str, VerificationResult],
+    *,
+    grounded: Collection[str],
+) -> list[Finding]:
+    """Pone el título que corrigió el verificador en lo que confirmó (099, ADR-0097).
+
+    La explicación y el arreglo del revisor defienden el título viejo, así que se van con
+    él; el hallazgo original sigue en `findings`. Va después de fundir, y un título que ya
+    lleva otro hallazgo de la misma línea no se pone: la política distingue los hallazgos
+    por `_merge_key` y el segundo se quedaría sin decisión.
+    """
+    taken = {_merge_key(finding) for finding in findings}
+    titled: list[Finding] = []
+    for finding in findings:
+        finding_id = _finding_id(finding)
+        result = verifications.get(finding_id)
+        if (
+            result is not None
+            and result.verdict is Verdict.CONFIRMED
+            and result.title
+            and result.reason
+            and finding_id not in grounded
+        ):
+            renamed = finding.model_copy(
+                update={
+                    "title": result.title,
+                    "why_it_matters": result.reason,
+                    "suggested_fix": None,
+                }
+            )
+            if _merge_key(renamed) not in taken:
+                taken.add(_merge_key(renamed))
+                finding = renamed
+        titled.append(finding)
+    return titled
 
 
 # Respaldo del umbral L2 si la política no declara `severity_gate` (009 Q10 / V10).
@@ -2377,7 +2436,7 @@ def build_graph(
             max_findings=verifier_max_findings,
             required=state.get("requires_verification"),
         )
-        # Las llamadas, y los hallazgos de cada una, van en el orden de `merged`.
+        # Los sitios, y los hallazgos de cada uno, van en el orden de `merged`.
         place = {finding_id: index for index, finding_id in enumerate(distinct)}
 
         def by_place(finding: Finding) -> int:
@@ -2415,12 +2474,14 @@ def build_graph(
                 "review_key": request.review_key,
                 **extra,
             }
+
+            def ask() -> list[VerificationResult]:
+                if by_site:
+                    return list(port.verify_site(site, **arguments))
+                return [port.verify(site[0], **arguments)]
+
             try:
-                raws = (
-                    list(port.verify_site(site, **arguments))
-                    if by_site
-                    else [port.verify(site[0], **arguments)]
-                )
+                raws = _retry_site(ask, retry)
             except FingerprintMismatch:
                 # Un *replay* cuya grabación ya no casa no es un fallo del
                 # verificador: es una medida inválida (ADR-0017). Tragárselo
@@ -2451,7 +2512,16 @@ def build_graph(
                 usage=piece if isinstance(piece, ToolUsage) else None,
             )
 
-        checked = _check_all(verifier, jobs, check, width=verifier_max_concurrent)
+        # Se lanzan por gravedad: si el presupuesto se acaba, lo que se queda sin leer es
+        # lo leve (099: los `P3` también entran).
+        by_gravity = sorted(
+            jobs,
+            key=lambda job: (
+                all(_finding_id(finding) in unanchored for finding in job[1]),
+                min(finding.severity.value for finding in job[1]),
+            ),
+        )
+        checked = _check_all(verifier, by_gravity, check, width=verifier_max_concurrent)
         # Las sumas van en el orden de los sitios, no en el de llegada.
         for key, _site, _extra in jobs:
             outcome = checked[key]
@@ -2477,6 +2547,7 @@ def build_graph(
             files=parse_unified_diff(diff),
             unanchored=unanchored,
         )
+        fused = _retitle(fused, results, grounded=grounded)
         update: ReviewState = {"verifications": results, "merged": fused}
         if len(fused) < len(stamped):
             logger.info("Verify: %d hallazgos fundidos en su defecto", len(stamped) - len(fused))
@@ -2730,15 +2801,35 @@ def build_graph(
     def depth(state: ReviewState) -> ReviewState:
         if not orchestrator_on:
             return {}
+        unread = list(state.get("orchestrator_unread") or [])
+        diff = state.get("diff") or ""
+        # El suelo se calcula y no se discute: sin llamada, el mismo diff siempre sale
+        # igual (099 D1, ADR-0096).
+        floor = depth_floor(
+            diff,
+            state.get("coverage"),
+            surfaces=surfaces,
+            ignore=merge_ignore_patterns(scope_ignore),
+        )
+        if floor is not None:
+            return {
+                "review_depth": "full",
+                "review_depth_reason": floor,
+                "orchestrator_unread": unread,
+            }
         admitted = dict(state.get("admitted_personas") or {})
         text, tokens = _ask("depth", state, notebook=_roster_note(admitted))
         parsed = parse_depth(text or "")
-        unread = list(state.get("orchestrator_unread") or [])
         if parsed is None:
             chosen, reason = "full", "no se leyó"
             unread.append("depth")
         else:
             chosen, reason = parsed
+        if chosen == "lite" and (guard := ci_change(diff)) is not None:
+            chosen, reason = (
+                "focused",
+                f"`{guard}` es de CI y no puede ser lite; el modelo: {reason}",
+            )
         update: ReviewState = {
             "review_depth": chosen,
             "review_depth_reason": reason,

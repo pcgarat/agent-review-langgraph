@@ -7,8 +7,16 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_policy import make_finding
 
-from agent_review.domain.models import ReviewRequest
+from agent_review.domain.models import (
+    Decision,
+    FindingAction,
+    Impact,
+    PublicationMode,
+    ReviewRequest,
+    Trigger,
+)
 from agent_review.ports.verifier import Verdict, VerificationResult
 
 _PATH = Path(__file__).resolve().parents[1] / "scripts" / "medir_verify.py"
@@ -43,3 +51,39 @@ def test_el_veredicto_sale_como_texto() -> None:
     resultado = VerificationResult(finding_id="f", verdict=Verdict.UNPROVEN, reason="x")
     assert medir._veredicto(resultado) == "unproven"
     assert medir._veredicto({"verdict": "refuted"}) == "refuted"
+
+
+def test_cada_hallazgo_sale_con_su_veredicto_y_lo_que_hizo_la_politica() -> None:
+    # 099 D6: sin el motivo y las citas no se sabe por qué se cayó un defecto.
+    vistos = VerificationResult(
+        finding_id="f-1",
+        verdict=Verdict.CONFIRMED,
+        impact=Impact.FAILURE,
+        trigger=Trigger.CODE,
+        reason="leído",
+        evidence=["src/foo.py:10 x"],
+        files_read=["src/foo.py"],
+    )
+    juzgado, sin_juzgar = make_finding(id="f-1"), make_finding(id="f-2")
+    filas = medir.veredictos(
+        {
+            "merged": [juzgado, sin_juzgar],
+            "verifications": {"f-1": vistos},
+            "decisions": [
+                Decision(
+                    finding_id="f-1",
+                    action=FindingAction.REPORT,
+                    reason="",
+                    policy_version="1",
+                    matched_rule="gate:hold",
+                    publication=PublicationMode.DROP,
+                )
+            ],
+        }
+    )
+    assert filas[0]["verdict"] == "confirmed"
+    assert (filas[0]["impact"], filas[0]["trigger"]) == ("failure", "code")
+    assert filas[0]["evidence"] == ["src/foo.py:10 x"]
+    assert (filas[0]["publicado"], filas[0]["regla"]) == (False, "gate:hold")
+    assert "files_read" not in filas[0]
+    assert "verdict" not in filas[1] and "publicado" not in filas[1]

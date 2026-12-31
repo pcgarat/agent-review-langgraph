@@ -1,7 +1,7 @@
 # ADR-0068 — Un dial enciende el orquestador y la puerta manda sobre select
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-12-08. Matiz el 2026-12-24: con orquestador, la puerta acota el roster ([ADR-0079](0079-la-puerta-acota-el-roster.md)). Matiz el 2026-12-24: la guía de cada paso es un documento de fábrica del repo y se publica en `node_prompts` ([ADR-0080](0080-guias-del-orquestador-en-el-repo.md)).
+- **Fecha:** 2026-12-08. Matiz el 2026-12-24: con orquestador, la puerta acota el roster ([ADR-0079](0079-la-puerta-acota-el-roster.md)). Matiz el 2026-12-24: la guía de cada paso es un documento de fábrica del repo y se publica en `node_prompts` ([ADR-0080](0080-guias-del-orquestador-en-el-repo.md)). Matiz el 2026-12-31: un cambio grande, con una migración o que no se puede contar es `full` sin llamar al modelo ([ADR-0096](0096-la-profundidad-tiene-un-suelo-en-codigo.md)).
 
 ## Contexto
 

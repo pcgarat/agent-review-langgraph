@@ -2335,8 +2335,10 @@ def run_graph_case(
     for reviewer in reviewers:
         for name, count in getattr(reviewer, "operation_counts", {}).items():
             operations[name] = operations.get(name, 0) + int(count)
+    verifications = dict(state.get("verifications") or {})
+    worded = reviewer_words(state.get("findings") or (), verifications)
     return Run(
-        published=tuple(state.get("merged", [])),
+        published=worded(state.get("merged", [])),
         tokens=usage.total,
         inlined=len(vcs.inlines),
         reviewed=tuple(coverage.reviewed) if coverage is not None else (),
@@ -2348,12 +2350,40 @@ def run_graph_case(
         roster=dict(roster) if isinstance(roster, dict) else None,
         declined=tuple(str(role) for role in state.get("declined_personas") or ()),
         tools=bool(tools_roles),
-        kept=plan.publishable,
-        shown=plan.shown,
+        kept=worded(plan.publishable),
+        shown=worded(plan.shown),
         sources=dict(state.get("finding_sources") or {}),
         findings=tuple(state.get("findings") or ()),
-        verifications=dict(state.get("verifications") or {}),
+        verifications=verifications,
     )
+
+
+def reviewer_words(
+    findings: Iterable[Finding], verifications: Mapping[str, VerificationResult]
+) -> Callable[[Sequence[Finding]], tuple[Finding, ...]]:
+    """Devuelve a cada hallazgo el título y el motivo que escribió la persona (099).
+
+    El verificador puede corregir los dos (ADR-0097), y las etiquetas se escribieron sobre
+    lo que cuentan las personas: con el texto nuevo, un defecto publicado contaría como
+    perdido. El corregido sigue en `verifications`. El mismo hallazgo da siempre el mismo
+    objeto, para poder comparar `published` con `shown`.
+    """
+    originals = {finding.id: finding for finding in findings if finding.id}
+    done: dict[int, Finding] = {}
+
+    def restore(finding: Finding) -> Finding:
+        result = verifications.get(finding.id)
+        original = originals.get(finding.id)
+        if result is None or not result.title or original is None:
+            return finding
+        return done.setdefault(
+            id(finding),
+            finding.model_copy(
+                update={"title": original.title, "why_it_matters": original.why_it_matters}
+            ),
+        )
+
+    return lambda items: tuple(restore(finding) for finding in items)
 
 
 def _usage_by_role(

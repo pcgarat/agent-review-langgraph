@@ -395,7 +395,7 @@ def test_la_politica_se_carga_desde_un_documento_o_una_ruta() -> None:
 
 def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
     # 073 D4 y ADR-0088: el valor de fábrica es la semilla con `degrade_to: step`,
-    # P0–P2 y `hold`; la semilla (lo que escribió la migración 0005) no cambia.
+    # P0–P3 (099) y `hold`; la semilla (lo que escribió la migración 0005) no cambia.
     import yaml
 
     from agent_review.migrations import AUTONOMY_POLICY_SEED
@@ -413,7 +413,7 @@ def test_la_politica_de_fabrica_es_la_versionada_con_el_escalon() -> None:
         "default_action": "escalate",
         "severity_gate": {
             **versioned["severity_gate"],
-            "require_verified_for": ["P0", "P1", "P2"],
+            "require_verified_for": ["P0", "P1", "P2", "P3"],
             "on_unverified": "hold",
             "degrade_to": "step",
         },
@@ -632,7 +632,7 @@ def test_hold_esconde_el_hallazgo_que_el_tope_dejo_fuera() -> None:
     assert result.matched_rule == "gate:hold"
 
 
-@pytest.mark.parametrize("impact", ["upkeep", "intended", "preexisting"])
+@pytest.mark.parametrize("impact", ["upkeep", "intended", "preexisting", "unreached"])
 def test_lo_cierto_que_no_es_un_fallo_se_queda_en_la_ficha(impact: str) -> None:
     # 097 D3: baja a P3 y no llega al PR; el motivo dice por qué.
     finding = make_finding(

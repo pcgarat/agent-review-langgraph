@@ -40,7 +40,15 @@ from harness import (
     to_json,
 )
 
-from agent_review.domain.models import AutofixClass, Finding, Owner, Severity, SkipReason
+from agent_review.domain.models import (
+    AutofixClass,
+    Finding,
+    Owner,
+    Severity,
+    SkipReason,
+    VerificationResult,
+)
+from agent_review.domain.models import Verdict as Veredicto
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.llm import (
     LlmContextWindowError,
@@ -2322,3 +2330,15 @@ def test_case_models_mixto_pone_un_rol_en_vivo_y_el_resto_en_replay(tmp_path: Pa
     replay = models.port_for("correctness")
     assert isinstance(replay, ReplayLlm)
     assert replay is models.port_for("correctness")
+
+
+def test_las_etiquetas_casan_con_lo_que_escribio_el_revisor() -> None:
+    # 099: el verificador puede corregir el título; la etiqueta se escribió sobre el del revisor.
+    suyo = _finding(title="Resta dos veces", why="cobra de menos", fid="a")
+    otro = _finding(title="Sin tocar", fid="b")
+    corregido = suyo.model_copy(update={"title": "a_cobrar ya es neto", "why_it_matters": "leido"})
+    veredicto = VerificationResult(finding_id="a", verdict=Veredicto.CONFIRMED, title="a_cobrar")
+    worded = harness.reviewer_words([suyo, otro], {"a": veredicto})
+    publicados = worded([corregido, otro])
+    assert publicados == (suyo, otro)
+    assert worded([corregido])[0] is publicados[0], "`published` y `shown` se comparan por objeto"

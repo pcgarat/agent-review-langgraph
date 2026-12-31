@@ -74,6 +74,7 @@ _LOWERED_IMPACT = {
     Impact.UPKEEP: "cierto, pero es de mantenimiento",
     Impact.INTENDED: "cierto, pero es así a propósito",
     Impact.PREEXISTING: "cierto, pero ya estaba antes del PR",
+    Impact.UNREACHED: "cierto, pero nadie da la entrada que lo provoca",
 }
 
 

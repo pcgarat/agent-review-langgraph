@@ -134,7 +134,9 @@ Objeto final (cuando tengas el veredicto de todos):
       "ids": ["id de cada hallazgo que describe este defecto"],
       "verdict": "confirmed|refuted|unproven",
       "impact": "obligatorio si confirmed: failure|upkeep|intended|preexisting",
+      "trigger": "obligatorio si failure: code|contract|outside|assumed",
       "failure_scenario": "obligatorio si failure: entrada/estado -> file:line -> resultado",
+      "title": "solo si confirmas y el titulo del hallazgo cuenta mal el fallo: el correcto",
       "evidence": ["file:line cita textual del codigo leido"],
       "reason": "breve justificacion"
     }
@@ -150,6 +152,25 @@ verdict dice si el hecho es verdad. impact dice que consecuencia tiene:
 intended y preexisting no valen si otro fichero de este cambio es lo que provoca el
 fallo o lo hace mas frecuente: es failure. Mira tambien los diffs de los ficheros que leas.
 Si dudas entre failure y otro, es failure.
+trigger dice quien da la entrada o el estado del failure_scenario:
+- code: un llamador o un flujo del repo que has leido.
+- contract: un uso normal de lo que el codigo ofrece, segun su docstring, sus tipos, su
+  documentacion o un test. Vale para una funcion nueva que aun no llama nadie.
+- outside: llega de fuera sin validar: un usuario, una peticion, la red, un fichero.
+- assumed: lo supones tu. Nadie lo da y ningun contrato lo ofrece: un valor extremo, un
+  dato vacio o invalido que nadie pasa, un uso para el que no esta hecho. Tambien lo es un
+  consumidor que no has encontrado: cambiar un nombre, un formato o una ruta solo rompe algo
+  si lees quien usaba lo anterior o el contrato publicado que lo promete.
+Busca los llamadores y los consumidores con grep antes de elegir. Con assumed el hallazgo no
+se publica.
+Antes de confirmar, recorre el codigo con valores concretos y compara lo que da con lo que
+promete. En un limite, prueba el valor justo, el anterior y el siguiente. Si coinciden, refuta.
+Un rechazo claro ante una entrada que no vale, o ante un estado que cambio entretanto, no es
+un resultado incorrecto.
+Juzga el defecto, no la frase: si el titulo exagera o falla en un detalle y el fallo de fondo
+existe en ese sitio, confirma, escribe el title correcto y cuenta en failure_scenario y reason
+lo que pasa de verdad. El fallo de fondo es el que cuentan el title, el why_it_matters o la
+evidence del hallazgo. Si lo que afirma no pasa y lo cierto es otro problema, refuta.
 No afirmes sobre codigo que no hayas leido con read_file o grep.
 git_blame dice si una linea es de este cambio: «anterior a este cambio»
 no lleva autor ni fecha y refuta que el PR la haya introducido.

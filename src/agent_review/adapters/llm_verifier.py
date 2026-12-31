@@ -3,11 +3,13 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agent_review.adapters.citation_lines import complete_citations
 from agent_review.adapters.diff_parser import parse_unified_diff
+from agent_review.adapters.text_utils import shorten_title
 from agent_review.adapters.tool_loop import (
     LoopResult,
     _with_protocol,
@@ -26,10 +28,12 @@ from agent_review.domain.models import (
     FindingReadings,
     Impact,
     ToolUsage,
+    Trigger,
     Verdict,
     VerificationResult,
     keeps_severity,
 )
+from agent_review.domain.scenario import has_three_parts
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.orchestrator import protected_subject_policy
 from agent_review.output_budgets import VERIFIER_MAX_TOKENS
@@ -42,17 +46,21 @@ from agent_review.ports.context import (
     ToolError,
     reader_capabilities,
 )
-from agent_review.ports.llm import LlmPort
+from agent_review.ports.llm import FingerprintMismatch, LlmPort
 from agent_review.scope import split_diff
 from agent_review.tokens import estimate_tokens
 
 # Fabrica por review: (repo, head_sha, base_sha, diff) → lector anclado al commit.
+logger = logging.getLogger(__name__)
+
 OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 
 # El escenario de fallo obliga a recorrer la ruta (009 V3). El texto vive en
 # `node_prompts`: de fábrica es el que refuta, no el que aprueba por defecto.
 _VERDICTS = frozenset(v.value for v in Verdict)
-_IMPACTS = frozenset(v.value for v in Impact)
+# `unreached` no lo elige el modelo: sale de su `trigger` (099).
+_IMPACTS = frozenset(v.value for v in Impact) - {Impact.UNREACHED.value}
+_TRIGGERS = frozenset(v.value for v in Trigger)
 
 
 def _with_protected_policy(system: str) -> str:
@@ -196,15 +204,35 @@ class LlmVerifier:
                 )
         asked = [finding for finding in findings if _finding_id(finding) not in results]
         if asked:
-            judged = self._judge(
-                asked,
-                reader,
-                diff=diff,
-                review_key=review_key,
-                seeds=seeds,
-                unread=unread,
-                ranges=ranges,
-            )
+
+            def judge(pending: Sequence[Finding]) -> list[VerificationResult]:
+                return self._judge(
+                    pending,
+                    reader,
+                    diff=diff,
+                    review_key=review_key,
+                    seeds=seeds,
+                    unread=unread,
+                    ranges=ranges,
+                )
+
+            judged = judge(asked)
+            # Los que se quedan sin veredicto, aparte y una vez (099): se publicarían
+            # degradados sin que nadie los haya mirado.
+            for batch in _ask_again(asked, judged):
+                first = (self.last_tokens, self.last_cached, self.last_tool_usage)
+                self.last_tokens, self.last_cached, self.last_tool_usage = 0, None, None
+                again: list[VerificationResult] = []
+                try:
+                    again = judge(batch)
+                except FingerprintMismatch:
+                    raise
+                except Exception:
+                    # Los de la primera respuesta ya tienen veredicto: no se pierden por esto.
+                    logger.exception("Verificador: la segunda pregunta falló; quedan sueltos")
+                self._add_to_last(*first)
+                named = {item.finding_id for item in again}
+                judged = [item for item in judged if item.finding_id not in named] + again
             anchors = {_finding_id(finding): finding for finding in asked}
             for result in judged:
                 # Los de un defecto comparten la evidencia: todos miran la línea del primero.
@@ -221,6 +249,20 @@ class LlmVerifier:
                     update={"diff_ranges": ranges, "evidence": evidence}
                 )
         return [results[_finding_id(finding)] for finding in findings]
+
+    def _add_to_last(self, tokens: int, cached: int | None, usage: ToolUsage | None) -> None:
+        """Suma a `last_*` lo de la llamada anterior: el nodo los lee una vez por sitio."""
+        self.last_tokens += tokens
+        if cached is not None:
+            self.last_cached = cached + (self.last_cached or 0)
+        if usage is not None:
+            last = self.last_tool_usage or ToolUsage()
+            self.last_tool_usage = ToolUsage(
+                turns=usage.turns + last.turns,
+                tool_calls=usage.tool_calls + last.tool_calls,
+                bytes_served=usage.bytes_served + last.bytes_served,
+                files_read=list(dict.fromkeys([*usage.files_read, *last.files_read])),
+            )
 
     def _judge(
         self,
@@ -265,36 +307,24 @@ class LlmVerifier:
         # candidatos en paralelo, soltarla dejaba que otra rama la gastara y el
         # primer turno caía al final forzado, sin leer (D42). Si el bucle falla
         # antes de usarla, la devuelve él.
-        asked_again = False
-        asked_impact = False
-        asked_proof = False
+        asked: set[str] = set()
+
+        def once(kind: str, complaint: str | None) -> list[str]:
+            """La pega, la primera vez. Si el modelo insiste, decide el nodo."""
+            if complaint is None or kind in asked:
+                return []
+            asked.add(kind)
+            return [complaint]
 
         def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
-            nonlocal asked_again, asked_impact, asked_proof
             defects = _defects(data, ids)
-            loose = [
-                finding_id
-                for finding_id in ids
-                if sum(finding_id in members for members, _body in defects) != 1
+            # Todo junto: cada vuelta de más gasta uno de los pocos turnos.
+            complaints = [
+                *once("ids", _loose(defects, ids)),
+                *once("impact", _without_impact(defects)),
+                *once("trigger", _without_trigger(defects)),
+                *once("scenario", _without_scenario(defects)),
             ]
-            if loose and not asked_again:
-                # Una vez: si el modelo insiste, esos quedan `unproven` (096 D6).
-                asked_again = True
-                return "cada id va en un defecto y solo en uno. Revisa: " + ", ".join(loose) + "."
-            unclear = [
-                finding_id
-                for members, body in defects
-                if _raw_verdict(body) == Verdict.CONFIRMED.value and _impact(body) is None
-                for finding_id in members
-            ]
-            if unclear and not asked_impact:
-                # Una vez: si el modelo insiste, cuenta como `failure` (097 D5).
-                asked_impact = True
-                return (
-                    f"un confirmed lleva impact, uno de {', '.join(Impact)}. Revisa: "
-                    + ", ".join(unclear)
-                    + "."
-                )
             pending = list(
                 dict.fromkeys(
                     path
@@ -304,20 +334,16 @@ class LlmVerifier:
                     for path in _not_read(unread[finding_id], loop)
                 )
             )
-            if not pending:
-                if asked_proof:
-                    return None
-                unproved = _unproved(defects, findings, loop, ranges, reader)
-                if unproved is None:
-                    return None
-                # Una vez: si el modelo insiste, `_adjudicate` lo baja a `unproven`.
-                asked_proof = True
-                return unproved
-            return (
-                "para confirmar tienes que leer lo que el revisor cito sin leer: "
-                + ", ".join(pending)
-                + "."
-            )
+            if pending:
+                # Las veces que haga falta: sin leerlas, el veredicto no vale (048 D6).
+                complaints.append(
+                    "para confirmar tienes que leer lo que el revisor cito sin leer: "
+                    + ", ".join(pending)
+                    + "."
+                )
+            else:
+                complaints += once("proof", _unproved(defects, findings, loop, ranges, reader))
+            return " ".join(complaints) or None
 
         # El último objeto final, aunque se devolviera para corregir. Si el bucle cierra
         # sin otro, vale este: pedir un `impact` no puede costar el veredicto.
@@ -381,6 +407,96 @@ class _WithDiff:
             return served
         note = "[este PR cambia este fichero; su diff:]"
         return dataclasses.replace(served, content=f"{served.content}\n\n{note}\n{block}")
+
+
+def _ask_again(
+    asked: Sequence[Finding], judged: Sequence[VerificationResult]
+) -> list[list[Finding]]:
+    """Los hallazgos sin veredicto, en las llamadas en que se vuelven a preguntar (099).
+
+    Si la respuesta juzgó alguno, los demás van juntos. Si no juzgó ninguno, el sitio era
+    demasiado para una llamada: va en dos mitades, porque entero sería la misma pregunta.
+    """
+    without = (NO_VERDICT_UNNAMED, NO_VERDICT_REPEATED, NO_VERDICT_AT_CAP)
+    pending = {item.finding_id for item in judged if item.reason in without}
+    left = [finding for finding in asked if _finding_id(finding) in pending]
+    if len(left) < len(asked):
+        return [left] if left else []
+    if len(left) < 2:
+        return []
+    half = (len(left) + 1) // 2
+    return [left[:half], left[half:]]
+
+
+def _loose(defects: Sequence[tuple[list[str], dict[str, Any]]], ids: Sequence[str]) -> str | None:
+    """Ids que no van en un defecto y solo en uno (096 D6)."""
+    loose = [
+        finding_id
+        for finding_id in ids
+        if sum(finding_id in members for members, _body in defects) != 1
+    ]
+    if not loose:
+        return None
+    return "cada id va en un defecto y solo en uno. Revisa: " + ", ".join(loose) + "."
+
+
+def _confirmed_failure(body: Mapping[str, Any]) -> bool:
+    """Sin `impact` cuenta como fallo: así todo lo que falta se pide en la misma vuelta."""
+    return _raw_verdict(body) == Verdict.CONFIRMED.value and _impact(body) in (
+        None,
+        Impact.FAILURE,
+    )
+
+
+def _without_impact(defects: Sequence[tuple[list[str], dict[str, Any]]]) -> str | None:
+    """Confirmados que no dicen su consecuencia: sin ella cuentan como `failure` (097 D5)."""
+    unclear = [
+        finding_id
+        for members, body in defects
+        if _raw_verdict(body) == Verdict.CONFIRMED.value and _impact(body) is None
+        for finding_id in members
+    ]
+    if not unclear:
+        return None
+    choices = ", ".join(value for value in Impact if value in _IMPACTS)
+    return f"un confirmed lleva impact, uno de {choices}. Revisa: " + ", ".join(unclear) + "."
+
+
+def _without_trigger(defects: Sequence[tuple[list[str], dict[str, Any]]]) -> str | None:
+    """Fallos que no dicen quién da la entrada que los provoca (099)."""
+    unclear = [
+        finding_id
+        for members, body in defects
+        if _confirmed_failure(body) and _trigger(body) is None
+        for finding_id in members
+    ]
+    if not unclear:
+        return None
+    return (
+        f"un failure lleva trigger, uno de {', '.join(Trigger)}. Revisa: "
+        + ", ".join(unclear)
+        + "."
+    )
+
+
+def _without_scenario(defects: Sequence[tuple[list[str], dict[str, Any]]]) -> str | None:
+    """Fallos cuyo escenario no trae las tres partes: se publicarían degradados (099)."""
+    unclear = [
+        finding_id
+        for members, body in defects
+        if _confirmed_failure(body)
+        and _trigger(body) is not Trigger.ASSUMED
+        and not has_three_parts(str(body.get("failure_scenario") or ""))
+        for finding_id in members
+    ]
+    if not unclear:
+        return None
+    return (
+        "failure_scenario lleva tres partes separadas por dos flechas, y la del medio un "
+        "ruta:linea: entrada o estado -> ruta:linea -> resultado incorrecto. Revisa: "
+        + ", ".join(unclear)
+        + "."
+    )
 
 
 def _unproved(
@@ -483,6 +599,16 @@ def _raw_verdict(body: Mapping[str, Any]) -> str:
 def _impact(body: Mapping[str, Any]) -> Impact | None:
     raw = str(body.get("impact") or "").strip().lower()
     return Impact(raw) if raw in _IMPACTS else None
+
+
+def _trigger(body: Mapping[str, Any]) -> Trigger | None:
+    raw = str(body.get("trigger") or "").strip().lower()
+    return Trigger(raw) if raw in _TRIGGERS else None
+
+
+def _title(body: Mapping[str, Any]) -> str | None:
+    raw = body.get("title")
+    return shorten_title(raw) or None if isinstance(raw, str) else None
 
 
 def _text_of(reader: ContextReaderPort, path: str) -> str | None:
@@ -692,6 +818,8 @@ def _to_results(ids: Sequence[str], loop: LoopResult) -> list[VerificationResult
                 reason=str(body.get("reason") or "").strip(),
                 defect_ids=members if len(members) > 1 else [],
                 impact=_impact(body) if raw == Verdict.CONFIRMED.value else None,
+                trigger=_trigger(body) if raw == Verdict.CONFIRMED.value else None,
+                title=_title(body) if raw == Verdict.CONFIRMED.value else None,
                 undecided=raw == Verdict.UNPROVEN.value,
             )
     return [

@@ -118,9 +118,9 @@ def _huella(candidata: Any) -> str:
 # Se recalculan solo si se cambia a propósito lo que `grafo` o `correctness`
 # mandan al modelo, y entonces hay que regrabar sus casos.
 _HUELLAS = {
-    "grafo": "de18e925228647f95cab9a2401353f1c18d6a69d56360fcce43376f018da40ca",
+    "grafo": "7e6207de0e6f319676b017e63b2697d22d59b00ce9ce19f0acdfd1c028283f13",
     "correctness": "4ea2a2d2930ad234aec3b6594607be77fa56d355fabbf4f63bcf59945a0831e5",
-    "correctness-verificador": "530a6661f6b337b905ae6ec0cd712dbef4459c8d344cfc521412966fb277e2b7",
+    "correctness-verificador": "2ab163a930e37481469d917bfaf646cdf700157ca1887e0af8dd2f265534fbd5",
 }
 
 
@@ -401,18 +401,18 @@ def test_el_veredicto_de_un_hallazgo_no_depende_de_que_otros_se_verificaron() ->
     solo, _rec, log_solo = _correr(
         completa=False, settings_update={"verifier_max_findings": 1}, verdicts=_VEREDICTOS
     )
-    dos, _rec, log_dos = _correr(completa=False, verdicts=_VEREDICTOS)
+    grafo, _rec, log_grafo = _correr(completa=False, verdicts=_VEREDICTOS)
     al_reves, _rec, log_al_reves = _correr(
         completa=False, findings=tuple(reversed(_TRES)), verdicts=_VEREDICTOS
     )
-    assert (_verificadas(log_solo), _verificadas(log_dos)) == (1, 2)
+    assert (_verificadas(log_solo), _verificadas(log_grafo)) == (1, 3)
     assert _llamadas_al_verificador(log_solo), "el hallazgo se verificó"
     assert (
         _llamadas_al_verificador(log_solo)
-        == _llamadas_al_verificador(log_dos)
+        == _llamadas_al_verificador(log_grafo)
         == _llamadas_al_verificador(log_al_reves)
     )
-    assert _veredicto(solo) == _veredicto(dos) == _veredicto(al_reves)
+    assert _veredicto(solo) == _veredicto(grafo) == _veredicto(al_reves)
 
     # En la completa, con todos verificados y en el orden que sea, igual.
     todos, _rec, log_todos = _correr(completa=True, verdicts=_VEREDICTOS)

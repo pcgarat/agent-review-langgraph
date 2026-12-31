@@ -42,6 +42,7 @@ from agent_review.domain.models import (
     SkipReason,
     ToolingSourceStatus,
     ToolUsage,
+    Trigger,
     Verdict,
     Verification,
     VerificationResult,
@@ -72,6 +73,8 @@ _STATE_TYPES: tuple[type, ...] = (
     VerificationResult,
     # 097: consecuencia del defecto, anidada en `VerificationResult`.
     Impact,
+    # 099: quién da la entrada que provoca el fallo, también anidado.
+    Trigger,
     # 012: cobertura de la review.
     ReviewCoverage,
     SkipReason,

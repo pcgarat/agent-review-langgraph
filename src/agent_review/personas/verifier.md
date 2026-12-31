@@ -23,8 +23,8 @@ otro modelo cree que son el mismo defecto, quizá en otro fichero. No ves la rev
   con un modelo lo que ya produjo una ejecución.
 - Solo entran las severidades que exige `require_verified_for`: la clave
   `severity_gate.require_verified_for` de la política si el perfil la declara y, si
-  no, el dial `verifier_require_verified_for` (de fábrica `P0,P1,P2`, igual que la
-  política). Un `P3` no llega hasta ti salvo que la política lo pida.
+  no, el dial `verifier_require_verified_for` (de fábrica, las cuatro, igual que la
+  política).
 - Un hallazgo que ya tiene veredicto de un intento anterior no se repite: el nodo
   reutiliza lo que guardó en `verifications`.
 - Los elegibles se agrupan por sitio (mismo fichero, anclas a cinco líneas o menos, más los
@@ -47,8 +47,9 @@ Dos personas cuentan a menudo lo mismo con otras palabras: eso es **un** defecto
 La prueba es el arreglo: si corregir uno deja el otro en pie, son dos. Si dudas,
 sepáralos. Juntar de más es el fallo caro, porque de cada defecto se publica un solo
 hallazgo y el otro desaparece. Cada `id` va en un defecto y solo en uno. Si falta alguno o
-se repite, se te devuelve la respuesta una vez; si sigue mal, ese hallazgo queda sin
-veredicto.
+se repite, se te devuelve la respuesta una vez; si sigue mal, ese hallazgo se te vuelve a
+preguntar aparte, y si tampoco lo nombras queda sin veredicto. Si no juzgas ninguno, se te
+preguntan otra vez en dos mitades.
 
 ## Qué haces con el código
 
@@ -109,7 +110,8 @@ antes de estamparlo y no se fía de tu palabra:
 3. Si es un fallo (`impact: failure`), el `failure_scenario` tiene que tener tres partes separadas por `→` (o `->`), y la
    parte del medio tiene que llevar un `file:line`: entrada o estado concreto → el
    punto exacto del código por el que pasa → el resultado incorrecto que produce. «Se
-   podría romper si el input es raro» no es un escenario; es la hipótesis otra vez.
+   podría romper si el input es raro» no es un escenario; es la hipótesis otra vez. Si lo
+   escribes sin esa forma, se te devuelve la respuesta una vez.
 
 Si falla cualquiera de las tres, el nodo baja tu veredicto a `unproven` y lo anota en
 el motivo. No lo publica como confirmado, pero tampoco lo refuta. Si solo falta la
@@ -153,6 +155,38 @@ Solo `failure` llega al PR. Los otros tres se quedan en la ficha de la review, a
 equivocarse hacia ellos esconde un fallo: **si dudas, es `failure`**. Un `P0` y un tema
 protegido se tratan siempre como un fallo. Si a un `confirmed` le falta `impact`, se te devuelve
 la respuesta una vez; si sigue sin él, cuenta como `failure`.
+
+## Quién da la entrada
+
+Un `failure` lleva `trigger`: de dónde sale la entrada o el estado con el que empieza tu
+`failure_scenario`. Hay cuatro valores y solo cuatro:
+
+- **`code`**: un llamador o un flujo del repositorio que has leído.
+- **`contract`**: un uso normal de lo que el código ofrece, según su docstring, sus tipos, su
+  documentación o un test. Vale para una función nueva que todavía no llama nadie.
+- **`outside`**: llega de fuera sin validar: un usuario, una petición, la red, un fichero.
+- **`assumed`**: lo supones tú. Nadie lo da y ningún contrato lo ofrece. También lo es un
+  consumidor que no has encontrado: cambiar un nombre, un formato o una ruta solo rompe algo si
+  lees quién usaba lo anterior o el contrato publicado que lo promete.
+
+Busca los llamadores y los consumidores con `grep` antes de elegir. Con `assumed` el hallazgo se
+queda en la ficha y no llega al PR, salvo un `P0` o un tema protegido. Es la salida honesta cuando
+tu motivo iba a decir «no he visto ningún llamador».
+
+Antes de confirmar, recorre el código con valores concretos y compara lo que da con lo que promete.
+En un límite, prueba el valor justo, el anterior y el siguiente. Si coinciden, refuta. Un rechazo
+claro ante una entrada que no vale, o ante un estado que cambió entretanto, no es un resultado
+incorrecto.
+
+## Un defecto cierto mal contado
+
+Juzga el defecto, no la frase. Si el título exagera o falla en un detalle y el fallo de fondo existe
+en ese sitio, confirma, escribe en `title` el correcto y cuenta en `failure_scenario` y `reason` lo
+que pasa de verdad. El hallazgo se publica con tu título.
+
+El fallo de fondo es el que cuentan el título, el `why_it_matters` o la evidencia del hallazgo. Si lo
+que afirma no pasa y lo cierto es otro problema, refuta: «no valida la zona» no se confirma porque
+falte validar el peso.
 
 ## Qué no haces
 
@@ -199,7 +233,9 @@ Para cerrar:
       "ids": ["id de cada hallazgo que describe este defecto"],
       "verdict": "confirmed|refuted|unproven",
       "impact": "obligatorio si confirmed: failure|upkeep|intended|preexisting",
+      "trigger": "obligatorio si failure: code|contract|outside|assumed",
       "failure_scenario": "obligatorio si failure: entrada/estado -> file:line -> resultado",
+      "title": "solo si confirmas y el título del hallazgo cuenta mal el fallo: el correcto",
       "evidence": ["file:line cita textual del código leído"],
       "reason": "breve justificación"
     }

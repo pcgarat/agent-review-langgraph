@@ -265,7 +265,9 @@ function VerifierPage() {
         lo describen y un <Text code>verdict</Text> en <Text code>confirmed</Text>, <Text code>refuted</Text> o{' '}
         <Text code>unproven</Text>. Un <Text code>confirmed</Text> lleva además{' '}
         <Text code>impact</Text>: <Text code>failure</Text>, <Text code>upkeep</Text>,{' '}
-        <Text code>intended</Text> o <Text code>preexisting</Text>. Una petición{' '}
+        <Text code>intended</Text> o <Text code>preexisting</Text>. Un <Text code>failure</Text> dice
+        quién da la entrada que lo provoca en <Text code>trigger</Text>: <Text code>code</Text>,{' '}
+        <Text code>contract</Text>, <Text code>outside</Text> o <Text code>assumed</Text>. Una petición{' '}
         <Text code>{'{"tools": [...]}'}</Text> no cierra el bucle.
       </Paragraph>
 
@@ -273,8 +275,9 @@ function VerifierPage() {
       <Paragraph>
         El nodo adjudica: una cita que no se haya servido en el bucle ni caiga en el hunk que ya
         recibió, o un fallo cuyo escenario no tenga las tres partes, no confirma. A una cita sin
-        línea se la pone si su texto está tal cual en lo que leyó. Lo confirmado que no es un fallo
-        se queda en la ficha y no sale en el PR, salvo un P0 o un tema protegido. El veredicto se estampa en el hallazgo (<Text code>verification</Text>,{' '}
+        línea se la pone si su texto está tal cual en lo que leyó. Lo confirmado que no es un fallo,
+        o cuya entrada supone el verificador (<Text code>assumed</Text>), se queda en la ficha y no
+        sale en el PR, salvo un P0 o un tema protegido. El veredicto se estampa en el hallazgo (<Text code>verification</Text>,{' '}
         <Text code>failure_scenario</Text>) sin cambiar <Text code>severity</Text>. Los hallazgos
         de un mismo defecto quedan en uno solo. Un hallazgo
         refutado sigue en <Text code>merged</Text>. Un fallo permanente del modelo deja el hallazgo{' '}

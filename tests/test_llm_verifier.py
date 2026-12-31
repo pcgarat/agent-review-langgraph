@@ -23,8 +23,10 @@ from agent_review.domain.models import (
     Impact,
     Owner,
     Severity,
+    Trigger,
     Verification,
 )
+from agent_review.graph.build import _adjudicate, _retitle
 from agent_review.ports.context import ContextLimits, ContextReaderPort
 from agent_review.ports.llm import LlmReply
 from agent_review.ports.verifier import Verdict
@@ -328,6 +330,7 @@ def _confirmed(**fields: Any) -> str:
     return _verdict(
         verdict="confirmed",
         impact="failure",
+        trigger="code",
         failure_scenario=f"estado -> {APP}:3 -> bucle sin fin",
         **fields,
     )
@@ -423,8 +426,6 @@ def test_refuted_se_acepta_sin_leer_lo_citado(tmp_path: Path) -> None:
 
 
 def test_citar_una_linea_del_hunk_vale_como_cita_servida(tmp_path: Path) -> None:
-    from agent_review.graph.build import _adjudicate
-
     llm = ScriptedLlm(_confirmed(evidence=[f"{APP}:3 needle = 1"]))
     raw = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
         _finding(), repo="r", head_sha="abc", diff=DIFF
@@ -437,7 +438,6 @@ def test_citar_una_linea_del_hunk_vale_como_cita_servida(tmp_path: Path) -> None
 
 
 def _adjudicated(verdict: str, evidence: list[str]):
-    from agent_review.graph.build import _adjudicate
     from agent_review.ports.verifier import VerificationResult
 
     return _adjudicate(
@@ -738,8 +738,8 @@ def test_un_id_sin_nombrar_o_repetido_se_pide_otra_vez_y_si_no_queda_solo(tmp_pa
     mala = _defects({"ids": ["a", "b", "inventado"]}, {"ids": ["b", "c"]})
     llm = ScriptedLlm(mala)
     a, b, c, d = _juzga(tmp_path, llm, _sitio("a", "b", "c", "d"))
-    # Se pide una vez más y se acepta lo que haya: insistir gastaría los turnos.
-    assert len(llm.calls) == 2
+    # Se pide una vez más; los sueltos, aparte, con su propia vuelta de corrección.
+    assert len(llm.calls) == 4
     assert "Revisa: b, d." in llm.calls[1]["prompt"]
     assert b.verdict is d.verdict is Verdict.UNPROVEN
     assert (b.reason, d.reason) == (NO_VERDICT_REPEATED, NO_VERDICT_UNNAMED)
@@ -751,9 +751,43 @@ def test_un_id_sin_nombrar_o_repetido_se_pide_otra_vez_y_si_no_queda_solo(tmp_pa
     assert [item.defect_ids for item in results] == [["a", "b"]] * 2 + [["c", "d"]] * 2
 
 
+def test_los_que_la_respuesta_no_nombra_se_juzgan_aparte(tmp_path: Path) -> None:
+    # 099: sin veredicto se publicaban degradados sin que nadie los hubiera mirado.
+    corta = _defects({"ids": ["a"]})
+    llm = ScriptedLlm(corta, corta, _defects({"ids": ["b"], "reason": "lo mira aparte"}))
+    verifier = LlmVerifier(llm, build_fixture_reader(tmp_path))
+    a, b = verifier.verify_site(_sitio("a", "b"), repo="r", head_sha="abc", diff=DIFF)
+    assert a.verdict is b.verdict is Verdict.REFUTED
+    assert b.reason == "lo mira aparte"
+    aparte = json.loads(llm.calls[2]["prompt"].split("Hallazgos a verificar:\n", 1)[1])
+    assert [item["id"] for item in aparte["findings"]] == ["b"], "los ya juzgados no se repiten"
+    assert verifier.last_tokens == 3 * 15, "el nodo lee la suma de las dos llamadas"
+    assert verifier.last_tool_usage is not None and verifier.last_tool_usage.turns == 3
+
+
+def test_un_sitio_sin_ningun_veredicto_se_pregunta_en_dos_mitades(tmp_path: Path) -> None:
+    # 099: un sitio de trece agotó los turnos y salió entero publicado sin que nadie lo mirara.
+    class SoloPocos(ScriptedLlm):
+        def complete(self, **kwargs: Any) -> LlmReply:  # type: ignore[override]
+            text = kwargs["prompt"].split("Hallazgos a verificar:\n", 1)[1]
+            payload, _end = json.JSONDecoder().raw_decode(text)
+            ids = [item["id"] for item in payload["findings"]]
+            self._responses = [_defects({"ids": ids}) if len(ids) < 3 else '{"tools": []}']
+            return super().complete(**kwargs)
+
+    limits = ContextLimits(max_turns=1, max_calls=1)
+    verifier = LlmVerifier(SoloPocos(), build_fixture_reader(tmp_path), limits=limits)
+    results = verifier.verify_site(_sitio("a", "b", "c"), repo="r", head_sha="abc", diff=DIFF)
+    assert [item.verdict for item in results] == [Verdict.REFUTED] * 3
+    assert [item.defect_ids for item in results] == [["a", "b"], ["a", "b"], []]
+
+
 def test_un_veredicto_suelto_no_vale_para_varios_hallazgos(tmp_path: Path) -> None:
     # Con el contrato viejo no se sabe de cuál habla. Con uno solo, sí.
-    results = _juzga(tmp_path, ScriptedLlm(_verdict()), _sitio("a", "b"))
+    llm = ScriptedLlm(_verdict(), _verdict(), "{}")
+    limits = ContextLimits(max_turns=1, max_calls=1)
+    verifier = LlmVerifier(llm, build_fixture_reader(tmp_path), limits=limits)
+    results = verifier.verify_site(_sitio("a", "b"), repo="r", head_sha="abc", diff=DIFF)
     assert {item.verdict for item in results} == {Verdict.UNPROVEN}
     (solo,) = _juzga(tmp_path, ScriptedLlm(_verdict()), _sitio("a"))
     assert solo.verdict is Verdict.REFUTED
@@ -855,14 +889,129 @@ def test_una_cita_a_lo_que_solo_salio_en_un_grep_se_devuelve_una_vez(tmp_path: P
     aviso = llm.calls[1]["prompt"]
     assert f"quita la cita: {OTRO}:1 texto." in aviso
     assert f"{APP}:3 needle" not in aviso.split("quita la cita", 1)[1]
-    from agent_review.graph.build import _adjudicate
-
     assert _adjudicate(a).verdict is Verdict.UNPROVEN
 
     llm = ScriptedLlm(mala, _tools({"tool": "read_file", "path": OTRO}), mala)
     (a,) = _juzga(tmp_path, llm, _sitio("a"))
     assert len(llm.calls) == 3
     assert _adjudicate(a).verdict is Verdict.CONFIRMED
+
+
+# --- 099: quién da la entrada y el escenario que falta ------------------------
+
+
+def _fallo(**fields: Any) -> dict[str, Any]:
+    return {
+        "ids": ["a"],
+        "verdict": "confirmed",
+        "impact": "failure",
+        "trigger": "contract",
+        "failure_scenario": f"estado -> {APP}:3 -> bucle",
+        "evidence": [f"{APP}:3 needle = 1"],
+        **fields,
+    }
+
+
+def test_un_fallo_dice_quien_da_la_entrada_y_si_falta_se_pide_una_vez(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_defects(_fallo(trigger="nadie")))
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2
+    assert "code, contract, outside, assumed. Revisa: a." in llm.calls[1]["prompt"]
+    assert (a.impact, a.trigger) == (Impact.FAILURE, None), "si insiste, no retiene nada"
+
+    (a,) = _juzga(tmp_path, ScriptedLlm(_defects(_fallo(trigger=" Outside "))), _sitio("a"))
+    assert a.trigger is Trigger.OUTSIDE
+
+
+@pytest.mark.parametrize("impact", ["upkeep", "intended", "preexisting"])
+def test_lo_que_no_es_un_fallo_no_tiene_que_decir_quien_da_la_entrada(
+    tmp_path: Path, impact: str
+) -> None:
+    llm = ScriptedLlm(_defects(_fallo(impact=impact, trigger="", failure_scenario="")))
+    _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 1
+
+
+def test_un_escenario_sin_tres_partes_se_devuelve_una_vez(tmp_path: Path) -> None:
+    # Antes salía `unproven` y se publicaba un escalón por debajo, con las citas buenas.
+    corto = _defects(_fallo(failure_scenario=f"estado -> {APP}:3 falla"))
+    llm = ScriptedLlm(corto, _defects(_fallo()))
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert "tres partes" in llm.calls[1]["prompt"]
+    assert _adjudicate(a).verdict is Verdict.CONFIRMED
+
+    llm = ScriptedLlm(corto)
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2, "una vez: insistir gastaría los turnos"
+    assert _adjudicate(a).confirmed_without_scenario
+
+
+def test_todo_lo_que_falta_se_pide_en_la_misma_vuelta(tmp_path: Path) -> None:
+    mala = _fallo(trigger="", failure_scenario="", evidence=[f"{OTRO}:1 texto"])
+    llm = ScriptedLlm(_defects(mala))
+    _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2
+    aviso = llm.calls[1]["prompt"]
+    assert all(texto in aviso for texto in ("lleva trigger", "tres partes", "quita la cita"))
+
+
+def test_un_fallo_con_la_entrada_supuesta_es_cierto_y_no_un_fallo(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_defects(_fallo(trigger="assumed", failure_scenario="")))
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 1, "sin entrada no hay escenario que pedir"
+    juzgado = _adjudicate(a)
+    assert (juzgado.verdict, juzgado.impact) == (Verdict.CONFIRMED, Impact.UNREACHED)
+
+
+def test_un_defecto_mal_contado_se_confirma_con_su_titulo(tmp_path: Path) -> None:
+    bien = "La pantalla anuncia un commit que no se hizo"
+    ficha = _fallo(title=f"  {bien} ", reason="el commit se omite y se anuncia igual")
+    (a,) = _juzga(tmp_path, ScriptedLlm(_defects(ficha)), _sitio("a"))
+    original = _sitio("a")[0]
+    con_arreglo = original.model_copy(update={"suggested_fix": "Pon un break"})
+    (publicado,) = _retitle([con_arreglo], {"a": _adjudicate(a)}, grounded=())
+    assert (publicado.title, publicado.why_it_matters) == (bien, ficha["reason"])
+    assert (publicado.id, publicado.severity) == (original.id, original.severity)
+    assert publicado.suggested_fix is None, "arreglaba lo que decía el título viejo"
+    assert _retitle([con_arreglo], {"a": _adjudicate(a)}, grounded=["a"]) == [con_arreglo]
+
+    # Sin título nuevo, o sin confirmar, el hallazgo se queda como lo escribió el revisor.
+    for cambio in ({"title": ""}, {"title": None}, {"title": bien, "verdict": "refuted"}):
+        (a,) = _juzga(tmp_path, ScriptedLlm(_defects({**ficha, **cambio})), _sitio("a"))
+        assert _retitle([original], {"a": _adjudicate(a)}, grounded=()) == [original]
+
+
+def test_un_titulo_corregido_no_choca_con_otro_de_la_misma_linea(tmp_path: Path) -> None:
+    # La política distingue los hallazgos por fichero, línea y título: con dos iguales, el
+    # segundo se queda sin decisión y la review no se publica.
+    a, b = _sitio("a", "b")
+    for titulo in (b.title, "uno nuevo para los dos"):
+        dos = [{**_fallo(title=titulo, reason="leido"), "ids": [name]} for name in ("a", "b")]
+        juzgados = _juzga(tmp_path, ScriptedLlm(_defects(*dos)), [a, b])
+        titulados = _retitle([a, b], {item.finding_id: item for item in juzgados}, grounded=())
+        assert len({item.title for item in titulados}) == 2
+
+
+def test_si_falla_la_segunda_pregunta_no_se_pierde_la_primera(tmp_path: Path) -> None:
+    corta = _defects({"ids": ["a"]})
+
+    class SeCorta(ScriptedLlm):
+        def complete(self, **kwargs: Any) -> LlmReply:  # type: ignore[override]
+            if len(self.calls) == 2:
+                raise RuntimeError("400")
+            return super().complete(**kwargs)
+
+    verifier = LlmVerifier(SeCorta(corta), build_fixture_reader(tmp_path))
+    a, b = verifier.verify_site(_sitio("a", "b"), repo="r", head_sha="abc", diff=DIFF)
+    assert (a.verdict, b.verdict) == (Verdict.REFUTED, Verdict.UNPROVEN)
+    assert verifier.last_tokens == 2 * 15, "lo gastado se cuenta una vez"
+
+
+def test_sin_impact_se_pide_todo_en_la_misma_vuelta(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_defects({"ids": ["a"], "verdict": "confirmed"}))
+    _juzga(tmp_path, llm, _sitio("a"))
+    pega = llm.calls[1]["prompt"]
+    assert "lleva impact" in pega and "lleva trigger" in pega and "tres partes" in pega
 
 
 def test_un_fallo_confirmado_sin_ninguna_cita_se_devuelve(tmp_path: Path) -> None:
@@ -905,8 +1054,6 @@ def test_lo_grave_se_devuelve_aunque_el_modelo_diga_que_es_de_mantenimiento(tmp_
 
 def test_solo_el_unproven_del_modelo_queda_sin_decidir(tmp_path: Path) -> None:
     # D14: caer por la cita, o no contestar, no es «leí y no lo puedo decidir».
-    from agent_review.graph.build import _adjudicate
-
     llm = ScriptedLlm(
         _defects(
             {"ids": ["a"], "verdict": "unproven"},

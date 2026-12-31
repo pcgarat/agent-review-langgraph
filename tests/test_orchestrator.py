@@ -432,6 +432,81 @@ def test_lite_no_llama_a_intent_ni_a_select_y_deja_fuera_a_testing() -> None:
     assert called == ["correctness", "security"]
 
 
+def _big_block(path: str, lines: int) -> str:
+    body = "".join(f"+x{index} = {index}\n" for index in range(lines))
+    return (
+        f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1,{lines} @@\n{body}"
+    )
+
+
+def _run_depth(diff: str, answers: list[str]) -> tuple[_Orchestrator, dict[str, object], list[str]]:
+    port = _Orchestrator(answers)
+    called: list[str] = []
+
+    class _Named(StaticReviewer):
+        def review(self, **kwargs: object) -> ReviewerResult:
+            called.append(self.name)
+            return super().review(**kwargs)  # type: ignore[arg-type]
+
+    roles = ("correctness", "security", "arch", "adversarial")
+    graph = build_graph(
+        vcs=FakeVcs(diff=diff),
+        reviewers=[_Named(role, []) for role in roles],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        orchestrator=port,  # type: ignore[arg-type]
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    return port, result, called
+
+
+def test_un_cambio_grande_es_full_sin_preguntar_la_profundidad() -> None:
+    port, result, called = _run_depth(
+        _big_block("src/a.py", 743),
+        [
+            '{"intent":"cuadra la caja"}',
+            '{"reviewers":[{"role":"arch","reason":"x"},{"role":"security","reason":"x"}]}',
+        ],
+    )
+    assert result["review_depth"] == "full"
+    assert result["review_depth_reason"] == "suelo: 743 líneas de código"
+    assert result["orchestrator_unread"] == []
+    assert "depth" not in result["node_tokens"]  # type: ignore[operator]
+    # `intent` y `select`: la primera llamada ya no es `depth`.
+    assert len(port.systems) == 2
+    assert port.systems[-1].startswith("Reviewer name: select")
+    assert "arch" in called
+
+
+def test_por_debajo_del_suelo_decide_el_modelo_sin_ver_las_lineas() -> None:
+    port, result, called = _run_depth(
+        _big_block("src/a.py", 199), ['{"depth":"lite","reason":"falla donde se ve"}']
+    )
+    assert (result["review_depth"], result["review_depth_reason"]) == ("lite", "falla donde se ve")
+    assert "adversarial" not in called
+    # 099, pregunta 1: pasarle el recuento cambiaría el prompt de todos los casos.
+    assert "199" not in port.systems[0]
+
+
+def test_un_cambio_de_ci_no_baja_de_focused() -> None:
+    diff = _big_block("src/a.py", 60) + _big_block(".github/workflows/ci.yml", 2)
+    _port, result, called = _run_depth(diff, ['{"depth":"lite","reason":"dos líneas"}'])
+    assert result["review_depth"] == "focused"
+    assert result["review_depth_reason"] == (
+        "`.github/workflows/ci.yml` es de CI y no puede ser lite; el modelo: dos líneas"
+    )
+    assert called == ["correctness", "security", "adversarial"]
+
+
+def test_sin_orquestador_el_suelo_no_escribe_profundidad() -> None:
+    graph = build_graph(
+        vcs=FakeVcs(diff=_big_block("src/a.py", 743)),
+        reviewers=[StaticReviewer("correctness", [])],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 1, "head_sha": "abc"}, "findings": []})
+    assert not result.get("review_depth")
+
+
 def test_un_depth_ilegible_recupera_correctness_y_arch_por_la_puerta() -> None:
     port = _Orchestrator(
         [
