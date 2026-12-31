@@ -4,7 +4,7 @@
 - **Fecha:** 2026-12-31
 
 Extiende el [ADR-0074](0074-el-gate-deja-en-hold-lo-que-no-se-pudo-verificar.md). Sale del
-corte A de la [096](../iniciativas/096-un-veredicto-por-sitio/spec.md).
+corte A de la [096](../iniciativas/archivo/096-un-veredicto-por-sitio/spec.md).
 
 ## Contexto
 

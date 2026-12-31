@@ -3,6 +3,10 @@
 # El verificador dice si es verdad y si merece un comentario
 
 > **Estado:** implementada (2026-12-31)
+>
+> **Implementada:** 2026-12-31, en el PR #157. `impact` y el cambio entero viven en
+> `adapters/llm_verifier.py`; las citas, en `adapters/citation_lines.py`; la publicación, en
+> `policy/engine.py`; el contrato, en las migraciones `0037` y `0039`.
 
 ## Objetivo
 
@@ -161,7 +165,7 @@ veredictos en dos pasadas; se recortó porque cada veredicto son unas 3,5 llamad
 ## Enmienda: que el verificador vea el cambio entero
 
 > Propuesta y aprobada por Paco el 2026-12-31. La decisión está en el
-> [ADR-0093](../../adr/0093-el-verificador-ve-el-cambio-entero.md).
+> [ADR-0093](../../../adr/0093-el-verificador-ve-el-cambio-entero.md).
 
 Al regrabar, el verificador juzgó mal `transferencia-no-rastreada`: el fallo se nota en
 `transferencia.py` y su causa está en `politica.py`, que el mismo PR cambia. Y en el PR 107 dos
@@ -180,7 +184,7 @@ fallos confirmados no se publicaban por cómo venía escrita la cita.
 
 - **D14. Lo grave sin veredicto no se esconde.** Un `P0` o un tema protegido que el verificador
   no puede probar ni descartar se publica un escalón abajo, dicho así, como el que no se pudo
-  leer. Matiza el [ADR-0088](../../adr/0088-la-fabrica-verifica-p2-y-retiene.md). Lo refutado y
+  leer. Matiza el [ADR-0088](../../../adr/0088-la-fabrica-verifica-p2-y-retiene.md). Lo refutado y
   lo que cae por la cita se siguen reteniendo.
 
 ### Medida de la enmienda

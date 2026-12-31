@@ -57,7 +57,7 @@ Barrido sobre las grabaciones completas, lo publicado (encontrados / precisión)
 - **Se pierde un defecto, y es un P0.** `token-en-bitacora` (`m-sesion`): el verificador
   lo confirma, su escenario no trae las tres partes, `_adjudicate` lo baja a `unproven` y
   `hold` lo esconde. Lo aborda la
-  [096](../iniciativas/096-un-veredicto-por-sitio/spec.md).
+  [096](../iniciativas/archivo/096-un-veredicto-por-sitio/spec.md).
 - **Los repetidos gastan el tope.** Con los P2 dentro, `l-inventario` tiene 35
   candidatos y el tope es 20. Con `hold`, lo que queda fuera no se publica. También es
   de la 096.

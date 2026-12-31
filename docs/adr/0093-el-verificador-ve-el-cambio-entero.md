@@ -5,7 +5,7 @@
 
 Amplía el [ADR-0091](0091-verdad-y-consecuencia.md) y precisa el
 [ADR-0088](0088-la-fabrica-verifica-p2-y-retiene.md). Sale de la enmienda de la
-[097](../iniciativas/097-verdad-y-pertinencia/spec.md), que guarda la medida.
+[097](../iniciativas/archivo/097-verdad-y-pertinencia/spec.md), que guarda la medida.
 
 ## Contexto
 

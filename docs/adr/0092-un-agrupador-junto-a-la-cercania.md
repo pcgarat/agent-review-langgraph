@@ -5,7 +5,7 @@
 
 Amplía el [ADR-0089](0089-el-tope-cuenta-sitios.md) y el
 [ADR-0090](0090-un-veredicto-por-defecto.md). Sale de la enmienda de la
-[096](../iniciativas/096-un-veredicto-por-sitio/spec.md).
+[096](../iniciativas/archivo/096-un-veredicto-por-sitio/spec.md).
 
 ## Contexto
 

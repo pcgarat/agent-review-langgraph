@@ -5,7 +5,7 @@
 
 Amplía el [ADR-0014](0014-criterio-de-merge-entre-personas.md), que sigue rigiendo en
 `merge`. Sale del corte B de la
-[096](../iniciativas/096-un-veredicto-por-sitio/spec.md).
+[096](../iniciativas/archivo/096-un-veredicto-por-sitio/spec.md).
 
 ## Contexto
 
