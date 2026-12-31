@@ -66,10 +66,36 @@ dio. Con una pasada por columna, esa diferencia no se puede atribuir al modelo.
 - La mitad de lo que el modelo confirma se pierde después, en `_adjudicate`, por la forma
   de la respuesta. No depende del modelo y no se arregla pagando otro.
 - **`correctness` varía de una pasada a otra** y un lote sin respuesta pierde varios
-  defectos a la vez. Antes de pagar un modelo mejor ahí, hay que medirlo con varias pasadas
-  por modelo, y compararlo con dar dos pasadas del barato.
+  defectos a la vez. Se midieron las alternativas; ver «Alternativas para `correctness`».
 - El gold set deja poco margen para ver lo que un modelo mejor encuentra de más. Lo que
   diga de un modelo caro es sobre el ruido y el coste, no sobre un PR complejo.
+
+## Alternativas para `correctness`
+
+Añadido el 2026-12-31. `correctness` en vivo, sin verificador. En el gold set, las demás
+personas salen de la grabación. Media y, entre corchetes, la peor y la mejor medida.
+
+| Gold set, 7 casos | Medidas | Defectos de la review, de 24 | Sitios falsos de `correctness` | Créditos |
+|---|---|---|---|---|
+| `deepseek-v4-flash`, una pasada | 6 | 22,5 [21-24] | 11,8 [9-14] | 0,8 |
+| `deepseek-v4-flash`, dos unidas | 15 parejas de esas 6 | 23,3 [22-24] | 14,9 [12-18] | 1,6 |
+| `deepseek-v4-flash-revisor`, una pasada | 4 | 23,2 [22-24] | 6,5 [4-10] | 4,7 |
+| `glm5.3-flash`, una pasada | 4 | 23,5 [23-24] | 4,2 [3-5] | 1,3 |
+
+| PR 107, solo `correctness` | Medidas | De los 6 defectos conocidos | Hallazgos | Créditos | Tiempo |
+|---|---|---|---|---|---|
+| `deepseek-v4-flash` | 4 | 1 en una medida, 0 en tres | 7 a 10 | 3,5 a 5 | 2,5 a 3,3 min |
+| `glm5.3-flash` | 3 | 1 en una medida, 0 en dos | 2 a 4 | 2,8 a 3 | 9 a 11 min |
+| `deepseek-v4-flash-revisor` | 0 de 3 | sin dato | sin dato | más de 8 | más de 13 min |
+
+Las tres medidas de `deepseek-v4-flash-revisor` en el PR 107 se cortaron por el tope de
+gasto de la prueba, así que sus cifras son un mínimo.
+
+- Las diferencias en defectos son de un defecto o menos y los rangos se solapan.
+- Los modelos que razonan dan menos falsos. En un PR grande tardan varias veces más.
+- En el PR 107, las cuatro pasadas del barato juntas encuentran uno de los seis defectos:
+  repetir la misma persona no recupera lo que ven las demás.
+- `glm5.3-flash` es el modelo del verificador, y una persona no debe compartirlo.
 
 ## Alternativas descartadas
 
