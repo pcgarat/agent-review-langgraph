@@ -47,6 +47,16 @@ pasadas por celda; cuatro para la candidata en el gold set.
 - **Lo que se probó y se retiró:** más pistas de temas protegidos en español (marcaban de más) y un
   título libre, que servía para cambiar un hallazgo falso por otro.
 
+**La oscilación no mejora de forma clara.** De una pasada a otra cambian de destino el 14 % de los
+hallazgos en el PR 137 con el código de antes y el 15 % con el nuevo; en el gold set, el 21 % los
+dos; en los casos nuevos baja del 14 % al 7 %. Ningún defecto etiquetado se refutó en ninguna medida.
+
+**La review entera, grabada una sola vez,** publica 22 de 24 defectos y 8 falsos en el grafo (antes, 22 y
+9), y 24 de 24 con 5 falsos en la completa (antes, 23 y 8). Es una pasada: vale para ver que nada se ha
+roto, no para medir. En `l-nomina` el examen cuenta 5 de 7 y salen 6: `proyeccion-pierde-el-mes` está
+publicado con las palabras de otra persona, que su etiqueta no reconoce. El que falta,
+`cuota-por-diez-mil`, no lo señaló nadie.
+
 Lo que sigue saliendo mal:
 
 - En el PR 137, los avisos de carrera y el commit fallido tras promover se confirman casi siempre. El
