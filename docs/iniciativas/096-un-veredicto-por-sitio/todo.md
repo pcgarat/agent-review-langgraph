@@ -18,20 +18,23 @@
 
 ## Bloque B — un veredicto por defecto
 
-- [ ] **VS4** Traer la rama de los modelos baratos (`0034`) y resolver las versiones de los
-      tests de migraciones.
-- [ ] **VS5** Contrato del verificador: entra el grupo, sale un veredicto por defecto con
+- [x] **VS5** Contrato del verificador: entra el grupo, sale un veredicto por defecto con
       sus ids (D3). Tests: ids que faltan, repetidos o desconocidos (D6).
-- [ ] **VS6** `verify` llama una vez por sitio, adjudica cada defecto y funde en `merged`
+- [x] **VS6** `verify` llama una vez por sitio, adjudica cada defecto y funde en `merged`
       los hallazgos del mismo (D5). Tests: un sitio con dos defectos reales, un tema
       protegido, un *grounded* y un reintento.
-- [ ] **VS7** Barrido y examen con el contrato nuevo.
-- [ ] **VS8** ADR que matiza el 0014, documentos vivos, ayuda y `verifier.md`.
+- [x] **VS7** Barrido y examen con el contrato nuevo, y la fusión simulada sobre los
+      veredictos grabados.
+- [x] **VS8** Migración `0036`, ADR-0090, documentos vivos, ayuda y `verifier.md`.
 
-**Checkpoint B.** Un hallazgo por defecto en `m-pedido` y ningún defecto perdido.
+**Checkpoint B.** Tests en verde y ningún defecto perdido en la simulación. Que el modelo
+agrupe bien se comprueba en el bloque C.
 
 ## Bloque C — cierre
 
+- [ ] **VS4** Traer la rama de los modelos baratos (`0034`) y resolver las versiones de los
+      tests de migraciones.
 - [ ] **VS9** Regrabar los siete casos en `grafo` y `completa`. Gasta modelo: lo confirma
       una persona.
-- [ ] **VS10** Medir, `make ci` en verde y cerrar la spec.
+- [ ] **VS10** Medir, `make ci` en verde y cerrar la spec. Contar cuántos confirmados sin
+      escenario completo son reales con el verificador nuevo (D7).

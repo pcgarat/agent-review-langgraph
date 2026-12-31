@@ -16,15 +16,18 @@ el porqué, en la [spec](spec.md).
 - **La marca del confirmado es un campo de `VerificationResult`** con valor por defecto, así
   que un checkpoint o una grabación de antes se leen igual.
 - **En el B, un grupo de uno usa el mismo contrato.** No hay dos formas de preguntar.
-- **El barrido adjunta veredictos por hallazgo.** `verifications` sigue indexado así, de
-  modo que las grabaciones completas de hoy sirven hasta regrabar.
+- **`verifications` sigue indexado por hallazgo** y lleva `defect_ids`, de modo que el
+  barrido y el examen reproducen también la fusión.
+- **El contrato publicado se cambia con la migración `0036`**, que conserva lo editado.
+- **Las grabaciones de hoy no sirven con el contrato nuevo.** La fusión se mide antes de
+  regrabar con los veredictos grabados y las etiquetas del gold set.
 
 ## Orden y dependencias
 
 1. Corte A.
-2. Traer a la rama los modelos baratos (migración `0034`), para no regrabar con los caros.
-3. Corte B.
-4. Regrabar `grafo` y `completa`, con la confirmación del gasto por una persona.
+2. Corte B.
+3. Traer a la rama los modelos baratos (migración `0034`), para no regrabar con los caros.
+4. Regrabar los siete casos en `grafo` y `completa`, con la confirmación del gasto por una persona.
 
 ## Checkpoints
 

@@ -449,3 +449,15 @@ def test_el_plan_de_publicacion_exige_una_decision_por_hallazgo() -> None:
 
     with pytest.raises(ReviewIntegrityError):
         publication_plan({"merged": [_finding("solo", line=1)], "decisions": []})  # type: ignore[arg-type]
+
+
+def test_seen_by_suma_las_personas_de_los_hallazgos_fundidos() -> None:
+    # 096 D5: el que queda conserva la señal de cuántas personas lo vieron.
+    solo, visto = _finding("solo", line=10), _finding("visto", line=90)
+    sources = {"solo": "correctness", "visto": "security"}
+    inside, _ = quota([solo, visto], sources, severities={})
+    assert [block.head.id for block in inside] == ["solo", "visto"]
+    seen_by = {"visto": frozenset({"security", "testing"})}
+    inside, _ = quota([solo, visto], sources, severities={}, seen_by=seen_by)
+    assert [block.head.id for block in inside] == ["visto", "solo"]
+    assert inside[0].personas == {"security", "testing"}

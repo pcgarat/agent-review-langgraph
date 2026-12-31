@@ -93,7 +93,7 @@ def test_prompt_refuta_y_pide_json(tmp_path: Path) -> None:
     assert "read_diff" not in system
     assert llm.calls[0]["json_mode"] == "json_object"
     prompt = llm.calls[0]["prompt"]
-    assert "Hallazgo a verificar:" in prompt
+    assert "Hallazgos a verificar:" in prompt
     assert "intenta refutarlo" not in prompt
     assert "bucle infinito" in prompt
     assert APP in prompt
@@ -340,7 +340,7 @@ def test_el_prompt_lleva_served_y_unread_cited(tmp_path: Path) -> None:
         readings=_readings("README.md:1", served=(f"{APP}:1-4",)),
     )
     prompt = llm.calls[0]["prompt"]
-    payload = json.loads(prompt.split("Hallazgo a verificar:\n", 1)[1])
+    payload = json.loads(prompt.split("Hallazgos a verificar:\n", 1)[1])
     assert payload["served"] == [f"{APP}:1-4"]
     assert payload["unread_cited"] == ["README.md:1"]
 
@@ -350,7 +350,7 @@ def test_sin_lecturas_las_listas_van_vacias(tmp_path: Path) -> None:
     LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
         _finding(), repo="r", head_sha="abc", diff=DIFF
     )
-    payload = json.loads(llm.calls[0]["prompt"].split("Hallazgo a verificar:\n", 1)[1])
+    payload = json.loads(llm.calls[0]["prompt"].split("Hallazgos a verificar:\n", 1)[1])
     assert payload["served"] == []
     assert payload["unread_cited"] == []
 
@@ -651,7 +651,7 @@ def test_la_comprobacion_previa_incluye_el_protocolo_de_herramientas(tmp_path: P
     finding = _finding()
     readings = _readings()
     system = _with_protected_policy(VERIFIER_SYSTEM)
-    prompt = _build_prompt(finding, DIFF, VERIFIER_INSTRUCTIONS, readings, [])
+    prompt = _build_prompt([finding], DIFF, VERIFIER_INSTRUCTIONS, readings, [])
     effective = _with_protocol(
         system, read_state=False, read_diff=False, capabilities=reader_capabilities(reader)
     )
@@ -673,3 +673,88 @@ def test_la_comprobacion_previa_incluye_el_protocolo_de_herramientas(tmp_path: P
     # primer `reserve` del bucle fallaría y saldría «sin veredicto», no «refuted».
     assert result.verdict is Verdict.REFUTED
     assert len(llm.calls) == 1
+
+
+# --- 096: un sitio, un veredicto por defecto --------------------------------
+
+
+def _sitio(*names: str) -> list[Finding]:
+    return [_finding().model_copy(update={"id": name, "title": f"titulo {name}"}) for name in names]
+
+
+def _defects(*defects: dict[str, Any]) -> str:
+    base = {"verdict": "refuted", "evidence": [f"{APP}:3 needle = 1"], "reason": "termina"}
+    return json.dumps({"defects": [{**base, **defect} for defect in defects]})
+
+
+def _juzga(tmp_path: Path, llm: ScriptedLlm, findings: list[Finding], **kwargs: Any):
+    return LlmVerifier(llm, build_fixture_reader(tmp_path)).verify_site(
+        findings, repo="r", head_sha="abc", diff=DIFF, **kwargs
+    )
+
+
+def test_un_sitio_gasta_una_llamada_y_reparte_un_veredicto_por_defecto(tmp_path: Path) -> None:
+    llm = ScriptedLlm(
+        _defects({"ids": ["a", "c"]}, {"ids": ["b"], "verdict": "unproven", "reason": "no se"})
+    )
+    a, b, c = _juzga(tmp_path, llm, _sitio("a", "b", "c"))
+    assert len(llm.calls) == 1
+    payload = json.loads(llm.calls[0]["prompt"].split("Hallazgos a verificar:\n", 1)[1])
+    assert [item["id"] for item in payload["findings"]] == ["a", "b", "c"]
+    assert (a.verdict, b.verdict, c.verdict) == (
+        Verdict.REFUTED,
+        Verdict.UNPROVEN,
+        Verdict.REFUTED,
+    )
+    assert a.defect_ids == c.defect_ids == ["a", "c"]
+    assert b.defect_ids == [], "va solo: no hay nada que fundir"
+
+
+def test_un_id_sin_nombrar_o_repetido_se_pide_otra_vez_y_si_no_queda_solo(tmp_path: Path) -> None:
+    from agent_review.adapters.llm_verifier import NO_VERDICT_REPEATED, NO_VERDICT_UNNAMED
+
+    mala = _defects({"ids": ["a", "b", "inventado"]}, {"ids": ["b", "c"]})
+    llm = ScriptedLlm(mala)
+    a, b, c, d = _juzga(tmp_path, llm, _sitio("a", "b", "c", "d"))
+    # Se pide una vez más y se acepta lo que haya: insistir gastaría los turnos.
+    assert len(llm.calls) == 2
+    assert "Revisa: b, d." in llm.calls[1]["prompt"]
+    assert b.verdict is d.verdict is Verdict.UNPROVEN
+    assert (b.reason, d.reason) == (NO_VERDICT_REPEATED, NO_VERDICT_UNNAMED)
+    assert a.verdict is c.verdict is Verdict.REFUTED
+    assert [item.defect_ids for item in (a, b, c, d)] == [[], [], [], []]
+
+    corregida = ScriptedLlm(mala, _defects({"ids": ["a", "b"]}, {"ids": ["c", "d"]}))
+    results = _juzga(tmp_path, corregida, _sitio("a", "b", "c", "d"))
+    assert [item.defect_ids for item in results] == [["a", "b"]] * 2 + [["c", "d"]] * 2
+
+
+def test_un_veredicto_suelto_no_vale_para_varios_hallazgos(tmp_path: Path) -> None:
+    # Con el contrato viejo no se sabe de cuál habla. Con uno solo, sí.
+    results = _juzga(tmp_path, ScriptedLlm(_verdict()), _sitio("a", "b"))
+    assert {item.verdict for item in results} == {Verdict.UNPROVEN}
+    (solo,) = _juzga(tmp_path, ScriptedLlm(_verdict()), _sitio("a"))
+    assert solo.verdict is Verdict.REFUTED
+
+
+def test_confirmar_un_defecto_exige_leer_lo_que_cito_cualquiera_de_los_suyos(
+    tmp_path: Path,
+) -> None:
+    escenario = f"estado -> {APP}:3 -> bucle sin fin"
+    llm = ScriptedLlm(
+        _defects(
+            {"ids": ["a", "b"], "verdict": "confirmed", "failure_scenario": escenario},
+            {"ids": ["c"], "verdict": "confirmed", "failure_scenario": escenario},
+        )
+    )
+    reader = build_fixture_reader(tmp_path)
+    a, b, c = LlmVerifier(llm, reader, limits=ContextLimits(max_turns=1, max_calls=1)).verify_site(
+        _sitio("a", "b", "c"),
+        repo="r",
+        head_sha="abc",
+        diff=DIFF,
+        readings={"b": _readings("README.md:1")},
+    )
+    assert a.verdict is b.verdict is Verdict.UNPROVEN
+    assert "README.md" in a.reason
+    assert c.verdict is Verdict.CONFIRMED, "su defecto no cita nada sin leer"

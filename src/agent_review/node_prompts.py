@@ -122,12 +122,21 @@ VERIFIER_SYSTEM = (
 )
 
 VERIFIER_INSTRUCTIONS = """\
-Objeto final (cuando tengas veredicto):
+Recibes los hallazgos de un mismo sitio del codigo. Junta en un defecto los que
+describen el mismo fallo, aunque lo cuenten con otras palabras. Dos fallos
+distintos son dos defectos. Si dudas, separalos. Cada id va en un solo defecto y
+no puede faltar ninguno.
+Objeto final (cuando tengas el veredicto de todos):
 {
-  "verdict": "confirmed|refuted|unproven",
-  "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
-  "evidence": ["file:line cita textual del codigo leido"],
-  "reason": "breve justificacion"
+  "defects": [
+    {
+      "ids": ["id de cada hallazgo que describe este defecto"],
+      "verdict": "confirmed|refuted|unproven",
+      "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+      "evidence": ["file:line cita textual del codigo leido"],
+      "reason": "breve justificacion"
+    }
+  ]
 }
 No afirmes sobre codigo que no hayas leido con read_file o grep.
 git_blame dice si una linea es de este cambio: «anterior a este cambio»
@@ -172,7 +181,7 @@ _PERSONA_MARKERS = (
 )
 _MARKERS: dict[str, tuple[str, ...]] = {
     **{role: _PERSONA_MARKERS for role in PERSONA_ROLES},
-    "verifier": ('"verdict"', "confirmed", "refuted", "unproven"),
+    "verifier": ('"defects"', '"ids"', '"verdict"', "confirmed", "refuted", "unproven"),
     "fixer": ('"start_line"',),
     "cli": ("{base_sha}", "/ce-code-review"),
 }

@@ -239,17 +239,17 @@ function VerifierPage() {
       </Paragraph>
       <Paragraph>
         El mensaje de usuario es el prompt publicado y, detrás, el encabezado{' '}
-        <Text code>Hallazgo a verificar:</Text> y un JSON con el hallazgo (id,
+        <Text code>Hallazgos a verificar:</Text> y un JSON con los hallazgos del sitio (id,
         título, severidad, fichero, línea, <Text code>why_it_matters</Text>, evidencias y escenario),
-        la lista de ficheros del diff y el hunk del fichero del hallazgo. Si ese fichero no está en
+        la lista de ficheros del diff y el hunk de su fichero. Si ese fichero no está en
         el diff, el hunk es la marca <Text code>(sin hunk del fichero en el diff)</Text>. No se le
         manda el diff entero ni el <Text code>ReviewContext</Text> de los revisores.
       </Paragraph>
       <Paragraph>
-        El JSON lleva también <Text code>served</Text> (lo que el revisor leyó para ese hallazgo) y{' '}
-        <Text code>unread_cited</Text> (lo que citó sin leer). Antes de llamar, el nodo pide cada
+        El JSON lleva también <Text code>served</Text> (lo que leyeron los revisores para esos hallazgos) y{' '}
+        <Text code>unread_cited</Text> (lo que citaron sin leer). Antes de llamar, el nodo pide cada
         ruta de <Text code>unread_cited</Text>: si una no existe en <Text code>head</Text>, el
-        hallazgo queda <Text code>unproven</Text> sin gastar la llamada. Un{' '}
+        hallazgo que la citó queda <Text code>unproven</Text> sin gastar la llamada. Un{' '}
         <Text code>confirmed</Text> que llega sin haber leído esas rutas se rechaza y el bucle sigue;
         si se agota sin leerlas, el veredicto baja a <Text code>unproven</Text>.
       </Paragraph>
@@ -259,7 +259,8 @@ function VerifierPage() {
         Los topes del bucle son los del verificador: <Text code>verifier_max_tool_calls</Text> y{' '}
         <Text code>verifier_max_context_bytes</Text>, no los de <Text code>review_tools_*</Text>. El
         presupuesto es el de la review, el mismo contador que los revisores. El objeto final es{' '}
-        <Text code>verdict</Text> en <Text code>confirmed</Text>, <Text code>refuted</Text> o{' '}
+        <Text code>defects</Text>: cada defecto lleva los <Text code>ids</Text> de los hallazgos que
+        lo describen y un <Text code>verdict</Text> en <Text code>confirmed</Text>, <Text code>refuted</Text> o{' '}
         <Text code>unproven</Text>. Una petición <Text code>{'{"tools": [...]}'}</Text> no cierra el
         bucle.
       </Paragraph>
@@ -268,7 +269,8 @@ function VerifierPage() {
       <Paragraph>
         El nodo adjudica: una cita que no se haya servido en el bucle ni caiga en el hunk que ya
         recibió, o un escenario que no tenga las tres partes, no confirma. El veredicto se estampa en el hallazgo (<Text code>verification</Text>,{' '}
-        <Text code>failure_scenario</Text>) sin cambiar <Text code>severity</Text>. Un hallazgo
+        <Text code>failure_scenario</Text>) sin cambiar <Text code>severity</Text>. Los hallazgos
+        de un mismo defecto quedan en uno solo. Un hallazgo
         refutado sigue en <Text code>merged</Text>. Un fallo permanente del modelo deja el hallazgo{' '}
         <Text code>unverified</Text>, nunca <Text code>refuted</Text>. Un fallo transitorio sube y el
         nodo lo reintenta.

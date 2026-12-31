@@ -88,6 +88,7 @@ def blocks(
     *,
     severities: Mapping[str, Severity] | None = None,
     muted: frozenset[str] = frozenset(),
+    seen_by: Mapping[str, frozenset[str]] | None = None,
 ) -> list[Block]:
     """Agrupa por fichero las anclas a `BLOCK_MAX_DISTANCE` líneas o menos.
 
@@ -99,7 +100,8 @@ def blocks(
     bloque se conservan las personas distintas, que es la señal del orden
     (`rank_key`). `muted` son los ids que no se pueden publicar enteros (van
     solo al resumen): no encabezan un bloque si hay otro miembro que sí, para
-    que el inline y el detalle sean del que se sostiene.
+    que el inline y el detalle sean del que se sostiene. `seen_by` (id → personas)
+    suma las que vieron un hallazgo en el que `verify` fundió otros (096 D5).
     """
     severities = severities or {}
 
@@ -112,7 +114,10 @@ def blocks(
                 groups[-1].append(finding)
                 continue
         groups.append([finding])
-    return [_rebuild_block(group, sources, severities=severities, muted=muted) for group in groups]
+    return [
+        _rebuild_block(group, sources, severities=severities, muted=muted, seen_by=seen_by or {})
+        for group in groups
+    ]
 
 
 def title_key(title: str) -> tuple[str, ...]:
@@ -157,12 +162,19 @@ def _rebuild_block(
     *,
     severities: Mapping[str, Severity],
     muted: frozenset[str],
+    seen_by: Mapping[str, frozenset[str]],
 ) -> Block:
     ordered = tuple(sorted(findings, key=_member_order(severities, muted)))
     return Block(
         findings=ordered,
         personas=frozenset(
-            persona for finding in ordered if (persona := sources.get(_finding_id(finding), ""))
+            persona
+            for finding in ordered
+            for persona in (
+                sources.get(_finding_id(finding), ""),
+                *seen_by.get(_finding_id(finding), ()),
+            )
+            if persona
         ),
     )
 
@@ -173,6 +185,7 @@ def _merge_same_title(
     *,
     severities: Mapping[str, Severity],
     muted: frozenset[str],
+    seen_by: Mapping[str, frozenset[str]],
 ) -> list[Block]:
     """Une bloques del mismo fichero que comparten un título (081 D2).
 
@@ -229,7 +242,9 @@ def _merge_same_title(
     merged: list[Block] = []
     for members in clusters.values():
         findings = [finding for index in members for finding in grouped[index].findings]
-        merged.append(_rebuild_block(findings, sources, severities=severities, muted=muted))
+        merged.append(
+            _rebuild_block(findings, sources, severities=severities, muted=muted, seen_by=seen_by)
+        )
     return merged
 
 
@@ -303,6 +318,7 @@ def quota(
     severities: Mapping[str, Severity],
     muted: frozenset[str] = frozenset(),
     limit: int = PUBLISH_QUOTA,
+    seen_by: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[list[Block], list[Block]]:
     """Bloques que entran en el comentario y bloques que no (071 D1, D7, D8).
 
@@ -316,10 +332,11 @@ def quota(
     pura: las mismas entradas dan los mismos bloques en el mismo orden.
     """
     grouped = _merge_same_title(
-        blocks(findings, sources, severities=severities, muted=muted),
+        blocks(findings, sources, severities=severities, muted=muted, seen_by=seen_by),
         sources,
         severities=severities,
         muted=muted,
+        seen_by=seen_by or {},
     )
 
     def severity(block: Block) -> Severity:

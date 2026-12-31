@@ -2465,6 +2465,69 @@ def _verified_gate(conn: Any) -> None:
     _write_revision(conn, verified_gate_document, "migracion-0035")
 
 
+# Contrato de salida del verificador antes y después de la 096. Escritos aquí: la
+# migración no lee los textos vivos de `node_prompts`.
+_VERIFIER_FINAL_BEFORE_0036 = """\
+Objeto final (cuando tengas veredicto):
+{
+  "verdict": "confirmed|refuted|unproven",
+  "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+  "evidence": ["file:line cita textual del codigo leido"],
+  "reason": "breve justificacion"
+}
+"""
+_VERIFIER_FINAL_0036 = """\
+Recibes los hallazgos de un mismo sitio del codigo. Junta en un defecto los que
+describen el mismo fallo, aunque lo cuenten con otras palabras. Dos fallos
+distintos son dos defectos. Si dudas, separalos. Cada id va en un solo defecto y
+no puede faltar ninguno.
+Objeto final (cuando tengas el veredicto de todos):
+{
+  "defects": [
+    {
+      "ids": ["id de cada hallazgo que describe este defecto"],
+      "verdict": "confirmed|refuted|unproven",
+      "failure_scenario": "obligatorio si confirmed: entrada/estado -> file:line -> resultado",
+      "evidence": ["file:line cita textual del codigo leido"],
+      "reason": "breve justificacion"
+    }
+  ]
+}
+"""
+
+
+def site_verdict_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0036`: el verificador responde un veredicto por defecto (096 D3).
+
+    Cambia el bloque del objeto final donde está tal cual, y el resto del texto se
+    conserva, esté editado o no. Si una persona cambió también ese bloque, el contrato
+    nuevo se añade al final y dice que manda: sin él, un sitio con varios hallazgos
+    quedaría sin veredicto. Un texto que ya pide `defects` no se toca.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(text, str):
+        return document
+    if '"defects"' in text and '"ids"' in text:
+        return document
+    if _VERIFIER_FINAL_BEFORE_0036 in text:
+        updated = text.replace(_VERIFIER_FINAL_BEFORE_0036, _VERIFIER_FINAL_0036, 1)
+    else:
+        updated = (
+            f"{text.rstrip()}\n\n"
+            "Este formato de respuesta sustituye a cualquier otro de arriba.\n"
+            f"{_VERIFIER_FINAL_0036}"
+        )
+    document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _site_verdict(conn: Any) -> None:
+    _write_revision(conn, site_verdict_document, "migracion-0036")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2500,6 +2563,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(32, "juez_del_analista", _analyst_judge),
     Migration(33, "diales_de_modelo_actualizados", _model_defaults),
     Migration(35, "gate_verifica_p2_y_retiene", _verified_gate),
+    Migration(36, "un_veredicto_por_defecto", _site_verdict),
 )
 
 

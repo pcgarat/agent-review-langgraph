@@ -124,8 +124,15 @@ un ADR que matiza el 0014.
 - **Más trabajo por llamada.** Un sitio con cinco hallazgos puede agotar los turnos del
   verificador. El corte A no tiene este riesgo.
 - **Regrabar dos veces.** El ADR-0088 ya invalidó cinco grabaciones y cada corte cambia
-  las llamadas. Conviene regrabar una vez, al cerrar el B, y medir hasta entonces con el
-  barrido y el examen.
+  las llamadas. Conviene regrabar una vez, al cerrar el B. *(Corregido el 2026-12-31: el B
+  cambia el prompt del verificador, así que invalida las catorce, `grafo` y `completa`, y
+  hasta regrabar no hay barrido ni examen.)*
+
+- **D7 puede depender del modelo.** En el gold set, 17 de los 20 confirmados sin escenario
+  completo eran reales. En el PR 107, con `glm5.3-flash` y dos pasadas sobre los mismos 34
+  hallazgos, lo eran 3 de 11; por la cita, 1 de 6. Son pocos casos y otra sesión hizo la
+  medida. Si al regrabar con ese verificador se repite, D7 publica sobre todo falsos y hay
+  que volver a decidirla.
 
 ## Medida del corte A
 
@@ -141,6 +148,22 @@ casos. «Falsos» son los publicados.
 De los seis falsos que vuelven, tres salen porque ahora el verificador los mira y los
 confirma: antes los escondía el tope, no un juicio. Los otros tres son confirmados sin
 escenario completo (D7).
+
+## Medida del corte B
+
+Simulada el 2026-12-31 sobre las grabaciones completas, sin llamar al modelo. Los
+veredictos son los grabados y junta los hallazgos que casan la misma etiqueta del gold
+set. Es **el mejor caso** de la fusión, no lo que hará el modelo; eso lo dirá la
+regrabación.
+
+| Qué | Sin fundir | Fundiendo |
+|---|---|---|
+| Verificaciones de los siete casos | 125 | 42 |
+| Repetidos publicados | 55 | 3 |
+| Defectos encontrados en lo publicado | 24 | 24 |
+
+`l-despensa` tiene un sitio con 15 hallazgos: es donde el verificador puede quedarse sin
+turnos o juntar de más.
 
 ## Criterios de hecho
 

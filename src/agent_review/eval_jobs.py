@@ -1259,8 +1259,8 @@ def _graph_estimate(request: EvalRequest) -> dict[str, object]:
     Los tres pasos del orquestador y una llamada por lote de al menos una
     persona. Cuántas personas despacha `select` no se sabe sin preguntarle: el
     detalle da el máximo, las que tienen modelo. El verificador va aparte:
-    `verifier_calls_max` suma los **sitios** que admite el tope de cada caso, y un
-    sitio con varios hallazgos hace más de una llamada (ADR-0089).
+    `verifier_calls_max` suma los **sitios** que admite el tope de cada caso
+    (ADR-0089); cada uno puede leer en varios turnos.
     """
     from agent_review.adapters.llm_reviewer import count_batches
     from agent_review.scope import merge_file_classes, merge_ignore_patterns, prioritize_diff

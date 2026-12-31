@@ -3,6 +3,7 @@
 - **Estado:** Aceptado
 - **Fecha:** 2026-10-11
 - **Matiz:** 2026-10-24 — el representante conserva también la severidad más grave del grupo y el primer `protected_subject` no vacío.
+- **Matiz:** 2026-12-31 — `verify` funde además los hallazgos que el verificador pone en un mismo defecto ([ADR-0090](0090-un-veredicto-por-defecto.md)). El criterio de `merge` no cambia.
 
 ## Contexto
 

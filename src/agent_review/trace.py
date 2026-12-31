@@ -711,6 +711,13 @@ def _verify_output(grouped: dict[str, list[Any]], context: _Context) -> str:
             severity = _label(_field(decision, "severity"))
             tail = f" → {action}" + (f" como {severity}" if severity not in ("", "None") else "")
             line += tail
+        else:
+            # 096 D5: `verify` lo fundió; la decisión es del que queda.
+            kept = next(
+                (other for other in _field(item, "defect_ids") or [] if other in decided), None
+            )
+            if kept:
+                line += f" → mismo defecto que {kept}"
         lines.append(line)
     omitted = [str(item) for item in _last(grouped, "verification_omitted") or []]
     if omitted:

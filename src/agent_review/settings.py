@@ -1303,17 +1303,17 @@ class Settings(BaseSettings):
         int,
         Dial(
             "Verificador",
-            "Hallazgos que el verificador comprueba a la vez. 1 los comprueba de uno "
+            "Sitios que el verificador comprueba a la vez. 1 los comprueba de uno "
             "en uno. El orden del resultado no depende de este valor.",
         ),
     ] = 3
     verifier_max_tool_calls: Annotated[
         int,
-        Dial("Verificador", "Llamadas a herramientas del verificador por hallazgo."),
+        Dial("Verificador", "Llamadas a herramientas del verificador por sitio."),
     ] = 80
     verifier_max_context_bytes: Annotated[
         int,
-        Dial("Verificador", "Bytes de contexto que el verificador puede pedir por hallazgo."),
+        Dial("Verificador", "Bytes de contexto que el verificador puede pedir por sitio."),
     ] = 60_000
     # 073 D1: el verificador no comparte el contador de las personas. Con las
     # personas agotadas (3,19 M en el PR 107) `verify` no leía nada; su propio

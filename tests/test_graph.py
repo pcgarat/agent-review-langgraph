@@ -11,6 +11,7 @@ from agent_review.domain.models import (
     AutofixClass,
     Finding,
     Owner,
+    ProtectedSubject,
     ReviewerResult,
     ReviewRequest,
     Severity,
@@ -2748,3 +2749,200 @@ def test_con_orquestador_entraron_nombra_el_roster() -> None:
     [(_, _, summary)] = vcs.comments
     assert "Entraron: correctness, security." in summary
     assert "testing" not in summary
+
+
+# --- 096: `verify` por sitio y fusión de los hallazgos de un defecto ---------
+
+
+class _SiteVerifier:
+    """Junta en un defecto los ids de cada grupo; el resto va solo."""
+
+    name = "verifier"
+
+    def __init__(self, *defects: tuple[str, ...], verdicts: dict[str, str] | None = None) -> None:
+        self.defects = defects
+        self.verdicts = verdicts or {}
+        self.sites: list[list[str]] = []
+        self.last_tokens = 7
+
+    def verify_site(self, findings, **kwargs):
+        from agent_review.ports.verifier import Verdict, VerificationResult
+
+        del kwargs
+        ids = [finding.id for finding in findings]
+        self.sites.append(ids)
+        out = []
+        for finding in findings:
+            members = next((list(d) for d in self.defects if finding.id in d), [])
+            out.append(
+                VerificationResult(
+                    finding_id=finding.id,
+                    verdict=Verdict(self.verdicts.get(finding.id, "confirmed")),
+                    failure_scenario="entrada -> tests/FooTest.php:3 -> resultado malo",
+                    evidence=["tests/FooTest.php:3 falta assert"],
+                    files_read=["tests/FooTest.php"],
+                    reason="leido",
+                    defect_ids=members,
+                )
+            )
+        return out
+
+
+def _sitio(name: str, line: int = 3, severity: Severity = Severity.P1, **fields) -> Finding:
+    return make_finding(title=f"titulo de {name}", severity=severity).model_copy(
+        update={"id": name, "line": line, **fields}
+    )
+
+
+def _corre_sitio(verifier, por_persona: dict[str, list[Finding]], grounded=()):
+    class Grounded(StaticReviewer):
+        grounded = True
+
+    return (
+        build_graph(
+            vcs=FakeVcs(),
+            reviewers=[
+                (Grounded if name in grounded else StaticReviewer)(name, findings)
+                for name, findings in por_persona.items()
+            ],
+            policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+            verifier=verifier,
+            verifier_require_verified_for=["P0", "P1", "P2"],
+        )
+        .compile()
+        .invoke(
+            {
+                "request": {"repo": "r", "pr_id": 1, "head_sha": "abc", "diff_hash": "d"},
+                "findings": [],
+            }
+        )
+    )
+
+
+def test_los_hallazgos_de_un_defecto_quedan_en_uno_con_una_llamada() -> None:
+    from agent_review.graph.build import publication_plan
+
+    rico = _sitio("b", 4, evidence=["tests/FooTest.php:4 x", "tests/FooTest.php:3 y"])
+    verifier = _SiteVerifier(("a", "b", "c"))
+    result = _corre_sitio(
+        verifier,
+        {
+            "correctness": [_sitio("a")],
+            "security": [rico],
+            "testing": [_sitio("c", severity=Severity.P0)],
+            "reliability": [_sitio("lejos", 40)],
+        },
+    )
+    assert sorted(map(sorted, verifier.sites)) == [["a", "b", "c"], ["lejos"]]
+    assert result["node_tokens"]["verify"] == 14, "una llamada por sitio"
+    merged = {finding.id: finding for finding in result["merged"]}
+    # ADR-0014: queda el de más evidencia, con la severidad más grave.
+    assert set(merged) == {"b", "lejos"}
+    assert merged["b"].severity is Severity.P0
+    assert merged["b"].verification is Verification.VERIFIED_GROUNDED
+    # El veredicto de los tres se conserva y los que se van quedan anotados.
+    assert set(result["verifications"]) == {"a", "b", "c", "lejos"}
+    assert {item["finding_id"] for item in result["merge_dropped"]} == {"a", "c"}
+    assert {item["persona"] for item in result["merge_dropped"]} == {"correctness", "testing"}
+    assert {decision.finding_id for decision in result["decisions"]} == {"b", "lejos"}
+    # El orden del cupo sigue contando a las tres personas que lo vieron.
+    block = next(b for b in publication_plan(result).inside if b.head.id == "b")
+    assert block.personas == {"correctness", "security", "testing"}
+
+
+def test_dos_defectos_del_mismo_sitio_no_se_tapan() -> None:
+    # 096 D4: `transferencia.py` de l-inventario tiene dos fallos reales a pocas líneas.
+    verifier = _SiteVerifier(("a", "b"), verdicts={"otro": "refuted"})
+    result = _corre_sitio(
+        verifier,
+        {"correctness": [_sitio("a"), _sitio("otro", 5)], "security": [_sitio("b", 4)]},
+    )
+    assert len(verifier.sites) == 1
+    merged = {finding.id: finding.verification for finding in result["merged"]}
+    assert merged == {
+        "a": Verification.VERIFIED_GROUNDED,
+        "otro": Verification.REFUTED,
+    }
+
+
+def test_un_grounded_no_se_verifica_ni_se_funde() -> None:
+    verifier = _SiteVerifier(("a", "tooling"))
+    result = _corre_sitio(
+        verifier,
+        {"correctness": [_sitio("a")], "phpstan": [_sitio("tooling", 4)]},
+        grounded=("phpstan",),
+    )
+    assert verifier.sites == [["a"]]
+    assert {finding.id for finding in result["merged"]} == {"a", "tooling"}
+
+
+def test_un_tema_protegido_exige_la_cita_para_todo_su_defecto() -> None:
+    from agent_review.graph.build import _settle
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    site = [_sitio("a"), _sitio("b", protected_subject=ProtectedSubject.INJECTION)]
+    raws = [
+        VerificationResult(
+            finding_id=name,
+            verdict=Verdict.REFUTED,
+            evidence=["tests/FooTest.php:3"],
+            files_read=["tests/FooTest.php"],
+            defect_ids=["a", "b"],
+        )
+        for name in ("a", "b")
+    ]
+    assert {item.verdict for item in _settle(site, raws)} == {Verdict.UNPROVEN}
+
+
+def test_un_fallo_del_verificador_deja_el_sitio_entero_sin_verificar() -> None:
+    from agent_review.domain.models import UNREAD_FAILED
+
+    class Roto(_SiteVerifier):
+        def verify_site(self, findings, **kwargs):
+            raise ValueError("respuesta rota")
+
+    result = _corre_sitio(Roto(), {"correctness": [_sitio("a")], "security": [_sitio("b", 4)]})
+    assert {finding.id for finding in result["merged"]} == {"a", "b"}
+    assert {item.reason for item in result["verifications"].values()} == {
+        f"{UNREAD_FAILED}: respuesta rota"
+    }
+
+
+def test_un_reintento_reusa_los_veredictos_del_sitio_y_los_funde_igual() -> None:
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    verifier = _SiteVerifier(("a", "b"))
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[
+            StaticReviewer("correctness", [_sitio("a")]),
+            StaticReviewer("security", [_sitio("b", 4)]),
+            StaticReviewer("testing", [_sitio("nuevo", 5)]),
+        ],
+        policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
+        verifier=verifier,
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile(checkpointer=InMemorySaver(), interrupt_before=["verify"])
+    config = {"configurable": {"thread_id": "reintento-096"}}
+    graph.invoke(
+        {
+            "request": {"repo": "r", "pr_id": 1, "head_sha": "abc", "diff_hash": "d"},
+            "findings": [],
+        },
+        config,
+    )
+    # Lo que dejó un intento anterior: el sitio juzgado, menos un hallazgo.
+    previos = {
+        name: VerificationResult(
+            finding_id=name, verdict=Verdict.UNPROVEN, reason="previo", defect_ids=["a", "b"]
+        )
+        for name in ("a", "b")
+    }
+    graph.update_state(config, {"verifications": previos}, as_node="merge")
+    graph.invoke(None, config)
+    state = graph.get_state(config).values
+    assert verifier.sites == [["nuevo"]], "solo se paga lo que falta"
+    assert {finding.id for finding in state["merged"]} == {"a", "nuevo"}
+    assert state["verifications"]["a"].reason == "previo"

@@ -32,8 +32,9 @@ confirma no se publica. Eso convierte en pérdidas dos cosas que antes solo eran
   pasan de 4 a 10. Con la fábrica anterior al ADR-0088 eran 32.
 - Tres de esos falsos los confirma el verificador. Antes los tapaba el tope por
   casualidad; ahora se ven y se pueden afinar.
-- Una review puede hacer más de 20 verificaciones. Las acota `verifier_budget_tokens`; lo
-  que se queda sin saldo se publica degradado.
+- Un sitio con varios hallazgos cuesta más. Lo acota `verifier_budget_tokens`; lo que se
+  queda sin saldo se publica degradado. Con el
+  [ADR-0090](0090-un-veredicto-por-defecto.md), cada sitio es una sola verificación.
 - El nombre del dial no cambia, para no migrar lo publicado.
 
 ## Alternativas descartadas

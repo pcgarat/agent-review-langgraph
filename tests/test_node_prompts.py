@@ -75,7 +75,7 @@ def test_publicar_sin_el_contrato_del_verificador_responde_error() -> None:
         validate_node_prompts(document)
     except NodePromptError as exc:
         assert "verifier" in str(exc)
-        assert "verdict" in str(exc)
+        assert "defects" in str(exc)
     else:
         raise AssertionError("tenía que rechazar el prompt")
 

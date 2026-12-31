@@ -281,8 +281,10 @@ def test_el_coste_de_cada_veredicto_suma_el_del_verificador() -> None:
         case, settings, models, recording
     )
     grabadas = [call for call in recording.order or () if call.role == "verifier"]
-    assert sum(item.calls for item in index.spend) == len(grabadas)
-    assert sum(item.total for item in index.spend) == sum(
+    # Los hallazgos de un sitio comparten llamada (096 D3): se suma una vez.
+    por_llamada = dict(zip(index.calls, index.spend, strict=True))
+    assert sum(item.calls for item in por_llamada.values()) == len(grabadas)
+    assert sum(item.total for item in por_llamada.values()) == sum(
         call.prompt_tokens + call.completion_tokens for call in grabadas
     )
     assert len(grabadas) > len(run.verifications)
@@ -292,3 +294,52 @@ def _copiar_caso(origen: Path, destino: Path) -> None:
     import shutil
 
     shutil.copytree(origen, destino, ignore=shutil.ignore_patterns("recorded*.json"))
+
+
+def test_el_barrido_reproduce_los_defectos_grabados_y_cobra_la_llamada_una_vez() -> None:
+    # 096 D3: los `defect_ids` de la grabación se traducen a los hallazgos de la variante.
+    from agent_review.domain.models import (
+        AutofixClass,
+        Finding,
+        Owner,
+        Severity,
+        Verdict,
+        VerificationResult,
+    )
+
+    def hallazgo(name: str, line: int) -> Finding:
+        return Finding(
+            id=name,
+            title=f"titulo {name}",
+            severity=Severity.P1,
+            file="a.py",
+            line=line,
+            why_it_matters="falla",
+            autofix_class=AutofixClass.ADVISORY,
+            owner=Owner.HUMAN,
+            confidence=75,
+            evidence=[f"a.py:{line} x"],
+            failure_scenario=f"entrada -> a.py:{line} -> malo",
+        )
+
+    def veredicto(name: str, *defect: str) -> VerificationResult:
+        return VerificationResult(
+            finding_id=name, verdict=Verdict.REFUTED, reason="ok", defect_ids=list(defect)
+        )
+
+    a, b, c = hallazgo("a", 1), hallazgo("b", 2), hallazgo("c", 3)
+    index = barrido._GroupIndex(  # noqa: SLF001
+        groups=[[a], [b], [c]],
+        sources={"a": "correctness", "b": "security", "c": "testing"},
+        verdicts=[veredicto("a", "a", "b"), veredicto("b", "a", "b"), veredicto("c")],
+        spend=[harness.Usage(prompt=10, calls=2)] * 3,
+        files={},
+        calls=["a", "a", "a"],
+    )
+    verifier = barrido.SweepVerifier(index)
+    results = verifier.verify_site([a, b, c], repo="r", head_sha="h")
+    assert [item.defect_ids for item in results] == [["a", "b"], ["a", "b"], []]
+    assert (verifier.usage.calls, verifier.usage.prompt) == (2, 10)
+    # Sin la persona de `a`, el defecto se queda con uno solo: no hay nada que fundir.
+    sin_a = barrido.SweepVerifier(index).verify_site([b, c], repo="r", head_sha="h")
+    assert [item.defect_ids for item in sin_a] == [[], []]

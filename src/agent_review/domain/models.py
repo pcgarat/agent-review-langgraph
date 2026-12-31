@@ -89,6 +89,9 @@ class VerificationResult(BaseModel):
     # El modelo confirmó con citas servidas y solo le faltó el escenario de tres partes
     # (096 D7). Lo escribe `_adjudicate`, nunca el modelo: `hold` no lo esconde.
     confirmed_without_scenario: bool = False
+    # Ids de los hallazgos que el verificador juntó con este porque describen el mismo
+    # defecto, él incluido (096 D3). Vacía: va solo, y el nodo `verify` no lo funde.
+    defect_ids: list[str] = Field(default_factory=list)
 
 
 # Motivos fijos de un `unproven` que el gate tiene que reconocer sin interpretar

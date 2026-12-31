@@ -32,7 +32,7 @@ from harness import (
     match,
 )
 
-from agent_review.domain.models import Finding, FindingReadings, Verdict, VerificationResult
+from agent_review.domain.models import Finding, Verdict, VerificationResult
 from agent_review.errors import is_transient
 from agent_review.eval_jobs import COMPLETA_RECORDING, EXAM_NODES, graph_settings
 from agent_review.goldset import goldset_root
@@ -711,33 +711,20 @@ def _sample(node: str, labels: int) -> str:
 class ExamVerifier(barrido.SweepVerifier):
     """Como el barrido, pero un hallazgo nuevo queda `unproven` en vez de invalidar."""
 
-    def verify(
-        self,
-        finding: Finding,
-        *,
-        repo: str,
-        head_sha: str,
-        base_sha: str = "",
-        diff: str = "",
-        review_key: str = "",
-        readings: FindingReadings | None = None,
-    ) -> VerificationResult:
+    def verify_site(self, findings: Sequence[Finding], **kwargs: Any) -> list[VerificationResult]:
+        """El sitio entero si está grabado; si no, uno a uno, sin fundir."""
         try:
-            return super().verify(
-                finding,
-                repo=repo,
-                head_sha=head_sha,
-                base_sha=base_sha,
-                diff=diff,
-                review_key=review_key,
-                readings=readings,
-            )
+            return super().verify_site(findings, **kwargs)
         except barrido.SweepInvalid:
-            return VerificationResult(
-                finding_id=_finding_id(finding),
-                verdict=Verdict.UNPROVEN,
-                reason="sin veredicto grabado para este hallazgo",
-            )
+            if len(findings) > 1:
+                return [self.verify_site([finding])[0] for finding in findings]
+            return [
+                VerificationResult(
+                    finding_id=_finding_id(findings[0]),
+                    verdict=Verdict.UNPROVEN,
+                    reason="sin veredicto grabado para este hallazgo",
+                )
+            ]
 
 
 def _registry_live(role: str, settings: Settings) -> LlmPort:
