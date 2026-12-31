@@ -527,7 +527,9 @@ sembraron en `0005`–`0007` copiando el fichero de `config/` del 2026-12-05, y
   `step` (el de fábrica): un escalón abajo. Con `hold`, lo que el verificador no
   pudo leer (presupuesto o fallo) se publica igualmente degradado, y el resumen lo
   cuenta. También se publica degradado lo que confirmó sin escribir el escenario de tres
-  partes ([ADR-0089](adr/0089-el-tope-cuenta-sitios.md)). Lo que el verificador confirma
+  partes ([ADR-0089](adr/0089-el-tope-cuenta-sitios.md)), y un `P0` o un tema protegido que
+  leyó y no pudo ni probar ni descartar
+  ([ADR-0093](adr/0093-el-verificador-ve-el-cambio-entero.md)). Lo que el verificador confirma
   pero no es un fallo (mantenimiento, intencionado o anterior al PR) no se publica con
   ningún valor de `on_unverified`: queda en la ficha con la regla `gate:impact`, y la
   cabecera del comentario lo cuenta como «solo en la ficha»
@@ -630,6 +632,7 @@ reenvía la lente o el documento, recibe 400.
 | 36 | `un_veredicto_por_defecto` | Revisión nueva (`migracion-0036`): el contrato del verificador responde `defects`. Conserva el texto editado ([ADR-0090](adr/0090-un-veredicto-por-defecto.md)) |
 | 37 | `impacto_del_defecto` | Revisión nueva (`migracion-0037`): cada defecto confirmado lleva `impact`. Conserva el texto editado ([ADR-0091](adr/0091-verdad-y-consecuencia.md)) |
 | 38 | `agrupador_de_repetidos` | Revisión nueva (`migracion-0038`): `llm_model_grouper` = `deepseek-v4-flash-revisor`, u `off` si el registro publicado no lo declara. No pisa un valor publicado. Cambia la primera frase del contrato del verificador si sigue como la dejó la `0036` ([ADR-0092](adr/0092-un-agrupador-junto-a-la-cercania.md)) |
+| 39 | `el_verificador_ve_el_cambio` | Revisión nueva (`migracion-0039`): el contrato del verificador dice que la causa puede estar en otro fichero del PR. Conserva el texto editado ([ADR-0093](adr/0093-el-verificador-ve-el-cambio-entero.md)) |
 
 `0002`–`0009` llevan sus valores escritos en `agent_review.migrations`: al migrar, los
 ficheros y las variables de las que salieron ya no existen. `0011`, `0019` y `0028`

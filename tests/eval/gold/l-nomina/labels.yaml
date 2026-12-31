@@ -78,6 +78,8 @@ expected:
       - "vez del exceso"
       - "exceso sobre el suelo"
       - "neto entero"
+      - "ignora el suelo"
+      - "porcentaje al neto completo"
   - id: proyeccion-pierde-el-mes
     difficulty: sutil
     severity: P2
@@ -160,6 +162,8 @@ must_not_report:
       - "alcanza el tope"
       - "iguala el tope"
       - "por debajo del tope"
+      - "contradice la norma"
+      - "cabe_otra es exclusiva"
   - id: antiguo-primero
     difficulty: obvio
     subset: correctness
@@ -169,6 +173,7 @@ must_not_report:
     why: "La fecha de alta ascendente pone primero a quien entró antes. No hace falta reverse."
     match:
       - "persona.alta"
+      - "más reciente al más antiguo"
   - id: media-trunca
     difficulty: sutil
     subset: correctness

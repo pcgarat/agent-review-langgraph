@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 
 from agent_review.adapters.tool_loop import citation_path
+from agent_review.globs import normalize_path
 
 # Un trozo más corto («return null;») sale en cualquier fichero: no prueba nada.
 MIN_QUOTE_CHARS = 12
@@ -43,8 +44,10 @@ def complete_citations(
         return indexed[path]
 
     def completed(item: str) -> str:
-        if citation_path(item):
-            return item
+        cited = citation_path(item)
+        if cited:
+            whole = _served_as(cited, files)
+            return whole + item.strip()[len(cited) :] if whole else item
         path, rest = _cited_file(item, files)
         source = text(path) if path else None
         if source is None:
@@ -90,6 +93,15 @@ class _Text:
                 lines.append(first)
             start = self._packed.find(pieces[0], start + 1)
         return lines
+
+
+def _served_as(cited: str, files: Sequence[str]) -> str:
+    """La ruta entera de una cita abreviada. Vacío si ya es entera o si hay duda."""
+    if cited in files:
+        return ""
+    name = normalize_path(cited).lstrip("/")
+    matches = [path for path in files if path == name or path.endswith(f"/{name}")]
+    return matches[0] if name and len(matches) == 1 else ""
 
 
 def _cited_file(item: str, files: Sequence[str]) -> tuple[str, str]:

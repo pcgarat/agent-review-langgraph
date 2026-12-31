@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -10,6 +11,7 @@ from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tool_loop import (
     LoopResult,
     _with_protocol,
+    citation_line,
     citation_path,
     run_tool_loop,
 )
@@ -21,6 +23,7 @@ from agent_review.domain.models import (
     ToolUsage,
     Verdict,
     VerificationResult,
+    keeps_severity,
 )
 from agent_review.node_prompts import VERIFIER_INSTRUCTIONS, VERIFIER_SYSTEM
 from agent_review.orchestrator import protected_subject_policy
@@ -29,6 +32,7 @@ from agent_review.ports.budget import BudgetPort, reserve_tokens
 from agent_review.ports.context import (
     ContextLimits,
     ContextReaderPort,
+    ReadResult,
     ReadUnavailable,
     ToolError,
     reader_capabilities,
@@ -198,7 +202,13 @@ class LlmVerifier:
         asked = [finding for finding in findings if _finding_id(finding) not in results]
         if asked:
             judged = self._judge(
-                asked, reader, diff=diff, review_key=review_key, seeds=seeds, unread=unread
+                asked,
+                reader,
+                diff=diff,
+                review_key=review_key,
+                seeds=seeds,
+                unread=unread,
+                ranges=ranges,
             )
             anchors = {_finding_id(finding): finding for finding in asked}
             for result in judged:
@@ -226,6 +236,7 @@ class LlmVerifier:
         review_key: str,
         seeds: Mapping[str, FindingReadings],
         unread: Mapping[str, list[str]],
+        ranges: Mapping[str, list[tuple[int, int]]],
     ) -> list[VerificationResult]:
         """La llamada al modelo y la traducción de su respuesta, sin el tramo del diff."""
         ids = [_finding_id(finding) for finding in findings]
@@ -261,9 +272,10 @@ class LlmVerifier:
         # antes de usarla, la devuelve él.
         asked_again = False
         asked_impact = False
+        asked_proof = False
 
         def accept(data: dict[str, Any], loop: LoopResult) -> str | None:
-            nonlocal asked_again, asked_impact
+            nonlocal asked_again, asked_impact, asked_proof
             defects = _defects(data, ids)
             loose = [
                 finding_id
@@ -298,7 +310,14 @@ class LlmVerifier:
                 )
             )
             if not pending:
-                return None
+                if asked_proof:
+                    return None
+                unproved = _unproved(defects, findings, loop, ranges, reader)
+                if unproved is None:
+                    return None
+                # Una vez: si el modelo insiste, `_adjudicate` lo baja a `unproven`.
+                asked_proof = True
+                return unproved
             return (
                 "para confirmar tienes que leer lo que el revisor cito sin leer: "
                 + ", ".join(pending)
@@ -309,7 +328,7 @@ class LlmVerifier:
             self._llm,
             system=self._system,
             prompt=turn_prompt,
-            reader=reader,
+            reader=_WithDiff(reader, findings, diff),
             limits=self._limits,
             is_final=lambda data: _is_verdict(data, ids),
             budget=self._budget,
@@ -327,6 +346,82 @@ class LlmVerifier:
             files_read=list(loop.readings.files_read()),
         )
         return [_require_read(result, unread, loop) for result in _to_results(ids, loop)]
+
+
+class _WithDiff:
+    """El lector del verificador: un fichero que el PR cambia llega con su diff.
+
+    El prompt solo lleva el *hunk* de los ficheros de los hallazgos. Sin el de los
+    demás, una causa que está en otro fichero del cambio parece código de siempre.
+    """
+
+    def __init__(self, inner: ContextReaderPort, findings: Sequence[Finding], diff: str) -> None:
+        self._inner = inner
+        own = {finding.file for finding in findings}
+        self._pending = {
+            path: block for path, block in (split_diff(diff) if diff else ()) if path not in own
+        }
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "_inner":
+            raise AttributeError(name)
+        return getattr(self._inner, name)
+
+    def read_file(self, path: str, **kwargs: Any) -> ReadResult | None:
+        served = self._inner.read_file(path, **kwargs)
+        if served is None:
+            return None
+        block = self._pending.pop(path, None)
+        if block is None:
+            return served
+        note = "[este PR cambia este fichero; su diff:]"
+        return dataclasses.replace(served, content=f"{served.content}\n\n{note}\n{block}")
+
+
+def _unproved(
+    defects: Sequence[tuple[list[str], dict[str, Any]]],
+    findings: Sequence[Finding],
+    loop: LoopResult,
+    ranges: Mapping[str, list[tuple[int, int]]],
+    reader: ContextReaderPort,
+) -> str | None:
+    """Qué citas de un fallo confirmado no prueban nada, con el texto para corregirlas."""
+    read = loop.readings.files_read()
+    anchors = {_finding_id(finding): finding for finding in findings}
+    bad: list[str] = []
+    for members, body in defects:
+        failure = _impact(body) in (None, Impact.FAILURE) or any(
+            keeps_severity(anchors[member]) for member in members
+        )
+        if not members or _raw_verdict(body) != Verdict.CONFIRMED.value or not failure:
+            continue
+        raw = body.get("evidence")
+        head = anchors[members[0]]
+        evidence = complete_citations(
+            [str(item) for item in raw] if isinstance(raw, list) else [],
+            read=read,
+            ranges=ranges,
+            text_of=lambda path: _text_of(reader, path),
+            file=head.file,
+            line=head.line,
+        )
+        cited = [item for item in evidence if citation_path(item)]
+        if not cited:
+            bad.append(f"{members[0]} no trae ninguna cita ruta:linea")
+        bad.extend(item[:80] for item in cited if not _proves(item, read, ranges))
+    if not bad:
+        return None
+    return (
+        "para confirmar, cada cita es ruta:linea de un fichero abierto con read_file; un grep "
+        "no basta. Abre el fichero o quita la cita: " + "; ".join(bad) + "."
+    )
+
+
+def _proves(item: str, read: Sequence[str], ranges: Mapping[str, list[tuple[int, int]]]) -> bool:
+    path, line = citation_path(item), citation_line(item)
+    if path in read:
+        return True
+    return line is not None and any(low <= line <= high for low, high in ranges.get(path, ()))
 
 
 def _require_read(
@@ -592,6 +687,7 @@ def _to_results(ids: Sequence[str], loop: LoopResult) -> list[VerificationResult
                 reason=str(body.get("reason") or "").strip(),
                 defect_ids=members if len(members) > 1 else [],
                 impact=_impact(body) if raw == Verdict.CONFIRMED.value else None,
+                undecided=raw == Verdict.UNPROVEN.value,
             )
     return [
         results.get(finding_id)

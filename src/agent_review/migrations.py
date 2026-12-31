@@ -2667,6 +2667,40 @@ def _grouper(conn: Any) -> None:
     _write_revision(conn, grouper_document, "migracion-0038")
 
 
+# 097 D11: la causa de un fallo puede estar en otro fichero del mismo cambio.
+_VERIFIER_DOUBT_0037 = "Si dudas entre failure y otro, es failure.\n"
+_VERIFIER_CAUSE_0039 = """\
+intended y preexisting no valen si otro fichero de este cambio es lo que provoca el
+fallo o lo hace mas frecuente: es failure. Mira tambien los diffs de los ficheros que leas.
+"""
+
+
+def whole_change_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0039`: el verificador mira el cambio entero (097 D11).
+
+    La frase entra delante de la regla de la duda de la `0037`; si una persona la quitó,
+    va al final. Un texto que ya la trae no se toca.
+    """
+    document = dict(published or {})
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(text, str):
+        return document
+    if _VERIFIER_CAUSE_0039 in text:
+        return document
+    if _VERIFIER_DOUBT_0037 in text:
+        updated = text.replace(_VERIFIER_DOUBT_0037, _VERIFIER_CAUSE_0039 + _VERIFIER_DOUBT_0037, 1)
+    else:
+        updated = f"{text.rstrip()}\n\n{_VERIFIER_CAUSE_0039}"
+    document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _whole_change(conn: Any) -> None:
+    _write_revision(conn, whole_change_document, "migracion-0039")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2706,6 +2740,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(36, "un_veredicto_por_defecto", _site_verdict),
     Migration(37, "impacto_del_defecto", _impact),
     Migration(38, "agrupador_de_repetidos", _grouper),
+    Migration(39, "el_verificador_ve_el_cambio", _whole_change),
 )
 
 

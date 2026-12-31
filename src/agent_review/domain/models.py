@@ -102,6 +102,9 @@ class VerificationResult(BaseModel):
     # El modelo confirmó con citas servidas y solo le faltó el escenario de tres partes
     # (096 D7). Lo escribe `_adjudicate`, nunca el modelo: `hold` no lo esconde.
     confirmed_without_scenario: bool = False
+    # El modelo contestó `unproven`: leyó y no pudo ni probarlo ni descartarlo (097 D14).
+    # No lo lleva un veredicto que cayó después por la cita o por falta de respuesta.
+    undecided: bool = False
     # Ids de los hallazgos que el verificador juntó con este porque describen el mismo
     # defecto, él incluido (096 D3). Vacía: va solo, y el nodo `verify` no lo funde.
     defect_ids: list[str] = Field(default_factory=list)
@@ -122,6 +125,8 @@ UNREAD_NO_VERIFIER = "sin verificador en esta review"
 UNREAD_NOT_SELECTED = "sin verificar: fuera del tope del verificador"
 # 096 D7: leyó y confirmó, pero su escenario no tiene las tres partes.
 CONFIRMED_WITHOUT_SCENARIO = "confirmado sin un escenario completo"
+# 097 D14: un `P0` o un tema protegido que leyó y dejó sin decidir.
+SERIOUS_UNDECIDED = "grave, y el verificador no pudo probarlo ni descartarlo"
 
 
 def keeps_severity(finding: Finding) -> bool:
@@ -152,9 +157,10 @@ def published_when_held(cause: str | None) -> bool:
 
     Lo que el verificador no pudo leer (073 D5) y lo que confirmó sin escribir el
     escenario completo (096 D7): esconder cualquiera de los dos taparía un defecto por
-    un motivo que no habla del defecto.
+    un motivo que no habla del defecto. Y lo grave que dejó sin decidir (097 D14).
     """
-    return could_not_read(cause) or (cause or "").strip() == CONFIRMED_WITHOUT_SCENARIO
+    text = (cause or "").strip()
+    return could_not_read(cause) or text in (CONFIRMED_WITHOUT_SCENARIO, SERIOUS_UNDECIDED)
 
 
 def unread_not_selected(reason: str | None) -> bool:

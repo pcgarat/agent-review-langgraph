@@ -17,12 +17,18 @@ completa citas. Va en la rama de la 096 y se graba con ella. Las tareas están e
   los suyos es `P0` o de un tema protegido, y el gate lo vuelve a mirar.
 - **Las citas se completan en el adaptador**, que tiene el lector. `_adjudicate` no cambia de
   regla: recibe citas mejores.
+- **El diff al leer lo pone un lector que envuelve al del verificador**, así que las personas leen
+  igual que antes.
+- **`undecided` viaja en `VerificationResult`**, para distinguir «no lo sé» de un veredicto que
+  cayó por la cita. La política lo reconoce por un motivo fijo, como con el escenario.
 
 ## Orden y dependencias
 
 1. Contrato, política, citas, migración `0037` y documentos.
 2. Prueba en el PR 107 con el modelo barato, antes de regrabar.
 3. Regrabar y medir con la [096](../096-un-veredicto-por-sitio/todo.md) (VS9 y VS10).
+
+4. La enmienda (D10 a D14) y otra regrabación. Primero se midió con un prototipo fuera del repo.
 
 ## Checkpoints
 

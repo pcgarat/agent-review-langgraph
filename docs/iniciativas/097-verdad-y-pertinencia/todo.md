@@ -15,6 +15,17 @@
 
 **Checkpoint A.** Tests en verde y el defecto real del PR 107 publicado.
 
+## Bloque C — el cambio entero (enmienda, va antes de VP6)
+
+- [x] **VP7** Un fichero que el PR cambia se lee con su diff, y la frase de la causa en otro
+      fichero, con la migración `0039` (D10, D11).
+- [x] **VP8** Completar la ruta abreviada y devolver una vez la cita que no prueba (D12, D13).
+- [x] **VP9** Publicar un escalón abajo lo grave que quedó sin decidir (D14).
+- [x] **VP10** ADR-0093, `verifier.md` y documentos vivos.
+- [x] **VP11** Regrabar las catorce y comprobar el «hecho cuando» de la enmienda.
+
+**Checkpoint C.** Tests en verde, salvo los que dependen de las grabaciones.
+
 ## Bloque B — cierre
 
 - [ ] **VP6** Con las grabaciones de la 096 (VS9), comprobar que ninguno de los 24 defectos

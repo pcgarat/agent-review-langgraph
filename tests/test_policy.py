@@ -540,6 +540,38 @@ def test_hold_publica_degradado_un_confirmado_sin_escenario_completo() -> None:
     assert not could_not_read(CONFIRMED_WITHOUT_SCENARIO)
 
 
+def test_hold_publica_un_escalon_abajo_lo_grave_que_quedo_sin_decidir() -> None:
+    # 097 D14: el verificador leyó y dijo que no podía ni probarlo ni descartarlo.
+    from agent_review.domain.models import (
+        SERIOUS_UNDECIDED,
+        ProtectedSubject,
+        Verdict,
+        VerificationResult,
+    )
+    from agent_review.graph.build import _unverified_cause
+
+    p0 = make_finding(severity=Severity.P0)
+    protegido = make_finding(
+        severity=Severity.P1, protected_subject=ProtectedSubject.SECRETS_EXPOSURE
+    )
+    normal = make_finding(severity=Severity.P1)
+
+    def decide(finding: Finding, **fields: object):
+        verdict = VerificationResult(
+            finding_id=finding.id, verdict=Verdict.UNPROVEN, reason="no lo sé", **fields
+        )
+        cause = _unverified_cause({finding.id: verdict}, finding)
+        return _gate_engine("hold").decide(finding, unverified_cause=cause)
+
+    for finding, severity in ((p0, Severity.P1), (protegido, Severity.P2)):
+        result = decide(finding, undecided=True)
+        assert (result.publication, result.severity) == (PublicationMode.FULL, severity)
+        assert SERIOUS_UNDECIDED in result.severity_reason
+        # Cayó por la cita: se retiene, como todo lo demás.
+        assert decide(finding).publication is PublicationMode.DROP
+    assert decide(normal, undecided=True).publication is PublicationMode.DROP
+
+
 def test_hold_con_degrade_to_fijo_no_publica_con_el_motivo_de_lectura() -> None:
     # El escalón y el motivo son independientes: `hold` sigue escondiendo.
     engine = _gate_engine("hold", "P3")

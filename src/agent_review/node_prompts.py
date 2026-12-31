@@ -147,6 +147,8 @@ verdict dice si el hecho es verdad. impact dice que consecuencia tiene:
   o falta de tests.
 - intended: el codigo, su contrato o un test dicen que se hace asi a proposito.
 - preexisting: la base ya lo hacia y este cambio no lo empeora.
+intended y preexisting no valen si otro fichero de este cambio es lo que provoca el
+fallo o lo hace mas frecuente: es failure. Mira tambien los diffs de los ficheros que leas.
 Si dudas entre failure y otro, es failure.
 No afirmes sobre codigo que no hayas leido con read_file o grep.
 git_blame dice si una linea es de este cambio: «anterior a este cambio»

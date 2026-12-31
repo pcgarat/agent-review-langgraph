@@ -183,8 +183,9 @@ de la 097 y los modelos baratos. Son 24 defectos en siete casos, y costaron 21,3
   `transferencia.py` y su causa está en `politica.py`, que el mismo cambio toca. El verificador
   leyó los dos, pero no recibe el *hunk* del segundo, y dio el comportamiento por intencionado y
   anterior. El defecto llega al PR por el hallazgo de `politica.py`, que confirmó como fallo; la
-  etiqueta pide el otro sitio. En `completa` también lo juzga mal en ese sitio. Es la deuda D51
-  de [arquitectura](../../arquitectura.md).
+  etiqueta pide el otro sitio. En `completa` también lo juzga mal en ese sitio. Lo arregla la
+  enmienda de la [097](../097-verdad-y-pertinencia/spec.md), que regrabó las catorce y trae la
+  medida nueva.
 - **D7 se queda.** De 19 confirmados sin escenario completo, 18 son defectos reales. El temor de
   que con `glm5.3-flash` fueran casi todos falsos no se cumple aquí.
 - **`impact` no esconde ninguno de los 24.**

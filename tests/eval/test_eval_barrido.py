@@ -215,8 +215,9 @@ def test_el_replay_de_s_reembolso_barre_sin_red() -> None:
     assert factory.unique
     merged = factory.report["merged"]
     assert merged["recall"] == 1.0
-    # Los otros dos hallazgos repiten el defecto: no son falsos (092 D1).
-    assert merged["precision"] == 1.0
+    # Los que repiten el defecto no son falsos (092 D1). En `merged` queda además uno que el
+    # verificador no confirmó: no llega a publicarse.
+    assert factory.report["published"]["precision"] == 1.0
     assert merged["fp_labeled"] == 0
     # Tres personas casan la única etiqueta: recall 1 y único 0 no se contradicen.
     assert factory.unique["correctness"]["unique"] == 0
@@ -225,8 +226,10 @@ def test_el_replay_de_s_reembolso_barre_sin_red() -> None:
     assert cero.inlined == 0
     # En la fábrica el defecto queda en P3: sale en el resumen y no en línea.
     assert factory.report["published"]["recall"] == 1.0
-    puerta = next(row for row in rows if row.variant == "puerta")
-    assert puerta.inlined >= 1
+    # Donde sí sale en línea, `max_inline:0` lo quita.
+    pedido = {row.variant: row.inlined for row in barrido.sweep_case(GOLD / "m-pedido")}
+    assert pedido["fabrica"] >= 1
+    assert pedido["max_inline:0"] == 0
     for case_dir in sorted(path for path in GOLD.iterdir() if path.is_dir()):
         if (case_dir / "recorded_completa.json").is_file():
             continue

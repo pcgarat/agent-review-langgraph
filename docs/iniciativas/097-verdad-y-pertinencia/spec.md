@@ -157,6 +157,98 @@ El que se publica es «Relanzar de un caso goldset ignora el motor publicado». 
 pasada: dice que el modelo barato distingue, no con qué frecuencia. La spec preveía 68
 veredictos en dos pasadas; se recortó porque cada veredicto son unas 3,5 llamadas.
 
+## Enmienda: que el verificador vea el cambio entero
+
+> Propuesta y aprobada por Paco el 2026-12-31. La decisión está en el
+> [ADR-0093](../../adr/0093-el-verificador-ve-el-cambio-entero.md).
+
+Al regrabar, el verificador juzgó mal `transferencia-no-rastreada`: el fallo se nota en
+`transferencia.py` y su causa está en `politica.py`, que el mismo PR cambia. Y en el PR 107 dos
+fallos confirmados no se publicaban por cómo venía escrita la cita.
+
+- **D10. Un fichero que el PR cambia se lee con su diff.** Cuando el verificador abre uno que no
+  es de sus hallazgos, recibe detrás el *hunk* de ese fichero, una sola vez. No va en la
+  pregunta inicial: en un PR grande lo pagarían todas las llamadas.
+- **D11. La causa puede estar en otro fichero del cambio.** La instrucción dice que `intended` y
+  `preexisting` no valen si otro fichero de este cambio provoca el fallo o lo hace más frecuente.
+- **D12. Una ruta abreviada se completa.** `ReviewLog.tsx:203` pasa a la ruta entera si solo un
+  fichero de los leídos o del *hunk* acaba así. Con dos candidatos se queda como vino.
+- **D13. Una cita que no prueba se devuelve una vez.** Si un fallo confirmado cita un fichero que
+  solo salió en un `grep`, o no trae ninguna cita, se le pide abrirlo o quitar la cita, como ya
+  se hace con `impact` (D5). Si insiste, queda `unproven`. Un `grep` sigue sin ser prueba.
+
+- **D14. Lo grave sin veredicto no se esconde.** Un `P0` o un tema protegido que el verificador
+  no puede probar ni descartar se publica un escalón abajo, dicho así, como el que no se pudo
+  leer. Matiza el [ADR-0088](../../adr/0088-la-fabrica-verifica-p2-y-retiene.md). Lo refutado y
+  lo que cae por la cita se siguen reteniendo.
+
+### Medida de la enmienda
+
+Hecha el 2026-12-31 con `glm5.3-flash` y un prototipo de D10 a D13 fuera del repo. D14 no está
+en el prototipo: solo se ha contado.
+
+**El defecto cruzado**, en los dos sitios donde lo juzgaba mal. Cuenta si el modelo llama `failure` a
+todos los hallazgos del sitio:
+
+| Variante | Sitios bien juzgados |
+|---|---|
+| Sin la enmienda | 1 de 8 |
+| Solo D10 | 17 de 24 |
+| D10 y D11 | 23 de 24; en el otro, uno de los tres hallazgos sí sale `failure` |
+
+**El gold set entero**: las catorce grabaciones con el verificador en vivo y lo demás reproducido,
+en tres pasadas de cada variante. Son 24 defectos; «falsos» son los publicados.
+
+| Grabación | Encontrados hoy | Con la enmienda | Falsos hoy | Con la enmienda |
+|---|---|---|---|---|
+| `grafo` | 22, 22 y 21 | 23, 23 y 23 | 13, 12 y 16 | 12, 13 y 13 |
+| `completa` | 24, 24 y 24 | 24, 24 y 24 | 8, 8 y 7 | 10, 9 y 9 |
+
+El que falta en `grafo` es `tramo-incluye-el-techo`, que no propuso ninguna persona. En
+`completa` salen entre uno y dos falsos más.
+
+**Lo grave sin veredicto (D14)**, contado sobre esas mismas 84 corridas: se escondió tres veces.
+Dos eran `token-en-bitacora`, un defecto real, y una era una trampa. Son pocos casos.
+
+**Los 34 hallazgos del PR 107**, en tres pasadas de cada variante:
+
+| Variante | Comentarios publicados | Fallos confirmados que caen por la cita |
+|---|---|---|
+| D10, D11 y D12 | 3, 5 y 3 | 2 |
+| Las cuatro | 4, 5 y 3 | 1 |
+
+El defecto real de ese PR se publica en las seis pasadas. En una pasada de «las cuatro», un sitio con
+cuatro hallazgos se quedó sin veredicto por un error del proveedor; en las otras cinco ninguno
+de los cuatro se publica.
+
+**Las catorce, regrabadas** el 2026-12-31 con la enmienda entera, con otras propuestas de las
+personas. «En el PR» es tras el cupo del comentario; la tabla de arriba cuenta antes de él.
+
+| Grabación | Encontrados | Falsos | Falsos en el PR |
+|---|---|---|---|
+| `grafo` | 23 | 18 | 14 |
+| `completa` | 24 | 9 | 9 |
+
+- **El que falta** es otra vez `tramo-incluye-el-techo`, que no propuso nadie.
+  `transferencia-no-rastreada` se confirma en las dos.
+- **Dos defectos salían como perdidos y como falsos a la vez**, `embargo-sin-exceso` y
+  `agotado-como-ok`: se publicaban con palabras que su etiqueta no reconocía. Se ampliaron las
+  etiquetas; sin eso, `grafo` marcaba 21 y 20.
+- **En `grafo` las personas propusieron más:** 126 hallazgos frente a 107. De los 18 falsos, 8
+  son `P3`, que no pasan por el verificador.
+
+**El *sandbox* sigue sin compensar.** Ejecutar código habría zanjado 2 de los 34 hallazgos: los
+que el verificador confirma en unas pasadas y en otras no por no poder seguir el caso hasta el
+final. En el resto con dudas se discute la intención, y eso no se resuelve ejecutando.
+
+**Riesgos.** El texto de D11 se escribió mirando este defecto. Que no meta ruido en los otros
+casos es lo que comprueba la tabla del gold set. Cambia la instrucción, así que hay que migrar
+el contrato publicado y regrabar las catorce.
+
+**Hecho cuando** en las grabaciones nuevas `transferencia-no-rastreada` se confirma en
+`transferencia.py`, no se pierde ningún defecto que alguna persona propusiera, y los falsos
+publicados no pasan de 14 en `grafo` ni de 11 en `completa`.
+
 ## Preguntas abiertas
 
 Ninguna. Resueltas al aprobar, el 2026-12-31: `upkeep` se queda en la ficha y no se publica.
