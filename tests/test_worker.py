@@ -11,7 +11,9 @@ from documents import yaml_document
 
 from agent_review.adapters.claude_artifact import ClaudeArtifactStore
 from agent_review.adapters.diff_parser import best_line, file_key, parse_unified_diff
+from agent_review.adapters.llm_grouper import LlmGrouper
 from agent_review.adapters.llm_reviewer import LlmReviewer
+from agent_review.adapters.llm_verifier import LlmVerifier
 from agent_review.adapters.tooling_reviewer import ToolingReviewer
 from agent_review.adapters.tooling_source import FileToolingOutputSource
 from agent_review.domain.models import (
@@ -551,7 +553,6 @@ def test_build_verifier_sin_binding_devuelve_none() -> None:
 
 def test_build_verifier_con_binding_construye_el_puerto(tmp_path: Path) -> None:
     # 009 VF8: con binding independiente, el composition root arma un LlmVerifier.
-    from agent_review.adapters.llm_verifier import LlmVerifier
 
     config = tmp_path / "models.yaml"
     config.write_text(
@@ -590,7 +591,6 @@ def test_build_verifier_tiene_su_propio_contador_y_cliente(tmp_path: Path) -> No
     # 073 D1: el verificador gasta de `budget:verify` con su total, y reutiliza
     # el cliente de presupuesto compartido (no abre otro socket por review).
     from agent_review.adapters.budget_redis import VERIFY_KEY_PREFIX
-    from agent_review.adapters.llm_verifier import LlmVerifier
 
     config = tmp_path / "models.yaml"
     config.write_text(
@@ -683,7 +683,6 @@ def test_build_runtime_pasa_el_verifier_construido(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 009 VF8: con binding, el puerto llega a build_graph ya construido.
-    from agent_review.adapters.llm_verifier import LlmVerifier
 
     config = tmp_path / "models.yaml"
     config.write_text(
@@ -2603,6 +2602,7 @@ _GRAPH_ARGS = {
     "group_store",
     "seams_llm",
     "seams_model",
+    "grouper",
     "role_models",
 }
 
@@ -2694,11 +2694,22 @@ def test_build_runtime_fija_los_argumentos_de_build_graph(
     assert args["seams_llm"] is not None
     assert args["seams_model"] == registry.model_for("seams")
     assert args["role_models"] == {role: registry.model_for(role) for role in registry.roles}
+    # El agrupador gasta del contador del verificador (096 D8).
+    grouper, verifier = args["grouper"], args["verifier"]
+    assert isinstance(grouper, LlmGrouper) and isinstance(verifier, LlmVerifier)
+    assert grouper._budget is verifier._budget
     assert args["chat"] is None
     assert args["progress"] is None
     assert args["cancel"] is None
     # El fixer no es de la fábrica compartida: sigue saliendo de `build_fixer`.
     assert (args["fixer"] is None) == (registry.port_for("fixer") is None)
+
+
+def test_sin_modelo_de_agrupador_el_grafo_agrupa_por_cercania(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _factory_settings(tmp_path, llm_model_grouper="off")
+    assert _captured_graph_args(monkeypatch, settings)["grouper"] is None
 
 
 def test_el_worker_pasa_al_grafo_la_guia_del_orquestador_publicada(
@@ -2720,7 +2731,6 @@ def test_el_worker_pasa_al_grafo_la_guia_del_orquestador_publicada(
 def test_build_runtime_fija_las_personas_y_el_verificador(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_review.adapters.llm_verifier import LlmVerifier
     from agent_review.node_prompts import role_body
 
     settings = _factory_settings(tmp_path)

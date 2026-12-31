@@ -120,6 +120,21 @@ def blocks(
     ]
 
 
+def join_groups(groups: Sequence[Sequence[int]]) -> tuple[tuple[int, ...], ...]:
+    """Une los grupos que comparten algún miembro. Cada uno sale ordenado."""
+    joined: list[set[int]] = []
+    for group in groups:
+        merged = set(group)
+        apart: list[set[int]] = []
+        for other in joined:
+            if other & merged:
+                merged |= other
+            else:
+                apart.append(other)
+        joined = [*apart, merged]
+    return tuple(sorted(tuple(sorted(group)) for group in joined))
+
+
 def title_key(title: str) -> tuple[str, ...]:
     """Tupla de palabras con la que el cupo reconoce el mismo título (081 D1).
 

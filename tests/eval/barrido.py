@@ -34,6 +34,7 @@ from agent_review.eval_jobs import COMPLETA_RECORDING, graph_settings
 from agent_review.goldset import goldset_root
 from agent_review.graph.build import _finding_id, _merge_groups
 from agent_review.models_registry import ModelRegistry
+from agent_review.ports.grouper import GrouperPort, Grouping
 from agent_review.ports.llm import LlmPort, LlmReply
 from agent_review.ports.verifier import VerifierPort
 from agent_review.ranking import PUBLISH_QUOTA
@@ -99,6 +100,9 @@ class _GroupIndex:
     spend: list[Usage]
     files: Any
     calls: list[str] = field(default_factory=list)
+    # Lo que juntó el agrupador grabado (096 D8), por id de hallazgo, y lo que gastó.
+    joined: dict[str, int] = field(default_factory=dict)
+    joined_spend: Usage = field(default_factory=Usage)
 
 
 class SweepOrchestrator:
@@ -193,6 +197,56 @@ class SpendVerifier:
             calls=after.calls - before.calls,
         )
         return result
+
+
+class GroupRecorder:
+    """Anota qué hallazgos junta el agrupador que envuelve."""
+
+    def __init__(self, inner: GrouperPort) -> None:
+        self._inner = inner
+        self.joined: dict[str, int] = {}
+
+    def group(self, findings: Sequence[Finding], *, review_key: str = "") -> Grouping:
+        grouping = self._inner.group(findings, review_key=review_key)
+        self.joined = {
+            _finding_id(findings[position]): number
+            for number, group in enumerate(grouping.groups)
+            for position in group
+        }
+        return grouping
+
+
+class SweepGrouper:
+    """Repite los grupos del agrupador grabado, con los hallazgos de la variante.
+
+    Otra variante tiene otros candidatos, y su llamada no casaría con la grabada. Un
+    hallazgo que no estaba en la grabación va solo. El gasto es el grabado.
+    """
+
+    def __init__(self, index: _GroupIndex) -> None:
+        self._index = index
+        self.usage = Usage()
+
+    def group(self, findings: Sequence[Finding], *, review_key: str = "") -> Grouping:
+        del review_key
+        if len(findings) > 1:
+            self.usage.merge(self._index.joined_spend)
+        members: dict[int, list[int]] = {}
+        for position, finding in enumerate(findings if self._index.joined else ()):
+            number = self._recorded(finding)
+            if number is not None:
+                members.setdefault(number, []).append(position)
+        return Grouping(groups=tuple(tuple(group) for group in members.values() if len(group) > 1))
+
+    def _recorded(self, finding: Finding) -> int | None:
+        persona = _persona_of(finding, self._index.sources)
+        numbers = {
+            self._index.joined[_finding_id(member)]
+            for match in _matching_groups(finding, persona, self._index)
+            for member in self._index.groups[match]
+            if _finding_id(member) in self._index.joined
+        }
+        return numbers.pop() if len(numbers) == 1 else None
 
 
 class SweepVerifier:
@@ -401,7 +455,7 @@ def unique_recall(case: Case, run: Run) -> dict[str, dict[str, Any]]:
         if persona:
             by_persona.setdefault(persona, []).append(finding)
     dispatched = set(run.roster or ()) | set(run.usage_by_role) | set(by_persona)
-    dispatched -= {"orchestrator", "verifier", "seams"}
+    dispatched -= {"orchestrator", "verifier", "seams", "grouper"}
     matched: dict[str, set[str]] = {}
     for persona in dispatched:
         matched[persona] = set(match(case, by_persona.get(persona, ())).expected)
@@ -507,6 +561,7 @@ def _run_variant(
             models=wrapped,  # type: ignore[arg-type]
             publish_quota=quota,
             verifier=verifier,
+            wrap_grouper=lambda _inner: SweepGrouper(index),
         )
         report = harness._report_of(case, run, mode="replay", recording=recording)
     except (FingerprintMismatch, IncompleteMeasurement, SweepInvalid) as exc:
@@ -555,8 +610,21 @@ def _completa_index(
         meters.append(meter)
         return meter  # type: ignore[return-value]
 
+    recorders: list[GroupRecorder] = []
+
+    def remembered(inner: GrouperPort | None) -> GrouperPort | None:
+        if inner is None:
+            return None
+        recorders.append(GroupRecorder(inner))
+        return recorders[-1]
+
     run = harness.run_graph_case(
-        case, settings=settings, models=replay, completa=True, wrap_verifier=measured
+        case,
+        settings=settings,
+        models=replay,
+        completa=True,
+        wrap_verifier=measured,
+        wrap_grouper=remembered,
     )
     spent = meters[0].spend if meters else {}
     call_of = meters[0].call_of if meters else {}
@@ -583,6 +651,8 @@ def _completa_index(
         spend=spend,
         files=files,
         calls=calls,
+        joined=recorders[0].joined if recorders else {},
+        joined_spend=getattr(replay.port_for("grouper"), "usage", Usage()),
     )
     factory_models = SweepModels(CaseModels.replay(models, recording, case), roster=None)
     factory_run = harness.run_graph_case(
@@ -590,6 +660,7 @@ def _completa_index(
         settings=settings,
         models=factory_models,  # type: ignore[arg-type]
         verifier=SweepVerifier(index),
+        wrap_grouper=lambda _inner: SweepGrouper(index),
     )
     factory = tuple(factory_run.roster or ()) or _factory_roster(recording)
     return index, run, factory, door

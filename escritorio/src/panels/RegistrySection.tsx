@@ -54,6 +54,7 @@ const CATALOG_DEBOUNCE_MS = 400
 const CALLER: Record<string, string> = {
   persona: 'las personas',
   bucle: 'el bucle',
+  agrupador: 'el agrupador',
   verificador: 'el verificador',
   corrector: 'el corrector',
 }

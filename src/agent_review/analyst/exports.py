@@ -74,6 +74,7 @@ _CONFIG = (
     "verifier",
     "orchestrator",
     "seams",
+    "grouper",
     "model_id",
     "guide_sha256",
     "recording",

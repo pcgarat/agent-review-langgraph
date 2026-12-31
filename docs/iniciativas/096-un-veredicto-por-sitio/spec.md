@@ -165,6 +165,53 @@ regrabación.
 `l-despensa` tiene un sitio con 15 hallazgos: es donde el verificador puede quedarse sin
 turnos o juntar de más.
 
+## Enmienda: un agrupador para los repetidos lejanos
+
+> Propuesta y aprobada por Paco el 2026-12-31. La decisión está en el
+> [ADR-0092](../../adr/0092-un-agrupador-junto-a-la-cercania.md).
+
+La cercanía no ve un repetido que está a más de cinco líneas o en otro fichero. Un modelo
+que solo lee los hallazgos sí. Lo midió otra sesión, contando parejas:
+
+| Muestra | Cercanía: junta / mezcla | Agrupador, dos pasadas unidas: junta / mezcla |
+|---|---|---|
+| PR 107, 34 hallazgos | 2 de 5 / 25 | 5 de 5 / 0 en tres uniones; 3 de 5 / 0 en otra |
+| PR 151, 30 hallazgos | 1 de 1 / 48 | 1 de 1 / 0 en dos uniones; 1 de 1 / 1 en otras dos |
+| Gold set, 130 hallazgos | 163 de 163 / 44 | 163 de 163 / 0 |
+
+Pero no puede sustituir a la cercanía, porque el tope cuenta grupos y con `hold` lo que
+queda fuera no se publica. En el PR 107, con un tope de 20:
+
+| Quién agrupa | Grupos | Fuera del tope |
+|---|---|---|
+| Cercanía | 17 | 0 |
+| Solo el agrupador | 26 | 6 |
+| Los dos | 14, el mayor de 7 hallazgos | 0 |
+
+- **D8. Se suman los dos.** Un grupo son los hallazgos unidos por cercanía o por el
+  agrupador. Que la cercanía mezcle no importa: el verificador separa los defectos (D3).
+- **D9. El agrupador propone y el verificador decide.** Solo se funde lo que el verificador
+  pone en un mismo defecto. Sigue valiendo la D6.
+- **D10. Dos pasadas de `deepseek-v4-flash-revisor`, a la vez.** Se une lo que junte
+  cualquiera. No recibe código, solo los hallazgos. Con menos de dos candidatos no se llama.
+- **D11. Si falla, la cercanía.** Una respuesta que no se entiende, un error o falta de
+  presupuesto no paran la review.
+- **D12. Grupos de 15 como mucho.** Es el mayor que ya había. Si al sumar se pasa, valen los
+  de cercanía para esos hallazgos: un grupo enorme agotaría los turnos del verificador.
+
+Se calcula una vez por review, dentro de `verify`, y de ahí salen el tope y las llamadas.
+`verify_site` pasa a admitir hallazgos de varios ficheros, con el *hunk* de cada uno. El
+modelo es un dial propio, `llm_model_grouper`, con `off` para volver a la cercanía; llega a
+las bases con una migración. Cuesta entre 0,1 y 0,3 créditos por review y tarda lo que la
+pasada más lenta, de 2 a 67 segundos.
+
+**Riesgos.** La cifra del PR 107 es optimista, porque el modelo se eligió con él. El 151 solo
+tiene una pareja repetida: prueba que no mezcla, no que lo junte todo. Y las respuestas del
+agrupador entran en las grabaciones, así que cambiar su instrucción obligará a regrabar.
+
+**Hecho cuando** un repetido en otro fichero sale una vez, un fallo del agrupador deja los
+grupos de hoy y ninguno de los 24 defectos se pierde.
+
 ## Criterios de hecho
 
 - `m-pedido` deja un hallazgo por defecto en `precio.py:8`, `cobro.py:8` y `stock.py:24`.

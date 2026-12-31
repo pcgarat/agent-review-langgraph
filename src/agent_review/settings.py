@@ -386,6 +386,16 @@ class Settings(BaseSettings):
             "No puede ser el de una persona encendida.",
         ),
     ] = "glm5.3-flash"
+    # Propone qué hallazgos son el mismo defecto antes de verificar (096 D8). El valor
+    # de fábrica es el modelo con el que se midió.
+    llm_model_grouper: Annotated[
+        str,
+        Dial(
+            "Motor",
+            "Modelo que busca hallazgos repetidos lejos o en otro fichero, antes de "
+            "verificar (motor llm). Vacío u off: solo se juntan los cercanos.",
+        ),
+    ] = "deepseek-v4-flash-revisor"
     llm_model_fixer: Annotated[
         str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm). Vacío: no corre.")
     ] = "off"

@@ -97,13 +97,14 @@ from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.chat import ChatPort
 from agent_review.ports.context import Reading, ReadingRegistry
 from agent_review.ports.fixer import FixerPort
+from agent_review.ports.grouper import GrouperPort, Grouping
 from agent_review.ports.llm import FingerprintMismatch, LlmPort
 from agent_review.ports.progress import ProgressPort
 from agent_review.ports.reviewer import ReviewerPort
 from agent_review.ports.vcs import PullRequestInfo, ReviewMarker, VcsPort
 from agent_review.ports.verifier import VerifierPort
 from agent_review.prompt_assembly import PromptCall
-from agent_review.ranking import PUBLISH_QUOTA, Block, blocks, quota, rank_key
+from agent_review.ranking import PUBLISH_QUOTA, Block, blocks, join_groups, quota, rank_key
 from agent_review.reviewer_prompts import PERSONA_ROLES
 from agent_review.scope import (
     assemble_review_context,
@@ -1145,8 +1146,8 @@ def _require_verified_for(
 def _sites(findings: Sequence[Finding]) -> list[list[Finding]]:
     """Qué hallazgos van juntos al verificador: los del mismo sitio (096 D1).
 
-    Es el único lugar que lo decide. El tope, la llamada y la fusión reciben los grupos
-    ya hechos. Los grupos, y los hallazgos de cada uno, salen en su orden de llegada.
+    Es la cercanía. `_joined_sites` le suma lo que propone el agrupador. Los grupos, y
+    los hallazgos de cada uno, salen en su orden de llegada.
     """
     position = {id(finding): index for index, finding in enumerate(findings)}
     sites = [
@@ -1155,25 +1156,52 @@ def _sites(findings: Sequence[Finding]) -> list[list[Finding]]:
     return sorted(sites, key=lambda site: position[id(site[0])])
 
 
-def _verification_candidates(
+# Hallazgos que lleva como mucho un grupo ampliado por el agrupador (096 D12): uno
+# enorme agotaría los turnos del verificador.
+_MAX_JOINED = 15
+
+
+def _joined_sites(
+    findings: Sequence[Finding], proposed: Sequence[Sequence[int]]
+) -> list[list[Finding]]:
+    """Los sitios de `_sites`, unidos por lo que propone el agrupador (096 D8, D12).
+
+    `proposed` lleva posiciones de `findings`. Si una unión pasa de `_MAX_JOINED`,
+    sus sitios se quedan como estaban.
+    """
+    sites = _sites(findings)
+    if not proposed:
+        return sites
+    position = {id(finding): index for index, finding in enumerate(findings)}
+    home = {position[id(finding)]: n for n, site in enumerate(sites) for finding in site}
+    links = join_groups(
+        [[home[index] for index in group if index in home] for group in proposed]
+        + [[n] for n in range(len(sites))]
+    )
+    joined: list[list[Finding]] = []
+    for numbers in links:
+        members = [finding for n in numbers for finding in sites[n]]
+        if len(numbers) > 1 and len(members) > _MAX_JOINED:
+            joined.extend(sites[n] for n in numbers)
+        else:
+            joined.append(sorted(members, key=lambda f: position[id(f)]))
+    return sorted(joined, key=lambda site: position[id(site[0])])
+
+
+def _eligible(
     findings: Sequence[Finding],
     *,
     grounded: set[str],
     existing: Mapping[str, VerificationResult],
     threshold: frozenset[Severity],
-    max_findings: int,
     required: Mapping[str, bool] | None = None,
     block_personas: Mapping[str, Sequence[str]] | None = None,
-) -> tuple[set[str], list[str]]:
-    """Ids a verificar y los títulos que el tope dejó fuera pese a pedirlo (065 D14).
+) -> list[Finding]:
+    """Los hallazgos que se pueden verificar, del más grave al menos.
 
-    Entra quien está en el umbral o trae `requires_verification`. El tope cuenta
-    **sitios** del código, no hallazgos (096 D2): los candidatos de un mismo bloque de
-    anclas gastan uno y entran todos, para que un defecto visto por cuatro personas no
-    deje fuera a otros tres. Los sitios van en el orden de `rank_key` de su mejor
-    candidato, sin el escalón del veredicto (073 D6): severidad, personas distintas del
-    bloque, confianza, fichero y línea. Lo que el tope deja fuera y la persona había
-    pedido se nombra en el resumen.
+    Entra quien está en el umbral o trae `requires_verification`. El orden es el de
+    `rank_key` sin el escalón del veredicto (073 D6): severidad, personas distintas del
+    bloque, confianza, fichero y línea.
     """
     asked = {finding_id for finding_id, flag in (required or {}).items() if flag}
     personas = block_personas or {}
@@ -1191,11 +1219,31 @@ def _verification_candidates(
             with_verdict=False,
         )
     )
-    # `eligible` va por gravedad, así que cada sitio sale en el orden de su mejor candidato.
-    admitted = {id(f) for site in _sites(eligible)[: max(0, max_findings)] for f in site}
-    chosen = {_finding_id(f) for f in eligible if id(f) in admitted}
-    omitted = [f.title for f in eligible if id(f) not in admitted and _finding_id(f) in asked]
-    return chosen, omitted
+    return eligible
+
+
+def _admit(
+    eligible: Sequence[Finding],
+    sites: Sequence[Sequence[Finding]],
+    *,
+    max_findings: int,
+    required: Mapping[str, bool] | None = None,
+) -> tuple[list[list[Finding]], list[str]]:
+    """Los sitios a verificar y los títulos que el tope dejó fuera pese a pedirlo (065 D14).
+
+    El tope cuenta **sitios**, no hallazgos (096 D2): los de uno gastan uno y entran
+    todos, para que un defecto visto por cuatro personas no deje fuera a otros tres.
+    `eligible` va por gravedad, así que cada sitio entra por su mejor candidato. Lo que
+    el tope deja fuera y la persona había pedido se nombra en el resumen.
+    """
+    admitted = [list(site) for site in sites[: max(0, max_findings)]]
+    inside = {id(finding) for site in admitted for finding in site}
+    omitted = [
+        finding.title
+        for finding in eligible
+        if id(finding) not in inside and (required or {}).get(_finding_id(finding))
+    ]
+    return admitted, omitted
 
 
 def _settle(
@@ -1553,6 +1601,7 @@ def build_graph(
     group_store: GroupReviewStore | None = None,
     seams_llm: LlmPort | None = None,
     seams_model: str = "",
+    grouper: GrouperPort | None = None,
     role_models: Mapping[str, str] | None = None,
     # Bloques del comentario además de los P0 (071). El worker no lo pasa; el
     # barrido del evaluador prueba otros valores (088 AF16).
@@ -1575,7 +1624,8 @@ def build_graph(
     Con puerto, solo verifica candidatos del umbral (no grounded, severidad en
     `require_verified_for`, tope `verifier_max_findings`); el umbral sale de
     `severity_gate` de la política si existe, si no de
-    `verifier_require_verified_for` (por defecto P0/P1).
+    `verifier_require_verified_for` (por defecto P0/P1). `grouper` (096 D8) propone
+    los repetidos que la cercanía no ve; sin él, un sitio son los hallazgos cercanos.
 
     `progress` (019 W10) es el puerto de progreso del worker: cada nodo se registra
     envuelto por `wrapper.node_wrapper` (el *seam* único, D2), que anota su frontera
@@ -2146,7 +2196,8 @@ def build_graph(
         """Segundo juicio adversarial (009). Sin puerto: paso directo.
 
         Una llamada por sitio del código, y los hallazgos que el verificador pone en un
-        mismo defecto quedan en uno (096 D3, D5). `verifications` conserva el veredicto
+        mismo defecto quedan en uno (096 D3, D5). Un sitio junta los hallazgos cercanos
+        y los que el agrupador cree repetidos (D8). `verifications` conserva el veredicto
         de todos. Un puerto sin `verify_site` juzga uno a uno y no funde nada.
 
         Un hallazgo refutado **sigue** en `merged` (V6), con su marca. Lee
@@ -2171,24 +2222,52 @@ def build_graph(
         results = dict(existing)
         merged = _merged(state)
         threshold = _require_verified_for(policy, verifier_require_verified_for)
-        candidates, omitted = _verification_candidates(
-            merged,
+        # El mismo hallazgo dos veces en `merged`: un solo veredicto.
+        distinct: dict[str, Finding] = {}
+        for finding in merged:
+            distinct.setdefault(_finding_id(finding), finding)
+        eligible = _eligible(
+            list(distinct.values()),
             grounded=grounded,
             existing=results,
             threshold=threshold,
-            max_findings=verifier_max_findings,
             required=state.get("requires_verification"),
             block_personas=state.get("block_personas"),
         )
-        # El mismo hallazgo dos veces en `merged`: un solo veredicto.
-        queued: dict[str, Finding] = {}
-        for finding in merged:
-            finding_id = _finding_id(finding)
-            if finding_id in candidates and finding_id not in grounded:
-                queued.setdefault(finding_id, finding)
         by_site = callable(getattr(verifier, "verify_site", None))
-        pending = list(queued.values())
-        sites = _sites(pending) if by_site else [[finding] for finding in pending]
+        # Los grupos se calculan una vez: de ellos salen el tope y las llamadas.
+        grouping = (
+            grouper.group(eligible, review_key=request.review_key)
+            if grouper is not None and by_site and verifier_max_findings > 0
+            else Grouping()
+        )
+        spent += grouping.tokens
+        if grouping.cached is not None:
+            cached += grouping.cached
+            saw_cached = True
+        near = _sites(eligible)
+        joined = _joined_sites(eligible, grouping.groups)
+        if len(joined) < len(near):
+            logger.info("Agrupador: %d sitios quedan en %d", len(near), len(joined))
+        admitted, omitted = _admit(
+            eligible,
+            joined,
+            max_findings=verifier_max_findings,
+            required=state.get("requires_verification"),
+        )
+        # Las llamadas, y los hallazgos de cada una, van en el orden de `merged`.
+        place = {finding_id: index for index, finding_id in enumerate(distinct)}
+
+        def by_place(finding: Finding) -> int:
+            return place[_finding_id(finding)]
+
+        sites = sorted(
+            (sorted(site, key=by_place) for site in admitted), key=lambda site: by_place(site[0])
+        )
+        if not by_site:
+            sites = [
+                [finding] for finding in sorted((f for site in sites for f in site), key=by_place)
+            ]
         seeds = state.get("finding_readings") or {}
         jobs: list[tuple[str, list[Finding], dict[str, Any]]] = []
         for site in sites:

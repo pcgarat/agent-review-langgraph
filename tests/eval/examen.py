@@ -485,6 +485,7 @@ def _one_pass(
             settings=settings,
             models=wrapped,  # type: ignore[arg-type]
             verifier=verifier,
+            wrap_grouper=lambda _inner: barrido.SweepGrouper(index),
         )
     except (FingerprintMismatch, IncompleteMeasurement, barrido.SweepInvalid) as exc:
         return invalid(str(exc))

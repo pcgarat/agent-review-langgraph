@@ -32,7 +32,7 @@ Tarda menos de un minuto y prueba muchas variantes de una vez. Cada fila cambia 
 |---|---|
 | `fabrica` | Nada: es la fila con la que se comparan las demás |
 | `sin:adversarial`, `con:reliability` | El grafo sin ese revisor, o con uno más |
-| `verifier_max_findings:5` | Verificar como mucho 5 sitios del código (de fábrica, 20). Los comentarios a cinco líneas o menos son un solo sitio |
+| `verifier_max_findings:5` | Verificar como mucho 5 sitios del código (de fábrica, 20). Los comentarios a cinco líneas o menos, y los que el agrupador cree repetidos, son un solo sitio |
 | `umbral:P0` | Exigir verificación solo a los P0 (de fábrica, P0, P1 y P2) |
 | `severity_gate:on_unverified=degrade` | Publicar rebajado lo que no se pudo confirmar, en lugar de retenerlo |
 | `publish_quota:4` | Un comentario con sitio para 4 bloques (de fábrica, 8) |

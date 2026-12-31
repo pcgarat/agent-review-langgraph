@@ -151,9 +151,9 @@ class LlmVerifier:
     ) -> list[VerificationResult]:
         """Juzga de una vez los hallazgos de un sitio: un resultado por hallazgo (096 D3).
 
-        Todos son del mismo fichero. Los que el modelo junta en un defecto comparten
-        veredicto y `defect_ids`; uno que la respuesta no nombra, o nombra en dos
-        defectos, queda solo y `unproven` (D6).
+        Pueden ser de varios ficheros: el modelo recibe el *hunk* de cada uno. Los que
+        junta en un defecto comparten veredicto y `defect_ids`; uno que la respuesta no
+        nombra, o nombra en dos defectos, queda solo y `unproven` (D6).
 
         `readings` (048 D6): lo que cada revisor leyó y lo que citó sin leer. Una ruta
         de `unread_cited` que no existe en `head` (o está vetada) cierra su hallazgo en
@@ -181,9 +181,7 @@ class LlmVerifier:
             finding_id: _keep_unread(list(seed.unread_cited), diff, reader)
             for finding_id, seed in seeds.items()
         }
-        file = findings[0].file
-        hunk = _hunk_for(file, diff) if diff else ""
-        ranges = {file: _hunk_ranges(hunk)} if hunk else {}
+        ranges = {file: _hunk_ranges(hunk) for file, hunk in _hunks(findings, diff).items() if hunk}
 
         results: dict[str, VerificationResult] = {}
         for finding_id, paths in unread.items():
@@ -202,17 +200,17 @@ class LlmVerifier:
             judged = self._judge(
                 asked, reader, diff=diff, review_key=review_key, seeds=seeds, unread=unread
             )
-            lines = {_finding_id(finding): finding.line for finding in asked}
+            anchors = {_finding_id(finding): finding for finding in asked}
             for result in judged:
                 # Los de un defecto comparten la evidencia: todos miran la línea del primero.
-                head = result.defect_ids[0] if result.defect_ids else result.finding_id
+                head = anchors[result.defect_ids[0] if result.defect_ids else result.finding_id]
                 evidence = complete_citations(
                     result.evidence,
                     read=result.files_read,
                     ranges=ranges,
                     text_of=lambda path: _text_of(reader, path),
-                    file=file,
-                    line=lines[head],
+                    file=head.file,
+                    line=head.line,
                 )
                 results[result.finding_id] = result.model_copy(
                     update={"diff_ranges": ranges, "evidence": evidence}
@@ -497,13 +495,14 @@ def _build_prompt(
     readings: FindingReadings,
     unread: Sequence[str],
 ) -> str:
-    """Los hallazgos del sitio, el *hunk* de su fichero y las lecturas unidas.
+    """Los hallazgos del sitio, el *hunk* de cada uno de sus ficheros y las lecturas unidas.
 
     `unread` son las rutas ya resueltas contra el diff (073 D3): si no, el modelo pide
     `worker/main.py` y el lector no lo sirve.
     """
     files = [path for path, _ in split_diff(diff)] if diff else []
-    hunk = _hunk_for(findings[0].file, diff) if diff else ""
+    hunks = _hunks(findings, diff)
+    hunk = "\n".join(block or f"(sin hunk de {file} en el diff)" for file, block in hunks.items())
     payload: dict[str, Any] = {
         "findings": [
             {
@@ -519,7 +518,7 @@ def _build_prompt(
             for finding in findings
         ],
         "diff_files": files,
-        "hunk": hunk or "(sin hunk del fichero en el diff)",
+        "hunk": hunk if any(hunks.values()) else "(sin hunk del fichero en el diff)",
         # 048 D6: lo que los revisores leyeron (`served`) y lo que citaron sin leer
         # (`unread_cited`). Para confirmar hay que leer las rutas de la segunda.
         "served": list(readings.served),
@@ -537,11 +536,12 @@ def _build_prompt(
     )
 
 
-def _hunk_for(path: str, diff: str) -> str:
-    for file_path, block in split_diff(diff):
-        if file_path == path:
-            return block
-    return ""
+def _hunks(findings: Sequence[Finding], diff: str) -> dict[str, str]:
+    """El *hunk* de cada fichero de los hallazgos, en su orden. Vacío si el diff no lo trae."""
+    served: dict[str, str] = {}
+    for path, block in split_diff(diff) if diff else ():
+        served.setdefault(path, block)
+    return {finding.file: served.get(finding.file, "") for finding in findings}
 
 
 def _finding_id(finding: Finding) -> str:

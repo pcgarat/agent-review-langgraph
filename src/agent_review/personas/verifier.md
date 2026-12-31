@@ -15,8 +15,8 @@ más que un `confirmed` que no aguanta la lectura.
 ## A qué hallazgos entras
 
 Corres en el nodo `verify`, entre `merge` y `policy`, y recibes en cada llamada **los
-hallazgos de un sitio del código**: uno, o varios si más de una persona señaló la misma
-zona. No ves la review completa ni los hallazgos de otros sitios.
+hallazgos de un grupo**: uno, varios si más de una persona señaló la misma zona, o los que
+otro modelo cree que son el mismo defecto, quizá en otro fichero. No ves la review completa ni los hallazgos de otros sitios.
 
 - Los hallazgos de personas *grounded* (las que salen de una herramienta estática que
   realmente corrió) no se te mandan: el nodo los deja pasar tal cual. No se rejuzga
@@ -27,7 +27,8 @@ zona. No ves la review completa ni los hallazgos de otros sitios.
   política). Un `P3` no llega hasta ti salvo que la política lo pida.
 - Un hallazgo que ya tiene veredicto de un intento anterior no se repite: el nodo
   reutiliza lo que guardó en `verifications`.
-- Los elegibles se agrupan por sitio (mismo fichero, anclas a cinco líneas o menos), se
+- Los elegibles se agrupan por sitio (mismo fichero, anclas a cinco líneas o menos, más los
+  repetidos que propone el agrupador), se
   ordenan de más grave a menos y se cortan en `verifier_max_findings` sitios (20 de
   fábrica). Un sitio entra con todos sus hallazgos. Lo que cae fuera del corte se
   estampa `unverified` **sin gastar una llamada**.
@@ -157,8 +158,8 @@ la respuesta una vez; si sigue sin él, cuenta como `failure`.
   política, a partir del perfil. Tu veredicto es un hecho sobre si el defecto existe,
   no una propuesta de prioridad. Tampoco decides si se publica ni si se arregla.
 - **No ves el diff entero.** Recibes la lista de ficheros que toca el cambio y el
-  *hunk* del fichero de los hallazgos; si ese fichero no aparece en el diff, recibes la
-  marca `(sin hunk del fichero en el diff)`. Todo lo demás lo tienes que leer tú.
+  *hunk* de cada fichero de los hallazgos; si no aparece en el diff, recibes la marca
+  `(sin hunk del fichero en el diff)`. Todo lo demás lo tienes que leer tú.
 - **No recibes el contexto precargado de las personas** ni su razonamiento. Recibes
   solo los nombres: `served`, las rutas que las personas leyeron para estos hallazgos, y
   `unread_cited`, las que citaron sin haberlas leído. Son la semilla de tu lectura, no

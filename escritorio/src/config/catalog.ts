@@ -519,6 +519,15 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Modelo que comprueba los hallazgos. No puede ser el mismo que el de un revisor encendido.' +
       MODEL_TAIL,
   },
+  llm_model_grouper: {
+    label: 'Modelo del agrupador',
+    section: 'nodos',
+    engine: 'llm',
+    dynamic: true,
+    help:
+      'Modelo que busca hallazgos repetidos lejos o en otro fichero antes de verificarlos. ' +
+      'Vacío o no corre: solo se juntan los que están a cinco líneas o menos.',
+  },
   llm_model_fixer: {
     label: 'Modelo del corrector',
     section: 'nodos',
@@ -672,7 +681,8 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
     integer: true,
     help:
       'Cuántos sitios del código comprueba el verificador, los más graves primero. Los hallazgos a cinco ' +
-      'líneas o menos son un solo sitio y entran todos. El resto queda sin verificar.',
+      'líneas o menos son un solo sitio y entran todos, igual que los que el agrupador cree repetidos. ' +
+      'El resto queda sin verificar.',
   },
   verifier_max_concurrent: {
     label: 'Sitios a la vez',

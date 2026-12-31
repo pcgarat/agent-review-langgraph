@@ -10,6 +10,7 @@ import harness
 import pytest
 from harness import Recording, case_fingerprint, load_case
 
+from agent_review.domain.models import AutofixClass, Finding, Owner, Severity
 from agent_review.models_registry import ModelRegistry
 from agent_review.ports.llm import LlmReply
 from agent_review.settings import Settings
@@ -343,3 +344,55 @@ def test_el_barrido_reproduce_los_defectos_grabados_y_cobra_la_llamada_una_vez()
     # Sin la persona de `a`, el defecto se queda con uno solo: no hay nada que fundir.
     sin_a = barrido.SweepVerifier(index).verify_site([b, c], repo="r", head_sha="h")
     assert [item.defect_ids for item in sin_a] == [[], []]
+
+
+def test_el_barrido_repite_los_grupos_del_agrupador_grabado() -> None:
+    # 096 D10: dos pasadas con el mismo prompt se graban y se sirven en su orden.
+    from agent_review.adapters.llm_grouper import LlmGrouper
+
+    case = load_case(REEMBOLSO)
+    recording = Recording(
+        case=case.name, case_fingerprint=case_fingerprint(case), calls={}, config="completa"
+    )
+    replies = ['{"groups": [[0, 1]]}', '{"groups": [[1, 2]]}']
+
+    class Vivo:
+        def complete(self, **kwargs: object) -> LlmReply:
+            return LlmReply(text=replies.pop(0), prompt_tokens=10, completion_tokens=5)
+
+    a, b, c, nuevo = (_en_otra_linea(name, n * 50) for n, name in enumerate(("a", "b", "c", "z")))
+    LlmGrouper(harness.RecordingLlm(Vivo(), recording, role="grouper")).group([a, b, c])
+    port = harness.ReplayLlm(recording, case, role="grouper")
+    recorder = barrido.GroupRecorder(LlmGrouper(port))
+    assert recorder.group([a, b, c]).groups == ((0, 1, 2),)
+
+    index = barrido._GroupIndex(  # noqa: SLF001
+        groups=[[a], [b], [c]],
+        sources={},
+        verdicts=[None] * 3,
+        spend=[harness.Usage()] * 3,
+        files={},
+        joined=recorder.joined,
+        joined_spend=port.usage,
+    )
+    # Con otros candidatos no hay llamada que case: los grupos se traducen.
+    grouper = barrido.SweepGrouper(index)
+    assert grouper.group([nuevo, c, a]).groups == ((1, 2),)
+    assert (grouper.usage.calls, grouper.usage.total) == (2, 30)
+    assert barrido.SweepGrouper(index).group([nuevo, c]).groups == ()
+
+
+def _en_otra_linea(name: str, line: int) -> Finding:
+    return Finding(
+        id=name,
+        title=f"titulo {name}",
+        severity=Severity.P1,
+        file="a.py",
+        line=line + 1,
+        why_it_matters="falla",
+        autofix_class=AutofixClass.ADVISORY,
+        owner=Owner.HUMAN,
+        confidence=75,
+        evidence=[f"a.py:{line + 1} x"],
+        failure_scenario="entrada -> malo",
+    )

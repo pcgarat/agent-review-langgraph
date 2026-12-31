@@ -122,9 +122,10 @@ VERIFIER_SYSTEM = (
 )
 
 VERIFIER_INSTRUCTIONS = """\
-Recibes los hallazgos de un mismo sitio del codigo. Junta en un defecto los que
-describen el mismo fallo, aunque lo cuenten con otras palabras. Dos fallos
-distintos son dos defectos. Si dudas, separalos. Cada id va en un solo defecto y
+Recibes hallazgos que pueden describir el mismo fallo: los de un mismo sitio del
+codigo y los que otro lector cree repetidos, quiza en otro fichero. Junta en un
+defecto los que describen el mismo fallo, aunque lo cuenten con otras palabras.
+Dos fallos distintos son dos defectos. Si dudas, separalos. Cada id va en un solo defecto y
 no puede faltar ninguno.
 Objeto final (cuando tengas el veredicto de todos):
 {

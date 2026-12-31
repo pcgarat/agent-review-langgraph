@@ -35,6 +35,7 @@ from agent_review.migrations import (
     bindings_to_dials,
     cheap_models_document,
     effective_max_autonomy,
+    grouper_document,
     groups_document,
     guide_document,
     impact_document,
@@ -135,6 +136,7 @@ def test_la_siembra_cubre_el_catalogo_y_es_valida() -> None:
     migrated = groups_document(orchestrator_document(output_caps_document(migrated)))
     migrated = langsmith_document(verifier_budget_document(migrated))
     migrated = orchestrator_guides_document(verifier_concurrent_document(migrated))
+    migrated = grouper_document(migrated)
     # Si falta en el documento publicado, `initial_values` usa el default del código
     # (039 D4). No hace falta sembrarlo. `0016` solo rellena claves del registro.
     # Los del analista (090 AN12) tampoco: sus valores de fábrica son provisionales, y
@@ -830,7 +832,7 @@ def test_0036_cambia_el_contrato_del_verificador_y_conserva_lo_editado() -> None
     text = prompts["verifier"]["instructions"]
     assert text.startswith("Mira primero los tests.\n")
     # El bloque nuevo es el de fábrica, y el viejo ya no está.
-    final = impact_document(migrated)["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    final = grouper_document(impact_document(migrated))["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
     contract = VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0]
     assert final.count(contract) == 1
     assert "cuando tengas veredicto" not in text
@@ -867,6 +869,32 @@ def test_0037_anade_el_impacto_y_conserva_lo_editado() -> None:
     assert impact_document(None) == {}
 
 
+def test_0038_enciende_el_agrupador_solo_si_su_modelo_esta_declarado() -> None:
+    from agent_review.node_prompts import VERIFIER_INSTRUCTIONS
+
+    modelo = "deepseek-v4-flash-revisor"
+
+    def dial(document: dict[str, object]) -> object:
+        return grouper_document(document)["llm_model_grouper"]
+
+    # Sin registro publicado manda el de fábrica, que lo declara.
+    assert dial({}) == modelo
+    assert dial({"models_registry": {"models": {modelo: {}}}}) == modelo
+    assert dial({"models_registry": {"models": {"otro": {}}}}) == "off"
+    assert dial({"models_registry": {}}) == "off"
+    assert dial({"llm_model_grouper": ""}) == ""
+
+    # El verificador deja de creer que todo es del mismo sitio.
+    seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
+    antes = impact_document(site_verdict_document({"node_prompts": seed}))
+    despues = grouper_document(antes)
+    texto = despues["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    assert texto.startswith(VERIFIER_INSTRUCTIONS.split("Objeto final", 1)[0])
+    assert grouper_document(despues) == despues
+    propio = {"node_prompts": {"verifier": {"instructions": "lo mio"}}}
+    assert grouper_document(propio)["node_prompts"] == propio["node_prompts"]
+
+
 def test_0036_un_contrato_reescrito_por_una_persona_recibe_el_nuevo_al_final() -> None:
     propio = 'Responde {"verdict": "confirmed|refuted|unproven"} y nada mas.'
     document = {"node_prompts": {"verifier": {"system": "s", "instructions": propio}}}
@@ -892,7 +920,7 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert apply_migrations(conn) == [33, 34, 35, 36, 37]
+    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)
@@ -910,15 +938,15 @@ def test_0017_una_base_nueva_y_una_tardia_dejan_los_mismos_diales(conn: Any) -> 
         "DROP TABLE IF EXISTS group_reviews, panel_sessions, panel_users, "
         "panel_config, panel_config_history, schema_migrations"
     )
-    # Sin `0033`, `0034`, `0035`, `0036` ni `0037`: cambian diales ya sembrados y van después.
-    late_ones = {17, 33, 34, 35, 36, 37}
+    # Sin las de `0033` a `0038`: cambian diales ya sembrados y van después.
+    late_ones = {17, 33, 34, 35, 36, 37, 38}
     without = tuple(migration for migration in MIGRATIONS if migration.version not in late_ones)
     assert apply_migrations(conn, without) == [
         version for version in _VERSIONS if version not in late_ones
     ]
     mid = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" in mid["models_registry"]
-    assert apply_migrations(conn) == [17, 33, 34, 35, 36, 37]
+    assert apply_migrations(conn) == [17, 33, 34, 35, 36, 37, 38]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "bindings" not in late["models_registry"]
     for role in ("correctness", "fixer", "verifier"):
@@ -1071,6 +1099,7 @@ def test_los_documentos_se_siembran_cada_uno_en_su_revision(conn: Any) -> None:
                 orchestrator_guides_document,  # 28
                 site_verdict_document,  # 36
                 impact_document,  # 37
+                grouper_document,  # 38
             ):
                 document = build(document)
             assert row["overrides"][name] == document["node_prompts"]

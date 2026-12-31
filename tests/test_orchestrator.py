@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from test_graph import FakeVcs, StaticReviewer
 
 from agent_review.adapters.llm_verifier import _with_protected_policy
@@ -21,10 +23,12 @@ from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.gate import STANDARDS_FILES
 from agent_review.graph.build import (
     _DATA_GATED_NOTE,
+    _admit,
     _downgrade_protected,
+    _eligible,
     _select_note,
+    _sites,
     _standards_probe,
-    _verification_candidates,
     build_graph,
 )
 from agent_review.orchestrator import (
@@ -282,6 +286,21 @@ def _candidato(name: str, file: str, line: int, severity: Severity = Severity.P1
         evidence=[f"{file}:{line} x"],
         failure_scenario=f"entrada mala -> {file}:{line} -> resultado malo",
     )
+
+
+def _verification_candidates(
+    findings: list[Finding],
+    *,
+    max_findings: int,
+    required: dict[str, bool] | None = None,
+    **extra: Any,
+) -> tuple[set[str], list[str]]:
+    """Lo que hace `verify` sin agrupador: ids que se verifican y títulos omitidos."""
+    eligible = _eligible(findings, required=required, **extra)
+    admitted, omitted = _admit(
+        eligible, _sites(eligible), max_findings=max_findings, required=required
+    )
+    return {str(finding.id) for site in admitted for finding in site}, omitted
 
 
 def test_el_tope_del_verificador_cuenta_sitios_y_no_hallazgos() -> None:

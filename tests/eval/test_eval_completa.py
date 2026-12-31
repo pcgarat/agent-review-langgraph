@@ -118,9 +118,9 @@ def _huella(candidata: Any) -> str:
 # Se recalculan solo si se cambia a propósito lo que `grafo` o `correctness`
 # mandan al modelo, y entonces hay que regrabar sus casos.
 _HUELLAS = {
-    "grafo": "288ea0432b065b4165d568d073e0705fd61044ad42f3812e786533e2efacefac",
+    "grafo": "9d0b0153c414421ef04db301399c82c33e80d9a481c1f9590f89b6e0bfd6c740",
     "correctness": "4ea2a2d2930ad234aec3b6594607be77fa56d355fabbf4f63bcf59945a0831e5",
-    "correctness-verificador": "76946996b6123b1dac7ff9dffc50776ac6d320134e7449638e934381999982ac",
+    "correctness-verificador": "212b34fd68bfefa50a452c2df737f3c460c8ebc6746800a409a1d22c9812dc6c",
 }
 
 

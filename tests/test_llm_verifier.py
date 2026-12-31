@@ -712,6 +712,25 @@ def test_un_sitio_gasta_una_llamada_y_reparte_un_veredicto_por_defecto(tmp_path:
     assert b.defect_ids == [], "va solo: no hay nada que fundir"
 
 
+def test_un_grupo_de_varios_ficheros_recibe_el_hunk_de_cada_uno(tmp_path: Path) -> None:
+    # 096 D8: el agrupador junta hallazgos de ficheros distintos.
+    otro = DIFF.replace(APP, "src/otro.py")
+    llm = ScriptedLlm(_defects({"ids": ["a", "b", "c"]}))
+    a, b = _sitio("a", "b")
+    c = a.model_copy(update={"id": "c", "file": "src/sin_diff.py"})
+    results = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify_site(
+        [a, b.model_copy(update={"file": "src/otro.py"}), c],
+        repo="r",
+        head_sha="abc",
+        diff=DIFF + otro,
+    )
+    payload = json.loads(llm.calls[0]["prompt"].split("Hallazgos a verificar:\n", 1)[1])
+    assert DIFF.strip() in payload["hunk"] and otro.strip() in payload["hunk"]
+    assert "(sin hunk de src/sin_diff.py en el diff)" in payload["hunk"]
+    assert all(set(item.diff_ranges) == {APP, "src/otro.py"} for item in results)
+    assert results[0].defect_ids == ["a", "b", "c"]
+
+
 def test_un_id_sin_nombrar_o_repetido_se_pide_otra_vez_y_si_no_queda_solo(tmp_path: Path) -> None:
     from agent_review.adapters.llm_verifier import NO_VERDICT_REPEATED, NO_VERDICT_UNNAMED
 

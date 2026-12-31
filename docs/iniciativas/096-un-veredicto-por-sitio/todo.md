@@ -30,6 +30,18 @@
 **Checkpoint B.** Tests en verde y ningún defecto perdido en la simulación. Que el modelo
 agrupe bien se comprueba en el bloque C.
 
+## Bloque D — el agrupador (enmienda, va antes de VS9)
+
+- [x] **VS11** Adaptador `llm_grouper`: dos pasadas unidas, sin código, que nunca paran la
+      review (D10, D11). Tests de la respuesta, los fallos y el presupuesto.
+- [x] **VS12** `verify` suma el agrupador a la cercanía una sola vez, con 15 por grupo como
+      mucho, y `verify_site` admite varios ficheros (D8, D9, D12).
+- [x] **VS13** Dial `llm_model_grouper`, migración `0038`, ADR-0092, banco, barrido y examen,
+      documentos vivos y escritorio.
+
+**Checkpoint D.** Tests en verde. Que no se pierda ninguno de los 24 defectos se comprueba en
+VS10.
+
 ## Bloque C — cierre
 
 - [x] **VS4** Traer la rama de los modelos baratos (`0034`) y resolver las versiones de los
@@ -37,4 +49,5 @@ agrupe bien se comprueba en el bloque C.
 - [ ] **VS9** Regrabar los siete casos en `grafo` y `completa`. Gasta modelo: lo confirma
       una persona.
 - [ ] **VS10** Medir, `make ci` en verde y cerrar la spec. Contar cuántos confirmados sin
-      escenario completo son reales con el verificador nuevo (D7).
+      escenario completo son reales con el verificador nuevo (D7), y mirar si fundir entre ficheros cambia lo
+      que casa con las etiquetas.

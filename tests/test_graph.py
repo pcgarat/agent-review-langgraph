@@ -2842,7 +2842,7 @@ def _sitio(name: str, line: int = 3, severity: Severity = Severity.P1, **fields)
     )
 
 
-def _corre_sitio(verifier, por_persona: dict[str, list[Finding]], grounded=()):
+def _corre_sitio(verifier, por_persona: dict[str, list[Finding]], grounded=(), **argumentos):
     class Grounded(StaticReviewer):
         grounded = True
 
@@ -2856,6 +2856,7 @@ def _corre_sitio(verifier, por_persona: dict[str, list[Finding]], grounded=()):
             policy=PolicyEngine.from_file("tests/fixtures/autonomy.yaml"),
             verifier=verifier,
             verifier_require_verified_for=["P0", "P1", "P2"],
+            **argumentos,
         )
         .compile()
         .invoke(
@@ -2896,6 +2897,58 @@ def test_los_hallazgos_de_un_defecto_quedan_en_uno_con_una_llamada() -> None:
     # El orden del cupo sigue contando a las tres personas que lo vieron.
     block = next(b for b in publication_plan(result).inside if b.head.id == "b")
     assert block.personas == {"correctness", "security", "testing"}
+
+
+class _Agrupador:
+    """Junta los hallazgos de cada grupo de ids."""
+
+    def __init__(self, *groups: tuple[str, ...]) -> None:
+        self.groups = groups
+        self.seen: list[list[str]] = []
+
+    def group(self, findings, *, review_key: str = ""):
+        from agent_review.ports.grouper import Grouping
+
+        ids = [finding.id for finding in findings]
+        self.seen.append(ids)
+        return Grouping(
+            groups=tuple(tuple(ids.index(name) for name in group) for group in self.groups),
+            tokens=5,
+        )
+
+
+def test_un_repetido_en_otro_fichero_sale_una_vez() -> None:
+    # 096 D8: la cercanía no lo ve; el agrupador lo propone y el verificador lo funde.
+    por_persona = {
+        "correctness": [_sitio("causa")],
+        "security": [_sitio("sintoma", 80, file="src/otro.php")],
+        "testing": [_sitio("suelto", 40)],
+    }
+    agrupador = _Agrupador(("causa", "sintoma"))
+    verifier = _SiteVerifier(("causa", "sintoma"))
+    result = _corre_sitio(verifier, por_persona, grouper=agrupador, verifier_max_findings=2)
+    assert len(agrupador.seen) == 1, "se calcula una vez por review"
+    # El tope cuenta el grupo: con 2 entran los tres hallazgos.
+    assert sorted(map(sorted, verifier.sites)) == [["causa", "sintoma"], ["suelto"]]
+    assert len(result["merged"]) == 2
+    assert result["node_tokens"]["verify"] == 7 * 2 + 5
+    # 096 D9: si el verificador dice que son dos defectos, siguen siendo dos.
+    result = _corre_sitio(_SiteVerifier(), por_persona, grouper=agrupador)
+    assert {finding.id for finding in result["merged"]} == {"causa", "sintoma", "suelto"}
+
+
+def test_sin_verificador_por_sitio_o_sin_tope_no_se_llama_al_agrupador() -> None:
+    class UnoAUno:
+        name = "verifier"
+
+        def verify(self, finding, **kwargs):
+            return _SiteVerifier().verify_site([finding])[0]
+
+    por_persona = {"correctness": [_sitio("a")], "security": [_sitio("b", 90)]}
+    agrupador = _Agrupador(("a", "b"))
+    _corre_sitio(UnoAUno(), por_persona, grouper=agrupador)
+    _corre_sitio(_SiteVerifier(), por_persona, grouper=agrupador, verifier_max_findings=0)
+    assert agrupador.seen == []
 
 
 def test_dos_defectos_del_mismo_sitio_no_se_tapan() -> None:

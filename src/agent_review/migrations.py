@@ -2629,6 +2629,44 @@ def _impact(conn: Any) -> None:
     _write_revision(conn, impact_document, "migracion-0037")
 
 
+# La 096 suma un agrupador: un grupo ya no es siempre un sitio del código.
+_VERIFIER_INTRO_0036 = """\
+Recibes los hallazgos de un mismo sitio del codigo. Junta en un defecto los que
+describen el mismo fallo, aunque lo cuenten con otras palabras. Dos fallos
+distintos son dos defectos."""
+_VERIFIER_INTRO_0038 = """\
+Recibes hallazgos que pueden describir el mismo fallo: los de un mismo sitio del
+codigo y los que otro lector cree repetidos, quiza en otro fichero. Junta en un
+defecto los que describen el mismo fallo, aunque lo cuenten con otras palabras.
+Dos fallos distintos son dos defectos."""
+_GROUPER_MODEL_0038 = "deepseek-v4-flash-revisor"
+
+
+def grouper_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0038`: el dial del agrupador y la entrada del verificador.
+
+    El dial se queda en `off` si el registro publicado no declara el modelo: con un
+    modelo sin declarar no arrancaría ninguna review. No pisa un valor ya publicado. El
+    texto del verificador solo cambia si conserva la frase de la `0036`.
+    """
+    document = dict(published or {})
+    registry = document.get("models_registry")
+    models = registry.get("models") if isinstance(registry, Mapping) else None
+    missing = isinstance(registry, Mapping) and _GROUPER_MODEL_0038 not in (models or {})
+    document.setdefault("llm_model_grouper", "off" if missing else _GROUPER_MODEL_0038)
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if isinstance(raw, Mapping) and isinstance(body, Mapping) and isinstance(text, str):
+        updated = text.replace(_VERIFIER_INTRO_0036, _VERIFIER_INTRO_0038, 1)
+        document["node_prompts"] = {**raw, "verifier": {**body, "instructions": updated}}
+    return document
+
+
+def _grouper(conn: Any) -> None:
+    _write_revision(conn, grouper_document, "migracion-0038")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2667,6 +2705,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(35, "gate_verifica_p2_y_retiene", _verified_gate),
     Migration(36, "un_veredicto_por_defecto", _site_verdict),
     Migration(37, "impacto_del_defecto", _impact),
+    Migration(38, "agrupador_de_repetidos", _grouper),
 )
 
 

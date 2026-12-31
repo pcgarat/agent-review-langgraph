@@ -617,6 +617,7 @@ def graph_config(name: str = CONFIG_GRAFO) -> dict[str, object]:
         "verifier": bool(registry.model_for("verifier")),
         "orchestrator": bool(registry.model_for("orchestrator")),
         "seams": bool(registry.model_for("seams")),
+        "grouper": bool(registry.model_for("grouper")),
         "roster": roster,
         "model_id": registry.model_for(ROLE) or "",
         "guide_sha256": "sha256:" + hashlib.sha256(prompts.encode("utf-8")).hexdigest(),

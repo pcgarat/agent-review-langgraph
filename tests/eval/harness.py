@@ -53,6 +53,7 @@ from agent_review.models_config import REVIEW_ROLES
 from agent_review.orchestrator import _CONTRACTS as ORCHESTRATOR_CONTRACTS
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, ContextLimits, is_denied
+from agent_review.ports.grouper import GrouperPort
 from agent_review.ports.llm import (
     FingerprintMismatch,
     JsonMode,
@@ -70,6 +71,7 @@ from agent_review.profile import context_denylist, load_profile
 from agent_review.ranking import PUBLISH_QUOTA
 from agent_review.review_assembly import (
     graph_arguments,
+    llm_grouper,
     llm_verifier,
     persona_reviewers,
     persona_roles,
@@ -1760,7 +1762,7 @@ class CaseModels:
 # Grabación completa (088 AF12): un modo del harness, no del producto.
 # ---------------------------------------------------------------------------
 
-# Sin tope de candidatos del verificador: el corte de `_verification_candidates`
+# Sin tope de candidatos del verificador: el corte de `_admit`
 # no deja fuera a nadie.
 COMPLETA_SIN_TOPE = sys.maxsize
 # Lo que la grabación completa pone en lugar de la respuesta de `depth` y de
@@ -2193,6 +2195,7 @@ def run_graph_case(
     publish_quota: int = PUBLISH_QUOTA,
     verifier: VerifierPort | None = None,
     wrap_verifier: Callable[[VerifierPort], VerifierPort] | None = None,
+    wrap_grouper: Callable[[GrouperPort | None], GrouperPort | None] | None = None,
 ) -> Run:
     """Corre el **grafo de producción** sobre el caso (088 AF3).
 
@@ -2209,6 +2212,8 @@ def run_graph_case(
     barrido adjunta veredictos grabados y no re-sirve `ReplayLlm` por huella.
     Sin él, el comportamiento no cambia. `wrap_verifier` envuelve el que se monta:
     el barrido mide así lo que gasta cada veredicto de la grabación completa.
+    `wrap_grouper` hace lo mismo con el agrupador, y puede sustituirlo: una variante
+    con otros candidatos no casaría con su llamada grabada.
 
     `publish_quota` es el cupo del comentario (088 AF16). Por defecto el de
     fábrica. El worker no lo pasa; el barrido sí. El mismo valor llega a
@@ -2256,6 +2261,8 @@ def run_graph_case(
         tooling_source=_NoTooling(),
     )
     skip_replay_waits(reviewers, models)
+    # Verificador y agrupador gastan del mismo contador, como en el worker.
+    verify_budget = None if completa else InMemoryBudget(settings.verifier_budget_tokens)
     if verifier is None:
         verifier_llm = models.port_for("verifier")
         verifier = (
@@ -2265,11 +2272,23 @@ def run_graph_case(
                 settings,
                 llm=verifier_llm,
                 open_reader=reader,
-                budget=None if completa else InMemoryBudget(settings.verifier_budget_tokens),
+                budget=verify_budget,
             )
         )
     if wrap_verifier is not None and verifier is not None:
         verifier = wrap_verifier(verifier)
+    grouper_llm = models.port_for("grouper")
+    grouper: GrouperPort | None = (
+        None
+        if grouper_llm is None
+        else llm_grouper(
+            settings,
+            llm=grouper_llm,
+            budget=verify_budget,
+        )
+    )
+    if wrap_grouper is not None:
+        grouper = wrap_grouper(grouper)
     arguments = graph_arguments(
         settings,
         models=models,
@@ -2277,6 +2296,7 @@ def run_graph_case(
         vcs=vcs,
         reviewers=reviewers,
         verifier=verifier,
+        grouper=grouper,
         policy=review_policy(goldset_settings(settings)),
         verification_enabled=False,
     )
@@ -2301,9 +2321,10 @@ def run_graph_case(
     coverage = state.get("coverage")
     plan = publication_plan(state, publish_quota=publish_quota)
     usage = models.usage()
-    extra = getattr(verifier, "usage", None)
-    if isinstance(extra, Usage):
-        usage.merge(extra)
+    for port in (verifier, grouper):
+        extra = getattr(port, "usage", None)
+        if isinstance(extra, Usage):
+            usage.merge(extra)
     roster = state.get("skill_roster")
     if not isinstance(roster, dict):
         roster = state.get("admitted_personas")
@@ -2321,7 +2342,7 @@ def run_graph_case(
         usage=usage.as_dict(),
         operations=operations,
         groups=len(state.get("groups") or []),
-        usage_by_role=_usage_by_role(models, verifier),
+        usage_by_role=_usage_by_role(models, verifier, grouper),
         roster=dict(roster) if isinstance(roster, dict) else None,
         declined=tuple(str(role) for role in state.get("declined_personas") or ()),
         tools=bool(tools_roles),
@@ -2334,12 +2355,13 @@ def run_graph_case(
 
 
 def _usage_by_role(
-    models: CaseModels, verifier: VerifierPort | None
+    models: CaseModels, verifier: VerifierPort | None, grouper: GrouperPort | None
 ) -> dict[str, dict[str, int | None]]:
     found = models.usage_by_role()
-    extra = getattr(verifier, "usage", None)
-    if isinstance(extra, Usage) and extra.total:
-        found["verifier"] = {**extra.as_dict(), "calls": extra.calls}
+    for role, port in (("verifier", verifier), ("grouper", grouper)):
+        extra = getattr(port, "usage", None)
+        if isinstance(extra, Usage) and extra.total:
+            found[role] = {**extra.as_dict(), "calls": extra.calls}
     return found
 
 

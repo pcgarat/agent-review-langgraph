@@ -41,6 +41,7 @@ _CATALOG = {
     "llm_model_learnings",
     "llm_model_deployment_verification",
     "llm_model_verifier",
+    "llm_model_grouper",
     "llm_model_fixer",
     "llm_model_orchestrator",
     "llm_model_seams",

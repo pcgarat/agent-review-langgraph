@@ -224,7 +224,9 @@ function VerifierPage() {
         —el <Text code>severity_gate</Text> de la política si lo trae; si no, el dial{' '}
         <Text code>verifier_require_verified_for</Text>—, que no tengan ya veredicto, y hasta{' '}
         <Text code>verifier_max_findings</Text> sitios del código (los hallazgos a cinco líneas o
-        menos son uno solo y entran todos). El resto se estampa <Text code>unverified</Text> sin
+        menos son uno solo y entran todos). Otro modelo, el de{' '}
+        <Text code>llm_model_grouper</Text>, une además los que parecen el mismo defecto lejos o en
+        otro fichero. El resto se estampa <Text code>unverified</Text> sin
         gastar una llamada. Un reintento del nodo lee <Text code>verifications</Text> y no repite los
         que ya juzgó.
       </Paragraph>
@@ -241,7 +243,7 @@ function VerifierPage() {
         El mensaje de usuario es el prompt publicado y, detrás, el encabezado{' '}
         <Text code>Hallazgos a verificar:</Text> y un JSON con los hallazgos del sitio (id,
         título, severidad, fichero, línea, <Text code>why_it_matters</Text>, evidencias y escenario),
-        la lista de ficheros del diff y el hunk de su fichero. Si ese fichero no está en
+        la lista de ficheros del diff y el hunk de cada uno de sus ficheros. Si ninguno está en
         el diff, el hunk es la marca <Text code>(sin hunk del fichero en el diff)</Text>. No se le
         manda el diff entero ni el <Text code>ReviewContext</Text> de los revisores.
       </Paragraph>

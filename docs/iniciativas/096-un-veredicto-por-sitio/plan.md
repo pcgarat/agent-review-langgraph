@@ -22,12 +22,18 @@ el porqué, en la [spec](spec.md).
 - **Las grabaciones de hoy no sirven con el contrato nuevo.** La fusión se mide antes de
   regrabar con los veredictos grabados y las etiquetas del gold set.
 
+- **El agrupador se llama dentro de `verify`, una vez.** De sus grupos salen el tope y las
+  llamadas. En el banco sus dos pasadas van en serie, para que la grabación se reproduzca.
+- **El barrido y el examen no reproducen su llamada, sino sus grupos.** Otra variante tiene
+  otros candidatos y su *prompt* no casaría.
+
 ## Orden y dependencias
 
 1. Corte A.
 2. Corte B.
 3. Traer a la rama los modelos baratos (migración `0034`), para no regrabar con los caros.
-4. Regrabar los siete casos en `grafo` y `completa`, con la confirmación del gasto por una persona.
+4. El agrupador (enmienda, D8–D12): cambia lo que recibe el verificador, así que va antes.
+5. Regrabar los siete casos en `grafo` y `completa`, con la confirmación del gasto por una persona.
 
 ## Checkpoints
 
