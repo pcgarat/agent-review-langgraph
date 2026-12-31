@@ -145,14 +145,48 @@ review, el 2026-12-31. Entre 285 k y 391 k tokens cada una.
 - Refutó con razón un `P2` que la review del 31 publicó: «la relectura puede pisar la ficha de
   otra candidata». Cada candidata abre su propio panel, así que no puede pasar.
 
+### Dos reviews completas (D15 a D17)
+
+Dos corridas `llm` sobre `c799729` el 2026-12-31, sin publicar. Se comparan con la `llm` del 27,
+que revisó ese mismo commit. La del 31 revisó otro posterior y no sirve de referencia.
+
+| | `llm` 27 | Primera | Segunda |
+|---|---|---|---|
+| Profundidad: revisores | completa | parcial: 3 | completa: 10 |
+| Quedan tras la unión | 28 | 13 | 14 |
+| Se publican | 11 | 6 | 6 |
+| Refutados | 4 | 4 | 4 |
+| Sin ancla | — | 0 | 0 |
+| Tokens | 4,1 M | 1,5 M | 3,2 M |
+
+Lo que la del 27 publicó y está en la referencia:
+
+| Defecto | Primera | Segunda |
+|---|---|---|
+| La rama nueva: el push sin upstream | encontrado y refutado | publicado |
+| La relectura que falla tras hacer oficial | publicado, con otro síntoma | no encontrado |
+| `created`: el commit que no se hace si el fichero ya estaba igual | encontrado y refutado | encontrado y refutado |
+| Se sube algo distinto de lo confirmado (comentario 4) | no encontrado | no encontrado |
+
+- **El criterio de E no se cumple.** Las dos pierden defectos que la del 27 publicó.
+- La unión sí hace su parte: quedan la mitad de hallazgos y ninguno se pierde por el ancla.
+- En la segunda, solo uno de los seis publicados es de la referencia. Cuatro no se sostienen en
+  el código: el botón de subir y el de hacer oficial esperan con el diálogo cargando, git rechaza
+  un push si el remoto avanzó, y el commit lleva solo su ruta. El otro es de estilo.
+- En la primera, «el preview de push no se niega con HEAD separado» también es falso: `_branch`
+  lanza el error.
+- Con dos corridas, y una de ellas parcial, no se separa el efecto de la 098 de la variación
+  entre pasadas. Lo que falla está en los revisores, el verificador y la elección de
+  profundidad, que esta iniciativa no cambia.
+
 ## Riesgos
 
 - **El gold set no ve este fallo.** En sus 59 ficheros hay cinco líneas añadidas triviales.
   Lo cubren tests con la forma del PR 137.
 - **Seis de las catorce grabaciones oficiales dejan de casar con A**, porque cambian las líneas o
   los hallazgos que ven el cuaderno y el agrupador: `l-despensa` (completa y grafo),
-  `l-inventario` (completa), `l-nomina` (grafo) y `m-sesion` (completa y grafo). El CI de la
-  rama está en rojo hasta regrabarlas.
+  `l-inventario` (completa), `l-nomina` (grafo) y `m-sesion` (completa y grafo). La 098
+  se mergeó sin regrabarlas, así que el CI de `main` está en rojo hasta que se haga.
 - **Más trabajo para el verificador, sin medir.** Le llega lo que L0 tiraba, y el motor `llm`
   no guardaba cuántos eran: lo dirá E. Va al final del tope, así que no desplaza a nadie.
 - **Un hallazgo cierto que cita mal y nadie confirma no se publica.** Se ve en la ficha.
