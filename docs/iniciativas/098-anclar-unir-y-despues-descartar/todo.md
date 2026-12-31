@@ -12,7 +12,7 @@
 - [x] **AL2** Estado `unanchored`, `gate:unanchored` y aviso en la selección de `claude`
       (D4–D7).
 - [x] **AL3** Una unión de más de quince se parte por grupos (D8).
-- [ ] **AL4** Rehacer las seis grabaciones. Lo confirma una persona, porque cuesta créditos.
+- [x] **AL4** Rehacer las seis grabaciones. Lo confirma una persona, porque cuesta créditos.
 
 **Checkpoint.** `make ci` en verde.
 
