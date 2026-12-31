@@ -1,4 +1,4 @@
-Última modificación: 2026-12-30 | Creado: 2026-12-27
+Última modificación: 2026-12-31 | Creado: 2026-12-27
 
 # Tareas — El analista trabaja solo desde el escritorio (090)
 
@@ -7,7 +7,8 @@
 
 ## Requisitos de una persona
 
-- [x] **AN0** Proteger `main`: PR, CI en verde, también para administradores.
+- [x] **AN0** Proteger `main`: PR, CI en verde, también para administradores. Repuesta el
+      2026-12-31, que había desaparecido, y con la rama al día obligatoria.
 - [ ] **AN1** *(humana)* Crear el token de GitHub del analista (solo este repo, `contents`
       y `pull_requests` en escritura). Se guarda cuando AN9 le dé su sitio.
 
@@ -74,16 +75,27 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque E — automático
 
-- [ ] **AN16** Dial `analyst_autonomy` y la puerta de D9, con cinco apartados como mínimo.
+- [x] **AN16** Dial `analyst_autonomy` y la puerta de D9, con cinco apartados como mínimo.
       Un test por cada condición que falta.
-- [ ] **AN17** `aplica`: publicar la configuración con la sesión como autora, y «Deshacer».
+- [x] **AN17** `aplica`: publicar la configuración con la sesión como autora, y «Deshacer».
+- [x] **AN22** El `juez` mide sobre la configuración publicada (enmienda de D6 del
+      2026-12-31), y el veredicto guarda la revisión. La puerta compara con ella.
+- [x] **AN23** Todos los tokens se ponen desde el escritorio y enseñan sus cuatro últimos
+      caracteres, solo a un operador: Arranque, Repositorio y Credenciales. Los bearers que
+      genera el sistema también se pueden cambiar, con 16 caracteres como mínimo.
 - [ ] **AN18** `aplica-todo`: *auto-merge* con el CI en verde, nunca si cambian las
       dependencias. Activar *auto-merge* en el repo.
-- [ ] **AN19** Lanzamiento tras una medición que empeora y cada noche, con el tope diario.
+      **Hecho el código** (2026-12-31), con GitHub simulado: pide el *auto-merge* del commit
+      medido y se niega si `main` no exige un check. **Falta** activar
+      *Allow auto-merge* en el repo, que hoy está apagado.
+- [x] **AN19** Lanzamiento tras una medición que empeora y cada noche, con el tope diario.
 
-**Checkpoint E.** Una mejora se publica sola y se deshace.
+**Checkpoint E.** Una mejora se publica sola y se deshace. Probado con dobles; con una
+sesión real espera a AN1, AN3 y AN21.
 
 ## Bloque F — cierre
 
 - [ ] **AN20** Documentos vivos, ayuda, `CONTEXT.md` y las enmiendas de la 088 (no-objetivo,
       D14 y D15). Spec a `implementada`.
+      Hechos los documentos y las enmiendas (2026-12-31). **Falta** pasar la spec a
+      `implementada`, que espera a la sesión real y a las tareas humanas.

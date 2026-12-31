@@ -565,7 +565,7 @@ def test_la_memoria_dice_que_se_probo_y_si_acabo_en_pr(bench: Bench) -> None:
     bench.close(empty, FAILED)
     done = bench.session()
     # De lo que dijo el `juez` solo sale si la aceptó (D7).
-    verdict = {"verdict": "empeora", "reason": "MOTIVO", "held": {"factory": {"recall": 0.123}}}
+    verdict = {"verdict": "empeora", "reason": "MOTIVO", "held": {"current": {"recall": 0.123}}}
     bench.close(done, DONE, tried=tried, verdict=verdict, **hidden)
 
     prepared, files = _inputs(bench)
@@ -704,3 +704,29 @@ def test_un_home_sin_permisos_no_bloquea_la_sesion_siguiente(bench: Bench) -> No
     bench.close(first)
     prepared = bench.workspace.prepare(bench.session())
     bench.claude(prepared, 'test -z "$(ls -A "$HOME/tmp")" && test ! -e "$HOME/.config/git"')
+
+
+# --- Si la base ha cambiado desde la medida (AN16) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "cambia"),
+    [
+        ("docs/nota.md", False),
+        ("escritorio/src/x.ts", False),
+        ("src/agent_review/graph.py", True),
+        ("tests/eval/gold/s-uno/labels.yaml", True),
+    ],
+)
+def test_main_solo_cuenta_como_cambiado_si_toca_la_medida(
+    bench: Bench, path: str, cambia: bool
+) -> None:
+    prepared = bench.workspace.prepare(bench.session())
+    assert not bench.workspace.moved(prepared.base_sha)
+    _commit(bench.origin, path, "otra cosa\n")
+    assert bench.workspace.moved(prepared.base_sha) is cambia
+
+
+def test_sin_commit_de_partida_no_se_da_por_bueno(bench: Bench) -> None:
+    with pytest.raises(AnalystError, match="de qué commit"):
+        bench.workspace.moved("")

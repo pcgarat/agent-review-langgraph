@@ -269,6 +269,7 @@ ANALYST_JUDGE_CALLS_MAX = 20_000
 ANALYST_TIMEOUT_MIN_S = 300.0
 ANALYST_TIMEOUT_MAX_S = 21600.0
 ANALYST_DAILY_CALLS_MAX = 50_000
+ANALYST_HOUR_MAX = 23
 
 
 class Settings(BaseSettings):
@@ -559,6 +560,30 @@ class Settings(BaseSettings):
             "juez. A una sesión nueva solo le toca lo que queda.",
         ),
     ] = 7000
+    # Qué se aplica sin una persona (090 D8). La sesión lleva el suyo y al acabar vale el
+    # más bajo de los dos: bajarlo frena también a la que está en marcha.
+    analyst_autonomy: Annotated[
+        Literal["propone", "aplica", "aplica-todo"],
+        Dial(
+            "Analista",
+            "Qué hace una sesión con una mejora que el juez confirma. propone: abre el PR y "
+            "nada más. aplica: además publica los ajustes. aplica-todo: también acepta el PR "
+            "cuando el CI está en verde.",
+        ),
+    ] = "propone"
+    # Publicarlo autoriza el gasto de las sesiones que salgan (090 D11, D12).
+    analyst_launch: Annotated[
+        Literal["mano", "empeora", "noche", "empeora-y-noche"],
+        Dial(
+            "Analista",
+            "Cuándo sale una sesión sola: nunca (mano), tras una medición que empeora, cada "
+            "noche o en los dos casos. Gasta modelo sin preguntar.",
+        ),
+    ] = "mano"
+    analyst_launch_hour: Annotated[
+        int,
+        Dial("Analista", "Hora UTC, de 0 a 23, a la que sale la sesión de cada noche."),
+    ] = 2
     # Modelo con el que el worker sondea el gateway del clúster para soltar lo
     # aparcado como `gateway`. No elige el modelo de una review: eso es `claude_model`.
     claude_gateway_model: Annotated[

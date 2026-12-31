@@ -136,6 +136,8 @@ def test_lanzar_crea_la_sesion_y_encola_su_id(panel: Panel) -> None:
         "judge_max_calls": 300,
         "timeout_s": 600,
         "model": "",
+        "origin": "mano",
+        "autonomy": "propone",
     }
     assert body["usage"] == {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
     assert "report" not in body
@@ -152,6 +154,8 @@ def test_sin_topes_se_usan_los_publicados(panel: Panel) -> None:
         "judge_max_calls": 300,
         "timeout_s": 900,
         "model": "opus",
+        "origin": "mano",
+        "autonomy": "propone",
     }
 
 
@@ -380,6 +384,9 @@ def test_la_lista_trae_la_abierta_y_los_topes(panel: Panel) -> None:
         "daily_max_calls": 600,
         "calls_today": 12,
         "model": "",
+        "autonomy": "propone",
+        "launch": "mano",
+        "launch_hour": 2,
     }
 
 
@@ -564,3 +571,64 @@ def test_los_diales_se_comprueban_al_publicar(
         with pytest.raises(ConfigError) as caught:
             publishable_value(name, value)
         assert caught.value.field == name
+
+
+# --- Lo que se aplicó solo y «Deshacer» (AN17) ----------------------------------------
+
+
+def _publicada(panel: Panel) -> AnalystSession:
+    """Una sesión cerrada que publicó un dial."""
+    panel.publicar(llm_max_findings=20)
+    current = panel.config.read()
+    done = panel.config.publish(
+        expected=current.revision, overrides={"llm_max_findings": 7}, actor="analista an-x"
+    )
+    session = panel.gastar(1)
+    session.applied = {
+        "level": "aplica",
+        "revision": done.revision,
+        "changed": ["llm_max_findings"],
+        "auto_merge": False,
+        "missing": [],
+    }
+    panel.store.save(session)
+    return session
+
+
+def test_el_nivel_publicado_viaja_en_la_sesion(panel: Panel) -> None:
+    panel.publicar(analyst_autonomy="aplica", analyst_launch="noche", analyst_launch_hour=4)
+    assert panel.lanzar().json()["request"]["autonomy"] == "aplica"
+    limits = panel.get().json()["limits"]
+    assert (limits["autonomy"], limits["launch"], limits["launch_hour"]) == ("aplica", "noche", 4)
+
+
+def test_deshacer_devuelve_el_valor_y_queda_en_la_sesion(panel: Panel) -> None:
+    session = _publicada(panel)
+    response = panel.post(f"/{session.id}/undo")
+    assert response.status_code == 200
+    current = panel.config.read()
+    assert (current.overrides["llm_max_findings"], current.actor) == (20, "ana")
+    undone = {"revision": current.revision, "actor": "ana"}
+    assert response.json()["applied"]["undone"] == undone
+    assert panel.get(f"/{session.id}").json()["applied"]["undone"] == undone
+    again = panel.post(f"/{session.id}/undo")
+    assert (again.status_code, again.json()["code"]) == (409, "undo")
+    assert panel.config.read().revision == current.revision
+
+
+def test_deshacer_no_pisa_un_cambio_posterior(panel: Panel) -> None:
+    session = _publicada(panel)
+    panel.publicar(llm_max_findings=9)
+    response = panel.post(f"/{session.id}/undo")
+    assert response.status_code == 409
+    assert "llm_max_findings" in response.json()["detail"]
+    assert panel.config.read().overrides["llm_max_findings"] == 9
+
+
+def test_deshacer_pide_operador_y_una_sesion_terminada(panel: Panel) -> None:
+    session = _publicada(panel)
+    assert panel.post(f"/{session.id}/undo", user="leo").status_code == 403
+    assert panel.config.read().overrides["llm_max_findings"] == 7
+    abierta = panel.lanzar().json()["id"]
+    assert panel.post(f"/{abierta}/undo").json()["code"] == "open"
+    assert panel.post("/an-00000000/undo").status_code == 404

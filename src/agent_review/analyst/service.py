@@ -28,6 +28,7 @@ from agent_review.analyst.model import (
 from agent_review.analyst.ports import (
     AnalystQueue,
     AnalystStore,
+    Applier,
     ClaudeWorker,
     GatewayAdmin,
     Guard,
@@ -55,6 +56,7 @@ class Service:
     guard: Guard
     judge: JudgeDesk
     publisher: Publisher
+    applier: Applier
     body: Callable[[AnalystSession, GuardResult], str]
     # Los secretos de este proceso, leídos en cada sesión: el token de Claude cambia.
     secrets: Callable[[], Sequence[str]]
@@ -187,7 +189,27 @@ class Service:
             body=self.body(session, result),
             secrets=secrets,
         )
+        self._apply(session, result, secrets)
         self._finish(session, DONE)
+
+    def _apply(self, session: AnalystSession, result: GuardResult, secrets: list[str]) -> None:
+        """Con el PR abierto la sesión ya vale: un fallo aquí no la hace fallida."""
+        # Guardado antes: un reinicio a mitad no pierde la dirección del PR.
+        self.store.save(session)
+        try:
+            session.applied = self.applier.apply(session, result, secrets)
+        except Exception as exc:
+            logger.error("No se pudo aplicar %s: %s", session.id, type(exc).__name__)
+            session.applied = {
+                "level": session.request.autonomy,
+                "missing": [f"fallo inesperado al aplicar ({type(exc).__name__})"],
+            }
+        if session.applied.get("revision"):
+            text = f"Publicada la revisión {session.applied['revision']} de Configuración"
+            self._event(session.id, {"at": time.time(), "kind": "estado", "text": text})
+        if session.applied.get("auto_merge"):
+            text = "GitHub aceptará el PR cuando el CI esté en verde"
+            self._event(session.id, {"at": time.time(), "kind": "estado", "text": text})
 
     def _watch(self, session: AnalystSession) -> Callable[[], bool]:
         """Lo que se mira mientras Claude trabaja: el gasto y si alguien ha cancelado."""

@@ -50,6 +50,16 @@ _NETWORK_ENV = (
     "SSL_CERT_DIR",
 )
 
+_PULL_NUMBER = re.compile(r"/pull/(\d+)$")
+# `expectedHeadOid`: si alguien sube otro commit, GitHub ya no lo acepta solo.
+_AUTO_MERGE = """
+mutation($pull: ID!, $head: GitObjectID!) {
+  enablePullRequestAutoMerge(
+    input: {pullRequestId: $pull, expectedHeadOid: $head, mergeMethod: MERGE}
+  ) { pullRequest { number } }
+}
+"""
+
 # Un espacio de ancho cero: el texto se lee igual y GitHub deja de interpretarlo.
 _ZW = "\u200b"
 _DEFUSE = re.compile(
@@ -167,8 +177,69 @@ class GitHubPublisher:
                 return url
         raise AnalystError(_api_error(created, hidden))
 
+    def auto_merge(self, session: AnalystSession, *, secrets: Sequence[str]) -> None:
+        """Sin un CI obligatorio, GitHub aceptaría el PR en el acto: se comprueba antes."""
+        hidden = [self._token, *secrets]
+        number = _PULL_NUMBER.search(session.pr_url)
+        if number is None:
+            raise AnalystError("no se sabe qué PR hay que aceptar")
+        if not self._ci_required(hidden):
+            raise AnalystError(f"{self._base} no exige el CI en verde: protege la rama en GitHub")
+        pull = _json(self._api_call("GET", f"/pulls/{number.group(1)}", hidden=hidden))
+        head = pull.get("head")
+        if not isinstance(head, dict) or head.get("sha") != session.head_sha:
+            raise AnalystError("el PR ya no lleva el commit que se midió")
+        answer = self._api_call(
+            "POST",
+            "",
+            url=f"{self._api}/graphql",
+            json={
+                "query": _AUTO_MERGE,
+                "variables": {"pull": pull.get("node_id"), "head": session.head_sha},
+            },
+            hidden=hidden,
+        )
+        body = _json(answer)
+        if answer.status_code != 200 or body.get("errors") or not body.get("data"):
+            detail = scrub(_detail(answer), hidden)[:300]
+            raise AnalystError(f"GitHub no deja aceptar el PR solo: {detail}")
+
+    def _ci_required(self, hidden: Sequence[str]) -> bool:
+        """Por un *ruleset* o por la protección clásica. Si no se puede saber, no."""
+        rules = self._api_call("GET", f"/rules/branches/{self._base}", hidden=hidden)
+        found = _payload(rules) if rules.status_code == 200 else None
+        for rule in found if isinstance(found, list) else []:
+            if isinstance(rule, dict) and rule.get("type") == "required_status_checks":
+                parameters = rule.get("parameters")
+                if isinstance(parameters, dict) and parameters.get("required_status_checks"):
+                    return True
+        branch = _json(self._api_call("GET", f"/branches/{self._base}", hidden=hidden))
+        protection = branch.get("protection")
+        checks = protection.get("required_status_checks") if isinstance(protection, dict) else None
+        if not isinstance(checks, dict) or checks.get("enforcement_level") in (None, "off"):
+            return False
+        return bool(checks.get("contexts") or checks.get("checks"))
+
     def _call(self, method: str, *, hidden: Sequence[str], **kwargs: Any) -> httpx.Response:
-        url = f"{self._api}/repos/{self._repo}/pulls"
+        return self._api_call(
+            method,
+            "/pulls",
+            hidden=hidden,
+            failure="la rama está subida, pero GitHub no respondió al abrir el PR",
+            **kwargs,
+        )
+
+    def _api_call(
+        self,
+        method: str,
+        path: str,
+        *,
+        hidden: Sequence[str],
+        url: str = "",
+        failure: str = "GitHub no respondió",
+        **kwargs: Any,
+    ) -> httpx.Response:
+        url = url or f"{self._api}/repos/{self._repo}{path}"
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -181,9 +252,7 @@ class GitHubPublisher:
         except httpx.HTTPError as exc:
             detail = scrub(str(exc), hidden)[:200] or type(exc).__name__
             # `from None`: la excepción de httpx lleva la petición, con su cabecera.
-            raise AnalystError(
-                f"la rama está subida, pero GitHub no respondió al abrir el PR: {detail}"
-            ) from None
+            raise AnalystError(f"{failure}: {detail}") from None
 
 
 def _public(text: str, hidden: Sequence[str], what: str) -> str:
@@ -193,6 +262,19 @@ def _public(text: str, hidden: Sequence[str], what: str) -> str:
     if SecretScanner(hidden).found(clean.encode("utf-8", errors="replace")):
         raise AnalystError(f"{what} del PR lleva un secreto codificado: no se publica nada")
     return defuse(clean)
+
+
+def _payload(response: httpx.Response) -> object:
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+def _json(response: httpx.Response) -> dict[str, Any]:
+    """El objeto que contesta GitHub. Vacío si no es un objeto."""
+    found = _payload(response)
+    return found if isinstance(found, dict) else {}
 
 
 def _pull_url(response: httpx.Response) -> str:
@@ -343,18 +425,19 @@ def _verdict_section(session: AnalystSession) -> list[str]:
         parts[-1] += f" Motivo: {_code(_line(verdict.reason)[:_REASON_LIMIT])}."
     if verdict.verdict == NOT_JUDGED:
         parts.append("Las cifras de este PR son las que midió Claude.")
-    if (seen := verdict.seen) is not None and seen.factory:
+    if (seen := verdict.seen) is not None and seen.current:
         rows = [
             f"| Vistos ({seen.cases}) | {metric} | {_number(before)} | "
             f"{_number(seen.candidate.get(metric))} | {_number(seen.noise.get(metric))} | "
             f"{seen.verdict} |"
-            for metric, before in seen.factory.items()
+            for metric, before in seen.current.items()
         ]
-        head = "| Casos | Métrica | Fábrica | Candidata | Ruido | Grupo |\n" + "|---" * 6 + "|"
+        head = "| Casos | Métrica | Antes | Con el cambio | Ruido | Grupo |\n" + "|---" * 6 + "|"
         parts.append(head + "\n" + "\n".join(rows))
         parts.append(
             f"Media de {verdict.passes} pasadas en vivo por lado, con el harness de `main`. "
-            "Un cambio menor que el ruido no cuenta."
+            "Los dos lados corren con la configuración publicada en la instalación, no con la de "
+            "fábrica. Un cambio menor que el ruido no cuenta."
         )
     if verdict.held is not None:
         parts.append(

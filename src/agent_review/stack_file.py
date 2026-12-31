@@ -171,18 +171,22 @@ FIELDS: tuple[StackField, ...] = (
     StackField(
         "TOOLING_WEBHOOK_SECRET",
         "Secreto del webhook",
-        "Firma la salida del CI. Se genera si falta.",
+        "Firma la salida del CI. Se genera si falta. Si lo cambias, cámbialo también en el CI.",
         generated=True,
     ),
     StackField(
         "REVIEWS_DECISION_TOKEN",
         "Token de decisión",
-        "Bearer de la decisión por HTTP. Se genera si falta.",
+        "Bearer de la decisión por HTTP: quien lo tiene decide. Se genera si falta.",
         generated=True,
     ),
 )
 
+TAIL_CHARS = 4
+SECRET_MIN_CHARS = 16
+
 NAMES = frozenset(field.name for field in FIELDS)
+_GENERATED = frozenset(field.name for field in FIELDS if field.generated)
 _CHOICES = {field.name: field.choices for field in FIELDS if field.choices}
 
 DEFAULTS: dict[str, str] = {
@@ -246,6 +250,15 @@ def read_file(path: Path) -> dict[str, str]:
     return parse_dotenv(path.read_text(encoding="utf-8"))
 
 
+def secret_tail(value: str | None) -> str:
+    """Los últimos caracteres de un secreto, para saber cuál es el que hay.
+
+    Vacío si falta o si es tan corto que su final diría demasiado del resto.
+    """
+    raw = (value or "").strip()
+    return raw[-TAIL_CHARS:] if len(raw) >= SECRET_MIN_CHARS and not is_missing(raw) else ""
+
+
 def value_of(path: Path, name: str) -> str:
     """Una clave del fichero. Vacío si no está. No registra el valor."""
     if name not in NAMES and name not in DEFAULTS:
@@ -260,6 +273,8 @@ def describe(path: Path, *, reveal: bool = True) -> dict[str, object]:
     proveedor tiene que saber qué hay guardado. Con `reveal` falso (un lector)
     solo sale el de las claves con valores fijos, como `VCS_PROVIDER`: las
     direcciones internas se quedan en el servidor.
+
+    De un secreto sale su final (`secret_tail`), solo a quien puede cambiarlo.
     """
     current = read_file(path)
     fields: list[dict[str, object]] = []
@@ -276,6 +291,8 @@ def describe(path: Path, *, reveal: bool = True) -> dict[str, object]:
         }
         if not field.secret and (reveal or field.choices):
             item["value"] = raw
+        if field.secret and reveal and (tail := secret_tail(raw)):
+            item["tail"] = tail
         if field.choices:
             item["choices"] = list(field.choices)
         fields.append(item)
@@ -413,6 +430,9 @@ def apply_updates(path: Path, updates: Mapping[str, object]) -> None:
         choices = _CHOICES.get(key, ())
         if choices and value != "" and value not in choices:
             raise StackFileError(f"{key} tiene que ser uno de: {', '.join(choices)}")
+        if key in _GENERATED and value != "" and len(value) < SECRET_MIN_CHARS:
+            # Los genera el sistema con 43: uno a mano no puede ser adivinable.
+            raise StackFileError(f"{key} necesita al menos {SECRET_MIN_CHARS} caracteres")
         current[key] = value
     write_file(path, _with_generated(current))
 

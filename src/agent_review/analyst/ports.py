@@ -133,6 +133,10 @@ class Workspace(Protocol):
         """La rama en un *bundle*, hecho como Claude. `None` si no hay commits nuevos."""
         ...
 
+    def moved(self, base_sha: str) -> bool:
+        """Si `main` ha cambiado el grafo o el examen desde ese commit (D9)."""
+        ...
+
 
 @runtime_checkable
 class ClaudeWorker(Protocol):
@@ -188,4 +192,20 @@ class Publisher(Protocol):
         self, session: AnalystSession, *, head_sha: str, body: str, secrets: Sequence[str]
     ) -> str:
         """Sube la rama desde `salida.git` y abre el PR. Devuelve su dirección."""
+        ...
+
+    def auto_merge(self, session: AnalystSession, *, secrets: Sequence[str]) -> None:
+        """Pide a GitHub que acepte el PR cuando el CI esté en verde (D8). Lanza
+        `AnalystError` si no puede, o si `main` no exige el CI."""
+        ...
+
+
+@runtime_checkable
+class Applier(Protocol):
+    def apply(
+        self, session: AnalystSession, result: GuardResult, secrets: Sequence[str]
+    ) -> dict[str, Any]:
+        """Aplica lo que permita el nivel de autonomía, con el PR ya abierto (D8, D9).
+
+        Vacío con el nivel `propone`. Lo que no puede aplicar lo cuenta, no lo lanza."""
         ...

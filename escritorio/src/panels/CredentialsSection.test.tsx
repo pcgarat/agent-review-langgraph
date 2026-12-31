@@ -45,6 +45,12 @@ describe('credenciales', () => {
     expect(await screen.findByText('En el ejemplo no se guarda.')).toBeInTheDocument()
   })
 
+  it('enseña el final de la sesión y del token guardados', () => {
+    renderBody({ claude: { active: true, tail: 'aB3d' }, twg: { override: true, tail: 'x7Qf' } })
+    expect(screen.getByTestId('credential-claude-session')).toHaveTextContent('************aB3d')
+    expect(screen.getByTestId('credential-twg-bbc')).toHaveTextContent('************x7Qf')
+  })
+
   it('el navegador no rellena los tokens con la contraseña guardada', () => {
     renderBody()
     for (const field of screen.getAllByPlaceholderText('Pegar el token nuevo')) {

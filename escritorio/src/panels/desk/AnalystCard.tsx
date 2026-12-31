@@ -2,7 +2,15 @@ import { Alert, Button, Flex, Skeleton, Table, Typography } from 'antd'
 import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
 
 import { HelpTip } from '@/help/HelpTip'
-import { callsText, prLink, useAnalystList, useIsExample, type AnalystSession } from '@/panels/desk/analyst'
+import {
+  callsText,
+  launchedBy,
+  launchText,
+  prLink,
+  useAnalystList,
+  useIsExample,
+  type AnalystSession,
+} from '@/panels/desk/analyst'
 import { AnalystSessionCard, SessionStateTag } from '@/panels/desk/AnalystSessionCard'
 import { openAnalystSession } from '@/panels/desk/evalTabs'
 import { DailySpend } from '@/panels/desk/ImproveWithClaude'
@@ -85,7 +93,7 @@ function SessionList({ containerApi }: { containerApi: DockviewApi }) {
         </Flex>
         <Typography.Text type="secondary">
           Cada sesión es un intento de Claude de mejorar la review a partir de una medición. Para lanzar una, abre una
-          medición y pulsa «Mejorar con Claude».
+          medición y pulsa «Mejorar con Claude». {launchText(list.limits)}
         </Typography.Text>
         <div style={{ maxWidth: 420 }}>
           <DailySpend limits={list.limits} />
@@ -113,7 +121,7 @@ function SessionList({ containerApi }: { containerApi: DockviewApi }) {
               ),
             },
             { title: 'Estado', render: (_, row) => <SessionStateTag state={row.state} /> },
-            { title: 'Quién', dataIndex: 'actor' },
+            { title: 'Quién', render: (_, row) => launchedBy(row) },
             { title: 'Cuándo', render: (_, row) => runWhen(row.created_at) },
             {
               title: <HelpTip term="paso-a-mejorar">Paso</HelpTip>,

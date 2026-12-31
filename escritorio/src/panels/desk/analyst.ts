@@ -32,7 +32,7 @@ export interface JudgeGroup {
   cases: number
   labels: number
   reason: string
-  factory: JudgeFigures
+  current: JudgeFigures
   candidate: JudgeFigures
   noise: JudgeFigures
 }
@@ -46,6 +46,20 @@ export interface JudgeResult {
   usage: AnalystUsage
   /** Los ajustes que midió. Vacío si la propuesta es solo código. */
   proposal: Proposal
+  /** Revisión de Configuración con la que midió las dos versiones. */
+  config_revision: number | null
+}
+
+/** Lo que se aplicó sin una persona, y lo que lo impidió. */
+export interface AppliedResult {
+  level: string
+  /** Revisión de Configuración que publicó la sesión. Cero: ninguna. */
+  revision: number
+  changed: string[]
+  /** GitHub aceptará el PR cuando pasen las comprobaciones. */
+  auto_merge: boolean
+  missing: string[]
+  undone?: { revision: number; actor: string }
 }
 
 export interface AnalystSession {
@@ -63,12 +77,17 @@ export interface AnalystSession {
     timeout_s: number
     model: string
     judge_max_calls: number
+    /** `mano`, `empeora` o `noche`. */
+    origin: string
+    autonomy: string
   }
   usage: AnalystUsage
   /** Lo que lleva gastado el juez, aparte de `usage`. */
   judge_calls: number
   /** `null` hasta que contesta el juez, y siempre si no llegó a haber propuesta. */
   verdict: JudgeResult | null
+  /** `null` si la autonomía era «propone». */
+  applied: AppliedResult | null
   title: string
   summary: string
   pr_url: string
@@ -87,6 +106,9 @@ export interface AnalystLimits {
   /** Aparte de `max_calls`: lo que puede gastar el juez en medir la propuesta. */
   judge_max_calls: number
   model: string
+  autonomy: string
+  launch: string
+  launch_hour: number
 }
 
 export interface AnalystList {
@@ -149,6 +171,25 @@ export function prLink(url: string): string | null {
   } catch {
     return null
   }
+}
+
+const ORIGIN = new Map([
+  ['noche', 'Sola, por la noche'],
+  ['empeora', 'Sola, tras una medición peor'],
+])
+
+/** Quién la lanzó: una persona, o el servicio y por qué. */
+export function launchedBy(session: AnalystSession): string {
+  return ORIGIN.get(session.request.origin) ?? session.actor
+}
+
+/** Cuándo sale una sola, en una frase. Vacío: solo a mano. */
+export function launchText({ launch, launch_hour: hour }: Pick<AnalystLimits, 'launch' | 'launch_hour'>): string {
+  const when = [
+    ...(launch === 'empeora' || launch === 'empeora-y-noche' ? ['tras una medición que empeora'] : []),
+    ...(launch === 'noche' || launch === 'empeora-y-noche' ? [`cada noche a las ${String(hour)}:00 UTC`] : []),
+  ]
+  return when.length === 0 ? '' : `También sale sola ${when.join(' y ')}.`
 }
 
 export function callsText(used: number, max: number): string {

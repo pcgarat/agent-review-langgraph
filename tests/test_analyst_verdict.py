@@ -38,7 +38,7 @@ def test_suma_los_casos_de_cada_pasada(ruido: Any) -> None:
     candidata = [[_c(3, 1), _c(3, 1)]] * 3
     score = score_group(fabrica, candidata, noise_rule=ruido)
     assert (score.verdict, score.cases, score.labels) == (BETTER, 2, 8)
-    assert (score.factory["recall"], score.candidate["recall"]) == (0.375, 0.75)
+    assert (score.current["recall"], score.candidate["recall"]) == (0.375, 0.75)
 
 
 def test_un_cambio_dentro_del_ruido_no_es_mejora(ruido: Any) -> None:
@@ -83,7 +83,7 @@ def test_el_veredicto_va_y_vuelve_por_json() -> None:
 
     verdict = Verdict(
         BETTER,
-        seen=GroupScore(BETTER, 7, 40, factory={"recall": 0.5}, noise={"recall": 0.1}),
+        seen=GroupScore(BETTER, 7, 40, current={"recall": 0.5}, noise={"recall": 0.1}),
         usage=Usage(calls=9),
         proposal={"name": "x", "diales": {"verifier_max_findings": 9}},
     )

@@ -569,8 +569,8 @@ def _cell_name(ctx: _Ctx) -> str:
     return ctx.request.config if ctx.request.config in GRAPH_CONFIGS else "fabrica"
 
 
-def graph_settings(case: Any) -> Settings:
-    """Diales de fábrica con lo que el caso declara en su `scope` (088 AF3).
+def graph_settings(case: Any, base: Settings | None = None) -> Settings:
+    """Diales de fábrica, o los de `base`, con lo que el caso declara en su `scope` (088 AF3).
 
     Lo que el caso no declara se queda como en producción. Una estrategia que no
     existe se rechaza aquí: dentro del grafo caería a `entero` en silencio.
@@ -592,7 +592,7 @@ def graph_settings(case: Any) -> Settings:
         value = scope.get(key)
         if isinstance(value, int) and not isinstance(value, bool) and value > 0:
             update[dial] = value
-    settings = Settings()
+    settings = base if base is not None else Settings()
     return settings.model_copy(update=update) if update else settings
 
 

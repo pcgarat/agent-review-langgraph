@@ -7,6 +7,7 @@ import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -359,11 +360,11 @@ def test_el_cuerpo_lleva_la_tabla_del_juez(world: _World) -> None:
         "mejora",
         7,
         40,
-        factory={"recall": 0.5, "precision": None},
+        current={"recall": 0.5, "precision": None},
         candidate={"recall": 0.625, "precision": 0.8},
         noise={"recall": 0.05},
     )
-    held = GroupScore("empeora", 5, 20, factory={"recall": 0.4321}, candidate={"recall": 0.1234})
+    held = GroupScore("empeora", 5, 20, current={"recall": 0.4321}, candidate={"recall": 0.1234})
     session.verdict = Verdict(
         "empeora", "apartados: MOTIVO", seen=seen, held=held, usage=Usage(calls=4300)
     ).to_dict()
@@ -372,6 +373,7 @@ def test_el_cuerpo_lleva_la_tabla_del_juez(world: _World) -> None:
     assert "| Vistos (7) | recall | 0.5 | 0.625 | 0.05 | mejora |" in body
     assert "| Vistos (7) | precision | — | 0.8 | — | mejora |" in body
     assert "4300 llamadas" in body
+    assert "con la configuración publicada en la instalación" in body
     # El PR es público: de los apartados, ni una cifra ni el motivo (D7).
     assert "Sus cifras no se publican" in body
     for word in ("0.4321", "0.1234", "MOTIVO", "| Apartados"):
@@ -432,3 +434,90 @@ def test_un_informe_largo_se_corta_por_una_linea_entera(world: _World) -> None:
     filas = [line for line in body.splitlines() if line.startswith("> fila")]
     assert filas and all(len(line) == len("> fila 000000") for line in filas)
     assert "> (recortado)" in body
+
+
+# --- Aceptar el PR solo (AN18) --------------------------------------------------------
+
+_REGLA = {
+    "type": "required_status_checks",
+    "parameters": {"required_status_checks": [{"context": "ci"}]},
+}
+_CLASICA = {"required_status_checks": {"enforcement_level": "everyone", "contexts": ["ci"]}}
+
+
+class _GitHub:
+    """Lo que contesta GitHub a cada paso, con todo en orden."""
+
+    def __init__(self, world: _World) -> None:
+        self.world = world
+        self.rules: Any = [_REGLA]
+        self.protection: Any = None
+        self.head = world.head
+        self.answer = httpx.Response(200, json={"data": {"enablePullRequestAutoMerge": {}}})
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/rules/branches/main"):
+            return httpx.Response(200, json=self.rules)
+        if path.endswith("/branches/main"):
+            return httpx.Response(200, json={"name": "main", "protection": self.protection})
+        if path.endswith("/pulls/7"):
+            return httpx.Response(200, json={"node_id": "PR_x", "head": {"sha": self.head}})
+        assert path == "/graphql"
+        return self.answer
+
+    def acepta(self) -> list[str]:
+        self.world.session.pr_url = _URL
+        self.world.requests.clear()
+        self.world.publisher(self).auto_merge(self.world.session, secrets=[_SECRET])
+        return [request.url.path for request in self.world.requests]
+
+
+def test_pide_aceptar_solo_el_commit_medido(world: _World) -> None:
+    paths = _GitHub(world).acepta()
+    assert paths[-1] == "/graphql"
+    sent = json.loads(world.requests[-1].content)
+    assert sent["variables"] == {"pull": "PR_x", "head": world.head}
+    assert "expectedHeadOid" in sent["query"]
+
+
+def test_vale_la_proteccion_clasica(world: _World) -> None:
+    github = _GitHub(world)
+    github.rules, github.protection = [], _CLASICA
+    assert github.acepta()[-1] == "/graphql"
+
+
+@pytest.mark.parametrize(
+    ("rules", "protection"),
+    [
+        ([], None),
+        ([], {"enabled": False, "required_status_checks": {"enforcement_level": "off"}}),
+        ([], {"required_status_checks": {"enforcement_level": "everyone", "contexts": []}}),
+        ([{"type": "deletion"}], None),
+        ([{"type": "required_status_checks", "parameters": {"required_status_checks": []}}], None),
+        ("nada", "nada"),
+    ],
+)
+def test_sin_ci_obligatorio_no_se_acepta_nada(world: _World, rules: Any, protection: Any) -> None:
+    """GitHub aceptaría el PR en el acto, sin esperar a ningún test."""
+    github = _GitHub(world)
+    github.rules, github.protection = rules, protection
+    with pytest.raises(AnalystError, match="no exige el CI en verde"):
+        github.acepta()
+    assert all(request.method == "GET" for request in world.requests)
+
+
+def test_otro_commit_en_el_pr_no_se_acepta(world: _World) -> None:
+    github = _GitHub(world)
+    github.head = "b" * 40
+    with pytest.raises(AnalystError, match="ya no lleva el commit"):
+        github.acepta()
+
+
+def test_un_no_de_github_llega_con_su_motivo_y_sin_secretos(world: _World) -> None:
+    github = _GitHub(world)
+    message = f"Auto merge is not allowed for this repository {_SECRET}"
+    github.answer = httpx.Response(200, json={"data": None, "errors": [{"message": message}]})
+    with pytest.raises(AnalystError, match="Auto merge is not allowed") as caught:
+        github.acepta()
+    assert _SECRET not in str(caught.value)

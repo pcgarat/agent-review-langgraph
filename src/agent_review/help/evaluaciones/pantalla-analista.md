@@ -8,7 +8,7 @@ summary: Las sesiones en las que Claude intenta mejorar la review, cómo se lanz
 
 El **analista** es Claude trabajando solo en mejorar la review. Parte de una medición, busca qué falla, cambia algo, lo mide y lo repite hasta que mejora o se le acaba el presupuesto. Hace lo mismo que harías tú con [los capítulos 3 a 6](operativa-normal).
 
-Cada intento es una **sesión**. Si encuentra una mejora, otro proceso, el **juez**, la mide por su cuenta. Termina en un **PR**: una propuesta de cambio en GitHub que una persona lee y decide si acepta. El analista no cambia nada por su cuenta.
+Cada intento es una **sesión**. Si encuentra una mejora, otro proceso, el **juez**, la mide por su cuenta. Termina en un **PR**: una propuesta de cambio en GitHub que una persona lee y decide si acepta. De fábrica, el analista no cambia nada por su cuenta; se le puede [dar permiso](#que-se-aplique-solo).
 
 Se abre con el botón **Analista** del menú Evaluaciones.
 
@@ -33,9 +33,23 @@ Los topes de la sesión parten del máximo permitido y solo se pueden bajar. El 
 
 Solo hay una sesión a la vez. Si ya hay una en marcha, el botón te ofrece abrirla. Si se ha gastado el tope del día, hay que esperar a mañana.
 
+### Que salga sola {#que-salga-sola}
+
+De fábrica, una sesión solo sale cuando alguien la lanza. En Configuración → Analista, **Cuándo sale solo** lo cambia:
+
+| Opción | Cuándo sale |
+|---|---|
+| **Tras una medición que empeora** | Cuando en la última medición empeoran más casos de los que mejoran, comparado cada uno con su medida anterior |
+| **Cada noche** | A la hora que elijas, en hora UTC. Si el servicio estaba parado, hasta seis horas después |
+
+> [!WARNING]
+> Publicar esa opción autoriza el gasto de todas las que salgan. No vuelve a preguntar.
+
+Solo sale si lo que queda del tope del día alcanza para una sesión entera con su juez.
+
 ## La lista
 
-Enseña las 50 sesiones más recientes, con quién las lanzó, cuándo, qué paso había que mejorar, el gasto y el resultado. Pulsa el identificador, `an-…`, para abrir una. Mientras hay una en marcha, la lista se actualiza sola.
+Enseña las 50 sesiones más recientes, con quién las lanzó (o si salieron solas), cuándo, qué paso había que mejorar, el gasto y el resultado. Pulsa el identificador, `an-…`, para abrir una. Mientras hay una en marcha, la lista se actualiza sola.
 
 | Estado | Qué pasa |
 |---|---|
@@ -64,6 +78,7 @@ Si se corta la conexión, sale un aviso y se conserva lo que ya se veía. No hay
 |---|---|
 | **Ver el PR** | La propuesta de cambio en GitHub |
 | **El juez** | Si la mejora se confirma, con [su tabla](#el-juez) |
+| **Lo que se ha aplicado solo** | Los ajustes publicados sin esperar a nadie, o [qué ha faltado](#que-se-aplique-solo). Solo sale si le has dado permiso |
 | **Ajustes que propone** | Los valores de Configuración que cambia, para [llevarlos al borrador](#llevar-al-borrador) |
 | **Resumen** | Qué ha cambiado y qué ha conseguido |
 | **Lo que ha probado** | Cada idea y qué salió, también las que no funcionaron |
@@ -71,11 +86,11 @@ Si se corta la conexión, sale un aviso y se conserva lo que ya se veía. No hay
 | **Pasos** | Todo lo que hizo. Se guardan una semana |
 
 > [!WARNING]
-> Las cifras del informe las ha medido el propio Claude con los casos que puede ver. Las que valen son las del juez. Si no confirma la mejora, puede ser [una de las que engañan](saber-si-mejora#la-mejora-que-engana).
+> Las cifras del informe las ha medido el propio Claude con los casos que puede ver y los valores de fábrica. Pueden no coincidir con las del juez. Las que valen son las del juez. Si no confirma la mejora, puede ser [una de las que engañan](saber-si-mejora#la-mejora-que-engana).
 
 ### La tabla del juez {#el-juez}
 
-El juez pasa los mismos casos varias veces con la versión de antes y con la del cambio, y compara las medias. Primero mide los **casos vistos**, que Claude conoce. Solo si ahí mejora mide los **casos apartados**, que no conoce.
+El juez pasa los mismos casos varias veces con la versión de antes y con la del cambio, y compara las medias. Las dos usan **lo que tienes publicado en Configuración**, así que responde a si el cambio mejora tu review de hoy. Primero mide los **casos vistos**, que Claude conoce. Solo si ahí mejora mide los **casos apartados**, que no conoce.
 
 | Dice | Qué significa |
 |---|---|
@@ -94,6 +109,28 @@ Si la propuesta cambia guías, modelos u otros ajustes, salen en una lista con e
 
 Si el PR también cambia código, acéptalo antes. Los ajustes se midieron con ese código.
 
+### Que se aplique solo {#que-se-aplique-solo}
+
+En Configuración → Analista, **Qué puede aplicar solo** tiene tres niveles:
+
+| Nivel | Los ajustes | El código |
+|---|---|---|
+| **Nada** (de fábrica) | Los llevas tú al borrador | Aceptas tú el PR |
+| **Publica los ajustes** | Se publican solos | Aceptas tú el PR |
+| **Publica los ajustes y acepta el PR** | Se publican solos | GitHub acepta el PR cuando pasan las comprobaciones |
+
+Solo se aplica algo si se cumple todo esto:
+
+- El juez dice **Mejora** en los casos vistos y en los apartados, y en ninguno se publican más trampas.
+- Hay al menos cinco casos apartados.
+- Ni el código ni la configuración han cambiado desde la medida. Si alguien publica entretanto otra guía, otro modelo u otro ajuste de la review, ya no es lo que midió el juez.
+- La propuesta cambia solo ajustes o solo código. Las dos cosas juntas las aplica una persona.
+- No toca permisos, topes, dependencias ni nada que el juez no mida.
+
+Si falta algo, la ficha dice qué, y la propuesta se queda como siempre: un PR y unos ajustes para llevar al borrador.
+
+**Deshacer** devuelve esos ajustes a su valor anterior y lo publica al momento. Lo que alguien haya publicado después en otros ajustes se conserva. Si alguien ha cambiado después los mismos, no deshace nada y te lo dice. No deshace un PR ya aceptado: eso se hace en GitHub.
+
 ### Si dice que la tiene que revisar una persona {#rama-protegida}
 
 Sale cuando el cambio toca ficheros de los que depende el propio examen: los casos, la forma de puntuar o las comprobaciones automáticas. Una nota mejor ahí no demuestra nada, porque puede haber cambiado el examen y no la review. Lee esos ficheros con más cuidado que el resto.
@@ -106,6 +143,9 @@ Sale cuando el cambio toca ficheros de los que depende el propio examen: los cas
 | No aparece el botón | La medición aún no ha terminado |
 | «Se ha gastado el tope de hoy» | Espera a mañana |
 | **Sin juzgar** porque el juez no responde | El servicio del juez está parado: avisa a quien lleve el sistema. El PR se abre igual, con las cifras de Claude |
+| No sale ninguna sesión sola | Mira **Cuándo sale solo** y lo que queda del tope del día en Configuración → Analista |
+| **Fallida** porque falta el token de GitHub | Un operador lo pone en Despliegue → Arranque, **Token de GitHub del analista**, y pulsa **Arrancar el resto**. Allí se ven los cuatro últimos caracteres del que hay |
+| **Sin juzgar** porque lo publicado ya tiene los ajustes | La propuesta coincide con tu configuración: no hay nada que cambiar |
 | Se queda **En cola** | Puede que el servicio del analista esté parado: avisa a quien lleve el sistema |
 | **Fallida** porque el analista se reinició | No se repite sola, para no gastar dos veces sin permiso. Vuelve a lanzarla |
 

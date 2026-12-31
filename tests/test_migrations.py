@@ -91,7 +91,7 @@ _pg = pytest.mark.skipif(not _URL, reason="sin PANEL_CONFIG_TEST_DATABASE_URL")
 _VERSIONS = [migration.version for migration in MIGRATIONS]
 # Migraciones que solo tocan el esquema: no escriben revisión de los diales. Una nueva
 # que cree o cambie una tabla se añade aquí.
-_SOLO_ESQUEMA = frozenset({1, 10, 14, 21, 23, 27, 29, 30, 31, 32})
+_SOLO_ESQUEMA = frozenset({1, 10, 14, 21, 23, 27, 29, 30, 31, 32, 40})
 _SIEMBRAN = [version for version in _VERSIONS if version not in _SOLO_ESQUEMA]
 # Revisiones que deja una base nueva.
 _SEEDS = len(_SIEMBRAN)
@@ -947,7 +947,7 @@ def test_0033_una_base_nueva_y_una_ya_desplegada_acaban_igual(conn: Any) -> None
     apply_migrations(conn, deployed)
     before = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert "qwen4-max" not in before["models_registry"]["models"]
-    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38, 39]
+    assert apply_migrations(conn) == [33, 34, 35, 36, 37, 38, 39, 40]
     late = conn.execute("SELECT overrides FROM panel_config WHERE id = 1").fetchone()["overrides"]
     assert late == fresh
     review = _monta_la_review(late)

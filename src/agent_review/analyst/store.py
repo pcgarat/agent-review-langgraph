@@ -140,7 +140,7 @@ class InMemoryAnalystStore:
 
 
 class PostgresAnalystStore:
-    """Tabla `analyst_sessions` (migraciones 31 y 32)."""
+    """Tabla `analyst_sessions` (migraciones 31, 32 y 40)."""
 
     def __init__(self, database_url: str, *, timeout: int = 2) -> None:
         self._url = database_url
@@ -190,7 +190,7 @@ class PostgresAnalystStore:
                 "base_sha = %s, head_sha = %s, branch = %s, calls = %s, prompt_tokens = %s, "
                 "completion_tokens = %s, title = %s, summary = %s, report = %s, "
                 "tried = %s::jsonb, pr_url = %s, protected = %s::jsonb, verdict = %s::jsonb, "
-                "error = %s "
+                "applied = %s::jsonb, error = %s "
                 "WHERE id = %s",
                 (
                     session.state,
@@ -209,6 +209,7 @@ class PostgresAnalystStore:
                     _clean(session.pr_url),
                     _dump(session.protected),
                     _dump(session.verdict),
+                    _dump(session.applied),
                     _clean(session.error),
                     session.id,
                 ),
@@ -346,5 +347,6 @@ def _from_row(row: Mapping[str, Any]) -> AnalystSession:
         protected=[str(item) for item in row["protected"]],
         verdict=dict(row["verdict"]),
         judge_calls=int(row["judge_calls"]),
+        applied=dict(row["applied"]),
         error=str(row["error"]),
     )

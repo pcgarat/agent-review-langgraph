@@ -529,7 +529,7 @@ Cuesta dinero. Claude busca qué falla en esta medición, prueba cambios y, si m
 
 ### Sesión {#sesion-del-analista}
 
-Un intento de mejora, de principio a fin. Solo hay una en marcha a la vez.
+Un intento de mejora, de principio a fin. La lanza una persona o sale sola, según Configuración. Solo hay una en marcha a la vez.
 
 ### Paso a mejorar {#paso-a-mejorar}
 
@@ -563,7 +563,7 @@ Lo escribe Claude, con cifras que ha medido él. Léelo como una propuesta, no c
 
 ### Juez {#juez}
 
-Otro proceso que repite la medida de la propuesta sin fiarse de Claude. Usa el examen de siempre y casos que Claude no ha visto.
+Otro proceso que repite la medida de la propuesta sin fiarse de Claude. Usa el examen de siempre, casos que Claude no ha visto y lo que tienes publicado en Configuración.
 
 [Cómo leer su tabla](pantalla-analista#el-juez).
 
@@ -612,6 +612,12 @@ El juez no ha medido la propuesta. El motivo sale debajo: puede ser que toque el
 Los valores de Configuración que midió el juez. Llevarlos al borrador no publica nada: los revisas y los publicas tú.
 
 [Cómo se usan](pantalla-analista#llevar-al-borrador).
+
+### Lo que se ha aplicado solo {#lo-aplicado-solo}
+
+Los ajustes que publicó la sesión sin esperar a nadie, porque Configuración se lo permite. Si no aplicó nada, dice qué ha faltado.
+
+[Cuándo aplica algo y cómo se deshace](pantalla-analista#que-se-aplique-solo).
 
 ### Ficheros protegidos {#ficheros-protegidos}
 

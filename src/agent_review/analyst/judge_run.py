@@ -157,13 +157,14 @@ class SubprocessChild:
         tree: Path,
         harness: Path,
         case: Path,
+        published: Mapping[str, Any],
         candidate: Mapping[str, Any] | None,
         grant: GatewayGrant,
         stop: Callable[[], bool],
     ) -> list[Finding]:
         scratch = Path(tempfile.mkdtemp(prefix="pasada-", dir=self._work))
         give_to(scratch, JUDGE_USER)
-        job = json.dumps({"case": str(case), "candidate": candidate})
+        job = json.dumps({"case": str(case), "published": dict(published), "candidate": candidate})
         try:
             raw = self._supervise(
                 [self._python, "-P", str(harness / CHILD_FILE)],

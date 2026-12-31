@@ -54,6 +54,7 @@ class Mundo:
         self.seen_secrets: Sequence[str] = ()
         self.final: Usage | Exception = Usage(calls=7)
         self.now = 0.0
+        self.applied: dict[str, Any] | Exception = {}
         self.verdict = Verdict(BETTER, usage=Usage(calls=30))
         self.on_judge: Callable[[AnalystSession], None] = lambda _s: None
 
@@ -151,6 +152,21 @@ class Mundo:
         self.published = kw
         return "https://github.example/pr/1"
 
+    def auto_merge(self, session: AnalystSession, **kw: Any) -> None:
+        raise AssertionError("lo pide quien aplica, no la sesión")
+
+    def moved(self, base_sha: str) -> bool:
+        raise AssertionError("lo pregunta quien aplica, no la sesión")
+
+    # Lo que se aplica solo
+    def apply(
+        self, session: AnalystSession, result: GuardResult, secrets: Sequence[str]
+    ) -> dict[str, Any]:
+        assert session.pr_url, "sin el PR abierto no se aplica nada"
+        if isinstance(self.applied, Exception):
+            raise self.applied
+        return self.applied
+
     def service(self) -> Service:
         return Service(
             store=self,  # type: ignore[arg-type]
@@ -161,6 +177,7 @@ class Mundo:
             guard=self,
             judge=self,
             publisher=self,
+            applier=self,
             body=lambda session, result: f"cuerpo {session.usage.calls}",
             secrets=lambda: [_TOKEN],
             fenced=lambda: self.fence,
@@ -366,3 +383,28 @@ def test_una_rama_bloqueada_no_llega_al_juez(mundo: Mundo) -> None:
     mundo.result = GuardResult(blocked=("lleva un secreto",))
     mundo.service().poll_once()
     assert not any(call.startswith("juez") for call in mundo.calls)
+
+
+def test_lo_aplicado_queda_en_la_sesion_y_en_los_pasos(mundo: Mundo) -> None:
+    session = mundo.nueva()
+    mundo.applied = {"level": "aplica-todo", "revision": 59, "auto_merge": True, "missing": []}
+    mundo.service().poll_once()
+    assert (session.state, session.applied) == (DONE, mundo.applied)
+    textos = " ".join(str(event["text"]) for event in mundo.log)
+    assert "revisión 59" in textos and "aceptará el PR" in textos
+
+
+def test_un_fallo_al_aplicar_no_pierde_el_pr(mundo: Mundo) -> None:
+    session = mundo.nueva()
+    mundo.applied = RuntimeError("postgresql://u:clave@base")
+    mundo.service().poll_once()
+    assert (session.state, session.pr_url) == (DONE, "https://github.example/pr/1")
+    assert session.applied["missing"] == ["fallo inesperado al aplicar (RuntimeError)"]
+
+
+def test_sin_mejora_no_se_aplica_nada(mundo: Mundo) -> None:
+    session = mundo.nueva()
+    mundo.outcome = Outcome(False, summary="nada")
+    mundo.applied = AssertionError("no hay nada que aplicar")
+    mundo.service().poll_once()
+    assert (session.state, session.applied) == (NO_GAIN, {})
