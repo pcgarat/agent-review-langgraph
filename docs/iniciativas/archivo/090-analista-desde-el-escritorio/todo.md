@@ -14,7 +14,7 @@
       Probado el 2026-12-31: con él, la sesión `an-5211bc9b` subió su rama y abrió el PR #162.
 
 Antes del bloque A, la 088 tiene que estar en `main`. Los cinco casos apartados son la
-AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
+AF32 de la [088](../088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque A — prueba en contenedor
 
@@ -66,7 +66,7 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 ## Bloque D — juez
 
 - [x] **AN21** *(humana)* Revisar las etiquetas de los casos apartados con el criterio de D5
-      de la [092](../archivo/092-repetidos-no-son-falsos/spec.md) y volver a cargarlos, sin
+      de la [092](../092-repetidos-no-son-falsos/spec.md) y volver a cargarlos, sin
       que el analista vea las etiquetas ni el cambio (su D8). Viene de HR14. Va antes de
       AN13: con etiquetas estrechas, los apartados dan por perdidos defectos encontrados.
       Revisadas por una persona el 2026-12-31.
@@ -117,7 +117,7 @@ medida completa del `juez`.
 
 ## Bloque F — cierre
 
-- [ ] **AN20** Documentos vivos, ayuda, `CONTEXT.md` y las enmiendas de la 088 (no-objetivo,
+- [x] **AN20** Documentos vivos, ayuda, `CONTEXT.md` y las enmiendas de la 088 (no-objetivo,
       D14 y D15). Spec a `implementada`.
-      Hechos los documentos y las enmiendas (2026-12-31). **Falta** pasar la spec a
-      `implementada`, que espera a la sesión real y a las tareas humanas.
+      Hechos los documentos y las enmiendas (2026-12-31). La spec pasa a `implementada` el
+      mismo día, sin una medida completa del `juez`, que queda como deuda.

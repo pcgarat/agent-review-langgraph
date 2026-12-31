@@ -2,7 +2,15 @@
 
 # El analista trabaja solo desde el escritorio
 
-> **Estado:** aprobada
+> **Estado:** implementada (2026-12-31)
+>
+> **Implementada:** 2026-12-31, en el PR #159. El analista, la pasarela y el `juez` viven en
+> `src/agent_review/analyst/`; las decisiones, en el
+> [ADR-0084](../../../adr/0084-el-analista-en-su-contenedor.md).
+>
+> **Se cerró sin una medida completa del `juez`**, por decisión de Paco. En la primera
+> sesión real cayó por un 429 y en la segunda no llegó a correr. Aplicar un cambio solo está
+> probado con un veredicto simulado. Queda como deuda en [`arquitectura.md`](../../../arquitectura.md) §7.
 
 ## Objetivo
 
@@ -11,7 +19,7 @@ Claude Code lee una medición, busca qué falla, cambia lo que haga falta (guía
 diales o código), lo mide, repite hasta que mejora o se acaba el presupuesto, y entrega
 el cambio juzgado y listo: un PR abierto o unos diales publicados.
 
-El analista existe desde la [088](../archivo/088-evaluador-que-afina-el-grafo/spec.md), pero hay
+El analista existe desde la [088](../088-evaluador-que-afina-el-grafo/spec.md), pero hay
 que lanzarlo a mano desde una terminal. Esta iniciativa cambia tres cosas de la 088:
 
 - El no-objetivo «un analista dentro del producto (pantallas, migración…)».
@@ -33,7 +41,7 @@ de un PR; este trabaja sobre nuestro propio repo.
 ## No-objetivos
 
 - Que Claude haga merge a `main` o cambie el examen con el que se le juzga.
-- Conversar. Eso es el asistente de la [091](../091-asistente-del-escritorio/spec.md),
+- Conversar. Eso es el asistente de la [091](../../091-asistente-del-escritorio/spec.md),
   que explica y no ejecuta.
 - Medir con el motor `claude`. La medida usa siempre el motor `llm`.
 - Partir de una review real. Es un corte posterior: puede llevar código de un cliente, y

@@ -198,5 +198,5 @@ en Casos (D1), un commit por grupo (D7) y D15 entra en el primer corte.
   tabla de **Casos de prueba** y abre Medir relleno. Si entra antes, este cambio las
   lleva a la página de caso y al cajón; si entra después, ya las coloca ahí. También guarda
   el modelo en la grabación, que el historial podrá enseñar.
-- La [090](../090-analista-desde-el-escritorio/spec.md) pone «Mejorar con Claude» en la
+- La [090](../archivo/090-analista-desde-el-escritorio/spec.md) pone «Mejorar con Claude» en la
   ficha de la medición, que se queda.
