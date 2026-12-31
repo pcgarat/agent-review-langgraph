@@ -19,7 +19,7 @@ from typing import Any, TypeVar
 import yaml
 
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
-from agent_review.domain.models import ReviewRequest
+from agent_review.domain.models import ReviewComment, ReviewRequest
 from agent_review.errors import PermanentError
 from agent_review.eval_runs import EvalRunStore
 from agent_review.ports.context import DEFAULT_CONTEXT_DENYLIST, is_denied
@@ -313,7 +313,7 @@ class GoldsetVcs:
         del repo, path, ref, line
         return None
 
-    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
+    def review_comments(self, repo: str, pr_id: int) -> list[ReviewComment] | None:
         """Un caso sintético no tiene comentarios de review previos."""
         del repo, pr_id
         return None

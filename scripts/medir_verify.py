@@ -6,6 +6,10 @@ Lee del checkpoint de Postgres el último estado de un hilo, vacía
 ``--anchos`` (``verifier_max_concurrent``). Imprime, por corrida, una línea JSON:
 pared, candidatos, tokens, caché, lecturas y veredictos.
 
+Con ``--desde-hallazgos`` repite también ``merge`` y ``policy``: vuelve a anclar lo que
+escribieron las personas, llama al agrupador si tiene modelo y añade qué pasó con cada
+hallazgo y los que se publicarían (098 D14).
+
 No escribe en el hilo ni publica nada. Sí llama al modelo y gasta del contador
 del verificador: cada corrida usa un ``pipeline_id`` propio (``medida-<ancho>-<t>``),
 así que su ``review_key`` y su saldo no son los de la review original.
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import time
 from collections import Counter
@@ -30,11 +35,20 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agent_review.checkpointer import build_reader_checkpointer
+from agent_review.domain.models import PublicationMode
+from agent_review.domain.tally import finding_tally
 from agent_review.engines import published_settings
 from agent_review.graph.build import build_graph
+from agent_review.group_plan import reanchor
 from agent_review.policy.engine import load_policy
 from agent_review.settings import Settings
-from agent_review.worker.main import build_registry, build_vcs, build_verifier
+from agent_review.worker.main import (
+    _verify_budget,
+    build_grouper,
+    build_registry,
+    build_vcs,
+    build_verifier,
+)
 
 
 def _args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -44,6 +58,11 @@ def _args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--anchos",
         default="1,3",
         help="anchos de verifier_max_concurrent, separados por comas (por defecto 1,3)",
+    )
+    parser.add_argument(
+        "--desde-hallazgos",
+        action="store_true",
+        help="re-ancla los hallazgos y repite merge, agrupador, verify y policy",
     )
     return parser.parse_args(argv)
 
@@ -88,10 +107,38 @@ def _veredicto(resultado: Any) -> str:
     return str(getattr(verdict, "value", verdict))
 
 
-def medir(settings: Settings, estado: Mapping[str, Any], ancho: int) -> dict[str, Any]:
+def _publicables(estado: Mapping[str, Any]) -> list[str]:
+    """Una línea por hallazgo que la política deja publicar, con su severidad efectiva."""
+    fuera = {
+        decision.finding_id: decision
+        for decision in estado["decisions"]
+        if decision.publication is not PublicationMode.DROP
+    }
+    return [
+        f"{(fuera[item.id].severity or item.severity).value} {item.file}:{item.line} {item.title}"
+        for item in estado["merged"]
+        if item.id in fuera
+    ]
+
+
+def _destinos(estado: Mapping[str, Any]) -> list[str]:
+    """Una línea por hallazgo de `merged`: regla, sitio, título y motivo del verificador."""
+    reglas = {decision.finding_id: decision.matched_rule for decision in estado["decisions"]}
+    veredictos = estado.get("verifications") or {}
+    return [
+        f"{item.severity.value} {reglas.get(item.id, '')} {item.file}:{item.line} {item.title}"
+        f" | {getattr(veredictos.get(item.id), 'reason', '')}"
+        for item in estado["merged"]
+    ]
+
+
+def medir(
+    settings: Settings, estado: Mapping[str, Any], ancho: int, *, desde_hallazgos: bool = False
+) -> dict[str, Any]:
     registry = build_registry(settings)
     vcs = build_vcs(settings)
-    verifier = build_verifier(settings, registry=registry, vcs=vcs)
+    budget = _verify_budget(settings, None)
+    verifier = build_verifier(settings, registry=registry, vcs=vcs, budget=budget)
     if verifier is None:
         raise SystemExit("el rol `verifier` no tiene modelo: no hay nada que medir")
     grafo = build_graph(
@@ -99,18 +146,25 @@ def medir(settings: Settings, estado: Mapping[str, Any], ancho: int) -> dict[str
         reviewers=[],
         policy=load_policy(settings.autonomy_policy, max_autonomy=settings.max_autonomy),
         verifier=verifier,
+        grouper=(
+            build_grouper(settings, registry=registry, budget=budget) if desde_hallazgos else None
+        ),
         verifier_max_findings=settings.verifier_max_findings,
         verifier_max_concurrent=ancho,
         verifier_require_verified_for=settings.verifier_require_verified_for_list,
     )
     nodo = grafo.nodes["verify"].runnable
     entrada = _con_clave_propia(estado, ancho)
+    if desde_hallazgos:
+        hallazgos, sin_ancla = reanchor(list(entrada["findings"]), entrada.get("diff") or "")
+        entrada |= {"findings": hallazgos, "unanchored": sin_ancla, "merge_dropped": []}
+        entrada |= grafo.nodes["merge"].runnable.invoke(entrada)
     inicio = time.monotonic()
     salida = nodo.invoke(entrada)
     pared = time.monotonic() - inicio
     veredictos = salida.get("verifications") or {}
     lecturas = (salida.get("tool_usage") or {}).get("verify")
-    return {
+    medida = {
         "ancho": ancho,
         "pared_s": round(pared, 1),
         "candidatos": len(veredictos),
@@ -121,15 +175,35 @@ def medir(settings: Settings, estado: Mapping[str, Any], ancho: int) -> dict[str
         "veredictos": dict(Counter(_veredicto(v) for v in veredictos.values())),
         "fuera_del_tope": len(salida.get("verification_omitted") or []),
     }
+    if desde_hallazgos:
+        final = {**entrada, **salida, "published": True, "human_decisions": None}
+        final |= grafo.nodes["policy"].runnable.invoke(final)
+        medida |= {
+            "sin_ancla": len(sin_ancla),
+            "tras_merge": len(entrada["merged"]),
+            "destino": finding_tally({**final, "quota_left_out": 0}).model_dump(),
+            "publicables": _publicables(final),
+            "motivos": _destinos(final),
+            "fundidos": [str(item.get("title")) for item in final.get("merge_dropped") or []],
+        }
+    return medida
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _args(argv)
     anchos = _anchos(args.anchos)
+    # Los avisos del agrupador y del verificador, por la salida de error.
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     settings = published_settings(Settings())
     estado = _estado(settings, args.hilo)
     for ancho in anchos:
-        print(json.dumps(medir(settings, estado, ancho), ensure_ascii=False), flush=True)
+        print(
+            json.dumps(
+                medir(settings, estado, ancho, desde_hallazgos=args.desde_hallazgos),
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
     return 0
 
 

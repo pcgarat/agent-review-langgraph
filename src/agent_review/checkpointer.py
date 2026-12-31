@@ -34,6 +34,7 @@ from agent_review.domain.models import (
     ProposedPatch,
     ProtectedSubject,
     PublicationMode,
+    ReviewComment,
     ReviewContext,
     ReviewCoverage,
     ReviewRequest,
@@ -101,6 +102,7 @@ _STATE_TYPES: tuple[type, ...] = (
     # anidados (`Decision.publication`, 011 G10, y `Finding.protected_subject`).
     # `test_la_allowlist_cubre_los_tipos_anidados` recorre el estado y sus campos
     # y falla si aparece otro tipo del dominio sin registrar.
+    ReviewComment,
     ReviewContext,
     PublicationMode,
     ProtectedSubject,

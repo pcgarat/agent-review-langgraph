@@ -22,6 +22,7 @@ from agent_review.group_review_store import GroupKey, MemoryGroupReviewStore
 from agent_review.policy.engine import PolicyEngine
 from agent_review.ports.llm import LlmReply
 from agent_review.ports.vcs import PullRequestInfo
+from agent_review.verification.l0 import CITE_MISSING
 
 
 def _group(group_id: str, kind: FileClass, *paths: str, churn: int = 1, batches: int = 1) -> Group:
@@ -102,10 +103,13 @@ def test_el_cupo_de_paginas_se_parte_y_no_vuelve() -> None:
     assert [pair.pages for pair in pairs] == [2, 1]
 
 
-def test_un_hallazgo_guardado_que_no_ancla_se_tira() -> None:
+def test_un_hallazgo_guardado_que_no_ancla_se_marca() -> None:
     diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@\n keep\n+nueva\n"
-    kept = reanchor([_finding("a.py", 2, "nueva"), _finding("a.py", 9, "no esta")], diff)
-    assert [item.line for item in kept] == [2]
+    kept, unanchored = reanchor(
+        [_finding("a.py", 2, "nueva"), _finding("a.py", 9, "no esta")], diff
+    )
+    assert [item.line for item in kept] == [2, 9]
+    assert unanchored == {kept[1].id: CITE_MISSING}
     store = MemoryGroupReviewStore()
     key = GroupKey("acme/app", 1, "abc", "correctness", "fp", "m")
     store.put(key, [kept[0].model_dump(mode="json")])

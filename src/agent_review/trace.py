@@ -15,13 +15,16 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple, PendingWrite
+from pydantic import ValidationError
 
 from agent_review.checkpointer import pause_kind_of
-from agent_review.domain.models import DiscardedFinding, ToolUsage
+from agent_review.domain.models import DiscardedFinding, FindingTally, ToolUsage
+from agent_review.domain.tally import finding_tally
 from agent_review.domain.trace import (
     GraphShape,
     PauseKindName,
@@ -922,6 +925,7 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
     clock = _float_dict(values.get("persona_clock"))
     starts = {node.name: node.entered_at for node in nodes if node.name in {"reviewer", _SEAMS}}
     reached = _capped_dict(values.get("findings_capped"))
+    lost = Counter(_field(item, "persona") for item in values.get("discarded") or [])
     raw_notes = values.get("persona_notes")
     notes_by = raw_notes if isinstance(raw_notes, dict) else {}
     admitted_set = {str(name) for name in admitted_names}
@@ -949,7 +953,8 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
         own = [item for item in findings if _owner(sources, item) == name]
         summary: dict[str, int] | None = None
         if executed is True:
-            summary = {"returned": len(own), "contract": 0, "l0": 0, "kept": len(own)}
+            l0 = lost.get(name, 0)
+            summary = {"returned": len(own) + l0, "contract": 0, "l0": l0, "kept": len(own)}
             if capped.get(name, 0) > 0:
                 summary["capped"] = capped[name]
         output = ""
@@ -1040,6 +1045,7 @@ def _account(values: dict[str, Any], nodes: list[TraceNode]) -> dict[str, Any]:
         "tokens": _review_tokens(values, nodes),
         "token_limit": _limit(values.get("budget_total")),
         "findings": _finding_count(values),
+        "tally": _tally(values),
         "retries": _retries(values, nodes),
         "reads": _review_reads(values.get("tool_usage")),
         "shape": _shape(values.get("graph_shape")),
@@ -1062,6 +1068,17 @@ def _sum_dict(raw: Any) -> int:
     if not isinstance(raw, dict):
         return 0
     return sum(item for item in raw.values() if isinstance(item, int))
+
+
+def _tally(values: dict[str, Any]) -> FindingTally | None:
+    """Destino de cada hallazgo. `None` antes de la política o en un estado ilegible."""
+    if not values.get("decisions"):
+        return None
+    try:
+        return finding_tally(values)
+    except ValidationError:
+        logger.warning("Un hallazgo guardado no se pudo contar por destino", exc_info=True)
+        return None
 
 
 def _finding_count(values: dict[str, Any]) -> int:

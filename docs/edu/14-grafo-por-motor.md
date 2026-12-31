@@ -1,4 +1,4 @@
-Última modificación: 2026-12-12 | Creado: 2026-10-24
+Última modificación: 2026-12-31 | Creado: 2026-10-24
 
 # 14 — El grafo por motor, y los módulos que intervienen
 
@@ -342,7 +342,7 @@ flowchart LR
 |---|---|---|
 | `scope` | cierre `scope` de `build_claude_graph` | solo `VcsPort.get_diff` + `prioritize_diff` (ruido y clases). **No** arma `ReviewContext`: el CLI ya leyó el repo |
 | `dispatch` | cierre `dispatch` | un `Send` con la persona `claude` |
-| `reviewer` | `ClaudeArtifactReviewer` | `ClaudeArtifactStore.load` → `parse_findings` (`domain/contracts.validate_finding`) → `evaluate_l0`: se descarta la cita que no ancla en el diff y se corrige `file`/`line`/`pre_existing`. Sin artefacto válido lanza `ClaudeArtifactMissing` (no es «review limpia») |
+| `reviewer` | `ClaudeArtifactReviewer` | `ClaudeArtifactStore.load` → `parse_findings` (`domain/contracts.validate_finding`) → `anchor_finding`: la cita que no ancla en el diff se marca en `unanchored` y en las demás se corrige `file`/`line`/`pre_existing`. Sin artefacto válido lanza `ClaudeArtifactMissing` (no es «review limpia») |
 | `merge` | `_merge_findings` | mismo código que el motor `llm`; sin personas `grounded` |
 | `stamp` | cierre `stamp` | `Decision(action=publish, publication=full, matched_rule="claude", policy_version="claude")`, `silence_without_choice=True`, `pause_kind="publication"`. No lee la política |
 | `hitl` | cierre `hitl` + `build_approval` | `interrupt(ApprovalRequest)` con `pause_kind=publication`; `paused_store`; tarjeta de lotes en `teams_bot/cards.py` + `teams_bot/decisions.py`; bandeja/detalle del panel; reanudación `Command(resume=HitlDecision)` |

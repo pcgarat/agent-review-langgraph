@@ -443,13 +443,14 @@ _DIFF = """diff --git a/src/Transfer.php b/src/Transfer.php
 """
 
 
-def test_l0_dice_por_que_tira_cada_hallazgo(tmp_path: Path) -> None:
-    # Caso PR 27: la primera evidencia es prosa y no está en el diff.
+def test_lo_que_no_ancla_se_conserva_con_su_motivo(tmp_path: Path) -> None:
+    # Caso PR 27: la primera evidencia es prosa y no está en el diff. Lo decide la
+    # persona, no L0 (098 D7).
     store = _store(tmp_path)
     hallazgos = [
         _hallazgo(id="dentro"),
         _hallazgo(id="prosa", evidence=["Transfer.php:14. Con saldo 0 se rompe."]),
-        _hallazgo(id="otro", file="src/Otro.php"),
+        _hallazgo(id="otro", file="src/Otro.php", evidence=["src/Otro.php:3 nada();"]),
     ]
     assert store.save(json.dumps(hallazgos), repo=_REPO, pr_id=_PR, head_sha=_SHA)
     contrato = DiscardedFinding(stage="contract", id="8", reason="sin why_it_matters")
@@ -457,13 +458,14 @@ def test_l0_dice_por_que_tira_cada_hallazgo(tmp_path: Path) -> None:
 
     result = ClaudeArtifactReviewer(store).review(repo=_REPO, pr_id=_PR, head_sha=_SHA, diff=_DIFF)
 
-    assert [item.id for item in result.findings] == ["dentro"]
+    assert [item.id for item in result.findings] == ["dentro", "prosa", "otro"]
+    assert result.unanchored == {
+        "prosa": "la cita no aparece en el diff de ese fichero",
+        "otro": "el fichero no está en el diff",
+    }
     assert [(item.stage, item.id, item.reason) for item in result.discarded] == [
         ("contract", "8", "sin why_it_matters"),
-        ("l0", "prosa", "la cita no aparece en el diff"),
-        ("l0", "otro", "el fichero no está en el diff"),
     ]
-    assert result.discarded[1].title == "Saldo negativo no validado antes de retirar"
 
 
 class _RecordingRunner(_StdoutRunner):
