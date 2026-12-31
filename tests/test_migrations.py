@@ -58,6 +58,7 @@ from agent_review.migrations import (
     seed_copy,
     seeded_document,
     site_verdict_document,
+    trigger_document,
     verified_gate_document,
     verifier_budget_document,
     verifier_concurrent_document,
@@ -293,7 +294,7 @@ def test_cada_documento_sembrado_pasa_su_validacion_de_publicar() -> None:
             factory["default_action"] = "escalate"
             factory["severity_gate"] = {
                 **factory["severity_gate"],
-                "require_verified_for": ["P0", "P1", "P2"],
+                "require_verified_for": ["P0", "P1", "P2", "P3"],
                 "on_unverified": "hold",
                 "degrade_to": "step",
             }
@@ -843,7 +844,7 @@ def test_0036_cambia_el_contrato_del_verificador_y_conserva_lo_editado() -> None
     text = prompts["verifier"]["instructions"]
     assert text.startswith("Mira primero los tests.\n")
     # El bloque nuevo es el de fábrica, y el viejo ya no está.
-    ultimo = whole_change_document(grouper_document(impact_document(migrated)))
+    ultimo = trigger_document(whole_change_document(grouper_document(impact_document(migrated))))
     final = ultimo["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
     contract = VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0]
     assert final.count(contract) == 1
@@ -908,20 +909,52 @@ def test_0038_enciende_el_agrupador_solo_si_su_modelo_esta_declarado() -> None:
 
 
 def test_0039_la_causa_puede_estar_en_otro_fichero_del_cambio() -> None:
-    from agent_review.node_prompts import VERIFIER_INSTRUCTIONS
 
     seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
     antes = grouper_document(impact_document(site_verdict_document({"node_prompts": seed})))
     despues = whole_change_document(antes)
     texto = despues["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
-    contrato = VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0]
-    assert texto.startswith(contrato)
+    assert "intended y preexisting no valen" in texto
     assert whole_change_document(despues) == despues
     # Sin la regla de la duda, la frase va al final y no borra nada.
     propio = {"node_prompts": {"verifier": {"system": "s", "instructions": "lo mio"}}}
     suyo = whole_change_document(propio)["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
     assert suyo.startswith("lo mio\n\nintended y preexisting no valen")
     assert whole_change_document(None) == {}
+
+
+def test_0043_un_fallo_dice_quien_da_la_entrada_y_los_p3_se_verifican() -> None:
+    from agent_review.node_prompts import VERIFIER_INSTRUCTIONS
+
+    seed = json.loads(json.dumps(_DOCUMENTS["node_prompts"][1]))
+    seed["verifier"]["instructions"] = "Lee los tests.\n" + seed["verifier"]["instructions"]
+    antes = whole_change_document(
+        grouper_document(impact_document(site_verdict_document({"node_prompts": seed})))
+    )
+    antes["verifier_require_verified_for"] = "P0,P1,P2"
+    antes["autonomy_policy"] = {"severity_gate": {"require_verified_for": ["P0", "P1", "P2"]}}
+    despues = trigger_document(antes)
+    assert trigger_document(despues) == despues
+    texto = despues["node_prompts"]["verifier"]["instructions"]  # type: ignore[index]
+    assert texto.startswith("Lee los tests.\n")
+    assert VERIFIER_INSTRUCTIONS.split("No afirmes sobre codigo", 1)[0] in texto
+    assert despues["verifier_require_verified_for"] == "P0,P1,P2,P3"
+    assert despues["autonomy_policy"] == {
+        "severity_gate": {"require_verified_for": ["P0", "P1", "P2", "P3"]}
+    }
+    # Lo que eligió una persona se queda; sin el contrato de fábrica, el texto va al final.
+    propio = {
+        "node_prompts": {"verifier": {"system": "s", "instructions": "lo mio"}},
+        "verifier_require_verified_for": "P0",
+        "autonomy_policy": {"severity_gate": {"require_verified_for": ["P0"]}},
+    }
+    suyo = trigger_document(propio)
+    assert suyo["verifier_require_verified_for"] == "P0"
+    assert suyo["autonomy_policy"] == propio["autonomy_policy"]
+    assert suyo["node_prompts"]["verifier"]["instructions"].startswith(  # type: ignore[index]
+        "lo mio\n\ntrigger dice"
+    )
+    assert trigger_document(None) == {}
 
 
 def test_0042_la_guia_de_comentarios_deja_de_pedir_gh() -> None:

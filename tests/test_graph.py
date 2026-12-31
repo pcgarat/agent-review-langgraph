@@ -2335,6 +2335,75 @@ def test_hold_solo_publica_el_confirmado_al_que_le_falta_el_escenario(
         assert decision.action.value == "report"
 
 
+class _CortesVerifier:
+    """`verify_site` que se corta `cortes` veces en el segundo sitio y luego responde."""
+
+    name = "verifier"
+
+    def __init__(self, cortes: int) -> None:
+        self.cortes = cortes
+        self.pedidos: list[str] = []
+
+    def verify_site(self, findings, **kwargs):  # type: ignore[no-untyped-def]
+        del kwargs
+        from agent_review.errors import TransientError
+        from agent_review.ports.verifier import Verdict, VerificationResult
+
+        self.pedidos.append(findings[0].id)
+        if findings[0].id == "dos" and self.cortes:
+            self.cortes -= 1
+            raise TransientError("429")
+        return [
+            VerificationResult(
+                finding_id=finding.id,
+                verdict=Verdict.CONFIRMED,
+                failure_scenario=f"entrada -> {finding.file}:{finding.line} -> mal",
+                evidence=[f"{finding.file}:{finding.line} x"],
+                files_read=[finding.file],
+            )
+            for finding in findings
+        ]
+
+
+@pytest.mark.parametrize(
+    ("cortes", "pedidos"),
+    [
+        (0, ["uno", "dos"]),
+        (2, ["uno", "dos", "dos", "dos"]),
+        # Agotados los del sitio, sube y se repite el nodo, como antes.
+        (3, ["uno", "dos", "dos", "dos", "uno", "dos"]),
+    ],
+)
+def test_un_corte_repite_su_sitio_y_no_los_que_ya_tenian_veredicto(
+    cortes: int, pedidos: list[str]
+) -> None:
+    from langgraph.types import RetryPolicy
+
+    from agent_review.errors import is_transient
+
+    verifier = _CortesVerifier(cortes)
+    findings = [
+        make_finding(severity=Severity.P1).model_copy(
+            update={"id": name, "title": name, "file": f"src/{name}.py"}
+        )
+        for name in ("uno", "dos")
+    ]
+    graph = build_graph(
+        vcs=FakeVcs(),
+        reviewers=[StaticReviewer("correctness", findings)],
+        policy=_hold_policy(),
+        verifier=verifier,
+        verifier_require_verified_for=["P0", "P1"],
+        retry_policy=RetryPolicy(
+            max_attempts=3, initial_interval=0.001, jitter=False, retry_on=is_transient
+        ),
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
+    assert sorted(verifier.pedidos[:2]) == ["dos", "uno"]
+    assert sorted(verifier.pedidos) == sorted(pedidos)
+    assert {v.verdict.value for v in result["verifications"].values()} == {"confirmed"}
+
+
 @pytest.mark.parametrize(
     ("severity", "subject", "publication", "verdict"),
     [

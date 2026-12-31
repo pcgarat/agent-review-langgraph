@@ -23,8 +23,10 @@ from agent_review.domain.models import (
     Impact,
     Owner,
     Severity,
+    Trigger,
     Verification,
 )
+from agent_review.graph.build import _adjudicate
 from agent_review.ports.context import ContextLimits, ContextReaderPort
 from agent_review.ports.llm import LlmReply
 from agent_review.ports.verifier import Verdict
@@ -328,6 +330,7 @@ def _confirmed(**fields: Any) -> str:
     return _verdict(
         verdict="confirmed",
         impact="failure",
+        trigger="code",
         failure_scenario=f"estado -> {APP}:3 -> bucle sin fin",
         **fields,
     )
@@ -423,8 +426,6 @@ def test_refuted_se_acepta_sin_leer_lo_citado(tmp_path: Path) -> None:
 
 
 def test_citar_una_linea_del_hunk_vale_como_cita_servida(tmp_path: Path) -> None:
-    from agent_review.graph.build import _adjudicate
-
     llm = ScriptedLlm(_confirmed(evidence=[f"{APP}:3 needle = 1"]))
     raw = LlmVerifier(llm, build_fixture_reader(tmp_path)).verify(
         _finding(), repo="r", head_sha="abc", diff=DIFF
@@ -437,7 +438,6 @@ def test_citar_una_linea_del_hunk_vale_como_cita_servida(tmp_path: Path) -> None
 
 
 def _adjudicated(verdict: str, evidence: list[str]):
-    from agent_review.graph.build import _adjudicate
     from agent_review.ports.verifier import VerificationResult
 
     return _adjudicate(
@@ -855,14 +855,78 @@ def test_una_cita_a_lo_que_solo_salio_en_un_grep_se_devuelve_una_vez(tmp_path: P
     aviso = llm.calls[1]["prompt"]
     assert f"quita la cita: {OTRO}:1 texto." in aviso
     assert f"{APP}:3 needle" not in aviso.split("quita la cita", 1)[1]
-    from agent_review.graph.build import _adjudicate
-
     assert _adjudicate(a).verdict is Verdict.UNPROVEN
 
     llm = ScriptedLlm(mala, _tools({"tool": "read_file", "path": OTRO}), mala)
     (a,) = _juzga(tmp_path, llm, _sitio("a"))
     assert len(llm.calls) == 3
     assert _adjudicate(a).verdict is Verdict.CONFIRMED
+
+
+# --- 099: quién da la entrada y el escenario que falta ------------------------
+
+
+def _fallo(**fields: Any) -> dict[str, Any]:
+    return {
+        "ids": ["a"],
+        "verdict": "confirmed",
+        "impact": "failure",
+        "trigger": "contract",
+        "failure_scenario": f"estado -> {APP}:3 -> bucle",
+        "evidence": [f"{APP}:3 needle = 1"],
+        **fields,
+    }
+
+
+def test_un_fallo_dice_quien_da_la_entrada_y_si_falta_se_pide_una_vez(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_defects(_fallo(trigger="nadie")))
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2
+    assert "code, contract, outside, assumed. Revisa: a." in llm.calls[1]["prompt"]
+    assert (a.impact, a.trigger) == (Impact.FAILURE, None), "si insiste, no retiene nada"
+
+    (a,) = _juzga(tmp_path, ScriptedLlm(_defects(_fallo(trigger=" Outside "))), _sitio("a"))
+    assert a.trigger is Trigger.OUTSIDE
+
+
+@pytest.mark.parametrize("impact", ["upkeep", "intended", "preexisting"])
+def test_lo_que_no_es_un_fallo_no_tiene_que_decir_quien_da_la_entrada(
+    tmp_path: Path, impact: str
+) -> None:
+    llm = ScriptedLlm(_defects(_fallo(impact=impact, trigger="", failure_scenario="")))
+    _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 1
+
+
+def test_un_escenario_sin_tres_partes_se_devuelve_una_vez(tmp_path: Path) -> None:
+    # Antes salía `unproven` y se publicaba un escalón por debajo, con las citas buenas.
+    corto = _defects(_fallo(failure_scenario=f"estado -> {APP}:3 falla"))
+    llm = ScriptedLlm(corto, _defects(_fallo()))
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert "tres partes" in llm.calls[1]["prompt"]
+    assert _adjudicate(a).verdict is Verdict.CONFIRMED
+
+    llm = ScriptedLlm(corto)
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2, "una vez: insistir gastaría los turnos"
+    assert _adjudicate(a).confirmed_without_scenario
+
+
+def test_todo_lo_que_falta_se_pide_en_la_misma_vuelta(tmp_path: Path) -> None:
+    mala = _fallo(trigger="", failure_scenario="", evidence=[f"{OTRO}:1 texto"])
+    llm = ScriptedLlm(_defects(mala))
+    _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 2
+    aviso = llm.calls[1]["prompt"]
+    assert all(texto in aviso for texto in ("lleva trigger", "tres partes", "quita la cita"))
+
+
+def test_un_fallo_con_la_entrada_supuesta_es_cierto_y_no_un_fallo(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_defects(_fallo(trigger="assumed", failure_scenario="")))
+    (a,) = _juzga(tmp_path, llm, _sitio("a"))
+    assert len(llm.calls) == 1, "sin entrada no hay escenario que pedir"
+    juzgado = _adjudicate(a)
+    assert (juzgado.verdict, juzgado.impact) == (Verdict.CONFIRMED, Impact.UNREACHED)
 
 
 def test_un_fallo_confirmado_sin_ninguna_cita_se_devuelve(tmp_path: Path) -> None:
@@ -905,8 +969,6 @@ def test_lo_grave_se_devuelve_aunque_el_modelo_diga_que_es_de_mantenimiento(tmp_
 
 def test_solo_el_unproven_del_modelo_queda_sin_decidir(tmp_path: Path) -> None:
     # D14: caer por la cita, o no contestar, no es «leí y no lo puedo decidir».
-    from agent_review.graph.build import _adjudicate
-
     llm = ScriptedLlm(
         _defects(
             {"ids": ["a"], "verdict": "unproven"},

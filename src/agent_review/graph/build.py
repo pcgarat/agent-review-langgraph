@@ -5,7 +5,6 @@ import contextvars
 import hashlib
 import logging
 import operator
-import re
 import shlex
 import subprocess
 import time
@@ -57,12 +56,14 @@ from agent_review.domain.models import (
     SkipReason,
     ToolingSourceStatus,
     ToolUsage,
+    Trigger,
     Verdict,
     Verification,
     VerificationResult,
     keeps_severity,
     no_verdict,
 )
+from agent_review.domain.scenario import has_three_parts
 from agent_review.domain.tally import finding_tally
 from agent_review.errors import NotFound, PermanentError, is_transient
 from agent_review.fix.delivery import DeliveryFormatter, DiffFormatter
@@ -555,6 +556,33 @@ def _check_all(
     return done
 
 
+def _retry_site(
+    ask: Callable[[], list[VerificationResult]], retry: RetryPolicy
+) -> list[VerificationResult]:
+    """Un sitio del verificador, con los reintentos del nodo antes de rendirse (099).
+
+    Si el corte de un sitio sube, el nodo se repite entero: vuelve a pagar los sitios que
+    ya tenían veredicto y el presupuesto se acaba antes de juzgarlos todos. Si el fallo
+    dura más que esto, sube y decide el nodo, como siempre.
+    """
+    for attempt in range(1, retry.max_attempts):
+        try:
+            return ask()
+        except FingerprintMismatch:
+            raise
+        except Exception as exc:
+            if not is_transient(exc):
+                raise
+            logger.warning("Verificador: corte del modelo, reintento %d: %s", attempt, exc)
+            time.sleep(
+                min(
+                    retry.initial_interval * retry.backoff_factor ** (attempt - 1),
+                    retry.max_interval,
+                )
+            )
+    return ask()
+
+
 def _call_tokens(port: object) -> int:
     """Tokens de la última llamada, si el puerto los dejó en `last_tokens`."""
     value = getattr(port, "last_tokens", 0)
@@ -1022,22 +1050,6 @@ def _block_personas(merged: Sequence[Finding], sources: Mapping[str, str]) -> di
     return out
 
 
-# Escenario de tres partes: entrada/estado → file:line → resultado (007 D1 / 009 §5.5).
-_SCENARIO_ARROW = re.compile(r"\s*(?:→|->)\s*")
-_SCENARIO_FILE_LINE = re.compile(r"[^:\s]+:\d+")
-
-
-def _has_three_part_scenario(scenario: str | None) -> bool:
-    """¿El escenario traza entrada/estado → file:line → resultado?"""
-    text = (scenario or "").strip()
-    if not text:
-        return False
-    parts = [part.strip() for part in _SCENARIO_ARROW.split(text) if part.strip()]
-    if len(parts) < 3:
-        return False
-    return bool(_SCENARIO_FILE_LINE.search(parts[1]))
-
-
 def _citations_served(
     evidence: list[str],
     files_read: list[str],
@@ -1087,12 +1099,20 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
         reason = f"{result.reason}; {note}" if result.reason else note
         return result.model_copy(update={"verdict": Verdict.UNPROVEN, "reason": reason})
 
+    if (
+        result.verdict is Verdict.CONFIRMED
+        and result.impact in (None, Impact.FAILURE)
+        and result.trigger is Trigger.ASSUMED
+    ):
+        # 099: cierto, pero la entrada la pone quien verifica. No es un fallo del PR.
+        result = result.model_copy(update={"impact": Impact.UNREACHED})
+
     # 097 D6: una duplicación no tiene entrada ni resultado incorrecto que contar.
     failure = result.impact in (None, Impact.FAILURE)
     if (
         result.verdict is Verdict.CONFIRMED
         and failure
-        and not _has_three_part_scenario(result.failure_scenario)
+        and not has_three_parts(result.failure_scenario)
     ):
         note = "CONFIRMED sin failure_scenario de tres partes"
         reason = f"{result.reason}; {note}" if result.reason else note
@@ -2415,12 +2435,14 @@ def build_graph(
                 "review_key": request.review_key,
                 **extra,
             }
+
+            def ask() -> list[VerificationResult]:
+                if by_site:
+                    return list(port.verify_site(site, **arguments))
+                return [port.verify(site[0], **arguments)]
+
             try:
-                raws = (
-                    list(port.verify_site(site, **arguments))
-                    if by_site
-                    else [port.verify(site[0], **arguments)]
-                )
+                raws = _retry_site(ask, retry)
             except FingerprintMismatch:
                 # Un *replay* cuya grabación ya no casa no es un fallo del
                 # verificador: es una medida inválida (ADR-0017). Tragárselo

@@ -79,6 +79,18 @@ class Impact(StrEnum):
     UPKEEP = "upkeep"
     INTENDED = "intended"
     PREEXISTING = "preexisting"
+    # Lo pone el nodo cuando el `Trigger` es `ASSUMED`: el modelo no lo elige (099).
+    UNREACHED = "unreached"
+
+
+class Trigger(StrEnum):
+    """Quién da la entrada o el estado que provoca un fallo confirmado (099)."""
+
+    CODE = "code"
+    CONTRACT = "contract"
+    OUTSIDE = "outside"
+    # Nadie: lo supone el verificador. Un fallo así no se publica.
+    ASSUMED = "assumed"
 
 
 class VerificationResult(BaseModel):
@@ -111,6 +123,9 @@ class VerificationResult(BaseModel):
     # Solo con `confirmed` (097 D1). `None`: el modelo no lo dijo, o es un veredicto de
     # antes; cuenta como `failure`.
     impact: Impact | None = None
+    # Solo con un fallo confirmado (099). `None`: el modelo no lo dijo, o es un veredicto
+    # de antes; no retiene nada.
+    trigger: Trigger | None = None
 
 
 # Motivos fijos de un `unproven` que el gate tiene que reconocer sin interpretar

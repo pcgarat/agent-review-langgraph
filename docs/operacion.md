@@ -291,7 +291,9 @@ docker compose run --rm --no-deps -T \
 Con `--desde-hallazgos` vuelve a anclar lo que escribieron las personas y repite también
 `merge`, el agrupador y `policy`. `scripts/medir_review.py --hilo '<thread_id>'` se lanza
 igual y repite la review entera sobre el diff guardado, sin comentarios de review y sin
-escribir en el PR ni en el hilo; gasta lo que una review completa
+escribir en el PR ni en el hilo; gasta lo que una review completa. Las dos dejan en
+`por_hallazgo` el veredicto, su motivo, sus citas y lo que hizo la política, y
+`medir_review.py` añade la profundidad, su motivo y las personas que corrieron
 ([098](iniciativas/archivo/098-anclar-unir-y-despues-descartar/spec.md) D14–D16).
 
 ### Sacar pistas del maestro

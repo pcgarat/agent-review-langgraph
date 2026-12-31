@@ -132,6 +132,32 @@ def _destinos(estado: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def veredictos(estado: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Por hallazgo de `merged`: qué dijo el verificador, con qué pruebas y qué hizo la política."""
+    decisiones = {decision.finding_id: decision for decision in estado.get("decisions") or []}
+    juzgados = estado.get("verifications") or {}
+    filas: list[dict[str, Any]] = []
+    for item in estado.get("merged") or []:
+        fila: dict[str, Any] = {
+            "id": item.id,
+            "sitio": f"{item.file}:{item.line}",
+            "titulo": item.title,
+            "severidad": item.severity.value,
+        }
+        if (resultado := juzgados.get(item.id)) is not None:
+            fila |= resultado.model_dump(
+                mode="json",
+                include={"verdict", "impact", "trigger", "reason", "failure_scenario", "evidence"},
+            )
+        if (decision := decisiones.get(item.id)) is not None:
+            fila |= {
+                "publicado": decision.publication is not PublicationMode.DROP,
+                "regla": decision.matched_rule,
+            }
+        filas.append(fila)
+    return filas
+
+
 def medir(
     settings: Settings, estado: Mapping[str, Any], ancho: int, *, desde_hallazgos: bool = False
 ) -> dict[str, Any]:
@@ -184,6 +210,7 @@ def medir(
             "destino": finding_tally({**final, "quota_left_out": 0}).model_dump(),
             "publicables": _publicables(final),
             "motivos": _destinos(final),
+            "por_hallazgo": veredictos(final),
             "fundidos": [str(item.get("title")) for item in final.get("merge_dropped") or []],
         }
     return medida

@@ -13,7 +13,8 @@ Se lanza como ``medir_verify.py``, cambiando el script::
 
     … python scripts/medir_review.py --hilo '<thread_id>'
 
-Imprime una línea JSON con el gasto, el destino de cada hallazgo y los publicables.
+Imprime una línea JSON con el gasto, la profundidad y su motivo, los publicables y, por
+hallazgo, el veredicto con su motivo y sus citas (099 D6).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
-from medir_verify import _estado, _publicables
+from medir_verify import _estado, _publicables, veredictos
 
 from agent_review.checkpointer import build_serde
 from agent_review.domain.models import ReviewContext, ReviewRequest
@@ -111,11 +112,15 @@ def medir(settings: Settings, guardado: Mapping[str, Any]) -> dict[str, Any]:
         "node_tokens": final.get("node_tokens"),
         "tokens_spent": final.get("tokens_spent"),
         "sin_presupuesto": sorted(final.get("budget_exhausted") or ()),
+        "profundidad": final.get("review_depth"),
+        "motivo_profundidad": final.get("review_depth_reason"),
+        "personas": sorted(final.get("skill_roster") or final.get("admitted_personas") or ()),
         "hallazgos": len(final.get("findings") or []),
         "sin_ancla": len(final.get("unanchored") or {}),
         "descartados": [item.model_dump() for item in final.get("discarded") or []],
         "destino": finding_tally({**final, "published": True}).model_dump(),
         "publicables": _publicables(final),
+        "por_hallazgo": veredictos(final),
         "todos": [
             f"{item.severity.value} {item.verification.value} {item.file}:{item.line} {item.title}"
             for item in final.get("merged") or []

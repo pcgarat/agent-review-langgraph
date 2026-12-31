@@ -156,7 +156,7 @@ AUTONOMY_POLICY_SEED: Mapping[str, Any] = {
 
 # Severidades que exigen veredicto y qué se hace con lo que no se confirma leyendo
 # (ADR-0088). Los P2 son casi todo el ruido del gold set y el verificador no los veía.
-VERIFIED_SEVERITIES_FACTORY: tuple[str, ...] = ("P0", "P1", "P2")
+VERIFIED_SEVERITIES_FACTORY: tuple[str, ...] = ("P0", "P1", "P2", "P3")
 ON_UNVERIFIED_FACTORY = "hold"
 
 # Valor de fábrica del dial `autonomy_policy` desde la 073 D4: la semilla con
@@ -2513,6 +2513,8 @@ def _cheap_models(conn: Any) -> None:
 # Tope del verificador que sembró la `0002` y el de fábrica al escribir la `0035`.
 _VERIFIER_MAX_SEEDED = 5
 _VERIFIER_MAX_0035 = 20
+# Las que puso la `0035`. La de fábrica de hoy es otra (`0043`).
+_VERIFIED_0035 = ("P0", "P1", "P2")
 
 
 def verified_gate_document(published: Mapping[str, object] | None) -> dict[str, object]:
@@ -2529,14 +2531,14 @@ def verified_gate_document(published: Mapping[str, object] | None) -> dict[str, 
     if document.get("verifier_max_findings") == _VERIFIER_MAX_SEEDED:
         document["verifier_max_findings"] = _VERIFIER_MAX_0035
     if document.get("verifier_require_verified_for") == "P0,P1":
-        document["verifier_require_verified_for"] = ",".join(VERIFIED_SEVERITIES_FACTORY)
+        document["verifier_require_verified_for"] = ",".join(_VERIFIED_0035)
     policy = document.get("autonomy_policy")
     gate = policy.get("severity_gate") if isinstance(policy, Mapping) else None
     if not isinstance(policy, Mapping) or not isinstance(gate, Mapping) or not gate:
         return document
     updated = dict(gate)
     if updated.get("require_verified_for") == ["P0", "P1"]:
-        updated["require_verified_for"] = list(VERIFIED_SEVERITIES_FACTORY)
+        updated["require_verified_for"] = list(_VERIFIED_0035)
     if updated.get("on_unverified") == "degrade":
         updated["on_unverified"] = ON_UNVERIFIED_FACTORY
     document["autonomy_policy"] = {**policy, "severity_gate": updated}
@@ -2780,6 +2782,75 @@ def _comments_guide(conn: Any) -> None:
     _write_revision(conn, comments_guide_document, "migracion-0042")
 
 
+# 099: el fallo dice quién da la entrada, y los `P3` también pasan por el verificador.
+_VERIFIER_IMPACT_FIELD = (
+    '      "impact": "obligatorio si confirmed: failure|upkeep|intended|preexisting",\n'
+)
+_VERIFIER_TRIGGER_FIELD_0043 = (
+    '      "trigger": "obligatorio si failure: code|contract|outside|assumed",\n'
+)
+_VERIFIER_READ_RULE = "No afirmes sobre codigo que no hayas leido con read_file o grep.\n"
+_VERIFIER_TRIGGER_0043 = """\
+trigger dice quien da la entrada o el estado del failure_scenario:
+- code: un llamador o un flujo del repo que has leido.
+- contract: un uso normal de lo que el codigo ofrece, segun su docstring, sus tipos, su
+  documentacion o un test. Vale para una funcion nueva que aun no llama nadie.
+- outside: llega de fuera sin validar: un usuario, una peticion, la red, un fichero.
+- assumed: lo supones tu. Nadie lo da y ningun contrato lo ofrece: un valor extremo, un
+  dato vacio o invalido que nadie pasa, un uso para el que no esta hecho.
+Busca los llamadores antes de elegir. Con assumed el hallazgo no se publica.
+Antes de confirmar, recorre el codigo con valores concretos y compara lo que da con lo que
+promete. En un limite, prueba el valor justo, el anterior y el siguiente. Si coinciden, refuta.
+Un rechazo claro ante una entrada que no vale, o ante un estado que cambio entretanto, no es
+un resultado incorrecto.
+Juzga el defecto, no la frase: si el titulo exagera o falla en un detalle y el fallo de fondo
+existe en ese sitio, confirma y cuenta en failure_scenario y reason lo que pasa de verdad.
+"""
+
+
+def trigger_document(published: Mapping[str, object] | None) -> dict[str, object]:
+    """Documento que deja `0043`: el origen de la entrada y el umbral hasta `P3` (099).
+
+    El texto del verificador gana el campo y su explicación, y conserva lo editado. El
+    umbral sube solo si guarda lo que puso la `0035`: otro valor lo eligió una persona.
+    """
+    document = dict(published or {})
+    if document.get("verifier_require_verified_for") == ",".join(_VERIFIED_0035):
+        document["verifier_require_verified_for"] = ",".join(VERIFIED_SEVERITIES_FACTORY)
+    policy = document.get("autonomy_policy")
+    gate = policy.get("severity_gate") if isinstance(policy, Mapping) else None
+    if (
+        isinstance(policy, Mapping)
+        and isinstance(gate, Mapping)
+        and gate.get("require_verified_for") == list(_VERIFIED_0035)
+    ):
+        document["autonomy_policy"] = {
+            **policy,
+            "severity_gate": {**gate, "require_verified_for": list(VERIFIED_SEVERITIES_FACTORY)},
+        }
+    raw = document.get("node_prompts")
+    body = raw.get("verifier") if isinstance(raw, Mapping) else None
+    text = body.get("instructions") if isinstance(body, Mapping) else None
+    if not isinstance(raw, Mapping) or not isinstance(body, Mapping) or not isinstance(text, str):
+        return document
+    if _VERIFIER_TRIGGER_0043 in text:
+        return document
+    if _VERIFIER_IMPACT_FIELD in text and _VERIFIER_TRIGGER_FIELD_0043 not in text:
+        text = text.replace(
+            _VERIFIER_IMPACT_FIELD, _VERIFIER_IMPACT_FIELD + _VERIFIER_TRIGGER_FIELD_0043, 1
+        )
+    if _VERIFIER_READ_RULE in text:
+        text = text.replace(_VERIFIER_READ_RULE, _VERIFIER_TRIGGER_0043 + _VERIFIER_READ_RULE, 1)
+    else:
+        text = f"{text.rstrip()}\n\n{_VERIFIER_TRIGGER_0043}"
+    document["node_prompts"] = {**raw, "verifier": {**body, "instructions": text}}
+    return document
+
+
+def _trigger(conn: Any) -> None:
+    _write_revision(conn, trigger_document, "migracion-0043")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "esquema_de_diales", _schema),
     Migration(2, "diales_iniciales", _seed_dials),
@@ -2823,6 +2894,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(40, "lo_que_aplica_el_analista", _analyst_applied),
     Migration(41, "veredicto_sobre_lo_publicado", _judged_on_published),
     Migration(42, "comentarios_sin_gh", _comments_guide),
+    Migration(43, "quien_da_la_entrada", _trigger),
 )
 
 
