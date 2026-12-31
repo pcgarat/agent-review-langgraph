@@ -4,7 +4,7 @@
 - **Fecha:** 2026-12-28
 
 Recoge D1–D5, D8 y D9 de la
-[090](../iniciativas/090-analista-desde-el-escritorio/spec.md). Cambia para la puerta
+[090](../iniciativas/archivo/090-analista-desde-el-escritorio/spec.md). Cambia para la puerta
 del servicio dos cosas de la [088](../iniciativas/archivo/088-evaluador-que-afina-el-grafo/spec.md):
 su no-objetivo de un analista dentro del producto y su D14, sin tope de gasto. No
 cambia [ADR-0033](0033-skill-fuera-del-nucleo.md): `claude-runner` sigue

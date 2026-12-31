@@ -1,4 +1,4 @@
-Última modificación: 2026-12-28 | Creado: 2026-12-27
+Última modificación: 2026-12-31 | Creado: 2026-12-27
 
 # Tareas — Un hallazgo repetido no es una falsa alarma (092)
 
@@ -65,5 +65,5 @@ suspendiendo por sus trampas.
 ## Bloque D — casos apartados
 
 **HR14** *(humana)* no se hizo aquí. El 2026-12-28 pasó a la
-[090](../../090-analista-desde-el-escritorio/todo.md) como **AN21**: revisar las etiquetas
+[090](../090-analista-desde-el-escritorio/todo.md) como **AN21**: revisar las etiquetas
 de los apartados con el criterio de D5 y volver a cargarlos (D8). Bloquea su `juez`.

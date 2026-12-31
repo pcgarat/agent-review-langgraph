@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-12-27
+Última modificación: 2026-12-31 | Creado: 2026-12-27
 
 # Plan: el analista trabaja solo desde el escritorio
 
@@ -45,7 +45,7 @@ flowchart LR
 - El clon sale de `main`, así que **la 088 tiene que estar mergeada** antes del bloque A.
 - El token de GitHub hace falta en AN9; hasta ahí se trabaja sin él.
 - C y D van en paralelo.
-- El bloque H de la [091](../091-asistente-del-escritorio/todo.md) (barrido y examen desde
+- El bloque H de la [091](../../091-asistente-del-escritorio/todo.md) (barrido y examen desde
   el escritorio) se revisa al cerrar C, por si ya sobra.
 
 ## Checkpoints
