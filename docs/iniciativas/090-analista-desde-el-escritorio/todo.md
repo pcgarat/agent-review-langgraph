@@ -63,10 +63,11 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 ## Bloque D — juez
 
-- [ ] **AN21** *(humana)* Revisar las etiquetas de los casos apartados con el criterio de D5
+- [x] **AN21** *(humana)* Revisar las etiquetas de los casos apartados con el criterio de D5
       de la [092](../archivo/092-repetidos-no-son-falsos/spec.md) y volver a cargarlos, sin
       que el analista vea las etiquetas ni el cambio (su D8). Viene de HR14. Va antes de
       AN13: con etiquetas estrechas, los apartados dan por perdidos defectos encontrados.
+      Revisadas por una persona el 2026-12-31.
 - [x] **AN13** Medir los apartados en vivo para una candidata: fábrica y candidata, *k*
       pasadas y umbral de ruido.
 - [x] **AN14** Servicio `juez`: harness de `main`, grafo de la rama en un hijo sin base ni
@@ -110,7 +111,7 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 **Checkpoint E.** Una mejora se publica sola y se deshace. Probado el
 2026-12-31 contra un Postgres desechable, con el veredicto simulado: con cinco apartados
 publica, con cuatro no, y «Deshacer» devuelve el valor. Con una sesión real espera a una
-medida completa del `juez` y a AN21.
+medida completa del `juez`.
 
 ## Bloque F — cierre
 
