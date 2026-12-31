@@ -21,8 +21,11 @@ y nunca se arregla solo.
 
 - **La pista casa con una palabra entera.** El guion, el guion bajo y el cambio a mayúscula
   separan palabras, así que `auth_token` y `authToken` siguen casando.
-- **Las rutas y los nombres de fichero no cuentan.** Dicen dónde está el código, no de qué va.
-- **La lista de pistas no cambia,** y lo que declara el revisor sigue mandando.
+- **Las rutas y los nombres de fichero no cuentan.** Dicen dónde está el código, no de qué va. Un
+  atributo (`request.auth`) o una lista con barras (`password/secret`) no son una ruta.
+- **Los temas no cambian.** Se escriben las formas que antes casaban como trozo y son de verdad del
+  tema: `unauthenticated`, `authz`, `bcrypt`, `api_key`.
+- **Lo que declara el revisor sigue mandando.**
 
 ## Consecuencias
 

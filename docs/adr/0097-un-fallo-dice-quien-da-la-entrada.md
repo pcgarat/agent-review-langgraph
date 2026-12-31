@@ -29,10 +29,16 @@ hallazgos que la respuesta no nombraba y salían publicados sin veredicto.
 - **Todas las pegas van en una vuelta y cada una una vez:** ids, `impact`, `trigger`, escenario y
   citas. Cada vuelta gasta uno de los pocos turnos.
 - **Lo que la respuesta deja suelto se pregunta aparte,** una vez, en otra llamada solo con eso.
+  Si no juzgó ninguno, no se repite: sería la misma pregunta. Si esa llamada falla, lo ya juzgado
+  se conserva.
+- **Los sitios se juzgan por gravedad.** Con los `P3` dentro, el presupuesto se podía acabar antes
+  de llegar a un `P1`.
 - **Un defecto cierto mal contado se confirma con su título corregido.** El verificador escribe el
-  `title` y el nodo lo pone en el hallazgo. No puede servir para otro fallo.
+  `title` y el nodo lo pone en el hallazgo, con su motivo y sin el arreglo que proponía el revisor,
+  que defendía el título viejo. No puede servir para otro fallo. Un título que ya lleva otro
+  hallazgo de la misma línea no se pone.
 - **La migración `0043`** añade los campos a la guía publicada y sube el umbral solo si guarda el
-  valor que puso la `0035`.
+  valor que puso la `0035`. No distingue ese valor del mismo elegido por una persona.
 
 ## Consecuencias
 
