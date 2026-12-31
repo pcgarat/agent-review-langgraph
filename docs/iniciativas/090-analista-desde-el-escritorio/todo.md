@@ -9,8 +9,9 @@
 
 - [x] **AN0** Proteger `main`: PR, CI en verde, también para administradores. Repuesta el
       2026-12-31, que había desaparecido, y con la rama al día obligatoria.
-- [ ] **AN1** *(humana)* Crear el token de GitHub del analista (solo este repo, `contents`
+- [x] **AN1** *(humana)* Crear el token de GitHub del analista (solo este repo, `contents`
       y `pull_requests` en escritura). Se guarda cuando AN9 le dé su sitio.
+      Probado el 2026-12-31: con él, la sesión `an-5211bc9b` subió su rama y abrió el PR #162.
 
 Antes del bloque A, la 088 tiene que estar en `main`. Los cinco casos apartados son la
 AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
@@ -25,8 +26,10 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       **Medido el 2026-12-28** con un guion en lugar del CLI, dentro del servicio y con el
       proveedor real: `make ci`, 130 s; el examen del verificador en `s-reembolso` con
       *k* = 3, 18 llamadas, 60 246 tokens y 83 s, los mismos que cuenta la pasarela; con el
-      tope en 4, la quinta llamada recibe `402`. **Falta** repetirlo con el CLI real, que
-      necesita la sesión de Claude guardada en el escritorio.
+      tope en 4, la quinta llamada recibe `402`. El 2026-12-31, la sesión real
+      `an-5211bc9b` corrió `make ci` con el CLI, sin pedir permiso, y su informe lo da en
+      verde; en seis minutos entregó una candidata. **Falta** un examen en vivo con el CLI: esa
+      sesión midió solo con grabaciones, cero llamadas en la pasarela.
 - [x] **AN4** ADR: el analista en su contenedor, la pasarela, el push fuera de Claude, el
       `juez` y los niveles de autonomía.
 
@@ -97,9 +100,15 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       publicado se guarda antes de pedir el *auto-merge*; una grabación candidata no lanza
       sesiones; el diálogo dice lo que se autoriza; un `$` llega entero a los servicios; los
       veredictos viejos se abren (migración 41).
+- [x] **AN25** La medida del `juez` aguanta un proveedor saturado. En `an-5211bc9b`, un rato
+      de `429` a los 45 s anuló la medida entera: el reintento salía al momento. La pasarela
+      espera y repite el `429` sin contarlo dos veces, y el `juez` hace tres intentos por
+      pasada, con un minuto entre ellos. **Queda por ver** una medida completa en real.
 
-**Checkpoint E.** Una mejora se publica sola y se deshace. Probado con dobles; con una
-sesión real espera a AN1, AN3 y AN21.
+**Checkpoint E.** Una mejora se publica sola y se deshace. Probado el
+2026-12-31 contra un Postgres desechable, con el veredicto simulado: con cinco apartados
+publica, con cuatro no, y «Deshacer» devuelve el valor. Con una sesión real espera a una
+medida completa del `juez` y a AN21.
 
 ## Bloque F — cierre
 

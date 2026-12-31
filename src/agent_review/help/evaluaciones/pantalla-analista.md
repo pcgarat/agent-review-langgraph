@@ -98,7 +98,7 @@ El juez pasa los mismos casos varias veces con la versión de antes y con la del
 | **Empeora** | Algo va claramente peor |
 | **Sin diferencia clara** | Lo que cambia cabe en el margen de azar, o mejora una cosa a cambio de otra |
 | **Faltan casos** | No hay con qué comparar, casi siempre porque no hay casos apartados |
-| **No se pudo medir** | Alguna vuelta falló, o el tope no alcanzaba |
+| **No se pudo medir** | Alguna vuelta falló tres veces, o el tope no alcanzaba. Si el modelo no respondió, suele estar saturado: lanza otra sesión cuando no haya reviews ni mediciones en marcha |
 | **Sin juzgar** | No llegó a medirse. El motivo sale debajo |
 
 El PR se abre también cuando el juez no confirma la mejora: decide una persona. Lleva el veredicto y las cifras de los casos vistos. Las de los apartados solo están aquí, porque Claude podría leerlas en GitHub.

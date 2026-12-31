@@ -244,6 +244,7 @@ class Mundo:
             child=lambda _work: self,
             sweep=_sweep,
             sleep=lambda _s: None,
+            retry_wait_s=0.0,
         )
 
     def juzga(self, request: JudgeRequest) -> Verdict:
@@ -492,9 +493,9 @@ def test_lo_que_no_cabe_en_el_tope_no_se_empieza(mundo: Mundo) -> None:
     assert "24 llamadas" in verdict.reason and mundo.opened == []
 
 
-def test_una_pasada_fallida_se_repite_una_vez(mundo: Mundo) -> None:
+def test_una_pasada_fallida_se_repite_dos_veces(mundo: Mundo) -> None:
     mundo.write("src/agent_review/nodo.py", "V = 2\n")
-    fallos = iter([True])
+    fallos = iter([True, True])
 
     def _falla(_kw: dict[str, Any]) -> None:
         if next(fallos, False):

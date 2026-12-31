@@ -74,7 +74,9 @@ _REFERENCE_PATHS = (*GRAPH_PATHS, "tests/eval/harness.py", "tests/eval/examen.py
 # Pasadas a la vez. En serie, una sesión entera serían más de cinco horas.
 PARALLEL = 3
 # Una pasada fallida se repite: el proveedor corta a veces y tirarlo todo sale más caro.
-ATTEMPTS = 2
+ATTEMPTS = 3
+# Antes de repetirla: su límite es por minuto, e insistir al momento gasta los intentos.
+RETRY_WAIT_S = 60.0
 # Una clave por fase. De sobra para la más larga: quien corta antes es el tope.
 KEY_TTL_S = 12 * 3600.0
 # Cada cuánto avisa de que sigue vivo.
@@ -181,6 +183,7 @@ class Judge:
     sweep: Callable[[], None] = lambda: None
     parallel: int = PARALLEL
     sleep: Callable[[float], None] = time.sleep
+    retry_wait_s: float = RETRY_WAIT_S
     # Vacío si el hijo puede arrancar; si no, el motivo (su red aún no está cerrada).
     fenced: Callable[[], str] = lambda: ""
 
@@ -487,6 +490,7 @@ class _Phase:
                 return self.judge.tools.count(self.cases[index], findings)
             except ChildFailed:
                 if attempt < ATTEMPTS:
+                    stop.wait(self.judge.retry_wait_s)
                     continue
                 stop.set()
                 raise
