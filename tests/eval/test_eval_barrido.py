@@ -223,11 +223,10 @@ def test_el_replay_de_s_reembolso_barre_sin_red() -> None:
     assert factory.unique["api_contract"]["recall"] == 1.0
     cero = next(row for row in rows if row.variant == "max_inline:0")
     assert cero.inlined == 0
-    # La fábrica retiene la copia P2 que el verificador no confirmó (ADR-0088). El
-    # defecto se publica con una copia P3, en el resumen y no en línea.
+    # En la fábrica el defecto queda en P3: sale en el resumen y no en línea.
     assert factory.report["published"]["recall"] == 1.0
-    degrada = next(row for row in rows if row.variant == "severity_gate:on_unverified=degrade")
-    assert degrada.inlined >= 1
+    puerta = next(row for row in rows if row.variant == "puerta")
+    assert puerta.inlined >= 1
     for case_dir in sorted(path for path in GOLD.iterdir() if path.is_dir()):
         if (case_dir / "recorded_completa.json").is_file():
             continue
@@ -288,7 +287,8 @@ def test_el_coste_de_cada_veredicto_suma_el_del_verificador() -> None:
     assert sum(item.total for item in por_llamada.values()) == sum(
         call.prompt_tokens + call.completion_tokens for call in grabadas
     )
-    assert len(grabadas) > len(run.verifications)
+    assert len(grabadas) > len(por_llamada)
+    assert len(por_llamada) < len(run.verifications)
 
 
 def _copiar_caso(origen: Path, destino: Path) -> None:

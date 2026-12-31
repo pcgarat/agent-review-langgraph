@@ -165,6 +165,30 @@ regrabación.
 `l-despensa` tiene un sitio con 15 hallazgos: es donde el verificador puede quedarse sin
 turnos o juntar de más.
 
+## Medida final
+
+Las catorce grabaciones del 2026-12-31, con la cadena entera: cortes A y B, agrupador, `impact`
+de la 097 y los modelos baratos. Son 24 defectos en siete casos, y costaron 21,3 créditos.
+«Falsos» y «repetidos» son los publicados.
+
+| Grabación | Encontrados | Falsos | Trampas | Repetidos | Hallazgos publicados |
+|---|---|---|---|---|---|
+| `grafo` de antes (`main`, ADR-0087) | 21 | 33 | 11 | 27 | 82 |
+| `grafo` nueva | 22 | 13 | 6 | 0 | 38 |
+| `completa` nueva | 24 | 9 | 5 | 0 | 35 |
+
+- **De los 2 que faltan en `grafo`, uno no lo propuso nadie** (`tramo-incluye-el-techo`): es la
+  variación de las personas.
+- **El otro lo refutó el verificador** (`transferencia-no-rastreada`). El fallo se nota en
+  `transferencia.py` y su causa está en `politica.py`, que el mismo cambio toca. El verificador
+  leyó los dos, pero no recibe el *hunk* del segundo, y dio el comportamiento por intencionado y
+  anterior. El defecto llega al PR por el hallazgo de `politica.py`, que confirmó como fallo; la
+  etiqueta pide el otro sitio. En `completa` también lo juzga mal en ese sitio. Es la deuda D51
+  de [arquitectura](../../arquitectura.md).
+- **D7 se queda.** De 19 confirmados sin escenario completo, 18 son defectos reales. El temor de
+  que con `glm5.3-flash` fueran casi todos falsos no se cumple aquí.
+- **`impact` no esconde ninguno de los 24.**
+
 ## Enmienda: un agrupador para los repetidos lejanos
 
 > Propuesta y aprobada por Paco el 2026-12-31. La decisión está en el
