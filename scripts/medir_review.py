@@ -19,7 +19,9 @@ Imprime una línea JSON con el gasto, el destino de cada hallazgo y los publicab
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
+import logging
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -34,7 +36,9 @@ from agent_review.domain.tally import finding_tally
 from agent_review.engines import published_settings
 from agent_review.group_review_store import MemoryGroupReviewStore
 from agent_review.settings import Settings
-from agent_review.worker import main as worker
+
+# El paquete exporta la función `main` con el mismo nombre que el módulo.
+worker = importlib.import_module("agent_review.worker.main")
 
 
 class _SoloLectura:
@@ -88,7 +92,7 @@ def medir(settings: Settings, guardado: Mapping[str, Any]) -> dict[str, Any]:
     context = ReviewContext.model_validate(guardado.get("review_context") or {})
     vcs = _SoloLectura(worker.build_vcs(settings), request, guardado["diff"], context)
     # Un par persona × grupo ya guardado saldría sin llamar al modelo.
-    worker._group_store = lambda _settings: MemoryGroupReviewStore()  # type: ignore[assignment]
+    worker._group_store = lambda _settings: MemoryGroupReviewStore()
     grafo = worker.build_runtime(
         # `report`: nada se arregla ni espera a una persona.
         settings.model_copy(update={"max_autonomy": "report", "review_engine": "llm"}),
@@ -123,6 +127,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--hilo", required=True, help="thread_id de la review guardada")
     args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     settings = published_settings(Settings())
     print(json.dumps(medir(settings, _estado(settings, args.hilo)), ensure_ascii=False))
     return 0
