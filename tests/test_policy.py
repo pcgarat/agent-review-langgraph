@@ -524,6 +524,21 @@ def test_hold_publica_degradado_lo_que_no_pudo_leer() -> None:
         assert cause in result.severity_reason
 
 
+def test_hold_publica_degradado_un_confirmado_sin_escenario_completo() -> None:
+    # 096 D7: el verificador lo confirmó leyendo; esconderlo taparía el defecto.
+    from agent_review.domain.models import CONFIRMED_WITHOUT_SCENARIO, could_not_read
+
+    result = _gate_engine("hold").decide(
+        make_finding(severity=Severity.P1), unverified_cause=CONFIRMED_WITHOUT_SCENARIO
+    )
+    assert result.publication is PublicationMode.FULL
+    assert result.severity is Severity.P2
+    assert result.matched_rule == "gate:degrade"
+    assert CONFIRMED_WITHOUT_SCENARIO in result.severity_reason
+    # Sí leyó: no cuenta como falta de presupuesto ni como fallo.
+    assert not could_not_read(CONFIRMED_WITHOUT_SCENARIO)
+
+
 def test_hold_con_degrade_to_fijo_no_publica_con_el_motivo_de_lectura() -> None:
     # El escalón y el motivo son independientes: `hold` sigue escondiendo.
     engine = _gate_engine("hold", "P3")

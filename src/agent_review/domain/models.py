@@ -86,6 +86,9 @@ class VerificationResult(BaseModel):
     # Tramos del hunk que el verificador recibió con el hallazgo, por ruta (048
     # D6): una cita en esas líneas cuenta como servida aunque no leyera el fichero.
     diff_ranges: dict[str, list[tuple[int, int]]] = Field(default_factory=dict)
+    # El modelo confirmó con citas servidas y solo le faltó el escenario de tres partes
+    # (096 D7). Lo escribe `_adjudicate`, nunca el modelo: `hold` no lo esconde.
+    confirmed_without_scenario: bool = False
 
 
 # Motivos fijos de un `unproven` que el gate tiene que reconocer sin interpretar
@@ -98,6 +101,8 @@ UNREAD_NO_VERIFIER = "sin verificador en esta review"
 # verificar. El veredicto no es que no pudo leer: es que no llegó a mirarlo.
 # Con `hold` no se publica (decisión 6); el motivo es propio para contarlo aparte.
 UNREAD_NOT_SELECTED = "sin verificar: fuera del tope del verificador"
+# 096 D7: leyó y confirmó, pero su escenario no tiene las tres partes.
+CONFIRMED_WITHOUT_SCENARIO = "confirmado sin un escenario completo"
 
 
 def could_not_read(reason: str | None) -> bool:
@@ -116,6 +121,16 @@ def could_not_read(reason: str | None) -> bool:
     # El nodo añade el error tras dos puntos (`UNREAD_FAILED: exc`); un detalle
     # vacío deja `UNREAD_FAILED:` y sigue siendo un fallo del verificador.
     return text == UNREAD_FAILED or text.startswith(UNREAD_FAILED + ":")
+
+
+def published_when_held(cause: str | None) -> bool:
+    """¿Se publica degradado aunque la política sea `hold`?
+
+    Lo que el verificador no pudo leer (073 D5) y lo que confirmó sin escribir el
+    escenario completo (096 D7): esconder cualquiera de los dos taparía un defecto por
+    un motivo que no habla del defecto.
+    """
+    return could_not_read(cause) or (cause or "").strip() == CONFIRMED_WITHOUT_SCENARIO
 
 
 def unread_not_selected(reason: str | None) -> bool:

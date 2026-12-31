@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 from pathlib import Path
 
+import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent_review.adapters.diff_parser import parse_unified_diff
@@ -726,11 +727,14 @@ def test_filtro_umbral_grounded_y_tope_no_llaman_al_verificador() -> None:
         grounded = True
 
     CountingVerifier.calls = []
-    # Severidades distintas para que el orden del tope no dependa del fan-out.
+    # Severidades distintas para que el orden del tope no dependa del fan-out, y
+    # líneas lejanas porque el tope cuenta sitios (096 D2).
     p0 = make_finding(title="critico", severity=Severity.P0).model_copy(update={"id": "p0"})
-    p1 = make_finding(title="alto", severity=Severity.P1).model_copy(update={"id": "p1"})
+    p1 = make_finding(title="alto", severity=Severity.P1).model_copy(
+        update={"id": "p1", "line": 20}
+    )
     p1_extra = make_finding(title="alto-extra", severity=Severity.P1).model_copy(
-        update={"id": "p1x"}
+        update={"id": "p1x", "line": 40}
     )
     p2 = make_finding(title="medio", severity=Severity.P2).model_copy(update={"id": "p2"})
     grounded = make_finding(title="estatico", severity=Severity.P0).model_copy(
@@ -2283,6 +2287,51 @@ def _run_hold(reason: str) -> tuple[dict, object]:
         }
     )
     return result, vcs
+
+
+@pytest.mark.parametrize(
+    ("evidence", "publication"),
+    [
+        (["tests/FooTest.php:3 falta assert"], "full"),
+        # Sin una cita servida falta la prueba, no el formato: se retiene.
+        (["src/no_leido.php:1 algo"], "drop"),
+    ],
+)
+def test_hold_solo_publica_el_confirmado_al_que_le_falta_el_escenario(
+    evidence: list[str], publication: str
+) -> None:
+    # 096 D7: la señal la pone `_adjudicate`, no el texto del modelo.
+    from agent_review.ports.verifier import Verdict, VerificationResult
+
+    class Confirma(_UnprovenVerifier):
+        def verify(self, finding, **kwargs):  # type: ignore[no-untyped-def,override]
+            del kwargs
+            return VerificationResult(
+                finding_id=finding.id,
+                verdict=Verdict.CONFIRMED,
+                evidence=evidence,
+                files_read=["tests/FooTest.php"],
+                failure_scenario="falla",
+                reason=self.reason,
+            )
+
+    vcs = FakeVcs(anchors={"tests/FooTest.php": InlineAnchor(path="tests/FooTest.php", line=3)})
+    graph = build_graph(
+        vcs=vcs,
+        reviewers=[StaticReviewer("correctness", [make_finding(severity=Severity.P1)])],
+        policy=_hold_policy(),
+        verifier=Confirma("lo he leído"),
+        verifier_require_verified_for=["P0", "P1"],
+    ).compile()
+    result = graph.invoke({"request": {"repo": "r", "pr_id": 7, "head_sha": "abc"}, "findings": []})
+    [decision] = result["decisions"]
+    [verification] = result["verifications"].values()
+    assert verification.verdict is Verdict.UNPROVEN
+    assert decision.publication.value == publication
+    assert verification.confirmed_without_scenario is (publication == "full")
+    if publication == "full":
+        assert decision.severity.value == "P2"
+        assert decision.action.value == "report"
 
 
 def test_hold_esconde_el_unproven_que_leyo() -> None:

@@ -32,7 +32,7 @@ Tarda menos de un minuto y prueba muchas variantes de una vez. Cada fila cambia 
 |---|---|
 | `fabrica` | Nada: es la fila con la que se comparan las demás |
 | `sin:adversarial`, `con:reliability` | El grafo sin ese revisor, o con uno más |
-| `verifier_max_findings:5` | Verificar como mucho 5 comentarios (de fábrica, 20) |
+| `verifier_max_findings:5` | Verificar como mucho 5 sitios del código (de fábrica, 20). Los comentarios a cinco líneas o menos son un solo sitio |
 | `umbral:P0` | Exigir verificación solo a los P0 (de fábrica, P0, P1 y P2) |
 | `severity_gate:on_unverified=degrade` | Publicar rebajado lo que no se pudo confirmar, en lugar de retenerlo |
 | `publish_quota:4` | Un comentario con sitio para 4 bloques (de fábrica, 8) |
@@ -42,15 +42,15 @@ Tarda menos de un minuto y prueba muchas variantes de una vez. Cada fila cambia 
 
 ```
 caso          variante         merged R/P/T/Rep   policy R/P/T/Rep   publicado R/P/T/Rep   llam   tokens
-l-inventario  fabrica          1.00/0.21/4/16     …                  1.00/0.80/1/9         …      …
-l-inventario  sin:adversarial  1.00/0.29/4/12     …                  1.00/1.00/0/6         …      …
+l-inventario  fabrica          1.00/0.21/4/16     …                  1.00/0.67/1/14        …      …
+l-inventario  sin:adversarial  1.00/0.29/4/12     …                  1.00/0.80/1/10        …      …
 ```
 
 - Los cuatro números separados por barras son **fallos encontrados / precisión / trampas / repetidos**. `1.00` es el 100 %. Los repetidos no bajan la precisión: míralos aparte.
 - `merged`, `policy` y `publicado` son los tres momentos: antes de filtrar, tras la política y lo que se publicaría. Para decidir, mira sobre todo **publicado**.
 - `llam` y `tokens` son lo que gastaría.
 
-En el ejemplo, sin Adversarial la precisión de `l-inventario` sube del 80 % al 100 % y no se pierde ningún fallo.
+En el ejemplo, sin Adversarial la precisión de `l-inventario` sube del 67 % al 80 % y no se pierde ningún fallo.
 
 Debajo sale otra tabla con la columna `unico`: cuántos fallos encontró **solo** ese revisor. Un revisor con 0 en todos los casos no aporta nada que no encuentren los demás… en estos casos. Lee [la mejora que engaña](saber-si-mejora#la-mejora-que-engana) antes de quitarlo.
 

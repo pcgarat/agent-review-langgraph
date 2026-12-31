@@ -23,6 +23,7 @@ from agent_review.adapters.diff_parser import FileDiff, parse_unified_diff
 from agent_review.adapters.tool_loop import LoopResult, citation_line, citation_path
 from agent_review.diff_source import DiffSource, DiffUnreadable
 from agent_review.domain.models import (
+    CONFIRMED_WITHOUT_SCENARIO,
     PENDING_ACTIONS,
     UNREAD_FAILED,
     UNREAD_NO_BUDGET,
@@ -1023,6 +1024,9 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
     Hace falta al menos una cita, y una sola a un fichero no servido sigue
     tumbando el veredicto. Al refutar no se perdona: refutar retira el hallazgo y
     pide toda la prueba.
+
+    Un `CONFIRMED` con citas servidas al que solo le falta el escenario lleva
+    `confirmed_without_scenario`: la política no lo esconde con `hold` (096 D7).
     """
     if result.verdict is Verdict.UNPROVEN:
         return result
@@ -1045,6 +1049,7 @@ def _adjudicate(result: VerificationResult) -> VerificationResult:
                 "verdict": Verdict.UNPROVEN,
                 "reason": reason,
                 "failure_scenario": None,
+                "confirmed_without_scenario": True,
             }
         )
     return result
@@ -1130,10 +1135,13 @@ def _verification_candidates(
 ) -> tuple[set[str], list[str]]:
     """Ids a verificar y los títulos que el tope dejó fuera pese a pedirlo (065 D14).
 
-    Entra quien está en el umbral o trae `requires_verification`. El tope corta en
-    el orden de `rank_key` sin el escalón del veredicto (073 D6): severidad,
-    personas distintas del bloque, confianza, fichero y línea. Lo que el tope deja
-    fuera y la persona había pedido se nombra en el resumen.
+    Entra quien está en el umbral o trae `requires_verification`. El tope cuenta
+    **sitios** del código, no hallazgos (096 D2): los candidatos de un mismo bloque de
+    anclas gastan uno y entran todos, para que un defecto visto por cuatro personas no
+    deje fuera a otros tres. Los sitios van en el orden de `rank_key` de su mejor
+    candidato, sin el escalón del veredicto (073 D6): severidad, personas distintas del
+    bloque, confianza, fichero y línea. Lo que el tope deja fuera y la persona había
+    pedido se nombra en el resumen.
     """
     asked = {finding_id for finding_id, flag in (required or {}).items() if flag}
     personas = block_personas or {}
@@ -1151,10 +1159,21 @@ def _verification_candidates(
             with_verdict=False,
         )
     )
-    limit = max(0, max_findings)
-    chosen = eligible[:limit]
-    omitted = [finding.title for finding in eligible[limit:] if _finding_id(finding) in asked]
-    return {_finding_id(finding) for finding in chosen}, omitted
+    site_of = {
+        id(finding): number
+        for number, block in enumerate(blocks(eligible, {}))
+        for finding in block.findings
+    }
+    # `dict` y no `set`: conserva el orden en que cada sitio aparece por primera vez.
+    ranked_sites = list(dict.fromkeys(site_of[id(finding)] for finding in eligible))
+    admitted = set(ranked_sites[: max(0, max_findings)])
+    chosen = {_finding_id(f) for f in eligible if site_of[id(f)] in admitted}
+    omitted = [
+        finding.title
+        for finding in eligible
+        if site_of[id(finding)] not in admitted and _finding_id(finding) in asked
+    ]
+    return chosen, omitted
 
 
 def _quoted_citation(item: str) -> bool:
@@ -1397,6 +1416,8 @@ def _unverified_cause(
         return UNREAD_NOT_SELECTED
     if result.verdict is not Verdict.UNPROVEN:
         return None
+    if result.confirmed_without_scenario:
+        return CONFIRMED_WITHOUT_SCENARIO
     return result.reason or None
 
 

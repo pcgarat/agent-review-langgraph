@@ -1292,8 +1292,9 @@ class Settings(BaseSettings):
         int,
         Dial(
             "Verificador",
-            "Cuántos hallazgos de la review pasa el verificador, los más graves "
-            "primero. El resto queda unverified.",
+            "Cuántos sitios del código comprueba el verificador por review, los más "
+            "graves primero. Los hallazgos a cinco líneas o menos son un solo sitio y "
+            "entran todos. El resto queda unverified.",
         ),
     ] = 20
     # 080 D3: candidatos que `verify` lleva a la vez. Todos siguen bajo

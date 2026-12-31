@@ -666,11 +666,13 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       '0 compara el estimado crudo.',
   },
   verifier_max_findings: {
-    label: 'Hallazgos que se verifican',
+    label: 'Sitios que se verifican',
     section: 'verificador',
     engine: 'llm',
     integer: true,
-    help: 'Cuántos hallazgos pasan por el verificador, los más graves primero. El resto queda sin verificar.',
+    help:
+      'Cuántos sitios del código comprueba el verificador, los más graves primero. Los hallazgos a cinco ' +
+      'líneas o menos son un solo sitio y entran todos. El resto queda sin verificar.',
   },
   verifier_max_concurrent: {
     label: 'Hallazgos a la vez',

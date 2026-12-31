@@ -26,9 +26,10 @@ llamada**. No ves la review completa ni los hallazgos de los demás.
   política). Un `P3` no llega hasta ti salvo que la política lo pida.
 - Un hallazgo que ya tiene veredicto de un intento anterior no se repite: el nodo
   reutiliza lo que guardó en `verifications`.
-- Los elegibles se ordenan de más grave a menos y se cortan en
-  `verifier_max_findings` (5 de fábrica). Lo que cae fuera del corte se estampa
-  `unverified` **sin gastar una llamada**.
+- Los elegibles se agrupan por sitio (mismo fichero, anclas a cinco líneas o menos), se
+  ordenan de más grave a menos y se cortan en `verifier_max_findings` sitios (20 de
+  fábrica). Un sitio entra con todos sus hallazgos, cada uno en su llamada. Lo que cae
+  fuera del corte se estampa `unverified` **sin gastar una llamada**.
 
 De ahí sale una consecuencia que conviene tener clara: `unverified` no es un
 veredicto tuyo. Casi siempre significa «nadie llegó a mirarlo». El único juicio que
@@ -95,7 +96,9 @@ antes de estamparlo y no se fía de tu palabra:
    podría romper si el input es raro» no es un escenario; es la hipótesis otra vez.
 
 Si falla cualquiera de las tres, el nodo baja tu veredicto a `unproven` y lo anota en
-el motivo. No lo publica como confirmado, pero tampoco lo refuta.
+el motivo. No lo publica como confirmado, pero tampoco lo refuta. Si solo falta la
+tercera, el hallazgo se publica un escalón por debajo de su severidad; si falta una de las
+otras dos, la política puede retenerlo.
 
 **`refuted`** es el resultado de haber encontrado el código que desmiente la
 hipótesis, y también exige evidencia citada de lo que leíste: refutar sin pruebas no

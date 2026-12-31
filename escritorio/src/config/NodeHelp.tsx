@@ -223,7 +223,8 @@ function VerifierPage() {
         herramienta estática no se rejuzga), cuya severidad está en <Text code>require_verified_for</Text>{' '}
         —el <Text code>severity_gate</Text> de la política si lo trae; si no, el dial{' '}
         <Text code>verifier_require_verified_for</Text>—, que no tengan ya veredicto, y hasta{' '}
-        <Text code>verifier_max_findings</Text>. El resto se estampa <Text code>unverified</Text> sin
+        <Text code>verifier_max_findings</Text> sitios del código (los hallazgos a cinco líneas o
+        menos son uno solo y entran todos). El resto se estampa <Text code>unverified</Text> sin
         gastar una llamada. Un reintento del nodo lee <Text code>verifications</Text> y no repite los
         que ya juzgó.
       </Paragraph>

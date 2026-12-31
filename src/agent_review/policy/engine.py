@@ -16,7 +16,7 @@ from agent_review.domain.models import (
     PublicationMode,
     Severity,
     Verification,
-    could_not_read,
+    published_when_held,
 )
 from agent_review.globs import path_matches
 
@@ -98,7 +98,7 @@ class _GateOutcome:
 
 
 def _cause_note(cause: str | None) -> str:
-    """Cola del motivo que dice por qué el verificador no pudo leer (073 D7)."""
+    """Cola del motivo que dice por qué no hay veredicto positivo (073 D7, 096 D7)."""
     text = (cause or "").strip()
     return f" ({text})" if text else ""
 
@@ -344,10 +344,11 @@ class PolicyEngine:
         verified: frozenset[Verification] = self._gate["verified"]
         if finding.severity in require and finding.verification not in verified:
             # 073 D4/D5: un `unproven` que leyó se esconde con `hold`; el que no
-            # pudo leer (presupuesto, fallo, sin verificador) se publica degradado
-            # en cualquier caso. Esconder un P0 porque el verificador no pudo
-            # trabajar sería peor que publicarlo un escalón abajo.
-            if self._gate["on_unverified"] == "hold" and not could_not_read(unverified_cause):
+            # pudo leer (presupuesto, fallo, sin verificador) o confirmó sin un
+            # escenario completo (096 D7) se publica degradado en cualquier caso.
+            # Esconder un P0 porque el verificador no pudo trabajar, o escribió mal
+            # su respuesta, sería peor que publicarlo un escalón abajo.
+            if self._gate["on_unverified"] == "hold" and not published_when_held(unverified_cause):
                 reason = "sin publicar: el verificador no confirmó el hallazgo después de leer"
                 return _GateOutcome(
                     severity=finding.severity,
@@ -365,7 +366,7 @@ class PolicyEngine:
                 )
             else:
                 reason = f"sin verificacion: {finding.severity.value} degradado a {severity.value}"
-            if could_not_read(unverified_cause):
+            if published_when_held(unverified_cause):
                 reason += _cause_note(unverified_cause)
             return _GateOutcome(
                 severity=severity,
@@ -386,7 +387,7 @@ class PolicyEngine:
 
         `unverified_cause` es el `reason` del `VerificationResult` cuando el
         veredicto fue `unproven`. El motor solo distingue los motivos fijos
-        (`could_not_read`); no interpreta la prosa del verificador.
+        (`published_when_held`); no interpreta la prosa del verificador.
         """
         gate = self._apply_gate(finding, unverified_cause)
 

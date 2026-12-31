@@ -40,8 +40,9 @@ Tres daños:
 2. **Veredictos que se contradicen.** `transferencia-no-rastreada`, en
    `transferencia.py:30`, sale dos veces `confirmed`, una `refuted` y una `unproven`.
 3. **Confirmado y escondido.** Si el verificador dice `confirmed` y el escenario no trae
-   tres partes, `_adjudicate` lo baja a `unproven` y `hold` lo esconde. De 6 hallazgos en
-   ese caso, 5 eran reales. Uno es `token-en-bitacora`, un P0 que se pierde entero.
+   tres partes, `_adjudicate` lo baja a `unproven` y `hold` lo esconde. De 20 hallazgos
+   `P0`–`P2` en ese caso, 17 eran reales. Uno es `token-en-bitacora`, un P0 que se pierde
+   entero. *(Corregido el 2026-12-31: decía 5 de 6, contados sobre motivos recortados.)*
 
 El comentario del PR ya agrupa por cercanía (071), así que ahí la repetición apenas se
 ve. Se ve en la ficha, en el gasto y en lo que el tope deja fuera.
@@ -76,8 +77,8 @@ Aprobadas con la spec el 2026-12-31.
   se funden.
 - **D7. Un `confirmed` mal escrito no se esconde.** Si solo falla el escenario de tres
   partes, el hallazgo sigue `unproven`, pero se publica un escalón abajo, como el que no
-  se pudo leer. Una cita no servida se sigue reteniendo: ahí falta la prueba, y 3 de los
-  4 casos medidos eran falsos.
+  se pudo leer. Una cita no servida se sigue reteniendo: ahí falta la prueba, y de los 14
+  casos medidos solo 3 eran reales.
 
 ## Diseño o contrato
 
@@ -125,6 +126,21 @@ un ADR que matiza el 0014.
 - **Regrabar dos veces.** El ADR-0088 ya invalidó cinco grabaciones y cada corte cambia
   las llamadas. Conviene regrabar una vez, al cerrar el B, y medir hasta entonces con el
   barrido y el examen.
+
+## Medida del corte A
+
+Barrido del 2026-12-31 sobre las grabaciones completas, con los 24 defectos de los siete
+casos. «Falsos» son los publicados.
+
+| Política | Encontrados | Falsos |
+|---|---|---|
+| Fábrica anterior al ADR-0088 | 24 | 32 |
+| ADR-0088 | 23 (falta un P0) | 4 |
+| ADR-0088 y corte A | 24 | 10 |
+
+De los seis falsos que vuelven, tres salen porque ahora el verificador los mira y los
+confirma: antes los escondía el tope, no un juicio. Los otros tres son confirmados sin
+escenario completo (D7).
 
 ## Criterios de hecho
 

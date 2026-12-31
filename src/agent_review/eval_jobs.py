@@ -307,7 +307,8 @@ def run_eval(
         cost = estimate(replace(request, cases=tuple(str(item) for item in dirs)))
         ctx.warn(
             f"El grafo de producción hará al menos {cost['calls']} llamada(s) al modelo "
-            f"en {cost['cases']} caso(s), más hasta {cost['verifier_calls_max']} del verificador"
+            f"en {cost['cases']} caso(s), más las del verificador "
+            f"en hasta {cost['verifier_calls_max']} sitios del código"
         )
     if request.config == CONFIG_COMPLETA and request.mode in ("record", "live"):
         # La grabación completa es la más cara: sin tope en el verificador (088 AF13).
@@ -1257,8 +1258,9 @@ def _graph_estimate(request: EvalRequest) -> dict[str, object]:
 
     Los tres pasos del orquestador y una llamada por lote de al menos una
     persona. Cuántas personas despacha `select` no se sabe sin preguntarle: el
-    detalle da el máximo, las que tienen modelo. El verificador va aparte, con
-    su tope por caso.
+    detalle da el máximo, las que tienen modelo. El verificador va aparte:
+    `verifier_calls_max` suma los **sitios** que admite el tope de cada caso, y un
+    sitio con varios hallazgos hace más de una llamada (ADR-0089).
     """
     from agent_review.adapters.llm_reviewer import count_batches
     from agent_review.scope import merge_file_classes, merge_ignore_patterns, prioritize_diff

@@ -268,6 +268,64 @@ def test_un_refuted_protegido_sin_cita_queda_unproven() -> None:
     assert _downgrade_protected(other, bare).verdict is Verdict.REFUTED
 
 
+def _candidato(name: str, file: str, line: int, severity: Severity = Severity.P1) -> Finding:
+    return Finding(
+        id=name,
+        title=name,
+        severity=severity,
+        file=file,
+        line=line,
+        why_it_matters="falla",
+        autofix_class=AutofixClass.ADVISORY,
+        owner=Owner.DOWNSTREAM_RESOLVER,
+        confidence=75,
+        evidence=[f"{file}:{line} x"],
+        failure_scenario=f"entrada mala -> {file}:{line} -> resultado malo",
+    )
+
+
+def test_el_tope_del_verificador_cuenta_sitios_y_no_hallazgos() -> None:
+    # 096 D2: cuatro personas en el mismo sitio gastan uno, no cuatro.
+    repetidos = [_candidato(f"iva-{n}", "src/precio.py", 8 + n) for n in range(4)]
+    cobro = _candidato("cobro", "src/cobro.py", 8, Severity.P2)
+    stock = _candidato("stock", "src/stock.py", 24, Severity.P2)
+    findings = [stock, *repetidos, cobro]
+
+    def candidatos(tope: int, **extra: object) -> tuple[set[str], list[str]]:
+        return _verification_candidates(
+            findings,
+            grounded=set(),
+            existing={},
+            threshold=frozenset({Severity.P0, Severity.P1, Severity.P2}),
+            max_findings=tope,
+            **extra,  # type: ignore[arg-type]
+        )
+
+    iva = {finding.id for finding in repetidos}
+    assert candidatos(0)[0] == set()
+    assert candidatos(1)[0] == iva
+    assert candidatos(2)[0] == iva | {"cobro"}
+    # Lo que queda fuera se nombra solo si la persona pidió verificarlo.
+    assert candidatos(2, required={"stock": True}) == (iva | {"cobro"}, ["stock"])
+    assert candidatos(3)[0] == iva | {"cobro", "stock"}
+
+
+def test_un_sitio_entra_por_su_candidato_mas_grave() -> None:
+    # El P2 de la línea 10 entra con el P0 de la 8 y adelanta al P1 de otro fichero.
+    grave = _candidato("grave", "src/z.py", 8, Severity.P0)
+    vecino = _candidato("vecino", "src/z.py", 10, Severity.P2)
+    otro = _candidato("otro", "src/a.py", 1, Severity.P1)
+    lejos = _candidato("lejos", "src/z.py", 40, Severity.P2)
+    chosen, _omitted = _verification_candidates(
+        [lejos, otro, vecino, grave],
+        grounded=set(),
+        existing={},
+        threshold=frozenset({Severity.P0, Severity.P1, Severity.P2}),
+        max_findings=1,
+    )
+    assert chosen == {"grave", "vecino"}
+
+
 def test_requires_verification_entra_aunque_la_severidad_quede_fuera() -> None:
     low = Finding(
         id="bajo",
