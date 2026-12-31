@@ -105,7 +105,7 @@ class _GateOutcome:
     publication: PublicationMode
     degraded: bool
     # Regla del gate que decide la publicación (`gate:hold`, `gate:refuted`,
-    # `gate:impact`).
+    # `gate:impact`, `gate:unanchored`).
     matched_rule: str = ""
 
 
@@ -427,12 +427,16 @@ class PolicyEngine:
             degraded=False,
         )
 
+    def _positive_verdicts(self) -> frozenset[Verification]:
+        return _VERIFIED_DEFAULT if self._gate is None else self._gate["verified"]
+
     def decide(
         self,
         finding: Finding,
         *,
         unverified_cause: str | None = None,
         impact: Impact | None = None,
+        unanchored: str | None = None,
     ) -> PolicyResult:
         """Decide la acción y la publicación de un hallazgo (073: con su motivo).
 
@@ -442,8 +446,24 @@ class PolicyEngine:
 
         `impact` es la consecuencia que dio el verificador a un confirmado (097 D3): si
         no es un fallo, baja a `P3` y no se publica en el PR. Sigue en la ficha.
+
+        `unanchored` es el motivo de L0 si la cita no está en el diff (098 D6): solo se
+        publica si el verificador lo confirma. Es más estricto que el gate a propósito:
+        nadie ha visto en el código lo que afirma, así que tampoco sale degradado.
         """
         gate = self._apply_gate(finding, unverified_cause, impact)
+        if (
+            unanchored is not None
+            and gate.publication is not PublicationMode.DROP
+            and finding.verification not in self._positive_verdicts()
+        ):
+            gate = _GateOutcome(
+                severity=finding.severity,
+                severity_reason=f"sin publicar: sin ancla ({unanchored}) y sin confirmar",
+                publication=PublicationMode.DROP,
+                degraded=False,
+                matched_rule="gate:unanchored",
+            )
 
         if gate.publication is PublicationMode.DROP:
             return PolicyResult(

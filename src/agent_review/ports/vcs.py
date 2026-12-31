@@ -4,6 +4,8 @@ from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
+from agent_review.domain.models import ReviewComment
+
 
 class PullRequestInfo(BaseModel):
     repo: str
@@ -72,8 +74,8 @@ class VcsPort(Protocol):
         """
         ...
 
-    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
-        """Cuerpos de los comentarios de review del PR (065 D8).
+    def review_comments(self, repo: str, pr_id: int) -> list[ReviewComment] | None:
+        """Comentarios de review del PR, con su fichero, línea y commit (065 D8, 098 D9).
 
         Lista vacía: se miró y no hay. `None`: este host no lo sabe. No es lo
         mismo, y `previous_comments` solo entra cuando la lista tiene algo.

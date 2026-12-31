@@ -288,6 +288,12 @@ docker compose run --rm --no-deps -T \
   python scripts/medir_verify.py --hilo '<thread_id>' --anchos 1,3
 ```
 
+Con `--desde-hallazgos` vuelve a anclar lo que escribieron las personas y repite también
+`merge`, el agrupador y `policy`. `scripts/medir_review.py --hilo '<thread_id>'` se lanza
+igual y repite la review entera sobre el diff guardado, sin comentarios de review y sin
+escribir en el PR ni en el hilo; gasta lo que una review completa
+([098](iniciativas/098-anclar-unir-y-despues-descartar/spec.md) D14–D16).
+
 ### Sacar pistas del maestro
 
 `make eval-maestro` compara una review `claude` y una `llm` del mismo PR y
@@ -1102,7 +1108,10 @@ El panel es un proceso aparte (`python -m agent_review.web.main`), el servicio
 checkpointer con un pool de **solo lectura**; no recibe credencial de VCS ni clave
 del LLM (solo lee estado y encola comandos). La ficha de cada review pinta, a la
 derecha del grafo, el gasto en tokens, el inicio, la URL del PR, la rama, la
-duración y las cifras (lecturas, hallazgos, reintentos). Con un nodo elegido,
+duración y las cifras (lecturas, hallazgos por destino, reintentos). El total de hallazgos
+se reparte en publicados, fuera del cupo, retenidos, refutados, ciertos pero no un fallo, sin
+ancla, no elegidos y pendientes ([098](iniciativas/098-anclar-unir-y-despues-descartar/spec.md)
+D12); antes de la política solo sale el total. Con un nodo elegido,
 solo lo de ese nodo y el texto de su salida. El grafo es el que guardó `scope`
 (`graph_shape` en el recorrido); un nodo que no se llamó se ve apagado. En cada nodo que corrió, el tiempo va
 arriba a la izquierda y, abajo a la derecha, los tokens y la caché. El panel
@@ -1138,7 +1147,7 @@ token, para no lanzar la URL de otro repositorio
 | `GET` | `/api/state` | Sesión | Estado operativo: cola (`reviews:jobs`), en vuelo (`reviews:active:*`), pausas por `kind`, descartes (`reviews:jobs:dead`) y presupuesto (`budget:*`). Cada fila de review lleva `engine` y `models` (036): los que el worker guardó al montarla; en cola o aparcada sin montar, el motor que fijó el panel al lanzarla y `models` vacío |
 | `GET` | `/api/trace/{review_key}` | Sesión | Recorrido de la review (nodos, orden real y `next`); `404` si no existe |
 | `GET` | `/api/reviews/{review_key}` | Sesión | Ficha agregada de una review (029, P8): `{review_key, trace, paused, in_dead, tracked, notes[], journal[], console_available, reasoning_available, engine, models, claude, running[], launch, langsmith_url}`. `engine` y `models` son los de esa review (036): los de su hilo, si no los que guardó el worker al montarla y, sin rastro de ninguno, el motor publicado con `models` vacío. `models` va por rol (`cli` con el motor `claude`); `null` es un rol sin modelo. `running` son los nodos que el worker tiene en curso (`reviews:active`: `started_at` y ramas); vacío si no está ejecutando nada, también en una pausa. `in_dead` es true si la review está en la DLQ y false en cola, en curso o en cualquier otro sitio. `tracked` es true si sigue en cola, en curso, aparcada o en pausa. `launch` es el documento del primer tramo (`{revision, at, actor, overrides}`) o `null` si el worker aún no lo fijó o esa revisión ya no está en el historial. `trace` añade, cuando el hilo los tiene, `started_at`, `pr_url`, `source_branch`, `tokens`, `token_limit`, `findings`, `retries`, `reads` y `shape`, y en cada nodo `entered_at` (cuándo corrió), `closed_at` (cuándo se aplicaron sus escrituras; `null` en curso, en pausa o fallido), `waited`, `writes`, `tokens`, `readings`, `output` y `output_truncated`. Cada persona de `reviewers` trae además `declined`, `duration_s`, `findings_capped` y `notes` (075). Un hilo anterior los trae vacíos. `console_available` dice si hay wave de `fix` y runner configurado; `reasoning_available`, si el stream de razonamiento existe. Ninguno de los dos abre el SSE. `claude` es `{available, events_available, download_available}` si la review corre con el motor `claude` y `null` con `llm`. `langsmith_url` es el hilo de la review en LangSmith (079), con `~` en vez de `/` y compuesto con los diales publicados; sin pasada completa en el checkpointer y con la degradada, el hilo `:partial`; `null` con `langsmith_enabled` apagado o `langsmith_project_url` vacío. `404` solo si no hay traza, ni `notes`/`journal`, ni descarte en la DLQ; un descarte sin traza devuelve `200` con `trace: null` |
-| `GET` | `/api/history` | Sesión | Reviews terminadas, la más reciente primero (021): resultado (completa, parcial o incompleta), hallazgos por severidad, tokens, ficheros revisados, si hubo razonamiento y con qué `engine` y `models` corrió (vacíos en una entrada anterior a la 036). Filtros `repo`, `pr_id` y `limit`; el escritorio los lista en Reviews |
+| `GET` | `/api/history` | Sesión | Reviews terminadas, la más reciente primero (021): resultado (completa, parcial o incompleta), hallazgos, su destino (`tally`, `null` en una entrada anterior a la 098), la severidad efectiva de los publicables (`by_severity`), tokens, ficheros revisados, si hubo razonamiento y con qué `engine` y `models` corrió (vacíos en una entrada anterior a la 036). Filtros `repo`, `pr_id` y `limit`; el escritorio los lista en Reviews |
 | `GET` | `/api/reviews/{review_key}/reasoning` | Sesión | Razonamiento de los revisores por SSE (021): repite lo guardado y sigue en vivo; `404` si no hay. Con `Last-Event-ID`, reanuda tras ese evento en vez de repetirlo |
 | `POST` | `/api/reviews/{review_key}/cancel` | `operador` | `200` con el efecto; `403` para `lector` o para un comando por cookie que no sea JSON del mismo origen; `409` si no aplica; `503` si Redis no responde |
 | `POST` | `/api/reviews/{review_key}/retry` | `operador` | Saca el descarte de la DLQ (atómico), retira la marca de cancelación si la hay y lo reencola con `attempts=0`; `409` si no está en la DLQ (un segundo clic no encola otra copia). Si reencolar falla, el descarte vuelve a la DLQ |

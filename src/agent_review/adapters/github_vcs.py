@@ -10,6 +10,7 @@ import httpx
 
 from agent_review.adapters.diff_parser import parse_unified_diff, resolve_added_line
 from agent_review.diff_source import DiffTooLarge, PullFile, diff_refused_for_size
+from agent_review.domain.models import ReviewComment
 from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.git_remote import GitRefError, require_sha
 from agent_review.ports.context import unsafe_repo_path
@@ -39,6 +40,10 @@ class GithubUnavailable(TransientError):
 
 class GithubNotFound(GithubError, NotFound):
     """La API respondio 404: el recurso no existe en esa ref."""
+
+
+def _line(value: object) -> int | None:
+    return value if isinstance(value, int) and value >= 1 else None
 
 
 class GithubVcsAdapter:
@@ -308,10 +313,10 @@ class GithubVcsAdapter:
         )
         self._check(response, f"comentario en el PR {pr_id}")
 
-    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
+    def review_comments(self, repo: str, pr_id: int) -> list[ReviewComment] | None:
         """Inline del PR y el cuerpo de cada review. No los comentarios del issue."""
         del repo
-        bodies: list[str] = []
+        found: list[ReviewComment] = []
         for path in (
             self._repo_path(f"/pulls/{pr_id}/comments"),
             self._repo_path(f"/pulls/{pr_id}/reviews"),
@@ -319,8 +324,16 @@ class GithubVcsAdapter:
             for item in self._paginate(path):
                 body = str(item.get("body") or "").strip()
                 if body:
-                    bodies.append(body)
-        return bodies
+                    found.append(
+                        ReviewComment(
+                            body=body,
+                            path=str(item.get("path") or ""),
+                            line=_line(item.get("line")),
+                            original_line=_line(item.get("original_line")),
+                            commit_id=str(item.get("original_commit_id") or ""),
+                        )
+                    )
+        return found
 
     def list_review_markers(self, repo: str, pr_id: int) -> list[ReviewMarker]:
         """Comentarios ya publicados en el PR: generales e inline.

@@ -8,7 +8,6 @@ import julik from '../../../image/claude/skills/ce-code-review/references/person
 import learnings from '../../../image/claude/skills/ce-code-review/references/personas/learnings-researcher.md?raw'
 import maintainability from '../../../image/claude/skills/ce-code-review/references/personas/maintainability-reviewer.md?raw'
 import performance from '../../../image/claude/skills/ce-code-review/references/personas/performance-reviewer.md?raw'
-import previousComments from '../../../image/claude/skills/ce-code-review/references/personas/previous-comments-reviewer.md?raw'
 import projectStandards from '../../../image/claude/skills/ce-code-review/references/personas/project-standards-reviewer.md?raw'
 import reliability from '../../../image/claude/skills/ce-code-review/references/personas/reliability-reviewer.md?raw'
 import security from '../../../image/claude/skills/ce-code-review/references/personas/security-reviewer.md?raw'
@@ -17,6 +16,7 @@ import testing from '../../../image/claude/skills/ce-code-review/references/pers
 import arch from '../../../src/agent_review/personas/arch.md?raw'
 import cli from '../../../src/agent_review/personas/cli.md?raw'
 import fixer from '../../../src/agent_review/personas/fixer.md?raw'
+import previousComments from '../../../src/agent_review/personas/previous_comments.md?raw'
 import verifier from '../../../src/agent_review/personas/verifier.md?raw'
 
 import type { NodeId } from '@/config/nodes'

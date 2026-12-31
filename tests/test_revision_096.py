@@ -227,3 +227,44 @@ def test_no_decidir_y_no_contestar_no_son_lo_mismo(
     )
     cause = _unverified_cause({"a": result}, finding)
     assert _engine().decide(finding, unverified_cause=cause).publication is publication
+
+
+# --- 098: el descarte, después de la unión -------------------------------------
+
+
+def test_al_fundir_manda_el_anclado_sobre_el_que_no_lo_esta() -> None:
+    con = _finding("con", line=999, confidence=50)
+    sin = _finding("sin", confidence=100, evidence=["uno", "dos", "tres"])
+    ids = ["con", "sin"]
+    verdicts = {
+        name: VerificationResult(finding_id=name, verdict=Verdict.CONFIRMED, defect_ids=ids)
+        for name in ids
+    }
+    [kept], _members = _fuse_defects(
+        [sin, con], verdicts, grounded=(), files=parse_unified_diff(DIFF), unanchored={"sin"}
+    )
+    assert kept.id == "con"
+
+
+@pytest.mark.parametrize("on_unverified", ["hold", "degrade"])
+@pytest.mark.parametrize("severity", [Severity.P0, Severity.P1, Severity.P3])
+def test_sin_ancla_y_sin_confirmar_no_se_publica(on_unverified: str, severity: Severity) -> None:
+    result = _engine(on_unverified).decide(
+        _finding("a", severity=severity),
+        # Sin la regla, esta causa se publica degradada aunque el dial sea `hold`.
+        unverified_cause=NO_VERDICT_UNNAMED,
+        unanchored="la cita no aparece",
+    )
+    assert (result.publication, result.matched_rule) == (PublicationMode.DROP, "gate:unanchored")
+    assert result.severity is severity
+    assert "la cita no aparece" in result.severity_reason
+
+
+def test_sin_ancla_pero_confirmado_se_publica() -> None:
+    confirmado = _finding(
+        "a", verification=Verification.VERIFIED_GROUNDED, verification_evidence=["leído"]
+    )
+    result = _engine().decide(confirmado, unanchored="la cita no aparece")
+    assert result.publication is not PublicationMode.DROP
+    refutado = _finding("a", verification=Verification.REFUTED, verification_evidence=["leído"])
+    assert _engine().decide(refutado, unanchored="x").matched_rule == "gate:refuted"

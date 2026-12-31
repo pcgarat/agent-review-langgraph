@@ -13,7 +13,7 @@ from agent_review.errors import is_transient
 from agent_review.group_diff import Group, build_groups
 from agent_review.ports.llm import LlmPort
 from agent_review.scope import churn, class_matches, split_diff
-from agent_review.verification.l0 import L0Disposition, cite_text, evaluate_l0
+from agent_review.verification.l0 import anchor_finding
 
 DEPTH_WEIGHT = {"full": 3, "focused": 2, "lite": 1}
 
@@ -230,25 +230,23 @@ def interface_diff(
     return group_diff(blocks, wanted)
 
 
-def reanchor(findings: list[Finding], diff: str) -> list[Finding]:
-    """Vuelve a anclar hallazgos guardados. El que no ancla se tira."""
+def reanchor(findings: list[Finding], diff: str) -> tuple[list[Finding], dict[str, str]]:
+    """Vuelve a anclar hallazgos guardados. Con ellos, el motivo de los que no anclan."""
     from agent_review.adapters.diff_parser import parse_unified_diff
 
     files = parse_unified_diff(diff)
     kept: list[Finding] = []
+    unanchored: dict[str, str] = {}
     for finding in findings:
-        file = files.get(finding.file)
-        if file is None:
+        if finding.file not in files:
             continue
-        result = evaluate_l0(
-            file,
-            hint=finding.line,
-            cite=cite_text(list(finding.evidence)),
+        anchor = anchor_finding(
+            files, file=finding.file, hint=finding.line, evidence=finding.evidence
         )
-        if result.disposition is L0Disposition.DROP or result.line is None:
-            continue
-        kept.append(finding.model_copy(update={"line": result.line}))
-    return kept
+        if anchor.unanchored:
+            unanchored[finding.id] = anchor.reason
+        kept.append(finding.model_copy(update={"line": anchor.line or finding.line}))
+    return kept, unanchored
 
 
 def prepare_auto(

@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Sequence
 
 from agent_review.diff_source import PullFile
+from agent_review.domain.models import ReviewComment
 from agent_review.errors import NotFound, PermanentError, TransientError
 from agent_review.ports.context import unsafe_repo_path
 from agent_review.ports.vcs import InlineAnchor, PullRequestInfo, ReviewMarker
@@ -273,7 +274,7 @@ class TwgVcsAdapter:
         del repo
         self._run(["prs", "comment", "create", "--pull-request", str(pr_id), "--text", body])
 
-    def review_comments(self, repo: str, pr_id: int) -> list[str] | None:
+    def review_comments(self, repo: str, pr_id: int) -> list[ReviewComment] | None:
         """Bitbucket por twg no lee los comentarios de review: no se sabe."""
         del repo, pr_id
         return None

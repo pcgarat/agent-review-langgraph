@@ -1,8 +1,8 @@
 """Markdown de fábrica de cada rol (044, 059, 088).
 
 Las personas de la skill se leen de `references/personas/`. En una persona ese
-texto es la guía de fábrica. `arch` y los tres que la skill no tiene
-(`verifier`, `fixer`, `cli`) viven en este paquete: en esos tres, la ayuda lo
+texto es la guía de fábrica. `arch`, `previous_comments` y los tres que la skill no
+tiene (`verifier`, `fixer`, `cli`) viven en este paquete: en esos tres, la ayuda lo
 enseña y el modelo no lo recibe. Las guías de los pasos del orquestador
 (`depth`, `intent`, `select`) también viven aquí y sí viajan: son la guía de
 fábrica de esos roles en `node_prompts` (ADR-0080). En la imagen, `references/`
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Rol del grafo → fichero de `references/personas/`. `arch` no está.
+# Rol del grafo → fichero de `references/personas/`. `OWNED_GUIDE_ROLES` no están.
 SKILL_PERSONA_FILES: dict[str, str] = {
     "correctness": "correctness-reviewer.md",
     "security": "security-reviewer.md",
@@ -25,7 +25,6 @@ SKILL_PERSONA_FILES: dict[str, str] = {
     "data_migration": "data-migration-reviewer.md",
     "reliability": "reliability-reviewer.md",
     "adversarial": "adversarial-reviewer.md",
-    "previous_comments": "previous-comments-reviewer.md",
     "julik_frontend_races": "julik-frontend-races-reviewer.md",
     "swift_ios": "swift-ios-reviewer.md",
     "agent_native": "agent-native-reviewer.md",
@@ -33,6 +32,9 @@ SKILL_PERSONA_FILES: dict[str, str] = {
     "deployment_verification": "deployment-verification-agent.md",
 }
 
+# Personas con guía nuestra. La skill no tiene `arch`, y la suya de comentarios
+# anteriores pide `gh`, que solo tiene el CLI (098 D11).
+OWNED_GUIDE_ROLES: tuple[str, ...] = ("arch", "previous_comments")
 # Documentos nuestros. El nombre del fichero es el rol.
 OWNED_PERSONA_ROLES: tuple[str, ...] = ("verifier", "fixer", "cli")
 # Pasos del orquestador con guía propia (088 D13). Su texto inicial es el
@@ -50,7 +52,8 @@ def persona_texts() -> dict[str, str]:
     """Texto de fábrica de cada rol, leído de su fichero."""
     skill = _skill_dir()
     texts = {role: _read(skill / filename) for role, filename in SKILL_PERSONA_FILES.items()}
-    texts["arch"] = _read(_owned_path("arch"))
+    for role in OWNED_GUIDE_ROLES:
+        texts[role] = _read(_owned_path(role))
     for role in OWNED_PERSONA_ROLES:
         texts[role] = _read(_owned_path(role))
     return texts

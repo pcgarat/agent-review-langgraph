@@ -409,7 +409,7 @@ class ReviewContext(BaseModel):
     # Intención del cambio (065 D11). Vacío: el orquestador no corrió o no la escribió.
     intent: str = ""
     # Comentarios de review ajenos (065 D8). Solo los lee `previous_comments`.
-    review_comments: tuple[str, ...] = ()
+    review_comments: tuple[ReviewComment, ...] = ()
     # Cuerpo de las soluciones que casan con el diff (065 D7). Solo las lee `learnings`.
     solutions: dict[str, str] = Field(default_factory=dict)
     # Título y cuerpo del PR (070 D5). Vacío: un estado anterior a este cambio, o un
@@ -432,14 +432,40 @@ class ToolUsage(BaseModel):
     files_read: list[str] = Field(default_factory=list)
 
 
+class ReviewComment(BaseModel):
+    """Comentario de una review anterior y dónde se escribió (098 D9).
+
+    `line` es la línea en la cabeza actual; `None` si el código comentado cambió
+    después. Sin `path` es el cuerpo de una review, que no habla de un fichero.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    body: str
+    path: str = ""
+    line: int | None = None
+    original_line: int | None = None
+    commit_id: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_text(cls, value: object) -> object:
+        """Un checkpoint anterior a la 098 guardaba solo el texto."""
+        return {"body": value} if isinstance(value, str) else value
+
+
 class DiscardedFinding(BaseModel):
     """Un hallazgo que la skill devolvió y un filtro tiró antes del merge (034).
 
-    `contract`: el objeto `mode:agent` no cumple el contrato de hallazgos. `l0`:
-    la cita no se ancla al diff. Es un hecho para la ficha; no vuelve a entrar.
+    `contract`: el objeto `mode:agent` no cumple el contrato de hallazgos, o uno de
+    `previous_comments` no cita el código del comentario (098 D10). `l0`:
+    no se puede situar, porque su fichero no está en el diff o no dice la línea (098
+    D4). Es un hecho para la ficha; no vuelve a entrar. `persona` es quien lo escribió;
+    vacío en los de `claude`.
     """
 
     stage: Literal["contract", "l0"]
+    persona: str = ""
     id: str | None = None
     title: str | None = None
     file: str | None = None
@@ -458,8 +484,9 @@ class ReviewerResult(BaseModel):
     `coverage` es lo que la persona leyo de verdad (012): solo la pueblan las
     personas que revisan el diff por lotes; `None` = no declara cobertura.
     `tool_usage` es el gasto del bucle de herramientas (014); `None` = sin bucle.
-    `discarded` son los hallazgos que la persona leyó y tiró (034); solo lo puebla
-    la persona `claude`.
+    `discarded` son los hallazgos que la persona leyó y tiró (034). `unanchored` son los
+    que siguen sin una línea del diff, con el motivo (098): qué se hace con ellos se
+    decide después de la unión.
     """
 
     findings: list[Finding] = Field(default_factory=list)
@@ -479,6 +506,8 @@ class ReviewerResult(BaseModel):
     coverage: ReviewCoverage | None = None
     tool_usage: ToolUsage | None = None
     discarded: list[DiscardedFinding] = Field(default_factory=list)
+    # Motivo por id de hallazgo. Fuera de `Finding`: el contrato no cambia.
+    unanchored: dict[str, str] = Field(default_factory=dict)
     # Lecturas por id de hallazgo (048 D6). Solo la puebla el revisor LLM.
     finding_readings: dict[str, FindingReadings] = Field(default_factory=dict)
     # Hallazgos que la persona marca para el verificador aunque la severidad
@@ -827,6 +856,27 @@ class ReviewRequest(BaseModel):
         return f"{self.idempotency_key}:{tool}"
 
 
+class FindingTally(BaseModel):
+    """Hallazgos de la review por destino. `total` es la suma de los demás."""
+
+    total: int = 0
+    published: int = 0
+    # La política los deja publicar y no cupieron en el comentario (071).
+    left_out: int = 0
+    # El verificador no los sostuvo, o el tope los dejó sin mirar.
+    held: int = 0
+    refuted: int = 0
+    # Ciertos, pero no son un fallo (097 D3).
+    minor: int = 0
+    unanchored: int = 0
+    # En el motor `claude`, los que una persona no eligió.
+    declined: int = 0
+    # Aún sin decidir o sin publicar.
+    pending: int = 0
+    # Severidad efectiva de los que la política y la persona dejan publicar.
+    by_severity: dict[str, int] = Field(default_factory=dict)
+
+
 class ReviewOutcome(BaseModel):
     request: ReviewRequest
     findings: list[Finding] = Field(default_factory=list)
@@ -857,6 +907,8 @@ class ReviewOutcome(BaseModel):
     # 014: uso del bucle de herramientas por persona (`turns`/`tool_calls`/
     # `bytes_served`/`files_read`). Vacio si nadie activo herramientas.
     tool_usage: dict[str, ToolUsage] = Field(default_factory=dict)
+    # Destino de cada hallazgo (098 D12). `None` si el resultado no sale de un estado.
+    tally: FindingTally | None = None
 
     @property
     def tokens_total(self) -> int:
