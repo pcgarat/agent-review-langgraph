@@ -329,25 +329,25 @@ class Settings(BaseSettings):
     # anteriores. Otro valor: un modelo del registro, que el panel valida al publicar.
     llm_model_correctness: Annotated[
         str, Dial("Motor", "Modelo de la persona correctness (motor llm). Vacío: no corre.")
-    ] = "qwen4-max"
+    ] = "deepseek-v4-flash"
     llm_model_security: Annotated[
         str, Dial("Motor", "Modelo de la persona security (motor llm). Vacío: no corre.")
-    ] = "qwen4-max"
+    ] = "deepseek-v4-flash"
     llm_model_arch: Annotated[
         str, Dial("Motor", "Modelo de la persona arch (motor llm). Vacío: no corre.")
-    ] = "qwen4-max"
+    ] = "deepseek-v4-flash"
     llm_model_project_standards: Annotated[
         str, Dial("Motor", "Modelo de la persona project_standards (motor llm).")
     ] = "deepseek-v4-flash"
     llm_model_testing: Annotated[
         str, Dial("Motor", "Modelo de la persona testing (motor llm).")
-    ] = "qwen4-max"
+    ] = "deepseek-v4-flash"
     llm_model_maintainability: Annotated[
         str, Dial("Motor", "Modelo de la persona maintainability (motor llm).")
     ] = "deepseek-v4-flash"
     llm_model_performance: Annotated[
         str, Dial("Motor", "Modelo de la persona performance (motor llm).")
-    ] = "qwen4-max"
+    ] = "deepseek-v4-flash"
     llm_model_api_contract: Annotated[
         str, Dial("Motor", "Modelo de la persona api_contract (motor llm).")
     ] = "deepseek-v4-flash"
@@ -356,10 +356,10 @@ class Settings(BaseSettings):
     ] = "deepseek-v4-flash"
     llm_model_reliability: Annotated[
         str, Dial("Motor", "Modelo de la persona reliability (motor llm).")
-    ] = "qwen4-max"
+    ] = "deepseek-v4-flash"
     llm_model_adversarial: Annotated[
         str, Dial("Motor", "Modelo de la persona adversarial (motor llm).")
-    ] = "qwen4-max"
+    ] = "deepseek-v4-flash"
     llm_model_previous_comments: Annotated[
         str, Dial("Motor", "Modelo de la persona previous_comments (motor llm).")
     ] = "deepseek-v4-flash"
@@ -385,7 +385,7 @@ class Settings(BaseSettings):
             "Modelo del verificador (motor llm). Vacío: no corre. "
             "No puede ser el de una persona encendida.",
         ),
-    ] = "glm5.4"
+    ] = "glm5.3-flash"
     llm_model_fixer: Annotated[
         str, Dial("Motor", "Modelo del fixer, que propone el parche (motor llm). Vacío: no corre.")
     ] = "off"
