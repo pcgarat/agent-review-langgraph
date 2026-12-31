@@ -20,7 +20,7 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
 
 - [x] **AN2** Pasarela: clave de sesión, recuento y corte en el tope. Probar si
       `nan-gateway` sirve; si no, proxy propio. Test del corte.
-- [ ] **AN3** Imagen `analista` con Claude Code, `uv`, Node y `make`. Una sesión a mano
+- [x] **AN3** Imagen `analista` con Claude Code, `uv`, Node y `make`. Una sesión a mano
       corre `make ci` y un examen en vivo del verificador; anotar tiempo, llamadas y
       tokens.
       **Medido el 2026-12-28** con un guion en lugar del CLI, dentro del servicio y con el
@@ -28,8 +28,10 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       *k* = 3, 18 llamadas, 60 246 tokens y 83 s, los mismos que cuenta la pasarela; con el
       tope en 4, la quinta llamada recibe `402`. El 2026-12-31, la sesión real
       `an-5211bc9b` corrió `make ci` con el CLI, sin pedir permiso, y su informe lo da en
-      verde; en seis minutos entregó una candidata. **Falta** un examen en vivo con el CLI: esa
-      sesión midió solo con grabaciones, cero llamadas en la pasarela.
+      verde; en seis minutos entregó una candidata. Esa sesión midió solo con
+      grabaciones. La siguiente, `an-188584da`, hizo los exámenes en vivo de `correctness`:
+      19 minutos, 163 llamadas y 2,3 millones de tokens, contados por la pasarela. Las dos
+      guías que probó empeoraban y acabó en «sin mejora», con lo probado.
 - [x] **AN4** ADR: el analista en su contenedor, la pasarela, el push fuera de Claude, el
       `juez` y los niveles de autonomía.
 
