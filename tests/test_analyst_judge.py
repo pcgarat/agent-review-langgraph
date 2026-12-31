@@ -72,6 +72,16 @@ def _git(repo: Path, *args: str) -> str:
     return done.stdout.decode().strip()
 
 
+@pytest.fixture(autouse=True)
+def _git_aislado(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Los commits no dependen de la configuración de git de la máquina (el CI no tiene)."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Prueba")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "prueba@example.invalid")
+
+
 def _hallazgo(titulo: str = "t") -> Finding:
     return Finding.model_validate(
         {
