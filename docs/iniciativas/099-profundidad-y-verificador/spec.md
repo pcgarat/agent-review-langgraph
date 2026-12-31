@@ -2,7 +2,7 @@
 
 # 099 — La profundidad con suelo y el verificador medido
 
-> **Estado:** aprobada
+> **Estado:** implementada
 >
 > Se implementa con el encargo abierto del 2026-12-31 («mejorar el verificador y el resultado en
 > general», sin nadie delante para contestar), no con una revisión punto por punto de esta spec.
@@ -155,7 +155,7 @@ leyendo el código; conviene que una persona mire los dudosos.
   ([plan.md](plan.md)).
 - [x] La medida del verificador da las tres cifras de D8, con el motivo de cada veredicto.
 - [x] Hay una decisión escrita sobre D9, aunque sea no cambiar nada.
-- [ ] `make ci` en verde.
+- [x] `make ci` en verde.
 
 ## Preguntas abiertas
 

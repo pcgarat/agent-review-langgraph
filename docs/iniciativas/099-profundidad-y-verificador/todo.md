@@ -27,5 +27,5 @@ Checkpoint: cada cambio trae su medida contra la base, y el que no mejora se ret
 - [x] **PV11** Casos de validación nuevos, escritos por quien no escribe la guía
 - [x] **PV12** Candidata cerrada contra los casos de validación
 - [x] **PV13** Regrabar los casos visibles
-- [ ] **PV14** Documentos vivos, tabla de antes y después, `make ci`
+- [x] **PV14** Documentos vivos, tabla de antes y después, `make ci`
 - [ ] **PV15** Decidir el merge y si se publica en la configuración (persona)
