@@ -20,7 +20,7 @@ Si sale una etiqueta naranja «con la provisional gr-…», se midió con una gr
 
 ## Mejorar con Claude
 
-Lanza a Claude a buscar una mejora a partir de esta medición. Cuesta dinero, pide confirmación y solo puede hacerlo un operador. Si mejora, abre una propuesta de cambio en GitHub para que la revise una persona. Está explicado en [la pantalla del analista](pantalla-analista). No sale si la medición aún no ha terminado.
+Lanza a Claude a buscar una mejora a partir de esta medición. Cuesta dinero, pide confirmación y solo puede hacerlo un operador. Si mejora, abre una propuesta de cambio en GitHub. De fábrica la revisa una persona; si alguien ha dado [más permiso](pantalla-analista#que-se-aplique-solo), puede aplicarse sola, y el diálogo lo avisa antes de lanzar. Está explicado en [la pantalla del analista](pantalla-analista). No sale si la medición aún no ha terminado.
 
 ## La tabla de casos
 

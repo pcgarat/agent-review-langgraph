@@ -4,8 +4,8 @@ El `analista` pide y espera; el `juez` recoge, juzga y contesta. Son dos contene
 no se hablan: la fila es lo único que comparten. Por aquí no pasa ninguna clave. La
 respuesta lleva solo agregados: es la frontera de los casos apartados (D7).
 
-`analyst_factory_passes` guarda las pasadas de fábrica. Mientras el grafo de `main` no
-cambie, medirlo otra vez es pagar dos veces lo mismo.
+`analyst_factory_passes` guarda las pasadas de referencia, sin la propuesta. Mientras no cambien
+el grafo de `main` ni la configuración publicada, medirlas otra vez es pagar dos veces lo mismo.
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ ANSWERED = "hecho"
 DROPPED = "cancelado"
 _WAITING = (ASKED, JUDGING)
 
-# El modelo del proveedor cambia por debajo: una pasada vieja ya no es «la fábrica de hoy».
-FACTORY_DAYS = 7
+# El modelo del proveedor cambia por debajo: una pasada vieja ya no es «lo de hoy».
+REFERENCE_DAYS = 7
 
 
 @dataclass(frozen=True)
@@ -99,11 +99,11 @@ class JudgementStore(Protocol):
         """Contesta lo que otro arranque dejó a medias. No se juzga dos veces."""
         ...
 
-    def factory(self, key: str, case: str) -> list[dict[str, int]]:
-        """Las pasadas de fábrica guardadas de un caso, si siguen valiendo."""
+    def reference(self, key: str, case: str) -> list[dict[str, int]]:
+        """Las pasadas de referencia guardadas de un caso, si siguen valiendo."""
         ...
 
-    def keep_factory(self, key: str, case: str, passes: Sequence[Mapping[str, int]]) -> None: ...
+    def keep_reference(self, key: str, case: str, passes: Sequence[Mapping[str, int]]) -> None: ...
 
 
 class InMemoryJudgementStore:
@@ -111,7 +111,7 @@ class InMemoryJudgementStore:
 
     def __init__(self) -> None:
         self._items: dict[str, tuple[Judgement, float]] = {}
-        self._factory: dict[tuple[str, str], list[dict[str, int]]] = {}
+        self._reference: dict[tuple[str, str], list[dict[str, int]]] = {}
         self._lock = threading.Lock()
         self.now = 0.0
         self.spent: dict[str, int] = {}
@@ -157,11 +157,11 @@ class InMemoryJudgementStore:
             self.answer(key, verdict)
         return started
 
-    def factory(self, key: str, case: str) -> list[dict[str, int]]:
-        return copy.deepcopy(self._factory.get((key, case), []))
+    def reference(self, key: str, case: str) -> list[dict[str, int]]:
+        return copy.deepcopy(self._reference.get((key, case), []))
 
-    def keep_factory(self, key: str, case: str, passes: Sequence[Mapping[str, int]]) -> None:
-        self._factory[(key, case)] = [dict(item) for item in passes]
+    def keep_reference(self, key: str, case: str, passes: Sequence[Mapping[str, int]]) -> None:
+        self._reference[(key, case)] = [dict(item) for item in passes]
 
     def _move(self, session_id: str, states: tuple[str, ...], **changes: Any) -> bool:
         with self._lock:
@@ -263,18 +263,18 @@ class PostgresJudgementStore:
             ).fetchall()
         return [str(row["session_id"]) for row in rows]
 
-    def factory(self, key: str, case: str) -> list[dict[str, int]]:
+    def reference(self, key: str, case: str) -> list[dict[str, int]]:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT passes FROM analyst_factory_passes WHERE key = %s AND case_key = %s "
                 "AND created_at > now() - make_interval(days => %s)",
-                (key, case, FACTORY_DAYS),
+                (key, case, REFERENCE_DAYS),
             ).fetchone()
         if row is None:
             return []
         return [{name: int(item[name]) for name in COUNTS} for item in row["passes"]]
 
-    def keep_factory(self, key: str, case: str, passes: Sequence[Mapping[str, int]]) -> None:
+    def keep_reference(self, key: str, case: str, passes: Sequence[Mapping[str, int]]) -> None:
         body = json.dumps([{name: int(item[name]) for name in COUNTS} for item in passes])
         with self._connect() as conn:
             conn.execute(
@@ -286,7 +286,7 @@ class PostgresJudgementStore:
             conn.execute(
                 "DELETE FROM analyst_factory_passes "
                 "WHERE created_at < now() - make_interval(days => %s)",
-                (FACTORY_DAYS,),
+                (REFERENCE_DAYS,),
             )
 
     @contextmanager

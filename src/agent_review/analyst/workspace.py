@@ -28,6 +28,7 @@ import subprocess
 from pathlib import Path
 
 from agent_review.analyst.exports import SESSIONS_KEEP, build_inputs
+from agent_review.analyst.judge_run import HARNESS_PATHS
 from agent_review.analyst.layout import CLAUDE_USER, Layout, demote, give_to, run_as_claude
 from agent_review.analyst.model import SESSION_ID, AnalystError, AnalystSession, branch_of
 from agent_review.analyst.ports import AnalystStore, Prepared
@@ -123,6 +124,13 @@ class GitWorkspace:
         finally:
             self._claude(["rm", "-f", "--", path], check=False)
         return target
+
+    def moved(self, base_sha: str) -> bool:
+        if _SHA.fullmatch(base_sha) is None:
+            raise AnalystError("la sesión no dice de qué commit partió")
+        now = self._refresh_mirror()
+        # Un cambio en los documentos no invalida la medida.
+        return bool(self._root_git("diff", "--name-only", base_sha, now, "--", *HARNESS_PATHS))
 
     # --- Espejo: de root, corre como root ---------------------------------------------
 

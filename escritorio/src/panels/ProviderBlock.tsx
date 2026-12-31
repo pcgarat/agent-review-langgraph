@@ -16,6 +16,7 @@ import {
   useStackDraft,
 } from '@/config/stackDraft'
 import { useWorkspace } from '@/config/workspace'
+import { SecretTail } from '@/panels/SecretTail'
 import { EXAMPLE_STACK_ENV } from '@/panels/StackSection'
 import { useSession } from '@/session/session'
 
@@ -144,6 +145,7 @@ export function ProviderBlock({
             <div className="setting-row__control">
               <Flex align="center" gap={8} wrap>
                 <Tag color={tokenField.set ? 'success' : 'default'}>{tokenField.set ? 'Puesto' : 'Vacío'}</Tag>
+                <SecretTail tail={tokenField.tail} />
                 <Input.Password
                   aria-label={tokenField.title}
                   autoComplete="new-password"

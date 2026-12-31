@@ -535,9 +535,11 @@ def test_get_sesion_dice_si_hay_fichero_y_no_el_token(
     monkeypatch.setattr("agent_review.web.main.get_settings", lambda: settings)
     with TestClient(app) as client:
         lector = client.get("/api/claude/session", headers={"X-Panel-Session": sesion_id("leo")})
+        operador = client.get("/api/claude/session", headers={"X-Panel-Session": sesion_id()})
     assert lector.status_code == 200
     assert lector.json() == {"active": True}
-    assert _TOKEN not in lector.text
+    assert operador.json() == {"active": True, "tail": _TOKEN[-4:]}
+    assert _TOKEN not in lector.text + operador.text
     path.unlink()
     with TestClient(app) as client:
         vacia = client.get("/api/claude/session", headers={"X-Panel-Session": sesion_id("leo")})

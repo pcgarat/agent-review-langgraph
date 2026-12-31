@@ -74,6 +74,15 @@ describe('bloque Proveedor de Repositorio', () => {
     expect(screen.getByText('Sin publicar')).toBeInTheDocument()
   })
 
+  it('enseña el final del token guardado', () => {
+    const fields = EXAMPLE_STACK_ENV.fields.map((item) =>
+      item.name === 'TWG_BBC_TOKEN' ? { ...item, set: true, tail: 'x7Qf' } : item,
+    )
+    setStackEnv({ fields })
+    renderBlock()
+    expect(screen.getByTestId('provider-TWG_BBC_TOKEN')).toHaveTextContent('************x7Qf')
+  })
+
   it('cambiar de proveedor vacía el token escrito', () => {
     renderBlock()
     fireEvent.change(screen.getByLabelText('Token de Bitbucket'), { target: { value: 'de-bitbucket' } })

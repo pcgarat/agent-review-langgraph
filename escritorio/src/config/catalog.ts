@@ -959,6 +959,41 @@ export const PARAMETERS: Readonly<Record<string, ParameterSpec>> = {
       'Llamadas que suman las sesiones creadas en el mismo día, en hora UTC, con las de su juez. ' +
       'A una sesión nueva solo le toca lo que queda.',
   },
+  analyst_autonomy: {
+    label: 'Qué puede aplicar solo',
+    section: 'analista',
+    group: 'Autonomía',
+    options: [
+      { value: 'propone', label: 'Nada: propone y decide una persona' },
+      { value: 'aplica', label: 'Publica los ajustes' },
+      { value: 'aplica-todo', label: 'Publica los ajustes y acepta el PR' },
+    ],
+    help:
+      'Solo vale para una mejora que el juez confirma, con cinco casos apartados como mínimo y sin que nada haya ' +
+      'cambiado desde la medida. Bajarlo frena también a la sesión en marcha; subirlo, no.',
+  },
+  analyst_launch: {
+    label: 'Cuándo sale solo',
+    section: 'analista',
+    group: 'Autonomía',
+    options: [
+      { value: 'mano', label: 'Nunca: solo a mano' },
+      { value: 'empeora', label: 'Tras una medición que empeora' },
+      { value: 'noche', label: 'Cada noche' },
+      { value: 'empeora-y-noche', label: 'Tras una que empeora y cada noche' },
+    ],
+    help:
+      'Cuesta dinero: publicarlo autoriza el gasto de cada sesión que salga, sin volver a preguntar. ' +
+      'No sale si no cabe una sesión entera, con su juez, en lo que queda del tope del día.',
+  },
+  analyst_launch_hour: {
+    label: 'Hora de la sesión nocturna',
+    section: 'analista',
+    group: 'Autonomía',
+    integer: true,
+    bounds: { min: 0, max: 23 },
+    help: 'Hora UTC a la que sale. Si el servicio estaba parado, sale hasta seis horas después; pasadas, esa noche no hay.',
+  },
   fix_delivery: {
     label: 'Formato del parche',
     section: 'parches',

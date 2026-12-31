@@ -10,6 +10,7 @@ import {
   callsText,
   durationText,
   elapsedOf,
+  launchedBy,
   prLink,
   sessionPath,
   useAnalystSession,
@@ -18,6 +19,7 @@ import {
   type AnalystStep,
   type TriedItem,
 } from '@/panels/desk/analyst'
+import { AppliedChanges } from '@/panels/desk/AppliedChanges'
 import { openEval } from '@/panels/desk/evalTabs'
 import { failureText } from '@/panels/desk/goldset'
 import { SpendBar } from '@/panels/desk/ImproveWithClaude'
@@ -66,7 +68,7 @@ export function AnalystSessionCard({ sessionId, containerApi }: { sessionId: str
             </span>
           </Flex>
           <Typography.Text type="secondary">
-            {[session.id, session.actor, runWhen(session.created_at)].filter((item) => item !== '').join(' · ')}
+            {[session.id, launchedBy(session), runWhen(session.created_at)].filter((item) => item !== '').join(' · ')}
           </Typography.Text>
         </Flex>
         {error !== null ? (
@@ -127,7 +129,7 @@ export function AnalystSessionCard({ sessionId, containerApi }: { sessionId: str
             },
           ]}
         />
-        {session.closed ? <Result session={session} containerApi={containerApi} /> : <CancelSession session={session} onCancelled={update} />}
+        {session.closed ? <Result session={session} containerApi={containerApi} onChanged={update} /> : <CancelSession session={session} onCancelled={update} />}
         <Steps steps={steps} closed={session.closed} />
       </Flex>
     </div>
@@ -163,7 +165,10 @@ function CancelSession({
   function ask() {
     modal.confirm({
       title: 'Cancelar esta sesión',
-      content: 'Claude deja de trabajar y no abre ningún PR. Lo que lleva hecho se pierde y lo gastado no se recupera.',
+      content:
+        session.state === 'publicando'
+          ? 'Si el PR ya está abierto, se queda abierto: ciérralo en GitHub si no lo quieres. No se aplica nada más, pero lo que ya se haya publicado hay que deshacerlo aparte.'
+          : 'Claude deja de trabajar y no abre ningún PR. Lo que lleva hecho se pierde y lo gastado no se recupera.',
       okText: 'Cancelar la sesión',
       okButtonProps: { danger: true },
       cancelText: 'No, dejarla',
@@ -187,10 +192,19 @@ function CancelSession({
   )
 }
 
-function Result({ session, containerApi }: { session: AnalystSession; containerApi: DockviewApi }) {
+function Result({
+  session,
+  containerApi,
+  onChanged,
+}: {
+  session: AnalystSession
+  containerApi: DockviewApi
+  onChanged: (session: AnalystSession) => void
+}) {
   return (
     <Flex vertical gap={16} component="section" aria-label="Resultado">
       <Verdict session={session} />
+      <AppliedChanges session={session} onChanged={onChanged} />
       <JudgeVerdict session={session} containerApi={containerApi} />
       {session.protected.length > 0 ? (
         <Alert
@@ -261,7 +275,9 @@ function Verdict({ session }: { session: AnalystSession }) {
         description={
           link === null
             ? 'El enlace al PR no es válido y no se muestra. Búscalo en GitHub.'
-            : `${advice} Revisa el PR antes de aceptarlo: no se aplica solo.`
+            : session.applied?.auto_merge
+              ? `${advice} GitHub lo aceptará solo cuando pasen las comprobaciones. Para impedirlo, ciérralo.`
+              : `${advice} Revisa el PR antes de aceptarlo: no se acepta solo.`
         }
         action={
           link === null ? undefined : (

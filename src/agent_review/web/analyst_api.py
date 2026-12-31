@@ -12,8 +12,8 @@ import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -28,6 +28,8 @@ from pydantic import (
     ValidationError,
 )
 
+from agent_review.analyst.apply import NO_CONFIG, UndoRefused, undo
+from agent_review.analyst.launch import Limits, limits_of, start_of_day
 from agent_review.analyst.model import (
     CANCELLED,
     FAILED,
@@ -35,7 +37,6 @@ from agent_review.analyst.model import (
     AnalystBusy,
     AnalystError,
     AnalystSession,
-    SessionRequest,
 )
 from agent_review.analyst.ports import AnalystQueue, AnalystStore
 from agent_review.analyst.queue import RedisAnalystQueue
@@ -43,6 +44,7 @@ from agent_review.analyst.store import PostgresAnalystStore
 from agent_review.config_store import ConfigReadError
 from agent_review.eval_jobs import EXAM_NODES
 from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
+from agent_review.goldset import case_names
 from agent_review.settings import (
     ANALYST_CALLS_MIN,
     ANALYST_TIMEOUT_MIN_S,
@@ -50,7 +52,7 @@ from agent_review.settings import (
     get_settings,
 )
 from agent_review.web.auth import Session, require_command_session, require_session
-from agent_review.web.config_api import published_settings
+from agent_review.web.config_api import config_store, published_settings
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +65,10 @@ DAILY = "Se han gastado las llamadas de hoy: vuelve a intentarlo mañana (UTC) o
 NO_BASE = "La base no responde"
 NO_QUEUE = "El analista necesita Redis, que no está disponible"
 NOT_FOUND = "No hay esa sesión"
+UNSEEN = (
+    "Esta medición solo tiene casos que no están en el repositorio, y Claude no puede verlos: "
+    "elige otra"
+)
 _RUN = re.compile(r"ev-[0-9a-f]{8}")
 # Cómo se guarda cada hipótesis y cómo la nombra el contrato con la pantalla.
 _TRIED = (("node", "nodo"), ("hypothesis", "hipotesis"), ("result", "resultado"))
@@ -78,32 +84,6 @@ class LaunchBody(BaseModel):
     max_calls: StrictInt | None = None
     timeout_s: StrictInt | StrictFloat | None = None
     confirm: StrictBool = False
-
-
-@dataclass(frozen=True)
-class Limits:
-    """Los diales publicados y lo gastado hoy."""
-
-    max_calls: int
-    timeout_s: float
-    daily_max_calls: int
-    calls_today: int
-    model: str
-    judge_max_calls: int
-
-    @property
-    def left_today(self) -> int:
-        return max(self.daily_max_calls - self.calls_today, 0)
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "max_calls": self.max_calls,
-            "timeout_s": self.timeout_s,
-            "daily_max_calls": self.daily_max_calls,
-            "calls_today": self.calls_today,
-            "model": self.model,
-            "judge_max_calls": self.judge_max_calls,
-        }
 
 
 async def _launch_body(request: Request) -> LaunchBody:
@@ -189,6 +169,7 @@ def _public(session: AnalystSession, *, report: bool = False) -> dict[str, Any]:
         "usage": session.usage.to_dict(),
         "judge_calls": session.judge_calls,
         "verdict": session.verdict or None,
+        "applied": session.applied or None,
         "branch": session.branch,
         "base_sha": session.base_sha,
         "head_sha": session.head_sha,
@@ -208,11 +189,6 @@ def _stamp(moment: datetime | None) -> str | None:
     return moment.isoformat() if moment is not None else None
 
 
-def _today() -> datetime:
-    """El día del tope empieza a medianoche UTC, igual en cualquier máquina."""
-    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-
-
 def _limits(request: Request) -> Limits:
     """Lo publicado ahora y las llamadas de hoy.
 
@@ -225,15 +201,8 @@ def _limits(request: Request) -> Limits:
             status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo leer lo publicado"
         ) from exc
     with _base():
-        spent = analyst_store(request).calls_since(_today())
-    return Limits(
-        max_calls=settings.analyst_max_calls,
-        timeout_s=settings.analyst_timeout_s,
-        daily_max_calls=settings.analyst_daily_max_calls,
-        calls_today=spent,
-        model=settings.analyst_model.strip(),
-        judge_max_calls=settings.analyst_judge_max_calls,
-    )
+        spent = analyst_store(request).calls_since(start_of_day())
+    return limits_of(settings, spent)
 
 
 def _session(request: Request, session_id: str) -> AnalystSession:
@@ -272,6 +241,15 @@ def _check_origin(request: Request, run_id: str, node: str) -> None:
         raise _bad(f"No hay corrida {run_id!r}")
     if found.status != "cerrada":
         raise _bad(f"La corrida {run_id} aún no ha terminado")
+    # Sin nombrar el caso: puede ser un apartado, y esto se lee en pantalla.
+    if _seen_cases(request).isdisjoint(cell.case_name for cell in found.cells):
+        raise _bad(UNSEEN)
+
+
+def _seen_cases(request: Request) -> frozenset[str]:
+    """Los casos que Claude puede ver. Los tests apuntan a otro directorio."""
+    root = getattr(request.app.state, "goldset_root", None)
+    return case_names(root if isinstance(root, Path) else None)
 
 
 def _capped(name: str, asked: float | None, low: float, high: float) -> None:
@@ -297,6 +275,8 @@ def list_sessions(
         # abierta siempre está en ella, porque con una abierta no se crea otra.
         "active": next((item.id for item in found if not item.closed), None),
         "nodes": list(EXAM_NODES),
+        # Una medición sin ninguno de estos no sirve de partida.
+        "cases": sorted(_seen_cases(request)),
         "limits": limits.to_dict(),
     }
 
@@ -326,15 +306,8 @@ def create_session(
             calls_today=limits.calls_today,
             daily_max_calls=limits.daily_max_calls,
         )
-    max_calls = min(body.max_calls or limits.max_calls, limits.left_today)
-    asked = SessionRequest(
-        max_calls=max_calls,
-        # Lo que deja libre Claude aunque agote lo suyo: el día no se pasa nunca.
-        judge_max_calls=min(limits.judge_max_calls, limits.left_today - max_calls),
-        timeout_s=float(limits.timeout_s if body.timeout_s is None else body.timeout_s),
-        run_id=run_id,
-        node=node,
-        model=limits.model,
+    asked = limits.request(
+        run_id=run_id, node=node, max_calls=body.max_calls, timeout_s=body.timeout_s
     )
     if not body.confirm:
         estimate = {
@@ -438,6 +411,31 @@ def cancel_session(
         analyst_queue(request).request_cancel(session_id)
     logger.info("Cancelación de la sesión %s pedida por %s", session_id, session.user)
     return _public(found)
+
+
+@router.post("/api/analyst/sessions/{session_id}/undo", response_model=None)
+def undo_session(
+    session_id: str,
+    request: Request,
+    session: Annotated[Session, Depends(require_command_session)],
+) -> dict[str, Any] | JSONResponse:
+    """Devuelve a su valor anterior los ajustes que publicó la sesión (D10)."""
+    found = _session(request, session_id)
+    if not found.closed:
+        return _conflict("La sesión no ha terminado", "open")
+    settings = get_settings()
+    try:
+        done = undo(config_store(request, settings), settings, found, actor=session.user)
+    except UndoRefused as exc:
+        return _conflict(f"No se puede deshacer: {exc}", "undo")
+    except ConfigReadError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NO_CONFIG.capitalize()) from exc
+    found.applied["undone"] = {"revision": done.revision, "actor": session.user}
+    logger.info("Ajustes de %s deshechos por %s", session_id, session.user)
+    # Lo publicado manda: si esto falla, repetir contesta que ya no son los suyos.
+    with _base():
+        analyst_store(request).save(found)
+    return _public(found, report=True)
 
 
 def _note_cancelled(request: Request, session: AnalystSession) -> None:

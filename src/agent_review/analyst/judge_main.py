@@ -15,19 +15,21 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from agent_review.analyst.autonomy import measured_values
 from agent_review.analyst.claude import sweep_user
 from agent_review.analyst.config import AnalystConfig, load_config
 from agent_review.analyst.gateway_client import HttpGatewayAdmin
-from agent_review.analyst.judge import HeldCases, Judge, eval_tools
+from agent_review.analyst.judge import Baseline, HeldCases, Judge, eval_tools
 from agent_review.analyst.judge_run import JUDGE_USER, SubprocessChild
 from agent_review.analyst.judge_store import PostgresJudgementStore
 from agent_review.analyst.layout import Layout
-from agent_review.analyst.main import network_fence, start_heartbeat
+from agent_review.analyst.main import config_reader, network_fence, start_heartbeat
 from agent_review.analyst.model import AnalystError
 from agent_review.analyst.ports import GatewayGrant
 from agent_review.analyst.verdict import not_judged
+from agent_review.config_store import ConfigReadError, ConfigStore
 from agent_review.eval_heldout import HeldoutStore, PostgresHeldoutStore
-from agent_review.settings import get_settings
+from agent_review.settings import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -73,13 +75,24 @@ def held_from(store: HeldoutStore) -> HeldCases:
     return read
 
 
-def build_judge(config: AnalystConfig, database_url: str) -> Judge:
+def published_baseline(settings: Settings, config: Callable[[], ConfigStore]) -> Baseline:
+    try:
+        now = config().read()
+    except ConfigReadError:
+        raise AnalystError("no se pudo leer la configuración publicada") from None
+    return Baseline(now.revision, measured_values(settings, now.overrides))
+
+
+def build_judge(
+    config: AnalystConfig, database_url: str, baseline: Callable[[], Baseline]
+) -> Judge:
     held_cases = held_from(PostgresHeldoutStore(database_url))
     return Judge(
         store=PostgresJudgementStore(database_url),
         gateway=PinnedGateway(config.gateway_url, config.gateway_token_file),
         outbox=Layout(config.root.absolute()).outbox,
         tools=eval_tools(held_cases),
+        baseline=baseline,
         child=SubprocessChild,
         sweep=lambda: sweep_user(JUDGE_USER),
         fenced=lambda: child_fence(config.egress_ready_file),
@@ -120,7 +133,10 @@ def main() -> None:
     os.environ.pop("DATABASE_URL", None)
     logging.basicConfig(level=settings.log_level)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    judge = build_judge(load_config(), settings.database_url)
+    published = config_reader(settings)
+    judge = build_judge(
+        load_config(), settings.database_url, lambda: published_baseline(settings, published)
+    )
     start_when_ready(judge)
     start_heartbeat(HEARTBEAT_PATH)
     run_forever(judge)

@@ -361,6 +361,8 @@ class Run:
             "codigo": self.codigo,
             "commit": self.commit,
             "config": self.config.get("name", ""),
+            # `candidata:<id>` si midió una grabación provisional.
+            "recording": str(self.config.get("recording") or VERSIONADA),
             "cases": names,
         }
 

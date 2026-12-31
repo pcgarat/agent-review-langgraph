@@ -17,8 +17,8 @@ import pytest
 
 from agent_review.analyst.judge_store import (
     ANSWERED,
-    FACTORY_DAYS,
     JUDGING,
+    REFERENCE_DAYS,
     InMemoryJudgementStore,
     JudgementStore,
     JudgeRequest,
@@ -67,6 +67,12 @@ def _migration_32() -> Migration:
     return migration
 
 
+def _migration_40() -> Migration:
+    [migration] = [item for item in MIGRATIONS if item.version == 40]
+    assert migration.name == "lo_que_aplica_el_analista"
+    return migration
+
+
 def _postgres() -> PostgresAnalystStore:
     import psycopg
 
@@ -77,6 +83,7 @@ def _postgres() -> PostgresAnalystStore:
         )
         _migration_31().apply(conn)
         _migration_32().apply(conn)
+        _migration_40().apply(conn)
     found = try_analyst_store(_URL)
     assert isinstance(found, PostgresAnalystStore)
     return found
@@ -439,11 +446,11 @@ def test_las_pasadas_de_fabrica_se_guardan_por_base_y_caso(
 ) -> None:
     store, _ = encargos
     passes = [{"tp": n, "fn": 1, "fp": 0, "fp_labeled": 0} for n in range(3)]
-    store.keep_factory("base", "caso", passes)
-    assert store.factory("base", "caso") == passes
-    assert store.factory("otra", "caso") == [] == store.factory("base", "otro")
-    store.keep_factory("base", "caso", passes[:1])
-    assert store.factory("base", "caso") == passes[:1]
+    store.keep_reference("base", "caso", passes)
+    assert store.reference("base", "caso") == passes
+    assert store.reference("otra", "caso") == [] == store.reference("base", "otro")
+    store.keep_reference("base", "caso", passes[:1])
+    assert store.reference("base", "caso") == passes[:1]
 
 
 @_pg
@@ -451,13 +458,13 @@ def test_las_pasadas_de_fabrica_caducan() -> None:
     import psycopg
 
     store = PostgresJudgementStore(_URL)
-    store.keep_factory("base", "viejo", [{"tp": 1, "fn": 1, "fp": 0, "fp_labeled": 0}])
+    store.keep_reference("base", "viejo", [{"tp": 1, "fn": 1, "fp": 0, "fp_labeled": 0}])
     with psycopg.connect(_URL, autocommit=True) as conn:
         conn.execute(
             "UPDATE analyst_factory_passes SET created_at = now() - make_interval(days => %s)",
-            (FACTORY_DAYS + 1,),
+            (REFERENCE_DAYS + 1,),
         )
-    assert store.factory("base", "viejo") == []
+    assert store.reference("base", "viejo") == []
 
 
 @_pg
@@ -476,3 +483,13 @@ def test_con_la_base_caida_el_juez_no_ensena_credenciales() -> None:
     with pytest.raises(AnalystError) as caught:
         PostgresJudgementStore(_DEAD_URL, timeout=1).claim()
     assert "clave-secreta" not in str(caught.value) and "127.0.0.1" not in str(caught.value)
+
+
+def test_lo_aplicado_va_y_vuelve(store: AnalystStore) -> None:
+    session = store.create(_REQUEST, actor="ana")
+    assert session.applied == {}
+    session.applied = {"level": "aplica", "revision": 59, "changed": ["x"], "missing": ["é"]}
+    store.save(session)
+    found = store.get(session.id)
+    assert found is not None and found.applied == session.applied
+    _close(store, session)

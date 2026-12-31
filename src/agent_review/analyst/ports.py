@@ -133,6 +133,10 @@ class Workspace(Protocol):
         """La rama en un *bundle*, hecho como Claude. `None` si no hay commits nuevos."""
         ...
 
+    def moved(self, base_sha: str) -> bool:
+        """Si `main` ha cambiado el grafo o el examen desde ese commit (D9)."""
+        ...
+
 
 @runtime_checkable
 class ClaudeWorker(Protocol):
@@ -185,7 +189,39 @@ class Publisher(Protocol):
         ...
 
     def publish(
-        self, session: AnalystSession, *, head_sha: str, body: str, secrets: Sequence[str]
+        self,
+        session: AnalystSession,
+        *,
+        head_sha: str,
+        body: str,
+        secrets: Sequence[str],
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> str:
-        """Sube la rama desde `salida.git` y abre el PR. Devuelve su dirección."""
+        """Sube la rama desde `salida.git` y abre el PR. Devuelve su dirección.
+
+        Si la cancelan durante la subida, no abre el PR y lanza `SessionCancelled`."""
+        ...
+
+    def auto_merge(self, session: AnalystSession, *, secrets: Sequence[str]) -> None:
+        """Pide a GitHub que acepte el PR cuando el CI esté en verde (D8). Lanza
+        `AnalystError` si no puede, o si `main` no exige el CI."""
+        ...
+
+
+@runtime_checkable
+class Applier(Protocol):
+    def apply(
+        self,
+        session: AnalystSession,
+        result: GuardResult,
+        secrets: Sequence[str],
+        *,
+        cancelled: Callable[[], bool],
+        on_published: Callable[[dict[str, Any]], None],
+    ) -> dict[str, Any]:
+        """Aplica lo que permita el nivel de autonomía, con el PR ya abierto (D8, D9).
+
+        Vacío con el nivel `propone`. Lo que no puede aplicar lo cuenta, no lo lanza. Mira
+        `cancelled` justo antes de cada cambio, y llama a `on_published` en cuanto los
+        ajustes están en vigor, antes de seguir con el PR."""
         ...

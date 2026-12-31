@@ -21,7 +21,7 @@ import logging
 import os
 import secrets
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,6 +49,12 @@ MAX_LINE_BYTES = 1024 * 1024
 # `read` es el silencio entre trozos, no el total: un razonador sin streaming calla
 # minutos. El total lo limita la caducidad de la sesión.
 UPSTREAM_TIMEOUT = httpx.Timeout(connect=15, read=900, write=120, pool=30)
+
+# Esperas ante un 429 del proveedor, cuyo cupo comparte todo el stack. Suman medio
+# minuto: el cliente del grafo se va a los 60 s y repetiría una llamada aún en marcha.
+BUSY_WAITS_S = (2.0, 4.0, 8.0, 16.0)
+
+Sleep = Callable[[float], Awaitable[None]]
 
 
 class Refused(Exception):
@@ -263,12 +269,19 @@ class Forwarder:
     """Las dos rutas del proveedor, con la clave real puesta aquí."""
 
     def __init__(
-        self, book: SessionBook, client: httpx.AsyncClient, *, provider_url: str, api_key: str
+        self,
+        book: SessionBook,
+        client: httpx.AsyncClient,
+        *,
+        provider_url: str,
+        api_key: str,
+        sleep: Sleep = asyncio.sleep,
     ) -> None:
         self._book = book
         self._client = client
         self._url = provider_url.rstrip("/")
         self._api_key = api_key
+        self._sleep = sleep
 
     async def send(
         self, session: Session, method: str, path: str, content: bytes | None = None
@@ -286,6 +299,15 @@ class Forwarder:
         try:
             async with self._book.while_alive(session):
                 upstream = await self._client.send(request, stream=True, follow_redirects=False)
+                # Aquí y no en el cliente: así una llamada rechazada cuenta una sola vez.
+                for planned in BUSY_WAITS_S:
+                    if upstream.status_code != 429:
+                        break
+                    wait_s = _busy_wait(upstream.headers.get("retry-after"), planned)
+                    logger.info("pasarela: el proveedor está saturado; otra vez en %.0f s", wait_s)
+                    await upstream.aclose()
+                    await self._sleep(wait_s)
+                    upstream = await self._client.send(request, stream=True, follow_redirects=False)
                 meter = UsageMeter(session)
                 kind = upstream.headers.get("content-type", "")
                 if upstream.status_code == 200 and kind.startswith("text/event-stream"):
@@ -359,6 +381,15 @@ class Forwarder:
         return any(form.encode() in body for form in forms)
 
 
+def _busy_wait(retry_after: str | None, planned: float) -> float:
+    """Lo que pide el proveedor, si es un número y no pasa de lo que toca esperar."""
+    try:
+        asked = float(retry_after or "")
+    except ValueError:
+        return planned
+    return asked if 0 <= asked <= planned else planned
+
+
 def build_app(
     *,
     api_key: str,
@@ -366,6 +397,7 @@ def build_app(
     provider_url: str = DEFAULT_PROVIDER_URL,
     client: httpx.AsyncClient | None = None,
     clock: Callable[[], float] = time.monotonic,
+    sleep: Sleep = asyncio.sleep,
 ) -> FastAPI:
     """La aplicación. `admin_token` se lee en cada petición: el fichero puede rotar."""
     book = SessionBook(clock)
@@ -373,7 +405,7 @@ def build_app(
     http = client or httpx.AsyncClient(
         timeout=UPSTREAM_TIMEOUT, limits=httpx.Limits(max_connections=None)
     )
-    forwarder = Forwarder(book, http, provider_url=provider_url, api_key=api_key)
+    forwarder = Forwarder(book, http, provider_url=provider_url, api_key=api_key, sleep=sleep)
 
     @asynccontextmanager
     async def _lifespan(_: FastAPI) -> AsyncIterator[None]:

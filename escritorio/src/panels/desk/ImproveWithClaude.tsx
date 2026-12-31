@@ -20,7 +20,15 @@ import { failureText } from '@/panels/desk/goldset'
 import { roleLabel } from '@/panels/desk/RoleReport'
 
 /** «Mejorar con Claude»: lanza una sesión que parte de esta medición (090 AN11). */
-export function ImproveWithClaude({ runId, containerApi }: { runId: string; containerApi: DockviewApi }) {
+export function ImproveWithClaude({
+  runId,
+  cases,
+  containerApi,
+}: {
+  runId: string
+  cases: string[]
+  containerApi: DockviewApi
+}) {
   const operador = useIsOperador()
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
@@ -54,6 +62,7 @@ export function ImproveWithClaude({ runId, containerApi }: { runId: string; cont
       >
         <LaunchForm
           runId={runId}
+          cases={cases}
           sending={sending}
           onSending={setSending}
           onClose={() => setOpen(false)}
@@ -66,13 +75,14 @@ export function ImproveWithClaude({ runId, containerApi }: { runId: string; cont
 
 interface LaunchFormProps {
   runId: string
+  cases: string[]
   sending: boolean
   onSending: (sending: boolean) => void
   onClose: () => void
   onSession: (sessionId: string) => void
 }
 
-function LaunchForm({ runId, sending, onSending, onClose, onSession }: LaunchFormProps) {
+function LaunchForm({ runId, cases, sending, onSending, onClose, onSession }: LaunchFormProps) {
   const { list, error, reload } = useAnalystList()
   // Lo que contestó el servidor al lanzar manda sobre lo leído al abrir.
   const [busyWith, setBusyWith] = useState<string | null>(null)
@@ -91,6 +101,22 @@ function LaunchForm({ runId, sending, onSending, onClose, onSession }: LaunchFor
           </Button>
         }
       />
+    )
+  }
+
+  if (!cases.some((name) => list.cases.includes(name))) {
+    return (
+      <Flex vertical gap={16}>
+        <Alert
+          type="warning"
+          showIcon
+          title="Claude no puede partir de esta medición"
+          description="Solo tiene casos que no están en el repositorio, y Claude no puede verlos. Abre otra medición, o lanza una desde Casos de prueba."
+        />
+        <Flex justify="end">
+          <Button onClick={onClose}>Cerrar</Button>
+        </Flex>
+      </Flex>
     )
   }
 
@@ -150,6 +176,16 @@ function LaunchForm({ runId, sending, onSending, onClose, onSession }: LaunchFor
   )
 }
 
+/** Qué pasa si mejora, según el permiso publicado: es lo que se autoriza al lanzar (D8). */
+function outcomeText(autonomy: string): string {
+  const measured = 'Si mejora, abre un PR, y si además lo confirma el juez,'
+  if (autonomy === 'aplica') return `${measured} publica los ajustes en Configuración sin preguntar. El código lo acepta una persona.`
+  if (autonomy === 'aplica-todo') {
+    return `${measured} publica los ajustes en Configuración sin preguntar y GitHub acepta el PR cuando pasan las comprobaciones.`
+  }
+  return 'Si mejora, abre un PR para que lo revise una persona. No aplica nada por su cuenta.'
+}
+
 function LaunchFields({
   nodes,
   limits,
@@ -187,8 +223,8 @@ function LaunchFields({
   return (
     <Flex vertical gap={16}>
       <Typography.Text>
-        Claude parte de esta medición, busca qué falla, cambia algo y lo mide. Si mejora, abre un PR para que lo revise
-        una persona. No aplica nada por su cuenta. Cuesta dinero, aunque no encuentre nada.
+        Claude parte de esta medición, busca qué falla, cambia algo y lo mide. {outcomeText(limits.autonomy)} Cuesta
+        dinero, aunque no encuentre nada.
       </Typography.Text>
       <Flex vertical gap={4}>
         <label htmlFor={`${id}-node`}>
