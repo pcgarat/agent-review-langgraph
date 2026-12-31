@@ -14,18 +14,18 @@ from agent_review.domain.models import ProtectedSubject
 # Un `_`, un guion o una mayuscula intermedia separan palabras: `access_token`.
 _PROTECTED_HINTS: tuple[tuple[str, ProtectedSubject], ...] = (
     (
-        r"auth@|autentic|authori[sz]|authenticat|permission|permiso|privileg"
-        r"|access control|jwt@|oauth",
+        r"(?:un|re)?auth[nz]?@|autentic|(?:un)?authori[sz]|(?:un|re)?authenticat"
+        r"|permission|permiso|privileg|access control|jwts?@|oauth",
         ProtectedSubject.AUTHORIZATION_AUTHENTICATION,
     ),
     (
-        r"passwords?@|secrets?@|tokens?@|api[ -]keys?@"
-        r"|private key|credential",
+        r"passwords?@|passwd@|secrets?@|tokens?@|api[ _-]?keys?@"
+        r"|private[ _-]key|credential",
         ProtectedSubject.SECRETS_EXPOSURE,
     ),
     (
-        r"sql@|sqli@|injection|eval\(|exec\(|shell@|deserial|unserialize"
-        r"|xss@|sanitiz",
+        r"sql@|sqli@|injection|(?<![_-])eval(?![\w-])|exec\(|shell@|deserial|unserialize"
+        r"|xss@|(?:un)?sanitiz",
         ProtectedSubject.INJECTION,
     ),
     (
@@ -34,15 +34,15 @@ _PROTECTED_HINTS: tuple[tuple[str, ProtectedSubject], ...] = (
     ),
     (
         r"concurren|race conditions?@|deadlock"
-        r"|threads?@|mutex|locks?@|locking@|atomic",
+        r"|(?:multi)?thread(?:s|ed|ing)?@|mutex|lock(?:s|ed|ing)?@|atomic",
         ProtectedSubject.CONCURRENCY,
     ),
     (
-        r"data[ -]loss|deletes?@|drop table|migration|overwrit",
+        r"data[ -]loss|delete[sd]?@|drop table|migration|overwrit",
         ProtectedSubject.DATA_LOSS,
     ),
     (
-        r"crypt|encrypt|decrypt|hash|cipher|md5@|sha1@",
+        r"[bs]?crypt|encrypt|decrypt|hash|cipher|md5@|sha1@",
         ProtectedSubject.CRYPTOGRAPHY,
     ),
     (
@@ -55,12 +55,14 @@ _HINT_PATTERNS = tuple(
     (re.compile(rf"(?<![^\W_])(?:{hint.replace('@', _WORD_END)})"), subject)
     for hint, subject in _PROTECTED_HINTS
 )
-# Una ruta o un nombre de fichero dice donde esta el codigo, no de que trata:
-# `/api/eval/push`, `.git/index.lock`, `auth.md`. `SQL/shell` no es una ruta.
+# Una ruta o un nombre de fichero dice donde esta el codigo, no de que trata. No lo son
+# `SQL/shell`, `password/secret/token` ni `request.auth`: hace falta una barra delante, una
+# raiz conocida o una extension de fichero.
 _PATHS = re.compile(
     r"(?<!\w)/[\w.-]+(?:/[\w.<>*{}-]*)*"  # /api/eval/push
-    r"|[\w.-]+/(?:[\w.<>*{}-]+/)+[\w.<>*{}-]*"  # tests/eval/gold/
-    r"|(?:[\w.-]+/)?[\w-]+\.(?:[a-z]{1,4}|lock)\b(?!\()"  # .git/index.lock, auth.md
+    r"|(?<!\w)(?:src|tests?|docs|app|lib|scripts|\.git|\.github)/[\w./<>*{}-]*"  # tests/eval/gold
+    r"|(?:[\w.-]+/)*[\w-]+\.(?:py|js|jsx|ts|tsx|php|go|rs|java|kt|rb|cs|c|h|cpp|sh|sql|md|txt"
+    r"|ya?ml|json|toml|ini|cfg|xml|html|vue|s?css|twig|tf|lock)\b(?!\()"  # auth.md
 )
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 

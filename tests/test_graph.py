@@ -2404,6 +2404,20 @@ def test_un_corte_repite_su_sitio_y_no_los_que_ya_tenian_veredicto(
     assert {v.verdict.value for v in result["verifications"].values()} == {"confirmed"}
 
 
+def test_los_sitios_graves_se_juzgan_antes_que_los_leves() -> None:
+    # 099: con los `P3` dentro, el presupuesto se podía acabar antes de llegar a un `P1`.
+    verifier = _CortesVerifier(0)
+    leve, grave = (
+        make_finding(severity=severity).model_copy(
+            update={"id": name, "title": name, "file": f"src/{name}.py"}
+        )
+        for name, severity in (("leve", Severity.P1), ("grave", Severity.P0))
+    )
+    result = _corre_sitio(verifier, {"correctness": [leve, grave]}, verifier_max_concurrent=1)
+    assert verifier.pedidos == ["grave", "leve"]
+    assert list(result["verifications"]) == ["leve", "grave"], "se guardan en su orden"
+
+
 @pytest.mark.parametrize(
     ("severity", "subject", "publication", "verdict"),
     [

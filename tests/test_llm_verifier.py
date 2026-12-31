@@ -26,7 +26,7 @@ from agent_review.domain.models import (
     Trigger,
     Verification,
 )
-from agent_review.graph.build import _adjudicate, _apply_verdict
+from agent_review.graph.build import _adjudicate, _retitle
 from agent_review.ports.context import ContextLimits, ContextReaderPort
 from agent_review.ports.llm import LlmReply
 from agent_review.ports.verifier import Verdict
@@ -948,14 +948,50 @@ def test_un_defecto_mal_contado_se_confirma_con_su_titulo(tmp_path: Path) -> Non
     ficha = _fallo(title=f"  {bien} ", reason="el commit se omite y se anuncia igual")
     (a,) = _juzga(tmp_path, ScriptedLlm(_defects(ficha)), _sitio("a"))
     original = _sitio("a")[0]
-    publicado = _apply_verdict(original, _adjudicate(a))
+    con_arreglo = original.model_copy(update={"suggested_fix": "Pon un break"})
+    (publicado,) = _retitle([con_arreglo], {"a": _adjudicate(a)}, grounded=())
     assert (publicado.title, publicado.why_it_matters) == (bien, ficha["reason"])
     assert (publicado.id, publicado.severity) == (original.id, original.severity)
+    assert publicado.suggested_fix is None, "arreglaba lo que decía el título viejo"
+    assert _retitle([con_arreglo], {"a": _adjudicate(a)}, grounded=["a"]) == [con_arreglo]
 
     # Sin título nuevo, o sin confirmar, el hallazgo se queda como lo escribió el revisor.
     for cambio in ({"title": ""}, {"title": None}, {"title": bien, "verdict": "refuted"}):
         (a,) = _juzga(tmp_path, ScriptedLlm(_defects({**ficha, **cambio})), _sitio("a"))
-        assert _apply_verdict(original, _adjudicate(a)).title == original.title
+        assert _retitle([original], {"a": _adjudicate(a)}, grounded=()) == [original]
+
+
+def test_un_titulo_corregido_no_choca_con_otro_de_la_misma_linea(tmp_path: Path) -> None:
+    # La política distingue los hallazgos por fichero, línea y título: con dos iguales, el
+    # segundo se queda sin decisión y la review no se publica.
+    a, b = _sitio("a", "b")
+    for titulo in (b.title, "uno nuevo para los dos"):
+        dos = [{**_fallo(title=titulo, reason="leido"), "ids": [name]} for name in ("a", "b")]
+        juzgados = _juzga(tmp_path, ScriptedLlm(_defects(*dos)), [a, b])
+        titulados = _retitle([a, b], {item.finding_id: item for item in juzgados}, grounded=())
+        assert len({item.title for item in titulados}) == 2
+
+
+def test_si_falla_la_segunda_pregunta_no_se_pierde_la_primera(tmp_path: Path) -> None:
+    corta = _defects({"ids": ["a"]})
+
+    class SeCorta(ScriptedLlm):
+        def complete(self, **kwargs: Any) -> LlmReply:  # type: ignore[override]
+            if len(self.calls) == 2:
+                raise RuntimeError("400")
+            return super().complete(**kwargs)
+
+    verifier = LlmVerifier(SeCorta(corta), build_fixture_reader(tmp_path))
+    a, b = verifier.verify_site(_sitio("a", "b"), repo="r", head_sha="abc", diff=DIFF)
+    assert (a.verdict, b.verdict) == (Verdict.REFUTED, Verdict.UNPROVEN)
+    assert verifier.last_tokens == 2 * 15, "lo gastado se cuenta una vez"
+
+
+def test_sin_impact_se_pide_todo_en_la_misma_vuelta(tmp_path: Path) -> None:
+    llm = ScriptedLlm(_defects({"ids": ["a"], "verdict": "confirmed"}))
+    _juzga(tmp_path, llm, _sitio("a"))
+    pega = llm.calls[1]["prompt"]
+    assert "lleva impact" in pega and "lleva trigger" in pega and "tres partes" in pega
 
 
 def test_un_fallo_confirmado_sin_ninguna_cita_se_devuelve(tmp_path: Path) -> None:

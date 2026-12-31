@@ -952,7 +952,7 @@ def test_0043_un_fallo_dice_quien_da_la_entrada_y_los_p3_se_verifican() -> None:
     assert suyo["verifier_require_verified_for"] == "P0"
     assert suyo["autonomy_policy"] == propio["autonomy_policy"]
     assert suyo["node_prompts"]["verifier"]["instructions"].startswith(  # type: ignore[index]
-        "lo mio\n\ntrigger dice"
+        'lo mio\n\nCada defecto con impact failure lleva ademas "trigger":'
     )
     assert trigger_document(None) == {}
 

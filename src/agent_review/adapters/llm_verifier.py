@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -45,11 +46,13 @@ from agent_review.ports.context import (
     ToolError,
     reader_capabilities,
 )
-from agent_review.ports.llm import LlmPort
+from agent_review.ports.llm import FingerprintMismatch, LlmPort
 from agent_review.scope import split_diff
 from agent_review.tokens import estimate_tokens
 
 # Fabrica por review: (repo, head_sha, base_sha, diff) → lector anclado al commit.
+logger = logging.getLogger(__name__)
+
 OpenReader = Callable[[str, str, str, str], ContextReaderPort]
 
 # El escenario de fallo obliga a recorrer la ruta (009 V3). El texto vive en
@@ -222,10 +225,19 @@ class LlmVerifier:
                 if result.reason in (NO_VERDICT_UNNAMED, NO_VERDICT_REPEATED)
             }
             if 0 < len(loose) < len(asked):
-                spent, cached, usage = self.last_tokens, self.last_cached, self.last_tool_usage
-                again = judge([item for item in asked if _finding_id(item) in loose])
-                self._add_to_last(spent, cached, usage)
-                judged = [item for item in judged if item.finding_id not in loose] + again
+                first = (self.last_tokens, self.last_cached, self.last_tool_usage)
+                self.last_tokens, self.last_cached, self.last_tool_usage = 0, None, None
+                again: list[VerificationResult] = []
+                try:
+                    again = judge([item for item in asked if _finding_id(item) in loose])
+                except FingerprintMismatch:
+                    raise
+                except Exception:
+                    # Los de la primera respuesta ya tienen veredicto: no se pierden por esto.
+                    logger.exception("Verificador: la segunda pregunta falló; quedan sueltos")
+                self._add_to_last(*first)
+                named = {item.finding_id for item in again}
+                judged = [item for item in judged if item.finding_id not in named] + again
             anchors = {_finding_id(finding): finding for finding in asked}
             for result in judged:
                 # Los de un defecto comparten la evidencia: todos miran la línea del primero.
@@ -415,7 +427,11 @@ def _loose(defects: Sequence[tuple[list[str], dict[str, Any]]], ids: Sequence[st
 
 
 def _confirmed_failure(body: Mapping[str, Any]) -> bool:
-    return _raw_verdict(body) == Verdict.CONFIRMED.value and _impact(body) is Impact.FAILURE
+    """Sin `impact` cuenta como fallo: así todo lo que falta se pide en la misma vuelta."""
+    return _raw_verdict(body) == Verdict.CONFIRMED.value and _impact(body) in (
+        None,
+        Impact.FAILURE,
+    )
 
 
 def _without_impact(defects: Sequence[tuple[list[str], dict[str, Any]]]) -> str | None:

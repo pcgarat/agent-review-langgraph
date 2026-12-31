@@ -1134,16 +1134,13 @@ def _apply_verdict(finding: Finding, result: VerificationResult) -> Finding:
     `update`, asi que L2 no puede cambiarla (el gate de 011 es el dueño).
     """
     if result.verdict is Verdict.CONFIRMED:
-        update: dict[str, Any] = {
-            "verification": Verification.VERIFIED_GROUNDED,
-            "verification_evidence": list(result.evidence),
-            "failure_scenario": result.failure_scenario,
-        }
-        if result.title and result.reason and result.title != finding.title:
-            # 099: el revisor lo contó mal. Su explicación defiende el título viejo, así que
-            # se va con él; el hallazgo original sigue en `findings`.
-            update |= {"title": result.title, "why_it_matters": result.reason}
-        return finding.model_copy(update=update)
+        return finding.model_copy(
+            update={
+                "verification": Verification.VERIFIED_GROUNDED,
+                "verification_evidence": list(result.evidence),
+                "failure_scenario": result.failure_scenario,
+            }
+        )
     if result.verdict is Verdict.REFUTED:
         return finding.model_copy(
             update={
@@ -1157,6 +1154,45 @@ def _apply_verdict(finding: Finding, result: VerificationResult) -> Finding:
             "verification_evidence": [],
         }
     )
+
+
+def _retitle(
+    findings: Sequence[Finding],
+    verifications: Mapping[str, VerificationResult],
+    *,
+    grounded: Collection[str],
+) -> list[Finding]:
+    """Pone el título que corrigió el verificador en lo que confirmó (099, ADR-0097).
+
+    La explicación y el arreglo del revisor defienden el título viejo, así que se van con
+    él; el hallazgo original sigue en `findings`. Va después de fundir, y un título que ya
+    lleva otro hallazgo de la misma línea no se pone: la política distingue los hallazgos
+    por `_merge_key` y el segundo se quedaría sin decisión.
+    """
+    taken = {_merge_key(finding) for finding in findings}
+    titled: list[Finding] = []
+    for finding in findings:
+        finding_id = _finding_id(finding)
+        result = verifications.get(finding_id)
+        if (
+            result is not None
+            and result.verdict is Verdict.CONFIRMED
+            and result.title
+            and result.reason
+            and finding_id not in grounded
+        ):
+            renamed = finding.model_copy(
+                update={
+                    "title": result.title,
+                    "why_it_matters": result.reason,
+                    "suggested_fix": None,
+                }
+            )
+            if _merge_key(renamed) not in taken:
+                taken.add(_merge_key(renamed))
+                finding = renamed
+        titled.append(finding)
+    return titled
 
 
 # Respaldo del umbral L2 si la política no declara `severity_gate` (009 Q10 / V10).
@@ -2400,7 +2436,7 @@ def build_graph(
             max_findings=verifier_max_findings,
             required=state.get("requires_verification"),
         )
-        # Las llamadas, y los hallazgos de cada una, van en el orden de `merged`.
+        # Los sitios, y los hallazgos de cada uno, van en el orden de `merged`.
         place = {finding_id: index for index, finding_id in enumerate(distinct)}
 
         def by_place(finding: Finding) -> int:
@@ -2476,7 +2512,16 @@ def build_graph(
                 usage=piece if isinstance(piece, ToolUsage) else None,
             )
 
-        checked = _check_all(verifier, jobs, check, width=verifier_max_concurrent)
+        # Se lanzan por gravedad: si el presupuesto se acaba, lo que se queda sin leer es
+        # lo leve (099: los `P3` también entran).
+        by_gravity = sorted(
+            jobs,
+            key=lambda job: (
+                all(_finding_id(finding) in unanchored for finding in job[1]),
+                min(finding.severity.value for finding in job[1]),
+            ),
+        )
+        checked = _check_all(verifier, by_gravity, check, width=verifier_max_concurrent)
         # Las sumas van en el orden de los sitios, no en el de llegada.
         for key, _site, _extra in jobs:
             outcome = checked[key]
@@ -2502,6 +2547,7 @@ def build_graph(
             files=parse_unified_diff(diff),
             unanchored=unanchored,
         )
+        fused = _retitle(fused, results, grounded=grounded)
         update: ReviewState = {"verifications": results, "merged": fused}
         if len(fused) < len(stamped):
             logger.info("Verify: %d hallazgos fundidos en su defecto", len(stamped) - len(fused))

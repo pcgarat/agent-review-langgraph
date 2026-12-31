@@ -2797,6 +2797,9 @@ _VERIFIER_TITLE_FIELD_0043 = (
     '      "title": "solo si confirmas y el titulo del hallazgo cuenta mal el fallo: '
     'el correcto",\n'
 )
+_VERIFIER_FIELDS_NOTE_0043 = (
+    'Cada defecto con impact failure lleva ademas "trigger": "code|contract|outside|assumed".\n'
+)
 _VERIFIER_READ_RULE = "No afirmes sobre codigo que no hayas leido con read_file o grep.\n"
 _VERIFIER_TRIGGER_0043 = """\
 trigger dice quien da la entrada o el estado del failure_scenario:
@@ -2851,6 +2854,9 @@ def trigger_document(published: Mapping[str, object] | None) -> dict[str, object
         text = text.replace(
             _VERIFIER_IMPACT_FIELD, _VERIFIER_IMPACT_FIELD + _VERIFIER_TRIGGER_FIELD_0043, 1
         )
+    elif '"trigger"' not in text:
+        # Con el contrato reescrito por una persona, el campo se nombra aparte, como en la 0037.
+        text = f"{text.rstrip()}\n\n{_VERIFIER_FIELDS_NOTE_0043}"
     if _VERIFIER_SCENARIO_FIELD in text and _VERIFIER_TITLE_FIELD_0043 not in text:
         text = text.replace(
             _VERIFIER_SCENARIO_FIELD, _VERIFIER_SCENARIO_FIELD + _VERIFIER_TITLE_FIELD_0043, 1
