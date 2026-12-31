@@ -115,6 +115,8 @@ export interface AnalystList {
   sessions: AnalystSession[]
   active: string | null
   nodes: string[]
+  /** Los casos del repositorio: Claude solo puede partir de una medición con alguno. */
+  cases: string[]
   limits: AnalystLimits
 }
 

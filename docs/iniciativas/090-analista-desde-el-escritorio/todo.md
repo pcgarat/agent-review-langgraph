@@ -89,6 +89,14 @@ AF32 de la [088](../archivo/088-evaluador-que-afina-el-grafo/todo.md).
       medido y se niega si `main` no exige un check. **Falta** activar
       *Allow auto-merge* en el repo, que hoy está apagado.
 - [x] **AN19** Lanzamiento tras una medición que empeora y cada noche, con el tope diario.
+      Corregido el 2026-12-31: ni el botón ni el lanzamiento solo parten de una medición sin
+      casos del repo, que Claude no puede ver y hacía fallar la sesión.
+- [x] **AN24** Correcciones de la revisión del 2026-12-31: el código que se acepta solo es una
+      lista cerrada; no se pisa lo publicado durante la medida, ni se mide con la política de
+      fábrica; el `scope` del caso manda en los dos lados; cancelar frena la publicación; lo
+      publicado se guarda antes de pedir el *auto-merge*; una grabación candidata no lanza
+      sesiones; el diálogo dice lo que se autoriza; un `$` llega entero a los servicios; los
+      veredictos viejos se abren (migración 41).
 
 **Checkpoint E.** Una mejora se publica sola y se deshace. Probado con dobles; con una
 sesión real espera a AN1, AN3 y AN21.

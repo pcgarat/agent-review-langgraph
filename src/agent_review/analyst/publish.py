@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import httpx
@@ -24,6 +24,7 @@ from agent_review.analyst.model import (
     AnalystError,
     AnalystSession,
     GuardResult,
+    SessionCancelled,
     branch_of,
 )
 from agent_review.analyst.verdict import NOT_JUDGED, Verdict
@@ -111,7 +112,13 @@ class GitHubPublisher:
         return "" if self._token else "falta el token de GitHub del analista (ANALYST_GITHUB_TOKEN)"
 
     def publish(
-        self, session: AnalystSession, *, head_sha: str, body: str, secrets: Sequence[str]
+        self,
+        session: AnalystSession,
+        *,
+        head_sha: str,
+        body: str,
+        secrets: Sequence[str],
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> str:
         missing = self.ready()
         if missing:
@@ -127,6 +134,9 @@ class GitHubPublisher:
         text = _clip(_public(body, hidden, "el cuerpo"), _BODY_LIMIT)
         branch = branch_of(session.id)
         self._push(session.id, head_sha, branch, hidden)
+        # La subida puede tardar minutos. La rama sin PR no propone nada.
+        if cancelled():
+            raise SessionCancelled()
         return self._open_pull(branch, title, text, hidden)
 
     def _push(self, session_id: str, head_sha: str, branch: str, hidden: Sequence[str]) -> None:

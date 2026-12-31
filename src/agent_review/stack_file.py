@@ -184,6 +184,8 @@ FIELDS: tuple[StackField, ...] = (
 
 TAIL_CHARS = 4
 SECRET_MIN_CHARS = 16
+# Los de un bearer (RFC 6750). Uno con tilde rompe la comparación de quien lo recibe.
+_BEARER = re.compile(r"[A-Za-z0-9._~+/=-]+")
 
 NAMES = frozenset(field.name for field in FIELDS)
 _GENERATED = frozenset(field.name for field in FIELDS if field.generated)
@@ -205,7 +207,7 @@ class StackFileError(ValueError):
 
 
 def _unquote(raw: str) -> str:
-    """Como Compose: entre comillas dobles deshace `\\\\` y `\\"`; las simples son literales.
+    """Como Compose: entre comillas dobles deshace `\\\\`, `\\"` y `\\$`; las simples son literales.
 
     Sin esto, cada guardado volvería a escapar lo que `format_line` ya escapó.
     Lo que sigue a la comilla de cierre no cuenta. Sin comillas, un `#` con un
@@ -217,7 +219,7 @@ def _unquote(raw: str) -> str:
         i = 1
         while i < len(value):
             char = value[i]
-            if char == "\\" and i + 1 < len(value) and value[i + 1] in '\\"':
+            if char == "\\" and i + 1 < len(value) and value[i + 1] in '\\"$':
                 out.append(value[i + 1])
                 i += 2
                 continue
@@ -300,11 +302,14 @@ def describe(path: Path, *, reveal: bool = True) -> dict[str, object]:
 
 
 def format_line(key: str, value: str) -> str:
-    """`CLAVE=valor`, entre comillas dobles y escapado si Compose lo partiría."""
+    """`CLAVE=valor`, entre comillas dobles y escapado si Compose lo partiría o cambiaría.
+
+    Un `$` sin escapar sería una variable: Compose entregaría el valor vacío o cortado.
+    """
     if "\n" in value or "\r" in value:
         raise StackFileError("un valor no puede ocupar más de una línea")
-    if any(char in value for char in " #'\""):
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    if any(char in value for char in " #'\"$"):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
         return f'{key}="{escaped}"'
     return f"{key}={value}"
 
@@ -433,6 +438,10 @@ def apply_updates(path: Path, updates: Mapping[str, object]) -> None:
         if key in _GENERATED and value != "" and len(value) < SECRET_MIN_CHARS:
             # Los genera el sistema con 43: uno a mano no puede ser adivinable.
             raise StackFileError(f"{key} necesita al menos {SECRET_MIN_CHARS} caracteres")
+        if key in _GENERATED and value != "" and _BEARER.fullmatch(value) is None:
+            raise StackFileError(
+                f"{key} solo admite letras sin tilde, números y los signos . _ ~ + / = -"
+            )
         current[key] = value
     write_file(path, _with_generated(current))
 

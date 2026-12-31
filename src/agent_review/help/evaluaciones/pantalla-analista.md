@@ -39,7 +39,7 @@ De fábrica, una sesión solo sale cuando alguien la lanza. En Configuración �
 
 | Opción | Cuándo sale |
 |---|---|
-| **Tras una medición que empeora** | Cuando en la última medición empeoran más casos de los que mejoran, comparado cada uno con su medida anterior |
+| **Tras una medición que empeora** | Cuando en la última medición con casos del repositorio empeoran más casos de los que mejoran, comparado cada uno con su medida anterior |
 | **Cada noche** | A la hora que elijas, en hora UTC. Si el servicio estaba parado, hasta seis horas después |
 
 > [!WARNING]
@@ -70,7 +70,7 @@ La ficha enseña el gasto, el tiempo y los **pasos en directo**: lo que dice Cla
 
 Si se corta la conexión, sale un aviso y se conserva lo que ya se veía. No hay que hacer nada: vuelve a intentarlo solo.
 
-**Cancelar** para la sesión en unos segundos. Se pierde lo que llevaba hecho, no se abre ningún PR y lo gastado no se recupera.
+**Cancelar** para la sesión en unos segundos. Se pierde lo que llevaba hecho, no se abre ningún PR y lo gastado no se recupera. Si ya estaba **abriendo el PR**, puede que quede abierto: no se aplica nada más, y la ficha lo enseña.
 
 ## El resultado
 
@@ -123,9 +123,10 @@ Solo se aplica algo si se cumple todo esto:
 
 - El juez dice **Mejora** en los casos vistos y en los apartados, y en ninguno se publican más trampas.
 - Hay al menos cinco casos apartados.
-- Ni el código ni la configuración han cambiado desde la medida. Si alguien publica entretanto otra guía, otro modelo u otro ajuste de la review, ya no es lo que midió el juez.
+- Ni el código ni la configuración han cambiado desde la medida. Si alguien publica entretanto otra guía, otro modelo u otro ajuste de la review, ya no es lo que midió el juez. Tampoco se pisa lo que haya publicado en el mismo ajuste.
 - La propuesta cambia solo ajustes o solo código. Las dos cosas juntas las aplica una persona.
-- No toca permisos, topes, dependencias ni nada que el juez no mida.
+- No toca permisos, topes, dependencias ni nada que el juez no mida. El código que aprueba, arregla o publica lo acepta siempre una persona.
+- Nadie ha cancelado la sesión.
 
 Si falta algo, la ficha dice qué, y la propuesta se queda como siempre: un PR y unos ajustes para llevar al borrador.
 
@@ -141,6 +142,8 @@ Sale cuando el cambio toca ficheros de los que depende el propio examen: los cas
 |---|---|
 | El botón **Mejorar con Claude** está apagado | Tu usuario no tiene el rol de operador. Puedes ver las sesiones, pero no lanzarlas ni cancelarlas |
 | No aparece el botón | La medición aún no ha terminado |
+| «Claude no puede partir de esta medición» | Solo mide casos que no están en el repositorio, como los apartados, y Claude no puede verlos. Abre otra medición, o lanza una desde Casos de prueba |
+| **Fallida** porque no hay sesión de Claude | Un operador la guarda en Despliegue → Credenciales. Hasta entonces fallan todas, sin gastar nada |
 | «Se ha gastado el tope de hoy» | Espera a mañana |
 | **Sin juzgar** porque el juez no responde | El servicio del juez está parado: avisa a quien lleve el sistema. El PR se abre igual, con las cifras de Claude |
 | No sale ninguna sesión sola | Mira **Cuándo sale solo** y lo que queda del tope del día en Configuración → Analista |

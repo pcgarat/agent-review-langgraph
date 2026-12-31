@@ -1981,6 +1981,22 @@ def _analyst_applied(conn: Any) -> None:
     )
 
 
+def _judged_on_published(conn: Any) -> None:
+    """Los veredictos guardados llaman `current` al lado de referencia, como los nuevos (090).
+
+    Se llamaba `factory` cuando el `juez` medía sobre la fábrica. Con el nombre viejo, la
+    ficha de esa sesión no se puede pintar.
+    """
+    for table in ("analyst_sessions", "analyst_judgements"):
+        for group in ("seen", "held"):
+            conn.execute(
+                f"UPDATE {table} SET verdict = jsonb_set("
+                f"verdict #- '{{{group},factory}}', '{{{group},current}}', "
+                f"verdict #> '{{{group},factory}}') "
+                f"WHERE verdict #> '{{{group},factory}}' IS NOT NULL"
+            )
+
+
 def orchestrator_guides_document(published: Mapping[str, object] | None) -> dict[str, object]:
     """Documento que deja `0028`: `node_prompts` con la guía de `depth`, `intent` y `select`.
 
@@ -2759,6 +2775,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(38, "agrupador_de_repetidos", _grouper),
     Migration(39, "el_verificador_ve_el_cambio", _whole_change),
     Migration(40, "lo_que_aplica_el_analista", _analyst_applied),
+    Migration(41, "veredicto_sobre_lo_publicado", _judged_on_published),
 )
 
 

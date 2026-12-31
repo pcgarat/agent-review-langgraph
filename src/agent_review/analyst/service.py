@@ -188,6 +188,7 @@ class Service:
             head_sha=session.head_sha,
             body=self.body(session, result),
             secrets=secrets,
+            cancelled=lambda: self.queue.cancel_requested(session.id),
         )
         self._apply(session, result, secrets)
         self._finish(session, DONE)
@@ -196,12 +197,29 @@ class Service:
         """Con el PR abierto la sesión ya vale: un fallo aquí no la hace fallida."""
         # Guardado antes: un reinicio a mitad no pierde la dirección del PR.
         self.store.save(session)
+
+        def _published(applied: dict[str, Any]) -> None:
+            """Guardado ya: si el servicio cae ahora, «Deshacer» sigue sabiendo qué deshace."""
+            session.applied = applied
+            try:
+                self.store.save(session)
+            except Exception as exc:  # noqa: BLE001 - se guarda otra vez al cerrar
+                logger.error("No se pudo guardar lo de %s: %s", session.id, type(exc).__name__)
+
         try:
-            session.applied = self.applier.apply(session, result, secrets)
+            session.applied = self.applier.apply(
+                session,
+                result,
+                secrets,
+                cancelled=lambda: self.queue.cancel_requested(session.id),
+                on_published=_published,
+            )
         except Exception as exc:
             logger.error("No se pudo aplicar %s: %s", session.id, type(exc).__name__)
+            # Lo que ya se publicó sigue en vigor: no se borra.
             session.applied = {
                 "level": session.request.autonomy,
+                **session.applied,
                 "missing": [f"fallo inesperado al aplicar ({type(exc).__name__})"],
             }
         if session.applied.get("revision"):

@@ -165,7 +165,10 @@ function CancelSession({
   function ask() {
     modal.confirm({
       title: 'Cancelar esta sesión',
-      content: 'Claude deja de trabajar y no abre ningún PR. Lo que lleva hecho se pierde y lo gastado no se recupera.',
+      content:
+        session.state === 'publicando'
+          ? 'Si el PR ya está abierto, se queda abierto: ciérralo en GitHub si no lo quieres. No se aplica nada más, pero lo que ya se haya publicado hay que deshacerlo aparte.'
+          : 'Claude deja de trabajar y no abre ningún PR. Lo que lleva hecho se pierde y lo gastado no se recupera.',
       okText: 'Cancelar la sesión',
       okButtonProps: { danger: true },
       cancelText: 'No, dejarla',

@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -43,6 +44,7 @@ from agent_review.analyst.store import PostgresAnalystStore
 from agent_review.config_store import ConfigReadError
 from agent_review.eval_jobs import EXAM_NODES
 from agent_review.eval_runs import EvalRunStore, EvalRunUnavailable, PostgresEvalRunStore
+from agent_review.goldset import case_names
 from agent_review.settings import (
     ANALYST_CALLS_MIN,
     ANALYST_TIMEOUT_MIN_S,
@@ -63,6 +65,10 @@ DAILY = "Se han gastado las llamadas de hoy: vuelve a intentarlo mañana (UTC) o
 NO_BASE = "La base no responde"
 NO_QUEUE = "El analista necesita Redis, que no está disponible"
 NOT_FOUND = "No hay esa sesión"
+UNSEEN = (
+    "Esta medición solo tiene casos que no están en el repositorio, y Claude no puede verlos: "
+    "elige otra"
+)
 _RUN = re.compile(r"ev-[0-9a-f]{8}")
 # Cómo se guarda cada hipótesis y cómo la nombra el contrato con la pantalla.
 _TRIED = (("node", "nodo"), ("hypothesis", "hipotesis"), ("result", "resultado"))
@@ -235,6 +241,15 @@ def _check_origin(request: Request, run_id: str, node: str) -> None:
         raise _bad(f"No hay corrida {run_id!r}")
     if found.status != "cerrada":
         raise _bad(f"La corrida {run_id} aún no ha terminado")
+    # Sin nombrar el caso: puede ser un apartado, y esto se lee en pantalla.
+    if _seen_cases(request).isdisjoint(cell.case_name for cell in found.cells):
+        raise _bad(UNSEEN)
+
+
+def _seen_cases(request: Request) -> frozenset[str]:
+    """Los casos que Claude puede ver. Los tests apuntan a otro directorio."""
+    root = getattr(request.app.state, "goldset_root", None)
+    return case_names(root if isinstance(root, Path) else None)
 
 
 def _capped(name: str, asked: float | None, low: float, high: float) -> None:
@@ -260,6 +275,8 @@ def list_sessions(
         # abierta siempre está en ella, porque con una abierta no se crea otra.
         "active": next((item.id for item in found if not item.closed), None),
         "nodes": list(EXAM_NODES),
+        # Una medición sin ninguno de estos no sirve de partida.
+        "cases": sorted(_seen_cases(request)),
         "limits": limits.to_dict(),
     }
 

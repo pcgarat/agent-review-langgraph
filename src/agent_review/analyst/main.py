@@ -33,6 +33,7 @@ from agent_review.claude_session import load_token
 from agent_review.config_store import ConfigStore, PostgresConfigStore
 from agent_review.eval_jobs import compare_runs
 from agent_review.eval_runs import PostgresEvalRunStore
+from agent_review.goldset import case_names
 from agent_review.panel_config import apply_document
 from agent_review.settings import Settings, get_settings
 
@@ -91,6 +92,7 @@ def build_scheduler(settings: Settings, published: Callable[[], ConfigStore]) ->
         runs=PostgresEvalRunStore(settings.database_url),
         settings=lambda: apply_document(settings, published().read().overrides),
         compare=compare_runs,
+        seen_cases=case_names,
     )
 
 

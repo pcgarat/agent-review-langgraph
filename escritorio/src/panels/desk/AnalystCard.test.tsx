@@ -215,6 +215,14 @@ describe('cancelar', () => {
     expect(await screen.findByText(/Cancelando/)).toBeTruthy()
   })
 
+  it('mientras se abre el PR no promete que no lo habrá', async () => {
+    session = analystSession({ state: 'publicando' })
+    show(ID)
+    fireEvent.click(await screen.findByRole('button', { name: /Cancelar/ }))
+    expect(await screen.findByText(/Si el PR ya está abierto, se queda abierto/)).toBeTruthy()
+    expect(screen.queryByText(/no abre ningún PR/)).toBeNull()
+  })
+
   it('una que esperaba en la cola queda cancelada al momento', async () => {
     session = analystSession({ state: 'en cola', started_at: null })
     harness.post.mockResolvedValue({ ...session, state: 'cancelada', closed: true })

@@ -333,7 +333,9 @@ export function EvalCard({ params, api: panel, containerApi }: IDockviewPanelPro
             title={<HelpTip term="prueba-de-regresion">{strict.text}</HelpTip>}
           />
         ) : null}
-        {run.conclusion !== '' ? <ImproveWithClaude runId={run.id} containerApi={containerApi} /> : null}
+        {run.conclusion !== '' ? (
+          <ImproveWithClaude runId={run.id} cases={run.cells.map((cell) => cell.case)} containerApi={containerApi} />
+        ) : null}
         <Table<CellRow>
           size="small"
           pagination={false}

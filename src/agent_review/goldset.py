@@ -93,6 +93,18 @@ def list_cases(root: Path | None = None) -> tuple[GoldsetCase, ...]:
     return tuple(found)
 
 
+def case_names(root: Path | None = None) -> frozenset[str]:
+    """Los nombres de los casos del repo, sin leer lo que llevan dentro."""
+    base = root or goldset_root()
+    if not base.is_dir():
+        return frozenset()
+    return frozenset(
+        child.name
+        for child in base.iterdir()
+        if child.is_dir() and _NAME.fullmatch(child.name) is not None
+    )
+
+
 def load_case(name: str, *, root: Path | None = None) -> GoldsetCase:
     """Carga un caso por el nombre de su directorio. Rechaza salirse de la raíz."""
     directory = _case_dir(name, root)

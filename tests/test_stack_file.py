@@ -111,6 +111,30 @@ def test_un_bearer_se_puede_poner_a_mano_si_no_es_adivinable(tmp_path: Path) -> 
     assert len(read_file(path)["REVIEWS_DECISION_TOKEN"]) > 40
 
 
+@pytest.mark.parametrize(
+    "raro", ["$Kx9vPq2mZt7LrW4b", "contraseña-larga-de-más", "con espacio en medio"]
+)
+def test_un_bearer_con_signos_raros_se_rechaza_sin_repetirlo(tmp_path: Path, raro: str) -> None:
+    """Compose lo cambiaría o la comparación fallaría: nadie podría autenticarse, o todos."""
+    path = tmp_path / "stack.env"
+    apply_updates(path, {})
+    before = path.read_text(encoding="utf-8")
+    with pytest.raises(StackFileError, match="solo admite") as caught:
+        apply_updates(path, {"REVIEWS_DECISION_TOKEN": raro})
+    assert raro not in str(caught.value)
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_un_dolar_se_escapa_para_que_compose_no_lo_sustituya(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    raros = {"LLM_API_KEY": "sk-$abc", "GITHUB_TOKEN": "a\\$b'c", "TWG_TOKEN": "$$x\\"}
+    apply_updates(path, raros)
+    assert 'LLM_API_KEY="sk-\\$abc"' in path.read_text(encoding="utf-8")
+    # Varios guardados no lo vuelven a escapar.
+    apply_updates(path, {"TEAMS_BOT_ID": "x"})
+    assert {name: read_file(path)[name] for name in raros} == raros
+
+
 def test_un_proveedor_desconocido_no_se_guarda(tmp_path: Path) -> None:
     path = tmp_path / "stack.env"
     write_file(path, {"VCS_PROVIDER": "twg"})

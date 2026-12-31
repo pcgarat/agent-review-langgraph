@@ -523,7 +523,7 @@ Claude trabajando solo en mejorar la review. Aquí ves lo que ha intentado, lo q
 
 ### Mejorar con Claude {#mejorar-con-claude}
 
-Cuesta dinero. Claude busca qué falla en esta medición, prueba cambios y, si mejora, abre un PR para que lo revises.
+Cuesta dinero. Claude busca qué falla en esta medición, prueba cambios y, si mejora, abre un PR. De fábrica lo revisas tú; con más permiso, puede aplicarse solo.
 
 [Cómo se lanza](pantalla-analista#lanzar-una-sesion).
 
@@ -651,7 +651,7 @@ Se sube el cambio a GitHub como propuesta.
 
 ### PR abierto {#sesion-pr-abierto}
 
-Hay una propuesta en GitHub. Dentro se ve si el juez confirma la mejora. Falta que una persona la revise.
+Hay una propuesta en GitHub. Dentro se ve si el juez confirma la mejora. Falta que una persona la revise, salvo que la ficha diga que GitHub la aceptará sola.
 
 ### Sesión sin mejora {#sesion-sin-mejora}
 

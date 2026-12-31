@@ -54,7 +54,9 @@ stack llega a los dos, y a los puertos del host.
    publicado después otro valor en lo que lee el grafo, y la propuesta no mezcla código y
    ajustes, que solo se midieron juntos. Además, nada que dé permisos o fije los topes del
    propio analista se aplica solo, y el *auto-merge* se pide solo si GitHub dice que
-   `main` exige un check.
+   `main` exige un check. El código que puede aceptarse solo es una lista cerrada de los
+   módulos que corren en la medida. Deja fuera `graph/build.py` y `policy/`, que llevan la
+   aprobación, los arreglos y la publicación: el `juez` no los ejercita.
 
 ## Consecuencias
 

@@ -111,12 +111,15 @@ Aprobadas con la spec el 2026-12-27.
   **Enmienda del 2026-12-31.** «La base sin cambios» se concreta así: `main` no ha tocado
   el grafo ni el examen, lo que midió el `juez` es la versión desplegada y nadie ha
   publicado después otro valor en lo que lee el grafo, tampoco si la propuesta es código.
-  Una rama con código y ajustes a la vez no se aplica: solo se midieron juntos.
+  Una rama con código y ajustes a la vez no se aplica: solo se midieron juntos. «Otro
+  valor» incluye el mismo dial que cambia la propuesta, y también `autonomy_policy`,
+  `repo_profile` y `scope_ignore`, que el grafo lee aunque no sean de afinado.
 - **D13. Nada que dé permisos se aplica solo.** Añadida el 2026-12-31. Una mejora de verdad
   podría traer dentro más autonomía o más tope para la siguiente. No se publican solos los
   diales que el `juez` no mide, ni los del analista. No se acepta solo un PR que toca
   `settings.py`, la configuración publicada, las migraciones, `web/`, las dependencias o
-  cualquier ruta sin medir. Y el *auto-merge* se pide solo si GitHub confirma que `main`
+  cualquier ruta sin medir. «Medida» es una lista cerrada de módulos del grafo, sin
+  `graph/build.py`: lleva la aprobación, los arreglos y la publicación. Y el *auto-merge* se pide solo si GitHub confirma que `main`
   exige un check: sin él, aceptaría el PR en el acto.
 - **D10. Deshacer es un botón.** Una publicación automática queda en el historial de
   configuración con la sesión como autora. Volver a la revisión anterior es una acción del
@@ -128,7 +131,8 @@ Aprobadas con la spec el 2026-12-27.
   la vez. Si el servicio se reinicia a mitad, queda `fallida` y no se repite sola.
   **Enmienda del 2026-12-31.** Una programada solo sale si en el tope del día cabe entera,
   con su `juez`. «Empeora» es que en la última medición del grafo empeoran más casos de los
-  que mejoran, cada uno frente a su medida anterior.
+  que mejoran, cada uno frente a su medida anterior. Las mediciones de una grabación
+  candidata no cuentan, ni como última ni como anterior.
 
 ## Diseño
 

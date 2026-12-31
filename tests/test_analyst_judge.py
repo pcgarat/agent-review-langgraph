@@ -836,6 +836,45 @@ def test_el_hijo_corre_con_lo_publicado_y_la_candidata_va_encima(
     assert not any("GUIA-PUBLICADA" in body for body in _Proveedor.bodies)
 
 
+@pytest.mark.parametrize(
+    ("scope", "ahora", "propuesta"),
+    [({"batch_max_chars": 1700}, 1700, 1700), ({}, 20_000, 30_000)],
+)
+def test_lo_que_fija_el_caso_manda_tambien_sobre_la_propuesta(
+    monkeypatch: pytest.MonkeyPatch, scope: dict[str, Any], ahora: int, propuesta: int
+) -> None:
+    """Si no, 30 000 se mediría contra los 1700 del caso y no contra lo publicado."""
+    import sys
+    from types import SimpleNamespace
+
+    from agent_review.analyst import judge_child
+
+    lotes: list[int] = []
+
+    def _corre(_case: Any, *, settings: Settings, models: Any) -> Any:
+        del models
+        lotes.append(settings.llm_batch_max_chars)
+        return SimpleNamespace(failed=[], verifications={}, published=[])
+
+    def _encima(settings: Settings, candidata: Any) -> Settings:
+        return settings.model_copy(update=candidata.diales)
+
+    harness = SimpleNamespace(
+        load_case=lambda _dir: SimpleNamespace(name="x", scope=scope),
+        CaseModels=lambda _roles, _live: None,
+        run_graph_case=_corre,
+        verifier_failed=lambda _item: False,
+    )
+    candidata = SimpleNamespace(Candidata=SimpleNamespace, apply_candidata=_encima)
+    monkeypatch.setitem(sys.modules, "harness", harness)
+    monkeypatch.setitem(sys.modules, "examen", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "candidata", candidata)
+    publicado = measured_values(Settings(_env_file=None), {"llm_batch_max_chars": 20_000})
+    judge_child.review(Path("/nada"), publicado, None)
+    judge_child.review(Path("/nada"), publicado, {"diales": {"llm_batch_max_chars": 30_000}})
+    assert lotes == [ahora, propuesta]
+
+
 def _review(monkeypatch: pytest.MonkeyPatch, **fallo: Any) -> dict[str, Any]:
     """`review` del hijo con un harness falso en el que falla una sola cosa."""
     import sys

@@ -42,12 +42,13 @@ vi.mock('@/session/session', () => ({ useSession: () => ({ isOperador: harness.o
 let list = analystList()
 const addPanel = vi.fn()
 
-function show() {
+function show(cases = ['s-reintento']) {
   render(
     <ConfigProvider>
       <App>
         <ImproveWithClaude
           runId="ev-11111111"
+          cases={cases}
           containerApi={{ getPanel: () => undefined, addPanel } as never}
         />
       </App>
@@ -103,6 +104,24 @@ describe('Mejorar con Claude', () => {
         }),
       ),
     )
+  })
+
+  it.each([
+    ['propone', /No aplica nada por su cuenta/, /sin preguntar/],
+    ['aplica', /publica los ajustes en Configuración sin preguntar\. El código lo acepta una persona/, /No aplica nada/],
+    ['aplica-todo', /sin preguntar y GitHub acepta el PR/, /No aplica nada/],
+  ])('con «%s» dice lo que se autoriza al lanzar', async (autonomy, dice, noDice) => {
+    list = analystList({ limits: { ...analystList().limits, autonomy } })
+    await openDialog()
+    expect(screen.getByText(dice)).toBeTruthy()
+    expect(screen.queryByText(noDice)).toBeNull()
+  })
+
+  it('no deja partir de una medición sin casos del repositorio', async () => {
+    show(['de-fuera'])
+    fireEvent.click(button())
+    expect(await screen.findByText('Claude no puede partir de esta medición')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Gastar y lanzar' })).toBeNull()
   })
 
   it('manda el paso elegido y unos topes más bajos; nunca más altos', async () => {

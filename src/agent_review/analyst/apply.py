@@ -42,6 +42,7 @@ from agent_review.settings import Settings
 logger = logging.getLogger(__name__)
 
 NO_CONFIG = "no se pudo leer la configuración publicada"
+STOPPED = "alguien canceló la sesión"
 CODE_BY_HAND = "cambia código: con el nivel «aplica», el PR lo acepta una persona"
 
 
@@ -78,7 +79,13 @@ class AutoApplier:
     publisher: Publisher
 
     def apply(
-        self, session: AnalystSession, result: GuardResult, secrets: Sequence[str]
+        self,
+        session: AnalystSession,
+        result: GuardResult,
+        secrets: Sequence[str],
+        *,
+        cancelled: Callable[[], bool],
+        on_published: Callable[[dict[str, Any]], None],
     ) -> dict[str, Any]:
         level = session.request.autonomy
         if lowest(level) == PROPOSE:
@@ -90,20 +97,27 @@ class AutoApplier:
             level = lowest(level, now)
             if level == PROPOSE:
                 return Applied(level, missing=("alguien bajó la autonomía a «propone»",)).to_dict()
-            return self._apply(session, result, secrets, level, published).to_dict()
+            done = self._settings(session, result, level, published, cancelled)
+            if done.revision:
+                # Ya está en vigor: queda escrito antes de seguir, o un reinicio lo olvidaría.
+                on_published(done.to_dict())
+            if done.missing or level != APPLY_ALL:
+                return done.to_dict()
+            return self._merge(session, result, secrets, done, cancelled).to_dict()
         except ConfigReadError:
             return Applied(level, missing=(NO_CONFIG,)).to_dict()
         except AnalystError as exc:
             return Applied(level, missing=(str(exc),)).to_dict()
 
-    def _apply(
+    def _settings(
         self,
         session: AnalystSession,
         result: GuardResult,
-        secrets: Sequence[str],
         level: str,
         published: Publication,
+        cancelled: Callable[[], bool],
     ) -> Applied:
+        """Pasa la puerta y publica los ajustes, si los hay. Con `missing`, no se sigue."""
         verdict = Verdict.from_dict(session.verdict)
         missing = verdict_missing(verdict)
         if not missing and self.moved(session.base_sha):
@@ -117,14 +131,9 @@ class AutoApplier:
         missing += self._basis_missing(verdict, published)
         if missing:
             return Applied(level, missing=tuple(missing))
-        done = Applied(level)
         if proposal:
-            done = self._publish(session, verdict, level, published)
-            if not done.revision:
-                return done
-        if level != APPLY_ALL:
-            return done if proposal else Applied(level, missing=(CODE_BY_HAND,))
-        return self._merge(session, result, secrets, done)
+            return self._publish(session, verdict, level, published, cancelled)
+        return Applied(level, missing=() if level == APPLY_ALL else (CODE_BY_HAND,))
 
     def _basis_missing(self, verdict: Verdict, published: Publication) -> list[str]:
         """Vale también para el código: se midió con esa configuración."""
@@ -138,10 +147,15 @@ class AutoApplier:
         if measured is None and number:
             return ["la configuración con la que se midió ya no está en el historial"]
         then = measured.overrides if measured is not None else {}
-        return basis_missing(self.settings, then, published.overrides, verdict.proposal)
+        return basis_missing(self.settings, then, published.overrides)
 
     def _publish(
-        self, session: AnalystSession, verdict: Verdict, level: str, published: Publication
+        self,
+        session: AnalystSession,
+        verdict: Verdict,
+        level: str,
+        published: Publication,
+        cancelled: Callable[[], bool],
     ) -> Applied:
         if not verdict.deployed:
             return Applied(
@@ -162,6 +176,8 @@ class AutoApplier:
             if not changed:
                 return Applied(level, missing=("lo publicado ya tiene esos ajustes",))
             check_choice(apply_document(self.settings, document), None, changed=set(changed))
+            if cancelled():
+                return Applied(level, missing=(STOPPED,))
             done = self.config().publish(
                 expected=published.revision, overrides=changed, actor=session_actor(session.id)
             )
@@ -173,10 +189,17 @@ class AutoApplier:
         return Applied(level, revision=done.revision, changed=tuple(sorted(changed)))
 
     def _merge(
-        self, session: AnalystSession, result: GuardResult, secrets: Sequence[str], done: Applied
+        self,
+        session: AnalystSession,
+        result: GuardResult,
+        secrets: Sequence[str],
+        done: Applied,
+        cancelled: Callable[[], bool],
     ) -> Applied:
         """Un fallo aquí no borra que los ajustes ya están publicados."""
         missing = merge_missing(result.files)
+        if not missing and cancelled():
+            missing = [STOPPED]
         if not missing:
             try:
                 self.publisher.auto_merge(session, secrets=secrets)

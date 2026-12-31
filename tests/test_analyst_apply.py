@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -44,6 +45,9 @@ class Mundo:
         self.moved = False
         self.merge_error = ""
         self.merged: list[str] = []
+        self.cancelled: Callable[[], bool] = lambda: False
+        # Lo que se guardó nada más publicar, y si el PR ya se había pedido.
+        self.saved: list[tuple[dict[str, Any], bool]] = []
         self.files: tuple[str, ...] = (_YAML,)
         self.level = APPLY
         self.proposal: dict[str, Any] = {"name": "mejor", "diales": {_DIAL: 7}}
@@ -88,7 +92,13 @@ class Mundo:
         )
         assert isinstance(applier, Applier)
         target = session or self.sesion()
-        target.applied = applier.apply(target, GuardResult(files=self.files), [])
+        target.applied = applier.apply(
+            target,
+            GuardResult(files=self.files),
+            [],
+            cancelled=lambda: self.cancelled(),
+            on_published=lambda applied: self.saved.append((applied, bool(self.merged))),
+        )
         return target.applied
 
     def dial(self, name: str) -> Any:
@@ -223,10 +233,32 @@ def test_lo_que_el_juez_no_lee_no_impide_aplicar(mundo: Mundo) -> None:
     assert applied["revision"], applied
 
 
-def test_si_la_propuesta_iguala_la_diferencia_se_aplica(mundo: Mundo) -> None:
-    """Lo publicado se aparta justo en el dial que la candidata cambia: queda lo medido."""
-    mundo.publicar(**{_DIAL: 3})
-    assert mundo.aplica()["changed"] == [_DIAL]
+def test_no_pisa_lo_que_alguien_publico_en_el_mismo_dial(mundo: Mundo) -> None:
+    """El `juez` comparó la propuesta con el valor de antes, no con el de esa persona."""
+    revision = mundo.publicar(**{_DIAL: 3})
+    _nada_aplicado(mundo, revision, f"desde la medida: {_DIAL}")
+    assert mundo.dial(_DIAL) == 3
+
+
+def test_no_pisa_la_guia_que_alguien_acaba_de_editar(mundo: Mundo) -> None:
+    mundo.proposal = {"guias": {"correctness": {"guide": "Nueva."}}}
+    prompts = copy.deepcopy(mundo.dial("node_prompts"))
+    prompts["correctness"]["guide"] = "De una persona."
+    _nada_aplicado(mundo, mundo.publicar(node_prompts=prompts), "node_prompts")
+
+
+def test_cambiar_la_politica_durante_la_medida_impide_aplicar(mundo: Mundo) -> None:
+    """No es un dial de afinado, pero decide qué hallazgos salen en la medida."""
+    politica = copy.deepcopy(mundo.dial("autonomy_policy"))
+    politica["severity_gate"]["on_unverified"] = "degrade"
+    _nada_aplicado(mundo, mundo.publicar(autonomy_policy=politica), "autonomy_policy")
+
+
+@pytest.mark.parametrize("name", ["autonomy_policy", "repo_profile", "scope_ignore"])
+def test_lo_que_lee_el_grafo_fuera_del_afinado_se_mide_y_no_se_publica_solo(name: str) -> None:
+    settings = Settings(_env_file=None)
+    assert name in autonomy.measured_values(settings, {})
+    assert autonomy.settings_missing({"diales": {name: "x"}})
 
 
 @pytest.mark.parametrize(
@@ -238,6 +270,7 @@ def test_si_la_propuesta_iguala_la_diferencia_se_aplica(mundo: Mundo) -> None:
         {"review_engine": "claude"},
         {"llm_model_fixer": "deepseek-v4-flash"},
         {"verifier_max_concurrent": 9},
+        {"scope_ignore": "src/**"},
     ],
 )
 def test_un_dial_de_permisos_o_sin_medir_no_se_publica_solo(
@@ -296,13 +329,19 @@ def test_sin_base_no_se_aplica_y_lo_dice(mundo: Mundo) -> None:
 
 
 def test_aplica_deja_el_codigo_a_una_persona(mundo: Mundo) -> None:
-    mundo.proposal, mundo.files = {}, ("src/agent_review/graph.py",)
+    mundo.proposal, mundo.files = {}, ("src/agent_review/scope.py",)
     _nada_aplicado(mundo, mundo.config.read().revision, "cambia código")
 
 
 def test_aplica_todo_acepta_el_codigo(mundo: Mundo) -> None:
     mundo.level, mundo.proposal = APPLY_ALL, {}
-    mundo.files = ("src/agent_review/graph.py", "tests/test_graph.py", "docs/arquitectura.md")
+    mundo.files = (
+        "src/agent_review/scope.py",
+        "src/agent_review/personas/seams.md",
+        "src/agent_review/help/evaluaciones/glosario.md",
+        "tests/test_graph.py",
+        "docs/arquitectura.md",
+    )
     applied = mundo.aplica()
     assert (applied["auto_merge"], applied["missing"]) == (True, [])
     assert mundo.merged == ["an-0123abcd"]
@@ -316,7 +355,7 @@ def test_aplica_todo_con_ajustes_publica_y_acepta(mundo: Mundo) -> None:
 
 def test_codigo_y_ajustes_juntos_no_se_aplican(mundo: Mundo) -> None:
     """Cada mitad por su lado es algo que nadie ha medido."""
-    mundo.level, mundo.files = APPLY_ALL, (_YAML, "src/agent_review/graph.py")
+    mundo.level, mundo.files = APPLY_ALL, (_YAML, "src/agent_review/scope.py")
     _nada_aplicado(mundo, mundo.config.read().revision, "mezcla código y ajustes")
 
 
@@ -335,12 +374,60 @@ def test_codigo_y_ajustes_juntos_no_se_aplican(mundo: Mundo) -> None:
         ("src/agent_review/migrations.py", "permisos"),
         ("src/agent_review/web/auth.py", "permisos"),
         ("SRC/agent_review/Settings.py", "permisos"),
+        # Corren en producción, pero el `juez` no los ejercita.
+        ("src/agent_review/api/main.py", "no mide"),
+        ("src/agent_review/decision.py", "no mide"),
+        ("src/agent_review/policy/engine.py", "no mide"),
+        ("src/agent_review/graph/build.py", "no mide"),
+        ("src/agent_review/stack_file.py", "no mide"),
+        ("src/agent_review/worker/main.py", "no mide"),
+        ("src/agent_review/sandbox_runner/main.py", "no mide"),
+        ("src/agent_review/adapters/text_utils.py", "no mide"),
+        ("src/agent_review/personas/fixer.md", "no mide"),
+        ("src/agent_review/help/colado.py", "no mide"),
+        ("src/agent_review/un_modulo_nuevo.py", "no mide"),
     ],
 )
 def test_lo_que_nunca_se_acepta_solo(mundo: Mundo, path: str, motivo: str) -> None:
     mundo.level, mundo.proposal = APPLY_ALL, {}
-    mundo.files = ("src/agent_review/graph.py", path)
+    mundo.files = ("src/agent_review/scope.py", path)
     _nada_aplicado(mundo, mundo.config.read().revision, motivo)
+
+
+def test_la_lista_de_lo_que_se_acepta_solo_nombra_ficheros_que_existen() -> None:
+    """Un módulo renombrado dejaría un hueco muerto en la lista sin que nadie lo viera."""
+    root = Path(__file__).resolve().parents[1]
+    exactas = [path for path in autonomy._MERGEABLE if "*" not in path and path != "context.md"]
+    assert len(exactas) > 20
+    assert [path for path in exactas if not (root / path).is_file()] == []
+    assert autonomy.merge_missing(exactas) == []
+
+
+# --- Cancelar y reiniciar ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("proposal", [{"diales": {_DIAL: 7}}, {}])
+def test_cancelada_no_publica_ni_acepta(mundo: Mundo, proposal: dict[str, Any]) -> None:
+    mundo.level, mundo.proposal = APPLY_ALL, proposal
+    mundo.files = (_YAML,) if proposal else ("src/agent_review/scope.py",)
+    mundo.cancelled = lambda: True
+    _nada_aplicado(mundo, mundo.config.read().revision, "canceló")
+    assert mundo.saved == []
+
+
+def test_cancelar_tras_publicar_los_ajustes_deja_el_pr_a_una_persona(mundo: Mundo) -> None:
+    mundo.level = APPLY_ALL
+    mundo.cancelled = lambda: bool(mundo.saved)
+    applied = mundo.aplica()
+    assert applied["revision"] and not applied["auto_merge"]
+    assert applied["missing"] == ["alguien canceló la sesión"]
+
+
+def test_lo_publicado_se_cuenta_antes_de_pedir_el_pr(mundo: Mundo) -> None:
+    mundo.level = APPLY_ALL
+    applied = mundo.aplica()
+    [(saved, pedido)] = mundo.saved
+    assert (saved["revision"], saved["changed"], pedido) == (applied["revision"], [_DIAL], False)
 
 
 def test_si_github_no_deja_los_ajustes_siguen_publicados(mundo: Mundo) -> None:

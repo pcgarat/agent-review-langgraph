@@ -42,6 +42,7 @@ class Mundo:
             runs=self.runs,
             settings=lambda: Settings(_env_file=None).model_copy(update=self.dials),
             compare=self.compare,
+            seen_cases=lambda: {"a", "b"},
             now=lambda: self.now,
         )
 
@@ -63,7 +64,9 @@ class Mundo:
         self.now += dentro_de + timedelta(minutes=2)
         return self.scheduler.tick()
 
-    def corrida(self, *, hace: timedelta, name: str = "grafo", **recall: float) -> str:
+    def corrida(
+        self, *, hace: timedelta, name: str = "grafo", recording: str = "", **recall: float
+    ) -> str:
         run_id = f"ev-{len(self.runs._runs):08d}"
         moment = self.now - hace
         self.runs._runs[run_id] = Run(
@@ -73,7 +76,7 @@ class Mundo:
             mode="live",
             origin="escritorio",
             command="eval",
-            config={"name": name},
+            config={"name": name, **({"recording": recording} if recording else {})},
             status="cerrada",
             cells=[Cell(case, name, report={"recall": value}) for case, value in recall.items()],
         )
@@ -188,6 +191,33 @@ def test_cada_caso_se_compara_con_su_ultima_medida(mundo: Mundo) -> None:
     mundo.corrida(hace=timedelta(hours=6), name="completa", a=0.0)
     mundo.corrida(hace=timedelta(hours=1), a=0.5)
     assert mundo.tick() is not None
+
+
+def test_una_grabacion_candidata_ni_lanza_ni_sirve_de_referencia(mundo: Mundo) -> None:
+    """Que una prueba salga mal no es que `main` haya empeorado."""
+    mundo.dials["analyst_launch"] = "empeora"
+    mundo.corrida(hace=timedelta(hours=9), recording="versionada", a=0.5)
+    mundo.corrida(hace=timedelta(hours=8), recording="candidata:gr-1", a=0.9)
+    mundo.corrida(hace=timedelta(hours=7), recording="versionada", a=0.5)
+    mundo.corrida(hace=timedelta(hours=1), recording="candidata:gr-2", a=0.1)
+    assert mundo.tick() is None
+
+
+def test_no_parte_de_una_medicion_sin_casos_del_repo(mundo: Mundo) -> None:
+    """Claude no puede verla: la sesión fallaría. Manda la última que sí puede ver."""
+    mundo.dials["analyst_launch"] = "empeora"
+    mundo.corrida(hace=timedelta(hours=5), a=0.8, fuera=0.9)
+    peor = mundo.corrida(hace=timedelta(hours=2), a=0.2)
+    mundo.corrida(hace=timedelta(hours=1), fuera=0.1)
+    session = mundo.tick()
+    assert session is not None and session.request.run_id == peor
+
+
+def test_un_caso_de_fuera_no_cuenta_para_decidir_si_empeora(mundo: Mundo) -> None:
+    mundo.dials["analyst_launch"] = "empeora"
+    mundo.corrida(hace=timedelta(hours=5), a=0.5, fuera=0.9)
+    mundo.corrida(hace=timedelta(hours=1), a=0.5, fuera=0.1)
+    assert mundo.tick() is None
 
 
 def test_una_medicion_vieja_no_lanza_y_no_se_compara_cada_minuto(mundo: Mundo) -> None:

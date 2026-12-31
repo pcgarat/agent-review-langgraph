@@ -1210,12 +1210,16 @@ Un adaptador nuevo que no lo sepa devuelve `None`. El transporte vive en `teams_
   ([ADR-0084](adr/0084-el-analista-en-su-contenedor.md)).
 - **El `juez` mide sobre lo publicado, y solo se aplica lo que se midió.** Los dos lados
   corren con `autonomy.measured_values` de una misma lectura, y la puerta compara lo
-  publicado con la revisión que guarda el veredicto. Un dial que lea el grafo y no esté en
-  `measured_dials` se mediría con su valor de fábrica
+  publicado con la revisión que guarda el veredicto, sin poner la propuesta encima: taparía
+  lo que una persona publicó en el mismo dial. Lo que fija el `scope` de un caso manda en
+  los dos lados. Un dial que lea el grafo y no esté en `measured_dials` ni en
+  `_READ_BY_GRAPH` se mediría con su valor de fábrica
   ([ADR-0084](adr/0084-el-analista-en-su-contenedor.md)).
 - **El analista no puede darse más permisos.** Solo se publican solos los diales que mide
   el `juez` (`autonomy.measured_dials`), nunca los suyos, y no se acepta solo un PR que
-  toca `settings.py`, la configuración, las migraciones, `web/` o algo sin medir. Un dial
+  toca `settings.py`, la configuración, las migraciones, `web/` o algo sin medir. Lo que se
+  acepta solo es una lista cerrada (`autonomy._MERGEABLE`): un módulo nuevo del grafo queda
+  fuera hasta que se añada, y `graph/build.py` lo está a propósito. Un dial
   nuevo de las secciones de afinado cuenta como medido salvo que entre en
   `UNMEASURED_DIALS`
   ([ADR-0084](adr/0084-el-analista-en-su-contenedor.md)).

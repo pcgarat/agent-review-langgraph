@@ -7,7 +7,7 @@ el dial es la autorización de gasto (D12); los topes son los mismos que a mano.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,7 +21,7 @@ from agent_review.analyst.model import (
     AnalystSession,
 )
 from agent_review.analyst.ports import AnalystQueue, AnalystStore
-from agent_review.eval_runs import EvalRunStore
+from agent_review.eval_runs import VERSIONADA, EvalRunStore
 from agent_review.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -50,6 +50,8 @@ class Scheduler:
     settings: Callable[[], Settings]
     # `eval_jobs.compare_runs`: el veredicto de cada caso frente a otra corrida.
     compare: Compare
+    # Los casos del repo. Claude no puede partir de una medición que no tenga ninguno.
+    seen_cases: Callable[[], Collection[str]]
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
     _checked: datetime | None = field(default=None, init=False)
     # La última medición mirada y si empeoraba: compararla otra vez cada minuto sobra.
@@ -93,10 +95,16 @@ class Scheduler:
 
     def _worse(self, recent: Sequence[AnalystSession], now: datetime) -> str:
         """La última medición del grafo, si empeora y nadie ha partido aún de ella."""
+        seen = frozenset(self.seen_cases())
         found = [
             item
             for item in self.runs.list_runs()
-            if item["status"] == "cerrada" and item["config"] == GRAPH_CONFIG
+            if item["status"] == "cerrada"
+            and item["config"] == GRAPH_CONFIG
+            # Medir una grabación provisional no dice nada de `main`.
+            and item["recording"] == VERSIONADA
+            and isinstance(item["cases"], list)
+            and not seen.isdisjoint(item["cases"])
         ]
         if not found:
             return ""
@@ -107,10 +115,12 @@ class Scheduler:
         if any(session.request.run_id == run_id for session in recent):
             return ""
         if self._judged[0] != run_id:
-            self._judged = (run_id, self._got_worse(run_id, found[1:]))
+            self._judged = (run_id, self._got_worse(run_id, found[1:], seen))
         return run_id if self._judged[1] else ""
 
-    def _got_worse(self, run_id: str, older: Sequence[dict[str, object]]) -> bool:
+    def _got_worse(
+        self, run_id: str, older: Sequence[dict[str, object]], seen: frozenset[str]
+    ) -> bool:
         """Más casos peor que mejor, cada uno frente a su última medida anterior.
 
         Una medida de una sola vuelta tiene ruido: esto decide si merece la pena mirar, no
@@ -119,7 +129,7 @@ class Scheduler:
         current = self.runs.get(run_id)
         if current is None:
             return False
-        pending = {cell.case_name for cell in current.cells}
+        pending = {cell.case_name for cell in current.cells} & seen
         verdicts: list[str] = []
         for item in older[:BASELINES]:
             cases = item["cases"]

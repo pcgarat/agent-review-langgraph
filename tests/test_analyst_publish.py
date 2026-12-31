@@ -19,6 +19,7 @@ from agent_review.analyst.model import (
     AnalystError,
     AnalystSession,
     GuardResult,
+    SessionCancelled,
     SessionRequest,
     Usage,
 )
@@ -168,6 +169,14 @@ def test_no_fuerza_una_rama_con_otra_historia(world: _World) -> None:
     with pytest.raises(AnalystError, match="no se fuerza"):
         world.publish()
     assert world.refs() == {f"refs/heads/{_BRANCH}": primero}
+
+
+def test_cancelada_durante_la_subida_no_abre_el_pr(world: _World) -> None:
+    with pytest.raises(SessionCancelled):
+        world.publisher().publish(
+            world.session, head_sha=world.head, body="", secrets=[], cancelled=lambda: True
+        )
+    assert world.requests == []
 
 
 def test_repetir_la_publicacion_no_falla(world: _World) -> None:

@@ -44,18 +44,55 @@ UNMEASURED_DIALS = frozenset(
 # Se compara, pero no se cambia solo: lleva direcciones de proveedores.
 _COMPARED_ONLY = frozenset({"models_registry"})
 
-# Lo único que se acepta solo. El resto (dependencias, imagen, scripts, escritorio) no lo
-# mide el `juez`.
+# También se comparan, y tampoco se cambian solos: el grafo medido los lee, pero deciden
+# qué se publica y qué parte del repo se mira.
+_READ_BY_GRAPH = frozenset({"autonomy_policy", "repo_profile", "scope_ignore"})
+
+# Lo único que se acepta solo: lo que corre el grafo que mide el `juez`. Es una lista
+# cerrada, fichero a fichero: un módulo nuevo lo acepta una persona hasta que se añada.
+# Faltan a propósito `graph/build.py` (la aprobación, los arreglos y la publicación, que el
+# `juez` no ejercita), `policy/`, `profile.py` y `adapters/text_utils.py` (tapa secretos).
 _MERGEABLE = (
-    "src/agent_review/**",
+    *(
+        f"src/agent_review/{name}.py"
+        for name in (
+            "adapters/citation_lines",
+            "adapters/llm_grouper",
+            "adapters/llm_reviewer",
+            "adapters/llm_verifier",
+            "adapters/tool_loop",
+            "change_map",
+            "diff_page",
+            "diff_reduce",
+            "gate",
+            "group_diff",
+            "group_plan",
+            "notebook",
+            "orchestrator",
+            "outline",
+            "output_budgets",
+            "prompt_assembly",
+            "ranking",
+            "reviewer_prompts",
+            "scope",
+            "verification/l0",
+        )
+    ),
+    # Las del corrector y `cli` no entran en la medida.
+    *(
+        f"src/agent_review/personas/{name}.md"
+        for name in ("arch", "depth", "intent", "seams", "select", "verifier")
+    ),
+    # La ayuda acompaña al cambio y no se ejecuta.
+    "src/agent_review/help/**.md",
     "contracts/**",
     "image/claude/skills/ce-code-review/references/**",
     "tests/**",
     "docs/**",
     "context.md",
 )
-# Dentro de eso, lo que da permisos o fija los topes del propio analista. Sin esto, una
-# mejora de verdad podría traer dentro más autonomía para la siguiente.
+# Lo que da permisos o fija los topes del propio analista: tampoco se acepta solo, y el
+# motivo lo dice. Una mejora de verdad podría traer dentro más autonomía para la siguiente.
 _PERMISSIONS = (
     "src/agent_review/settings.py",
     "src/agent_review/panel_config.py",
@@ -121,10 +158,10 @@ def merge_missing(files: Iterable[str]) -> list[str]:
     permissions: list[str] = []
     for path in files:
         folded = path.casefold()
-        if is_protected(path) or not matches_any(folded, list(_MERGEABLE)):
-            outside.append(path)
-        elif matches_any(folded, list(_PERMISSIONS)):
+        if not is_protected(path) and matches_any(folded, list(_PERMISSIONS)):
             permissions.append(path)
+        elif is_protected(path) or not matches_any(folded, list(_MERGEABLE)):
+            outside.append(path)
     missing = []
     if outside:
         missing.append(f"cambia dependencias u otra cosa que el juez no mide: {_shown(outside)}")
@@ -165,7 +202,8 @@ def measured_values(settings: Settings, published: Mapping[str, object]) -> dict
     obliga a medir otra vez.
     """
     values = initial_values(settings, published)
-    found: dict[str, Any] = {name: values[name] for name in sorted(measured_dials())}
+    names = measured_dials() | _READ_BY_GRAPH
+    found: dict[str, Any] = {name: values[name] for name in sorted(names)}
     factory = _prompts(factory_values())
     found["node_prompts"] = {
         role: dict(factory[role] if role in _UNMEASURED_ROLES else body)
@@ -190,14 +228,15 @@ def settings_missing(proposal: Mapping[str, Any]) -> list[str]:
 
 
 def basis_missing(
-    settings: Settings,
-    measured: Mapping[str, object],
-    published: Mapping[str, object],
-    proposal: Mapping[str, Any],
+    settings: Settings, measured: Mapping[str, object], published: Mapping[str, object]
 ) -> list[str]:
-    """Si, con la propuesta puesta, lo publicado ahora queda como lo que se midió."""
-    then = with_proposal(measured_values(settings, measured), proposal)
-    now = with_proposal(measured_values(settings, published), proposal)
+    """Si lo publicado ahora es lo que se midió.
+
+    Sin poner la propuesta encima: taparía justo lo que una persona haya publicado en los
+    mismos ajustes, y se perdería sin que nadie lo hubiera comparado.
+    """
+    then = measured_values(settings, measured)
+    now = measured_values(settings, published)
     differ = sorted(name for name in now if now[name] != then.get(name))
     return [f"alguien ha cambiado desde la medida: {', '.join(differ)}"] if differ else []
 

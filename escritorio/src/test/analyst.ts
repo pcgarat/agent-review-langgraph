@@ -58,6 +58,7 @@ export function judgeResult(overrides: Partial<JudgeResult> = {}): JudgeResult {
 export function analystList(overrides: Partial<AnalystList> = {}): AnalystList {
   return {
     sessions: [],
+    cases: ['s-reintento'],
     active: null,
     nodes: ['orchestrator', 'correctness', 'verifier', 'seams'],
     limits: { max_calls: 200, timeout_s: 7200, daily_max_calls: 600, calls_today: 12, judge_max_calls: 500, model: '', autonomy: 'propone', launch: 'mano', launch_hour: 2 },

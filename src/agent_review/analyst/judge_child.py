@@ -32,10 +32,12 @@ def review(
     from agent_review.settings import Settings
 
     case = harness.load_case(case_dir)
-    # El orden de una review: lo publicado, lo que fija el caso y, encima, la propuesta.
-    settings = graph_settings(case, apply_document(Settings(), published))
+    settings = apply_document(Settings(), published)
     if candidate is not None:
         settings = candidata.apply_candidata(settings, candidata.Candidata(**candidate))
+    # Lo que fija el caso manda en los dos lados. Si la propuesta lo pisara, un tamaño de
+    # lote se compararía con el del caso y no con el publicado.
+    settings = graph_settings(case, settings)
     roles = dict(ModelRegistry.from_settings(settings, gated=False).roles)
     ports: dict[str, Any] = {}
 

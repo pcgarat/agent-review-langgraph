@@ -28,7 +28,7 @@ from agent_review.analyst.queue import InMemoryAnalystQueue
 from agent_review.analyst.store import InMemoryAnalystStore
 from agent_review.config_store import ConfigReadError, MemoryConfigStore
 from agent_review.eval_jobs import EXAM_NODES
-from agent_review.eval_runs import EvalRunUnavailable, MemoryEvalRunStore
+from agent_review.eval_runs import Cell, EvalRunUnavailable, MemoryEvalRunStore
 from agent_review.panel_config import ConfigError, publishable_value
 from agent_review.web import main as web_main
 
@@ -98,7 +98,7 @@ class Panel:
         self.store.save(session)
         return session
 
-    def corrida(self, *, cerrada: bool = True) -> str:
+    def corrida(self, *, cerrada: bool = True, casos: tuple[str, ...] = ("s-reintento",)) -> str:
         run_id = self.runs.open_run(
             mode="report", origin="test", command="", config={}, guide_hash="", cells=[]
         )
@@ -106,6 +106,7 @@ class Panel:
             run = self.runs.get(run_id)
             assert run is not None
             run.status = "cerrada"
+            run.cells = [Cell(name, "grafo") for name in casos]
         return run_id
 
 
@@ -216,6 +217,18 @@ def test_no_se_parte_de_una_corrida_a_medias(panel: Panel) -> None:
     response = panel.lanzar(run_id=panel.corrida(cerrada=False))
     assert response.status_code == 400
     assert "no ha terminado" in response.json()["detail"]
+
+
+def test_no_se_parte_de_una_medicion_sin_casos_del_repo(panel: Panel) -> None:
+    """Fallaría al empezar. El aviso no nombra el caso: puede ser uno que Claude no ve."""
+    response = panel.lanzar(run_id=panel.corrida(casos=("de-fuera",)))
+    assert response.status_code == 400
+    assert "no están en el repositorio" in response.json()["detail"]
+    assert "de-fuera" not in response.text
+    assert panel.store.list_sessions() == []
+    assert "de-fuera" not in panel.get().text
+    # Con uno que sí está basta: los demás no se le enseñan.
+    assert panel.lanzar(run_id=panel.corrida(casos=("de-fuera", "s-reintento"))).status_code == 201
 
 
 def test_los_nodos_son_los_del_examen(panel: Panel, monkeypatch: pytest.MonkeyPatch) -> None:
