@@ -50,3 +50,15 @@ export const api = {
     }),
   del: <T>(path: string) => request<T>(path, { method: 'DELETE', body: '{}' }),
 }
+
+/** El motivo que da el servidor, o el texto de reserva. */
+export function failure(caught: unknown, fallback: string): string {
+  if (caught instanceof ApiError) {
+    const body = caught.detail
+    if (typeof body === 'object' && body !== null && 'detail' in body) {
+      const detail = body.detail
+      if (typeof detail === 'string' && detail.trim() !== '') return detail
+    }
+  }
+  return fallback
+}

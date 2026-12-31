@@ -10,9 +10,11 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from agent_review.analyst.apply import AutoApplier
 from agent_review.analyst.claude import SubprocessClaudeWorker, sweep_user
 from agent_review.analyst.config import AnalystConfig, load_config
 from agent_review.analyst.gateway_client import HttpGatewayAdmin
@@ -23,11 +25,16 @@ from agent_review.analyst.layout import Layout
 from agent_review.analyst.model import AnalystError
 from agent_review.analyst.publish import GitHubPublisher, pr_body
 from agent_review.analyst.queue import RedisAnalystQueue
+from agent_review.analyst.schedule import Scheduler
 from agent_review.analyst.service import Service
 from agent_review.analyst.store import PostgresAnalystStore
 from agent_review.analyst.workspace import GitWorkspace
 from agent_review.claude_session import load_token
+from agent_review.config_store import ConfigStore, PostgresConfigStore
+from agent_review.eval_jobs import compare_runs
 from agent_review.eval_runs import PostgresEvalRunStore
+from agent_review.goldset import case_names
+from agent_review.panel_config import apply_document
 from agent_review.settings import Settings, get_settings
 
 logger = logging.getLogger(__name__)
@@ -67,7 +74,31 @@ def network_fence(
         waited += 1.0
 
 
-def build_service(config: AnalystConfig, settings: Settings) -> Service:
+def config_reader(settings: Settings) -> Callable[[], ConfigStore]:
+    """La configuración publicada, abierta la primera vez que hace falta. Las migraciones
+    son de `web` y del worker: aquí solo se lee y se publica."""
+
+    @cache
+    def _open() -> ConfigStore:
+        return PostgresConfigStore(settings.database_url)
+
+    return _open
+
+
+def build_scheduler(settings: Settings, published: Callable[[], ConfigStore]) -> Scheduler:
+    return Scheduler(
+        store=PostgresAnalystStore(settings.database_url),
+        queue=RedisAnalystQueue(url=settings.redis_url),
+        runs=PostgresEvalRunStore(settings.database_url),
+        settings=lambda: apply_document(settings, published().read().overrides),
+        compare=compare_runs,
+        seen_cases=case_names,
+    )
+
+
+def build_service(
+    config: AnalystConfig, settings: Settings, published: Callable[[], ConfigStore]
+) -> Service:
     layout = Layout(config.root.absolute())
     store = PostgresAnalystStore(settings.database_url)
 
@@ -85,27 +116,32 @@ def build_service(config: AnalystConfig, settings: Settings) -> Service:
         found.append(load_token(config.session_path) or "")
         return [value.strip() for value in found if value.strip()]
 
+    workspace = GitWorkspace(
+        layout,
+        repo=config.repo,
+        runs=PostgresEvalRunStore(settings.database_url),
+        sessions=store,
+        base_branch=config.base_branch,
+    )
+    publisher = GitHubPublisher(
+        layout=layout,
+        repo=config.repo,
+        token=settings.analyst_github_token,
+        base_branch=config.base_branch,
+    )
     return Service(
         store=store,
         queue=RedisAnalystQueue(url=settings.redis_url),
         gateway=HttpGatewayAdmin(config.gateway_url, config.gateway_token_file),
-        workspace=GitWorkspace(
-            layout,
-            repo=config.repo,
-            runs=PostgresEvalRunStore(settings.database_url),
-            sessions=store,
-            base_branch=config.base_branch,
-        ),
+        workspace=workspace,
         claude=SubprocessClaudeWorker(
             layout=layout, session_path=config.session_path, argv_prefix=(config.claude_bin,)
         ),
         guard=BranchGuard(layout),
         judge=StoreJudgeDesk(PostgresJudgementStore(settings.database_url)),
-        publisher=GitHubPublisher(
-            layout=layout,
-            repo=config.repo,
-            token=settings.analyst_github_token,
-            base_branch=config.base_branch,
+        publisher=publisher,
+        applier=AutoApplier(
+            config=published, settings=settings, moved=workspace.moved, publisher=publisher
         ),
         body=pr_body,
         secrets=_secrets,
@@ -144,8 +180,14 @@ def start_heartbeat(path: str = HEARTBEAT_PATH, interval_s: float = 10.0) -> Non
     threading.Thread(target=_loop, name="analista-heartbeat", daemon=True).start()
 
 
-def run_forever(service: Service, *, sleep: Callable[[float], None] = time.sleep) -> None:
+def run_forever(
+    service: Service, scheduler: Scheduler, *, sleep: Callable[[float], None] = time.sleep
+) -> None:
     while True:
+        try:
+            scheduler.tick()
+        except Exception as exc:  # noqa: BLE001 - lo lanzado a mano sale igual
+            logger.warning("No se pudo mirar si toca una sesión: %s", type(exc).__name__)
         try:
             service.poll_once()
         except Exception as exc:  # noqa: BLE001 - Postgres o Redis pueden faltar un momento
@@ -161,10 +203,11 @@ def main() -> None:
     logging.basicConfig(level=settings.log_level)
     # httpx escribe en INFO cada URL que pide.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    service = build_service(load_config(), settings)
+    published = config_reader(settings)
+    service = build_service(load_config(), settings, published)
     start_when_ready(service)
     start_heartbeat()
-    run_forever(service)
+    run_forever(service, build_scheduler(settings, published))
 
 
 if __name__ == "__main__":

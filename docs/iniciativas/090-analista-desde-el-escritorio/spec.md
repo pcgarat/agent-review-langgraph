@@ -1,4 +1,4 @@
-Última modificación: 2026-12-30 | Creado: 2026-12-27
+Última modificación: 2026-12-31 | Creado: 2026-12-27
 
 # El analista trabaja solo desde el escritorio
 
@@ -79,6 +79,14 @@ Aprobadas con la spec el 2026-12-27.
   el del día sube de 3000 a 7000. Para no pagar de más, los apartados solo se miden si los
   vistos mejoran, y las pasadas de fábrica se reutilizan siete días mientras el grafo de
   `main` no cambie.
+  **Enmienda del 2026-12-31, aprobada ese día.** El `juez` mide sobre la **configuración
+  publicada**, no sobre la fábrica: la pregunta es si la propuesta mejora lo que hay
+  funcionando. Medir sobre la fábrica venía de la 088, que mide en el repo y con
+  grabaciones; el `juez` mide en vivo y no lo necesita. Lee lo publicado una vez, al
+  empezar, y corre con ello los dos lados; la propuesta va encima. El veredicto guarda la
+  revisión que midió. Las pasadas de referencia se repiten si cambia un ajuste que lee el
+  grafo. El examen que usa Claude durante la sesión sigue con las grabaciones de fábrica:
+  es un filtro, y quien decide es el `juez`.
 - **D7. Claude no ve el resultado de los apartados.** Va al PR solo como agregado y
   veredicto; en la memoria de sesiones (D4) entra únicamente si se aceptó o no.
   **Enmienda del 2026-12-30.** Al PR va solo el veredicto global, con la tabla de los
@@ -100,6 +108,19 @@ Aprobadas con la spec el 2026-12-27.
 - **D9. La puerta para aplicar.** `mejora` en vistos y en apartados, sin más trampas, con
   al menos cinco casos apartados cargados y con la base sin cambios desde la medida. Si
   falta algo, se queda en `propone` y dice qué falta.
+  **Enmienda del 2026-12-31.** «La base sin cambios» se concreta así: `main` no ha tocado
+  el grafo ni el examen, lo que midió el `juez` es la versión desplegada y nadie ha
+  publicado después otro valor en lo que lee el grafo, tampoco si la propuesta es código.
+  Una rama con código y ajustes a la vez no se aplica: solo se midieron juntos. «Otro
+  valor» incluye el mismo dial que cambia la propuesta, y también `autonomy_policy`,
+  `repo_profile` y `scope_ignore`, que el grafo lee aunque no sean de afinado.
+- **D13. Nada que dé permisos se aplica solo.** Añadida el 2026-12-31. Una mejora de verdad
+  podría traer dentro más autonomía o más tope para la siguiente. No se publican solos los
+  diales que el `juez` no mide, ni los del analista. No se acepta solo un PR que toca
+  `settings.py`, la configuración publicada, las migraciones, `web/`, las dependencias o
+  cualquier ruta sin medir. «Medida» es una lista cerrada de módulos del grafo, sin
+  `graph/build.py`: lleva la aprobación, los arreglos y la publicación. Y el *auto-merge* se pide solo si GitHub confirma que `main`
+  exige un check: sin él, aceptaría el PR en el acto.
 - **D10. Deshacer es un botón.** Una publicación automática queda en el historial de
   configuración con la sesión como autora. Volver a la revisión anterior es una acción del
   operador.
@@ -108,6 +129,10 @@ Aprobadas con la spec el 2026-12-27.
 - **D12. Topes por sesión y por día,** de llamadas de medida y de tiempo. El lanzamiento
   manual pide `confirm: true`; el programado se autoriza al publicar su dial. Una sesión a
   la vez. Si el servicio se reinicia a mitad, queda `fallida` y no se repite sola.
+  **Enmienda del 2026-12-31.** Una programada solo sale si en el tope del día cabe entera,
+  con su `juez`. «Empeora» es que en la última medición del grafo empeoran más casos de los
+  que mejoran, cada uno frente a su medida anterior. Las mediciones de una grabación
+  candidata no cuentan, ni como última ni como anterior.
 
 ## Diseño
 
@@ -167,8 +192,9 @@ grafo de la rama y devuelve hallazgos. Solo el padre escribe el veredicto.
   tests» en verde, sin *force push* ni borrado, y también para administradores. Esto
   último es necesario porque el token de D3 actúa con una cuenta que administra
   el repo. No se exige aprobación de otra persona.
-- **Crear el token de GitHub** del analista, aparte del de las reviews, y guardarlo en
-  `secrets/`.
+  El 2026-12-31 había desaparecido y se repuso con las mismas reglas, más la rama al día.
+- **Crear el token de GitHub** del analista, aparte del de las reviews, y ponerlo en
+  Despliegue → Arranque, que enseña sus cuatro últimos caracteres.
 - **Escribir cinco casos apartados** (AF32 de la 088 pide al menos dos). Sin ellos D9 no se cumple y
   `aplica` se comporta como `propone`.
 

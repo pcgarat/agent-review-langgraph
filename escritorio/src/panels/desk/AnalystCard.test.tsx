@@ -215,6 +215,14 @@ describe('cancelar', () => {
     expect(await screen.findByText(/Cancelando/)).toBeTruthy()
   })
 
+  it('mientras se abre el PR no promete que no lo habrá', async () => {
+    session = analystSession({ state: 'publicando' })
+    show(ID)
+    fireEvent.click(await screen.findByRole('button', { name: /Cancelar/ }))
+    expect(await screen.findByText(/Si el PR ya está abierto, se queda abierto/)).toBeTruthy()
+    expect(screen.queryByText(/no abre ningún PR/)).toBeNull()
+  })
+
   it('una que esperaba en la cola queda cancelada al momento', async () => {
     session = analystSession({ state: 'en cola', started_at: null })
     harness.post.mockResolvedValue({ ...session, state: 'cancelada', closed: true })
@@ -404,5 +412,75 @@ describe('el juez', () => {
       expect(await screen.findByRole('button', { name: /Llevar al borrador/ })).toBeDisabled()
       expect(screen.getByText('Solo el rol operador puede llevarlos.')).toBeTruthy()
     })
+  })
+})
+
+describe('lo que se aplica solo', () => {
+  const applied = {
+    level: 'aplica',
+    revision: 59,
+    changed: ['llm_max_findings'],
+    auto_merge: false,
+    missing: [] as string[],
+  }
+
+  beforeEach(() => {
+    session = analystSession({ state: 'hecha', closed: true, pr_url: 'https://github.com/o/r/pull/7', applied })
+  })
+
+  const undo = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /Deshacer$/ }))
+    expect(harness.post).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Volver al valor anterior' }))
+  }
+
+  it('con «propone» no dice nada', async () => {
+    session = { ...session, applied: null }
+    show(ID)
+    expect(await screen.findByText(/no se acepta solo/)).toBeTruthy()
+    expect(screen.queryByText('Lo que se ha aplicado solo')).toBeNull()
+  })
+
+  it('«Deshacer» pregunta, lo manda y enseña cómo queda', async () => {
+    harness.post.mockResolvedValue({ ...session, applied: { ...applied, undone: { revision: 60, actor: 'ana' } } })
+    show(ID)
+    expect(await screen.findByText('Ajustes publicados en la revisión 59')).toBeTruthy()
+    await undo()
+    expect(await screen.findByText('Ajustes deshechos')).toBeTruthy()
+    expect(harness.post).toHaveBeenCalledWith(`${DETAIL}/undo`)
+  })
+
+  it('si no se puede deshacer, dice por qué', async () => {
+    harness.post.mockRejectedValue(new ApiError(409, 'No se puede deshacer: alguien ha cambiado después: x'))
+    show(ID)
+    await undo()
+    expect(await screen.findByText(/alguien ha cambiado después/)).toBeTruthy()
+    expect(screen.getByText('Ajustes publicados en la revisión 59')).toBeTruthy()
+  })
+
+  it('un lector lo ve y no lo deshace', async () => {
+    harness.operador = false
+    show(ID)
+    expect(await screen.findByRole('button', { name: /Deshacer$/ })).toBeDisabled()
+  })
+
+  it('dice lo que ha faltado', async () => {
+    session = { ...session, applied: { ...applied, revision: 0, changed: [], missing: ['main ha cambiado'] } }
+    show(ID)
+    expect(await screen.findByText('No se ha aplicado nada solo')).toBeTruthy()
+    expect(screen.getByText('main ha cambiado')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Deshacer$/ })).toBeNull()
+  })
+
+  it('avisa si GitHub lo va a aceptar', async () => {
+    session = { ...session, applied: { ...applied, auto_merge: true } }
+    show(ID)
+    expect(await screen.findByText(/GitHub lo aceptará solo/)).toBeTruthy()
+  })
+
+  it('una que salió sola lo dice', async () => {
+    session = { ...session, actor: 'programado', request: { ...session.request, origin: 'noche' } }
+    show(ID)
+    expect(await screen.findByText(/Sola, por la noche/)).toBeTruthy()
   })
 })

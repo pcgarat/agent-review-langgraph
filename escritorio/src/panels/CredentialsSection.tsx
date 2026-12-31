@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { App, Button, Input, Tag } from 'antd'
 
-import { api, ApiError } from '@/api/client'
+import { api, failure } from '@/api/client'
 import type { DeploymentView } from '@/api/types'
 import { useWorkspace } from '@/config/workspace'
+import { SecretTail } from '@/panels/SecretTail'
 import { useSession } from '@/session/session'
 
 interface ClaudeState {
   active: boolean
+  tail?: string
 }
 
 interface TwgState {
   override: boolean
+  tail?: string
 }
 
 const EXAMPLE_CLAUDE: ClaudeState = { active: true }
@@ -143,6 +146,7 @@ export function CredentialsBody({
         help="Se prueba con una llamada real antes de guardarla. Guardada quiere decir que el fichero sigue, no que el token valga."
         status={claude === null ? '…' : claude.active ? 'Guardada' : 'Sin sesión'}
         tone={claude?.active ? 'success' : 'default'}
+        tail={claude?.tail}
       >
         {isOperador ? (
           <CredentialForm
@@ -161,6 +165,7 @@ export function CredentialsBody({
           help="Si Bitbucket lo acepta, la siguiente llamada a twg y el siguiente fetch lo usan. Mientras este fichero exista, gana al del arranque."
           status={twg === null ? '…' : twgLabel(twg.override, configured)}
           tone={twg?.override ? 'success' : configured ? 'default' : 'warning'}
+          tail={twg?.tail}
         >
           {isOperador ? (
             <>
@@ -192,6 +197,7 @@ function CredentialRow({
   help,
   status,
   tone,
+  tail,
   children,
 }: {
   name: string
@@ -199,6 +205,7 @@ function CredentialRow({
   help: string
   status: string
   tone: 'success' | 'default' | 'warning'
+  tail: string | undefined
   children: ReactNode
 }) {
   const labelId = `${name}-label`
@@ -212,6 +219,7 @@ function CredentialRow({
       </div>
       <div className="setting-row__control">
         <Tag color={tone}>{status}</Tag>
+        <SecretTail tail={tail} />
         {children}
       </div>
       <p id={helpId} className="setting-row__help">
@@ -264,15 +272,4 @@ function deploymentValue(view: DeploymentView | undefined, name: string): string
 function deploymentFlag(view: DeploymentView | undefined, name: string): boolean {
   const item = view?.items.find((entry) => entry.name === name)
   return item?.configured === true
-}
-
-function failure(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError) {
-    const body = caught.detail
-    if (typeof body === 'object' && body !== null && 'detail' in body) {
-      const detail = body.detail
-      if (typeof detail === 'string' && detail.trim() !== '') return detail
-    }
-  }
-  return fallback
 }

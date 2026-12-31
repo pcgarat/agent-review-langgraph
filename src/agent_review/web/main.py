@@ -38,7 +38,7 @@ from agent_review.claude_activity import (
     transcript_events,
 )
 from agent_review.claude_backend import remove_legacy_choice
-from agent_review.claude_session import session_active, write_session
+from agent_review.claude_session import load_token, session_active, write_session
 from agent_review.config_store import ConfigReadError
 from agent_review.decision import require_decision_item
 from agent_review.domain.history import ReviewSummary
@@ -62,6 +62,7 @@ from agent_review.settings import (
     is_production,
     require_panel_secrets,
 )
+from agent_review.stack_file import secret_tail
 from agent_review.vcs_token import (
     BitbucketRejected,
     BitbucketUnavailable,
@@ -614,10 +615,18 @@ def get_claude_login(request: Request) -> ClaudeLogin:
 
 
 @app.get("/api/claude/session")
-def read_claude_session(session: Annotated[Session, Depends(require_session)]) -> dict[str, bool]:
+def read_claude_session(
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
     """Si el fichero de sesión sigue. No dice si el token vale, ni lo devuelve."""
-    del session
-    return {"active": session_active(Path(get_settings().claude_session_path))}
+    path = Path(get_settings().claude_session_path)
+    return {"active": session_active(path), **_tail(session, load_token(path))}
+
+
+def _tail(session: Session, token: str | None) -> dict[str, object]:
+    """El final de un secreto, solo para quien puede cambiarlo."""
+    tail = secret_tail(token) if session.can_command() else ""
+    return {"tail": tail} if tail else {}
 
 
 @app.post("/api/claude/session")
@@ -665,10 +674,12 @@ async def _claude_token(request: Request) -> str:
 
 
 @app.get("/api/credentials/twg")
-def read_twg_credential(session: Annotated[Session, Depends(require_session)]) -> dict[str, bool]:
+def read_twg_credential(
+    session: Annotated[Session, Depends(require_session)],
+) -> dict[str, object]:
     """Si el escritorio sustituyó el token. No devuelve el valor."""
-    del session
-    return {"override": read_token(get_settings().twg_bbc_token_file) is not None}
+    token = read_token(get_settings().twg_bbc_token_file)
+    return {"override": token is not None, **_tail(session, token)}
 
 
 @app.post("/api/credentials/twg")

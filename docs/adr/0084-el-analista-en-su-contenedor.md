@@ -43,8 +43,20 @@ stack llega a los dos, y a los puertos del host.
    dentro, también cuando el `juez` no confirma la mejora o no contesta.
    *Matiz del 2026-12-30:* las cifras de los casos apartados no van en el PR, que es
    público y Claude puede leer; se ven en el escritorio.
+   *Matiz del 2026-12-31:* mide los dos lados sobre la configuración publicada, no sobre
+   la de fábrica. Lo que hay que saber es si la propuesta mejora lo que está funcionando.
+   A cambio, publicar un ajuste que lee el grafo obliga a pagar otra vez las pasadas de
+   referencia.
 7. **La autonomía es un dial con tres niveles,** `propone`, `aplica` y `aplica-todo`.
    De fábrica, `propone`. Aplicar algo sin una persona exige la puerta de D9.
+   *Matiz del 2026-12-31*, al construirla: «la base sin cambios» son cuatro cosas. `main`
+   no ha cambiado el grafo ni el examen, lo medido es la versión desplegada, nadie ha
+   publicado después otro valor en lo que lee el grafo, y la propuesta no mezcla código y
+   ajustes, que solo se midieron juntos. Además, nada que dé permisos o fije los topes del
+   propio analista se aplica solo, y el *auto-merge* se pide solo si GitHub dice que
+   `main` exige un check. El código que puede aceptarse solo es una lista cerrada de los
+   módulos que corren en la medida. Deja fuera `graph/build.py` y `policy/`, que llevan la
+   aprobación, los arreglos y la publicación: el `juez` no los ejercita.
 
 ## Consecuencias
 

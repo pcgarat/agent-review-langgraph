@@ -308,6 +308,7 @@ def stack_env(session: Annotated[Session, Depends(require_session)]) -> dict[str
 
     Un lector solo recibe el valor de las claves con valores fijos
     (`VCS_PROVIDER`), que necesita el selector; el resto, solo si está puesta.
+    De un secreto, un operador ve además los cuatro últimos caracteres.
     """
     return describe(_stack_file(), reveal=session.can_command())
 
@@ -317,7 +318,7 @@ async def save_stack_env(
     request: Request,
     session: Annotated[Session, Depends(require_command_session)],
 ) -> dict[str, object]:
-    """Sustituye las claves que vengan. La respuesta no lleva valores."""
+    """Sustituye las claves que vengan. La respuesta es la del `GET`."""
     del session
     try:
         body = await request.json()

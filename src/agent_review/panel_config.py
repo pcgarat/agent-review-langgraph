@@ -18,6 +18,7 @@ from agent_review.settings import (
     ANALYST_CALLS_MAX,
     ANALYST_CALLS_MIN,
     ANALYST_DAILY_CALLS_MAX,
+    ANALYST_HOUR_MAX,
     ANALYST_JUDGE_CALLS_MAX,
     ANALYST_TIMEOUT_MAX_S,
     ANALYST_TIMEOUT_MIN_S,
@@ -80,6 +81,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "analyst_judge_max_calls": (ANALYST_CALLS_MIN, ANALYST_JUDGE_CALLS_MAX),
     "analyst_timeout_s": (ANALYST_TIMEOUT_MIN_S, ANALYST_TIMEOUT_MAX_S),
     "analyst_daily_max_calls": (ANALYST_CALLS_MIN, ANALYST_DAILY_CALLS_MAX),
+    "analyst_launch_hour": (0, ANALYST_HOUR_MAX),
 }
 
 # Interruptores de integración (040 D9): encender uno exige que el worker anuncie

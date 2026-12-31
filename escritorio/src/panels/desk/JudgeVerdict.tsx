@@ -29,13 +29,13 @@ export function JudgeTag({ code }: { code: string }) {
   )
 }
 
-/** La medida del juez: fábrica y candidata, en los casos vistos y en los apartados (090 AN15). */
+/** La medida del juez: sin el cambio y con él, sobre lo publicado, en los casos vistos y en los apartados (090 AN15). */
 export function JudgeVerdict({ session, containerApi }: { session: AnalystSession; containerApi: DockviewApi }) {
   const { verdict } = session
   if (!verdict) return null
   const rows: Row[] = JUDGE_GROUPS.flatMap((cases) => {
     const group = verdict[cases.key]
-    if (group === null || Object.keys(group.factory).length === 0) return []
+    if (group === null || Object.keys(group.current).length === 0) return []
     return JUDGE_METRICS.map((metric) => ({ key: `${cases.key}-${metric.key}`, group, cases, metric }))
   })
   const value = (metric: Row['metric'], raw: number | null | undefined) =>
@@ -74,7 +74,7 @@ export function JudgeVerdict({ session, containerApi }: { session: AnalystSessio
                 title: 'Qué se mira',
                 render: (_, row) => <HelpTip term={row.metric.term}>{row.metric.label}</HelpTip>,
               },
-              { title: 'Antes', render: (_, row) => value(row.metric, row.group.factory[row.metric.key]) },
+              { title: 'Antes', render: (_, row) => value(row.metric, row.group.current[row.metric.key]) },
               { title: 'Con el cambio', render: (_, row) => value(row.metric, row.group.candidate[row.metric.key]) },
               {
                 title: <HelpTip term="margen-de-azar">Margen de azar</HelpTip>,
@@ -83,7 +83,9 @@ export function JudgeVerdict({ session, containerApi }: { session: AnalystSessio
             ]}
           />
           <Typography.Text type="secondary">
-            Media de {verdict.passes} vueltas con cada versión. Un cambio menor que el margen de azar no cuenta.
+            Media de {verdict.passes} vueltas con cada versión
+            {verdict.config_revision == null ? '' : `, las dos con la configuración publicada (revisión ${verdict.config_revision})`}. Un
+            cambio menor que el margen de azar no cuenta.
           </Typography.Text>
         </>
       ) : null}

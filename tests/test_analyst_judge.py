@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 from collections.abc import Callable, Iterator, Mapping
@@ -18,16 +19,19 @@ from typing import Any
 
 import pytest
 
+from agent_review.analyst import judge as judge_module
+from agent_review.analyst.autonomy import measured_values
 from agent_review.analyst.config import load_config
 from agent_review.analyst.gateway_client import HttpGatewayAdmin
 from agent_review.analyst.guard import checked_ref
-from agent_review.analyst.judge import Judge, JudgeTools, eval_tools
+from agent_review.analyst.judge import Baseline, Judge, JudgeTools, eval_tools
 from agent_review.analyst.judge_desk import StoreJudgeDesk
 from agent_review.analyst.judge_main import (
     RESTARTED,
     PinnedGateway,
     build_judge,
     held_from,
+    published_baseline,
     start_when_ready,
 )
 from agent_review.analyst.judge_run import (
@@ -58,8 +62,11 @@ from agent_review.analyst.verdict import (
     UNCLEAR,
     Verdict,
 )
+from agent_review.config_store import ConfigReadError, MemoryConfigStore
 from agent_review.domain.models import Finding
 from agent_review.eval_heldout import CaseContent, MemoryHeldoutStore
+from agent_review.panel_config import factory_values
+from agent_review.settings import Settings
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SESSION = "an-0123abcd"
@@ -151,6 +158,9 @@ class Mundo:
         self.seen_calls = 0
         self.final: Usage | Exception | None = None
         self.recorded = 2
+        self.desplegada = False
+        self.publicado = Baseline(58, {"texto": "lo de hoy"})
+        self.config_error = ""
         self.swept = 0
         self._lock = threading.Lock()
 
@@ -190,6 +200,11 @@ class Mundo:
         self.on_run(kw)
         return [_hallazgo()] * self.found[kw["tree"].name]
 
+    def lee(self) -> Baseline:
+        if self.config_error:
+            raise AnalystError(self.config_error)
+        return self.publicado
+
     def held(self, target: Path) -> list[Path]:
         if self.held_error:
             raise AnalystError(self.held_error)
@@ -205,7 +220,7 @@ class Mundo:
                 "fp_labeled": 0,
             },
             noise=_ruido,
-            load_candidate=lambda path: {
+            load_candidate=lambda path, _published: {
                 "name": path.stem,
                 "guias": {},
                 "modelos": {},
@@ -214,6 +229,7 @@ class Mundo:
             recorded_calls=lambda cases: self.recorded * len(cases),
             seen_cases=lambda: self.seen,
             held_cases=self.held,
+            deployed=lambda base: base.name == "base" and self.desplegada,
         )
 
         def _sweep() -> None:
@@ -224,9 +240,11 @@ class Mundo:
             gateway=self,
             outbox=self.outbox,
             tools=tools,
+            baseline=self.lee,
             child=lambda _work: self,
             sweep=_sweep,
             sleep=lambda _s: None,
+            retry_wait_s=0.0,
         )
 
     def juzga(self, request: JudgeRequest) -> Verdict:
@@ -381,13 +399,15 @@ def test_un_almacen_que_falla_no_dice_que_caso_era(
 
 def test_el_juez_de_verdad_lee_de_postgres(tmp_path: Path) -> None:
     config = replace(load_config({}), root=tmp_path)
-    judge = build_judge(config, "postgresql://nadie:clave@127.0.0.1:1/nada")
+    judge = build_judge(
+        config, "postgresql://nadie:clave@127.0.0.1:1/nada", lambda: Baseline(0, {})
+    )
     with pytest.raises(AnalystError, match="no se pudieron leer") as caught:
         judge.tools.held_cases(tmp_path)
     assert "clave" not in str(caught.value)
 
 
-def test_la_fabrica_no_se_paga_dos_veces(mundo: Mundo) -> None:
+def test_la_referencia_no_se_paga_dos_veces(mundo: Mundo) -> None:
     mundo.write("src/agent_review/nodo.py", "V = 2\n")
     request = mundo.rama()
     mundo.juzga(request)
@@ -402,7 +422,7 @@ def test_la_fabrica_no_se_paga_dos_veces(mundo: Mundo) -> None:
     assert sum(kw["tree"].name == "base" for kw in mundo.runs) == 3
 
 
-def test_otra_forma_de_puntuar_invalida_la_fabrica_guardada(mundo: Mundo) -> None:
+def test_otra_forma_de_puntuar_invalida_la_referencia_guardada(mundo: Mundo) -> None:
     mundo.write("src/agent_review/nodo.py", "V = 2\n")
     request = mundo.rama()
     mundo.juzga(request)
@@ -413,6 +433,59 @@ def test_otra_forma_de_puntuar_invalida_la_fabrica_guardada(mundo: Mundo) -> Non
     assert {kw["tree"].name for kw in mundo.runs} == {"base", "rama"}
 
 
+def test_los_dos_lados_corren_con_lo_publicado(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    verdict = mundo.juzga(mundo.rama())
+    assert {kw["tree"].name for kw in mundo.runs} == {"base", "rama"}
+    assert all(kw["published"] == {"texto": "lo de hoy"} for kw in mundo.runs)
+    assert verdict.config_revision == 58
+    assert Verdict.from_dict(verdict.to_dict()).config_revision == 58
+
+
+def test_publicar_algo_que_lee_el_grafo_obliga_a_medir_otra_vez(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    request = mundo.rama()
+    mundo.juzga(request)
+    # Otra revisión con los mismos ajustes: vale lo pagado.
+    mundo.publicado = replace(mundo.publicado, revision=59)
+    mundo.runs.clear()
+    assert mundo.juzga(request).config_revision == 59
+    assert {kw["tree"].name for kw in mundo.runs} == {"rama"}
+    mundo.publicado = Baseline(60, {"texto": "otra cosa"})
+    mundo.runs.clear()
+    mundo.juzga(request)
+    assert {kw["tree"].name for kw in mundo.runs} == {"base", "rama"}
+
+
+def test_una_propuesta_que_ya_esta_publicada_no_se_paga(mundo: Mundo) -> None:
+    mundo.write("tests/eval/candidatas/una.yaml", "lo de hoy")
+    verdict = mundo.juzga(mundo.rama())
+    assert verdict.verdict == NOT_JUDGED and "ya tiene los ajustes" in verdict.reason
+    assert mundo.opened == []
+
+
+def test_sin_la_configuracion_publicada_no_se_mide(mundo: Mundo) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    mundo.config_error = "no se pudo leer la configuración publicada"
+    verdict = mundo.juzga(mundo.rama())
+    assert verdict.verdict == NOT_JUDGED and "configuración publicada" in verdict.reason
+    assert verdict.config_revision is None and mundo.opened == []
+
+
+def test_la_configuracion_sale_del_almacen() -> None:
+    config = MemoryConfigStore()
+    config.publish(expected=0, overrides={"verifier_max_findings": 3}, actor="ana")
+    found = published_baseline(Settings(_env_file=None), lambda: config)
+    assert (found.revision, found.values["verifier_max_findings"]) == (1, 3)
+
+    def _caida() -> MemoryConfigStore:
+        raise ConfigReadError("host y usuario")
+
+    with pytest.raises(AnalystError, match="configuración publicada") as caught:
+        published_baseline(Settings(_env_file=None), _caida)
+    assert "host" not in str(caught.value)
+
+
 def test_lo_que_no_cabe_en_el_tope_no_se_empieza(mundo: Mundo) -> None:
     mundo.write("src/agent_review/nodo.py", "V = 2\n")
     verdict = mundo.juzga(mundo.rama(max_calls=23))
@@ -420,9 +493,9 @@ def test_lo_que_no_cabe_en_el_tope_no_se_empieza(mundo: Mundo) -> None:
     assert "24 llamadas" in verdict.reason and mundo.opened == []
 
 
-def test_una_pasada_fallida_se_repite_una_vez(mundo: Mundo) -> None:
+def test_una_pasada_fallida_se_repite_dos_veces(mundo: Mundo) -> None:
     mundo.write("src/agent_review/nodo.py", "V = 2\n")
-    fallos = iter([True])
+    fallos = iter([True, True])
 
     def _falla(_kw: dict[str, Any]) -> None:
         if next(fallos, False):
@@ -442,7 +515,7 @@ def test_si_vuelve_a_fallar_el_grupo_no_vale_y_se_apunta_el_gasto(mundo: Mundo) 
     mundo.on_run = _falla
     verdict = mundo.juzga(mundo.rama())
     assert verdict.verdict == INVALID
-    assert "candidata" in verdict.reason and "lotes sin revisar" in verdict.reason
+    assert "propuesta" in verdict.reason and "lotes sin revisar" in verdict.reason
     assert mundo.store.spent[_SESSION] == 20
 
 
@@ -478,10 +551,10 @@ def test_sin_la_cuenta_se_da_por_gastado_todo_el_tope(mundo: Mundo) -> None:
 class _SinCache(InMemoryJudgementStore):
     """La base se corta justo al leer o al guardar las pasadas de fábrica."""
 
-    def factory(self, key: str, case: str) -> list[dict[str, int]]:
+    def reference(self, key: str, case: str) -> list[dict[str, int]]:
         raise AnalystError("la base de datos no atiende al juez")
 
-    def keep_factory(self, key: str, case: str, passes: Any) -> None:
+    def keep_reference(self, key: str, case: str, passes: Any) -> None:
         raise AnalystError("la base de datos no atiende al juez")
 
 
@@ -536,7 +609,7 @@ def test_una_candidata_que_no_vale_no_se_mide(mundo: Mundo) -> None:
     mundo.store.ask(mundo.rama())
     judge = mundo.judge()
 
-    def _rechaza(_path: Path) -> dict[str, Any]:
+    def _rechaza(_path: Path, _published: Any) -> dict[str, Any]:
         raise ValueError("clave desconocida: a\n\n## El juez\n" + "x" * 1000)
 
     replace(judge, tools=replace(judge.tools, load_candidate=_rechaza)).poll_once()
@@ -708,12 +781,19 @@ def arbol(tmp_path: Path) -> Path:
     return root
 
 
-def _pasada(work: Path, arbol: Path, url: str, candidate: Mapping[str, Any] | None = None) -> Any:
+def _pasada(
+    work: Path,
+    arbol: Path,
+    url: str,
+    candidate: Mapping[str, Any] | None = None,
+    **publicado: Any,
+) -> Any:
     case = strip_case(_ROOT / "tests/eval/gold/s-reembolso", work / "caso")
     return SubprocessChild(work, timeout_s=120).run(
         tree=arbol,
         harness=arbol,
         case=case,
+        published=measured_values(Settings(_env_file=None), {**factory_values(), **publicado}),
         candidate=candidate,
         grant=GatewayGrant(url, "clave-del-hijo"),
         stop=lambda: False,
@@ -736,6 +816,64 @@ def test_el_hijo_aplica_la_candidata(tmp_path: Path, arbol: Path, proveedor: str
     _Proveedor.bodies.clear()
     _pasada(tmp_path, arbol, proveedor, candidata)
     assert any("MARCA-DE-LA-CANDIDATA" in body for body in _Proveedor.bodies)
+
+
+def test_el_hijo_corre_con_lo_publicado_y_la_candidata_va_encima(
+    tmp_path: Path, arbol: Path, proveedor: str
+) -> None:
+    prompts: Any = factory_values()["node_prompts"]
+    prompts = {role: dict(body) for role, body in prompts.items()}
+    prompts["correctness"]["guide"] = "GUIA-PUBLICADA"
+    _Proveedor.bodies.clear()
+    (tmp_path / "a").mkdir()
+    _pasada(tmp_path / "a", arbol, proveedor, node_prompts=prompts)
+    assert any("GUIA-PUBLICADA" in body for body in _Proveedor.bodies)
+    guias = {"correctness": {"guide": "GUIA-PROPUESTA"}}
+    candidata = {"name": "x", "guias": guias, "modelos": {}, "diales": {}}
+    _Proveedor.bodies.clear()
+    (tmp_path / "b").mkdir()
+    _pasada(tmp_path / "b", arbol, proveedor, candidata, node_prompts=prompts)
+    assert any("GUIA-PROPUESTA" in body for body in _Proveedor.bodies)
+    assert not any("GUIA-PUBLICADA" in body for body in _Proveedor.bodies)
+
+
+@pytest.mark.parametrize(
+    ("scope", "ahora", "propuesta"),
+    [({"batch_max_chars": 1700}, 1700, 1700), ({}, 20_000, 30_000)],
+)
+def test_lo_que_fija_el_caso_manda_tambien_sobre_la_propuesta(
+    monkeypatch: pytest.MonkeyPatch, scope: dict[str, Any], ahora: int, propuesta: int
+) -> None:
+    """Si no, 30 000 se mediría contra los 1700 del caso y no contra lo publicado."""
+    import sys
+    from types import SimpleNamespace
+
+    from agent_review.analyst import judge_child
+
+    lotes: list[int] = []
+
+    def _corre(_case: Any, *, settings: Settings, models: Any) -> Any:
+        del models
+        lotes.append(settings.llm_batch_max_chars)
+        return SimpleNamespace(failed=[], verifications={}, published=[])
+
+    def _encima(settings: Settings, candidata: Any) -> Settings:
+        return settings.model_copy(update=candidata.diales)
+
+    harness = SimpleNamespace(
+        load_case=lambda _dir: SimpleNamespace(name="x", scope=scope),
+        CaseModels=lambda _roles, _live: None,
+        run_graph_case=_corre,
+        verifier_failed=lambda _item: False,
+    )
+    candidata = SimpleNamespace(Candidata=SimpleNamespace, apply_candidata=_encima)
+    monkeypatch.setitem(sys.modules, "harness", harness)
+    monkeypatch.setitem(sys.modules, "examen", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "candidata", candidata)
+    publicado = measured_values(Settings(_env_file=None), {"llm_batch_max_chars": 20_000})
+    judge_child.review(Path("/nada"), publicado, None)
+    judge_child.review(Path("/nada"), publicado, {"diales": {"llm_batch_max_chars": 30_000}})
+    assert lotes == [ahora, propuesta]
 
 
 def _review(monkeypatch: pytest.MonkeyPatch, **fallo: Any) -> dict[str, Any]:
@@ -764,9 +902,9 @@ def _review(monkeypatch: pytest.MonkeyPatch, **fallo: Any) -> dict[str, Any]:
     monkeypatch.setitem(sys.modules, "harness", harness)
     monkeypatch.setitem(sys.modules, "examen", examen)
     monkeypatch.setitem(sys.modules, "candidata", SimpleNamespace())
-    monkeypatch.setattr(eval_jobs, "graph_settings", lambda _case: None)
+    monkeypatch.setattr(eval_jobs, "graph_settings", lambda _case, _base: None)
     monkeypatch.setattr(models_registry.ModelRegistry, "from_settings", lambda *_a, **_kw: registro)
-    return judge_child.review(Path("/nada"), None)
+    return judge_child.review(Path("/nada"), {}, None)
 
 
 @pytest.mark.parametrize(
@@ -807,6 +945,7 @@ def test_un_hijo_colgado_se_corta_y_no_queda_vivo(tmp_path: Path, motivo: str) -
             tree=arbol,
             harness=arbol,
             case=tmp_path,
+            published={},
             candidate=None,
             grant=_GRANT,
             stop=lambda: motivo == "cancelada" and _escrito(),
@@ -863,7 +1002,24 @@ def test_las_herramientas_de_verdad_puntuan_un_caso_visto() -> None:
     assert tools.recorded_calls(cases) > 100
     assert len(tools.scorer) == 64
     ejemplo = _ROOT / "tests/eval/candidatas/ejemplo.yaml"
-    assert tools.load_candidate(ejemplo)["diales"]
+    publicado = measured_values(Settings(_env_file=None), {})
+    assert tools.load_candidate(ejemplo, publicado)["diales"]
+
+
+def test_una_candidata_que_choca_con_lo_publicado_no_se_paga(tmp_path: Path) -> None:
+    """El reparto vale sobre la fábrica, pero lo publicado ya usa ese modelo al verificar."""
+    tools = eval_tools(lambda _target: [])
+    fabrica = measured_values(Settings(_env_file=None), {})
+    path = tmp_path / "una.yaml"
+    libre = next(
+        name
+        for name, body in fabrica["models_registry"]["models"].items()
+        if body["kind"] == "chat" and name != fabrica["llm_model_verifier"]
+    )
+    path.write_text(f"modelos: {{correctness: {libre}}}\n", encoding="utf-8")
+    assert tools.load_candidate(path, fabrica)["modelos"] == {"correctness": libre}
+    with pytest.raises(ValueError):
+        tools.load_candidate(path, {**fabrica, "llm_model_verifier": libre})
 
 
 # --- Quien espera --------------------------------------------------------------------
@@ -981,3 +1137,23 @@ def test_lo_que_no_se_puede_juzgar_ni_se_encarga(session: AnalystSession) -> Non
     store = InMemoryJudgementStore()
     assert _Espera(store, lambda: None)(session).verdict == NOT_JUDGED
     assert store.get(_SESSION) is None
+
+
+@pytest.mark.parametrize("desplegada", [True, False])
+def test_el_veredicto_dice_si_la_base_es_la_desplegada(mundo: Mundo, desplegada: bool) -> None:
+    mundo.write("src/agent_review/nodo.py", "V = 2\n")
+    mundo.desplegada = desplegada
+    verdict = mundo.juzga(mundo.rama())
+    assert verdict.deployed is desplegada
+    assert Verdict.from_dict(verdict.to_dict()).deployed is desplegada
+
+
+def test_la_base_es_la_desplegada_solo_con_el_mismo_codigo(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    references = "image/claude/skills/ce-code-review/references"
+    for path in ("src/agent_review", references):
+        shutil.copytree(root / path, tmp_path / path, ignore=shutil.ignore_patterns("__pycache__"))
+    assert judge_module._is_deployed(tmp_path)
+    nodo = tmp_path / "src/agent_review/scope.py"
+    nodo.write_text(nodo.read_text(encoding="utf-8") + "\n# otro\n", encoding="utf-8")
+    assert not judge_module._is_deployed(tmp_path)

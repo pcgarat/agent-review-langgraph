@@ -1,4 +1,4 @@
-Última modificación: 2026-12-27 | Creado: 2026-12-24
+Última modificación: 2026-12-31 | Creado: 2026-12-24
 
 # El evaluador afina el grafo entero
 
@@ -41,6 +41,9 @@ el 2026-12-24 sin llegar a código, y sustituye a la
 
 - Aplicar nada solo. El analista trabaja en una rama y abre un PR; nunca toca
   `main`, los diales de Postgres ni `tests/eval/gold/`, y nunca hace merge.
+  **Enmienda del 2026-12-31:** la [090](../../090-analista-desde-el-escritorio/spec.md) lo cambia
+  para las sesiones del escritorio, si una persona sube el nivel de autonomía. De
+  fábrica sigue sin aplicarse nada.
 - Un analista dentro del producto (pantallas, migración, modelo del registro).
   Ese era el camino de la 082. Aquí el analista es Claude Code.
 - Medir el motor `claude`. El evaluador afina el motor `llm`; el motor `claude`
@@ -127,9 +130,11 @@ el 2026-12-24 sin llegar a código, y sustituye a la
   no se toca: la sigue usando el motor `claude`. La decisión lleva su ADR.
 - **D14 (2026-12-24, pregunta 6).** Una sesión del analista no tiene tope de
   gasto. Cada medida en vivo avisa antes del número de llamadas, y el informe da
-  el gasto real.
+  el gasto real. **Enmienda del 2026-12-31:** las sesiones de la [090](../../090-analista-desde-el-escritorio/spec.md)
+  sí tienen tope, por sesión y por día, porque no hay nadie delante.
 - **D15 (2026-12-24, enmienda).** Barrido y examen solo por CLI. El escritorio
-  no gana pantalla nueva para ellos.
+  no gana pantalla nueva para ellos. **Enmienda del 2026-12-31:** el escritorio
+  enseña los de las sesiones de la [090](../../090-analista-desde-el-escritorio/spec.md).
 - **D16 (2026-12-24, enmienda).** La rejilla del barrido es uno a uno, no el
   producto cartesiano. Ejes: roster, `verifier_max_findings`, umbral del
   verificador, `severity_gate`, `publish_quota` y tope de inline. Roster:

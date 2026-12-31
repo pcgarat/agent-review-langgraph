@@ -8,7 +8,13 @@ from typing import Any
 import pytest
 
 from agent_review.analyst.config import AnalystConfig
-from agent_review.analyst.main import build_service, network_fence, start_when_ready
+from agent_review.analyst.main import (
+    build_service,
+    config_reader,
+    network_fence,
+    run_forever,
+    start_when_ready,
+)
 from agent_review.claude_session import write_session
 from agent_review.settings import Settings
 
@@ -61,7 +67,7 @@ def test_la_comprobacion_conoce_todos_los_secretos_del_proceso(tmp_path: Path) -
     config = AnalystConfig(
         root=tmp_path, session_path=tmp_path / "session.json", gateway_token_file=token
     )
-    assert set(build_service(config, settings).secrets()) == {
+    assert set(build_service(config, settings, config_reader(settings)).secrets()) == {
         "token-del-analista",
         "postgresql://u:clave%40larga@base/x",
         "clave@larga",
@@ -84,3 +90,24 @@ def test_arranca_cuando_contestan_redis_y_postgres() -> None:
     lento = Lento()
     start_when_ready(lento, sleep=lambda _s: None)  # type: ignore[arg-type]
     assert lento.veces == 3
+
+
+def test_si_el_programador_falla_lo_lanzado_a_mano_sale_igual() -> None:
+    class Parar(BaseException):
+        pass
+
+    class Doble:
+        vueltas = 0
+
+        def tick(self) -> None:
+            raise ConnectionError
+
+        def poll_once(self) -> None:
+            self.vueltas += 1
+            if self.vueltas == 2:
+                raise Parar
+
+    doble = Doble()
+    with pytest.raises(Parar):
+        run_forever(doble, doble, sleep=lambda _s: None)  # type: ignore[arg-type]
+    assert doble.vueltas == 2

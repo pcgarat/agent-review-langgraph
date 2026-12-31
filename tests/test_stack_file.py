@@ -79,6 +79,62 @@ def test_un_lector_solo_ve_el_valor_de_lo_que_tiene_opciones(tmp_path: Path) -> 
     assert "interno" not in str(view)
 
 
+def test_de_cada_secreto_solo_sale_el_final(tmp_path: Path) -> None:
+    """Todos, también los que genera el sistema."""
+    path = tmp_path / "stack.env"
+    names = [field.name for field in stack_file.FIELDS if field.secret]
+    write_file(path, {name: f"{name}-{'a' * 20}x7Qf" for name in names})
+    view = describe(path)
+    fields = {item["name"]: item for item in view["fields"]}  # type: ignore[attr-defined]
+    assert {name: fields[name].get("tail") for name in names} == dict.fromkeys(names, "x7Qf")
+    assert "aaaa" not in str(view)
+    # Quien no puede cambiarlos no ve ni eso.
+    assert "x7Qf" not in str(describe(path, reveal=False))
+
+
+@pytest.mark.parametrize("corto", [None, "", "corto-x7Qf", "change-me"])
+def test_de_un_secreto_corto_o_de_ejemplo_no_sale_nada(corto: str | None) -> None:
+    assert stack_file.secret_tail(corto) == ""
+
+
+def test_un_bearer_se_puede_poner_a_mano_si_no_es_adivinable(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    propio = "un-bearer-puesto-a-mano"
+    apply_updates(path, {"REVIEWS_DECISION_TOKEN": propio})
+    assert read_file(path)["REVIEWS_DECISION_TOKEN"] == propio
+    with pytest.raises(StackFileError, match="al menos 16") as caught:
+        apply_updates(path, {"REVIEWS_DECISION_TOKEN": "1234"})
+    assert "1234" not in str(caught.value)
+    assert read_file(path)["REVIEWS_DECISION_TOKEN"] == propio
+    # Vacío: se genera otro.
+    apply_updates(path, {"REVIEWS_DECISION_TOKEN": ""})
+    assert len(read_file(path)["REVIEWS_DECISION_TOKEN"]) > 40
+
+
+@pytest.mark.parametrize(
+    "raro", ["$Kx9vPq2mZt7LrW4b", "contraseña-larga-de-más", "con espacio en medio"]
+)
+def test_un_bearer_con_signos_raros_se_rechaza_sin_repetirlo(tmp_path: Path, raro: str) -> None:
+    """Compose lo cambiaría o la comparación fallaría: nadie podría autenticarse, o todos."""
+    path = tmp_path / "stack.env"
+    apply_updates(path, {})
+    before = path.read_text(encoding="utf-8")
+    with pytest.raises(StackFileError, match="solo admite") as caught:
+        apply_updates(path, {"REVIEWS_DECISION_TOKEN": raro})
+    assert raro not in str(caught.value)
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_un_dolar_se_escapa_para_que_compose_no_lo_sustituya(tmp_path: Path) -> None:
+    path = tmp_path / "stack.env"
+    raros = {"LLM_API_KEY": "sk-$abc", "GITHUB_TOKEN": "a\\$b'c", "TWG_TOKEN": "$$x\\"}
+    apply_updates(path, raros)
+    assert 'LLM_API_KEY="sk-\\$abc"' in path.read_text(encoding="utf-8")
+    # Varios guardados no lo vuelven a escapar.
+    apply_updates(path, {"TEAMS_BOT_ID": "x"})
+    assert {name: read_file(path)[name] for name in raros} == raros
+
+
 def test_un_proveedor_desconocido_no_se_guarda(tmp_path: Path) -> None:
     path = tmp_path / "stack.env"
     write_file(path, {"VCS_PROVIDER": "twg"})
