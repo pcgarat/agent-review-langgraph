@@ -37,6 +37,6 @@
 
 ## Bloque E — medida
 
-- [ ] **AL10** Agrupador y verificador sobre los hallazgos guardados y re-anclados (D14).
+- [x] **AL10** Agrupador y verificador sobre los hallazgos guardados y re-anclados (D14).
 - [ ] **AL11** Dos corridas `llm` sobre `c799729`, sin comentarios y sin publicar (D15, D16).
 - [ ] **AL12** Comparar con la referencia y anotar el resultado en la spec (D17).

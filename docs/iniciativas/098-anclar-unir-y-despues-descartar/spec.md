@@ -128,6 +128,23 @@ Medido con lo guardado del PR 137, sin llamar a ningún modelo:
 | Hallazgos de `claude` que llegan a la selección | 9 de 11 | 11 de 11, con los dos `P1` anclados |
 | Sitios de la del 31 | 10 por cercanía, 9 con el agrupador | 13 por cercanía, 7 con el agrupador |
 
+### Medida barata (D14)
+
+Agrupador, verificador y política sobre los hallazgos guardados y re-anclados, dos pasadas por
+review, el 2026-12-31. Entre 285 k y 391 k tokens cada una.
+
+| | Quedan | Se publican | Sin decidir (`unproven`) |
+|---|---|---|---|
+| `llm` 27, como salió | 28 | 11 | — |
+| `llm` 27, dos pasadas | 18 y 18 | 8 y 11 | 14 y 3 de 25 |
+| `llm` 31, como salió | 31 | 7 | — |
+| `llm` 31, dos pasadas | 26 y 28 | 6 y 7 | 24 y 13 de 33 |
+
+- La unión repite el resultado; el verificador, no. En una pasada dejó sin publicar «el push sin
+  upstream», que es cierto, y en la otra lo confirmó.
+- Refutó con razón un `P2` que la review del 31 publicó: «la relectura puede pisar la ficha de
+  otra candidata». Cada candidata abre su propio panel, así que no puede pasar.
+
 ## Riesgos
 
 - **El gold set no ve este fallo.** En sus 59 ficheros hay cinco líneas añadidas triviales.

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import time
 from collections import Counter
@@ -120,6 +121,17 @@ def _publicables(estado: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _destinos(estado: Mapping[str, Any]) -> list[str]:
+    """Una línea por hallazgo de `merged`: regla, sitio, título y motivo del verificador."""
+    reglas = {decision.finding_id: decision.matched_rule for decision in estado["decisions"]}
+    veredictos = estado.get("verifications") or {}
+    return [
+        f"{item.severity.value} {reglas.get(item.id, '')} {item.file}:{item.line} {item.title}"
+        f" | {getattr(veredictos.get(item.id), 'reason', '')}"
+        for item in estado["merged"]
+    ]
+
+
 def medir(
     settings: Settings, estado: Mapping[str, Any], ancho: int, *, desde_hallazgos: bool = False
 ) -> dict[str, Any]:
@@ -171,6 +183,8 @@ def medir(
             "tras_merge": len(entrada["merged"]),
             "destino": finding_tally({**final, "quota_left_out": 0}).model_dump(),
             "publicables": _publicables(final),
+            "motivos": _destinos(final),
+            "fundidos": [str(item.get("title")) for item in final.get("merge_dropped") or []],
         }
     return medida
 
@@ -178,6 +192,8 @@ def medir(
 def main(argv: Sequence[str] | None = None) -> int:
     args = _args(argv)
     anchos = _anchos(args.anchos)
+    # Los avisos del agrupador y del verificador, por la salida de error.
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     settings = published_settings(Settings())
     estado = _estado(settings, args.hilo)
     for ancho in anchos:
