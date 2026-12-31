@@ -288,6 +288,12 @@ docker compose run --rm --no-deps -T \
   python scripts/medir_verify.py --hilo '<thread_id>' --anchos 1,3
 ```
 
+Con `--desde-hallazgos` vuelve a anclar lo que escribieron las personas y repite también
+`merge`, el agrupador y `policy`. `scripts/medir_review.py --hilo '<thread_id>'` se lanza
+igual y repite la review entera sobre el diff guardado, sin comentarios de review y sin
+escribir en el PR ni en el hilo; gasta lo que una review completa
+([098](iniciativas/098-anclar-unir-y-despues-descartar/spec.md) D14–D16).
+
 ### Sacar pistas del maestro
 
 `make eval-maestro` compara una review `claude` y una `llm` del mismo PR y
