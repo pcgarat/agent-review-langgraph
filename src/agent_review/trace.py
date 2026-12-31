@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
@@ -922,6 +923,7 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
     clock = _float_dict(values.get("persona_clock"))
     starts = {node.name: node.entered_at for node in nodes if node.name in {"reviewer", _SEAMS}}
     reached = _capped_dict(values.get("findings_capped"))
+    lost = Counter(_field(item, "persona") for item in values.get("discarded") or [])
     raw_notes = values.get("persona_notes")
     notes_by = raw_notes if isinstance(raw_notes, dict) else {}
     admitted_set = {str(name) for name in admitted_names}
@@ -949,7 +951,8 @@ def _personas_of(values: dict[str, Any], nodes: list[TraceNode]) -> list[Persona
         own = [item for item in findings if _owner(sources, item) == name]
         summary: dict[str, int] | None = None
         if executed is True:
-            summary = {"returned": len(own), "contract": 0, "l0": 0, "kept": len(own)}
+            l0 = lost.get(name, 0)
+            summary = {"returned": len(own) + l0, "contract": 0, "l0": l0, "kept": len(own)}
             if capped.get(name, 0) > 0:
                 summary["capped"] = capped[name]
         output = ""

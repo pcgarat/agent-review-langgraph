@@ -436,10 +436,13 @@ class DiscardedFinding(BaseModel):
     """Un hallazgo que la skill devolvió y un filtro tiró antes del merge (034).
 
     `contract`: el objeto `mode:agent` no cumple el contrato de hallazgos. `l0`:
-    la cita no se ancla al diff. Es un hecho para la ficha; no vuelve a entrar.
+    no se puede situar, porque su fichero no está en el diff o no dice la línea (098
+    D4). Es un hecho para la ficha; no vuelve a entrar. `persona` es quien lo escribió;
+    vacío en los de `claude`.
     """
 
     stage: Literal["contract", "l0"]
+    persona: str = ""
     id: str | None = None
     title: str | None = None
     file: str | None = None
@@ -458,8 +461,9 @@ class ReviewerResult(BaseModel):
     `coverage` es lo que la persona leyo de verdad (012): solo la pueblan las
     personas que revisan el diff por lotes; `None` = no declara cobertura.
     `tool_usage` es el gasto del bucle de herramientas (014); `None` = sin bucle.
-    `discarded` son los hallazgos que la persona leyó y tiró (034); solo lo puebla
-    la persona `claude`.
+    `discarded` son los hallazgos que la persona leyó y tiró (034). `unanchored` son los
+    que siguen sin una línea del diff, con el motivo (098): qué se hace con ellos se
+    decide después de la unión.
     """
 
     findings: list[Finding] = Field(default_factory=list)
@@ -479,6 +483,8 @@ class ReviewerResult(BaseModel):
     coverage: ReviewCoverage | None = None
     tool_usage: ToolUsage | None = None
     discarded: list[DiscardedFinding] = Field(default_factory=list)
+    # Motivo por id de hallazgo. Fuera de `Finding`: el contrato no cambia.
+    unanchored: dict[str, str] = Field(default_factory=dict)
     # Lecturas por id de hallazgo (048 D6). Solo la puebla el revisor LLM.
     finding_readings: dict[str, FindingReadings] = Field(default_factory=dict)
     # Hallazgos que la persona marca para el verificador aunque la severidad

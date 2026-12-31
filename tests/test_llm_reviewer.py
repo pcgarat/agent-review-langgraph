@@ -192,9 +192,14 @@ def test_fallo_del_modelo_no_tumba_la_review() -> None:
     assert result.findings == []
 
 
-def test_fichero_inventado_por_el_modelo_se_descarta() -> None:
-    reviewer = LlmReviewer(llm=FakeLlm(_response(_finding_json(file="src/NoExiste.php"))))
-    assert reviewer.review(repo="r", pr_id=1, diff=DIFF).findings == []
+def test_fichero_inventado_por_el_modelo_se_descarta_y_se_registra() -> None:
+    entry = _finding_json(file="src/NoExiste.php", evidence=["src/NoExiste.php:14 nada();"])
+    result = LlmReviewer(llm=FakeLlm(_response(entry))).review(repo="r", pr_id=1, diff=DIFF)
+    assert result.findings == []
+    [descarte] = result.discarded
+    assert (descarte.stage, descarte.persona) == ("l0", "correctness")
+    assert (descarte.file, descarte.title) == ("src/NoExiste.php", entry["title"])
+    assert descarte.reason == "el fichero no está en el diff"
 
 
 def test_linea_inexistente_cae_al_ancla_por_evidencia() -> None:
@@ -572,10 +577,12 @@ def test_l0_ignora_pre_existing_del_modelo() -> None:
     assert finding.line == 14
 
 
-def test_l0_descarta_cita_inventada() -> None:
+def test_l0_marca_la_cita_inventada_y_no_la_descarta() -> None:
     entry = _finding_json(evidence=[f"{TRANSFER}:14 invented_function_xyz();"])
     result = LlmReviewer(llm=FakeLlm(_response(entry))).review(repo="r", pr_id=1, diff=DIFF)
-    assert result.findings == []
+    [finding] = result.findings
+    assert result.unanchored == {finding.id: "la cita no aparece en el diff de ese fichero"}
+    assert result.discarded == []
 
 
 def test_l0_cita_de_contexto_no_se_recoloca_a_anadida() -> None:
@@ -1288,7 +1295,9 @@ def test_linea_fuera_del_diff_no_se_ancla_con_herramientas(tmp_path: Path) -> No
 
     _write_helper(tmp_path)
     llm = _ScriptedToolsLlm(
-        _response(_finding_json(file="src/NoExiste.php", line=1)),
+        _response(
+            _finding_json(file="src/NoExiste.php", line=1, evidence=["src/NoExiste.php:1 nada();"])
+        ),
     )
     result = LlmReviewer(
         llm=llm,

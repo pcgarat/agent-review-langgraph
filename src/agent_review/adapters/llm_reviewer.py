@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
 from pydantic import ValidationError
@@ -30,6 +30,7 @@ from agent_review.adapters.tool_loop import (
 from agent_review.diff_page import DiffPages
 from agent_review.domain.contracts import ContractError, validate_finding
 from agent_review.domain.models import (
+    DiscardedFinding,
     Finding,
     FindingReadings,
     ReviewContext,
@@ -76,7 +77,7 @@ from agent_review.ports.reasoning import (
 from agent_review.prompt_assembly import PromptCall, assemble_prompt, render
 from agent_review.scope import split_diff
 from agent_review.tokens import estimate_tokens
-from agent_review.verification.l0 import L0Disposition, cite_text, evaluate_l0
+from agent_review.verification.l0 import anchor_finding
 
 logger = logging.getLogger(__name__)
 
@@ -520,6 +521,8 @@ class LlmReviewer:
         closed_paths: list[str] = []
         finding_readings: dict[str, FindingReadings] = {}
         requires_verification: dict[str, bool] = {}
+        unanchored: dict[str, str] = {}
+        discarded: list[DiscardedFinding] = []
         tool_usage = ToolUsage() if self._reader_factory is not None else None
         total = len(batches)
         # Cola de lotes: un lote que el modelo no cierra se parte por la mitad y sus
@@ -575,7 +578,14 @@ class LlmReviewer:
             served = self._last_loop.readings if self._last_loop is not None else None
             kept: list[Finding] = []
             for entry in entries:
-                finding = _to_finding(entry, files, readings=served, persona=self.name)
+                finding = _to_finding(
+                    entry,
+                    files,
+                    readings=served,
+                    persona=self.name,
+                    unanchored=unanchored,
+                    discarded=discarded,
+                )
                 if finding is None:
                     continue
                 kept.append(finding)
@@ -604,7 +614,7 @@ class LlmReviewer:
                         missing.setdefault(path, SkipReason.FAILED)
                     continue
             findings.extend(kept)
-            anchored.extend(kept)
+            anchored.extend(finding for finding in kept if finding.id not in unanchored)
             closed_paths.extend(paths)
             logger.info(
                 "correctness: lote %d/%d revisado (%d ficheros)",
@@ -614,7 +624,7 @@ class LlmReviewer:
             )
         reviewed = [path for path in order if path not in missing]
         skipped = {path: missing[path] for path in order if path in missing}
-        capped = self._cap(findings)
+        capped = self._cap(findings, unanchored)
         reached = (
             (len(findings), self._max_findings)
             if self._max_findings > 0 and len(findings) >= self._max_findings
@@ -638,6 +648,8 @@ class LlmReviewer:
                 if key in kept_ids and (value.served or value.unread_cited)
             },
             requires_verification={key: True for key in requires_verification if key in kept_ids},
+            unanchored={key: why for key, why in unanchored.items() if key in kept_ids},
+            discarded=discarded,
             budget_exhausted=self.budget_exhausted,
             tokens_used=self.tokens_used,
             cached_tokens=self.cached_tokens,
@@ -757,8 +769,11 @@ class LlmReviewer:
             return None
         return lambda piece: event("reasoning", text=piece)
 
-    def _cap(self, findings: list[Finding]) -> list[Finding]:
-        """`max_findings` sobre el total de la persona, primero lo mas grave (012 §5.3)."""
+    def _cap(self, findings: list[Finding], unanchored: Collection[str] = ()) -> list[Finding]:
+        """`max_findings` sobre el total de la persona, primero lo mas grave (012 §5.3).
+
+        Uno sin ancla no le quita el sitio a uno anclado, por grave que diga ser (098 D4).
+        """
         if len(findings) <= self._max_findings:
             return findings
         logger.info(
@@ -767,7 +782,7 @@ class LlmReviewer:
             self._max_findings,
             len(findings) - self._max_findings,
         )
-        ranked = sorted(findings, key=lambda f: _SEVERITY_RANK[f.severity])
+        ranked = sorted(findings, key=lambda f: (f.id in unanchored, _SEVERITY_RANK[f.severity]))
         return ranked[: self._max_findings]
 
     def _call(
@@ -1329,29 +1344,42 @@ def _to_finding(
     *,
     readings: ReadingRegistry | None = None,
     persona: str,
+    unanchored: dict[str, str] | None = None,
+    discarded: list[DiscardedFinding] | None = None,
 ) -> Finding | None:
+    """El hallazgo de una entrada del modelo, o `None` si no se puede admitir.
+
+    Uno cuya cita no está en el diff se admite y su motivo va a `unanchored` (098 D4).
+    `discarded` recibe lo que L0 no puede ni situar: sin fichero del diff o sin línea.
+    """
     title = str(entry.get("title", "")).strip()
     why = str(entry.get("why_it_matters", "")).strip()
     path = str(entry.get("file", "")).strip()
     if not _is_complete(entry):
         return None
-    key = file_key(files, path)
-    if key is None:
-        return None  # el modelo invento la ruta: fuera del diff, no se publica
-    file_diff = files[key]
-    hint = _as_int(entry.get("line"))
     evidence_in = [
         str(item).strip() for item in _as_list(entry.get("evidence")) if str(item).strip()
     ]
     if readings is not None:
         evidence_in = _filter_served_evidence(evidence_in, readings, files)
-    cite = cite_text(evidence_in)
     # 008 CX5 / D2 / D13: L0 manda; el `pre_existing` del modelo se ignora.
-    l0 = evaluate_l0(file_diff, hint=hint, cite=cite)
-    if l0.disposition is L0Disposition.DROP or l0.line is None:
-        logger.info("correctness: hallazgo descartado por L0 (%s)", l0.reason)
+    anchor = anchor_finding(files, file=path, hint=_as_int(entry.get("line")), evidence=evidence_in)
+    key, line = anchor.file, anchor.line
+    if key not in files or line is None:
+        # El modelo inventó la ruta, o no dice dónde: no hay nada que comprobar.
+        logger.info("%s: hallazgo descartado por L0 (%s)", persona, anchor.reason)
+        if discarded is not None:
+            discarded.append(
+                DiscardedFinding(
+                    stage="l0",
+                    persona=persona,
+                    title=shorten_title(title),
+                    file=path,
+                    reason=anchor.reason,
+                )
+            )
         return None
-    line = l0.line
+    file_diff = files[key]
     line_text = (
         file_diff.added.get(line)
         or file_diff.context.get(line)
@@ -1372,7 +1400,7 @@ def _to_finding(
         "owner": str(entry.get("owner") or "downstream-resolver"),
         "confidence": _confidence(entry.get("confidence")),
         "evidence": evidence,
-        "pre_existing": l0.pre_existing,
+        "pre_existing": anchor.pre_existing,
         "suggested_fix": _as_text(entry.get("suggested_fix")),
         "protected_subject": subject,
         "failure_scenario": _as_text(entry.get("failure_scenario")),
@@ -1384,10 +1412,13 @@ def _to_finding(
         "context_scope": None,
     }
     try:
-        return validate_finding(payload)
+        finding = validate_finding(payload)
     except (ContractError, ValidationError) as exc:
         logger.info("correctness: hallazgo descartado por el contrato (%s)", exc)
         return None
+    if anchor.unanchored and unanchored is not None:
+        unanchored[finding.id] = anchor.reason
+    return finding
 
 
 def _severity(value: object) -> str:

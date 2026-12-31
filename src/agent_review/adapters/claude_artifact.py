@@ -13,12 +13,12 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from agent_review.adapters.diff_parser import file_key, parse_unified_diff
+from agent_review.adapters.diff_parser import parse_unified_diff
 from agent_review.adapters.tooling_source import safe_segment
 from agent_review.domain.contracts import ContractError, validate_finding
 from agent_review.domain.models import DiscardedFinding, Finding, ReviewContext, ReviewerResult
 from agent_review.node_prompts import CLI_INSTRUCTIONS
-from agent_review.verification.l0 import L0Disposition, cite_text, evaluate_l0
+from agent_review.verification.l0 import UNPLACED, anchor_finding
 
 
 class ClaudeArtifactStore:
@@ -251,28 +251,27 @@ class ClaudeArtifactReviewer:
         discarded = self._store.load_discarded(
             repo=repo, pr_id=pr_id, head_sha=head_sha, model=self._model
         )
+        unanchored: dict[str, str] = {}
         for finding in loaded:
-            key = file_key(files, finding.file)
-            if key is None:
-                discarded.append(_l0_discard(finding, _NOT_IN_DIFF))
+            anchor = anchor_finding(
+                files, file=finding.file, hint=finding.line, evidence=finding.evidence
+            )
+            if anchor.line is None:
+                discarded.append(_l0_discard(finding, anchor.reason or UNPLACED))
                 continue
-            cite = cite_text(finding.evidence)
-            l0 = evaluate_l0(files[key], hint=finding.line, cite=cite)
-            if l0.disposition is L0Disposition.DROP or l0.line is None:
-                discarded.append(_l0_discard(finding, _CITE_MISSING if cite else _UNANCHORED))
-                continue
+            if anchor.unanchored:
+                # Aquí no hay unión ni verificador que lo juzgue: elige la persona (098 D7).
+                unanchored[finding.id] = anchor.reason
             kept.append(
                 finding.model_copy(
-                    update={"file": key, "line": l0.line, "pre_existing": l0.pre_existing}
+                    update={
+                        "file": anchor.file,
+                        "line": anchor.line,
+                        "pre_existing": anchor.pre_existing,
+                    }
                 )
             )
-        return ReviewerResult(findings=kept, discarded=discarded)
-
-
-# Motivos de L0 para la ficha (034 §4.3). `l0.reason` es el del motor `llm`.
-_NOT_IN_DIFF = "el fichero no está en el diff"
-_CITE_MISSING = "la cita no aparece en el diff"
-_UNANCHORED = "la línea no se pudo anclar"
+        return ReviewerResult(findings=kept, discarded=discarded, unanchored=unanchored)
 
 
 def _l0_discard(finding: Finding, reason: str) -> DiscardedFinding:

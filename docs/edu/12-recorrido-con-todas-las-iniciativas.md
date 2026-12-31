@@ -432,7 +432,7 @@ Cinco personas en el fan-out:
 | **H3** | `correctness` | «`_route_fix_wait` es un bucle infinito» (el hallazgo C de la auditoría) | P1 | `unverified`, con escenario |
 | **H4** | `correctness` | Fallo real en el orden de llamadas, pero descrito **al revés** (hallazgo A) | P1 | `unverified`, con escenario invertido |
 | **H5** | `arch` | «`build_fix_wait` fuerza `targets=[]`: regresión» (hallazgo F) | P1 | `unverified`; L0 calcula `pre_existing: true` |
-| **H6** | `security` | Cita una línea que no existe en el fichero | P1 | **Descartado por L0** |
+| **H6** | `security` | Cita una línea que no existe en el fichero | P1 | **Sin ancla**: L0 lo marca en `unanchored` |
 | **H7** | `arch` | Afirma sobre el `restart:` de compose sin haberlo leído | P2 | `unverified`, `context_scope: outside_diff` |
 
 Varias cosas ya han pasado **dentro** de la persona, antes de que nada llegue al
@@ -442,9 +442,10 @@ estado:
   declarado; y **H2′ existe** porque 012 priorizó `docker-compose.yml` (clase
   `config`) por delante de todo lo demás. En la review auditada los dos ficheros
   caían por el antiguo `max_files_per_pr` ordenado por churn.
-- **H6 no llega:** L0 busca la cita en el fichero y no está en ninguna línea
-  (ni añadida, ni de contexto, ni borrada). Es evidencia fabricada y se descarta
-  ([008 D9](../iniciativas/archivo/008-contexto-del-revisor/spec.md)).
+- **H6 llega sin ancla:** L0 busca la cita en el fichero y no está en ninguna línea
+  (ni añadida, ni de contexto, ni borrada). No se descarta aún: si otro hallazgo dice lo
+  mismo y cita bien, se funden. Solo y sin confirmar, no se publica
+  ([ADR-0094](../adr/0094-l0-ancla-y-no-descarta.md)).
 - **H5 lleva la etiqueta `pre_existing`** porque L0 comparó la cita con el fichero a
   `base_sha` y es idéntica. **No** baja la severidad: es un hecho que leerá el gate.
 - **H7 lleva `outside_diff`** por la regla de humildad de L1: `arch` no tiene
@@ -476,7 +477,7 @@ sequenceDiagram
         CO-->>LG: [H2′, H3, H4]
     and
         LG->>SE: Send(reviewer="security", context)
-        Note over SE: L0 descarta H6
+        Note over SE: L0 marca H6 sin ancla
         SE-->>LG: []
     and
         LG->>AR: Send(reviewer="arch", context)
@@ -639,7 +640,7 @@ con el techo en `report` no hay pausa ni fix, y `notify` encola el aviso con los
 cinco hallazgos más graves **por severidad efectiva**.
 
 **Resultado:** una invocación, cero pausas. Comparado con la review de hoy sobre el
-mismo PR: un falso positivo refutado y oculto (H3), uno fabricado descartado (H6),
+mismo PR: un falso positivo refutado y oculto (H3), uno fabricado que no se publica (H6),
 un P1 dudoso degradado y etiquetado (H5), un fallo real con la dirección corregida
 (H4) y un P1 de configuración que hoy no se detectaba (H2).
 
